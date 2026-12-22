@@ -310,9 +310,6 @@ const KNOWN: Record<string, Known> = {
   "replaceTau: silences a track word, not rebuilt": { on: allBut(), bug: "the refresh takes the word out of composition text and leaves it in the alignment that text must match" },
   "copyComposition: a copy": { on: ["cards"], bug: "a storyboard cue keeps its id; the app lets cues share one" },
   "copyComposition: a copy of the copy": { on: ["cards"], bug: "a storyboard cue keeps its id; the app lets cues share one" },
-  "deleteComposition: by id": { on: ["nestedFolder"], bug: "only the top level of the composition folder is searched for its entry" },
-  "deleteComposition: by name": { on: ["nestedFolder"], bug: "only the top level of the composition folder is searched for its entry" },
-  "deleteSequence: after its compositions": { on: ["nestedFolder"], bug: "the composition's folder entry stays, as for deleteComposition" },
   "stretchCompReferences: a spread": { on: ["pinned", "struck"], bug: "a layer that plays the sequence is not moved along" },
   "setTrackWords: a host word, rebuilt": { on: ["pinned"], bug: "a layer that plays the recording keeps the old word" },
   "setTrackWords: a guest word, rebuilt": { on: ["pinned", "struck"], bug: "a layer that plays the sequence keeps the old word" },
@@ -394,7 +391,7 @@ describe("layers", () => {
   holds("a layer of a recording has every word the recording has there", "its text is the words the track still plays", () =>
     newlyWrong(checked(load("plain", cutHostWord)), [{ type: "addAudioPin", compositionId: CUT, anchorTauId: "cut-3", mediaRefId: HOST, offset: 1, duration: 3 }]));
 
-  holds("deleting a composition takes its layers' scenes with it", "they stay, and one that plays the sequence blocks deleteSequence", () =>
+  holds("deleting a composition takes its layers' scenes with it", undefined, () =>
     orphanLayers(applyEdits(load("pinned"), [{ type: "deleteComposition", compositionId: CUT }]).doc));
 
   holds("a layer laid on a clip that the same batch removes is not half lost", "its component goes, its scene stays", () =>
@@ -451,10 +448,10 @@ describe("copying and deleting a composition", () => {
       const { doc } = applyEdits(load(fixture), [copyAs("copy")]);
       return namesOf(doc, compId(doc, "copy"), CUT);
     });
-    holds(`a copy outlives the original: ${fixture}`, cues, () => newlyWrong(load(fixture), [copyAs("copy"), { type: "deleteComposition", compositionId: CUT }]));
+    holds(`a copy outlives the original: ${fixture}`, undefined, () => newlyWrong(load(fixture), [copyAs("copy"), { type: "deleteComposition", compositionId: CUT }]));
   }
 
-  holds("deleting a composition takes it out of the old root folder too", "only the composition folder is searched", () =>
+  holds("deleting a composition takes it out of the old root folder too", undefined, () =>
     newlyWrong(checked(load("plain", (d) => { d.rootFolder!.items.push({ id: CUT, type: "composition" }); })), [{ type: "deleteComposition", compositionId: CUT }]));
 
   holds("deleting a composition leaves no card layer of another one naming it", "layers of old copies still name it", () => {

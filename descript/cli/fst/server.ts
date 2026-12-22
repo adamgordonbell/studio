@@ -53,6 +53,7 @@ import { spectroFromArray } from "../../lib/audio/spectro.js";
 import { handleChain } from "../../lib/chain/serve.js";
 import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
 import { peaksFromPcmRemapped, readMixWindowRemapped, readSeqWindow, renderCompWindow } from "./audio-windows.js";
+import { projectList } from "./project-list.js";
 import { readJsonBody, replyFor } from "./reply.js";
 import { renderFstHtml } from "../fst-html.js";
 import { buildClient, buildClientBundle, ENTRIES } from "../../scripts/build-client.js";
@@ -1846,37 +1847,11 @@ export async function startServer(opts: ServeOptions): Promise<void> {
   await gateOnLoad(cur);
 
   console.log("2. Listing recent projects for the picker...");
-  let projectList: { id: string; name: string }[] = [];
-
-  // Re-fetch the 30 most-recent projects and keep the currently-served one pinned at the
-  // top even if it's fallen out of that window. The picker is rendered inline in the `/`
-  // page shell. The shell does NOT wait for this: it renders with the list it has and starts
-  // a refresh behind it (stale-while-revalidate), so a project created since boot shows up
-  // on the next page load. Waiting cost every new tab a Descript round trip before its first
-  // byte (0.3-0.7 s measured, 21 s once when the list call stalled). Best-effort: a transient
-  // list failure keeps the prior list rather than blanking the picker. Throttled and
-  // single-flighted so rapid reloads don't each hit the API.
-  let lastProjectListFetch = 0;
-  let projectListInflight: Promise<void> | null = null;
-  const pinCurrentProject = () => {
-    if (!projectList.some((p) => p.id === cur.projectId)) projectList.unshift({ id: cur.projectId, name: cur.name });
-  };
-  const refreshProjectList = (force = false): Promise<void> => {
-    if (projectListInflight) return projectListInflight;
-    if (!force && Date.now() - lastProjectListFetch < 3000) return Promise.resolve();
-    projectListInflight = (async () => {
-      try {
-        const fresh = await backend.list(30);
-        if (fresh.length > 0) projectList = fresh;
-        lastProjectListFetch = Date.now();
-      } catch {
-        /* keep the existing list on a transient list failure */
-      }
-      pinCurrentProject();
-    })().finally(() => { projectListInflight = null; });
-    return projectListInflight;
-  };
-  await refreshProjectList(true);
+  // The page shell does NOT wait for a refresh: it renders with the list it has and starts one behind
+  // it, so a project created since boot shows up on the next page load. Waiting cost every new tab a
+  // Descript round trip before its first byte (0.3-0.7 s measured, 21 s once when the call stalled).
+  const picker = projectList({ fetch: () => backend.list(30), open: () => ({ id: cur.projectId, name: cur.name }) });
+  await picker.refresh(true);
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", `http://localhost:${port}`);
@@ -1915,15 +1890,14 @@ export async function startServer(opts: ServeOptions): Promise<void> {
           return;
         } else if (url.pathname === "/") {
           // The page shell (chrome + boot object) for the esbuild bundle client. The picker
-          // list refreshes behind the reply (see refreshProjectList), never in front of it.
-          void refreshProjectList();
-          pinCurrentProject();
+          // list refreshes behind the reply, never in front of it.
+          void picker.refresh();
           send(
             "text/html",
             renderFstHtml({
               project: cur.name,
               projectId: cur.projectId,
-              projects: projectList,
+              projects: picker.items(),
               comps: cur.compNames,
               srcNames: cur.srcNames,
               defaultComp: cname(cur.defaultComp),
@@ -1977,8 +1951,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
           });
           headDivergenceReported = false; // fresh head — a LATER divergence must alarm again
           rememberLast({ projectId: cur.projectId, comps: { [cur.projectId]: cname(cur.defaultComp) } });
-          const found = projectList.find((p) => p.id === id);
-          if (found) found.name = cur.name;
+          picker.named(cur.projectId, cur.name);
           sendJson("/load", {
             project: cur.name,
             projectId: cur.projectId,
@@ -3180,7 +3153,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
   server.listen(port, LISTEN_HOST, () => {
     const u = `http://127.0.0.1:${port}/`;
     console.log(`\n   Folded Source Timeline (TS) → ${u}`);
-    console.log(`   comp: "${cname(cur.defaultComp)}"  ·  ${projectList.length} projects in picker  ·  Ctrl-C to stop`);
+    console.log(`   comp: "${cname(cur.defaultComp)}"  ·  ${picker.items().length} projects in picker  ·  Ctrl-C to stop`);
     console.log(
       allowWrite
         ? `   ✎ EDITING ENABLED (--allow-write) — drag clip edges to trim / redact; all edits hit project ${cur.projectId}`

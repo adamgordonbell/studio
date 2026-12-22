@@ -8,23 +8,23 @@ import type { ResolvedProject } from "../lib/types.js";
 
 const noProject = { compositions: [] } as unknown as ResolvedProject;
 /** Read as the server does: the body went through JSON, so a NaN arrives as null. */
-const read = (path: EditBodyPath, body: object) => EDIT_READERS[path](JSON.parse(JSON.stringify(body)) as Record<string, unknown>, "open", noProject);
+const read = (path: EditBodyPath, body: object) => EDIT_READERS[path](JSON.parse(JSON.stringify(body)) as Record<string, unknown>, noProject);
 
 /** A body each route accepts, and what it asks for. */
 const GOOD: Record<EditBodyPath, [body: Record<string, unknown>, request: object]> = {
-  "/edit/trim": [{ tauId: "t", edge: "start", toSrcTime: 4 }, { kind: "edit", edit: { op: "trim", comp: "open", tauId: "t", edge: "start", toSrcTime: 4 } }],
+  "/edit/trim": [{ comp: "c", tauId: "t", edge: "start", toSrcTime: 4 }, { kind: "edit", edit: { op: "trim", comp: "c", tauId: "t", edge: "start", toSrcTime: 4 } }],
   "/edit/cut": [{ comp: "c", s0: 0, s1: 2, refId: "r" }, { kind: "edit", edit: { op: "cut", comp: "c", refId: "r", s0: 0, s1: 2 } }],
-  "/edit/merge": [{ headTauId: "t" }, { kind: "edit", edit: { op: "merge", comp: "open", headTauId: "t" } }],
-  "/edit/remove-taus": [{ tauIds: ["a", "", 3, "b"] }, { kind: "edit", edit: { op: "remove-taus", comp: "open", tauIds: ["a", "b"] } }],
-  "/edit/absorb": [{ sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 }, { kind: "edit", edit: { op: "absorb", comp: "open", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 } }],
+  "/edit/merge": [{ comp: "c", headTauId: "t" }, { kind: "edit", edit: { op: "merge", comp: "c", headTauId: "t" } }],
+  "/edit/remove-taus": [{ comp: "c", tauIds: ["a", "", 3, "b"] }, { kind: "edit", edit: { op: "remove-taus", comp: "c", tauIds: ["a", "b"] } }],
+  "/edit/absorb": [{ comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 }, { kind: "edit", edit: { op: "absorb", comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 } }],
   "/edit/redact": [{ speaker: "adam", s0: 1, s1: 2, coord: "sequence" }, { kind: "edit", edit: { op: "redact", speaker: "adam", s0: 1, s1: 2, seqCoord: true } }],
   "/edit/restore": [{ trackMediaRefId: "m", s0: 1, s1: 2 }, { kind: "edit", edit: { op: "restore", trackMediaRefId: "m", s0: 1, s1: 2 } }],
-  "/edit/remove-pool": [{ pool: "auto", conf: "odd" }, { kind: "remove-pool", comp: "open", pool: "auto" }],
+  "/edit/remove-pool": [{ comp: "c", pool: "auto", conf: "low" }, { kind: "remove-pool", comp: "c", pool: "auto", conf: "low" }],
   "/edit/spread": [{ first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 }, { kind: "spread", spread: { first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 } }],
-  "/edit/delete-range": [{ t0: 0, t1: 3 }, { kind: "delete-range", range: { comp: "open", t0: 0, t1: 3 } }],
+  "/edit/delete-range": [{ comp: "c", t0: 0, t1: 3 }, { kind: "delete-range", range: { comp: "c", t0: 0, t1: 3 } }],
   "/edit/revert": [{ id: "row" }, { kind: "revert", id: "row" }],
-  "/edit/resolve-slivers": [{}, { kind: "resolve-slivers", comp: "open" }],
-  "/edit/trim-silence": [{ s0: 1, s1: 2, raw: { adam: [1, 2], don: "x" } }, { kind: "trim-silence", comp: "open", s0: 1, s1: 2, raw: { adam: [1, 2] } }],
+  "/edit/resolve-slivers": [{ comp: "c" }, { kind: "resolve-slivers", comp: "c" }],
+  "/edit/trim-silence": [{ comp: "c", s0: 1, s1: 2, raw: { adam: [1, 2], don: "x" } }, { kind: "trim-silence", comp: "c", s0: 1, s1: 2, raw: { adam: [1, 2] } }],
 };
 
 describe("reading a write's body", () => {
@@ -38,7 +38,6 @@ describe("reading a write's body", () => {
 
   it("a body that names nothing to edit is refused with what the route needs", () => {
     for (const path of Object.keys(GOOD) as EditBodyPath[]) {
-      if (path === "/edit/resolve-slivers" || path === "/edit/trim-silence") continue; // the whole comp
       expect(read(path, {}), path).toEqual({ error: expect.stringMatching(/ needs /) });
     }
   });
@@ -60,6 +59,24 @@ describe("reading a write's body", () => {
     for (const [what, v] of bad) expect(read(path, { ...body, [field]: v }), what).toEqual({ error: expect.stringMatching(/ needs /) });
   });
 
+  // a field whose absence once meant an edit: to the clip's end, to every band, on the track's clock, to the open composition
+  const chosen: [EditBodyPath, field: string, body?: Record<string, unknown>][] = [
+    ["/edit/trim", "edge"], ["/edit/absorb", "edge"], ["/edit/remove-pool", "conf"], ["/edit/redact", "coord"],
+    ["/edit/delete-range", "speaker"], ["/edit/delete-range", "ref"],
+    ...(["trim", "cut", "merge", "remove-taus", "absorb", "remove-pool", "delete-range", "resolve-slivers", "trim-silence"] as const).map((n): [EditBodyPath, string] => [`/edit/${n}`, "comp"]),
+  ];
+  const mayBeLeftOut = ["conf", "coord", "speaker", "ref"];
+  it.each(chosen)("%s refuses a %s that is not one, never picks one", (path, field) => {
+    for (const v of ["", 5, null, ["start"], ...(mayBeLeftOut.includes(field) ? [] : [undefined])])
+      expect(read(path, { ...GOOD[path][0], [field]: v }), String(v)).toEqual({ error: expect.stringMatching(new RegExp(` needs .*${field}`)) });
+  });
+
+  it("an edge, band or clock there is none of is refused", () => {
+    expect(read("/edit/trim", { ...GOOD["/edit/trim"][0], edge: "strat" })).toEqual({ error: expect.stringMatching(/ needs .*edge/) });
+    expect(read("/edit/remove-pool", { ...GOOD["/edit/remove-pool"][0], conf: "odd" })).toEqual({ error: expect.stringMatching(/ needs .*conf/) });
+    expect(read("/edit/redact", { ...GOOD["/edit/redact"][0], coord: "seq" })).toEqual({ error: expect.stringMatching(/ needs .*coord/) });
+  });
+
   it("a silence row with no times at all is refused, not read as every gap in the composition", () => {
     expect(read("/edit/trim-silence", { comp: "c", s0: NaN, s1: NaN })).toHaveProperty("error");
     expect(read("/edit/trim-silence", { comp: "c", raw: { adam: [1, 2] } })).toHaveProperty("error");
@@ -74,7 +91,10 @@ describe("reading a write's body", () => {
 
   it("the fields every write may carry", () => {
     expect(readEditCommon({ comp: "c", baseSeq: 3, defer: true })).toEqual({ comp: "c", baseSeq: 3, defer: true });
-    expect(readEditCommon({ comp: 4, baseSeq: "3", defer: "yes" })).toEqual({ defer: false });
+    expect(readEditCommon({ defer: "yes" })).toEqual({ defer: false });
+    // read as left out, the write would be made without the check it asks for
+    for (const [field, v] of [["baseSeq", null], ["baseSeq", "3"], ["comp", 4], ["comp", ""], ["projectId", null]] as const)
+      expect(readEditCommon({ [field]: v }), field).toEqual({ error: expect.stringContaining(field) });
   });
 
   it("knows its own routes", () => {

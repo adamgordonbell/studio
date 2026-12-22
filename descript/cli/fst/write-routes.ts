@@ -39,12 +39,14 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
 
     const isUndo = route === "/undo" || route === "/redo";
     const body = await (isUndo ? x.body().catch(() => ({})) : x.body()); // an undo asks nothing of its body
-    const { comp, baseSeq, defer, projectId } = readEditCommon(body);
+    const common = readEditCommon(body);
+    if (refused(common)) return x.sendError(400, common);
+    const { comp, baseSeq, defer, projectId } = common;
     const s = pipeline.session;
     if (projectId && projectId !== s.projectId) return x.sendError(409, { error: `this edit was made on another project than the one now open here ("${s.name}"): load the page again`, seq: s.seq, hash: s.hash() });
     const place = s.at(comp);
     if (comp && place.view.scope && !place.view.comp(comp)) return x.sendError(404, { error: noSuchComp(place.view.project, comp) });
-    const request = isUndo ? { kind: route === "/undo" ? ("undo" as const) : ("redo" as const) } : EDIT_READERS[route as EditBodyPath](body, place.name, place.view.project);
+    const request = isUndo ? { kind: route === "/undo" ? ("undo" as const) : ("redo" as const) } : EDIT_READERS[route as EditBodyPath](body, place.view.project);
     if (refused(request)) return x.sendError(400, request);
 
     const taken = pipeline.submit({ request, place, comp, baseSeq, defer: !isUndo && defer });

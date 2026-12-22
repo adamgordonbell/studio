@@ -348,9 +348,14 @@ export interface EditCommon {
 /** ⌘Z and ⌘⇧Z take no `defer`: they always relint. */
 export type UndoBody = Omit<EditCommon, "defer">;
 
-export interface TrimBody extends EditCommon {
+/** A write to a composition's clips. It names the composition: one that does not is a 400, never an
+ *  edit to whichever the server has open. */
+export interface CompEdit extends EditCommon {
+  comp: string;
+}
+
+export interface TrimBody extends CompEdit {
   tauId: string;
-  /** anything but "start" is read as "end" */
   edge: "start" | "end";
   /** the new edge on the clip's own ref clock */
   toSrcTime?: number;
@@ -358,7 +363,7 @@ export interface TrimBody extends EditCommon {
   toCompTime?: number;
 }
 
-export interface CutBody extends EditCommon {
+export interface CutBody extends CompEdit {
   /** a hint: the server re-resolves the clip by span at apply time */
   tauId?: string;
   /** the span's ref (clip clock) */
@@ -368,15 +373,16 @@ export interface CutBody extends EditCommon {
   s1: number;
 }
 
-export interface MergeBody extends EditCommon {
+export interface MergeBody extends CompEdit {
   headTauId: string;
 }
 
+/** `comp` as for `CompEdit`: the page adds it on the way out (client/edits-controller.ts `postJSON`). */
 export interface RemoveTausBody extends EditCommon {
   tauIds: string[];
 }
 
-export interface AbsorbBody extends EditCommon {
+export interface AbsorbBody extends CompEdit {
   sliverTauId: string;
   tauId: string;
   edge: "start" | "end";
@@ -394,7 +400,7 @@ export interface TrackTarget {
 }
 
 export interface RedactBody extends EditCommon, TrackTarget {
-  /** track time on that speaker's track, or sequence time with coord:"sequence" */
+  /** track time on that speaker's track, or sequence time with coord:"sequence" (another coord is a 400) */
   s0: number;
   s1: number;
   coord?: "sequence";
@@ -406,11 +412,12 @@ export interface RestoreBody extends EditCommon, TrackTarget {
   s1: number;
 }
 
-export interface RemovePoolBody extends EditCommon {
+export interface RemovePoolBody extends CompEdit {
   /** default | auto | seam-safe | word-safe | near-word (lib/remove-fillers-edits FillerPool);
    *  anything else is a 400 */
   pool: string;
-  /** high | rescued | low restricts the batch to one band; anything else means all */
+  /** high | rescued | low restricts the batch to one band; left out, every band `pool` takes; anything
+   *  else is a 400 */
   conf?: string;
 }
 
@@ -427,7 +434,7 @@ export interface SpreadBody extends EditCommon {
 }
 
 /** Delete a composition-time range (a fold selection). */
-export interface DeleteRangeCompBody extends EditCommon {
+export interface DeleteRangeCompBody extends CompEdit {
   t0: number;
   t1: number;
 }
@@ -447,6 +454,7 @@ export interface RevertBody extends EditCommon {
   id: string;
 }
 
+/** `comp` as for `CompEdit`: the page adds it on the way out (client/edits-controller.ts `postJSON`). */
 export interface TrimSilenceBody extends EditCommon {
   /** one planned gap by its row identity; without s0/s1, every un-dismissed gap */
   s0?: number;

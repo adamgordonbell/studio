@@ -8,7 +8,7 @@ import { describe, it, expect } from "vitest";
 import { resolvedAlignmentForTrack } from "../lib/active-words.js";
 import { sliceFormattedWords } from "../lib/text/resolve-formatted-words.js";
 import { wordsInSpan, wordSliceIndex } from "../lib/word-slice.js";
-import { growSplicedSpans, growSplicedSpansScan } from "../lib/store/sequence-alignment.js";
+import { growSplicedSpans, growSplicedSpansScan } from "../lib/store/partial-rebuild.js";
 import { seqWindowToSrc, seqWindowToSrcIndex } from "../lib/audio/track-clock.js";
 import { asSeq } from "../lib/clock-types.js";
 import type { Seg } from "../lib/coordinate-clock.js";

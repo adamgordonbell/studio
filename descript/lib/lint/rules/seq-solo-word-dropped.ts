@@ -30,7 +30,8 @@
 import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { sequenceLabel } from "../../doc-helpers.js";
-import { trackWordsInSeqTime } from "../../store/sequence-alignment.js";
+import { trackWordsInSeqTime } from "../../store/partial-rebuild.js";
+import { trackReads } from "../../store/track-reads.js";
 import type { SeqT } from "../../clock-types.js";
 
 export interface SeqSoloWordDroppedPayload {
@@ -70,7 +71,7 @@ export const seqSoloWordDroppedRule = defineRule({
     const issues: Issue<"seq-solo-word-dropped">[] = [];
     for (const seq of project.sequences) {
       if (seq.tracks.length < 2) continue;
-      const per = trackWordsInSeqTime(seq);
+      const per = trackWordsInSeqTime(trackReads(seq));
       const kept = new Map<string, number[]>(); // speaker|word → start times, in order
       for (const w of seq.formattedWords) {
         const n = norm(w.bare);

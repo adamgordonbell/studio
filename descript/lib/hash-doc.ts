@@ -48,7 +48,7 @@ function toHex(buf: ArrayBuffer): string {
 
 /** Pure-JS SHA-1 for insecure contexts, where `crypto.subtle` is undefined (browsers gate
  *  Web Crypto's subtle API behind secure contexts; a plain-HTTP custom host like http://tools.example/audio-editor/
- *  is not one — the same restriction that hid crypto.randomUUID, see lib/doc-helpers.ts).
+ *  is not one — the same restriction that hid crypto.randomUUID, see lib/doc-ids.ts).
  *  Standard FIPS 180-1; byte-identical to subtle.digest("SHA-1"). */
 function sha1Js(bytes: Uint8Array): ArrayBuffer {
   const ml = bytes.length;

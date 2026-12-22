@@ -23,7 +23,7 @@ import type { SeqT } from "./clock-types.js";
 import type { SeqRefId } from "./id-types.js";
 import { sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf, ROLLUP_VERSION } from "./resolve-formatted-words.js";
-import { storedWordKey } from "./store/sequence-alignment.js";
+import { storedWordKey } from "./store/partial-rebuild.js";
 import { compClipWords } from "./comp-words.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import type { CompWord } from "./text-layer.js";

@@ -33,7 +33,7 @@
  * THE FIX (buildMergeContiguousEdits) collapses each run to one tau, and is the one
  * code path behind `lint --fix` and the panel's resolve button. It is scoped to
  * COMPOSITION taus on purpose: merging renames tau ids, and track-scene tau ids are
- * referenced by `combinedRef…alignmentSource` (store/sequence-alignment.ts), whose
+ * referenced by `combinedRef…alignmentSource` (store/alignment-source.ts), whose
  * schema crashes the Descript editor when wrong. Composition ids are referenced only
  * by anchors (markers, cards, layers), and applyEdits re-places every anchor by the
  * source time of its word after the batch (saveSourceAnchors/reanchorSourceAnchors) —
@@ -311,7 +311,7 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
           //      boundary isn't drawn anywhere — and 5 of one episode's 12 map outside the comp
           //      entirely, where the jump target is a clamped "nearest point", not the seam.
           //   2. Unfixable, for now. alignmentSource's intervals key on track-scene tau ids
-          //      (store/sequence-alignment.ts), so merging one invalidates them — that
+          //      (store/alignment-source.ts), so merging one invalidates them — that
           //      wants a rebuildSequenceAlignment, and a wrong alignmentSource crashes the
           //      Descript editor. Composition merges touch none of it.
           // Revisit when a sequence view exists; then this flag is the only thing to delete.

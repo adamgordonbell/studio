@@ -1,7 +1,11 @@
 /** What a load may cut short in a word list (lib/load-heals.ts). */
 import { describe, expect, it } from "vitest";
 import { lateEnds, safeEnds } from "../lib/load-heals.js";
+import { resolveProject } from "../lib/resolve-project.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import { makeTau } from "../lib/store/make.js";
 import { wordsInSpan } from "../lib/word-slice.js";
+import { FIXTURES, clipsOf } from "./edit-table-fixtures.js";
 
 const w = (startTime: number, endTime: number) => ({ startTime, endTime });
 
@@ -36,4 +40,22 @@ describe("the ones it is safe to cut", () => {
       for (const { start, end } of spans) expect(wordsInSpan(cut, start, end).map((x) => x.startTime)).toEqual(wordsInSpan(list, start, end).map((x) => x.startTime));
     }
   });
+});
+
+it("an edit that makes a word safe to cut leaves the document it started from alone", () => {
+  const doc = FIXTURES.plain();
+  const long = "rec-long";
+  const words = [{ word: "so", startTime: 0, endTime: 5 }, { word: "yes", startTime: 6, endTime: 7 }];
+  doc.mediaLibrary.mediaRefs.push({ id: long, name: long, audio: { duration: 10 }, voiceover: { metadata: { alignment: words } } } as never);
+  const clip = (offset: number, duration: number, text: string) => makeTau({ text, mediaRefId: long, offset, duration });
+  const taus = clipsOf(doc);
+  taus.push(clip(0, 1.5, "\n"), clip(1.5, 8.5, "so yes\n"));
+  const project = resolveProject(doc);
+  const ends = (d: typeof doc) => d.mediaLibrary.mediaRefs.find((r) => r.id === long)!.voiceover!.metadata!.alignment!.map((x) => x.endTime);
+  expect(ends(project.doc)).toEqual([5, 7]);
+  const edit = { type: "replaceTau" as const, tauId: taus.at(-2)!.id, newTaus: [] };
+  const [shared, cloned] = [true, false].map((share) => applyEdits(project, [edit, { ...edit, tauId: taus.at(-1)!.id }], { share }).doc);
+  expect(ends(cloned)).toEqual([2, 7]);
+  expect(ends(shared)).toEqual([2, 7]);
+  expect(ends(project.doc)).toEqual([5, 7]);
 });

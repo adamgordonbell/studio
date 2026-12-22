@@ -100,7 +100,7 @@ The current implementation at `descript/lib/store/apply-edits.ts` (search for `a
 
 1. Re-merges per-track formatted words via `formattedWordsForSequence` (cross-talk dedup baked in)
 2. Writes the resulting array to `combinedRef.voiceover.metadata.alignment`
-3. Builds `alignmentSource` (Descript-schema `{offset, duration, sceneId, tauId}` intervals via `buildAlignmentSource`) and writes it
+3. Builds `alignmentSource` (Descript-schema `{offset, duration, sceneId, tauId}` intervals via `lib/store/alignment-source.ts`) and writes it
 4. Renders `combinedText = renderFormattedWords(merged)` and writes to the combined transcript's tau
 5. For each comp tau referencing the sequence: `text = renderFormattedWords(sliceFormattedWords(merged, offset, duration))` — no re-pair
 6. Calls `invalidateAlignment(doc)` so Descript recomputes validity on next read

@@ -8,14 +8,15 @@
 import { asRef, plus } from "../clock-types.js";
 import { produce, setAutoFreeze } from "immer";
 import { plainOf } from "../plain.js";
-import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord, Effect, TextAttribute } from "../types.js";
+import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord, Effect } from "../types.js";
 import { isMarkerComponent } from "../types.js";
-import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
-import { compClipWords } from "../comp-words.js";
+import { trackWordsToRaw, type TrackWord } from "../text-layer.js";
 import { applySetSequenceBreaks } from "../sequence-breaks.js";
 import { applySetSequenceWords } from "../sequence-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
-import { makeTau, makeTrack, resolveProject, invalidateAlignment, sequenceLabel } from "../doc-helpers.js";
+import { invalidateAlignment, sequenceLabel } from "../doc-helpers.js";
+import { resolveProject } from "../resolve-project.js";
+import { makeCard, makeComposition, makeMarker, makePin, makePinScene, makeTau, makeTextTau, makeTrack } from "./make.js";
 import { reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, saveNewAnchors, saveSourceAnchors, type AnchorBatch } from "./anchors.js";
 import { inheritOpenedAs } from "../project-local-id.js";
 import { sequenceCiters } from "../sequence-twins.js";
@@ -45,22 +46,22 @@ export function resetWorkCounters(): void {
 import { refLookup } from "../app-clips.js";
 import { clipIndex, findOrderViolations, type OrderedTrack } from "../component-order.js";
 import { resolvedAlignmentForTrack } from "../active-words.js";
-import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
+import { wordSliceIndex } from "../word-slice.js";
 import { keptByPieces } from "../clip-piece.js";
-import { attributesOfPiece } from "../text-attributes.js";
-import { holdsRecordedText, isActiveAudioTau } from "../coordinate-clock.js";
+import { isActiveAudioTau } from "../coordinate-clock.js";
 import { copyName } from "../copy-composition-edits.js";
 import { requireComposition } from "../pick-comp.js";
-import { trackClipWords } from "../resolve-formatted-words.js";
-import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
-import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
+import { renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import { ALL_SCENES, documentScenes } from "../doc-scenes.js";
 import { DocIds, deterministicId, uniqueId } from "../doc-ids.js";
 import { eachEffect } from "../effects.js";
 import { layersOnlyOn, pinnedSceneIds } from "../pinned-scenes.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
-import { clipsCiting, mediaWords, refreshClips } from "./clip-text.js";
-import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
+import { carveAttributes, carveSource, carveText } from "./carve.js";
+import { buildSpecText, clipsCiting, mediaWords, refreshClips, renderTrackClips, spanText, warnOfOtherWords } from "./clip-text.js";
+import { partialRebuildBase, type PartialRebuildBase } from "./partial-rebuild.js";
+import { finishBatch } from "./finish.js";
+import { rebuildSequenceFromTracks } from "./sequence-alignment.js";
 import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec, StoredAround, StoredTrailing } from "./types.js";
 
 // immer's produced docs don't need freezing — we re-resolve + diff them, never re-mutate
@@ -296,7 +297,7 @@ function applyEditsInner(
       // Words are read off the draft's plain values (lib/plain.ts), edits so far included: over
       // the draft itself every read of the ~28k/54k-word alignments is a proxy trap.
       applyEditList(resolve(draft as DescriptDocument), edits, opts.rebuildLater, opts.rebuildBases, anchors);
-      ensureCompositionStartCards(draft as DescriptDocument); // Descript card invariant
+      finishBatch(draft as DescriptDocument);
     });
     return resolve(editedDoc);
   }
@@ -304,79 +305,13 @@ function applyEditsInner(
   const doc = structuredClone(project.doc);
   // Re-resolve after clone so pointers are into the clone
   const resolved = applyEditList(resolve(doc), edits, opts?.rebuildLater, opts?.rebuildBases, anchors);
-  ensureCompositionStartCards(resolved.doc); // Descript card invariant
+  finishBatch(resolved.doc);
   // Final re-resolve ensures a clean return value regardless of which
   // handlers skipped their own resolveProject call.
   return resolve(resolved.doc);
 }
 
 // ─── replaceTau ─────────────────────────────────────────────────────────────
-
-/**
- * The text addComposition gives an audio tau spec (the build's clips): the spec's own text, or its
- * formatted words rendered, then the paragraph rule (`continuesAsParagraph` drops the trailing
- * "\n", a paragraph-ending clip gets one) and `prependText`. Exported so a clip spliced into an
- * existing comp from a build plan (`descript swap`) carries exactly the text a rebuild would.
- */
-export function buildSpecText(project: ResolvedProject, spec: TauSpec): string {
-  // Derive text from formatted words when not provided by the caller.
-  // sliceFormattedWords + renderFormattedWords produces properly formatted text
-  // that matches the underlying alignment (no drift).
-  const words = spec.mediaRefId ? mediaWords(project, spec.mediaRefId) : [];
-  let text: string;
-  if (spec.text) {
-    text = spec.text;
-    validateText(text, words, spec.offset!, spec.duration!);
-  } else if (words.length > 0) {
-    const sliced = sliceFormattedWords(words, spec.offset!, spec.duration!);
-    text = sliced.length > 0 ? renderFormattedWords(sliced) : "\n";
-  } else {
-    throw new Error("addComposition: audio tau spec must include text or have formatted words");
-  }
-
-  if (spec.continuesAsParagraph && text.endsWith("\n")) {
-    text = text.slice(0, -1);
-  } else if (!spec.continuesAsParagraph && !text.endsWith("\n")) {
-    // Paragraph-ending tau whose derived text lost its trailing newline:
-    // the speaker-change `\n` in the formatted words sits on a word that was
-    // cut from the draft (e.g. the host's kept line ends before the cut tail that
-    // carried the boundary). Without it, a following different-speaker tau
-    // renders inside the same block. Force the break the draft segment implies.
-    text = text.replace(/[ \t]+$/, "") + "\n";
-  }
-  if (spec.prependText) {
-    text = spec.prependText + text;
-  }
-  return text;
-}
-
-/**
- * The highlights each piece keeps, as the app's own steps leave them: a trim moves the clip's
- * edges in one step, and each split cuts one end off what is left (lib/text-attributes.ts).
- * `textOf` is the clip's text over another span.
- */
-function attributesOfPieces(clip: Tau, specs: TauSpec[], texts: string[], trim: boolean | undefined, textOf: (span: TauSpec) => string): TextAttribute[][] {
-  const a = clip.audioSegment;
-  const isPiece = (s: TauSpec) => !!a?.mediaRefId && s.mediaRefId === a.mediaRefId && s.offset !== undefined && s.duration !== undefined;
-  const pieces = specs.filter(isPiece);
-  if (!a || !clip.text?.attributes?.length || pieces.length === 0) return specs.map(() => []);
-  const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
-  const span = (from: number, to: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: from, duration: to - from });
-  let whole: Tau["text"] = clip.text;
-  let end = a.offset + a.duration;
-  if (trim) {
-    const from = Math.min(...pieces.map((s) => s.offset!)), to = Math.max(...pieces.map((s) => s.offset! + s.duration!));
-    const string = textOf(span(from, to));
-    whole = { string, attributes: attributesOfPiece(whole, string, near(to, end) ? "end" : "start") };
-    end = to;
-  }
-  return specs.map((spec, i) => {
-    if (!isPiece(spec)) return [];
-    const rest = near(spec.offset! + spec.duration!, end) ? texts[i] : textOf(span(spec.offset!, Math.max(end, spec.offset! + spec.duration!)));
-    const left = { string: rest, attributes: attributesOfPiece(whole, rest, "end") };
-    return attributesOfPiece(left, spec.text ?? texts[i], "start");
-  });
-}
 
 function applyReplaceTau(
   project: ResolvedProject,
@@ -403,15 +338,14 @@ function applyReplaceTau(
   }
 
   // Look up pre-computed formattedWords for validation and text carving
-  const from = carveSourceForTau(project, found, originalTau);
-  const containerWords = from.refWords;
+  const from = carveSource(project, location.type === "composition" ? "comp" : "track", originalTau);
 
   // Carve original text across new specs when text is omitted
-  const carvedTexts = carveText(from, originalTau, edit.newTaus, rawAlignmentFor(project, originalTau));
+  const carvedTexts = carveText(from, originalTau, edit.newTaus);
 
   // What each piece keeps of the clip, where its spec does not say (lib/clip-piece.ts)
   const kept = keptByPieces(originalTau, edit.newTaus, edit.trim);
-  const attributes = attributesOfPieces(originalTau, edit.newTaus, carvedTexts, edit.trim, (span) => carveText(from, originalTau, [span], rawAlignmentFor(project, originalTau))[0]);
+  const attributes = carveAttributes(from, originalTau, edit.newTaus, carvedTexts, edit.trim);
 
   // Build new taus from specs
   const newTaus: Tau[] = edit.newTaus.map((spec, i) => {
@@ -420,7 +354,7 @@ function applyReplaceTau(
     }
     const text = spec.text ?? carvedTexts[i];
     if (spec.text !== undefined) {
-      validateText(spec.text, containerWords, spec.offset, spec.duration);
+      warnOfOtherWords(spec.text, from.refWords, spec.offset, spec.duration);
     }
 
     const tau = makeTau({
@@ -565,7 +499,7 @@ function applyInsertTaus(
   if (found.location.type !== "composition") throw new Error("insertTaus: only composition clips can be inserted");
   const { taus, index } = found;
   const anchor = taus[index];
-  const carved = carveText(carveSourceForTau(project, found, anchor), anchor, edit.newTaus, rawAlignmentFor(project, anchor));
+  const carved = carveText(carveSource(project, "comp", anchor), anchor, edit.newTaus);
   const inserted = edit.newTaus.map((spec, i) => {
     if (spec.offset === undefined || spec.duration === undefined) throw new Error("insertTaus: offset and duration are required");
     if (spec.mediaRefId && spec.mediaRefId !== anchor.audioSegment?.mediaRefId) throw new Error("insertTaus: a new clip must play from the anchor's media");
@@ -616,18 +550,13 @@ function applyAddComposition(
   const taus: Tau[] = edit.specs.map((spec) => {
     // Text-only tau (script clip or unmatched narration) — no audioSegment
     if (spec.duration === undefined || spec.offset === undefined) {
-      const text = spec.text ?? "\n";
-      const tau: Tau = {
+      return makeTextTau({
         id: ids.fresh(),
-        text: { string: text, attributes: [] },
-        ignoreAlignment: false,
-        isBlocked: spec.isBlocked ?? false,
-        isScriptClip: spec.isScriptClip ?? false,
-      };
-      if (spec.defaultSpeakerId) {
-        tau.defaultSpeaker = { speakerId: spec.defaultSpeakerId };
-      }
-      return tau;
+        text: spec.text ?? "\n",
+        isBlocked: spec.isBlocked,
+        isScriptClip: spec.isScriptClip,
+        speakerId: spec.defaultSpeakerId,
+      });
     }
 
     const text = buildSpecText(project, spec);
@@ -659,7 +588,7 @@ function applyAddComposition(
       const idx = Math.min(cb.tauIndex, taus.length - 1);
       if (idx >= 0 && !cardTauIds.has(taus[idx].id)) {
         cardTauIds.add(taus[idx].id);
-        cardComponents.push(makeCardBoundaryComponent(taus[idx].id, cardTiebreaker, ids.fresh));
+        cardComponents.push(makeCard(taus[idx].id, cardTiebreaker, ids.fresh));
         cardTiebreaker += 0.001;
       }
     }
@@ -667,7 +596,7 @@ function applyAddComposition(
 
   // Ensure card at start (Descript requires >= 1 per composition)
   if (edit.addCardBoundary && taus.length > 0 && !cardTauIds.has(taus[0].id)) {
-    cardComponents.unshift(makeCardBoundaryComponent(taus[0].id, 0.001, ids.fresh));
+    cardComponents.unshift(makeCard(taus[0].id, 0.001, ids.fresh));
   }
 
   // Build marker components with strictly increasing sortTiebreaker.
@@ -679,18 +608,7 @@ function applyAddComposition(
     for (const ms of edit.markers) {
       const idx = Math.min(ms.tauIndex, taus.length - 1);
       if (idx >= 0) {
-        markerComponents.push({
-          type: "markerComponent",
-          id: ids.fresh(),
-          offsetFromBaseTime: 0,
-          offsetFromAnchor: 0,
-          tauAnchor: { tauId: taus[idx].id, location: 0 },
-          sortTiebreaker: markerTiebreaker,
-          isBlocked: false,
-          baseType: "trackComponent",
-          shortName: "component",
-          text: ms.text,
-        });
+        markerComponents.push(makeMarker(taus[idx].id, ms.text, markerTiebreaker, ids.fresh()));
         markerTiebreaker += 0.001;
       }
     }
@@ -698,36 +616,14 @@ function applyAddComposition(
 
   const videoMetadata = edit.videoMetadata;
 
-  const composition: Composition = {
-    id: ids.fresh(),
+  const composition = makeComposition({
     name: edit.name,
-    gain: 1,
-    pan: 0,
-    isMuted: false,
-    isSoloed: false,
-    effects: [],
-    suppressRoomtone: false,
-    type: "composition",
-    changedSinceLastPublish: false,
-    isVideo: !!videoMetadata,
-    ...(videoMetadata ? { videoMetadata } : {}),
-    timeline: {
-      id: ids.fresh(),
-      superTau: {
-        id: ids.fresh(),
-        type: "superTau",
-        taus,
-        effects: [],
-        gain: 1,
-        pan: 0,
-      },
-      noAudioTrack: makeTrack("noAudioTrack", markerComponents),
-      LEGACY_voiceoverMetadataTrack: { type: "voiceoverMetadataTrack", id: "temp:vo-meta-track", components: [] },
-      pins: makeTrack("pinsTrack"),
-      cues: makeTrack("cueTrack"),
-      cards: makeTrack("cardTrack", cardComponents),
-    },
-  };
+    taus,
+    markers: markerComponents,
+    cards: cardComponents,
+    videoMetadata,
+    mint: ids.fresh,
+  });
 
   // A video composition renders picture only through its cards' layers; without them
   // Descript plays the audio over black. Point every card at the camera's track scene.
@@ -1022,18 +918,7 @@ function applySetMarkers(
   const kept = (track.components ?? []).filter((c) => !isMarkerComponent(c));
   let tiebreaker = 0.003;
   const fresh: MarkerComponent[] = edit.markers.map((m) => {
-    const component: MarkerComponent = {
-      type: "markerComponent",
-      id: ids.fresh(),
-      offsetFromBaseTime: 0,
-      offsetFromAnchor: 0,
-      tauAnchor: { tauId: m.tauId, location: 0 },
-      sortTiebreaker: tiebreaker,
-      isBlocked: false,
-      baseType: "trackComponent",
-      shortName: "component",
-      text: m.text,
-    };
+    const component = makeMarker(m.tauId, m.text, tiebreaker, ids.fresh());
     tiebreaker += 0.001;
     return component;
   });
@@ -1196,13 +1081,10 @@ function applyAddAudioPin(
   if (ids.has(deterministicId(seed + "|scene"))) {
     throw new Error(`addAudioPin: this pin already exists (same anchor, media and span) — applied once already?`);
   }
-  const sceneId = id("scene");
 
   // Text = the alignment slice for the span, rendered like any tau text; a span with no words
   // gets the app's single-space default (3566/39203 SPACE), which pairs with an empty slice.
-  const words = mediaWords(project, edit.mediaRefId);
-  const sliced = sliceFormattedWords(words, edit.offset, edit.duration);
-  const text = sliced.length > 0 ? renderFormattedWords(sliced) : " ";
+  const text = spanText(mediaWords(project, edit.mediaRefId), edit.offset, edit.duration, " ");
 
   const fade = edit.fade ?? 0;
   const tau: Tau = {
@@ -1224,43 +1106,18 @@ function applyAddAudioPin(
     isScriptClip: false,
   };
 
-  const track = (type: string, tag: string): TrackComponent => ({ type, id: id(tag), components: [] });
-  const scene: PinScene = {
+  const scene = makePinScene({
     name: edit.name ?? ref.displayName ?? ref.name ?? "New Pin",
-    ...(comp.videoMetadata ? { videoMetadata: { ...comp.videoMetadata } } : {}),
-    gain: comp.gain ?? 1,
-    pan: comp.pan ?? 0,
-    isMuted: false,
-    isSoloed: false,
-    timeline: {
-      id: id("timeline"),
-      superTau: { id: id("supertau"), type: "superTau", taus: [tau], effects: [], gain: 1, pan: 0 },
-      noAudioTrack: track("noAudioTrack", "noAudioTrack"),
-      LEGACY_voiceoverMetadataTrack: { type: "voiceoverMetadataTrack", id: "temp:vo-meta-track", components: [] },
-      pins: track("pinsTrack", "pins"),
-      cues: track("cueTrack", "cues"),
-      cards: track("cardTrack", "cards"),
-    },
-    effects: [],
-    suppressRoomtone: comp.suppressRoomtone ?? false,
-    id: sceneId,
-    type: "pin",
-  };
+    tau,
+    videoMetadata: comp.videoMetadata,
+    gain: comp.gain,
+    pan: comp.pan,
+    suppressRoomtone: comp.suppressRoomtone,
+    mint: id,
+  });
+  const component = makePin({ sceneId: scene.id, tauId: anchor.id, id: id("component") });
 
-  const component: PinComponent = {
-    type: "sceneComponent",
-    id: id("component"),
-    offsetFromBaseTime: 0,
-    offsetFromAnchor: 0,
-    tauAnchor: { tauId: anchor.id, location: 0 },
-    sortTiebreaker: 1,
-    isBlocked: false,
-    baseType: "trackComponent",
-    shortName: "component",
-    sceneId,
-  };
-
-  insertPin(doc, comp, scene, component, () => track("pinsTrack", "comp-pins"), "addAudioPin");
+  insertPin(doc, comp, scene, component, () => makeTrack("pinsTrack", [], id("comp-pins")), "addAudioPin");
   // Pins are not part of the resolved model; the composition's taus are untouched — no re-resolve.
   return project;
 }
@@ -1345,11 +1202,8 @@ function applyAddMusicLayer(
   if (ids.has(musicLayerSceneId(edit))) {
     throw new Error(`${L}: this layer already exists (same anchor, nudge, media and span) — applied once already?`);
   }
-  const sceneId = id("scene");
 
-  const words = mediaWords(project, edit.mediaRefId);
-  const sliced = sliceFormattedWords(words, edit.offset, edit.duration);
-  const text = sliced.length > 0 ? renderFormattedWords(sliced) : "";
+  const text = spanText(mediaWords(project, edit.mediaRefId), edit.offset, edit.duration, "");
 
   const effects: unknown[] = [];
   if ((edit.keyframes ?? []).length > 0) {
@@ -1373,43 +1227,23 @@ function applyAddMusicLayer(
     isBlocked: false,
   } as unknown as Tau;
 
-  const track = (type: string, tag: string): TrackComponent => ({ type, id: id(tag), components: [] });
-  const scene: PinScene = {
+  const scene = makePinScene({
     name: edit.name ?? (ref.displayName ?? ref.name ?? "Music").replace(/\.[^.]+$/, ""),
-    ...(comp.videoMetadata ? { videoMetadata: { ...comp.videoMetadata } } : {}),
-    gain: 1,
-    pan: 0,
-    isMuted: false,
-    isSoloed: false,
-    timeline: {
-      id: id("timeline"),
-      superTau: { id: id("supertau"), type: "superTau", taus: [tau], effects: [], gain: 1, pan: 0 },
-      noAudioTrack: track("noAudioTrack", "noAudioTrack"),
-      LEGACY_voiceoverMetadataTrack: { type: "voiceoverMetadataTrack", id: "temp:vo-meta-track", components: [] },
-      pins: track("pinsTrack", "pins"),
-      cards: track("cardTrack", "cards"),
-    },
-    effects: [],
-    suppressRoomtone: false,
-    id: sceneId,
-    type: "pin",
-  };
-
-  const component: PinComponent = {
-    type: "sceneComponent",
-    id: id("component"),
-    offsetFromBaseTime: edit.offsetFromBaseTime,
-    offsetFromAnchor: 0,
-    tauAnchor: { tauId: anchor.id, location: edit.location },
-    sortTiebreaker: 1,
-    isBlocked: false,
-    baseType: "trackComponent",
-    shortName: "component",
-    sceneId,
+    tau,
+    videoMetadata: comp.videoMetadata,
+    cues: false,
+    mint: id,
+  });
+  const component = makePin({
+    sceneId: scene.id,
+    tauId: anchor.id,
+    location: edit.location,
+    nudge: edit.offsetFromBaseTime,
     endAnchor: { type: "endOfComposition" },
-  };
+    id: id("component"),
+  });
 
-  insertPin(doc, comp, scene, component, () => track("pinsTrack", "comp-pins"), L);
+  insertPin(doc, comp, scene, component, () => makeTrack("pinsTrack", [], id("comp-pins")), L);
   return project;
 }
 
@@ -1594,11 +1428,11 @@ function applySetTrackWords(
   // 2) Re-render every SequenceScene reading this ref + 3) each standalone Transcript for it,
   //    by time-assignment. (Sibling sequences still need their combined rolled up — the caller
   //    fans a rebuildSequenceAlignment out to every affected sequence.)
-  for (const t of consumers) renderTausFromWords(t.scene.timeline.superTau.taus, words);
-  for (const sc of outOfScope) renderTausFromWords(sc.timeline.superTau.taus, words);
+  for (const t of consumers) renderTrackClips(t.scene.timeline.superTau.taus, words);
+  for (const sc of outOfScope) renderTrackClips(sc.timeline.superTau.taus, words);
   for (const transcript of doc.transcripts ?? []) {
     if (transcript.transcriptVoiceoverRefId === edit.trackMediaRefId) {
-      renderTausFromWords(transcript.timeline?.superTau?.taus ?? [], words);
+      renderTrackClips(transcript.timeline?.superTau?.taus ?? [], words);
     }
   }
 
@@ -1667,25 +1501,6 @@ function applySetTrackTrailings(project: ResolvedProject, edit: Extract<Edit, { 
   return resolve(project.doc);
 }
 
-/** Rewrite each audio tau's text from the words whose startTime lies in its source span. */
-function renderTausFromWords(taus: Tau[], words: FormattedWord[]): void {
-  for (const tau of taus) {
-    // Only a clip of the recording carries alignment words (a struck one too: its text is kept
-    // true). A silence spacer (usually offset 0) left in would scoop up every word in [0, duration].
-    if (!holdsRecordedText(tau)) continue;
-    const seg = tau.audioSegment;
-    // Assign words by the SAME 50%-occupancy rule the read path uses
-    // (formattedWordsForTrack → sliceFormattedWords), so write and read agree and no
-    // boundary-straddling word is dropped on rollup. The old raw startTime-containment
-    // filter disagreed with the read path and silently lost words on split/spacered tracks.
-    const inTau = sliceFormattedWords(words, seg.offset, seg.duration);
-    // A clip no word falls in has nothing to render: its text (a lone space, as the app writes
-    // it) stays rather than becoming "".
-    if (inTau.length === 0 && !(tau.text?.string ?? "").trim()) continue;
-    tau.text = { ...tau.text, string: renderFormattedWords(inTau) };
-  }
-}
-
 // ─── stretchCompReferences ──────────────────────────────────────────────────
 
 /** Shared with spread-edits' per-clip counter: which clips a stretch at `at` touches. */
@@ -1751,305 +1566,4 @@ function findTau(project: ResolvedProject, tauId: string): TauLocation | null {
     );
   }
   return found;
-}
-
-/**
- * Look up source words (sequence or track) for the tau's mediaRefId.
- *
- * For composition-located taus we deliberately do NOT use the composition's
- * pre-paired `formattedWords`. Composition taus can reference overlapping
- * source-time ranges (cut/paste/repeats), and the composition's pre-paired
- * array is per-tau-then-concatenated, so source-time slicing across the whole
- * array would pull in the same words twice. Sequence/track formattedWords
- * are unique per source time → safe to slice.
- *
- * Track-located taus return the per-track words (taus on a track don't
- * overlap in source time within the track).
- */
-/** What a clip is carved from, by the kind of timeline it is on: a composition clip's text pairs
- *  with the words of the ref it cites (CompWord), a track clip's with its track's words
- *  (TrackWord). `refWords` are the cited ref's words either way. */
-type CarveSource =
-  | { layer: "comp"; refWords: RefWords }
-  | { layer: "track"; refWords: TrackWord[] };
-
-/** The clip's own words, paired from its source — composition or track words, as the layer says. */
-const carveClipWords = (from: CarveSource, tau: Tau): CompWord[] | TrackWord[] | undefined =>
-  from.layer === "comp" ? compClipWords(tau, from.refWords) : trackClipWords(tau, from.refWords);
-
-function carveSourceForTau(
-  project: ResolvedProject,
-  tauLocation: TauLocation,
-  tau: Tau,
-): CarveSource {
-  const seg = tau.audioSegment;
-  if (tauLocation.location.type === "composition") {
-    return { layer: "comp", refWords: seg?.mediaRefId ? mediaWords(project, seg.mediaRefId) : [] };
-  }
-  const track = seg?.mediaRefId ? project.tracks.find(t => t.mediaRef.id === seg.mediaRefId) : undefined;
-  return { layer: "track", refWords: track?.formattedWords ?? [] };
-}
-
-/**
- * Carve the original tau text across multiple new specs.
- *
- * For composition taus we cannot slice `containerWords` directly by the
- * original tau's source-time range, because the words come from the source
- * mediaRef and don't carry composition-level formatting. We re-pair the
- * original tau's text against the source-time slice (`carveClipWords`)
- * to recover composition formatting, then carve those per-tau words for each
- * new spec.
- *
- * Returns one text string per spec. Specs covering no words get "\n".
- *
- * A spec may reach PAST the original tau (a trim that extends an edge, a take swap to other
- * source spans). Its text must then pair with the whole new span, or Descript rejects the
- * document ("corrupt text/audio alignment data") and refuses every edit. So each spec's words
- * are the container slice for its OWN span, with the original tau's formatted words substituted
- * where they overlap (by start time), keeping composition-level formatting (case, punctuation,
- * corrected words). Carving only the original tau's words gave an extended tau its old text
- * and a swapped one "\n" — 12 drifted taus on a real video project, 2026-09-25.
- */
-function carveText(
-  from: CarveSource,
-  originalTau: Tau,
-  specs: TauSpec[],
-  rawAlignment: AlignmentWord[] = [],
-): string[] {
-  // A spacer piece (no mediaRefId) plays no media, so it has no words: it gets the no-words text
-  // "\n" (the value the spacer test in apply-edits.test.ts pins). Carving it like a media piece
-  // sliced the ref at the spacer's own [offset, offset+duration) — for the usual offset 0 the
-  // recording's FIRST words — and wrote them onto the gap (found 2026-10-23 by the `descript beds`
-  // smoke test).
-  const carved = carveMediaText(from, originalTau, specs, rawAlignment);
-  return specs.map((spec, i) => (spec.mediaRefId ? carved[i] : "\n"));
-}
-
-/** The ref's RAW alignment — the immutable word list under `containerWords`. Last-resort
- *  text source for a span the formatted words don't cover: `containerWords` only hold the
- *  track's ACTIVE ranges, so a piece that extends over cut audio has words here and nowhere
- *  else. (A drifted clip's own words are no longer missing — formattedWordsForTrack keeps
- *  them raw rather than skipping the clip.) */
-function rawAlignmentFor(project: ResolvedProject, tau: Tau): AlignmentWord[] {
-  const refId = tau.audioSegment?.mediaRefId;
-  if (!refId) return [];
-  const alignment = project.mediaRefById.get(refId)?.voiceover?.metadata?.alignment ?? [];
-  // Share path: the alignment is an immer draft, and carving scans it once per piece
-  // (wordsInSpan) — every element read a proxy trap that also mints a child draft.
-  // `current` hands back the plain array with the same values: the untouched base itself
-  // when the draft is unmodified (O(1), the usual case), else a one-off plain copy. The
-  // carve only reads it. (240 silenced words on a ~28k-word episode spent ~9 s of a 15 s
-  // share-path batch in those traps; the clone path, plain all along, took 4 s.)
-  return plainOf(alignment);
-}
-
-/** Plain text for a media span straight from the raw alignment: the words Descript's own
- *  pairing (`lJ`) expects to find there, so the piece pairs even though no formatted word
- *  covered it. "\n" only when the span truly holds no words. A piece that ends mid-clip
- *  (`endsClip` false) ends with a space, not a paragraph break (see carveMediaText). */
-function rawTextForSpan(rawAlignment: AlignmentWord[], offset: number, duration: number, endsClip = true): string {
-  const words = wordsInSpan(rawAlignment, offset, offset + duration);
-  return words.length > 0 ? words.map((w) => w.word).join(" ") + (endsClip ? "\n" : " ") : "\n";
-}
-
-/** The span's words as the raw alignment has them, each one's formatted twin from `sliced`
- *  where there is one. `containerWords` hold only a track's ACTIVE ranges, so a piece grown
- *  over audio that was silenced (a source-lane restore) has words there that the container
- *  lacks: slicing the container alone wrote text short of the alignment — new drift, and
- *  Descript refuses the clip (observed 2026-10-29: "I want" lost at a 353 s seam). The raw
- *  alignment is what the pairing check reads, so it decides WHICH words; formatting is kept
- *  wherever the container had the word. No raw alignment → `sliced` as it was. */
-function fillFromRaw(sliced: FormattedWord[], rawAlignment: AlignmentWord[], offset: number, duration: number): FormattedWord[] {
-  if (rawAlignment.length === 0) return sliced;
-  const raw = wordsInSpan(rawAlignment, offset, offset + duration);
-  if (raw.length === sliced.length && raw.every((w, i) => Math.abs(w.startTime - sliced[i].startTime) < 1e-6)) return sliced;
-  const byStart = new Map(sliced.map((w) => [Math.round(w.startTime * 1e6), w]));
-  return raw.map((w) => byStart.get(Math.round(w.startTime * 1e6))
-    ?? rawStandIns([w])[0]);
-}
-
-function carveMediaText(
-  from: CarveSource,
-  originalTau: Tau,
-  specs: TauSpec[],
-  rawAlignment: AlignmentWord[],
-): string[] {
-  const seg = originalTau.audioSegment;
-  if (!seg?.mediaRefId) return specs.map(() => "\n");
-  // The ref's words, read only for times, bare words and formatting: either layer will do.
-  const containerWords: FormattedWord[] = from.refWords;
-  // No formatted words at all for this ref: carve from the raw alignment rather than
-  // writing "\n" onto audio that has words (that text drifts — Descript's `lJ` pairs
-  // each scene tau against the raw alignment, and a "\n" over 186 words fails it).
-  // Only the piece that ends where the clip ended ends its paragraph (see the drift fallback).
-  const endsClip = (off: number, dur: number): boolean => off + dur >= seg.offset + seg.duration - 1e-6;
-  if (containerWords.length === 0) return specs.map((spec) => rawTextForSpan(rawAlignment, spec.offset ?? 0, spec.duration ?? 0, endsClip(spec.offset ?? 0, spec.duration ?? 0)));
-
-  // The clip's own words (a composition clip's formatting recovered by re-pairing), by the
-  // layer the caller named (carveClipWords). The pairing slices the ref's words to the tau's
-  // range and re-pairs against the tau's text — so duplicate words from overlapping taus
-  // elsewhere in the composition can't pollute the result.
-  // A muted clip still holds its words, so it is paired as if audible: read as "no words", its
-  // pieces took the ref's text and lost the clip's own punctuation and corrections.
-  const tauWords = carveClipWords(from, { ...originalTau, isBlocked: false });
-  if (!tauWords || tauWords.length === 0) {
-    // Fallback: re-pairing failed (text/alignment drift on the original tau).
-    // Slice containerWords directly by source-time as a last resort.
-    // A piece whose span even that has nothing for falls through to the raw alignment: a
-    // "\n" piece over spoken words is new drift, and every later split of it inherits the
-    // blank (one episode lost 13k of one speaker's words that way, 2026-10-23, back when the resolver
-    // skipped an unpairable clip outright). Raw alignment is the floor.
-    const sliced = sliceFormattedWords(containerWords, seg.offset, seg.duration);
-    return specs.map(spec => {
-      const off = spec.offset ?? 0;
-      const dur = spec.duration ?? 0;
-      const s = fillFromRaw(sliced.length > 0 ? sliceFormattedWords(sliced, off, dur) : [], rawAlignment, off, dur);
-      const last = endsClip(off, dur);
-      if (s.length === 0) return rawTextForSpan(rawAlignment, off, dur, last);
-      // The piece that ends where the clip ended ends its paragraph, as the clip's text did. A
-      // piece that ends mid-clip keeps the slice's own spacing, as the paired path below does:
-      // forcing "\n" there wrote a paragraph break mid-sentence, which a later re-join of the
-      // pieces (rejoinRestoredEdits joins texts end to end) kept for good.
-      return last ? renderFormattedWords(s).replace(/\s+$/, "") + "\n" : renderFormattedWords(s);
-    });
-  }
-
-  // Each spec's words = the container slice for its own span, the original tau's formatted
-  // word standing in wherever one exists at the same source time.
-  // Read by time and text only, so the layer's clock does not matter from here on.
-  const own: FormattedWord[] = tauWords;
-  const formattedAt = new Map(own.map((w) => [w.startTime, w]));
-  const lastOriginal = own[own.length - 1];
-  return specs.map(spec => {
-    const offset = spec.offset ?? 0;
-    const duration = spec.duration ?? 0;
-    const sliced = fillFromRaw(sliceFormattedWords(containerWords, offset, duration), rawAlignment, offset, duration).map((w) => formattedAt.get(w.startTime) ?? w);
-    if (sliced.length === 0) return "\n";
-    // The original's closing paragraph break belongs at the end of the tau, not mid-text when an
-    // extension carries words past it. (Breaks inside the original are real paragraphs; kept.)
-    const i = sliced.indexOf(lastOriginal);
-    if (i >= 0 && i < sliced.length - 1 && lastOriginal.trailing.includes("\n")) sliced[i] = { ...lastOriginal, trailing: " " };
-    return renderFormattedWords(sliced);
-  });
-}
-
-/**
- * Validate that provided text matches pre-computed formattedWords in the time range.
- * Warns but doesn't throw on mismatch.
- */
-function validateText(text: string, words: FormattedWord[], offset: number, duration: number): void {
-  const sliced = sliceFormattedWords(words, offset, duration);
-  const alignNorms = sliced.map((w) => normalizeWord(w.bare)).filter(Boolean);
-
-  // Extract text words and normalize
-  const tokenRe = /\S+/g;
-  const textTokens: string[] = [];
-  let m;
-  while ((m = tokenRe.exec(text)) !== null) {
-    const norm = normalizeWord(m[0]);
-    if (norm) textTokens.push(norm);
-  }
-
-  // Compare — warn but don't throw, since resolved alignment can differ
-  // between sessions (e.g., after track edits change the active word set)
-  if (textTokens.length !== alignNorms.length) {
-    console.warn(
-      `Text validation warning: text has ${textTokens.length} words but alignment has ${alignNorms.length} words in range [${offset}, ${offset + duration}]` +
-      `\n  text: ${textTokens.slice(0, 8).join(" ")}${textTokens.length > 8 ? "…" : ""}` +
-      `\n  align: ${alignNorms.slice(0, 8).join(" ")}${alignNorms.length > 8 ? "…" : ""}`,
-    );
-    return;
-  }
-
-  for (let i = 0; i < textTokens.length; i++) {
-    if (textTokens[i] !== alignNorms[i]) {
-      console.warn(
-        `Text validation warning: word ${i} mismatch: text="${textTokens[i]}" vs alignment="${alignNorms[i]}"`,
-      );
-      return;
-    }
-  }
-}
-
-/**
- * Create a card boundary component anchored to a tau. `mint` gives the ids of the card and of its
- * transition effect: seeded where the client applies the edit too (R4 hash determinism), random in
- * a one-shot build.
- */
-function makeCardBoundaryComponent(tauId: string, sortTiebreaker: number, mint: (tag: string) => string): CardBoundaryComponent {
-  return {
-    type: "cardBoundaryComponent",
-    id: mint("card"),
-    offsetFromBaseTime: 0,
-    offsetFromAnchor: 0,
-    tauAnchor: { tauId, location: 0 },
-    sortTiebreaker,
-    isBlocked: false,
-    baseType: "trackComponent",
-    shortName: "component",
-    layers: [],
-    effects: [],
-    videoFades: {
-      fadeInDuration: -0.4,
-      headCurve: "ease-in-and-out",
-      headTransitionEffect: {
-        type: "com.descript.smartTransition",
-        id: mint("trans"),
-        keyframes: [{ offset: 0, value: [1] }],
-        isDisabled: false,
-      },
-    },
-  };
-}
-
-/**
- * Heal Descript's "composition has tau but no card" invariant on every composition.
- *
- * Descript's client requires each composition's FIRST card boundary component to be anchored
- * to the composition's FIRST tau (location 0, time 0) — see the `oA` validator in the
- * decompiled source (reference/.../chunk-5007/14891.js:298-304). A composition with taus but
- * an empty (or mis-ordered) cards track loads + plays fine but throws `DocumentInvalidError:
- * Composition has tau but no card` the moment you edit text in the Descript UI. Our builders
- * normally add the start card (addComposition's `addCardBoundary`), but some compositions
- * (e.g. ones built without that flag) lack it; once we commit an edit to such a composition it
- * stays un-editable in Descript. This makes every committed composition satisfy the invariant.
- *
- * Scope: heals only the observed failure mode — a composition with taus but an EMPTY cards
- * track ("tau but no card"). A composition that already has card boundaries is left untouched
- * (reordering existing cards is out of scope and risks disturbing intentional structure); if
- * such a comp's first card isn't at the start, validateDocumentDeep flags it instead. Idempotent
- * — a pure no-op for any composition that already has a card.
- */
-function ensureCompositionStartCards(doc: DescriptDocument): void {
-  const ids = new DocIds(doc);
-  for (const comp of doc.compositions ?? []) {
-    const taus = comp.timeline?.superTau?.taus;
-    if (!taus || taus.length === 0) continue;
-    const cardsTrack = comp.timeline?.cards;
-    if (!cardsTrack) continue; // cards track structurally absent — a deeper issue, leave to the validator
-    const components = (cardsTrack.components ??= []);
-    if (components.length > 0) continue; // already has card(s) — don't reorder/disturb them
-    // Deterministic ids (seeded off the anchor tau) so a card-less comp heals to the SAME
-    // card on every apply and on both client + server — otherwise the fresh randomUUID makes
-    // the optimistic-apply hash-confirm mismatch on every edit (R4). Anchor tau is stable.
-    const seed = comp.id + "|" + taus[0].id;
-    const mint = (tag: string) => ids.mint(`${seed}|${tag}`);
-    const card = makeCardBoundaryComponent(taus[0].id, 0.001, mint);
-    // A VIDEO composition renders picture only through its cards' layers: a bare start card
-    // is a scene with no video that has to be re-picked in the UI (a real video project,
-    // 2026-09-26). Same deterministic-id contract for the layer and its effects.
-    if (comp.isVideo) {
-      const scene = defaultVideoScene(doc);
-      if (scene) {
-        card.layers = [
-          videoCardLayer(comp.id, scene.id, {
-            source: scene.videoMetadata,
-            canvas: comp.videoMetadata,
-            mintId: (tag) => mint("layer|" + tag),
-          }),
-        ];
-      }
-    }
-    components.push(card);
-  }
 }

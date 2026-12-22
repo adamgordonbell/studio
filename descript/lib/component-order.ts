@@ -7,7 +7,7 @@
  *   in      a track's components, and the scene's clips (lib/app-clips.ts)
  *   out     each component's key, whether one may follow another, the track sorted
  *   owns    which tracks are ordered, what a component is ordered by
- *   not     where an anchor should be (lib/doc-helpers.ts), how a clip's time is worked out
+ *   not     where an anchor should be (lib/store/anchors.ts), how a clip's time is worked out
  *
  * [672559 `g4`, 283234 `aU`, 657115 `gP`; web build 157.0.13] Components ascend by TIME: the start
  * of the word they stand on plus their nudge divided by the clip's speed. Within one sample of

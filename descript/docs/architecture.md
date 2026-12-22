@@ -152,7 +152,9 @@ descript/
     # Foundation — shared types and helpers
     types.ts              # all type definitions
     utils.ts              # formatting, misc
-    doc-helpers.ts        # makeTau, makeTrack, resolveProject, anchor re-anchoring
+    doc-helpers.ts        # small readers; passes on the makers and resolveProject
+    resolve-project.ts    # raw document → tracks, sequences, compositions, words
+    load-heals.ts         # what reading a document repairs in it
 
     # Bridge modules — convert between text and document model
     script.ts             # markdown ↔ ScriptSegment parsing

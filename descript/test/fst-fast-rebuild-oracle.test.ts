@@ -28,7 +28,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, type FstEdit } from "../lib/fst/edits.js";
 import { runLint } from "../lib/lint/index.js";
 import { seqAlignmentSourceSchemaRule } from "../lib/lint/rules/seq-alignment-source-schema.js";
-import type { AlignmentSourceEntry } from "../lib/store/sequence-alignment.js";
+import type { AlignmentSourceEntry } from "../lib/store/alignment-source.js";
 import type { DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { loadDoc, mulberry32, randomFstEdit, installUuidMock, resetUuid } from "./fst-commit-fuzz-util.js";

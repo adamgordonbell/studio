@@ -6,7 +6,7 @@
  * `createComposition` — build a new Composition shell from CompositionContent
  */
 
-import { makeTrack } from "./doc-helpers.js";
+import { makeCard, makeComposition } from "./store/make.js";
 import { uuid } from "./doc-ids.js";
 import { renderFormattedWords, normalizeWord } from "./text/formatted-word.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
@@ -454,7 +454,7 @@ export interface VideoCardLayerOpts {
  *  scene whose picture shows. Shape copied from a UI-made card (a real video project,
  *  2026-09-25); the box is derived from the dimensions (see videoCardBox). */
 export function videoCardLayer(compositionId: string, sequenceSceneId: string, opts?: VideoCardLayerOpts): CardBoundaryLayer {
-  const mint = opts?.mintId ?? (() => uuid());
+  const mint = opts?.mintId ?? (uuid);
   const dims = opts?.source ?? opts?.canvas;
   const box = dims ? videoCardBox(dims, opts?.canvas ?? dims) : { ...DEFAULT_CARD_BOX };
   return {
@@ -528,63 +528,12 @@ export function createComposition(
   // Ensure at least one card at the start (Descript requires it)
   const cardComponents = [...cards];
   if (taus.length > 0 && (cardComponents.length === 0 || cardComponents[0].tauAnchor.tauId !== taus[0].id)) {
-    cardComponents.unshift({
-      type: "cardBoundaryComponent",
-      id: uuid(),
-      offsetFromBaseTime: 0,
-      offsetFromAnchor: 0,
-      tauAnchor: { tauId: taus[0].id, location: 0 },
-      sortTiebreaker: 0.001,
-      isBlocked: false,
-      baseType: "trackComponent",
-      shortName: "component",
-      layers: [],
-      effects: [],
-      videoFades: {
-        fadeInDuration: -0.4,
-        headCurve: "ease-in-and-out",
-        headTransitionEffect: {
-          type: "com.descript.smartTransition",
-          id: uuid(),
-          keyframes: [{ offset: 0, value: [1] }],
-          isDisabled: false,
-        },
-      },
-    });
+    cardComponents.unshift(makeCard(taus[0].id, 0.001, uuid));
   }
 
   const videoMetadata = opts?.videoMetadata;
 
-  const composition: Composition = {
-    id: uuid(),
-    name,
-    gain: 1,
-    pan: 0,
-    isMuted: false,
-    isSoloed: false,
-    effects: [],
-    suppressRoomtone: false,
-    type: "composition",
-    changedSinceLastPublish: false,
-    isVideo: !!videoMetadata,
-    ...(videoMetadata ? { videoMetadata } : {}),
-    timeline: {
-      id: uuid(),
-      superTau: {
-        id: uuid(),
-        type: "superTau",
-        taus,
-        effects: [],
-        gain: 1,
-        pan: 0,
-      },
-      noAudioTrack: makeTrack("noAudioTrack", markers),
-      LEGACY_voiceoverMetadataTrack: { type: "voiceoverMetadataTrack", id: "temp:vo-meta-track", components: [] },
-      pins: makeTrack("pinsTrack"),
-      cues: makeTrack("cueTrack"),
-      cards: makeTrack("cardTrack", cardComponents),
-    },
-  };
+  const composition = makeComposition({ name, taus, markers, cards: cardComponents, videoMetadata, mint: uuid });
 
   // A video composition renders picture only through its cards' layers.
   if (videoMetadata && opts?.sequenceSceneId) fillVideoCardLayers(composition, opts.sequenceSceneId);

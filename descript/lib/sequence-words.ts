@@ -27,7 +27,9 @@ import type { SeqT } from "./clock-types.js";
 import { lateEnds } from "./load-heals.js";
 import { invalidateAlignment, sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf } from "./resolve-formatted-words.js";
-import { buildAlignmentSource, spliceAlignmentSource, storedWordKey, type AlignmentSourceEntry } from "./store/sequence-alignment.js";
+import { alignmentSourceFor, type AlignmentSourceEntry } from "./store/alignment-source.js";
+import { storedWordKey } from "./store/partial-rebuild.js";
+import { trackReads } from "./store/track-reads.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "./text/resolve-formatted-words.js";
 
@@ -183,7 +185,7 @@ export function computeResetWordEdits(
   // the alignmentSource runs around the changed words, as a rebuild would write them
   const meta = seq.mediaRef.voiceover?.metadata;
   const prevSource = (meta?.alignmentSource ?? []) as AlignmentSourceEntry[];
-  const nextSource = spliceAlignmentSource(seq, prevSource, stored.alignment, next.alignment, buildAlignmentSource(seq, next.alignment));
+  const nextSource = alignmentSourceFor(trackReads(seq), { entries: prevSource, words: stored.alignment }, next.alignment, seq.mediaRef.audio?.duration);
   // composition clips over a stretch (both, when a clip edge is inside one): re-rendered from the new words
   const spans = stretches.map((st) => {
     const ts = [...st.from, ...st.to].map((e) => e.align);

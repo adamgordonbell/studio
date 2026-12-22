@@ -23,6 +23,9 @@ import { appProblems } from "../lib/app-validate.js";
 import { ORDERED_TRACKS } from "../lib/component-order.js";
 import { pieceOf } from "../lib/clip-piece.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
+import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
+import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
+import { undoRows } from "../lib/fst/undo-rows.js";
 import { serializeDoc } from "../lib/hash-doc.js";
 import { asSeqRefId } from "../lib/id-types.js";
 import { lintForSave } from "../lib/lint/index.js";
@@ -30,7 +33,7 @@ import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { deterministicId } from "../lib/doc-ids.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { storedWordKey } from "../lib/store/sequence-alignment.js";
+import { storedWordKey } from "../lib/store/partial-rebuild.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { CardBoundaryComponent, DescriptDocument, MediaRef, ResolvedProject, Tau, Transcript } from "../lib/types.js";
 
@@ -410,6 +413,18 @@ describe("component order", () => {
 describe("text against the recording", () => {
   holds("a new clip of a recording has every word the recording has there", undefined, () =>
     newlyWrong(checked(load("trackRef", cutHostWord)), [{ type: "addComposition", name: "new", addCardBoundary: true, specs: [{ mediaRefId: HOST, offset: 0, duration: 5 }] }]));
+
+  holds("silences on both tracks, and their undo, leave a clip of a recording its words", undefined, () => {
+    const p = checked(load("trackRef"));
+    const texts = (q: ResolvedProject) => clipsOf(q.doc).map((t) => t.text.string);
+    const specs = p.tracks.flatMap((t) => t.formattedWords.filter((_, i) => i % 3 === 1).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })));
+    const { edits } = buildTrackRedactBatchEdits(p, specs);
+    const after = applyEdits(p, edits, { share: true });
+    const rows = manualEntriesForEdits(p, edits, { op: "silence-fillers" });
+    const undone = undoRows(after, rows, { live: new Set(rows.map((r) => r.id)), log: rows });
+    if (specs.length < 4 || rows.length === 0 || undone.refused.length > 0) throw new Error("nothing silenced, or not undone");
+    return [after, undone.project].flatMap((q) => [...newProblems(p.doc, q.doc), ...texts(q).filter((t, i) => t !== texts(p)[i])]);
+  });
 
   holds("opening a project with a word longer than 2 s leaves clips and words agreeing", undefined, () => {
     const doc = FIXTURES.plain();

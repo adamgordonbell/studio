@@ -38,7 +38,7 @@ import {
   lineTakes,
   type Take,
 } from "../lib/build/draft-lines.js";
-import { parseSpeakersOpt } from "./build-project.js";
+import { parseSpeakersOpt } from "./plan-build.js";
 import { formatTime } from "../lib/utils.js";
 
 const USAGE =

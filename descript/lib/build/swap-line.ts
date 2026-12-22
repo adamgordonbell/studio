@@ -6,7 +6,7 @@
  * the `--report` file holds match spans, not tau ids, and goes stale at the first hand edit). So
  * the line's clips are found by SOURCE SPAN against a fresh build plan of the same draft:
  *
- *   1. The plan (cli/build-project.ts `planBuild`: the build's matcher + edge placement, nothing
+ *   1. The plan (cli/plan-build.ts `planBuild`: the build's matcher + edge placement, nothing
  *      saved) gives every spec and, through `provenance`, the draft segments each one plays. The
  *      line's specs are the run that plays its pieces — widened to whole specs, and to any
  *      neighbouring line merged into the same spec (a contiguous take plays both lines in one

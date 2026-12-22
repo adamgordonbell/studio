@@ -11,7 +11,7 @@
  * --speakers, --one-speaker, --llm-match, --source-audio, the --refine-* knobs. Use the SAME ones
  * the comp was built with — the neighbouring lines must match where they did then.
  *
- * How: the whole draft goes through the build's own plan (`planBuild` in cli/build-project.ts:
+ * How: the whole draft goes through the build's own plan (`planBuild` in cli/plan-build.ts:
  * matcher, edge snapping, merge — nothing saved), the line's clips are taken from it, and they
  * replace whatever the comp plays between the line before and the line after (found in the comp by source span). Detail: lib/build/swap-line.ts.
  *
@@ -39,7 +39,7 @@ import { draftLines, findDraftLine, lineSegments, findTakes, formatAnchor } from
 import { matchText } from "../lib/build/draft-model.js";
 import { matchOf } from "../lib/build/line-outcome.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
-import { planBuild, parseSpeakersOpt, resolveRefineOpts } from "./build-project.js";
+import { planBuild, parseSpeakersOpt, resolveRefineOpts } from "./plan-build.js";
 import { speakerKey } from "../lib/script.js";
 import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";

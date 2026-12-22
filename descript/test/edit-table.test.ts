@@ -495,7 +495,7 @@ describe("what an edit loses without a word", () => {
     const at = (d: Doc) => compOf(d).timeline.cards!.components.map((c) => (c as CardBoundaryComponent).id + " on " + (c as CardBoundaryComponent).tauAnchor.tauId);
     expect(at(doc)).toEqual(at(load("cards").doc).map((s) => s.replace("cut-1", "cut-2")));
   });
-  holds("a marker put on a clip that the same batch removes", "it is dropped; one that was there before is moved to the next clip", () => {
+  holds("a marker put on a clip that the same batch removes", undefined, () => {
     const { doc } = applyEdits(load("plain"), [{ type: "setMarkers", compositionId: CUT, markers: [{ tauId: "cut-2", text: "Here" }] }, { type: "replaceTau", tauId: "cut-2", newTaus: [] }]);
     return compOf(doc).timeline.noAudioTrack!.components.length === 1 ? [] : ["no marker"];
   });

@@ -70,6 +70,9 @@ export interface SavedSourceAnchor {
    *  applies can find the same component in a later document (`rebindSourceAnchors`). */
   owner: { layer: AnchorLayer; id: string };
   componentIndex: number;
+  /** Set on a component the batch itself added: its clip as it was then. While the clip is still
+   *  that, the component stays exactly where the edit put it. */
+  addedOn?: { text: string; offset?: number; duration?: number };
 }
 
 /** All timelines that can carry marker/card anchors: every composition plus
@@ -221,6 +224,17 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
   }
 
   return saved;
+}
+
+const clipNow = (t: Tau): SavedSourceAnchor["addedOn"] => ({ text: t.text?.string ?? "", offset: t.audioSegment?.offset, duration: t.audioSegment?.duration });
+
+/** The anchors of components that are not among `saved`: those the batch has added since. */
+export function saveNewAnchors(project: ResolvedProject, saved: readonly SavedSourceAnchor[]): SavedSourceAnchor[] {
+  const key = (s: SavedSourceAnchor) => `${s.owner.id} ${s.trackName} ${s.component.id as string}`;
+  const had = new Set(saved.map(key));
+  return saveSourceAnchors(project)
+    .filter((s) => !had.has(key(s)))
+    .map((s) => ({ ...s, addedOn: clipNow(s.timeline.superTau.taus[s.oldIndex]) }));
 }
 
 /**
@@ -386,6 +400,11 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
     let newIndex = indexes.get(s.timeline);
     if (!newIndex) indexes.set(s.timeline, (newIndex = new Map(taus.map((t, i) => [t.id, i]))));
     const original: Tau | undefined = taus[newIndex.get(s.originalTauId) ?? -1];
+    if (s.addedOn && original) {
+      const { text, offset, duration } = clipNow(original)!;
+      if (text === s.addedOn.text && offset === s.addedOn.offset && duration === s.addedOn.duration) continue;
+    }
+
     let placed = false;
     if (s.mediaRefId !== undefined && s.sourceTime !== undefined) {
       // A clip that still holds the word keeps the component, wherever the clip was moved to. The

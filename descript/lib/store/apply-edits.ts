@@ -16,7 +16,7 @@ import { applySetSequenceBreaks } from "../sequence-breaks.js";
 import { applySetSequenceWords } from "../sequence-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
 import { makeTau, makeTrack, resolveProject, invalidateAlignment } from "../doc-helpers.js";
-import { reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, saveSourceAnchors, type AnchorBatch } from "./anchors.js";
+import { reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, saveNewAnchors, saveSourceAnchors, type AnchorBatch } from "./anchors.js";
 import { inheritOpenedAs } from "../project-local-id.js";
 import { sequenceCiters } from "../sequence-twins.js";
 
@@ -67,6 +67,9 @@ import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec, StoredAround, StoredT
 // the produced object, and freezing the 878 KB doc would cost what we're trying to save.
 setAutoFreeze(false);
 
+const ADDS_COMPONENTS: ReadonlySet<Edit["type"]> = new Set<Edit["type"]>(["addComposition", "copyComposition", "setMarkers", "addAudioPin", "addMusicLayer"]);
+const MOVES_CLIPS: ReadonlySet<Edit["type"]> = new Set<Edit["type"]>(["replaceTau", "moveTaus"]);
+
 /** Run the edit list against an already-owned resolved project (mutating its doc).
  *
  *  A handler that re-resolves to hand fresh pointers to the NEXT edit is pure waste
@@ -103,9 +106,16 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], rebuildLater = 
   }
 
   const ids = new DocIds(resolved.doc);
+  let components: "saved" | "added" = "saved";
   for (let ei = 0; ei < edits.length; ei++) {
     const edit = edits[ei];
     const isLast = ei === edits.length - 1;
+    // A component that this batch put on a clip is kept through the edits after it, like the rest.
+    if (anchors !== "later" && components === "added" && MOVES_CLIPS.has(edit.type)) {
+      savedAnchors.push(...saveNewAnchors(resolved, savedAnchors));
+      components = "saved";
+    }
+    if (ADDS_COMPONENTS.has(edit.type)) components = "added";
     switch (edit.type) {
       case "replaceTau": {
         // Lookahead: a FULL rebuildSequenceAlignment later in this batch re-derives

@@ -36,7 +36,7 @@
 import { asTrack, type TrackT } from "../clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fstStateDir } from "./state-dir.js";
+import { fstStateDir, writeStateFile } from "./state-dir.js";
 import type { TileLabel } from "../labels.js";
 import type { TrackName } from "../id-types.js";
 import type { RawSpans } from "./finding-id.js";
@@ -182,9 +182,8 @@ export function writeMarkSet(projectId: string, ms: MarkSet): string {
     if (ids.has(m.id)) throw new Error(`marks: duplicate item id "${m.id}"`);
     ids.add(m.id);
   }
-  fs.mkdirSync(marksDir(projectId), { recursive: true });
   const p = setPath(projectId, ms.set);
-  fs.writeFileSync(p, JSON.stringify({ ...ms, set: undefined }, null, 2) + "\n"); // the name is the file's
+  writeStateFile(p, JSON.stringify({ ...ms, set: undefined }, null, 2) + "\n"); // the name is the file's
 
   return p;
 }
@@ -240,7 +239,7 @@ export function setFeedback(
   const all = readFeedback(projectId, set);
   if (!picked.length && !fb.note) delete all[id];
   else all[id] = { choices: picked, note: fb.note || undefined, at: new Date().toISOString() };
-  fs.writeFileSync(feedbackPath(projectId, set), JSON.stringify(all, null, 2) + "\n");
+  writeStateFile(feedbackPath(projectId, set), JSON.stringify(all, null, 2) + "\n");
   return all;
 }
 

@@ -35,7 +35,7 @@ import { draftManifestFiles } from "../lib/build/draft-registry.js";
 import { isStaleBaseError } from "../lib/transport/projects.js";
 import { parseProjectId } from "../lib/transport/transport.js";
 import { DescriptBackend, LocalBackend, type FstBackend } from "./fst-backend.js";
-import { fstStateDir } from "../lib/fst/state-dir.js";
+import { fstStateDir, writeStateFile } from "../lib/fst/state-dir.js";
 import { trimAudioCache } from "../lib/audio-cache-dir.js";
 import {
   expandSourceFiles,
@@ -1149,8 +1149,7 @@ function writeLast(patch: LastState): void {
       projectId: patch.projectId ?? prev.projectId,
       comps: { ...prev.comps, ...patch.comps },
     };
-    fs.mkdirSync(fstStateDir("session"), { recursive: true });
-    fs.writeFileSync(lastFile(), JSON.stringify(next, null, 2));
+    writeStateFile(lastFile(), JSON.stringify(next, null, 2));
   } catch {
     /* best-effort */
   }

@@ -11,7 +11,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fstStateDir } from "./state-dir.js";
+import { fstStateDir, writeStateFile } from "./state-dir.js";
 
 /** The acks folder (FST_STATE_DIR-aware; see state-dir.ts). */
 export const acksDir = (): string => fstStateDir("acks");
@@ -34,7 +34,6 @@ export function readMergeAcks(projectId: string, dir: string = acksDir()): Set<s
 export function addMergeAcks(projectId: string, ids: string[], dir: string = acksDir()): Set<string> {
   const acked = readMergeAcks(projectId, dir);
   for (const id of ids) acked.add(id);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(fileFor(projectId, dir), JSON.stringify({ acked: [...acked].sort() }, null, 1));
+  writeStateFile(fileFor(projectId, dir), JSON.stringify({ acked: [...acked].sort() }, null, 1));
   return acked;
 }

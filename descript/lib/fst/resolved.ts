@@ -30,7 +30,7 @@ import type { RefT } from "../clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { fstStateDir } from "./state-dir.js";
+import { fstStateDir, writeStateFile } from "./state-dir.js";
 import { sameFinding, type FindingId, type RawSpans } from "./finding-id.js";
 import { lanesOfFinding, type AppliedLane } from "./action-log.js";
 import type { Edit } from "../store/types.js";
@@ -247,26 +247,10 @@ function stampOf(projectId: string, dir: string): string | null {
   }
 }
 
-/** Whole-file write, made ATOMIC by temp-file + rename. The log is rewritten whole on every
- *  append, so a plain writeFileSync leaves a window in which a reader (or a crash) sees a
- *  truncated file — and an unparseable log reads as an EMPTY log (readResolved swallows), i.e.
- *  total silent loss. rename(2) within one directory is atomic, so a reader sees either the old
- *  file or the new one. */
+/** The log is rewritten whole on every append, and an unparseable one reads as EMPTY
+ *  (readResolved swallows), so the write is atomic: state-dir.ts writeStateFile. */
 function writeAll(projectId: string, list: ActionEntry[], dir: string): void {
-  fs.mkdirSync(dir, { recursive: true });
-  const target = fileFor(projectId, dir);
-  const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  try {
-    fs.writeFileSync(tmp, JSON.stringify({ resolved: list }, null, 2) + "\n");
-    fs.renameSync(tmp, target);
-  } catch (err) {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-      /* the temp file never landed */
-    }
-    throw err;
-  }
+  writeStateFile(fileFor(projectId, dir), JSON.stringify({ resolved: list }, null, 2) + "\n");
 }
 
 /** How many times a read-modify-write re-reads after noticing the file moved under it. */

@@ -17,7 +17,7 @@
 import type { RefT } from "../clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fstStateDir } from "./state-dir.js";
+import { fstStateDir, writeStateFile } from "./state-dir.js";
 import { probeOfRow, rawSpansOf, sameFinding, type FindingProbe, type RawSpans } from "./finding-id.js";
 import type { RuleName } from "../lint/rule-names.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
@@ -69,8 +69,7 @@ export function addIgnore(projectId: string, entry: IgnoreEntry, dir: string = i
   const list = readIgnores(projectId, dir);
   if (!isIgnored(list, entry)) {
     list.push({ ...entry, at: entry.at ?? new Date().toISOString() }); // full ISO — History sorts within the day
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(fileFor(projectId, dir), JSON.stringify({ ignores: list }, null, 2) + "\n");
+    writeStateFile(fileFor(projectId, dir), JSON.stringify({ ignores: list }, null, 2) + "\n");
   }
   return list;
 }
@@ -83,8 +82,7 @@ export function removeIgnore(
   dir: string = ignoresDir(),
 ): IgnoreEntry[] {
   const list = readIgnores(projectId, dir).filter((e) => !isIgnored([e], f));
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(fileFor(projectId, dir), JSON.stringify({ ignores: list }, null, 2) + "\n");
+  writeStateFile(fileFor(projectId, dir), JSON.stringify({ ignores: list }, null, 2) + "\n");
   return list;
 }
 

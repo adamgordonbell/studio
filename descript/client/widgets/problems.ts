@@ -39,6 +39,7 @@ import { identitySpeaker } from "../../lib/lint/rule-names.js";
 import type { RuleName } from "../../lib/lint/rule-names.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
 import { rowOffer, type RowAction, type RowOffer } from "../../lib/fst/row-offer.js";
+import { movedFrom } from "../../lib/offer.js";
 import { spedClipOf, SPED_WHY } from "../../lib/fst/sped-clips.js";
 
 /** one GET /history row (fst-serve's HRow) */
@@ -733,7 +734,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       case "spread": exec("edit.spread",{i,s:a.spread}); return;
       case "spread-out": exec("edit.spreadOut",i); return;
       case "move-edge": { const m=i.moveEdge!;
-        exec("edit.trim",{tauId:m.tauId,edge:m.edge,toSrcTime:m.toSrcTime,orig:m.edge==="end"?m.toSrcTime-m.by:m.toSrcTime+m.by}); return; }
+        exec("edit.trim",{tauId:m.tauId,edge:m.edge,toSrcTime:m.toSrcTime,orig:movedFrom(m)}); return; }
       case "close-seam": closeSeam(i); return;
       case "merge": exec("edit.merge",{i}); return;
       case "absorb": exec("edit.absorbSliver",{i}); return;

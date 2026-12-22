@@ -25,6 +25,14 @@ export interface MoveEdgeOffer {
   why: string;
 }
 
+/** The move takes sound away: the edge goes INTO its clip. Otherwise it goes out, and that much of the
+ *  removed audio plays again. `by` has no sign, so the rule's own words are what says it. */
+export const movesIn = (m: Pick<MoveEdgeOffer, "why">): boolean => m.why.startsWith("in ");
+
+/** Where the edge is before the move, on the clock of `toSrcTime`. */
+export const movedFrom = (m: MoveEdgeOffer): number =>
+  (m.edge === "end") === movesIn(m) ? m.toSrcTime + m.by : m.toSrcTime - m.by;
+
 /** Part two speakers who collide by adding silence to their tracks: `first` keeps their timing and
  *  `second` is moved `d` seconds later, so they no longer play over each other. The span to part is
  *  the finding's own. */

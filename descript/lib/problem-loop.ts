@@ -14,7 +14,7 @@ import type { TrackName } from "./id-types.js";
 import type { RawSpans } from "./fst/finding-id.js";
 import { rowKey, type FindingTime } from "./lint/finding-time.js";
 import { currentRule } from "./lint/rule-names.js";
-import type { MoveEdgeOffer, SpreadOffer, SpreadOutOffer } from "./offer.js";
+import { movesIn, type MoveEdgeOffer, type SpreadOffer, type SpreadOutOffer } from "./offer.js";
 
 /** A span on a speaker's own track (`seq` its sequence twin). */
 export interface Span {
@@ -83,7 +83,7 @@ export type IdRow = Row & { id: string };
 /** The option the row itself points at, as the flag `resolve` takes; undefined = listen and judge. */
 export function suggest(r: Row): { flag: string; why: string } | undefined {
   if (r.spreadOut) return { flag: `--spread ${r.spreadOut.first}-first`, why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` };
-  if (r.moveEdge) return { flag: "--move-edge", why: `${r.moveEdge.why} (${/^in /.test(r.moveEdge.why) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s)` };
+  if (r.moveEdge) return { flag: "--move-edge", why: `${r.moveEdge.why} (${movesIn(r.moveEdge) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s)` };
   if (r.rule === "tau-cut-sound" && r.redact && r.mutes?.[0]) return { flag: `--mute ${r.mutes[0].speaker}`, why: `their sound at the cut is silenced on their own track (${(r.mutes[0].s1 - r.mutes[0].s0).toFixed(2)} s); no spread fits` };
   if (r.rule === "tau-cut-sound" && r.seamGap != null) return { flag: "--close-seam", why: `the ${r.seamGap.toFixed(2)} s between the clips plays again and the cut is gone` };
   const offers = r.spreads ?? [];

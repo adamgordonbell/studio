@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { rowOffer } from "../lib/fst/row-offer";
+import { movedFrom } from "../lib/offer";
+import { asRef } from "../lib/clock-types";
 import type { LintRow } from "../lib/fst/routes";
 
 const row = (rule: string, more: object = {}): LintRow =>
@@ -55,6 +57,21 @@ describe("rowOffer", () => {
   it("a row with no span, and a question, can't be dismissed", () => {
     expect(rowOffer(row("track-sync", { srcStart: null, srcEnd: null }), true).dismiss).toBeNull();
     expect(rowOffer(row("mark-cuts", { mark: { id: "a" } }), true)).toEqual({ actions: [], main: null, dismiss: null });
+  });
+
+  it("an edge moved in says it takes audio away, not that more plays", () => {
+    const inward = row("tau-cut-sound", { moveEdge: { ...move.moveEdge, why: "in to the quiet 0.12 s away" } });
+    const [a] = rowOffer(inward, true).actions;
+    expect(a.label).toBe("⇥ Move end (−0.12s)");
+    expect(a.title).toMatch(/0\.12s of sound no longer plays/);
+    const [out] = rowOffer(row("tau-cut-sound", move), true).actions;
+    expect(out.label).toBe("⇥ Move end (+0.12s)");
+    expect(out.title).toMatch(/0\.12s more of the removed audio plays/);
+  });
+
+  it("where a moved edge was, on either side of the clip and in either direction", () => {
+    const m = (edge: "start" | "end", why: string) => movedFrom({ tauId: "t", edge, toSrcTime: asRef(3), by: 0.5, why });
+    expect([m("end", "out to the breath"), m("start", "back to the breath"), m("end", "in to the quiet"), m("start", "in to the quiet")]).toEqual([2.5, 3.5, 3.5, 2.5]);
   });
 
   it("names the turn direction and the sizes on the buttons", () => {

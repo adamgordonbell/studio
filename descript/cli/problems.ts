@@ -59,7 +59,7 @@ import { identitySpeaker, ruleAsked, storedCategory } from "../lib/lint/rule-nam
 import { get, post, setBatch, settled, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { moveEdge, muteSpan } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
-import { CLOSE_SEAM_MAX_S } from "../lib/offer.js";
+import { CLOSE_SEAM_MAX_S, movesIn } from "../lib/offer.js";
 import { suggest, planFix, flagOptions, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
@@ -434,7 +434,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     console.log(`\nOptions (each with the command that does it)`);
     for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${(m.s1 - m.s0).toFixed(2)} s of ${m.speaker} on their own track (their sound at the cut), everywhere the sequence is used`, resolveCmd(`--mute ${m.speaker}`));
     if (r.moveEdge) {
-      const inward = /^in /.test(r.moveEdge.why);
+      const inward = movesIn(r.moveEdge);
       opt(`move the ${r.moveEdge.edge} ${r.moveEdge.why} (${inward ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s): ${inward ? "that sliver of the removed sound no longer plays" : "the sound finishes, with that much more audio"}; no word gained or lost`, resolveCmd("--move-edge"));
     }
     if (r.seamGap != null) opt(`close the seam (+${r.seamGap.toFixed(2)} s): the ${edge} moves out onto its neighbour, the cut is gone and the removed stretch plays again`, `descript edge ${edgeAt} --to seam`);

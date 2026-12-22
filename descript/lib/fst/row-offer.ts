@@ -14,7 +14,7 @@
  * Pure, and imported by the browser client.
  */
 
-import type { MuteSpan, SpreadOffer } from "../offer.js";
+import { movesIn, type MuteSpan, type SpreadOffer } from "../offer.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { FindingRow, LintRow } from "./routes.js";
 
@@ -202,16 +202,18 @@ const EDITS: Partial<Record<RuleName, (i: FindingRow) => RowAction[]>> = {
 const CHOICE: ReadonlySet<RuleName> = new Set<RuleName>(["tau-crosstalk", "tau-tight-seam"]);
 
 /** Any rule may have worked out where a clip's edge should be. */
-const moveEdge = (i: FindingRow): RowAction[] =>
-  i.moveEdge
-    ? [
-        {
-          kind: "move-edge",
-          label: `⇥ Move ${i.moveEdge.edge} (+${secs(i.moveEdge.by)})`,
-          title: `move the clip's ${i.moveEdge.edge} ${i.moveEdge.why} — ${secs(i.moveEdge.by)} more of the removed audio plays; undoable from History`,
-        },
-      ]
-    : [];
+function moveEdge(i: FindingRow): RowAction[] {
+  const m = i.moveEdge;
+  if (!m) return [];
+  const inward = movesIn(m);
+  return [
+    {
+      kind: "move-edge",
+      label: `⇥ Move ${m.edge} (${inward ? "−" : "+"}${secs(m.by)})`,
+      title: `move the clip's ${m.edge} ${m.why} — ${secs(m.by)} ${inward ? "of sound no longer plays" : "more of the removed audio plays"}; undoable from History`,
+    },
+  ];
+}
 
 /** `editable`: the document may be written and the row's clip is one this editor edits. */
 export function rowOffer(i: LintRow, editable: boolean): RowOffer {

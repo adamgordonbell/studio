@@ -48,13 +48,13 @@ function undoBoth(p: ResolvedProject, rows: ReturnType<typeof manualEntriesForEd
   expect(docJson(q.doc) === before, "editor undo").toBe(true);
 }
 
-/** Measured under roll-up rule 2 (ROLLUP_VERSION 2): stretches, stored words → ours written
+/** Measured under roll-up rule 3 (ROLLUP_VERSION 3; rule 3 keeps a word silence used to swallow, so ui-edit has 100 words only ours has): stretches, stored words → ours written
  *  (kept words the resolve's end-time clamp would trim beside ours included), composition clips
  *  re-rendered, stretches with nothing stored (ours only) and with a clip edge inside. */
 const PINNED: Record<string, { stretches: number; onlyStored: number; onlyOurs: number; comps: number; emptyFrom: number; edgeInside: number }> = {
-  "ui-edit": { stretches: 1, onlyStored: 0, onlyOurs: 1, comps: 0, emptyFrom: 1, edgeInside: 0 },
-  "112": { stretches: 37, onlyStored: 53, onlyOurs: 68, comps: 33, emptyFrom: 6, edgeInside: 6 },
-  "116": { stretches: 24, onlyStored: 40, onlyOurs: 47, comps: 22, emptyFrom: 4, edgeInside: 0 },
+  "ui-edit": { stretches: 87, onlyStored: 0, onlyOurs: 100, comps: 4, emptyFrom: 87, edgeInside: 0 },
+  "112": { stretches: 34, onlyStored: 49, onlyOurs: 68, comps: 30, emptyFrom: 7, edgeInside: 5 },
+  "116": { stretches: 23, onlyStored: 39, onlyOurs: 47, comps: 21, emptyFrom: 4, edgeInside: 0 },
 };
 
 // whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
@@ -73,7 +73,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
   }
   const get = async () => (run ??= await setup());
 
-  it("finds the stretches measured under rule 2; a clip with an edge inside a stretch still pairs with its words after", async () => {
+  it("finds the stretches measured under rule 3; a clip with an edge inside a stretch still pairs with its words after", async () => {
     const { p0, p1, stats, edits } = await get();
     const sts = edits[0]?.stretches ?? [];
     const seq = seqOf(p0);

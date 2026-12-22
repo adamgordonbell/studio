@@ -30,7 +30,6 @@ import { trimEditsToStoreEdits } from "../lib/audio/trim-silence-edits.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { spreadEditsFromPlan } from "../lib/spread-edits.js";
 import { speedEditsToStoreEdits } from "../lib/audio/speed-silence-edits.js";
-import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import type { Edit } from "../lib/store/types.js";
 import type { Effect, ResolvedProject, Tau } from "../lib/types.js";
 
@@ -129,13 +128,6 @@ describe("a piece of a muted clip is muted", () => {
     const c = muted();
     const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[c.lo, c.lo + 1], [c.lo + 2, c.lo + 3]] }]);
     expect(compTaus(applyCompEditPlan(c.p0, plan).project).slice(c.index, c.index + 2).map((t) => t.isBlocked)).toEqual([true, true]);
-  });
-
-  it("the tau-overhang fix", () => {
-    const c = muted();
-    const data = { tauId: c.id, compName: COMP, offset: c.lo, oldDuration: c.hi - c.lo, newDuration: c.hi - c.lo - 0.01, textSnippet: "" };
-    const edits = tauOverhangRule.fix!(c.p0, [{ rule: "tau-overhang", severity: "warn", message: "", location: "", fixable: false, data }]);
-    expect(edits.flatMap((e) => (e.type === "replaceTau" ? e.newTaus : [])).map((t) => t.isBlocked)).toEqual([true]);
   });
 
   it.each(OPS)("$name, then undo: the composition exactly as it was", async ({ edits }) => {

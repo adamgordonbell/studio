@@ -274,8 +274,8 @@ export async function runLintYielding(
 /** Build the union of fix Edits from rules eligible for auto-fix. The class
  *  taxonomy is *enforced* here, not just documented: only `assertion` rules
  *  contribute Edits, and an assertion that opts out with `autoFix: false`
- *  (its remediation is lossy) is skipped too. `suspicion` rules never auto-fix
- *  even when they define a `fix()`. Rules with `fixViaSave: true` contribute
+ *  (its remedy is upstream) is skipped too. test/fix-ops.test.ts keeps either
+ *  kind from having a `fix()` nothing would run. Rules with `fixViaSave: true` contribute
  *  zero Edits (their fix runs through the load+save cycle on its own). */
 export function collectFixEdits(
   result: LintResult,
@@ -289,7 +289,7 @@ export function collectFixEdits(
     const issues = result.issuesByRule.get(rule.name) ?? [];
     if (issues.length === 0) continue;
     if (rule.class !== "assertion") continue; // suspicions are listen-first — never auto-fix
-    if (rule.autoFix === false) continue; // assertion whose fix is lossy (fix upstream instead)
+    if (rule.autoFix === false) continue; // the remedy is upstream
     if (rule.fixOptIn && !named.has(rule.name)) continue; // only when asked for by name
     if (rule.fix) edits.push(...rule.fix(project, issues));
   }

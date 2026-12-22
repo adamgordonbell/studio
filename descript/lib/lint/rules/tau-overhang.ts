@@ -1,5 +1,5 @@
 /**
- * Rule: tau-overhang (assertion; autoFix:false)
+ * Rule: tau-overhang (assertion)
  *
  * RMS BY DESIGN — the optional overshoot audit (loud = corruption, silent =
  * benign trailing breath) reads raw RMS on purpose and does NOT consult the
@@ -26,8 +26,7 @@
  * energy is available we identify the KEPT speaker (voiced in the tail just
  * before the overshoot) and measure that track across the overshoot:
  *   - kept track LOUD in the overshoot → this speaker's OWN bogus audio is
- *     playing; no mute removes it → genuine overhang, flag (and `fix()`, which
- *     trims the tau, is the right remedy).
+ *     playing; no mute removes it → genuine overhang, flag.
  *   - kept track QUIET → either dead air (benign) OR the loudness is the OTHER
  *     speaker bleeding through. Both are fixable WITHOUT trimming this tau —
  *     silence is benign, and a bleed is a `tau-cut-sound` other-speaker row (the
@@ -39,17 +38,13 @@
  *     the per-track read. Falls back to the combined annotation when no
  *     per-track WAVs are resolved.)
  *
- * autoFix is OFF: a fix() exists (shrink audioSegment.duration to the last
- * word's clamped endTime) but the correct remediation is upstream — rebuild
- * the mediaRef's alignment so the bogus word is gone — not shrinking the tau,
- * which would discard real recorded audio. The fix() stays for an explicit,
- * operator-invoked path; `--fix` will not apply it.
+ * NO FIX, on purpose. Shrinking the clip to its last word would throw away recorded audio; the
+ * remedy is upstream, rebuilding the ref's alignment so the bogus word is gone.
  */
 
 import { clampedEnd, MAX_WORD_DURATION } from "../../doc-helpers.js";
 import { QUIET_DB } from "../../energy-db.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Edit } from "../../store/types.js";
 import type { Tau, AlignmentWord } from "../../types.js";
 import { seqToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
@@ -85,9 +80,8 @@ function findLastWordInRange(
 
 export const tauOverhangRule = defineRule({
   name: "tau-overhang",
-  description: "Composition tau whose audioSegment.duration extends past its last alignment word's clamped endTime *because that word is itself overlong* — the comp-layer mirror of alignment-word-overlong. Real fix is upstream alignment rebuild, so autoFix is off.",
+  description: "Composition tau whose audioSegment.duration extends past its last alignment word's clamped endTime *because that word is itself overlong* — the comp-layer mirror of alignment-word-overlong. The remedy is an upstream alignment rebuild, so there is no fix.",
   class: "assertion",
-  autoFix: false,
 
   needs: ["project", "clocks"],
   wants: ["mix", "tracks"],
@@ -219,42 +213,11 @@ export const tauOverhangRule = defineRule({
           severity: "warn",
           message: `tau ${tau.id.substring(0, 8)} plays ${seg.duration.toFixed(1)}s but text ends at ${sane.toFixed(2)}s — shrink to ${newDuration.toFixed(2)}s ("${snippet}")${energyNote}`,
           location: `composition "${compName}"`,
-          fixable: false, // assertion, but autoFix:false — remediate upstream, not via --fix
+          fixable: false, // remediate upstream, not via --fix
           data: payload,
         });
       }
     }
     return issues;
-  },
-
-  fix(project, issues) {
-    const edits: Edit[] = [];
-    for (const issue of issues) {
-      const p = issue.data;
-      const tau = project.compositions
-        .flatMap((c) => c.taus)
-        .find((t) => t.id === p.tauId);
-      if (!tau?.audioSegment) continue;
-
-      const seg = tau.audioSegment;
-      edits.push({
-        type: "replaceTau",
-        tauId: tau.id,
-        newTaus: [
-          {
-            mediaRefId: seg.mediaRefId,
-            offset: seg.offset,
-            duration: p.newDuration,
-            text: tau.text?.string,
-            gain: seg.gain,
-            speed: seg.speed,
-            suppressAutoMerge: seg.suppressAutoMerge,
-            ...(tau.isBlocked ? { isBlocked: true } : {}),
-          },
-        ],
-        trim: true,
-      });
-    }
-    return edits;
   },
 });

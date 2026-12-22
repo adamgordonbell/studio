@@ -11,6 +11,7 @@
 
 import type { CompT, SeqT, TrackT } from "./clock-types.js";
 import type { TrackName } from "./id-types.js";
+import type { RawSpans } from "./fst/finding-id.js";
 import type { MoveEdgeOffer, SpreadOffer, SpreadOutOffer } from "./offer.js";
 
 /** A span on a speaker's own track (`seq` its sequence twin). */
@@ -56,6 +57,8 @@ export interface Row {
   // tau-silence: the whole quiet run and what trimming it saves; tau-filler: the cut span on the clip's clock
   runStart?: number;
   runEnd?: number;
+  /** tau-silence: its place on the tracks' own recordings, sent back with a trim */
+  raw?: RawSpans;
   savedS?: number;
   durationS?: number;
   seqStart?: number;

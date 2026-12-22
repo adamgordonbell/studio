@@ -15,7 +15,7 @@ import { test, expect } from "./fst-offline-server.js";
 import * as INV from "./fst-edit-invariants.js";
 import { formatTime } from "../lib/utils.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
-import type { LastWrite, LintResponse } from "../lib/fst/routes.js";
+import type { FindingRow, LastWrite, LintResponse } from "../lib/fst/routes.js";
 import { COMP, SETTLE, getLintRows, editState, redactOthers, freeFillers, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
 
 /** A raw /lint row with the fields the edit requests need. */
@@ -182,6 +182,28 @@ test.describe("FST write path — API only", () => {
     const placed = d.issues.filter((i) => i.scope === "global" && i.compTime != null && /^\d+:\d\d/.test(i.message ?? "") && !i.message!.includes("outside comp"));
     const said = placed.map((i) => /^\d+:\d\d/.exec(i.message!)![0]);
     expect(said).toEqual(placed.map((i) => formatTime(i.compTime!)));
+  });
+
+  // /edit/trim-silence with a row's times plans the gaps again and cuts the row's. The times are the
+  // ones the row's lint saw; `raw`, its place on the recordings, says which gap it is.
+  test("trim one silence: a row whose times now belong to another gap is refused, a current one is cut", async ({ request }) => {
+    const silences = async () => (await openRows(request)).filter((i) => i.rule === "tau-silence") as (Raw & Pick<FindingRow, "raw" | "runStart" | "runEnd">)[];
+    const trim = async (r: Awaited<ReturnType<typeof silences>>[number], raw: FindingRow["raw"]): Promise<LastWrite> => {
+      const run = r.runStart != null && r.runEnd != null ? [r.runStart, r.runEnd] : undefined;
+      await request.post("/edit/trim-silence", { data: { comp: COMP, s0: r.srcStart, s1: r.srcEnd, run, raw } });
+      return (await (await request.get("/edit-state?settled=1", { timeout: SETTLE })).json()).last as LastWrite;
+    };
+    const [row] = await silences();
+    expect(row?.raw, "a silence row says where it is on the tracks").toBeTruthy();
+    // the same times, from a lint before 100 s went in upstream: the recordings are 100 s away
+    const elsewhere = Object.fromEntries(Object.entries(row.raw!).map(([t, [a, b]]) => [t, [a - 100, b - 100]])) as FindingRow["raw"];
+    const stale = await trim(row, elsewhere);
+    expect(stale.ok).toBe(false);
+    expect(stale.error).toMatch(/from before an edit that moved or changed it/);
+    expect((await trim(row, undefined)).error).toMatch(/does not say where its gap is/);
+    const before = (await silences()).length;
+    expect(await trim(row, row.raw)).toMatchObject({ ok: true, op: "trim-silence", silence: { applied: 1 } });
+    await expect.poll(async () => (await silences()).length, { timeout: SETTLE }).toBe(before - 1);
   });
 
   // The browser doc cache's validation (client/doc-cache.ts): `have` = the hash of a copy the

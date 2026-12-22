@@ -79,7 +79,7 @@ import { computeSpreadEdits, findSpreadSpacers, spreadSeqPos, type SpreadStats, 
 import type { Edit } from "../lib/store/types.js";
 import { readIgnores, addIgnore, removeIgnore, ignoredIn, ignoresDir } from "../lib/fst/ignores.js";
 import { stampRaw, stampSeq, stamped, recordedSeqSpan, rawForFinding, sameFinding, probeOfRow, durableSpans, rawEntries, type RawSpans, type FindingId } from "../lib/fst/finding-id.js";
-import { asTrackRefId, type TrackName, type TrackRefId } from "../lib/id-types.js";
+import { asTrackName, asTrackRefId, type TrackName, type TrackRefId } from "../lib/id-types.js";
 import { spanClockOfRule } from "../lib/lint/finding-span.js";
 import {
   readResolved,
@@ -116,6 +116,7 @@ import { foreignChange, shouldReportForeignHead, type ForeignChange } from "../l
 import { type SilenceTile } from "../lib/fst/absorb.js";
 import { planSliver } from "../lib/fst/sliver-plan.js";
 import { findingTier } from "../lib/fst/tier.js";
+import { plannedGapOf } from "../lib/fst/silence-row.js";
 import { planSilence, buildWordTimingMap } from "../lib/audio/silence-plan.js";
 import { tightSeamInComp } from "../lib/lint/rules/tau-tight-seam.js";
 import { turnDirection } from "../lib/lint/rules/tau-crosstalk.js";
@@ -1280,6 +1281,17 @@ const num = (v: unknown): number | undefined => (typeof v === "number" ? v : und
 const numPair = (v: unknown): [number, number] | undefined =>
   Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number" ? [v[0], v[1]] : undefined;
 
+/** A row's place on the tracks, sent back as /lint gave it: track name → [start, end] on that track's clock. */
+const rawSpansIn = (v: unknown): RawSpans | undefined => {
+  if (v === null || typeof v !== "object") return undefined;
+  const out: RawSpans = {};
+  for (const [name, span] of Object.entries(v)) {
+    const p = numPair(span);
+    if (p) out[asTrackName(name)] = [asTrack(p[0]), asTrack(p[1])];
+  }
+  return Object.keys(out).length ? out : undefined;
+};
+
 const readEditCommon = (b: Raw<EditCommon>): EditCommon => ({ baseSeq: num(b.baseSeq), comp: str(b.comp), defer: b.defer === true });
 
 // The write routes' readers: body → the WriteRequest it asks for. `defComp` is the comp a body
@@ -1457,6 +1469,7 @@ const readTrimSilence = (b: Raw<TrimSilenceBody>, defComp: string): WriteRequest
   s0: num(b.s0),
   s1: num(b.s1),
   run: numPair(b.run),
+  raw: rawSpansIn(b.raw),
 });
 
 /** The write routes that carry an edit in their body, each with its reader. */
@@ -2733,9 +2746,9 @@ async function main(): Promise<void> {
               return !rn || [...rn].some((n) => names.has(n));
             });
           };
-          // A Problems-panel row (lib/fst/routes.ts LintRow), plus its raw-clock identity for
-          // matching ignores and the resolved log; `raw` is deleted before the reply.
-          type Row = FindingRow & { raw?: RawSpans };
+          // A Problems-panel row (lib/fst/routes.ts LintRow); its raw-clock identity `raw` matches
+          // ignores and the resolved log, and leaves with a tau-silence row only.
+          type Row = FindingRow;
           const probeOf = (r: Row) => probeOfRow({ ...r, raw: r.raw });
           // A finding's plain numbers, labelled with the clock LintRow names for each field.
           // Runtime identity: undefined and null pass through untouched.
@@ -3039,7 +3052,8 @@ async function main(): Promise<void> {
             }
           }
           // comp issues by comp-time, doc-global last
-          for (const r of rows) delete r.raw; // matching-only — keep the payload lean
+          // Matching-only: dropped to keep the payload lean, except where the row's button sends it back.
+          for (const r of rows) if (r.rule !== "tau-silence") delete r.raw;
           const all: LintRow[] = [...rows, ...markRows];
           const rank = (r: LintRow) => (r.scope === "global" ? 1 : 0);
           all.sort((a, b) => rank(a) - rank(b) || (a.compTime ?? 1e9) - (b.compTime ?? 1e9));
@@ -3766,9 +3780,7 @@ async function main(): Promise<void> {
                     });
                     let edits: Edit[];
                     if (request.s0 != null && request.s1 != null) {
-                      const want = { rule: "tau-silence" as const, s0: request.s0, s1: request.s1, run: request.run };
-                      const item = plan.items.find((it) => sameFinding({ rule: "tau-silence", s0: it.srcStart, s1: it.srcEnd, run: it.run }, want));
-                      if (!item) throw new Error("that gap is no longer in the plan — relint and try again");
+                      const item = plannedGapOf(cur.project, plan.items, { s0: request.s0, s1: request.s1, run: request.run, raw: request.raw });
                       edits = item.edits;
                       silenceStats = { applied: 1, saved: item.saved };
                     } else {

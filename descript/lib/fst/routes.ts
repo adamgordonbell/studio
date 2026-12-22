@@ -21,6 +21,7 @@ import type { TrackRefId } from "../id-types.js";
 import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOffer, SpreadOutOffer } from "../offer.js";
 import type { AbsorbOffer } from "./absorb.js";
+import type { RawSpans } from "./finding-id.js";
 import type { SliverAction } from "./sliver-plan.js";
 import type { Tier } from "./tier.js";
 import type { MarkRow, RowQuestion } from "./marks.js";
@@ -208,6 +209,9 @@ export interface FindingRow extends RowCommon {
    *  (shrink | split | remove). */
   savedS?: number;
   silenceKind?: SilenceKind;
+  /** tau-silence: the span on each track's own recording, which no edit moves; the Trim button
+   *  sends it back (/edit/trim-silence). Other rows leave it on the server. */
+  raw?: RawSpans;
 }
 
 /** A question item with no finding row to sit on (lib/fst/marks.ts), riding the panel as a row
@@ -429,6 +433,8 @@ export interface TrimSilenceBody extends EditCommon {
   s0?: number;
   s1?: number;
   run?: [number, number];
+  /** the row's `raw`: which gap it is after an edit has moved the times above */
+  raw?: RawSpans;
 }
 
 /** A round-trip write is answered at enqueue. */

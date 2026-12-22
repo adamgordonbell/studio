@@ -12,6 +12,7 @@
 import type { RemoveFillersOptions, FillerPool } from "../remove-fillers-edits.js";
 import type { SpreadSpec } from "../spread-edits.js";
 import type { CompRangeDeleteSpec, FstEdit, TrackRedactRangeSpec } from "./edits.js";
+import type { RawSpans } from "./finding-id.js";
 import type { ReversalKind } from "./resolved.js";
 
 export type WriteRequest =
@@ -32,9 +33,9 @@ export type WriteRequest =
   | { kind: "revert"; id: string }
   /** every open sliver in one comp, each by its plan (absorb / delete / dismiss / leave) */
   | { kind: "resolve-slivers"; comp: string }
-  /** one planned gap (s0/s1/run name it: the tau-silence row's identity) or, without a span, every
+  /** one planned gap (s0/s1/run/raw name it: the tau-silence row's identity) or, without a span, every
    *  un-dismissed gap in the comp as one commit */
-  | { kind: "trim-silence"; comp: string; s0?: number; s1?: number; run?: [number, number] };
+  | { kind: "trim-silence"; comp: string; s0?: number; s1?: number; run?: [number, number]; raw?: RawSpans };
 
 /** Which write it is, without the details its label carries: an inline edit goes by its own op. */
 export type WriteName = Exclude<WriteRequest["kind"], "edit"> | FstEdit["op"];

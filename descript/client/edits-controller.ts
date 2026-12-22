@@ -837,7 +837,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
           const i=arg.i;
           if(i.srcStart==null||i.srcEnd==null){ editMsg("this row has no span — reload to pick up a fresh lint",true); return; }
           editMsg("trimming silence…");
-          postJSON("/edit/trim-silence",{s0:i.srcStart,s1:i.srcEnd,run:runOf(i)})
+          postJSON("/edit/trim-silence",{s0:i.srcStart,s1:i.srcEnd,run:runOf(i),raw:i.raw})
             .then(function(rs){ setEditDepths(rs); return apiGet("/edit-state").catch(function(){ return null; }); })
             .then(function(d){ if(d&&d.last&&isWriteOf(d.last.op,"trim-silence")&&d.last.ok===false){ editMsg("trim silence failed: "+d.last.error,true); return; }
               editMsg("silence trimmed"+(i.savedS!=null?" (−"+i.savedS.toFixed(2)+"s)":""));

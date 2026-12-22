@@ -535,7 +535,7 @@ async function resolve(r: IdRow, comp: string, options: Record<string, string>):
   if (r.srcStart == null || r.srcEnd == null) throw new Error("this row has no span to act on");
   if ("trim" in options) {
     if (r.rule !== "tau-silence") throw new Error("--trim is for a silence row");
-    await post("/edit/trim-silence", { s0: r.srcStart, s1: r.srcEnd, run: runOf(r), comp });
+    await post("/edit/trim-silence", { s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw, comp });
     const st = await get<{ last?: { ok?: boolean; error?: string } }>(settled());
     if (st.last?.ok === false) throw new Error(`trim refused: ${st.last.error ?? "unknown"}`);
     forgetClips();

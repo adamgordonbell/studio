@@ -44,6 +44,8 @@ export async function locateSegments(
     oneSpeaker?: boolean;
     /** The LLM tier (llm-match.ts), for the lines no free step places. Left out: nothing is asked of a model. */
     findPassages?: FindPassages;
+    /** Told as each stage ends (stage-times.ts). */
+    stageDone?: (stage: string) => void;
   },
 ): Promise<LocateResult> {
   const cascade = cascadeWith(opts?.findPassages);
@@ -69,6 +71,8 @@ export async function locateSegments(
   // ── Stage 1: Discover speaker -> sequence mapping ──
   console.log(`\n   Stage 1: Speaker mapping`);
   const speakerMapping = await discoverSpeakerMapping(sequences, tracks, segments, voiceMap, speakerOverrides);
+
+  opts?.stageDone?.("speakers");
 
   // Collect unique speakers that need matching (quotes + narration)
   const draftSpeakers = new Set<string>();
@@ -130,6 +134,8 @@ export async function locateSegments(
   const traces: CascadeTrace[] | undefined = opts?.cascadeDebug ? [] : undefined;
   const outcomes = await placeLines(segments, speakerMapping, words, cascade, { skipNarration: opts?.skipNarration, traces });
 
+  opts?.stageDone?.("matching");
+
   // ── Stage 2b½: Anchor-bounded rescue ──
   rescueFragments(matchSegments, outcomes, words);
 
@@ -164,6 +170,8 @@ export async function locateSegments(
     const rtSummary = verifyRoundtrip(verifiable, unplaced);
     printRoundtripSummary(rtSummary, report);
   }
+
+  opts?.stageDone?.("line passes");
 
   const counts = tally(outcomes);
   const stats: BuildCompositionStats = {

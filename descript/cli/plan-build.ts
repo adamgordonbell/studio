@@ -18,6 +18,7 @@ import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ScriptSegment } from "../lib/script.js";
+import { stageTimes } from "../lib/build/stage-times.js";
 import { readEdgeSources } from "./edge-sources.js";
 
 /**
@@ -91,6 +92,7 @@ export async function planBuild(
 ): Promise<{ located: Awaited<ReturnType<typeof locateSegments>>; edits: Edit[]; provenance: SpecProvenance }> {
   const { project, projectId, jwt } = args;
   const provenance: SpecProvenance = new Map();
+  const times = stageTimes();
   console.log("\n3. Locating segments...");
   const { llmMatch, ...locate } = args.locate;
   const llm = llmMatch ? await import("../lib/build/llm-match.js") : undefined; // the API client loads only here
@@ -101,7 +103,7 @@ export async function planBuild(
     project.compositions,
     project.voiceMap,
     args.speakerOverrides,
-    { ...locate, findPassages: llm?.findPassagesByLlm },
+    { ...locate, findPassages: llm?.findPassagesByLlm, stageDone: times.done },
   );
   if (llm) {
     const { hits, misses } = llm.flushLLMCacheStats();
@@ -123,8 +125,10 @@ export async function planBuild(
   const fetchAudio: AudioFetcher = (g) => downloadMediaAudio(jwt, projectId, g);
 
   await args.beforeEnergy?.();
+  times.done("source files + labels");
 
   const sources = await readEdgeSources(project, refIds, fetchAudio, { noLabel: args.noLabel });
+  times.done("levels + tiles");
 
   // Compute edits up front (pure, no API) so we can count what will actually be
   // emitted — including silent text-only taus — and report it before saving.
@@ -133,5 +137,7 @@ export async function planBuild(
     scene: args.scene,
     provenance,
   });
+  times.done("clips");
+  console.error(`   [time] ${times.line()}`);
   return { located, edits, provenance };
 }

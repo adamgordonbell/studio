@@ -23,6 +23,8 @@ import { COL, DPR, RAWCOL, WORD_MIN_PXPS } from "../paint.js";
 import { fmt, fmtR, fmtDur, niceStep, rangeIn } from "../util.js";
 import { A } from "../dom.js";
 import type { TrackRefId } from "../../lib/id-types.js";
+import { findingListen } from "../aud-policy.js";
+import { flagAt, markerFlags, type Flag } from "../marker-lane.js";
 import * as layout from "../../lib/fst/layout.js";
 import { atTrimFloor, dragPreview, dragSource, edgeCands, handleHalf, HANDLE_PX, outwardGapIdx, pickEdge } from "../trim-drag.js";
 import { isSped, roomAround, spedInComp, spedInSource, SPED_WHY } from "../../lib/fst/sped-clips.js";
@@ -143,31 +145,20 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function updateZoomLabel(){ const zv=A("#zoomval"); if(!zv)return; const src=PB.srcFocus?PB.srcPxps:V.pxps;
     zv.textContent="top "+Math.round(V.pxps)+" · src "+Math.round(src)+" px/s"; }
   // jump from the Problems table: zoom both timelines in + center on the problem
-  /** Findings shorter than this get context + loop on a lint click (see jumpToProblem). */
-  const SHORT_FINDING=1.0;
   function jumpToProblem(t: number,tEnd?: number,arm?: boolean,finding?: LintRowLike){
     const W=A("#fold").clientWidth;
-    const hasRange = typeof tEnd==="number" && tEnd>t+0.02;
+    const listen=findingListen(t,tEnd,finding?.rule), end=listen.end;
     // A lint click ARMS the audition band on the finding's comp span, exactly — the band is
     // the whole play region (a point finding widens to ±AUD_ROLL inside aud.arm). The fold
     // highlight renders from it (probRange merged away — docs/audition-design.md).
     // arm===false is a NAVIGATE-ONLY jump (revert pre-jumps): a manual seek — disarm instead.
     if(arm===false){ exec("aud.disarm"); PB.headC=asComp(Math.max(0,t)); }
-    // A silence row is a GAP: played exactly it is nothing to hear. Widen it too, so the
-    // band runs last word → gap → next word, and the loop brings the beat round again.
-    else if(!hasRange||tEnd-t<SHORT_FINDING||finding?.rule==="tau-silence"){
-      // A SHORT finding (a sliver, a seam, a point) can't be heard on its own: 30-150ms of
-      // audio is over before the ear lands. Arm it with AUD_ROLL of context each side (the
-      // exact span stays the bright core), park AT the band start so the first Space runs
-      // lead-in → spot → tail, and loop — the spot comes round again until you pause.
-      exec("aud.arm",{c0:t,c1:hasRange?tEnd:t,source:"lint",finding:finding,widen:true});
-      PB.audLoop=true; }
-    else { exec("aud.arm",{c0:t,c1:tEnd,source:"lint",finding:finding});
-      // a real range is its own play region, exact; looping stays the user's call (l)
-      PB.audLoop=false; }
-    const ctr = hasRange ? (t+tEnd)/2 : t;        // center on the gap, not its start
+    // Arming parks the head at the band start, so the first Space plays it (aud-policy.ts says how
+    // much context a finding gets, and whether it loops).
+    else { exec("aud.arm",{c0:t,c1:end??t,source:"lint",finding,widen:listen.widen}); PB.audLoop=listen.loop; }
+    const ctr = end!==null ? (t+end)/2 : t;        // center on the gap, not its start
     // fit the range to ~60% of the view (clamped); point issues keep the deep preset
-    V.pxps = hasRange ? Math.max(12, Math.min(260, W*0.6/(tEnd-t))) : 260;
+    V.pxps = end!==null ? Math.max(12, Math.min(260, W*0.6/(end-t))) : 260;
     document.querySelectorAll(".zoom").forEach(x=>x.classList.remove("on")); relayout();
     const idx=layout.segForJump(V.segs,t);
     if(idx>=0) V.sel=idx;
@@ -179,7 +170,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     const s=V.segs[V.sel]; let srcT: number|null=null, srcEnd: number|null=null;
     if(s&&s.sourceStart!=null){ const map=(ct: number)=>Math.max(s.sourceStart!,Math.min(s.sourceEnd!,s.sourceStart!+(ct-s.outStart!)));
       srcT=(s.outStart!=null)?map(t):(s.sourceStart+s.sourceEnd!)/2;
-      if(hasRange&&s.outStart!=null) srcEnd=map(tEnd); }
+      if(end!==null&&s.outStart!=null) srcEnd=map(end); }
     // Stay comp-locked: the unfocused source lane pans/zooms with the top lane
     // (playheads vertically aligned), so the site is framed WITHOUT taking srcFocus —
     // taking it here routed Space onto the bottom track after every lint-row click,
@@ -377,27 +368,16 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // legible instead of turning into a solid bar, and the panel's own chips remain the way to
     // narrow what is shown (PR.markers IS the filtered set).
     if(LON("f_lints")&&PR.markers.length){
-      const COLW=7;   // device px per bucket — a comfortable click target at any zoom
-      const buckets=new Map<number,{n:number;err:boolean;nav:number;x:number;label:string}>();
-      for(const m of PR.markers){
-        const cx=compToXClamped(m.t); if(cx<0) continue;
-        const X=(cx-V.scrollX)*DPR; if(X<-COLW||X>W+COLW) continue;
-        const k=Math.round(X/COLW);
-        const b=buckets.get(k);
-        if(b){ b.n++; b.err=b.err||m.err; if(b.label!==m.label) b.label="mixed"; }
-        else buckets.set(k,{n:1,err:m.err,nav:m.nav,x:X,label:m.label});
-      }
-      markHits.length=0;
+      const bs=markerFlags(PR.markers,t=>{ const x=compToXClamped(t); return x<0?null:(x-V.scrollX)*DPR; },W);
+      flags=bs;
       ctx.textBaseline="alphabetic";
       const BOT=MARKTOP+MARKB-5;
       // left-to-right, so each flag knows how much room it has before the next one and can
       // drop its label rather than overprint. The TICK always draws — position is never
       // sacrificed for a name; only the name is.
-      const bs=[...buckets.values()].sort((a,b)=>a.x-b.x);
       ctx.font="bold 18px sans-serif";
       for(let bi=0;bi<bs.length;bi++){
         const b=bs[bi];
-        markHits.push({x:b.x,nav:b.nav});
         const top=MARKTOP+(b.err?4:11);
         ctx.strokeStyle=b.err?"#ff8f6b":"#8fb6ff"; ctx.lineWidth=3;
         ctx.beginPath(); ctx.moveTo(b.x,top); ctx.lineTo(b.x,BOT); ctx.stroke();
@@ -436,7 +416,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
         ctx.strokeRect(vx0+1,1,Math.max(3,vx1-vx0-2),OVERB-2);
         ctx.fillStyle="rgba(255,255,255,0.10)"; ctx.fillRect(vx0,0,Math.max(3,vx1-vx0),OVERB);
       }
-    } else markHits.length=0;
+    } else flags=[];
     // playhead
     const pcx=compToX(PB.headC);
     if(pcx>=0){ const phx=(pcx-V.scrollX)*DPR; if(phx>=0&&phx<=W){
@@ -537,7 +517,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   let gutterGuard = false;   // swallow the click the browser fires after a gutter mouseup
   // Marker hit targets in DEVICE-x, rebuilt every draw (one per drawn bucket, so what you
   // can click is exactly what you can see).
-  const markHits: { x: number; nav: number }[] = [];
+  let flags: Flag[] = [];
   /** The picked clip's ✕ as last drawn (device px, canvas-relative), and a guard so its click isn't also a seek. */
   let pickDel: { x: number; y: number; r: number; tauId: string } | null = null;
   let pickDelGuard = false;
@@ -558,12 +538,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   }
   /** the marker nearest this event's x, within a click radius — or null */
   function markerHit(e: MouseEvent): number | null {
-    if(!markHits.length) return null;
-    const rect=A("#fold").getBoundingClientRect(); const X=(e.clientX-rect.left)*DPR;
-    let best: number|null=null, bd=Infinity;
-    for(const h of markHits){ const d=Math.abs(h.x-X); if(d<bd){ bd=d; best=h.nav; } }
-    return bd<=8 ? best : null;
-  }
+    return flagAt(flags,(e.clientX-A("#fold").getBoundingClientRect().left)*DPR)?.nav??null; }
   // The gutter owns the header BELOW the marker lane. Without excluding MARKB a marker click
   // would start an audition-range drag instead.
   function inGutterY(e: MouseEvent){ const rect=A("#fold").getBoundingClientRect();

@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
-import { backupProject } from "./fixture-docs.js";
+import { backup } from "./exact-fixtures.js";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
@@ -403,7 +403,7 @@ describe("compiled score through planBeds/applyBedsPlan (fixture 120)", () => {
   let base: ResolvedProject;
 
   beforeAll(async () => {
-    const p = await backupProject("120/120-sequence.debackup");
+    const p = await backup("120/120-sequence.debackup");
     base = applyEdits(p, computeCreateCompositionEdits(p, { compositionName: COMP }).edits);
   });
 

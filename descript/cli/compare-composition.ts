@@ -14,9 +14,9 @@
 
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { buildSegments } from "../lib/build-composition.js";
+import { buildSegments } from "../lib/build/draft-model.js";
 import { getDescriptJWT, createBackup, parseProjectId } from "../lib/descript-api.js";
-import { dumpComposition } from "./dump.js";
+import { dumpComposition } from "../lib/dump.js";
 import { compositionOrExit } from "./shared.js";
 import type { ScriptSegment } from "../lib/script.js";
 import { commandFlags } from "./flags.js";

@@ -21,14 +21,16 @@
  * It refuses to start from a draft that is not a legal cut of the transcript as it stands
  * (--force overrides): the patch is only as good as the pairing it starts from.
  *
- * --dry-run prints the changes and writes nothing.
+ * --dry-run prints the changes and how many differences there are, and writes nothing.
  * Exit code 0 when the files are in step afterwards (or already were), 1 when a draft is not
- * a legal cut after the patch, 2 when it could not look.
+ * a legal cut after the patch, 2 when it could not look. A dry run exits as the patch would:
+ * 0 with differences to patch, 1 when the patch would be refused.
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
@@ -42,6 +44,25 @@ import { legalCutFiles } from "../lib/episode/legal-cut.js";
 const legal = legalCutFiles;
 
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
+
+/** What becomes of a worked-out patch: whether to write it, the exit code, and what to say.
+ *  `differences`: places the files and the sequence differ now. `left`: places they still would
+ *  after the patch. `broken`: drafts the patch would leave not a clean cut, and the checker's line.
+ *  Knows nothing of files; a dry run's exit is the real run's. */
+export function syncVerdict(
+  patch: { differences: number; left: number; broken: { draft: string; line: string }[] },
+  { dryRun, force }: { dryRun: boolean; force: boolean },
+): { write: boolean; exit: 0 | 1; refusals: string[]; note?: string } {
+  const bad = patch.left > 0 || patch.broken.length > 0;
+  const refused = bad && !force;
+  const refusals = !refused ? [] : [
+    ...(patch.left > 0 ? [`The patched transcript would still differ from the sequence in ${patch.left} place(s) (a bug: report it).`] : []),
+    ...patch.broken.map((b) => `${b.draft} would not be a clean cut after the patch:\n  ${b.line}`),
+    `Nothing written. ${dryRun ? "" : "--dry-run shows the patch; "}--force writes it anyway.`,
+  ];
+  const note = dryRun ? `--dry-run: nothing written. ${patch.differences} difference(s) between the files and the sequence${refused ? "; the patch would be refused" : ", which the patch takes in"}.` : undefined;
+  return { write: !dryRun && !refused, exit: bad ? 1 : 0, refusals, ...(note ? { note } : {}) };
+}
 
 async function main() {
   const { positional, options } = commandFlags({ booleans: ["dry-run", "force"] });
@@ -117,11 +138,6 @@ async function main() {
     }
   }
 
-  if (dryRun) {
-    console.log(`\n--dry-run: nothing written`);
-    return;
-  }
-
   const after = syncText(first.transcript, seqMd);
   const left = after.differences + after.breaks;
   // Judge the result before anything is written: a patched draft that is not a clean cut of
@@ -137,12 +153,13 @@ async function main() {
   });
   fs.rmSync(tmp, { recursive: true, force: true });
   const broken = drafts.filter((d) => !verdicts.get(d.draft)!.ok);
-  if ((left > 0 || broken.length) && !force) {
-    if (left > 0) console.error(`\nThe patched transcript would still differ from the sequence in ${left} place(s) (a bug: report it).`);
-    for (const d of broken) console.error(`\n${rel(d.draft)} would not be a clean cut after the patch:\n  ${verdicts.get(d.draft)!.line}`);
-    console.error(`\nNothing written. --dry-run shows the patch; --force writes it anyway.`);
-    process.exit(1);
-  }
+  const v = syncVerdict(
+    { differences: first.differences + first.breaks, left, broken: broken.map((d) => ({ draft: rel(d.draft), line: verdicts.get(d.draft)!.line })) },
+    { dryRun, force },
+  );
+  for (const line of v.refusals) console.error(`\n${line}`);
+  if (v.note) console.log(`\n${v.note}`);
+  if (!v.write) process.exit(v.exit);
 
   fs.writeFileSync(transcriptPath, first.transcript);
   writeSequenceSyncMarker(transcriptPath, first.transcript, { project: projectId, projectName: info.name, op: "sync" });
@@ -151,16 +168,17 @@ async function main() {
     if (r.draftChanges.length) fs.writeFileSync(d.draft, r.draft!);
   }
   console.log(`\nWritten. ${rel(transcriptPath)} against the sequence: ${left === 0 ? "word for word and break for break" : `${left} difference(s) LEFT (a bug: report it)`}`);
-  const bad = left > 0 || broken.length > 0;
   for (const d of drafts) {
     console.log(`${rel(d.draft)}: ${verdicts.get(d.draft)!.line.split(" — ")[0]}`);
     const changed = results.get(d.draft)!.draftChanges.length > 0;
     if (changed) console.log(`  its composition is still the old cut until the change is applied to it`);
   }
-  process.exit(bad ? 1 : 0);
+  process.exit(v.exit);
 }
 
-main().catch((e) => {
-  console.error((e as Error).message);
-  process.exit(2);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error((e as Error).message);
+    process.exit(2);
+  });
+}

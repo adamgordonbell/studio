@@ -3,7 +3,6 @@
  *
  * makeTau() and makeTrack() eliminate the class of bugs where inline object
  * literals forget required fields (text.attributes, effects, etc.).
- * assertMediaRefsExist() catches dangling mediaRefId references at build time.
  */
 
 // No node:* import: the FST client bundles this module. See migration-research/12 A0.
@@ -94,24 +93,6 @@ export function makeTrack(type: string, components?: TrackComponent["components"
     id: uuid(),
     components: components ?? [],
   };
-}
-
-// ─── assertMediaRefsExist ────────────────────────────────────────────────────
-
-/**
- * Throw if any tau references a mediaRefId not in the given set.
- * Call after building/mutating taus, before adding to document.
- */
-export function assertMediaRefsExist(taus: Tau[], mediaRefIds: Set<string>): void {
-  for (const tau of taus) {
-    const mrid = tau.audioSegment?.mediaRefId;
-    if (mrid && !mediaRefIds.has(mrid)) {
-      throw new Error(
-        `Tau ${tau.id.substring(0, 8)} references mediaRefId ${mrid.substring(0, 8)} ` +
-        `which does not exist in mediaLibrary (${mediaRefIds.size} known refs)`
-      );
-    }
-  }
 }
 
 // ─── invalidateAlignment ─────────────────────────────────────────────────────

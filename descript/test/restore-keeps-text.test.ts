@@ -10,13 +10,13 @@
 
 import { asSeq } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { backupProject } from "./fixture-docs.js";
+import { backup } from "./exact-fixtures.js";
 import { buildFstEdits } from "../lib/fst/edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
 
-const load = (): Promise<ResolvedProject> => backupProject("120/120-full.debackup");
+const load = (): Promise<ResolvedProject> => backup("120/120-full.debackup");
 const drift = (p: ResolvedProject): string[] => {
   const r = validateDocumentDeep(p.doc) as unknown as { errors?: string[] } | string[];
   return (Array.isArray(r) ? r : r.errors ?? []).filter((e) => /drift/.test(e));

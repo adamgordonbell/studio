@@ -58,11 +58,14 @@ export interface AiVoiceSpec {
   color?: string;
 }
 
-/** Composition taus that are text-only narration: no audio, some text, not a `[Speaker] ` script
- *  clip of a quote that failed to match (those are tape the build couldn't place, not lines to
- *  voice). Blank/spacer taus are skipped. */
-export function narrationTaus(taus: Tau[]): Tau[] {
-  return taus.filter((t) => !t.audioSegment && t.text.string.trim().length > 0 && !/^\[[^\]]+\]\s/.test(t.text.string));
+/** The composition's text-only clips (no audio, some text), in two lists: narration to voice, and
+ *  those that start with a `[label] `. The build writes a quote it could not place as `[Speaker] text`:
+ *  that is tape, not a line to voice. But a narration line can start with a bracket too, and the
+ *  document does not say which is which, so the caller has to show the second list. */
+export function textClips(taus: Tau[]): { narration: Tau[]; labelled: Tau[] } {
+  const clips = taus.filter((t) => !t.audioSegment && t.text.string.trim().length > 0);
+  const isLabelled = (t: Tau) => /^\[[^\]]+\]\s/.test(t.text.string);
+  return { narration: clips.filter((t) => !isLabelled(t)), labelled: clips.filter(isLabelled) };
 }
 
 /** The document's AI voice entry for `backendVoiceId`, or undefined. */

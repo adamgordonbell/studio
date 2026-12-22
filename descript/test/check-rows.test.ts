@@ -1,0 +1,58 @@
+/** What `descript check` says of each link, and its exit code (cli/check-rows.ts). */
+import { describe, expect, it } from "vitest";
+import { checkExit, compositionRow, formatCheck, gateRow, labelsRow, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
+
+it.each([
+  ["proceed", "", true, "ok", "the stored sequence text is our roll-up"],
+  ["proceed", "", false, "ok", "no app or server change to the tracks or sequence since our last commit (not compared; --full compares)"],
+  ["notice", "head\nmore", true, "warn", "head"],
+  ["reset", "head", true, "warn", "head The next command that applies changes does this first."],
+  ["stop", "head\nmore", true, "fail", "head"],
+  ["alarm", "head", true, "fail", "head"],
+] as const)("gate %s %j compared %s: %s", (action, message, compared, verdict, detail) => {
+  expect(gateRow({ action, message }, compared)).toEqual(row(verdict, "return gate", detail, message.split("\n").slice(1)));
+});
+
+it("labels and the sequence", () => {
+  expect(labelsRow([], 2, "p")).toMatchObject({ verdict: "ok", detail: "2 track(s)" });
+  expect(labelsRow(["Don"], 2, "0123456789")).toMatchObject({ verdict: "fail", detail: '"Don": no labels, or labels made from older words. `descript label 01234567` makes them' });
+  expect(sequenceRow("n", []).verdict).toBe("ok");
+  expect(sequenceRow("n", ["a", "b"])).toMatchObject({ verdict: "fail", detail: "n: 2 difference(s)", lines: ["  a", "  b"] });
+  expect(sequenceRow("n", [], ["transcripts"])).toMatchObject({ verdict: "skip", detail: "n: rule could not run (needs transcripts)" });
+});
+
+describe("compositionRow", () => {
+  const facts: CompositionFacts = { comp: "d1", draft: "d1.md", inProject: ["d1"], missing: [], fix: "FIX" };
+  const changes = [{ line: 4, before: "old", after: ["new", "er"] }];
+  it.each<[string, Verdict, Partial<CompositionFacts>, string]>([
+    ["agrees", "ok", { pull: { changes: [] } }, '"d1" ↔ d1.md'],
+    ["not in the project", "fail", { inProject: ["d2"], needs: ["drafts"] }, 'no composition "d1" in the project (it has: "d2")'],
+    ["could not look", "skip", { needs: ["drafts"] }, "needs drafts"],
+    ["draft words not played", "fail", { missing: ["m"], pull: { changes: [] } }, "1 place(s) where the draft has words the composition does not play. FIX"],
+    ["the pull's lines say both ways", "fail", { missing: ["m"], pull: { changes } }, "1 line(s) where the draft and the composition differ"],
+    ["cut from another file", "skip", { pull: { cutFrom: "a.md", notFrom: "b.md" } }, "cut from a.md, not the sequence's transcript (b.md)"],
+    ["transcript is not the sequence's", "skip", { pull: "transcript differs" }, "extra words not checked until sequence = transcript holds"],
+    ["the same, with draft words missing", "fail", { missing: ["m"], pull: "transcript differs" }, "1 place(s)"],
+  ])("%s: %s", (_, verdict, more, says) => {
+    const r = compositionRow({ ...facts, ...more });
+    expect(r.verdict).toBe(verdict);
+    expect(r.detail).toContain(says);
+  });
+  it("shows a differing line both ways", () => {
+    expect(compositionRow({ ...facts, pull: { changes } }).lines).toEqual(["  line 4", "    draft: old", "    plays: new", "    plays: er"]);
+  });
+});
+
+it("formatCheck: twelve lines a link, then how many more; counts; stages last", () => {
+  const lines = Array.from({ length: 14 }, (_, i) => `  l${i}`);
+  const out = formatCheck([row("fail", "a", "x", lines), row("skip", "b", "y")], ["d1 is rebuildable"]);
+  expect(out.slice(0, 3)).toEqual(["", `FAIL  ${"a".padEnd(30)}  x`, "        l0"]);
+  expect(out.slice(-4)).toEqual(["        … and 2 more", `skip  ${"b".padEnd(30)}  y`, "\n1 link(s) broken; 1 not checked.", "state  d1 is rebuildable"]);
+  expect(formatCheck([row("warn", "a", "x")], []).at(-1)).toBe("\nEvery link checked holds.");
+});
+
+it.each<[Verdict[], boolean, number]>([
+  [["ok", "warn"], false, 0], [["ok", "skip"], false, 3], [["ok", "skip"], true, 0], [["skip", "fail"], false, 1], [["skip", "fail"], true, 1],
+])("checkExit %j offline %s: %i", (verdicts, offline, code) => {
+  expect(checkExit(verdicts.map((v) => row(v, "l", "")), offline)).toBe(code);
+});

@@ -13,8 +13,9 @@ import {
 } from "../lib/descript-api.js";
 import { serverMergeWarnings } from "../lib/transport/history.js";
 import { readMergeAcks } from "../lib/fst/merge-acks.js";
-import { CompositionNameError, requireComposition, soleComposition } from "../lib/pick-comp.js";
-import type { ProjectInfo } from "../lib/types.js";
+import { sequenceLabel } from "../lib/doc-helpers.js";
+import { CompositionNameError, requireComposition, selectComposition, soleComposition } from "../lib/pick-comp.js";
+import type { ProjectInfo, ResolvedSequence } from "../lib/types.js";
 
 // ─── Interactive picker ──────────────────────────────────────────────────────
 
@@ -108,6 +109,33 @@ export function compositionOrExit<T extends Parameters<typeof requireComposition
     console.error(e.message);
     process.exit(COMPOSITION_NAME_EXIT);
   }
+}
+
+/** The sequence a command's words go to: the one `name` means, by the composition rule
+ *  (lib/pick-comp.ts); with none typed, the only one with several tracks, or the only one there is.
+ *  Several or none: why, listing them. Two over the same recordings count as several. */
+export function chooseSequence<T extends { tracks: unknown[] }>(sequences: readonly T[], label: (s: T) => string, name: string | undefined): { sequence: T } | { error: string } {
+  const list = (of: readonly T[]) => of.map((s) => `\n  ${label(s) || "(unnamed)"}`).join("") || " (none)";
+  if (name) {
+    const m = selectComposition(sequences.map((s) => ({ name: label(s), s })), name);
+    if (m.status === "found") return { sequence: m.comp.s };
+    return { error: `sequence "${name}" ${m.status === "none" ? "not found" : `is ambiguous: ${m.candidates.length} match`}. Sequences:${list(sequences)}` };
+  }
+  const multi = sequences.filter((s) => s.tracks.length >= 2);
+  const candidates = multi.length ? multi : sequences;
+  if (candidates.length === 1) return { sequence: candidates[0] };
+  return { error: candidates.length ? `--sequence is required: the project has ${candidates.length} sequences:${list(candidates)}` : "the project has no sequence" };
+}
+
+/** chooseSequence for a command that writes: says which it took, or prints why not and exits 2. */
+export function sequenceOrExit(sequences: readonly ResolvedSequence[], name: string | undefined): ResolvedSequence {
+  const r = chooseSequence(sequences, sequenceLabel, name);
+  if ("error" in r) {
+    console.error(r.error);
+    process.exit(COMPOSITION_NAME_EXIT);
+  }
+  console.log(`Sequence: "${sequenceLabel(r.sequence)}"`);
+  return r.sequence;
 }
 
 /**

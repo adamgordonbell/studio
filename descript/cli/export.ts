@@ -48,7 +48,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { orFlagExit, parseFlags } from "./flags.js";
+import { flagAs, orFlagExit, parseFlags } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -321,7 +321,7 @@ export function parseExportArgs(argv: string[]): { project: string; args: Export
       resolution: res,
       out: options.out,
       dryRun: options["dry-run"] === "true",
-      timeoutMs: options.timeout ? parseTimeoutMs(options.timeout) : 30 * 60_000,
+      timeoutMs: flagAs(options, "timeout", parseTimeoutMs) ?? 30 * 60_000,
     },
   };
 }

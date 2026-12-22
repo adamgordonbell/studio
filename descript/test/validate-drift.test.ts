@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
-import { validateDrift } from "../lib/validate-drift";
+import { newDrift, validateDrift } from "../lib/validate-drift";
 import { makeTau, resolveProject } from "../lib/doc-helpers";
 import { formattedWordsForTrack, formattedWordsForSequence } from "../lib/resolve-formatted-words";
 import { formattedWordsForComposition } from "../lib/comp-words.js";
@@ -666,5 +666,27 @@ describe("validateDrift — out-of-order clips", () => {
     });
     const errors = validateDrift(project);
     expect(errors).toEqual([]);
+  });
+});
+
+describe("newDrift", () => {
+  const drifted = (text: string, words: { word: string; startTime: number; endTime: number }[]) =>
+    validateDrift(resolveProject(makeDriftDoc({ alignmentWords: words, sequenceTaus: [{ text, offset: 0, duration: 3 }], compositionTaus: [] })));
+  const words = [{ word: "one", startTime: 0, endTime: 1 }, { word: "two", startTime: 1, endTime: 2 }];
+
+  it("a clip that had drifted already is the project's old problem, though its words changed", () => {
+    const before = drifted("other", words);
+    const after = drifted("other", [...words, { word: "three", startTime: 2, endTime: 3 }]);
+    expect(before.length).toBeGreaterThan(0);
+    expect(after).not.toEqual(before); // the message quotes the words
+    expect(newDrift(before, after)).toEqual({ fresh: [], carried: after });
+  });
+  it("a clip that had not is new", () => {
+    const after = drifted("other", words);
+    expect(newDrift([], after)).toEqual({ fresh: after, carried: [] });
+    expect(newDrift(after.map((d) => d.replace(/ tau \S+:/, " tau elsewhere:")), after).fresh).toEqual(after);
+  });
+  it("drift that went away is neither", () => {
+    expect(newDrift(drifted("other", words), [])).toEqual({ fresh: [], carried: [] });
   });
 });

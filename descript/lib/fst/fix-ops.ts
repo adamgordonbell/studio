@@ -73,7 +73,7 @@ const EXACT_TESTS = ["test/revert-exact.test.ts", "test/undo-keeps-stored-breaks
 
 /**
  * The table, in the order an automatic run applies its ops (the edit pipeline's order,
- * cli/edit-project.ts PIPELINE_ORDER, then the lint fixes).
+ * cli/edit-plan.ts PIPELINE_ORDER, then the lint fixes).
  */
 export const FIX_OPS: readonly FixOp[] = [
   {

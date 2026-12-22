@@ -43,6 +43,7 @@
 
 import { findingText } from "../lib/lint/finding-time.js";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { registerDraft, registerTranscript } from "../lib/build/draft-registry.js";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
@@ -54,7 +55,7 @@ import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
-import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
+import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly, type LintResult, type Rule } from "../lib/lint/index.js";
 import { currentRule, type RuleName } from "../lib/lint/rule-names.js";
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -69,34 +70,72 @@ const NO_REWRITE = { rebuild: "none" } as FixOp;
 import { dataTomlOfProject } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
-import type { ResolvedProject } from "../lib/types.js";
+import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
-async function main(): Promise<void> {
+/** The rules a `--rule a,b` names, each by its current name (a category of a rule means the rule);
+ *  every rule without one. Any name that is not a rule: the unknown ones instead. */
+export function selectRules(all: Rule[], ruleFlag: string | undefined): { rules: Rule[]; named: ReadonlySet<string>; typed?: string[] } | { unknown: string[] } {
+  if (ruleFlag === undefined) return { rules: all, named: new Set() };
+  const typed = ruleFlag.split(",").map((n) => n.trim());
+  const named = new Set<string>(typed.map((n) => currentRule(n)));
+  const unknown = [...named].filter((n) => !all.some((r) => r.name === n));
+  return unknown.length ? { unknown } : { rules: all.filter((r) => named.has(r.name)), named, typed };
+}
+
+/** Does a --fix of these work on the whole project? Only when each rule was asked for by name and
+ *  its fix is not a composition's. Any other fix works in one composition. */
+export const fixesWholeProject = ({ rules, typed }: { rules: Rule[]; typed?: string[] }): boolean =>
+  typed !== undefined && rules.every((r) => PROJECT_FIXES.has(r.name));
+
+/** The document with only the composition of that id; whole where none is given. Sequences and tracks stay. */
+export const narrowTo = (doc: DescriptDocument, compositionId: string | undefined): DescriptDocument =>
+  compositionId === undefined ? doc : { ...doc, compositions: doc.compositions.filter((c) => c.id === compositionId) };
+
+/** A run's findings rule by rule, then the summary, as printed. Knows nothing of --fix. */
+export function lintReportLines(result: Pick<LintResult, "issuesByRule" | "total" | "fixable" | "skipped">, rules: Rule[]): string[] {
+  const out: string[] = [];
+  for (const rule of rules) {
+    const issues = result.issuesByRule.get(rule.name) ?? [];
+    if (issues.length === 0) continue;
+    out.push(`\n[${rule.name}] ${issues.length} issue(s):`);
+    for (const issue of issues) out.push(`  ${issue.severity.toUpperCase()}${issue.location ? ` @ ${issue.location}` : ""}${issue.fixable ? " (fixable)" : ""}`, `    ${findingText(issue)}`);
+  }
+  out.push(`\n--- Summary ---`, `Total issues: ${result.total}  (${result.fixable} fixable)`);
+  // A rule that could not look is not a clean rule: say which, and what it was missing.
+  for (const [name, layers] of result.skipped) out.push(`NOT RUN: ${name} — needs ${layers.join(", ")}, which this run could not resolve`);
+  if (result.total === 0) out.push(result.skipped.size ? "No issues from the rules that ran." : "Clean.");
+  return out;
+}
+
+/** The exit code of a run that only reports: 1 with any finding of severity "error" (what `validate`
+ *  and the save gate call broken), 0 with warnings or none. A rule that could not run is not an
+ *  error. Not for a run that plans or saves fixes: that exits by its save verdict (cli/live-edit.ts). */
+export const lintExit = (issuesByRule: LintResult["issuesByRule"]): 0 | 1 =>
+  [...issuesByRule.values()].some((issues) => issues.some((i) => i.severity === "error")) ? 1 : 0;
+
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["rule", "sources", "composition", "draft", "transcript", "sequence"], booleans: ["fix", "dry-run", "force", "no-sync", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
   const fix = "fix" in options || dryRun;
   const force = "force" in options;
-  const ruleFilter = options.rule;
 
   if (positional.length === 0) {
     console.error("Usage: descript lint <project-id-or-url> [--fix [--dry-run]] [--rule <name>[,<name>…]] [--composition <name>] [--sources <files|dirs>]");
     console.error("--fix works in one composition: name it with --composition where the project has several.");
     console.error("\nAvailable rules:");
     for (const r of allRules) console.error(`  ${r.name} — ${r.description}`);
-    process.exit(1);
+    process.exit(2);
   }
 
-  const typed = ruleFilter?.split(",").map((n) => n.trim());
-  const ruleNames = typed?.map((n) => currentRule(n));
-  const unknown = ruleNames?.filter((n) => !allRules.some((r) => r.name === n)) ?? [];
-  const rules = ruleNames ? allRules.filter((r) => ruleNames.includes(r.name)) : allRules;
-  if (rules.length === 0 || unknown.length > 0) {
-    console.error(`Unknown rule: "${unknown.join(", ") || ruleFilter}"`);
+  const selected = selectRules(allRules, options.rule);
+  if ("unknown" in selected) {
+    console.error(`Unknown rule: "${selected.unknown.join(", ")}"`);
     console.error("Available rules: " + allRules.map((r) => r.name).join(", "));
-    process.exit(1);
+    process.exit(2);
   }
+  const { rules, named, typed } = selected;
 
   const { jwt, projectId } = await resolveProjectId(positional[0]);
   // the episode whose files follow a fix, asked before anything is written
@@ -112,17 +151,16 @@ async function main(): Promise<void> {
 
   console.log(`   Project: "${projectInfo.name}"`);
 
-  // Narrow to one composition, if asked. Shallow copy — the rules read the doc and never
-  // write it, and `createBackup`'s doc is ours alone, but rebuilding the reference keeps
-  // the unfiltered original available and makes the narrowing obvious at the call sites.
-  let doc = rawDoc;
-  if (options.composition || (fix && !(ruleNames && rules.every((r) => PROJECT_FIXES.has(r.name))))) {
+  // Narrow to one composition, if asked. The unfiltered original stays available as rawDoc.
+  let compId: string | undefined;
+  if (options.composition || (fix && !fixesWholeProject(selected))) {
     const kept = compositionOrExit(rawDoc.compositions ?? [], options.composition, projectInfo.name);
     options.composition = kept.name ?? options.composition; // by its own name from here on
-    doc = { ...rawDoc, compositions: [kept] };
+    compId = kept.id;
     const dropped = rawDoc.compositions.length - 1;
     console.log(`   Composition: "${options.composition}"${dropped > 0 ? ` (${dropped} other(s) not linted)` : ""}`);
   }
+  const doc = narrowTo(rawDoc, compId);
 
   // --draft: record which draft a composition was built from (the reference comp-draft-missing
   // holds it to). The composition is --composition, else the draft's file name, as build names it.
@@ -130,7 +168,7 @@ async function main(): Promise<void> {
     const comp = options.composition ?? path.basename(options.draft, path.extname(options.draft));
     if (!fs.existsSync(options.draft)) {
       console.error(`\n--draft: no such file: ${options.draft}`);
-      process.exit(1);
+      process.exit(2);
     }
     registerDraft(projectId, comp, options.draft);
     console.log(`   Draft for "${comp}": ${path.resolve(options.draft)} (recorded)`);
@@ -141,7 +179,7 @@ async function main(): Promise<void> {
   if (options.transcript) {
     if (!fs.existsSync(options.transcript)) {
       console.error(`\n--transcript: no such file: ${options.transcript}`);
-      process.exit(1);
+      process.exit(2);
     }
     // on a copy: resolving clamps the doc in place, and the rules must see it as stored
     const seqs = resolveProject(structuredClone(rawDoc)).sequences;
@@ -149,7 +187,7 @@ async function main(): Promise<void> {
     const label = options.sequence ?? sequenceLabel(seqs.find((q) => q.tracks.length >= 2) ?? seqs[0]);
     if (!labels.includes(label)) {
       console.error(`\n--sequence: no sequence "${label}" (have: ${labels.map((l) => JSON.stringify(l)).join(", ")})`);
-      process.exit(1);
+      process.exit(2);
     }
     registerTranscript(projectId, label, options.transcript);
     console.log(`   Transcript for sequence "${label}": ${path.resolve(options.transcript)} (recorded)`);
@@ -188,32 +226,13 @@ async function main(): Promise<void> {
   const full = runLint(doc, rules, { mix: audio, tracks, projectId });
   const result = typed ? onlyAsked(full, typed) : full;
 
-  // Report
-  for (const rule of rules) {
-    const issues = result.issuesByRule.get(rule.name) ?? [];
-    if (issues.length === 0) continue;
-    console.log(`\n[${rule.name}] ${issues.length} issue(s):`);
-    for (const issue of issues) {
-      const tag = issue.severity.toUpperCase();
-      const loc = issue.location ? ` @ ${issue.location}` : "";
-      const fixTag = issue.fixable ? " (fixable)" : "";
-      console.log(`  ${tag}${loc}${fixTag}`);
-      console.log(`    ${findingText(issue)}`);
-    }
-  }
+  for (const line of lintReportLines(result, rules)) console.log(line);
 
-  console.log(`\n--- Summary ---`);
-  console.log(`Total issues: ${result.total}  (${result.fixable} fixable)`);
-  // A rule that could not look is not a clean rule: say which, and what it was missing.
-  for (const [name, layers] of result.skipped) console.log(`NOT RUN: ${name} — needs ${layers.join(", ")}, which this run could not resolve`);
-
-  if (result.total === 0) {
-    console.log(result.skipped.size ? "No issues from the rules that ran." : "Clean.");
-    return;
-  }
+  if (result.total === 0) return;
 
   if (!fix) {
     console.log("\nRun with --fix to apply auto-fixable rules.");
+    process.exitCode = lintExit(result.issuesByRule);
     return;
   }
 
@@ -226,10 +245,10 @@ async function main(): Promise<void> {
   // to translate the original raw-phase issues to fix-phase Edits using the
   // resolved project. The data payload on each Issue carries the rule's
   // tau/ref identifiers, so fix() can find them in the clamped project.
-  const runs = planFixRuns(result, project, rules, new Set(rules.filter((r) => ruleNames?.includes(r.name)).map((r) => r.name)));
+  const runs = planFixRuns(result, project, rules, new Set(rules.filter((r) => named.has(r.name)).map((r) => r.name)));
   const edits = runs.flatMap((r) => r.edits);
   for (const r of rules) {
-    if (r.fixOptIn && !ruleNames?.includes(r.name) && (result.issuesByRule.get(r.name) ?? []).some((i) => i.fixable)) {
+    if (r.fixOptIn && !named.has(r.name) && (result.issuesByRule.get(r.name) ?? []).some((i) => i.fixable)) {
       console.log(`   ${r.name}: not fixed — its fix runs only when named: --fix --rule ${r.name}`);
     }
   }
@@ -245,10 +264,13 @@ async function main(): Promise<void> {
   }
 
   if (dryRun) {
-    // Show what the repaired document would lint as, under the same rules (doc-only: the
-    // audio arrays were computed for the original taus, and a fix can change them).
-    const after = runLint(updated.doc, rules.filter(isDocOnly), { projectId });
-    console.log(`\n5. Re-check of the repaired document (doc-only rules): ${after.total} issue(s)`);
+    // What the repaired document would lint as: the same rules on the same composition, but only the
+    // doc-only ones (the audio arrays were computed for the original taus, and a fix can change them).
+    const again = rules.filter(isDocOnly);
+    const relint = runLint(narrowTo(updated.doc, compId), again, { projectId });
+    const after = typed ? onlyAsked(relint, typed) : relint;
+    const before = again.reduce((n, r) => n + (result.issuesByRule.get(r.name)?.length ?? 0), 0);
+    console.log(`\n5. Re-check of the repaired document (doc-only rules): ${after.total} issue(s), ${before} before`);
     for (const rule of rules) {
       const issues = after.issuesByRule.get(rule.name) ?? [];
       for (const issue of issues) console.log(`   [${rule.name}] ${issue.location ?? ""} ${findingText(issue)}`);
@@ -260,7 +282,7 @@ async function main(): Promise<void> {
   // A fix that rewrites stored sequence text where no row records it says so in the note: an
   // earlier run's undo is not exact past it (lib/fst/fix-ops.ts, cli/revert.ts).
   // (the rules collectFixEdits took edits from, by its own conditions)
-  const contributed = rules.filter((r) => r.fix && r.class === "assertion" && r.autoFix !== false && (!r.fixOptIn || ruleNames?.includes(r.name)) && (result.issuesByRule.get(r.name) ?? []).length > 0);
+  const contributed = rules.filter((r) => r.fix && r.class === "assertion" && r.autoFix !== false && (!r.fixOptIn || named.has(r.name)) && (result.issuesByRule.get(r.name) ?? []).length > 0);
   const rewrote = edits.length > 0 && contributed.some((r) => rewritesStoredText(fixOp(`lint:${r.name}`) ?? NO_REWRITE));
   const saved = await finishLiveEdit({
     store, projectId, project: updated, apply: !dryRun, forcePastGate: force, toSave: "run with --fix to save",
@@ -277,7 +299,7 @@ async function main(): Promise<void> {
 }
 
 /** One line per planned edit, naming compositions rather than ids where it can. */
-function describeEdit(edit: Edit, project: ResolvedProject): string {
+export function describeEdit(edit: Edit, project: ResolvedProject): string {
   const compName = (id: string) => project.doc.compositions?.find((c) => c.id === id)?.name ?? id;
   // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check -- names the edits lint fixes plan; every other edit type gets the generic JSON line
   switch (edit.type) {
@@ -304,7 +326,9 @@ function describeEdit(edit: Edit, project: ResolvedProject): string {
   }
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err: Error) => {
+    console.error(`Fatal: ${err.message}`);
+    process.exit(1);
+  });
+}

@@ -9,10 +9,10 @@
  *   replace-sequence-transcript <project|uuid> <cleaned-combined.md>
  *       [--sequence <name>] [--dry-run] [--allow-discourse] [--max-deletions N] [--force]
  *
- * Flow (all built primitives): load live → pick sequence → lift the clean onto the current
+ * Flow (all built primitives): load live → pick sequence (--sequence; refused where there are several and none is named) → lift the clean onto the current
  * combined (T2) → PRE-FLIGHT GATE (refuse on inserts / deletion flood) → distribute to origin
- * tracks (T3) → setTrackWords ×track (T4) → rebuildSequenceAlignment (T5) → validateDrift (T6)
- * → PutGet report → save gate → save (live) unless --dry-run. A save that would add a problem the
+ * tracks (T3) → setTrackWords ×track (T4) → rebuildSequenceAlignment (T5) → PutGet report
+ * → new-drift check (T6) → save gate → save (live) unless --dry-run. A save that would add a problem the
  * project did not have is refused, exit 1, on a dry run too; --force saves past the gate's findings
  * and lists them (never past new drift).
  *
@@ -21,17 +21,16 @@
  * Input is the cleaned combined transcript produced by `descript dump --sequence`.
  */
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { commandFlags } from "./flags.js";
-import { finishLiveEdit } from "./live-edit.js";
-import { resolveProjectId } from "./shared.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
+import { finishWordsEdit } from "./live-edit.js";
+import { resolveProjectId, sequenceOrExit } from "./shared.js";
 import { keepUnplayableEdits, liftCleanToSTT, distributeToTracks, preflightGate } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
-import { validateDrift } from "../lib/validate-drift.js";
-import { pickSequence } from "../lib/episode/sequence-markdown.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { FormattedWord } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
@@ -41,18 +40,7 @@ import { minutesAndSeconds } from "../lib/utils.js";
 
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
 
-/**
- * Key a drift error by scene + tau id so pre-edit and post-edit drift can be compared,
- * ignoring the count/preview detail. Lets the gate distinguish drift WE introduced from
- * drift already in the project (a hand-edited master can carry text/alignment
- * inconsistencies Descript tolerates — e.g. one episode's crosstalk hand-fix).
- */
-function driftKey(d: string): string {
-  const m = /Scene "(.*?)" tau (\w+)/.exec(d);
-  return m ? `${m[1]}::${m[2]}` : d;
-}
-
-async function main() {
+export async function main() {
   const { positional, options } = commandFlags({ values: ["sequence", "max-deletions", "min-anchor", "report"], booleans: ["dry-run", "allow-discourse", "force"] });
   const [input, cleanedPath] = positional;
   if (!input || !cleanedPath) {
@@ -69,8 +57,10 @@ async function main() {
   }
   const dryRun = options["dry-run"] === "true";
   const allowDiscourse = options["allow-discourse"] === "true";
-  const maxDeletions = options["max-deletions"] ? parseInt(options["max-deletions"], 10) : undefined;
-  const minAnchorRatio = options["min-anchor"] ? parseFloat(options["min-anchor"]) : undefined;
+  const { maxDeletions, minAnchorRatio } = orFlagExit(() => ({
+    maxDeletions: numFlag(options, "max-deletions", { min: 0, int: true }),
+    minAnchorRatio: numFlag(options, "min-anchor", { min: 0, max: 1 }),
+  }));
 
   const { jwt, projectId } = await resolveProjectId(input);
   const store = new ProjectStore(jwt);
@@ -81,10 +71,10 @@ async function main() {
   // against is byte-identical to what `dump --sequence` produced (and that you cleaned).
   // Descript's stored combined alignment differs from our rollup by ~1.4% (native-vs-rollup
   // divergence) — diffing against the stored one would mis-read every one of those as an edit.
-  const seq0 = pickSequence(project, options.sequence);
+  const seq0 = sequenceOrExit(project.sequences, options.sequence);
   rebuildSequenceFromTracks(project, seq0);
   const rolled = resolveProject(project.doc);
-  const seq = pickSequence(rolled, options.sequence);
+  const seq = rolled.sequences.find((s) => s.mediaRef.id === seq0.mediaRef.id)!;
   const combined = seq.formattedWords;
   const cleaned = fs.readFileSync(cleanedPath, "utf8");
 
@@ -208,44 +198,26 @@ async function main() {
     ...updates.map((u) => setTrackWordsEdit(u.track, u.words)),
     ...rebuildsForTracks(rolled, editedRefs),
   ];
-  // Baseline drift already in the project BEFORE our track edits (same rollup applied), so the
-  // gate can fire on drift we introduce rather than absolute drift — else a dirty-but-valid
-  // master (pre-existing hand-edit inconsistencies) blocks every otherwise-clean edit.
-  const baselineKeys = new Set(validateDrift(rolled).map(driftKey));
-
   const result = applyEdits(rolled, edits);
-
-  // T6 — the write must introduce NO NEW text/alignment drift. Pre-existing drift is preserved
-  // (we're doing a transcript clean, not a drift repair) but surfaced as a warning.
-  const drift = validateDrift(result);
-  const newDrift = drift.filter((d) => !baselineKeys.has(driftKey(d)));
-  if (newDrift.length > 0) {
-    console.error(`✗ ${newDrift.length} NEW drift issue(s) after rollup — refusing to save. First: ${newDrift[0]}`);
-    store.discard(projectId);
-    process.exit(1);
-  }
-  const preExisting = drift.length - newDrift.length;
-  if (preExisting > 0) {
-    const eg = drift.find((d) => baselineKeys.has(driftKey(d)));
-    console.warn(`⚠ ${preExisting} pre-existing drift issue(s) in the project — not introduced by this edit, preserved as-is. e.g. ${eg}`);
-  }
 
   // PutGet — combined'' vs the clean (exact only for a dump-aligned clean). Strip `> speaker:`
   // labels + blockquote markers from the clean first, so a speaker-format clean compares on WORDS
   // (the flat re-render carries no labels); otherwise the labels alone would read as a difference.
   const stripLabels = (s: string) => s.replace(/^>\s*[A-Za-z][\w'’ .-]*?:\s?/gm, "").replace(/^>\s?/gm, "");
-  const after = renderFormattedWords(pickSequence(result, options.sequence).formattedWords);
+  const after = renderFormattedWords(result.sequences.find((q) => q.mediaRef.id === seq.mediaRef.id)!.formattedWords);
   const putGet = norm(after) === norm(stripLabels(cleaned));
-  console.log(`Rollup: new-drift=0${preExisting > 0 ? ` (${preExisting} pre-existing)` : ""}.  PutGet (combined'' == clean): ${putGet ? "✅ exact" : "≈ differs (expected unless the clean is dump-aligned)"}`);
+  console.log(`PutGet (combined'' == clean): ${putGet ? "✅ exact" : "≈ differs (expected unless the clean is dump-aligned)"}`);
 
-  const saved = await finishLiveEdit({ store, projectId, project: result, apply: !dryRun, toSave: "run without --dry-run to save", forcePastGate: "force" in options, oldFindingsOk: true });
+  const saved = await finishWordsEdit({ store, projectId, before: rolled, project: result, apply: !dryRun, toSave: "run without --dry-run to save", force: "force" in options });
   if (!saved) return;
   console.log(`\n✅ Committed to "${projectInfo.name}" (live).`);
   const marker = writeSequenceSyncMarker(cleanedPath, fs.readFileSync(cleanedPath, "utf-8"), { project: projectId, projectName: projectInfo.name, op: "replace-sequence-transcript" });
   if (marker) console.log(`Sync marker: ${marker} (episode_status Phase 5 "push" reads it)`);
 }
 
-main().catch((e: Error) => {
-  console.error(`Fatal: ${e.message}`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((e: Error) => {
+    console.error(`Fatal: ${e.message}`);
+    process.exit(1);
+  });
+}

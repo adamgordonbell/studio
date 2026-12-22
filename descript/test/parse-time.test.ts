@@ -1,6 +1,6 @@
 /** Times typed at the command line: one parser, whichever command takes them. */
 import { describe, expect, it } from "vitest";
-import { parseRange } from "../cli/export-wav.js";
+import { parseRange, rangeFrames } from "../cli/export-wav.js";
 import { parseAt } from "../cli/questions.js";
 import { asSeq } from "../lib/clock-types.js";
 import { parseTo } from "../lib/edit-points.js";
@@ -36,4 +36,12 @@ it.each<[string, (t: string) => unknown, unknown]>([
 
 it("a page's go-to box takes the same times, and null for a typo", () => {
   expect(["1:02:03", "79:09.47", "4749.469", "1:75", "45:3x", ""].map(readTime)).toEqual([3723, 4749.47, 4749.469, null, null, null]);
+});
+
+it("rangeFrames: the frames --range asks for, up to the composition's end; none is refused", () => {
+  const total = 10 * 48_000;
+  expect(rangeFrames(undefined, total)).toEqual([0, total]);
+  expect(rangeFrames([1, 2], total)).toEqual([48_000, 96_000]);
+  expect(rangeFrames([9, 20], total)).toEqual([9 * 48_000, total]);
+  for (const from of [10, 11]) expect(() => rangeFrames([from, 20], total)).toThrow(`--range: starts at ${from} s, and the composition is 10.000 s long`);
 });

@@ -71,7 +71,7 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { commandFlags } from "./flags.js";
+import { commandFlags, flagAs, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -162,11 +162,13 @@ async function main(): Promise<void> {
   }
 
   const filter: SeamFilter = {};
-  if (options.min) filter.minMs = parseDurationMs(options.min);
-  if (options.max) filter.maxMs = parseDurationMs(options.max);
-  if (options.from) filter.fromMs = parseDurationMs(options.from);
-  if (options.to) filter.toMs = parseDurationMs(options.to);
-  if (options.kind) filter.kinds = parseKinds(options.kind);
+  orFlagExit(() => {
+    filter.minMs = flagAs(options, "min", parseDurationMs);
+    filter.maxMs = flagAs(options, "max", parseDurationMs);
+    filter.fromMs = flagAs(options, "from", parseDurationMs);
+    filter.toMs = flagAs(options, "to", parseDurationMs);
+    filter.kinds = flagAs(options, "kind", parseKinds);
+  });
 
   // ── read the project (progress chatter → stderr) ──────────────────────────
   const { project, projectName, comp } = await quietly(async () => {

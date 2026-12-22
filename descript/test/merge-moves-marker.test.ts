@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { backupProject } from "./fixture-docs.js";
+import { backup } from "./exact-fixtures.js";
 import { resolveProject } from "../lib/doc-helpers";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { computeMergeContiguousEdits } from "../lib/merge-contiguous-edits";
@@ -20,7 +20,7 @@ import type { ResolvedProject, Tau } from "../lib/types";
 const COMP = "test-merge-marker";
 
 async function load(): Promise<ResolvedProject> {
-  const project = await backupProject("120/120-sequence-small.debackup");
+  const project = await backup("120/120-sequence-small.debackup");
   return applyEdits(project, computeCreateCompositionEdits(project, { compositionName: COMP }).edits);
 }
 

@@ -17,7 +17,7 @@
  * breaks it is not kept.
  */
 import { describe, it, expect } from "vitest";
-import { backupProject } from "./fixture-docs.js";
+import { backup } from "./exact-fixtures.js";
 import { join } from "node:path";
 import { specs, silence, tick } from "./fix-run-helpers.js";
 import { tierRolledUp as start } from "./ui-edit-slice.js";
@@ -126,7 +126,7 @@ describe("edits broken on purpose fail it", () => {
 
 const NO_LABELS = join(__dirname, "fixtures/120/no-labels");
 async function spread() {
-  const base = await backupProject("120/120-sequence-small.debackup");
+  const base = await backup("120/120-sequence-small.debackup");
   const p0 = applyEdits(base, computeCreateCompositionEdits(base, { compositionName: "timing" }).edits);
   const meta = p0.tracks.map((t, i) => trackMeta(p0, t, i)!);
   // the first overlap of the two tracks' words, over 0.2 s

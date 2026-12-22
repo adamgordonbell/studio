@@ -21,6 +21,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { WriteName } from "../lib/fst/write-request.js";
+import { confirmVerdict, editPath, type ConfirmVerdict } from "../lib/fst/optimistic.js";
 import { hashDocAsync } from "../lib/hash-doc.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 
@@ -31,23 +32,10 @@ import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
  *  for byte (R4). */
 export type EditBuilder = (working: ResolvedProject) => Edit[];
 
-/** Is this op type currently on the optimistic path AND is nothing already in flight?
- *  Single-entry FIFO — one POST at a time — so a second optimistic op while one is pending
- *  takes the round-trip path (main.ts). */
-export function canApplyOptimistically(opType: string): boolean {
-  const s = store.state;
-  return !!s.sync.optimistic[opType] && s.sync.pending === null && s.doc.resolved !== null && s.doc.raw !== null;
-}
-
-/** Why canApplyOptimistically(opType) is false right now, or null if it would pass.
- *  Diagnosability: every silent drop to the round-trip path logs this — "every edit
- *  feels slow" must never again mean guessing which precondition failed. */
-export function optimisticSkipReason(opType: string): string | null {
-  const s = store.state;
-  if (!s.sync.optimistic[opType]) return "op disabled for the session (tripwire latched after a mismatch)";
-  if (s.sync.pending !== null) return "another optimistic op in flight (single-entry FIFO)";
-  if (s.doc.resolved === null || s.doc.raw === null) return "no local doc (raw/resolved not loaded)";
-  return null;
+/** Whether this edit can be made here at once, and why not (lib/fst/optimistic.ts editPath). */
+export function editPathNow(opType: WriteName): ReturnType<typeof editPath> {
+  const { sync, doc } = store.state;
+  return editPath(opType, { frozen: sync.frozen, optimistic: sync.optimistic, pending: sync.pending !== null, loaded: doc.resolved !== null && doc.raw !== null });
 }
 
 /** Apply an op locally via the shared engine and write the new doc into the store's doc
@@ -106,8 +94,6 @@ export async function finalizePendingHash(edited: ResolvedProject, id: number): 
   return true;
 }
 
-export type ConfirmVerdict = "match" | "mismatch" | "stale";
-
 /** Compare the server's post-apply {seq,hash} against the pending op's local hash.
  *  - "match": pop the pending op, advance the confirmed seq/hash. ZERO repaint (the view is
  *    already the applied state).
@@ -116,10 +102,9 @@ export type ConfirmVerdict = "match" | "mismatch" | "stale";
  *  - "stale": no pending op (already resolved by a 409 / head-moved) — the caller ignores it. */
 export function confirmPending(res: { seq: number; hash: string }): ConfirmVerdict {
   const p = store.state.sync.pending;
-  if (!p) return "stale";
-  // A confirm can only answer a POST, and the POST goes out at "posting"; an edit still
-  // "hashing" has nothing to compare, which reads as a divergence.
-  if (p.stage === "posting" && res.hash === p.localHash) {
+  const verdict = confirmVerdict(p, res.hash);
+  if (!p || verdict === "stale") return "stale";
+  if (verdict === "match") {
     store.update("doc", (s) => {
       s.seq = res.seq;
       s.hash = res.hash;

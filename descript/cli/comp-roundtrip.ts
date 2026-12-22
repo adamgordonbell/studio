@@ -45,7 +45,8 @@
  */
 
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, extname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
@@ -56,14 +57,11 @@ import { DEFAULT_FILLERS } from "../lib/filler-detect.js";
 import { episodeComposition, openEpisode } from "./open-episode.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { planPush, applyPush, firstDiff } from "../lib/comp-roundtrip/push.js";
-import { timesAcross, seamView, checkSourceOrder } from "../lib/comp-roundtrip/across.js";
+import { planPush, applyPush, firstDiff, type PushPlan, type PushResult } from "../lib/comp-roundtrip/push.js";
+import { timesAcross, seamView, checkSourceOrder, type SourceOrder } from "../lib/comp-roundtrip/across.js";
 import { formatTimeTenths as fmt } from "../lib/utils.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
-
-/** The command line after the verb. */
-const rest = process.argv.slice(3);
 
 /** A file (a map, a data.toml) says which composition an edit goes to: that very name, ignoring
  *  case at most. A name nobody typed is not matched by part: after a rename it could mean another. */
@@ -82,7 +80,15 @@ function writeSeams(dir: string, older: PullMap, newer: PullMap): string {
   return join(dir, "draft.md");
 }
 
-async function pull(): Promise<void> {
+/** The three files of a pull for `--out <dir|file.md>`. A folder (one that exists, a name ending in
+ *  a slash, or one with no extension) holds base.md; any other name is the markdown file itself. */
+export function pullPaths(out: string, isDirectory: boolean): { out: string; mapPath: string; timedPath: string } {
+  const file = isDirectory || /[\\/]$/.test(out) || !extname(out) ? join(out, "base.md") : out;
+  const stem = file.replace(/\.md$/, "");
+  return { out: file, mapPath: `${stem}.map.json`, timedPath: `${stem}.timed.md` };
+}
+
+async function pull(rest: string[]): Promise<void> {
   const { positional, options } = commandFlags({ values: ["comp", "out"] }, rest);
   const [input] = positional;
   if (!input || !options.out) {
@@ -96,11 +102,10 @@ async function pull(): Promise<void> {
   const comp = cname(rc);
   const r = pullComp(project, comp);
   store.discard(projectId);
-  const out = existsSync(options.out) && statSync(options.out).isDirectory() ? join(options.out, "base.md") : options.out;
-  const mapPath = out.replace(/\.md$/, "") + ".map.json";
+  const { out, mapPath, timedPath } = pullPaths(options.out, existsSync(options.out) && statSync(options.out).isDirectory());
+  mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, r.markdown);
   writeFileSync(mapPath, JSON.stringify(r.map));
-  const timedPath = out.replace(/\.md$/, "") + ".timed.md";
   writeFileSync(timedPath, r.timed);
   const lines = r.map.lines.filter((l) => "sp" in l).length;
   console.log(`\nPulled "${comp}" from "${projectInfo.name}": ${r.map.words.length} words, ${lines} lines, ${r.map.taus.length} clips`);
@@ -116,7 +121,7 @@ function findMap(edited: string, explicit?: string): string {
   throw new Error(`no map: pass --map, or keep ${own} / ${base} beside the edited file`);
 }
 
-async function push(): Promise<void> {
+async function push(rest: string[]): Promise<void> {
   const { positional, options } = commandFlags({ values: ["comp", "map", "seams", "seams-base"], booleans: ["apply", "allow-refused", ...GATE_FLAGS] }, rest);
   const apply = "apply" in options;
   const allowRefused = "allow-refused" in options;
@@ -129,16 +134,28 @@ async function push(): Promise<void> {
   const md = readFileSync(edited, "utf8");
 
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
+  const { store, project } = await loadChecked(jwt, projectId, apply, (p, name) => {
+    const named = options.comp ? cname(compositionOrExit(p.compositions, options.comp)) : map.comp;
+    if (named !== map.comp) throw new Error(`--comp "${named}" but the map was pulled from "${map.comp}"`);
+    recordedComp(p, map.comp, "the map");
+    console.log(`   Project: "${name}" · composition "${map.comp}"`);
+  });
+  await planVerifySave({ jwt, projectId, store, project, map, md, apply, allowRefused, seams: options.seams, seamsBase: options["seams-base"], op: "comp-push" });
+}
+
+/** The project an edit goes to, once `check` has passed it (it throws or exits when the edit names
+ *  the wrong composition) and then the return gate. In that order: the gate can save a reset, and
+ *  a command that is about to refuse must not have written anything. */
+async function loadChecked(jwt: string, projectId: string, apply: boolean, check: (project: ResolvedProject, name: string) => void) {
   const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
-  const { project, projectInfo } = await store.load(projectId, { share: true });
-  const named = options.comp ? cname(compositionOrExit(project.compositions, options.comp)) : map.comp;
-  if (named !== map.comp) throw new Error(`--comp "${named}" but the map was pulled from "${map.comp}"`);
-  recordedComp(project, map.comp, "the map");
-  console.log(`   Project: "${projectInfo.name}" · composition "${map.comp}"`);
-  await planVerifySave({ jwt, projectId, store, project, map, md, apply, allowRefused, seams: options.seams, seamsBase: options["seams-base"], op: "comp-push" });
+  const loaded = await store.load(projectId, { share: true });
+  check(loaded.project, loaded.projectInfo.name);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  const gate = await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
+  if (gate?.action !== "reset" || !apply) return { store, project: loaded.project };
+  store.discard(projectId); // the reset is a commit: the document loaded above is the old one
+  return { store, project: (await store.load(projectId, { share: true })).project };
 }
 
 interface PushRun {
@@ -156,6 +173,38 @@ interface PushRun {
   op: string;
   /** printed after a save in place of the stale-map reminder */
   afterSave?: () => void;
+}
+
+/** What a planned push came to, before the save gate: the verify report as printed, the reasons not
+ *  to save it, and whether it changes nothing. `plan` and `res` are planPush's and applyPush's;
+ *  `order` is checkSourceOrder's. Knows nothing of the project, or of what the gate will say. */
+export function pushVerdict(
+  plan: Pick<PushPlan, "refusals">,
+  res: Pick<PushResult, "verify" | "markerMoves" | "touched" | "moves">,
+  order: SourceOrder,
+  allowRefused: boolean,
+): { lines: string[]; refusals: string[]; unchanged: boolean } {
+  const lines: string[] = [];
+  const v = res.verify;
+  lines.push(`   round trip:   ${v.streamEqual ? "✓ the result reads back as the edited markdown" : `✗ diverges at word ${v.firstDiff}\n     got:  ${v.ctxGot}\n     want: ${v.ctxWant}`}`);
+  lines.push(`   preservation: ${v.preservedOk ? "✓ every clip the edit didn't reach is unchanged" : `✗ ${v.preservedBad.length} clip(s) changed outside the edit: ${v.preservedBad.slice(0, 5).join(", ")}`}`);
+  lines.push(`   doubled audio: ${v.doubled.length === 0 ? "✓ no clip replays audio the clip beside it plays" : `✗ ${v.doubled.length} stretch(es) of the recording would play twice in a row — a restored span over audio the clip beside it already plays: ${v.doubled.slice(0, 5).map((d) => `${fmt(d.s)}–${fmt(d.e)}`).join(", ")}`}`);
+  lines.push(`   headings:     ${v.headingsOk ? `✓ every section marker sits where the md puts it${res.markerMoves ? ` (${res.markerMoves} re-anchored)` : ""}` : `✗ ${v.headingsBad.join("; ")}`}`);
+  const back = order.backward.map((b) => `"${b.words}" (${fmt(b.at)})`);
+  lines.push(`   source order: ${back.length === 0 ? "✓ every word steps forward through the recording (outside planned moves)" : `✗ ${back.length} backward step(s) outside the planned moves — a word matched from the wrong place: ${back.slice(0, 5).join(", ")}`}`);
+  if (order.twins.length) lines.push(`   ⚠ twin copies: ${order.twins.length} kept run(s) whose identical twin sits right where the tape resumes — check they came from the right sentence: ${order.twins.slice(0, 5).map((t) => `"${t.words}" (${fmt(t.at)})`).join(", ")}`);
+  return {
+    lines,
+    refusals: [
+      ...(!v.streamEqual ? ["round trip failed"] : []),
+      ...(!v.preservedOk ? ["preservation failed"] : []),
+      ...(v.doubled.length > 0 ? ["audio played twice (see above)"] : []),
+      ...(!v.headingsOk ? ["headings misplaced"] : []),
+      ...(back.length > 0 ? ["words out of source order (see above)"] : []),
+      ...(plan.refusals.length > 0 && !allowRefused ? ["refusals present (--allow-refused to save the rest)"] : []),
+    ],
+    unchanged: res.touched.size === 0 && res.moves === 0 && res.markerMoves === 0,
+  };
 }
 
 /** The push itself, shared by `comp-push` (an edited pull + its map) and `apply` (the episode's
@@ -178,28 +227,14 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
   }
 
   console.log(`\n4. Verify (in memory)...`);
-  const v = res.verify;
-  console.log(`   round trip:   ${v.streamEqual ? "✓ the result reads back as the edited markdown" : `✗ diverges at word ${v.firstDiff}\n     got:  ${v.ctxGot}\n     want: ${v.ctxWant}`}`);
-  console.log(`   preservation: ${v.preservedOk ? "✓ every clip the edit didn't reach is unchanged" : `✗ ${v.preservedBad.length} clip(s) changed outside the edit: ${v.preservedBad.slice(0, 5).join(", ")}`}`);
-  console.log(`   doubled audio: ${v.doubled.length === 0 ? "✓ no clip replays audio the clip beside it plays" : `✗ ${v.doubled.length} stretch(es) of the recording would play twice in a row — a restored span over audio the clip beside it already plays: ${v.doubled.slice(0, 5).map((d) => `${fmt(d.s)}–${fmt(d.e)}`).join(", ")}`}`);
-  console.log(`   headings:     ${v.headingsOk ? `✓ every section marker sits where the md puts it${res.markerMoves ? ` (${res.markerMoves} re-anchored)` : ""}` : `✗ ${v.headingsBad.join("; ")}`}`);
-  const order = checkSourceOrder(map, res.pulled, res.moved);
-  const back = order.backward.map((b) => `"${b.words}" (${fmt(b.at)})`);
-  console.log(`   source order: ${back.length === 0 ? "✓ every word steps forward through the recording (outside planned moves)" : `✗ ${back.length} backward step(s) outside the planned moves — a word matched from the wrong place: ${back.slice(0, 5).join(", ")}`}`);
-  if (order.twins.length) console.log(`   ⚠ twin copies: ${order.twins.length} kept run(s) whose identical twin sits right where the tape resumes — check they came from the right sentence: ${order.twins.slice(0, 5).map((t) => `"${t.words}" (${fmt(t.at)})`).join(", ")}`);
+  const verdict = pushVerdict(plan, res, checkSourceOrder(map, res.pulled, res.moved), allowRefused);
+  for (const line of verdict.lines) console.log(line);
 
   const saved = await finishLiveEdit({
     store, projectId, project: res.project, apply,
     note: { ops: [op] },
-    refusals: [
-      ...(!v.streamEqual ? ["round trip failed"] : []),
-      ...(!v.preservedOk ? ["preservation failed"] : []),
-      ...(v.doubled.length > 0 ? ["audio played twice (see above)"] : []),
-      ...(!v.headingsOk ? ["headings misplaced"] : []),
-      ...(back.length > 0 ? ["words out of source order (see above)"] : []),
-      ...(plan.refusals.length > 0 && !allowRefused ? ["refusals present (--allow-refused to save the rest)"] : []),
-    ],
-    ...(res.touched.size === 0 && res.moves === 0 && res.markerMoves === 0 ? { nothing: "Nothing to change." } : {}),
+    refusals: verdict.refusals,
+    ...(verdict.unchanged ? { nothing: "Nothing to change." } : {}),
     // the would-be cut's joins for /splice-judge, judged before --apply. Written only for a push that
     // could save, so the ledger never describes a cut that can't happen. The base (default: this
     // push's own map) is what the cuts are measured against — the episode's original pull, so
@@ -226,7 +261,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
 }
 
 /** descript apply: the episode's own draft → its composition, in place. */
-async function applyDraft(): Promise<void> {
+async function applyDraft(rest: string[]): Promise<void> {
   const { positional, options } = commandFlags({ values: ["composition", "seams"], booleans: ["apply", "restore", ...GATE_FLAGS] }, rest);
   const apply = "apply" in options;
   const ptr = openEpisode(positional[0]);
@@ -235,14 +270,10 @@ async function applyDraft(): Promise<void> {
   console.log(`Episode: ${ptr.dataToml}\n         ${rel(pair.draft)} → composition "${pair.name}"`);
 
   const { jwt, projectId } = await resolveProjectId(ptr.projectId);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
-  const store = new ProjectStore(jwt);
-  console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
-  const { project, projectInfo } = await store.load(projectId, { share: true });
-  console.log(`   Project: "${projectInfo.name}" · composition "${pair.name}"`);
-
-  recordedComp(project, pair.name, ptr.dataToml);
+  const { store, project } = await loadChecked(jwt, projectId, apply, (p, name) => {
+    console.log(`   Project: "${name}" · composition "${pair.name}"`);
+    recordedComp(p, pair.name, ptr.dataToml);
+  });
 
   // A composition nothing has touched since its build is better served by a rebuild: the
   // build places every edge with the whole draft in view, where a push cuts at gap midpoints.
@@ -277,7 +308,7 @@ async function applyDraft(): Promise<void> {
   });
 }
 
-function times(): void {
+function times(rest: string[]): void {
   const { positional, options } = commandFlags({ values: ["out"] }, rest);
   const [olderPath, newerPath] = positional;
   if (!olderPath || !newerPath) {
@@ -290,7 +321,7 @@ function times(): void {
   if (options.out) { writeFileSync(options.out, md); console.log(`wrote ${options.out}`); } else process.stdout.write(md);
 }
 
-function seams(): void {
+function seams(rest: string[]): void {
   const [olderPath, newerPath, outDir] = commandFlags({}, rest).positional;
   if (!olderPath || !newerPath || !outDir) {
     console.error("Usage: descript comp-seams <older.map.json> <newer.map.json> <out-dir>");
@@ -300,8 +331,16 @@ function seams(): void {
   console.log(`wrote ${dest} + transcript.md — splice-ledger ${dest} sync`);
 }
 
-const sub = process.argv[2];
-(sub === "seams" ? Promise.resolve(seams()) : sub === "times" ? Promise.resolve(times()) : sub === "pull" ? pull() : sub === "push" ? push() : sub === "apply" ? applyDraft() : Promise.reject(new Error("usage: comp-roundtrip.ts pull|push|apply …"))).catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+const VERBS: Record<string, (rest: string[]) => void | Promise<void>> = { pull, push, apply: applyDraft, times, seams };
+
+async function main([verb = "", ...rest]: string[]): Promise<void> {
+  if (!Object.hasOwn(VERBS, verb)) throw new Error("usage: comp-roundtrip.ts pull|push|apply|times|seams …");
+  await VERBS[verb](rest);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });
+}

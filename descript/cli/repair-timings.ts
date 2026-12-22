@@ -2,14 +2,15 @@
 /**
  * repair-timings.ts — heal DEGENERATE WORD TIMINGS already baked into a live project.
  *
- *   descript repair-timings <project|uuid> [--dry-run] [--force]
+ *   descript repair-timings <project|uuid> [--sequence <name>] [--dry-run] [--force]
  *
  * A past lift (or upstream STT) can leave packed runs — many words confined to a fraction of a
  * second (observed: "and then we went back to the start again No" = 10 words in 0.19s) — which
  * poison every downstream gap computation (matcher gap rules, seam bridges, verify). Re-running
  * `replace-sequence-transcript` can't fix them: the current text diffs as all-equal, so the bad
  * times are preserved. This command applies `repairDegenerateTimings` directly to each track's
- * words (source time, one speaker per track), then rolls up the affected sequences.
+ * words (source time, one speaker per track), then rolls up the affected sequences. The tracks are
+ * those of --sequence; a project with several sequences needs it (exit 2, listing them).
  *
  * LIVE by design — `descript clone <project>` first if you need safety. --dry-run previews.
  * The save gate refuses a save that would add a problem the project did not have (exit 1, on a dry
@@ -17,23 +18,17 @@
  */
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
-import { finishLiveEdit } from "./live-edit.js";
-import { resolveProjectId } from "./shared.js";
+import { finishWordsEdit } from "./live-edit.js";
+import { resolveProjectId, sequenceOrExit } from "./shared.js";
 import { repairDegenerateTimings, type OccupiedInterval, type TimingRepair } from "../lib/clean-into-descript.js";
 import { remapToSequenceTime, seqTimeToSourceTime } from "../lib/resolve-formatted-words.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { validateDrift } from "../lib/validate-drift.js";
 import type { Edit } from "../lib/store/types.js";
 import { setTrackWordsEdit, unplayedWords } from "../lib/recording-words.js";
 import type { ResolvedSequence, ResolvedTrack } from "../lib/types.js";
 import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { formatTimeHundredths } from "../lib/utils.js";
-
-function driftKey(d: string): string {
-  const m = /Scene "(.*?)" tau (\w+)/.exec(d);
-  return m ? `${m[1]}::${m[2]}` : d;
-}
 
 /** Each track's packed runs repaired: source time, and a track is one speaker, so its neighbours
  *  bound the window. Tracks with nothing to repair are left out. */
@@ -60,10 +55,10 @@ export function repairTrackTimings(seq: ResolvedSequence): { track: ResolvedTrac
 }
 
 async function main() {
-  const { positional, options } = commandFlags({ booleans: ["dry-run", "force"] });
+  const { positional, options } = commandFlags({ values: ["sequence"], booleans: ["dry-run", "force"] });
   const [input] = positional;
   if (!input) {
-    console.error("usage: repair-timings <project|uuid> [--dry-run] [--force]");
+    console.error("usage: repair-timings <project|uuid> [--sequence <name>] [--dry-run] [--force]");
     process.exit(1);
   }
   const dryRun = options["dry-run"] === "true";
@@ -74,7 +69,7 @@ async function main() {
   console.log(`Loaded "${projectInfo.name}"  ${projectId}`);
   const rolled = resolveProject(project.doc);
 
-  const seq = rolled.sequences.find((s) => s.tracks.length >= 2) ?? rolled.sequences[0];
+  const seq = sequenceOrExit(rolled.sequences, options.sequence);
   const edits: Edit[] = [];
   let totalRuns = 0;
   for (const { track, repairs, edit } of repairTrackTimings(seq)) {
@@ -99,17 +94,10 @@ async function main() {
   const editedRefs = new Set(edits.map((e) => (e as { trackMediaRefId: string }).trackMediaRefId));
   edits.push(...rebuildsForTracks(rolled, editedRefs));
 
-  const baselineKeys = new Set(validateDrift(rolled).map(driftKey));
   const result = applyEdits(rolled, edits);
-  const newDrift = validateDrift(result).filter((d) => !baselineKeys.has(driftKey(d)));
-  if (newDrift.length > 0) {
-    console.error(`✗ ${newDrift.length} NEW drift issue(s) after rollup — refusing to save. First: ${newDrift[0]}`);
-    store.discard(projectId);
-    process.exit(1);
-  }
-  console.log(`\n${totalRuns} run(s) repaired across ${editedRefs.size} track(s); rollup clean (no new drift).`);
+  console.log(`\n${totalRuns} run(s) repaired across ${editedRefs.size} track(s).`);
 
-  const saved = await finishLiveEdit({ store, projectId, project: result, apply: !dryRun, toSave: "run without --dry-run to save", forcePastGate: "force" in options, oldFindingsOk: true });
+  const saved = await finishWordsEdit({ store, projectId, before: rolled, project: result, apply: !dryRun, toSave: "run without --dry-run to save", force: "force" in options });
   if (!saved) return;
   console.log(`✅ Committed to "${projectInfo.name}" (live).`);
 }

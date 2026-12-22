@@ -39,7 +39,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { ALL_SCENES, documentScenes, sceneLabel } from "../lib/doc-scenes.js";
 import type { DescriptDocument, TauAnchor } from "../lib/types.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { commandFlags } from "./flags.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
 
 // The live viewer's port (FST_PORT, default 8772) + the Playwright fixture server; --port N adds more.
@@ -101,11 +101,8 @@ async function main(): Promise<void> {
   const { positional: [project], options } = commandFlags({ values: ["port"], booleans: ["check", "force"] });
   const check = "check" in options;
   const force = "force" in options;
-  if (options.port) {
-    const extra = parseInt(options.port, 10);
-    if (!extra) throw new Error("--port needs a port number");
-    PROBE_PORTS.push(extra);
-  }
+  const extra = orFlagExit(() => numFlag(options, "port", { min: 1, max: 65535, int: true }));
+  if (extra !== undefined) PROBE_PORTS.push(extra);
   if (!project) {
     console.error("Usage: npx tsx cli/fix-dup-tau-ids.ts <project-id> [--check] [--force] [--port <fst port>]");
     process.exit(1);

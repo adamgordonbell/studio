@@ -20,6 +20,8 @@ export default defineConfig({
   fullyParallel: true,
   // ~750 MB per server (the decoded fixture audio); 4 is comfortable on this machine.
   workers: process.env.FST_WORKERS ? Number(process.env.FST_WORKERS) : 4,
+  // the second adds the run's durations to .test-times/ (`npm run test:slow`); a --reporter flag replaces both
+  reporter: [["list"], ["./scripts/playwright-times.ts"]],
   retries: 0,
   timeout: 120_000,
   expect: { timeout: 30_000 },

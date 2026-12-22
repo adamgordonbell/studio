@@ -5,7 +5,7 @@
  * other's. Both used to be rendered from the words the backup's track PLAYS, or not at all.
  */
 import { describe, it, expect } from "vitest";
-import { storedBreaks } from "./exact-fixtures.js";
+import { tierStoredBreaks } from "./ui-edit-slice.js";
 import { backupWords, restoreWords } from "../cli/restore-alignment.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
 import { asTrack } from "../lib/clock-types.js";
@@ -28,7 +28,7 @@ function decimated(p: ResolvedProject, id: string): DescriptDocument {
 
 describe("restore-alignment", () => {
   it("gives the transcript of a silenced track every word, and a struck clip its text", () => {
-    const start = storedBreaks().p0;
+    const start = tierStoredBreaks().p0;
     const t0 = start.sequences[0].tracks[0];
     const run = t0.formattedWords.slice(300, 303);
     const p = applyFstEdit(start, { op: "redact", trackMediaRefId: t0.mediaRef.id, s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });

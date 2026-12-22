@@ -45,7 +45,7 @@ import {
   uploadAsset,
 } from "../lib/descript-api.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit, gateLiveEdit, type LiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["current", "tolerance-ms"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
   const force = "force" in options;
-  const toleranceMs = options["tolerance-ms"] ? parseFloat(options["tolerance-ms"]) : DEFAULT_TOLERANCE_MS;
+  const toleranceMs = orFlagExit(() => numFlag(options, "tolerance-ms", { min: 0 })) ?? DEFAULT_TOLERANCE_MS;
 
   const [projectSelector, trackSelector, newFileArg] = positional;
   if (!projectSelector || !trackSelector || !newFileArg) {

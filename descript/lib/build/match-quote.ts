@@ -310,26 +310,6 @@ export function keysOf(words: readonly AlignmentWord[]): readonly string[] {
   return keys;
 }
 
-/**
- * Score how well two words match (0-1).
- * Exact = 1, prefix/suffix = 0.8, edit-distance based otherwise.
- */
-export function wordSimilarity(a: string, b: string): number {
-  a = normalizeWord(a);
-  b = normalizeWord(b);
-  if (!a || !b) return 0;
-  if (a === b) return 1;
-  if (a.startsWith(b) || b.startsWith(a)) return 0.8;
-  if (Math.abs(a.length - b.length) > 3) return 0;
-  const maxLen = Math.max(a.length, b.length);
-  if (maxLen === 0) return 0;
-  let dist = 0;
-  for (let i = 0; i < maxLen; i++) {
-    if (a[i] !== b[i]) dist++;
-  }
-  return Math.max(0, 1 - dist / maxLen);
-}
-
 /** The keys of a passage's words, in order; a token that is no word is left out. */
 function passageWords(passage: string): string[] {
   return passage.split(/\s+/).map(normalizeWord).filter(Boolean);
@@ -514,35 +494,10 @@ export function passageToTimestamps(
   );
 }
 
-/**
- * Tier 0 — localized verbatim "next-line" shortcut.
- *
- * Slice alignment to `[priorEnd, priorEnd + 60s]` and search for the draft
- * text in that window. Window starts strictly at priorEnd, so SW fuzzy can't
- * lock onto an earlier local optimum (the "backward-wrap" wrong-occurrence
- * mode, seen three times in one interview). Verbatim substring is preferred
- * (confidence 1.0); fuzzy admitted at threshold 0.95 to absorb STT noise /
- * contractions / fillers. Below 0.95 falls through to later tiers.
- */
+/** s — how far past the speaker's last line the next-line step looks (`forwardFromPriorEnd`). */
 export const NEXT_LINE_WINDOW_SECONDS = 60;
+/** Least confidence that step takes: verbatim, or as near as speech-to-text noise and contractions leave it. */
 export const NEXT_LINE_FUZZY_THRESHOLD = 0.95;
-
-export function tryNextLineMatch(
-  matchText: string,
-  alignment: SpeakerAlignment,
-  priorEnd: AudioTime | undefined,
-): MatchResult | null {
-  if (priorEnd === undefined) return null;
-  const windowEnd = priorEnd + NEXT_LINE_WINDOW_SECONDS;
-  const sliced = alignment.filter((w) => w.startTime >= priorEnd && w.startTime < windowEnd) as SpeakerAlignment;
-  if (sliced.length === 0) return null;
-
-  const result = passageToTimestamps(matchText, sliced);
-  if (!result || result.confidence < NEXT_LINE_FUZZY_THRESHOLD) return null;
-  return result;
-}
-
-
 
 /**
  * Immediate-retake preference for recorded narration. A narrator who says a line, then says the

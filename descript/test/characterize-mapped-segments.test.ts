@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { toMappedSegments } from "../lib/script-convert";
 import type { ResolvedProject, ResolvedComposition } from "../lib/types";
-import { backupProject } from "./fixture-docs";
+import { backup } from "./exact-fixtures";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -18,7 +18,7 @@ describe("toMappedSegments: ep120", () => {
   let comp: ResolvedComposition;
 
   it("loads fixture and finds a composition", async () => {
-    project = await backupProject("120/120-sequence.debackup");
+    project = await backup("120/120-sequence.debackup");
     expect(project.compositions.length).toBeGreaterThan(0);
     comp = project.compositions[0];
     expect(comp.taus.length).toBeGreaterThan(0);

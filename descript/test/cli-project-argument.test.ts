@@ -25,12 +25,12 @@ vi.stubGlobal("fetch", async () => { throw new Error("no network in this test");
 const argv = process.argv;
 let stdout: string[];
 let exits: unknown[];
+let runs = 0;
 beforeEach(() => {
   stdout = [];
   exits = [];
   asked.length = 0;
   gone.clear();
-  vi.resetModules();
   vi.spyOn(console, "log").mockImplementation((...a) => void stdout.push(a.join(" ")));
   for (const m of ["warn", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {});
   vi.spyOn(process, "exit").mockImplementation(((code: unknown) => void exits.push(code)) as never);
@@ -43,7 +43,7 @@ afterEach(() => {
 async function run(file: string, args: string[], done: () => boolean) {
   const path = fileURLToPath(new URL(`../cli/${file}`, import.meta.url));
   process.argv = ["node", path, ...args];
-  await import(path);
+  await import(`${path}?run=${++runs}`); // a fresh copy of the command's own file; what it imports stays loaded
   await vi.waitFor(() => expect(done()).toBe(true), { timeout: 20_000 });
 }
 

@@ -30,7 +30,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { parseDraft } from "../../lib/build-composition";
+import { parseDraft } from "../../lib/build/draft-model";
 import {
   locateOne,
   buildAlignmentBySpeaker,
@@ -121,7 +121,7 @@ function tally(entries: Placed[], kind: Placed["kind"]) {
 }
 
 /**
- * Run a draft through the cascade the way `build-composition.ts` Stage 2b
+ * Run a draft through the cascade the way `place-lines.ts`
  * does: draft order, `minTimes` threaded as `priorEnd` (same-speaker end time,
  * falling back to the most recent any-speaker time), and reset at headings.
  * Keeping this in step with production is the point — Tier 0 only ever fires

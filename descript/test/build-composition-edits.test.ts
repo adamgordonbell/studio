@@ -464,7 +464,7 @@ describe("snapTaus trailing-silence carry", () => {
     const { project, alignment, mediaRefId } = carryProject();
     const seg: ScriptSegment = { type: "speech", text: "hello world", speaker: "Alice" };
     const located = makeLocateResult([[seg, { match: mkMatch(1.0, 2.0, 0.9), mediaRefId, alignment }]]);
-    const edits = computeBuildCompositionEdits([seg], located, project, "Carry", undefined, undefined, labelAnchors);
+    const edits = computeBuildCompositionEdits([seg], located, project, "Carry", { edges: { labelAnchors } });
     const edit = edits[0];
     if (edit.type !== "addComposition") throw new Error("expected addComposition");
     return edit.specs[0];
@@ -576,17 +576,9 @@ describe("snapTaus notch-slide round-up (refine)", () => {
     };
     const labelAnchors = new Map<string, A[]>([[ADAM, opts.adam ?? adamAnchors]]);
     if (opts.don) labelAnchors.set(DON, opts.don);
-    const edits = computeBuildCompositionEdits(
-      [seg],
-      located,
-      project,
-      "Fill",
-      undefined,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      trackSnap as any,
-      labelAnchors,
-      opts.refine,
-    );
+    const edits = computeBuildCompositionEdits([seg], located, project, "Fill", {
+      edges: { trackSnap, labelAnchors, refine: opts.refine },
+    });
     const edit = edits[0];
     if (edit.type !== "addComposition") throw new Error("expected addComposition");
     // `located` carries the assembly verify output (computeBuildCompositionEdits sets
@@ -747,8 +739,7 @@ describe("snapTaus stage F: clean edges", () => {
     const L = opts.labels;
     const anchors = L ? new Map<string, A[]>([[ADAM, L.adam], ...(L.don ? [[DON, L.don] as [string, A[]]] : [])]) : undefined;
     const noise = L ? new Map<string, A[]>([...(L.adamNoise ? [[ADAM, L.adamNoise] as [string, A[]]] : []), ...(L.donNoise ? [[DON, L.donNoise] as [string, A[]]] : [])]) : undefined;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const edits = computeBuildCompositionEdits([seg], located, project, "F", undefined, trackSnap as any, anchors, undefined, undefined, undefined, noise);
+    const edits = computeBuildCompositionEdits([seg], located, project, "F", { edges: { trackSnap, labelAnchors: anchors, labelNoise: noise } });
     const edit = edits[0];
     if (edit.type !== "addComposition") throw new Error("expected addComposition");
     const spec = edit.specs[0];

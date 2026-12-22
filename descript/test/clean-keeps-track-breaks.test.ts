@@ -10,18 +10,16 @@
  * track word's spacing as it was.
  */
 import { describe, it, expect } from "vitest";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { tierRolledUp } from "./ui-edit-slice.js";
 import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
-import type { Edit } from "../lib/store/types.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 
 describe("an unchanged transcript put back leaves the tracks' spacing alone", () => {
   it("no track word gains a break from a speaker change, and the combined text is unchanged", () => {
     // from the roll-up's own reading of the fixture, so "unchanged" means unchanged
-    const raw = freshProject();
-    const p0 = applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true } as Edit]);
+    const p0 = tierRolledUp();
     const seq = p0.sequences[0];
     const md = renderFormattedWords(seq.formattedWords);
     const lift = liftCleanToSTT(seq.formattedWords, md);

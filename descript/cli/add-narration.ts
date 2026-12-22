@@ -28,12 +28,12 @@
 
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
 import { api, ensureFreshJwt, ApiError, downloadMediaArtifact } from "../lib/descript-api.js";
-import { narrationTaus, ensureAiVoice, findExistingOverdub, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
+import { textClips, ensureAiVoice, findExistingOverdub, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
 import type { Tau } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const dryRun = "dry-run" in options;
-  const limit = options.limit ? Number(options.limit) : Infinity;
+  const limit = orFlagExit(() => numFlag(options, "limit", { min: 1, int: true })) ?? Infinity;
 
   const { jwt: jwt0, projectId } = await resolveProjectId(input);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
@@ -147,8 +147,13 @@ async function main(): Promise<void> {
   const compName = cname(rc);
   const doc = project.doc;
 
-  const targets = narrationTaus(rc.taus);
+  const { narration: targets, labelled } = textClips(rc.taus);
   console.log(`   Composition: "${compName}" — ${rc.taus.length} taus, ${targets.length} text-only narration`);
+  if (labelled.length > 0) {
+    console.log(`   ${labelled.length} text clip(s) NOT voiced: each starts with a [label], which is how the build writes a quote it could not place.`);
+    console.log(`   Any that is narration: take the bracket out of its text and run this again.`);
+    for (const t of labelled) console.log(`     ${JSON.stringify(t.text.string.trim().slice(0, 80))}`);
+  }
   if (targets.length === 0) {
     store.discard(projectId);
     console.log("   Nothing to voice.");
@@ -216,7 +221,7 @@ async function main(): Promise<void> {
   }
 
   if (!(await finishLiveEdit({ store, projectId, project, apply: !dryRun, step: 5, toSave: "run without --dry-run to generate and save" }))) return;
-  const silent = narrationTaus(rc.taus).length;
+  const silent = textClips(rc.taus).narration.length;
   console.log(`\n--- add-narration complete --- ${generated} generated, ${reused} reused, ${failed} failed, ${silent} still silent`);
   if (failed > 0) process.exit(2);
 }

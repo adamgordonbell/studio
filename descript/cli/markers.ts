@@ -23,7 +23,8 @@
  *   descript markers <project> --comp <name> --from heads.md --dry-run
  */
 
-import { readFileSync } from "fs";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown } from "../lib/markers.js";
@@ -37,7 +38,18 @@ import { formatTime } from "../lib/utils.js";
 /** Published headings are Title Case and capped by the TOC preprocessor. */
 const MAX_HEADING_LEN = 51;
 
-async function main(): Promise<void> {
+/** Each marker with the heading it gets, in order; `now` is one heading per marker. The count is of
+ *  the labels that change. */
+export function relabelLines(project: string, markers: { text: string; compTime: number }[], now: string[]): string[] {
+  const rows = markers.map((m, i) => ({ at: formatTime(m.compTime).padStart(6), was: m.text.replace(/^#+\s*/, ""), now: now[i] }));
+  const changed = rows.filter((r) => r.was !== r.now).length;
+  return [
+    `\n"${project}" — relabelling ${changed} of ${rows.length} marker(s)\n`,
+    ...rows.flatMap((r) => (r.was === r.now ? [`  ${r.at}  = ${r.now}`] : [`  ${r.at}  → ${r.now}`, `          was  ${r.was}`])),
+  ];
+}
+
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["comp", "from", "set-from"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
   const typed = options.comp;
   const fromPath = options.from;
@@ -50,28 +62,36 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  if (fromPath && setFromPath) {
+    console.error("--from relabels the headings there are, --set-from replaces the set: give one of them");
+    process.exit(2);
+  }
+  // the file first: a heading it cannot take is refused before anything is read or saved
+  const writes = fromPath !== undefined || setFromPath !== undefined;
+  const md = writes ? readFileSync((setFromPath ?? fromPath)!, "utf-8") : "";
+  const headings = headingsFromMarkdown(md);
+  const long = headings.filter((h) => h.length > MAX_HEADING_LEN);
+  if (long.length > 0) {
+    console.error(`${long.length} heading(s) over ${MAX_HEADING_LEN} chars — the TOC preprocessor enforces this:`);
+    for (const h of long) console.error(`  ${h.length}  ${h}`);
+    process.exit(1);
+  }
+
   const { jwt, projectId } = await resolveProjectId(positional[0]);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts). Not for a
+  // listing: the gate can save a reset, and a listing writes nothing
+  if (writes) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
   const store = new ProjectStore(jwt);
   const { project, projectInfo } = await store.load(projectId, { force, share: true });
 
   // the composition typed, by its own name from here on. None typed: listing takes the first (and
   // says so), a rewrite only the project's only one
-  const writes = fromPath !== undefined || setFromPath !== undefined;
   const compName = cname(typed || writes || project.compositions.length === 0 ? compositionOrExit(project.compositions, typed, projectInfo.name) : project.compositions[0]);
 
   const ending = { apply: !dryRun, forcePastGate: force, toSave: "run without --dry-run to save" };
 
   // ── replace the whole heading set from an edited transcript ───────────────
   if (setFromPath) {
-    const md = readFileSync(setFromPath, "utf-8");
-    const long = headingsFromMarkdown(md).filter((h) => h.length > MAX_HEADING_LEN);
-    if (long.length > 0) {
-      console.error(`${long.length} heading(s) over ${MAX_HEADING_LEN} chars — the TOC preprocessor enforces this:`);
-      for (const h of long) console.error(`  ${h.length}  ${h}`);
-      process.exit(1);
-    }
     const { edits, stats } = computeSetMarkersEdits(project, compName, md);
     console.log(`\n"${projectInfo.name}" — "${compName}": ${stats.before} marker(s) → ${stats.headings}`);
     console.log(`  ${stats.added} added · ${stats.dropped} dropped · ${stats.unchanged} unchanged`);
@@ -108,7 +128,6 @@ async function main(): Promise<void> {
   }
 
   // ── relabel ───────────────────────────────────────────────────────────────
-  const headings = headingsFromMarkdown(readFileSync(fromPath, "utf-8"));
   if (headings.length !== markers.length) {
     // Positional pairing is the only sane mapping (the new text shares no words with the
     // old by design), so a count mismatch cannot be reconciled here — off by one and every
@@ -120,24 +139,12 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
-  const long = headings.filter((h) => h.length > MAX_HEADING_LEN);
-  if (long.length > 0) {
-    console.error(`${long.length} heading(s) over ${MAX_HEADING_LEN} chars — the TOC preprocessor enforces this:`);
-    for (const h of long) console.error(`  ${h.length}  ${h}`);
-    process.exit(1);
-  }
-
   // Stored bare — see the note in computeSetMarkersEdits. Hashes would render literally
   // in Descript's marker UI and would be the only markers in the project carrying them.
   const texts = markers.map((m, i) => ({ id: m.id, text: headings[i] }));
   const edits = setMarkerTextEdits(project, compName, texts);
 
-  console.log(`\n"${projectInfo.name}" — relabelling ${edits.length === 0 ? 0 : texts.length} marker(s)\n`);
-  for (let i = 0; i < markers.length; i++) {
-    const changed = markers[i].text.replace(/^#+\s*/, "") !== headings[i];
-    console.log(`  ${formatTime(markers[i].compTime).padStart(6)}  ${changed ? "→" : "="} ${headings[i]}`);
-    if (changed) console.log(`          was  ${markers[i].text.replace(/^#+\s*/, "")}`);
-  }
+  for (const line of relabelLines(projectInfo.name, markers, headings)) console.log(line);
 
   if (edits.length === 0) {
     console.log(`\nNothing to change — every label already matches.`);
@@ -147,7 +154,9 @@ async function main(): Promise<void> {
   console.log(`\nSaved. Anchors untouched — only labels changed.`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err: Error) => {
+    console.error(`Fatal: ${err.message}`);
+    process.exit(1);
+  });
+}

@@ -6,7 +6,7 @@
  */
 
 import { formatTimeHundredths } from "../utils.js";
-import type { BuildReportEntry } from "./build-composition.js";
+import type { BuildReportEntry } from "./line-outcome.js";
 import type { Stretch } from "./joined-line.js";
 
 export type Unplaced =

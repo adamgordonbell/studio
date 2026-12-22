@@ -20,7 +20,8 @@ vi.mock("../../lib/embed-utils.js", async (importActual) => ({
   },
 }));
 
-import { locateSegments, routeAlignment, type BuildReportEntry } from "../../lib/build/build-composition.js";
+import { locateSegments, routeAlignment } from "../../lib/build/build-composition.js";
+import { type BuildReportEntry } from "../../lib/build/line-outcome.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
 import type { FindPassages } from "../../lib/build/match-cascade.js";
 import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";

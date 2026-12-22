@@ -663,9 +663,9 @@ export interface BuildCompositionStats {
   /**
    * Per-segment build report (match path, span, reconcile disposition) —
    * machine-readable input for the roundtrip text audit. See
-   * `BuildReportEntry` in `build/build-composition.ts`.
+   * `BuildReportEntry` in `build/line-outcome.ts`.
    */
-  report?: import("./build/build-composition.js").BuildReportEntry[];
+  report?: import("./build/line-outcome.js").BuildReportEntry[];
   /**
    * Ellipsis-split lines the closest-takes pass flagged: ambiguous (kept per-piece), ties, a piece
    * far from its anchor, pieces that can't be ordered. See `build/closest-take.ts`.

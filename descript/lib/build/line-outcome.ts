@@ -9,7 +9,6 @@
 import type { ScriptSegment } from "../script.js";
 import { isNarration, isQuote } from "../script.js";
 import type { BuildCompositionStats, MatchResult, SpeakerRoute } from "../types.js";
-import type { BuildReportEntry } from "./build-composition.js";
 import { newMatchPathCounters, type MatchPath } from "./match-quote.js";
 import type { Unplaced } from "./unplaced.js";
 
@@ -63,6 +62,33 @@ export function isTextClip(seg: ScriptSegment, o: LineOutcome | undefined): bool
 
 /** The LLM tier judged the line never said, as against not found: `[SCRIPT]`, not `[MISS]`. */
 export const judgedUnsaid = (why: Unplaced): boolean => why.kind === "embedding-none" || why.kind === "llm-none";
+
+/**
+ * One draft segment's fate through the build, machine-readable. Emitted via
+ * `BuildCompositionStats.report` so the roundtrip audit can attribute every
+ * text diff to a stage: match path chosen, span found, and what the overlap
+ * reconciler did to it (a `trimmed` entry's lost range is `[startTime,
+ * trimmedTo)`; a `dropped` entry's audio still plays inside the containing
+ * cross-talk tau).
+ */
+export interface BuildReportEntry {
+  speaker: string;
+  text: string;
+  path?: MatchPath;
+  confidence?: number;
+  startTime?: number;
+  endTime?: number;
+  llmSegments?: { startTime: number; endTime: number }[];
+  disposition: "kept" | "miss" | "script" | "dropped-nested" | "trimmed" | "flagged-nested";
+  trimmedTo?: number;
+  /** Set exactly when no audio was found for the line (`miss`, `script`): why (unplaced.ts). */
+  unplaced?: Unplaced;
+  /** Roundtrip verify: source words inside the placed span that the draft
+   * omits — they WILL play (draft micro-drift or edge overshoot). */
+  extraInSpan?: string[];
+  /** Roundtrip verify: draft words not found inside the placed span. */
+  missingFromSpan?: string[];
+}
 
 /** The line's row in the build report; none for a line left as text on purpose. */
 export function reportEntry(seg: ScriptSegment, o: LineOutcome): BuildReportEntry | null {

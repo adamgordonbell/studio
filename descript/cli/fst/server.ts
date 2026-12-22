@@ -66,51 +66,25 @@ import { applyEdits } from "../../lib/store/apply-edits.js";
 import { diff as fstDiff } from "../../lib/transport/fst-differ.js";
 import { CheckUnavailable, SaveCheck, startWorker, type Verdict } from "../fst-save-check.js";
 import { deltaPlaces, refusalText, sortBatch } from "../../lib/fst/save-batch.js";
-import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../../lib/fst/edits.js";
+import { NotPlanned, planWrite, slowInputOf, type SlowInputs, type WritePlan } from "../../lib/fst/write-plan.js";
+import { rowsForWrite } from "../../lib/fst/write-record.js";
+import { editorRevertPlanOf, revertPlanOf } from "../../lib/fst/revert-memo.js";
 import { swapDocument, WriteChain } from "../../lib/fst/write-chain.js";
-import { recordOfWrite, reversingRow, spreadRecordOf } from "../../lib/fst/recorded-row.js";
 import { sourceModel, type TrackSource } from "../../lib/fst/source-model.js";
 import { failureReply, methodRefusal } from "../../lib/fst/refusal.js";
 import { EDIT_READERS, isEditPath, readEditCommon, readIgnore, readInject, readMarkClear, readMarkFeedback, refused, type Refusal } from "../../lib/fst/read-body.js";
 import { lintRows, historyRows, type PanelInput } from "../../lib/fst/panel-rows.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/fst/write-request.js";
 import { cacheIfCurrent, lintPinned, pinHead } from "../../lib/fst/head-pin.js";
-import { computeRemoveFillerEdits, type RemoveFillersStats } from "../../lib/remove-fillers-edits.js";
-import { computeSpreadEdits, type SpreadStats, type SpreadRecord } from "../../lib/spread-edits.js";
 import type { Edit } from "../../lib/store/types.js";
-import { readIgnores, addIgnore, removeIgnore, ignoredIn, ignoresDir, type IgnoreEntry } from "../../lib/fst/ignores.js";
+import { readIgnores, addIgnore, removeIgnore, ignoresDir, type IgnoreEntry } from "../../lib/fst/ignores.js";
 import { placeOfRow, unignoreProbe } from "../../lib/fst/ignore-row.js";
-import { stampRaw, stampSeq, stamped, rawForFinding, sameFinding, type FindingId } from "../../lib/fst/finding-id.js";
+import { stampRaw, stampSeq } from "../../lib/fst/finding-id.js";
 import type { TrackName } from "../../lib/id-types.js";
-import {
-  readResolved,
-  addResolved,
-  removeActions,
-  dedupeFindings,
-  buildActionRow,
-  newestUndoable,
-  newestRedoable,
-  editAvailability,
-  staleHeadRefusal,
-  reversalRefusal,
-  type ResolvedEntry,
-  type ActionEntry,
-  resolvedDir,
-  reversedIds,
-  REVERSED_IN_LOG,
-} from "../../lib/fst/resolved.js";
-import {
-  lanesForFinding,
-  type AppliedLane,
-} from "../../lib/fst/action-log.js";
-import { computeRevert, type RevertPlan } from "../../lib/fst/revert.js";
-import { computeEditorRevert, type EditorRevertPlan } from "../../lib/fst/editor-revert.js";
+import { readResolved, addResolved, removeActions, newestUndoable, newestRedoable, editAvailability, rowsInScope, staleHeadRefusal, type ActionEntry, resolvedDir } from "../../lib/fst/resolved.js";
 import { describeSelfCheck, selfCheckRun } from "../../lib/fst/run-check.js";
 import { foreignChange, shouldReportForeignHead, type ForeignChange } from "../../lib/fst/head-poll.js";
 import { type SilenceTile } from "../../lib/fst/absorb.js";
-import { plannedGapOf } from "../../lib/fst/silence-row.js";
-import { planSilence, buildWordTimingMap } from "../../lib/audio/silence-plan.js";
-import { computeResolveSliverEdits, type ResolveSliversStats } from "../../lib/resolve-slivers-edits.js";
 import { labelsToSequence, combineLabelings, silenceTilesByRef } from "../../lib/label-lift.js";
 import { cname, CompositionNameError, pickCompByName, requireCompByName, requireComposition } from "../../lib/pick-comp.js";
 import { asRef, asTrack } from "../../lib/clock-types.js";
@@ -130,7 +104,6 @@ import type {
 import { returnLogState } from "../../lib/episode/rollup-version.js";
 import { returnGateOn, returnGateRows } from "../../lib/episode/return-gate.js";
 import { printChainAfterReset } from "../return-gate.js";
-import { findingText } from "../../lib/lint/finding-time.js";
 
 // Loopback only by default: the server runs with --allow-write, and binding every
 // interface put an unauthenticated editor on whatever Wi-Fi the laptop joined. Remote
@@ -236,12 +209,6 @@ interface Loaded {
   lintIssues: Issue[] | null; // computed lazily on first /lint
   /** the draft files' stamps when lintIssues was computed: a draft rewritten since (`descript pull`, a hand edit) means a relint */
   lintDraftStamp?: string;
-  // Revert-verdict memo (slice 3 display perf): /lint and /history run computeRevert —
-  // a tau scan — for EVERY resolved entry on every call, in the post-edit refresh path
-  // whose latency is budgeted (⏱ lines). The verdict is pure in (project, entry) and
-  // the project only changes when seq moves, so memoise per head. Display-only: the
-  // /edit/revert apply still recomputes authoritatively against the settled head.
-  revertCache: { seq: number; plans: Map<string, RevertPlan> };
   /** The `/doc` and `/lint` bodies last built for this project, keyed by what they read
    *  (lib/fst/reply-cache.ts). Holds the latest body per comp/variant only. */
   replies: ReplyCache;
@@ -424,7 +391,6 @@ async function loadProject(projectId: string, on: OpenOn = {}, explicitSources: 
     defaultComp,
     refName,
     lintIssues: null,
-    revertCache: { seq: -1, plans: new Map() },
     replies: new ReplyCache(),
     energy: null,
     trackEnergy: null,
@@ -660,113 +626,6 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
   return run;
 }
 
-/** The finding-id of a spanned issue (null for span-less rows — those have no durable identity). */
-function findingIdOf(i: Issue): FindingId | null {
-  const d = stamped(i);
-  if (typeof d.srcStart !== "number" || typeof d.srcEnd !== "number") return null;
-  return {
-    rule: i.rule,
-    speaker: typeof d.speaker === "string" ? d.speaker : undefined,
-    ...(i.rule === "tau-crosstalk" ? { category: i.data.category } : {}),
-    // a row's span is on the clock its rule files on (spanClockOfRule) — kept as that, unread
-    s0: d.srcStart,
-    s1: d.srcEnd,
-    run: typeof d.runStart === "number" && typeof d.runEnd === "number" ? [asRef(d.runStart), asRef(d.runEnd)] : undefined,
-    raw: d.raw,
-  };
-}
-
-/** Diff pre-edit findings against the relint and log the vanished ones as resolved
- *  by `op`. Identity-matched (raw clock), so a spread's downstream sequence shift
- *  doesn't read as "everything after the edit resolved + reappeared". Each entry
- *  carries the subset of the write's applied lanes attributable to it (slice 0 —
- *  what revert needs). Returns the recorded entry ids (persist-failure rollback). */
-function recordResolved(
-  L: Loaded,
-  before: Issue[],
-  after: Issue[],
-  op: string,
-  lanes: AppliedLane[] = [],
-  reqComp?: string, // the comp the user was working in — the fallback comp stamp
-  // Trailing metadata, as one object rather than three more positional optionals:
-  //   spread     — the plan, when this write was a spread. It has to ride here and not only on
-  //                the manual branch: a spread that RESOLVES a finding (ordinary crosstalk
-  //                triage) is recorded as a ResolvedEntry, and without the plan computeRevert
-  //                has nothing to invert (an insert removes no audio), so it bails with
-  //                "not supported yet — use undo". That is how all 22 of one episode's spreads on
-  //                2026-07-29 ended up unrevertible while the undo stack was empty.
-  //
-  // Only FORWARD writes reach here. A reverting write (↩, ⌘Z, ⌘⇧Z) is recorded as one manual
-  // row by the caller instead, because it reverses one row rather than resolving findings — see
-  // the comment at that call site for the multi-band record truncation this avoids. `spreadRedo`,
-  // `reverts` and `via` are not parameters because nothing carrying them arrives, and that is now
-  // enforced rather than asserted: both branches build their rows with buildActionRow, whose
-  // finding-attributed overload has no slot for them.
-  meta: { spread?: SpreadRecord; sequence?: string[] } = {},
-): string[] {
-  const { spread, sequence } = meta;
-  // The diff is COMP-SCOPED: sameFinding is deliberately comp-blind (ignores apply
-  // across comps), but a comp-level edit (cut/delete-range) clears the finding in ONE
-  // comp while its twin in another comp survives — a comp-blind diff would read that
-  // as "nothing resolved" and the cut would never be recorded (fixture: ui-edit-fixture
-  // vs -orig). Comp-less (global/track) findings compare with comp "".
-  const compOf = ({ data: d }: Issue): string => (d && "compName" in d && typeof d.compName === "string" ? d.compName : "");
-  const afterIds = after
-    .map((i) => ({ fid: findingIdOf(i), comp: compOf(i) }))
-    .filter((x): x is { fid: FindingId; comp: string } => x.fid != null);
-  const gone: ResolvedEntry[] = [];
-  const at = new Date().toISOString();
-  for (const i of before) {
-    const fid = findingIdOf(i);
-    if (!fid || afterIds.some((b) => b.comp === compOf(i) && sameFinding(fid, b.fid))) continue;
-    // The clip-ref cut span (tau-filler) — the clock the applied comp bands live on.
-    const d = i.data;
-    const seq =
-      d && "seqStart" in d && "seqEnd" in d && typeof d.seqStart === "number" && typeof d.seqEnd === "number"
-        ? ([d.seqStart, d.seqEnd] as [number, number])
-        : undefined;
-    const applied = lanes.length > 0 ? lanesForFinding(lanes, { rule: fid.rule, speaker: fid.speaker, s0: fid.s0, s1: fid.s1, raw: fid.raw, seq }) : undefined;
-    const comp = compOf(i) || reqComp; // finding's own comp, else the comp being worked on
-    gone.push(buildActionRow({ op, at, lanes: applied, comp, sequence, spread }, { ...fid, message: findingText(i), said: i.message }));
-  }
-  // Dedupe intra-batch before persisting: a single lint pass can carry the same finding twice
-  // (mirror rows), which would write byte-identical entries sharing this `at`. addResolved only
-  // dedupes NEW-vs-OLD across calls, so the intra-batch collapse (keep first) happens here.
-  const deduped = dedupeFindings(gone);
-  if (deduped.length > 0) addResolved(L.projectId, deduped);
-  return deduped.map((e) => e.id!);
-}
-
-/** computeEditorRevert memoised on (head document, row id, log length). The editor's plan for a
- *  track-silence undo applies the revert in memory to find the clips to re-join, and `avail`
- *  asks for it after every write (SSE) and on every /edit-state poll; the /undo that follows
- *  asks again of the same head. The log length is in the key because the joins read the log
- *  (other rows' clips and pinned ids), and a row is appended after the head moves. */
-const editorPlans = new WeakMap<ResolvedProject, Map<string, EditorRevertPlan>>();
-function editorRevert(project: ResolvedProject, e: ActionEntry, log: ActionEntry[]): EditorRevertPlan {
-  if (!e.id) return computeEditorRevert(project, e, log);
-  const key = `${e.id}:${log.length}`;
-  let memo = editorPlans.get(project);
-  if (!memo) editorPlans.set(project, (memo = new Map()));
-  const hit = memo.get(key);
-  if (hit) return hit;
-  const plan = computeEditorRevert(project, e, log);
-  memo.set(key, plan);
-  return plan;
-}
-
-/** computeRevert memoised on (head seq, entry id) — see Loaded.revertCache. Entries
- *  without an id (pre-slice-0) skip the memo: their compute is a cheap no-lanes bail. */
-function cachedRevert(L: Loaded, e: ActionEntry): RevertPlan {
-  if (!e.id) return computeRevert(L.project, e);
-  if (L.revertCache.seq !== L.seq) L.revertCache = { seq: L.seq, plans: new Map() };
-  const hit = L.revertCache.plans.get(e.id);
-  if (hit) return hit;
-  const plan = computeRevert(L.project, e);
-  L.revertCache.plans.set(e.id, plan);
-  return plan;
-}
-
 /** What the Problems panel and History are both built from (lib/fst/panel-rows.ts): the open head,
  *  this project's log and ignores as they are on disk now. */
 function panelInput(L: Loaded, comp: ResolvedComposition, compName: string): PanelInput {
@@ -774,9 +633,9 @@ function panelInput(L: Loaded, comp: ResolvedComposition, compName: string): Pan
     project: L.project,
     comp,
     compName,
-    log: scopedLog(L, readResolved(L.projectId)), // over twins, this twin's rows only
+    log: rowsInScope(readResolved(L.projectId), L.scope), // over twins, this twin's rows only
     ignores: readIgnores(L.projectId),
-    revertPlan: (e) => cachedRevert(L, e),
+    revertPlan: (e) => revertPlanOf(L.project, e),
   };
 }
 
@@ -922,7 +781,7 @@ const editAvail = (L?: Loaded | null, projectId?: string): EditAvail => {
   const id = projectId ?? L?.projectId;
   if (!id) return { undo: false, redo: false };
   try {
-    const log = L ? scopedLog(L, readResolved(id)) : readResolved(id); // over twins: this twin's rows
+    const log = L ? rowsInScope(readResolved(id), L.scope) : readResolved(id); // over twins: this twin's rows
     const base = editAvailability(log);
     if (!L) return base;
     // The PLANS, not just the booleans. Undo is `computeRevert(project, newestUndoable(log))`
@@ -943,7 +802,7 @@ const editAvail = (L?: Loaded | null, projectId?: string): EditAvail => {
       if (!target) return undefined;
       try {
         // the editor's plan (with the re-join), exactly what the /undo and /redo handlers apply
-        const p = editorRevert(L.project, target, log);
+        const p = editorRevertPlanOf(L.project, target, log);
         if (!p.ok) return undefined; // refused (stale row) — ⌘Z round-trips and reports the reason
         return JSON.stringify(p.edits).length <= PLAN_MAX_BYTES ? p.edits : undefined;
       } catch {
@@ -1051,39 +910,12 @@ async function persistDoc(L: Loaded, target: DescriptDocument, ops: OpLabel[], c
   L.backendBase = target;
 }
 
-/** Apply one FST edit IN MEMORY via the structural-sharing fast path: immer copy-on-write
- *  over the real base, so the edited doc SHARES every unchanged subtree with L.rawDoc —
- *  letting persistDoc's jsondiffpatch.diff short-circuit the unchanged ~99% in O(1)
- *  (trim/cut diff: ~2.6s → ~0.1ms; redact is alignment-bound). The committed delta is
- *  identical to the old clone path (proven byte-identical over 500 fuzz edits).
- *
- *  L.rawDoc is the undo snapshot directly — the share path never mutates it, and
- *  advanceHead REASSIGNS L.rawDoc, so the prior object stays a pristine, immutable
- *  pre-edit doc. Because edited.doc was produced FROM it via immer, the two share
- *  unchanged subtrees, so undo diffs stay fast too. */
-function applyFstEdit(L: Loaded, e: FstEdit): Edit[] {
-  const preDoc = L.rawDoc; // immutable pre-edit snapshot for undo (no clone needed)
-  // Resolve REUSE (resolve-elimination, 2026-07-18): advanceHead already resolved this head
-  // into L.project (its .doc IS L.rawDoc — the immer base for structural sharing), and a
-  // fresh resolve over the already-clamped base is a no-op re-clamp (~185ms on a real episode).
-  // Reuse it when the identity invariant holds; otherwise fall back to a fresh resolve.
-  // Mirrors the client's applyLocalEdit reuse; the reuse-equivalence fuzz suite is the gate.
-  const working = L.project && L.project.doc === L.rawDoc ? L.project : resolveProject(L.rawDoc, L.scope ? { scope: L.scope } : undefined);
-  const edits = buildFstEdits(working, e);
-  const edited = applyEdits(working, edits, { share: true });
-  const stack = undoStacks.get(L.projectId) ?? [];
-  stack.push(preDoc);
-  undoStacks.set(L.projectId, stack);
-  advanceHead(L, edited.doc);
-  return edits; // the exact applied batch — the action log derives its lane capture from it
-}
-
-/** Apply a pre-computed Edit[] batch (remove-pool, spread) as ONE undo unit — same
- *  share fast path and snapshot discipline as applyFstEdit, minus the FstEdit
- *  translation (the batch already IS store edits). */
+/** Apply a batch IN MEMORY as one undo step. `share`: copy-on-write over the open document, so the new one
+ *  shares every unchanged part with it and the save's diff passes over them (~2.6 s → ~0.1 ms). The
+ *  open document is never changed in place, so it is the undo snapshot as it is. */
 function applyBatchEdits(L: Loaded, edits: Edit[]): void {
   const preDoc = L.rawDoc; // immutable pre-batch snapshot — one undo entry for the whole batch
-  const working = L.project && L.project.doc === L.rawDoc ? L.project : resolveProject(L.rawDoc, L.scope ? { scope: L.scope } : undefined); // reuse (see applyFstEdit)
+  const working = L.project && L.project.doc === L.rawDoc ? L.project : resolveProject(L.rawDoc, L.scope ? { scope: L.scope } : undefined); // resolved when the head moved here
   const edited = applyEdits(working, edits, { share: true });
   const stack = undoStacks.get(L.projectId) ?? [];
   stack.push(preDoc);
@@ -1134,7 +966,6 @@ function scopeTo(L: Loaded, comp: string | undefined): void {
   L.energy = null;
   L.energyInflight = null;
   L.lintInflight = null;
-  L.revertCache = { seq: -1, plans: new Map() };
   invalidateDerived(L);
   // The return gate's verdict belongs to the sequence it compared. The other twin may sit on an
   // older roll-up rule, or be the one the app re-rolled: decide again for the one now open. A
@@ -1145,14 +976,6 @@ function scopeTo(L: Loaded, comp: string | undefined): void {
     L.gateNotice = v.action === "notice" || v.action === "reset" ? { id: "return-gate", message: v.action === "reset" ? `${v.message} Not done on a change of composition: reload the project to apply it.` : v.message } : null;
   }
   console.log(`   twins: working in the sequence "${name}" plays${problem ? ` (⚠ ${problem})` : ""}`);
-}
-
-/** The action log as the open scope sees it: over twins, the rows recorded in another twin are
- *  not this one's to list, undo or revert. Rows with no `sequence` (no twins when written) stay. */
-function scopedLog(L: Loaded, log: ActionEntry[]): ActionEntry[] {
-  const within = L.scope?.sequenceRefIds;
-  if (!L.twins || !within) return log;
-  return log.filter((e) => !e.sequence || e.sequence.some((id) => within.includes(id)));
 }
 
 /** After an apply/undo/redo advanced the head: DROP the derived view state so every
@@ -2557,23 +2380,13 @@ export async function startServer(opts: ServeOptions): Promise<void> {
             const queued: EditReply = { ok: true, queued: true, op };
             if (!optimistic) send("application/json", JSON.stringify(queued));
             void (async () => {
-              let stats: RemoveFillersStats | null = null;
-              let spreadStats: SpreadStats | null = null;
-              let sliverStats: ResolveSliversStats | null = null;
-              let silenceStats: { applied: number; saved: number } | null = null;
-              // The row this write reverses (undo, redo, ↩): its own row is reversingRow's.
-              let reversed: ActionEntry | null = null;
-              let reversedVia: "undo" | "redo" | undefined;
+              let plan: WritePlan | null = null;
               let did = false;
               let casRejected = false;
               let before: Issue[] | null = null;
-              // Slice 0 capture: the pre-edit project + the exact applied Edit[] batch —
-              // the action log derives its per-lane bands from these in the tail. Undo/redo
-              // fill both in too (3e3d894): each reverses one row through computeRevert and is
-              // itself recorded as a row, which is what lets the next press reverse IT.
+              // What the row is made from, with the plan: the project before the edits and after them.
               let preProject: ResolvedProject | null = null;
-              let appliedEdits: Edit[] | null = null;
-              let postProject: ResolvedProject | null = null; // …and the project as the batch left it
+              let postProject: ResolvedProject | null = null;
               let seqAtApply = 0;
               let genAtApply = 0;
               // Set once the relint has run — the resolved-diff branch needs it BEFORE recording
@@ -2607,167 +2420,28 @@ export async function startServer(opts: ServeOptions): Promise<void> {
                   throw new Error("the project was loaded again before this edit's turn, and it is not the document the edit was made on: check it and make the edit again");
                 } else if (cur === openedOn && cur.persistGen !== genAtDoor) {
                   throw new Error("not made: an edit before this one was undone, because it could not be saved, and this one was made on the timeline with it. Look at the timeline and make it again");
-                } else preProject = cur.project; // pre-edit state the applied batch was built against
-                if (!casRejected) switch (request.kind) {
-                  case "undo":
-                  case "redo": {
-                    // Undo/redo are NOT a second mechanism any more: each reverses one row of the
-                    // action log through the same computeRevert the ↩ button uses, and records
-                    // itself as a row (`reverts` + `via`). That is what makes the log a complete
-                    // record — before this, undo wrote a zero-lane row that said something
-                    // happened without saying what, so it could never be reversed in turn.
-                    //
-                    // The in-memory undo stack survives as a FALLBACK, not a peer, and only in
-                    // the undo direction: it can reverse a write predating the log's slice-0
-                    // coverage, which carries no bands to invert. It no longer owns the
-                    // zero-lane class — setSceneEffects and addComposition carry a stored
-                    // `inverse` on their row now (blocker 2), so the log describes them too.
-                    // Redo has no fallback at all: nothing predating the log can be redone,
-                    // since redo means reversing an undo the log itself recorded.
-                    // Log first, snapshot when the log has nothing to offer.
-                    const log = scopedLog(cur, readResolved(cur.projectId)); // over twins, this twin's rows only
-                    const target = request.kind === "undo" ? newestUndoable(log) : newestRedoable(log);
-                    // computeEditorRevert = computeRevert + the re-join of the clips an undone
-                    // track silence had split; the row is recorded from the revert alone
-                    // (laneEdits) — lib/fst/editor-revert.ts says why.
-                    const plan = target ? editorRevert(cur.project, target, log) : null;
-                    if (target && plan?.ok) {
-                      op = `revert:${target.op}`;
-                      reversed = target;
-                      reversedVia = request.kind;
-                      applyBatchEdits(cur, plan.edits);
-                      appliedEdits = plan.laneEdits;
-                      did = true;
-                    } else if (!target) {
-                      // Nothing in the log to reverse. For undo that can still mean a write
-                      // predating the log's coverage (rows recorded before slice 0 carry no
-                      // `applied`) — snapshot. For redo it means exactly nothing: a redoable row
-                      // is by definition one the log recorded, so an empty answer is a no-op.
-                      // Not over twins: the snapshot's top may be a write made in the other twin.
-                      did = request.kind === "undo" && !cur.twins ? applyUndo(cur) : false;
-                    } else {
-                      // The log HAS a target and computeRevert refused it. Do NOT quietly fall
-                      // back to the snapshot: the snapshot's top is whatever the last write was,
-                      // which is not necessarily this target, so using it silently reverses
-                      // something else. Observed 2026-07-29 — the fallback popped the snapshot
-                      // pushed by the PREVIOUS undo, so a second ⌘Z redid the first instead of
-                      // undoing the next edit, with no diagnostic. Surface the reason instead —
-                      // WITH the target row's identity, since undo picks its own target and a
-                      // bare code-path reason gets read against whatever History was showing.
-                      throw new Error(reversalRefusal(request.kind, target, plan && !plan.ok ? plan.reason : undefined));
-                    }
-                    break;
+                }
+                if (!casRejected) {
+                  const slow = slowInputOf(request);
+                  const inputs: SlowInputs = slow === "tiles" ? { tiles: await sliverTiles(cur) } : slow === "mix" ? { mix: await ensureEnergy(cur) } : {};
+                  preProject = cur.project;
+                  const L = cur;
+                  const p = planWrite(request, {
+                    ...inputs,
+                    projectId: L.projectId,
+                    project: preProject,
+                    log: () => readResolved(L.projectId),
+                    ignores: () => readIgnores(L.projectId),
+                    labelsFor: (name) => loadTrackLabels(L, name),
+                  });
+                  op = p.op;
+                  if ("snapshot" in p) did = applyUndo(cur);
+                  else {
+                    plan = p;
+                    did = p.did;
+                    if (did) applyBatchEdits(cur, p.edits);
+                    for (const k of p.dismiss) addIgnore(cur.projectId, k);
                   }
-                  case "remove-pool": {
-                    // Compute against the settled head; ignores from .fst-ignores/ apply here,
-                    // so "Ignore the keepers, Remove all the rest" is exact.
-                    const { edits, stats: s } = computeRemoveFillerEdits(cur.project, {
-                      compositionName: request.comp,
-                      projectId: cur.projectId,
-                      pool: request.pool,
-                      conf: request.conf,
-                    });
-                    stats = s;
-                    if (edits.length > 0) {
-                      applyBatchEdits(cur, edits);
-                      appliedEdits = edits;
-                    } else did = false; // nothing left in the pool — no snapshot, no commit
-                    break;
-                  }
-                  case "spread": {
-                    // Expensive by design: every downstream word shifts by d, so the apply's
-                    // alignment cascade and the persist's diff cover the whole tail.
-                    const { edits, stats: s } = computeSpreadEdits(cur.project, request.spread);
-                    spreadStats = s;
-                    applyBatchEdits(cur, edits);
-                    appliedEdits = edits;
-                    break;
-                  }
-                  case "delete-range":
-                  case "silence-range": {
-                    // Computed against the settled head (like remove-pool/spread) so the
-                    // range lands on exactly the timeline the user saw after prior edits.
-                    const edits =
-                      request.kind === "delete-range"
-                        ? buildCompRangeDeleteEdits(cur.project, request.range)
-                        : buildTrackRedactRangeEdits(cur.project, request.range).edits;
-                    applyBatchEdits(cur, edits);
-                    appliedEdits = edits;
-                    break;
-                  }
-                  case "resolve-slivers": {
-                    const tiles = await sliverTiles(cur);
-                    const ignores = readIgnores(cur.projectId);
-                    const { edits, stats: s, keeps } = computeResolveSliverEdits(cur.project, {
-                      compositionName: request.comp,
-                      tiles,
-                      // same identity /lint marks rows ignored by
-                      isIgnored: ignoredIn(cur.project, "tau-suspect-sliver", ignores),
-                      // the rule's pause verdict, from the labels /lint reads: a piece of a pause is
-                      // info already, so it gets no dismissal
-                      labelsFor: (name) => loadTrackLabels(cur, name),
-                    });
-                    sliverStats = s;
-                    // Harmless silences become dismissals — local review state, recorded the same
-                    // way the panel's own Ignore does, so they sit behind the "ignored" chip.
-                    for (const k of keeps) addIgnore(cur.projectId, { ...k, raw: rawForFinding(cur.project, k.rule, k.s0, k.s1), comp: request.comp });
-                    if (edits.length > 0) {
-                      applyBatchEdits(cur, edits);
-                      appliedEdits = edits;
-                    } else did = false; // nothing to edit (keeps alone are not a commit)
-                    break;
-                  }
-                  case "trim-silence": {
-                    const mix = await ensureEnergy(cur);
-                    if (!mix) throw new Error("trim-silence: no energy for this project");
-                    const rc = pickComp(cur.project, request.comp);
-                    if (!rc) throw new Error(`trim-silence: no composition "${request.comp}"`);
-                    const ignores = readIgnores(cur.projectId);
-                    const plan = planSilence(rc.taus, mix, buildWordTimingMap(cur.project), {
-                      // same identity /lint marks rows ignored by
-                      isIgnored: ignoredIn(cur.project, "tau-silence", ignores),
-                    });
-                    let edits: Edit[];
-                    if (request.s0 != null && request.s1 != null) {
-                      const item = plannedGapOf(cur.project, plan.items, { s0: request.s0, s1: request.s1, run: request.run, raw: request.raw });
-                      edits = item.edits;
-                      silenceStats = { applied: 1, saved: item.saved };
-                    } else {
-                      edits = plan.edits;
-                      silenceStats = { applied: plan.items.filter((it) => !it.ignored).length, saved: plan.saved };
-                    }
-                    if (edits.length > 0) {
-                      applyBatchEdits(cur, edits);
-                      appliedEdits = edits;
-                    } else did = false;
-                    break;
-                  }
-                  case "revert": {
-                    // Compensating edit (slice 3): recompute against the settled head — the
-                    // /lint verdict was advisory; THIS is the authoritative guard+apply, one
-                    // code path (computeRevert). A failed guard throws → did:false, no apply.
-                    const log = scopedLog(cur, readResolved(cur.projectId)); // over twins, this twin's rows only
-                    const entry = log.find((x) => x.id === request.id);
-                    if (!entry) {
-                      if (readResolved(cur.projectId).some((x) => x.id === request.id))
-                        throw new Error("revert: that row was made in the other sequence over these recordings — open a composition that plays it to revert it");
-                      throw new Error("revert: entry not found (log rotated since?)");
-                    }
-                    op = `revert:${entry.op}`; // before persist/lastWrite/record — they all read op
-                    reversed = entry; // which row this reverses (ActionCommon.reverts)
-                    // a row the log says is undone: the document may still allow it, a second time
-                    if (entry.id && reversedIds(log).has(entry.id)) throw new Error(reversalRefusal("revert", entry, REVERSED_IN_LOG));
-                    const plan = editorRevert(cur.project, entry, log);
-                    if (!plan.ok) throw new Error(reversalRefusal("revert", entry, plan.reason));
-                    applyBatchEdits(cur, plan.edits);
-                    appliedEdits = plan.laneEdits; // the row: the revert, not the re-join
-                    break;
-                  }
-                  case "edit":
-                    appliedEdits = applyFstEdit(cur, request.edit);
-                    break;
-                  default:
-                    request satisfies never;
                 }
                 // Skip all bookkeeping on a CAS reject — the doc is untouched, so leave lastWrite
                 // and the persist chain exactly as the prior write left them.
@@ -2786,15 +2460,13 @@ export async function startServer(opts: ServeOptions): Promise<void> {
                     ok: true,
                     op,
                     did,
-                    ...(stats ? { removed: stats.covered, seconds: stats.timeSaved } : {}),
-                    ...(spreadStats ? { seconds: spreadStats.plan.d, spread: { pFirst: spreadStats.plan.pFirst, pSecond: spreadStats.plan.pSecond, d: spreadStats.plan.d } } : {}),
-                    ...(sliverStats ? { slivers: { absorbed: sliverStats.absorbed, deleted: sliverStats.deleted, kept: sliverStats.kept, listen: sliverStats.listen } } : {}),
-                    ...(silenceStats ? { silence: silenceStats } : {}),
+                    ...plan?.stats,
                     ...stackDepths(cur.projectId),
                   };
                 }
               } catch (err) {
                 did = false;
+                if (err instanceof NotPlanned) op = err.op;
                 lastWrite = { ok: false, op, error: String((err as Error).message) };
                 console.error(`[edit] ${url.pathname}`, err);
               } finally {
@@ -2852,49 +2524,28 @@ export async function startServer(opts: ServeOptions): Promise<void> {
                 // Skip recording when a persist failure reverted this write's lineage
                 // (persistGen moved) — the write no longer exists.
                 if (did && cur.persistGen === genAtApply) {
-                  const write = preProject && postProject && appliedEdits ? { pre: preProject, edits: appliedEdits, after: postProject } : null;
-                  const sequence = preProject?.scope?.sequenceRefIds;
-                  const forward = write && !reversed ? recordOfWrite(op, write, !!spreadStats) : null;
-                  // One SpreadRecord, built once, so the resolved path and the manual path
-                  // below cannot disagree about what a spread row carries.
-                  const spread = spreadStats && write ? spreadRecordOf(spreadStats.plan, write.after) : undefined;
-                  let ids: string[] = [];
-                  // A reversing write is one row whatever findings came back (reversingRow says why).
-                  // A forward one is a row per finding it resolved, and this is the ONLY row shape
-                  // that needs the relint: recordResolved diffs the pre-edit findings against the
-                  // post-edit ones, so this branch — and only this branch — has to wait for `after`.
-                  // A failure there is non-fatal by design: the write falls through to the manual
-                  // row below, which carries the write's complete lane set and is therefore
-                  // revertible, rather than nothing at all.
-                  if (before && !reversed) {
-                    let after: Issue[] | null = null;
+                  // A snapshot undo has no plan, and leaves no row.
+                  const write = did && plan && preProject && postProject ? { op, at: new Date().toISOString(), comp: reqComp, pre: preProject, edits: plan.rowEdits, after: postProject, spread: plan.spread, reversed: plan.reversed, via: plan.via } : null;
+                  // Only the rows of a forward write read the lint after it. Its failure is not the
+                  // row's: the write is then recorded as one that resolved nothing.
+                  let after: Issue[] | null = null;
+                  if (write && before && !write.reversed) {
                     try {
                       after = await ensureLint(cur);
                       relinted = true;
                     } catch (err) {
                       console.error(`[relint] ${op}:`, err);
                     }
-                    // The await above is a window in which a persist failure can revert this
-                    // write's lineage — re-check before writing anything.
-                    if (after && cur.persistGen === genAtApply) {
-                      ids = recordResolved(cur, before, after, op, forward?.lanes, reqComp, { spread, sequence });
-                    }
                   }
-                  // A write that resolved no finding is a MANUAL action (trim, drag-redact,
-                  // spread, range delete) — one row, no finding attached (slice 0). Undo/redo
-                  // land here too, and always: the branch above is skipped for them.
-                  if (ids.length === 0 && write && cur.persistGen === genAtApply) {
-                    const at = new Date().toISOString();
-                    // The lane's own comp when comp-level, else the comp the user was
-                    // working in — one model: History rows belong to the working comp.
-                    const entry = reversed
-                      ? reversingRow(reversed, write, { at, comp: reqComp, sequence, via: reversedVia })
-                      : buildActionRow({ op, at, lanes: forward!.lanes, comp: forward!.lanes.find((l) => l.comp)?.comp ?? reqComp, sequence, spread }, null, forward!);
-                    const logNow = addResolved(cur.projectId, [entry]);
-                    ids = [entry.id!];
+                  let ids: string[] = [];
+                  // The wait above is a window in which a failed save can undo this write.
+                  if (write && cur.persistGen === genAtApply) {
+                    const rows = rowsForWrite(write, before && after ? { before, after } : undefined);
+                    const logNow = addResolved(cur.projectId, rows);
+                    ids = rows.map((r) => r.id!);
                     // The undo self-check (lib/fst/run-check.ts): when this undo leaves a whole
                     // CLI run undone, is the text back as it was before the run? Log only.
-                    const runId = reversed ? logNow.find((e) => e.id === reversed.id)?.runStamp?.id : undefined;
+                    const runId = write.reversed ? logNow.find((e) => e.id === write.reversed!.id)?.runStamp?.id : undefined;
                     if (runId) {
                       const check = selfCheckRun(cur.project, logNow, runId);
                       if (check.status === "mismatch") console.error(`[self-check-failed] ${op}: ${describeSelfCheck(check)} (expected if the sequence text was rewritten since the run)`);

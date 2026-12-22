@@ -1,0 +1,145 @@
+/** Which edits a write makes (lib/fst/write-plan.ts) and which History rows it owes (lib/fst/write-record.ts). */
+import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { asRef } from "../lib/clock-types.js";
+import { deriveViewSegments } from "../lib/fst/derive-segments.js";
+import type { ActionEntry } from "../lib/fst/resolved.js";
+import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type WritePlan } from "../lib/fst/write-plan.js";
+import { rowsForWrite, type RecordedWrite } from "../lib/fst/write-record.js";
+import type { WriteRequest } from "../lib/fst/write-request.js";
+import type { Issue } from "../lib/lint/types.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import type { ResolvedProject } from "../lib/types.js";
+import { tierEdit as uiEdit } from "./ui-edit-slice.js";
+import { COMP } from "./fst-commit-fuzz-util.js";
+
+process.env.FST_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "fst-plan-"));
+
+const AT = "2026-01-01T00:00:00.000Z";
+const redact: WriteRequest = { kind: "edit", edit: { op: "redact", speaker: "adam", s0: 5665, s1: 5665.4 } as never };
+const inputs = (project: ResolvedProject, log: ActionEntry[] = [], more: Partial<PlanInputs> = {}): PlanInputs => ({
+  projectId: "p",
+  project,
+  log: () => log,
+  ignores: () => [],
+  labelsFor: () => null,
+  ...more,
+});
+const planned = (r: WriteRequest, at: PlanInputs): WritePlan => {
+  const p = planWrite(r, at);
+  if ("snapshot" in p) throw new Error("a snapshot undo");
+  return p;
+};
+const refusal = (r: WriteRequest, at: PlanInputs): NotPlanned => {
+  try {
+    planWrite(r, at);
+  } catch (e) {
+    if (e instanceof NotPlanned) return e;
+    throw e;
+  }
+  throw new Error("it was planned");
+};
+/** Make a write as the server does: plan, apply, and its rows. */
+function made(project: ResolvedProject, r: WriteRequest, log: ActionEntry[] = [], more: Partial<PlanInputs> = {}, findings?: { before: Issue[]; after: Issue[] }) {
+  const plan = planned(r, inputs(project, log, more));
+  const after = applyEdits(project, plan.edits, { share: true });
+  const write: RecordedWrite = { op: plan.op, at: AT, comp: COMP, pre: project, edits: plan.rowEdits, after, spread: plan.spread, reversed: plan.reversed, via: plan.via };
+  const rows = rowsForWrite(write, findings);
+  return { plan, after, rows, log: [...log, ...rows] };
+}
+/** The one write most of these start from. */
+let first: ReturnType<typeof made> | undefined;
+const redacted = () => (first ??= made(uiEdit(), redact));
+const comp = () => uiEdit().compositions.find((c) => c.composition.name === COMP)!;
+
+describe("planWrite", () => {
+  it("names the slow input each write reads, so that it is fetched before the head is", () => {
+    expect([slowInputOf({ kind: "resolve-slivers", comp: COMP }), slowInputOf({ kind: "trim-silence", comp: COMP }), slowInputOf(redact)]).toEqual(["tiles", "mix", null]);
+    expect(refusal({ kind: "trim-silence", comp: COMP }, inputs(uiEdit())).message).toBe("trim-silence: no energy for this project");
+  });
+
+  it("undo, redo and revert reverse one row each, by the log, under the name of what they reverse", () => {
+    const one = redacted();
+    expect(one.rows).toMatchObject([{ op: "redact", comp: COMP, at: AT }]);
+    const undo = made(one.after, { kind: "undo" }, one.log);
+    expect(undo.rows).toMatchObject([{ op: "revert:redact", reverts: one.rows[0].id, via: "undo" }]);
+    expect(undo.after.doc.sequenceScenes).toEqual(uiEdit().doc.sequenceScenes);
+    const redo = made(undo.after, { kind: "redo" }, undo.log);
+    expect(redo.rows).toMatchObject([{ op: "revert:revert:redact", reverts: undo.rows[0].id, via: "redo" }]);
+    const revert = made(one.after, { kind: "revert", id: one.rows[0].id! }, one.log);
+    expect(revert.rows).toMatchObject([{ op: "revert:redact", reverts: one.rows[0].id }]);
+    expect(revert.rows[0].via).toBeUndefined();
+    const again = refusal({ kind: "revert", id: one.rows[0].id! }, inputs(undo.after, undo.log));
+    expect([again.op, again.message]).toEqual(["revert:redact", expect.stringContaining("already undone")]);
+  });
+
+  it("nothing in the log: an undo goes back to the document before, except over twins; a redo does nothing", () => {
+    expect(planWrite({ kind: "undo" }, inputs(uiEdit()))).toEqual({ op: "undo", snapshot: true });
+    const twin = { ...uiEdit(), scope: { sequenceRefIds: ["a"] } };
+    expect(planned({ kind: "undo" }, inputs(twin))).toMatchObject({ did: false, edits: [] });
+    expect(planned({ kind: "redo" }, inputs(uiEdit()))).toMatchObject({ did: false, edits: [] });
+  });
+
+  it("a row that cannot be reversed is refused by name, never answered with the document before", () => {
+    const { after, rows } = redacted();
+    // the clip it silenced is gone from the document the row is now read against
+    const gone = { ...rows[0], id: "another", applied: rows[0].applied!.map((l) => ({ ...l, refId: "no-such-ref" })) } as ActionEntry;
+    const r = refusal({ kind: "undo" }, inputs(after, [gone]));
+    expect([r.op, r.message]).toEqual(["undo", expect.stringContaining(`[row ${gone.id} · redact]`)]);
+  });
+
+  it("over twins, the other one's rows are not undone, and a revert of one says where to go", () => {
+    const { after, rows } = redacted();
+    const other = [{ ...rows[0], sequence: ["b"] }];
+    const twin = { ...after, scope: { sequenceRefIds: ["a"] } };
+    expect(planned({ kind: "undo" }, inputs(twin, other)).did).toBe(false);
+    expect(refusal({ kind: "revert", id: rows[0].id! }, inputs(twin, other)).message).toMatch(/made in the other sequence/);
+    expect(refusal({ kind: "revert", id: "none" }, inputs(twin, other)).message).toMatch(/entry not found/);
+  });
+
+  it("a sweep over a composition with nothing to sweep does nothing, and says so in numbers", () => {
+    expect(planned({ kind: "resolve-slivers", comp: COMP }, inputs(uiEdit()))).toMatchObject({ did: false, edits: [], stats: { slivers: { absorbed: 0, deleted: 0 } } });
+  });
+});
+
+describe("rowsForWrite", () => {
+  const issue = (at: number, compName: string, text: string): Issue =>
+    ({ rule: "tau-filler", severity: "warning", message: text, data: { compName, speaker: "adam", srcStart: asRef(at), srcEnd: asRef(at + 0.2), text } }) as unknown as Issue;
+  const kept = () => deriveViewSegments(comp(), { threshold: 5 }).find((s) => s.type === "kept" && s.sourceEnd - s.sourceStart > 3)! as { sourceStart: number; sourceEnd: number };
+
+  it("a write that resolved findings is a row for each, in its own composition; one still there elsewhere is another", () => {
+    const at = kept().sourceStart;
+    const [a, twin, b] = [issue(at + 1, COMP, "um"), issue(at + 1, "other", "um"), issue(at + 2, COMP, "uh")];
+    const { plan, after } = redacted();
+    const rows = rowsForWrite({ op: "redact", at: AT, comp: COMP, pre: uiEdit(), edits: plan.rowEdits, after }, { before: [a, a, twin, b], after: [twin] });
+    expect(rows.map((r) => [r.op, r.comp, "s0" in r && r.s0])).toEqual([
+      ["redact", COMP, at + 1],
+      ["redact", COMP, at + 2],
+    ]);
+  });
+
+  it("one that resolved none, or was not linted, is one row with everything it changed", () => {
+    const a = issue(kept().sourceStart + 1, COMP, "um");
+    const { plan, after } = redacted();
+    for (const findings of [undefined, { before: [a], after: [a] }, { before: [], after: [a] }]) {
+      const rows = rowsForWrite({ op: "redact", at: AT, comp: COMP, pre: uiEdit(), edits: plan.rowEdits, after }, findings);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).not.toHaveProperty("rule");
+      expect(rows[0].applied!.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("a reversal is one row whatever findings came back or went", () => {
+    const one = redacted();
+    const a = issue(kept().sourceStart + 1, COMP, "um");
+    expect(made(one.after, { kind: "undo" }, one.log, {}, { before: [a], after: [] }).rows).toMatchObject([{ op: "revert:redact", via: "undo" }]);
+  });
+
+  it("over twins a row names the sequence it was made in", () => {
+    const twin = { ...uiEdit(), scope: { sequenceRefIds: ["a"] } };
+    const w = rowsForWrite({ op: "redact", at: AT, pre: twin, edits: [], after: twin });
+    expect(w[0].sequence).toEqual(["a"]);
+  });
+});

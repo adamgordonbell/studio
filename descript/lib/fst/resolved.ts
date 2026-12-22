@@ -35,6 +35,7 @@ import { sameFinding, type FindingId, type RawSpans } from "./finding-id.js";
 import { lanesOfFinding, type AppliedLane } from "./action-log.js";
 import type { Edit } from "../store/types.js";
 import type { SpreadRecord } from "../spread-edits.js";
+import type { SequenceScope } from "../types.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { RunStamp } from "./run-check.js";
 
@@ -527,6 +528,14 @@ export function newestRedoable(entries: ActionEntry[]): ActionEntry | undefined 
     if (live[i].via === "undo" && invertible(live[i])) return live[i];
   }
   return undefined;
+}
+
+/** The rows of the sequence twin `scope` names (lib/sequence-twins.ts): one recorded in another twin is
+ *  not this one's to list, undo or revert. A row that names no sequence, from a project with no twins,
+ *  is everybody's. No scope: all of them. */
+export function rowsInScope(entries: ActionEntry[], scope: SequenceScope | undefined): ActionEntry[] {
+  if (!scope) return entries;
+  return entries.filter((e) => !e.sequence || e.sequence.some((id) => scope.sequenceRefIds.includes(id)));
 }
 
 /** Whether ⌘Z / ⌘⇧Z have anything to act on — the question the toolbar buttons ask.

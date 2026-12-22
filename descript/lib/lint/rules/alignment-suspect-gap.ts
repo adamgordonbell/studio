@@ -23,7 +23,7 @@
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
 import type { MediaRef } from "../../types.js";
-import { resolveAll, type Seg } from "../../coordinate-clock.js";
+import { isActiveAudioTau, resolveAll, type Seg } from "../../coordinate-clock.js";
 import { asTrack, type SeqT } from "../../clock-types.js";
 import { trackToSeq } from "../../audio/track-clock.js";
 import { asSeqRefId, type SeqRefId } from "../../id-types.js";
@@ -71,12 +71,13 @@ export const alignmentSuspectGapRule = defineRule({
       const trackRefs: { ref: MediaRef; starts: number[] }[] = [];
       for (const sceneId of trackSceneIds) {
         const scene = seqScenes.find((s) => s.id === sceneId);
-        const trackRefId = scene?.timeline?.superTau?.taus?.[0]?.audioSegment?.mediaRefId;
+        const taus = scene?.timeline?.superTau?.taus ?? [];
+        const trackRefId = taus.find(isActiveAudioTau)?.audioSegment.mediaRefId; // a track can open with a spacer, which cites no ref
         if (!trackRefId) continue;
         const ref = refById.get(trackRefId);
         if (!ref) continue;
         const segs: Seg[] = [];
-        for (const slot of resolveAll(scene?.timeline?.superTau?.taus ?? [])) {
+        for (const slot of resolveAll(taus)) {
           if (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0) segs.push(slot.seg);
         }
         const starts = (ref.voiceover?.metadata?.alignment ?? [])

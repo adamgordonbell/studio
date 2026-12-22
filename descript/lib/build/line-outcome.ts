@@ -109,10 +109,13 @@ export function reportEntry(seg: ScriptSegment, o: LineOutcome): BuildReportEntr
   };
 }
 
+/** A match at or over this is a sure one; a placed line under it counts as low confidence. */
+export const HIGH_CONFIDENCE = 0.55;
+
 type Tally = Pick<BuildCompositionStats, "matched" | "lowConfidence" | "missed" | "narrationMatched" | "narrationMissed" | "matchPaths">;
 
 /** The build's counts. A dropped line counts as matched: it was, and its audio plays. */
-export function tally(outcomes: ReadonlyMap<ScriptSegment, LineOutcome>, highConfidence: number): Tally {
+export function tally(outcomes: ReadonlyMap<ScriptSegment, LineOutcome>): Tally {
   const n: Tally = { matched: 0, lowConfidence: 0, missed: 0, narrationMatched: 0, narrationMissed: 0, matchPaths: newMatchPathCounters() };
   for (const [seg, o] of outcomes) {
     if (o.kind === "script") {
@@ -125,7 +128,7 @@ export function tally(outcomes: ReadonlyMap<ScriptSegment, LineOutcome>, highCon
     } else {
       const { path, found } = o.kind === "placed" ? o : o.was;
       n.matchPaths[path]++;
-      if (found.confidence < highConfidence) n.lowConfidence++;
+      if (found.confidence < HIGH_CONFIDENCE) n.lowConfidence++;
       if (isQuote(seg)) n.matched++;
       else n.narrationMatched++;
     }

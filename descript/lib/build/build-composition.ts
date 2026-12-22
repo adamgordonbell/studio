@@ -13,26 +13,16 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { formatTime } from "../utils.js";
 import { makeTau, assertMediaRefsExist } from "../doc-helpers.js";
 import { validateDocumentDeep } from "../validate-project-lib.js";
-import { computeGapBreaks, wordSimilarity, MATCH_PATHS, MATCH_PATH_INFO, preferImmediateRetake } from "./match-quote.js";
+import { wordSimilarity, MATCH_PATHS, MATCH_PATH_INFO } from "./match-quote.js";
 import { moveToClosestTakes } from "./closest-take.js";
-import {
-  locateOne,
-  locateOneWithTrace,
-  cascadeWith,
-  type FindPassages,
-  type MatchQuery,
-  type MatchContext,
-  type LocateOneResult,
-} from "./match-cascade.js";
+import { cascadeWith, type FindPassages } from "./match-cascade.js";
 
 import { bridgeFragments } from "./gap-bridge.js";
 import { explainJoinedLines } from "./joined-line.js";
-import { isTextClip, judgedUnsaid, matchOf, placedAt, reportEntry, routeOf, tally, type LineOutcome } from "./line-outcome.js";
-import { whyUnplaced, type Unplaced } from "./unplaced.js";
-import { asAudioTime, matchEnd, passagesOf } from "../types.js";
+import { isTextClip, matchOf, reportEntry, routeOf, tally, type LineOutcome } from "./line-outcome.js";
+import { passagesOf } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
 import type {
   DescriptDocument,
@@ -43,7 +33,6 @@ import type {
   ResolvedTrack,
   ResolvedComposition,
   ResolvedVoiceMap,
-  SpeakerRoute,
   LocateResult,
   Tau,
   CardBoundaryComponent,
@@ -51,8 +40,8 @@ import type {
   Composition,
   MatchDebugInfo,
 } from "../types.js";
-import { NARRATOR, isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
-import { buildSegments, matchText } from "./draft-model.js";
+import { isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
+import { buildSegments } from "./draft-model.js";
 
 import { createComposition, pickVideoScene } from "../script-convert.js";
 import { findShortEllipsisPieces, MIN_ELLIPSIS_PIECE_WORDS } from "./short-pieces.js";
@@ -63,6 +52,8 @@ import type { BuildReportEntry } from "./line-outcome.js";
 import { printCascadeDebugSummary, type CascadeTrace } from "./cascade-debug.js";
 import { rawWordsBySpeaker, routeWords } from "./route-words.js";
 import { rescueFragments } from "./rescue-fragment.js";
+import { placeLines } from "./place-lines.js";
+import { prewarmPassages } from "./llm-prewarm.js";
 
 // ─── 3. Speaker mapping helpers ─────────────────────────────────────────────
 
@@ -333,23 +324,12 @@ function buildCompositionFromSegments(
 
 // ─── Orchestrator ───────────────────────────────────────────────────────────
 
-const HIGH_THRESHOLD = 0.55;
-const LOW_THRESHOLD = 0.4;
-
 /**
  * Locate draft segments in the recording — speaker mapping, embedding, matching, refinement.
  *
  * This is the "find where each draft paragraph lives in the recording" layer.
  * Pure matching: no Descript document mutation, no tau construction.
  */
-/** Why every step fell through. "miss" is the LLM tier's: it named words the alignment doesn't have. */
-function unplacedFrom({ reason, at }: Extract<LocateOneResult, { kind: "no-match" }>): Unplaced {
-  if (reason === undefined) return { kind: "not-found" };
-  if (reason === "miss") return { kind: "unlocatable" };
-  if (reason === "ambiguous") return { kind: "ambiguous", at: (at ?? []).map((p) => p.startTime) };
-  return { kind: reason };
-}
-
 export async function locateSegments(
   segments: ScriptSegment[],
   sequences: ResolvedSequence[],
@@ -443,186 +423,12 @@ export async function locateSegments(
   // All segments that need matching (quotes + narrations)
   const matchSegments = segments.filter((s) => s.type === "speech");
 
-  // Track which matchSegment indices have a heading boundary before them.
-  // When we cross a heading, reset minTimes so sections aren't constrained
-  // by the previous section's timeline position.
-  const headingBeforeIdx = new Set<number>();
-  {
-    let mi = 0;
-    for (const seg of segments) {
-      if (seg.type === "heading") {
-        headingBeforeIdx.add(mi); // next matchSegment is after a heading
-      } else if (seg.type === "speech") {
-        mi++;
-      }
-    }
-  }
-
-  // ── Stage 2: Match each segment against its mapped sequence ──
   console.log(`\n   Stage 2: Matching`);
-
+  if (opts?.findPassages) await prewarmPassages(opts.findPassages, matchSegments, speakerMapping, words, opts);
   // One value per line (line-outcome.ts): each pass below replaces it, and the report, the counts
   // and the emitted clips are read off it at the end.
-  const outcomes = new Map<ScriptSegment, LineOutcome>();
-  // Counterfactual traces — only populated when opts.cascadeDebug is set.
-  const cascadeTraces: CascadeTrace[] = [];
-
-  /** No audio for this line: it goes into the composition as text, and into the report with why. */
-  const leaveUnplaced = (seg: ScriptSegment, route: SpeakerRoute | undefined, why: Unplaced) => {
-    outcomes.set(seg, { kind: "unplaced", why, route });
-    const tag = judgedUnsaid(why) ? "[SCRIPT] ---      " : "[MISS] ---        ";
-    const preview = seg.text.substring(0, 60) + (seg.text.length > 60 ? "..." : "");
-    console.log(`   ${tag} ${seg.speaker || "narrator"}: "${preview}" (${whyUnplaced(why)})`);
-  };
-
-  // ── Stage 2a: Parallel pre-warm for LLM calls ──
-  // With the LLM tier on, ask it about every line at once so its cache gets populated.
-  // The main loop then hits cache for every quote. Concurrency-limited to
-  // avoid overwhelming the API.
-  if (opts?.findPassages) {
-    const findPassages = opts.findPassages;
-    const CONCURRENCY = 5;
-    const tasks: { seg: ScriptSegment; speaker: string }[] = [];
-    for (const seg of matchSegments) {
-      if (isNarration(seg) && opts.skipNarration) continue;
-      if (seg.anchor !== undefined) continue; // anchored lines place on Step 0; LLM only if that fails
-      const speaker = speakerKey(seg);
-      const info = speakerMapping.get(speaker);
-      if (!info) continue;
-      tasks.push({ seg, speaker });
-    }
-
-    let completed = 0;
-    const runTask = async (task: { seg: ScriptSegment; speaker: string }) => {
-      const info = speakerMapping.get(task.speaker)!;
-      const speakerAlignment = words.of(info);
-      const speakerCompositionText = info.speakerId ? undefined : info.compositionText;
-      // Pre-warm primes the LLM cache; we don't need timestamps here.
-      const transcript = speakerCompositionText ?? speakerAlignment.map((w) => w.word).join(" ");
-      // Same gap breaks as llmExtract so the prompt (and thus the cache key) matches.
-      const gapBreaks = speakerCompositionText ? undefined : computeGapBreaks(speakerAlignment);
-      await findPassages(matchText(task.seg), { transcript, gapBreaks });
-      completed++;
-      const preview = task.seg.text.substring(0, 40) + (task.seg.text.length > 40 ? "..." : "");
-      console.log(`   [pre-warm ${completed}/${tasks.length}] ${task.speaker}: "${preview}"`);
-    };
-
-    // Run with concurrency limit
-    const running: Promise<void>[] = [];
-    for (const task of tasks) {
-      const p = runTask(task);
-      running.push(p);
-      if (running.length >= CONCURRENCY) {
-        await Promise.race(running);
-        // Remove resolved promises
-        for (let i = running.length - 1; i >= 0; i--) {
-          const status = await Promise.race([running[i].then(() => "done"), Promise.resolve("pending")]);
-          if (status === "done") void running.splice(i, 1); // drops a settled promise
-        }
-      }
-    }
-    await Promise.all(running);
-  }
-
-  // ── Stage 2b: Per-quote matching ──
-  const minTimes = new Map<string, number>(); // speaker -> minTime
-
-  for (let si = 0; si < matchSegments.length; si++) {
-    // Reset sequential constraint at section boundaries
-    if (headingBeforeIdx.has(si)) {
-      const savedNarratorTime = minTimes.get(NARRATOR);
-      minTimes.clear();
-      if (savedNarratorTime !== undefined) {
-        minTimes.set(NARRATOR, savedNarratorTime);
-      }
-    }
-
-    const seg = matchSegments[si];
-    const speaker = speakerKey(seg);
-    const info = speakerMapping.get(speaker);
-
-    if (!info) {
-      leaveUnplaced(seg, undefined, { kind: "no-mapping" });
-      continue;
-    }
-
-    // When --skip-narration is set, narration becomes script clips without matching.
-    // Used when narration hasn't been recorded yet — matching would hit interview
-    // takes from the same speaker.
-    if (opts?.skipNarration && isNarration(seg)) {
-      outcomes.set(seg, { kind: "script", route: info });
-      const preview = seg.text.substring(0, 60) + (seg.text.length > 60 ? "..." : "");
-      console.log(`   [SCRIPT] ---       narrator: "${preview}" (narration → script clip)`);
-      continue;
-    }
-
-    // ── Cascade: Tier 0 (next-line) → Tier 2a (unique-substring) → Tier 2c+d (LLM) ──
-    // See descript/lib/build/match-cascade.ts.
-    const speakerAlignment = words.of(info);
-    const speakerCompositionText = info.speakerId ? undefined : info.compositionText;
-    // Audio-time hint for ambiguous (multi-occurrence) passages — most recent
-    // same-speaker end time. Falls back to the latest time of any speaker in the same
-    // recording, so the first quote for a speaker still benefits from neighborhood context.
-    const speakerHint = minTimes.get(speaker);
-    const inRecording = [...minTimes].filter(([s]) => speakerMapping.get(s)?.mediaRefId === info.mediaRefId);
-    const anyHint = Math.max(...inRecording.map(([, end]) => end), -Infinity);
-    const preferredTimeRaw = speakerHint ?? (Number.isFinite(anyHint) ? anyHint : undefined);
-    const preferredTime = preferredTimeRaw === undefined ? undefined : asAudioTime(preferredTimeRaw);
-
-    const query: MatchQuery = {
-      text: matchText(seg),
-      speakerId: info.speakerId,
-      preferredTime,
-      anchor: seg.anchor === undefined ? undefined : asAudioTime(seg.anchor),
-    };
-    const ctx: MatchContext = {
-      alignment: speakerAlignment,
-      priorEnd: preferredTime,
-      compositionText: speakerCompositionText,
-      gapOccupied: words.occupied(info),
-    };
-
-    const label = isQuote(seg) ? seg.speaker : "narrator";
-    const preview = seg.text.substring(0, 60) + (seg.text.length > 60 ? "..." : "");
-
-    let located;
-    if (opts?.cascadeDebug) {
-      const traced = await locateOneWithTrace(query, ctx, cascade);
-      cascadeTraces.push({ trace: traced, speaker, preview, alignment: speakerAlignment as AlignmentWord[] });
-      located = traced.result;
-    } else {
-      located = await locateOne(query, ctx, cascade);
-    }
-
-    if (located.kind === "matched") {
-      // Narration recorded with retakes: a line said twice back-to-back means the second one —
-      // unless the line's {@t} anchor picked the take (Step 0), which it then keeps.
-      const matchResult = isQuote(seg)
-        ? located.match
-        : preferImmediateRetake(located.match, speakerAlignment as AlignmentWord[], undefined, {
-            hop: located.path !== "time-anchor",
-          });
-      if (matchResult !== located.match) {
-        console.log(`   [RETAKE] narrator: later take at ${formatTime(matchResult.startTime)} (was ${formatTime(located.match.startTime)})`);
-      }
-      if (matchResult.confidence >= LOW_THRESHOLD) {
-        outcomes.set(seg, placedAt(matchResult, located.path, info));
-        minTimes.set(speaker, matchEnd(matchResult));
-
-        const level = matchResult.confidence >= HIGH_THRESHOLD ? "HIGH" : "LOW ";
-        // Tier tag rides at the end so `grep "[HIGH]"` keeps working, but a
-        // build can be audited for LLM spend without a --cascade-debug re-run.
-        console.log(
-          `   [${level}] ${formatTime(matchResult.startTime)}-${formatTime(matchResult.endTime)} ${label}: "${preview}"  (${matchResult.confidence.toFixed(3)} · ${located.path})`,
-        );
-      } else {
-        leaveUnplaced(seg, info, { kind: "low-confidence", confidence: matchResult.confidence });
-      }
-      continue;
-    }
-
-    leaveUnplaced(seg, info, unplacedFrom(located));
-  }
+  const traces: CascadeTrace[] | undefined = opts?.cascadeDebug ? [] : undefined;
+  const outcomes = await placeLines(segments, speakerMapping, words, cascade, { skipNarration: opts?.skipNarration, traces });
 
   // ── Stage 2b½: Anchor-bounded rescue ──
   rescueFragments(matchSegments, outcomes, words);
@@ -659,7 +465,7 @@ export async function locateSegments(
     printRoundtripSummary(rtSummary, report);
   }
 
-  const counts = tally(outcomes, HIGH_THRESHOLD);
+  const counts = tally(outcomes);
   const stats: BuildCompositionStats = {
     totalQuotes: quotes.length,
     matched: counts.matched,
@@ -696,9 +502,7 @@ export async function locateSegments(
     }
   }
 
-  if (opts?.cascadeDebug && cascadeTraces.length > 0) {
-    printCascadeDebugSummary(cascadeTraces, cascade);
-  }
+  if (traces?.length) printCascadeDebugSummary(traces, cascade);
 
   return { outcomes, speakerMapping, stats };
 }

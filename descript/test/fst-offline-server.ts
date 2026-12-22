@@ -30,7 +30,7 @@ import { writeTwinFixture } from "./ui-edit-twins.js";
 // __dirname, not import.meta: Playwright loads specs as CommonJS (package "type": "commonjs").
 const ROOT = path.join(__dirname, "..");
 const FIXTURE = "test/fixtures/ui-edit/document.json.gz";
-const BASE_PORT = 8940;
+const BASE_PORT = Number(process.env.FST_TEST_BASE_PORT ?? 8940);
 
 async function waitUp(url: string, proc: ChildProcess, log: () => string, ms = 240_000): Promise<void> {
   const until = Date.now() + ms;

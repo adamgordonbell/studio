@@ -16,6 +16,7 @@ import type {
 } from "../lib/types.js";
 import crypto from "node:crypto";
 import { asSeqRefId } from "../lib/id-types";
+import type { Edit } from "../lib/store/types";
 import { runRule } from "../lib/lint/inputs.js";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -567,6 +568,7 @@ describe("applyEdits", () => {
             { mediaRefId: "track-1", offset: 2, duration: 2 },
           ],
         },
+        { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
       ]);
       const texts = result.tracks[0].scene.timeline.superTau.taus.map((t) => t.text.string);
       // The piece that ends mid-clip ends with a space, not a paragraph break: only the piece
@@ -577,8 +579,8 @@ describe("applyEdits", () => {
     });
   });
 
-  describe("track tau replacement with cascade", () => {
-    it("refreshes composition text after track tau edit", () => {
+  describe("a track clip replaced with no rebuild after it", () => {
+    it("is refused, by the name of the sequence", () => {
       const trackAlignment = [
         word("hello", 0, 1),
         word("world", 1, 2),
@@ -603,22 +605,12 @@ describe("applyEdits", () => {
         compositions: [comp],
       });
 
-      // Split the track tau: keep 0-2, remove 2-4 (by only keeping first half)
-      const result = applyEdits(project, [
-        {
-          type: "replaceTau",
-          tauId: "track-tau-1",
-          newTaus: [
-            { mediaRefId: "track-1", offset: 0, duration: 2, text: "hello world\n" },
-          ],
-        },
-      ]);
-
-      // Composition should refresh — "foo bar" should be removed since those words
-      // are no longer covered by any track tau
-      const compTaus = result.compositions[0].taus;
-      expect(compTaus).toHaveLength(1);
-      expect(compTaus[0].text.string).toBe("hello world\n");
+      const cut: Edit = { type: "replaceTau", tauId: "track-tau-1", newTaus: [{ mediaRefId: "track-1", offset: 0, duration: 2 }] };
+      const rebuild: Edit = { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") };
+      expect(() => applyEdits(project, [cut])).toThrow(/no rebuildSequenceAlignment after it for "Transcript"/);
+      expect(() => applyEdits(project, [rebuild, cut])).toThrow(/no rebuildSequenceAlignment after it/);
+      expect(() => applyEdits(project, [cut, { ...rebuild, preserveCompText: true }])).toThrow(/no rebuildSequenceAlignment after it/);
+      expect(applyEdits(project, [cut, rebuild]).compositions[0].taus[0].text.string).toBe("hello world\n");
     });
   });
 
@@ -985,7 +977,7 @@ describe("applyEdits", () => {
   });
 
   describe("three-layer cascade", () => {
-    it("refreshes composition text after track edit (alignment and transcript unchanged)", () => {
+    it("writes the sequence, its transcript and the composition anew", () => {
       const trackAlignment = [
         word("hello", 0, 1),
         word("world", 1, 2),
@@ -1010,13 +1002,6 @@ describe("applyEdits", () => {
         compositions: [comp],
       });
 
-      // Fix up the combined transcript text to match alignment words
-      // (buildProject uses placeholder text; subtractTauTextByAlignment needs matching tokens)
-      const combinedTranscript = project.sequences[0].transcript;
-      combinedTranscript.timeline.superTau.taus[0] = {
-        ...combinedTranscript.timeline.superTau.taus[0],
-        text: { ...combinedTranscript.timeline.superTau.taus[0].text, string: "hello world foo bar\n" },
-      };
 
       // Replace track tau to only cover 0-2 (dropping "foo" and "bar")
       const result = applyEdits(project, [
@@ -1027,19 +1012,13 @@ describe("applyEdits", () => {
             { mediaRefId: "track-1", offset: 0, duration: 2, text: "hello world\n" },
           ],
         },
+        { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
       ]);
 
-      // Combined alignment is preserved (not pruned) — all original words remain
       const seq = result.sequences[0];
-      const storedAlignment = seq.mediaRef.voiceover?.metadata?.alignment ?? [];
-      expect(storedAlignment).toHaveLength(4);
-      expect(storedAlignment.map((w) => w.word)).toEqual(["hello", "world", "foo", "bar"]);
+      expect((seq.mediaRef.voiceover?.metadata?.alignment ?? []).map((w) => w.word)).toEqual(["hello", "world"]);
+      expect(seq.transcript.timeline.superTau.taus[0].text.string.trim()).toBe("hello world");
 
-      // Transcript text is unchanged (transcript reflects full alignment, not resolved)
-      const transcriptText = seq.transcript.timeline.superTau.taus[0].text.string;
-      expect(transcriptText).toBe("hello world foo bar\n");
-
-      // Composition text should be refreshed (uses resolved alignment)
       const compTaus = result.compositions[0].taus;
       expect(compTaus).toHaveLength(1);
       expect(compTaus[0].text.string).toBe("hello world\n");
@@ -1116,9 +1095,9 @@ describe("applyEdits", () => {
     });
   });
 
-  // ─── cascadeTrackEdit unit tests ─────────────────────────────────────────────
+  // ─── a track clip cut, then the rebuild ────────────────────────────────────────────
 
-  describe("cascadeTrackEdit — multiple compositions", () => {
+  describe("a track clip cut and rebuilt: multiple compositions", () => {
     it("refreshes all compositions referencing the same sequence", () => {
       const trackAlignment = [
         word("hello", 0, 1),
@@ -1153,6 +1132,7 @@ describe("applyEdits", () => {
           tauId: "track-tau-1",
           newTaus: [{ mediaRefId: "track-1", offset: 0, duration: 2, text: "hello world\n" }],
         },
+        { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
       ]);
 
       // Comp A: single tau should lose "foo bar"
@@ -1168,7 +1148,7 @@ describe("applyEdits", () => {
     });
   });
 
-  describe("cascadeTrackEdit — sequence with multiple tracks", () => {
+  describe("a track clip cut and rebuilt: sequence with multiple tracks", () => {
     it("combines words from all tracks when refreshing", () => {
       // Two tracks with different time ranges — no overlap
       const track1Alignment = [word("hello", 0, 1), word("world", 1, 2)];
@@ -1218,16 +1198,17 @@ describe("applyEdits", () => {
           tauId: "t1-tau",
           newTaus: [{ mediaRefId: "track-1", offset: 0, duration: 1, text: "hello\n" }],
         },
+        { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
       ]);
 
       // Composition should show words from both tracks: "hello" from track-1, "foo bar" from track-2
       const compTaus = result.compositions[0].taus;
       expect(compTaus).toHaveLength(1);
-      expect(compTaus[0].text.string).toBe("hello foo bar\n");
+      expect(compTaus[0].text.string).toBe("hello\nfoo bar\n");
     });
   });
 
-  describe("cascadeTrackEdit — composition with taus from multiple sequences", () => {
+  describe("a track clip cut and rebuilt: composition with taus from multiple sequences", () => {
     it("only refreshes taus from the edited sequence", () => {
       // Sequence 1: words "hello world" (track-1, combined-1)
       const track1Alignment = [word("hello", 0, 1), word("world", 1, 2)];
@@ -1279,6 +1260,7 @@ describe("applyEdits", () => {
           tauId: "t1-tau",
           newTaus: [{ mediaRefId: "track-1", offset: 0, duration: 1, text: "hello\n" }],
         },
+        { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
       ]);
 
       const compTaus = result.compositions[0].taus;
@@ -1290,7 +1272,7 @@ describe("applyEdits", () => {
     });
   });
 
-  describe("cascadeTrackEdit — multi-track excise with spacer", () => {
+  describe("a track clip cut and rebuilt: multi-track excise with spacer", () => {
     it("excludes excised word from track 2 but keeps all words from track 1", () => {
       // Track 1 (speaker A): "hello world" at 0-2s
       const track1Alignment = [word("hello", 0, 1), word("world", 1, 2)];
@@ -1344,12 +1326,13 @@ describe("applyEdits", () => {
             { mediaRefId: "track-2", offset: 3, duration: 1, text: "bar\n" },
           ],
         },
+        { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
       ]);
 
       // Composition should have all track 1 words + only "bar" from track 2
       const compTaus = result.compositions[0].taus;
       expect(compTaus).toHaveLength(1);
-      expect(compTaus[0].text.string).toBe("hello world bar\n");
+      expect(compTaus[0].text.string).toBe("hello world\nbar\n");
     });
   });
 

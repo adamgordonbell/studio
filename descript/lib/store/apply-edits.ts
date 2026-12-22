@@ -15,7 +15,7 @@ import { compClipWords } from "../comp-words.js";
 import { applySetSequenceBreaks } from "../sequence-breaks.js";
 import { applySetSequenceWords } from "../sequence-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
-import { makeTau, makeTrack, resolveProject, invalidateAlignment } from "../doc-helpers.js";
+import { makeTau, makeTrack, resolveProject, invalidateAlignment, sequenceLabel } from "../doc-helpers.js";
 import { reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, saveNewAnchors, saveSourceAnchors, type AnchorBatch } from "./anchors.js";
 import { inheritOpenedAs } from "../project-local-id.js";
 import { sequenceCiters } from "../sequence-twins.js";
@@ -26,7 +26,7 @@ import { sequenceCiters } from "../sequence-twins.js";
 let LAZY_WORDS = false;
 /** Set for the duration of an `applyEdits` call on a project resolved with a sequence scope
  *  (lib/sequence-twins.ts): every resolve in it, the handlers' and the result, keeps that scope,
- *  so a cascade or a lookup by raw ref never reaches a twin of the chosen sequence. */
+ *  so a lookup by raw ref never reaches a twin of the chosen sequence. */
 let SCOPE: SequenceScope | undefined;
 function resolve(doc: DescriptDocument): ResolvedProject {
   if (LAZY_WORDS) workCounters.lightResolves++;
@@ -44,16 +44,16 @@ export function resetWorkCounters(): void {
 
 import { refLookup } from "../app-clips.js";
 import { clipIndex, findOrderViolations, type OrderedTrack } from "../component-order.js";
-import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment } from "../refresh-composition.js";
+import { resolvedAlignmentForTrack } from "../active-words.js";
 import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
 import { keptByPieces } from "../clip-piece.js";
 import { attributesOfPiece } from "../text-attributes.js";
 import { holdsRecordedText, isActiveAudioTau } from "../coordinate-clock.js";
 import { copyName } from "../copy-composition-edits.js";
 import { requireComposition } from "../pick-comp.js";
-import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
+import { trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
-import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
+import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { ALL_SCENES, documentScenes } from "../doc-scenes.js";
 import { DocIds, deterministicId, uniqueId } from "../doc-ids.js";
 import { eachEffect } from "../effects.js";
@@ -118,15 +118,9 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], rebuildLater = 
     if (ADDS_COMPONENTS.has(edit.type)) components = "added";
     switch (edit.type) {
       case "replaceTau": {
-        // Lookahead: a FULL rebuildSequenceAlignment later in this batch re-derives
-        // everything a track-tau cascade would (combined alignment + comp text), so
-        // the cascade — the expensive part of a track replaceTau — is pure waste for
-        // the redact/restore pairs and the redact-bleeds batch. Collect the sequences
-        // with a pending full rebuild; applyReplaceTau skips its cascade when every
-        // sequence containing the edited track is covered. preserveCompText rebuilds
-        // do NOT count (they leave comp text alone; the cascade wouldn't be redundant).
-        // rebuildLater: the CALLER owes a full rebuild of every sequence after its own batch
-        // of applyEdits calls (the spread batch), so every sequence counts as pending.
+        // A track clip's edit is half an edit: the rebuild after it writes the sequence's words and
+        // every text that comes from them. One with preserveCompText leaves texts alone, so it does
+        // not count. rebuildLater: the caller rebuilds every sequence after its own batch.
         const pendingRebuilds = new Set<string>(rebuildLater ? resolved.sequences.map((sq) => sq.mediaRef.id) : []);
         for (let j = ei + 1; j < edits.length; j++) {
           const later = edits[j];
@@ -221,7 +215,7 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], rebuildLater = 
     }
   }
 
-  // Re-place all anchors once, against the final taus (post-cascade/rebuild),
+  // Re-place all anchors once, against the final taus (after any rebuild),
   // in source coordinates so they map through any removed intervals.
   if (savedAnchors.length > 0) {
     reanchorSourceAnchors(resolved, savedAnchors);
@@ -388,7 +382,8 @@ function applyReplaceTau(
   project: ResolvedProject,
   edit: Extract<Edit, { type: "replaceTau" }>,
   ids: DocIds,
-  pendingRebuilds?: Set<string>,
+  /** the sequences a later edit of the batch rebuilds, texts included */
+  rebuilt: ReadonlySet<string>,
 ): ResolvedProject {
   const { doc } = project;
 
@@ -400,6 +395,12 @@ function applyReplaceTau(
 
   const { taus, index, location } = found;
   const originalTau = taus[index];
+  if (location.type === "sequenceScene") {
+    const stale = project.sequences.filter((s) => s.tracks.some((t) => t.mediaRef.id === location.mediaRefId) && !rebuilt.has(s.mediaRef.id));
+    if (stale.length > 0) {
+      throw new Error(`replaceTau: ${edit.tauId} is a track clip, and the batch has no rebuildSequenceAlignment after it for ${stale.map((s) => `"${sequenceLabel(s) || s.mediaRef.id}"`).join(", ")}: the words of the sequence and its compositions would no longer match (lib/track-sequences.ts makes the rebuilds)`);
+    }
+  }
 
   // Look up pre-computed formattedWords for validation and text carving
   const from = carveSourceForTau(project, found, originalTau);
@@ -482,35 +483,8 @@ function applyReplaceTau(
   taus.splice(index, 1, ...newTaus);
   if (newTaus.length === 0) ids.release(originalTau.id);
 
-  // Track cascade: if tau was on a sequenceScene, refresh compositions.
-  // Skipped when every sequence containing this track has a FULL
-  // rebuildSequenceAlignment pending later in the batch — that rebuild
-  // re-derives the combined alignment and every comp tau's text from the
-  // spliced track timeline, so cascading here would do the same work twice
-  // (~2s per redact on a full episode). The rebuild reads the track taus
-  // through the same array object this splice just mutated, so it sees the
-  // new timeline without a re-resolve.
-  let cascaded = false;
-  if (location.type === "sequenceScene") {
-    const covered =
-      pendingRebuilds &&
-      project.sequences
-        .filter((s) => s.tracks.some((t) => t.mediaRef.id === location.mediaRefId))
-        .every((s) => pendingRebuilds.has(s.mediaRef.id));
-    if (!covered) {
-      cascadeTrackEdit(project, location.mediaRefId);
-      cascaded = true;
-    }
-  }
-
+  // The edit reads the clip list through the same array this spliced: no re-resolve.
   invalidateAlignment(doc);
-  // Track-tau cascade changes alignment/compositions — must re-resolve.
-  // Composition-tau edits (and cascade-skipped track edits, whose pending
-  // rebuild reads the mutated tau array directly) only splice taus visible
-  // through existing pointers — skip re-resolve.
-  if (cascaded) {
-    return resolve(doc);
-  }
   return project;
 }
 
@@ -2077,98 +2051,5 @@ function ensureCompositionStartCards(doc: DescriptDocument): void {
       }
     }
     components.push(card);
-  }
-}
-
-/**
- * After editing a track tau, recompute resolved alignment for the sequence
- * and refresh all compositions that reference the same sequence mediaRefId.
- *
- * SCOPE — what this does:
- *   - recomputes `freshSeqWords` from per-track formatted words (with cross-
- *     talk dedup via formattedWordsForSequence), in memory
- *   - refreshes each comp tau's text via `subtractTauTextByAlignment` (see
- *     refresh-composition.ts notes — subtractive only)
- *
- * SCOPE — what this does NOT do:
- *   - does NOT write back to `combinedRef.voiceover.metadata.alignment`. The
- *     persisted combined alignment field is left unchanged. This is fine for
- *     mute/silence/retake-removal flows because Descript's UI re-derives the
- *     visible combined-sequence words from per-track + dedup.
- *   - does NOT update the combined `Transcript`'s tau text.
- *   - assumes refreshes are subtractive — only safe when the new alignment
- *     is a subset of the old.
- *
- * For additive sequence rebuilds (recovering suppressed cross-talk words),
- * see `applyRebuildSequenceAlignment` instead — it writes all four parallel
- * structures directly. validity-and-drift.md has the full invariant.
- */
-function cascadeTrackEdit(project: ResolvedProject, trackMediaRefId: string): void {
-  for (const seq of project.sequences) {
-    const hasTrack = seq.tracks.some((t) => t.mediaRef.id === trackMediaRefId);
-    if (!hasTrack) continue;
-
-    // 1. Recompute resolved alignment (which words are still active)
-    const trackData = seq.tracks.map((t) => ({
-      taus: t.scene.timeline.superTau.taus,
-      alignment: t.alignment,
-    }));
-    const resolvedAlignment = resolvedAlignmentForSequence(trackData, seq.alignment);
-
-    // 2. Recompute sequence formattedWords from the UPDATED track taus.
-    // The track taus have already been spliced (spacers added) but
-    // seq.formattedWords is stale — computed before the splice.
-    // Without this, formattedWordsForTau slices at wrong times.
-    const freshSeqWords = rollUpTracks(rollupTracksOf(seq));
-
-    // 3. Refresh composition text — only taus referencing this sequence.
-    // Build per-tau formattedWords from sequence words + composition tau text,
-    // so each tau gets correctly scoped words with composition-level formatting.
-    // When re-pairing fails (tau text is stale after track edits), the token
-    // walker fallback needs deduped sequence words — not the raw resolved
-    // alignment, which has extra words from overlap dedup that desync the cursor.
-    const seqMediaRefId = seq.mediaRef.id;
-    // Track-ref taus (a clip hand-spliced from the edited RAW track, not the
-    // combined sequence) refresh from the edited track's own resolved alignment,
-    // in the track's source time. Computed lazily — most comps have none.
-    const editedTrack = seq.tracks.find((t) => t.mediaRef.id === trackMediaRefId);
-    let freshTrackWords: TrackWord[] | undefined;
-    let trackResolved: ReturnType<typeof resolvedAlignmentForTrack> | undefined;
-    const trackRefData = () => {
-      if (!freshTrackWords) {
-        freshTrackWords = formattedWordsForTrack(editedTrack!.scene.timeline.superTau.taus, editedTrack!.alignment);
-        trackResolved = resolvedAlignmentForTrack(editedTrack!.scene.timeline.superTau.taus, editedTrack!.alignment);
-      }
-      return { freshTrackWords, trackResolved: trackResolved! };
-    };
-    for (const rc of project.compositions) {
-      const compTaus = rc.composition.timeline.superTau.taus;
-      let changed = false;
-      for (let i = 0; i < compTaus.length; i++) {
-        const refId = compTaus[i].audioSegment?.mediaRefId;
-        if (refId === seqMediaRefId) {
-          const tauWords = compClipWords(compTaus[i], freshSeqWords) ?? [];
-          // When re-pairing succeeded, use real resolved alignment (set intersection).
-          // When it failed (tauWords empty), use deduped sequence words so the
-          // token walker matches against the same word set as the composition text.
-          const alignment = tauWords.length > 0
-            ? resolvedAlignment
-            : wordsToAlignment(freshSeqWords);
-          compTaus[i] = subtractTauTextByAlignment(compTaus[i], alignment, tauWords);
-          changed = true;
-        } else if (editedTrack && refId === trackMediaRefId) {
-          const { freshTrackWords: tw, trackResolved: tr } = trackRefData();
-          const tauWords = compClipWords(compTaus[i], tw) ?? [];
-          const alignment = tauWords.length > 0
-            ? tr
-            : wordsToAlignment(tw);
-          compTaus[i] = subtractTauTextByAlignment(compTaus[i], alignment, tauWords);
-          changed = true;
-        }
-      }
-      if (changed) {
-        rc.composition.timeline.superTau.taus = compTaus;
-      }
-    }
   }
 }

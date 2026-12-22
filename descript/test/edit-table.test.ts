@@ -200,7 +200,6 @@ const TABLE: { [T in EditType]: Row } = {
     "splits each clip in two": { edits: (p) => clipsOf(p.doc).map((t) => ({ type: "replaceTau", tauId: t.id, newTaus: [specOf(t, t.audioSegment!.offset, 2), specOf(t, t.audioSegment!.offset + 2, t.audioSegment!.duration - 2)] })) },
     "splits a clip, then its first piece": { edits: (p) => [2, 1].map((at) => ({ type: "replaceTau", tauId: clip(p, 1).id, newTaus: [specOf(clip(p, 1), 0, at), specOf(clip(p, 1), at, at === 2 ? 3 : 1)] })) },
     "silences a track word, rebuilt": { edits: (p) => [silence(p, HOST, 2, 3), rebuild(p)] },
-    "silences a track word, not rebuilt": { edits: (p) => [silence(p, HOST, 2, 3)] },
   } },
   insertTaus: { ids: "fixed", batches: {
     "puts two clips after the first": { edits: (p) => [{ type: "insertTaus", afterTauId: clip(p, 1).id, newTaus: [specOf(clip(p, 1), 1, 2), specOf(clip(p, 1), 13, 2)] }] },
@@ -305,9 +304,7 @@ interface Known {
   bug: string;
 }
 /** What the table finds wrong today, by `type: batch`. */
-const KNOWN: Record<string, Known> = {
-  "replaceTau: silences a track word, not rebuilt": { on: allBut(), bug: "the refresh takes the word out of composition text and leaves it in the alignment that text must match" },
-};
+const KNOWN: Record<string, Known> = {};
 /** Where the share path and the clone path part today. */
 const SHARE_KNOWN: Record<string, Known> = {};
 

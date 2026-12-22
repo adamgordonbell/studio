@@ -111,12 +111,9 @@ function reconcilePreservingEnds<T>(prev: T[], next: T[], eqFn?: (a: T, b: T) =>
 /** Write all four parallel structures from a single merged FormattedWord array.
  *  Caller is responsible for invalidateAlignment() and re-resolving the project.
  *
- *  `preserveCompText: true` skips step 4 — leaves comp tau text alone (e.g.
- *  when the cascade has already updated comp text from resolved alignment and
- *  re-rendering from `merged` would clobber paragraph-level formatting that
- *  doesn't survive the FormattedWord round-trip). Safe iff comp text equals
- *  the slice of `merged` over each comp tau's range, which is true after the
- *  track→comp cascade has run with current per-track resolved alignment. */
+ *  `preserveCompText: true` skips step 4 — leaves clip texts alone. Safe only when they are
+ *  already the slices of `merged` over the clips' spans, as when nothing but the
+ *  `alignmentSource` is being repaired. */
 export function writeSequenceAlignment(
   project: ResolvedProject,
   seq: ResolvedSequence,

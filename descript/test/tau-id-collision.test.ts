@@ -18,6 +18,7 @@
 
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
+import { rebuildsForTracks } from "../lib/track-sequences";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { tauIdUniqueRule } from "../lib/lint/rules/tau-id-unique.js";
@@ -90,6 +91,7 @@ function doubleSplit(project: ResolvedProject): ResolvedProject {
         { mediaRefId: "track-1", offset: 5, duration: 5 },
       ],
     },
+    ...rebuildsForTracks(project, new Set(["track-1"])),
   ]);
   return applyEdits(first, [
     {
@@ -101,6 +103,7 @@ function doubleSplit(project: ResolvedProject): ResolvedProject {
         { mediaRefId: "track-1", offset: 2, duration: 2 },
       ],
     },
+    ...rebuildsForTracks(project, new Set(["track-1"])),
   ]);
 }
 

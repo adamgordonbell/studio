@@ -5,13 +5,13 @@
  * Sequence level: remaps per-track words from source→sequence time via taus, then merges.
  *
  * Lives in lib/ (not lib/text/) because it imports from both text/ and
- * refresh-composition.
+ * active-words.
  */
 
 import { asTrack, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau } from "./types.js";
-import { resolvedAlignmentForTrack } from "./refresh-composition.js";
+import { resolvedAlignmentForTrack } from "./active-words.js";
 import { wordSliceIndex } from "./word-slice.js";
 import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-word.js";
 import { resolve, clip, outEnd, isActiveAudioTau } from "./coordinate-clock.js";

@@ -38,19 +38,19 @@ describe("splitting a drifted clip, then re-joining it", () => {
 
     const whole = applyEdits(resolveProject(JSON.parse(JSON.stringify(p.doc))), [
       { type: "replaceTau", tauId: tau.id, newTaus: [{ mediaRefId: ref, offset: a.offset, duration: a.duration }] },
-    ]);
+    ], { rebuildLater: true });
     const unsplit = inSpan(whole, a.offset, end)[0].text.string;
 
     const split = applyEdits(p, [{ type: "replaceTau", tauId: tau.id, newTaus: [
       { mediaRefId: ref, offset: a.offset, duration: splitAt - a.offset },
       { mediaRefId: ref, offset: splitAt, duration: end - splitAt },
-    ] }]);
+    ] }], { rebuildLater: true });
     const pieces = inSpan(split, a.offset, end).map((t) => t.text.string);
     expect(pieces).toHaveLength(2);
     expect(pieces[0].endsWith("\n")).toBe(false);
     expect(pieces[1].endsWith("\n")).toBe(true);
 
-    const joined = applyEdits(split, rejoinRestoredEdits(split, [{ refId: ref, bands: [[asRef(a.offset), asRef(end)]] }]));
+    const joined = applyEdits(split, rejoinRestoredEdits(split, [{ refId: ref, bands: [[asRef(a.offset), asRef(end)]] }]), { rebuildLater: true });
     const texts = inSpan(joined, a.offset, end).map((t) => t.text.string);
     expect(texts).toHaveLength(1);
     expect(texts[0]).toBe(unsplit);

@@ -52,11 +52,9 @@ export function compClipWordsOrStandIn(tau: Tau, refWords: RefWords): CompWord[]
  * never touches track taus).
  *
  * The slice is the ref's words for this clip's span, already filtered to the active set: it IS
- * what the clip plays. Standing it in is the additive refresh path `subtractTauTextByAlignment`
- * documents ("render directly from the new sliced sequence words"). The cost is composition-level
+ * what the clip plays. The cost is composition-level
  * formatting — punctuation and caps live in the comp text, so a recovered clip renders bare.
- * That is the same tradeoff that function's own fallback takes: correct-but-plain beats silently
- * absent.
+ * Correct but plain beats silently absent.
  */
 export function formattedWordsForComposition(taus: Tau[], wordsById: Pick<WordsByRef, "get">): CompWord[] {
   const result: CompWord[] = [];

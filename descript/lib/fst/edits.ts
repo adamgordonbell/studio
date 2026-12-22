@@ -27,7 +27,7 @@ import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
 import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
-import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
+import { holdsSpan, renderedDuration, tauCompStarts } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
 import { pieceOf } from "../clip-piece.js";
 import { rebuildsForTracks } from "../track-sequences.js";
@@ -407,12 +407,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     // SOURCE-coordinate span (a lint mute row). The audio tau whose source range
     // contains the span. (Ambiguous if spacers make a source time repeat — callers with
     // that risk should use seqCoord.)
-    const found = taus.find((t) => {
-      const a = t.audioSegment;
-      return (
-        a?.mediaRefId && a.offset != null && a.duration != null && a.offset <= spec.s0 + 1e-6 && a.offset + a.duration >= spec.s1 - 1e-6
-      );
-    });
+    const found = taus.find((t) => holdsSpan(t.audioSegment, spec.s0, spec.s1, 1e-6));
     if (!found) {
       throw new Error(`redact: no audio tau on ${track.mediaRef.id} covers [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}]`);
     }
@@ -724,12 +719,7 @@ export function buildTrackRedactBatchEdits(
       continue;
     }
     const taus = track.scene.timeline.superTau.taus;
-    const tau = taus.find((t) => {
-      const a = t.audioSegment;
-      return (
-        a?.mediaRefId && a.offset != null && a.duration != null && a.offset <= spec.s0 + 1e-6 && a.offset + a.duration >= spec.s1 - 1e-6
-      );
-    });
+    const tau = taus.find((t) => holdsSpan(t.audioSegment, spec.s0, spec.s1, 1e-6));
     if (!tau) {
       skipped.push({ spec, reason: `no audio tau covers [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}]` });
       continue;

@@ -29,6 +29,7 @@ import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock } from "./audio/tra
 import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT } from "./labels.js";
 import { localProjectId } from "./project-local-id.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "./filler-detect.js";
+import { holdsSpan } from "./coordinate-clock.js";
 import { asRef, earlier, type RefT, type TrackT } from "./clock-types.js";
 import { keptPiecesAfterCuts, buildTrackRedactBatchEdits, MIN_TRIM_DUR } from "./fst/edits.js";
 import { readIgnores, isIgnored } from "./fst/ignores.js";
@@ -140,14 +141,7 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
     const refs = refsFor?.(h);
     const tau = taus.find((t) => {
       const a = t.audioSegment;
-      return (
-        a?.mediaRefId &&
-        (!refs || refs.has(a.mediaRefId)) &&
-        a.offset != null &&
-        a.duration != null &&
-        a.offset <= h.cutStart + EPS &&
-        a.offset + a.duration >= h.end - EPS
-      );
+      return holdsSpan(a, h.cutStart, h.end, EPS) && (!refs || refs.has(a.mediaRefId));
     });
     if (!tau) continue;
     const a = tau.audioSegment!;

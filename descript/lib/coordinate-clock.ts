@@ -69,6 +69,21 @@ export function isActiveAudioTau<T extends TauFlags>(tau: T): tau is ActiveAudio
 }
 
 /**
+ * Whether one clip holds all of `[s0, s1]`, a span on the REF clock its offset is on, give or
+ * take `eps` seconds at each end. Takes the audio segment; a spacer (no `mediaRefId`) holds
+ * nothing. Seconds are all it compares: a caller whose clips play from more than one recording
+ * checks the ref itself. A muted or blocked clip still holds its span.
+ */
+export function holdsSpan(
+  a: { mediaRefId?: string; offset?: number; duration?: number } | undefined,
+  s0: number,
+  s1: number,
+  eps: number,
+): a is { mediaRefId: string; offset: number; duration: number } {
+  return !!a?.mediaRefId && a.offset != null && a.duration != null && a.offset <= s0 + eps && a.offset + a.duration >= s1 - eps;
+}
+
+/**
  * A slot in the full per-tau timeline partition: either an audio play-instruction
  * or a gap (spacer / blocked / script-clip) that occupies output time but plays no
  * source. Both carry the originating `tau` so viewers can recover identity (id,

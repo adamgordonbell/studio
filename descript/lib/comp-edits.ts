@@ -38,7 +38,7 @@
  */
 
 import { asRef } from "./clock-types.js";
-import { renderedDuration } from "./coordinate-clock.js";
+import { holdsSpan, renderedDuration } from "./coordinate-clock.js";
 import { pieceOf } from "./clip-piece.js";
 import type { ResolvedProject, ResolvedComposition, Tau } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
@@ -231,8 +231,8 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
             // sequences is refused rather than cut from whichever comes first.
             const want = spec.ref ? refsFor(p, spec.ref) : null;
             const holding = cur.filter((x) => {
-              const s = x.audioSegment!;
-              return !!s.mediaRefId && (!want || want.has(s.mediaRefId)) && s.offset <= spec.s0 + 1e-3 && s.offset + s.duration >= spec.s1 - 1e-3;
+              const s = x.audioSegment;
+              return holdsSpan(s, spec.s0, spec.s1, 1e-3) && (!want || want.has(s.mediaRefId));
             });
             const t = holding[0];
             if (!t) throw new Error(`cut: no kept clip in "${comp}"${spec.ref ? ` on ${spec.ref}` : ""} holds ${fmt(spec.s0)}–${fmt(spec.s1)} (a removed span, or a span across two clips?)`);

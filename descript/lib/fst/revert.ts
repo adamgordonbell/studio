@@ -31,7 +31,7 @@ import { rejoinEdits, type RestoredBands } from "./rejoin.js";
 import { attributableLanes } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
-import type { Seg } from "../coordinate-clock.js";
+import { holdsSpan, type Seg } from "../coordinate-clock.js";
 import { spacerSpec } from "../spacer.js";
 import { pieceOf } from "../clip-piece.js";
 import { sequencesWithTrack } from "../track-sequences.js";
@@ -669,10 +669,9 @@ function revertRestoreLane(
   // got there first — re-silencing would be a no-op at best and wrong at worst. All-or-
   // nothing, matching the module's multi-lane atomicity rule.
   for (const [b0, b1] of bands) {
-    const audible = track.scene.timeline.superTau.taus.some((t) => {
-      const a = t.audioSegment;
-      return a?.mediaRefId === lane.refId && a.offset != null && a.duration != null && a.offset <= b0 + EPS && a.offset + a.duration >= b1 - EPS;
-    });
+    const audible = track.scene.timeline.superTau.taus.some(
+      (t) => t.audioSegment?.mediaRefId === lane.refId && holdsSpan(t.audioSegment, b0, b1, EPS),
+    );
     if (!audible) return { reason: "this span is no longer audible here (a later edit changed it) — use undo" };
   }
   const batch = buildTrackRedactBatchEdits(

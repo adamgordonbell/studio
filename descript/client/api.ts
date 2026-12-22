@@ -1,10 +1,10 @@
 // client/api.ts — typed calls to the FST server, checked against lib/fst/routes.ts.
 //
 // Path, query names, body and reply all come from the one route map the server also builds
-// against, so a field renamed on either side is a compile error here. Binary routes (/audio,
-// /audition, /spectro), the /peaks tile scheduler and the /events stream don't go through here;
-// /events payloads are read with sseData.
-import type { ApiErrorBody, BodyPath, RouteBody, RoutePath, RouteQuery, RouteResponse, Routes, SseEvent, SseEvents } from "../lib/fst/routes.js";
+// against, so a field renamed on either side is a compile error here. Audio comes back as bytes
+// (apiBlob); the tile schedulers (/peaks, /spectro, the raw /audition pages) and the /events stream
+// fetch for themselves. /events payloads are read with sseData.
+import type { ApiErrorBody, BinaryRoutes, BodyPath, RouteBody, RoutePath, RouteQuery, RouteResponse, Routes, SseEvent, SseEvents } from "../lib/fst/routes.js";
 import { u } from "./mount.js";
 
 /** A refused request: the HTTP status and the server's JSON error body ({} when it sent none). */
@@ -20,7 +20,7 @@ export class ApiError extends Error {
 type QueryValue = string | number | undefined;
 
 /** `path?k=v&…` with each value URI-encoded, in the order given; undefined values are left out. */
-export function apiUrl<P extends RoutePath>(path: P, query?: RouteQuery<P>): string {
+export function apiUrl<P extends RoutePath | keyof BinaryRoutes>(path: P, query?: RouteQuery<P>): string {
   const parts: string[] = [];
   if (query) {
     for (const [k, v] of Object.entries(query as Record<string, QueryValue>)) {
@@ -35,9 +35,10 @@ export type GetPath = { [P in RoutePath]: Routes[P]["method"] extends "GET" ? P 
 /** POST routes that take no body (their input is the query string). */
 export type QueryPostPath = Exclude<{ [P in RoutePath]: Routes[P]["method"] extends "POST" ? P : never }[RoutePath], BodyPath>;
 
-function call<R>(url: string, init: RequestInit): Promise<R> {
+/** The reply, or an ApiError for a non-2xx. */
+function send(url: string, init: RequestInit): Promise<Response> {
   return fetch(url, init).then((r) => {
-    if (r.ok) return r.json() as Promise<R>;
+    if (r.ok) return r;
     return r
       .json()
       .catch(() => ({}))
@@ -45,6 +46,12 @@ function call<R>(url: string, init: RequestInit): Promise<R> {
         throw new ApiError(r.status, d);
       });
   });
+}
+const call = <R>(url: string, init: RequestInit): Promise<R> => send(url, init).then((r) => r.json() as Promise<R>);
+
+/** GET a route that answers with bytes. A non-2xx rejects with an ApiError, so a refusal is never played. */
+export function apiBlob<P extends keyof BinaryRoutes>(path: P, query: RouteQuery<P>): Promise<Blob> {
+  return send(apiUrl(path, query), { method: "GET" }).then((r) => r.blob());
 }
 
 /** GET a JSON route. A non-2xx rejects with an ApiError. */

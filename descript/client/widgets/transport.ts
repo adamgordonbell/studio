@@ -43,7 +43,7 @@
 import { store } from "../store.js";
 import { asComp, asSeq } from "../time.js";
 import { type Widget, type Ctx, type AudArmArg } from "../registry.js";
-import { fmt, refParam, srcToCompAt } from "../util.js";
+import { fmt, srcToCompAt } from "../util.js";
 import { widenPoint, widenSpan, atBound, playFrom } from "../aud-policy.js";
 import { realityWindow, mapWindowToRaw, type RealitySeg, type RealityWindow } from "../reality-schedule.js";
 import { pageWindowSlices, ensurePages } from "../reality-buffers.js";
@@ -52,7 +52,7 @@ import { buildPreviewSchedule } from "../preview-schedule.js";
 import { PreviewPlayer, PreviewBufferCache, PLAY_LEAD_IN } from "../preview-player.js";
 import { A } from "../dom.js";
 import { readTime } from "../../lib/utils.js";
-import { u } from "../mount.js";
+import { apiBlob, apiUrl } from "../api.js";
 
 export interface TransportDeps {
   /** DIRECT fold repaint (main.ts draw). NOT scheduleDraw — tick/followTopFromSrc paint every
@@ -119,7 +119,8 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // ── field diagnostics: window.__audLog, a ring buffer of every transport event with its
   // args (last 80). When a play gesture misbehaves in a real session, read this in the
   // console instead of reconstructing the sequence by guess. Cheap: plain pushes, no DOM.
-  const audLog: { t: number; ev: string; a?: unknown }[] = (window.__audLog = []);
+  const win = window as unknown as { __audLog?: unknown[]; AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+  const audLog: { t: number; ev: string; a?: unknown }[] = (win.__audLog = []);
   function alog(ev: string, a?: unknown){ audLog.push({t:Math.round(performance.now()), ev, a}); if(audLog.length>80) audLog.shift(); }
 
   // Load generation for the COMP window: bumped by every startAt and every dropAudioWindows.
@@ -153,7 +154,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   } = { ctx: null, player: null, cache: null, active: null, lastPath: null };
   function rpEnsure(): AudioContext | null {
     if (!rp.ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
+      const AC = win.AudioContext || win.webkitAudioContext;
       if (!AC) return null;
       rp.ctx = new AC();
       rp.player = new PreviewPlayer(rp.ctx);
@@ -208,6 +209,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
         }
         const schedule = buildPreviewSchedule({ windowSlices: paged.windowSlices, windowDur: rw.windowDur, trackCount: rw.trackCount });
         if (media.audio) media.audio.pause(); // one comp voice — the element hands over
+        if (media.audioURL) { URL.revokeObjectURL(media.audioURL); media.audioURL = null; } // the element's window is not this one
         rp.player!.play(schedule, bufs);
         rp.active = { startHeadC: c, startCtx: rp.ctx!.currentTime + PLAY_LEAD_IN, dur: schedule.duration };
         rp.lastPath = "client";
@@ -234,6 +236,15 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // An element's load() resets playbackRate to defaultPlaybackRate, so every new window
   // (the tick pages one in each WIN seconds) dropped back to 1x while #speed still read 2x.
   // Set both, on every element, at every load and play.
+  /** Stop the comp transport. Ends any window load behind it too, or the next page of a 60 s
+   *  window lands after the pause and starts playing. */
+  function stopComp(){ winGen++; media.audio&&media.audio.pause(); rpStop(); PB.playing=false; }
+  /** The same for the source transport. */
+  let srcGen=0;
+  function stopSrc(){ srcGen++; media.srcAudio&&media.srcAudio.pause(); PB.srcPlaying=false; }
+  /** Point an element at a fetched window; settles when it can seek. */
+  function takeWindow(el: HTMLAudioElement, url: string): Promise<void> { el.src=url; applyRate(el);
+    return new Promise((res,rej)=>{ el.onloadedmetadata=()=>res(); el.onerror=()=>rej(new Error("the browser could not read the audio")); el.load(); }); }
   function applyRate(el: HTMLAudioElement | null | undefined){ if(el){ el.defaultPlaybackRate=PB.rate; el.playbackRate=PB.rate; } }
   function setRate(r: number){ PB.rate=r; applyRate(media.audio); applyRate(media.srcAudio);
     if(PB.playing&&rp.active&&r!==1){ alog("rp.rateHandoff",{r}); rpStop(); PB.playing=false; startAt(PB.headC); } }
@@ -249,12 +260,10 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // without dropping them, play after an edit reuses the stale blob and the removed audio
   // still sounds (and comp times have shifted under the edit anyway).
   function dropAudioWindows(){
-    winGen++;   // invalidate any in-flight window load's continuation
     const wasPlaying=PB.playing, resumeAt=PB.headC;
     alog("dropWins",{wasPlaying,headC:Math.round(PB.headC*100)/100});
-    if(PB.playing){ media.audio&&media.audio.pause(); PB.playing=false; setPlayBtn(); }
-    rpStop();   // a live client schedule is a window too — same drop
-    if(PB.srcPlaying){ media.srcAudio&&media.srcAudio.pause(); PB.srcPlaying=false; }
+    stopComp(); if(wasPlaying) setPlayBtn();   // a live client schedule is a window too — same drop
+    stopSrc();
     if(media.audioURL){ URL.revokeObjectURL(media.audioURL); media.audioURL=null; } PB.winC0=null; PB.winC1=null;
     if(media.srcURL){ URL.revokeObjectURL(media.srcURL); media.srcURL=null; } PB.srcWinS0=null; PB.srcWinS1=null;
     SY.audioStale=false;   // both windows are gone — nothing stale remains to flag
@@ -277,11 +286,13 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       .then((bufs) => renderScheduleWav(buildPreviewSchedule({ windowSlices: paged.windowSlices, windowDur: rw.windowDur, trackCount: rw.trackCount }), bufs))
       .catch(() => null); // decode/render failure → the /audio break-glass takes it
   }
-  function loadAudioWindow(c0: number){
+  /** Load the element's window at c0 for the start or page `gen`. The window is replaced only once
+   *  the new audio is in hand, so a refused load leaves the old one whole. False when something
+   *  newer took over meanwhile; rejects when the server refused. */
+  function loadAudioWindow(c0: number, gen: number): Promise<boolean> {
     SY.audioStale=false; // any fresh render derives from the current head
-    c0=Math.max(0,c0); const c1=Math.min(V.total,c0+WIN); PB.winC0=asComp(c0); PB.winC1=asComp(c1);
+    c0=Math.max(0,c0); const c1=Math.min(V.total,c0+WIN);
     alog("loadWin",{c0:Math.round(c0*100)/100,c1:Math.round(c1*100)/100});
-    if(media.audioURL){URL.revokeObjectURL(media.audioURL);media.audioURL=null;}
     return localWindowBlob(c0).then((local)=>{
       alog(local?"loadWin.local":"loadWin.audio");
       // The /audio break-glass defers HERE, unconditionally: startAt's probe skips its
@@ -290,13 +301,12 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       // standing between us and fetching a pre-edit window — the exact stale-audio
       // class Handoff C deletes. Also covers the tick's paging path, which never had
       // an outer defer. Resolves immediately when no edit is pending.
-      const blobP = local ? Promise.resolve(local)
-        : awaitServerTruth().then(()=>fetch(u("/audio?comp="+encodeURIComponent(V.comp)+"&c0="+c0+"&c1="+c1)).then(r=>r.blob()));
-      return blobP.then(b=>{
-        media.audioURL=URL.createObjectURL(b); if(!media.audio){media.audio=new Audio();}
-        media.audio.src=media.audioURL; applyRate(media.audio);
-        return new Promise(res=>{media.audio!.onloadedmetadata=res; media.audio!.load&&media.audio!.load();});
-      });
+      return local ?? awaitServerTruth().then(()=>apiBlob("/audio",{comp:V.comp,c0,c1}));
+    }).then(b=>{
+      if(gen!==winGen) return false;
+      if(media.audioURL) URL.revokeObjectURL(media.audioURL);
+      media.audioURL=URL.createObjectURL(b); PB.winC0=asComp(c0); PB.winC1=asComp(c1);
+      return takeWindow(media.audio??=new Audio(),media.audioURL).then(()=>gen===winGen);
     });
   }
   function setPlayBtn(){ A("#play").innerHTML=(PB.playing?"&#10073;&#10073; pause":"&#9654; play"); A("#play").classList.toggle("on",PB.playing); }
@@ -345,14 +355,14 @@ export function createTransport(deps: TransportDeps): TransportWidget {
         const c2=PB.headC;   // a bound-stop/seek during the wait moves the head; start where it IS
         // media.audioURL null = the current window is a CLIENT window (or none) — the
         // element must load its own render before it can play.
-        if(!media.audioURL||PB.winC0===null||c2<PB.winC0||c2>=PB.winC1!-0.05) void loadAudioWindow(c2).then(go); else go();   // a failed load reaches the page's unhandledrejection line
+        if(!media.audioURL||PB.winC0===null||c2<PB.winC0||c2>=PB.winC1!-0.05) void loadAudioWindow(c2,g2).then(go); else go();   // a failed load reaches the page's unhandledrejection line
       });
     });
   }
   // Every pause clears the stop bound: only the tick's bound-stop path may leave audition
   // state behind (stoppedAtEnd). Without this, pausing MID-pass leaves stopAtC live and the
   // #play button (always plain comp resume) re-stops at the stale audition bound.
-  function togglePlay(){ if(PB.playing){ alog("pause",{headC:Math.round(PB.headC*100)/100}); media.audio&&media.audio.pause(); rpStop(); PB.playing=false; PB.stopAtC=null; setPlayBtn(); if(SY.audioStale) dropAudioWindows(); } else { alog("resume",{headC:Math.round(PB.headC*100)/100}); startAt(PB.headC); } }
+  function togglePlay(){ if(PB.playing){ alog("pause",{headC:Math.round(PB.headC*100)/100}); stopComp(); PB.stopAtC=null; setPlayBtn(); if(SY.audioStale) dropAudioWindows(); } else { alog("resume",{headC:Math.round(PB.headC*100)/100}); startAt(PB.headC); } }
 
   // ── audition range (docs/audition-design.md Part 1) — bounded playback, the missing
   // primitive. ONE comp-time range (PB.audRange), armed by a lint click / gutter drag /
@@ -415,7 +425,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // to tell a second voice from bleed. One at a time: a new audition stops the last.
   let auditionEl: HTMLAudioElement | null = null;
   function audition(s0: number, s1: number, ref?: string | null, track?: number){ if(auditionEl) auditionEl.pause();
-    const a=new Audio(u("/audition?s0="+s0+"&s1="+s1+refParam(ref===undefined?curRef():ref)+(track===undefined?"":"&track="+track))); auditionEl=a; a.play().catch(()=>{}); }
+    const a=new Audio(apiUrl("/audition",{s0,s1,ref:(ref===undefined?curRef():ref)||undefined,track})); auditionEl=a; a.play().catch(()=>{}); }
 
   // ── source-panel focus (independent scrub / pan / zoom / play) ──
   function focusSrc(t: number | null){ PB.srcPxps=PB.srcFocus?PB.srcPxps:V.pxps;
@@ -424,25 +434,28 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     else if(!(PB.srcHead>0)){ const s=V.segs[V.sel]; if(s&&s.sourceStart!==undefined) PB.srcHead=asSeq(s.sourceStart); }
     PB.srcFocus=true; A("#src").classList.add("focused"); drawSrc();
   }
-  function unfocusSrc(){ if(!PB.srcFocus)return; if(PB.srcPlaying){media.srcAudio&&media.srcAudio.pause();PB.srcPlaying=false;} PB.srcFocus=false; PR.probSrcRange=null; A("#src").classList.remove("focused"); drawSrc(); }
-  function loadSrcWindow(s0: number){ s0=Math.max(0,s0); const s1=s0+SRCWIN; PB.srcWinS0=asSeq(s0); PB.srcWinS1=asSeq(s1);
-    if(media.srcURL){URL.revokeObjectURL(media.srcURL);media.srcURL=null;}
-    return fetch(u("/audition?s0="+s0+"&s1="+s1+refParam(curRef())+(PB.soloTrack===null?"":"&track="+PB.soloTrack))).then(r=>r.blob()).then(b=>{
-      media.srcURL=URL.createObjectURL(b); if(!media.srcAudio)media.srcAudio=new Audio(); media.srcAudio.src=media.srcURL; applyRate(media.srcAudio);
-      return new Promise(res=>{media.srcAudio!.onloadedmetadata=res; media.srcAudio!.load&&media.srcAudio!.load();}); });
+  function unfocusSrc(){ if(!PB.srcFocus)return; stopSrc(); PB.srcFocus=false; PR.probSrcRange=null; A("#src").classList.remove("focused"); drawSrc(); }
+  /** loadAudioWindow, for the source transport. */
+  function loadSrcWindow(s0: number, gen: number): Promise<boolean> { s0=Math.max(0,s0); const s1=s0+SRCWIN;
+    return apiBlob("/audition",{s0,s1,ref:curRef()||undefined,track:PB.soloTrack??undefined}).then(b=>{
+      if(gen!==srcGen) return false;
+      if(media.srcURL) URL.revokeObjectURL(media.srcURL);
+      media.srcURL=URL.createObjectURL(b); PB.srcWinS0=asSeq(s0); PB.srcWinS1=asSeq(s1);
+      return takeWindow(media.srcAudio??=new Audio(),media.srcURL).then(()=>gen===srcGen); });
   }
   function srcStartAt(t: number){ alog("srcStartAt",{t:Math.round(t*100)/100}); PB.srcHead=asSeq(Math.max(0,t)); PB.srcLoadingNext=false;
-    if(PB.playing){ media.audio&&media.audio.pause(); rpStop(); PB.playing=false; PB.stopAtC=null; setPlayBtn(); }   // one transport at a time (pause clears the stop bound)
+    pauseComp();   // one transport at a time (pause clears the stop bound)
     if(SY.audioStale) dropAudioWindows();   // pre-edit renders — refetch, don't reuse (parity with startAt)
+    const gen=++srcGen;
     const go=()=>{ media.srcAudio!.currentTime=Math.max(0,PB.srcHead-PB.srcWinS0!); applyRate(media.srcAudio); media.srcAudio!.play().catch(()=>{}); PB.srcPlaying=true; };
-    if(PB.srcWinS0===null||PB.srcHead<PB.srcWinS0||PB.srcHead>=PB.srcWinS1!-0.05) void loadSrcWindow(Math.max(0,PB.srcHead-2)).then(go); else go();   // a failed load reaches the page's unhandledrejection line
+    if(PB.srcWinS0===null||PB.srcHead<PB.srcWinS0||PB.srcHead>=PB.srcWinS1!-0.05) void loadSrcWindow(Math.max(0,PB.srcHead-2),gen).then(ok=>{ if(ok) go(); }); else go();   // a failed load reaches the page's unhandledrejection line
   }
   // Solo one source lane in the source panel (its button on the lane; click again for the mix).
   // The loaded window is the other mix, so it is dropped; playback carries on from the head.
   function toggleSolo(k: number){ PB.soloTrack=PB.soloTrack===k?null:k; PB.srcWinS0=null; PB.srcWinS1=null;
-    if(PB.srcPlaying){ media.srcAudio&&media.srcAudio.pause(); srcStartAt(PB.srcHead); }
+    const was=PB.srcPlaying; stopSrc(); if(was) srcStartAt(PB.srcHead);
     drawSrc(); }
-  function srcTogglePlay(){ if(PB.srcPlaying){ media.srcAudio&&media.srcAudio.pause(); PB.srcPlaying=false; if(SY.audioStale) dropAudioWindows(); drawSrc(); } else srcStartAt(PB.srcHead); }
+  function srcTogglePlay(){ if(PB.srcPlaying){ stopSrc(); if(SY.audioStale) dropAudioWindows(); drawSrc(); } else srcStartAt(PB.srcHead); }
 
   // Map a SOURCE time (current ref's clock) to comp time — the shared splice rule
   // (util.srcToCompAt; the ⌘Z re-arm diff uses the same). Editing flows bottom→top
@@ -462,10 +475,10 @@ export function createTransport(deps: TransportDeps): TransportWidget {
 
   // reset the source panel across a load (the exact inline block loadSegs' apply() ran against
   // the now-moved media holder — same statements, so main.ts calls this instead).
-  function resetSrcPanel(){ if(PB.srcPlaying){media.srcAudio&&media.srcAudio.pause();PB.srcPlaying=false;} PB.srcFocus=false; PB.srcHead=asSeq(0); PB.srcWinS0=PB.srcWinS1=null; A("#src").classList.remove("focused"); }
+  function resetSrcPanel(){ stopSrc(); PB.srcFocus=false; PB.srcHead=asSeq(0); PB.srcWinS0=PB.srcWinS1=null; A("#src").classList.remove("focused"); }
   // pause the comp transport (the exact inline block the project picker ran against media;
   // clears the stop bound — the pause-clears-bound rule at togglePlay).
-  function pauseComp(){ if(PB.playing){ media.audio&&media.audio.pause(); rpStop(); PB.playing=false; PB.stopAtC=null; setPlayBtn(); } }
+  function pauseComp(){ if(PB.playing){ stopComp(); PB.stopAtC=null; setPlayBtn(); } }
 
   // A time that does not parse stays put: red border, and the text selected to type over.
   function doGoto(){ const g=A("#goto"); const t=readTime(g.value); if(t===null){ g.style.borderColor="#ff6b6b"; g.select(); return; }
@@ -498,7 +511,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       // Pause FIRST (PB.playing=false) so a window reload inside playBand can't re-trigger
       // this branch off the stale currentTime.
       if(PB.stopAtC!=null&&PB.headC>=PB.stopAtC){
-        media.audio&&media.audio.pause(); rpStop(); PB.playing=false; setPlayBtn();
+        stopComp(); setPlayBtn();
         PB.headC=PB.stopAtC; PB.stopAtC=null;
         alog("boundStop",{headC:Math.round(PB.headC*100)/100,loop:PB.audLoop});
         if(atBound(PB.audLoop,!!PB.audRange)==="loop") playBand(PB.audRange![0]);
@@ -514,10 +527,11 @@ export function createTransport(deps: TransportDeps): TransportWidget {
           void tryClientWindow(PB.winC1!, gen).then((started)=>{
             if(started) return;   // tryClientWindow reset loadingNext on success; stale = superseded
             if(gen!==winGen){ alog("page.stale"); PB.loadingNext=false; return; }
-            void loadAudioWindow(PB.winC1!).then(()=>{ if(gen!==winGen){ alog("page.stale"); PB.loadingNext=false; return; }
+            void loadAudioWindow(PB.winC1!,gen).then((ok)=>{ PB.loadingNext=false; if(!ok){ alog("page.stale"); return; }
               rpStop(); rp.lastPath="element";
-              media.audio!.currentTime=0; applyRate(media.audio); media.audio!.play().catch(()=>{}); PB.loadingNext=false; }); }); }
-        else if(endedNow){ media.audio&&media.audio.pause(); rpStop(); PB.playing=false; setPlayBtn();
+              media.audio!.currentTime=0; applyRate(media.audio); media.audio!.play().catch(()=>{}); },
+              (e)=>{ PB.loadingNext=false; if(gen===winGen) pauseComp(); throw e; }); }); }
+        else if(endedNow){ stopComp(); setPlayBtn();
           // a bound clamped to comp total can lose the race to `ended` by a float hair —
           // ending with a live bound still counts as a bounded stop (Space replays; loop wraps)
           if(PB.stopAtC!=null){ PB.stopAtC=null;
@@ -534,8 +548,10 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     if(PB.srcPlaying&&media.srcAudio){
       PB.srcHead=asSeq(PB.srcWinS0!+media.srcAudio.currentTime);
       if(!PB.srcLoadingNext&&media.srcAudio.currentTime>=(PB.srcWinS1!-PB.srcWinS0!)-0.25){
-        // a failed page load reaches the page's unhandledrejection line
-        PB.srcLoadingNext=true; void loadSrcWindow(PB.srcWinS1!).then(()=>{ media.srcAudio!.currentTime=0; applyRate(media.srcAudio); media.srcAudio!.play().catch(()=>{}); PB.srcLoadingNext=false; }); }
+        // a failed page load stops here and reaches the page's unhandledrejection line
+        PB.srcLoadingNext=true; const gen=++srcGen;
+        void loadSrcWindow(PB.srcWinS1!,gen).then((ok)=>{ PB.srcLoadingNext=false; if(ok){ media.srcAudio!.currentTime=0; applyRate(media.srcAudio); media.srcAudio!.play().catch(()=>{}); } },
+          (e)=>{ PB.srcLoadingNext=false; if(gen===srcGen) stopSrc(); throw e; }); }
       // keep the view fixed; only re-page when the playhead reaches the edge (like the top track)
       const span=IX.srcW1-IX.srcW0; if(span>0 && (PB.srcHead<IX.srcW0+span*0.06||PB.srcHead>IX.srcW1-span*0.06)) PB.srcCenter=asSeq(PB.srcHead+span*0.42);
       drawSrc();

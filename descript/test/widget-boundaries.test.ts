@@ -30,6 +30,7 @@ const WIDGET_ALLOWED = new Set([
   "../preview-schedule.js",
   "../aud-policy.js",
   "../keymap.js",
+  "../api.js",
   "../click-guard.js",
   "../trim-drag.js",
   "../marker-lane.js",

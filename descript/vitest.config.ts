@@ -86,7 +86,8 @@ const SLICED_TESTS = [
 
 // The default tier's two projects (test/setup/patches-globals.ts says which file goes where, by
 // reading it). "shared": a worker keeps its loaded modules, and the documents of test/shared-docs.ts,
-// from file to file. "alone": a file that replaces a module or a global gets a thread of its own.
+// from file to file. "alone": a file that replaces a module or a global gets a process of its own
+// (a thread cannot `process.chdir`).
 // Two pools, because vitest isolates a whole pool or none of it; they run side by side, so together
 // they take one worker per physical core.
 const CORES = Math.max(2, os.availableParallelism() >> 1);
@@ -128,12 +129,12 @@ export default defineConfig({
       ? {
           // no minimum below the maximum: tinypool then ends an idle worker twice and the run dies
           poolOptions: {
-            forks: { isolate: false, maxForks: CORES - ALONE_WORKERS },
-            threads: { isolate: true, maxThreads: ALONE_WORKERS },
+            threads: { isolate: false, maxThreads: CORES - ALONE_WORKERS },
+            forks: { isolate: true, maxForks: ALONE_WORKERS },
           },
           projects: [
-            { extends: true, test: { name: "shared", pool: "forks", include: RUN, exclude: alone, setupFiles: ["test/setup/globals-as-found.ts"] } },
-            { extends: true, test: { name: "alone", pool: "threads", include: alone } },
+            { extends: true, test: { name: "shared", pool: "threads", include: RUN, exclude: alone, setupFiles: ["test/setup/globals-as-found.ts"] } },
+            { extends: true, test: { name: "alone", pool: "forks", include: alone } },
           ],
         }
       : {}),

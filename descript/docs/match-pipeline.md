@@ -179,6 +179,8 @@ Two routes can share a `speakerId`: one voice in two recordings, say an intervie
 
 **Why it exists**: compositions are 1D timelines. When two matched taus reference overlapping audio time ranges, the overlap REPLAYS in the comp output — each tau plays its slice of the combined audio mix in sequence, regardless of who was speaking. So overlapping matches need to be reconciled before composition assembly.
 
+**One recording at a time**: a time means nothing in another recording, so intervals with different `recording`s (mediaRef ids) never overlap. The same holds everywhere `locateSegments` compares times: the next-line hint borrowed from another speaker, gap occupancy, the anchor rescue, the gap bridge and the closest-takes window all read lines and words of the line's own recording only.
+
 **Pure function**: takes `OverlapInterval[]`, returns `OverlapAction[]` plus stats. Caller applies actions to its own data structures (the `locateSegments` orchestrator mutates `segmentMatches` based on the returned actions).
 
 **Rules**:

@@ -292,6 +292,14 @@ describe("locateSegments: after a match of several passages", () => {
     expect(lines).toEqual([[[10, 12], [30, 32]], [[34, 36]]]);
   });
 
+  it("the next ellipsis piece stays after the last passage", async () => {
+    const { lines } = await locate(
+      `> Sam: ${FIRST} ... that is the whole point`,
+      recording(twoPassages(), say("sam", 14, "that is the whole point"), say("sam", 34, "that is the whole point")),
+    );
+    expect(lines).toEqual([[[10, 12], [30, 32]], [[34, 36]]]);
+  });
+
   it("the rescue pass looks after the last passage", async () => {
     // the heading resets the next-line window and "yeah" is said twice, so only the rescue places it
     const { lines, report } = await locate(
@@ -382,6 +390,54 @@ describe("locateSegments: two draft speakers on one voice, in two recordings", (
     const placed = located.segmentMatches.get(segments[2])!;
     expect([placed.mediaRefId, placed.match?.startTime]).toEqual(["seq-2", 50]); // was seq-1's time, 20, on seq-2
     expect(findTakes(LINE, routeAlignment(route)).map((t) => t.start)).toEqual([50]);
+  });
+});
+
+describe("locateSegments: two speakers, each in his own recording", () => {
+  // both recordings start at 0, so the same time in the two is two different moments
+  const locateApart = async (draft: string, sam: AlignmentWord[], pat: AlignmentWord[]) => {
+    const segments = buildSegments(draft);
+    const { segmentMatches, stats } = await locateSegments(
+      segments, [sequence(sam, "seq-1"), sequence(pat, "seq-2")], [], [], VOICES, new Map([["sam", "sam"], ["pat", "pat"]]),
+    );
+    const lines = segments
+      .filter((s) => s.type === "speech")
+      .map((s) => segmentMatches.get(s)!)
+      .map(({ match, mediaRefId }) => match && [mediaRefId, round(match.startTime), round(match.endTime)]);
+    return { lines, stats };
+  };
+  const SAM = "we started with one small server";
+
+  it("keeps lines whose times overlap whole", async () => {
+    const { lines, stats } = await locateApart(
+      `> Sam: ${SAM}\n\n> Pat: right\n\n> Pat: and we paid for it with a loan`,
+      say("sam", 10, SAM),
+      recording(say("pat", 11, "right"), say("pat", 12, "and we paid for it with a loan")),
+    );
+    expect(lines).toEqual([["seq-1", 10, 12.4], ["seq-2", 11, 11.4], ["seq-2", 12, 15.2]]);
+    expect(stats.overlapReconcile).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0 });
+  });
+
+  it("does not look for a line after a time from the other recording", async () => {
+    // "right exactly" is said twice; 13 is only "after Sam's line" on the wrong clock
+    const { lines } = await locateApart(
+      `> Sam: ${SAM}\n\n> Pat: right exactly`,
+      say("sam", 10, SAM),
+      recording(say("pat", 13, "right exactly"), say("pat", 200, "right exactly")),
+    );
+    expect(lines).toEqual([["seq-1", 10, 12.4], null]);
+  });
+
+  it("does not bound an ellipsis line's takes by a line of the other recording", async () => {
+    const { lines } = await locateApart(
+      `> Pat: we drew the board first ... But ... this is every state\n\n> Sam: ${SAM}`,
+      say("sam", 108, SAM),
+      recording(
+        say("pat", 95, "we drew the board first"), say("pat", 100, "But no"),
+        say("pat", 104, "this is every state"), say("pat", 110, "But this is every state"),
+      ),
+    );
+    expect(lines).toEqual([["seq-2", 95, 97], ["seq-2", 110, 110.4], ["seq-2", 110.4, 112], ["seq-1", 108, 110.4]]);
   });
 });
 

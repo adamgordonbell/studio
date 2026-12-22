@@ -48,7 +48,7 @@ function choose(
   return chooseClosestTakes(segs, {
     matchOf: (s) => matches.get(s),
     corpusOf: () => corpus,
-    gapOccupied: any,
+    gapOccupied: () => any,
     otherSpeakerOccupied: () => occ,
   });
 }

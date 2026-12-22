@@ -12,7 +12,7 @@
  * - **Candidates.** Every occurrence of a piece's exact words (normalized, said in one run by the
  *   piece's speaker) inside the line's window: after the previous line's match, before the next
  *   line's (a side is dropped when that neighbour is out of order with the line itself — a
- *   callback, a section reset), and within `CLOSEST_REACH_SECONDS` of the line's own per-piece
+ *   callback, a section reset; a line in another recording is passed over), and within `CLOSEST_REACH_SECONDS` of the line's own per-piece
  *   matches. The cascade (Step 0 → Tier 0 → Tier 2a → LLM) still decides whether and how a piece
  *   matches at all; this pass only re-chooses AMONG verbatim occurrences. So a piece the cascade
  *   could only place fuzzily (confidence < 1) or through the LLM, a `{@t}`-pinned piece, and one
@@ -39,7 +39,7 @@
  */
 
 import type { AlignmentWord, MatchResult } from "../types.js";
-import { asAudioTime, asConfidence } from "../types.js";
+import { asAudioTime, asConfidence, matchEnd } from "../types.js";
 import type { ScriptSegment } from "../script.js";
 import { matchText } from "./draft-model.js";
 import { hasInternalGap, keysOf, normalizeWord, type GapOccupancy } from "./match-quote.js";
@@ -131,9 +131,11 @@ export function chooseClosestTakes(
   segments: readonly ScriptSegment[],
   opts: {
     matchOf: (seg: ScriptSegment) => MatchResult | null | undefined;
+    /** The recording a segment's match is in: only a neighbour in the line's own bounds its window. */
+    recordingOf?: (seg: ScriptSegment) => string | undefined;
     corpusOf: (seg: ScriptSegment) => readonly AlignmentWord[] | undefined;
     /** Any speaker's words — the cascade's in-run contiguity rule for one candidate. */
-    gapOccupied?: GapOccupancy;
+    gapOccupied?: (seg: ScriptSegment) => GapOccupancy | undefined;
     /** Other speakers' words than `seg`'s — the junction penalty. */
     otherSpeakerOccupied?: (seg: ScriptSegment) => GapOccupancy | undefined;
   },
@@ -160,17 +162,19 @@ export function chooseClosestTakes(
     // window: the neighbours' matches when they are in order with the line, and the reach
     const own = pieces.map((p) => matchOf(p)!);
     const lineLo = Math.min(...own.map((m) => m.startTime));
-    const lineHi = Math.max(...own.map((m) => m.endTime));
+    const lineHi = Math.max(...own.map(matchEnd));
     let lo = lineLo - CLOSEST_REACH_SECONDS;
     let hi = lineHi + CLOSEST_REACH_SECONDS;
+    const recording = opts.recordingOf?.(pieces[0]);
+    const matchHere = (seg: ScriptSegment) => (opts.recordingOf?.(seg) === recording ? matchOf(seg) : null);
     for (let j = start - 1; j >= 0; j--) {
-      const m = matchOf(segments[j]);
+      const m = matchHere(segments[j]);
       if (!m) continue;
-      if (m.endTime <= lineLo + EPS) lo = Math.max(lo, m.endTime - EPS);
+      if (matchEnd(m) <= lineLo + EPS) lo = Math.max(lo, matchEnd(m) - EPS);
       break;
     }
     for (let j = e + 1; j < segments.length; j++) {
-      const m = matchOf(segments[j]);
+      const m = matchHere(segments[j]);
       if (!m) continue;
       if (m.startTime >= lineHi - EPS) hi = Math.min(hi, m.startTime + EPS);
       break;
@@ -185,7 +189,7 @@ export function chooseClosestTakes(
       const words = matchText(p).split(/\s+/).filter(Boolean).length;
       // the cascade's fixed points: a pin, an LLM match, a fuzzy one (its words aren't verbatim)
       const fixed = p.anchor !== undefined || m.llmSegments !== undefined || m.confidence < 1;
-      let c = fixed ? [] : exactOccurrences(matchText(p), corpus, lo, hi, opts.gapOccupied);
+      let c = fixed ? [] : exactOccurrences(matchText(p), corpus, lo, hi, opts.gapOccupied?.(p));
       const kept = c.length === 0;
       if (kept) c = [m];
       if (c.length > MAX_CANDIDATES) tooMany ??= p;
@@ -207,9 +211,9 @@ export function chooseClosestTakes(
     // Viterbi: cost[i][c], best predecessor, number of optimal paths
     const occ = opts.otherSpeakerOccupied?.(pieces[0]);
     const junction = (a: MatchResult, b: MatchResult): number => {
-      const gap = b.startTime - a.endTime;
+      const gap = b.startTime - matchEnd(a);
       if (gap < -EPS) return Infinity;
-      return Math.sqrt(Math.max(0, gap)) + (gap > 0.05 && occ?.(a.endTime, b.startTime) ? CROSS_SPEAKER_PENALTY : 0);
+      return Math.sqrt(Math.max(0, gap)) + (gap > 0.05 && occ?.(matchEnd(a), b.startTime) ? CROSS_SPEAKER_PENALTY : 0);
     };
     const cost: number[][] = [cands[0].map(() => 0)];
     const back: number[][] = [cands[0].map(() => -1)];
@@ -267,7 +271,7 @@ export function chooseClosestTakes(
       const to = pick[i];
       if (!anchor[i]) {
         const d = Math.min(
-          ...anchors.map((a) => Math.max(0, a.startTime - to.endTime, to.startTime - a.endTime)),
+          ...anchors.map((a) => Math.max(0, a.startTime - to.endTime, to.startTime - matchEnd(a))),
         );
         if (d > FAR_FROM_ANCHOR_SECONDS) {
           warnings.push({

@@ -919,6 +919,8 @@ export interface OverlapInterval {
   endTime: number;
   /** Whose line it is; the same key is the same speaker, however the draft spells the name. */
   speaker: SpeakerKey;
+  /** The recording (mediaRef id) the times are in; times in two recordings never overlap. */
+  recording?: string;
   /** Position in composition (segment) order. When set on both intervals of a
    * pair, overlaps more than REPLAY_DISTANCE apart are treated as intentional
    * replays (a draft callback re-using earlier audio) and left alone. */
@@ -960,6 +962,7 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
       const b = items[j];
       if (b.dropped) continue;
       if (b.startTime >= a.endTime) break; // sorted: no further overlap with a
+      if (a.recording !== b.recording) continue;
 
       if (
         a.order !== undefined &&
@@ -1385,9 +1388,15 @@ export async function locateSegments(
   // union of every route's full alignment — all speakers, pre-speaker-filter. Lets the
   // matcher place lines that span an EMPTY gap (crosstalk-gate mute) while still
   // rejecting spans across the other speaker's words (the cross-speaker stitching hazard).
-  const gapOccupied = makeGapOccupancy(
-    [...speakerMapping.values()].flatMap((r) => r.alignment),
-  );
+  // One per recording: another recording's words are at other moments.
+  const wordsIn = (mediaRefId: string): AlignmentWord[] =>
+    [...new Set([...speakerMapping.values()].filter((r) => r.mediaRefId === mediaRefId).map((r) => r.alignment))].flat();
+  const occupancy = new Map<string, GapOccupancy>();
+  const gapOccupiedIn = ({ mediaRefId }: SpeakerRoute): GapOccupancy => {
+    let occ = occupancy.get(mediaRefId);
+    if (!occ) occupancy.set(mediaRefId, (occ = makeGapOccupancy(wordsIn(mediaRefId))));
+    return occ;
+  };
 
   // All segments that need matching (quotes + narrations)
   const matchSegments = segments.filter((s) => s.type === "speech");
@@ -1538,10 +1547,11 @@ export async function locateSegments(
     const speakerAlignment = lookupSpeakerAlignment(info);
     const speakerCompositionText = info.speakerId ? undefined : info.compositionText;
     // Audio-time hint for ambiguous (multi-occurrence) passages — most recent
-    // same-speaker end time. Falls back to most-recent any-speaker time so
-    // the first quote for a speaker still benefits from neighborhood context.
+    // same-speaker end time. Falls back to the latest time of any speaker in the same
+    // recording, so the first quote for a speaker still benefits from neighborhood context.
     const speakerHint = minTimes.get(speaker);
-    const anyHint = Math.max(...Array.from(minTimes.values()), -Infinity);
+    const inRecording = [...minTimes].filter(([s]) => speakerMapping.get(s)?.mediaRefId === info.mediaRefId);
+    const anyHint = Math.max(...inRecording.map(([, end]) => end), -Infinity);
     const preferredTimeRaw = speakerHint ?? (Number.isFinite(anyHint) ? anyHint : undefined);
     const preferredTime = preferredTimeRaw === undefined ? undefined : asAudioTime(preferredTimeRaw);
 
@@ -1555,7 +1565,7 @@ export async function locateSegments(
       alignment: speakerAlignment,
       priorEnd: preferredTime,
       compositionText: speakerCompositionText,
-      gapOccupied,
+      gapOccupied: gapOccupiedIn(info),
     };
 
     const label = isQuote(seg) ? seg.speaker : "narrator";
@@ -1637,14 +1647,18 @@ export async function locateSegments(
       const speaker = speakerKey(seg);
       const info = speakerMapping.get(speaker);
       if (!info) continue;
-      // Nearest matched neighbors in draft order — any speaker; anchors bound time.
+      // Nearest matched neighbors in draft order — any speaker of this recording; anchors bound time.
+      const matchHere = (s: ScriptSegment) => {
+        const at = segmentMatches.get(s);
+        return at?.mediaRefId === info.mediaRefId ? at.match : null;
+      };
       let prevEnd: number | undefined, nextStart: number | undefined;
       for (let j = si - 1; j >= 0; j--) {
-        const m = segmentMatches.get(matchSegments[j])?.match;
+        const m = matchHere(matchSegments[j]);
         if (m) { prevEnd = matchEnd(m); break; }
       }
       for (let j = si + 1; j < matchSegments.length; j++) {
-        const m = segmentMatches.get(matchSegments[j])?.match;
+        const m = matchHere(matchSegments[j]);
         if (m) { nextStart = m.startTime; break; }
       }
       if (prevEnd === undefined && nextStart === undefined) continue;
@@ -1710,8 +1724,9 @@ export async function locateSegments(
       if (!isQuote(seg)) continue;
       const info = speakerMapping.get(speakerKey(seg));
       if (!info?.speakerId) continue;
-      const prev = segmentMatches.get(matchSegments[si - 1])?.match;
-      const next = segmentMatches.get(matchSegments[si + 1])?.match;
+      const [prevAt, nextAt] = [segmentMatches.get(matchSegments[si - 1]), segmentMatches.get(matchSegments[si + 1])];
+      if (prevAt?.mediaRefId !== info.mediaRefId || nextAt?.mediaRefId !== info.mediaRefId) continue;
+      const [prev, next] = [prevAt.match, nextAt.match];
       if (!prev || !next) continue;
       const raw = rawBySpeaker.get(info.speakerId);
       if (!raw) continue;
@@ -1753,22 +1768,26 @@ export async function locateSegments(
   // previous line when the speaker says it in one run with the next piece.
   let closestWarnings: ClosestWarning[] = [];
   {
-    const allWords = [...new Set([...speakerMapping.values()].map((r) => r.alignment))].flat();
-    const otherOcc = new Map<string, GapOccupancy>();
+    const otherOcc = new Map<SpeakerRoute, GapOccupancy>();
+    const routeOf = (seg: ScriptSegment) => (isQuote(seg) ? speakerMapping.get(speakerKey(seg)) : undefined);
     const closest = chooseClosestTakes(matchSegments, {
       matchOf: (seg) => segmentMatches.get(seg)?.match, // narration too: it bounds a line's window
+      recordingOf: (seg) => segmentMatches.get(seg)?.mediaRefId,
       corpusOf: (seg) => {
-        const info = isQuote(seg) ? speakerMapping.get(speakerKey(seg)) : undefined;
+        const info = routeOf(seg);
         return info ? lookupSpeakerAlignment(info) : undefined;
       },
-      gapOccupied,
+      gapOccupied: (seg) => {
+        const info = routeOf(seg);
+        return info && gapOccupiedIn(info);
+      },
       otherSpeakerOccupied: (seg) => {
-        const sid = isQuote(seg) ? speakerMapping.get(speakerKey(seg))?.speakerId : undefined;
-        if (!sid) return undefined;
-        let occ = otherOcc.get(sid);
+        const info = routeOf(seg);
+        if (!info?.speakerId) return undefined;
+        let occ = otherOcc.get(info);
         if (!occ) {
-          occ = makeGapOccupancy(allWords.filter((w) => w.speaker?.speakerId !== sid));
-          otherOcc.set(sid, occ);
+          occ = makeGapOccupancy(wordsIn(info.mediaRefId).filter((w) => w.speaker?.speakerId !== info.speakerId));
+          otherOcc.set(info, occ);
         }
         return occ;
       },
@@ -1804,7 +1823,7 @@ export async function locateSegments(
       const info = speakerMapping.get(speakerKey(seg));
       const why = rep?.unplaced?.kind;
       if (!rep || !info || (why !== "not-found" && why !== "embedding-none" && why !== "llm-none")) continue;
-      const stretches = joinedStretches(splitHyphens(matchText(seg)), lookupSpeakerAlignment(info), lastEnd.get(info.mediaRefId), gapOccupied);
+      const stretches = joinedStretches(splitHyphens(matchText(seg)), lookupSpeakerAlignment(info), lastEnd.get(info.mediaRefId), gapOccupiedIn(info));
       if (stretches) rep.unplaced = { kind: "joined", stretches };
     }
   }
@@ -1829,6 +1848,7 @@ export async function locateSegments(
       startTime: e.info.match!.startTime,
       endTime: e.info.match!.endTime,
       speaker: speakerKey(e.seg),
+      recording: e.info.mediaRefId,
       order,
     }));
     const byId = new Map(entries.map((e) => [e.id, e]));

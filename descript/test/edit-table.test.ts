@@ -20,6 +20,7 @@ import { describe, expect, it } from "vitest";
 import { CUT, FIXTURES, GUEST, HOST, LENGTH, MUSIC, SEQ, clipsOf, compOf, idsIn, marker, pin, pinScene, recite, silenceInPlace, stringsIn, timeline, volume, type FixtureName } from "./edit-table-fixtures.js";
 import { newSequenceEdit } from "../lib/add-sequence.js";
 import { appProblems } from "../lib/app-validate.js";
+import { ORDERED_TRACKS } from "../lib/component-order.js";
 import { pieceOf } from "../lib/clip-piece.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { serializeDoc } from "../lib/hash-doc.js";
@@ -232,7 +233,7 @@ const TABLE: { [T in EditType]: Row } = {
     "swaps two sections": { edits: (p) => [{ type: "setMarkerAnchors", compositionId: CUT, anchors: [{ markerId: "cut-intro", tauId: clip(p, 4).id, location: 5 }, { markerId: "cut-middle", tauId: clip(p, 2).id, location: 0 }] }] },
   } },
   sortCompositionComponents: { ids: "fixed", batches: {
-    "in order already": { edits: () => (["cards", "pins", "cues", "noAudioTrack"] as const).map((track) => ({ type: "sortCompositionComponents", compositionId: CUT, track })) },
+    "in order already": { edits: () => ORDERED_TRACKS.map((track) => ({ type: "sortCompositionComponents", compositionId: CUT, track })) },
     "markers out of order": { first: (d) => compOf(d).timeline.noAudioTrack!.components.reverse(), edits: () => [{ type: "sortCompositionComponents", compositionId: CUT, track: "noAudioTrack" }] },
   } },
   setVideoCardSource: { ids: "random", batches: {
@@ -411,10 +412,10 @@ describe("component order", () => {
     doc.pinScenes = ["a", "b"].map((id) => pinScene(id, { ...makeTau({ text: "", mediaRefId: MUSIC, offset: 0, duration: 1 }), id: `${id}-clip` }));
     comp.timeline.pins!.components = [pin("pin-b", "cut-1", "b", 1, 26), pin("pin-a", "cut-1", "a", 2, 6, 3.5)];
   };
-  holds("layers the app has in order stay in order", "ours sorts by share of the text, the app by the words' times", () =>
+  holds("layers the app has in order stay in order", undefined, () =>
     newProblems(FIXTURES.plain(), applyEdits(checked(load("trackRef", uneven)), []).doc));
 
-  holds("components of the legacy voiceover track stay in order through a move", "no pass sorts that track, and the app checks it", () =>
+  holds("components of the legacy voiceover track stay in order through a move", undefined, () =>
     newlyWrong(checked(load("plain", (d) => { compOf(d).timeline.LEGACY_voiceoverMetadataTrack!.components = [marker("old-1", "cut-2", "", 1), marker("old-2", "cut-3", "", 2)]; })),
       [{ type: "moveTaus", tauIds: ["cut-4"], beforeTauId: "cut-1" }]));
 });

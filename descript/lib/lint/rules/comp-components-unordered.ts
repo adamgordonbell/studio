@@ -1,15 +1,9 @@
 /**
  * Rule: comp-components-unordered (assertion)
  *
- * Descript validates every composition's anchor-track components (cards, pins, cues,
- * noAudioTrack markers) with getAreComponentsOrdered (chunk-5007/76768.js `gP` → 93399.js
- * `aU`/`N`): components must be ascending by resolved anchor TIME (tau start + within-tau
- * offset for the text location + offsetFromBaseTime/speed); on an approx-equal time the
- * same-tau tie order is (location, offsetFromBaseTime, sortTiebreaker) with a STRICTLY
- * increasing tiebreaker, and tiebreakers must never decrease across the array. A violation
- * makes the whole document invalid at load ([initial-invalid-document] DocumentInvalidError:
- * "Components are in incorrect order") and every subsequent Descript-UI edit fails. The
- * comparison itself lives in lib/component-order.ts, shared with the fix and the re-anchor pass.
+ * Descript refuses a document in which a composition's markers, layers or cards are out of order
+ * ("Components are in incorrect order"), and every later edit in the app fails. The rule itself is
+ * lib/component-order.ts, shared with the app's own check, the fix and the re-anchor pass.
  *
  * WHERE THEY COME FROM.
  *   - 2026-07-11, "122 roundtrip-lab" draft3-ours: silence-trim reanchoring collapsed two card
@@ -33,7 +27,8 @@
 
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
-import { ORDERED_TRACKS, indexTauTimes, findOrderViolations, type OrderedTrack } from "../../component-order.js";
+import { refLookup } from "../../app-clips.js";
+import { ORDERED_TRACKS, clipIndex, findOrderViolations, type OrderedTrack } from "../../component-order.js";
 
 export interface CompComponentsUnorderedPayload {
   compositionId: string;
@@ -49,11 +44,12 @@ export const compComponentsUnorderedRule = defineRule({
 
   check({ doc }) {
     const issues: Issue<"comp-components-unordered">[] = [];
+    const refOf = refLookup(doc);
     for (const comp of doc.compositions ?? []) {
-      const tauInfo = indexTauTimes(comp.timeline?.superTau?.taus ?? []);
+      const clips = clipIndex(comp, refOf);
       for (const track of ORDERED_TRACKS) {
         const comps = comp.timeline?.[track]?.components ?? [];
-        for (const v of findOrderViolations(comps, tauInfo)) {
+        for (const v of findOrderViolations(comps, clips)) {
           const { prev, cur } = v;
           issues.push({
             rule: "comp-components-unordered",

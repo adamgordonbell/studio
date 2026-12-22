@@ -16,7 +16,8 @@ import { renderedDuration } from "./coordinate-clock.js";
 import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored, trackClipWords } from "./resolve-formatted-words.js";
 import { asRawWords, type CompWord, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
 import { compClipWords, formattedWordsForComposition } from "./comp-words.js";
-import { ORDERED_TRACKS, sortTrackComponents, type OrderedTrack } from "./component-order.js";
+import { refLookup, type RefOf } from "./app-clips.js";
+import { ORDERED_TRACKS, clipIndex, sortTrackComponents, type OrderedScene, type OrderedTrack } from "./component-order.js";
 
 // ─── makeTau ─────────────────────────────────────────────────────────────────
 
@@ -175,13 +176,13 @@ export interface SavedSourceAnchor {
  *  are unchanged, so source-time re-anchoring is idempotent there. */
 type AnchorLayer = "comp" | "track";
 
-function anchorTimelines(project: ResolvedProject): { timeline: Timeline; layer: AnchorLayer; id: string }[] {
-  const tls: { timeline: Timeline; layer: AnchorLayer; id: string }[] = [];
+function anchorTimelines(project: ResolvedProject): { type?: string; timeline: Timeline; layer: AnchorLayer; id: string }[] {
+  const tls: { type?: string; timeline: Timeline; layer: AnchorLayer; id: string }[] = [];
   for (const comp of project.doc.compositions ?? []) {
-    if (comp.timeline) tls.push({ timeline: comp.timeline, layer: "comp", id: comp.id });
+    if (comp.timeline) tls.push({ type: "composition", timeline: comp.timeline, layer: "comp", id: comp.id });
   }
   for (const scene of project.doc.sequenceScenes ?? []) {
-    if (scene.timeline) tls.push({ timeline: scene.timeline, layer: "track", id: scene.id });
+    if (scene.timeline) tls.push({ type: "sequence", timeline: scene.timeline, layer: "track", id: scene.id });
   }
   return tls;
 }
@@ -512,9 +513,11 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
   }
 
   // Danglers/ties can only arise on timelines we touched; clean every one.
-  for (const { timeline } of anchorTimelines(project)) {
+  const refOf = refLookup(project.doc);
+  for (const scene of anchorTimelines(project)) {
+    const { timeline } = scene;
     cleanDanglingAnchors(timeline);
-    restoreComponentOrder(timeline);
+    restoreComponentOrder(scene, refOf);
     pinStartCard(timeline);
     ensureComponentTiebreakers(timeline);
   }
@@ -523,17 +526,21 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
 }
 
 /**
- * Put a timeline's anchor tracks into Descript's component order (lib/component-order.ts):
+ * Put a scene's anchor tracks into Descript's component order (lib/component-order.ts):
  * a stable sort by resolved anchor time, then `ensureComponentTiebreakers` so a component
  * the sort carried past a higher tiebreaker gets a strictly greater one. Anchors are never
  * touched. Idempotent and a no-op on an ordered timeline. The last word after any pass that
  * moves anchors, and the body of the `sortCompositionComponents` edit.
  * Returns the number of components that changed position.
  */
-export function restoreComponentOrder(timeline: Timeline, tracks: readonly OrderedTrack[] = ORDERED_TRACKS): number {
+export function restoreComponentOrder(scene: OrderedScene, refOf: RefOf, tracks: readonly OrderedTrack[] = ORDERED_TRACKS): number {
   let moved = 0;
-  for (const track of tracks) moved += sortTrackComponents(timeline, track);
-  ensureComponentTiebreakers(timeline);
+  const some = tracks.filter((t) => (scene.timeline[t]?.components.length ?? 0) > 1);
+  if (some.length > 0) {
+    const clips = clipIndex(scene, refOf);
+    for (const track of some) moved += sortTrackComponents(scene, track, clips);
+  }
+  ensureComponentTiebreakers(scene.timeline);
   return moved;
 }
 

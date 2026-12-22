@@ -6,7 +6,8 @@
 
 // No node:* import: the FST client bundles this module through the edit builders. See A0.
 import { asRef, plus } from "../clock-types.js";
-import { produce, setAutoFreeze, current, isDraft } from "immer";
+import { produce, setAutoFreeze } from "immer";
+import { plainOf } from "../plain.js";
 import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, SceneBase, TrackComponent, AlignmentWord, Effect } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
@@ -41,7 +42,8 @@ export function resetWorkCounters(): void {
   workCounters.applyCalls = workCounters.fullResolves = workCounters.lightResolves = workCounters.transcriptRebuilds = 0;
 }
 
-import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
+import { refLookup } from "../app-clips.js";
+import { clipIndex, findOrderViolations, type OrderedTrack } from "../component-order.js";
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment } from "../refresh-composition.js";
 import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
 import { keptByPieces } from "../clip-piece.js";
@@ -604,7 +606,7 @@ function applySetMarkerAnchors(
     if (!live.has(a.tauId)) throw new Error(`setMarkerAnchors: tau ${a.tauId} not in composition "${comp.name}"`);
     m.tauAnchor = { tauId: a.tauId, location: a.location };
   }
-  restoreComponentOrder(comp.timeline);
+  restoreComponentOrder(comp, refLookup(project.doc));
   return project;
 }
 
@@ -821,9 +823,9 @@ function applyCopyComposition(
   const newName = edit.newName || copyName(source);
 
   // Deep clone. On the share path `source` is an immer draft Proxy — structuredClone can't
-  // clone a Proxy, so snapshot it to a plain object via current() first. On the clone path
-  // `source` is already plain (isDraft === false) and this is a no-op.
-  const plain = <T extends object>(v: T): T => structuredClone(isDraft(v) ? (current(v as object) as T) : v);
+  // clone a Proxy, so `plainOf` first. On the clone path
+  // `source` is already plain and this is a no-op.
+  const plain = <T extends object>(v: T): T => structuredClone(plainOf(v));
   const copy: Composition = plain(source);
   copy.name = newName;
 
@@ -1021,8 +1023,8 @@ function applySortCompositionComponents(
   if (!comp) throw new Error(`sortCompositionComponents: composition ${edit.compositionId} not found`);
   const track = comp.timeline?.[edit.track];
   if (!track) throw new Error(`sortCompositionComponents: composition "${comp.name}" has no ${edit.track} track`);
-  restoreComponentOrder(comp.timeline, [edit.track]);
-  const still = findOrderViolations(track.components, indexTauTimes(comp.timeline.superTau?.taus ?? []));
+  restoreComponentOrder(comp, refLookup(project.doc), [edit.track]);
+  const still = findOrderViolations(track.components, clipIndex(comp, refLookup(project.doc)));
   if (still.length > 0) {
     const v = still[0];
     throw new Error(
@@ -1320,8 +1322,8 @@ function insertPin(
 ): void {
   const pins = (comp.timeline.pins ??= makePinsTrack());
   (pins.components ??= []).push(component);
-  restoreComponentOrder(comp.timeline, ["pins"]);
-  const still = findOrderViolations(pins.components, indexTauTimes(comp.timeline.superTau.taus));
+  restoreComponentOrder(comp, refLookup(doc), ["pins"]);
+  const still = findOrderViolations(pins.components, clipIndex(comp, refLookup(doc)));
   if (still.length > 0) throw new Error(`${label}: pins track of "${comp.name}" is unordered after insert (index ${still[0].index})`);
   (doc.pinScenes ??= []).push(scene);
   invalidateAlignment(doc);
@@ -1897,7 +1899,7 @@ function rawAlignmentFor(project: ResolvedProject, tau: Tau): AlignmentWord[] {
   // when the draft is unmodified (O(1), the usual case), else a one-off plain copy. The
   // carve only reads it. (240 silenced words on a ~28k-word episode spent ~9 s of a 15 s
   // share-path batch in those traps; the clone path, plain all along, took 4 s.)
-  return isDraft(alignment) ? current(alignment) : alignment;
+  return plainOf(alignment);
 }
 
 /** Plain text for a media span straight from the raw alignment: the words Descript's own

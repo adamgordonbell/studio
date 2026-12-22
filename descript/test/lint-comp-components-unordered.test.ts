@@ -13,7 +13,8 @@ import { compComponentsUnorderedRule } from "../lib/lint/rules/comp-components-u
 import { allRules, runLint, collectFixEdits } from "../lib/lint/index.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { makeTau, resolveProject, restoreComponentOrder } from "../lib/doc-helpers.js";
-import { sortTrackComponents, indexTauTimes, findOrderViolations } from "../lib/component-order.js";
+import { refLookup } from "../lib/app-clips.js";
+import { clipIndex, sortTrackComponents, findOrderViolations } from "../lib/component-order.js";
 import type { CardBoundaryComponent, Composition, DescriptDocument, MarkerComponent, Tau, Timeline } from "../lib/types.js";
 import { runRule } from "../lib/lint/inputs.js";
 
@@ -75,13 +76,13 @@ describe("comp-components-unordered: check", () => {
   it("flags the swapped pair on both tracks of the full2 shape, as fixable, naming the track", () => {
     const { comp } = full2Shape();
     const issues = runRule(compComponentsUnorderedRule, doc([comp]));
-    expect(issues.map((i) => i.message.split(" ")[0])).toEqual(["cards[4→5]", "noAudioTrack[4→5]"]);
+    expect(issues.map((i) => i.message.split(" ")[0])).toEqual(["noAudioTrack[4→5]", "cards[4→5]"]);
     expect(issues.every((i) => i.fixable)).toBe(true);
     expect(issues.map((i) => i.data)).toEqual([
-      { compositionId: "full2", track: "cards" },
       { compositionId: "full2", track: "noAudioTrack" },
+      { compositionId: "full2", track: "cards" },
     ]);
-    expect(issues[1].message).toMatch(/"6\. Alice · plus one"/);
+    expect(issues[0].message).toMatch(/"6\. Alice · plus one"/);
   });
 
   it("is quiet on an ordered composition, and on a same-tau tie with increasing tiebreakers", () => {
@@ -135,8 +136,8 @@ describe("comp-components-unordered: fix (sortCompositionComponents)", () => {
     expect(issues).toHaveLength(3);
     const edits = compComponentsUnorderedRule.fix!(resolveProject(d), issues);
     expect(edits).toEqual([
-      { type: "sortCompositionComponents", compositionId: "full2", track: "cards" },
       { type: "sortCompositionComponents", compositionId: "full2", track: "noAudioTrack" },
+      { type: "sortCompositionComponents", compositionId: "full2", track: "cards" },
     ]);
   });
 
@@ -196,6 +197,9 @@ describe("comp-components-unordered: fix (sortCompositionComponents)", () => {
 // ─── sortTrackComponents / restoreComponentOrder ─────────────────────────────
 
 describe("sortTrackComponents", () => {
+  const refOf = refLookup(doc([]));
+  const sortCards = (timeline: Timeline) => sortTrackComponents({ timeline }, "cards", clipIndex({ timeline }, refOf));
+
   function timeline(components: unknown[], t: Tau[]): Timeline {
     return { id: "tl", superTau: { id: "st", taus: t }, cards: { id: "cards", type: "cardTrack", components: components as never[] } } as Timeline;
   }
@@ -204,7 +208,7 @@ describe("sortTrackComponents", () => {
     const t = taus(5);
     const tl = timeline([card("a", t[0], 0.002), card("b", t[2], 0.003), card("c", t[4], 0.004)], t);
     const ref = tl.cards!.components;
-    expect(sortTrackComponents(tl, "cards")).toBe(0);
+    expect(sortCards(tl)).toBe(0);
     expect(tl.cards!.components).toBe(ref);
   });
 
@@ -216,7 +220,7 @@ describe("sortTrackComponents", () => {
     const tie1 = card("tie1", t[2], 0.005);
     const tie2 = card("tie2", t[2], 0.005); // exact tie with tie1 — stays after it
     const tl = timeline([tie2, a, b, tie1, c], t);
-    sortTrackComponents(tl, "cards");
+    sortCards(tl);
     // c (loc 0, off 0) < b (loc 0, off 0.2) < a (loc 3) on tau 1; then tau 2's tie in original order.
     expect(tl.cards!.components.map((x) => (x as CardBoundaryComponent).id)).toEqual(["c", "b", "a", "tie2", "tie1"]);
   });
@@ -226,17 +230,17 @@ describe("sortTrackComponents", () => {
     const dangling = card("dangling", { id: "gone" } as Tau, 0.001);
     const bare = { type: "cardBoundaryComponent", id: "bare" };
     const tl = timeline([card("late", t[2], 0.003), dangling, bare, card("early", t[0], 0.002)], t);
-    sortTrackComponents(tl, "cards");
+    sortCards(tl);
     expect(tl.cards!.components.map((x) => (x as { id: string }).id)).toEqual(["early", "dangling", "bare", "late"]);
   });
 
   it("restoreComponentOrder sorts every ordered track and then repairs tiebreakers", () => {
     const { comp } = full2Shape();
-    const moved = restoreComponentOrder(comp.timeline);
+    const moved = restoreComponentOrder(comp, refOf);
     expect(moved).toBe(4); // two components swapped on each of two tracks
-    expect(findOrderViolations(comp.timeline.cards!.components, indexTauTimes(comp.timeline.superTau.taus))).toEqual([]);
-    expect(findOrderViolations(comp.timeline.noAudioTrack!.components, indexTauTimes(comp.timeline.superTau.taus))).toEqual([]);
-    expect(restoreComponentOrder(comp.timeline)).toBe(0); // idempotent
+    expect(findOrderViolations(comp.timeline.cards!.components, clipIndex(comp, refOf))).toEqual([]);
+    expect(findOrderViolations(comp.timeline.noAudioTrack!.components, clipIndex(comp, refOf))).toEqual([]);
+    expect(restoreComponentOrder(comp, refOf)).toBe(0); // idempotent
   });
 });
 

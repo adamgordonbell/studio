@@ -12,7 +12,7 @@
  *
  * Browser-clean: Web Crypto's `getRandomValues` only (see `uuid`).
  */
-import { current, isDraft } from "immer";
+import { plainOf } from "./plain.js";
 import { WHOLE_DOCUMENT, entitiesOnly, walkIds, type Decl } from "./doc-references.js";
 import type { Composition, DescriptDocument, PinScene } from "./types.js";
 
@@ -77,8 +77,7 @@ const ENTITIES = entitiesOnly(WHOLE_DOCUMENT)!;
 /** The id of every object in the document, whatever kind it is. */
 export function idsInUse(doc: DescriptDocument): Set<string> {
   const ids = new Set<string>();
-  // off the plain values of an immer draft: reading every clip through its proxies is slow
-  walkIds(ENTITIES, isDraft(doc) ? current(doc) : doc, (_decl, id) => ids.add(id));
+  walkIds(ENTITIES, plainOf(doc), (_decl, id) => ids.add(id));
   return ids;
 }
 

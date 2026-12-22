@@ -75,7 +75,9 @@
 
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
-import { commandFlags, flagAs, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
+import { commandFlags, flagAs, GATE_FLAGS, orFlagExit } from "./flags.js";
+import { maxSpreadFlag, parsePool, planEditRun, rangeFlag, speedFlag, type OperationName } from "./edit-plan.js";
+import { formatOpStats, spreadBatchStats, type OperationStats, type OpStats, type SpreadCrosstalkStats } from "./edit-report.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { ensureLabels } from "./ensure-labels.js";
@@ -83,7 +85,7 @@ import { localProjectId } from "../lib/project-local-id.js";
 import { readTrackLabels, labelsDirFor } from "../lib/labels.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
-import { computeResolveSliverEdits, type ResolveSliversStats, type SliverKeep } from "../lib/resolve-slivers-edits.js";
+import { computeResolveSliverEdits, type SliverKeep } from "../lib/resolve-slivers-edits.js";
 import { addIgnore, ignoredIn, readIgnores } from "../lib/fst/ignores.js";
 import { rawForFinding } from "../lib/fst/finding-id.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -91,19 +93,19 @@ import { cname } from "../lib/pick-comp.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits, workCounters, resetWorkCounters } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { computeMergeContiguousEdits, type MergeContiguousStats } from "../lib/merge-contiguous-edits.js";
+import { computeMergeContiguousEdits } from "../lib/merge-contiguous-edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { ManualEntry } from "../lib/fst/resolved.js";
 import { type ActionEntry } from "../lib/fst/resolved.js";
 import { stampRun } from "../lib/fst/run-check.js";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits.js";
-import { computeRemoveFillerEdits, computeSilenceFillerEdits, type FillerPool, type RemoveFillersStats, type SilenceFillersStats } from "../lib/remove-fillers-edits.js";
-import { computeRedactBleedEdits, type RedactBleedsStats } from "../lib/redact-bleeds-edits.js";
-import { computeSpreadCrosstalk, type SpreadCrosstalkResult } from "../lib/spread-crosstalk-edits.js";
+import { computeRemoveFillerEdits, computeSilenceFillerEdits } from "../lib/remove-fillers-edits.js";
+import { computeRedactBleedEdits } from "../lib/redact-bleeds-edits.js";
+import { computeSpreadCrosstalk } from "../lib/spread-crosstalk-edits.js";
 import { computeSpreadTightSeam } from "../lib/spread-tight-seam-edits.js";
 import { resolveTrackEnergyAsync } from "../lib/audio/resolve-energy.js";
-import { computeApplyStrikesEdits, type ApplyStrikesStats } from "../lib/apply-strikes-edits.js";
-import { resolveEditScope, scopeEdits, SCOPABLE_OPS, type EditScope } from "../lib/edit-scope.js";
+import { computeApplyStrikesEdits } from "../lib/apply-strikes-edits.js";
+import { resolveEditScope, scopeEdits, type EditScope } from "../lib/edit-scope.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
@@ -116,112 +118,41 @@ import { computeSpeedSilenceEdits } from "../lib/audio/compute-speed-edits.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import { dataTomlOfProject } from "./open-episode.js";
-import type { ResolvedProject, RemoveContinuersStats } from "../lib/types.js";
-import type { ApplyEffectsStats } from "../lib/apply-effects-edits.js";
-import { computeAdoptRollupEdits, computeResetBreakEdits, describeWordPicks, type AdoptRollupStats, type ResetBreaksStats } from "../lib/sequence-breaks.js";
+import type { ResolvedProject } from "../lib/types.js";
+import { computeAdoptRollupEdits, computeResetBreakEdits } from "../lib/sequence-breaks.js";
 import { rollupNoteOp } from "../lib/episode/rollup-version.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
-import { computeResetWordEdits, type ResetWordsStats } from "../lib/sequence-words.js";
-import type { TrimStats } from "../lib/trim-silence.js";
-import type { SpeedSilenceStats } from "../lib/speed-silence.js";
+import { computeResetWordEdits } from "../lib/sequence-words.js";
 import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
-import { asSeq, type SeqT } from "../lib/clock-types.js";
-import { formatTime, formatTimeTenths, parseSpan } from "../lib/utils.js";
-
-// What the number flags may be: checked on the command line before anything is read, and again by
-// the op, whose options can also come from edit-defaults.yaml. A --speed of 0 is a trim.
-const SPEED_RULE = { min: 0 };
-const MAX_SPREAD_RULE = { above: 0 };
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
-export type OperationName = "remove-continuers" | "remove-fillers" | "silence-fillers" | "redact-bleeds" | "spread-crosstalk" | "spread-tight-seam" | "apply-strikes" | "apply-effects" | "silence" | "create-composition" | "merge-contiguous" | "resolve-slivers" | "reset-sequence-words" | "reset-sequence-breaks" | "adopt-rollup";
-
-/** Stats for the batch crosstalk auto-resolve (spread-crosstalk). */
-interface SpreadCrosstalkStats {
-  rows: number;
-  applied: number;
-  totalSilence: number;
-  skipped: { time: string; reason: string; text: string }[];
-  /** Rows inside an applied neighbour's window — re-timed by it, not spread again. */
-  covered?: { time: string; reason: string; text: string }[];
-  sample: { time: string; dir: string; d: number; alt?: number; text: string }[];
-  /** Applied rows whose direction is NOT the turn-consistent one (it had no viable plan). */
-  fallbacks?: { time: string; reason: string; text: string }[];
+/** What an op returns. `edits` (when returned) are the applied batch, against the project passed in. */
+export interface OpResult<S extends OperationStats = OperationStats> {
+  doc: ResolvedProject["doc"];
+  stats: S;
+  edits?: Edit[];
+  historyEntries?: ActionEntry[];
+  keeps?: SliverKeep[];
 }
 
-/** `--range <time>-<time>`: a stretch of the sequence. */
-function sequenceRange(option: unknown): [SeqT, SeqT] | undefined {
-  return typeof option === "string" ? parseSpan(option, asSeq) : undefined;
+/** The action-log rows of one op's run (FST's History, `descript revert`): the op's own when it made
+ *  them (a spread removes no audio, so its edits do not say what it did), else what its edits took
+ *  out of `pre`, the project it ran on. */
+export function historyRowsFor(result: Pick<OpResult, "edits" | "historyEntries">, pre: ResolvedProject, op: string, comp: string | undefined): ActionEntry[] {
+  if (result.historyEntries?.length) return result.historyEntries;
+  return result.edits?.length ? manualEntriesForEdits(pre, result.edits, { op, comp }) : [];
 }
-
-/** A spread batch's result → printable stats (spread-crosstalk + spread-tight-seam).
- *  `withTurn` tags each sample with its turn (crosstalk rows; tight-seam rows have none). */
-function spreadBatchStats(res: SpreadCrosstalkResult, withTurn: boolean): SpreadCrosstalkStats {
-  const brief = (r: { s0: number; text: string }, reason: string) => ({ time: formatTimeTenths(r.s0), reason, text: r.text.slice(0, 40) });
-  return {
-    rows: res.rows.length,
-    applied: res.applied.length,
-    totalSilence: res.totalSilence,
-    skipped: res.skipped.map((r) => brief(r, r.skip ?? "")),
-    covered: res.covered.map((r) => brief(r, r.covered ?? "")),
-    sample: res.applied
-      .slice()
-      .sort((a, b) => a.s0 - b.s0)
-      .filter((_, i, a) => i % Math.max(1, Math.ceil(a.length / 15)) === 0)
-      .map((r) => {
-        const done = r.applied!;
-        // the other direction's priced cost — the offer NOT applied (after an apply-time
-        // fallback that is offers[0], not the last one)
-        const alt = r.offers.find((o) => o.first !== done.first || o.second !== done.second);
-        return {
-          time: formatTimeTenths(r.s0),
-          dir: `${done.first}→${done.second}`,
-          d: done.d,
-          alt: alt?.d,
-          text: withTurn ? `[${r.turnSub ?? r.turn ?? "?"}] ${r.text.slice(0, 40)}` : r.text.slice(0, 40),
-        };
-      }),
-    fallbacks: res.applied.filter((r) => r.fallback).map((r) => brief(r, r.fallback!)),
-  };
-}
-
-/** Print a spread batch's stats. `noun` names the rows and the move ("crosstalk"/"spread",
- *  "tight-seam"/"nudge"); `withTurn` adds the against-the-turn listen list. */
-function printSpreadBatchStats(stats: SpreadCrosstalkStats, noun: { rows: string; move: string }, withTurn: boolean): void {
-  console.log(`\n${noun.rows} rows: ${stats.rows} → ${stats.applied} auto-spread, ${stats.covered?.length ?? 0} covered by a neighbouring spread, ${stats.skipped.length} skipped`);
-  for (const c of stats.covered ?? []) console.log(`  covered ${c.time} "${c.text}" — ${c.reason}`);
-  console.log(`Total silence injected: ${stats.totalSilence.toFixed(1)}s (each ${noun.move} revertible/jumpable in FST History)`);
-  if (stats.fallbacks?.length) {
-    console.log(withTurn ? `Applied AGAINST the turn direction (the logical one had no viable plan) — listen to these:` : `Applied in the other direction (the first failed):`);
-    for (const f of stats.fallbacks) console.log(`  ${f.time} "${f.text}" — ${f.reason}`);
-  }
-  if (stats.skipped.length > 0) {
-    console.log(`Skipped (guard — left for manual + revert):`);
-    for (const s of stats.skipped) console.log(`  ${s.time} "${s.text}" — ${s.reason}`);
-  }
-  if (stats.sample.length > 0) {
-    console.log(`Sample (time · direction · cost · [other direction's cost] · ${withTurn ? "[turn] " : ""}text):`);
-    for (const s of stats.sample) {
-      console.log(`  ${s.time}  ${s.dir}  ${s.d.toFixed(2)}s${s.alt != null ? ` (alt ${s.alt.toFixed(2)}s)` : ""}  "${s.text}"`);
-    }
-  }
-}
-
-export type OperationStats = RemoveContinuersStats | RemoveFillersStats | SilenceFillersStats | RedactBleedsStats | SpreadCrosstalkStats | ApplyStrikesStats | ApplyEffectsStats | TrimStats | SpeedSilenceStats | CreateCompositionStats | MergeContiguousStats | ResolveSliversStats | ResetWordsStats | ResetBreaksStats | AdoptRollupStats;
 
 export interface Operation<S extends OperationStats> {
   description: string;
-  /** `edits` (when returned) are the applied batch for this op, against the project
-   *  passed in — recorded to the action log so CLI removals show in FST History. */
   run: (
     project: ResolvedProject,
     options: Record<string, unknown>,
-  ) => Promise<{ doc: ResolvedProject["doc"]; stats: S; edits?: Edit[]; historyEntries?: ActionEntry[]; keeps?: SliverKeep[] }>;
+  ) => Promise<OpResult<S>>;
   hasChanges: (stats: S) => boolean;
-  printStats: (stats: S) => void;
   nameSuffix: string;
   /** The op works in one composition (the others work on the sequence and its tracks, which every
    *  composition shares): with several in the project it has to be named (`compositionForOps`). */
@@ -232,36 +163,7 @@ export interface Operation<S extends OperationStats> {
   labels?: { imprint: boolean };
 }
 
-// ─── Pipeline order ─────────────────────────────────────────────────────────
-
-// resolve-slivers and merge-contiguous run EARLY and in that order. Both are structural
-// tidy-ups that change no text — resolve-slivers dissolves build gaps into a neighbour and
-// drops orphan trim stubs (≤50ms, inaudible length), merge collapses clips that only LOOK
-// like two. Running them before the cutting
-// ops means the later passes see the timeline an editor would describe, not the one the UI
-// happened to leave: fewer, cleaner clips, so every downstream op has fewer seams to reason
-// about and every downstream lint has fewer rows that are really the same place twice.
-// slivers before merge, because absorbing removes a clip and can leave the two survivors
-// contiguous — merge then collapses them. The reverse order leaves that pair uncollapsed.
-export const PIPELINE_ORDER: OperationName[] = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence", "reset-sequence-words", "reset-sequence-breaks", "adopt-rollup"];
-
-interface OperationMap {
-  "silence": Operation<TrimStats | SpeedSilenceStats>;
-  "create-composition": Operation<CreateCompositionStats>;
-  "remove-continuers": Operation<RemoveContinuersStats>;
-  "remove-fillers": Operation<RemoveFillersStats>;
-  "silence-fillers": Operation<SilenceFillersStats>;
-  "redact-bleeds": Operation<RedactBleedsStats>;
-  "spread-crosstalk": Operation<SpreadCrosstalkStats>;
-  "spread-tight-seam": Operation<SpreadCrosstalkStats>;
-  "apply-strikes": Operation<ApplyStrikesStats>;
-  "apply-effects": Operation<ApplyEffectsStats>;
-  "merge-contiguous": Operation<MergeContiguousStats>;
-  "resolve-slivers": Operation<ResolveSliversStats>;
-  "reset-sequence-words": Operation<ResetWordsStats>;
-  "reset-sequence-breaks": Operation<ResetBreaksStats>;
-  "adopt-rollup": Operation<AdoptRollupStats>;
-}
+type OperationMap = { [K in OperationName]: Operation<OpStats[K]> };
 
 /** Look up an operation by name, returning a type-erased handle safe for dynamic dispatch. */
 export function getOperation(name: OperationName): Operation<OperationStats> {
@@ -279,17 +181,14 @@ export function compositionForOps(comps: ResolvedProject["compositions"], ops: O
   return name;
 }
 
-// ─── --only <source> scoping (lib/edit-scope.ts) ───────────────────────────────
-// Set once in main() when --only is given. Each scopable op filters its planned batch through
-// `scoped()` before applying, so a dry run shows exactly the scoped batch. The ops' own stats
-// still describe the UNscoped plan; the per-op "--only" line says how many edits survived.
-let SCOPE: EditScope | null = null;
-let scopeKept = 0;
+/** An op's planned edits under `--only <source>` (lib/edit-scope.ts): the ones on its clips, said
+ *  aloud, so a dry run shows exactly the scoped batch. Without --only, all of them. The ops' own
+ *  stats still describe the unscoped plan; what survived the filter is what `edits` is long. */
 function scoped(project: ResolvedProject, options: Record<string, unknown>, edits: Edit[]): Edit[] {
-  if (!SCOPE) return edits;
-  const { kept, dropped } = scopeEdits(project, options.compositionName as string | undefined, edits, SCOPE);
-  scopeKept += kept.length;
-  console.log(`   --only ${SCOPE.resolved}: kept ${kept.length} of ${edits.length} edit(s); ${dropped} on other sources dropped`);
+  const scope = options.editScope as EditScope | undefined;
+  if (!scope) return edits;
+  const { kept, dropped } = scopeEdits(project, options.compositionName as string | undefined, edits, scope);
+  console.log(`   --only ${scope.resolved}: kept ${kept.length} of ${edits.length} edit(s); ${dropped} on other sources dropped`);
   return kept;
 }
 
@@ -298,7 +197,7 @@ export const OPERATIONS: OperationMap = {
     oneComposition: true,
     description: "Trim silence (default) or speed up silent parts (--speed 2)",
     run: async (project, options) => {
-      const speed = numFlag({ speed: options.speed as string | undefined }, "speed", SPEED_RULE) ?? 0;
+      const speed = speedFlag({ speed: options.speed as string | undefined });
       const fetchAudio = options.fetchAudio as (assetGuid: string) => Promise<string>;
 
       if (speed > 0) {
@@ -329,7 +228,7 @@ export const OPERATIONS: OperationMap = {
       const { project: cur, stats, passes } = await trimSilenceToFixpoint(project, {
         plan: async (p) => {
           const r = await computeTrimSilenceEdits(p, trimOpts);
-          return SCOPE ? { ...r, edits: scoped(p, options, r.edits) } : r;
+          return { ...r, edits: scoped(p, options, r.edits) };
         },
         apply: (p, edits) => applyEdits(p, edits, { share: true }),
         onPass: (pre, edits) => historyEntries.push(...manualEntriesForEdits(pre, edits, { op: "silence", comp: trimOpts.compositionName })),
@@ -343,9 +242,6 @@ export const OPERATIONS: OperationMap = {
       if ("totalTimeSaved" in stats) return (stats.totalTimeSaved ?? 0) > 0;
       if ("segmentsSped" in stats) return (stats.segmentsSped ?? 0) > 0;
       return false;
-    },
-    printStats: (_stats) => {
-      // trimSilence and speedSilence print their own detailed reports
     },
   },
   "create-composition": {
@@ -361,10 +257,6 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (composition)",
     hasChanges: (stats) => stats.created,
-    printStats: (stats) => {
-      console.log(`\nSequence: "${stats.sequenceName}" (${formatTime(Math.round(stats.duration))})`);
-      console.log(`Composition: "${stats.compositionName}" ${stats.created ? "created" : "(dry run)"}`);
-    },
   },
   "remove-continuers": {
     description: "Remove listener continuers using floor-model detection",
@@ -377,34 +269,13 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (continuer fix)",
     hasChanges: (stats) => (stats.continuerCount ?? 0) > 0,
-    printStats: (stats) => {
-      console.log(`\nDetected ${stats.continuerCount} continuers (${stats.totalDuration.toFixed(1)}s):`);
-      console.log(`  ${stats.transcribedCount} transcribed, ${stats.untranscribedCount} untranscribed`);
-      for (const [name, info] of Object.entries(stats.bySpeaker)) {
-        console.log(`  ${name}: ${info.count} continuers (${info.duration.toFixed(1)}s total)`);
-        for (const sample of info.samples) {
-          console.log(`    ${sample.time} (${sample.timeRaw}): "${sample.text}"`);
-        }
-        if (info.count > 15) console.log(`    ... and ${info.count - 15} more`);
-      }
-      if (stats.seqEdits !== undefined) {
-        console.log(`Edited ${stats.seqEdits} sequences, ${stats.compEdits} compositions`);
-      }
-      if (stats.turnSkipped?.length) {
-        console.log(`Kept ${stats.turnSkipped.length} bursts that start or end a real turn (floor switch — never cut):`);
-        for (const k of stats.turnSkipped.slice(0, 15)) console.log(`    ${k.time} ${k.speaker}: "${k.text}"`);
-      }
-    },
   },
   "remove-fillers": {
     oneComposition: true,
     labels: { imprint: true },
     description: "Excise filler words with their tails (um/uh/… from .labels/; --pool seam-safe|word-safe for the reviewed tiers)",
     run: async (project, options) => {
-      const pool = options.pool as FillerPool | undefined;
-      if (pool && !["auto", "seam-safe", "word-safe", "near-word", "default"].includes(pool)) {
-        throw new Error(`--pool must be default | auto | seam-safe | word-safe | near-word (got "${pool}")`);
-      }
+      const pool = flagAs({ pool: options.pool as string | undefined }, "pool", parsePool);
       // Self-labeling: a fresh project gets tiled AND imprint-scored right here
       // (both freshness-guarded no-ops when current), so remove-fillers is one
       // command — labels, imprint rescue, then the batch cut. Source audio comes
@@ -428,35 +299,13 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (fillers)",
     hasChanges: (stats) => (stats.tausEdited ?? 0) > 0,
-    printStats: (stats) => {
-      const d = stats.detected;
-      const poolDesc = { "default": "all three tiers incl. imprint-rescued; conf=low skipped", "auto": "free hesitations", "seam-safe": "free like/right — reviewed", "word-safe": "near hesitations — ear-checked", "near-word": "near like/right — the FST filler chip, ear-checked" }[stats.pool] ?? stats.pool;
-      console.log(`\nComposition: "${stats.compositionName}" (${stats.totalTaus} taus)`);
-      console.log(`Detected: ${d.free} free, ${d.near} near, ${d.embedded} embedded (labels: .labels/)`);
-      console.log(`Pool "${stats.pool}" candidates (${poolDesc}): ${stats.hesitationFree}` +
-        (stats.lowConfSkipped > 0 ? ` (${stats.lowConfSkipped} low-conf — label suspect, skipped)` : "") +
-        (stats.ignored > 0 ? ` (${stats.ignored} ignored in FST — skipped)` : ""));
-      if (stats.underOther > 0) console.log(`Under the other speaker: ${stats.underOther} — never cut (it would take their words too); \`edit silence-fillers\` mutes them on their own track`);
-      console.log(`In kept clips: ${stats.covered} → ${stats.tausEdited} clips edited, ${stats.timeSaved.toFixed(1)}s saved`);
-      for (const [name, info] of Object.entries(stats.bySpeaker)) {
-        console.log(`  ${name}: ${info.count} fillers (${info.seconds.toFixed(1)}s)`);
-      }
-      if (stats.sample.length > 0) {
-        console.log(`Sample (source time):`);
-        for (const s of stats.sample) console.log(`  ${s.time} ${s.speaker}: "${s.text}"`);
-      }
-      if (stats.pool === "auto") console.log(`\nreviewed tiers: FST-review a chip (Ignore = keep), then --pool seam-safe / --pool word-safe applies the rest.`);
-    },
   },
   "silence-fillers": {
     oneComposition: true,
     labels: { imprint: true },
     description: "Mute pool fillers the other speaker is talking over, on the filler speaker's own track (length kept; --pool as remove-fillers, default auto)",
     run: async (project, options) => {
-      const pool = options.pool as FillerPool | undefined;
-      if (pool && !["auto", "seam-safe", "word-safe", "near-word", "default"].includes(pool)) {
-        throw new Error(`--pool must be default | auto | seam-safe | word-safe | near-word (got "${pool}")`);
-      }
+      const pool = flagAs({ pool: options.pool as string | undefined }, "pool", parsePool);
       // Same self-labeling as remove-fillers: the two passes must read the same labels.
       await ensureLabels(project, {
         fetcher: options.fetchAudio as AudioFetcher | undefined,
@@ -475,20 +324,6 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (filler silences)",
     hasChanges: (stats) => (stats.applied ?? 0) > 0,
-    printStats: (stats) => {
-      console.log(`\nComposition: "${stats.compositionName}"`);
-      console.log(`Pool fillers under the other speaker: ${stats.underOther}` +
-        (stats.lowConfSkipped > 0 ? ` (${stats.lowConfSkipped} low-conf — label suspect, skipped)` : "") +
-        (stats.ignored > 0 ? ` (${stats.ignored} ignored in FST — skipped)` : ""));
-      console.log(`In kept clips: ${stats.covered} → ${stats.applied} silenced (length unchanged)`);
-      for (const [name, info] of Object.entries(stats.bySpeaker)) console.log(`  ${name}: ${info.count} fillers (${info.seconds.toFixed(1)}s muted)`);
-      for (const k of stats.skipped) console.log(`  skipped ${k.time} ${k.speaker} "${k.text}": ${k.reason}`);
-      if (stats.sample.length > 0) {
-        console.log(`Sample (clip time):`);
-        for (const x of stats.sample) console.log(`  ${x.time} ${x.speaker}: "${x.text}"`);
-      }
-      console.log(`Every silence is reversible in FST (History, or drag the removed band back).`);
-    },
   },
   "redact-bleeds": {
     oneComposition: true,
@@ -503,24 +338,6 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (bleeds)",
     hasChanges: (stats) => (stats.applied ?? 0) > 0,
-    printStats: (stats) => {
-      const f = stats.findings;
-      console.log(`\nScope: ${stats.compositionName}`);
-      console.log(`tau-cut-sound findings: ${f.mute} with a mute on offer, ${f.listenFirst} without (never muted here: the clip's own sound, or a spread is the fix)`);
-      if (stats.ignored > 0) console.log(`Ignored in FST — skipped: ${stats.ignored}`);
-      console.log(`Redacted: ${stats.applied} of ${stats.targets} spans (${stats.byWhat.word} the other speaker's word, ${stats.byWhat.noise} their breath or noise)`);
-      for (const [name, info] of Object.entries(stats.bySpeaker)) {
-        console.log(`  ${name}: ${info.count} spans (${info.seconds.toFixed(2)}s silenced)`);
-      }
-      for (const s of stats.skipped) {
-        console.log(`  skipped ${s.spec.speaker} ${s.spec.s0.toFixed(2)}-${s.spec.s1.toFixed(2)}s: ${s.reason}`);
-      }
-      if (stats.sample.length > 0) {
-        console.log(`Sample (comp time · track · source span):`);
-        for (const s of stats.sample) console.log(`  ${s.time} ${s.speaker} ${s.span}`);
-      }
-      console.log(`Every redact is reversible in FST (drag the removed band back / undo).`);
-    },
   },
   "spread-crosstalk": {
     description: "De-overlap every crosstalk lint row (floor switches + yields) in the turn-consistent direction — the holder/finisher plays first (batch of the FST resolve button; --max-spread <s> leaves dearer rows for manual)",
@@ -533,14 +350,13 @@ export const OPERATIONS: OperationMap = {
         const stats: SpreadCrosstalkStats = { rows: 0, applied: 0, totalSilence: 0, skipped: [], sample: [] };
         return { doc: project.doc, stats };
       }
-      const maxSpread = numFlag({ "max-spread": options.maxSpread as string | undefined }, "max-spread", MAX_SPREAD_RULE);
+      const maxSpread = maxSpreadFlag({ "max-spread": options.maxSpread as string | undefined });
       const res = computeSpreadCrosstalk(project, project.doc, tracks, { maxCost: maxSpread });
       const stats = spreadBatchStats(res, true);
       return { doc: res.project.doc, stats, historyEntries: res.entries };
     },
     nameSuffix: " (crosstalk)",
     hasChanges: (stats) => stats.applied > 0,
-    printStats: (stats) => printSpreadBatchStats(stats, { rows: "crosstalk", move: "spread" }, true),
   },
   "spread-tight-seam": {
     description: "Open every tight-seam (graze) lint row — a MINOR de-overlap so the turn has a clean cut (batch of the FST resolve button)",
@@ -558,7 +374,6 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (tight-seam)",
     hasChanges: (stats) => stats.applied > 0,
-    printStats: (stats) => printSpreadBatchStats(stats, { rows: "tight-seam", move: "nudge" }, false),
   },
   "apply-strikes": {
     oneComposition: true,
@@ -577,22 +392,6 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (strikes)",
     hasChanges: (stats) => (stats.tausEdited ?? 0) > 0,
-    printStats: (stats) => {
-      console.log(`\nComposition: "${stats.compositionName}" (${stats.tausBefore} taus)`);
-      if (stats.wordsIn !== stats.wordsComp) {
-        console.log(`⚠ word mismatch: struck file has ${stats.wordsIn} speech words, composition has ${stats.wordsComp}.`);
-        console.log(`  The external step must ONLY add ~~ markers — re-dump with --strikes and re-strike.`);
-      }
-      console.log(`Strike regions in file: ${stats.strikeRegions}`);
-      console.log(`Applied: ${stats.tausEdited} taus split → ${stats.blockedWords} words blocked (${stats.blockedSeconds.toFixed(1)}s)`);
-      for (const s of stats.skipped) {
-        console.log(`  skipped tau ${s.tauId} ("${s.text}"): ${s.reason}`);
-      }
-      if (stats.skipped.length > 0) {
-        console.log(`Skipped taus are NOT applied — a drift early in the file cascades; fix the file, don't force.`);
-      }
-      console.log(`\nBlocked taus stay in the composition (muted + skipped) — review/unblock in Descript or FST.`);
-    },
   },
   "apply-effects": {
     description: "Add compressor + limiter to sequence scenes (LEGACY: the dynamics chain is now baked into the auphonic-enhance masters; do not run on new episodes)",
@@ -604,15 +403,11 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (effects)",
     hasChanges: (stats) => (stats.effectsAdded ?? 0) > 0,
-    printStats: (stats) => {
-      console.log(`\n${stats.scenesModified} scenes modified, ${stats.scenesSkipped} already had effects`);
-      console.log(`${stats.effectsAdded} effects added`);
-    },
   },
   "reset-sequence-words": {
     description: "Set the stored sequence text's words to our roll-up's picks where they differ (after the app re-rolled it), with the composition clips over them; separators are reset-sequence-breaks'",
     run: async (project, options) => {
-      const range = sequenceRange(options.range);
+      const range = rangeFlag({ range: options.range as string | undefined });
       const { edits, stats } = computeResetWordEdits(project, { sequenceName: options.sequence as string | undefined, range });
       if (edits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, edits, { share: true });
@@ -620,15 +415,11 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (words reset)",
     hasChanges: (stats) => stats.stretches > 0,
-    printStats: (stats) => {
-      const where = stats.range ? ` between ${stats.range[0].toFixed(1)}s and ${stats.range[1].toFixed(1)}s` : "";
-      console.log(`\nSequence "${stats.sequence}"${where}: ${stats.stretches} stretch${stats.stretches === 1 ? "" : "es"} where the stored words differ from ours (${stats.onlyStored} stored word${stats.onlyStored === 1 ? "" : "s"} → ${stats.onlyOurs} of ours), ${stats.comps} composition clip${stats.comps === 1 ? "" : "s"} re-rendered over them`);
-    },
   },
   "reset-sequence-breaks": {
     description: "Reset the stored sequence text's paragraph breaks and spacing to our roll-up's rule, words kept (after the app re-rolled it; see lint seq-breaks-not-ours)",
     run: async (project, options) => {
-      const range = sequenceRange(options.range);
+      const range = rangeFlag({ range: options.range as string | undefined });
       const { edits, stats } = computeResetBreakEdits(project, { sequenceName: options.sequence as string | undefined, range });
       if (edits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, edits, { share: true });
@@ -636,15 +427,6 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (breaks reset)",
     hasChanges: (stats) => stats.changed > 0,
-    printStats: (stats) => {
-      const kinds = Object.entries(stats.byKind).map(([k, n]) => `${n} ${k}`).join(", ");
-      const where = stats.range ? ` between ${stats.range[0].toFixed(1)}s and ${stats.range[1].toFixed(1)}s` : "";
-      console.log(`\nSequence "${stats.sequence}"${where}: ${stats.changed} of ${stats.compared} separators differ from ours${kinds ? ` (${kinds})` : ""}`);
-      if (stats.causes) console.log(`   by cause: ${stats.causes}`);
-      if (stats.words.places > 0) {
-        console.log(`   NOT touched: ${describeWordPicks(stats.words)}. This op sets separators only; reset-sequence-words sets the word picks.`);
-      }
-    },
   },
   "adopt-rollup": {
     description: "Rebuild the whole sequence text (words, times, separators) under our current roll-up rule; the commit records the rule's version (an undo barrier)",
@@ -657,15 +439,6 @@ export const OPERATIONS: OperationMap = {
     // A commit needs a change: when the stored text already is what the rule writes, there is
     // nothing to post, and so no note to record the version by.
     hasChanges: (stats) => stats.words.places > 0 || stats.separators > 0,
-    printStats: (stats) => {
-      console.log(`\nSequence "${stats.sequence}": rebuilt under roll-up rule ${stats.version}.`);
-      if (stats.words.places > 0 || stats.separators > 0) {
-        console.log(`   Against the stored text: ${describeWordPicks(stats.words)}; ${stats.separators} separator(s) differ.`);
-        console.log("   A full rebuild: an undo barrier (History rows from before it can no longer be undone exactly).");
-      } else {
-        console.log(`   The stored text already is what rule ${stats.version} writes: nothing to commit, so no version is recorded.`);
-      }
-    },
   },
   "resolve-slivers": {
     oneComposition: true,
@@ -712,14 +485,6 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (slivers)",
     hasChanges: (stats) => (stats.absorbed ?? 0) + (stats.deleted ?? 0) > 0,
-    printStats: (stats) => {
-      console.log(`\nComposition: "${stats.compositionName}" — ${stats.slivers} sliver(s)`);
-      console.log(`   absorbed ${stats.absorbed} (${stats.bySide.prev} into the previous clip, ${stats.bySide.next} into the next) — ${stats.secondsPreserved.toFixed(2)}s kept in place`);
-      console.log(`   deleted  ${stats.deleted} orphan trim stub(s) — comp ${stats.secondsDeleted.toFixed(2)}s shorter`);
-      console.log(`   kept     ${stats.kept} harmless silence(s) — ${stats.pauses} piece(s) of a pause (info, nothing written), ${stats.kept - stats.pauses} dismissed in FST`);
-      console.log(`   listen   ${stats.listen} — stay in the lint for an ear`);
-      for (const s of stats.sample) console.log(`   ${s.time}  ${s.action.padEnd(6)} ${s.why}`);
-    },
   },
   "merge-contiguous": {
     oneComposition: true,
@@ -735,28 +500,7 @@ export const OPERATIONS: OperationMap = {
     },
     nameSuffix: " (merged)",
     hasChanges: (stats) => (stats.runs ?? 0) > 0,
-    printStats: (stats) => {
-      console.log(`\n${stats.runs} run(s) collapsed, ${stats.tausRemoved} tau(s) removed`);
-      for (const c of stats.perComp) {
-        console.log(`   ${c.comp}: ${c.runs} run(s), -${c.tausRemoved} taus (longest ${c.longest})`);
-      }
-      if (stats.blocked.length > 0) {
-        const why = new Map<string, number>();
-        for (const b of stats.blocked) why.set(b.reason, (why.get(b.reason) ?? 0) + 1);
-        console.log(`   ${stats.blocked.length} seam(s) left alone:`);
-        for (const [reason, n] of why) console.log(`     ${n}x ${reason}`);
-      }
-    },
   },
-};
-
-// ─── Legacy aliases ──────────────────────────────────────────────────────────
-
-const LEGACY_ALIASES: Record<string, { op: OperationName; defaults?: Record<string, string> }> = {
-  "trim-silence": { op: "silence" },
-  "speed-silence": { op: "silence", defaults: { speed: "2" } },
-  "build-composition": { op: "silence" }, // no-op placeholder — should use `descript build`
-  "absorb-slivers": { op: "resolve-slivers" }, // 2026-10-30: absorb is now one of its verdicts
 };
 
 // ─── Main ────────────────────────────────────────────────────────────────────
@@ -782,18 +526,8 @@ async function main(): Promise<void> {
     booleans: ["dry-run", "force", "no-sync", ...GATE_FLAGS],
     aliases: { "silent-speed": "speed" }, // the flag's old name
   });
-  orFlagExit(() => {
-    numFlag(options, "speed", SPEED_RULE);
-    numFlag(options, "max-spread", MAX_SPREAD_RULE);
-    flagAs(options, "range", sequenceRange);
-  });
   const dryRun = "dry-run" in options;
   const force = "force" in options;
-  const { composition, "max-spread": maxSpread, draft, name, speed, sequence, from, pool, only, range } = options;
-  /** The options that were given, under the names the operations read. */
-  const namedOptions: Record<string, string> = {};
-  for (const [k, v] of Object.entries({ compositionName: composition, maxSpread, draft, name, speed, sequence, from, pool, only, range })) if (v !== undefined) namedOptions[k] = v;
-
   if (positional.length === 0) {
     console.error("Usage: descript edit <operation> [project] [composition] [options]");
     console.error("");
@@ -809,97 +543,20 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Resolve operation names (with legacy alias support)
-  function isOperationName(n: string): n is OperationName {
-    return n in OPERATIONS;
-  }
-
-  function resolveOpName(n: string): { op: OperationName; defaults?: Record<string, string> } | null {
-    if (isOperationName(n)) return { op: n };
-    if (n in LEGACY_ALIASES) {
-      console.log(`(note: "${n}" is deprecated, use "${LEGACY_ALIASES[n].op}" instead)`);
-      return LEGACY_ALIASES[n];
-    }
-    return null;
-  }
-
-  function parseOpNames(token: string): { ops: OperationName[]; defaults: Record<string, string> } | null {
-    const names = token.split(",");
-    const ops: OperationName[] = [];
-    const defaults: Record<string, string> = {};
-    for (const n of names) {
-      const resolved = resolveOpName(n);
-      if (!resolved) return null;
-      // Handle build-composition specially — it's no longer an edit op
-      if (n === "build-composition") {
-        console.error(`"build-composition" is now a separate command: descript build <project> --draft <path>`);
-        process.exit(1);
-      }
-      ops.push(resolved.op);
-      if (resolved.defaults) Object.assign(defaults, resolved.defaults);
-    }
-    return { ops, defaults };
-  }
-
-  let opNames: OperationName[];
-  let aliasDefaults: Record<string, string> = {};
-  let input: string | null = null;
-
-  const firstOps = parseOpNames(positional[0]);
-
-  if (firstOps) {
-    opNames = firstOps.ops;
-    aliasDefaults = firstOps.defaults;
-    // Remaining positional args: project ID, then optional composition name
-    if (positional[1]) {
-      input = positional[1];
-      // If there's a third positional and no --composition was given, treat it as composition
-      if (positional[2] && !namedOptions.compositionName) {
-        namedOptions.compositionName = positional[2];
-      }
-    }
-  } else {
-    console.error(`Unknown operation: ${positional[0]}`);
-    console.error(`Available: ${Object.keys(OPERATIONS).join(", ")}`);
-    console.error(`Legacy: ${Object.keys(LEGACY_ALIASES).join(", ")}`);
+  const run = orFlagExit(() => planEditRun(positional, options));
+  if ("error" in run) {
+    for (const line of run.error) console.error(line);
     process.exit(1);
   }
-
-  // Apply alias defaults (don't override explicit flags)
-  for (const [k, v] of Object.entries(aliasDefaults)) {
-    if (!(k in namedOptions)) {
-      namedOptions[k] = v;
-    }
-  }
-
-  // De-duplicate operations (e.g., if legacy aliases resolve to the same op)
-  opNames = [...new Set(opNames)];
-
-  // Sort operations into pipeline order
-  const sortedOps = opNames.sort(
-    (a, b) => PIPELINE_ORDER.indexOf(a) - PIPELINE_ORDER.indexOf(b),
-  );
-
-  if (namedOptions.only) {
-    const bad = sortedOps.filter((o) => !SCOPABLE_OPS.has(o));
-    if (bad.length > 0) {
-      console.error(`--only scopes per-clip ops only (${[...SCOPABLE_OPS].join(", ")}); not: ${bad.join(", ")}`);
-      process.exit(1);
-    }
-    if (!namedOptions.compositionName) {
-      console.error("--only needs --composition <name> (the clips it filters by belong to one composition)");
-      process.exit(1);
-    }
-  }
+  const { ops: sortedOps, input, notes, options: namedOptions, needsReturnGate } = run.plan;
+  for (const note of notes) console.log(note);
 
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
   // the episode whose files follow the edit, asked before anything is written
   const episodeToml = "no-sync" in options ? null : dataTomlOfProject(projectId);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts). Not for the
-  // ops that ARE its remedies (the two resets, adopt-rollup): the gate would stop the very fix.
-  const remedies = new Set(["reset-sequence-words", "reset-sequence-breaks", "adopt-rollup"]);
-  if (!sortedOps.every((o) => remedies.has(o))) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  if (needsReturnGate) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
 
   // 2. Fetch project
   console.log(dryRun ? "\n2. Fetching project (read-only)..." : "\n2. Fetching project...");
@@ -921,10 +578,8 @@ async function main(): Promise<void> {
   const scope = resolveSequenceScope(loadedProject, { sequence: namedOptions.sequence, composition: namedOptions.compositionName });
   let project = scopedProject(loadedProject, scope);
   if (scope) console.log(`   Sequence: ${describeScope(loadedProject, scope)} (sequences over the same recordings left out)`);
-  if (namedOptions.only) {
-    SCOPE = resolveEditScope(project, namedOptions.only);
-    console.log(`   --only: edits restricted to clips from ${SCOPE.resolved}`);
-  }
+  const editScope = namedOptions.only ? resolveEditScope(project, namedOptions.only) : undefined;
+  if (editScope) console.log(`   --only: edits restricted to clips from ${editScope.resolved}`);
   const editDefaults = loadEditDefaults();
   const allStats: Record<string, OperationStats> = {};
   let anyChanges = false;
@@ -951,32 +606,24 @@ async function main(): Promise<void> {
     const preProject = project;
     resetWorkCounters();
     const opStart = Date.now();
-    const result = await op.run(project, { fetchAudio, projectId, ...defaults, ...namedOptions });
+    const result = await op.run(project, { fetchAudio, projectId, editScope, ...defaults, ...namedOptions });
     const opSecs = (Date.now() - opStart) / 1000;
     project = resolveProject(result.doc, scope ? { scope } : undefined);
     allStats[opName] = result.stats;
     if (opName === "create-composition") namedOptions.compositionName ??= (result.stats as CreateCompositionStats).compositionName;
-    // Under --only the stats describe the unscoped plan; what counts is what survived the filter.
-    if (SCOPE ? scopeKept > 0 : op.hasChanges(result.stats)) anyChanges = true;
-    op.printStats(result.stats);
+    // Under --only the stats describe the unscoped plan; what counts is whether an edit survived the filter.
+    if (editScope ? result.doc !== preProject.doc : op.hasChanges(result.stats)) anyChanges = true;
+    for (const line of formatOpStats(opName, result.stats as never)) console.log(line);
     // Whole-project work this step did. A step that edits N things should not show N of these.
     console.log(
       `   work: ${opSecs.toFixed(1)}s · ${workCounters.applyCalls} apply call(s) · ${workCounters.transcriptRebuilds} transcript rebuild(s) · ` +
         `${workCounters.fullResolves} full resolve(s)${workCounters.lightResolves ? ` · ${workCounters.lightResolves} light` : ""}`,
     );
     if (result.keeps) keeps.push(...result.keeps);
-    // Best-effort: a recording failure must never fail the edit itself. An op that
-    // builds its own action-log rows (spread-crosstalk — its inserts remove no audio,
-    // so the generic lane path can't reconstruct them) returns them as historyEntries;
-    // otherwise derive rows from the applied edit batch.
+    // Best-effort: a recording failure must never fail the edit itself.
     if (!dryRun) {
       try {
-        const rows =
-          result.historyEntries && result.historyEntries.length > 0
-            ? result.historyEntries
-            : result.edits && result.edits.length > 0
-              ? manualEntriesForEdits(preProject, result.edits, { op: opName, comp: namedOptions.compositionName })
-              : [];
+        const rows = historyRowsFor(result, preProject, opName, namedOptions.compositionName);
         // one run per op, with the text as it stood before it (the undo self-check, lib/fst/run-check.ts)
         historyEntries.push(...stampRun(rows, preProject));
       } catch (err) {

@@ -222,6 +222,23 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
 
 // ─── filler-cut (interior comp-trim) ──────────────────────────────────────────
 
+/** The cuts that `spans` make in a clip covering [lo, hi]: clamped to the clip, in time order,
+ *  each under MIN_TRIM_DUR dropped, and any two that overlap or leave MIN_TRIM_DUR or less
+ *  between them merged into one. */
+function mergedCuts(spans: { s0: number; s1: number }[], lo: number, hi: number): { s0: number; s1: number }[] {
+  const cuts = spans
+    .map((s) => ({ s0: Math.max(lo, s.s0), s1: Math.min(hi, s.s1) }))
+    .filter((s) => s.s1 - s.s0 >= MIN_TRIM_DUR)
+    .sort((x, y) => x.s0 - y.s0);
+  const merged: { s0: number; s1: number }[] = [];
+  for (const c of cuts) {
+    const last = merged[merged.length - 1];
+    if (last && c.s0 <= last.s1 + MIN_TRIM_DUR) last.s1 = Math.max(last.s1, c.s1);
+    else merged.push({ ...c });
+  }
+  return merged;
+}
+
 /** The kept pieces of an audio clip after excising the given SOURCE spans — the
  *  arithmetic shared by the single-span FST cut and the remove-fillers batch op.
  *  Spans are clamped to the clip; overlapping/adjacent spans merge; a kept sliver
@@ -233,17 +250,6 @@ export function keptPiecesAfterCuts(
 ): TauSpec[] {
   const lo = a.offset ?? 0;
   const hi = lo + (a.duration ?? 0);
-  // clamp, drop empties, sort, merge overlaps/adjacency
-  const cuts = spans
-    .map((s) => ({ s0: Math.max(lo, s.s0), s1: Math.min(hi, s.s1) }))
-    .filter((s) => s.s1 - s.s0 >= MIN_TRIM_DUR)
-    .sort((x, y) => x.s0 - y.s0);
-  const merged: { s0: number; s1: number }[] = [];
-  for (const c of cuts) {
-    const last = merged[merged.length - 1];
-    if (last && c.s0 <= last.s1 + MIN_TRIM_DUR) last.s1 = Math.max(last.s1, c.s1);
-    else merged.push({ ...c });
-  }
   const piece = (off: number, dur: number): TauSpec => ({
     mediaRefId: a.mediaRefId,
     offset: off,
@@ -254,7 +260,7 @@ export function keptPiecesAfterCuts(
   });
   const newTaus: TauSpec[] = [];
   let cursor = lo;
-  for (const c of merged) {
+  for (const c of mergedCuts(spans, lo, hi)) {
     if (c.s0 - cursor >= MIN_TRIM_DUR) newTaus.push(piece(cursor, c.s0 - cursor));
     cursor = c.s1;
   }
@@ -773,23 +779,12 @@ export function buildTrackRedactBatchEdits(
     const a = tau.audioSegment!;
     const lo = a.offset;
     const hi = a.offset + a.duration;
-    // clamp + sort + merge (same policy as keptPiecesAfterCuts)
-    const cuts = spans
-      .map((s) => ({ s0: Math.max(lo, s.s0), s1: Math.min(hi, s.s1) }))
-      .filter((s) => s.s1 - s.s0 >= MIN_TRIM_DUR)
-      .sort((x, y) => x.s0 - y.s0);
-    const merged: { s0: number; s1: number }[] = [];
-    for (const c of cuts) {
-      const last = merged[merged.length - 1];
-      if (last && c.s0 <= last.s1 + MIN_TRIM_DUR) last.s1 = Math.max(last.s1, c.s1);
-      else merged.push({ ...c });
-    }
     const gain = a.gain ?? 1;
     const speed = a.speed ?? 1;
     const audio = (off: number, dur: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: off, duration: dur, gain, speed, suppressAutoMerge: true });
     const newTaus: TauSpec[] = [];
     let cursor: number = lo;
-    for (const c of merged) {
+    for (const c of mergedCuts(spans, lo, hi)) {
       // a kept sliver under MIN_TRIM_DUR folds into the silenced span (its length is
       // preserved by the spacer, so the track stays aligned — same as the single builder)
       const spacerStart = c.s0 - cursor >= MIN_TRIM_DUR ? settledEdge(cursor, c.s0) : cursor; // clip-edge.ts

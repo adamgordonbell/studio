@@ -2107,7 +2107,7 @@ async function main(): Promise<void> {
       raw = undefined;
     }
     if (raw === null) return; // offline: no log, no gate
-    const log = raw ? returnLogState(raw.commits, { partial: raw.partial }) : "unreadable";
+    const log = raw ? returnLogState(raw) : "unreadable";
     L.gateLog = log;
     const tGate1 = Date.now();
     const { verdict: v, reset } = returnGateOn(L.project, log, { full: gateFull });
@@ -2143,7 +2143,7 @@ async function main(): Promise<void> {
   const whatChanged = async (L: Loaded): Promise<ForeignChange | undefined> => {
     try {
       const raw = await backend.commitLog(L.projectId);
-      return raw ? foreignChange(raw.commits, L.serverIndex) : undefined;
+      return raw ? foreignChange(raw, L.serverIndex) : undefined;
     } catch {
       return "unknown";
     }

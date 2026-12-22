@@ -106,11 +106,7 @@ export interface ReturnLogState extends RollupState {
   appTouchedSinceOurLast: Touch;
 }
 
-export function returnLogState(log: LogView<LogCommit>): ReturnLogState;
-/** cli/fst-serve.ts still passes the two halves; the flag is required. New callers pass the log. */
-export function returnLogState(commits: LogCommit[], opts: { partial: boolean }): ReturnLogState;
-export function returnLogState(given: LogView<LogCommit> | LogCommit[], opts?: { partial: boolean }): ReturnLogState {
-  const log = Array.isArray(given) ? { commits: given, partial: opts?.partial ?? true } : given;
+export function returnLogState(log: LogView<LogCommit>): ReturnLogState {
   const main = mainLine(log.commits);
   let last = -1;
   main.forEach((c, i) => { if (classifyCommit(c) === "cli") last = i; });

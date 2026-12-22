@@ -72,10 +72,8 @@ export function shouldReportForeignHead(s: HeadPollState): boolean {
 export type ForeignChange = "tracks-or-sequence" | "compositions-only" | "unknown";
 
 /** The main-line commits after `sinceIndex` (the server index of our own head), by section. A
- *  partial log may be missing the commit on the tracks: it never says "compositions-only".
- *  (The bare array is what cli/fst-serve.ts still passes, dropping the flag; pass the log.) */
-export function foreignChange(given: LogView<LogCommit> | LogCommit[], sinceIndex: number): ForeignChange {
-  const log = Array.isArray(given) ? { commits: given, partial: false } : given;
+ *  partial log may be missing the commit on the tracks: it never says "compositions-only". */
+export function foreignChange(log: LogView<LogCommit>, sinceIndex: number): ForeignChange {
   const after = mainLine(log.commits).filter((c) => (c.server?.index ?? -1) > sinceIndex);
   if (after.length === 0) return "unknown";
   const secs = after.map(touchedSections);

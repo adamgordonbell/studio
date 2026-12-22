@@ -25,6 +25,8 @@ import { newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, rever
 import { editorRevertPlanOf } from "./revert-memo.js";
 import type { LastWrite } from "./routes.js";
 import { plannedGapOf } from "./silence-row.js";
+import { SPED_WHY } from "./sped-clips.js";
+import { editsSpedClip } from "./sped-writes.js";
 import { opLabel, type OpLabel, type WriteRequest } from "./write-request.js";
 
 /** What takes a while to work out and only some writes read. */
@@ -37,6 +39,8 @@ export interface SlowInputs {
 export interface PlanInputs extends SlowInputs {
   projectId: string;
   project: ResolvedProject;
+  /** the composition the write was made in, when it says */
+  comp?: string;
   /** the project's whole action log */
   log: () => ActionEntry[];
   ignores: () => IgnoreEntry[];
@@ -85,6 +89,12 @@ export function slowInputOf(r: WriteRequest): keyof SlowInputs | null {
 }
 
 export function planWrite(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
+  const p = planned(r, at);
+  if (!("snapshot" in p) && editsSpedClip(r, p.edits, at.project, at.comp)) throw new NotPlanned(SPED_WHY, p.op);
+  return p;
+}
+
+function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
   const { project } = at;
   const op = opLabel(r);
   const plan = (edits: Edit[], stats: WriteStats = {}, more: Partial<WritePlan> = {}): WritePlan => ({ op, did: true, edits, rowEdits: edits, stats, dismiss: [], ...more });

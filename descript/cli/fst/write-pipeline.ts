@@ -298,6 +298,7 @@ export class WritePipeline {
         ...inputs,
         projectId: s.projectId,
         project: view.project,
+        comp: w.comp,
         log: () => readResolved(s.projectId),
         ignores: () => readIgnores(s.projectId),
         labelsFor: this.o.labelsFor(view),

@@ -1020,7 +1020,7 @@ export function trackSpeakerName(project: ResolvedProject, track: ResolvedProjec
   return name ? asTrackName(name) : null;
 }
 
-function resolveTrack(project: ResolvedProject, spec: { trackMediaRefId?: TrackRefId; speaker?: string }): ResolvedProject["tracks"][number] | null {
+export function resolveTrack(project: ResolvedProject, spec: { trackMediaRefId?: TrackRefId; speaker?: string }): ResolvedProject["tracks"][number] | null {
   // Prefer the stable identity: lane gestures plumb the track's mediaRef id through the
   // whole path (laneInfo → laneSel/edge-drag → spec) so no name re-resolution happens.
   // A miss falls through to name matching (a stale ref after a doc reload beats a dead end).

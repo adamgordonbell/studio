@@ -1,0 +1,59 @@
+/** No write reaches a clip that plays at another speed (lib/fst/sped-writes.ts), except to put it back. */
+import { expect, it } from "vitest";
+import { SPED_WHY } from "../lib/fst/sped-clips.js";
+import { planWrite, type PlanInputs } from "../lib/fst/write-plan.js";
+import type { WriteRequest } from "../lib/fst/write-request.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import type { DescriptDocument } from "../lib/types.js";
+import { clipsOf, CUT, FIXTURES } from "./edit-table-fixtures.js";
+
+const at = (doc: DescriptDocument): PlanInputs => ({ projectId: "p", project: resolveProject(doc), comp: CUT, log: () => [], ignores: () => [], labelsFor: () => null });
+/** Why the write was refused; null when it was planned. */
+const why = (r: WriteRequest, doc: DescriptDocument, more: Partial<PlanInputs> = {}): string | null => {
+  try {
+    planWrite(r, { ...at(doc), ...more });
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+const edit = (e: object): WriteRequest => ({ kind: "edit", edit: e as never });
+const mute = (s0: number, more: object = { seqCoord: true }) => edit({ op: "redact", speaker: "Host", s0, s1: s0 + 1, ...more });
+
+/** the composition's second clip (sequence 5 to 10 s) at double speed */
+const spedCut = (): DescriptDocument => {
+  const doc = FIXTURES.plain();
+  clipsOf(doc)[1].audioSegment!.speed = 2;
+  return doc;
+};
+/** the host's recording at double speed on its track */
+const spedTrack = (): DescriptDocument => {
+  const doc = FIXTURES.plain();
+  for (const t of doc.sequenceScenes![0].timeline.superTau.taus) if (t.audioSegment?.mediaRefId) t.audioSegment.speed = 2;
+  return doc;
+};
+
+it("a silence inside a sped clip of a track is refused: it would move every later word", () => {
+  for (const r of [mute(1), mute(1, { seqCoord: false }), { kind: "silence-range", range: { speaker: "Host", s0: 1, s1: 2 } } as unknown as WriteRequest])
+    expect([why(r, spedTrack()), why(r, FIXTURES.plain())]).toEqual([SPED_WHY, null]);
+});
+
+it("a write to a sped clip of the composition is refused, one beside it is not", () => {
+  const [, sped, next] = clipsOf(FIXTURES.plain()).map((t) => t.id);
+  const comp = CUT;
+  const cases: [WriteRequest, string | null][] = [
+    [edit({ op: "trim", comp, tauId: sped, edge: "end", toSrcTime: 9 }), SPED_WHY],
+    [edit({ op: "trim", comp, tauId: next, edge: "end", toSrcTime: 14 }), null],
+    [edit({ op: "remove-taus", comp, tauIds: [next, sped] }), SPED_WHY],
+    [edit({ op: "cut", comp, s0: 6, s1: 7, refId: "seq" }), SPED_WHY],
+    // on the composition's clock it plays from 5 to 7.5 s
+    [{ kind: "delete-range", range: { comp, t0: 7, t1: 9 } } as unknown as WriteRequest, SPED_WHY],
+    [{ kind: "delete-range", range: { comp, t0: 8, t1: 9 } } as unknown as WriteRequest, null],
+  ];
+  for (const [r, said] of cases) expect(why(r, spedCut()), JSON.stringify(r)).toBe(said);
+});
+
+it("a silence under a sped clip of the write's own composition is refused, on either clock", () => {
+  expect([mute(6), mute(6, { seqCoord: false }), mute(1), mute(10)].map((r) => why(r, spedCut()))).toEqual([SPED_WHY, SPED_WHY, null, null]);
+  expect(why(mute(6), spedCut(), { comp: undefined })).toBeNull();
+});

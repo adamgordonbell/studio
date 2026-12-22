@@ -31,7 +31,6 @@ import {
   computeGapBreaks,
   findExactSubstring,
   findUniqueSubstringMatch,
-  matchQuoteV2,
   passageToTimestamps,
   NEXT_LINE_WINDOW_SECONDS,
   NEXT_LINE_FUZZY_THRESHOLD,
@@ -153,6 +152,25 @@ export interface Step {
   /** MatchPath tag attached to the chosen MatchResult on success. */
   readonly path: MatchPath;
 }
+
+/** What a line is looked for in: a speaker's words as text. */
+export interface TranscriptWindow {
+  transcript: string;
+  /** Word indices (into the transcript's whitespace tokens) followed by a jump in time: the words
+   *  either side read as one sentence but were not said together (`computeGapBreaks`). */
+  gapBreaks?: ReadonlySet<number>;
+}
+
+/** The passages of the transcript that say a line, verbatim and in order, or why there are none. */
+export type FoundPassages =
+  | { passages: string[] }
+  | { passages: null; reason: "embedding-none" | "llm-none" };
+
+/**
+ * Finds a draft line in a transcript by meaning. The one way out of the matcher to a model:
+ * `findPassagesByLlm` (llm-match.ts) is the real one, a test passes its own.
+ */
+export type FindPassages = (draftText: string, window: TranscriptWindow) => Promise<FoundPassages>;
 
 /** Outcome of `locateOne`. */
 export type LocateOneResult =
@@ -482,23 +500,11 @@ export function gluedWords(minWords = 1): Strategy {
 }
 
 /**
- * Tier 2c+d (bundled) — embedding pre-filter + LLM extraction.
- *
- * The embedding-narrowed transcript is built from the embedding scores and
- * fed to the LLM. Splitting into two cascade Steps either re-runs the
- * embedding API (10–100× slowdown) or threads scratch state through the
- * orchestrator — see the design doc's "Why llmExtract stays bundled" section.
- *
- * Today's wrapper delegates to `matchQuoteV2`, which also re-runs the
- * substring fast paths (Tier 2a/2b) internally. That's harmless duplication:
- * those paths already failed at the cascade level, so they fail again here.
- * Cost is two O(n) string scans per cell that reaches the LLM.
- *
- * No config knobs today — `matchQuoteV2` hard-codes model/prompt/prefilter.
- * Future variants (e.g. narrow-window LLM with a faster model) will be
- * separate factories or will plumb opts through `matchQuoteV2`.
+ * Tier 2c+d — what `find` says the line's passages are, located in the slice. `find` is the LLM
+ * tier (embedding pre-filter and LLM in one call: the pre-filter's scores choose the transcript
+ * the LLM reads), or a test's stand-in.
  */
-export function llmExtract(): Strategy {
+export function llmExtract(find: FindPassages): Strategy {
   return {
     name: "llm-extract",
     async match(query, slice, ctx) {
@@ -506,7 +512,7 @@ export function llmExtract(): Strategy {
       // Gap breaks only apply when the transcript is the slice's own words
       // (indices line up 1:1); compositionText has no per-word times.
       const gapBreaks = ctx.compositionText ? undefined : computeGapBreaks(slice);
-      const v2 = await matchQuoteV2(query.text, transcript, gapBreaks);
+      const v2 = await find(query.text, { transcript, gapBreaks });
       if (v2.passages === null) {
         // Embedding pre-filter or LLM said "not in audio". The reason rides
         // out via the StrategyResult so the orchestrator emits [SCRIPT].
@@ -556,13 +562,6 @@ export function llmExtract(): Strategy {
 // ─── Today's cascade ─────────────────────────────────────────────────────────
 
 /**
- * The current cascade as data (`TODAY_CASCADE`), cheapest and surest first:
- *   time-anchor → next-line → unique-substring → extra-words → whole-recording → glued-words → llm.
- *
- * `--cascade-debug` says what each Step is worth. Two were deleted on its evidence (wide-context
- * and short-phrase, 2026-05): on every corpus another Step made each of their matches.
- */
-/**
  * Tier 0 coverage gate — a fuzzy-forward win must actually SPAN the draft
  * line. Smith-Waterman happily returns a high-confidence *local* alignment
  * (a suffix/fragment of the line), which used to win over a verbatim
@@ -588,6 +587,13 @@ function nextLineGate(r: MatchResult, query: MatchQuery, slice: readonly Alignme
   return r.confidence >= NEXT_LINE_FUZZY_THRESHOLD && coversQuery(r, query, slice);
 }
 
+/**
+ * The current cascade as data, cheapest and surest first. Every Step is free: words compared with
+ * words. `cascadeWith` adds the LLM tier behind them.
+ *
+ * `--cascade-debug` says what each Step is worth. Two were deleted on its evidence (wide-context
+ * and short-phrase, 2026-05): on every corpus another Step made each of their matches.
+ */
 export const TODAY_CASCADE: readonly Step[] = [
   // Step 0 — draft {@t} anchor: nearest occurrence in the anchor's window (skipped without one)
   {
@@ -618,7 +624,10 @@ export const TODAY_CASCADE: readonly Step[] = [
   // The transcriber joined or split words the draft writes the other way
   { strategy: gluedWords(), scope: forwardFromPriorEnd, path: "glued-words" },
   { strategy: gluedWords(PLACE_MIN_WORDS), scope: speakerFiltered, path: "glued-words" },
-
-  // Tier 2c+d — embedding pre-filter + LLM, bundled (see llmExtract docs)
-  { strategy: llmExtract(), scope: speakerFiltered, settlesTies: true, path: "llm" },
 ];
+
+/** The free Steps, then `find` (Tier 2c+d) when there is one. */
+export function cascadeWith(find?: FindPassages): readonly Step[] {
+  if (!find) return TODAY_CASCADE;
+  return [...TODAY_CASCADE, { strategy: llmExtract(find), scope: speakerFiltered, settlesTies: true, path: "llm" }];
+}

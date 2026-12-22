@@ -6,7 +6,9 @@
  * uploading the debackup as a live Descript project.
  *
  * Usage:
- *   npx tsx descript/scripts/cascade-debug-backup.ts <path.debackup> <draft.md>
+ *   npx tsx descript/scripts/cascade-debug-backup.ts <path.debackup> <draft.md> [--llm-match]
+ *
+ * --llm-match compares the LLM tier too: an API call per line it has no cached answer for.
  */
 
 import fs from "node:fs";
@@ -44,7 +46,10 @@ async function main() {
     project.compositions,
     project.voiceMap,
     undefined,
-    { cascadeDebug: true },
+    {
+      cascadeDebug: true,
+      findPassages: process.argv.includes("--llm-match") ? (await import("../lib/build/llm-match.js")).findPassagesByLlm : undefined,
+    },
   );
 }
 

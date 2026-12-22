@@ -39,6 +39,10 @@
  * --one-speaker: solo recording — match against every word, ignoring stray
  * diarization speakers (otherwise a line containing one can't place).
  *
+ * --llm-match: ask an LLM about each line whose words are not on the tape as written (a
+ * paraphrase). Off by default: it costs an embedding search and an API call per line, cached.
+ * Without it such a line is text with no audio, in the list of unplaced lines at the end.
+ *
  * Draft lines may end with a source-time anchor, `> Host: text {@12:34.5}`, naming
  * the take to use; the matcher tries the nearest occurrence around it first.
  * Lines without one match exactly as before.
@@ -237,7 +241,13 @@ export interface PlanBuildArgs {
   /** The composition name the addComposition edit carries. */
   name: string;
   speakerOverrides?: Map<string, string>;
-  locate: { skipNarration?: boolean; cascadeDebug?: boolean; oneSpeaker?: boolean };
+  locate: {
+    skipNarration?: boolean;
+    cascadeDebug?: boolean;
+    oneSpeaker?: boolean;
+    /** Ask the LLM tier about lines the free steps can't place (`--llm-match`). */
+    llmMatch?: boolean;
+  };
   /** Local files the project was made from: `--source-audio`, or the episode's `source_audio`. */
   sourceAudio?: string | string[];
   /** The files come from the episode's data.toml, not this command line: a stale one is reported, not fatal. */
@@ -263,6 +273,8 @@ export async function planBuild(
   const { project, projectId, jwt } = args;
   const provenance: SpecProvenance = new Map();
   console.log("\n3. Locating segments...");
+  const { llmMatch, ...locate } = args.locate;
+  const llm = llmMatch ? await import("../lib/build/llm-match.js") : undefined; // the API client loads only here
   const located = await locateSegments(
     args.segments,
     project.sequences,
@@ -270,8 +282,12 @@ export async function planBuild(
     project.compositions,
     project.voiceMap,
     args.speakerOverrides,
-    args.locate,
+    { ...locate, findPassages: llm?.findPassagesByLlm },
   );
+  if (llm) {
+    const { hits, misses } = llm.flushLLMCacheStats();
+    if (hits + misses > 0) console.log(`   LLM cache: ${hits}/${hits + misses} hits`);
+  }
 
   // Boundary snapping needs a high-res energy map for every matched mediaRef (a combined
   // sequence ref resolves to its tracks, combined by max: silence = every track quiet), and
@@ -402,6 +418,7 @@ async function main(): Promise<void> {
   const skipNarration = "skip-narration" in options;
   const oneSpeaker = "one-speaker" in options;
   const cascadeDebug = "cascade-debug" in options;
+  const llmMatch = "llm-match" in options;
   const noLabel = "no-label" in options;
   const withSegments = "segments" in options; // also run the LLM logical-segment pass in the label pre-step
   // Loud-edge cut round-up (refine-loud-cuts) — ON by default; see resolveRefineOpts.
@@ -516,7 +533,7 @@ async function main(): Promise<void> {
     segments,
     name,
     speakerOverrides,
-    locate: { skipNarration, cascadeDebug, oneSpeaker },
+    locate: { skipNarration, cascadeDebug, oneSpeaker, llmMatch },
     // The files this project was made from: named here, else the episode's standing pointer.
     sourceAudio: options["source-audio"] ?? (episode?.projectId === projectId ? episode.sourceAudio : undefined),
     sourceAudioLenient: !options["source-audio"],

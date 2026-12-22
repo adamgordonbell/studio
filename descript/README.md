@@ -47,7 +47,7 @@ directory you run the command from. The files are plain `KEY=VALUE` lines; the r
 | Key | Used by |
 |-----|---------|
 | `OPENAI_API_KEY` | `build` (embeddings) |
-| `ANTHROPIC_API_KEY` | `build` (quote and narration matching), the LLM evals |
+| `ANTHROPIC_API_KEY` | `build --llm-match` (draft lines that paraphrase the tape), the LLM evals |
 | `GROQ_API_KEY` | The tiler evals (`python/groq_transcribe.py`) |
 | `DESCRIPT_API_TOKEN` | `export` (Descript's official API; create one in Settings → API tokens) |
 
@@ -118,9 +118,8 @@ The format's grammar and fixtures are in [`episode-format/`](../episode-format/)
 **How matching works:**
 
 1. **Speaker mapping** — draft speaker names are mapped to recording sequences (tracks) using embedding similarity on sample text
-2. **Quote matching** — each `> Speaker: text` is matched to the best segment in that speaker's recorded audio using embeddings + word-level alignment
-3. **Narration matching** — plain paragraphs are matched to the narrator's recorded audio using embeddings, then refined with LLM boundary selection (Claude Haiku 4.5 with extended thinking + structured reasoning)
-4. **Boundary refinement** — matched segments get precise start/end times via word-level alignment, short-phrase matching, or LLM-assisted selection for narration (handles retakes, rewording)
+2. **Matching** — each line, quote or narration, is looked for word by word in that speaker's recorded audio, near the line before it first. A line that isn't found, or fits two places, becomes text with no audio and is listed with the reason at the end of the build
+3. **Paraphrases (`--llm-match`)** — off by default: an embedding search and an LLM look for lines the draft reworded. Costs an API call per line, cached
 
 ### Running fst-serve as a background service
 

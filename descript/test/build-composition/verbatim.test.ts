@@ -18,7 +18,7 @@
  * add the last-take-of-a-cluster case back.
  *
  * Driven through the production parser (`parseDraft`, which lifts `{@t}` into `segment.anchor`)
- * and the production cascade (`TODAY_CASCADE`, LLM tier stubbed — no network), threading priorEnd
+ * and the production cascade (`TODAY_CASCADE`, the free steps), threading priorEnd
  * the way build-composition's Stage 2b does. The corpus goes through the same
  * `buildAlignmentBySpeaker` + `splitHyphenatedWords` as a build, so `oneSpeaker` is `--one-speaker`
  * itself: every line is queried as the guest, and the host's words are in the corpus only with
@@ -31,10 +31,7 @@ import { parseDraft, splitHyphenatedWords } from "../../lib/build-composition";
 import {
   locateOne,
   buildAlignmentBySpeaker,
-  speakerFiltered,
   TODAY_CASCADE,
-  type Step,
-  type Strategy,
   type MatchContext,
 } from "../../lib/build/match-cascade";
 import { splitHyphens, type MatchPath } from "../../lib/build/match-quote";
@@ -59,9 +56,6 @@ function corpus(oneSpeaker: boolean): AlignmentWord[] {
   return splitHyphenatedWords(bySpeaker.get(SPEAKER)!);
 }
 
-const llmStub: Strategy = { name: "llm-stub", async match() { return { kind: "no-match", reason: "miss" }; } };
-const noLlm: readonly Step[] = [...TODAY_CASCADE.slice(0, -1), { strategy: llmStub, scope: speakerFiltered, path: "llm" }];
-
 type Outcome = "right" | "wrong-take" | "wrong" | "miss";
 
 async function run(draftFile: string, lines: Line[], oneSpeaker: boolean) {
@@ -81,7 +75,7 @@ async function run(draftFile: string, lines: Line[], oneSpeaker: boolean) {
       anchor: seg.anchor === undefined ? undefined : asAudioTime(seg.anchor),
     };
     const ctx = { alignment: words, alignmentBySpeaker, priorEnd: query.preferredTime } as MatchContext;
-    const r = await locateOne(query, ctx, noLlm);
+    const r = await locateOne(query, ctx, TODAY_CASCADE);
     if (r.kind !== "matched") { outcomes.push("miss"); continue; }
     paths[r.path as MatchPath] = (paths[r.path as MatchPath] ?? 0) + 1;
     const m = r.match;

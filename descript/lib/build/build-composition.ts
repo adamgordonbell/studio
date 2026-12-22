@@ -18,7 +18,6 @@ import { makeTau, assertMediaRefsExist } from "../doc-helpers.js";
 import { validateDocumentDeep } from "../validate-project-lib.js";
 import {
   computeGapBreaks,
-  matchQuoteV2,
   passageToTimestamps,
   tryNextLineMatch,
   normalizeWord,
@@ -28,7 +27,6 @@ import {
   MATCH_PATHS,
   MATCH_PATH_INFO,
   newMatchPathCounters,
-  flushLLMCacheStats,
   makeGapOccupancy,
   preferImmediateRetake,
   type GapOccupancy,
@@ -37,8 +35,9 @@ import { chooseClosestTakes, type ClosestWarning } from "./closest-take.js";
 import {
   locateOne,
   locateOneWithTrace,
-  TODAY_CASCADE,
+  cascadeWith,
   buildAlignmentBySpeaker,
+  type FindPassages,
   type MatchQuery,
   type MatchContext,
   type LocateOneResult,
@@ -50,7 +49,6 @@ import {
 // import from it. Tier code lives in match-quote.ts; build-composition.ts is
 // the orchestrator.
 export {
-  matchQuoteV2,
   passageToTimestamps,
   tryNextLineMatch,
   normalizeWord,
@@ -1290,8 +1288,15 @@ export async function locateSegments(
   compositions?: ResolvedComposition[],
   voiceMap?: ResolvedVoiceMap,
   speakerOverrides?: Map<string, string>,
-  opts?: { skipNarration?: boolean; cascadeDebug?: boolean; oneSpeaker?: boolean },
+  opts?: {
+    skipNarration?: boolean;
+    cascadeDebug?: boolean;
+    oneSpeaker?: boolean;
+    /** The LLM tier (llm-match.ts), for the lines no free step places. Left out: nothing is asked of a model. */
+    findPassages?: FindPassages;
+  },
 ): Promise<LocateResult> {
+  const cascade = cascadeWith(opts?.findPassages);
   const quotes = segments.filter((s) => isQuote(s));
   const narrations = segments.filter((s) => isNarration(s));
   const headingCount = segments.filter((s) => s.type === "heading").length;
@@ -1456,14 +1461,15 @@ export async function locateSegments(
   };
 
   // ── Stage 2a: Parallel pre-warm for LLM calls ──
-  // Fire all matchQuoteV2 calls concurrently so the LLM cache gets populated.
+  // With the LLM tier on, ask it about every line at once so its cache gets populated.
   // The main loop then hits cache for every quote. Concurrency-limited to
   // avoid overwhelming the API.
-  {
+  if (opts?.findPassages) {
+    const findPassages = opts.findPassages;
     const CONCURRENCY = 5;
     const tasks: { seg: ScriptSegment; speaker: string }[] = [];
     for (const seg of matchSegments) {
-      if (isNarration(seg) && opts?.skipNarration) continue;
+      if (isNarration(seg) && opts.skipNarration) continue;
       if (seg.anchor !== undefined) continue; // anchored lines place on Step 0; LLM only if that fails
       const speaker = speakerKey(seg);
       const info = speakerMapping.get(speaker);
@@ -1480,7 +1486,7 @@ export async function locateSegments(
       const transcript = speakerCompositionText ?? speakerAlignment.map((w) => w.word).join(" ");
       // Same gap breaks as llmExtract so the prompt (and thus the cache key) matches.
       const gapBreaks = speakerCompositionText ? undefined : computeGapBreaks(speakerAlignment);
-      await matchQuoteV2(matchText(task.seg), transcript, gapBreaks);
+      await findPassages(matchText(task.seg), { transcript, gapBreaks });
       completed++;
       const preview = task.seg.text.substring(0, 40) + (task.seg.text.length > 40 ? "..." : "");
       console.log(`   [pre-warm ${completed}/${tasks.length}] ${task.speaker}: "${preview}"`);
@@ -1573,11 +1579,11 @@ export async function locateSegments(
 
     let located;
     if (opts?.cascadeDebug) {
-      const traced = await locateOneWithTrace(query, ctx, TODAY_CASCADE);
+      const traced = await locateOneWithTrace(query, ctx, cascade);
       cascadeTraces.push({ trace: traced, speaker, preview, alignment: speakerAlignment as AlignmentWord[] });
       located = traced.result;
     } else {
-      located = await locateOne(query, ctx, TODAY_CASCADE);
+      located = await locateOne(query, ctx, cascade);
     }
 
     if (located.kind === "matched") {
@@ -1965,14 +1971,7 @@ export async function locateSegments(
   }
 
   if (opts?.cascadeDebug && cascadeTraces.length > 0) {
-    printCascadeDebugSummary(cascadeTraces, TODAY_CASCADE);
-  }
-
-  // Operational telemetry — LLM cache hit rate. Not part of stats / contract.
-  const cacheStats = flushLLMCacheStats();
-  if (cacheStats.hits + cacheStats.misses > 0) {
-    const total = cacheStats.hits + cacheStats.misses;
-    console.log(`   LLM cache: ${cacheStats.hits}/${total} hits`);
+    printCascadeDebugSummary(cascadeTraces, cascade);
   }
 
   return { segmentMatches, speakerMapping, stats };

@@ -12,7 +12,7 @@ import type { Stretch } from "./joined-line.js";
 export type Unplaced =
   /** The draft speaker has no recording. */
   | { kind: "no-mapping" }
-  /** No step found the words. */
+  /** No free step found the words, and the LLM tier was not asked. */
   | { kind: "not-found" }
   /** The words fit more than one place: the start of each (of the first two, for the fuzzy step). */
   | { kind: "ambiguous"; at: number[] }
@@ -33,7 +33,7 @@ export function whyUnplaced(u: Unplaced): string {
     case "no-mapping":
       return "no recording for this speaker (--speakers)";
     case "not-found":
-      return "its words are not in the recording as written";
+      return "its words are not in the recording as written (--llm-match looks for a paraphrase)";
     case "ambiguous":
       return `fits more than one place (${u.at.slice(0, 4).map(formatTimeHundredths).join(", ")}${u.at.length > 4 ? ", …" : ""}): pin one with {@t}, or quote more of it`;
     case "joined": {

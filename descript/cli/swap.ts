@@ -8,13 +8,12 @@
  *
  * The usual loop: `descript pin <draft.md> <line> take2` (or a time), then swap. The line is a file
  * line number or a unique text fragment (as `pin`). Flags the build takes and swap passes through:
- * --speakers, --one-speaker, --source-audio, the --refine-* knobs. Use the SAME ones the comp was
- * built with — the neighbouring lines must match where they did then.
+ * --speakers, --one-speaker, --llm-match, --source-audio, the --refine-* knobs. Use the SAME ones
+ * the comp was built with — the neighbouring lines must match where they did then.
  *
  * How: the whole draft goes through the build's own plan (`planBuild` in cli/build-project.ts:
- * matcher, edge snapping, merge — nothing saved, a few seconds with a warm LLM cache), the
- * line's clips are taken from it, and they replace whatever the comp plays between the line
- * before and the line after (found in the comp by source span). Detail: lib/build/swap-line.ts.
+ * matcher, edge snapping, merge — nothing saved), the line's clips are taken from it, and they
+ * replace whatever the comp plays between the line before and the line after (found in the comp by source span). Detail: lib/build/swap-line.ts.
  *
  * The dry run prints the line's match and its takes (the one the plan chose marked), the comp
  * clips the old take occupies and what happens to each, the old vs new words (refused when under
@@ -47,7 +46,7 @@ import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE =
-  'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--apply] [--force]';
+  'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--llm-match] [--apply] [--force]';
 
 async function main(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(2), [
@@ -103,7 +102,7 @@ async function main(): Promise<void> {
     segments,
     name: comp,
     speakerOverrides: parseSpeakersOpt(options.speakers),
-    locate: { oneSpeaker },
+    locate: { oneSpeaker, llmMatch: "llm-match" in options },
     sourceAudio: options["source-audio"],
     refine: resolveRefineOpts(options),
   });

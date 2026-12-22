@@ -1,13 +1,9 @@
 import { defineConfig, configDefaults } from "vitest/config";
 
-// LLM / network-dependent suites: live Anthropic calls or embedding retrieval.
+// LLM / network-dependent suites: the real LLM tier (lib/build/llm-match.ts).
 // Non-deterministic and not hermetic, so excluded from the standard `npm test`.
 // Run them explicitly with `npm run test:evals` (needs ANTHROPIC_API_KEY).
-const EVAL_TESTS = [
-  "test/build-composition/match-quote.test.ts",
-  "test/build-composition/match-cascade.test.ts",
-  "test/build-composition/unit.test.ts",
-];
+const EVAL_TESTS = ["test/build-composition/match-quote.test.ts"];
 
 // Whole-document fuzz oracles + the commit benchmark: tens of seconds each alone, minutes when
 // they share the CPU with the rest of the suite (and the benchmark asserts timings). They run

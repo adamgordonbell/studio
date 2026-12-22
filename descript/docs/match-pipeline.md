@@ -2,7 +2,7 @@
 
 When `descript build <project> --draft <path>` runs, every quote in the draft has to find its place in the audio recording. This doc traces what happens between "draft segment text" and a placed tau with `(startTime, endTime)`.
 
-The pipeline is data-driven: a cascade of `(strategy × scope)` Steps, walked in order by `locateOne`. Cheap-fast-imprecise Steps run first, expensive-slow-context-rich Steps run as fallbacks, and a post-pass reconciles overlaps. Each successful match is tagged with which Step produced it, surfaced in the build output's `Match paths:` table.
+The pipeline is data-driven: a cascade of `(strategy × scope)` Steps, walked in order by `locateOne`. Every Step compares words with words and costs nothing; an LLM tier behind them, for lines that paraphrase the tape, is off unless `--llm-match` asks for it. A post-pass reconciles overlaps. Each successful match is tagged with which Step produced it, surfaced in the build output's `Match paths:` table.
 
 > Companion doc: [`match-pipeline-design-axes.md`](match-pipeline-design-axes.md) is the lens that motivates the (Strategy × Scope × Step[]) factoring. Read it before adding or removing a Step.
 
@@ -13,7 +13,7 @@ draft segment text
    ↓ build MatchQuery (text, speakerId, preferredTime hint, anchor from {@t})
    ↓ build MatchContext (alignment = the route's own words, priorEnd, compositionText)
    ↓
-locateOne(query, ctx, TODAY_CASCADE):
+locateOne(query, ctx, cascadeWith(findPassages?)):
    for each Step in cascade:
      slice = step.scope.slice(ctx, query)        # null/empty → skip
      out   = step.strategy.match(query, slice, ctx)
@@ -36,8 +36,8 @@ Today's cascade (Step 0 only fires on anchored lines):
    │ extra-words, whole-recording, glued-words                             │
    │   near-verbatim, in one place only: two is "ambiguous", not placed    │
    ├───────────────────────────────────────────────────────────────────────┤
-   │ Tier 2c+d — llm-extract     on speaker-filtered                       │
-   │   embedding pre-filter + Claude Sonnet (bundled, see refactor doc)    │
+   │ Tier 2c+d — llm-extract     on speaker-filtered, ONLY --llm-match     │
+   │   embedding pre-filter + Claude Sonnet (bundled)                      │
    └───────────────────────────────────────────────────────────────────────┘
    ↓
 Step B — reconcileOverlaps (post-pass)
@@ -72,7 +72,7 @@ Every line without audio, whatever the reason, is in the composition as a **text
 
 | `unplaced.kind` | From | Log line |
 |---|---|---|
-| `not-found` | no step found the words | `[MISS]` |
+| `not-found` | no free step found the words, and the LLM tier was off (the default) | `[MISS]` |
 | `ambiguous` | the words fit more than one place (`at`: where) | `[MISS]` |
 | `joined` | the line's words are on tape in 2-4 separate stretches: the reason says where each is and after which words to add `...` (`joined-line.ts`; never placed as one) | `[MISS]` / `[SCRIPT]` |
 | `no-mapping` | the speaker has no recording | `[MISS]` |
@@ -145,11 +145,15 @@ None of them chooses. A line that fits two places in the scope is `ambiguous`: n
 
 #### Tier 2c+d — embedding pre-filter + LLM (bundled)
 
-**Strategy**: `llmExtract()`. Wraps `matchQuoteV2`. Embedding chunks the transcript (30/80/300-word windows sized to draft length), scores against the draft embedding, narrows to top chunks. If top score is below the per-store threshold → `{ kind: "no-match", reason: "embedding-none" }`. Otherwise sends the narrowed transcript to Claude Sonnet, parses passages from the response.
+**Off by default.** `build --llm-match` (and `swap --llm-match`) turns it on. Without it nothing is asked of a model, the pre-warm included, and a line only it could place is unplaced as `not-found`.
+
+**The seam**: `FindPassages` in `match-cascade.ts`, one function: a draft line and a transcript window in, its passages or a typed reason (`embedding-none`, `llm-none`) out. `locateSegments` takes it as `opts.findPassages` and `cascadeWith` puts it last in the cascade. The real one is `findPassagesByLlm` in `lib/build/llm-match.ts`, which owns the API client and key, prompt, pre-filter, cache and debug log; `planBuild` loads that file only when the flag is given. Tests pass a stand-in.
+
+**Strategy**: `llmExtract(find)`. Embedding chunks the transcript (30/80/300-word windows sized to draft length), scores against the draft embedding, narrows to top chunks. If top score is below the per-store threshold → `{ kind: "no-match", reason: "embedding-none" }`. Otherwise sends the narrowed transcript to Claude Sonnet, parses passages from the response.
 
 The pre-filter and LLM stay bundled because the LLM's narrowed transcript is *built from the embedding scores*. Splitting into separate Steps would either re-run the embedding API per-segment (10–100× slowdown) or thread embedding scratch state through `MatchContext` as scratch space used by exactly one downstream Step — hidden coupling.
 
-LLM cache is content-addressable SQLite, keyed on `(prompt, model, input)`. Hit/miss is operational telemetry only — counted via `flushLLMCacheStats()` and printed once at end of build (`LLM cache: N/M hits`). Not part of `MatchPath`.
+LLM cache is content-addressable SQLite, keyed on `(prompt, model, input)`. Hit/miss is operational telemetry only — counted via `flushLLMCacheStats()` and printed by `planBuild` after matching (`LLM cache: N/M hits`, with `--llm-match` only). Not part of `MatchPath`.
 
 ## `MatchPath` enum
 
@@ -232,7 +236,7 @@ Match paths:
   Next-line         332   Tier 0 — localized verbatim, free
   Unique substring   35   Tier 2a — verbatim pull-quote, free
   LLM                81   Tier 2c+d — embedding pre-filter + LLM extract
-LLM cache: 253/253 hits
+LLM cache: 253/253 hits          (--llm-match only)
 
 [ELLIPSIS-WARN] 2 ellipsis piece(s) under 3 words — Tier 0 may pick wrong audio occurrence:
   [Host] piece 1/2 (1 word): "Yeah"
@@ -250,7 +254,7 @@ LLM cache: 253/253 hits
 | Output | Read it as |
 |---|---|
 | `Match paths:` rows | how many quotes resolved at each tier; lower-numbered tiers should dominate in healthy builds |
-| `LLM cache: N/M hits` | operational telemetry — fully cached steady-state builds make zero API calls |
+| `LLM cache: N/M hits` | with `--llm-match`: operational telemetry — fully cached steady-state builds make zero API calls |
 | `[ELLIPSIS-WARN] …` lines | ellipsis-split pieces too short to anchor uniquely (`<3` words). Each piece may match a wrong occurrence — verify or rework the split |
 | `[CLOSEST] …` lines | an ellipsis piece moved to the take closest to its line's other pieces (was: the first occurrence after the previous line) |
 | `[CLOSEST-AMBIGUOUS/TIE/FAR/NO-PATH] …` lines | an ellipsis line the closest-takes pass couldn't choose for (no anchor piece, too many occurrences: per-piece matches kept — lengthen a piece or `{@t}`-pin one), chose between equally close takes (earliest), placed a short piece > 20 s from its anchor, or couldn't order. Also in `stats.closestTakeWarnings` |
@@ -268,11 +272,11 @@ LLM cache: 253/253 hits
 | The near-verbatim searches | `lib/build/near-verbatim.ts` |
 | Strategies (`fuzzySubstring`, `uniqueSubstring`, `extraTapeWords`, `fuzzyAnywhere`, `gluedWords`, `llmExtract`) | `lib/build/match-cascade.ts` |
 | Scopes (`forwardFromPriorEnd`, `speakerFiltered`) | `lib/build/match-cascade.ts` |
-| `TODAY_CASCADE: Step[]` | `lib/build/match-cascade.ts` |
+| `TODAY_CASCADE: Step[]` (the free Steps), `cascadeWith(find?)`, the `FindPassages` seam | `lib/build/match-cascade.ts` |
 | `routeAlignment` (Stage 1b) | `lib/build/build-composition.ts` |
 | Counterfactual debug (`locateOneWithTrace`) + `--cascade-debug` summary | `lib/build/match-cascade.ts`, `lib/build/build-composition.ts` |
-| Tier helpers (`tryNextLineMatch`, `passageToTimestamps`, `findUniqueSubstringMatch`, `matchQuoteV2`) | `lib/build/match-quote.ts` |
-| LLM cache + `flushLLMCacheStats` | `lib/build/match-quote.ts` |
+| Tier helpers (`tryNextLineMatch`, `passageToTimestamps`, `findUniqueSubstringMatch`) | `lib/build/match-quote.ts` |
+| The LLM tier (`findPassagesByLlm`), its cache + `flushLLMCacheStats` | `lib/build/llm-match.ts` |
 | `MatchPath` enum + `MATCH_PATHS` table | `lib/build/match-quote.ts` |
 | Step B reconcile | `lib/build/build-composition.ts` (`reconcileOverlaps`) |
 | Orchestrator (`locateSegments`) | `lib/build/build-composition.ts` |
@@ -297,10 +301,11 @@ LLM cache: 253/253 hits
 
 ## Validation
 
-There is no automated end-to-end pipeline test. Layered tests cover:
+Layered tests, all offline but the real-LLM ones:
+- **`locateSegments` whole** (`locate-segments.test.ts`): small made-up recordings through the real free steps and post-passes; the LLM tier is a stand-in.
 - **Cascade machinery** (`match-cascade.test.ts`): each Scope's slice rules, `locateOne` order/fallthrough/`acceptIf`/non-match-reason propagation, `buildAlignmentBySpeaker` precompute.
 - **Tier helpers** (`unit.test.ts`): pure helpers in isolation (`tryNextLineMatch`, `passageToTimestamps`, `findUniqueSubstringMatch`, `reconcileOverlaps`).
-- **Real-LLM** (`match-quote*.test.ts`, `npm run test:evals`): exercise `matchQuoteV2` on cleaned transcripts; gated on `ANTHROPIC_API_KEY`.
+- **Real-LLM** (`match-quote*.test.ts`, `npm run test:evals`): exercise `findPassagesByLlm` on cleaned transcripts; gated on `ANTHROPIC_API_KEY`.
 - **Take selection** (`verbatim.test.ts`): verbatim and anchored drafts through `parseDraft` + the cascade, exact ground truth per line.
 
 Integration validation today is manual `descript build … --dry-run` against a known project. The dry-run prints the full `Match paths:` table, `LLM cache: …`, `[SCRIPT]`/`[MISS]` lines, reconcile stats and `[FLAG]` lines, so a human can verify before committing the live edit. Bit-identicality of the pipeline is also validated by diffing dry-run output across branches.

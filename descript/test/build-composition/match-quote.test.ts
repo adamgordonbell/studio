@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { matchQuoteV2 } from "../../lib/match-quote";
+import { findPassagesByLlm } from "../../lib/build/llm-match";
 
 // Live LLM calls on a cache miss — skipped without a key.
 const apiKey = process.env.ANTHROPIC_API_KEY;
@@ -13,7 +13,7 @@ const apiKey = process.env.ANTHROPIC_API_KEY;
 export type MatchQuote = (draftText: string, transcript: string) => Promise<string[] | null>;
 
 // Tests only care about the returned passages, not the inner-tier path tag.
-const matcher = async (q: string, t: string) => (await matchQuoteV2(q, t)).passages;
+const matcher = async (q: string, t: string) => (await findPassagesByLlm(q, { transcript: t })).passages;
 
 // ─── Filler/repetition cleanup tolerance ─────────────────────────────────────
 //

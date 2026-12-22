@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { splitHyphenatedWords } from "../../../lib/build-composition";
-import { locateOne, buildAlignmentBySpeaker, TODAY_CASCADE, type Step, type Strategy, type MatchContext } from "../../../lib/build/match-cascade";
+import { locateOne, buildAlignmentBySpeaker, cascadeWith, type MatchContext } from "../../../lib/build/match-cascade";
 import { splitHyphens } from "../../../lib/build/match-quote";
 import { asAudioTime, type AlignmentWord, type SpeakerId } from "../../../lib/types";
 
@@ -33,8 +33,7 @@ const recording: AlignmentWord[] = raw.map((w) => ({
 const words = splitHyphenatedWords(buildAlignmentBySpeaker([{ speakerId, alignment: recording }], { oneSpeaker: flag("--one-speaker") }).get(speakerId)!);
 const alignmentBySpeaker = new Map([[speakerId, words]]);
 
-const stub: Strategy = { name: "llm-stub", async match() { return { kind: "no-match", reason: "miss" }; } };
-const cascade: readonly Step[] = flag("--llm") ? TODAY_CASCADE : [...TODAY_CASCADE.slice(0, -1), { ...TODAY_CASCADE.at(-1)!, strategy: stub }];
+const cascade = cascadeWith(flag("--llm") ? (await import("../../../lib/build/llm-match")).findPassagesByLlm : undefined);
 
 function score(line: Line, m: { startTime: number; endTime: number } | null): string {
   if (!m) return "miss";
@@ -80,7 +79,7 @@ async function run(name: string, anchored: boolean) {
 
 // A rejection here is unhandled, so node still prints it and exits non-zero.
 void (async () => {
-  console.log(`${lines.length} lines; ${flag("--one-speaker") ? "one speaker" : "speaker-filtered"}; LLM tier ${flag("--llm") ? "ON" : "stubbed"}`);
+  console.log(`${lines.length} lines; ${flag("--one-speaker") ? "one speaker" : "speaker-filtered"}; LLM tier ${flag("--llm") ? "on" : "off"}`);
   await run("bare", false);
   await run("anchored {@t}", true);
 })();

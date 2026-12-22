@@ -1,18 +1,15 @@
 /**
  * locateSegments end to end on small made-up recordings, offline: the free tiers are the real
- * ones, and `matchQuoteV2` (the LLM tier and its pre-warm) is a table of canned answers. Speakers
+ * ones, and the LLM tier is a table of canned answers, on only in a test that fills it. Speakers
  * are routed by `--speakers` overrides, except where a test routes them by their words: an
  * embedding is then a count of each word.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 /** Draft text → the passages the LLM tier returns for it. A line not listed is "not in the audio". */
-const llm = vi.hoisted(() => new Map<string, string[]>());
-vi.mock("../../lib/build/match-quote.js", async (importActual) => ({
-  ...(await importActual<typeof import("../../lib/build/match-quote.js")>()),
-  matchQuoteV2: async (text: string) =>
-    llm.has(text) ? { passages: llm.get(text)!, path: "llm" } : { passages: null, reason: "llm-none" },
-}));
+const llm = new Map<string, string[]>();
+const findPassages: FindPassages = async (text) =>
+  llm.has(text) ? { passages: llm.get(text)! } : { passages: null, reason: "llm-none" };
 
 vi.mock("../../lib/embed-utils.js", async (importActual) => ({
   ...(await importActual<typeof import("../../lib/embed-utils.js")>()),
@@ -24,6 +21,7 @@ vi.mock("../../lib/embed-utils.js", async (importActual) => ({
 }));
 
 import { buildSegments, locateSegments, routeAlignment, type BuildReportEntry } from "../../lib/build/build-composition.js";
+import type { FindPassages } from "../../lib/build/match-cascade.js";
 import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";
 import { unplacedLines, whyUnplaced } from "../../lib/build/unplaced.js";
 import { findTakes } from "../../lib/build/draft-lines.js";
@@ -58,7 +56,7 @@ async function locate(
   const segments = buildSegments(draft);
   const located = await locateSegments(
     segments, [sequence(alignment)], opts.tracks ?? [], [], VOICES,
-    new Map([["sam", "sam"], ["pat", "pat"]]), { cascadeDebug: opts.cascadeDebug },
+    new Map([["sam", "sam"], ["pat", "pat"]]), { cascadeDebug: opts.cascadeDebug, findPassages: llm.size ? findPassages : undefined },
   );
   const lines = segments
     .filter((s) => s.type === "speech")
@@ -133,6 +131,32 @@ describe("locateSegments: a line with no audio", () => {
   it("is not listed when every line is placed", async () => {
     const { report } = await locate("> Sam: we started with one small server", say("sam", 10, "we started with one small server"));
     expect(unplacedLines(report)).toEqual([]);
+  });
+});
+
+describe("locateSegments: the LLM tier", () => {
+  const PARAPHRASE = "Our first server fell over, so we rewrote it";
+  const TAPE = "the first server fell down and we rewrote everything";
+  const run = async (find?: FindPassages) => {
+    const segments = buildSegments(`> Sam: ${PARAPHRASE}\n\n> Sam: that is the whole point`);
+    const { stats } = await locateSegments(
+      segments, [sequence(recording(say("sam", 10, TAPE), say("sam", 14, "that is the whole point")))], [], [], VOICES, new Map([["sam", "sam"]]),
+      { findPassages: find },
+    );
+    return stats.report!.map((r) => r.path ?? r.unplaced!.kind);
+  };
+
+  it("is off unless a build passes one: the line it would place is unplaced, and nothing is fetched", async () => {
+    const fetched = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network"));
+    expect(await run()).toEqual(["not-found", "unique-substring"]);
+    expect(fetched).not.toHaveBeenCalled();
+    fetched.mockRestore();
+  });
+
+  it("is given the line and the speaker's words, and places what it names", async () => {
+    const asked = vi.fn<FindPassages>(async (text) => (text === PARAPHRASE ? { passages: [TAPE] } : { passages: null, reason: "llm-none" }));
+    expect(await run(asked)).toEqual(["llm", "next-line"]);
+    expect(asked).toHaveBeenCalledWith(PARAPHRASE, { transcript: `${TAPE} that is the whole point`, gapBreaks: new Set() });
   });
 });
 
@@ -229,6 +253,7 @@ describe("locateSegments: tape that is not word for word the draft, with no LLM"
 describe("locateSegments: a line that joins separate stretches of tape", () => {
   const FIRST = "we started with one small server";
   const SECOND = "then we bought a second one";
+  const NOT_FOUND = "its words are not in the recording as written (--llm-match looks for a paraphrase)";
   const why = (report: BuildReportEntry[]) => report.map((r) => r.unplaced && whyUnplaced(r.unplaced));
 
   it("is not placed, and the list says where each stretch is and where the ellipsis goes", async () => {
@@ -264,7 +289,7 @@ describe("locateSegments: a line that joins separate stretches of tape", () => {
       `> Sam: ${FIRST} on the wikipedia small corpus`,
       recording(say("sam", 10, `${FIRST} under wikipedia small corpus`), say("sam", 900, "it runs on the wikipedia servers")),
     );
-    expect(why(report)).toEqual(["not said in the recording (LLM)"]);
+    expect(why(report)).toEqual([NOT_FOUND]);
   });
 
   it("is only said of a line whose every word is in a stretch of three or more", async () => {
@@ -272,7 +297,7 @@ describe("locateSegments: a line that joins separate stretches of tape", () => {
       `> Sam: ${FIRST} and everyone cheered\n\n> Sam: ${FIRST} right`,
       recording(say("sam", 10, FIRST), say("sam", 40, "right and everyone left")),
     );
-    expect(why(report)).toEqual(["not said in the recording (LLM)", "not said in the recording (LLM)"]);
+    expect(why(report)).toEqual([NOT_FOUND, NOT_FOUND]);
   });
 });
 

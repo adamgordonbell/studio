@@ -22,6 +22,7 @@
  */
 
 import type { DescriptDocument, SequenceScope } from "./types.js";
+import { eachCardLayer } from "./card-layers.js";
 import { ALL_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js";
 
 /** A sequence as the raw document holds it: its combined ref, its track scenes, the raw
@@ -128,30 +129,36 @@ export function compositionScope(
   return { scope: { sequenceRefIds: chosen } };
 }
 
-/** Something in the document that plays a sequence's combined ref: a clip (tau) citing it. */
+/** Something in the document that uses a sequence: clips that play its combined ref, or card layers
+ *  that show the picture of one of its tracks. */
 export interface SequenceCiter {
   kind: "composition" | "pin" | "restorable scene" | "track scene" | "transcript";
   id: string;
   name: string;
   /** how many of its clips cite the ref */
   clips: number;
+  /** how many card layers show one of its track scenes */
+  cardLayers: number;
 }
 
 const CITER_KIND: Record<SceneKind, SequenceCiter["kind"]> = { composition: "composition", pin: "pin", restorable: "restorable scene", track: "track scene", transcript: "transcript" };
 
-/** Every scene that plays the combined ref `refId`, apart from the sequence's own parts (its
+/** Every scene that plays the combined ref `refId` or shows one of its tracks, apart from the sequence's own parts (its
  *  combined transcripts, which voice the ref, and its track scenes, which never cite it). What
  *  `descript delete-sequence` refuses on. Doc-level like the rest of this file (the
  *  apply path calls it). */
 export function sequenceCiters(doc: DescriptDocument, refId: string): SequenceCiter[] {
   const own = new Set<string>();
   for (const r of doc.mediaLibrary?.mediaRefs ?? []) if (r.id === refId) for (const id of r.audio?.trackSceneIds ?? []) own.add(id);
+  const tracks = new Set(own);
   for (const t of doc.transcripts ?? []) if (t.transcriptVoiceoverRefId === refId) own.add(t.id);
   const out: SequenceCiter[] = [];
   for (const { kind, scene, taus } of documentScenes(doc, ALL_SCENES)) {
     if (own.has(scene.id)) continue;
     const clips = taus.filter((t) => t.audioSegment?.mediaRefId === refId).length;
-    if (clips > 0) out.push({ kind: CITER_KIND[kind], id: scene.id, name: scene.name ?? "", clips });
+    let cardLayers = 0;
+    eachCardLayer(scene, "", (layer) => { if (layer.sequenceSceneId && tracks.has(layer.sequenceSceneId)) cardLayers++; });
+    if (clips + cardLayers > 0) out.push({ kind: CITER_KIND[kind], id: scene.id, name: scene.name ?? "", clips, cardLayers });
   }
   return out;
 }

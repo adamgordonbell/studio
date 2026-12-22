@@ -445,7 +445,7 @@ describe("copying and deleting a composition", () => {
   holds("deleting a composition takes it out of the old root folder too", undefined, () =>
     newlyWrong(checked(load("plain", (d) => { d.rootFolder!.items.push({ id: CUT, type: "composition" }); })), [{ type: "deleteComposition", compositionId: CUT }]));
 
-  holds("deleting a composition leaves no card layer of another one naming it", "layers of old copies still name it", () => {
+  holds("deleting a composition leaves no card layer of another one naming it", undefined, () => {
     const doc = structuredClone(applyEdits(load("cards"), [copyAs("copy")]).doc);
     const copy = compOf(doc, compId(doc, "copy")) as { storyboardCues?: unknown } & ReturnType<typeof compOf>;
     delete copy.storyboardCues;
@@ -456,9 +456,10 @@ describe("copying and deleting a composition", () => {
     return newlyWrong(checked(resolveProject(doc)), [{ type: "deleteComposition", compositionId: CUT }]);
   });
 
-  holds("deleting a sequence leaves no card showing one of its tracks", "it looks for clips that play the sequence, not for cards", () =>
-    newlyWrong(checked(load("cards", (d) => clipsOf(d).forEach((t, i) => recite(t, i % 2 ? GUEST : HOST, t.audioSegment!.offset, t.audioSegment!.duration)))),
-      [{ type: "deleteSequence", sequenceMediaRefId: asSeqRefId(SEQ) }]));
+  it("a sequence whose picture a card still shows is not deleted", () => {
+    const p = checked(load("cards", (d) => clipsOf(d).forEach((t, i) => recite(t, i % 2 ? GUEST : HOST, t.audioSegment!.offset, t.audioSegment!.duration))));
+    expect(() => applyEdits(p, [{ type: "deleteSequence", sequenceMediaRefId: asSeqRefId(SEQ) }])).toThrow(/still used by composition/);
+  });
 });
 
 describe("ids", () => {

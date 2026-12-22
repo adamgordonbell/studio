@@ -930,6 +930,11 @@ function applyDeleteComposition(
   const gone = layersOnlyOn(doc, target.id);
   doc.compositions = doc.compositions.filter(c => c.id !== target.id);
   if (gone.size > 0) doc.pinScenes = doc.pinScenes!.filter((s) => !gone.has(s.id));
+  // Copies made before 2026-09-26 have card layers that name the composition they were copied from.
+  // Such a layer is its own composition's; the track scene it shows stays as it was.
+  for (const { scene } of documentScenes(doc, ["composition", "pin"])) {
+    eachCardLayer(scene, "", (layer) => { if (layer.sourceSceneId === target.id) layer.sourceSceneId = scene.id; });
+  }
 
   // Drop the folder entry, in whichever folder it is: an entry naming no composition is a
   // reference to nothing, which the app rejects.
@@ -1588,7 +1593,7 @@ function applyDeleteSequence(
   }
   const citers = sequenceCiters(doc, refId);
   if (citers.length > 0) {
-    throw new Error(`deleteSequence: still played by ${citers.map((c) => `${c.kind} "${c.name || c.id}"`).join(", ")}`);
+    throw new Error(`deleteSequence: still used by ${citers.map((c) => `${c.kind} "${c.name || c.id}"`).join(", ")}`);
   }
   const transcriptIds = new Set((doc.transcripts ?? []).filter((t) => t.transcriptVoiceoverRefId === refId).map((t) => t.id));
   const gone = new Set<string>([refId, ...own, ...transcriptIds]);

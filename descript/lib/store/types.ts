@@ -411,7 +411,8 @@ export type Edit =
        * voicing the ref and their root-media-folder entries, and the track scenes the ref lists
        * in `audio.trackSceneIds`. The recordings the tracks play (raw refs, their per-file
        * transcripts, voices) are shared with other sequences and are never touched. Refused when
-       * anything else still plays the combined ref (a composition, pin or other scene clip), or
+       * anything else still plays the combined ref (a composition, pin or other scene clip), a card
+       * still shows one of its track scenes, or
        * another sequence lists one of its track scenes. Planned by lib/delete-sequence.ts.
        */
       type: "deleteSequence";

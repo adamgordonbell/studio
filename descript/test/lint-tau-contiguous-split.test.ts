@@ -12,6 +12,9 @@ import { asRef } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import { computeContiguousSplits, buildMergeContiguousEdits } from "../lib/lint/rules/tau-contiguous-split";
 import { invertContiguousMerge } from "../lib/fst/action-log";
+import { applyEdits } from "../lib/store/apply-edits";
+import { resolveProject } from "../lib/doc-helpers";
+import { freshProject } from "./fst-commit-fuzz-util";
 import type { ResolvedProject } from "../lib/types";
 import type { DescriptDocument, Tau } from "../lib/types";
 
@@ -299,5 +302,31 @@ describe("merge batch → one row per run", () => {
     const compTaus = doc.compositions![0].timeline!.superTau!.taus as Tau[];
     const edits = buildMergeContiguousEdits(compTaus, new Set());
     expect(invertContiguousMerge(project(compTaus), edits)).toHaveLength(1);
+  });
+});
+
+/** An AI-voiced clip carries the voice it is regenerated in (`defaultSpeaker`, lib/overdub.ts). */
+describe("merge keeps the speaker", () => {
+  it("the merged clip has it, and so do both clips when the merge is undone", () => {
+    const doc = structuredClone(freshProject().doc);
+    const taus = doc.compositions![0].timeline.superTau.taus;
+    const i = taus.findIndex((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 2);
+    const a = taus[i].audioSegment!;
+    const speaker = { speakerId: "voice-1" };
+    const second = { ...structuredClone(taus[i]), id: "second-half", defaultSpeaker: speaker };
+    second.audioSegment = { ...structuredClone(a), offset: asRef(a.offset + 1), duration: a.duration - 1 };
+    taus[i].defaultSpeaker = speaker;
+    a.duration = 1;
+    taus.splice(i + 1, 0, second);
+    const p0 = resolveProject(doc);
+
+    const before = p0.compositions[0].taus;
+    const edits = buildMergeContiguousEdits(before, new Set(), [before[i].id]);
+    const merged = applyEdits(p0, edits);
+    expect(merged.compositions[0].taus).toHaveLength(before.length - 1);
+    expect(merged.compositions[0].taus[i].defaultSpeaker).toEqual(speaker);
+
+    const undone = applyEdits(merged, invertContiguousMerge(p0, edits)!);
+    expect(undone.compositions[0].taus.slice(i, i + 2).map((t) => t.defaultSpeaker)).toEqual([speaker, speaker]);
   });
 });

@@ -414,6 +414,7 @@ function applyReplaceTau(
     });
 
     if (spec.isBlocked) tau.isBlocked = true;
+    if (spec.defaultSpeakerId) tau.defaultSpeaker = { speakerId: spec.defaultSpeakerId };
     if (spec.clip) {
       // the clip as it was: every field but id, text and span (an undo's re-join), in the order
       // it had them (id and text first, as every clip has them)

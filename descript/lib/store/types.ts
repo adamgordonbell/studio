@@ -93,7 +93,7 @@ export interface TauSpec {
   suppressAutoMerge?: boolean; // prevent Descript from auto-merging adjacent taus
   effects?: import("../types.js").Effect[];  // compressor, limiter, EQ, etc.
   isScriptClip?: boolean;     // text-only tau (no audioSegment)
-  defaultSpeakerId?: string;  // voice speakerId for script clip taus
+  defaultSpeakerId?: string;  // voice speakerId: a script clip's, or an AI-voiced clip's
   /**
    * A clip as it once was, without its text (an undo's re-join, lib/fst/rejoin.ts): the new
    * tau takes every field of it (the mute flag, effects, speaker, the audio segment's other

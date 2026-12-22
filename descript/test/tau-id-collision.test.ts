@@ -18,6 +18,7 @@
 
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
+import { rebuildsForTracks } from "../lib/track-sequences";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { tauIdUniqueRule } from "../lib/lint/rules/tau-id-unique.js";
@@ -90,6 +91,7 @@ function doubleSplit(project: ResolvedProject): ResolvedProject {
         { mediaRefId: "track-1", offset: 5, duration: 5 },
       ],
     },
+    ...rebuildsForTracks(project, new Set(["track-1"])),
   ]);
   return applyEdits(first, [
     {
@@ -101,6 +103,7 @@ function doubleSplit(project: ResolvedProject): ResolvedProject {
         { mediaRefId: "track-1", offset: 2, duration: 2 },
       ],
     },
+    ...rebuildsForTracks(project, new Set(["track-1"])),
   ]);
 }
 
@@ -143,6 +146,14 @@ describe("tau-id-unique lint rule", () => {
     expect(issues[0].severity).toBe("error");
     expect(issues[0].message).toContain("tau-dup");
     expect((issues[0].data as { tauId: string }).tauId).toBe("tau-dup");
+  });
+
+  it("sees a pinned layer and a restorable scene, whose clips share the namespace", () => {
+    const { doc } = buildProject([{ id: "tau-dup", text: "first\n", offset: 0, duration: 2 }]);
+    const copy = { ...structuredClone(doc.sequenceScenes![0]), name: "Copy" };
+    doc.pinScenes = [{ ...copy, id: "layer", type: "pin" } as never];
+    doc.restorableScenes = [{ ...copy, id: "replaced", type: "restorable" } as never];
+    expect(runRule(tauIdUniqueRule, doc).map((i) => i.data!.second)).toEqual(['pinned layer "Copy" layer[0]', "restorable scene replaced[0]"]);
   });
 
   it("is silent on a clean doc (including post-fix double splits)", () => {

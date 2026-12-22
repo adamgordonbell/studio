@@ -20,6 +20,7 @@ import { describe, expect, it } from "vitest";
 import { CUT, FIXTURES, GUEST, HOST, LENGTH, MUSIC, SEQ, clipsOf, compOf, idsIn, marker, pin, pinScene, recite, silenceInPlace, stringsIn, timeline, volume, type FixtureName } from "./edit-table-fixtures.js";
 import { newSequenceEdit } from "../lib/add-sequence.js";
 import { appProblems } from "../lib/app-validate.js";
+import { ORDERED_TRACKS } from "../lib/component-order.js";
 import { pieceOf } from "../lib/clip-piece.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { serializeDoc } from "../lib/hash-doc.js";
@@ -27,7 +28,8 @@ import { asSeqRefId } from "../lib/id-types.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
-import { applyEdits, deterministicId } from "../lib/store/apply-edits.js";
+import { deterministicId } from "../lib/doc-ids.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
 import { storedWordKey } from "../lib/store/sequence-alignment.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { CardBoundaryComponent, DescriptDocument, MediaRef, ResolvedProject, Tau, Transcript } from "../lib/types.js";
@@ -198,7 +200,6 @@ const TABLE: { [T in EditType]: Row } = {
     "splits each clip in two": { edits: (p) => clipsOf(p.doc).map((t) => ({ type: "replaceTau", tauId: t.id, newTaus: [specOf(t, t.audioSegment!.offset, 2), specOf(t, t.audioSegment!.offset + 2, t.audioSegment!.duration - 2)] })) },
     "splits a clip, then its first piece": { edits: (p) => [2, 1].map((at) => ({ type: "replaceTau", tauId: clip(p, 1).id, newTaus: [specOf(clip(p, 1), 0, at), specOf(clip(p, 1), at, at === 2 ? 3 : 1)] })) },
     "silences a track word, rebuilt": { edits: (p) => [silence(p, HOST, 2, 3), rebuild(p)] },
-    "silences a track word, not rebuilt": { edits: (p) => [silence(p, HOST, 2, 3)] },
   } },
   insertTaus: { ids: "fixed", batches: {
     "puts two clips after the first": { edits: (p) => [{ type: "insertTaus", afterTauId: clip(p, 1).id, newTaus: [specOf(clip(p, 1), 1, 2), specOf(clip(p, 1), 13, 2)] }] },
@@ -231,7 +232,7 @@ const TABLE: { [T in EditType]: Row } = {
     "swaps two sections": { edits: (p) => [{ type: "setMarkerAnchors", compositionId: CUT, anchors: [{ markerId: "cut-intro", tauId: clip(p, 4).id, location: 5 }, { markerId: "cut-middle", tauId: clip(p, 2).id, location: 0 }] }] },
   } },
   sortCompositionComponents: { ids: "fixed", batches: {
-    "in order already": { edits: () => (["cards", "pins", "cues", "noAudioTrack"] as const).map((track) => ({ type: "sortCompositionComponents", compositionId: CUT, track })) },
+    "in order already": { edits: () => ORDERED_TRACKS.map((track) => ({ type: "sortCompositionComponents", compositionId: CUT, track })) },
     "markers out of order": { first: (d) => compOf(d).timeline.noAudioTrack!.components.reverse(), edits: () => [{ type: "sortCompositionComponents", compositionId: CUT, track: "noAudioTrack" }] },
   } },
   setVideoCardSource: { ids: "random", batches: {
@@ -288,8 +289,7 @@ const TABLE: { [T in EditType]: Row } = {
   setTrackWords: { ids: "fixed", batches: {
     "a host word, rebuilt": { edits: (p) => [correct(p, HOST, "lima", "lemur"), rebuild(p)] },
     "a guest word, rebuilt": { edits: (p) => [correct(p, GUEST, "quebec", "québec"), rebuild(p)] },
-    // composition clips that play the recording wait for the rebuild
-    "a guest word, not rebuilt": { on: allBut("trackRef"), edits: (p) => [correct(p, GUEST, "golf", "gulf")] },
+    "a guest word, not rebuilt": { edits: (p) => [correct(p, GUEST, "golf", "gulf")] },
   } },
   setTrackTrailings: { ids: "fixed", batches: {
     "a paragraph break after a word": { edits: (p) => { const t = trackOf(p, HOST); return [{ type: "setTrackTrailings", trackMediaRefId: t.mediaRef.id, sceneId: t.scene.id, words: [{ startTime: 1.2, bare: "bravo", from: " ", to: "\n" }] }]; } },
@@ -304,22 +304,9 @@ interface Known {
   bug: string;
 }
 /** What the table finds wrong today, by `type: batch`. */
-const KNOWN: Record<string, Known> = {
-  "replaceTau: removes every clip": { on: ["pinned", "cards"], bug: "the layers and cards go with their clips; the layer order and the cues still name them" },
-  "replaceTau: silences a track word, rebuilt": { on: ["trackRef"], bug: "the rebuild writes a clip of a recording from the words its track still plays, not all the recording has there" },
-  "replaceTau: silences a track word, not rebuilt": { on: allBut(), bug: "the refresh takes the word out of composition text and leaves it in the alignment that text must match" },
-  "copyComposition: a copy": { on: ["cards"], bug: "a storyboard cue keeps its id; the app lets cues share one" },
-  "copyComposition: a copy of the copy": { on: ["cards"], bug: "a storyboard cue keeps its id; the app lets cues share one" },
-  "stretchCompReferences: a spread": { on: ["pinned", "struck"], bug: "a layer that plays the sequence is not moved along" },
-  "setTrackWords: a host word, rebuilt": { on: ["pinned"], bug: "a layer that plays the recording keeps the old word" },
-  "setTrackWords: a guest word, rebuilt": { on: ["pinned", "struck"], bug: "a layer that plays the sequence keeps the old word" },
-};
+const KNOWN: Record<string, Known> = {};
 /** Where the share path and the clone path part today. */
-const STALE = "the share path's rebuild reads the recording as it was before the batch, so the sequence and the compositions keep the old word";
-const SHARE_KNOWN: Record<string, Known> = {
-  "setTrackWords: a host word, rebuilt": { on: allBut(), bug: STALE },
-  "setTrackWords: a guest word, rebuilt": { on: allBut(), bug: STALE },
-};
+const SHARE_KNOWN: Record<string, Known> = {};
 
 const cells = Object.entries(TABLE).flatMap(([type, row]) =>
   Object.entries(row.batches).flatMap(([name, batch]) => (batch.on ?? allBut()).map((fixture) => ({ type, batch, fixture, ids: row.ids, key: `${type}: ${name}` }))));
@@ -369,10 +356,10 @@ describe.each([
 
 // ─── Bugs that need a document or a question of their own ───────────────────
 
-/** Ids of the composition `from` and of the layers' scenes that `copy` still names. */
-const namesOf = (doc: Doc, copy: string, from: string): string[] => {
+/** Ids that the composition `from` and the layers' scenes had in `before`, which `copy` still names. */
+const namesOf = (doc: Doc, copy: string, before: Doc, from: string): string[] => {
   const strings = stringsIn(compOf(doc, copy));
-  return [...idsIn([compOf(doc, from), doc.pinScenes]).keys()].filter((id) => strings.has(id)).map((id) => `the copy names ${id}`);
+  return [...idsIn([compOf(before, from), before.pinScenes]).keys()].filter((id) => strings.has(id)).map((id) => `the copy names ${id}`);
 };
 /** Layers' scenes that no composition plays. */
 const orphanLayers = (doc: Doc): string[] => {
@@ -388,13 +375,13 @@ const checked = (p: ResolvedProject): ResolvedProject => {
 };
 
 describe("layers", () => {
-  holds("a layer of a recording has every word the recording has there", "its text is the words the track still plays", () =>
+  holds("a layer of a recording has every word the recording has there", undefined, () =>
     newlyWrong(checked(load("plain", cutHostWord)), [{ type: "addAudioPin", compositionId: CUT, anchorTauId: "cut-3", mediaRefId: HOST, offset: 1, duration: 3 }]));
 
   holds("deleting a composition takes its layers' scenes with it", undefined, () =>
     orphanLayers(applyEdits(load("pinned"), [{ type: "deleteComposition", compositionId: CUT }]).doc));
 
-  holds("a layer laid on a clip that the same batch removes is not half lost", "its component goes, its scene stays", () =>
+  holds("a layer laid on a clip that the same batch removes is not half lost", undefined, () =>
     orphanLayers(applyEdits(load("plain"), [
       { type: "addAudioPin", compositionId: CUT, anchorTauId: "cut-2", mediaRefId: SEQ, offset: 16, duration: 1 },
       { type: "replaceTau", tauId: "cut-2", newTaus: [] },
@@ -412,19 +399,19 @@ describe("component order", () => {
     doc.pinScenes = ["a", "b"].map((id) => pinScene(id, { ...makeTau({ text: "", mediaRefId: MUSIC, offset: 0, duration: 1 }), id: `${id}-clip` }));
     comp.timeline.pins!.components = [pin("pin-b", "cut-1", "b", 1, 26), pin("pin-a", "cut-1", "a", 2, 6, 3.5)];
   };
-  holds("layers the app has in order stay in order", "ours sorts by share of the text, the app by the words' times", () =>
+  holds("layers the app has in order stay in order", undefined, () =>
     newProblems(FIXTURES.plain(), applyEdits(checked(load("trackRef", uneven)), []).doc));
 
-  holds("components of the legacy voiceover track stay in order through a move", "no pass sorts that track, and the app checks it", () =>
+  holds("components of the legacy voiceover track stay in order through a move", undefined, () =>
     newlyWrong(checked(load("plain", (d) => { compOf(d).timeline.LEGACY_voiceoverMetadataTrack!.components = [marker("old-1", "cut-2", "", 1), marker("old-2", "cut-3", "", 2)]; })),
       [{ type: "moveTaus", tauIds: ["cut-4"], beforeTauId: "cut-1" }]));
 });
 
 describe("text against the recording", () => {
-  holds("a new clip of a recording has every word the recording has there", "its text is the words the track still plays", () =>
+  holds("a new clip of a recording has every word the recording has there", undefined, () =>
     newlyWrong(checked(load("trackRef", cutHostWord)), [{ type: "addComposition", name: "new", addCardBoundary: true, specs: [{ mediaRefId: HOST, offset: 0, duration: 5 }] }]));
 
-  holds("opening a project with a word longer than 2 s leaves clips and words agreeing", "the word is cut to 2 s, so another clip holds it, and no text follows", () => {
+  holds("opening a project with a word longer than 2 s leaves clips and words agreeing", undefined, () => {
     const doc = FIXTURES.plain();
     // "kilo" lasts from 10 to 14, and the third clip starts at 11.5 with most of it
     for (const r of doc.mediaLibrary.mediaRefs) {
@@ -442,11 +429,11 @@ describe("text against the recording", () => {
 });
 
 describe("copying and deleting a composition", () => {
-  const cues = "layer order, card ends and cues still name the original's, and the layers' scenes are shared";
   for (const fixture of ["pinned", "cards"] as const) {
-    holds(`a copy names nothing inside the original: ${fixture}`, cues, () => {
-      const { doc } = applyEdits(load(fixture), [copyAs("copy")]);
-      return namesOf(doc, compId(doc, "copy"), CUT);
+    holds(`a copy names nothing inside the original: ${fixture}`, undefined, () => {
+      const p = load(fixture);
+      const { doc } = applyEdits(p, [copyAs("copy")]);
+      return namesOf(doc, compId(doc, "copy"), p.doc, CUT);
     });
     holds(`a copy outlives the original: ${fixture}`, undefined, () => newlyWrong(load(fixture), [copyAs("copy"), { type: "deleteComposition", compositionId: CUT }]));
   }
@@ -454,7 +441,7 @@ describe("copying and deleting a composition", () => {
   holds("deleting a composition takes it out of the old root folder too", undefined, () =>
     newlyWrong(checked(load("plain", (d) => { d.rootFolder!.items.push({ id: CUT, type: "composition" }); })), [{ type: "deleteComposition", compositionId: CUT }]));
 
-  holds("deleting a composition leaves no card layer of another one naming it", "layers of old copies still name it", () => {
+  holds("deleting a composition leaves no card layer of another one naming it", undefined, () => {
     const doc = structuredClone(applyEdits(load("cards"), [copyAs("copy")]).doc);
     const copy = compOf(doc, compId(doc, "copy")) as { storyboardCues?: unknown } & ReturnType<typeof compOf>;
     delete copy.storyboardCues;
@@ -465,25 +452,25 @@ describe("copying and deleting a composition", () => {
     return newlyWrong(checked(resolveProject(doc)), [{ type: "deleteComposition", compositionId: CUT }]);
   });
 
-  holds("deleting a sequence leaves no card showing one of its tracks", "it looks for clips that play the sequence, not for cards", () =>
-    newlyWrong(checked(load("cards", (d) => clipsOf(d).forEach((t, i) => recite(t, i % 2 ? GUEST : HOST, t.audioSegment!.offset, t.audioSegment!.duration)))),
-      [{ type: "deleteSequence", sequenceMediaRefId: asSeqRefId(SEQ) }]));
+  it("a sequence whose picture a card still shows is not deleted", () => {
+    const p = checked(load("cards", (d) => clipsOf(d).forEach((t, i) => recite(t, i % 2 ? GUEST : HOST, t.audioSegment!.offset, t.audioSegment!.duration))));
+    expect(() => applyEdits(p, [{ type: "deleteSequence", sequenceMediaRefId: asSeqRefId(SEQ) }])).toThrow(/still used by composition/);
+  });
 });
 
 describe("ids", () => {
-  const taken = "the ids of the clips in the edit are not checked";
-  holds("a new sequence whose clip has the id of another", taken, () => {
+  holds("a new sequence whose clip has the id of another", undefined, () => {
     const p = load("plain");
     const e = newSequence(p);
     e.scenes[0].timeline.superTau.taus[0].id = "cut-1";
     return newlyWrong(p, [e]);
   });
-  holds("a new recording whose transcript clip has the id of another", taken, () => newlyWrong(load("plain"), [{ type: "addMediaRef", mediaRef: newRef(), transcript: newTranscript("cut-1") }]));
+  holds("a new recording whose transcript clip has the id of another", undefined, () => newlyWrong(load("plain"), [{ type: "addMediaRef", mediaRef: newRef(), transcript: newTranscript("cut-1") }]));
 
-  holds("an inserted clip given an effect of another clip", "the effect keeps its id", () =>
+  holds("an inserted clip given an effect of another clip", undefined, () =>
     newlyWrong(load("cards"), [{ type: "insertTaus", afterTauId: "cut-2", newTaus: [{ ...specOf(clip(load("cards"), 2), 6, 2), effects: [volume("cut-1-volume")] }] }]));
 
-  holds("a split under a sequence scope sees the ids of the twin's composition", "they are left out of the ids to avoid", () => {
+  holds("a split under a sequence scope sees the ids of the twin's composition", undefined, () => {
     const doc = JSON.parse(serializeDoc(FIXTURES.twins()).replaceAll('"twin-cut-1"', JSON.stringify(deterministicId("cut-1|piece1")))) as Doc;
     const p = checked(resolveProject(doc, { scope: { sequenceRefIds: [SEQ] } }));
     return newlyWrong(p, [{ type: "replaceTau", tauId: "cut-1", newTaus: [specOf(clip(p, 1), 0, 2), specOf(clip(p, 1), 2, 3)] }]);
@@ -491,21 +478,25 @@ describe("ids", () => {
 });
 
 describe("what an edit loses without a word", () => {
-  const swapped = "its place is looked for between the clips that were beside it, which are not beside it now";
   // the clip that moves and its marker; then a clip that keeps its neighbour before it, and its marker
   for (const [what, tauId] of [["a clip that is moved", "cut-4"], ["a clip whose next clip is moved", "cut-3"]]) {
-    holds(`the place of a marker on ${what}`, swapped, () => {
+    holds(`the place of a marker on ${what}`, undefined, () => {
       const p = load("plain", (d) => { compOf(d).timeline.noAudioTrack!.components = [marker("here", tauId, "Here", 1)]; });
       const { doc } = applyEdits(checked(p), [{ type: "moveTaus", tauIds: ["cut-4"], beforeTauId: "cut-1" }]);
       const { tauAnchor } = compOf(doc).timeline.noAudioTrack!.components[0] as ReturnType<typeof marker>;
       return tauAnchor.tauId === tauId && tauAnchor.location === 0 ? [] : [`on ${tauAnchor.tauId} at ${tauAnchor.location}`];
     });
   }
-  holds("a marker put on a clip that the same batch removes", "it is dropped; one that was there before is moved to the next clip", () => {
+  it("the start card stays at the start when its clip is moved, the others go with theirs", () => {
+    const { doc } = applyEdits(load("cards"), [{ type: "moveTaus", tauIds: ["cut-1"], beforeTauId: null }]);
+    const at = (d: Doc) => compOf(d).timeline.cards!.components.map((c) => (c as CardBoundaryComponent).id + " on " + (c as CardBoundaryComponent).tauAnchor.tauId);
+    expect(at(doc)).toEqual(at(load("cards").doc).map((s) => s.replace("cut-1", "cut-2")));
+  });
+  holds("a marker put on a clip that the same batch removes", undefined, () => {
     const { doc } = applyEdits(load("plain"), [{ type: "setMarkers", compositionId: CUT, markers: [{ tauId: "cut-2", text: "Here" }] }, { type: "replaceTau", tauId: "cut-2", newTaus: [] }]);
     return compOf(doc).timeline.noAudioTrack!.components.length === 1 ? [] : ["no marker"];
   });
-  holds("the highlight on a clip that is trimmed", "every piece starts with no text attributes", () => {
+  holds("the highlight on a clip that is trimmed", undefined, () => {
     const p = load("cards");
     const { doc } = applyEdits(p, [{ type: "replaceTau", tauId: "cut-1", trim: true, newTaus: [specOf(clip(p, 1), 0, 3)] }]);
     return clipsOf(doc)[0].text.attributes.length === 1 ? [] : ["no highlight"];

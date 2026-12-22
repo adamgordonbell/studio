@@ -1,9 +1,8 @@
 /**
  * remove-continuers-edits.ts — Compute store-layer Edit[] for remove-continuers.
  *
- * Returns edits for sequence scenes only — the track→composition cascade
- * in applyEdits handles composition text refresh automatically.
- * This is the key win: we no longer need separate composition editing.
+ * Returns edits for the tracks' clips and the rebuild of every sequence they are in, which
+ * writes the text of the compositions.
  */
 
 import { detectContinuers } from "./remove-continuers.js";
@@ -290,26 +289,10 @@ export async function computeContinuerEdits(
   }
 
   // Rebuild combined sequence alignment for every sequence that touches the
-  // edited tracks. Track-level replaceTau cascade refreshes comp text from
-  // *resolved* alignment (active words), but the raw `combinedRef.voiceover.
-  // metadata.alignment` array still contains the silenced continuer words.
-  // Descript's lJ slices comp tau text vs raw alignment, so silenced regions
-  // produce comp-tau drift (text < alignment) — see validity-and-drift.md
-  // and the cascade-gap class in project_descript_slice_rule_drift memory.
-  // Rebuilding rewrites all four parallel structures (combined alignment,
-  // alignmentSource, combined transcript text, comp tau text) from current
-  // active per-track words, dropping silenced ones consistently.
+  // edited tracks: it writes the combined alignment, alignmentSource, the combined transcript
+  // text and the comp clips' text from the words the tracks still play.
   const editedTrackRefs = new Set<string>();
   for (const c of continuers) editedTrackRefs.add(c.mediaRefId);
-  // Rebuild rewrites comp tau text from `merged` so it pairs cleanly with
-  // the new combined alignment slice. Per-track replaceTau cascade can
-  // produce comp text that's a strict subset of `merged` (resolved via
-  // (startTime,endTime) key intersection misses words whose per-track and
-  // combined timestamps differ slightly), which would re-introduce drift.
-  // Trade-off: comp-level paragraph breaks (\n) inside a tau don't survive
-  // the FormattedWord round-trip — re-rendering uses the trailing-space
-  // default. Acceptable for now; preserving paragraphs across rebuild is
-  // a future enhancement (carry tau-internal whitespace from existing text).
   edits.push(...rebuildsForTracks(project, editedTrackRefs));
 
   return { edits, stats, continuers };

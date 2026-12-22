@@ -159,14 +159,14 @@ descript/
     script-convert.ts     # ScriptSegment ↔ Tau/Composition conversion
 
     # Operation bridges — return Edit[], orchestrate across concerns
-    remove-continuers-edits.ts  # continuer detection → track edits (cascade handled by applyEdits)
+    remove-continuers-edits.ts  # continuer detection → track edits, and the rebuilds they owe
     remove-continuers.ts        # detection logic (stateless, narrow TrackWord type)
     strikethrough-edits.ts      # ~~struck~~ markdown → blocked/kept tau edits (no LLM)
     apply-effects-edits.ts      # add compressor/limiter to sequences
     create-composition-edits.ts # new composition from sequence
     copy-composition-edits.ts   # deep-clone composition with ID remapping
     extract-edits.ts            # export keep-ranges for Motion Script
-    refresh-composition.ts      # resolved alignment + cascade (called by applyEdits)
+    active-words.ts             # the words of a recording that a track still plays
 
     # Concern: Audio (lint-enforced boundary)
     audio/
@@ -227,7 +227,7 @@ Thin re-export files at `lib/*.ts` (e.g., `lib/audio-energy.ts` → `export * fr
 
 ## Tau surgery and marker preservation
 
-When edits split, shrink, or remove taus, markers (headings, card boundaries) anchored to those taus can get orphaned. `applyEdits()` handles this automatically using the mechanism in `doc-helpers.ts`, once per batch of edits:
+When edits split, shrink, or remove taus, markers (headings, card boundaries) anchored to those taus can get orphaned. `applyEdits()` handles this automatically using the mechanism in `lib/store/anchors.ts`, once per batch of edits:
 
 1. `saveSourceAnchors` — record each anchor as a place in its source recording
 2. Apply every edit

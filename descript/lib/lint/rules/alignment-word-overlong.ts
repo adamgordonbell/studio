@@ -8,10 +8,11 @@
  * endTime and plays minutes of audio while showing only a few words of text.
  *
  * Fix is applied automatically by the clamp in `resolveProject` — saving the
- * project after load persists the cleaned alignment.
+ * project after load persists the cleaned alignment. A word that a clip would lose or gain by
+ * it is left alone (lib/load-heals.ts), and stays reported until that clip is changed.
  */
 
-import { MAX_WORD_DURATION } from "../../doc-helpers.js";
+import { MAX_WORD_DURATION } from "../../load-heals.js";
 import { defineRule, type Issue } from "../types.js";
 
 export interface AlignmentWordOverlongPayload {

@@ -6,7 +6,8 @@
  * `createComposition` — build a new Composition shell from CompositionContent
  */
 
-import { makeTrack, uuid } from "./doc-helpers.js";
+import { makeTrack } from "./doc-helpers.js";
+import { uuid } from "./doc-ids.js";
 import { renderFormattedWords, normalizeWord } from "./text/formatted-word.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { Script, ScriptSegment } from "./script.js";
@@ -475,14 +476,14 @@ export function videoCardLayer(compositionId: string, sequenceSceneId: string, o
  *  Returns how many cards were filled. Without this a video composition built by
  *  the CLI plays sound over a black frame. The canvas is the composition's own
  *  `videoMetadata`; pass the scene's dimensions as `source` when they are known. */
-export function fillVideoCardLayers(comp: Composition, sequenceSceneId: string, opts?: { source?: FrameDims }): number {
+export function fillVideoCardLayers(comp: Composition, sequenceSceneId: string, opts?: { source?: FrameDims; mintId?: () => string }): number {
   let n = 0;
   const canvas = comp.videoMetadata;
   for (const c of comp.timeline.cards?.components ?? []) {
     if ((c as CardBoundaryComponent).type !== "cardBoundaryComponent") continue;
     const card = c as CardBoundaryComponent;
     if (card.layers && card.layers.length > 0) continue;
-    card.layers = [videoCardLayer(comp.id, sequenceSceneId, { source: opts?.source ?? canvas, canvas })];
+    card.layers = [videoCardLayer(comp.id, sequenceSceneId, { source: opts?.source ?? canvas, canvas, mintId: opts?.mintId })];
     n++;
   }
   return n;

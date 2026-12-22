@@ -34,10 +34,10 @@
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { getDescriptJWT, jwtTimeRemaining } from "../lib/descript-api.js";
-import { deterministicId } from "../lib/store/apply-edits.js";
+import { idsInUse, uniqueId } from "../lib/doc-ids.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { documentScenes } from "../lib/app-validate.js";
-import type { DescriptDocument, SceneBase, Tau, TauAnchor, Transcript } from "../lib/types.js";
+import { ALL_SCENES, documentScenes, sceneLabel } from "../lib/doc-scenes.js";
+import type { DescriptDocument, TauAnchor } from "../lib/types.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
@@ -59,30 +59,16 @@ function probeServer(port: number): Promise<boolean> {
   });
 }
 
-/** What to call a scene in a report. */
-function sceneLabel({ list, scene }: ReturnType<typeof documentScenes>[number]): string {
-  const id = (scene.id ?? "?").slice(0, 8);
-  switch (list) {
-    case "compositions": return `composition "${scene.name}"`;
-    case "transcripts": return `transcript ${((scene as Partial<Transcript>).transcriptVoiceoverRefId ?? "?").slice(0, 8)}`;
-    case "sequenceScenes": return `track scene ${id}`;
-    case "pinScenes": return `pinned layer "${scene.name}" ${id}`;
-    case "restorableScenes": return `restorable scene ${id}`;
-  }
-}
-
 /** Give every clip whose id an earlier clip has an id of its own, in place, in scenes of every
  *  kind. Where the scene is left with no clip of the old id, the markers, cards and pins it
  *  anchored to that clip follow it; where the first copy is in the same scene, they stay with it. */
 export function remintDuplicateTauIds(doc: DescriptDocument): { old: string; new: string; where: string }[] {
-  const scenes = documentScenes(doc);
+  const scenes = documentScenes(doc, ALL_SCENES);
   const seen = new Map<string, string>(); // id → where first seen
-  const allIds = new Set<string>();
-  const tausOf = (scene: SceneBase): Tau[] => scene.timeline?.superTau?.taus ?? [];
-  for (const { scene } of scenes) for (const t of tausOf(scene)) if (t.id) allIds.add(t.id);
+  const taken = idsInUse(doc);
   const renames: { old: string; new: string; where: string }[] = [];
   for (const s of scenes) {
-    const taus = tausOf(s.scene);
+    const { taus } = s;
     const label = sceneLabel(s);
     const moved = new Map<string, string>();
     for (let i = 0; i < taus.length; i++) {
@@ -93,11 +79,7 @@ export function remintDuplicateTauIds(doc: DescriptDocument): { old: string; new
         seen.set(id, `${label}[${i}]`);
         continue;
       }
-      let fresh = deterministicId(id + "|dedup" + renames.length);
-      for (let salt = 1; allIds.has(fresh); salt++) {
-        fresh = deterministicId(id + "|dedup" + renames.length + "|salt" + salt);
-      }
-      allIds.add(fresh);
+      const fresh = uniqueId(id + "|dedup" + renames.length, taken);
       renames.push({ old: id, new: fresh, where: `${label}[${i}] (first copy at ${firstAt} keeps the id)` });
       taus[i].id = fresh;
       if (!moved.has(id)) moved.set(id, fresh);

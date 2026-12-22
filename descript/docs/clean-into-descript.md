@@ -331,7 +331,7 @@ None of these is a mechanism bug — all are real constraints the next person wi
 - **Tokenizer parity (break #8).** `tokenizeWithTrailing` must fold the same standalone-punctuation tokens
   (`...`, `+`, lone `—`) the STT export folds, or the diff misaligns. Keep it in sync with
   `pairTextWithAlignment`.
-- **`MAX_WORD_DURATION` (2.0s) clamp.** `clampAlignmentEndTimes` caps any word at 2s. A merge of two
+- **`MAX_WORD_DURATION` (2.0s) clamp.** `clampWordEnds` (`lib/load-heals.ts`) caps a word at 2s, unless a clip would lose or gain the word by it. A merge of two
   *artificially long* fixture words can exceed 2s, get clamped, and shrink off a dominated word —
   surfacing it. Real transcript words are sub-second so a 2-word merge (~0.7s) never clamps; **keep
   fixtures realistic** or you'll chase a phantom.

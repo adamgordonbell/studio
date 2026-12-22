@@ -11,7 +11,8 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { createHash, webcrypto } from "node:crypto";
-import { uuid, makeTau } from "../lib/doc-helpers.js";
+import { makeTau } from "../lib/doc-helpers.js";
+import { uuid } from "../lib/doc-ids.js";
 import { hashDocAsync, serializeDoc } from "../lib/hash-doc.js";
 import type { DescriptDocument } from "../lib/types.js";
 

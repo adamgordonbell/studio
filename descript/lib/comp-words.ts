@@ -10,7 +10,7 @@
  * clip's — plainly typed as such by refWordsStandIn, so the stand-in is visible where it
  * happens rather than looking like the clip's own text.
  */
-import type { Tau } from "./types.js";
+import type { Tau, WordsByRef } from "./types.js";
 import { asCompWords, refWordsStandIn, type CompWord, type RefWords } from "./text-layer.js";
 import { formattedWordsForTau, sliceFormattedWords, pairSlice } from "./text/resolve-formatted-words.js";
 import { wordSliceIndex } from "./word-slice.js";
@@ -52,13 +52,11 @@ export function compClipWordsOrStandIn(tau: Tau, refWords: RefWords): CompWord[]
  * never touches track taus).
  *
  * The slice is the ref's words for this clip's span, already filtered to the active set: it IS
- * what the clip plays. Standing it in is the additive refresh path `subtractTauTextByAlignment`
- * documents ("render directly from the new sliced sequence words"). The cost is composition-level
+ * what the clip plays. The cost is composition-level
  * formatting — punctuation and caps live in the comp text, so a recovered clip renders bare.
- * That is the same tradeoff that function's own fallback takes: correct-but-plain beats silently
- * absent.
+ * Correct but plain beats silently absent.
  */
-export function formattedWordsForComposition(taus: Tau[], wordsById: Map<string, RefWords>): CompWord[] {
+export function formattedWordsForComposition(taus: Tau[], wordsById: Pick<WordsByRef, "get">): CompWord[] {
   const result: CompWord[] = [];
   // compClipWordsOrStandIn per clip, with each ref's words sliced through one index (a scan
   // of the whole ref per clip made this clips × words on every resolve).

@@ -54,6 +54,7 @@ import { buildTrackInsertSilenceEdit, buildTrackRemoveSilenceEdit, MIN_TRIM_DUR 
 import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT, type TileLabel } from "./labels.js";
 import { localProjectId } from "./project-local-id.js";
 import type { ResolvedProject } from "./types.js";
+import { clipsCiting } from "./store/clip-text.js";
 import type { Edit } from "./store/types.js";
 import type { SeqRefId, TrackName, TrackRefId } from "./id-types.js";
 import { tauCompStarts, type Seg } from "./coordinate-clock.js";
@@ -439,7 +440,7 @@ export function minimalShift(
 /** Sequence time stretched by `delta` at point `at` → renumber every comp
  *  clip that pins the sequence by value: offsets at/after `at` move +delta; a
  *  span containing `at` stretches +delta (it plays the longer version). Applied
- *  across ALL compositions referencing the sequence(s) — reordered and reused
+ *  across ALL compositions and layers referencing the sequence(s) — reordered and reused
  *  clips are handled because the transform is by value, not position. Text
  *  passes through untouched; the caller's trailing full rebuild re-derives it.
  *
@@ -452,17 +453,14 @@ export function stretchCompReferencesEdits(
   delta: number,
 ): { edits: Edit[]; shifted: number; stretched: number } {
   const isSeqRef: ReadonlySet<string> = seqIds; // a clip's ref is of either kind
-  // ONE edit, applied in a single pass over the comp clips (applyStretchCompReferences).
+  // ONE edit, applied in a single pass over the clips (applyStretchCompReferences).
   // The counts are for the op's stats line only — same predicate as the apply.
   let shifted = 0;
   let stretched = 0;
-  for (const comp of project.compositions) {
-    for (const tau of comp.taus) {
-      const a = tau.audioSegment;
-      if (!a?.mediaRefId || !isSeqRef.has(a.mediaRefId) || a.offset == null || a.duration == null) continue;
-      if (a.offset >= at - EPS) shifted++;
-      else if (a.offset + a.duration > at + EPS) stretched++;
-    }
+  for (const { tau: { audioSegment: a } } of clipsCiting(project.doc, (id) => isSeqRef.has(id))) {
+    if (a.offset == null || a.duration == null) continue;
+    if (a.offset >= at - EPS) shifted++;
+    else if (a.offset + a.duration > at + EPS) stretched++;
   }
   const edits: Edit[] = shifted + stretched > 0 ? [{ type: "stretchCompReferences", sequenceMediaRefIds: [...seqIds], at, delta }] : [];
   return { edits, shifted, stretched };

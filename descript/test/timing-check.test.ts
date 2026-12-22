@@ -21,7 +21,6 @@ import { backup } from "./exact-fixtures.js";
 import { join } from "node:path";
 import { specs, silence, tick } from "./fix-run-helpers.js";
 import { tierRolledUp as start } from "./ui-edit-slice.js";
-import { expectAppRejects } from "./app-check.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -83,8 +82,8 @@ describe("edits broken on purpose fail it", () => {
     const tau = longClip(p0, 0);
     const a = tau.audioSegment!;
     const edits: Edit[] = [{ type: "replaceTau", tauId: tau.id, newTaus: [{ mediaRefId: a.mediaRefId, offset: a.offset + 0.5, duration: a.duration, gain: a.gain ?? 1, speed: a.speed ?? 1, text: tau.text.string, suppressAutoMerge: true }] }];
-    // no rebuild after it, which would write the sequence and the compositions to match the move
-    const p1 = expectAppRejects("a track clip moved 0.5 s, and the text of the compositions that play it left as it was", () => applyEdits(p0, edits, { share: true }));
+    // the rebuild still owed: it would write the sequence and the compositions to match the move
+    const p1 = applyEdits(p0, edits, { share: true, rebuildLater: true });
     // even with the rows the edit itself would record, the words still in the clip moved
     const t = checkTiming(p0, p1, { rows: manualEntriesForEdits(p0, edits, { op: "nudge" }) });
     expect(t.ok).toBe(false);

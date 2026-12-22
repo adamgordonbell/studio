@@ -2,7 +2,8 @@
  * The commands that write transcript words, each run whole through the real store and its save
  * gate, with only the transport and the login replaced: `replace-sequence-transcript`,
  * `carry-transcript`, `insert-words`, `repair-timings`. The drift here is a pinned layer's: the
- * words change under it and its text stays as it was, which the app rejects the document for.
+ * words change under it and its text stays as it was, which the app rejects the document for. The
+ * store keeps a layer's text true, so its refresh is made to miss layers here, as a bug in it would.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
@@ -18,6 +19,11 @@ const gate = vi.hoisted(() => ({ finds: [] as string[] }));
 vi.mock("../lib/lint/index.js", async (orig) => {
   const real = await orig<typeof import("../lib/lint/index.js")>();
   return { ...real, lintForSave: (...a: Parameters<typeof real.lintForSave>) => [...real.lintForSave(...a), ...gate.finds] };
+});
+vi.mock("../lib/store/clip-text.js", async (orig) => {
+  const real = await orig<typeof import("../lib/store/clip-text.js")>();
+  const refreshClips: typeof real.refreshClips = (doc, ...rest) => real.refreshClips({ ...doc, pinScenes: [] }, ...rest);
+  return { ...real, refreshClips };
 });
 vi.mock("../cli/shared.js", async (orig) => ({
   ...(await orig<typeof import("../cli/shared.js")>()),

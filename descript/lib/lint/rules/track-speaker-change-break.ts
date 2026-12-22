@@ -57,7 +57,7 @@ import type { Edit } from "../../store/types.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence, ResolvedTrack, Tau } from "../../types.js";
 import type { SeqRefId, TrackRefId } from "../../id-types.js";
 import { rollupInputs, rollUpTracks, rollupTracksOf } from "../../resolve-formatted-words.js";
-import { resolvedAlignmentForTrack } from "../../refresh-composition.js";
+import { resolvedAlignmentForTrack } from "../../active-words.js";
 import { wordSliceIndex } from "../../word-slice.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";

@@ -36,7 +36,7 @@ export interface StrikeSkip {
 export function diffStrikethrough(
   mapped: { segment: { type: string; text: string; speaker?: string }; tau: import("./types.js").Tau | null }[],
   editedSegments: { type: string; text: string; speaker?: string }[],
-  sequenceWordsById: Map<string, FormattedWord[]>,
+  sequenceWordsById: Pick<ReadonlyMap<string, FormattedWord[]>, "get">,
   skips?: StrikeSkip[],
 ): Edit[] {
   const speechMapped = mapped.filter(

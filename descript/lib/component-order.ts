@@ -1,43 +1,35 @@
 /**
- * component-order.ts — Descript's ordering rule for a timeline's anchor-track components
- * (cards, pins, cues, noAudioTrack), in one place for the three things that need it: the
- * lint rule that reports a violation (comp-components-unordered), the edit that repairs one
- * (sortCompositionComponents), and the re-anchor pass that must never leave one behind.
+ * component-order.ts — the order Descript requires of the components anchored to a timeline's
+ * clips (cards, pins, markers): the one statement of the rule, for the check that reports a
+ * violation (lib/app-validate.ts, the lint comp-components-unordered), the edit that repairs one
+ * (sortCompositionComponents) and the re-anchor pass that must never leave one behind.
  *
- * Descript validates every composition at load with getAreComponentsOrdered
- * (chunk-5007/76768.js `gP` → 93399.js `aU`/`N`): components must ascend by resolved anchor
- * TIME (tau start + within-tau offset for the text location + offsetFromBaseTime/speed); on an
- * approx-equal time the same-tau tie order is (location, offsetFromBaseTime, sortTiebreaker)
- * with a STRICTLY increasing tiebreaker, and tiebreakers never decrease across the array. A
- * violation makes the whole document invalid ([initial-invalid-document] DocumentInvalidError:
- * "Components are in incorrect order") and every subsequent Descript-UI edit fails.
+ *   in      a track's components, and the scene's clips (lib/app-clips.ts)
+ *   out     each component's key, whether one may follow another, the track sorted
+ *   owns    which tracks are ordered, what a component is ordered by
+ *   not     where an anchor should be (lib/doc-helpers.ts), how a clip's time is worked out
  *
- * Within-tau time for a text location is approximated char-proportionally
- * (location/textLen × rendered duration) — monotonic in location within a tau, which is what
- * the ordering needs; ties are compared exactly per `N`.
+ * [672559 `g4`, 283234 `aU`, 657115 `gP`; web build 157.0.13] Components ascend by TIME: the start
+ * of the word they stand on plus their nudge divided by the clip's speed. Within one sample of
+ * each other they go by clip index, then location, then nudge, then a strictly greater tiebreaker;
+ * and no tiebreaker is lower than the one before it. A violation makes the whole document invalid
+ * ("Components are in incorrect order") and every later edit in the app fails.
  *
  * PURE and browser-clean (the FST client bundles apply-edits, which imports this).
  */
 
-import type { Tau, Timeline, TrackComponentEntry } from "./types.js";
-import { renderedDuration } from "./coordinate-clock.js";
+import { clipsOf, componentTime, near, type AppClip, type RawComponent, type RawScene, type RefOf } from "./app-clips.js";
+import type { Timeline, TrackComponentEntry } from "./types.js";
 
-/** The tracks Descript's validator orders. (LEGACY_voiceoverMetadataTrack is not one of them.) */
-export const ORDERED_TRACKS = ["cards", "pins", "cues", "noAudioTrack"] as const;
+/** The tracks of a timeline whose components sit on clips. */
+export const ANCHOR_TRACK_NAMES = ["noAudioTrack", "cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;
+
+/** The tracks whose components must be in order. Cues are not among them. */
+export const ORDERED_TRACKS = ["LEGACY_voiceoverMetadataTrack", "noAudioTrack", "pins", "cards"] as const;
 export type OrderedTrack = (typeof ORDERED_TRACKS)[number];
 
-/** Two resolved times closer than one 44.1 kHz sample are "approx-equal" and fall to the tie order. */
-export const TIME_EPS = 1 / 44100;
-
-export interface TauTimeInfo {
-  idx: number;
-  /** composition-clock start of the tau (sum of rendered durations before it) */
-  start: number;
-  /** rendered duration: source duration ÷ speed */
-  rendered: number;
-  textLen: number;
-  speed: number;
-}
+/** A scene, as far as the order of its components goes. */
+export interface OrderedScene { type?: string; timeline: Timeline }
 
 interface AnchoredComponent {
   id?: string;
@@ -48,63 +40,41 @@ interface AnchoredComponent {
   sortTiebreaker?: number;
 }
 
-/** Composition-clock position of every tau, by id. */
-export function indexTauTimes(taus: Tau[]): Map<string, TauTimeInfo> {
-  const info = new Map<string, TauTimeInfo>();
-  let cursor = 0;
-  taus.forEach((t, idx) => {
-    const speed = t.audioSegment?.speed || 1;
-    const rendered = renderedDuration(t.audioSegment);
-    info.set(t.id, { idx, start: cursor, rendered, textLen: t.text?.string?.length ?? 0, speed });
-    cursor += rendered;
-  });
-  return info;
-}
+export type ClipIndex = ReadonlyMap<string, AppClip>;
+export const clipIndex = (scene: OrderedScene, refOf: RefOf): ClipIndex =>
+  new Map(clipsOf(scene as unknown as RawScene, refOf).map((c) => [c.tau.id, c]));
 
 /** What Descript compares two components by. */
 export interface OrderKey {
-  /** resolved anchor time on the composition clock */
+  /** the anchor's time on the scene's clock */
   t: number;
-  /** index of the anchor tau */
+  /** index of the anchor's clip */
   idx: number;
   loc: number;
   off: number;
+  /** NaN when the component has none: it is then before and after nothing at the same place */
   tb: number;
 }
 
-/** The component's order key — undefined when it has no anchor or the anchor tau is gone
- *  (dangling anchors are cleaned elsewhere; the validator never reaches them). */
-export function orderKey(c: TrackComponentEntry, tauInfo: Map<string, TauTimeInfo>): OrderKey | undefined {
-  const comp = c as AnchoredComponent;
-  const anchor = comp.tauAnchor;
-  if (!anchor) return undefined;
-  const info = tauInfo.get(anchor.tauId);
-  if (!info) return undefined;
-  const frac = info.textLen > 0 ? Math.min(1, anchor.location / info.textLen) : 0;
-  const off = comp.offsetFromBaseTime ?? 0;
-  return {
-    t: Math.max(0, info.start + frac * info.rendered + off / info.speed),
-    idx: info.idx,
-    loc: anchor.location,
-    off,
-    tb: comp.sortTiebreaker ?? 0,
-  };
+/** The component's order key; undefined when it has no place: no anchor, an anchor on a clip that
+ *  is gone, or a location that is not a whole number. */
+export function orderKey(c: TrackComponentEntry | RawComponent, clips: ClipIndex): OrderKey | undefined {
+  const { tauAnchor: anchor, offsetFromBaseTime: off = 0, sortTiebreaker: tb = NaN } = c as AnchoredComponent;
+  const clip = anchor && clips.get(anchor.tauId);
+  if (!clip || !(Number.isInteger(anchor.location) || clip.tau.isBlocked)) return undefined;
+  return { t: componentTime(clip, { tauAnchor: anchor, offsetFromBaseTime: off }), idx: clip.index, loc: anchor.location, off, tb };
 }
 
-/** Descript's comparison (`aU`/`N`): negative when `a` belongs before `b`, positive after, 0 on an
- *  exact tie — same tau, location, offset AND tiebreaker — which the validator treats as unorderable. */
+/** Negative when `a` belongs before `b`, positive after; 0 (or NaN, without tiebreakers) on an
+ *  exact tie, which the app treats as out of order. */
 export function compareOrderKeys(a: OrderKey, b: OrderKey): number {
-  if (Math.abs(a.t - b.t) > TIME_EPS) return a.t - b.t;
-  if (a.idx !== b.idx) return a.idx - b.idx;
-  if (a.loc !== b.loc) return a.loc - b.loc;
-  if (a.off !== b.off) return a.off - b.off;
-  return a.tb - b.tb;
+  if (!near(a.t, b.t)) return a.t - b.t;
+  return a.idx - b.idx || a.loc - b.loc || a.off - b.off || a.tb - b.tb;
 }
 
-/** True when `cur` may directly follow `prev`: strictly after per the comparison, and (`gP`) its
- *  tiebreaker has not decreased. */
+/** May `cur` directly follow `prev`? */
 export function inOrder(prev: OrderKey, cur: OrderKey): boolean {
-  return compareOrderKeys(prev, cur) < 0 && cur.tb >= prev.tb;
+  return compareOrderKeys(prev, cur) < 0 && !(cur.tb < prev.tb);
 }
 
 export interface OrderViolation {
@@ -119,12 +89,12 @@ export interface OrderViolation {
 /** Every adjacent pair of anchored components that Descript would reject, in array order. */
 export function findOrderViolations(
   components: TrackComponentEntry[],
-  tauInfo: Map<string, TauTimeInfo>,
+  clips: ClipIndex,
 ): OrderViolation[] {
   const out: OrderViolation[] = [];
   let prev: OrderKey | null = null;
   components.forEach((c, i) => {
-    const key = orderKey(c, tauInfo);
+    const key = orderKey(c, clips);
     if (!key) return;
     if (prev && !inOrder(prev, key)) {
       const comp = c as AnchoredComponent;
@@ -145,16 +115,15 @@ export function findOrderViolations(
  * Returns the number of components whose position changed; 0 means the array was untouched
  * (nothing is reassigned when already in order, so an immer draft stays clean).
  */
-export function sortTrackComponents(timeline: Timeline, track: OrderedTrack): number {
+export function sortTrackComponents({ timeline }: OrderedScene, track: OrderedTrack, clips: ClipIndex): number {
   const components = timeline[track]?.components;
   if (!components || components.length < 2) return 0;
-  const tauInfo = indexTauTimes(timeline.superTau?.taus ?? []);
   const keyed: { c: TrackComponentEntry; key: OrderKey; slot: number }[] = [];
   components.forEach((c, slot) => {
-    const key = orderKey(c, tauInfo);
+    const key = orderKey(c, clips);
     if (key) keyed.push({ c, key, slot });
   });
-  const sorted = [...keyed].sort((a, b) => compareOrderKeys(a.key, b.key));
+  const sorted = [...keyed].sort((a, b) => compareOrderKeys(a.key, b.key) || 0);
   let moved = 0;
   for (let i = 0; i < sorted.length; i++) if (sorted[i] !== keyed[i]) moved++;
   if (moved === 0) return 0;

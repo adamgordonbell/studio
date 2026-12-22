@@ -56,6 +56,7 @@ const CAST = new RegExp("\\bas\\s+(unknown\\s+as\\s+)?(Raw|Track|Seq|Comp)" + "W
 const MINTERS = [
   "lib/text-layer.ts",
   "lib/doc-helpers.ts",
+  "lib/store/clip-text.ts",
   "lib/store/sequence-alignment.ts",
   "lib/resolve-formatted-words.ts",
   "lib/comp-words.ts",
@@ -72,7 +73,7 @@ describe("text-layer marks", () => {
 
   it("raw words are minted only as the document is read", () => {
     const re = new RegExp("\\basRaw" + "Words\\s*\\(");
-    expect(hits(["lib", "cli", "client"], re, ["lib/text-layer.ts", "lib/doc-helpers.ts", "lib/store/sequence-alignment.ts"])).toEqual([]);
+    expect(hits(["lib", "cli", "client"], re, ["lib/text-layer.ts", "lib/doc-helpers.ts", "lib/store/clip-text.ts"])).toEqual([]);
   });
 
   it("composition words are minted only by the composition crossing", () => {

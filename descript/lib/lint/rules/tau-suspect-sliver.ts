@@ -74,7 +74,7 @@ export const SLIVER_MAX = 0.5;
 /**
  * True when this tau's span holds no transcript text.
  *
- * `refresh-composition.ts` writes a tau's text from the alignment words its span
+ * The store (`store/clip-text.ts`) writes a tau's text from the alignment words its span
  * covers, and emits `"\n"` when that set is empty — so an all-whitespace text IS
  * the document's own record of "no words in here". Reading the stored text rather
  * than re-deriving from alignment keeps this test on the document alone (no audio,

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   resolvedAlignmentForTrack,
-} from "../lib/refresh-composition";
+} from "../lib/active-words";
 import type { ResolvedProject } from "../lib/types";
 import { backup } from "./exact-fixtures";
 

@@ -14,7 +14,8 @@
 import { asComp, asRef, asSeq } from "../lib/clock-types";
 import { describe, it, expect, beforeAll } from "vitest";
 import { buildCompRangeDeleteEdits, buildRemoveTausEdits, buildTrackRedactRangeEdits, buildTrackRedactEdit, buildAbsorbSliverEdits, MIN_TRIM_DUR } from "../lib/fst/edits";
-import { applyEdits, beginAnchorBatch } from "../lib/store/apply-edits";
+import { applyEdits } from "../lib/store/apply-edits";
+import { beginAnchorBatch } from "../lib/store/anchors";
 import { computeResolveSliverEdits } from "../lib/resolve-slivers-edits";
 import { serializeDoc } from "../lib/hash-doc";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";

@@ -1,8 +1,8 @@
 /**
  * Rule: tau-id-unique (assertion; pure structure, no audio)
  *
- * INVARIANT: a tau id appears exactly ONCE across the document's timelines
- * (compositions + sequence scenes + transcripts). Every edit that targets a tau
+ * INVARIANT: a tau id appears exactly ONCE across the document's timelines, of
+ * every kind (compositions, transcripts, sequence scenes, pinned layers, restorable scenes). Every edit that targets a tau
  * does so BY ID (replaceTau), so a duplicated id makes the edit land on
  * whichever copy is found first — silently splicing content into the wrong
  * place.
@@ -21,24 +21,7 @@
  */
 
 import { defineRule, type Issue } from "../types.js";
-import type { CompView } from "../comp-view.js";
-import type { DescriptDocument, Tau } from "../../types.js";
-
-/** Every timeline that owns taus, labeled for the message. */
-function timelines(doc: DescriptDocument, comps: readonly CompView[]): { label: string; taus: Tau[] }[] {
-  const out: { label: string; taus: Tau[] }[] = [];
-  for (const { name, taus } of comps) {
-    out.push({ label: `composition "${name}"`, taus });
-  }
-  for (const scene of doc.sequenceScenes ?? []) {
-    const ref = scene.timeline?.superTau?.taus?.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
-    out.push({ label: `track scene ${(scene.id ?? ref ?? "?").slice(0, 8)}`, taus: scene.timeline?.superTau?.taus ?? [] });
-  }
-  for (const transcript of doc.transcripts ?? []) {
-    out.push({ label: `transcript ${(transcript.transcriptVoiceoverRefId ?? "?").slice(0, 8)}`, taus: transcript.timeline?.superTau?.taus ?? [] });
-  }
-  return out;
-}
+import { ALL_SCENES, documentScenes, sceneLabel } from "../../doc-scenes.js";
 
 export interface TauIdUniquePayload {
   tauId: string;
@@ -53,11 +36,13 @@ export const tauIdUniqueRule = defineRule({
   class: "assertion",
   autoFix: false, // re-minting ids is a deliberate repair (anchors reference ids) — cli/fix-dup-tau-ids.ts
 
-  check({ doc, comps }) {
+  check({ doc }) {
     const issues: Issue<"tau-id-unique">[] = [];
     // first sighting of each id → its container label; report every RE-sighting
     const seen = new Map<string, string>();
-    for (const { label, taus } of timelines(doc, comps)) {
+    for (const entry of documentScenes(doc, ALL_SCENES)) {
+      const { taus } = entry;
+      const label = sceneLabel(entry);
       for (let i = 0; i < taus.length; i++) {
         const id = taus[i].id;
         if (!id) continue;

@@ -10,7 +10,7 @@
  *   tsx descript/cli/find-drift.ts <project-id> [--ref <id-prefix>] [--comp <name>]
  */
 
-import { clampedEnd } from "../lib/doc-helpers.js";
+import { clampedEnd } from "../lib/load-heals.js";
 import { tauCompStarts } from "../lib/coordinate-clock.js";
 import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import type { Tau, MediaRef, AlignmentWord } from "../lib/types.js";

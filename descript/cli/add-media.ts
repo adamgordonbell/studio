@@ -10,13 +10,15 @@
  * Back up first (`descript backup <project>`): edits are live.
  */
 
-const [project, compName, ...rest] = process.argv.slice(2);
-if (!project || !compName || rest.filter((a) => !a.startsWith("--")).length === 0) {
+import { commandFlags } from "./flags.js";
+
+const { positional: [project, compName, ...files], options } = commandFlags({ values: ["speakers"] });
+if (!project || !compName || files.length === 0) {
   console.error('Usage: descript add-media <project-id> <composition-name> [--speakers "Name"] <file1> [file2 ...]');
   process.exit(1);
 }
 // argv[1] stays this file, so create-project's own "run if invoked directly" guard doesn't fire too.
-process.argv = [process.argv[0], process.argv[1], compName, "--into", project, ...rest];
+process.argv = [process.argv[0], process.argv[1], compName, "--into", project, ...(options.speakers ? ["--speakers", options.speakers] : []), ...files];
 import("./create-project.js")
   .then(({ main }) => main())
   .catch((e) => {

@@ -52,7 +52,8 @@ import { describeScope, resolveSequenceScope, scopedProject } from "../lib/seque
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { registerDraft } from "../lib/build/draft-registry.js";
 import { loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
 import { compositionStage } from "../lib/episode/stage.js";
@@ -401,20 +402,7 @@ export async function planBuild(
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), [
-    "draft",
-    "name",
-    "sequence",
-    "speakers",
-    "limit",
-    "source-audio",
-    "report",
-    "refine-loud-cuts",
-    "refine-loud",
-    "refine-gain",
-    "refine-reach-scale",
-    "scene",
-  ]);
+  const { positional, options } = commandFlags({ values: ["draft", "name", "sequence", "speakers", "limit", "source-audio", "report", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "cascade-debug", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
 
   const dryRun = "dry-run" in options;
   const force = "force" in options;

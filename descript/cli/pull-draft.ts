@@ -31,7 +31,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { episodeComposition, openEpisode } from "./open-episode.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
@@ -42,7 +43,7 @@ import { pullComposition } from "../lib/episode/comp-plays.js";
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["composition"]);
+  const { positional, options } = commandFlags({ values: ["composition"], booleans: ["dry-run", "force", "after-edit", "quiet-in-step"] });
   const dryRun = "dry-run" in options;
 
   const ptr = openEpisode(positional[0]);

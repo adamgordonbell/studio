@@ -14,7 +14,8 @@
  * LIVE by design — `descript clone <project>` first if you need safety. --dry-run previews.
  */
 import { ProjectStore } from "../lib/store/project-store.js";
-import { resolveProjectId, parseArgs } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { repairDegenerateTimings, type OccupiedInterval, type TimingRepair } from "../lib/clean-into-descript.js";
 import { remapToSequenceTime, seqTimeToSourceTime } from "../lib/resolve-formatted-words.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -56,7 +57,7 @@ export function repairTrackTimings(seq: ResolvedSequence): { track: ResolvedTrac
 }
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), []);
+  const { positional, options } = commandFlags({ booleans: ["dry-run"] });
   const [input] = positional;
   if (!input) {
     console.error("usage: repair-timings <project|uuid> [--dry-run]");

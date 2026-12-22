@@ -14,12 +14,13 @@ import {
   createBackup,
   importProject,
 } from "../lib/descript-api.js";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["name"]);
+  const { positional, options } = commandFlags({ values: ["name"], booleans: ["force"] });
   const input = positional[0] ?? null;
   const cloneName = options.name ?? null;
   const force = "force" in options;

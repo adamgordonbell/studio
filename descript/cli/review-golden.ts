@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import { formatTime } from "../lib/utils.js";
 import type { GoldenQuote } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 function wordCount(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
@@ -52,9 +53,8 @@ function diagnose(q: GoldenQuote): string[] {
 }
 
 function main() {
-  const args = process.argv.slice(2);
-  const issuesOnly = args.includes("--issues-only");
-  const fixturePath = args.find((a) => !a.startsWith("--"));
+  const { positional: [fixturePath], options } = commandFlags({ booleans: ["issues-only"] });
+  const issuesOnly = "issues-only" in options;
 
   if (!fixturePath) {
     console.error("Usage: npx tsx descript/cli/review-golden.ts <fixture.json> [--issues-only]");

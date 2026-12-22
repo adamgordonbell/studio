@@ -12,7 +12,8 @@
  * `edit remove-fillers`'s auto-run behavior; pass --no-imprint to skip it.
  */
 
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { seedSourceAudio } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
@@ -23,7 +24,7 @@ import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import { dataTomlOfProject } from "./open-episode.js";
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["source", "source-audio", "sequence", "composition"]);
+  const { positional, options } = commandFlags({ values: ["source", "sequence", "composition"], booleans: ["force", "segments", "no-imprint"], aliases: { "source-audio": "source" } });
   const input = positional[0] || null;
   const force = options.force === "true";
   const segments = options.segments === "true"; // also run the LLM logical-segment pass
@@ -45,7 +46,7 @@ async function main() {
   console.log(`   Project: "${projectInfo.name}" — ${project.tracks.length} track(s)`);
 
   // --source: the uploaded files are here, so link them where the downloads would go.
-  await seedSourceAudio(project, options.source ?? options["source-audio"], (g) => assetAudioIdentity(jwt, projectId, g));
+  await seedSourceAudio(project, options.source, (g) => assetAudioIdentity(jwt, projectId, g));
   const fetcher: AudioFetcher = (g) => downloadMediaAudio(jwt, projectId, g);
 
   const res = await ensureLabels(project, { fetcher, force, segments, imprint, projectId });

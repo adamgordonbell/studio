@@ -71,7 +71,8 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { soleComposition } from "../lib/pick-comp.js";
@@ -150,17 +151,8 @@ function srcCell(r: Seam): string {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), [
-    "comp",
-    "composition",
-    "min",
-    "max",
-    "kind",
-    "from",
-    "to",
-    "video",
-  ]);
-  const compName = options.comp ?? options.composition;
+  const { positional, options } = commandFlags({ values: ["comp", "min", "max", "kind", "from", "to", "video"], booleans: ["json", "force"], aliases: { composition: "comp" } });
+  const compName = options.comp;
   const json = options.json === "true";
   const force = options.force === "true";
   const video = options.video;

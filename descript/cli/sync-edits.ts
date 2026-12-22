@@ -31,6 +31,7 @@ import {
   findCompositionByIdOrName,
   type CompositionSource,
 } from "../lib/composition-source.js";
+import { commandFlags } from "./flags.js";
 
 interface ProjectYaml {
   descript?: {
@@ -177,12 +178,12 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const dir = process.argv[2];
+  const { positional: [dir], options } = commandFlags({ booleans: ["verbose", "force"] });
   if (!dir) {
     console.error("Usage: just descript sync-edits <dir>");
     process.exit(1);
   }
-  syncEdits(path.resolve(dir), process.argv.includes("--verbose"), process.argv.includes("--force")).then(
+  syncEdits(path.resolve(dir), "verbose" in options, "force" in options).then(
     (code) => process.exit(code),
     (err: Error) => {
       console.error(`Fatal: ${err.message}`);

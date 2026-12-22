@@ -46,6 +46,7 @@ import type {
   ProjectInfo,
   DescriptDocument,
 } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -255,29 +256,18 @@ function buildBlankDocument(projectName: string, projectId: string): DescriptDoc
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 export async function main(): Promise<void> {
-  const args = process.argv.slice(2);
+  const { positional, options } = commandFlags({ values: ["into", "speakers"] });
+  const [projectName, ...videoPaths] = positional;
+  const intoProjectId = options.into;
+  const speakerNames = options.speakers?.split(",").map((s) => s.trim()) ?? [];
 
-  if (args.length < 1) {
+  if (!projectName) {
     console.error(
       "Usage: tsx cli/create-project.ts <name> [--speakers name1,name2] [--into <projectId>] <file1> [file2 ...]\n" +
         "  --into: add the files to an EXISTING project as their own sequence + composition\n" +
         "          (<name> then names that composition; existing tracks/comps are untouched)",
     );
     process.exit(1);
-  }
-
-  const projectName = args[0];
-  let speakerNames: string[] = [];
-  let intoProjectId: string | undefined;
-  const videoPaths: string[] = [];
-  for (let i = 1; i < args.length; i++) {
-    if (args[i] === "--into" && args[i + 1]) {
-      intoProjectId = args[++i];
-    } else if (args[i] === "--speakers" && args[i + 1]) {
-      speakerNames = args[++i].split(",").map((s) => s.trim());
-    } else if (!args[i].startsWith("--")) {
-      videoPaths.push(args[i]);
-    }
   }
 
   for (const p of videoPaths) {

@@ -1,8 +1,7 @@
 /**
  * shared.ts — Shared CLI helpers for Descript commands.
  *
- * Interactive picker (prompt, formatAge, pickProject), arg parsing,
- * and focused helpers for common auth → fetch → edit flows.
+ * Interactive picker (prompt, formatAge, pickProject) and focused helpers for common auth → fetch → edit flows.
  */
 
 import readline from "node:readline";
@@ -70,36 +69,6 @@ export async function pickProject(jwt: string): Promise<string> {
   const picked = projects[idx];
   console.log(`\nSelected: "${picked.name}" (${picked.id})`);
   return picked.id;
-}
-
-// ─── Arg parsing ─────────────────────────────────────────────────────────────
-
-/**
- * Parse CLI args into positional args and named --flag value pairs.
- * Boolean flags (not in namedFlags) are collected into options with value "true".
- */
-export function parseArgs(
-  args: string[],
-  namedFlags: string[],
-): { positional: string[]; options: Record<string, string> } {
-  const options: Record<string, string> = {};
-  const positional: string[] = [];
-  const flagSet = new Set(namedFlags);
-
-  for (let i = 0; i < args.length; i++) {
-    if (args[i].startsWith("--")) {
-      const flag = args[i].slice(2);
-      if (flagSet.has(flag) && i + 1 < args.length) {
-        options[flag] = args[++i];
-      } else {
-        options[flag] = "true";
-      }
-    } else {
-      positional.push(args[i]);
-    }
-  }
-
-  return { positional, options };
 }
 
 // ─── Focused helpers for auth → fetch → edit flows ──────────────────────────

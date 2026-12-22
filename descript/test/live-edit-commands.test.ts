@@ -58,7 +58,7 @@ async function run(file: string, args: string[]) {
   const path = fileURLToPath(new URL(`../cli/${file}`, import.meta.url));
   process.argv = ["node", path, ...args];
   await import(path);
-  await vi.waitFor(() => expect(exits.length > 0 || out().includes("dry run:")).toBe(true), { timeout: 60_000 });
+  await vi.waitFor(() => expect(exits.length > 0 || out().includes("dry run:") || store.save.mock.calls.length > 0).toBe(true), { timeout: 60_000 });
 }
 
 it.each(COMMANDS)("%s --dry-run: a save the gate would refuse is exit 1", async (_, file, args) => {
@@ -75,6 +75,15 @@ it.each(COMMANDS)("%s --dry-run: a clean one says so and is not", async (_, file
   expect(out()).toMatch(/clean: [\s\S]*dry run: nothing saved/);
   expect(exits).toEqual([]);
   expect(store.save).not.toHaveBeenCalled();
+}, 90_000);
+
+it.each(COMMANDS)("%s with --dry-run mistyped saves nothing, and loads nothing", async (_, file, args) => {
+  store.gate.mockReturnValue([]);
+  await run(file, args.map((a) => (a === "--dry-run" ? "--dry-rnu" : a)));
+  expect(store.save).not.toHaveBeenCalled();
+  expect(store.load).not.toHaveBeenCalled();
+  expect(exits[0]).toBe(2);
+  expect(out()).toContain("unknown flag --dry-rnu: did you mean --dry-run?");
 }, 90_000);
 
 it.each(COMMANDS.filter(([name]) => name !== "set-video"))("%s --dry-run --force: the save would go past the gate, so not exit 1", async (_, file, args) => {

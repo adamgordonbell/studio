@@ -30,7 +30,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { openEpisode } from "./open-episode.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
@@ -43,7 +44,7 @@ const legal = legalCutFiles;
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), []);
+  const { positional, options } = commandFlags({ booleans: ["dry-run", "force"] });
   const dryRun = "dry-run" in options;
   const force = "force" in options;
 

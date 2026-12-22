@@ -36,6 +36,7 @@ import {
 } from "../lib/descript-api.js";
 import { validateDocumentDeep } from "../lib/validate-project-lib.js";
 import type { DescriptDocument, Commit, ProjectInfo, SignedUploadUrlResponse } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 // --- S3 document upload fallback (unique to this file) ---
 
@@ -154,9 +155,8 @@ export {
 // --- Main (CLI only) ---
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const flatten = args.includes("--flatten");
-  const inputPath = args.find((a) => !a.startsWith("--"));
+  const { positional: [inputPath], options } = commandFlags({ booleans: ["flatten"] });
+  const flatten = "flatten" in options;
 
   if (!inputPath) {
     console.error("Usage: node import-with-commits.js <input.debackup> [--flatten]");

@@ -162,7 +162,9 @@ function main(argv: string[]): void {
   const usage = "usage: descript questions list|add|answers|clear <project> [<set>] … (descript help questions)";
   if (!sub || !["list", "add", "answers", "clear"].includes(sub)) throw new Error(usage);
   const pid = resolveLocalProject(args.shift() ?? "");
+  const noMore = () => { if (args.length) throw new Error(`unknown arguments: ${args.join(" ")}`); };
   if (sub === "list") {
+    noMore();
     const sets = listMarkSets(pid);
     if (!sets.length) console.log("no question sets");
     for (const ms of sets) {
@@ -174,10 +176,13 @@ function main(argv: string[]): void {
   const set = args.shift();
   if (!set) throw new Error(usage);
   if (sub === "clear") {
+    noMore();
     for (const p of archiveSet(pid, set)) console.log(`archived ${p}`);
     return;
   }
   if (sub === "answers") {
+    const json = bool(args, "--json");
+    noMore();
     const ms = readMarkSet(pid, set);
     if (!ms) throw new Error(`no set "${set}"`);
     const fb = readFeedback(pid, set);
@@ -185,7 +190,7 @@ function main(argv: string[]): void {
       const q = rowQuestion(ms, m, fb[m.id]);
       return { id: m.id, text: m.text, choices: answerOf(fb[m.id]), note: fb[m.id]?.note, at: fb[m.id]?.at, offered: q.choices, multi: q.multi, finding: m.finding, track: m.track, start: m.start };
     });
-    if (bool(args, "--json")) {
+    if (json) {
       console.log(JSON.stringify({ project: pid, set, title: ms.title, answered: rows.filter((r) => r.choices.length || r.note).length, items: rows }, null, 2));
       return;
     }
@@ -205,7 +210,7 @@ function main(argv: string[]): void {
   const ask = flag(args, "--ask");
   const rule = flag(args, "--rule");
   const first = flag(args, "--first");
-  if (args.length) throw new Error(`unknown arguments: ${args.join(" ")}`);
+  noMore();
   let input: Loose[] = [];
   if (rowsFile) {
     const j = JSON.parse(fs.readFileSync(rowsFile === "-" ? 0 : rowsFile, "utf8")) as unknown;

@@ -35,7 +35,8 @@ import { findingText } from "../lib/lint/finding-time.js";
 import path from "node:path";
 import fs from "node:fs";
 import { registerDraft, registerTranscript } from "../lib/build/draft-registry.js";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -58,7 +59,7 @@ import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["rule", "sources", "composition", "draft", "transcript", "sequence"]);
+  const { positional, options } = commandFlags({ values: ["rule", "sources", "composition", "draft", "transcript", "sequence"], booleans: ["fix", "dry-run", "force", "no-sync", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
   const fix = "fix" in options || dryRun;
   const force = "force" in options;

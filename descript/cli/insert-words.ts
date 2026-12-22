@@ -30,7 +30,8 @@
  */
 import fs from "node:fs";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { resolveProjectId, parseArgs } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
@@ -98,7 +99,7 @@ function restoreBreaks(now: ResolvedProject, want: Map<string, Map<string, strin
 }
 
 export async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["breaks-from"]);
+  const { positional, options } = commandFlags({ values: ["breaks-from"], booleans: ["apply"] });
   const [input, planPath] = positional;
   if (!input || (!planPath && !options["breaks-from"])) {
     console.error("Usage: descript insert-words <project> <plan.json> [--apply]");

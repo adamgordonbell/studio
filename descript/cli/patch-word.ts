@@ -36,9 +36,10 @@
  * found under --at; the pin's ids are deterministic).
  */
 
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { soleComposition } from "../lib/pick-comp.js";
+import { cname, soleComposition } from "../lib/pick-comp.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { audioTaus } from "../lib/comp-edits.js";
 import { planPatchWord, applyPatchWordPlan, describePatchWord, parseTime, parseSpan, type PatchWordSpec } from "../lib/patch-word-edits.js";
@@ -58,7 +59,7 @@ function num(v: string | undefined, flag: string): number | undefined {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "at", "word", "donor", "donor-ref", "mute", "gain", "fade", "name"]);
+  const { positional, options } = commandFlags({ values: ["comp", "at", "word", "donor", "donor-ref", "mute", "gain", "fade", "name"], booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const [input] = positional;
@@ -85,7 +86,7 @@ async function main(): Promise<void> {
   console.log(`   Project: "${projectInfo.name}"`);
 
   const rc = options.comp ? compositionOrExit(loaded.compositions, options.comp) : soleComposition(loaded.compositions, projectInfo.name);
-  const comp = rc.composition.name ?? options.comp;
+  const comp = cname(rc);
   console.log(`   Composition: "${comp}" (${audioTaus(rc).length} audio taus, ${rc.composition.timeline.pins?.components.length ?? 0} pins)`);
 
   const spec: PatchWordSpec = {

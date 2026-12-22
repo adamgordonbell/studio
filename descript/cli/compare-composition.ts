@@ -19,6 +19,7 @@ import { getDescriptJWT, createBackup, parseProjectId } from "../lib/descript-ap
 import { dumpComposition } from "./dump.js";
 import { compositionOrExit } from "./shared.js";
 import type { ScriptSegment } from "../lib/script.js";
+import { commandFlags } from "./flags.js";
 
 // ─── Parse round-trip markdown ──────────────────────────────────────────────
 
@@ -274,23 +275,8 @@ function printResults(results: ComparisonResults): number {
 // ─── Main ───────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-
-  let draftPath: string | null = null;
-  let rtPath: string | null = null;
-  let projectInput: string | null = null;
-  let compName: string | null = null;
-
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--project" && args[i + 1]) {
-      projectInput = args[++i];
-    } else if (args[i] === "--comp" && args[i + 1]) {
-      compName = args[++i];
-    } else if (!args[i].startsWith("--")) {
-      if (!draftPath) draftPath = args[i];
-      else rtPath = args[i];
-    }
-  }
+  const { positional: [draftPath, rtPath], options } = commandFlags({ values: ["project", "comp"] });
+  const { project: projectInput, comp: compName } = options;
 
   if (!draftPath) {
     console.error("Usage: node compare-composition.js <draft.md> <roundtrip.md>");

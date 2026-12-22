@@ -120,7 +120,7 @@ describe("parseExportArgs", () => {
   });
   it("rejects a bad resolution, an unknown flag, and no project", () => {
     expect(() => parseExportArgs(["p", "--res", "1080"])).toThrow(/--res must be one of/);
-    expect(() => parseExportArgs(["p", "--public"])).toThrow(/Unknown flag\(s\): --public/);
+    expect(() => parseExportArgs(["p", "--public"])).toThrow(/unknown flag --public/);
     expect(() => parseExportArgs([])).toThrow(/Usage/);
   });
   it("parseTimeoutMs takes m/h and the seams forms", () => {

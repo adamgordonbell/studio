@@ -28,9 +28,10 @@
 
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { soleComposition } from "../lib/pick-comp.js";
+import { cname, soleComposition } from "../lib/pick-comp.js";
 import { api, ensureFreshJwt, ApiError, downloadMediaArtifact } from "../lib/descript-api.js";
 import { narrationTaus, ensureAiVoice, findExistingOverdub, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
 import type { Tau } from "../lib/types.js";
@@ -124,7 +125,7 @@ async function fetchAsset(jwt: () => string, projectId: string, result: TaskResu
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "voice", "model", "limit"]);
+  const { positional, options } = commandFlags({ values: ["comp", "voice", "model", "limit"], booleans: ["dry-run", ...GATE_FLAGS] });
   const [input] = positional;
   if (!input) {
     console.error(USAGE);
@@ -143,7 +144,7 @@ async function main(): Promise<void> {
   const { project, projectInfo } = await store.load(projectId);
   console.log(`   Project: "${projectInfo.name}"`);
   const rc = options.comp ? compositionOrExit(project.compositions, options.comp) : soleComposition(project.compositions, projectInfo.name);
-  const compName = rc.composition.name ?? options.comp;
+  const compName = cname(rc);
   const doc = project.doc;
 
   const targets = narrationTaus(rc.taus);

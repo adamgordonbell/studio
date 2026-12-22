@@ -69,7 +69,8 @@
  * the return gate stops it (nothing written). docs/fix-runs.md has the table.
  */
 
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
@@ -137,7 +138,7 @@ export function selfChecks(project: ResolvedProject, log: ActionEntry[], done: {
 const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["run", "row", "op", "sequence"]);
+  const { positional, options } = commandFlags({ values: ["run", "row", "op", "sequence"], booleans: ["apply", "rows", "built-on-ok", "past-rebuild", "force-inexact", "no-sync", "no-batch", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const [input] = positional;
   if (!input) {
@@ -183,8 +184,9 @@ async function main() {
 
   // What to undo, as units: each a run (or the one row asked for), newest first.
   let units: { label: string; run?: Run; rows: ActionEntry[] }[];
-  if (options.row) {
-    const chosen = forward.filter((e) => e.id?.startsWith(options.row));
+  const { row } = options;
+  if (row) {
+    const chosen = forward.filter((e) => e.id?.startsWith(row));
     if (chosen.length !== 1) {
       console.error(chosen.length ? `"${options.row}" matches ${chosen.length} rows: give more of the id` : `No row with id ${options.row}`);
       process.exit(2);

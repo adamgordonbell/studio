@@ -47,10 +47,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { soleComposition } from "../lib/pick-comp.js";
+import { cname, soleComposition } from "../lib/pick-comp.js";
 import { uploadAsset } from "../lib/descript-api.js";
 import { energiesForFile } from "../lib/audio/audio-energy.js";
 import { musicMediaRefEdit } from "../lib/media-ref.js";
@@ -113,7 +114,7 @@ function build(loaded: ResolvedProject, comp: string, spec: BedsPlanSpec, files:
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "score", "kit"]);
+  const { positional, options } = commandFlags({ values: ["comp", "score", "kit"], booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const [input, planPath] = positional;
@@ -152,7 +153,7 @@ async function main(): Promise<void> {
   const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
   console.log(`   Project: "${projectInfo.name}"`);
   const rc = options.comp ? compositionOrExit(loaded.compositions, options.comp) : soleComposition(loaded.compositions, projectInfo.name);
-  const comp = rc.composition.name ?? options.comp;
+  const comp = cname(rc);
   console.log(`   Composition: "${comp}" (${rc.taus.length} taus, ${rc.duration.toFixed(2)} s, ${rc.composition.timeline.pins?.components.length ?? 0} pins)`);
 
   if (score && kit) {

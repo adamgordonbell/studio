@@ -23,6 +23,7 @@ import type {
   AlignmentWord,
   ResolvedComposition,
 } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 function fmt(seconds: number): string {
   const [m, s] = minutesAndSeconds(seconds, 1);
@@ -91,8 +92,7 @@ async function loadFromApi(projectId: string): Promise<{ doc: DescriptDocument; 
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const input = args.find((a) => !a.startsWith("--"));
+  const [input] = commandFlags({}).positional;
 
   if (!input) {
     console.error("Usage: descript info <project-id | path.debackup>");

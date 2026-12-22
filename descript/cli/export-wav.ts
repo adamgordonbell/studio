@@ -36,7 +36,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { pickExportComp, safeFileStem } from "./export.js";
@@ -84,11 +85,8 @@ export function neededFragments(tl: MixTimeline, providers: Map<string, SegmentF
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "composition", "out", "range", "source"]);
+  const { positional, options } = commandFlags({ values: ["comp", "out", "range", "source"], booleans: ["force"], aliases: { composition: "comp" } });
   if (positional.length === 0) throw new Error(USAGE);
-  const known = new Set(["comp", "composition", "out", "range", "source", "force"]);
-  const unknown = Object.keys(options).filter((k) => !known.has(k));
-  if (unknown.length) throw new Error(`Unknown flag(s): ${unknown.map((k) => `--${k}`).join(", ")}\n${USAGE}`);
 
   const source = (options.source ?? "original") as Source;
   if (!SOURCES.includes(source)) throw new Error(`--source wants ${SOURCES.join(" | ")}, got "${options.source}"`);
@@ -97,7 +95,7 @@ async function main(): Promise<void> {
   let jwt = jwt0;
   const backup = await createBackup(jwt, projectId, { force: options.force === "true" });
   const resolved = resolveProject(backup.doc);
-  const comp = pickExportComp(resolved.compositions, options.comp ?? options.composition, backup.project.name);
+  const comp = pickExportComp(resolved.compositions, options.comp, backup.project.name);
   const tl = buildMixTimeline(backup.doc, comp.composition);
   const total = totalFrames(tl);
   let f0 = 0;

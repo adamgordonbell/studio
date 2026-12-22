@@ -22,17 +22,15 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { renderedDuration, tauCompStarts } from "../lib/coordinate-clock.js";
+import { commandFlags } from "./flags.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = join(__dir, "../test/fixtures/120");
 
-const args = process.argv.slice(2);
-const getArg = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
-const FLAGS_WITH_VALUES = new Set(["--out", "--sequence"]);
-const projectArg = args.find((a, i) => !a.startsWith("--") && !FLAGS_WITH_VALUES.has(args[i - 1] ?? ""));
-const outPath = getArg("--out") ?? "/tmp/waveform-overview.html";
-const sequenceName = getArg("--sequence");
-const useFixture = args.includes("--fixture") || !projectArg;
+const { positional: [projectArg], options } = commandFlags({ values: ["out", "sequence"], booleans: ["fixture"] });
+const outPath = options.out ?? "/tmp/waveform-overview.html";
+const sequenceName = options.sequence;
+const useFixture = "fixture" in options || !projectArg;
 
 interface TrackView {
   name: string;

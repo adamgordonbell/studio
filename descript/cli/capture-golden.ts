@@ -14,12 +14,11 @@ import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import { buildComposition } from "../lib/build-composition.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { AlignmentWord } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 async function main() {
-  const args = process.argv.slice(2);
-  const projectId = args.find((a) => !a.startsWith("--"));
-  const draftIdx = args.indexOf("--draft");
-  const draftPath = draftIdx >= 0 ? args[draftIdx + 1] : undefined;
+  const { positional: [projectId], options } = commandFlags({ values: ["draft"] });
+  const draftPath = options.draft;
 
   if (!projectId || !draftPath) {
     console.error("Usage: npx tsx descript/cli/capture-golden.ts <project-id> --draft <path>");

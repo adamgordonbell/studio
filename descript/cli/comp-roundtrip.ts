@@ -46,7 +46,8 @@
 
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname, soleComposition } from "../lib/pick-comp.js";
 import { pullComp, compWordStream, type PullMap } from "../lib/comp-roundtrip/pull.js";
@@ -60,6 +61,9 @@ import { timesAcross, seamView, checkSourceOrder } from "../lib/comp-roundtrip/a
 import { formatTimeTenths as fmt } from "../lib/utils.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+
+/** The command line after the verb. */
+const rest = process.argv.slice(3);
 
 /** A file (a map, a data.toml) says which composition an edit goes to: that very name, ignoring
  *  case at most. A name nobody typed is not matched by part: after a rename it could mean another. */
@@ -79,7 +83,7 @@ function writeSeams(dir: string, older: PullMap, newer: PullMap): string {
 }
 
 async function pull(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(3), ["comp", "out"]);
+  const { positional, options } = commandFlags({ values: ["comp", "out"] }, rest);
   const [input] = positional;
   if (!input || !options.out) {
     console.error("Usage: descript comp-pull <project> --comp <name> --out <dir|file.md>");
@@ -89,7 +93,7 @@ async function pull(): Promise<void> {
   const store = new ProjectStore(jwt);
   const { project, projectInfo } = await store.load(projectId);
   const rc = options.comp ? compositionOrExit(project.compositions, options.comp) : soleComposition(project.compositions, projectInfo.name);
-  const comp = rc.composition.name ?? options.comp;
+  const comp = cname(rc);
   const r = pullComp(project, comp);
   store.discard(projectId);
   const out = existsSync(options.out) && statSync(options.out).isDirectory() ? join(options.out, "base.md") : options.out;
@@ -113,7 +117,7 @@ function findMap(edited: string, explicit?: string): string {
 }
 
 async function push(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(3), ["comp", "map", "seams", "seams-base"]);
+  const { positional, options } = commandFlags({ values: ["comp", "map", "seams", "seams-base"], booleans: ["apply", "allow-refused", ...GATE_FLAGS] }, rest);
   const apply = "apply" in options;
   const allowRefused = "allow-refused" in options;
   const [input, edited] = positional;
@@ -223,7 +227,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
 
 /** descript apply: the episode's own draft → its composition, in place. */
 async function applyDraft(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(3), ["composition", "seams"]);
+  const { positional, options } = commandFlags({ values: ["composition", "seams"], booleans: ["apply", "restore", ...GATE_FLAGS] }, rest);
   const apply = "apply" in options;
   const ptr = openEpisode(positional[0]);
   const pair = episodeComposition(ptr, options.composition);
@@ -274,7 +278,7 @@ async function applyDraft(): Promise<void> {
 }
 
 function times(): void {
-  const { positional, options } = parseArgs(process.argv.slice(3), ["out"]);
+  const { positional, options } = commandFlags({ values: ["out"] }, rest);
   const [olderPath, newerPath] = positional;
   if (!olderPath || !newerPath) {
     console.error("Usage: descript comp-times <older.map.json> <newer.map.json> [--out file.md]");
@@ -287,7 +291,7 @@ function times(): void {
 }
 
 function seams(): void {
-  const [olderPath, newerPath, outDir] = process.argv.slice(3);
+  const [olderPath, newerPath, outDir] = commandFlags({}, rest).positional;
   if (!olderPath || !newerPath || !outDir) {
     console.error("Usage: descript comp-seams <older.map.json> <newer.map.json> <out-dir>");
     process.exit(1);

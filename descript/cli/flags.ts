@@ -1,0 +1,103 @@
+/**
+ * cli/flags.ts — how a command reads its command line. A command declares the flags it takes, once,
+ * and asks `commandFlags` for them; anything else that looks like a flag is an error naming the flag
+ * and the nearest one the command has, exit 2, before the command reads or writes anything. (An
+ * ignored typo is not harmless: many commands save unless --dry-run is given.)
+ *
+ *   --name value     a value flag; `--name=value` too. No value, or an empty one, is an error.
+ *   --name           a boolean flag; read it as `"name" in options`
+ *   --name [value]   an optional-value flag: "" in `options` when the value is left out
+ *
+ * `options` is typed by the declaration, so reading `options.x` of a flag not declared does not compile.
+ */
+
+export interface FlagSpec {
+  /** flags that take a value */
+  readonly values?: readonly string[];
+  readonly booleans?: readonly string[];
+  /** flags whose value may be left out; one is taken when the next word is not a flag */
+  readonly optional?: readonly string[];
+  /** another spelling → the flag it means; `options` holds it under the latter */
+  readonly aliases?: Readonly<Record<string, string>>;
+}
+
+type NamesIn<L> = L extends readonly (infer N extends string)[] ? N : never;
+export type Options<S extends FlagSpec> = { [K in NamesIn<S["values"]> | NamesIn<S["booleans"]> | NamesIn<S["optional"]>]?: string };
+
+/** The return gate's own flags (`gateFlags`, cli/return-gate.ts): every command that runs the gate takes them. */
+export const GATE_FLAGS = ["no-return-gate", "full"] as const;
+
+/** Exit code of a command whose command line it cannot read. */
+export const FLAG_EXIT = 2;
+
+export class FlagError extends Error {
+  override name = "FlagError";
+}
+
+/** Edits (a letter added, dropped, changed, or two swapped) between two words. */
+function distance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/** The known flag a typed one was probably meant to be: the closest, when it is close. */
+function nearest(typed: string, known: string[]): string | undefined {
+  const far = Math.max(2, Math.floor(typed.length / 3));
+  const near = (k: string) => (typed.length > 1 && (k.startsWith(typed) || typed.startsWith(k)) ? 1 : distance(typed, k));
+  const best = known.map((k) => [near(k), k] as const).sort((x, y) => x[0] - y[0])[0];
+  return best && best[0] <= far && best[0] < typed.length ? best[1] : undefined;
+}
+
+/** Read a command line by its declaration. Throws FlagError. */
+export function parseFlags<const S extends FlagSpec>(argv: readonly string[], spec: S): { positional: string[]; options: Options<S> } {
+  const values = new Set(spec.values), optional = new Set(spec.optional), booleans = new Set(spec.booleans);
+  const aliases = new Map(Object.entries(spec.aliases ?? {}));
+  const known = [...values, ...optional, ...booleans, ...aliases.keys()];
+  const unknown = (word: string, name: string): FlagError => {
+    const meant = nearest(name, known);
+    const list = known.length ? `Flags: ${known.map((k) => `--${k}`).join(" ")}` : "This command takes no flags.";
+    return new FlagError(`unknown flag ${word}${meant ? `: did you mean --${meant}?` : ""}\n${list}`);
+  };
+
+  const options: Record<string, string> = {};
+  const positional: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const word = argv[i];
+    if (!word.startsWith("--")) {
+      // one dash, or the long dash an editor makes of two: a flag that would pass for a name
+      if (/^[-–—]+[a-z]/i.test(word)) throw unknown(word, word.replace(/^[-–—]+/, ""));
+      positional.push(word);
+      continue;
+    }
+    const eq = word.indexOf("=");
+    const typed = word.slice(2, eq < 0 ? undefined : eq);
+    let given = eq < 0 ? undefined : word.slice(eq + 1);
+    const name = aliases.get(typed) ?? typed;
+    if (booleans.has(name)) {
+      if (given !== undefined) throw new FlagError(`--${typed} takes no value (got "${given}")`);
+      options[name] = "true";
+    } else if (values.has(name) || optional.has(name)) {
+      if (given === undefined && i + 1 < argv.length && !argv[i + 1].startsWith("--")) given = argv[++i];
+      if (given === "" || (given === undefined && values.has(name))) throw new FlagError(`--${typed} needs a value`);
+      options[name] = given ?? "";
+    } else throw unknown(`--${typed}`, typed);
+  }
+  return { positional, options: options as Options<S> };
+}
+
+/** A command's own command line, read by its declaration; one it cannot read is printed and exits 2. */
+export function commandFlags<const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } {
+  try {
+    return parseFlags(argv, spec);
+  } catch (e) {
+    if (!(e instanceof FlagError)) throw e;
+    console.error(e.message);
+    process.exit(FLAG_EXIT);
+  }
+}

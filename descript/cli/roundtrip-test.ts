@@ -26,6 +26,7 @@ import {
 } from "../lib/descript-api.js";
 import { diffDocuments, type DiffResult } from "../lib/doc-diff.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 const __dirname = path.dirname(new URL(import.meta.url).pathname);
 const DESCRIPT_DIR = path.resolve(__dirname, "..");
@@ -232,10 +233,9 @@ function printSummary(results: RoundtripResult[]): void {
 // ─── Main ───────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const allMode = args.includes("--all");
-  const fixturesMode = args.includes("--fixtures");
-  const input = args.find((a) => !a.startsWith("--"));
+  const { positional: [input], options } = commandFlags({ booleans: ["all", "fixtures"] });
+  const allMode = "all" in options;
+  const fixturesMode = "fixtures" in options;
 
   if (!allMode && !fixturesMode && !input) {
     // Interactive: single project with picker

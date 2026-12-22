@@ -19,6 +19,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
 import { compositionOrExit } from "./shared.js";
 import { assetGuidOf, compositionSource } from "../lib/composition-source.js";
+import { commandFlags } from "./flags.js";
 
 /**
  * Format a project.yaml as a plain string (no yaml dependency needed).
@@ -48,22 +49,8 @@ function formatProjectYaml(opts: {
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  let input: string | null = null;
-  let compositionName: string | null = null;
-  let outDir: string | null = null;
-
-  for (let i = 0; i < args.length; i++) {
-    if ((args[i] === "--out" || args[i] === "--output") && args[i + 1]) {
-      outDir = args[++i];
-    } else if (!args[i].startsWith("--")) {
-      if (!input) {
-        input = args[i];
-      } else if (!compositionName) {
-        compositionName = args[i];
-      }
-    }
-  }
+  const { positional: [input, compositionName], options } = commandFlags({ values: ["out"], aliases: { output: "out" } });
+  const outDir = options.out;
 
   if (!input || !compositionName) {
     console.error("Usage: npx tsx descript/cli/export-edits.ts <projectId> <compositionName> --out <dir>");

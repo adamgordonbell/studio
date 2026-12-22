@@ -42,6 +42,7 @@ import {
   editProjectInPlace,
 } from "../lib/descript-api.js";
 import { fetchDocument } from "../lib/transport/fetch.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import {
@@ -81,17 +82,9 @@ function printLength(label: string, a: AudioLength): void {
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  let dryRun = false;
-  let toleranceMs = DEFAULT_TOLERANCE_MS;
-  let currentFileArg: string | undefined;
-  const positional: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--dry-run") dryRun = true;
-    else if (args[i] === "--tolerance-ms" && args[i + 1]) toleranceMs = parseFloat(args[++i]);
-    else if (args[i] === "--current" && args[i + 1]) currentFileArg = args[++i];
-    else positional.push(args[i]);
-  }
+  const { positional, options } = commandFlags({ values: ["current", "tolerance-ms"], booleans: ["dry-run", ...GATE_FLAGS] });
+  const dryRun = "dry-run" in options;
+  const toleranceMs = options["tolerance-ms"] ? parseFloat(options["tolerance-ms"]) : DEFAULT_TOLERANCE_MS;
 
   const [projectSelector, trackSelector, newFileArg] = positional;
   if (!projectSelector || !trackSelector || !newFileArg) {
@@ -100,7 +93,7 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
-  const currentFile = currentFileArg ? path.resolve(currentFileArg) : undefined;
+  const currentFile = options.current ? path.resolve(options.current) : undefined;
   if (currentFile && !fs.existsSync(currentFile)) {
     console.error(`--current file not found: ${currentFile}`);
     process.exit(1);

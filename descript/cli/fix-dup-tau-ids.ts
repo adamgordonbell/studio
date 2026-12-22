@@ -30,6 +30,7 @@ import http from "node:http";
 import { getDescriptJWT, jwtTimeRemaining, createBackup, editProjectInPlace } from "../lib/descript-api.js";
 import { deterministicId } from "../lib/store/apply-edits.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 // The live viewer's port (FST_PORT, default 8772) + the Playwright fixture server; --port N adds more.
 const PROBE_PORTS = [parseInt(process.env.FST_PORT ?? "", 10) || 8772, 8913];
@@ -65,16 +66,14 @@ function timelines(doc: DescriptDocument): { label: string; taus: Tau[] }[] {
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const check = args.includes("--check");
-  const force = args.includes("--force");
-  const portAt = args.indexOf("--port");
-  if (portAt >= 0) {
-    const extra = parseInt(args[portAt + 1] ?? "", 10);
+  const { positional: [project], options } = commandFlags({ values: ["port"], booleans: ["check", "force"] });
+  const check = "check" in options;
+  const force = "force" in options;
+  if (options.port) {
+    const extra = parseInt(options.port, 10);
     if (!extra) throw new Error("--port needs a port number");
     PROBE_PORTS.push(extra);
   }
-  const project = args.find((a, i) => !a.startsWith("--") && (portAt < 0 || i !== portAt + 1));
   if (!project) {
     console.error("Usage: npx tsx cli/fix-dup-tau-ids.ts <project-id> [--check] [--force] [--port <fst port>]");
     process.exit(1);

@@ -26,6 +26,7 @@
 
 import path from "node:path";
 import { AUDIO_CACHE_DIR, audioCacheStats, trimAudioCache, type TrimVictim } from "../lib/audio-cache-dir.js";
+import { commandFlags } from "./flags.js";
 
 const gb = (bytes: number) => (bytes / 1e9).toFixed(2) + " GB";
 const mb = (bytes: number) => (bytes / 1e6).toFixed(1) + " MB";
@@ -66,19 +67,12 @@ function showVictims(victims: TrimVictim[]): void {
 }
 
 function main(): void {
-  const args = process.argv.slice(2);
-  const has = (f: string) => args.includes(f);
-  const val = (f: string): string | null => {
-    const i = args.indexOf(f);
-    return i >= 0 && args[i + 1] ? args[i + 1] : null;
-  };
-  const prune = has("--prune");
-  const daysArg = val("--days");
-  const maxGbArg = val("--max-gb");
+  const { options } = commandFlags({ values: ["days", "max-gb"], booleans: ["prune"] });
+  const prune = "prune" in options;
   const opts = {
     dryRun: !prune,
-    ...(daysArg !== null ? { ttlDays: parseFloat(daysArg) } : {}),
-    ...(maxGbArg !== null ? { capBytes: parseFloat(maxGbArg) * 1e9 } : {}),
+    ...(options.days ? { ttlDays: parseFloat(options.days) } : {}),
+    ...(options["max-gb"] ? { capBytes: parseFloat(options["max-gb"]) * 1e9 } : {}),
   };
 
   stats();

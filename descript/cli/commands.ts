@@ -111,9 +111,9 @@ export const COMMANDS: Command[] = [
   // Management
   { name: "info", group: "Management", file: "cli/info-project.ts", summary: "Show project details (media, tracks, compositions)" },
   { name: "history", group: "Management", file: "cli/project-history.ts", summary: "Edit-history timeline from the CRDT commit log (CLI vs desktop vs import provenance)" },
-  { name: "list", group: "Management", file: "inline", summary: "List recent projects (--limit N, --all)" },
+  { name: "list", group: "Management", file: "cli/list-projects.ts", summary: "List recent projects (--limit N, --all)" },
   { name: "rename", group: "Management", file: "cli/rename-project.ts", summary: "Rename a live project (id/URL unchanged, only display name)" },
-  { name: "delete", group: "Management", file: "inline", summary: "Delete project(s) by id" },
+  { name: "delete", group: "Management", file: "cli/delete-project.ts", summary: "Delete project(s) by id" },
   { name: "clean", group: "Management", file: "cli/clean-projects.ts", summary: "Interactive project cleanup (opens $EDITOR)" },
   { name: "prune-cache", group: "Management", file: "cli/prune-cache.ts", summary: "Show/prune embeddings + LLM cache" },
   { name: "prune-audio", group: "Management", file: "cli/prune-audio.ts", summary: "Show/prune the audio cache (downloads + PCM + RMS)" },

@@ -70,6 +70,7 @@
 
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { ensureLabels } from "./ensure-labels.js";
@@ -749,45 +750,17 @@ export function loadEditDefaults(): Record<string, Record<string, string>> {
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const dryRun = args.includes("--dry-run");
-  const force = args.includes("--force");
-
-  // Parse --key value options
-  const namedOptions: Record<string, string> = {};
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--draft" && args[i + 1]) {
-      namedOptions.draft = args[++i];
-    } else if (args[i] === "--name" && args[i + 1]) {
-      namedOptions.name = args[++i];
-    } else if (args[i] === "--composition" && args[i + 1]) {
-      namedOptions.compositionName = args[++i];
-    } else if (args[i] === "--speed" && args[i + 1]) {
-      namedOptions.speed = args[++i];
-    } else if (args[i] === "--silent-speed" && args[i + 1]) {
-      // Legacy flag → maps to --speed
-      namedOptions.speed = args[++i];
-    } else if (args[i] === "--sequence" && args[i + 1]) {
-      namedOptions.sequence = args[++i];
-    } else if (args[i] === "--from" && args[i + 1]) {
-      namedOptions.from = args[++i];
-    } else if (args[i] === "--pool" && args[i + 1]) {
-      namedOptions.pool = args[++i];
-    } else if (args[i] === "--only" && args[i + 1]) {
-      namedOptions.only = args[++i];
-    } else if (args[i] === "--max-spread" && args[i + 1]) {
-      namedOptions.maxSpread = args[++i];
-    } else if (args[i] === "--range" && args[i + 1]) {
-      namedOptions.range = args[++i];
-    }
-  }
-
-  const positional = args.filter((a, i) => {
-    if (a.startsWith("--")) return false;
-    // Skip values that follow named options
-    if (i > 0 && ["--draft", "--name", "--composition", "--speed", "--silent-speed", "--sequence", "--from", "--pool", "--only", "--max-spread", "--range"].includes(args[i - 1])) return false;
-    return true;
+  const { positional, options } = commandFlags({
+    values: ["draft", "name", "composition", "speed", "sequence", "from", "pool", "only", "max-spread", "range"],
+    booleans: ["dry-run", "force", "no-sync", ...GATE_FLAGS],
+    aliases: { "silent-speed": "speed" }, // the flag's old name
   });
+  const dryRun = "dry-run" in options;
+  const force = "force" in options;
+  const { composition, "max-spread": maxSpread, draft, name, speed, sequence, from, pool, only, range } = options;
+  /** The options that were given, under the names the operations read. */
+  const namedOptions: Record<string, string> = {};
+  for (const [k, v] of Object.entries({ compositionName: composition, maxSpread, draft, name, speed, sequence, from, pool, only, range })) if (v !== undefined) namedOptions[k] = v;
 
   if (positional.length === 0) {
     console.error("Usage: descript edit <operation> [project] [composition] [options]");
@@ -890,7 +863,7 @@ async function main(): Promise<void> {
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
   // the episode whose files follow the edit, asked before anything is written
-  const episodeToml = args.includes("--no-sync") ? null : dataTomlOfProject(projectId);
+  const episodeToml = "no-sync" in options ? null : dataTomlOfProject(projectId);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts). Not for the
   // ops that ARE its remedies (the two resets, adopt-rollup): the gate would stop the very fix.
   const remedies = new Set(["reset-sequence-words", "reset-sequence-breaks", "adopt-rollup"]);

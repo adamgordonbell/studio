@@ -38,7 +38,8 @@
 
 import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { listMarkers } from "../lib/markers.js";
 import { chaptersFromJson, chaptersFromMarkers, toFfmetadata, toPodcastChapters, toToc } from "../lib/chapters.js";
 import type { ChapterSet } from "../lib/chapters.js";
@@ -69,8 +70,8 @@ function seconds(raw: string | undefined, flag: string): number | undefined {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "composition", "format", "out", "offset", "mp3", "mp3-out", "duration", "from"]);
-  const typed = options.comp ?? options.composition;
+  const { positional, options } = commandFlags({ values: ["comp", "format", "out", "offset", "mp3", "mp3-out", "duration", "from"], booleans: ["force"], aliases: { composition: "comp" } });
+  const typed = options.comp;
   const format = (options.format ?? "podcast") as Format;
   if (!FORMATS.includes(format)) fail(`--format must be one of ${FORMATS.join(", ")}`);
   const offsetS = seconds(options.offset, "offset") ?? 0;

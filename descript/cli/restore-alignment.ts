@@ -58,6 +58,7 @@ import type {
   ResolvedProject,
   Tau,
 } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 const wc = (s?: string) => (s ? s.trim().split(/\s+/).filter(Boolean).length : 0);
@@ -139,15 +140,11 @@ export function restoreWords(doc: DescriptDocument, refIds: string[], srcByRef: 
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const dryRun = args.includes("--dry-run");
-  const allTracks = args.includes("--all-tracks");
-  const fromIdx = args.indexOf("--from");
-  const backupPath = fromIdx >= 0 ? args[fromIdx + 1] : undefined;
-  const tracksIdx = args.indexOf("--tracks");
-  const trackFilter = tracksIdx >= 0 ? (args[tracksIdx + 1] || "").split(",").map((s) => s.trim()).filter(Boolean) : null;
-  const flagVals = new Set([backupPath, trackFilter?.join(",")]);
-  const input = args.find((a) => !a.startsWith("--") && !flagVals.has(a));
+  const { positional: [input], options } = commandFlags({ values: ["from", "tracks"], booleans: ["dry-run", "all-tracks"] });
+  const dryRun = "dry-run" in options;
+  const allTracks = "all-tracks" in options;
+  const backupPath = options.from;
+  const trackFilter = options.tracks ? options.tracks.split(",").map((s) => s.trim()).filter(Boolean) : null;
 
   if (!input || !backupPath) {
     console.error("Usage: descript restore-alignment <project-id-or-url-or-name> --from <backup.debackup> [--tracks a,b] [--all-tracks] [--dry-run]");

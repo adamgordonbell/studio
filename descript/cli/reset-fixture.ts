@@ -35,6 +35,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { getDescriptJWT, jwtTimeRemaining, createBackup, editProjectInPlace } from "../lib/descript-api.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 // The live UI-edit fixture — the same variable playwright.live.config.ts serves.
 const DEFAULT_PROJECT = process.env.DESCRIPT_FIXTURE_PROJECT;
@@ -63,17 +64,9 @@ function probeServer(port: number): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const check = args.includes("--check");
-  let project = DEFAULT_PROJECT;
-  const pIdx = args.indexOf("--project");
-  if (pIdx !== -1) {
-    if (!args[pIdx + 1]) {
-      console.error("--project needs an id");
-      process.exit(1);
-    }
-    project = args[pIdx + 1];
-  }
+  const { options } = commandFlags({ values: ["project"], booleans: ["check"] });
+  const check = "check" in options;
+  const project = options.project ?? DEFAULT_PROJECT;
   if (!project) {
     console.error(
       "No fixture project. Set DESCRIPT_FIXTURE_PROJECT to the id of your imported ui-edit fixture, or pass --project <id>.",

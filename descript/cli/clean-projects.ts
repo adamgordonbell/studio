@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getDescriptJWT, listProjects, api } from "../lib/descript-api.js";
+import { commandFlags } from "./flags.js";
 
 interface ProjectEntry {
   name: string;
@@ -17,7 +18,7 @@ function formatAge(ms: number): string {
 }
 
 async function main() {
-  const limit = parseInt(process.argv[2] || "50", 10);
+  const limit = parseInt(commandFlags({}).positional[0] || "50", 10);
   const jwt = getDescriptJWT();
   const projects = await listProjects(jwt, { limit });
 

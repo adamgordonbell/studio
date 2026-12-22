@@ -52,6 +52,7 @@ import {
 } from "../lib/descript-api.js";
 import type { DescriptDocument, ProjectInfo, SparseGraph } from "../lib/types.js";
 import { runLint, saveGateRules, saveGateNoNewRules } from "../lib/lint/index.js";
+import { commandFlags } from "./flags.js";
 
 const SOURCE_LABEL: Record<CommitSource, string> = {
   cli: "CLI ",
@@ -86,11 +87,10 @@ async function fetchCurrentDoc(jwt: string, projectId: string): Promise<Descript
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const input = args.find((a) => !a.startsWith("--"));
-  const json = args.includes("--json");
-  const compIdx = args.indexOf("--composition");
-  const compFilter = compIdx >= 0 ? args[compIdx + 1] : undefined;
+  // --full is the default's name: one line per commit
+  const { positional: [input], options } = commandFlags({ values: ["composition"], optional: ["replay"], booleans: ["json", "lint", "full"] });
+  const json = "json" in options;
+  const compFilter = options.composition;
 
   if (!input) {
     console.error("Usage: descript history <project-id-or-url> [--composition <name>] [--json] [--lint]");
@@ -102,13 +102,12 @@ async function main(): Promise<void> {
 
   const project = await api<ProjectInfo>("GET", `/projects/${projectId}`, null, jwt);
   const { commits, partial } = await fetchCommitLog(jwt, projectId);
-  if (args.includes("--lint")) {
+  if ("lint" in options) {
     lintBisect(project, commits, partial);
     return;
   }
-  const replayIdx = args.indexOf("--replay");
-  if (replayIdx >= 0) {
-    const n = Number(args[replayIdx + 1]);
+  if (options.replay !== undefined) {
+    const n = Number(options.replay);
     replayStructure(project, commits, partial, Number.isFinite(n) && n > 0 ? n : 25);
     return;
   }

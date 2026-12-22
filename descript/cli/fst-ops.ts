@@ -37,7 +37,7 @@
  *         cannot place. Then `descript sync <episode>`.
  */
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "./shared.js";
+import { commandFlags, type FlagSpec } from "./flags.js";
 import { seamToClose } from "../lib/close-seam.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTime, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
@@ -142,12 +142,22 @@ export async function spreadAt(o: { at: number; first: string; span: number; com
 
 const VERBS = ["edge", "mute", "cut", "spread"] as const;
 export type OpVerb = (typeof VERBS)[number];
+const isVerb = (v: string): v is OpVerb => (VERBS as readonly string[]).includes(v);
+
+/** Each verb's flags. */
+const FLAGS: Record<OpVerb, FlagSpec> = {
+  edge: { values: ["comp", "at", "edge", "to", "to-word", "speaker"], booleans: ["before", "after"] },
+  mute: { values: ["comp", "at", "span", "speaker"] },
+  cut: { values: ["comp", "from", "to"] },
+  spread: { values: ["comp", "at", "first", "span"] },
+};
 
 /** The flags as a call; throws naming what is missing. Exported for the tests. */
-export function opFromArgs(verb: string, options: Record<string, string>): { verb: OpVerb; args: Record<string, unknown> } {
+export function opFromArgs(verb: string, options: Record<string, string | undefined>): { verb: OpVerb; args: Record<string, unknown> } {
   const need = (k: string, what: string) => {
-    if (options[k] == null || options[k] === "true") throw new Error(`${verb}: give --${k} ${what}`);
-    return options[k];
+    const v = options[k];
+    if (v == null) throw new Error(`${verb}: give --${k} ${what}`);
+    return v;
   };
   const edge = options.edge === "start" || options.edge === "end" ? options.edge : options.edge ? (() => { throw new Error("--edge is start or end"); })() : undefined;
   switch (verb) {
@@ -171,7 +181,8 @@ export function opFromArgs(verb: string, options: Record<string, string>): { ver
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const verb = argv.shift() ?? "";
-  const { options } = parseArgs(argv, ["comp", "at", "edge", "to", "to-word", "speaker", "span", "from", "first"]);
+  if (!isVerb(verb)) throw new Error(`unknown verb ${verb} (${VERBS.join(", ")})`);
+  const { options } = commandFlags(FLAGS[verb], argv);
   const { args } = opFromArgs(verb, options);
   // by its own name from here on; one the project does not have stops here, exit 2
   if (typeof args.comp === "string") args.comp = (await compClips(args.comp)).comp;

@@ -45,9 +45,10 @@
  */
 
 import { readFileSync } from "node:fs";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { soleComposition } from "../lib/pick-comp.js";
+import { cname, soleComposition } from "../lib/pick-comp.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import {
   parseCompEditSpecs,
@@ -75,7 +76,7 @@ function parseRange(s: string | undefined): [number, number] | undefined {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "expect", "range"]);
+  const { positional, options } = commandFlags({ values: ["comp", "expect", "range"], booleans: ["apply", "force", "list", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const list = "list" in options;
@@ -100,7 +101,7 @@ async function main(): Promise<void> {
   console.log(`   Project: "${projectInfo.name}"`);
 
   const rc = options.comp ? compositionOrExit(loaded.compositions, options.comp) : soleComposition(loaded.compositions, projectInfo.name);
-  const comp = rc.composition.name ?? options.comp;
+  const comp = cname(rc);
   console.log(`   Composition: "${comp}" (${audioTaus(rc).length} audio taus)`);
 
   if (list) {

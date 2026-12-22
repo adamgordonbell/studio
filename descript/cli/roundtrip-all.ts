@@ -19,11 +19,11 @@ import {
 } from "../lib/descript-api.js";
 import { diffDocuments } from "../lib/doc-diff.js";
 import type { ProjectInfo } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 async function main() {
-  const skipAt = process.argv.indexOf("--skip-file");
-  const skipFile = skipAt >= 0 ? process.argv[skipAt + 1] : undefined;
-  if (skipAt >= 0 && !skipFile) throw new Error("--skip-file needs a path (a file of project ids, one per line)");
+  // a file of project ids, one per line
+  const skipFile = commandFlags({ values: ["skip-file"] }).options["skip-file"];
 
   let jwt = getDescriptJWT();
   console.log(`JWT TTL: ${jwtTimeRemaining(jwt)}s`);

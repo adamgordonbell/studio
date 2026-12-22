@@ -14,9 +14,10 @@ import {
   editProjectInPlace,
   fetchDocument,
 } from "../lib/descript-api.js";
+import { commandFlags } from "./flags.js";
 
 async function main(): Promise<void> {
-  const [projectId, mapArg] = process.argv.slice(2);
+  const [projectId, mapArg] = commandFlags({}).positional;
   if (!projectId || !mapArg) {
     console.error("Usage: descript rename-voices <projectId> old1:new1[,old2:new2]");
     process.exit(1);

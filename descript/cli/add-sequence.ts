@@ -36,7 +36,8 @@
 
 import crypto from "node:crypto";
 
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { addSequence, planAddSequenceFrom } from "../lib/add-sequence.js";
 import { sequenceLabel } from "../lib/doc-helpers.js";
@@ -48,7 +49,7 @@ import { formatTimeTenths } from "../lib/utils.js";
 const USAGE = "Usage: descript add-sequence <project> <new sequence name> --from <existing sequence> [--apply] [--force]";
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["from"]);
+  const { positional, options } = commandFlags({ values: ["from"], booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const [input, name] = positional;

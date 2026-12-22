@@ -8,14 +8,15 @@
  */
 
 import { parseProjectId } from "../lib/descript-api.js";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), []);
+  const { positional, options } = commandFlags({ booleans: ["force", ...GATE_FLAGS] });
   const force = "force" in options;
 
   if (positional.length === 0) {

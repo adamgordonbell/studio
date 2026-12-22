@@ -28,7 +28,8 @@
  * recording, so the survivor's tracks keep theirs.
  */
 
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { deleteSequence, planDeleteSequence } from "../lib/delete-sequence.js";
 import { finishLiveEdit } from "./live-edit.js";
@@ -38,7 +39,7 @@ import { formatTimeTenths } from "../lib/utils.js";
 const USAGE = "Usage: descript delete-sequence <project> <sequence name> [--apply] [--force]";
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), []);
+  const { positional, options } = commandFlags({ booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const [input, ...rest] = positional;

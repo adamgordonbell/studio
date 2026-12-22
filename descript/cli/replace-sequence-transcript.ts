@@ -21,7 +21,8 @@
 import fs from "node:fs";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { resolveProjectId, parseArgs } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { keepUnplayableEdits, liftCleanToSTT, distributeToTracks, preflightGate } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
@@ -59,7 +60,7 @@ function pickSequence(project: ResolvedProject, name?: string): ResolvedSequence
 }
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["seq", "max-deletions", "min-anchor", "report"]);
+  const { positional, options } = commandFlags({ values: ["seq", "max-deletions", "min-anchor", "report"], booleans: ["dry-run", "allow-discourse"] });
   const [input, cleanedPath] = positional;
   if (!input || !cleanedPath) {
     console.error(

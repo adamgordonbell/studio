@@ -24,7 +24,8 @@
  */
 
 import { readFileSync } from "fs";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown } from "../lib/markers.js";
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -37,8 +38,8 @@ import { formatTime } from "../lib/utils.js";
 const MAX_HEADING_LEN = 51;
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "composition", "from", "set-from"]);
-  const typed = options.comp ?? options.composition;
+  const { positional, options } = commandFlags({ values: ["comp", "from", "set-from"], booleans: ["dry-run", "force", ...GATE_FLAGS], aliases: { composition: "comp" } });
+  const typed = options.comp;
   const fromPath = options.from;
   const setFromPath = options["set-from"];
   const dryRun = options["dry-run"] === "true";

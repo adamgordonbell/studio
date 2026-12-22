@@ -24,7 +24,8 @@
  */
 
 import fs from "node:fs";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { buildSegments } from "../lib/build/build-composition.js";
 import {
@@ -58,7 +59,7 @@ function showTakes(takes: Take[], mark?: number): void {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["project", "speakers"]);
+  const { positional, options } = commandFlags({ values: ["project", "speakers"], booleans: ["clear", "takes", "one-speaker", "dry-run"] });
   const [draftPath, sel, what] = positional;
   const clear = "clear" in options;
   const listOnly = "takes" in options;

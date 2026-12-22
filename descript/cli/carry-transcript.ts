@@ -23,7 +23,8 @@
 import fs from "node:fs";
 import JSZip from "jszip";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { resolveProjectId, parseArgs } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
@@ -86,7 +87,7 @@ export function carryTranscriptEdits(project: ResolvedProject, source: ResolvedP
 }
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["from", "tolerance-ms"]);
+  const { positional, options } = commandFlags({ values: ["from", "tolerance-ms"], booleans: ["dry-run"] });
   const [input] = positional;
   if (!input || !options.from) {
     console.error("usage: carry-transcript <project|uuid> --from <backup.debackup|document.json> [--dry-run] [--tolerance-ms N]");

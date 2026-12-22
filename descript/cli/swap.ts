@@ -28,7 +28,8 @@
 
 import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildSegments, routeAlignment } from "../lib/build/build-composition.js";
@@ -50,15 +51,7 @@ const USAGE =
   'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--llm-match] [--apply] [--force]';
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), [
-    "draft",
-    "speakers",
-    "source-audio",
-    "refine-loud-cuts",
-    "refine-loud",
-    "refine-gain",
-    "refine-reach-scale",
-  ]);
+  const { positional, options } = commandFlags({ values: ["draft", "speakers", "source-audio", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], booleans: ["apply", "force", "one-speaker", "llm-match", "no-refine-loud-cuts", ...GATE_FLAGS] });
   const [input, compName, sel] = positional;
   const apply = "apply" in options;
   const force = "force" in options;

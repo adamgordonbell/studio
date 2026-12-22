@@ -43,7 +43,8 @@ import { labelsNeedPython } from "./ensure-labels.js";
 import fs from "node:fs";
 import path from "node:path";
 
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { namedSequence, sequenceTranscriptDrift } from "../lib/episode/sequence-check.js";
@@ -93,7 +94,7 @@ function draftChecks(draft: string, transcript: string, rel: (p: string) => stri
 }
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), []);
+  const { positional, options } = commandFlags({ booleans: ["offline", "full"] });
   const offline = options.offline === "true";
 
   const ptr = openEpisode(positional[0]);

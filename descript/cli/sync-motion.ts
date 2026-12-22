@@ -18,6 +18,7 @@ import { getDescriptJWT, fetchDocument, jwtTimeRemaining } from "../lib/descript
 import { resolveProject } from "../lib/doc-helpers.js";
 import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
 import { compositionSource, findCompositionByIdOrName } from "../lib/composition-source.js";
+import { commandFlags } from "./flags.js";
 
 interface TrackConfig {
   name: string;
@@ -129,10 +130,8 @@ function diffKeeps(
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const regenerate = args.includes("--regenerate");
-  const positionalArgs = args.filter((a) => !a.startsWith("--"));
-  const projectDir = positionalArgs[0];
+  const { positional: [projectDir], options } = commandFlags({ booleans: ["regenerate"] });
+  const regenerate = "regenerate" in options;
 
   if (!projectDir) {
     console.error("Usage: just descript sync-motion <project-dir> [--regenerate]");

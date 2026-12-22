@@ -15,6 +15,7 @@ import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import type { Tau, MediaRef, AlignmentWord } from "../lib/types.js";
 import { formatTimeMillis } from "../lib/utils.js";
 import { compositionOrExit } from "./shared.js";
+import { commandFlags } from "./flags.js";
 
 const MAX_WORD_DURATION = 2.0;
 const SLACK = 0.5;
@@ -34,10 +35,9 @@ function findLastWordInRange(alignment: AlignmentWord[], offset: number, end: nu
 }
 
 async function main() {
-  const args = process.argv.slice(2);
-  const projectId = args[0];
-  const refFilter = args.includes("--ref") ? args[args.indexOf("--ref") + 1] : null;
-  const compFilter = args.includes("--comp") ? args[args.indexOf("--comp") + 1] : null;
+  const { positional: [projectId], options } = commandFlags({ values: ["ref", "comp"] });
+  const refFilter = options.ref ?? null;
+  const compFilter = options.comp ?? null;
 
   if (!projectId) {
     console.error("Usage: tsx descript/cli/find-drift.ts <project-id> [--ref <id-prefix>] [--comp <name>]");

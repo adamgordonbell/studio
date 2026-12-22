@@ -48,7 +48,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { FLAG_EXIT, FlagError, parseFlags } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { cname, soleComposition } from "../lib/pick-comp.js";
@@ -303,18 +304,19 @@ export function parseTimeoutMs(input: string): number {
 }
 
 export function parseExportArgs(argv: string[]): { project: string; args: ExportArgs; force: boolean } {
-  const { positional, options } = parseArgs(argv, ["comp", "composition", "res", "resolution", "out", "timeout"]);
+  const { positional, options } = parseFlags(argv, {
+    values: ["comp", "res", "out", "timeout"],
+    booleans: ["audio", "dry-run", "force"],
+    aliases: { composition: "comp", resolution: "res" },
+  });
   if (positional.length === 0) throw new Error(USAGE);
-  const res = (options.res ?? options.resolution ?? "1080p") as Resolution;
+  const res = (options.res ?? "1080p") as Resolution;
   if (!RESOLUTIONS.includes(res)) throw new Error(`--res must be one of ${RESOLUTIONS.join(", ")} (got "${res}")`);
-  const known = new Set(["comp", "composition", "res", "resolution", "out", "timeout", "audio", "dry-run", "force"]);
-  const unknown = Object.keys(options).filter((k) => !known.has(k));
-  if (unknown.length > 0) throw new Error(`Unknown flag(s): ${unknown.map((k) => `--${k}`).join(", ")}\n${USAGE}`);
   return {
     project: positional[0],
     force: options.force === "true",
     args: {
-      compName: options.comp ?? options.composition,
+      compName: options.comp,
       audio: options.audio === "true",
       resolution: res,
       out: options.out,
@@ -338,6 +340,6 @@ async function main(): Promise<void> {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main().catch((err: Error) => {
     console.error(`Fatal: ${err.message}`);
-    process.exit(1);
+    process.exit(err instanceof FlagError ? FLAG_EXIT : 1);
   });
 }

@@ -20,6 +20,7 @@ import JSZip from "jszip";
 import { getDescriptJWT, jwtTimeRemaining } from "../lib/descript-api.js";
 import { downloadMediaArtifact } from "../lib/transport/assets.js";
 import { ensureFreshJwt } from "../lib/transport/transport.js";
+import { commandFlags } from "./flags.js";
 
 interface MediaRef {
   id: string;
@@ -42,18 +43,11 @@ interface MediaRef {
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const videoMode = args.includes("--video");
-  let filterPattern: string | undefined;
-  const filterIdx = args.indexOf("--filter");
-  if (filterIdx >= 0 && args[filterIdx + 1]) {
-    filterPattern = args[filterIdx + 1].toLowerCase();
-  }
-  const flagArgs = new Set(["--video", "--filter"]);
-  const positionalArgs = args.filter((a, i) => !flagArgs.has(a) && (i === 0 || !flagArgs.has(args[i - 1])));
-  const backupPath = positionalArgs[0];
+  const { positional: [backupPath], options } = commandFlags({ values: ["filter"], booleans: ["video"] });
+  const videoMode = "video" in options;
+  const filterPattern = options.filter?.toLowerCase();
 
-  if (!backupPath || backupPath.startsWith("--")) {
+  if (!backupPath) {
     console.error("Usage: descript pull-sources <path-to-debackup> [--video] [--filter <name>]");
     console.error("Example: descript pull-sources test/fixtures/112/112.debackup");
     console.error("         descript pull-sources path/to/project.debackup --video --filter wide-with-head");

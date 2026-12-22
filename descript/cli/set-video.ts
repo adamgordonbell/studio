@@ -35,6 +35,7 @@ import { execSync } from "node:child_process";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { fillVideoCardLayers, pickVideoScene } from "../lib/script-convert.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
@@ -51,22 +52,6 @@ function probe(file: string): VideoDims {
   if (!s) throw new Error(`no video stream in ${file}`);
   const [n, d] = String(s.r_frame_rate).split("/").map(Number);
   return { width: s.width, height: s.height, framerateNumerator: n, framerateDenominator: d || 1 };
-}
-
-function parseArgs(argv: string[]) {
-  const opts: { project?: string; from?: string; scene?: string; width?: number; height?: number; fps?: string; dryRun: boolean; off: boolean } = { dryRun: false, off: false };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--from") opts.from = argv[++i];
-    else if (a === "--scene") opts.scene = argv[++i];
-    else if (a === "--width") opts.width = Number(argv[++i]);
-    else if (a === "--height") opts.height = Number(argv[++i]);
-    else if (a === "--fps") opts.fps = argv[++i];
-    else if (a === "--dry-run") opts.dryRun = true;
-    else if (a === "--off") opts.off = true;
-    else if (!a.startsWith("--") && !opts.project) opts.project = a;
-  }
-  return opts;
 }
 
 /** Stamp (or strip) the video blocks. Returns a human summary. Pure on `doc`. `scene` names
@@ -108,32 +93,36 @@ export function applyVideoFlags(doc: DescriptDocument, dims: VideoDims | null, s
 }
 
 async function main(): Promise<void> {
-  const opts = parseArgs(process.argv.slice(2));
-  if (!opts.project) {
+  const { positional: [input], options } = commandFlags({
+    values: ["from", "scene", "width", "height", "fps"],
+    booleans: ["dry-run", "off", ...GATE_FLAGS],
+  });
+  const dryRun = "dry-run" in options;
+  if (!input) {
     console.error("Usage: tsx cli/set-video.ts <project> [--from <file.mp4>] [--width W --height H --fps N[/D]] [--scene <name>] [--dry-run] [--off]");
     process.exit(1);
   }
   let dims: VideoDims | null = null;
-  if (!opts.off) {
-    if (opts.from) dims = probe(opts.from);
+  if (!("off" in options)) {
+    if (options.from) dims = probe(options.from);
     else {
-      const [n, d] = (opts.fps ?? "30/1").split("/").map(Number);
-      dims = { width: opts.width ?? 1920, height: opts.height ?? 1080, framerateNumerator: n, framerateDenominator: d || 1 };
+      const [n, d] = (options.fps ?? "30/1").split("/").map(Number);
+      dims = { width: Number(options.width ?? 1920), height: Number(options.height ?? 1080), framerateNumerator: n, framerateDenominator: d || 1 };
     }
   }
 
-  const { jwt, projectId } = await resolveProjectId(opts.project);
+  const { jwt, projectId } = await resolveProjectId(input);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !!opts.dryRun, force: false });
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force: false });
   const store = new ProjectStore(jwt);
-  console.log(`\n1. Fetching project${opts.dryRun ? " (read-only)" : ""}...`);
+  console.log(`\n1. Fetching project${dryRun ? " (read-only)" : ""}...`);
   const { project, projectInfo } = await store.load(projectId);
   console.log(`   Project: "${projectInfo.name}"`);
 
   console.log(`\n2. ${dims ? `Stamping video ${dims.width}x${dims.height} @ ${dims.framerateNumerator}/${dims.framerateDenominator}` : "Stripping video"}...`);
-  for (const l of applyVideoFlags(project.doc, dims, opts.scene)) console.log(`   ${l}`);
+  for (const l of applyVideoFlags(project.doc, dims, options.scene)) console.log(`   ${l}`);
 
-  if (!(await finishLiveEdit({ store, projectId, project: resolveProject(project.doc), apply: !opts.dryRun, step: 3, toSave: "run without --dry-run to save" }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: resolveProject(project.doc), apply: !dryRun, step: 3, toSave: "run without --dry-run to save" }))) return;
   console.log(`\n--- Done ---\nURL: https://web.descript.com/${projectId}`);
 }
 

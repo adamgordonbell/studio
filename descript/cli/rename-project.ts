@@ -15,6 +15,7 @@
 import { fileURLToPath } from "node:url";
 import { getDescriptJWT, api, listProjects } from "../lib/descript-api.js";
 import type { ProjectInfo } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
@@ -33,9 +34,8 @@ function resolveProject(input: string, projects: ProjectInfo[]): ProjectInfo {
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const dryRun = args.includes("--dry-run");
-  const positional = args.filter((a) => a !== "--dry-run");
+  const { positional, options } = commandFlags({ booleans: ["dry-run"] });
+  const dryRun = "dry-run" in options;
   const [input, ...nameParts] = positional;
   const newName = nameParts.join(" ").trim();
 

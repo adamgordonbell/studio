@@ -134,6 +134,8 @@ case "$command" in
     ;;
   full-pipeline)
     if [[ $# -lt 1 ]]; then echo "Usage: descript full-pipeline <draft> [project]"; exit 1; fi
+    # a flag first would be taken for the draft, and lost to the edit below
+    if [[ "$1" == -* ]]; then echo "full-pipeline: the draft comes first, then $1" >&2; exit 2; fi
     DRAFT="$1"; shift
     # apply-effects dropped 2026-11-02: leveler/compressor/limiter are baked into the
     # enhanced masters, so the chain is not applied here.
@@ -296,41 +298,10 @@ case "$command" in
     cd "$DESCRIPT_DIR" && npx tsx cli/prune-audio.ts "$@"
     ;;
   delete)
-    if [[ $# -lt 1 ]]; then echo "Usage: descript delete <id> [id...]"; exit 1; fi
-    cd "$DESCRIPT_DIR" && npx tsx -e "
-      import { getDescriptJWT, api } from './lib/descript-api';
-      (async () => {
-        const jwt = getDescriptJWT();
-        const ids = process.argv.slice(1);
-        for (const id of ids) {
-          try {
-            await api('DELETE', \`/projects/\${id}\`, null, jwt);
-            console.log(\`  Deleted \${id}\`);
-          } catch (e) {
-            console.error(\`  Failed to delete \${id}: \${(e as Error).message}\`);
-          }
-        }
-      })();
-    " "$@"
+    cd "$DESCRIPT_DIR" && npx tsx cli/delete-project.ts "$@"
     ;;
   list)
-    cd "$DESCRIPT_DIR" && npx tsx -e "
-      import { getDescriptJWT, listProjects } from './lib/descript-api';
-      (async () => {
-        const args = process.argv.slice(1);
-        let limit = 10;
-        for (let i = 0; i < args.length; i++) {
-          if (args[i] === '--all') limit = 9999;
-          else if (args[i] === '--limit' && args[i+1]) limit = parseInt(args[i+1], 10);
-        }
-        const jwt = getDescriptJWT();
-        const projects = await listProjects(jwt, { limit });
-        projects.forEach((p: any, i: number) => {
-          const age = Math.round((Date.now() - new Date(p.updated_at || p.created_at).getTime()) / 3600000);
-          console.log(\`  \${String(i+1).padStart(3)}. \${(p.name || 'Untitled').padEnd(50).substring(0,50)}  \${age < 24 ? age + 'h' : Math.round(age/24) + 'd'} ago  \${p.id}\`);
-        });
-      })();
-    " -- "$@"
+    cd "$DESCRIPT_DIR" && npx tsx cli/list-projects.ts "$@"
     ;;
   history)
     if [[ $# -lt 1 ]]; then echo "Usage: descript history <project-id-or-url> [--composition <name>] [--json]"; exit 1; fi

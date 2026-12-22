@@ -49,7 +49,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseArgs } from "./shared.js";
+import { commandFlags, type Options } from "./flags.js";
 import { asComp, type CompT } from "../lib/clock-types.js";
 import { formatTime, formatTimeHundredths } from "../lib/utils.js";
 import { startLabel } from "../lib/lint/finding-time.js";
@@ -519,7 +519,7 @@ async function review(comp: string, list: IdRow[], filterText: string, pad: numb
 
 // ── resolve ───────────────────────────────────────────────────
 
-async function resolve(r: IdRow, comp: string, options: Record<string, string>): Promise<void> {
+async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): Promise<void> {
   if (options["edge-to"] || options["edge-to-word"]) {
     // the row's clip edge, anywhere: the generic edge move with the row's clip
     const e = rowEdge(r);
@@ -611,11 +611,16 @@ async function resolve(r: IdRow, comp: string, options: Record<string, string>):
   throw new Error("give one of --spread <speaker>-first, --mute <speaker>, --move-edge, --close-seam, --edge-to <seq time|+s|-s|seam>, --edge-to-word \"<words>\" [--before|--after], --trim, --cut, --ignore");
 }
 
+const FLAGS = {
+  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "out", "edge-to", "edge-to-word", "speaker", "near"],
+  booleans: ["all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "before", "after"],
+} as const;
+
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "out", "edge-to", "edge-to-word", "speaker", "near"]);
+  const { positional, options } = commandFlags(FLAGS);
   const verb = ["list", "next", "show", "resolve", "review", "fix"].includes(positional[0]) ? positional.shift()! : "list";
-  const comp = options.comp as string | undefined;
-  const filter = { rule: options.rule as string | undefined, tier: options.tier as string | undefined };
+  const { comp } = options;
+  const filter = { rule: options.rule, tier: options.tier };
   const status = await get<{ projectId?: string }>("/status");
   PROJECT = status.projectId ?? "";
   if (verb === "list") {

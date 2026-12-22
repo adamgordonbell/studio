@@ -42,7 +42,8 @@
  * 2 usage.
  */
 
-import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { cname } from "../lib/pick-comp.js";
@@ -88,7 +89,7 @@ function lintCounts(doc: DescriptDocument): CheckState["lint"] {
 }
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["ops", "allow-unproven", "composition", "sequence"]);
+  const { positional, options } = commandFlags({ values: ["ops", "allow-unproven", "composition", "sequence"], booleans: ["apply", "no-sync", "verbose", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const verbose = "verbose" in options;
   const [input] = positional;

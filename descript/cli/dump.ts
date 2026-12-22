@@ -54,6 +54,7 @@ import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { compositionOrExit } from "./shared.js";
 import { formatTimeTenths } from "../lib/utils.js";
+import { commandFlags } from "./flags.js";
 
 /** Dump a single TRACK's source transcript. */
 function dumpTrack(doc: DescriptDocument, trackName: string, opts: { coalesce?: boolean }): string {
@@ -194,48 +195,22 @@ function dumpComposition(
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  let input: string | null = null;
-  let compName: string | null = null;
-  let outputPath: string | null = null;
-  let alignmentPath: string | null = null;
-  let speakersRaw: string | null = null;
-  let seqMode = false;
-  let seqName: string | null = null;
-  let trackName: string | null = null;
-  const force = args.includes("--force");
-  const noCoalesce = args.includes("--no-coalesce");
-  const publish = args.includes("--publish");
-  const strikes = args.includes("--strikes");
-  const highlights = args.includes("--highlights");
-
-  const positional: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--comp" && args[i + 1]) {
-      compName = args[++i];
-    } else if (args[i] === "--sequence" || args[i] === "--seq") {
-      seqMode = true;
-      if (args[i + 1] && !args[i + 1].startsWith("--")) seqName = args[++i]; // optional name
-    } else if (args[i] === "--track" && args[i + 1]) {
-      trackName = args[++i];
-    } else if (args[i] === "--output" && args[i + 1]) {
-      outputPath = args[++i];
-    } else if (args[i] === "--alignment" && args[i + 1]) {
-      alignmentPath = args[++i];
-    } else if (args[i] === "--speakers" && args[i + 1]) {
-      speakersRaw = args[++i];
-    } else if (
-      args[i] === "--force" ||
-      args[i] === "--no-coalesce" ||
-      args[i] === "--publish" ||
-      args[i] === "--strikes" ||
-      args[i] === "--highlights"
-    ) {
-      // already handled
-    } else if (!args[i].startsWith("--")) {
-      positional.push(args[i]);
-    }
-  }
+  const { positional, options } = commandFlags({
+    values: ["comp", "track", "output", "alignment", "speakers"],
+    optional: ["sequence"], // its name may be left out
+    booleans: ["force", "no-coalesce", "publish", "strikes", "highlights"],
+    aliases: { seq: "sequence" },
+  });
+  const seqMode = "sequence" in options;
+  const seqName = options.sequence || null;
+  const trackName = options.track ?? null;
+  const outputPath = options.output;
+  const speakersRaw = options.speakers;
+  const force = "force" in options;
+  const noCoalesce = "no-coalesce" in options;
+  const publish = "publish" in options;
+  const strikes = "strikes" in options;
+  const highlights = "highlights" in options;
 
   // Parse --speakers host:Host,guest:Guest → { host: "Host", guest: "Guest" } (keyed lowercased)
   const speakerNames: Record<string, string> = {};
@@ -246,7 +221,7 @@ async function main(): Promise<void> {
     }
   }
 
-  if (alignmentPath) {
+  if (options.alignment) {
     // STUB: word→time alignment export. The heading TOC no longer needs it: `descript chapters`
     // reads chapter times off the markers.
     // Needs composition-PLAYBACK times per word (accumulate tau audioSegment
@@ -260,10 +235,8 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   // Support: descript dump <project> <composition> (positional) or --comp <name>
-  input = positional[0] || null;
-  if (!compName && positional[1]) {
-    compName = positional[1];
-  }
+  const input = positional[0] || null;
+  let compName: string | null = options.comp ?? positional[1] ?? null;
 
   // Auth
   console.error("Authenticating...");

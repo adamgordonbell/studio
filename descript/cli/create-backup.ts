@@ -23,22 +23,12 @@ import {
   parseProjectId,
   jwtTimeRemaining,
 } from "../lib/descript-api";
+import { commandFlags } from "./flags.js";
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  let outputPath: string | null = null;
-  let input: string | null = null;
-  let force = false;
-
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--output" && args[i + 1]) {
-      outputPath = args[++i];
-    } else if (args[i] === "--force") {
-      force = true;
-    } else if (!args[i].startsWith("--")) {
-      input = args[i];
-    }
-  }
+  const { positional: [input], options } = commandFlags({ values: ["output"], booleans: ["force"] });
+  const force = "force" in options;
+  let outputPath = options.output;
 
   if (!input) {
     console.error("Usage: node create-backup.js <project-id-or-url> [--output <path>] [--force]");

@@ -20,13 +20,13 @@ import { replayCommits, applyDelta, validateDocumentStructure, validateDocumentD
 import { getDescriptJWT, api, assertSparseGraph } from "../lib/descript-api.js";
 import { lintForSave, saveGateRules, saveGateNoNewRules } from "../lib/lint/index.js";
 import type { Commit, DescriptDocument, SparseGraph, SparseGraphCommit } from "../lib/types.js";
+import { commandFlags } from "./flags.js";
 
 // --- Main ---
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const showDiff = args.includes("--diff");
-  const input = args.find((a) => !a.startsWith("--"));
+  const { positional: [input], options } = commandFlags({ booleans: ["diff"] });
+  const showDiff = "diff" in options;
 
   if (!input) {
     console.error("Usage:");

@@ -23,7 +23,7 @@
  * always runs VACUUM after, which rewrites the whole DB file once to reclaim disk.
  */
 
-import { parseArgs } from "./shared.js";
+import { commandFlags } from "./flags.js";
 import { cacheStats, pruneCache, CACHE_DB_PATH } from "../lib/text/embed-utils.js";
 
 /** Default prune age: drop entries not used in the last month. */
@@ -44,7 +44,7 @@ function fmtAge(ms: number | null, now: number): string {
 }
 
 function main(): void {
-  const { options } = parseArgs(process.argv.slice(2), ["days", "llm-model"]);
+  const { options } = commandFlags({ values: ["days", "llm-model"], booleans: ["prune", "dry-run", "embeddings-only", "llm-only"] });
   const now = Date.now();
 
   const stats = cacheStats();
@@ -62,7 +62,7 @@ function main(): void {
     return;
   }
 
-  const days = "days" in options ? parseInt(options.days, 10) : DEFAULT_PRUNE_DAYS;
+  const days = options.days ? parseInt(options.days, 10) : DEFAULT_PRUNE_DAYS;
   if (Number.isNaN(days) || days < 0) {
     console.error(`Invalid --days: ${options.days}`);
     process.exit(1);

@@ -1,11 +1,15 @@
 /**
  * overlap.ts — what to do about two lines placed on the same stretch of tape.
  *
- * In: the placed spans, each with its speaker, recording and place in the draft. Out: which to
- * drop, trim or flag. Knows nothing of drafts, matches or clips.
+ * `reconcileOverlaps` takes spans (speaker, recording, place in the draft) and says which to drop,
+ * trim or flag; `resolveOverlaps` does that to the lines' outcomes. Knows nothing of how a line was
+ * matched, or of clips.
  */
 
 import type { SpeakerKey } from "../id-types.js";
+import { speakerKey, type ScriptSegment } from "../script.js";
+import { asAudioTime, withFirstPassage } from "../types.js";
+import type { LineOutcome, Placed } from "./line-outcome.js";
 
 export interface OverlapInterval {
   id: string;
@@ -115,4 +119,52 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
   }
 
   return { actions, stats };
+}
+
+/**
+ * Run the rules over every placed line and change the outcomes to match: a dropped line keeps what
+ * it was, a trimmed one gets a later start, a flagged one is marked. Prints what it did.
+ */
+export function resolveOverlaps(outcomes: Map<ScriptSegment, LineOutcome>): OverlapReconcileResult["stats"] {
+  const placed: { seg: ScriptSegment; at: Placed }[] = [];
+  for (const [seg, at] of outcomes) if (at.kind === "placed") placed.push({ seg, at });
+  const { actions, stats } = reconcileOverlaps(
+    placed.map(({ seg, at }, order) => ({
+      id: String(order),
+      startTime: at.match.startTime,
+      endTime: at.match.endTime,
+      speaker: speakerKey(seg),
+      recording: at.route.mediaRefId,
+      order,
+    })),
+  );
+  const nameOf = (seg: ScriptSegment) => seg.speaker || "narrator";
+  const flags: string[] = [];
+  const drops: string[] = [];
+  for (const action of actions) {
+    if (action.kind === "flag") {
+      const [a, b] = [placed[Number(action.idA)].seg, placed[Number(action.idB)].seg];
+      flags.push(`     [FLAG ${nameOf(a)}/${nameOf(b)}] "${a.text.substring(0, 50)}…" ⊃ "${b.text.substring(0, 50)}…"`);
+      const at = outcomes.get(b);
+      if (at?.kind === "placed") outcomes.set(b, { ...at, nested: true });
+      continue;
+    }
+    const { seg } = placed[Number(action.id)];
+    const at = outcomes.get(seg);
+    if (action.kind === "drop") {
+      drops.push(`     [DROP ${nameOf(seg)}] "${seg.text.substring(0, 80)}" — nested inside other speaker; audio lives in their tau`);
+      if (at?.kind === "placed") outcomes.set(seg, { kind: "dropped-nested", was: at });
+    } else if (at?.kind === "placed") {
+      // A new match, not this one changed: a --cascade-debug trace holds it, as the step found it.
+      outcomes.set(seg, { ...at, match: withFirstPassage(at.match, { startTime: asAudioTime(action.newStart) }) });
+    }
+  }
+  if (actions.length > 0) {
+    console.log(
+      `   [RECONCILE] dropped ${stats.droppedNested} cross-talk-nested, ` +
+      `trimmed ${stats.trimmedPartial} partial, flagged ${stats.flaggedSameSpeaker} same-speaker-nested`,
+    );
+    for (const line of [...flags, ...drops]) console.log(line);
+  }
+  return stats;
 }

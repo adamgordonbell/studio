@@ -7,7 +7,12 @@
  */
 
 import type { AlignmentWord, Passage } from "../types.js";
-import { asAudioTime } from "../types.js";
+import { asAudioTime, matchEnd } from "../types.js";
+import type { ScriptSegment } from "../script.js";
+import { splitHyphens } from "../word-key.js";
+import { matchText } from "./draft-model.js";
+import { judgedUnsaid, type LineOutcome } from "./line-outcome.js";
+import type { RouteWords } from "./route-words.js";
 import { hasInternalGap, keysOf, NEXT_LINE_WINDOW_SECONDS, normalizeWord, type GapOccupancy } from "./match-quote.js";
 import { PLACE_MIN_WORDS } from "./near-verbatim.js";
 
@@ -85,4 +90,25 @@ export function joinedStretches(
   const short = (s: Stretch) => s.text.split(" ").length < PLACE_MIN_WORDS;
   const near = (a: Stretch, b: Stretch) => b.startTime >= a.startTime && b.startTime - a.endTime <= NEXT_LINE_WINDOW_SECONDS;
   return out.every((s, i) => i === 0 || near(out[i - 1], s) || !(short(out[i - 1]) || short(s))) ? out : null;
+}
+
+/**
+ * Say so of every line nothing placed whose words are on the tape in separate stretches: it stays
+ * unplaced, and the build's list says where each stretch is and where the `...` goes.
+ */
+export function explainJoinedLines(
+  lines: readonly ScriptSegment[],
+  outcomes: Map<ScriptSegment, LineOutcome>,
+  words: RouteWords,
+): void {
+  const lastEnd = new Map<string, number>(); // by recording
+  for (const seg of lines) {
+    const outcome = outcomes.get(seg);
+    if (outcome?.kind === "placed") lastEnd.set(outcome.route.mediaRefId, matchEnd(outcome.match));
+    if (outcome?.kind !== "unplaced" || !outcome.route) continue;
+    const { why, route } = outcome;
+    if (why.kind !== "not-found" && !judgedUnsaid(why)) continue;
+    const stretches = joinedStretches(splitHyphens(matchText(seg)), words.of(route), lastEnd.get(route.mediaRefId), words.occupied(route));
+    if (stretches) outcomes.set(seg, { kind: "unplaced", why: { kind: "joined", stretches }, route });
+  }
 }

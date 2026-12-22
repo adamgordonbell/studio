@@ -16,16 +16,8 @@ import fs from "node:fs";
 import { formatTime } from "../utils.js";
 import { makeTau, assertMediaRefsExist } from "../doc-helpers.js";
 import { validateDocumentDeep } from "../validate-project-lib.js";
-import {
-  computeGapBreaks,
-  passageToTimestamps,
-  wordSimilarity,
-  NEXT_LINE_FUZZY_THRESHOLD,
-  MATCH_PATHS,
-  MATCH_PATH_INFO,
-  preferImmediateRetake,
-} from "./match-quote.js";
-import { chooseClosestTakes, type ClosestWarning } from "./closest-take.js";
+import { computeGapBreaks, wordSimilarity, MATCH_PATHS, MATCH_PATH_INFO, preferImmediateRetake } from "./match-quote.js";
+import { moveToClosestTakes } from "./closest-take.js";
 import {
   locateOne,
   locateOneWithTrace,
@@ -36,12 +28,11 @@ import {
   type LocateOneResult,
 } from "./match-cascade.js";
 
-import { bridgeDominatedFragment } from "./gap-bridge.js";
-import { joinedStretches } from "./joined-line.js";
-import { splitHyphens } from "../word-key.js";
-import { isTextClip, judgedUnsaid, matchOf, placedAt, reportEntry, routeOf, tally, type LineOutcome, type Placed } from "./line-outcome.js";
+import { bridgeFragments } from "./gap-bridge.js";
+import { explainJoinedLines } from "./joined-line.js";
+import { isTextClip, judgedUnsaid, matchOf, placedAt, reportEntry, routeOf, tally, type LineOutcome } from "./line-outcome.js";
 import { whyUnplaced, type Unplaced } from "./unplaced.js";
-import { asAudioTime, asSpeakerAlignment, matchEnd, passagesOf, withFirstPassage } from "../types.js";
+import { asAudioTime, matchEnd, passagesOf } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
 import type {
   DescriptDocument,
@@ -67,10 +58,11 @@ import { createComposition, pickVideoScene } from "../script-convert.js";
 import { findShortEllipsisPieces, MIN_ELLIPSIS_PIECE_WORDS } from "./short-pieces.js";
 import { chunkAlignment, discoverSpeakerMapping } from "./speaker-route.js";
 import { filterAlignmentByWindows, getActiveWindows } from "./active-windows.js";
-import { reconcileOverlaps, type OverlapInterval } from "./overlap.js";
+import { resolveOverlaps } from "./overlap.js";
 import type { BuildReportEntry } from "./line-outcome.js";
 import { printCascadeDebugSummary, type CascadeTrace } from "./cascade-debug.js";
 import { rawWordsBySpeaker, routeWords } from "./route-words.js";
+import { rescueFragments } from "./rescue-fragment.js";
 
 // ─── 3. Speaker mapping helpers ─────────────────────────────────────────────
 
@@ -633,230 +625,19 @@ export async function locateSegments(
   }
 
   // ── Stage 2b½: Anchor-bounded rescue ──
-  // Fragments the cascade can't place — e.g. a 1-word "yeah" opening a
-  // section: the heading resets priorEnd so Tier 0 never runs, unique-
-  // substring is hopeless on a backchannel, and the LLM prefilter rejects a
-  // 1-word query. Such a fragment survives in the draft because it leads
-  // into its NEXT line, so search the speaker corpus in the run-up to the
-  // next matched anchor (bounded below by the previous anchor), preferring
-  // the occurrence closest to the next anchor. This is the "anchor-bounded"
-  // cell from docs/match-pipeline-design-axes.md, built as a post-pass so it
-  // only ever touches segments that got NOTHING from the cascade.
-  {
-    const RESCUE_BACK_S = 15;
-    const RESCUE_FWD_S = 10;
-    for (let si = 0; si < matchSegments.length; si++) {
-      const seg = matchSegments[si];
-      const outcome = outcomes.get(seg);
-      if (outcome?.kind !== "unplaced" || !outcome.route) continue;
-      const info = outcome.route;
-      // Nearest matched neighbors in draft order — any speaker of this recording; anchors bound time.
-      const matchHere = (s: ScriptSegment) => {
-        const at = outcomes.get(s);
-        return at?.kind === "placed" && at.route.mediaRefId === info.mediaRefId ? at.match : null;
-      };
-      let prevEnd: number | undefined, nextStart: number | undefined;
-      for (let j = si - 1; j >= 0; j--) {
-        const m = matchHere(matchSegments[j]);
-        if (m) { prevEnd = matchEnd(m); break; }
-      }
-      for (let j = si + 1; j < matchSegments.length; j++) {
-        const m = matchHere(matchSegments[j]);
-        if (m) { nextStart = m.startTime; break; }
-      }
-      if (prevEnd === undefined && nextStart === undefined) continue;
-      const corpus = words.of(info);
-      const text = matchText(seg);
-      const tryWindow = (lo: number, hi: number, preferred: number) => {
-        if (lo >= hi) return null;
-        const slice = corpus.filter((w) => w.startTime >= lo && w.startTime < hi);
-        if (slice.length === 0) return null;
-        const r = passageToTimestamps(text, asSpeakerAlignment(slice), asAudioTime(preferred));
-        return r && r.confidence >= NEXT_LINE_FUZZY_THRESHOLD ? r : null;
-      };
-      // Backward from the next anchor first (the fragment leads into its next
-      // line). Else forward from the previous anchor: a trailing backchannel
-      // ("Mm-hmm." after the last line before a cut) has no
-      // next anchor within reach, but sits right after the line it answers.
-      let r = nextStart === undefined ? null : tryWindow(Math.max(prevEnd ?? 0, nextStart - RESCUE_BACK_S), nextStart, nextStart);
-      let how = "anchor-bounded";
-      if (!r && prevEnd !== undefined) {
-        r = tryWindow(prevEnd, Math.min(nextStart ?? Infinity, prevEnd + RESCUE_FWD_S), prevEnd);
-        how = "anchor-bounded, after previous line";
-      }
-      if (!r) continue;
-      outcomes.set(seg, placedAt(r, "anchor-rescue", info));
-      console.log(
-        `   [RESCUE] ${formatTime(r.startTime)}-${formatTime(r.endTime)} ${seg.speaker || "narrator"}: ` +
-        `"${seg.text.substring(0, 60)}" (${how}, ${r.confidence.toFixed(3)})`,
-      );
-    }
-  }
+  rescueFragments(matchSegments, outcomes, words);
 
   // ── Stage 2b¾: Gap bridge for dominated cross-talk fragments ──
-  // A line still unplaced here is often made of DOMINATED words: the
-  // cross-speaker dedup dropped them from the combined sequence, so no corpus
-  // step can match them (and must not — see `routeWords`). Their audio
-  // still plays wherever the source instant is kept, so when the fragment is
-  // confirmed in the raw per-track words and sits in a short gap between its
-  // placed draft neighbours, place it as exactly that gap (gap-bridge.ts).
-  if (sequences.length > 0) {
-    const rawBySpeaker = rawWordsBySpeaker(tracks);
-    for (let si = 1; si < matchSegments.length - 1; si++) {
-      const seg = matchSegments[si];
-      const outcome = outcomes.get(seg);
-      if (outcome?.kind !== "unplaced" || !isQuote(seg)) continue;
-      const info = outcome.route;
-      if (!info?.speakerId) continue;
-      const [prevAt, nextAt] = [outcomes.get(matchSegments[si - 1]), outcomes.get(matchSegments[si + 1])];
-      if (routeOf(prevAt)?.mediaRefId !== info.mediaRefId || routeOf(nextAt)?.mediaRefId !== info.mediaRefId) continue;
-      const [prev, next] = [matchOf(prevAt), matchOf(nextAt)];
-      if (!prev || !next) continue;
-      const raw = rawBySpeaker.get(info.speakerId);
-      if (!raw) continue;
-      // The passages either side of the fragment: the previous line's last, the next line's first.
-      const before = { startTime: passagesOf(prev).at(-1)!.startTime, endTime: matchEnd(prev) };
-      const b = bridgeDominatedFragment(matchText(seg), raw, before, next);
-      if (!b) continue;
-      const frag = `${formatTime(b.fragment.startTime)}-${formatTime(b.fragment.endTime)}`;
-      if (b.kind === "covered") {
-        console.log(`   [COVERED] ${frag} ${seg.speaker || "narrator"}: "${seg.text.substring(0, 60)}" (dominated; plays inside its neighbours)`);
-        outcomes.set(seg, { ...outcome, why: { kind: "covered" } });
-        continue;
-      }
-      const r = b.match;
-      outcomes.set(seg, placedAt(r, "gap-bridge", info));
-      console.log(
-        `   [BRIDGE] ${formatTime(r.startTime)}-${formatTime(r.endTime)} ${seg.speaker || "narrator"}: ` +
-        `"${seg.text.substring(0, 60)}" (dominated fragment ${frag}, gap kept)`,
-      );
-    }
-  }
+  if (sequences.length > 0) bridgeFragments(matchSegments, outcomes, rawWordsBySpeaker(tracks));
 
   // ── Stage 2b⅞: Closest takes for ellipsis pieces ──
-  // The pieces of a `... `-split line re-choose among their verbatim occurrences together: the
-  // ordered set of takes closest to each other, anchored on the line's long/unique/fixed pieces
-  // (closest-take.ts). A short piece no longer takes the first instance of its words after the
-  // previous line when the speaker says it in one run with the next piece.
-  let closestWarnings: ClosestWarning[] = [];
-  {
-    const quoteRoute = (seg: ScriptSegment) => (isQuote(seg) ? speakerMapping.get(speakerKey(seg)) : undefined);
-    const closest = chooseClosestTakes(matchSegments, {
-      matchOf: (seg) => matchOf(outcomes.get(seg)), // narration too: it bounds a line's window
-      recordingOf: (seg) => routeOf(outcomes.get(seg))?.mediaRefId,
-      corpusOf: (seg) => {
-        const info = quoteRoute(seg);
-        return info ? words.of(info) : undefined;
-      },
-      gapOccupied: (seg) => {
-        const info = quoteRoute(seg);
-        return info && words.occupied(info);
-      },
-      otherSpeakerOccupied: (seg) => {
-        const info = quoteRoute(seg);
-        return info && words.occupiedByOthers(info);
-      },
-    });
-    for (const mv of closest.moves) {
-      console.log(
-        `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker}: "${mv.seg.text.substring(0, 60)}" ` +
-          `(closest take to the line's other pieces; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
-      );
-      const at = outcomes.get(mv.seg);
-      if (at?.kind === "placed") outcomes.set(mv.seg, placedAt(mv.to, at.path, at.route));
-    }
-    for (const w of closest.warnings) {
-      console.log(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker}: ${w.message}`);
-    }
-    closestWarnings = closest.warnings;
-  }
+  const closestTakeWarnings = moveToClosestTakes(matchSegments, outcomes, words);
 
   // ── Stage 2b⅞ (cont.): Joined lines ──
-  // A line whose words are on the tape in separate stretches stays unplaced (joined-line.ts);
-  // the list says where each stretch is and where the `...` goes.
-  {
-    const lastEnd = new Map<string, number>(); // by recording
-    for (const seg of matchSegments) {
-      const outcome = outcomes.get(seg);
-      if (outcome?.kind === "placed") lastEnd.set(outcome.route.mediaRefId, matchEnd(outcome.match));
-      if (outcome?.kind !== "unplaced" || !outcome.route) continue;
-      const { why, route } = outcome;
-      if (why.kind !== "not-found" && !judgedUnsaid(why)) continue;
-      const stretches = joinedStretches(splitHyphens(matchText(seg)), words.of(route), lastEnd.get(route.mediaRefId), words.occupied(route));
-      if (stretches) outcomes.set(seg, { kind: "unplaced", why: { kind: "joined", stretches }, route });
-    }
-  }
+  explainJoinedLines(matchSegments, outcomes, words);
 
   // ── Stage 2c: Reconcile overlapping matches (Step B) ──
-  // Composition is a 1D timeline; overlapping taus replay audio. Resolve via
-  // reconcileOverlaps, then apply its actions to the outcomes.
-  let droppedNested = 0;
-  let trimmedPartial = 0;
-  let flaggedSameSpeaker = 0;
-  const flagDetails: { aSeg: ScriptSegment; bSeg: ScriptSegment; aLabel: string; bLabel: string }[] = [];
-  const dropDetails: { seg: ScriptSegment; label: string }[] = [];
-  {
-    const entries: { id: string; seg: ScriptSegment; at: Placed }[] = [];
-    for (const [seg, at] of outcomes) {
-      if (at.kind === "placed") entries.push({ id: String(entries.length), seg, at });
-    }
-    const intervals: OverlapInterval[] = entries.map((e, order) => ({
-      id: e.id,
-      startTime: e.at.match.startTime,
-      endTime: e.at.match.endTime,
-      speaker: speakerKey(e.seg),
-      recording: e.at.route.mediaRefId,
-      order,
-    }));
-    const byId = new Map(entries.map((e) => [e.id, e]));
-    const { actions, stats: rstats } = reconcileOverlaps(intervals);
-    droppedNested = rstats.droppedNested;
-    trimmedPartial = rstats.trimmedPartial;
-    flaggedSameSpeaker = rstats.flaggedSameSpeaker;
-
-    for (const action of actions) {
-      if (action.kind === "drop") {
-        const e = byId.get(action.id);
-        if (e) {
-          const label = isQuote(e.seg) ? e.seg.speaker || "narrator" : "narrator";
-          dropDetails.push({ seg: e.seg, label });
-          const was = outcomes.get(e.seg);
-          if (was?.kind === "placed") outcomes.set(e.seg, { kind: "dropped-nested", was });
-        }
-      } else if (action.kind === "trim") {
-        const e = byId.get(action.id);
-        const at = e && outcomes.get(e.seg);
-        // A new match, not this one changed: a --cascade-debug trace holds it, as the step found it.
-        if (at?.kind === "placed") outcomes.set(e!.seg, { ...at, match: withFirstPassage(at.match, { startTime: asAudioTime(action.newStart) }) });
-      } else if (action.kind === "flag") {
-        const a = byId.get(action.idA);
-        const b = byId.get(action.idB);
-        if (a && b) {
-          const aLabel = isQuote(a.seg) ? a.seg.speaker || "narrator" : "narrator";
-          const bLabel = isQuote(b.seg) ? b.seg.speaker || "narrator" : "narrator";
-          flagDetails.push({ aSeg: a.seg, bSeg: b.seg, aLabel, bLabel });
-          const at = outcomes.get(b.seg);
-          if (at?.kind === "placed") outcomes.set(b.seg, { ...at, nested: true });
-        }
-      }
-    }
-
-    if (droppedNested > 0 || trimmedPartial > 0 || flaggedSameSpeaker > 0) {
-      console.log(
-        `   [RECONCILE] dropped ${droppedNested} cross-talk-nested, ` +
-        `trimmed ${trimmedPartial} partial, flagged ${flaggedSameSpeaker} same-speaker-nested`,
-      );
-      for (const f of flagDetails) {
-        const aPrev = f.aSeg.text.substring(0, 50);
-        const bPrev = f.bSeg.text.substring(0, 50);
-        console.log(`     [FLAG ${f.aLabel}/${f.bLabel}] "${aPrev}…" ⊃ "${bPrev}…"`);
-      }
-      for (const d of dropDetails) {
-        const prev = d.seg.text.substring(0, 80);
-        console.log(`     [DROP ${d.label}] "${prev}" — nested inside other speaker; audio lives in their tau`);
-      }
-    }
-  }
+  const overlapReconcile = resolveOverlaps(outcomes);
 
   // ── Stage 2d: Roundtrip verify — draft text vs placed span text ──
   // Runs on the post-reconcile spans so trims are reflected. Dropped-nested
@@ -895,9 +676,9 @@ export async function locateSegments(
       ]),
     ),
     matchPaths: counts.matchPaths,
-    overlapReconcile: { droppedNested, trimmedPartial, flaggedSameSpeaker },
+    overlapReconcile,
     ellipsisShortPieces: shortEllipsisWarnings.length,
-    closestTakeWarnings: closestWarnings,
+    closestTakeWarnings,
     textOnlyTaus: 0, // set in assembleComposition from the built taus (ground truth)
     report,
   };

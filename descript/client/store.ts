@@ -386,7 +386,7 @@ export interface SrcEdgeDrag extends SrcEdgeHit {
 export interface InteractionSlice {
   drawPending: boolean;
   drag: DragState | null;
-  hoverEdge: { segIdx: number; edge: string } | null;
+  hoverEdge: { segIdx: number; edge: "start" | "end" } | null;
   selDrag: SelDragState | null;
   srcEdge: SrcEdgeDrag | null;
   hoverSrcEdge: SrcEdgeHit | null;

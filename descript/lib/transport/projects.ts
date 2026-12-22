@@ -9,8 +9,9 @@ import { api, ensureFreshJwt, getDriveId, ApiError, assertProjectInfo, assertPro
 import { cleanCommitMetadata, postCommitsInBatches } from "./commits.js";
 import { copyMediaAssets } from "./assets.js";
 import { generateCommits, encodeDelta, computeRef } from "./split-doc-for-commits.js";
+import { appProblems } from "../app-validate.js";
 import { replayCommits, validateDocumentDeep } from "./validate-project-lib.js";
-import type { DescriptDocument, ApiCommit, ProjectInfo, CommitPostResult, SparseGraph } from "../types.js";
+import type { Commit, DescriptDocument, ApiCommit, ProjectInfo, CommitPostResult, SparseGraph } from "../types.js";
 
 // ─── List projects ───────────────────────────────────────────────────────────
 
@@ -31,6 +32,25 @@ export async function listProjects(jwt: string, { limit = 10 }: { limit?: number
 
 // ─── Import project ──────────────────────────────────────────────────────────
 
+/** What is wrong with a document about to be imported, given the commits that build it: `errors`
+ *  stop the import (unless forced), `warnings` are printed. Touches no network. */
+export function checkImport(commits: Commit[]): { errors: string[]; warnings: string[] } {
+  const replay = replayCommits(commits);
+  if (replay.errors.length > 0) throw new Error(`Replay errors: ${replay.errors.join("; ")}`);
+  const { errors, warnings } = validateDocumentDeep(replay.doc);
+  // Then what the app itself would say (lib/app-validate.ts). Text that is not its alignment's
+  // words stops the import: the app would open the copy and refuse every edit in it.
+  const problems = appProblems(replay.doc as DescriptDocument);
+  const text = problems.filter((p) => p.kind === "text").map((p) => p.message);
+  const more = text.length - SHOWN;
+  return {
+    errors: [...errors, ...text.slice(0, SHOWN), ...(more > 0 ? [`and ${more} more clips whose text is not their alignment's`] : [])],
+    warnings: [...warnings, ...problems.filter((p) => p.kind !== "text").map((p) => `the app would reject this: ${p.message}`)],
+  };
+}
+/** How many bad clips an import names before it counts the rest. */
+const SHOWN = 10;
+
 export async function importProject(initialJwt: string, { name, doc, sourceProjectId, force }: { name: string; doc: DescriptDocument; sourceProjectId: string; force?: boolean }): Promise<{ projectId: string; url: string }> {
   let jwt = initialJwt;
   // Generate commits from doc
@@ -40,22 +60,11 @@ export async function importProject(initialJwt: string, { name, doc, sourceProje
 
   // Validate before posting
   console.log("   Validating...");
-  const replay = replayCommits(commits);
-  if (replay.errors.length > 0) {
-    throw new Error(`Replay errors: ${replay.errors.join("; ")}`);
-  }
-  const deepResult = validateDocumentDeep(replay.doc);
-  if (deepResult.errors.length > 0) {
-    if (force) {
-      deepResult.errors.forEach((e) => console.log(`   WARN (--force): ${e}`));
-    } else {
-      throw new Error(`Validation errors: ${deepResult.errors.join("; ")}`);
-    }
-  }
-  if (deepResult.warnings.length > 0) {
-    deepResult.warnings.forEach((w) => console.log(`   WARN: ${w}`));
-  }
-  console.log("   Validation OK");
+  const { errors, warnings } = checkImport(commits);
+  if (errors.length > 0 && !force) throw new Error(`Validation errors: ${errors.join("; ")}`);
+  errors.forEach((e) => console.log(`   WARN (--force): ${e}`));
+  warnings.forEach((w) => console.log(`   WARN: ${w}`));
+  if (errors.length === 0) console.log("   Validation OK");
 
   // Create project
   console.log("   Creating project...");

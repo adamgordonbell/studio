@@ -635,7 +635,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       // A planned silence trim: one click cuts THIS gap (the row's own edits, re-planned on
       // the server against the live head). Ignore is the other answer — a dismissed gap is
       // left alone by the batch below and by `descript edit silence`.
-      if(EDIT && !i.ignored && i.rule==="tau-silence" && i.srcStart!=null && i.srcEnd!=null){
+      if(EDIT && !i.ignored && !i.resolved && i.rule==="tau-silence" && i.srcStart!=null && i.srcEnd!=null){
         const btn=document.createElement("button"); btn.className="redactact";
         btn.textContent="Trim −"+(i.savedS!=null?i.savedS.toFixed(2):"?")+"s";
         btn.title="shorten this gap as the silence op would ("+(i.silenceKind||"cut")+"); undoable from History. Ignore instead to keep the beat — the batch and the CLI op both honour it";

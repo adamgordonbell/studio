@@ -14,6 +14,17 @@ type FstWin = Window & typeof globalThis & { __fst(): { segs: unknown[] } };
 
 const ROWS = "#probbody tr";
 
+/** Serve these findings as the whole /lint, whatever the server would say. */
+async function serveRows(page: Page, issues: Record<string, unknown>[]): Promise<void> {
+  await page.route("**/lint?*", (r) => r.fulfill({ json: { issues, ignored: 0, questions: [] } }));
+}
+
+/** A finding on adam inside the fixture's first clip (5 s in), as /lint would send it. */
+const finding = (rule: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({
+  rule, severity: "warning", tier: "check", message: rule + " row", speaker: "adam",
+  compTime: 5, compTimeEnd: 5.5, srcStart: 5665, srcEnd: 5665.5, spanClock: "seq", ...more,
+});
+
 /** Open the editor with every open finding listed. */
 async function openPanel(page: Page): Promise<void> {
   await page.goto("/");
@@ -50,4 +61,16 @@ test.describe("a /lint that fails", () => {
     await expect(badge, "so is a server that does not answer").toBeVisible();
     await expect(page.locator(ROWS)).toHaveCount(before);
   });
+});
+
+test("a silence already trimmed offers no Trim", async ({ page }) => {
+  await serveRows(page, [
+    finding("tau-silence", { savedS: 0.3 }),
+    finding("tau-silence", { savedS: 0.3, srcStart: 5667, srcEnd: 5667.5, resolved: true, resolvedOp: "edit silence" }),
+  ]);
+  await openPanel(page);
+  await expect(page.locator(ROWS).getByRole("button", { name: /^Trim/ })).toHaveCount(1);
+  await page.locator("#doneView").click();
+  await expect(page.locator('#probbody tr[data-state="done"]')).toHaveCount(1);
+  await expect(page.locator(ROWS).getByRole("button", { name: /^Trim/ })).toHaveCount(0);
 });

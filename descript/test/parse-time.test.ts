@@ -1,6 +1,6 @@
 /** Times typed at the command line: one parser, whichever command takes them. */
 import { describe, expect, it } from "vitest";
-import { parseRange } from "../cli/export-wav.js";
+import { parseRange, rangeFrames } from "../cli/export-wav.js";
 import { parseAt } from "../cli/questions.js";
 import { asSeq } from "../lib/clock-types.js";
 import { parseTo } from "../lib/edit-points.js";
@@ -32,4 +32,12 @@ it.each<[string, (t: string) => unknown, unknown]>([
   ["questions --at", (t) => parseAt(`host@${t}-1:02:04=x`), { track: "host", start: 3723, end: 3724, text: "x" }],
 ])("%s takes h:mm:ss", (_, take, means) => {
   expect(take("1:02:03")).toEqual(means);
+});
+
+it("rangeFrames: the frames --range asks for, up to the composition's end; none is refused", () => {
+  const total = 10 * 48_000;
+  expect(rangeFrames(undefined, total)).toEqual([0, total]);
+  expect(rangeFrames([1, 2], total)).toEqual([48_000, 96_000]);
+  expect(rangeFrames([9, 20], total)).toEqual([9 * 48_000, total]);
+  for (const from of [10, 11]) expect(() => rangeFrames([from, 20], total)).toThrow(`--range: starts at ${from} s, and the composition is 10.000 s long`);
 });

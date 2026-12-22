@@ -36,7 +36,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { commandFlags, flagAs, orFlagExit } from "./flags.js";
+import { commandFlags, flagAs, FlagError, orFlagExit } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -58,6 +58,15 @@ export function parseRange(s: string): [number, number] {
   const b = parseDurationMs(m[2]) / 1000;
   if (!(b > a)) throw new Error(`the end must be after start (${s})`);
   return [a, b];
+}
+
+/** The frames `--range` (comp seconds) asks for, of `total`; all of them without one. An end past the
+ *  composition's is the composition's end; a start there has nothing to render, and is refused. */
+export function rangeFrames(range: [number, number] | undefined, total: number): [number, number] {
+  if (!range) return [0, total];
+  const [f0, f1] = range.map((s) => Math.round(s * SAMPLE_RATE));
+  if (f0 >= total) throw new FlagError(`--range: starts at ${range[0]} s, and the composition is ${(total / SAMPLE_RATE).toFixed(3)} s long`);
+  return [f0, Math.min(total, f1)];
 }
 
 /** Which fragments of which asset a frame range needs (prefetch list). */
@@ -99,13 +108,7 @@ async function main(): Promise<void> {
   const comp = pickExportComp(resolved.compositions, options.comp, backup.project.name);
   const tl = buildMixTimeline(backup.doc, comp.composition);
   const total = totalFrames(tl);
-  let f0 = 0;
-  let f1 = total;
-  if (range) {
-    const [a, b] = range;
-    f0 = Math.round(a * SAMPLE_RATE);
-    f1 = Math.min(total, Math.round(b * SAMPLE_RATE));
-  }
+  const [f0, f1] = orFlagExit(() => rangeFrames(range, total));
   const out = path.resolve(options.out ?? `${safeFileStem(tl.compName)}.wav`);
   if (fs.existsSync(out)) throw new Error(`${out} already exists — pass --out <new file> (never overwritten).`);
   const nclips = tl.tracks.reduce((n, t) => n + t.clips.length, 0);

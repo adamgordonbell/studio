@@ -24,7 +24,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const raw = fs.readFileSync(path.join(root, "cli/fst/server.ts"), "utf8");
+const server = path.join(root, "cli/fst");
+const raw = fs.readdirSync(server).map((f) => fs.readFileSync(path.join(server, f), "utf8")).join("\n");
 /** Code only. The comment ABOVE the stacks deliberately names the handoff to explain why it
  *  is gone; a scan that counted that as a resurrection would punish documenting the decision. */
 const serve = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");

@@ -13,7 +13,7 @@
  *   (d) do nothing the second time.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { backup, rolledUp, uiEdit } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -151,7 +151,8 @@ describe("track-speaker-change-break", () => {
   it("the editor's live relint does not run it (it rolls the whole sequence up)", () => {
     expect(liveRules.map((r) => r.name)).not.toContain("track-speaker-change-break");
     expect(allRules.map((r) => r.name)).toContain("track-speaker-change-break");
-    const serve = readFileSync(join(__dirname, "../cli/fst-serve.ts"), "utf8");
+    const dir = join(__dirname, "../cli/fst");
+    const serve = readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
     expect(serve).toMatch(/runLintYielding\(docAtStart, liveRules,/);
     expect(serve).not.toMatch(/runLintYielding\([^)]*allRules/);
   });

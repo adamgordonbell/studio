@@ -14,7 +14,6 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { COMPOSITION_NAME_EXIT, resolveProjectId } from "../shared.js";
-import { sseSend as sseSendTo, sseBroadcast as sseBroadcastTo } from "../sse.js";
 import { resolveProject } from "../../lib/doc-helpers.js";
 import { compositionScope, twinGroups } from "../../lib/sequence-twins.js";
 import { serializeDoc } from "../../lib/hash-doc.js";
@@ -53,8 +52,11 @@ import { spectroFromArray } from "../../lib/audio/spectro.js";
 import { handleChain } from "../../lib/chain/serve.js";
 import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
 import { peaksFromPcmRemapped, readMixWindowRemapped, readSeqWindow, renderCompWindow } from "./audio-windows.js";
+import { activity } from "./activity.js";
+import { healthWatch, noCheckText } from "./health.js";
 import { projectList } from "./project-list.js";
 import { readJsonBody, replyFor } from "./reply.js";
+import { tabs } from "./tabs.js";
 import { renderFstHtml } from "../fst-html.js";
 import { buildClient, buildClientBundle, ENTRIES } from "../../scripts/build-client.js";
 import type { BundleName } from "../../scripts/build-client.js";
@@ -119,11 +121,8 @@ import type { ResolvedComposition, ResolvedProject, SequenceScope } from "../../
 import type {
   EditAvail,
   EditReply,
-  Health,
   LastWrite,
   RouteResponse,
-  SseEvent,
-  SseEvents,
   StaleInfo,
   ReturnGateBlock,
 } from "../../lib/fst/routes.js";
@@ -522,7 +521,7 @@ const lintCheck = { checked: 0, mismatches: 0, superseded: 0, lastMismatch: null
 function publishLint(L: Loaded, issues: Issue[]): void {
   L.lintIssues = issues;
   L.lintGen++;
-  sseBroadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
+  pages.broadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
 }
 
 /** How long the server must have been quiet (no lint running) before the check starts. */
@@ -1010,11 +1009,7 @@ const serverSession = randomUUID();
 // content hash of the shared lib/ closure + the HTTP-426 enforcement; for Chunk 1 it is a
 // stable constant so the hello contract field exists.
 const engineVersion = createHash("sha1").update("fst-engine-chunk1-server").digest("hex").slice(0, 12);
-const sseClients = new Set<http.ServerResponse>();
-// Event names and payloads are the /events contract (lib/fst/routes.ts SseEvents).
-const sseSend = <E extends SseEvent>(res: http.ServerResponse, event: E, data: SseEvents[E]): boolean =>
-  sseSendTo(sseClients, res, event, data);
-const sseBroadcast = <E extends SseEvent>(event: E, data: SseEvents[E]): void => sseBroadcastTo(sseClients, event, data);
+const pages = tabs();
 
 // ── live-reload, client half. client/ sources are esbuild-bundled PER REQUEST, so a client
 // edit only needs the BROWSER to refresh: watch the dir and poke every /events page — the
@@ -1028,7 +1023,7 @@ function watchClient(): void {
   fs.watch(clientDir, { recursive: true }, (_ev, f) => {
     if (!f || !/\.ts$/.test(String(f)) || String(f).startsWith("dist")) return;
     if (reloadT) clearTimeout(reloadT); // debounce a burst of saves into one poke
-    reloadT = setTimeout(() => sseBroadcast("client-changed", { file: String(f) }), 400);
+    reloadT = setTimeout(() => pages.broadcast("client-changed", { file: String(f) }), 400);
   });
   } catch {
     // fs.watch recursive unavailable → live-reload off; everything else works
@@ -1061,7 +1056,7 @@ function markStale(file: string): void {
     console.warn(`     Auto-applies after ~3 min of no FST activity (~30s if no tabs are connected),`);
     console.warn(`     or apply now with:  curl -X POST http://127.0.0.1:<port>/restart     (either way, never under an in-flight write)`);
   }
-  sseBroadcast("server-stale", { since: stale.since, files: stale.files });
+  pages.broadcast("server-stale", { since: stale.since, files: stale.files });
   idleRestartPoke();
 }
 function watchServerCode(): void {
@@ -1569,10 +1564,8 @@ export async function startServer(opts: ServeOptions): Promise<void> {
   // The app's own check of every document before it is saved, in a worker (cli/fst-save-check.ts).
   const saveCheck: SaveCheck = new SaveCheck(
     (on) => (backend instanceof LocalBackend && backend.checkFails() ? Promise.reject(new Error("injected check failure")) : startWorker(on)),
-    () => checkHealth(),
+    () => health.check(),
   );
-  const NO_CHECK = (why: string): string =>
-    `Every document is checked before it is saved, so that a bad one cannot lock the project in Descript. That check failed twice (${why}). Until it runs again nothing is saved and edits are refused. It is tried again every 30 s and on every edit; restarting the server starts it afresh.`;
   /** Take the document just loaded as the one whose problems are known. Not awaited by a load. */
   const openCheck = (L: Loaded): Promise<void> => (allowWrite ? saveCheck.open(L.rawDoc) : Promise.resolve());
 
@@ -1582,27 +1575,15 @@ export async function startServer(opts: ServeOptions): Promise<void> {
   // FREEZE (503 + health on /edit-state) so the client disables the editing UI —
   // finding out before the edit beats an applied-then-reverted save failure.
   // The same freeze holds while the save check has no worker: nothing is saved unchecked.
-  let health: Health = { ok: true };
-  const checkHealth = (): void => {
-    const wasOk = health.ok;
-    health = backend.health();
-    if (health.ok && saveCheck.down !== null) health = { ok: false, reason: "the save check is not running", why: NO_CHECK(saveCheck.down) };
-    // Push the verdict to connected clients only when it FLIPS — replaces the client's
-    // 30s /edit-state health poll. /edit-state's own `health` field is unchanged.
-    if (health.ok !== wasOk) sseBroadcast("health", health);
-  };
+  const health = healthWatch({ backend: () => backend.health(), checkDown: () => saveCheck.down, onFlip: (h) => pages.broadcast("health", h) });
   // Heartbeat only while the viewer is in use — otherwise an idle server touches
   // disk+crypto every few minutes forever (cookie-DB decrypt) and never pages out.
   // Anything but the tab's background /edit-state poll counts as activity; the
   // first request after a long idle re-checks synchronously, so nothing is lost.
-  const IDLE_AFTER_MS = 5 * 60_000;
-  let lastActivity = Date.now();
-  /** Last N activity-counting requests (path + when), for /status. */
-  const recentActivity: ({ path: string; at: number } | null)[] = new Array(12).fill(null);
-  let recentActivityIdx = 0;
+  const used = activity();
   setInterval(() => {
-    if (Date.now() - lastActivity >= IDLE_AFTER_MS) return;
-    checkHealth();
+    if (used.idle()) return;
+    health.check();
     if (saveCheck.down !== null) void saveCheck.probe();
   }, 30_000).unref();
   // ── Head poll (plan criterion 4): FST must not silently show a document that differs
@@ -1618,8 +1599,8 @@ export async function startServer(opts: ServeOptions): Promise<void> {
   let headDivergenceReported = false;
   const HEAD_POLL_MS = 20_000;
   const pollHead = async (): Promise<void> => {
-    if (Date.now() - lastActivity >= IDLE_AFTER_MS) return; // idle: nobody is looking
-    if (!health.ok) return; // no usable token — the read would just fail
+    if (used.idle()) return; // idle: nobody is looking
+    if (!health.now().ok) return; // no usable token — the read would just fail
     let liveHeadRef: string | undefined;
     // Snapshot BEFORE the read: the answer describes the server as of the send, and a
     // background persist can land (advancing cur.headRef, pendingPersists → 0) while the
@@ -1647,7 +1628,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
     }
     headDivergenceReported = true;
     console.warn(`   ⚠ project moved on the server (head ${liveHeadRef?.substring(0, 12)} != ours ${cur.headRef.substring(0, 12)}) — telling clients to reload`);
-    sseBroadcast("head-moved", { seq: cur.seq, hash: headHash(cur), source: "external", changed: await whatChanged(cur) });
+    pages.broadcast("head-moved", { seq: cur.seq, hash: headHash(cur), source: "external", changed: await whatChanged(cur) });
   };
   setInterval(() => void pollHead(), HEAD_POLL_MS).unref();
 
@@ -1713,15 +1694,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
   // SSE keep-alive: a comment ping every 15s survives proxy idle windows (common 30–60s).
   // The 30s health event doubles as liveness, but this is the guaranteed keep-alive.
   // .unref() so it never holds the process open (mirrors the health interval above).
-  setInterval(() => {
-    for (const c of [...sseClients]) {
-      try {
-        c.write(": ping\n\n");
-      } catch {
-        sseClients.delete(c);
-      }
-    }
-  }, 15_000).unref();
+  setInterval(pages.ping, 15_000).unref();
   // Outcome of the most recent background write, surfaced via /edit-state so the client can
   // report a failure that happened after the (immediate) POST response.
   let lastWrite: LastWrite | null = null;
@@ -1784,7 +1757,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
         for (const k of [...L.unsavedRows.keys()]) if (k <= seq) L.unsavedRows.delete(k);
         // Durable ack for the queued revision (09 §2 settled). Replaces the client's
         // /edit-state?settled=1 poll for the success case.
-        sseBroadcast("settled", { seq, ok: true });
+        pages.broadcast("settled", { seq, ok: true });
       }
       if (bad) {
         const { target, op, seq } = batch[bad.at];
@@ -1797,7 +1770,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
       const last = batch[batch.length - 1];
       console.error(`[persist] ${last.op}:`, err);
       if (err instanceof CheckUnavailable) {
-        undoUnsaved(last, { error: "⚠ edit undone: the save check is not running", why: NO_CHECK(err.message) });
+        undoUnsaved(last, { error: "⚠ edit undone: the save check is not running", why: noCheckText(err.message) });
         return;
       }
       undoUnsaved(last, { error: `save to Descript failed (${String((err as Error).message)}) — timeline reverted to the last saved state` });
@@ -1811,7 +1784,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
       if (isStaleBaseError(err)) {
         headDivergenceReported = true; // the poll would otherwise re-fire this same divergence
         console.warn(`   ⚠ stale base on persist — project moved in Descript; telling clients to reload`);
-        void whatChanged(L).then((changed) => sseBroadcast("head-moved", { seq: L.seq, hash: headHash(L), source: "external", changed }));
+        void whatChanged(L).then((changed) => pages.broadcast("head-moved", { seq: L.seq, hash: headHash(L), source: "external", changed }));
       }
     }
   };
@@ -1832,7 +1805,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
     saveFailures++;
     // Replaces today's /edit-state?settled=1 → last.ok=false side channel. The revert
     // above already bumped L.seq (advanceHead) to the reverted head → revertedToSeq.
-    sseBroadcast("persist-failed", {
+    pages.broadcast("persist-failed", {
       seq,
       revertedToSeq: L.seq,
       hash: headHash(L),
@@ -1855,17 +1828,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", `http://localhost:${port}`);
-    // /edit-state is the tab's background poll and /status is monitoring
-    // (scripts, supervisors) — neither means a human is using the app, and
-    // counting /status would let a status poller hold off the idle auto-restart.
-    if (url.pathname !== "/edit-state" && url.pathname !== "/status") {
-      if (Date.now() - lastActivity > IDLE_AFTER_MS) checkHealth(); // waking from idle — the cached verdict is stale
-      lastActivity = Date.now();
-      // Ring buffer of what counted, surfaced in /status. Exists because "the idle
-      // restart never fires" is otherwise undebuggable: the bump above is path-blind,
-      // and phantom pollers (a forgotten tab, a probe) are invisible without it.
-      recentActivity[recentActivityIdx++ % recentActivity.length] = { path: url.pathname, at: Date.now() };
-    }
+    if (used.note(url.pathname)) health.check(); // waking from idle — the cached verdict is stale
     const { send, sendBody, sendJson, sendError, query, acceptsGzip } = replyFor(req.headers, res, url);
     void (async () => {
       try {
@@ -1966,7 +1929,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
           // fresh load mean an external writer touched the project (source:"external");
           // otherwise this is the tab-initiated switch (source:"tab"). Proactive mid-session
           // external detection is Chunk 2.
-          sseBroadcast("head-moved", {
+          pages.broadcast("head-moved", {
             seq: cur.seq,
             hash: headHash(cur),
             source: cur.warnings.length > 0 ? "external" : "tab",
@@ -2003,12 +1966,12 @@ export async function startServer(opts: ServeOptions): Promise<void> {
           sendJson("/reload", { project: cur.name, comps: cur.compNames, reloaded: true });
           // The head was re-fetched → tell other tabs it moved (external writer if the fresh
           // load surfaced merge warnings, else tab-initiated), then poke them to refetch /doc.
-          sseBroadcast("head-moved", {
+          pages.broadcast("head-moved", {
             seq: cur.seq,
             hash: headHash(cur),
             source: cur.warnings.length > 0 ? "external" : "tab",
           });
-          sseBroadcast("reload", {});
+          pages.broadcast("reload", {});
         } else if (url.pathname === "/test/questions") {
           // Offline test hook: write a question set (lib/fst/marks.ts) into this server's own
           // state dir — what `descript questions add` does against the real one.
@@ -2056,8 +2019,8 @@ export async function startServer(opts: ServeOptions): Promise<void> {
             await ensureLint(cur); // energy rebuilt for the reloaded doc (sequence clock may have moved)
           });
           sendJson("/test/reset", { ok: true, seq: cur.seq, ms: Date.now() - t0 });
-          sseBroadcast("head-moved", { seq: cur.seq, hash: headHash(cur), source: "tab" });
-          sseBroadcast("reload", {});
+          pages.broadcast("head-moved", { seq: cur.seq, hash: headHash(cur), source: "tab" });
+          pages.broadcast("reload", {});
         } else if (url.pathname === "/status") {
           // Liveness + "is this process running the code that's on disk". A restart script
           // polls it to prove a restart actually happened (serverSession changes).
@@ -2075,10 +2038,10 @@ export async function startServer(opts: ServeOptions): Promise<void> {
               stale: stale ? { since: stale.since, files: stale.files } : null,
               // Idle-restart inputs: when the last human-shaped request or
               // interaction ping landed, and how many tabs hold an SSE connection.
-              lastActivityAt: lastActivity,
-              idleMs: Date.now() - lastActivity,
-              sseClients: sseClients.size,
-              recentActivity: recentActivity.filter((r) => r !== null).sort((a, b) => a.at - b.at),
+              lastActivityAt: used.lastAt(),
+              idleMs: used.idleMs(),
+              sseClients: pages.count(),
+              recentActivity: used.recent(),
               lintCheck,
             });
         } else if (url.pathname === "/activity") {
@@ -2149,8 +2112,8 @@ export async function startServer(opts: ServeOptions): Promise<void> {
             Connection: "keep-alive",
             "X-Accel-Buffering": "no", // defensive against buffering by a reverse proxy in front
           });
-          sseClients.add(res);
-          sseSend(res, "hello", {
+          pages.add(res);
+          pages.send(res, "hello", {
             serverSession,
             engineVersion,
             seq: cur.seq,
@@ -2159,12 +2122,12 @@ export async function startServer(opts: ServeOptions): Promise<void> {
             // The toolbar's real gate. Sent on every connect (and reconnect), which is what
             // makes ⌘Z work on a freshly booted server: the stack is empty, the log is not.
             avail: editAvail(cur),
-            health,
+            health: health.now(),
             // A page that connects (or reconnects) to an already-stale server has to learn
             // it here — the one-shot `server-stale` poke fired before it was listening.
             stale: stale ? { since: stale.since, files: stale.files } : null,
           });
-          req.on("close", () => sseClients.delete(res));
+          req.on("close", () => pages.drop(res));
           // A connecting tab is a NEW viewer, and the divergence latch is per-process: a tab
           // opened after some earlier divergence was reported inherits the silence and is told
           // nothing, which is exactly how a session ends up editing a fork with no warning.
@@ -2516,7 +2479,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
           // on. Note this route awaits the APPLY barrier, not the recording tail, so on a
           // just-landed write `avail` can be one row behind; the `avail` SSE poke fired after
           // the row is written is the authoritative one.
-          sendJson("/edit-state", { ...stackDepths(cur.projectId), avail: editAvail(cur), last: lastWrite, saveFailures, health });
+          sendJson("/edit-state", { ...stackDepths(cur.projectId), avail: editAvail(cur), last: lastWrite, saveFailures, health: health.now() });
         } else if (isEditPath(url.pathname)) {
           // ── Write endpoints — only with --allow-write, and only on the edited fixture.
           if (!allowWrite) {
@@ -2530,10 +2493,10 @@ export async function startServer(opts: ServeOptions): Promise<void> {
           }
           // Frozen while the Descript session is unusable — an edit that can't
           // persist would only get applied and then reverted.
-          checkHealth();
-          if (!health.ok) {
+          health.check();
+          if (!health.now().ok) {
             if (saveCheck.down !== null) void saveCheck.probe(); // asked for: don't wait for the next 30 s
-            sendError(503, { error: health.reason ?? "the Descript session is not usable" });
+            sendError(503, { error: health.now().reason ?? "the Descript session is not usable" });
             return;
           }
           // Draining for a restart: refuse cleanly (retryable) rather than start a write
@@ -2894,8 +2857,8 @@ export async function startServer(opts: ServeOptions): Promise<void> {
                 // subscriber: advanceHead nulled headHash, so building this payload forces a
                 // full-doc sha1 (~64ms on a ~9MB doc) — pure waste with no /events client
                 // (headless --allow-write runs never open one).
-                if (did && sseClients.size > 0) {
-                  sseBroadcast("applied", {
+                if (did && pages.count() > 0) {
+                  pages.broadcast("applied", {
                     seq: cur.seq,
                     hash: headHash(cur),
                     op,
@@ -2999,8 +2962,8 @@ export async function startServer(opts: ServeOptions): Promise<void> {
                 // client, because the correct response is human (check History, re-read the
                 // doc), not automatic.
                 console.error(`[record-failed] ${op}: document changed but NO History row was written —`, err);
-                if (sseClients.size > 0)
-                  sseBroadcast("record-failed", { op, seq: cur.seq, error: String((err as Error).message) });
+                if (pages.count() > 0)
+                  pages.broadcast("record-failed", { op, seq: cur.seq, error: String((err as Error).message) });
               }
               // Availability moved: this write appended a row (a forward edit becomes undoable; an
               // undo becomes redoable and retires its target). Broadcast as soon as the ROW EXISTS
@@ -3011,7 +2974,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
               // holding no fresh plan round-trips ⌘Z, so every millisecond of that delay was a
               // window in which undo was slow. A reverting write (⌘Z itself) records without
               // waiting for anything, so consecutive ⌘Z presses stay on the fast path.
-              if (did && sseClients.size > 0) sseBroadcast("avail", editAvail(cur));
+              if (did && pages.count() > 0) pages.broadcast("avail", editAvail(cur));
               // Relint AFTER the row has landed. Derived state: a failure is a console line and a
               // stale lint cache the next /lint recomputes. Reverting writes reach the network
               // here for the first time, which is exactly the point — the row is already durable.
@@ -3106,7 +3069,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
     const inflight = inflightWrites;
     if (restartPending) return { deferred: true, inflight };
     restartPending = by;
-    sseBroadcast("restarting", { by, inflight });
+    pages.broadcast("restarting", { by, inflight });
     beginShutdown(`restart requested by ${by}`);
     return { deferred: inflight > 0, inflight };
   }
@@ -3129,10 +3092,10 @@ export async function startServer(opts: ServeOptions): Promise<void> {
   const idleRestartCheck = (): void => {
     idleRestartTimer = null;
     if (stale === null || quitting || restartPending !== null) return;
-    const idle = Date.now() - lastActivity;
-    const target = sseClients.size === 0 ? IDLE_RESTART_NO_TABS_MS : IDLE_RESTART_MS;
+    const idle = used.idleMs();
+    const target = pages.count() === 0 ? IDLE_RESTART_NO_TABS_MS : IDLE_RESTART_MS;
     if (idle >= target && inflightWrites === 0) {
-      console.log(`   stale code + idle ${Math.round(idle / 1000)}s (${sseClients.size} tab(s)) — applying pending restart`);
+      console.log(`   stale code + idle ${Math.round(idle / 1000)}s (${pages.count()} tab(s)) — applying pending restart`);
       requestRestart("idle-auto");
       return;
     }

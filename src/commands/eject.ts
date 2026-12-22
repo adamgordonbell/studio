@@ -10,6 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSyn
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execSync } from "node:child_process";
+import { clockOfSeconds } from "../lib/clock";
 import { ensurePipeline } from "./pipeline";
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -56,10 +57,7 @@ export function rendererFiles(): string[] {
   return [...seen].map((f) => path.relative(STUDIO, f)).sort();
 }
 
-const fmt = (ms: number): string => {
-  const s = ms / 1000;
-  return `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
-};
+const fmt = (ms: number): string => clockOfSeconds(ms / 1000, 2);
 
 /** A readable, unique file name for a media file the composition plays. */
 function nameFor(rel: string, taken: Set<string>): string {

@@ -15,6 +15,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { FPS } from "../compositor/frames";
+import { clockOfSeconds } from "../lib/clock";
 import { scriptFor } from "../project";
 
 export class AvsyncError extends Error {
@@ -462,7 +463,7 @@ export function avsync(opts: AvsyncOptions): AvsyncReport {
 // Report
 // ---------------------------------------------------------------------------
 
-const clock = (sec: number): string => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, "0")}`;
+const clock = (sec: number): string => clockOfSeconds(sec, 1);
 const signed = (ms: number, digits = 1): string => `${ms >= 0 ? "+" : "−"}${Math.abs(ms).toFixed(digits)} ms`;
 
 export function formatReport(r: AvsyncReport): string {

@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { clockOfSeconds } from "../lib/clock";
 import { getDeckCacheDir } from "../paths";
 import type { FlatAction } from "../types/timeline";
 import { buildDirFor, deckHashes, deckRenderState, deckSlides, sameDeckRender, type DeckRenderState } from "./hash";
@@ -38,10 +39,7 @@ export const isDeckSrc = (src: string): boolean => path.extname(src).toLowerCase
 export const isDeckVideo = (src: string): boolean =>
   /(^|\/)deck-([^/@]+)(@[\d.]+x)?\/\2\.mp4$/.test(src.replaceAll("\\", "/"));
 
-const fmt = (ms: number) => {
-  const s = ms / 1000;
-  return `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
-};
+const fmt = (ms: number) => clockOfSeconds(ms / 1000, 2);
 
 /** How long before the cut to a deck a change it opens on fires, so its transition plays off screen. */
 export const DECK_SETTLE_MS = 800;

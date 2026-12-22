@@ -28,7 +28,7 @@ import {
   scriptFor,
 } from "../project";
 import { venvPythonOrExit } from "../lib/python";
-import { clockTenths } from "../lib/clock";
+import { clockOfSeconds, clockTenths } from "../lib/clock";
 
 /** A still's file name: the script and the time, so a batch of them sorts in time order (my-short-0031.0.png). */
 export function stillName(script: string, seconds: number): string {
@@ -36,11 +36,7 @@ export function stillName(script: string, seconds: number): string {
 }
 
 /** 91.5 → "1:31.5", for a sheet's labels. */
-export function clockLabel(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = (seconds - m * 60).toFixed(1).padStart(4, "0");
-  return `${m}:${s}`;
-}
+export const clockLabel = (seconds: number): string => clockOfSeconds(seconds, 1);
 
 /**
  * Frames of the composition at `timelinePath` as PNGs, with the engine asked for, else native (chooseEngine: it
@@ -463,11 +459,8 @@ export function cmdFaceJumps(example: string, sampleFps?: number): void {
   } else {
     console.log(`\nFound ${jumps.length} face jump(s) (sorted by severity):\n`);
     for (const j of jumps) {
-      const t = j.timeMs / 1000;
-      const min = Math.floor(t / 60);
-      const sec = (t % 60).toFixed(1);
       const pct = (j.delta * 100).toFixed(0);
-      console.log(`  ${j.videoName} @ ${min}:${sec.padStart(4, "0")}  Δ${pct}%`);
+      console.log(`  ${j.videoName} @ ${clockOfSeconds(j.timeMs / 1000, 1)}  Δ${pct}%`);
     }
   }
   reportSnaps(ast.videos, projectDir, outDir, composition);

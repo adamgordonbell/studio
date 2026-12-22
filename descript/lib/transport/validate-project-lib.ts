@@ -7,6 +7,7 @@ import zlib from "node:zlib";
 import * as jsondiffpatch from "jsondiffpatch/with-text-diffs";
 import type { Commit, DescriptDocument, MediaRef, Tau, TauAnchor } from "../types.js";
 import { wordsInSpan } from "../word-slice.js";
+import { isActiveAudioTau } from "../coordinate-clock.js";
 
 export interface ValidationResult {
   errors: string[];
@@ -610,9 +611,7 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
     if (isComp) continue;
 
     for (const tau of taus) {
-      if (tau.isScriptClip) continue;
-      if (tau.isBlocked) continue;
-      if (!tau.audioSegment?.mediaRefId) continue;
+      if (!isActiveAudioTau(tau)) continue;
 
       const ref = mediaRefMap.get(tau.audioSegment.mediaRefId);
       if (!ref) continue;

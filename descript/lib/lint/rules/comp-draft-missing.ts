@@ -24,7 +24,7 @@
 import { wordKeys } from "../../word-key.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Tau } from "../../types.js";
-import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
+import { isActiveAudioTau, renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { diffWords } from "../../text/word-diff.js";
 import { HESITATIONS } from "../../filler-detect.js";
 import { formatTime } from "../../utils.js";
@@ -77,7 +77,7 @@ export const compDraftMissingRule = defineRule({
         // Only text that plays. A line the build could not place stays in the composition as a
         // script clip — text with no audio — and a blocked clip is skipped on playback; neither
         // is the draft's words being in the edit.
-        if (!tau.audioSegment?.mediaRefId || tau.isScriptClip || tau.isBlocked) return;
+        if (!isActiveAudioTau(tau)) return;
         const ws = compareWords(tau.text?.string ?? "");
         ws.forEach((w, i) => {
           words.push(w);

@@ -23,7 +23,7 @@ import type { StoredAround, StoredTrailing } from "./types.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, remapToSequenceTime } from "../resolve-formatted-words.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { wordSliceIndex } from "../word-slice.js";
-import { resolveAll, outEnd, type Slot } from "../coordinate-clock.js";
+import { resolveAll, outEnd, isActiveAudioTau, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import type { SeqT } from "../clock-types.js";
 import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "../text-layer.js";
@@ -230,11 +230,10 @@ export function writeSequenceAlignment(
     const taus = rc.composition.timeline.superTau.taus;
     for (let i = 0; i < taus.length; i++) {
       const tau = taus[i];
+      if (!isActiveAudioTau(tau)) continue;
       const seg = tau.audioSegment;
-      if (!seg?.mediaRefId) continue;
       const isSeqRef = seg.mediaRefId === seqRefId;
       if (!isSeqRef && !trackByRef.has(seg.mediaRefId)) continue;
-      if (tau.isScriptClip || tau.isBlocked) continue;
       // A clip renders the words of whatever it cites: sequence words for the sequence ref, track words for a track ref.
       const cited: RefWords = isSeqRef ? merged : wordsForTrackRef(seg.mediaRefId);
       const sliced = sliceOf(cited, seg.offset, seg.duration);
@@ -315,8 +314,8 @@ export function storedAroundFor(project: ResolvedProject, seq: ResolvedSequence,
   const comps: StoredAround["comps"] = [];
   for (const rc of project.compositions) {
     for (const t of rc.composition.timeline.superTau.taus) {
+      if (!isActiveAudioTau(t) || t.audioSegment.mediaRefId !== seq.mediaRef.id) continue;
       const a = t.audioSegment;
-      if (!a || a.mediaRefId !== seq.mediaRef.id || t.isBlocked || t.isScriptClip) continue;
       if (t.text?.string !== undefined && a.offset < w1 && a.offset + a.duration > w0) comps.push({ tauId: t.id, offset: a.offset, duration: a.duration, text: t.text.string });
     }
   }

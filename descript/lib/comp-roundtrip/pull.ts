@@ -15,7 +15,7 @@
 
 import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from "../types.js";
 import { isMarkerComponent } from "../types.js";
-import { renderedDuration } from "../coordinate-clock.js";
+import { isActiveAudioTau, renderedDuration } from "../coordinate-clock.js";
 import { refWordsStandIn, type CompWord, type RefWords } from "../text-layer.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { compClipWords } from "../comp-words.js";
@@ -89,8 +89,8 @@ export function speakerOf(project: ResolvedProject, w: FormattedWord): string {
 
 /** The words a comp tau plays, in order, with source times. Blocked taus, spacers and script clips play none. */
 export function tauWords(tau: Tau, refToWords: Map<string, RefWords>): CompWord[] {
+  if (!isActiveAudioTau(tau)) return [];
   const seg = tau.audioSegment;
-  if (!seg?.mediaRefId || tau.isBlocked || tau.isScriptClip) return [];
   const refWords = refToWords.get(seg.mediaRefId) ?? [];
   // Pairing carries each ref word's speaker onto the clip's word (wordsToAlignment).
   return compClipWords(tau, refWords) ?? refWordsStandIn(sliceFormattedWords(refWords, seg.offset, seg.duration));

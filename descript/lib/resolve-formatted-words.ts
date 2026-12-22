@@ -14,7 +14,7 @@ import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau
 import { resolvedAlignmentForTrack } from "./refresh-composition.js";
 import { wordSliceIndex } from "./word-slice.js";
 import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-word.js";
-import { resolve, clip, outEnd } from "./coordinate-clock.js";
+import { resolve, clip, outEnd, isActiveAudioTau } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
 import { formattedWordsForTau, sliceFormattedWords } from "./text/resolve-formatted-words.js";
 
@@ -89,9 +89,7 @@ function pairClipTexts(
   const result: FormattedWord[] = [];
 
   for (const tau of taus) {
-    if (!tau.audioSegment?.mediaRefId) continue;
-    if (tau.isScriptClip) continue;
-    if (tau.isBlocked) continue;
+    if (!isActiveAudioTau(tau)) continue;
 
     const { offset, duration } = tau.audioSegment;
     const words = wordsIn(offset, offset + duration);

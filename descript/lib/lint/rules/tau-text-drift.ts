@@ -52,6 +52,7 @@ import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatte
 import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
 import { wordsInSpan } from "../../word-slice.js";
 import { formatTime } from "../../utils.js";
+import { isActiveAudioTau } from "../../coordinate-clock.js";
 
 export interface TauTextDriftPayload {
   layer: string;
@@ -129,9 +130,8 @@ function driftRows(refMap: Map<string, MediaRef>, scenesByLayer: { layer: string
       const sceneLabel = scene.name || scene.id?.substring(0, 8) || "?";
 
       for (const tau of taus) {
-        if (tau.isScriptClip || tau.isBlocked) continue;
+        if (!isActiveAudioTau(tau)) continue;
         const seg = tau.audioSegment;
-        if (!seg?.mediaRefId) continue;
         const ref = refMap.get(seg.mediaRefId);
         const alignment = ref?.voiceover?.metadata?.alignment;
         if (!alignment || alignment.length === 0) continue;
@@ -226,11 +226,11 @@ export const tauTextDriftRule = defineRule({
 function blankClipText(track: ResolvedTrack, tau: Tau): string | null {
   const seg = tau.audioSegment!;
   let words: FormattedWord[] | null = null;
-  const audioTaus = (track.transcript?.timeline?.superTau?.taus ?? []).filter((t) => t.audioSegment?.mediaRefId && !t.isScriptClip && !t.isBlocked);
+  const audioTaus = (track.transcript?.timeline?.superTau?.taus ?? []).filter(isActiveAudioTau);
   try {
     const paired: FormattedWord[] = [];
     for (const t of audioTaus) {
-      const a = t.audioSegment!;
+      const a = t.audioSegment;
       paired.push(...pairTextWithAlignment(t.text.string, wordsInSpan(track.alignment, a.offset, a.offset + a.duration)));
     }
     if (paired.length === track.alignment.length) words = paired;

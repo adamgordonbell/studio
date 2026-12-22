@@ -52,7 +52,7 @@ import { applyEdits, musicLayerSceneId } from "./store/apply-edits.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord as CompClipWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
-import { renderedDuration, tauCompStarts } from "./coordinate-clock.js";
+import { isActiveAudioTau, renderedDuration, tauCompStarts } from "./coordinate-clock.js";
 import { findComp, FRAME } from "./comp-edits.js";
 import { parseTime } from "./patch-word-edits.js";
 
@@ -85,10 +85,9 @@ export interface LayerAnchor {
 
 const EPS = 1e-6;
 
-/** A kept clip: plays audio (has a ref, not ignored, not muted to 0). */
+/** A kept clip: an active audio tau not muted to 0. */
 function isKept(t: Tau): boolean {
-  const a = t.audioSegment;
-  return !!a?.mediaRefId && !t.isBlocked && !t.isScriptClip && (a.gain ?? 1) > 0;
+  return isActiveAudioTau(t) && (t.audioSegment.gain ?? 1) > 0;
 }
 
 /** The tau's words in its ref's clock, paired with ITS text (composition formatting). */

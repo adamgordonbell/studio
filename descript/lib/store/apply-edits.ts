@@ -46,6 +46,7 @@ export function resetWorkCounters(): void {
 import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment } from "../refresh-composition.js";
 import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
+import { isActiveAudioTau } from "../coordinate-clock.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
@@ -1643,8 +1644,8 @@ function applySetTrackTrailings(project: ResolvedProject, edit: Extract<Edit, { 
   const taus = track.scene.timeline.superTau.taus;
   const wordsIn = wordSliceIndex(resolvedAlignmentForTrack(taus, track.alignment));
   for (const tau of taus) {
+    if (!isActiveAudioTau(tau)) continue;
     const seg = tau.audioSegment;
-    if (!seg?.mediaRefId || tau.isScriptClip || tau.isBlocked) continue;
     const raw = wordsIn(seg.offset, seg.offset + seg.duration);
     if (raw.length === 0) continue;
     let paired: FormattedWord[];
@@ -1687,11 +1688,10 @@ function applySetTrackTrailings(project: ResolvedProject, edit: Extract<Edit, { 
 /** Rewrite each audio tau's text from the words whose startTime lies in its source span. */
 function renderTausFromWords(taus: Tau[], words: FormattedWord[]): void {
   for (const tau of taus) {
+    // Only active audio taus carry alignment words. A silence spacer (usually offset 0) left
+    // in would scoop up every word in [0, duration].
+    if (!isActiveAudioTau(tau)) continue;
     const seg = tau.audioSegment;
-    // Skip silence spacers (audioSegment with no mediaRefId, usually offset 0), script
-    // clips, and blocked taus — none carry alignment words. A spacer left in would scoop
-    // up every word in [0, duration]. (The old guard only skipped isScriptClip.)
-    if (!seg?.mediaRefId || tau.isScriptClip || tau.isBlocked) continue;
     // Assign words by the SAME 50%-occupancy rule the read path uses
     // (formattedWordsForTrack → sliceFormattedWords), so write and read agree and no
     // boundary-straddling word is dropped on rollup. The old raw startTime-containment

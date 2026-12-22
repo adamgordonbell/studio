@@ -15,6 +15,7 @@ import type { AlignmentWord, FormattedWord, Tau, Composition } from "./types.js"
 import { normalizeWord, renderFormattedWords } from "./text/formatted-word.js";
 import { compClipWords } from "./comp-words.js";
 import { WORD_OCCUPANCY, wordsInSpan } from "./word-slice.js";
+import { isActiveAudioTau, type ActiveAudioTau } from "./coordinate-clock.js";
 import type { RefWords } from "./text-layer.js";
 
 // ─── Resolved Alignment ────────────────────────────────────────────────────
@@ -31,16 +32,16 @@ export function resolvedAlignmentForTrack(
   taus: Tau[],
   alignment: AlignmentWord[],
 ): AlignmentWord[] {
-  // Collect covered ranges from active audio taus (exclude blocked/script clips)
+  // Collect covered ranges from active audio taus
   const audioTaus = taus
-    .filter(t => t.audioSegment?.mediaRefId && !t.isBlocked && !t.isScriptClip)
-    .sort((a, b) => a.audioSegment!.offset - b.audioSegment!.offset);
+    .filter(isActiveAudioTau)
+    .sort((a, b) => a.audioSegment.offset - b.audioSegment.offset);
 
   if (audioTaus.length === 0) return [];
 
-  const covered = (w: AlignmentWord, t: Tau): boolean => {
-    const offset = t.audioSegment!.offset;
-    const end = offset + t.audioSegment!.duration;
+  const covered = (w: AlignmentWord, t: ActiveAudioTau): boolean => {
+    const offset = t.audioSegment.offset;
+    const end = offset + t.audioSegment.duration;
     const overlap = Math.min(w.endTime, end) - Math.max(w.startTime, offset);
     return overlap >= (w.endTime - w.startTime) * WORD_OCCUPANCY;
   };
@@ -58,7 +59,7 @@ export function resolvedAlignmentForTrack(
   const maxEnd = new Float64Array(n);
   let finite = true;
   for (let i = 0; i < n; i++) {
-    const a = audioTaus[i].audioSegment!;
+    const a = audioTaus[i].audioSegment;
     offs[i] = a.offset;
     const end = a.offset + a.duration;
     if (!Number.isFinite(a.offset) || !Number.isFinite(end)) finite = false;
@@ -134,16 +135,14 @@ export function resolvedAlignmentForSequence(
  * track edits): derives text directly from resolved alignment words. Loses
  * composition formatting but produces correct text.
  *
- * Returns the tau unchanged if it has no audioSegment (spacer, script clip).
+ * Returns the tau unchanged if it is not an active audio tau (spacer, blocked, script clip).
  */
 export function subtractTauTextByAlignment(
   tau: Tau,
   resolvedAlignment: AlignmentWord[],
   compositionFormattedWords: FormattedWord[],
 ): Tau {
-  if (!tau.audioSegment?.mediaRefId) return tau;
-  if (tau.isScriptClip) return tau;
-  if (tau.isBlocked) return tau;
+  if (!isActiveAudioTau(tau)) return tau;
 
   const { offset, duration } = tau.audioSegment;
   const resolved = wordsInSpan(resolvedAlignment, offset, offset + duration);

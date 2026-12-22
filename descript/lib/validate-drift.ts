@@ -11,6 +11,7 @@
 
 import { normalizeWord, renderFormattedWords } from "./text/formatted-word.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
+import { isActiveAudioTau } from "./coordinate-clock.js";
 import type { AlignmentWord, ResolvedProject } from "./types.js";
 
 /**
@@ -25,9 +26,7 @@ export function validateDrift(project: ResolvedProject): string[] {
   for (const track of project.tracks) {
     const taus = track.scene.timeline?.superTau?.taus || [];
     for (const tau of taus) {
-      if (tau.isScriptClip) continue;
-      if (tau.isBlocked) continue;
-      if (!tau.audioSegment?.mediaRefId) continue;
+      if (!isActiveAudioTau(tau)) continue;
 
       const { offset, duration } = tau.audioSegment;
       const alignWords = sliceAlignmentWords(track.alignment, offset, duration);
@@ -56,9 +55,7 @@ export function validateDrift(project: ResolvedProject): string[] {
   for (const comp of project.compositions) {
     // Find sequence formattedWords for this composition's mediaRefs
     for (const tau of comp.taus) {
-      if (tau.isScriptClip) continue;
-      if (tau.isBlocked) continue;
-      if (!tau.audioSegment?.mediaRefId) continue;
+      if (!isActiveAudioTau(tau)) continue;
 
       // Look up formattedWords by the tau's mediaRefId (combined→seq time, per-track→source time)
       const seqWords = project.sequenceWordsById.get(tau.audioSegment.mediaRefId);

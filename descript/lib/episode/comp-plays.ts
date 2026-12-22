@@ -8,6 +8,7 @@
  */
 
 import { resolveProject } from "../doc-helpers.js";
+import { isActiveAudioTau } from "../coordinate-clock.js";
 import { HESITATIONS } from "../filler-detect.js";
 import type { DescriptDocument } from "../types.js";
 import { pickSequence } from "./sequence-markdown.js";
@@ -35,8 +36,9 @@ export function pullComposition(doc: DescriptDocument, sequenceName: string | un
   // clip is skipped on playback: neither is heard. Clips from another sequence (narration) are
   // not this transcript's words and are left to their own draft lines.
   const clips = (comp.timeline?.superTau?.taus ?? []).flatMap((t) => {
-    const a = t.audioSegment;
-    return a?.mediaRefId === seq.mediaRef.id && !t.isScriptClip && !t.isBlocked && a.offset != null && a.duration != null ? [{ s0: a.offset, s1: a.offset + a.duration }] : [];
+    if (!isActiveAudioTau(t) || t.audioSegment.mediaRefId !== seq.mediaRef.id) return [];
+    const { offset, duration } = t.audioSegment;
+    return offset != null && duration != null ? [{ s0: offset, s1: offset + duration }] : [];
   });
   const words = seq.formattedWords.map((w) => ({ text: w.bare ?? w.formatted ?? "", t0: w.startTime, t1: w.endTime }));
   return compToDraft(transcript, draft, words, clips, HESITATIONS);

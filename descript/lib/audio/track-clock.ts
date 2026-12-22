@@ -17,7 +17,7 @@
  * `trackMeta` name, matching `TrackEnergy.name`.
  */
 
-import { resolveAll, toSource, outEnd, type Seg } from "../coordinate-clock.js";
+import { isActiveAudioTau, resolveAll, toSource, outEnd, type Seg } from "../coordinate-clock.js";
 import { trackMeta } from "./resolve-energy.js";
 import type { ResolvedProject } from "../types.js";
 import { asSeq, asTrack, plus, type CompT, type SeqT, type TrackT } from "../clock-types.js";
@@ -52,7 +52,7 @@ export function sceneClocks(project: ResolvedProject): Map<TrackName, Seg[]> {
       // consumer would silently identity-map (displacing its audio/words to raw
       // source time). Refuse to build a map that omits it. A track with no audio
       // (empty / all-spacer scene) has nothing to look up — skip it quietly.
-      const hasAudio = taus.some((tau) => tau.audioSegment?.mediaRefId && !tau.isBlocked && !tau.isScriptClip);
+      const hasAudio = taus.some(isActiveAudioTau);
       if (hasAudio) {
         const name = t.scene.name ?? t.mediaRef.name ?? t.mediaRef.id;
         throw new Error(

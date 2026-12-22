@@ -14,6 +14,7 @@ import type { Tau } from "./types.js";
 import { asCompWords, refWordsStandIn, type CompWord, type RefWords } from "./text-layer.js";
 import { formattedWordsForTau, sliceFormattedWords, pairSlice } from "./text/resolve-formatted-words.js";
 import { wordSliceIndex } from "./word-slice.js";
+import { isActiveAudioTau } from "./coordinate-clock.js";
 
 /** A composition clip's words: its text paired with the slice of `refWords` it plays.
  *  undefined for a spacer, script or blocked clip, an empty slice, or text that does not pair. */
@@ -32,7 +33,7 @@ export function compClipWordsOrStandIn(tau: Tau, refWords: RefWords): CompWord[]
 /**
  * Every composition clip's words, concatenated (`ResolvedComposition.formattedWords`).
  *
- * For each tau: skip spacers, blocked and script clips; look up its ref's words in
+ * For each active audio tau: look up its ref's words in
  * `wordsById`; slice them to the clip's span; pair the clip's text against the slice.
  *
  * `wordsById` holds the combined sequence ref's words and, for duplicate-audio tracks (same
@@ -63,9 +64,7 @@ export function formattedWordsForComposition(taus: Tau[], wordsById: Map<string,
   // of the whole ref per clip made this clips × words on every resolve).
   const slicers = new Map<string, (start: number, end: number) => RefWords>();
   for (const tau of taus) {
-    if (!tau.audioSegment?.mediaRefId) continue;
-    if (tau.isScriptClip) continue;
-    if (tau.isBlocked) continue;
+    if (!isActiveAudioTau(tau)) continue;
     const refId = tau.audioSegment.mediaRefId;
     const refWords = wordsById.get(refId);
     if (!refWords) continue;

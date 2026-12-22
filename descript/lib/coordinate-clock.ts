@@ -41,6 +41,33 @@ export function outEnd(s: Seg): number {
   return s.outStart + (s.srcEnd - s.srcStart) / s.speed;
 }
 
+/** The fields that decide whether a clip is an active audio tau, so the text layer's own clip
+ *  type and raw document JSON can ask as well as a `Tau`. */
+interface TauFlags {
+  audioSegment?: { mediaRefId?: string };
+  isBlocked?: boolean;
+  isScriptClip?: boolean;
+}
+
+/** A clip known to be an active audio tau (`isActiveAudioTau`): its audio and the recording it
+ *  cites are both there. */
+export type ActiveAudioTau<T extends TauFlags = Tau> = T & {
+  audioSegment: NonNullable<T["audioSegment"]> & { mediaRefId: string };
+};
+
+/**
+ * Whether a clip contributes audio and words to its timeline. It must cite a recording (a
+ * silence spacer has an audio segment with no `mediaRefId`), not be blocked (the app's
+ * "Ignore": the audio is there but skipped), and not be a script clip (text with no recording).
+ * The words under a track's active audio taus are its active words (`resolvedAlignmentForTrack`).
+ *
+ * Two questions it does not answer: whether the clip is loud enough to hear (one with `gain: 0`
+ * is still active), and whether it advances the clock (`resolveAll` advances through every tau).
+ */
+export function isActiveAudioTau<T extends TauFlags>(tau: T): tau is ActiveAudioTau<T> {
+  return !!tau.audioSegment?.mediaRefId && !tau.isBlocked && !tau.isScriptClip;
+}
+
 /**
  * A slot in the full per-tau timeline partition: either an audio play-instruction
  * or a gap (spacer / blocked / script-clip) that occupies output time but plays no
@@ -66,9 +93,8 @@ export function renderedDuration(a: { duration?: number; speed?: number } | unde
  * `resolve` (audio only). `resolve` is derived from this, so the coordinate math
  * lives in exactly one place.
  *
- * The audio branch fires on
- * `mediaRefId && !isBlocked && !isScriptClip` (so a blocked/struck tau is a gap,
- * not kept audio); everything else that occupies time is a gap.
+ * An active audio tau (`isActiveAudioTau`) is an audio slot; everything else that
+ * occupies time is a gap (so a blocked/struck tau is a gap, not kept audio).
  */
 export function resolveAll(taus: Tau[]): Slot[] {
   const out: Slot[] = [];
@@ -78,10 +104,11 @@ export function resolveAll(taus: Tau[]): Slot[] {
     const speed = as?.speed || 1;
     const rendered = renderedDuration(as);
     const outStart = pos;
-    if (as?.mediaRefId && !tau.isBlocked && !tau.isScriptClip) {
+    if (isActiveAudioTau(tau)) {
+      const { mediaRefId, offset, duration } = tau.audioSegment;
       out.push({
         kind: "audio",
-        seg: { outStart, refId: as.mediaRefId, srcStart: as.offset, srcEnd: as.offset + as.duration, speed },
+        seg: { outStart, refId: mediaRefId, srcStart: offset, srcEnd: offset + duration, speed },
         tau,
       });
     } else if (rendered > 0) {

@@ -43,6 +43,7 @@ import { replayCommits, validateDocumentDeep } from "../lib/validate-project-lib
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDrift } from "../lib/validate-drift.js";
+import { isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { sliceFormattedWords } from "../lib/text/resolve-formatted-words.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { Edit } from "../lib/store/types.js";
@@ -89,12 +90,12 @@ const findRef = (doc: DescriptDocument, id: string): MediaRef | undefined =>
 const alignLen = (doc: DescriptDocument, id: string): number =>
   findRef(doc, id)?.voiceover?.metadata?.alignment?.length ?? 0;
 
-/** Re-render each REAL audio tau's text from source FormattedWord[] via the read
- *  path's 50%-occupancy slice (skip spacers / script-clips / blocked). */
+/** Re-render each active audio tau's text from source FormattedWord[] via the read
+ *  path's 50%-occupancy slice. */
 function regenTausFromSource(taus: Tau[], srcFW: FormattedWord[], refId: string): void {
   for (const tau of taus) {
+    if (!isActiveAudioTau(tau) || tau.audioSegment.mediaRefId !== refId) continue;
     const seg = tau.audioSegment;
-    if (!seg || seg.mediaRefId !== refId || tau.isScriptClip || tau.isBlocked) continue;
     const sliced = sliceFormattedWords(srcFW, seg.offset, seg.duration);
     const trailing = tau.text?.string?.match(/(\s*)$/)?.[1] || " ";
     tau.text = { ...tau.text, string: sliced.length ? renderFormattedWords(sliced).trimEnd() + trailing : " " };
@@ -195,7 +196,7 @@ async function main(): Promise<void> {
   // blank-tau check per deliverable comp
   for (const c of outDoc.compositions.filter((x: Composition) => deliverables.includes(x.name ?? ""))) {
     const taus = tausOf(c);
-    const blank = taus.filter((t) => t.audioSegment?.mediaRefId && !t.isScriptClip && !t.isBlocked && !wc(t.text?.string)).length;
+    const blank = taus.filter((t) => isActiveAudioTau(t) && !wc(t.text?.string)).length;
     console.log(`  comp "${c.name}": ${taus.length} taus, ${blank} audio-no-text`);
   }
 

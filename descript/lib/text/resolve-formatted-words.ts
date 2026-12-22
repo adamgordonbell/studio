@@ -8,6 +8,7 @@ import {
   pairTextWithAlignment,
 } from "./formatted-word.js";
 import { wordsInSpan } from "../word-slice.js";
+import { isActiveAudioTau } from "../coordinate-clock.js";
 
 // ─── Composition-level ──────────────────────────────────────────────────────
 
@@ -58,7 +59,7 @@ export function wordsToAlignment(
  * Compute FormattedWord[] for a single tau by slicing sequence-level words
  * and re-pairing with the tau's own text formatting.
  *
- * Returns undefined if the tau is a spacer, blocked, or has no matching words.
+ * Returns undefined if the tau is not an active audio tau, or has no matching words.
  *
  * IMPORTANT — re-pair semantics: this preserves the *tau's existing text*
  * shape. When `tau.text.string` has fewer (or different) words than the
@@ -76,9 +77,7 @@ export function formattedWordsForTau(
   tau: Tau,
   sequenceWords: FormattedWord[],
 ): FormattedWord[] | undefined {
-  if (!tau.audioSegment?.mediaRefId) return undefined;
-  if (tau.isScriptClip) return undefined;
-  if (tau.isBlocked) return undefined;
+  if (!isActiveAudioTau(tau)) return undefined;
 
   const { offset, duration } = tau.audioSegment;
   return pairSlice(tau, sliceFormattedWords(sequenceWords, offset, duration));

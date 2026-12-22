@@ -59,6 +59,7 @@ import type { SeqRefId, TrackRefId } from "../../id-types.js";
 import { rollupInputs, rollUpTracks, rollupTracksOf } from "../../resolve-formatted-words.js";
 import { resolvedAlignmentForTrack } from "../../refresh-composition.js";
 import { wordSliceIndex } from "../../word-slice.js";
+import { isActiveAudioTau } from "../../coordinate-clock.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sequenceLabel } from "../../doc-helpers.js";
 import { formatTimeTenths } from "../../utils.js";
@@ -116,8 +117,8 @@ function clipsOf(taus: Tau[], alignment: AlignmentWord[]): { tau: Tau; words: Fo
   const wordsIn = wordSliceIndex(resolved);
   const out: { tau: Tau; words: FormattedWord[] | null; roundTrips: boolean }[] = [];
   for (const tau of taus) {
+    if (!isActiveAudioTau(tau)) continue;
     const seg = tau.audioSegment;
-    if (!seg?.mediaRefId || tau.isScriptClip || tau.isBlocked) continue;
     const raw = wordsIn(seg.offset, seg.offset + seg.duration);
     if (raw.length === 0) {
       // no words: nothing in it to flag or change

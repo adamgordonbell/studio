@@ -1,0 +1,33 @@
+/**
+ * eslint-rules.ts — our own lint rules (eslint.config.ts says which files each holds in). Each is a
+ * thing that must not appear, as a selector: one rule apiece, because `no-restricted-syntax` is one
+ * list a file and a later config block replaces it.
+ */
+import type { Rule } from "eslint";
+
+const never = (selector: string, message: string): Rule.RuleModule => ({
+  meta: { type: "problem", schema: [] },
+  create: (context) => ({ [selector]: (node: Rule.Node) => context.report({ node, message }) }),
+});
+
+/** `as TrackWord`, `as TrackWord[]`, and the outer half of `as unknown as TrackWord` */
+const LAYERED = "TSTypeReference[typeName.name=/^((Raw|Track|Seq|Comp)Word|RefWords)$/]";
+const calls = (names: string): string => `CallExpression[callee.name=/^as(${names})Words$/]`;
+const MINTED = "A mint claims which layer words are on and nobody checks it (lib/text-layer.ts): it belongs where words first get a layer. Take typed words, or use a converter.";
+
+export default {
+  rules: {
+    "mint-words": never(calls("Raw|Track|Seq|Comp"), MINTED),
+    "mint-raw-words": never(calls("Raw"), `Raw words come only from reading the document. ${MINTED}`),
+    "mint-comp-words": never(calls("Comp"), `Composition words come only from lib/comp-words.ts. ${MINTED}`),
+    "cast-words": never(`TSAsExpression > ${LAYERED}, TSAsExpression > TSArrayType > ${LAYERED}`, "A cast to a layer type goes around the check (lib/text-layer.ts)."),
+    "set-track-words-literal": never("ObjectExpression[properties.length>1] > Property[key.name='type'][value.value='setTrackWords']", "Build it with setTrackWordsEdit (lib/recording-words.ts): under `as Edit` a literal lets any word list through."),
+    "app-energy-layout": never("Literal[value='app-truncating']", "The app's truncating layout is for tests of app-written fixtures. A roll-up a tool writes is ours (lib/resolve-formatted-words.ts, EnergyLayout)."),
+    "legacy-client": never("Identifier[name='DERIVE_LOCAL'], Literal[value=/^\\u002Fsegments|ui=legacy/], TemplateElement[value.raw=/^\\u002Fsegments|ui=legacy/]", "Part of the string-built client, which is deleted."),
+    // Undo is for the session; what lasts is the action log (docs/edit-history-design.md). A stack
+    // handed to the next server run looked durable and was not, and a redo stack was cleared from
+    // under itself: redo is the newest live undo row, off the log.
+    "undo-handoff": never("Identifier[name=/redoStacks|applyRedo|UndoHandoff|handoffFile|HANDOFF_DEPTH|deltaFromAbove/], Literal[value=/clear-redo|undo\\.json\\.gz/], TemplateElement[value.raw=/clear-redo|undo\\.json\\.gz/]", "No undo stack outlives the server, and there is no redo stack: History is the record that lasts (docs/edit-history-design.md)."),
+    "relint-all-rules": never("CallExpression[callee.name='runLintYielding'] > Identifier[name='allRules']", "The editor's live relint runs liveRules: some of the others roll the whole sequence up."),
+  },
+};

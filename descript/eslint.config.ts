@@ -1,4 +1,13 @@
 import tseslint from "typescript-eslint";
+import studio from "./eslint-rules";
+
+/** What a widget may import beside lib/: the leaf modules, never another widget, main or edits-controller. */
+const WIDGET_LEAVES = [
+  "store", "time", "registry", "dom", "util", "hint", "api", "mount", "keymap", "click-guard", "trim-drag",
+  "peaks", "paint", "layers", "lane-geometry", "marker-lane", "tile-painter", "label-painter",
+  "aud-policy", "preview-player", "preview-schedule", "reality-schedule", "reality-buffers", "reality-render",
+];
+const SOURCE = ["lib/**/*.ts", "cli/**/*.ts", "client/**/*.ts"];
 
 export default tseslint.config(
   { ignores: ["reference/**", "client/dist/**"] },   // client/dist holds the built app.js bundle, not source
@@ -36,6 +45,26 @@ export default tseslint.config(
       "@typescript-eslint/no-floating-promises": "error",
     },
   },
+  // Our own rules (eslint-rules.ts); `ignores` is where each thing belongs.
+  { plugins: { studio } },
+  {
+    files: SOURCE,
+    ignores: [
+      "lib/text-layer.ts", "lib/doc-helpers.ts", "lib/store/clip-text.ts", "lib/store/sequence-alignment.ts",
+      "lib/resolve-formatted-words.ts", "lib/comp-words.ts", "lib/clean-into-descript.ts", "lib/recording-words.ts",
+    ],
+    rules: { "studio/mint-words": "error" },
+  },
+  { files: SOURCE, ignores: ["lib/text-layer.ts", "lib/doc-helpers.ts", "lib/store/clip-text.ts"], rules: { "studio/mint-raw-words": "error" } },
+  { files: SOURCE, ignores: ["lib/text-layer.ts", "lib/comp-words.ts"], rules: { "studio/mint-comp-words": "error" } },
+  { files: SOURCE, ignores: ["lib/text-layer.ts"], rules: { "studio/cast-words": "error" } },
+  { files: [...SOURCE, "test/**/*.ts"], ignores: ["lib/recording-words.ts"], rules: { "studio/set-track-words-literal": "error" } },
+  { files: SOURCE, ignores: ["lib/resolve-formatted-words.ts"], rules: { "studio/app-energy-layout": "error" } },
+  // code that serves more than one text layer says which at the call; none is left marked as undecided
+  { files: SOURCE, rules: { "no-warning-comments": ["error", { terms: ["text-layer: undecided"], location: "anywhere" }] } },
+  { files: ["cli/**/*.ts", "client/**/*.ts", "test/**/*.ts"], rules: { "studio/legacy-client": "error" } },
+  { files: ["cli/fst-html.ts"], rules: { "max-lines": ["error", 399] } },   // the page's shell only: the page is client/
+  { files: ["cli/**/*.ts"], rules: { "studio/undo-handoff": "error", "studio/relint-all-rules": "error" } },
   // Audio concern: cannot import transport, text, build, or descript-api
   {
     files: ["lib/audio/**/*.ts"],
@@ -134,7 +163,7 @@ export default tseslint.config(
   // ── FST web client (client/) — mechanical enforcement of the module-split architecture ──────
   // (module-split ground rules). The command registry is the one cross-feature
   // seam; these blocks make the "widgets never import each other / main is the entry / util is a
-  // pure leaf" rules ERRORS, not conventions. Defense-in-depth with test/widget-boundaries.test.ts.
+  // pure leaf" rules ERRORS, not conventions.
   //
   // no-unused-vars stays warn (inherited) but with caughtErrors off — the verbatim bodies use bare
   // `catch(e){}` / `catch(_){}` throughout.
@@ -148,8 +177,8 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", caughtErrors: "none" }],
     },
   },
-  // Nobody imports main.ts — it is the boot entry (esbuild's single entryPoint). Applies to every
-  // client file except main.ts itself. (The widgets/util/edits blocks below RESTATE this pattern:
+  // Nobody imports main.ts — it is the boot entry (esbuild's single entryPoint) — and only main.ts
+  // imports a widget or edits-controller. Applies to every client file except main.ts itself. (The widgets/util/edits blocks below RESTATE this pattern:
   // no-restricted-imports does not merge across flat-config blocks — the last matching block wins,
   // so each more-specific block must carry the full pattern set for the files it targets.)
   {
@@ -159,7 +188,10 @@ export default tseslint.config(
       "no-restricted-imports": ["error", {
         patterns: [{
           group: ["./main.js", "./main", "../main.js", "../main"],
-          message: "Nothing imports main.ts — it is the boot entry. Depend on a leaf/widget module or dispatch through the command table (exec).",
+          message: "Nothing imports main.ts — it is the boot entry. Depend on a leaf module or dispatch through the command table (exec).",
+        }, {
+          group: ["**/widgets/*", "**/edits-controller.js", "**/edits-controller"],
+          message: "Only main.ts imports a widget or edits-controller. Dispatch through the command table (exec).",
         }],
       }],
     },
@@ -177,8 +209,8 @@ export default tseslint.config(
             message: "Widgets never import another widget — cross-feature calls go through commands (exec) or shared store slices.",
           },
           {
-            group: ["../main.js", "../main", "../edits-controller.js", "../edits-controller"],
-            message: "Widgets never import main.ts (the entry) or edits-controller — dispatch edits through the command table (exec).",
+            regex: `^\\.\\./(?!\\.\\./lib/|(${WIDGET_LEAVES.join("|")})\\.js$)`,
+            message: "A widget imports the leaf modules and lib/ only: never main.ts (the entry) or edits-controller — dispatch edits through the command table (exec). A new leaf goes in WIDGET_LEAVES.",
           },
         ],
       }],

@@ -47,7 +47,7 @@ pre-commit:
       glob: "descript/test/**/*.test.ts"
       run: npx tsx scripts/test-budget.ts {staged_files}
     - name: descript-lint-all
-      glob: ["descript/eslint.config.ts", "descript/tsconfig.json", "descript/client/tsconfig.check.json", "descript/package.json", "descript/package-lock.json", "lefthook.yml"]
+      glob: ["descript/eslint.config.ts", "descript/eslint-rules.ts", "descript/tsconfig.json", "descript/client/tsconfig.check.json", "descript/package.json", "descript/package-lock.json", "lefthook.yml"]
       run: cd descript && npx eslint --max-warnings 0 lib/ cli/ test/ client/
     # The native renderer (renderer/README.md): only for a commit that touches renderer/, and skipped, with a line
     # saying so, on a machine without cargo

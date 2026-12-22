@@ -142,7 +142,7 @@ inserts on the grid (`lib/track-grid.ts`), and `track-duration-drift` still warn
 hair under a tenth.
 
 The app's layout stays in the code only as an explicit `"app-truncating"` parameter for those
-fixture tests; `test/rollup-layout-guard.test.ts` keeps it out of `lib/`, `cli/` and `client/`.
+fixture tests; the lint rule `app-energy-layout` keeps it out of `lib/`, `cli/` and `client/`.
 
 ## Versions
 

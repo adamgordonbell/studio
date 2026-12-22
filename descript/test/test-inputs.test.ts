@@ -157,7 +157,7 @@ describe("this repository's tests", () => {
   const inputs = new TestInputs(root, ["vitest.config.ts"], "default");
 
   it("one that reads source counts what it reads", () => {
-    for (const [test, file] of [["undo-is-not-durable", "cli/fst-serve.ts"], ["widget-boundaries", "client/main.ts"], ["cli-flags", "cli/swap.ts"], ["transcript-commands-gate", "cli/insert-words.ts"], ["problems-command", "lib/problem-loop.ts"]]) {
+    for (const [test, file] of [["finding-span-clock", "lib/lint/rules/alignment-suspect-gap.ts"], ["cli-flags", "cli/swap.ts"], ["transcript-commands-gate", "cli/insert-words.ts"], ["problems-command", "lib/problem-loop.ts"]]) {
       expect(inputs.reads(`test/${test}.test.ts`, [file]), test).toBe(true);
       expect(inputs.hash(`test/${test}.test.ts`), test).not.toBeNull();
     }

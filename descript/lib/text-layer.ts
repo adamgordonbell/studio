@@ -39,8 +39,8 @@
  * Code that handles both kinds of timeline (the carve in apply-edits.ts, anchor re-placement
  * in doc-helpers.ts) is told the layer by its caller (a "comp" | "track" tag) and pairs with
  * compClipWords or trackClipWords to match, so no site keeps loosely typed words.
- * The mints are for those, the converters, and test fixtures; test/text-layer-marks.test.ts
- * keeps it that way.
+ * The mints are for those, the converters, and test fixtures; the lint rules mint-words
+ * and cast-words (eslint-rules.ts) keep it that way.
  */
 import type { RefT, SeqT, TrackT } from "./clock-types.js";
 import type { AlignmentWord, FormattedWord } from "./types.js";

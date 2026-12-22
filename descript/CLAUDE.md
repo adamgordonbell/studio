@@ -130,7 +130,7 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 
 Take the first of these that can hold the guarantee:
 
-1. No test: a type, or a record every member of a union must have an entry in, so the compiler refuses the mistake.
+1. No test: a type, or a record every member of a union must have an entry in, so the compiler refuses the mistake; or, for "this must not be written here", a lint rule (`eslint-rules.ts`).
 2. A pure function on a small built fixture (`test/edit-table-fixtures.ts`): milliseconds a case. If the logic sits inside a command or a handler, move it out into a function first.
 3. The slice of a real episode (`tierEdit()`, `test/ui-edit-slice.ts`).
 4. A whole episode: only in the exactness tier.

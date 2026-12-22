@@ -5,7 +5,7 @@
  *
  * It began as a port of the server's GET /segments handler, field-for-field, checked by a
  * parity script against the server assembly on real docs. That route and that script are
- * both gone (July 2026 — test/no-legacy-remnants.test.ts guards the route's return); this
+ * both gone (July 2026 — the lint rule legacy-client guards the route's return); this
  * is now the only implementation, so read it as the definition, not as a mirror. Where a
  * shared lib/ function does the work, it is called here too.
  *

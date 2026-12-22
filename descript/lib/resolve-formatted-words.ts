@@ -320,8 +320,8 @@ export const ROLLUP_VERSION = 3;
  *                     every clip whose length is not a whole number of tenths pulls all later
  *                     energy on its track early; and its merge lets silence swallow a word
  *                     (appRollup silenceSwallows). Kept ONLY for tests that pin the app-written
- *                     fixtures (test/app-breaks.test.ts); test/rollup-layout-guard.test.ts fails
- *                     if anything under lib/, cli/ or client/ asks for it.
+ *                     fixtures (test/app-breaks.test.ts); the lint rule app-energy-layout
+ *                     fails if anything under lib/, cli/ or client/ asks for it.
  */
 export type EnergyLayout = "true-time" | "app-truncating";
 

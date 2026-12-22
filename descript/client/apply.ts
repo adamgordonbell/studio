@@ -20,6 +20,7 @@ import { store } from "./store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
+import type { WriteName } from "../lib/fst/write-request.js";
 import { hashDocAsync } from "../lib/hash-doc.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 
@@ -56,7 +57,7 @@ export function optimisticSkipReason(opType: string): string | null {
  *  to "posting" before the write goes out. `seq` is NOT advanced: it stays `baseSeq` until the
  *  server confirms. Throws if the builder/engine rejects the edit (caller falls back to the
  *  round-trip path). */
-export function applyLocalEdit(opType: string, buildEdits: EditBuilder, editRecord: unknown): { edited: ResolvedProject; id: number } {
+export function applyLocalEdit(opType: WriteName, buildEdits: EditBuilder, editRecord: unknown): { edited: ResolvedProject; id: number } {
   const base = store.state.doc;
   const rollback = { raw: base.raw, resolved: base.resolved, seq: base.seq, hash: base.hash };
   // Mirror the server's applyFstEdit / applyBatchEdits pipeline EXACTLY (fst-serve): build with

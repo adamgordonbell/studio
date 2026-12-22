@@ -11,6 +11,7 @@
  * playback, and problems slices fold in as later chunks retire their module globals.
  */
 
+import type { WriteName } from "../lib/fst/write-request.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { RefScenes } from "./reality-schedule.js";
@@ -35,7 +36,7 @@ interface PendingBase {
   /** this edit's identity for its own deferred steps (hash, POST, watchdog). */
   id: number;
   /** op-type key into `sync.optimistic` ("cut", …) — the fallback granularity. */
-  op: string;
+  op: WriteName;
   /** the edit record (spec/params) that was applied — for the divergence log, not replay. */
   edit: unknown;
   /** the confirmed head seq the edit was applied against; carried in the write POST as

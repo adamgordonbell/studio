@@ -67,4 +67,12 @@ describe("isWriteOf", () => {
     for (const label of ["revert:cut", "revert:spread:adam→don", "revert:revert:cut"] as const)
       expect(NAMES.filter((n) => isWriteOf(label, n))).toEqual(["undo", "redo", "revert"]);
   });
+
+  // client/main.ts `applied`: the poke for the tab's own pending write is skipped, any other refreshes
+  it("the poke for a pending undo is its own write; an undo's poke is not a pending cut's", () => {
+    expect(isWriteOf("revert:cut", "undo")).toBe(true);
+    expect(isWriteOf("revert:spread:adam→don", "redo")).toBe(true);
+    expect(isWriteOf("revert:cut", "cut")).toBe(false);
+    expect(isWriteOf("cut", "undo")).toBe(false);
+  });
 });

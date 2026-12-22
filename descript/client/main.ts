@@ -1020,7 +1020,7 @@ function startSSE(){
     // at exactly baseSeq+1). An undo/other-op poke arriving while an op dangles must NOT be
     // swallowed — that made "hit undo, nothing happens" whenever a pending confirm hung.
     const p=store.state.sync.pending;
-    if(p&&d.seq===p.baseSeq+1&&d.op===p.op) return;
+    if(p&&d.op&&d.seq===p.baseSeq+1&&isWriteOf(d.op,p.op)) return;   // a ⌘Z comes back as revert:<op>
     const lw=d.lastWrite;
     if(lw&&isWriteOf(lw.op,"remove-pool")&&lw.removed!=null){
       editMsg("removed "+lw.removed+" fillers ("+(lw.seconds!=null?lw.seconds.toFixed(1):"?")+"s) — one undo reverts the batch"); }

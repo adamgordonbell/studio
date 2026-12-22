@@ -190,10 +190,11 @@ it.each(MERGES)("%s with one composition uses it and says which", async (_, file
 
 it("plain lint still reports on every composition", async () => {
   await splitClips(COMP, "Other cut");
-  process.argv = ["node", "lint-project.ts", "p", "--rule", "tau-contiguous-split"];
+  process.argv = ["node", fileURLToPath(new URL("../cli/lint-project.ts", import.meta.url)), "p", "--rule", "tau-contiguous-split"];
   await import("../cli/lint-project.js");
   await vi.waitFor(() => expect(out()).toContain("Run with --fix"), { timeout: 60_000 });
   expect(out()).toContain("[tau-contiguous-split] 2 issue(s)");
+  expect(process.exitCode ?? 0).toBe(0); // warnings
   expect(exits).toEqual([]);
 }, 90_000);
 

@@ -92,6 +92,20 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 - **Investigate the live project read-only** (`validate`, `lint`), not a backup. Try an uncertain fix on a clone, have the owner check it, then apply to the real project and delete the clone.
 - **Live `edit`: one op per save**, each compared with its own standalone dry run; a gap means stop. Undo = forward commit to the `descript/backups/<ts>_pre-save.debackup` doc, then delete that run's rows from `.fst-resolved/<pid>.json`.
 
+## Tests
+
+| When | Run |
+|---|---|
+| Each change, while working | `npm run test:changed` — the default-tier tests the branch's changes reach (`-- HEAD`: uncommitted only; `-- <ref> --list`: name them). Add `RUN_EXACT=1` after touching the edit engine, undo, the silence builders or the rebuild. |
+| Once per batch, before it goes to main | all three: `npm test`, `npm run test:exact`, `just test-fst` (browser) |
+| After touching the edit engine, the share path or resolve reuse | also `npm run test:heavy` |
+
+- `test:changed` follows imports, so it cannot see everything (a fixture, a JSON file: it says so). It never replaces the full run.
+- What each tier holds is in `vitest.config.ts`. The exactness and roundtrip tests (`test:exact`) and the save gate's guard the document: don't loosen them to save time.
+- Some default-tier files run on a slice of the ui-edit episode and on all of it under `RUN_EXACT` (`SLICED_TESTS`, `test/ui-edit-slice.ts`). A new test that needs no whole episode goes there (`tierEdit()`).
+- A fixture several tests use is loaded once per file (`test/exact-fixtures.ts`), never in each test.
+- Don't edit `lib/` or `cli/` during a browser run: the servers restart themselves when their code changes.
+
 ## Key rules
 
 - Operations return `Edit[]` — all mutations flow through `applyEdits()` and `ProjectStore`

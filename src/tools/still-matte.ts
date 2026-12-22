@@ -11,8 +11,9 @@
 // the person. Its boxes are measured from it here, so nothing else changes.
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeFileAtomic } from "../lib/atomic";
 import { swiftHelper } from "../lib/swift-helper";
 import { MatteUnavailableError } from "./matte";
 import { gpuGaveNoise, visionCompute } from "./matte-check";
@@ -108,18 +109,21 @@ export function ensureStillMatte(
   if (o.userMask) {
     // the user's mask, as grey at the image's size (scaled when it is not)
     const size = readGrey(image);
-    execFileSync("ffmpeg", [
-      "-v",
-      "error",
-      "-y",
-      "-i",
-      o.userMask,
-      "-vf",
-      `format=rgba,${hasAlpha(o.userMask) ? "alphaextract" : "format=gray"},scale=${size.w}:${size.h}:flags=bicubic,format=gray`,
-      "-frames:v",
-      "1",
-      png,
-    ]);
+    const { userMask } = o;
+    makeFileAtomic(png, (tmp) => {
+      execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        userMask,
+        "-vf",
+        `format=rgba,${hasAlpha(userMask) ? "alphaextract" : "format=gray"},scale=${size.w}:${size.h}:flags=bicubic,format=gray`,
+        "-frames:v",
+        "1",
+        tmp,
+      ]);
+    });
     const m = readGrey(png);
     made = {
       analyser: STILL_ANALYSER,
@@ -131,19 +135,13 @@ export function ensureStillMatte(
     };
   } else {
     o.log?.(`Photo card: ${kind} matte of ${path.basename(image)} (Apple Vision)`);
-    const out = execFileSync(
-      stillMatteBinary(),
-      [
-        image,
-        "--out",
-        `${png}.tmp.png`,
-        "--compute",
-        visionCompute(),
-        ...(kind === "subject" ? ["--subject", "any"] : []),
-      ],
-      { encoding: "utf-8" },
+    const out = makeFileAtomic(png, (tmp) =>
+      execFileSync(
+        stillMatteBinary(),
+        [image, "--out", tmp, "--compute", visionCompute(), ...(kind === "subject" ? ["--subject", "any"] : [])],
+        { encoding: "utf-8" },
+      ),
     );
-    renameSync(`${png}.tmp.png`, png);
     const r = JSON.parse(out.trim().split("\n").pop() ?? "{}") as {
       size: [number, number];
       person: [number, number, number, number] | null;

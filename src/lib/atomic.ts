@@ -2,6 +2,7 @@
 // the new one and never half of one. The temporary name carries the process id, because a command and the background
 // analysis worker can write the same file at once.
 import { renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
 /** The name this process writes `file` under before it is whole. */
 export const tempName = (file: string): string => `${file}.${process.pid}.tmp`;
@@ -22,3 +23,20 @@ export function writeFileAtomic(file: string, content: string): void {
 export const writeJsonAtomic = (file: string, v: unknown): void => {
   writeFileAtomic(file, JSON.stringify(v) + "\n");
 };
+
+/**
+ * A file another program writes (ffmpeg, a Vision helper, a script), whole: `make` has it write to the path it is
+ * given, which then takes `file`'s place. The path is this process's own and ends in `file`'s extension, which such
+ * programs choose the format by. When `make` throws, or wrote nothing, `file` is as it was and no temporary is left.
+ */
+export function makeFileAtomic<T>(file: string, make: (tmp: string) => T): T {
+  const tmp = `${tempName(file)}${path.extname(file)}`;
+  try {
+    const made = make(tmp);
+    renameSync(tmp, file);
+    return made;
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}

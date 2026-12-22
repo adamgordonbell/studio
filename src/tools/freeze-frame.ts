@@ -11,8 +11,9 @@
 // best first), its frame is the card's matte, so the cut-out is the one the live picture's layers use. Otherwise
 // the card runs the still matte on the frame, as on any photo.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
+import { makeFileAtomic } from "../lib/atomic";
 import { FPS, picturesAtFrame, sourcesIn } from "../compositor/evaluate";
 import { msToFrame } from "../compositor/frames";
 import { matteFrameAt } from "../compositor/matte";
@@ -96,21 +97,22 @@ export function ensureFreezeFrame(
   if (!existsSync(file)) {
     o.log?.(`Photo card: freezing ${path.basename(pic.src)} at frame ${pic.srcFrame}`);
     // an accurate seek to the frame's own timestamp: the first frame at or after it is that frame
-    execFileSync("ffmpeg", [
-      "-v",
-      "error",
-      "-y",
-      "-ss",
-      (pic.srcFrame / info.fps).toFixed(6),
-      "-i",
-      abs,
-      "-frames:v",
-      "1",
-      "-pix_fmt",
-      "rgb24",
-      `${file}.tmp.png`,
-    ]);
-    renameSync(`${file}.tmp.png`, file);
+    makeFileAtomic(file, (tmp) => {
+      execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-y",
+        "-ss",
+        (pic.srcFrame / info.fps).toFixed(6),
+        "-i",
+        abs,
+        "-frames:v",
+        "1",
+        "-pix_fmt",
+        "rgb24",
+        tmp,
+      ]);
+    });
   }
   return {
     file,
@@ -139,22 +141,23 @@ function recordingMatte(
     if (!f) continue;
     const out = `${stem}.matte-${q}.png`;
     if (existsSync(out)) return out;
-    execFileSync("ffmpeg", [
-      "-v",
-      "error",
-      "-y",
-      "-ss",
-      (f.timeMs / 1000).toFixed(4),
-      "-i",
-      // a chunk's file is a name beside its index, in the recording's store
-      path.join(store, f.file),
-      "-frames:v",
-      "1",
-      "-vf",
-      `scale=${size[0]}:${size[1]}:flags=bicubic,format=gray`,
-      `${out}.tmp.png`,
-    ]);
-    renameSync(`${out}.tmp.png`, out);
+    makeFileAtomic(out, (tmp) => {
+      execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-y",
+        "-ss",
+        (f.timeMs / 1000).toFixed(4),
+        "-i",
+        // a chunk's file is a name beside its index, in the recording's store
+        path.join(store, f.file),
+        "-frames:v",
+        "1",
+        "-vf",
+        `scale=${size[0]}:${size[1]}:flags=bicubic,format=gray`,
+        tmp,
+      ]);
+    });
     return out;
   }
   return undefined;

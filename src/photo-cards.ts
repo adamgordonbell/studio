@@ -10,7 +10,7 @@
 // at the cue, read from the recording (src/tools/freeze-frame.ts), with the recording's own matte at that frame when
 // it has one; then it is a photo card like any other.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   cardGrid,
@@ -23,6 +23,7 @@ import {
   truckMove,
   type PhotoCardProps,
 } from "./compositor/photo-card";
+import { makeFileAtomic } from "./lib/atomic";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
 import { ensureDepthMap, ensureDepthSlices, ensureNearMatte } from "./tools/depth-map";
@@ -219,20 +220,21 @@ function ensureVignette(dir: string): string {
   // r: 0 at the centre, 1 at a corner; the alpha a smooth ramp from `inner` out
   const r = `hypot((X-${w / 2})/${w / 2},(Y-${h / 2})/${h / 2})/1.4142`;
   const u = `clip((${r}-${VIGNETTE.inner})/${1 - VIGNETTE.inner},0,1)`;
-  execFileSync("ffmpeg", [
-    "-v",
-    "error",
-    "-y",
-    "-f",
-    "lavfi",
-    "-i",
-    `color=black:s=${w}x${h},format=rgba`,
-    "-vf",
-    `geq=r=0:g=0:b=0:a='255*${VIGNETTE.alpha}*pow(${u},1.6)'`,
-    "-frames:v",
-    "1",
-    `${out}.tmp.png`,
-  ]);
-  renameSync(`${out}.tmp.png`, out);
+  makeFileAtomic(out, (tmp) => {
+    execFileSync("ffmpeg", [
+      "-v",
+      "error",
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=black:s=${w}x${h},format=rgba`,
+      "-vf",
+      `geq=r=0:g=0:b=0:a='255*${VIGNETTE.alpha}*pow(${u},1.6)'`,
+      "-frames:v",
+      "1",
+      tmp,
+    ]);
+  });
   return out;
 }

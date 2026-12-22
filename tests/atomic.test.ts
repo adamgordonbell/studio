@@ -1,10 +1,20 @@
 // Files written whole (src/lib/atomic.ts), and what goes through it: two processes writing one file each have a
 // temporary name of their own.
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { tempName, writeFileAtomic, writeJsonAtomic } from "../src/lib/atomic";
+import { makeFileAtomic, tempName, writeFileAtomic, writeJsonAtomic } from "../src/lib/atomic";
+import { ensureDepthSlices } from "../src/tools/depth-map";
 import { matteIndexFile, matteIndexFor } from "../src/tools/matte";
 
 const folder = () => mkdtempSync(path.join(os.tmpdir(), "atomic-"));
@@ -47,6 +57,71 @@ describe("writeFileAtomic", () => {
       writeFileAtomic(path.join(dir, "taken"), "new");
     }).toThrow();
     expect(readdirSync(dir).sort()).toEqual(["kept.json", "taken"]);
+  });
+});
+
+describe("makeFileAtomic", () => {
+  it("gives the program a path of this process's own with the file's extension, and leaves no temporary", () => {
+    const dir = folder();
+    const file = path.join(dir, "plate.png");
+    const seen: string[] = [];
+    const make = (tmp: string) => {
+      seen.push(tmp);
+      expect(existsSync(file)).toBe(seen.length > 1); // the file is not touched until the program is done
+      writeFileSync(tmp, "picture");
+      return "its output";
+    };
+    expect(makeFileAtomic(file, make)).toBe("its output");
+    const pid = vi.spyOn(process, "pid", "get").mockReturnValue(process.pid + 1);
+    makeFileAtomic(file, make);
+    pid.mockRestore();
+    expect(seen[0]).not.toBe(seen[1]);
+    for (const tmp of seen) expect([path.dirname(tmp), path.extname(tmp)]).toEqual([dir, ".png"]);
+    expect(readdirSync(dir)).toEqual(["plate.png"]);
+  });
+
+  it("leaves the file as it was, and no temporary, when the program fails or writes nothing", () => {
+    const dir = folder();
+    const file = path.join(dir, "plate.png");
+    writeFileSync(file, "old");
+    expect(() =>
+      makeFileAtomic(file, (tmp) => {
+        writeFileSync(tmp, "half");
+        throw new Error("no such filter");
+      }),
+    ).toThrow("no such filter");
+    expect(() => {
+      makeFileAtomic(file, () => undefined);
+    }).toThrow("ENOENT");
+    expect(readFileSync(file, "utf-8")).toBe("old");
+    expect(readdirSync(dir)).toEqual(["plate.png"]);
+  });
+});
+
+describe("a picture made while another process makes it", () => {
+  it("leaves the other process's temporary file alone", () => {
+    // stand-ins for ffprobe and ffmpeg: a 16×16 grey picture, read or written
+    const bin = folder();
+    const script = (name: string, body: string) => {
+      writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    };
+    script("ffprobe", `echo '{"streams":[{"width":16,"height":16,"pix_fmt":"gray"}]}'`);
+    script("ffmpeg", `for o in "$@"; do :; done; if [ "$o" = - ]; then printf '%0256d' 0; else echo made > "$o"; fi`);
+    const dir = folder();
+    const depth = path.join(dir, "depth.png");
+    writeFileSync(depth, "a depth map");
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    try {
+      const [first] = ensureDepthSlices(depth, dir);
+      const theirs = `${first.file}.tmp.png`; // the one name every process used
+      writeFileSync(theirs, "half of the oth");
+      rmSync(first.file);
+      ensureDepthSlices(depth, dir);
+      expect(readFileSync(theirs, "utf-8")).toBe("half of the oth");
+      expect(readFileSync(first.file, "utf-8")).toBe("made\n");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

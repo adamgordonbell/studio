@@ -12,9 +12,10 @@
 // near ground moves more than the far trees. Every slice is the plate again through a soft mask, and the plate is
 // always under it, so a slice that moves apart from the one below shows plate, never a hole.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeFileAtomic } from "../lib/atomic";
 import { COREML_DEPTH, coremlDepthStill, depthBackend } from "./depth-video";
 import { imageHash, readGrey } from "./still-matte";
 
@@ -53,11 +54,11 @@ export function ensureDepthMap(
     const out = depthMapFile(o.analysisDir, hash, COREML_DEPTH.model);
     if (existsSync(out)) return out;
     try {
-      coremlDepthStill(plate, `${out}.tmp.png`, o.log);
-      renameSync(`${out}.tmp.png`, out);
+      makeFileAtomic(out, (tmp) => {
+        coremlDepthStill(plate, tmp, o.log);
+      });
       return out;
     } catch (err) {
-      rmSync(`${out}.tmp.png`, { force: true });
       o.log?.(`Photo card: Core ML depth failed, trying the script: ${(err as Error).message.trim().slice(-300)}`);
     }
   }
@@ -69,17 +70,19 @@ export function ensureDepthMap(
     return undefined;
   }
   o.log?.(`Photo card: depth map of ${path.basename(plate)} (Depth Anything V2 on the CPU, once)`);
-  const r = spawnSync(path.join(STUDIO_ROOT, "scripts", "depth-map"), [plate, `${out}.tmp.png`], {
-    encoding: "utf-8",
-    timeout: 900_000,
-  });
-  if (r.status !== 0 || !existsSync(`${out}.tmp.png`)) {
-    const why = r.stderr?.trim() ? r.stderr : (r.error?.message ?? "");
-    o.log?.(`Photo card: no depth map, so the plate is one plane: ${why.trim().slice(-300)}`);
+  try {
+    makeFileAtomic(out, (tmp) => {
+      const r = spawnSync(path.join(STUDIO_ROOT, "scripts", "depth-map"), [plate, tmp], {
+        encoding: "utf-8",
+        timeout: 900_000,
+      });
+      if (r.status !== 0 || !existsSync(tmp)) throw new Error(r.stderr?.trim() ? r.stderr : (r.error?.message ?? ""));
+    });
+    return out;
+  } catch (err) {
+    o.log?.(`Photo card: no depth map, so the plate is one plane: ${(err as Error).message.trim().slice(-300)}`);
     return undefined;
   }
-  renameSync(`${out}.tmp.png`, out);
-  return out;
 }
 
 /** The slices: how many, the feather of each mask's edge (of the depth's range), and their size against the plate. */
@@ -118,19 +121,20 @@ export function ensureDepthSlices(depth: string, analysisDir: string): DepthSlic
     if (!existsSync(file)) {
       const lo = Math.round((t - SLICES.feather / 2) * 255);
       const span = Math.max(1, Math.round(SLICES.feather * 255));
-      execFileSync("ffmpeg", [
-        "-v",
-        "error",
-        "-y",
-        "-i",
-        depth,
-        "-vf",
-        `format=gray,scale=${w}:${h}:flags=area,lut=y='clip((val-${lo})*255/${span},0,255)',gblur=sigma=1.5`,
-        "-frames:v",
-        "1",
-        `${file}.tmp.png`,
-      ]);
-      renameSync(`${file}.tmp.png`, file);
+      makeFileAtomic(file, (tmp) => {
+        execFileSync("ffmpeg", [
+          "-v",
+          "error",
+          "-y",
+          "-i",
+          depth,
+          "-vf",
+          `format=gray,scale=${w}:${h}:flags=area,lut=y='clip((val-${lo})*255/${span},0,255)',gblur=sigma=1.5`,
+          "-frames:v",
+          "1",
+          tmp,
+        ]);
+      });
     }
     out.push({ file, near: t, size: [w, h] });
   }
@@ -232,43 +236,45 @@ export function ensureNearMatte(
   const share = count / (w * h);
   writeFileSync(meta, JSON.stringify({ share, personDepth, cut }) + "\n");
   if (share < NEAR.minShare) return undefined;
-  execFileSync(
-    "ffmpeg",
-    [
+  makeFileAtomic(file, (tmp) => {
+    execFileSync(
+      "ffmpeg",
+      [
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "gray",
+        "-s",
+        `${w}x${h}`,
+        "-i",
+        "-",
+        "-vf",
+        `gblur=sigma=1.2,scale=${full.w}:${full.h}:flags=bicubic,format=gray`,
+        "-frames:v",
+        "1",
+        tmp,
+      ],
+      { input: near },
+    );
+  });
+  makeFileAtomic(personOnly, (tmp) => {
+    execFileSync("ffmpeg", [
       "-v",
       "error",
       "-y",
-      "-f",
-      "rawvideo",
-      "-pix_fmt",
-      "gray",
-      "-s",
-      `${w}x${h}`,
       "-i",
-      "-",
-      "-vf",
-      `gblur=sigma=1.2,scale=${full.w}:${full.h}:flags=bicubic,format=gray`,
+      matte,
+      "-i",
+      file,
+      "-filter_complex",
+      "[0:v]format=gray[a];[1:v]format=gray[b];[a][b]blend=all_expr='A*(255-B)/255',format=gray",
       "-frames:v",
       "1",
-      `${file}.tmp.png`,
-    ],
-    { input: near },
-  );
-  renameSync(`${file}.tmp.png`, file);
-  execFileSync("ffmpeg", [
-    "-v",
-    "error",
-    "-y",
-    "-i",
-    matte,
-    "-i",
-    file,
-    "-filter_complex",
-    "[0:v]format=gray[a];[1:v]format=gray[b];[a][b]blend=all_expr='A*(255-B)/255',format=gray",
-    "-frames:v",
-    "1",
-    `${personOnly}.tmp.png`,
-  ]);
-  renameSync(`${personOnly}.tmp.png`, personOnly);
+      tmp,
+    ]);
+  });
   return { file, personOnly, share };
 }

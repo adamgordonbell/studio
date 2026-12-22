@@ -16,10 +16,11 @@
 // exposure there, read just around the person, where the plate shows.
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeFileAtomic } from "../lib/atomic";
 import { pictureHash } from "../lib/cache";
 import { mergeRanges } from "../lib/ranges";
 import { matteBinary, MatteUnavailableError, runMatte } from "./matte";
@@ -200,33 +201,33 @@ export function ensurePlate(
       const useModel = !ownHash && mode !== "cv" && !!process.env.GEMINI_API_KEY;
       if (mode === "gemini" && !process.env.GEMINI_API_KEY)
         o.log?.("Plate: STUDIO_PLATE_INPAINT=gemini but GEMINI_API_KEY is not set: holes are inpainted by OpenCV");
-      const out = file.replace(/\.png$/, ".tmp.png");
       const coverage = file.replace(/\.png$/, ".coverage.png");
-      runScript(
-        [
-          "build",
-          "--video",
-          readFrom,
-          "--matte",
-          s.matte,
-          "--times",
-          s.times,
-          "--out",
-          out,
-          "--coverage",
-          coverage,
-          "--json",
-          jsonFile,
-          "--windows",
-          windowsFile,
-          "--inpaint",
-          useModel ? "gemini" : "cv",
-          ...(useModel ? ["--inpaint-cmd", INPAINT] : []),
-          ...(ownHash ? ["--override", own] : []),
-        ],
-        process.env,
-      );
-      renameSync(out, file);
+      makeFileAtomic(file, (out) => {
+        runScript(
+          [
+            "build",
+            "--video",
+            readFrom,
+            "--matte",
+            s.matte,
+            "--times",
+            s.times,
+            "--out",
+            out,
+            "--coverage",
+            coverage,
+            "--json",
+            jsonFile,
+            "--windows",
+            windowsFile,
+            "--inpaint",
+            useModel ? "gemini" : "cv",
+            ...(useModel ? ["--inpaint-cmd", INPAINT] : []),
+            ...(ownHash ? ["--override", own] : []),
+          ],
+          process.env,
+        );
+      });
       const m = JSON.parse(readFileSync(jsonFile, "utf-8")) as PlateMeta;
       if (m.fillFailed) o.log?.(fillFailedWarning(path.basename(video), m.fillFailed));
       m.inpaint = mode;

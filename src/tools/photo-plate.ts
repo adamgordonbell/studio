@@ -9,9 +9,10 @@
 // A plate the user gives (`plate=<file>` on the cue) is used as it is. The fallback hides the person in a smear
 // of the colours around them, which reads as background once the card's depth of field softens it.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, renameSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeFileAtomic } from "../lib/atomic";
 import { imageHash } from "./still-matte";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -29,6 +30,12 @@ export function plateProblem(env: NodeJS.ProcessEnv = process.env): string | nul
   return hasUv ? null : "uv is not installed (scripts/clean-plate runs with it)";
 }
 
+/** Run scripts/clean-plate, which writes `made`; throws with its reason when it does not. */
+function cleanPlate(args: string[], made: string): void {
+  const r = spawnSync(path.join(STUDIO_ROOT, "scripts", "clean-plate"), args, { encoding: "utf-8", timeout: 180_000 });
+  if (r.status !== 0 || !existsSync(made)) throw new Error(r.stderr?.trim() ? r.stderr : (r.error?.message ?? ""));
+}
+
 export function ensurePlate(
   image: string,
   o: { analysisDir: string; matte: string; userPlate?: string; log?: (s: string) => void },
@@ -40,17 +47,14 @@ export function ensurePlate(
   const problem = plateProblem();
   if (!problem) {
     o.log?.(`Photo card: a clean plate for ${path.basename(image)} (Gemini, about 15 s, once)`);
-    const r = spawnSync(path.join(STUDIO_ROOT, "scripts", "clean-plate"), [image, `${made}.tmp.png`], {
-      encoding: "utf-8",
-      timeout: 180_000,
-    });
-    if (r.status === 0 && existsSync(`${made}.tmp.png`)) {
-      renameSync(`${made}.tmp.png`, made);
+    try {
+      makeFileAtomic(made, (tmp) => {
+        cleanPlate([image, tmp], tmp);
+      });
       return { file: made, how: "gemini" };
+    } catch (err) {
+      o.log?.(`Photo card: no clean plate from Gemini (${(err as Error).message.trim().slice(-300)})`);
     }
-    o.log?.(
-      `Photo card: no clean plate from Gemini (${(r.stderr?.trim() ? r.stderr : (r.error?.message ?? "")).trim().slice(-300)})`,
-    );
   } else o.log?.(`Photo card: no clean plate for ${path.basename(image)}, so a blurred one: ${problem}`);
   return { file: blurPlate(image, o.matte, o.analysisDir, hash), how: "blur" };
 }
@@ -68,17 +72,22 @@ export function nearPlate(plate: string, near: string, o: { analysisDir: string;
   const problem = plateProblem();
   if (!problem) {
     o.log?.(`Photo card: the plate without the near objects (Gemini, about 15 s, once)`);
-    const gem = `${out}.gemini.png`;
-    const r = spawnSync(path.join(STUDIO_ROOT, "scripts", "clean-plate"), [plate, gem, "--mask", near], {
-      encoding: "utf-8",
-      timeout: 180_000,
-    });
-    if (r.status === 0 && existsSync(gem)) {
-      mergeThrough(plate, gem, near, `${out}.tmp.png`);
-      renameSync(`${out}.tmp.png`, out);
+    try {
+      makeFileAtomic(out, (tmp) => {
+        const gem = `${tmp}.gemini.png`;
+        try {
+          cleanPlate([plate, gem, "--mask", near], gem);
+          mergeThrough(plate, gem, near, tmp);
+        } finally {
+          rmSync(gem, { force: true });
+        }
+      });
       return out;
+    } catch (err) {
+      o.log?.(
+        `Photo card: no near-free plate from Gemini (${(err as Error).message.trim().slice(-300)}), so a stretch fill`,
+      );
     }
-    o.log?.(`Photo card: no near-free plate from Gemini (${(r.stderr ?? "").trim().slice(-300)}), so a stretch fill`);
   }
   return blurPlate(plate, near, o.analysisDir, hash);
 }
@@ -142,35 +151,39 @@ export function blurPlate(image: string, matte: string, dir: string, hash: strin
   // the matte grown a little (a 3×3 max at this size: 24 px of the photo), so no edge of the person is kept
   const m = raw(matte, "gray", ",format=gray,dilation,dilation");
   const fill = rowFill(rgb, m, w, h);
-  const tmpSmall = `${out}.small.png`;
-  execFileSync(
-    "ffmpeg",
-    ["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${w}x${h}`, "-i", "-", tmpSmall],
-    {
-      input: fill,
-    },
-  );
-  const tmp = `${out}.tmp.png`;
-  execFileSync("ffmpeg", [
-    "-v",
-    "error",
-    "-y",
-    "-i",
-    image,
-    "-i",
-    tmpSmall,
-    "-i",
-    matte,
-    "-filter_complex",
-    // maskedmerge works plane by plane, so all three in planar RGB at the photo's size
-    `[0:v]format=gbrp[a];[1:v]gblur=sigma=2,scale=${iw}:${ih}:flags=bicubic,format=gbrp[f];` +
-      `[2:v]format=gray,scale=${iw}:${ih},lut=y='if(gt(val,12),255,0)',dilation,dilation,dilation,dilation,gblur=sigma=${Math.round(iw / 120)},lut=y='min(255,val*8)',format=gbrp[m];` +
-      "[a][f][m]maskedmerge,format=rgb24",
-    "-frames:v",
-    "1",
-    tmp,
-  ]);
-  renameSync(tmp, out);
+  makeFileAtomic(out, (tmp) => {
+    const tmpSmall = `${tmp}.small.png`;
+    try {
+      execFileSync(
+        "ffmpeg",
+        ["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${w}x${h}`, "-i", "-", tmpSmall],
+        {
+          input: fill,
+        },
+      );
+      execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        image,
+        "-i",
+        tmpSmall,
+        "-i",
+        matte,
+        "-filter_complex",
+        // maskedmerge works plane by plane, so all three in planar RGB at the photo's size
+        `[0:v]format=gbrp[a];[1:v]gblur=sigma=2,scale=${iw}:${ih}:flags=bicubic,format=gbrp[f];` +
+          `[2:v]format=gray,scale=${iw}:${ih},lut=y='if(gt(val,12),255,0)',dilation,dilation,dilation,dilation,gblur=sigma=${Math.round(iw / 120)},lut=y='min(255,val*8)',format=gbrp[m];` +
+          "[a][f][m]maskedmerge,format=rgb24",
+        "-frames:v",
+        "1",
+        tmp,
+      ]);
+    } finally {
+      rmSync(tmpSmall, { force: true });
+    }
+  });
   return out;
 }
 

@@ -7,10 +7,11 @@
  */
 
 // No node:* import: the FST client bundles this module. See migration-research/12 A0.
-import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord, Composition, SequenceScope } from "./types.js";
+import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord, Composition, SequenceScope, WordsByRef } from "./types.js";
 import { scopeDrops } from "./sequence-twins.js";
 import { uuid } from "./doc-ids.js";
 import { plainOf } from "./plain.js";
+import { recordingWords } from "./recording-words.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { asRef, type RefT } from "./clock-types.js";
 import { renderedDuration } from "./coordinate-clock.js";
@@ -926,19 +927,24 @@ export function resolveProject(
 
   // Build sequence words map for composition routing.
   // Combined refs → sequence formattedWords (sequence time).
-  // Per-track refs → track formattedWords (source time), so composition taus
-  // referencing per-track mediaRefs get words matching their source-time offsets.
-  let wordsByIdMemo: Map<string, RefWords> | null = null;
-  const wordsById = (): Map<string, RefWords> => {
-    if (wordsByIdMemo) return wordsByIdMemo;
-    const m = new Map<string, RefWords>();
-    for (const seq of sequences) {
-      m.set(seq.mediaRef.id, seq.formattedWords);
-      for (const t of seq.tracks) {
-        m.set(t.mediaRef.id, t.formattedWords);
-      }
-    }
-    return (wordsByIdMemo = m);
+  // Per-track refs → all the recording's words (source time), so composition taus referencing
+  // per-track mediaRefs get words matching their source-time offsets, the ones the track no
+  // longer plays too: the clip plays the recording, and the app holds its text to it.
+  const wordsOf = new Map<string, () => RefWords>();
+  for (const seq of sequences) {
+    wordsOf.set(seq.mediaRef.id, () => seq.formattedWords);
+    for (const t of seq.tracks) wordsOf.set(t.mediaRef.id, () => recordingWords(t));
+  }
+  const wordsRead = new Map<string, RefWords>();
+  const sequenceWordsById: WordsByRef = {
+    get: (id) => {
+      const read = wordsRead.get(id) ?? wordsOf.get(id)?.();
+      if (read) wordsRead.set(id, read);
+      return read;
+    },
+    has: (id) => wordsOf.has(id),
+    keys: () => wordsOf.keys(),
+    size: wordsOf.size,
   };
 
   // Build enriched compositions
@@ -960,10 +966,10 @@ export function resolveProject(
     }
     if (lazyWords) {
       const rc = { composition: comp, taus, duration, sourceRefs } as ResolvedComposition;
-      lazyProp(rc, "formattedWords", () => formattedWordsForComposition(plainOf(taus), wordsById()));
+      lazyProp(rc, "formattedWords", () => formattedWordsForComposition(plainOf(taus), sequenceWordsById));
       return rc;
     }
-    const compFormattedWords = formattedWordsForComposition(plainOf(taus), wordsById());
+    const compFormattedWords = formattedWordsForComposition(plainOf(taus), sequenceWordsById);
     return { composition: comp, taus, duration, sourceRefs, formattedWords: compFormattedWords };
   });
 
@@ -977,18 +983,13 @@ export function resolveProject(
     r => !sequenceRefIds.has(r.id) && !drops.seqRefIds.has(r.id) && (r.audio || r.video) && !r.isGlobalAsset
   );
 
-  if (lazyWords) {
-    const rp = { sequences, tracks, compositions, voiceMap, mediaRefById, standaloneMedia, doc, ...(scope ? { scope } : {}) } as ResolvedProject;
-    lazyProp(rp, "sequenceWordsById", wordsById);
-    return rp;
-  }
   return {
     sequences,
     tracks,
     compositions,
     voiceMap,
     mediaRefById,
-    sequenceWordsById: wordsById(),
+    sequenceWordsById,
     standaloneMedia,
     doc,
     ...(scope ? { scope } : {}),

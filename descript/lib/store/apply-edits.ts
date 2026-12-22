@@ -56,6 +56,7 @@ import { ALL_SCENES, documentScenes } from "../doc-scenes.js";
 import { DocIds, deterministicId, uniqueId } from "../doc-ids.js";
 import { eachEffect } from "../effects.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
+import { clipsCiting, mediaWords, refreshClips } from "./clip-text.js";
 import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
 import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec, StoredAround, StoredTrailing } from "./types.js";
 
@@ -335,7 +336,7 @@ export function buildSpecText(project: ResolvedProject, spec: TauSpec): string {
   // Derive text from formatted words when not provided by the caller.
   // sliceFormattedWords + renderFormattedWords produces properly formatted text
   // that matches the underlying alignment (no drift).
-  const words = spec.mediaRefId ? findFormattedWordsForMediaRef(project, spec.mediaRefId) : [];
+  const words = spec.mediaRefId ? mediaWords(project, spec.mediaRefId) : [];
   let text: string;
   if (spec.text) {
     text = spec.text;
@@ -1237,7 +1238,7 @@ function applyAddAudioPin(
 
   // Text = the alignment slice for the span, rendered like any tau text; a span with no words
   // gets the app's single-space default (3566/39203 SPACE), which pairs with an empty slice.
-  const words = findFormattedWordsForMediaRef(project, edit.mediaRefId);
+  const words = mediaWords(project, edit.mediaRefId);
   const sliced = sliceFormattedWords(words, edit.offset, edit.duration);
   const text = sliced.length > 0 ? renderFormattedWords(sliced) : " ";
 
@@ -1384,7 +1385,7 @@ function applyAddMusicLayer(
   }
   const sceneId = id("scene");
 
-  const words = findFormattedWordsForMediaRef(project, edit.mediaRefId);
+  const words = mediaWords(project, edit.mediaRefId);
   const sliced = sliceFormattedWords(words, edit.offset, edit.duration);
   const text = sliced.length > 0 ? renderFormattedWords(sliced) : "";
 
@@ -1639,6 +1640,9 @@ function applySetTrackWords(
     }
   }
 
+  // 4) The clips that play the recording itself.
+  refreshClips(doc, new Map([[edit.trackMediaRefId, () => words]]));
+
   invalidateAlignment(doc);
   return resolve(doc);
 }
@@ -1725,7 +1729,7 @@ function renderTausFromWords(taus: Tau[], words: FormattedWord[]): void {
 /** Shared with spread-edits' per-clip counter: which clips a stretch at `at` touches. */
 export const STRETCH_EPS = 1e-6;
 
-/** Renumber every comp clip pinning one of the sequences by value, in place. The clip
+/** Renumber every clip of a composition or a layer pinning one of the sequences by value, in place. The clip
  *  objects themselves survive (same id, text, attributes, effects) — only `offset` or
  *  `duration` changes — so no re-resolve is needed: every resolved pointer still reads
  *  the mutated segment. */
@@ -1734,13 +1738,11 @@ function applyStretchCompReferences(
   edit: { type: "stretchCompReferences"; sequenceMediaRefIds: string[]; at: number; delta: number },
 ): ResolvedProject {
   const seqIds = new Set(edit.sequenceMediaRefIds);
-  for (const comp of project.compositions) {
-    for (const tau of comp.composition.timeline.superTau.taus) {
-      const a = tau.audioSegment;
-      if (!a?.mediaRefId || !seqIds.has(a.mediaRefId) || a.offset == null || a.duration == null) continue;
-      if (a.offset >= edit.at - STRETCH_EPS) a.offset = plus(a.offset, edit.delta);
-      else if (a.offset + a.duration > edit.at + STRETCH_EPS) a.duration += edit.delta;
-    }
+  for (const { tau } of clipsCiting(project.doc, (id) => seqIds.has(id))) {
+    const a = tau.audioSegment;
+    if (a.offset == null || a.duration == null) continue;
+    if (a.offset >= edit.at - STRETCH_EPS) a.offset = plus(a.offset, edit.delta);
+    else if (a.offset + a.duration > edit.at + STRETCH_EPS) a.duration += edit.delta;
   }
   invalidateAlignment(project.doc);
   return project;
@@ -1790,21 +1792,6 @@ function findTau(project: ResolvedProject, tauId: string): TauLocation | null {
 }
 
 /**
- * Find pre-computed formattedWords for a mediaRefId.
- * Checks sequences first (combined refs), then individual tracks.
- */
-function findFormattedWordsForMediaRef(project: ResolvedProject, mediaRefId: string): RefWords {
-  for (const seq of project.sequences) {
-    if (seq.mediaRef.id === mediaRefId) return seq.formattedWords;
-  }
-  for (const track of project.tracks) {
-    if (track.mediaRef.id === mediaRefId) return track.formattedWords;
-  }
-  return [];
-}
-
-
-/**
  * Look up source words (sequence or track) for the tau's mediaRefId.
  *
  * For composition-located taus we deliberately do NOT use the composition's
@@ -1835,7 +1822,7 @@ function carveSourceForTau(
 ): CarveSource {
   const seg = tau.audioSegment;
   if (tauLocation.location.type === "composition") {
-    return { layer: "comp", refWords: seg?.mediaRefId ? findFormattedWordsForMediaRef(project, seg.mediaRefId) : [] };
+    return { layer: "comp", refWords: seg?.mediaRefId ? mediaWords(project, seg.mediaRefId) : [] };
   }
   const track = seg?.mediaRefId ? project.tracks.find(t => t.mediaRef.id === seg.mediaRefId) : undefined;
   return { layer: "track", refWords: track?.formattedWords ?? [] };

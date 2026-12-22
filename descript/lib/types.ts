@@ -761,13 +761,16 @@ export interface ResolvedComposition {
  * Use `doc` only for unmodeled fields (validity, folders, settings) and
  * for final serialization.
  */
+/** Words by media ref, each list worked out when first asked for: no walk over the values. */
+export type WordsByRef = Pick<ReadonlyMap<string, RefWords>, "get" | "has" | "keys" | "size">;
+
 export interface ResolvedProject {
   sequences: ResolvedSequence[];         // all sequences (combined refs); may be empty — within `scope` when there is one
   tracks: ResolvedTrack[];               // all tracks (also available via sequence.tracks) — within `scope` when there is one
   compositions: ResolvedComposition[];   // enriched compositions — within `scope` when there is one
   voiceMap: ResolvedVoiceMap;            // voice lookup
   mediaRefById: Map<string, MediaRef>;   // all mediaRefs keyed by id
-  sequenceWordsById: Map<string, RefWords>; // mediaRefId → formattedWords (combined ref → its SeqWords, track ref → its TrackWords)
+  sequenceWordsById: WordsByRef; // mediaRefId → words a clip of it is written from (combined ref → its SeqWords, track ref → every TrackWord of the recording)
   standaloneMedia: MediaRef[];           // media not in any sequence
   doc: DescriptDocument;                 // the raw document (for fields we don't model)
   /** Set when the project was resolved narrowed to some sequences (lib/sequence-twins.ts): the

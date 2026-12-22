@@ -290,8 +290,7 @@ const TABLE: { [T in EditType]: Row } = {
   setTrackWords: { ids: "fixed", batches: {
     "a host word, rebuilt": { edits: (p) => [correct(p, HOST, "lima", "lemur"), rebuild(p)] },
     "a guest word, rebuilt": { edits: (p) => [correct(p, GUEST, "quebec", "québec"), rebuild(p)] },
-    // composition clips that play the recording wait for the rebuild
-    "a guest word, not rebuilt": { on: allBut("trackRef"), edits: (p) => [correct(p, GUEST, "golf", "gulf")] },
+    "a guest word, not rebuilt": { edits: (p) => [correct(p, GUEST, "golf", "gulf")] },
   } },
   setTrackTrailings: { ids: "fixed", batches: {
     "a paragraph break after a word": { edits: (p) => { const t = trackOf(p, HOST); return [{ type: "setTrackTrailings", trackMediaRefId: t.mediaRef.id, sceneId: t.scene.id, words: [{ startTime: 1.2, bare: "bravo", from: " ", to: "\n" }] }]; } },
@@ -308,11 +307,7 @@ interface Known {
 /** What the table finds wrong today, by `type: batch`. */
 const KNOWN: Record<string, Known> = {
   "replaceTau: removes every clip": { on: ["pinned", "cards"], bug: "the layers and cards go with their clips; the layer order and the cues still name them" },
-  "replaceTau: silences a track word, rebuilt": { on: ["trackRef"], bug: "the rebuild writes a clip of a recording from the words its track still plays, not all the recording has there" },
   "replaceTau: silences a track word, not rebuilt": { on: allBut(), bug: "the refresh takes the word out of composition text and leaves it in the alignment that text must match" },
-  "stretchCompReferences: a spread": { on: ["pinned", "struck"], bug: "a layer that plays the sequence is not moved along" },
-  "setTrackWords: a host word, rebuilt": { on: ["pinned"], bug: "a layer that plays the recording keeps the old word" },
-  "setTrackWords: a guest word, rebuilt": { on: ["pinned", "struck"], bug: "a layer that plays the sequence keeps the old word" },
 };
 /** Where the share path and the clone path part today. */
 const SHARE_KNOWN: Record<string, Known> = {};
@@ -384,7 +379,7 @@ const checked = (p: ResolvedProject): ResolvedProject => {
 };
 
 describe("layers", () => {
-  holds("a layer of a recording has every word the recording has there", "its text is the words the track still plays", () =>
+  holds("a layer of a recording has every word the recording has there", undefined, () =>
     newlyWrong(checked(load("plain", cutHostWord)), [{ type: "addAudioPin", compositionId: CUT, anchorTauId: "cut-3", mediaRefId: HOST, offset: 1, duration: 3 }]));
 
   holds("deleting a composition takes its layers' scenes with it", undefined, () =>
@@ -417,7 +412,7 @@ describe("component order", () => {
 });
 
 describe("text against the recording", () => {
-  holds("a new clip of a recording has every word the recording has there", "its text is the words the track still plays", () =>
+  holds("a new clip of a recording has every word the recording has there", undefined, () =>
     newlyWrong(checked(load("trackRef", cutHostWord)), [{ type: "addComposition", name: "new", addCardBoundary: true, specs: [{ mediaRefId: HOST, offset: 0, duration: 5 }] }]));
 
   holds("opening a project with a word longer than 2 s leaves clips and words agreeing", "the word is cut to 2 s, so another clip holds it, and no text follows", () => {

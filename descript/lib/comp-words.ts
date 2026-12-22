@@ -10,7 +10,7 @@
  * clip's — plainly typed as such by refWordsStandIn, so the stand-in is visible where it
  * happens rather than looking like the clip's own text.
  */
-import type { Tau } from "./types.js";
+import type { Tau, WordsByRef } from "./types.js";
 import { asCompWords, refWordsStandIn, type CompWord, type RefWords } from "./text-layer.js";
 import { formattedWordsForTau, sliceFormattedWords, pairSlice } from "./text/resolve-formatted-words.js";
 import { wordSliceIndex } from "./word-slice.js";
@@ -58,7 +58,7 @@ export function compClipWordsOrStandIn(tau: Tau, refWords: RefWords): CompWord[]
  * That is the same tradeoff that function's own fallback takes: correct-but-plain beats silently
  * absent.
  */
-export function formattedWordsForComposition(taus: Tau[], wordsById: Map<string, RefWords>): CompWord[] {
+export function formattedWordsForComposition(taus: Tau[], wordsById: Pick<WordsByRef, "get">): CompWord[] {
   const result: CompWord[] = [];
   // compClipWordsOrStandIn per clip, with each ref's words sliced through one index (a scan
   // of the whole ref per clip made this clips × words on every resolve).

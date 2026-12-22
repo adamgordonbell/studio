@@ -12,6 +12,9 @@ import type { Edit } from "./store/types.js";
 import { asTrackWords, rawStandIns, type TrackWord } from "./text-layer.js";
 import { formattedWordsForTrack } from "./resolve-formatted-words.js";
 
+/** What a track says of its recording. */
+type RecordingOf = Pick<ResolvedTrack, "alignment" | "formattedWords"> & Partial<Pick<ResolvedTrack, "transcript">>;
+
 const key = (w: { bare: string; startTime: number; endTime: number }) => `${w.bare}|${w.startTime}|${w.endTime}`;
 const byStart = (a: TrackWord, b: TrackWord) => a.startTime - b.startTime;
 
@@ -24,7 +27,7 @@ const inOrder = (words: TrackWord[]): TrackWord[] =>
  * The recording's words that no clip of this track plays, exactly as stored. Their text is the
  * recording's own transcript's, which the write renders again.
  */
-export function unplayedWords(track: ResolvedTrack): TrackWord[] {
+export function unplayedWords(track: RecordingOf): TrackWord[] {
   const played = new Set(track.formattedWords.map(key));
   const left = asTrackWords(rawStandIns(track.alignment)).filter((w) => !played.has(key(w)));
   if (left.length === 0) return [];
@@ -34,7 +37,7 @@ export function unplayedWords(track: ResolvedTrack): TrackWord[] {
 
 /** Every word of the track's recording, in time order: the ones its clips play, as the track
  *  spells them, and the ones they don't. */
-export function recordingWords(track: ResolvedTrack): TrackWord[] {
+export function recordingWords(track: RecordingOf): TrackWord[] {
   return inOrder([...track.formattedWords, ...unplayedWords(track)]);
 }
 

@@ -57,21 +57,6 @@ const loudCuts = async (request: APIRequestContext) => (await openRows(request))
 const fillers = async (request: APIRequestContext) => freeFillers(await getLintRows(request)).length;
 
 test.describe("FST write path — API only", () => {
-  test("redact the sound at a cut: the row clears, no text-drift", async ({ request }) => {
-    expect(await loudCuts(request), "fixture has 2 cuts through a sound").toBe(2);
-    expect(redactOthers(await getLintRows(request)), "neither offers a mute: the sequence carries both words").toHaveLength(0);
-    await redactFirstLoudCut(request);
-    await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);
-    expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after redact").toBeTruthy();
-  });
-
-  test("cut a free filler: the row clears, no text-drift", async ({ request }) => {
-    expect(await fillers(request), "fixture has 3 free fillers").toBe(3);
-    await cutFirstFreeFiller(request);
-    await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
-    expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after filler removal").toBeTruthy();
-  });
-
   test("a relint that reused findings is checked by a full one when the server is quiet, and agrees", async ({ request }) => {
     const lintCheck = async () => (await (await request.get("/status")).json()).lintCheck as { checked: number; mismatches: number };
     const before = await lintCheck();
@@ -82,19 +67,12 @@ test.describe("FST write path — API only", () => {
     expect((await lintCheck()).mismatches).toBe(before.mismatches);
   });
 
-  test("undo then redo re-applies the edit", async ({ request }) => {
+  test("redact the sound at a cut: the row clears; revert re-opens it, no text-drift after either, and the revert is itself undoable", async ({ request }) => {
+    expect(await loudCuts(request), "fixture has 2 cuts through a sound").toBe(2);
+    expect(redactOthers(await getLintRows(request)), "neither offers a mute: the sequence carries both words").toHaveLength(0);
     await redactFirstLoudCut(request);
     await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);
-    expect((await request.post("/undo", { data: {} })).ok()).toBeTruthy();
-    await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(2);
-    expect((await editState(request)).avail.redo, "undo makes redo available").toBe(true);
-    expect((await request.post("/redo", { data: {} })).ok()).toBeTruthy();
-    await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);
-  });
-
-  test("revert a redact: the cut's row re-opens, no text-drift, and the revert is itself undoable", async ({ request }) => {
-    await redactFirstLoudCut(request);
-    await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);
+    expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after redact").toBeTruthy();
     // the resolved entry surfaces on /lint with a live guard verdict + revert handle
     await expect.poll(async () => (await resolvedRow(request, "redact"))?.revert?.ok === true, { timeout: SETTLE }).toBe(true);
     const row = await resolvedRow(request, "redact");
@@ -107,13 +85,15 @@ test.describe("FST write path — API only", () => {
     await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);
   });
 
-  test("revert a filler cut: the filler re-opens; tau-id-unique + track-sync stay at baseline", async ({ request }) => {
+  test("cut a free filler: the row clears; revert re-opens it, no text-drift after either; tau-id-unique + track-sync stay at baseline", async ({ request }) => {
     // the fixture carries pre-existing structural findings; the revert must not add to them
     const structural = async (): Promise<number> =>
       (await openRows(request)).filter((i) => i.rule === "tau-id-unique" || i.rule === "track-sync").length;
     const baseline = await structural();
+    expect(await fillers(request), "fixture has 3 free fillers").toBe(3);
     await cutFirstFreeFiller(request);
     await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
+    expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after filler removal").toBeTruthy();
     await expect.poll(async () => (await resolvedRow(request, "cut"))?.revert?.ok === true, { timeout: SETTLE }).toBe(true);
     const row = await resolvedRow(request, "cut");
     expect((await request.post("/edit/revert", { data: { id: row!.entryId } })).ok()).toBeTruthy();

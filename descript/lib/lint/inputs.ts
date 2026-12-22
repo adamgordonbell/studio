@@ -119,6 +119,10 @@ export type LayerName = keyof LintLayers;
 /** What the caller has in hand. Everything but `doc` is optional. */
 export interface LintSources {
   doc: DescriptDocument;
+  /** `doc` already resolved, within `scope`: the editor holds its head so. It is used only when it is
+   *  of this very document and scope object, and the document is then as a resolve leaves it
+   *  (word ends clamped), so a caller with an unread document leaves it out. */
+  project?: ResolvedProject;
   /** The project id local state is filed under (labels, the draft and transcript pairings).
    *  Pass it: a document's own `projectId` field is not always the id the project is opened by
    *  (a project made by `descript create` carries a different one), and without the right id
@@ -139,10 +143,15 @@ export interface LintSources {
   scope?: SequenceScope;
 }
 
+/** The document as a rule may read it. Not `validity`, the app's own note that an edit clears: no
+ *  finding may come from it, so a relint can keep what it found when only that has changed
+ *  (lint/reuse.ts docBaseHash). */
+export type LintDocument = Omit<DescriptDocument, "validity">;
+
 /** What every rule is given: the raw document, and the two ways into it the rules share. Neither
  *  resolves the project, so a rule may read them while it still needs the document as stored. */
 export interface DocInputs {
-  readonly doc: DescriptDocument;
+  readonly doc: LintDocument;
   readonly comps: readonly CompView[];
   readonly refById: ReadonlyMap<string, MediaRef>;
 }
@@ -250,7 +259,7 @@ export function lintInputs(src: LintSources): AllInputs {
       return (refById ??= new Map((doc.mediaLibrary?.mediaRefs ?? []).map((r) => [r.id, r])));
     },
     get project() {
-      return (project ??= resolveProject(src.doc, src.scope ? { scope: src.scope } : undefined));
+      return (project ??= src.project?.doc === src.doc && src.project.scope === src.scope ? src.project : resolveProject(src.doc, src.scope ? { scope: src.scope } : undefined));
     },
     get clocks() {
       return (clocks ??= sceneClocks(inp.project));

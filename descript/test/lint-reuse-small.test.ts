@@ -35,6 +35,7 @@ const STEPS: [string, (p: ResolvedProject) => ResolvedProject][] = [
   ["one clip's id is used twice", (p) => changed(p, (doc) => void (doc.compositions[0].timeline.superTau.taus[1].id = "cut-1"))],
 ];
 
+const readNoComposition = liveRules.filter((r) => r.docReads === "sequences").length;
 const rows = (r: LintResult) => Object.fromEntries([...r.issuesByRule].filter(([, xs]) => xs.length > 0));
 
 describe("a reusing relint on a small document", () => {
@@ -43,17 +44,17 @@ describe("a reusing relint on a small document", () => {
     const env = envelopes(project, mulberry32(7));
     const reuse = new LintReuse();
     const seen = new Set<string>();
-    let kept = 0;
     for (const [name, step] of STEPS) {
       project = step(project);
       const supplied = { ...energy(project, env), labelsDir: LABELS, ...(project.scope ? { scope: project.scope } : {}) };
       const full = runLint(project.doc, liveRules, supplied);
-      const again = runLint(project.doc, liveRules, supplied, { reuse });
+      const again = runLint(project.doc, liveRules, { ...supplied, project }, { reuse }); // as the editor asks
       expect(rows(again), name).toEqual(rows(full));
-      kept += again.reuse!.rules;
+      // the first edit after a load too, which clears the app's `validity`: no composition edit
+      // makes a rule that reads none run again
+      if (name.startsWith("trim")) expect(again.reuse!.rules, name).toBeGreaterThanOrEqual(readNoComposition);
       for (const r of Object.keys(rows(full))) seen.add(r);
     }
-    expect(kept).toBeGreaterThan(0);
     expect([...seen]).toEqual(expect.arrayContaining(["seq-stored-vs-rebuilt"]));
   });
 });

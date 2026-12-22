@@ -7,6 +7,7 @@ import { allRules, runLint, runRule, isDocOnly, anyRuleReads } from "../lib/lint
 import { compositionView, lintInputs, missingLayers } from "../lib/lint/inputs.js";
 import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
 import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
+import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
 
 const EMPTY = { compositions: [], mediaLibrary: { mediaRefs: [] } } as unknown as DescriptDocument;
@@ -17,6 +18,13 @@ describe("lint inputs", () => {
     expect(inp.project).toBe(inp.project);
     expect(inp.clocks).toBe(inp.clocks);
     expect(inp.project.doc).toBe(EMPTY);
+  });
+
+  it("a project the caller has already resolved is used only for its own document and scope", () => {
+    const project = resolveProject(EMPTY);
+    expect(lintInputs({ doc: EMPTY, project }).project).toBe(project);
+    expect(lintInputs({ doc: { ...EMPTY }, project }).project).not.toBe(project);
+    expect(lintInputs({ doc: EMPTY, project, scope: { sequenceRefIds: [] } }).project).not.toBe(project);
   });
 
   it("one composition's inputs read the compositions and media refs already worked out for the whole document", () => {

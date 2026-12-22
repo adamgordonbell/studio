@@ -22,7 +22,7 @@ import {
 } from "./build-composition.js";
 import { passageToTimestamps, NEXT_LINE_FUZZY_THRESHOLD } from "./match-quote.js";
 import { buildAlignmentBySpeaker } from "./match-cascade.js";
-import { type ScriptSegment } from "../script.js";
+import { speakerKey, type ScriptSegment } from "../script.js";
 import { draftModel, matchText } from "./draft-model.js";
 import { asSpeakerAlignment, type AlignmentWord, type ResolvedProject, type SpeakerRoute } from "../types.js";
 
@@ -156,7 +156,7 @@ export async function lineTakes(
   speakerOverrides?: Map<string, string>,
   oneSpeaker?: boolean,
 ): Promise<{ speaker: string; takes: Take[] }> {
-  const speaker = segs[0].speaker ? segs[0].speaker.toLowerCase() : "narrator";
+  const speaker = speakerKey(segs[0]);
   const mapping = await discoverSpeakerMapping(project.sequences, project.tracks, segs, project.voiceMap, speakerOverrides);
   const route = mapping.get(speaker);
   if (!route) throw new Error(`no recording mapped for speaker "${speaker}" — pass --speakers like the build`);

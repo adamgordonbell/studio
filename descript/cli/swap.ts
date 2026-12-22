@@ -38,6 +38,7 @@ import { draftLines, findDraftLine, lineSegments, routeAlignment, findTakes, for
 import { matchText } from "../lib/build/draft-model.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
 import { planBuild, parseSpeakersOpt, resolveRefineOpts } from "./build-project.js";
+import { speakerKey } from "../lib/script.js";
 import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
 import { formatTime } from "../lib/utils.js";
@@ -116,7 +117,7 @@ async function main(): Promise<void> {
       `   piece "${seg.text.slice(0, 50)}${seg.text.length > 50 ? "…" : ""}": ${m ? `${formatTime(m.startTime)}–${formatTime(m.endTime)} (${m.confidence.toFixed(3)}${r?.path ? ` · ${r.path}` : ""})` : "no match"}`,
     );
   }
-  const route = located.speakerMapping.get(line.speaker ? line.speaker.toLowerCase() : "narrator");
+  const route = located.speakerMapping.get(speakerKey(lineSegs[0]));
   const chosen = located.segmentMatches.get(lineSegs[0])?.match;
   if (route) {
     const takes = findTakes(matchText(lineSegs[0]), routeAlignment(route, oneSpeaker));

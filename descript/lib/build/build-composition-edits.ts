@@ -8,20 +8,13 @@
 
 import type { ResolvedProject, LocateResult } from "../types.js";
 import { pickVideoScene } from "../script-convert.js";
-import type { ScriptSegment } from "../script.js";
+import { isNarration, isQuote, type ScriptSegment } from "../script.js";
 import { CONTINUATION } from "./draft-model.js";
 import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec } from "../store/types.js";
 import { snapStartPost, snapEndPost } from "../snap-boundaries.js";
 import { meanAmp, meanDb } from "../energy-db.js";
 import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, clearsNotch } from "../notch-gate.js";
 import { intentKey, verifyAssembly, type AssemblyDeviation, type AssemblyIntent } from "./assembly-verify.js";
-
-function isQuote(seg: ScriptSegment): boolean {
-  return seg.type === "speech" && !!seg.speaker;
-}
-function isNarration(seg: ScriptSegment): boolean {
-  return seg.type === "speech" && !seg.speaker;
-}
 
 /**
  * Per-mediaRef source energy for boundary snapping. Built in the CLI layer

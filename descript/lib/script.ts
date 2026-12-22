@@ -51,6 +51,18 @@ export interface ScriptSegment {
   anchor?: number;
 }
 
+/** The routing key of narration, which has no speaker of its own. */
+export const NARRATOR = "narrator";
+
+/** A line somebody named says: speech with a speaker. */
+export const isQuote = (s: ScriptSegment): boolean => s.type === "speech" && !!s.speaker;
+
+/** Speech with no speaker. */
+export const isNarration = (s: ScriptSegment): boolean => s.type === "speech" && !s.speaker;
+
+/** The key a segment's recording is looked up by: the speaker's name in lower case, or `NARRATOR`. */
+export const speakerKey = (s: ScriptSegment): string => (isQuote(s) ? s.speaker!.toLowerCase() : NARRATOR);
+
 export interface Script {
   segments: ScriptSegment[];
 }

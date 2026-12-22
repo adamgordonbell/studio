@@ -87,7 +87,7 @@ import type {
   Composition,
   MatchDebugInfo,
 } from "../types.js";
-import { type ScriptSegment } from "../script.js";
+import { NARRATOR, isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
 import { buildSegments, matchText, stripContinuation } from "./draft-model.js";
 
 // The draft reader lives in draft-model.ts; these are its long-standing import path.
@@ -95,15 +95,6 @@ export { ANCHOR_RE, buildSegments, parseAnchorTime, parseDraft, splitOnEllipsis 
 import { createComposition, pickVideoScene } from "../script-convert.js";
 
 // ─── 1. Parse markdown ──────────────────────────────────────────────────────
-
-// ─── ScriptSegment helpers ───────────────────────────────────────────────────
-
-function isQuote(seg: ScriptSegment): boolean {
-  return seg.type === "speech" && !!seg.speaker;
-}
-function isNarration(seg: ScriptSegment): boolean {
-  return seg.type === "speech" && !seg.speaker;
-}
 
 /**
  * Each ellipsis piece anchors independently in audio (Tier 0 next-line picks
@@ -653,14 +644,10 @@ export async function discoverSpeakerMapping(
   // Quotes have explicit speakers; narration is "narrator"
   const speakerSegments = new Map<string, string[]>(); // speaker name -> sample texts
   for (const seg of segments) {
-    if (isQuote(seg) && seg.text.length >= 30) {
-      const key = seg.speaker!.toLowerCase();
+    if (seg.type === "speech" && seg.text.length >= 30) {
+      const key = speakerKey(seg);
       if (!speakerSegments.has(key)) speakerSegments.set(key, []);
       speakerSegments.get(key)!.push(seg.text);
-    }
-    if (isNarration(seg) && seg.text.length >= 30) {
-      if (!speakerSegments.has("narrator")) speakerSegments.set("narrator", []);
-      speakerSegments.get("narrator")!.push(seg.text);
     }
   }
 
@@ -779,8 +766,8 @@ export async function discoverSpeakerMapping(
     }
     // Also map unmapped speakers that had no samples (e.g., short quotes only)
     for (const seg of segments) {
-      if (!isQuote(seg) || !seg.speaker) continue;
-      const key = seg.speaker.toLowerCase();
+      if (!isQuote(seg)) continue;
+      const key = speakerKey(seg);
       if (mapping.has(key)) continue;
       const speakerId = speakerIdByName.get(key);
       if (speakerId && routeBySpeakerId.has(speakerId)) {
@@ -1307,8 +1294,7 @@ export async function locateSegments(
   // Collect unique speakers that need matching (quotes + narration)
   const draftSpeakers = new Set<string>();
   for (const seg of segments) {
-    if (isQuote(seg)) draftSpeakers.add(seg.speaker!.toLowerCase());
-    if (isNarration(seg)) draftSpeakers.add("narrator");
+    if (seg.type === "speech") draftSpeakers.add(speakerKey(seg));
   }
 
   // Check all speakers are mapped
@@ -1441,7 +1427,7 @@ export async function locateSegments(
     for (const seg of matchSegments) {
       if (isNarration(seg) && opts?.skipNarration) continue;
       if (seg.anchor !== undefined) continue; // anchored lines place on Step 0; LLM only if that fails
-      const speaker = isQuote(seg) ? seg.speaker!.toLowerCase() : "narrator";
+      const speaker = speakerKey(seg);
       const info = speakerMapping.get(speaker);
       if (!info) continue;
       tasks.push({ seg, speaker });
@@ -1485,15 +1471,15 @@ export async function locateSegments(
   for (let si = 0; si < matchSegments.length; si++) {
     // Reset sequential constraint at section boundaries
     if (headingBeforeIdx.has(si)) {
-      const savedNarratorTime = minTimes.get("narrator");
+      const savedNarratorTime = minTimes.get(NARRATOR);
       minTimes.clear();
       if (savedNarratorTime !== undefined) {
-        minTimes.set("narrator", savedNarratorTime);
+        minTimes.set(NARRATOR, savedNarratorTime);
       }
     }
 
     const seg = matchSegments[si];
-    const speaker = isQuote(seg) ? seg.speaker!.toLowerCase() : "narrator";
+    const speaker = speakerKey(seg);
     const info = speakerMapping.get(speaker);
 
     if (!info) {
@@ -1644,7 +1630,7 @@ export async function locateSegments(
       if (!rep || (rep.disposition !== "miss" && rep.disposition !== "script")) continue;
       if (segmentMatches.get(seg)?.match) continue;
       if (opts?.skipNarration && isNarration(seg)) continue;
-      const speaker = isQuote(seg) ? seg.speaker!.toLowerCase() : "narrator";
+      const speaker = speakerKey(seg);
       const info = speakerMapping.get(speaker);
       if (!info) continue;
       // Nearest matched neighbors in draft order — any speaker; anchors bound time.
@@ -1718,7 +1704,7 @@ export async function locateSegments(
       if (!rep || (rep.disposition !== "miss" && rep.disposition !== "script")) continue;
       if (segmentMatches.get(seg)?.match) continue;
       if (!isQuote(seg)) continue;
-      const info = speakerMapping.get(seg.speaker!.toLowerCase());
+      const info = speakerMapping.get(speakerKey(seg));
       if (!info?.speakerId) continue;
       const prev = segmentMatches.get(matchSegments[si - 1])?.match;
       const next = segmentMatches.get(matchSegments[si + 1])?.match;
@@ -1765,12 +1751,12 @@ export async function locateSegments(
     const closest = chooseClosestTakes(matchSegments, {
       matchOf: (seg) => segmentMatches.get(seg)?.match, // narration too: it bounds a line's window
       corpusOf: (seg) => {
-        const info = isQuote(seg) ? speakerMapping.get(seg.speaker!.toLowerCase()) : undefined;
+        const info = isQuote(seg) ? speakerMapping.get(speakerKey(seg)) : undefined;
         return info ? lookupSpeakerAlignment(info) : undefined;
       },
       gapOccupied,
       otherSpeakerOccupied: (seg) => {
-        const sid = isQuote(seg) ? speakerMapping.get(seg.speaker!.toLowerCase())?.speakerId : undefined;
+        const sid = isQuote(seg) ? speakerMapping.get(speakerKey(seg))?.speakerId : undefined;
         if (!sid) return undefined;
         let occ = otherOcc.get(sid);
         if (!occ) {
@@ -1895,7 +1881,7 @@ export async function locateSegments(
           : [{ startTime: m.startTime as number, endTime: m.endTime as number }];
       // Same speaker-filtered alignment the matcher ran against — using the
       // full ref alignment would count cross-talk words as span extras.
-      const speaker = isQuote(seg) ? seg.speaker!.toLowerCase() : "narrator";
+      const speaker = speakerKey(seg);
       const mapping = speakerMapping.get(speaker);
       if (!mapping) continue;
       verifiable.push({ entry, alignment: lookupSpeakerAlignment(mapping), spans });

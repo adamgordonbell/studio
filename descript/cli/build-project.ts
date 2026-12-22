@@ -87,7 +87,7 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import type { BuildCompositionStats, MatchDebugInfo, Tau, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { TrackName } from "../lib/id-types.js";
-import type { ScriptSegment } from "../lib/script.js";
+import { isQuote, type ScriptSegment } from "../lib/script.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 /**
@@ -489,7 +489,7 @@ async function main(): Promise<void> {
     // Keep headings/narration up to the Nth quote, then truncate
     let quotesSeen = 0;
     const truncIdx = segments.findIndex((s) => {
-      if (s.type === "speech" && s.speaker) quotesSeen++;
+      if (isQuote(s)) quotesSeen++;
       return quotesSeen > limit;
     });
     if (truncIdx > 0) {
@@ -498,7 +498,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const quoteCount = segments.filter((s) => s.type === "speech" && !!s.speaker).length;
+  const quoteCount = segments.filter(isQuote).length;
   if (quoteCount === 0) {
     store.discard(projectId);
     throw new Error("No quotes found in draft (expected > Speaker: text format)");

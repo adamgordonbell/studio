@@ -248,14 +248,13 @@ export function invertSetSequenceWords(edit: SetSequenceWords): SetSequenceWords
   };
 }
 
-/** Apply a setSequenceWords edit to the document (in place) and re-resolve. Every stretch,
+/** Apply a setSequenceWords edit to the document in place: the project is then out of date. Every stretch,
  *  composition clip and the alignmentSource block must hold its `from`; otherwise nothing is
  *  written and the edit throws, naming what changed since. */
 export function applySetSequenceWords(
   project: ResolvedProject,
   edit: SetSequenceWords,
-  resolve: (doc: ResolvedProject["doc"]) => ResolvedProject,
-): ResolvedProject {
+): void {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
   if (!seq) throw new Error(`setSequenceWords: sequence ${edit.sequenceMediaRefId} not found`);
   const stored = storedWords(seq);
@@ -298,5 +297,4 @@ export function applySetSequenceWords(
   }
   for (const c of comps) c.taus[c.i] = { ...c.taus[c.i], text: { ...c.taus[c.i].text, string: c.to } };
   invalidateAlignment(project.doc);
-  return resolve(project.doc);
 }

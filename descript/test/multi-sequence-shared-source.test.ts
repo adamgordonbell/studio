@@ -72,7 +72,7 @@ describe("setTrackWords on a source shared by two sequences", () => {
     ];
     const result = applyEdits(project, edits);
 
-    // (A) BOTH SequenceScenes re-rendered (not just the first) — fix in applySetTrackWords
+    // (A) BOTH SequenceScenes re-rendered (not just the first) — fix in setTrackWords
     for (const sceneId of ["sceneA", "sceneB"]) {
       const t = result.tracks.find((x) => x.scene.id === sceneId)!;
       expect(t.scene.timeline.superTau.taus[0].text?.string).toContain("Claude");

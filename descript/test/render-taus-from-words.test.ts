@@ -2,7 +2,7 @@
  * render-taus-from-words.test.ts — regression guard for tau text drifting from track words after a re-render.
  *
  * `setTrackWords` re-renders each track tau's text from the new alignment via
- * `renderTausFromWords`. The bug: it assigned words to taus by raw startTime
+ * `renderTrackClips`. The bug: it assigned words to taus by raw startTime
  * containment AND didn't skip silence-spacer taus (only `isScriptClip`). On a
  * split + spacered track that disagreed with the READ path
  * (`formattedWordsForTrack` → `sliceFormattedWords`, 50%-occupancy), so:
@@ -75,7 +75,7 @@ function trackTranscript(): Transcript {
 const spacerOf = (p: { tracks: { scene: SequenceScene }[] }): Tau =>
   p.tracks[0].scene.timeline.superTau.taus.find((t: Tau) => t.id === SPACER_ID)!;
 
-describe("renderTausFromWords — split + spacered track", () => {
+describe("renderTrackClips — split + spacered track", () => {
   it("keeps every word across a tau boundary and never scoops words into a spacer", () => {
     const project = resolveProject(buildDoc());
     // sanity: fixture resolves the split track and reads all 5 words to start

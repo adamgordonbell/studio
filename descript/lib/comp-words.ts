@@ -41,7 +41,7 @@ export function compClipWordsOrStandIn(tau: Tau, refWords: RefWords): CompWord[]
  *
  * Drift: the clip's text does not pair with the words in its span. This is not an edge case,
  * and the dominant cause is one-directional. Comp tau text is SUBTRACTIVE-ONLY: `carveText`
- * (lib/store/apply-edits.ts) distributes the ORIGINAL tau's words across the new specs, so
+ * (lib/store/carve.ts) distributes the ORIGINAL tau's words across the new specs, so
  * widening a clip — sliding a trim handle back open — never re-adds the words the clip now
  * covers. `pairTextWithAlignment` is strict 1:1 lockstep and throws in BOTH directions (extra
  * text words, and unmatched alignment words left over), so a widened clip lands here every time.

@@ -10,7 +10,7 @@
  * WHERE THEY COME FROM.
  *   - `layers: []` — every CLI card builder minted bare cards, and the start card healed on
  *     each applyEdits did too (fixed the same day; the rule catches what was committed before).
- *   - a copy of a composition: `applyCopyComposition` left `sourceSceneId` on the SOURCE
+ *   - a copy of a composition: `copyComposition` left `sourceSceneId` on the SOURCE
  *     composition until 2026-09-26, so every scene of the copy lost its picture.
  *   - a layer aimed at a scene that later lost its video (`set-video --off`), or only hidden ones.
  *

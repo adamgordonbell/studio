@@ -120,7 +120,7 @@ describe("copyComposition does not duplicate effect ids", () => {
 
   it("leaves no id at all shared between the copy and the rest of the document", () => {
     // Generic guard: whatever id-bearing thing gets added to the format next, this fails
-    // if applyCopyComposition forgets to remint it.
+    // if copyComposition forgets to remint it.
     const result = copy(docWithEffects());
     const ids = (node: unknown, out: string[]): void => {
       if (!node || typeof node !== "object") return;

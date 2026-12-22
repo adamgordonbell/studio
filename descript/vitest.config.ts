@@ -98,6 +98,8 @@ export default defineConfig({
       ...(process.env.RUN_HEAVY ? [] : HEAVY_TESTS),
       ...(process.env.RUN_EXACT ? [] : EXACT_TESTS),
     ],
+    // the sliced files' beforeAll hooks build on the whole episode here: ~4 s alone, over the default 10 s under load
+    ...(process.env.RUN_EXACT ? { hookTimeout: 60_000 } : {}),
     ...(process.env.RUN_HEAVY ? { fileParallelism: false, testTimeout: 600_000, hookTimeout: 120_000 } : {}),
   },
 });

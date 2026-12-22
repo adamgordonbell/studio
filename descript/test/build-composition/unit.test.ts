@@ -2,12 +2,11 @@ import { asRef } from "../../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { scoreProbe } from "../../lib/build/build-composition";
 import { reconcileOverlaps } from "../../lib/build/overlap";
 import { getActiveWindows, filterAlignmentByWindows } from "../../lib/build/active-windows";
 import { chunkAlignment } from "../../lib/build/speaker-route";
 import { findShortEllipsisPieces, MIN_ELLIPSIS_PIECE_WORDS } from "../../lib/build/short-pieces";
-import { normalizeWord, wordSimilarity, passageToTimestamps, tryNextLineMatch } from "../../lib/build/match-quote";
+import { normalizeWord, passageToTimestamps } from "../../lib/build/match-quote";
 import { parseDraft, buildSegments } from "../../lib/build/draft-model";
 import { cosineSim } from "../../lib/embed-utils";
 import {
@@ -339,7 +338,7 @@ describe("cosineSim", () => {
   });
 });
 
-// ─── 4. normalizeWord / wordSimilarity ──────────────────────────────────────
+// ─── 4. normalizeWord ──────────────────────────────────────
 
 describe("normalizeWord", () => {
   it("lowercases and strips punctuation", () => {
@@ -350,62 +349,6 @@ describe("normalizeWord", () => {
 
   it("handles empty/null", () => {
     expect(normalizeWord("")).toBe("");
-  });
-});
-
-describe("wordSimilarity", () => {
-  it("exact match returns 1", () => {
-    expect(wordSimilarity("hello", "hello")).toBe(1);
-  });
-
-  it("case-insensitive match returns 1", () => {
-    expect(wordSimilarity("Hello", "hello")).toBe(1);
-  });
-
-  it("prefix match returns 0.8", () => {
-    expect(wordSimilarity("deploy", "deploying")).toBe(0.8);
-  });
-
-  it("unrelated words return low score", () => {
-    expect(wordSimilarity("cat", "infrastructure")).toBe(0);
-  });
-
-  it("similar words score between 0 and 1", () => {
-    const score = wordSimilarity("shipping", "shipped");
-    expect(score).toBeGreaterThan(0);
-    expect(score).toBeLessThanOrEqual(1);
-  });
-});
-
-// ─── 5. scoreProbe ──────────────────────────────────────────────────────────
-
-describe("scoreProbe", () => {
-  it("exact match scores 100%", () => {
-    const align = makeAlignment(["the", "cat", "sat"]);
-    const result = scoreProbe(align, ["the", "cat", "sat"]);
-    expect(result.matched).toBe(3);
-    expect(result.total).toBe(3);
-  });
-
-  it("handles word splits (1 draft word -> 2 alignment words)", () => {
-    const align = makeAlignment(["Co", "Recursive", "podcast"]);
-    const result = scoreProbe(align, ["CoRecursive", "podcast"]);
-    expect(result.matched).toBe(2);
-    expect(result.total).toBe(2);
-  });
-
-  it("handles partial matches", () => {
-    const align = makeAlignment(["the", "uh", "cat", "basically", "sat"]);
-    const result = scoreProbe(align, ["the", "cat", "sat"]);
-    // Should match at least 2 of 3 (may skip fillers)
-    expect(result.matched).toBeGreaterThanOrEqual(2);
-    expect(result.total).toBe(3);
-  });
-
-  it("low match for unrelated content", () => {
-    const align = makeAlignment(["infrastructure", "deployment", "kubernetes"]);
-    const result = scoreProbe(align, ["the", "cat", "sat"]);
-    expect(result.matched / result.total).toBeLessThan(0.5);
   });
 });
 
@@ -742,7 +685,6 @@ describe("filterAlignmentByWindows", () => {
   });
 });
 
-
 // ─── findUniqueSubstringMatch ────────────────────────────────────────────────
 
 describe("findUniqueSubstringMatch", () => {
@@ -981,107 +923,6 @@ describe("passageToTimestamps preferredTime hint", () => {
   });
 });
 
-describe("tryNextLineMatch", () => {
-  // Construct an alignment where a phrase appears twice — once at the
-  // beginning of the recording, once near the prior match — to verify the
-  // localized window finds the *near* occurrence.
-  function repeatedPhraseAlignment() {
-    // "uses tools" appears at ~5s and ~205s.
-    return asSpeakerAlignment([
-      ...makeAlignment(["intro", "preamble", "filler"], 0),
-      ...makeAlignment(["uses", "tools", "now"], 5),                          // first
-      ...makeAlignment(["lots", "of", "other", "speech", "in", "between"], 50),
-      ...makeAlignment(["uses", "tools", "again"], 205),                      // second
-    ]);
-  }
-
-  it("returns null with no priorEnd hint (first quote in section)", () => {
-    const align = repeatedPhraseAlignment();
-    expect(tryNextLineMatch("uses tools", align, undefined)).toBeNull();
-  });
-
-  it("finds verbatim phrase inside the localized window", () => {
-    const align = repeatedPhraseAlignment();
-    // priorEnd=200 → window [198, 230]: only the second 'uses tools' (~205s).
-    const result = tryNextLineMatch("uses tools", align, t(200));
-    expect(result?.startTime).toBeCloseTo(205, 1);
-  });
-
-  it("ignores occurrences outside the window even when verbatim", () => {
-    const align = repeatedPhraseAlignment();
-    // priorEnd=10 → window [10, 70]: first 'uses tools' is at 5s (before priorEnd,
-    // not in window). 'uses tools again' is at 205s (well past 70). No match.
-    const result = tryNextLineMatch("uses tools again", align, t(10));
-    expect(result).toBeNull();
-  });
-
-  it("never matches before priorEnd — window starts strictly at priorEnd", () => {
-    // The 'next-line' premise is "starts at or after prior end." There is no
-    // backward slop; if the match would land before priorEnd, the window
-    // doesn't include those words at all. Regression for ep121 cases at
-    // 67:38, 92:22, 149:14 where fuzzy SW used to lock onto an early
-    // backward optimum.
-    const align = asSpeakerAlignment([
-      ...makeAlignment(["lots", "of", "preamble"], 0),
-      ...makeAlignment(["target", "phrase"], 50, 0.3, 0.05), // at 50.0s
-    ]);
-    // priorEnd=52 → window starts at 52, "target phrase" at 50 is excluded.
-    expect(tryNextLineMatch("target phrase", align, t(52))).toBeNull();
-  });
-
-  it("matches the first occurrence within the window when phrase repeats", () => {
-    // Two occurrences both within window — should pick the closer (earlier one).
-    const align = asSpeakerAlignment([
-      ...makeAlignment(["preamble"], 0),
-      ...makeAlignment(["target", "phrase"], 100),  // priorEnd=99 → in window
-      ...makeAlignment(["filler"], 105),
-      ...makeAlignment(["target", "phrase"], 110),  // also in window
-    ]);
-    const result = tryNextLineMatch("target phrase", align, t(99));
-    expect(result?.startTime).toBeCloseTo(100, 1);
-  });
-
-  it("returns null when verbatim text is not in window (paraphrase falls through)", () => {
-    const align = repeatedPhraseAlignment();
-    // Draft text doesn't appear verbatim; should fall through to existing tiers.
-    expect(tryNextLineMatch("never mentioned in audio", align, t(100))).toBeNull();
-  });
-
-  it("accepts matches starting at exactly priorEnd", () => {
-    const align = asSpeakerAlignment([
-      ...makeAlignment(["preamble"], 0),
-      ...makeAlignment(["next", "phrase"], 100, 0.3, 0.05),
-    ]);
-    const result = tryNextLineMatch("next phrase", align, t(100.0));
-    expect(result?.startTime).toBeCloseTo(100, 1);
-  });
-
-  it("admits high-confidence fuzzy variants (e.g. contractions)", () => {
-    // Tier 0 accepts fuzzy SW at threshold 0.95 to absorb STT/contraction
-    // noise. Backward-wrap wrong-occurrence is structurally impossible (the
-    // window starts at priorEnd, so SW has no backward content to lock onto).
-    const align = asSpeakerAlignment([
-      ...makeAlignment(["preamble"], 0),
-      ...makeAlignment(["we're", "going", "now"], 100, 0.3, 0.05),
-    ]);
-    // Draft has "we are going" (no contraction); alignment has "we're going" —
-    // wsim treats apostrophe-strip as 0.9, so the score should clear 0.95.
-    const result = tryNextLineMatch("we're going", align, t(99));
-    expect(result).not.toBeNull();
-    expect(result?.startTime).toBeCloseTo(100, 1);
-  });
-
-  it("rejects fuzzy below 0.95 (paraphrase falls through)", () => {
-    const align = asSpeakerAlignment([
-      ...makeAlignment(["preamble"], 0),
-      ...makeAlignment(["we", "ate", "going", "fast"], 100, 0.3, 0.05),
-    ]);
-    // Draft "we are going slowly" vs alignment "we ate going fast" — only
-    // 2/4 words match, well below 0.95.
-    expect(tryNextLineMatch("we are going slowly", align, t(99))).toBeNull();
-  });
-});
-
 describe("reconcileOverlaps", () => {
   // Helper to make intervals concise.
   const I = (id: string, start: number, end: number, speaker: string) => ({
@@ -1252,5 +1093,4 @@ describe("findShortEllipsisPieces", () => {
     expect(findShortEllipsisPieces(segments)).toHaveLength(0);
   });
 });
-
 

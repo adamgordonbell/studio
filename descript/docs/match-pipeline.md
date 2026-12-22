@@ -275,7 +275,7 @@ LLM cache: 253/253 hits          (--llm-match only)
 | `TODAY_CASCADE: Step[]` (the free Steps), `cascadeWith(find?)`, the `FindPassages` seam | `lib/build/match-cascade.ts` |
 | `routeAlignment` (Stage 1b) | `lib/build/build-composition.ts` |
 | Counterfactual debug (`locateOneWithTrace`) + `--cascade-debug` summary | `lib/build/match-cascade.ts`, `lib/build/build-composition.ts` |
-| Tier helpers (`tryNextLineMatch`, `passageToTimestamps`, `findUniqueSubstringMatch`) | `lib/build/match-quote.ts` |
+| Tier helpers (`passageToTimestamps`, `findUniqueSubstringMatch`) | `lib/build/match-quote.ts` |
 | The LLM tier (`findPassagesByLlm`), its cache + `flushLLMCacheStats` | `lib/build/llm-match.ts` |
 | `MatchPath` enum + `MATCH_PATHS` table | `lib/build/match-quote.ts` |
 | Step B reconcile | `lib/build/build-composition.ts` (`reconcileOverlaps`) |
@@ -305,7 +305,7 @@ LLM cache: 253/253 hits          (--llm-match only)
 Layered tests, all offline but the real-LLM ones:
 - **`locateSegments` whole** (`locate-segments.test.ts`): small made-up recordings through the real free steps and post-passes; the LLM tier is a stand-in.
 - **Cascade machinery** (`match-cascade.test.ts`): each Scope's slice rules, `locateOne` order/fallthrough/`acceptIf`/non-match-reason propagation, `buildAlignmentBySpeaker` precompute.
-- **Tier helpers** (`unit.test.ts`): pure helpers in isolation (`tryNextLineMatch`, `passageToTimestamps`, `findUniqueSubstringMatch`, `reconcileOverlaps`).
+- **Tier helpers** (`unit.test.ts`): pure helpers in isolation (`passageToTimestamps`, `findUniqueSubstringMatch`, `reconcileOverlaps`).
 - **Real-LLM** (`match-quote*.test.ts`, `npm run test:evals`): exercise `findPassagesByLlm` on cleaned transcripts; gated on `ANTHROPIC_API_KEY`.
 - **Take selection** (`verbatim.test.ts`): verbatim and anchored drafts through `parseDraft` + the cascade, exact ground truth per line.
 

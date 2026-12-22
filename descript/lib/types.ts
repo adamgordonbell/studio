@@ -789,21 +789,6 @@ export interface SequenceScope {
 // Typed interfaces between build-composition stages. Replaces ad-hoc `any`
 // objects that were implicit contracts between parse → embed → match → build.
 
-/** Typed output for buildComposition dryRun match details. */
-export interface MatchDebugInfo {
-  type: "heading" | "speech";
-  speaker: string | null;
-  text: string;
-  scriptClip: boolean;
-  match: {
-    startTime: number;
-    endTime: number;
-    confidence: number;
-    llmSegments?: unknown;
-    mediaRefId?: string;
-  } | null;
-}
-
 /** A sentence-sized piece of alignment data, for embedding and matching. */
 export interface AlignmentChunk {
   text: string;

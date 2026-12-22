@@ -1,9 +1,9 @@
 /**
- * build-composition-edits.ts — Bridge between build-composition and the store Edit pattern.
+ * build-composition-edits.ts — the edit that makes the composition, from where the lines were found.
  *
- * Converts the output of locateSegments into Edit[] (addComposition) for applyEdits.
- * Replicates the tau construction logic from buildTausAndCards, but produces
- * TauSpec/MarkerSpec/CardBoundarySpec instead of raw Tau/Component objects.
+ * In: the draft, its `LineOutcome`s and the edge inputs. Out: one `addComposition` edit. Walks the
+ * draft (a heading is a card and a marker, an unplaced line is text, a placed one raw-clips.ts),
+ * then merges, places edges, and checks what will play against what the match asked for.
  */
 
 import type { ResolvedProject, LocateResult } from "../types.js";
@@ -18,15 +18,7 @@ import { snapTaus } from "./place-edges.js";
 import { rawClips } from "./raw-clips.js";
 import { intentKey, verifyAssembly, type AssemblyDeviation, type AssemblyIntent } from "./assembly-verify.js";
 
-/**
- * Convert located draft segments into store-layer Edit[].
- *
- * Produces a single addComposition edit with TauSpecs, markers, and card boundaries
- * that replicate what buildTausAndCards + buildCompositionFromSegments produced.
- *
- * Audio taus omit text — applyEdits derives it from formatted words (text layer),
- * keeping the build/text boundary clean.
- */
+/** The `addComposition` edit. Its clips carry no text: applying it takes that from the words they play. */
 export function computeBuildCompositionEdits(
   segments: ScriptSegment[],
   located: LocateResult,

@@ -132,7 +132,7 @@ export interface FoldFrame {
   handles: Handle[];
   /** the edge being dragged */
   trim: { x: number; side: Edge; text: string } | null;
-  selection: { x0: number; x1: number; text: string } | null;
+  selection: { t0: number; t1: number; x0: number; x1: number; text: string } | null;
 }
 
 /** What is under a point. Every kind needs an answer wherever a press or a click is handled. */
@@ -147,7 +147,7 @@ export type FoldTarget =
   | { kind: "gutter" }
   /** the clicked clip's ✕ */
   | { kind: "remove"; tauId: string }
-  | { kind: "selectionEdge"; end: "t0" | "t1" }
+  | { kind: "selectionEdge"; end: "t0" | "t1"; /** its other end */ fixed: number }
   | { kind: "trim"; segIdx: number; edge: Edge; tauId: string; at: number }
   | { kind: "clip"; segIdx: number; sped: boolean }
   /** past either end of the composition */
@@ -315,7 +315,7 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
     wordsHidden: v.pxps < WORD_MIN_PXPS && v.words.length > 0,
     handles: tools ? handlesOnScreen(v, size, settled.hoverEdge, canvasX) : [],
     trim: tools && drag ? trimLine(v, drag, canvasX) : null,
-    selection: sel && { x0: sel[0], x1: sel[1], text: (selection!.t1 - selection!.t0).toFixed(2) + "s selected" },
+    selection: sel && { ...selection!, x0: sel[0], x1: sel[1], text: (selection!.t1 - selection!.t0).toFixed(2) + "s selected" },
   };
 }
 
@@ -357,7 +357,7 @@ export function foldHitAt(f: FoldFrame, x: number, y: number): FoldTarget {
   const cross = f.clips.find((c) => c.picked?.cross && onCross(c.picked.cross, x, y))?.picked?.cross;
   if (cross) return { kind: "remove", tauId: cross.tauId };
   const end = nearEnd(f.selection, x);   // a selection's own handles win over the clip edges under them
-  if (end) return { kind: "selectionEdge", end };
+  if (end) return { kind: "selectionEdge", end, fixed: end === "t0" ? f.selection!.t1 : f.selection!.t0 };
   const edge = trimEdgeAt(f, x, y);
   if (edge) {
     const s = f.view.segs[edge.segIdx];

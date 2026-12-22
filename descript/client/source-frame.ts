@@ -25,7 +25,7 @@ import {
 } from "./lane-geometry.js";
 import { DPR, WORD_MIN_PXPS } from "./paint.js";
 import { zoomBucket } from "./peaks.js";
-import type { SegLike, SrcEdgeDrag, SrcEdgeHit } from "./store.js";
+import type { LaneTrack, SegLike, SrcEdgeDrag, SrcEdgeHit } from "./store.js";
 import { fmt, fmtR, rangeIn } from "./util.js";
 
 /** The whole-sequence strip along the top, CSS px and canvas px. */
@@ -68,8 +68,6 @@ export interface SourcePlayback {
   soloTrack: number | null; spectroLane: number; headC: number;
 }
 
-export interface LaneSelection { lane: number; name: string; trackRef: TrackRefId | null; s0: number; s1: number }
-
 export interface SourceInputs {
   view: SourceView;
   /** CSS px */
@@ -80,7 +78,7 @@ export interface SourceInputs {
   edge: SrcEdgeDrag | null;
   hoverEdge: SrcEdgeHit | null;
   hoverBand: { lane: number; gl: number; gr: number } | null;
-  selection: LaneSelection | null;
+  selection: (LaneTrack & { s0: number; s1: number }) | null;
   /** the finding being looked at */
   finding: readonly [number, number] | null;
   layers: Readonly<Record<string, boolean>>;
@@ -153,7 +151,7 @@ export interface SourcePanel extends Sized {
   head: { x: number; focused: boolean } | null;
   /** a cut line being dragged: what it will silence, or bring back */
   drag: { lane: number; restores: boolean; x0: number; x1: number; ticks: number[]; text: string } | null;
-  selection: { lane: number; s0: number; s1: number; x0: number; x1: number; text: string; cuts: Span[]; /** what the edit will cut */ silences: { s0: number; s1: number }[] | null } | null;
+  selection: { track: LaneTrack; lane: number; s0: number; s1: number; x0: number; x1: number; text: string; cuts: Span[]; /** what the edit will cut */ silences: { s0: number; s1: number }[] | null } | null;
 }
 export type SourceFrame = SourceNotice | SourcePanel;
 
@@ -164,7 +162,7 @@ export type SourceTarget =
   | { kind: "solo"; lane: number; t: number }
   /** the ✕ of a removed band */
   | { kind: "restore"; lane: number; gl: number; gr: number; t: number }
-  | { kind: "selectionEdge"; lane: number; end: "s0" | "s1"; t: number }
+  | { kind: "selectionEdge"; track: LaneTrack; lane: number; end: "s0" | "s1"; /** its other end */ fixed: number; t: number }
   | { kind: "cut"; edge: SrcEdgeHit; t: number }
   | { kind: "lane"; lane: number; sped: boolean; t: number }
   | { kind: "ruler"; t: number };
@@ -175,7 +173,11 @@ export function laneSet(v: Pick<SourceView, "segs" | "sel" | "srcNames" | "refTr
   return { ref, names, trackIds: (ref && v.refTrackIds[ref]) || [], NT: Math.max(1, names.length) };
 }
 
-export const laneName = (names: readonly string[], lane: number): string => names[lane] || "track " + lane;
+const laneName = (names: readonly string[], lane: number): string => names[lane] || "track " + lane;
+/** The microphone a lane stands for now. Whatever acts on it later keeps this: another selected
+ *  clip can put another recording's microphones on the lanes. */
+export const trackOf = (f: SourcePanel, lane: number): LaneTrack =>
+  ({ lane, name: laneName(f.lanes.names, lane), ref: f.lanes.ref, trackRef: f.lanes.trackIds[lane] ?? null });
 /** Sequence time to canvas x. */
 export const xAt = (f: Pick<SourcePanel, "win" | "w">, t: number): number => ((t - f.win.w0) / (f.win.w1 - f.win.w0)) * f.w;
 /** Canvas x to sequence time. */
@@ -285,11 +287,11 @@ function edgeDrag(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">
 function laneSelection(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">): SourcePanel["selection"] {
   const sel = inp.selection, { w0, w1 } = p.win;
   if (!inp.edit || !sel || sel.lane >= p.lanes.NT || sel.s1 <= w0 || sel.s0 >= w1) return null;
-  const { lane, name, trackRef, s0, s1 } = sel;
+  const { s0, s1, ...track } = sel, { lane, name, trackRef } = track;
   const onScreen = (a: number, b: number): Span => [xAt(p, Math.max(w0, a)), xAt(p, Math.min(w1, b))];
   const silences = inp.silence({ op: "silence-range", trackMediaRefId: trackRef ?? undefined, speaker: name, s0, s1 })?.map((x) => ({ s0: x.s0, s1: x.s1 })) ?? null;
   const [x0, x1] = onScreen(s0, s1);
-  return { lane, s0, s1, x0, x1, text: (s1 - s0).toFixed(2) + "s selected", silences, cuts: (silences ?? []).map((x) => onScreen(x.s0, x.s1)) };
+  return { track, lane, s0, s1, x0, x1, text: (s1 - s0).toFixed(2) + "s selected", silences, cuts: (silences ?? []).map((x) => onScreen(x.s0, x.s1)) };
 }
 
 function noticeFor(s: SegLike | undefined, names: readonly string[]): Pick<SourceNotice, "why" | "caption"> | null {
@@ -368,7 +370,7 @@ export function sourceHitAt(f: SourceFrame, x: number, y: number): SourceTarget 
   if (solo >= 0) return { kind: "solo", lane: solo, t };
   for (const { says, lane: on } of f.gaps) if (says?.kind === "restore" && onCross(says.cross, x, y)) return { kind: "restore", lane: on, gl: says.gl, gr: says.gr, t };
   const sel = f.selection, reach = pxToSec(f.win, SRC_HANDLE_PX * DPR, f.w);
-  if (sel?.lane === lane) for (const end of ["s0", "s1"] as const) if (Math.abs(t - sel[end]) <= reach) return { kind: "selectionEdge", lane, end, t };
+  if (sel?.lane === lane) for (const end of ["s0", "s1"] as const) if (Math.abs(t - sel[end]) <= reach) return { kind: "selectionEdge", track: sel.track, lane, end, fixed: end === "s0" ? sel.s1 : sel.s0, t };
   const { edge, sped } = sourceHoverAt(f, x, y);
   return edge ? { kind: "cut", edge, t } : { kind: "lane", lane, sped, t };
 }

@@ -178,11 +178,11 @@ describe("a gesture in progress", () => {
     expect(panel({ edge: edge({}) }).rows[0]).toMatchObject({ cuts: [], tip: null });
     expect(panel({ hoverEdge: edge({}) }).rows[0].cuts.map((c) => c.hint).filter(Boolean)).toEqual(["← shrink silence · extend it →"]);
   });
-  const selection = { lane: 1, name: "don", trackRef: "rd" as TrackRefId, s0: 11, s1: 13 };
+  const selection = { lane: 1, name: "don", ref: "seq", trackRef: "rd" as TrackRefId, s0: 11, s1: 13 };
   it("a selection is grabbed by its ends, on its own lane only", () => {
     const f = panel({ selection, silence: () => [{ s0: asSeq(11), s1: asSeq(12.5) }] });
     expect(f.selection).toMatchObject({ x0: 200, x1: 600, cuts: [[200, 500]], silences: [{ s0: 11, s1: 12.5 }], text: "2.00s selected" });
-    expect(hit(f, 1, 13.02)).toMatchObject({ kind: "selectionEdge", lane: 1, end: "s1" });
+    expect(hit(f, 1, 13.02)).toMatchObject({ kind: "selectionEdge", end: "s1", fixed: 11, track: { lane: 1, name: "don", ref: "seq", trackRef: "rd" } });
     expect(hit(f, 0, 13.02)?.kind).toBe("lane");
   });
   it("a selection out of view is not drawn and asks for no preview", () => {
@@ -192,7 +192,7 @@ describe("a gesture in progress", () => {
 });
 
 it("a point on the lanes always has a target, and every kind turns up", () => {
-  const f = panel({ hoverBand: BAND, selection: { lane: 1, name: "don", trackRef: null, s0: 11, s1: 13 } }), seen = new Set<SourceTarget["kind"] | undefined>();
+  const f = panel({ hoverBand: BAND, selection: { lane: 1, name: "don", ref: "seq", trackRef: null, s0: 11, s1: 13 } }), seen = new Set<SourceTarget["kind"] | undefined>();
   for (let x = 0; x < f.w; x += 9) for (let y = 0; y < f.h; y += 9) seen.add(sourceHitAt(f, x, y)?.kind);
   expect([...seen].sort()).toEqual(["cut", "lane", "overview", "restore", "ruler", "selectionEdge", "solo"]);
 });

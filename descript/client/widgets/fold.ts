@@ -1,8 +1,7 @@
 // client/widgets/fold.ts — the fold lane: the composition with its cuts folded in (#fold).
 //
 // Owns the lane's camera (zoom, scroll, jumps), its painting, and its pointer gestures: seek, the
-// clip-edge trim, the marquee (and the source lane's, which shares its handlers), the audition
-// gutter, the marker strip and the whole-episode overview.
+// clip-edge trim, the press that starts a marquee (widgets/marquee.ts), the audition gutter, the marker strip and the whole-episode overview.
 //
 // A draw computes a frame from the store (client/fold-frame.ts) and paints it (fold-paint.ts). The
 // pointer handlers ask that frame what is under them, one switch per gesture. The arithmetic is in
@@ -22,14 +21,13 @@ import { createLabels } from "../label-painter.js";
 import { DPR, WORD_MIN_PXPS } from "../paint.js";
 import { foldFrame, foldHitAt, overviewPx, segmentAt, timeHeldAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
 import { paintFold } from "../fold-paint.js";
-import type { SourceFrame } from "../source-frame.js";
-import { fmt } from "../util.js";
-import { A } from "../dom.js";
-import { foldClicks, srcClicks } from "../click-guard.js";
+import { SEL_MIN, type Marquee } from "../marquee-drag.js";
+import { A, pointIn } from "../dom.js";
+import { foldClicks } from "../click-guard.js";
 import { findingListen } from "../aud-policy.js";
 import * as layout from "../../lib/fst/layout.js";
 import { atTrimFloor, dragSource } from "../trim-drag.js";
-import { isSped, roomAround, spedInComp, spedInSource, SPED_WHY } from "../../lib/fst/sped-clips.js";
+import { isSped, SPED_WHY } from "../../lib/fst/sped-clips.js";
 
 export interface FoldDeps {
   /** seek + play the comp transport at comp-time c (transport.startAt) — #fold click mid-play */
@@ -38,8 +36,8 @@ export interface FoldDeps {
   audition: (s0: number, s1: number, ref?: string | null) => void;
   /** relock the source panel to the comp transport (transport.unfocusSrc) — nav + #fold click */
   unfocusSrc: () => void;
-  /** the source panel's last frame (source-lane.frame) — the lane marquee and updateSelBar read it */
-  sourceFrame: () => SourceFrame | null;
+  /** the marquee (widgets/marquee.ts): a press on a clip starts one, a draw moves its bar along */
+  marquee: Marquee;
   /** --allow-write flag: gates the trim-drag/marquee gestures + the edit overlays (main.ts EDIT) */
   EDIT: boolean;
 }
@@ -62,19 +60,12 @@ export interface FoldWidget {
   segAtBiasAfter: (t: number) => number;
   /** refresh the #zoomval readout (source-lane dep via a forwarder) */
   updateZoomLabel: () => void;
-  /** reposition the floating selection action bar (source-lane dep via a forwarder) */
-  updateSelBar: () => void;
-  /** the marquee move handler (source-lane's lane-marquee mousedown attaches it, via a forwarder) */
-  selMove: (e: MouseEvent) => void;
-  /** the marquee up handler (source-lane's lane-marquee mousedown attaches it, via a forwarder) */
-  selUp: () => void;
-  /** clear both marquee selections (autoRefresh calls it via a forwarder; sel.clear execs it) */
-  clearSel: () => void;
+  /** the last frame drawn (fold-frame.ts), null before the first */
+  frame: () => FoldFrame | null;
 }
 
 export function createFold(deps: FoldDeps): FoldWidget {
-  const { startAt, audition, unfocusSrc, sourceFrame, EDIT } = deps;
-  const lanes=()=>{ const f=sourceFrame(); return f?.kind==="lanes"?f:null; };
+  const { startAt, audition, unfocusSrc, marquee, EDIT } = deps;
   const PB = store.state.playback;
   const V = store.state.view;
   const IX = store.state.interaction;
@@ -197,7 +188,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       selection:SEL.foldSel, layers:PF.layerOn, edit:EDIT,
       measure:(font,text)=>{ ctx.font=font; return ctx.measureText(text).width; } });
     paintFold(ctx,frame,ink);
-    if(EDIT&&V.pxps>=WORD_MIN_PXPS&&(SEL.foldSel||SEL.laneSel)) updateSelBar();
+    if(EDIT&&V.pxps>=WORD_MIN_PXPS&&(SEL.foldSel||SEL.laneSel)) marquee.place();
   }
 
   // ── inline editing — drag a kept clip's edge to TRIM (op 1). Only active with --allow-write.
@@ -218,75 +209,13 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // through the command table. orig rides along for the extended/trimmed message + direction.
     exec("edit.trim",{tauId:d.tauId,edge:d.edge,toSrcTime:d.previewSrc,orig:orig}); }
 
-  // ── marquee selection (both lanes) — drag on a clip body selects a range; edge
-  // handles fine-tune it; Delete removes it (fold lane, splitting clips as needed)
-  // or silences it (source lane, one track). The server decomposes the range into
-  // trim/cut/redact primitives and applies them as ONE undo unit (/edit/delete-range).
-  const SEL_MIN=0.05;     // smallest span a marquee keeps (below = accidental)
-  function clearSel(){ if(!SEL.foldSel&&!SEL.laneSel)return; SEL.foldSel=null; SEL.laneSel=null; updateSelBar(); draw(); drawSrc(); }
-  /** `t`, held on the near side of a sped clip a selection from `from` would run into. */
-  function heldAt(spans: [number, number][],from: number,t: number){ const r=roomAround(spans,from); return r?Math.max(r[0],Math.min(r[1],t)):from; }
-  function selMove(e: MouseEvent){ if(!IX.selDrag)return;
-    if(IX.selDrag.kind==="fold"){ const cx=clientContentX(e);
-      if(!IX.selDrag.armed){ if(Math.abs(cx-IX.selDrag.startX)<4)return; IX.selDrag.armed=true; }
-      const m=IX.selDrag.mode, t=heldAt(spedInComp(V.segs),m==="new"?IX.selDrag.anchor!:SEL.foldSel![m==="t0"?"t1":"t0"],layout.xToCompHeld(V,cx));
-      if(IX.selDrag.mode==="new") SEL.foldSel={t0:asComp(Math.min(IX.selDrag.anchor!,t)),t1:asComp(Math.max(IX.selDrag.anchor!,t))};
-      else{ SEL.foldSel![IX.selDrag.mode as "t0" | "t1"]=asComp(t);
-        if(SEL.foldSel!.t0>SEL.foldSel!.t1){ const v=SEL.foldSel!.t0; SEL.foldSel!.t0=SEL.foldSel!.t1; SEL.foldSel!.t1=v; IX.selDrag.mode=IX.selDrag.mode==="t0"?"t1":"t0"; } }
-      SEL.laneSel=null; draw(); updateSelBar();
-    }else{ const rect=A("#src").getBoundingClientRect();
-      if(!IX.selDrag.armed){ if(Math.abs(e.clientX-IX.selDrag.startX)<4)return; IX.selDrag.armed=true; }
-      const m=IX.selDrag.mode, x=Math.max(IX.srcW0,Math.min(IX.srcW1,IX.srcW0+(e.clientX-rect.left)/rect.width*(IX.srcW1-IX.srcW0)));
-      const t=heldAt(spedInSource(V.segs,lanes()?.lanes.ref),m==="new"?IX.selDrag.anchor!:SEL.laneSel![m==="t0"?"s1":"s0"],x);
-      if(IX.selDrag.mode==="new"){ const li=lanes()?.lanes; const lane=IX.selDrag.lane!;   // freeze the speaker NOW — the frame is current here, but drifts under a #fold reseat before Delete commits (see SelectionSlice.laneSel)
-        SEL.laneSel={lane:lane,name:(li&&li.names&&li.names[lane])||("track "+lane),ref:(li&&li.ref)||null,trackRef:(li&&li.trackIds&&li.trackIds[lane])||null,s0:asSeq(Math.min(IX.selDrag.anchor!,t)),s1:asSeq(Math.max(IX.selDrag.anchor!,t))}; }
-      else{ SEL.laneSel![IX.selDrag.mode==="t0"?"s0":"s1"]=asSeq(t);
-        if(SEL.laneSel!.s0>SEL.laneSel!.s1){ const v=SEL.laneSel!.s0; SEL.laneSel!.s0=SEL.laneSel!.s1; SEL.laneSel!.s1=v; IX.selDrag.mode=IX.selDrag.mode==="t0"?"t1":"t0"; } }
-      SEL.foldSel=null; drawSrc(); updateSelBar(); } }
-  function selUp(){ window.removeEventListener("mousemove",selMove); window.removeEventListener("mouseup",selUp);
-    const d=IX.selDrag; IX.selDrag=null; if(!d)return;
-    if(!d.armed){ clearSel(); return; }               // plain click — clear; the click handler seeks
-    if(d.kind==="fold"){ foldClicks.released();
-      if(SEL.foldSel&&SEL.foldSel.t1-SEL.foldSel.t0<SEL_MIN)SEL.foldSel=null; draw(); }
-    else{ srcClicks.released();
-      if(SEL.laneSel&&SEL.laneSel.s1-SEL.laneSel.s0<SEL_MIN)SEL.laneSel=null; drawSrc(); }
-    updateSelBar(); }
-  const selbar=document.createElement("div"); selbar.id="selbar"; selbar.style.display="none"; document.body.appendChild(selbar);
-  function selBtn(label: string,cls: string,fn: ()=>void){ const b=document.createElement("button"); if(cls)b.className=cls; b.textContent=label; b.onmousedown=function(e){e.preventDefault();}; b.onclick=fn; return b; }
-  function updateSelBar(){
-    // A clicked clip is removed with its corner ✕ (drawn on the canvas, see fold-paint.ts) or ⌫ —
-    // no floating bar: the old "✂ remove clip" bar showed for whatever clip playback was on.
-    if(!EDIT||(!SEL.foldSel&&!SEL.laneSel)){ selbar.style.display="none"; return; }
-    selbar.innerHTML=""; let x,y;
-    if(SEL.foldSel){ const c=A("#fold"),rect=c.getBoundingClientRect();
-      const x0=compToX(SEL.foldSel.t0),x1=compToX(SEL.foldSel.t1);
-      x=rect.left+((x0>=0&&x1>=0?(x0+x1)/2:(x0>=0?x0:x1))-V.scrollX); y=rect.top+6;
-      selbar.appendChild(selBtn("✂ delete "+(SEL.foldSel.t1-SEL.foldSel.t0).toFixed(2)+"s","",()=>exec("sel.deleteOrSilence")));
-    }else{ const c=A("#src"),rect=c.getBoundingClientRect();
-      const f=lanes(), li=f?.lanes;
-      const sp=SEL.laneSel!.name;   // the frozen-at-creation speaker (survives a reseat — matches what doSilenceSel commits)
-      const laneCss=li?(li.cssH-li.rulerCss)/li.NT:40;
-      x=rect.left+((SEL.laneSel!.s0+SEL.laneSel!.s1)/2-IX.srcW0)/Math.max(1e-6,IX.srcW1-IX.srcW0)*rect.width;
-      y=rect.top+(li?li.rulerCss:0)+SEL.laneSel!.lane*laneCss+4;
-      // the button says what Silence will cut (the lane's preview), the hover lists the spans
-      const pv=f?.selection?.silences, cut=pv&&pv.length?pv.reduce((t,x)=>t+x.s1-x.s0,0):SEL.laneSel!.s1-SEL.laneSel!.s0;
-      const b=selBtn("silence "+sp+" "+cut.toFixed(2)+"s","",()=>exec("sel.deleteOrSilence"));
-      if(pv&&pv.length) b.title="silences "+pv.map((x)=>fmt(x.s0)+"–"+fmt(x.s1)).join(", ")+": what the edit will cut, with any kept sliver under a frame folded in";
-      selbar.appendChild(b); }
-    selbar.appendChild(selBtn("✕","selx",clearSel));
-    selbar.style.display="flex";
-    const bw=selbar.offsetWidth||120;
-    selbar.style.left=Math.max(4,Math.min(window.innerWidth-bw-4,x-bw/2))+"px";
-    selbar.style.top=Math.max(4,y)+"px"; }
-
   // ── audition gutter (docs/audition-design.md Part 1, slice 4) — the thin ruler strip at
   // the top of the fold lane arms the audition range BY HAND: drag = new range, grab an
   // armed edge = resize. AUDITION-ONLY: it never deletes or edits anything (delete-range
   // keeps its own marquee gesture on the clip body), so it is NOT gated on EDIT.
   let gutterDrag: { mode: "new" | "t0" | "t1"; anchor: number; startX: number; armed: boolean } | null = null;
 
-  /** The pointer in canvas px, as a frame measures. */
-  const at=(e: MouseEvent)=>{ const r=A("#fold").getBoundingClientRect(); return {x:(e.clientX-r.left)*DPR,y:(e.clientY-r.top)*DPR}; };
+  const at=(e: MouseEvent)=>pointIn(A("#fold"),e);
   /** Click anywhere in the overview → centre the fold there. The strip maps the whole
    *  composition across the canvas, so this is content-space scrolling, not a seek: the
    *  playhead does not move, only the window. */
@@ -347,14 +276,14 @@ export function createFold(deps: FoldDeps): FoldWidget {
       case "remove": if(!canEdit) return; e.preventDefault(); foldClicks.pressed();
         if(hit.tauId===V.pick){ V.pick=null; exec("edit.removeClip",{tauId:hit.tauId}); } return;
       case "selectionEdge": if(!canEdit) return; e.preventDefault();
-        IX.selDrag={kind:"fold",mode:hit.end,armed:true,startX}; follow(selMove,selUp); return;
+        marquee.begin(e,{kind:"fold"},hit.fixed,true); return;
       case "trim": { if(!canEdit) return; e.preventDefault(); const {segIdx,edge,tauId}=hit;
         IX.drag={tauId,edge,segIdx,previewSrc:hit.at}; IX.hoverEdge={segIdx,edge}; follow(winDragMove,winDragUp); return; }
       // clip body: arm a marquee — becomes a selection after 4px of movement, else a plain click
       // (seek). Same zoom gate as the trim handles: further out it would not be drawn.
       case "clip": case "empty": if(!canEdit||frame.view.pxps<WORD_MIN_PXPS) return;
-        if(hit.kind==="clip"&&hit.sped){ clearSel(); return; }   // the click still seeks
-        IX.selDrag={kind:"fold",mode:"new",anchor:timeHeldAt(frame,x),armed:false,startX}; follow(selMove,selUp);
+        if(hit.kind==="clip"&&hit.sped){ marquee.clear(); return; }   // the click still seeks
+        marquee.begin(e,{kind:"fold"},timeHeldAt(frame,x),false);
     } }
 
   function click(e: MouseEvent){ if(foldClicks.claimed()||!frame) return;   // a gesture that ended here, not a seek
@@ -367,7 +296,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     if(!on){ draw(); return; }
     const s=frame.view.segs[on.segIdx]; V.sel=on.segIdx;
     if(EDIT&&s.type==="kept"&&s.tauId&&!isSped(s)) V.pick=s.tauId;
-    PB.headC=asComp(on.comp); if(PB.playing) startAt(on.comp); draw(); drawSrc(); updateSelBar(); }
+    PB.headC=asComp(on.comp); if(PB.playing) startAt(on.comp); draw(); drawSrc(); marquee.place(); }
 
   const widget: Widget = {
     id: "fold",
@@ -399,12 +328,9 @@ export function createFold(deps: FoldDeps): FoldWidget {
       // Repaint after problems.ts republishes PR.markers (a relint, a filter/sort change).
       // A command, not an import: widgets never reach into each other.
       { id:"fold.repaint", run(){ scheduleDraw(); } },
-      // sel.clear — clear both marquee selections (the Escape keydown execs it). sel.deleteOrSilence
-      // is registered in edits-controller.ts (it calls doDeleteSel/doSilenceSel).
-      { id:"sel.clear", run(){ clearSel(); } },
     ],
   };
   return { widget, draw, relayout, clampScroll, compToX, ensureVisible, jumpTo,
     segAtBiasAfter,
-    updateZoomLabel, updateSelBar, selMove, selUp, clearSel };
+    updateZoomLabel, frame: ()=>frame };
 }

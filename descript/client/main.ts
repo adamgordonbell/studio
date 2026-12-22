@@ -22,6 +22,7 @@ import { createPreviewAB } from "./widgets/preview-ab.js";
 import { createTransport } from "./widgets/transport.js";
 import { createSourceLane } from "./widgets/source-lane.js";
 import { createFold } from "./widgets/fold.js";
+import { createMarquee } from "./widgets/marquee.js";
 import { mountLaneResizers } from "./widgets/lane-resize.js";
 import { createEditsController } from "./edits-controller.js";
 // The composition-by-name matcher is shared with fst-serve (server) — one copy in lib/pick-comp.ts.
@@ -351,7 +352,7 @@ function jumpTo(t: number){ fold.jumpTo(t); }
 function relayout(){ fold.relayout(); }
 function clampScroll(){ fold.clampScroll(); }
 function draw(){ fold.draw(); }
-function clearSel(){ fold.clearSel(); }
+function clearSel(){ marquee.clear(); }
 
 function setBusy(msg?: string){ A("#busymsg").textContent=msg||"loading\u2026"; A("#busy").classList.add("on"); }
 function clearBusy(){ A("#busy").classList.remove("on"); }
@@ -597,15 +598,15 @@ const { setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow }
 // __optimisticStats stays exposed FROM main.ts (frozen hook shape) off the controller's stats object.
 try{ window.__optimisticStats=edits.optimisticStats; }catch(_){}
 try{ window.__docCache=docCacheStats; }catch(_){}
-// The fold lane (widgets/fold.ts). sourceFrame is late-binding: sourceLane is created just below and
-// is only read during gestures. REG_CTX, transport and edits reach fold through the hoisted
+// The marquee (widgets/marquee.ts) serves both lanes, so it is made first and reads their frames
+// late: a gesture or a draw comes only after both exist.
+const marquee = createMarquee({ foldFrame: () => fold.frame(), sourceFrame: () => sourceLane.frame(), draw, drawSrc, EDIT });
+// The fold lane (widgets/fold.ts). REG_CTX, transport and edits reach it through the hoisted
 // forwarders above, because they are created first.
-const fold = createFold({ startAt, audition, unfocusSrc, sourceFrame: () => sourceLane.frame(), EDIT });
-// The source panel (widgets/source-lane.ts). selMove/selUp are the fold's own references, not
-// forwarders: the listeners this widget adds must be the ones fold's selUp removes.
+const fold = createFold({ startAt, audition, unfocusSrc, marquee, EDIT });
+// The source panel (widgets/source-lane.ts).
 const sourceLane = createSourceLane({ updateStatus, toggleSolo, focusSrc, srcStartAt, followTopFromSrc,
-  updateZoomLabel: fold.updateZoomLabel, updateSelBar: fold.updateSelBar,
-  selMove: fold.selMove, selUp: fold.selUp, EDIT });
+  updateZoomLabel: fold.updateZoomLabel, marquee, EDIT });
 // The Problems panel is a real widget now: it owns the PR slice + PROBNAV + the
 // tombstone row, and calls back into the still-here edit/fold code via the command stubs
 // registered below (edit.* / fold.showRange). Its non-command, non-slice needs ride in on this
@@ -635,8 +636,10 @@ const WIDGETS: Widget[] = [
   // The preview widget registers preview.addABButton itself.
   preview.widget,
   // fold (the last canvas): owns the fold-lane geometry/paint/nav/gestures + the #fold
-  // handlers. It registers fold.showRange (jumpToProblem, was main.ts's stub) + sel.clear itself.
+  // handlers. It registers fold.showRange (jumpToProblem, was main.ts's stub) itself.
   fold.widget,
+  // marquee: the selection on either lane and its bar; registers sel.clear.
+  marquee.widget,
 ];
 for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 // ── the keyboard surface, as a TABLE ──────────────────────────────────

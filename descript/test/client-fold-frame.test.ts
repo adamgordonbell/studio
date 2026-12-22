@@ -119,7 +119,8 @@ describe("what is under the pointer", () => {
   });
   it("a selection's ends win over a clip edge under them", () => {
     const f = frame(GAP, { selection: { t0: 0, t1: 1 } });
-    expect(f.selection).toEqual({ x0: 0, x1: 200, text: "1.00s selected" });
+    expect(f.selection).toMatchObject({ x0: 0, x1: 200, text: "1.00s selected" });
+    expect(foldHitAt(f, 98 * DPR, BODY)).toEqual({ kind: "selectionEdge", end: "t1", fixed: 0 });
     expect(kinds(f, BODY, 2, 50, 98)).toEqual(["selectionEdge", "clip", "selectionEdge"]);
   });
   it("a click's composition time, and the playhead's over removed material", () => {

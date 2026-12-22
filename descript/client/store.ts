@@ -242,8 +242,7 @@ export interface PlaybackSlice {
 /** Marquee selections (fold lane = comp clock, source lane = sequence clock).
  *  laneSel captures the resolved speaker `name` (+ source `ref` + per-lane `trackRef`,
  *  the track's mediaRef id — the stable identity the edit spec sends) at marquee-CREATION
- *  time (fold selMove, where laneInfo() reflects the lane set drawn for the then-selected
- *  segment). It is NOT re-resolved at silence-commit time: a #fold reseat changes V.sel →
+ *  time (source-frame.ts trackOf, from the lanes on screen when the drag began). It is NOT re-resolved at silence-commit time: a #fold reseat changes V.sel →
  *  drawSrc repaints the source panel with a DIFFERENT lane set, so `names[lane]` at commit
  *  can name the wrong speaker. Freezing the name here silences the track the user actually
  *  marqueed. (`__fst().laneSel` exposes these — tests read lane/s0/s1; name/ref are additive.) */
@@ -349,17 +348,12 @@ export interface DragState {
   previewSrc: number;
 }
 
-/** A marquee gesture on either lane: `kind` picks the lane, `mode` the sub-gesture
- *  (new draw vs t0/t1 fine-tune). `anchor` (draw origin) + `lane` are set only for the
- *  variants that use them — plain gesture scalars, branded at the SEL write site. */
-export interface SelDragState {
-  kind: "fold" | "lane";
-  mode: string;
-  lane?: number;
-  anchor?: number;
-  armed: boolean;
-  startX: number;
-}
+/** A microphone's lane, by what it stood for when the marquee began. */
+export type LaneTrack = Omit<NonNullable<SelectionSlice["laneSel"]>, "s0" | "s1">;
+export type MarqueeOn = { kind: "fold" } | { kind: "lane"; track: LaneTrack };
+/** A marquee being drawn or resized (widgets/marquee.ts): `fixed` is the end that stays, on the
+ *  clock of the lane it is on. Not `armed` until the pointer has moved. */
+export interface SelDragState { on: MarqueeOn; fixed: number; armed: boolean; startX: number }
 
 /** A source-lane clip edge under the cursor (from srcEdgeInfo): the cut line, its clamp
  *  span [lo,hi], and which side the restorable gap is on. Times ride the sequence clock,

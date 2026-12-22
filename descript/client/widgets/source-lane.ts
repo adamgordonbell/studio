@@ -1,15 +1,14 @@
 // client/widgets/source-lane.ts — the source panel (#src): one lane per microphone.
 //
 // Owns the panel's pointer gestures: scrub, the per-track silence and restore (dragging a cut
-// line), the lane marquee's mousedown, solo buttons and the sequence overview. A draw computes a
+// line), the press that starts a marquee, solo buttons and the sequence overview. A draw computes a
 // frame from the store (client/source-frame.ts) and paints it (source-paint.ts); the handlers ask
 // that frame what is under the pointer. What a cut line can do is client/lane-geometry.ts.
 //
 // In: the store's slices, and SourceLaneDeps. Out: pixels, the window on screen (IX.srcW0/srcW1,
 // which the transport pages by), the last frame, and edits, which it only ever dispatches (exec
 // "edit.redactTrack", "edit.restoreTrack"). It never imports another widget; main.ts wires what
-// crosses. The marquee's move and up handlers are the fold lane's, passed as they are: a wrapper
-// here would never be removed from the window.
+// crosses.
 
 import { store } from "../store.js";
 import { asSeq } from "../time.js";
@@ -19,12 +18,12 @@ import { createLabels } from "../label-painter.js";
 import { labelKey } from "../layers.js";
 import { fmt } from "../util.js";
 import { SRC_MIN } from "../lane-geometry.js";
-import { laneName, laneSet, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, type SourceFrame, type SourceTarget } from "../source-frame.js";
+import type { Marquee } from "../marquee-drag.js";
+import { laneSet, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, trackOf, type SourceFrame, type SourceTarget } from "../source-frame.js";
 import { paintSource } from "../source-paint.js";
 import { srcClicks } from "../click-guard.js";
-import { A } from "../dom.js";
+import { A, pointIn } from "../dom.js";
 import { previewTrackSilence, type TrackSilenceGesture } from "../../lib/fst/silence-preview.js";
-import { DPR } from "../paint.js";
 import { SPED_WHY } from "../../lib/fst/sped-clips.js";
 import { dragIntoGap } from "../../lib/fst/lane-gaps.js";
 
@@ -41,12 +40,8 @@ export interface SourceLaneDeps {
   followTopFromSrc: (t: number) => void;
   /** refresh the #zoomval readout (widgets/fold.ts, forwarded) */
   updateZoomLabel: () => void;
-  /** reposition the floating selection action bar (widgets/fold.ts, forwarded) */
-  updateSelBar: () => void;
-  /** the marquee move handler — the lane-marquee mousedown attaches it (widgets/fold.ts, forwarded) */
-  selMove: (e: MouseEvent) => void;
-  /** the marquee up handler — the lane-marquee mousedown attaches it (widgets/fold.ts, forwarded) */
-  selUp: () => void;
+  /** the marquee (widgets/marquee.ts): a press on a lane starts one, a draw moves its bar along */
+  marquee: Marquee;
   /** --allow-write flag: gates the edge-drag/marquee gestures + the redact overlays (main.ts EDIT) */
   EDIT: boolean;
 }
@@ -60,7 +55,7 @@ export interface SourceLaneWidget {
 }
 
 export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
-  const { updateStatus, focusSrc, srcStartAt, followTopFromSrc, updateZoomLabel, updateSelBar, selMove, selUp, toggleSolo, EDIT } = deps;
+  const { updateStatus, focusSrc, srcStartAt, followTopFromSrc, updateZoomLabel, marquee, toggleSolo, EDIT } = deps;
   const PB = store.state.playback;
   const V = store.state.view;
   const IX = store.state.interaction;
@@ -102,19 +97,18 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     A("#srcfoc").textContent=frame.focusNote;
     IX.srcW0=frame.win.w0; IX.srcW1=frame.win.w1;
     updateZoomLabel();
-    if(frame.selection) updateSelBar();
+    if(frame.selection) marquee.place();
   }
 
   // ── per-track redact (op 2): grab a CUT LINE in one lane and drag it, exactly like the
   // top-bar cut-edge drag — but here it silences just that track from the cut to where you
   // release. The drag is clamped to the tau on that lane containing the cut, so it can never
   // cross into a gap (lane-geometry.ts edgeRange).
-  /** The pointer in canvas px, as a frame measures. */
-  const at=(e: MouseEvent)=>{ const r=A("#src").getBoundingClientRect(); return {x:(e.clientX-r.left)/r.width*(frame?.w??0),y:(e.clientY-r.top)*DPR}; };
+  const at=(e: MouseEvent)=>pointIn(A("#src"),e);
   /** The track a lane of the last frame stands for, as an edit names it. */
-  function trackOf(lane: number){ const l=frame?.kind==="lanes"?frame.lanes:null; return { speaker:laneName(l?.names??[],lane), ref:l?.trackIds[lane] }; }
+  function speakerOf(lane: number){ if(frame?.kind!=="lanes") return null; const t=trackOf(frame,lane); return { speaker:t.name, ref:t.trackRef??undefined }; }
   const spanText=(s0: number,s1: number)=>fmt(s0)+"–"+fmt(s1)+" ("+(s1-s0).toFixed(2)+"s)";
-  function restore(lane: number,s0: number,s1: number){ const t=trackOf(lane);
+  function restore(lane: number,s0: number,s1: number){ const t=speakerOf(lane); if(!t) return;
     exec("edit.restoreTrack",{...t,s0:asSeq(s0),s1:asSeq(s1),okMsg:"restored "+t.speaker+" "+spanText(s0,s1)}); }
 
   function srcEdgeMove(e: MouseEvent){ const d=IX.srcEdge; if(!d||frame?.kind!=="lanes")return;
@@ -131,7 +125,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // The commit dispatches through the command table (handled in edits-controller.ts): restore via
     // edit.restoreTrack, silence via edit.redactTrack carrying coord:"sequence".
     if(dragIntoGap(d)){ restore(d.lane,s0,s1); return; }
-    const t=trackOf(d.lane);
+    const t=speakerOf(d.lane); if(!t) return;
     exec("edit.redactTrack",{...t,s0:asSeq(s0),s1:asSeq(s1),okMsg:"silenced "+t.speaker+" "+spanText(s0,s1),coord:"sequence"}); }
 
   /** Jump the window anywhere in the sequence. Read-only navigation. focusSrc is mandatory: without
@@ -163,13 +157,13 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       case "restore": if(!canEdit) return; e.preventDefault(); srcClicks.pressed();
         IX.hoverBand=null; drawSrc(); restore(hit.lane,hit.gl,hit.gr); return;
       case "selectionEdge": if(!canEdit) return; e.preventDefault();
-        IX.selDrag={kind:"lane",mode:hit.end==="s0"?"t0":"t1",lane:hit.lane,armed:true,startX:e.clientX}; follow(selMove,selUp); return;
+        marquee.begin(e,{kind:"lane",track:hit.track},hit.fixed,true); return;
       case "cut": { if(!canEdit) return; e.preventDefault();
         IX.srcEdge={...hit.edge,pos:hit.edge.cut,moved:false}; follow(srcEdgeMove,srcEdgeUp); return; }
       // lane body: arm a marquee (selection after 4px; else the trailing click focuses/seeks, or solos)
       case "solo": case "lane": if(!canEdit) return;
-        if(hit.kind==="lane"&&hit.sped){ exec("sel.clear"); return; }   // a sped clip's stretch
-        IX.selDrag={kind:"lane",mode:"new",lane:hit.lane,anchor:hit.t,armed:false,startX:e.clientX}; follow(selMove,selUp);
+        if(hit.kind==="lane"&&hit.sped){ marquee.clear(); return; }   // a sped clip's stretch
+        marquee.begin(e,{kind:"lane",track:trackOf(frame,hit.lane)},hit.t,false);
     } }
 
   function click(e: MouseEvent){ if(srcClicks.claimed()||!frame) return;   // a drag, a marquee or the ✕, not a seek

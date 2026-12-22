@@ -36,6 +36,7 @@ const WIDGET_ALLOWED = new Set([
   "../fold-paint.js",
   "../source-frame.js",
   "../source-paint.js",
+  "../marquee-drag.js",
   "../marker-lane.js",
   "../lane-geometry.js",
   "../tile-painter.js",

@@ -13,7 +13,7 @@
  * project (matched by mediaRef id), and whose backup has MORE words than the
  * live project (i.e. lost words) — or all shared tracks under --all-tracks — it:
  *   1. restores the backup's alignment array onto the same-id live mediaRef,
- *   2. re-renders every REAL audio tau's text (scene + standalone transcript)
+ *   2. re-renders the text of every clip of the recording (scene + standalone transcript, struck clips too)
  *      via the read path's 50%-occupancy slice (NOT setTrackWords — that drops
  *      words on split/spacered tracks; see apply-edits.ts renderTausFromWords),
  *   3. rebuilds each combined sequence's alignment from the tracks.
@@ -43,7 +43,8 @@ import { replayCommits, validateDocumentDeep } from "../lib/validate-project-lib
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDrift } from "../lib/validate-drift.js";
-import { isActiveAudioTau } from "../lib/coordinate-clock.js";
+import { holdsRecordedText, isActiveAudioTau } from "../lib/coordinate-clock.js";
+import { recordingWords } from "../lib/recording-words.js";
 import { sliceFormattedWords } from "../lib/text/resolve-formatted-words.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { Edit } from "../lib/store/types.js";
@@ -90,11 +91,11 @@ const findRef = (doc: DescriptDocument, id: string): MediaRef | undefined =>
 const alignLen = (doc: DescriptDocument, id: string): number =>
   findRef(doc, id)?.voiceover?.metadata?.alignment?.length ?? 0;
 
-/** Re-render each active audio tau's text from source FormattedWord[] via the read
- *  path's 50%-occupancy slice. */
+/** Re-render each clip's text from the recording's words via the read path's 50%-occupancy slice.
+ *  Struck clips too: they keep their text, and it is checked and played again when un-struck. */
 function regenTausFromSource(taus: Tau[], srcFW: FormattedWord[], refId: string): void {
   for (const tau of taus) {
-    if (!isActiveAudioTau(tau) || tau.audioSegment.mediaRefId !== refId) continue;
+    if (!holdsRecordedText(tau) || tau.audioSegment.mediaRefId !== refId) continue;
     const seg = tau.audioSegment;
     const sliced = sliceFormattedWords(srcFW, seg.offset, seg.duration);
     const trailing = tau.text?.string?.match(/(\s*)$/)?.[1] || " ";
@@ -103,6 +104,39 @@ function regenTausFromSource(taus: Tau[], srcFW: FormattedWord[], refId: string)
 }
 
 const tausOf = (scene: { timeline?: { superTau?: { taus?: Tau[] } } }): Tau[] => scene.timeline?.superTau?.taus ?? [];
+
+/** A recording as the backup has it: its raw alignment, and every word of it formatted. */
+interface BackupWords { fw: FormattedWord[]; align: AlignmentWord[]; scene: string }
+
+/** The backup's words by media ref. Every word of the recording, silenced there or not: a
+ *  recording's own transcript shows them all, and the live project may play what the backup
+ *  silences. */
+export function backupWords(backup: ResolvedProject): Map<string, BackupWords> {
+  const out = new Map<string, BackupWords>();
+  for (const t of backup.tracks) {
+    const align = findRef(backup.doc, t.mediaRef.id)?.voiceover?.metadata?.alignment;
+    if (align) out.set(t.mediaRef.id, { fw: recordingWords(t), align, scene: t.scene?.name || "" });
+  }
+  return out;
+}
+
+/** The live document with the backup's words on each of `refIds`: the alignment, the text of
+ *  every clip of the recording (tracks and its own transcript), and the sequences rolled up. */
+export function restoreWords(doc: DescriptDocument, refIds: string[], srcByRef: Map<string, BackupWords>): ResolvedProject {
+  for (const id of refIds) {
+    const src = srcByRef.get(id)!;
+    const ref = findRef(doc, id);
+    if (!ref?.voiceover?.metadata) throw new Error(`mediaRef ${id} missing voiceover.metadata`);
+    ref.voiceover.metadata.alignment = src.align.map((w) => ({ ...w }));
+    for (const scene of doc.sequenceScenes ?? []) regenTausFromSource(tausOf(scene), src.fw, id);
+    for (const tr of doc.transcripts ?? []) regenTausFromSource(tausOf(tr), src.fw, id);
+  }
+  const proj2 = resolveProject(doc);
+  // full: the tracks were rewritten in place above, so a partial rebuild would diff them against
+  // themselves, see no change, and keep the shrunken stored words
+  const edits: Edit[] = proj2.sequences.map((s) => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id, full: true } as Edit));
+  return applyEdits(proj2, edits);
+}
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
@@ -128,13 +162,7 @@ async function main(): Promise<void> {
   console.log(`Backup:  ${backupPath}${dryRun ? "   (dry-run)" : ""}\n`);
 
   // Backup source words, keyed by mediaRef id
-  const backupDoc = await loadBackup(backupPath);
-  const backupProj = resolveProject(backupDoc);
-  const srcByRef = new Map<string, { fw: FormattedWord[]; align: AlignmentWord[]; scene: string }>();
-  for (const t of backupProj.tracks) {
-    const align = findRef(backupDoc, t.mediaRef.id)?.voiceover?.metadata?.alignment;
-    if (align) srcByRef.set(t.mediaRef.id, { fw: t.formattedWords, align, scene: t.scene?.name || "" });
-  }
+  const srcByRef = backupWords(resolveProject(await loadBackup(backupPath)));
 
   const store = new ProjectStore(jwt);
   const { project } = await store.load(target.id, { force: true });
@@ -163,19 +191,7 @@ async function main(): Promise<void> {
   for (const p of plan) console.log(`  ${p.scene.padEnd(16)} ${p.id.slice(0, 8)}  ${p.from} → ${p.to} words`);
 
   // ── Apply ──
-  for (const p of plan) {
-    const src = srcByRef.get(p.id)!;
-    const ref = findRef(doc, p.id);
-    if (!ref?.voiceover?.metadata) throw new Error(`mediaRef ${p.id} missing voiceover.metadata`);
-    ref.voiceover.metadata.alignment = src.align.map((w) => ({ ...w }));
-    for (const scene of doc.sequenceScenes ?? []) regenTausFromSource(tausOf(scene), src.fw, p.id);
-    for (const tr of doc.transcripts ?? []) regenTausFromSource(tausOf(tr), src.fw, p.id);
-  }
-  const proj2 = resolveProject(doc);
-  // full: the tracks were rewritten in place above, so a partial rebuild would diff them against
-  // themselves, see no change, and keep the shrunken stored words
-  const edits: Edit[] = proj2.sequences.map((s) => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id, full: true } as Edit));
-  const result: ResolvedProject = applyEdits(proj2, edits);
+  const result = restoreWords(doc, plan.map((p) => p.id), srcByRef);
   const outDoc = result.doc;
 
   // ── Gate ──

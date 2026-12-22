@@ -589,8 +589,12 @@ export const tauCutSoundRule = defineRule({
             // the tile, widened to the alignment word under the cut: silencing the whole word drops
             // it from the track's words, so nothing of it is left to slice
             const aw = wordContaining(loud.tr.words, loud.t);
-            const s0 = asTrack(Math.min(tile.start, aw?.t ?? Infinity));
-            const s1 = asTrack(Math.max(tile.end, aw?.e ?? -Infinity));
+            // …clamped to the stretch of their track that plays at the cut: past it the track is
+            // already silent (a spacer or cut), and a redact acts within one clip, so a span
+            // reaching across a gap is refused outright
+            const seg = clockOf(loud.tr).find((s) => loud.t! >= s.srcStart - 1e-6 && loud.t! < s.srcEnd);
+            const s0 = asTrack(Math.max(seg?.srcStart ?? -Infinity, Math.min(tile.start, aw?.t ?? Infinity)));
+            const s1 = asTrack(Math.min(seg?.srcEnd ?? Infinity, Math.max(tile.end, aw?.e ?? -Infinity)));
             const others = trs.filter((tr) => tr !== loud.tr);
             const ref = a.mediaRefId;
             const speech = loud.tr.words.some(

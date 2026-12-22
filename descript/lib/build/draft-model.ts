@@ -17,7 +17,7 @@
 import { SPEAKER_LABEL, scanScript, type ScannedSegment, type ScriptSegment } from "../script.js";
 import * as T from "../tracked-text.js";
 import type { Range, Tracked } from "../tracked-text.js";
-import { wordKey } from "../word-key.js";
+import { splitHyphens, wordKey } from "../word-key.js";
 
 export type { Range } from "../tracked-text.js";
 
@@ -229,6 +229,18 @@ export function splitOnEllipsis(segments: ScriptSegment[]): ScriptSegment[] {
   return splitTracked(segments.map((seg) => ({ seg, text: T.synth(seg.text) }))).map((p) => p.seg);
 }
 
+/** The marker every piece of an ellipsis-split line but the first starts with. It is not speech. */
+export const CONTINUATION = "... ";
+
+/** A segment's text without a leading continuation marker, in any spelling of the ellipsis. */
+export const stripContinuation = (text: string): string => text.replace(/^\s*(?:\.{3,}|…)\s+/, "");
+
+/**
+ * The text a segment is searched for in the transcript: no continuation marker, and hyphens as word
+ * breaks, the way the alignment's words are split.
+ */
+export const matchText = (seg: ScriptSegment): string => splitHyphens(stripContinuation(seg.text));
+
 /** A segment out of the split, and its piece: the segment's text without the `... ` put back on
  *  the front of every piece but the first. `of` is the index of the segment it was split from. */
 interface Split extends Seg {
@@ -251,7 +263,7 @@ function splitTracked(segments: Seg[]): Split[] {
       return;
     }
     parts.forEach((part, i) => {
-      const t = i === 0 ? part : T.concat(T.synth("... "), part);
+      const t = i === 0 ? part : T.concat(T.synth(CONTINUATION), part);
       out.push({
         seg: {
           ...seg,

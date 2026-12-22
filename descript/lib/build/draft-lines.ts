@@ -20,10 +20,10 @@ import {
   filterAlignmentByWindows,
   splitHyphenatedWords,
 } from "./build-composition.js";
-import { passageToTimestamps, splitHyphens, NEXT_LINE_FUZZY_THRESHOLD } from "./match-quote.js";
+import { passageToTimestamps, NEXT_LINE_FUZZY_THRESHOLD } from "./match-quote.js";
 import { buildAlignmentBySpeaker } from "./match-cascade.js";
 import { type ScriptSegment } from "../script.js";
-import { draftModel } from "./draft-model.js";
+import { draftModel, matchText } from "./draft-model.js";
 import { asSpeakerAlignment, type AlignmentWord, type ResolvedProject, type SpeakerRoute } from "../types.js";
 
 export interface DraftLine {
@@ -145,12 +145,6 @@ export function routeAlignment(route: SpeakerRoute, oneSpeaker?: boolean): Align
   return splitHyphenatedWords(own ?? route.alignment);
 }
 
-/** The text a line's takes are searched with: its first piece (the one an anchor pins), the way
- *  the build's matcher sees it (hyphens as word breaks). */
-export function takeText(seg: ScriptSegment): string {
-  return splitHyphens(seg.text.replace(/^\s*(?:\.{3,}|…)\s+/, ""));
-}
-
 /**
  * The takes of a line straight from the project: the build's speaker routing (with `--speakers`
  * overrides no embedding call is made) and its retake-window filter, then findTakes on the first
@@ -168,5 +162,5 @@ export async function lineTakes(
   if (!route) throw new Error(`no recording mapped for speaker "${speaker}" — pass --speakers like the build`);
   const windows = getActiveWindows(route.mediaRefId, project.compositions);
   const routed = windows ? { ...route, alignment: filterAlignmentByWindows(route.alignment, windows) } : route;
-  return { speaker, takes: findTakes(takeText(segs[0]), routeAlignment(routed, oneSpeaker)) };
+  return { speaker, takes: findTakes(matchText(segs[0]), routeAlignment(routed, oneSpeaker)) };
 }

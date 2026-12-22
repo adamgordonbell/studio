@@ -22,7 +22,6 @@ import {
   passageToTimestamps,
   tryNextLineMatch,
   normalizeWord,
-  splitHyphens,
   wordSimilarity,
   NEXT_LINE_WINDOW_SECONDS,
   NEXT_LINE_FUZZY_THRESHOLD,
@@ -89,7 +88,7 @@ import type {
   MatchDebugInfo,
 } from "../types.js";
 import { type ScriptSegment } from "../script.js";
-import { buildSegments } from "./draft-model.js";
+import { buildSegments, matchText, stripContinuation } from "./draft-model.js";
 
 // The draft reader lives in draft-model.ts; these are its long-standing import path.
 export { ANCHOR_RE, buildSegments, parseAnchorTime, parseDraft, splitOnEllipsis } from "./draft-model.js";
@@ -136,7 +135,7 @@ export function findShortEllipsisPieces(segments: ScriptSegment[]): EllipsisShor
     }
     for (let i = 0; i < group.length; i++) {
       const seg = group[i];
-      const stripped = i === 0 ? seg.text : seg.text.replace(/^\s*(?:\.{3,}|…)\s+/, "");
+      const stripped = i === 0 ? seg.text : stripContinuation(seg.text);
       const wordCount = stripped.split(/\s+/).filter(Boolean).length;
       if (wordCount < MIN_ELLIPSIS_PIECE_WORDS) {
         warnings.push({ segment: seg, pieceIndex: i, groupSize: group.length, wordCount });
@@ -1453,14 +1452,11 @@ export async function locateSegments(
       const info = speakerMapping.get(task.speaker)!;
       const speakerAlignment = lookupSpeakerAlignment(info);
       const speakerCompositionText = info.speakerId ? undefined : info.compositionText;
-      // Pre-warm primes the LLM cache; we don't need timestamps here. Strip
-      // the leading "... " continuation marker and split hyphens exactly like
-      // the main loop does so the cache key matches.
-      const matchText = splitHyphens(task.seg.text.replace(/^\s*(?:\.{3,}|…)\s+/, ""));
+      // Pre-warm primes the LLM cache; we don't need timestamps here.
       const transcript = speakerCompositionText ?? speakerAlignment.map((w) => w.word).join(" ");
       // Same gap breaks as llmExtract so the prompt (and thus the cache key) matches.
       const gapBreaks = speakerCompositionText ? undefined : computeGapBreaks(speakerAlignment);
-      await matchQuoteV2(matchText, transcript, gapBreaks);
+      await matchQuoteV2(matchText(task.seg), transcript, gapBreaks);
       completed++;
       const preview = task.seg.text.substring(0, 40) + (task.seg.text.length > 40 ? "..." : "");
       console.log(`   [pre-warm ${completed}/${tasks.length}] ${task.speaker}: "${preview}"`);
@@ -1536,13 +1532,8 @@ export async function locateSegments(
     const preferredTimeRaw = speakerHint ?? (Number.isFinite(anyHint) ? anyHint : undefined);
     const preferredTime = preferredTimeRaw === undefined ? undefined : asAudioTime(preferredTimeRaw);
 
-    // Strip leading "... " continuation marker from ellipsis-split pieces —
-    // visual round-trip only, not part of the match text. Hyphens become word
-    // boundaries to mirror the alignment corpus (splitHyphenatedWords).
-    const matchText = splitHyphens(seg.text.replace(/^\s*(?:\.{3,}|…)\s+/, ""));
-
     const query: MatchQuery = {
-      text: matchText,
+      text: matchText(seg),
       speakerId: info.speakerId,
       preferredTime,
       anchor: seg.anchor === undefined ? undefined : asAudioTime(seg.anchor),
@@ -1668,12 +1659,12 @@ export async function locateSegments(
       }
       if (prevEnd === undefined && nextStart === undefined) continue;
       const corpus = lookupSpeakerAlignment(info);
-      const matchText = splitHyphens(seg.text.replace(/^\s*(?:\.{3,}|…)\s+/, ""));
+      const text = matchText(seg);
       const tryWindow = (lo: number, hi: number, preferred: number) => {
         if (lo >= hi) return null;
         const slice = corpus.filter((w) => w.startTime >= lo && w.startTime < hi);
         if (slice.length === 0) return null;
-        const r = passageToTimestamps(matchText, asSpeakerAlignment(slice), asAudioTime(preferred));
+        const r = passageToTimestamps(text, asSpeakerAlignment(slice), asAudioTime(preferred));
         return r && r.confidence >= NEXT_LINE_FUZZY_THRESHOLD ? r : null;
       };
       // Backward from the next anchor first (the fragment leads into its next
@@ -1734,8 +1725,7 @@ export async function locateSegments(
       if (!prev || !next) continue;
       const raw = rawBySpeaker.get(info.speakerId);
       if (!raw) continue;
-      const matchText = splitHyphens(seg.text.replace(/^\s*(?:\.{3,}|…)\s+/, ""));
-      const b = bridgeDominatedFragment(matchText, raw, prev, next);
+      const b = bridgeDominatedFragment(matchText(seg), raw, prev, next);
       if (!b) continue;
       const frag = `${formatTime(b.fragment.startTime)}-${formatTime(b.fragment.endTime)}`;
       if (b.kind === "covered") {

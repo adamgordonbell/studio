@@ -41,7 +41,8 @@
 import type { AlignmentWord, MatchResult } from "../types.js";
 import { asAudioTime, asConfidence } from "../types.js";
 import type { ScriptSegment } from "../script.js";
-import { hasInternalGap, normalizeWord, splitHyphens, type GapOccupancy } from "./match-quote.js";
+import { matchText } from "./draft-model.js";
+import { hasInternalGap, normalizeWord, type GapOccupancy } from "./match-quote.js";
 
 /** How far (s) from the line's own per-piece matches a candidate may be — Tier 0's reach. */
 export const CLOSEST_REACH_SECONDS = 60;
@@ -74,8 +75,6 @@ export type ClosestWarning = {
 };
 
 export type ClosestResult = { moves: ClosestMove[]; warnings: ClosestWarning[] };
-
-const stripContinuation = (text: string) => splitHyphens(text.replace(/^\s*(?:\.{3,}|…)\s+/, ""));
 
 const normCache = new WeakMap<readonly AlignmentWord[], string[]>();
 function normWords(corpus: readonly AlignmentWord[]): string[] {
@@ -193,10 +192,10 @@ export function chooseClosestTakes(
     let tooMany: ScriptSegment | undefined;
     for (const p of pieces) {
       const m = matchOf(p)!;
-      const words = stripContinuation(p.text).split(/\s+/).filter(Boolean).length;
+      const words = matchText(p).split(/\s+/).filter(Boolean).length;
       // the cascade's fixed points: a pin, an LLM match, a fuzzy one (its words aren't verbatim)
       const fixed = p.anchor !== undefined || m.llmSegments !== undefined || m.confidence < 1;
-      let c = fixed ? [] : exactOccurrences(stripContinuation(p.text), corpus, lo, hi, opts.gapOccupied);
+      let c = fixed ? [] : exactOccurrences(matchText(p), corpus, lo, hi, opts.gapOccupied);
       const kept = c.length === 0;
       if (kept) c = [m];
       if (c.length > MAX_CANDIDATES) tooMany ??= p;

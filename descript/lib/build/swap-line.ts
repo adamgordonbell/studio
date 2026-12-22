@@ -30,6 +30,7 @@
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import type { ScriptSegment } from "../script.js";
+import { stripContinuation } from "./draft-model.js";
 import type { SpecProvenance } from "./build-composition-edits.js";
 import { audioTaus, findComp, FRAME } from "../comp-edits.js";
 import { buildSpecText } from "../store/apply-edits.js";
@@ -176,7 +177,7 @@ export function planSwap(
     )
     .map((w) => key(w.t))
     .filter(Boolean);
-  const newWords = segments.flatMap((g) => words(g.text.replace(/^\s*(?:\.{3,}|…)\s+/, "")));
+  const newWords = segments.flatMap((g) => words(stripContinuation(g.text)));
   const common = lcs(oldWords, newWords);
   const overlap = newWords.length ? common / newWords.length : 0;
   const purity = oldWords.length ? common / oldWords.length : 1;

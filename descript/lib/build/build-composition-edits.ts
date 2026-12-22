@@ -9,6 +9,7 @@
 import type { ResolvedProject, LocateResult } from "../types.js";
 import { pickVideoScene } from "../script-convert.js";
 import type { ScriptSegment } from "../script.js";
+import { CONTINUATION } from "./draft-model.js";
 import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec } from "../store/types.js";
 import { snapStartPost, snapEndPost } from "../snap-boundaries.js";
 import { meanAmp, meanDb } from "../energy-db.js";
@@ -1196,7 +1197,7 @@ export function computeBuildCompositionEdits(
     // leading "... " marker that must reach tau text so the dump round-trip
     // preserves the split. Pieces 1..N-1 carry continuesAsParagraph so
     // adjacent same-speaker taus render as one paragraph in Descript UI.
-    const isContinuationPiece = isQuote(seg) && seg.text.startsWith("... ");
+    const isContinuationPiece = isQuote(seg) && seg.text.startsWith(CONTINUATION);
     const continuesAsParagraph = !!seg.continuesAsParagraph;
 
     // RAW run edges only — alignment word times plus small margins. Continuity
@@ -1237,7 +1238,7 @@ export function computeBuildCompositionEdits(
 
       const spec: TauSpec = { mediaRefId, offset, duration: end - offset, suppressAutoMerge: true };
       // First run of a continuation piece carries the "... " marker.
-      if (runIdx === 0 && isContinuationPiece) spec.prependText = "... ";
+      if (runIdx === 0 && isContinuationPiece) spec.prependText = CONTINUATION;
       // A tau "continues" (no paragraph break after it) when the draft segment
       // continues, OR this is an intermediate run of a length-split segment.
       if (continuesAsParagraph || !isLastRun) spec.continuesAsParagraph = true;

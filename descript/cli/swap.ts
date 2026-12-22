@@ -34,7 +34,8 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildSegments } from "../lib/build/build-composition.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
-import { draftLines, findDraftLine, lineSegments, routeAlignment, takeText, findTakes, formatAnchor } from "../lib/build/draft-lines.js";
+import { draftLines, findDraftLine, lineSegments, routeAlignment, findTakes, formatAnchor } from "../lib/build/draft-lines.js";
+import { matchText } from "../lib/build/draft-model.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
 import { planBuild, parseSpeakersOpt, resolveRefineOpts } from "./build-project.js";
 import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
@@ -118,7 +119,7 @@ async function main(): Promise<void> {
   const route = located.speakerMapping.get(line.speaker ? line.speaker.toLowerCase() : "narrator");
   const chosen = located.segmentMatches.get(lineSegs[0])?.match;
   if (route) {
-    const takes = findTakes(takeText(lineSegs[0]), routeAlignment(route, oneSpeaker));
+    const takes = findTakes(matchText(lineSegs[0]), routeAlignment(route, oneSpeaker));
     console.log(`   takes of the first piece (pin one with \`descript pin <draft> ${line.first} take<N>\`):`);
     takes.forEach((t, i) => {
       const here = chosen && chosen.startTime < t.end && chosen.endTime > t.start;

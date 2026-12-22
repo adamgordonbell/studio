@@ -38,6 +38,7 @@ import { meanAmp } from "../../energy-db.js";
 import { sceneClocks, trackToSeq, seqToTrack, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
 import { spreadPlanner, SpreadRefusal, PHRASE_GAP } from "../../spread-edits.js";
 import { asTrackName, type TrackName } from "../../id-types.js";
+import { formatTime } from "../../utils.js";
 
 /** Below this seam (i.e. an overlap this deep) it's a real talk-over — tau-crosstalk's
  *  domain. Matches crosstalk's CONTINUER_MIN_REPORT floor so the two are disjoint. */
@@ -64,8 +65,6 @@ const CUT_PROBE = 0.03;
  *  to 0.5–2s) — real crosstalk (tau-crosstalk's domain / a manual call), not a graze.
  *  Scaling with target keeps the gate correct as the pad target changes. */
 const MINOR_SLACK = 0.2;
-
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 /** One PHRASE: a contiguous run of one speaker's loud words on the sequence clock,
  *  bounded by >= PHRASE_GAP of silence (the same minimum-silence boundary the spread's
@@ -242,7 +241,7 @@ function seamsAmong(
     issues.push({
       rule: "tau-tight-seam",
       severity: "warn",
-      message: `${mss(A.s1)}: tight seam — ${A.tr.name} …"${A.lastW}" → ${B.tr.name} "${B.firstW}"… (${kind})${note}`,
+      message: `${formatTime(A.s1)}: tight seam — ${A.tr.name} …"${A.lastW}" → ${B.tr.name} "${B.firstW}"… (${kind})${note}`,
       location: `sequence tracks ${A.tr.name}+${B.tr.name}`,
       fixable: false,
       data: {

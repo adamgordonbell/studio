@@ -52,6 +52,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
+import { formatTime } from "../../utils.js";
 
 /** Gap (s) at or under which two same-source taus are playing continuously.
  *  See the header: this is a lossless-merge threshold, NOT a bridging one. */
@@ -61,8 +62,6 @@ const EPS = 0.001;
  *  markers: a tau anchored from one of these is pinned and its seam is not merged. A
  *  marker is free to end up mid-clip — see the header. */
 const PINNING_TRACKS = ["cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;
-
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 /** Tau ids carrying a pinning anchor (card boundary, layer, cue) in this timeline. Markers
  *  don't pin. */
@@ -258,7 +257,7 @@ export function computeContiguousSplits(doc: DescriptDocument): Issue<"tau-conti
       issues.push({
         rule: "tau-contiguous-split",
         severity: "warn",
-        message: `${mss(at)}: ${n} clips play as one in ${label} — ${n - 1} redundant split${n > 2 ? "s" : ""}; merge into 1${run.blockedAfter ? ` (run ends: ${run.blockedAfter})` : ""}`,
+        message: `${formatTime(at)}: ${n} clips play as one in ${label} — ${n - 1} redundant split${n > 2 ? "s" : ""}; merge into 1${run.blockedAfter ? ` (run ends: ${run.blockedAfter})` : ""}`,
         location: `${label}[${run.headIndex}…${run.headIndex + n - 1}]`,
         fixable: compName !== undefined,
         data: {
@@ -292,7 +291,7 @@ export function computeContiguousSplits(doc: DescriptDocument): Issue<"tau-conti
       issues.push({
         rule: "tau-contiguous-split",
         severity: "warn",
-        message: `${mss(at)}: contiguous seam in ${label} — taus ${a.id.slice(0, 8)}/${b.id.slice(0, 8)} play through, but can't merge (${blocker})`,
+        message: `${formatTime(at)}: contiguous seam in ${label} — taus ${a.id.slice(0, 8)}/${b.id.slice(0, 8)} play through, but can't merge (${blocker})`,
         location: `${label}[${seam.index}]`,
         fixable: false,   // a blocked seam is reported, never merged
         data: {

@@ -38,6 +38,7 @@ import { meanDb } from "../../energy-db.js";
 import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH, clearsNotch, type NotchParams } from "../../notch-gate.js";
 import { seqWindowToSrc, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
+import { formatTime } from "../../utils.js";
 
 // Output cap, applied AFTER sorting largest-gap-first. It truncates SILENTLY (a capped list looks
 // like one that never gets shorter, every fix promoting the next in), so it sits above any real
@@ -49,8 +50,6 @@ const MAX_GAP = 8;    // s — above this the removed span is a natural pause, n
 // shared so the two can't drift (see lib/notch-gate.ts). This lint is not tunable;
 // it reads the defaults directly. NOTCH_REACH here = "look this far past A's end".
 const NOTCH: NotchParams = { loudDb: NOTCH_LOUD_DB, gainDb: NOTCH_GAIN_DB };
-
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 export type TauSuspectSeamPayload = {
   compName: string;
@@ -195,7 +194,7 @@ export const tauSuspectSeamRule = defineRule({
         issues.push({
           rule: "tau-suspect-seam",
           severity: "warn",
-          message: `${mss(f.compTime)}: no-breath seam on ${f.speaker} — ${f.gap.toFixed(2)}s removed, ${f.aEndDb.toFixed(0)}dB→${f.bStartDb.toFixed(0)}dB, ${notchStr}`,
+          message: `${formatTime(f.compTime)}: no-breath seam on ${f.speaker} — ${f.gap.toFixed(2)}s removed, ${f.aEndDb.toFixed(0)}dB→${f.bStartDb.toFixed(0)}dB, ${notchStr}`,
           location: `composition "${compName}"`,
           fixable: false, // suspicion — editorial; never auto-fix
           data: {

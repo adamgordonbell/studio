@@ -27,8 +27,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
 import { isCutComp } from "../../cut-comp.js";
 import { planSilence, buildWordTimingMap, type SilenceItem, type SilenceKind } from "../../audio/silence-plan.js";
-
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+import { formatTime } from "../../utils.js";
 
 const KIND_WORD: Record<SilenceItem["kind"], string> = {
   shrink: "trim the clip edge",
@@ -65,8 +64,8 @@ export function computeSilenceRows({ mix: audio, project }: LintInputs<"mix" | "
     const mine: Issue<"tau-silence">[] = plan.items.map((it) => ({
       rule: "tau-silence",
       severity: "warn",
-      message: `${mss(it.region.start)}: ${it.region.duration.toFixed(2)}s silence — ${KIND_WORD[it.kind]}, −${it.saved.toFixed(2)}s (${it.keep.toFixed(2)}s stays)`,
-      location: `composition "${name}" @ ${mss(it.region.start)}`,
+      message: `${formatTime(it.region.start)}: ${it.region.duration.toFixed(2)}s silence — ${KIND_WORD[it.kind]}, −${it.saved.toFixed(2)}s (${it.keep.toFixed(2)}s stays)`,
+      location: `composition "${name}" @ ${formatTime(it.region.start)}`,
       fixable: false,
       data: {
         compName: name,

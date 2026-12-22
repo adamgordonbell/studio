@@ -30,6 +30,7 @@
 import { defineRule, type Issue } from "../types.js";
 import { sequenceLabel } from "../../doc-helpers.js";
 import { trackWordsInSeqTime } from "../../store/sequence-alignment.js";
+import { formatTime } from "../../utils.js";
 
 export interface SeqSoloWordDroppedPayload {
   /** the sequence's combined ref */
@@ -55,7 +56,6 @@ const RUN_GAP_S = 1;
 const SAME_S = 0.01;
 const FILLERS = new Set(["um", "uh", "uhm", "mm", "mmm", "hmm", "mhm"]);
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 export const seqSoloWordDroppedRule = defineRule({
   name: "seq-solo-word-dropped",
@@ -105,7 +105,7 @@ export const seqSoloWordDroppedRule = defineRule({
           issues.push({
             rule: "seq-solo-word-dropped",
             severity: "warn",
-            message: `${mss(run[0].startTime)} ${track}: “${text}” is on the track but the merge leaves it out of the text (expected: a word in the other speaker's turn); it plays wherever a clip covers it`,
+            message: `${formatTime(run[0].startTime)} ${track}: “${text}” is on the track but the merge leaves it out of the text (expected: a word in the other speaker's turn); it plays wherever a clip covers it`,
             location: `sequence "${sequenceLabel(seq)}"`,
             fixable: false,
             data: { mediaRefId: seq.mediaRef.id, track, seqStart: run[0].startTime, seqEnd: run[run.length - 1].endTime, words: text, wordCount: run.length },

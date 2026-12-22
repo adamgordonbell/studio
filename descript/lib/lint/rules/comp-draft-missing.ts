@@ -27,6 +27,7 @@ import type { Tau } from "../../types.js";
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { diffWords } from "../../text/word-diff.js";
 import { HESITATIONS } from "../../filler-detect.js";
+import { formatTime } from "../../utils.js";
 
 export interface CompDraftMissingPayload {
   compName: string;
@@ -47,8 +48,6 @@ export interface CompDraftMissingPayload {
 /** Past this share of the draft differing, the draft is not this composition's. */
 const UNRELATED = 0.5;
 const CONTEXT = 5; // words of draft shown either side
-
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 /** Words as compared: the one comparison rule (`lib/word-key.ts`). */
 export function compareWords(text: string): string[] {
@@ -127,7 +126,7 @@ export const compDraftMissingRule = defineRule({
           rule: "comp-draft-missing",
           severity: "warn",
           message:
-            `${mss(compTime)}: the draft has “${shown}” here (${missing.length} word${missing.length === 1 ? "" : "s"}) and the composition does not — ` +
+            `${formatTime(compTime)}: the draft has “${shown}” here (${missing.length} word${missing.length === 1 ? "" : "s"}) and the composition does not — ` +
             `“…${draftBefore} [${shown}] ${draftAfter}…”` +
             (has.length ? ` (composition has “${has.slice(0, 8).join(" ")}”)` : ""),
           location,

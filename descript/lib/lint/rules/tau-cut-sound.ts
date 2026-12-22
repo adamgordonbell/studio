@@ -75,6 +75,7 @@ import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import type { TileLabel } from "../../labels.js";
 import { candidates, valueRange } from "../../span-index.js";
 import { spreadPlanner, SpreadRefusal } from "../../spread-edits.js";
+import { formatTime } from "../../utils.js";
 
 const CONTIG = 0.02; // s — an edge this close to its neighbour's is continuous: no cut
 const WIN = 0.015; // s — the kept-side window the edge level is read over (its minimum)
@@ -126,7 +127,6 @@ export function shaves(l: { start: number; end: number }, lo: number, hi: number
   return o < SHAVE_MAX && o < SHAVE_FRAC * (l.end - l.start);
 }
 
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 /** A word as compared across text and labels: lower-case letters, digits and inner apostrophes
  *  ("it's" stays apart from "its"; "'Cause" in a clip's text is the tile "Cause"). */
 const plain = (w: string): string => w.toLowerCase().replace(/[^a-z0-9']+/g, "").replace(/^'+|'+$/g, "");
@@ -621,7 +621,7 @@ export const tauCutSoundRule = defineRule({
           issues.push({
             rule: "tau-cut-sound",
             severity: "warn",
-            message: `${mss(compTime)}: ${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${gap.toFixed(2)} s)` : ""}`,
+            message: `${formatTime(compTime)}: ${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${gap.toFixed(2)} s)` : ""}`,
             location: `composition "${compName}"`,
             fixable: false, // suspicion: a person approves the move
             data: {

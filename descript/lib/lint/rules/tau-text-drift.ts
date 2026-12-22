@@ -51,6 +51,7 @@ import type { Edit } from "../../store/types.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
 import { wordsInSpan } from "../../word-slice.js";
+import { formatTime } from "../../utils.js";
 
 export interface TauTextDriftPayload {
   layer: string;
@@ -113,10 +114,6 @@ function tokenizeNormalized(text: string): string[] {
   return out;
 }
 
-function fmtTime(s: number): string {
-  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-}
-
 interface SceneShape {
   id?: string;
   name?: string;
@@ -154,7 +151,7 @@ function driftRows(refMap: Map<string, MediaRef>, scenesByLayer: { layer: string
         issues.push({
           rule: "tau-text-drift",
           severity: "error",
-          message: `${layer} "${sceneLabel}" tau ${tau.id?.substring(0, 8) ?? "?"} @ ${fmtTime(seg.offset)}: text[${tauWords.length}] "${tauPreview}" vs align[${alignWords.length}] "${alignPreview}"${blank ? " (blank clip over words — fixable)" : missing ? ` (${alignWords.length - tauWords.length} word(s) missing — fixable)` : ""}`,
+          message: `${layer} "${sceneLabel}" tau ${tau.id?.substring(0, 8) ?? "?"} @ ${formatTime(seg.offset)}: text[${tauWords.length}] "${tauPreview}" vs align[${alignWords.length}] "${alignPreview}"${blank ? " (blank clip over words — fixable)" : missing ? ` (${alignWords.length - tauWords.length} word(s) missing — fixable)` : ""}`,
           location: `${layer}/${sceneLabel}`,
           fixable: blank || missing,
           data,

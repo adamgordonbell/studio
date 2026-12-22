@@ -26,9 +26,9 @@ import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
+import { formatTime } from "../../utils.js";
 
 const LABELS_DIR = ".labels";
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 interface Candidate {
   text: string;
@@ -104,7 +104,7 @@ export const tauTrimCandidateRule = defineRule({
           issues.push({
             rule: "tau-trim-candidate",
             severity: "warn",
-            message: `${mss(compTime)}: trim candidate "${cand.text}" (${(cand.srcEnd - cand.srcStart).toFixed(2)}s) — optional editorial cut`,
+            message: `${formatTime(compTime)}: trim candidate "${cand.text}" (${(cand.srcEnd - cand.srcStart).toFixed(2)}s) — optional editorial cut`,
             location: `composition "${compName}"`,
             fixable: false,
             data: {

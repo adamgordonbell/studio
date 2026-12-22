@@ -18,8 +18,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
-
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+import { formatTime } from "../../utils.js";
 
 export type TauStrikePayload = {
   compName: string;
@@ -54,7 +53,7 @@ export const tauStrikeRule = defineRule({
         issues.push({
           rule: "tau-strike",
           severity: "warn",
-          message: `${mss(compStart)}: struck "${text}" (${dur.toFixed(2)}s muted) — review: keep struck or unblock`,
+          message: `${formatTime(compStart)}: struck "${text}" (${dur.toFixed(2)}s muted) — review: keep struck or unblock`,
           location: `composition "${compName}"`,
           fixable: false,
           data: {

@@ -54,6 +54,7 @@ import type { Seg } from "../../coordinate-clock.js";
 import { outEnd } from "../../coordinate-clock.js";
 import { seqToTrack, trackNamesByRef } from "../../audio/track-clock.js";
 import { asSeq } from "../../clock-types.js";
+import { formatTime } from "../../utils.js";
 
 const REL_TOL = 0.25; // s — co-timed tolerance; above this the pair is out of sync
 const STEP = 0.2; // s — sync-scan granularity (pure arithmetic, so cheap even at 0.2s)
@@ -88,8 +89,6 @@ export interface SyncSpan {
   offA: number; // track A's seq→src offset at the worst point
   offB: number; // track B's seq→src offset at the worst point
 }
-
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 /**
  * Sample REL(t) = srcA(t) − srcB(t) where both tracks play, and return the stretches
@@ -189,7 +188,7 @@ export const trackSyncRule = defineRule({
           issues.push({
             rule: "track-sync",
             severity: "error",
-            message: `${mss(sp.s0)}–${mss(sp.s1)}: tracks "${A}" and "${B}" out of sync — relative offset up to ${Math.abs(sp.maxRel).toFixed(2)}s (${A} ${sgn(sp.offA)}, ${B} ${sgn(sp.offB)})`,
+            message: `${formatTime(sp.s0)}–${formatTime(sp.s1)}: tracks "${A}" and "${B}" out of sync — relative offset up to ${Math.abs(sp.maxRel).toFixed(2)}s (${A} ${sgn(sp.offA)}, ${B} ${sgn(sp.offB)})`,
             location: `sequence tracks ${A}+${B}`,
             fixable: false,
             data: {

@@ -64,14 +64,13 @@ import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau } from "../../types.js";
 import { pauseJudge, type PauseJudge } from "../../pause-piece.js";
+import { formatTime } from "../../utils.js";
 
 /** Longest a wordless clip can be and still read as trim residue rather than a
  *  held beat. Matches `SLIVER_MAX` in client/widgets/fold.ts, which gates the
  *  fold's own "remove clip" button — one number, two surfaces, so a clip the
  *  lint flags is exactly a clip the fold offers to remove. */
 export const SLIVER_MAX = 0.5;
-
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 /**
  * True when this tau's span holds no transcript text.
@@ -134,15 +133,15 @@ export function computeSlivers(doc: DescriptDocument, judge?: () => PauseJudge |
       if (long && (!verdict || verdict.pause)) continue;
       const len = long ? `${dur.toFixed(2)}s` : `${(dur * 1000).toFixed(0)}ms`;
       const message = !verdict
-        ? `${mss(start)}: ${len} clip with no words in composition "${name}" — trim residue; remove it (comp shortens) or keep it as a beat`
+        ? `${formatTime(start)}: ${len} clip with no words in composition "${name}" — trim residue; remove it (comp shortens) or keep it as a beat`
         : verdict.pause
-          ? `${mss(start)}: ${len} piece of a pause in composition "${name}" — silence between cuts in source order; nothing to do`
-          : `${mss(start)}: ${len} clip with no words in composition "${name}" — not a clean pause (${verdict.why}); listen`;
+          ? `${formatTime(start)}: ${len} piece of a pause in composition "${name}" — silence between cuts in source order; nothing to do`
+          : `${formatTime(start)}: ${len} clip with no words in composition "${name}" — not a clean pause (${verdict.why}); listen`;
       issues.push({
         rule: "tau-suspect-sliver",
         severity: "warn",
         message,
-        location: `composition "${name}" @ ${mss(start)}`,
+        location: `composition "${name}" @ ${formatTime(start)}`,
         // Never auto-fixable: suspicion class, and removal shortens the composition.
         fixable: false,
         data: {

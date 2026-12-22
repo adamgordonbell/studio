@@ -23,7 +23,7 @@ import type { StoredAround, StoredTrailing } from "./types.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, remapToSequenceTime } from "../resolve-formatted-words.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { wordSliceIndex } from "../word-slice.js";
-import { resolveAll, outEnd, isActiveAudioTau, type Slot } from "../coordinate-clock.js";
+import { resolveAll, outEnd, holdsRecordedText, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import type { SeqT } from "../clock-types.js";
 import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "../text-layer.js";
@@ -230,7 +230,7 @@ export function writeSequenceAlignment(
     const taus = rc.composition.timeline.superTau.taus;
     for (let i = 0; i < taus.length; i++) {
       const tau = taus[i];
-      if (!isActiveAudioTau(tau)) continue;
+      if (!holdsRecordedText(tau)) continue; // a struck clip's text is kept true too
       const seg = tau.audioSegment;
       const isSeqRef = seg.mediaRefId === seqRefId;
       if (!isSeqRef && !trackByRef.has(seg.mediaRefId)) continue;
@@ -314,7 +314,7 @@ export function storedAroundFor(project: ResolvedProject, seq: ResolvedSequence,
   const comps: StoredAround["comps"] = [];
   for (const rc of project.compositions) {
     for (const t of rc.composition.timeline.superTau.taus) {
-      if (!isActiveAudioTau(t) || t.audioSegment.mediaRefId !== seq.mediaRef.id) continue;
+      if (!holdsRecordedText(t) || t.audioSegment.mediaRefId !== seq.mediaRef.id) continue;
       const a = t.audioSegment;
       if (t.text?.string !== undefined && a.offset < w1 && a.offset + a.duration > w0) comps.push({ tauId: t.id, offset: a.offset, duration: a.duration, text: t.text.string });
     }

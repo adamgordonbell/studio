@@ -2,23 +2,22 @@
  * What a struck composition clip's text is after the sequence under it changes.
  *
  * Ignore in the Descript app strikes a clip through (`isBlocked`): it stays in the composition,
- * plays nothing, keeps its text and can be un-struck. Its text is checked by nobody while it is
- * struck (docs/document-format.md: `isBlocked` → "skipped during check"), and by everybody from
- * the moment it is not. So text left stale under a strike is drift that shows on the un-strike.
- *
- *   word reset                 writes struck clips: nothing shows on the un-strike
- *   full rebuild, track redact  skip them: un-striking gives drift, and the save is refused
- *   breaks reset               skips them, but changes no words: old separators, no drift
+ * plays nothing, keeps its text and can be un-struck. Our own checks skip it while it is struck
+ * and report it from the moment it is not (the app's check does not look at the strike at all:
+ * docs/document-format.md, "Tau Text"). So every operation that writes clip text writes a struck
+ * clip exactly as it would write the same clip live: full rebuild, track redact, breaks reset,
+ * word reset. The rebuild and the breaks reset used to skip it, and un-striking gave drift.
  */
 import { describe, it, expect } from "vitest";
 import { loadDoc } from "./fst-commit-fuzz-util.js";
-import { shared } from "./exact-fixtures.js";
+import { shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { computeAdoptRollupEdits, computeResetBreakEdits } from "../lib/sequence-breaks.js";
 import { buildTrackRedactEdit } from "../lib/fst/edits.js";
+import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { asSeq } from "../lib/clock-types.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
@@ -98,41 +97,67 @@ describe.each([["full rebuild", rebuild], ["track redact", redact]] as const)("%
       () => {
         const e = edits();
         const id = clipChangedBy(e);
-        return { id, ...strikeRunUnstrike(e, id) };
+        return { id, edits: e, ...strikeRunUnstrike(e, id) };
       },
       (r) => [r.struck.doc, r.after.doc, r.unstruck.doc],
     );
 
-  it("today: the struck clip keeps its old text, which nothing reports", () => {
-    const { id, struck, after } = run();
-    expect(drift(start(), id)).toEqual({ lint: 0, validateDrift: 0 }); // nor before the strike
-    expect(textOf(after, id)).toBe(textOf(struck, id));
-    expect(drift(after, id)).toEqual({ lint: 0, validateDrift: 0 });
-    expect(gate(struck, after, id)).toEqual([]);
+  it("writes the struck clip the text it would have live, and leaves it struck", () => {
+    const { id, struck, after, edits } = run();
+    expect(textOf(after, id)).toBe(textOf(applyEdits(start(), edits), id));
+    expect(textOf(after, id)).not.toBe(textOf(struck, id));
+    expect(compTaus(after).find((t) => t.id === id)!.isBlocked).toBe(true);
   });
 
-  it("today: un-striking it is drift, and the save gate refuses it", () => {
+  it("a struck clip can be un-struck afterwards without drift, and the save gate passes", () => {
     const { id, after, unstruck } = run();
-    expect(drift(unstruck, id)).toEqual({ lint: 1, validateDrift: 1 });
-    expect(gate(after, unstruck, id)).toEqual([expect.stringMatching(/^tau-text-drift: /)]);
-  });
-
-  // Not fixed: the rebuild (writeSequenceAlignment) skips a struck clip. Awaiting the owner.
-  it.fails("a struck clip can be un-struck afterwards without drift", () => {
-    const { id, unstruck } = run();
     expect(drift(unstruck, id)).toEqual({ lint: 0, validateDrift: 0 });
+    expect(gate(after, unstruck, id)).toEqual([]);
+  });
+});
+
+describe("undoing a track redact under a struck clip", () => {
+  /** The clip struck, with one word's case its own (a correction made in the composition). */
+  const scene = () => {
+    const edits = redact();
+    const id = clipChangedBy(edits);
+    const text = textOf(start(), id);
+    const own = text.replace(/[a-z]{4,}/, (w) => w.toUpperCase());
+    expect(own).not.toBe(text);
+    const p0 = withClip(start(), id, true, own);
+    const log = manualEntriesForEdits(p0, edits, { op: "redact" });
+    return { p0, p1: applyEdits(p0, edits), id, own, log };
+  };
+
+  it("gives the clip back its own text, by both undo paths", async () => {
+    const { p0, p1, id, own, log } = scene();
+    expect(textOf(p1, id)).not.toBe(own);
+    for (const back of [cliUndo(p1, log).project, await editorUndo(p1, log)]) {
+      expect(textOf(back, id)).toBe(own);
+      expect(comps(back)).toEqual(comps(p0));
+    }
   });
 });
 
 describe("breaks reset over a struck clip", () => {
-  it("keeps the clip's old separators, and un-striking it is no drift: no word changed", () => {
+  const scene = () => {
     const edits = computeResetBreakEdits(start()).edits;
     const id = clipChangedBy(edits, false);
-    const { struck, after, unstruck } = strikeRunUnstrike(edits, id);
-    expect(textOf(after, id)).toBe(textOf(struck, id));
-    expect(textOf(applyEdits(start(), edits), id)).not.toBe(textOf(after, id));
+    return { edits, id, ...strikeRunUnstrike(edits, id) };
+  };
+
+  it("writes the clip the separators it would have live, and un-striking it is no drift", () => {
+    const { edits, id, struck, after, unstruck } = scene();
+    expect(textOf(after, id)).toBe(textOf(applyEdits(start(), edits), id));
+    expect(textOf(after, id)).not.toBe(textOf(struck, id));
     expect(drift(unstruck, id)).toEqual({ lint: 0, validateDrift: 0 });
     expect(gate(after, unstruck, id)).toEqual([]);
+  });
+
+  it("its undo puts every clip back", () => {
+    const { edits, struck, after } = scene();
+    const back = cliUndo(after, manualEntriesForEdits(struck, edits, { op: "reset-sequence-breaks" })).project;
+    expect(comps(back)).toEqual(comps(struck));
   });
 });
 

@@ -408,7 +408,10 @@ Common violations:
 Safe patterns:
 - `isAlignmentValid: false` or `validity.version < 3` → Descript recomputes, no crash
 - `ignoreAlignment: true` on a tau → skipped during check
-- `isBlocked: true` on a tau → skipped during check
+- `isBlocked: true` on a tau (Ignore) is **not** skipped: neither the app's per-clip check (`dA` in
+  `chunk-5007/69140.js`) nor its re-render (`le` in `66594.js`, `T` in web-bundle module 12823)
+  looks at it. We write a struck clip's text by the same rule as a live one
+  (`holdsRecordedText`, `lib/coordinate-clock.ts`). Our own drift checks do skip struck clips.
 - `isScriptClip: true` on a tau → skipped during check
 
 ### Our validate-project-lib coverage

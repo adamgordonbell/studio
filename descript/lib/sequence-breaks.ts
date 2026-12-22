@@ -117,7 +117,7 @@ function compClips(project: ResolvedProject, seq: ResolvedSequence): { compId: s
     const taus = rc.composition.timeline.superTau.taus;
     taus.forEach((tau, i) => {
       if (tau.audioSegment?.mediaRefId !== seq.mediaRef.id) return;
-      const words = compClipWords(tau, refWords);
+      const words = compClipWords({ ...tau, isBlocked: false }, refWords); // a struck clip keeps its text true too
       if (!words || words.length < 2 || renderFormattedWords(words) !== tau.text.string) return;
       out.push({ compId: rc.composition.id, taus, i, words });
     });

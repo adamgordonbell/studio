@@ -3,8 +3,8 @@
  *
  * Decided: the reset writes a struck clip over a changed stretch like any other. A struck clip
  * keeps its text and can be un-struck; left with the old words it would be drift the moment it
- * is, and the app refuses a composition clip that drifted. The full rebuild skips struck
- * clips: test/struck-clip-text.test.ts states what that leaves behind.
+ * is, and the app refuses a composition clip that drifted. The full rebuild and
+ * the breaks reset do the same: test/struck-clip-text.test.ts.
  */
 import { it, expect } from "vitest";
 import { freshProject } from "./fst-commit-fuzz-util.js";

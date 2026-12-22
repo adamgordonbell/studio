@@ -56,6 +56,16 @@ export type ActiveAudioTau<T extends TauFlags = Tau> = T & {
 };
 
 /**
+ * Whether a clip's text is the words of a recording: it cites one and is not a script clip. A
+ * clip struck through (`isBlocked`) counts. It plays nothing, but it keeps its text and can be
+ * un-struck, and the app checks and re-renders its text like any other clip's
+ * (docs/document-format.md), so whatever writes clip text writes it too.
+ */
+export function holdsRecordedText<T extends TauFlags>(tau: T): tau is ActiveAudioTau<T> {
+  return !!tau.audioSegment?.mediaRefId && !tau.isScriptClip;
+}
+
+/**
  * Whether a clip contributes audio and words to its timeline. It must cite a recording (a
  * silence spacer has an audio segment with no `mediaRefId`), not be blocked (the app's
  * "Ignore": the audio is there but skipped), and not be a script clip (text with no recording).

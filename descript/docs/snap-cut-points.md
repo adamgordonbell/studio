@@ -1,7 +1,7 @@
 # Snap cut-points — design + test cases
 
 Design notes and concrete test cases for improving energy-snap boundary
-placement in the build (`lib/build/build-composition-edits.ts` →
+placement in the build (`lib/build/place-edges.ts` →
 `snapStartTime` / `snapEndTime`). Reviewed visually in the Folded Source
 Timeline viewer (`descript fst`). See [folded-source-timeline.md](folded-source-timeline.md).
 
@@ -274,7 +274,7 @@ Placement starts from the labeling's word tile, and the tile follows the alignme
 there stretches a word over the pause after it or the noise before it. On episode 122 (draft7) the
 tile of "…go to bed at 8:00." ran 0.85 s past the sound, up to the next word, and the cut sat in
 the other speaker's noise; the tile of "And" started on 0.3 s of breath. After A–E, stage F
-(`stopBeforeNextSound` / `startAtTheWord` in `build-composition-edits.ts`) reads the kept
+(`stopBeforeNextSound` / `startAtTheWord` in `place-edges.ts`) reads the kept
 speaker's own level inside that stretch:
 
 - **End.** From the kept word's start, find where the kept track goes quiet for 0.15 s (the word

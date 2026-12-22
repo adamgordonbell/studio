@@ -77,7 +77,8 @@ Every line without audio, whatever the reason, is in the composition as a **text
 | `joined` | the line's words are on tape in 2-4 separate stretches: the reason says where each is and after which words to add `...` (`joined-line.ts`; never placed as one) | `[MISS]` / `[SCRIPT]` |
 | `no-mapping` | the speaker has no recording | `[MISS]` |
 | `unlocatable` | the LLM's passages are not in the alignment (`reason: "miss"`) | `[MISS]` |
-| `low-confidence` | a match below `LOW_THRESHOLD` | `[MISS]` |
+| `low-confidence` | a match below `LOW_CONFIDENCE` | `[MISS]` |
+| `filtered-out` | on the tape, in a part the retake windows left out (a struck clip in any composition turns them on) | in the closing list, with the time and the composition |
 | `covered` | cross-talk that already plays inside the lines around it (gap bridge) | `[COVERED]` |
 | `embedding-none`, `llm-none` | the LLM tier judged it not in the audio | `[SCRIPT]` |
 
@@ -173,13 +174,13 @@ The cascade tags each match with a `MatchPath`:
 
 ## Stage 1b: each route's own words
 
-`routeAlignment(route, oneSpeaker)` in `build-composition.ts` is the word list a speaker's lines are matched against: the route's alignment filtered to its `speakerId` (whole with `--one-speaker`), hyphens split. `locateSegments` computes it once per route and passes it as `ctx.alignment`; `pin` and `swap` list takes from the same function.
+`routeAlignment(route, oneSpeaker)` in `route-words.ts` is the word list a speaker's lines are matched against: the route's alignment filtered to its `speakerId` (whole with `--one-speaker`), hyphens split. `locateSegments` computes it once per route and passes it as `ctx.alignment`; `pin` and `swap` list takes from the same function.
 
 Two routes can share a `speakerId`: one voice in two recordings, say an interview and narration recorded on its own. Each is matched against its own recording, whose times its clips cite. (`MatchContext.alignmentBySpeaker`, a map by speakerId, can hold only the first of the two, so the build leaves it unset; the cascade tests use it.)
 
 ## Step B: overlap reconciliation
 
-**Location**: `lib/build/build-composition.ts:reconcileOverlaps`. Called from `locateSegments` Stage 2c, after the per-segment match loop completes.
+**Location**: `lib/build/overlap.ts` (`reconcileOverlaps`, and `resolveOverlaps`, which applies it to the outcomes). Called from `locateSegments` Stage 2c, after the per-segment match loop completes.
 
 **Why it exists**: compositions are 1D timelines. When two matched taus reference overlapping audio time ranges, the overlap REPLAYS in the comp output — each tau plays its slice of the combined audio mix in sequence, regardless of who was speaking. So overlapping matches need to be reconciled before composition assembly.
 
@@ -273,15 +274,23 @@ LLM cache: 253/253 hits          (--llm-match only)
 | Strategies (`fuzzySubstring`, `uniqueSubstring`, `extraTapeWords`, `fuzzyAnywhere`, `gluedWords`, `llmExtract`) | `lib/build/match-cascade.ts` |
 | Scopes (`forwardFromPriorEnd`, `speakerFiltered`) | `lib/build/match-cascade.ts` |
 | `TODAY_CASCADE: Step[]` (the free Steps), `cascadeWith(find?)`, the `FindPassages` seam | `lib/build/match-cascade.ts` |
-| `routeAlignment` (Stage 1b) | `lib/build/build-composition.ts` |
-| Counterfactual debug (`locateOneWithTrace`) + `--cascade-debug` summary | `lib/build/match-cascade.ts`, `lib/build/build-composition.ts` |
+| Which recording a speaker's lines are in (`discoverSpeakerMapping`) | `lib/build/speaker-route.ts` |
+| Retake windows (`getActiveWindows`); a line they kept from the search (`filtered-out`) | `lib/build/active-windows.ts`; `lib/build/filtered-out.ts` |
+| The words a route's lines are searched in, and who talks in a gap (`routeWords`, `routeAlignment`) | `lib/build/route-words.ts` |
+| The walk down the draft (`placeLines`), its confidence cutoffs | `lib/build/place-lines.ts` |
+| Asking the LLM tier ahead (`prewarmPassages`) | `lib/build/llm-prewarm.ts` |
+| Anchor rescue; gap bridge | `lib/build/rescue-fragment.ts`; `lib/build/gap-bridge.ts` |
+| Counterfactual debug (`locateOneWithTrace`) + `--cascade-debug` summary | `lib/build/match-cascade.ts`, `lib/build/cascade-debug.ts` |
 | Tier helpers (`passageToTimestamps`, `findUniqueSubstringMatch`) | `lib/build/match-quote.ts` |
 | The LLM tier (`findPassagesByLlm`), its cache + `flushLLMCacheStats` | `lib/build/llm-match.ts` |
 | `MatchPath` enum + `MATCH_PATHS` table | `lib/build/match-quote.ts` |
-| Step B reconcile | `lib/build/build-composition.ts` (`reconcileOverlaps`) |
+| Step B reconcile | `lib/build/overlap.ts` |
 | What became of each line (`LineOutcome`: placed, script, unplaced, dropped-nested), and the report and counts read off it | `lib/build/line-outcome.ts` |
-| Orchestrator (`locateSegments`) | `lib/build/build-composition.ts` |
-| Ellipsis short-piece warn | `lib/build/build-composition.ts` (`findShortEllipsisPieces`) |
+| Orchestrator (`locateSegments`: the order of the passes) | `lib/build/build-composition.ts` |
+| Outcomes → the edit: raw clips, merge, edges | `lib/build/build-composition-edits.ts`; `raw-clips.ts`, `merge-clips.ts`, `place-edges.ts` |
+| Matcher to clips, ten lines | `test/build-composition/locate-to-edits.test.ts` |
+| Whole builds held to stored output (`UPDATE_GOLDEN=1` rewrites it) | `test/build-composition/golden-build.test.ts` |
+| Ellipsis short-piece warn | `lib/build/short-pieces.ts` |
 | Line that joins separate stretches | `lib/build/joined-line.ts` |
 | Ellipsis line → closest takes (`[CLOSEST]`) | `lib/build/closest-take.ts`; tests `test/build-composition/closest-take.test.ts` |
 | Stats fields (`BuildCompositionStats`) | `lib/types.ts` |
@@ -298,7 +307,7 @@ LLM cache: 253/253 hits          (--llm-match only)
 - **`NEXT_LINE_FUZZY_THRESHOLD` (0.95)** — Tier 0's `acceptIf` cutoff. `1.0` = verbatim only. Window-from-priorEnd makes the old "backward-wrap" wrong-occurrence mode impossible, so 0.95 is safe; lower thresholds risk fuzzy locking onto unrelated repeated phrasings inside the window.
 - **`MIN_ELLIPSIS_PIECE_WORDS` (3)** — at parse time, any piece in an ellipsis-split group with fewer words gets surfaced via `[ELLIPSIS-WARN]`. Short pieces (e.g. `"Yeah"` in `"Yeah ... so the burger thing"`) anchor independently in the priorEnd window and may pick the wrong occurrence. After matching, each line of two or more matched pieces re-chooses its takes together (`[CLOSEST]`, `lib/build/closest-take.ts`): candidates are every verbatim occurrence of each piece's words by its speaker inside the line's window (after the previous line's match, before the next one's, within 60 s of the line's own matches); a Viterbi pass picks one per piece in draft order minimising Σ√gap between consecutive pieces, plus 2 for a gap another speaker talks in — concave, so a piece goes to the take said in one run with its neighbour rather than splitting a jump; ties → earliest. The cascade still decides how a piece matches at all: a `{@t}`-pinned, fuzzy (< 1.0) or LLM-matched piece is a fixed point. A line needs an anchor (fixed, unique in the window, or ≥ 4 words); one without ("But ... the"), or with a piece of > 40 occurrences, keeps its per-piece matches and is reported.
 - **`EXTRA_WORDS_SHARE` (0.2) / `PLACE_MIN_WORDS` (4)** — extra tape words `extra-words` allows, as a share of the line, and the shortest line a near-verbatim rule places away from the line before it.
-- **`HIGH_THRESHOLD` (0.55) / `LOW_THRESHOLD` (0.4)** — match confidence cutoffs in `locateSegments` (after `locateOne` returns). Below LOW = miss; between LOW and HIGH = matched-but-flagged.
+- **`HIGH_CONFIDENCE` (0.55, `line-outcome.ts`) / `LOW_CONFIDENCE` (0.4, `place-lines.ts`)** — match confidence cutoffs (after `locateOne` returns). Below LOW = miss; between LOW and HIGH = matched-but-flagged.
 
 ## Validation
 

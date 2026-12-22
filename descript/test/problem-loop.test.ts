@@ -20,7 +20,7 @@ describe("planFix", () => {
       row("e", 50, { tauId: "t5", cutEdge: "start" }),
       row("f", 60, { moveEdge: move, ignored: true }),
     ];
-    const p = planFix(rows, CLI);
+    const p = planFix(rows, CLI, []);
     expect(p.apply.map((a) => [a.id, a.flag])).toEqual([
       ["a", "--move-edge"],
       ["b", "--mute don"],

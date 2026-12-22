@@ -5,7 +5,7 @@
 import { describe, it, expect } from "vitest";
 import { clearedWith, ignoreBody, rowCommand, type CommandRow, type RowCommand } from "../lib/fst/row-command.js";
 import type { RowActionSpec } from "../lib/fst/row-offer.js";
-import { CLI, PANEL } from "../lib/fst/row-policy.js";
+import { CLI, PANEL, type RowPolicy } from "../lib/fst/row-policy.js";
 import type { ClipLike } from "../lib/fst/sped-clips.js";
 import { asRef, asSeq, asTrack } from "../lib/clock-types.js";
 
@@ -16,12 +16,12 @@ const CLIPS = [clip("a", 0, 0), clip("b", 10.3, 10), clip("c", 20.6, 20)];
 const COMP = "draft";
 
 const row = (rule: string, more: Partial<CommandRow> = {}): CommandRow => ({ rule, speaker: "adam", tauId: "b", compTime: 12, compTimeEnd: 13, srcStart: 12.3, srcEnd: 13.3, spanClock: "seq", ...more });
-const cmd = (r: CommandRow, a: RowActionSpec, clips = CLIPS, policy = PANEL): RowCommand => {
+const cmd = (r: CommandRow, a: RowActionSpec, clips = CLIPS, policy: RowPolicy = PANEL): RowCommand => {
   const c = rowCommand(r, a, clips, COMP, policy);
   if ("refused" in c) throw new Error(`refused: ${c.why}`);
   return c;
 };
-const refused = (r: CommandRow, a: RowActionSpec, clips = CLIPS, policy = PANEL): string => {
+const refused = (r: CommandRow, a: RowActionSpec, clips = CLIPS, policy: RowPolicy = PANEL): string => {
   const c = rowCommand(r, a, clips, COMP, policy);
   return "refused" in c ? c.refused : `wrote ${c.write}`;
 };

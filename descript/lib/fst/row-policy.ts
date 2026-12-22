@@ -1,7 +1,9 @@
 /**
- * row-policy.ts — where the editor's Problems panel and `descript problems` do different things
- * with the same row. Each difference is one value here, passed in by the caller, so settling one is
- * changing one word in PANEL or CLI. test/row-policy.test.ts pins what both do today.
+ * row-policy.ts — the choices the editor's Problems panel and `descript problems` could each make
+ * differently with the same row. Each is one value here, passed in by the caller. They used to
+ * differ; the owner settled them on the panel's side (2026-12-22, not strongly held), so CLI is PANEL.
+ * To give the command line one of its old answers back, name it in CLI: test/row-policy.test.ts keeps
+ * those answers and pins what each does.
  *
  * Types and two constants; the browser client imports it.
  */
@@ -34,24 +36,17 @@ export interface RowPolicy {
   ignoreText: "text-or-message" | "text";
 }
 
-/** The editor: its buttons, and the f / m / x keys. */
-export const PANEL: RowPolicy = {
+/** The editor: its buttons, and the f / m / x keys. It only knows how to put back the cut's own clip
+ *  (client/edits-controller.ts), so `every-clip` does not compile here. */
+export const PANEL: RowPolicy & { afterSpread: "own-clip" } = {
   cutFixOrder: ["close-seam", "mute", "spread-out", "move-edge"],
   speakerChoice: "ask",
   afterSpread: "own-clip",
   fillerUnderSpeech: "silence-only",
   spedClip: "refuse",
-  seamNeighbour: "nearest-same-recording",
+  seamNeighbour: "beside",
   ignoreText: "text-or-message",
 };
 
 /** `descript problems resolve` and `problems fix`. */
-export const CLI: RowPolicy = {
-  cutFixOrder: ["spread-out", "move-edge", "mute", "close-seam"],
-  speakerChoice: "apply",
-  afterSpread: "every-clip",
-  fillerUnderSpeech: "cut",
-  spedClip: "edit",
-  seamNeighbour: "next-clip",
-  ignoreText: "text",
-};
+export const CLI: RowPolicy = { ...PANEL };

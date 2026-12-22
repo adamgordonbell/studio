@@ -47,6 +47,7 @@ import { asComp, asRef, asTrack, type RefT, type SeqT } from "./time.js";
 import { rearmSpan } from "./aud-rearm.js";
 import { seamCompForCut } from "../lib/fst/cut-seam.js";
 import { deleteCommand, ignoreBody, trimCommand, type After, type RowCommand } from "../lib/fst/row-command.js";
+import { ownEdgeAfterSpread } from "../lib/fst/spread-follow.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, type WriteBody } from "../lib/fst/write-path.js";
 import { exec, type RevertArg, type Widget } from "./registry.js";
@@ -368,29 +369,16 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // speaker is the display/fallback name (lint rows still send only the voice name).
     commitEdit({op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:coord==="sequence"},params,ok); }
   const clipNow=(id: string): SegLike | null => V.segs.find(x=>x.tauId===id&&x.type==="kept"&&x.sourceStart!=null&&x.sourceEnd!=null)||null;
-  // The other speaker's sound at a cut (tau-cut-sound row carrying `spreadOut`): a spread parts
-  // the two speakers so their sound is no longer at the cut. At a clip's START their sound is the
-  // tail of what came before, so they go first and the clip's own speaker moves after them; the
-  // clip's start sits between the spread's two insertion points, so the spread alone stretches the
-  // clip over the new gap and leaves their tail at its head, and the start then moves on by what
-  // the clip grew, back onto its speaker's moved word. At a clip's END the clip's speaker goes
-  // first and their sound moves on past the cut; if the clip stretched over the gap, its end moves
-  // back by the same amount, to where it was. Two writes, two History rows; the second is only
-  // made when the clip grew as the offer said (or, at an end, not at all): anything else is left
-  // for a look.
+  // After a spread made to clear a cut, the cut's own clip gets its edge back (lib/fst/spread-follow.ts):
+  // a second write, its own History row.
   function followSpread(a: Extract<After, { kind: "follow-spread" }>, before: SegLike | null): unknown {
     const hear=function(){ if(a.listen) armResolveListen(a.listen.c0,a.listen.c1); };
-    if(!a.own||!before){ hear(); return; }
-    const {tauId,edge}=a.own, len0=before.sourceEnd!-before.sourceStart!, start0=before.sourceStart!;
-    const after=clipNow(tauId);
-    if(!after){ editMsg("spread is in, but the clip is gone from the timeline — its "+edge+" was NOT moved",true); return; }
-    const grew=(after.sourceEnd!-after.sourceStart!)-len0;
-    if(edge==="end"&&Math.abs(grew)<=0.005){ hear(); return; }
-    if(Math.abs(grew-a.d)>0.06||Math.abs(after.sourceStart!-start0)>0.005){
-      editMsg("spread is in (+"+a.d.toFixed(2)+"s), but the clip did not stretch as planned — its "+edge+" was NOT moved; look at it",true); return; }
-    return roundTrip("trim",{comp:V.comp,tauId,edge,toSrcTime:edge==="start"?after.sourceStart!+grew:after.sourceEnd!-grew})
-      .then(function(r){ if(r.refused) return;
-        editMsg("spread (+"+a.d.toFixed(2)+"s)"+(edge==="start" ? " and moved the clip's start onto "+a.second+"'s word" : " and moved the clip's end back to where it was")); hear(); })
+    const src=(s: SegLike)=>({sourceStart:s.sourceStart!,sourceEnd:s.sourceEnd!}), now=a.own&&clipNow(a.own.tauId);
+    const next=a.own&&before ? ownEdgeAfterSpread(a.own,src(before),now?src(now):null,a.d) : { fine:true as const };
+    if("fine" in next){ hear(); return; }
+    if("left" in next){ editMsg("spread is in (+"+a.d.toFixed(2)+"s), but "+next.left,true); return; }
+    return roundTrip("trim",{comp:V.comp,...next.trim}).then(function(r){ if(r.refused) return;
+        editMsg("spread (+"+a.d.toFixed(2)+"s)"+(next.trim.edge==="start" ? " and moved the clip's start onto "+a.second+"'s word" : " and moved the clip's end back to where it was")); hear(); })
       .catch(writeFailed("trim")); }
   // Post-resolve confirmation listen for a crosstalk resolve (the widened band the Silence /
   // Redact row actions arm, produced here for the ops whose window has to be recomputed).

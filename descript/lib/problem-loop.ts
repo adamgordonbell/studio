@@ -14,6 +14,8 @@ import type { TrackName } from "./id-types.js";
 import type { RawSpans } from "./fst/finding-id.js";
 import { defaultSpread } from "./fst/row-offer.js";
 import type { CutFix, RowPolicy } from "./fst/row-policy.js";
+import { onSpedClip } from "./fst/row-command.js";
+import { SPED_WHY, type ClipLike } from "./fst/sped-clips.js";
 import { rowKey, type FindingTime } from "./lint/finding-time.js";
 import { currentRule } from "./lint/rule-names.js";
 import { movesIn, type MoveEdgeOffer, type SpreadOffer, type SpreadOutOffer } from "./offer.js";
@@ -106,6 +108,15 @@ export function suggest(r: Row, policy: RowPolicy): Suggestion | undefined {
   return { flag: `--spread ${spread.first}-first`, why: `${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"} (+${spread.d.toFixed(1)} s)` };
 }
 
+/** Why a row has no suggestion: what to pick, where the row itself can't. */
+export function whyNone(r: Row, policy: RowPolicy): string {
+  const ask = policy.speakerChoice === "ask";
+  const way = ask ? defaultSpread(r) : null;
+  if (way) return `no automatic fix (it used to spread this one): which speaker gives way is yours to hear; use --spread ${way.first}-first (${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"}, +${way.d.toFixed(1)} s) or the other way`;
+  if (ask && r.rule === "tau-cut-sound" && (r.mutes?.length ?? 0) > 1) return `no automatic fix: use --mute ${r.mutes!.map((m) => m.speaker).join(" or --mute ")}`;
+  return "no one-step option: read it (`problems show`) and choose";
+}
+
 /** A suggestion's flag as the options `resolve` reads. */
 export function flagOptions(flag: string): Record<string, string> {
   const [k, v] = flag.replace(/^--/, "").split(/\s+/);
@@ -115,16 +126,22 @@ export function flagOptions(flag: string): Record<string, string> {
 export interface FixPlan {
   apply: { id: string; flag: string; why: string }[];
   skip: { id: string; why: string }[];
+  /** how many of `skip` have a spread to pick that `fix` used to apply by itself */
+  picks: number;
 }
 /** `problems fix`: every open row whose own suggestion is one mechanical step (an edge move, a mute,
- *  a seam close, a spread). The rest need reading and listening. */
-export function planFix(rows: readonly IdRow[], policy: RowPolicy): FixPlan {
-  const plan: FixPlan = { apply: [], skip: [] };
+ *  a seam close, a spread out of a cut). The rest need reading and listening. */
+export function planFix(rows: readonly IdRow[], policy: RowPolicy, clips: readonly ClipLike[]): FixPlan {
+  const plan: FixPlan = { apply: [], skip: [], picks: 0 };
   for (const r of rows) {
     if (r.resolved || r.ignored) continue;
     const s = suggest(r, policy);
-    if (s) plan.apply.push({ id: r.id, flag: s.flag, why: s.why });
-    else plan.skip.push({ id: r.id, why: "no one-step option: read it (`problems show`) and choose" });
+    if (s && policy.spedClip === "refuse" && onSpedClip(r, clips)) plan.skip.push({ id: r.id, why: SPED_WHY });
+    else if (s) plan.apply.push({ id: r.id, flag: s.flag, why: s.why });
+    else {
+      plan.skip.push({ id: r.id, why: whyNone(r, policy) });
+      if (policy.speakerChoice === "ask" && defaultSpread(r)) plan.picks++;
+    }
   }
   return plan;
 }

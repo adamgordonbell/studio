@@ -26,6 +26,7 @@
 // — pv.hover holds the hovered ROW, not the index its old annotation claimed). No logic was restructured.
 
 import { store } from "../store.js";
+import { focusOf, takesLetters } from "../keymap.js";
 import { rowRedactsOnSeq, type LintRowLike } from "../store.js";
 import { plus, later, asSeq, type SeqT } from "../time.js";
 import { type Widget, type Ctx } from "../registry.js";
@@ -189,7 +190,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
     mount(_ctx: Ctx){
       document.addEventListener("keydown",function(e){
         if(!PREVIEW_MIX||!pv.hover) return;
-        const t=e.target as HTMLElement|null; if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.isContentEditable)) return;
+        if(takesLetters(focusOf(e))) return;
         const map: Record<string, number>={a:0,s:1,d:2}; if(!(e.key in map)) return;
         const vs=pvVariants(pv.hover); const idx=map[e.key]; if(idx>=vs.length) return;
         e.preventDefault(); pvPlay(pv.hover, vs[idx]);

@@ -73,6 +73,7 @@ import { bootMark, escapeHtml } from "./util.js";
 import { labelColour, labelKey, LON } from "./layers.js";
 import { readCachedDoc, writeCachedDoc, touchCachedDoc, whenIdle, docCacheStats, UNREADABLE } from "./doc-cache.js";
 import { u } from "./mount.js";
+import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
 import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
 import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
@@ -692,32 +693,8 @@ const WIDGETS: Widget[] = [
 ];
 for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 // ── the keyboard surface, as a TABLE ──────────────────────────────────
-// One row per binding, in PRECEDENCE order (first matching row wins — the else-if the old
-// ladder encoded by position). A row fires when `match` (the key + any state condition,
-// e.g. L needs an armed range) AND `guard` (target-based typing suppression) both pass; a
-// row whose match hits but whose guard fails falls THROUGH to later rows, exactly like the
-// old ladder. Event-level policy (preventDefault, shiftKey routing) stays in the row —
-// only the action dispatch goes through exec(). Adding a key = adding one row.
-const inTag=(e: KeyboardEvent, ...tags: string[])=>tags.includes((e.target as HTMLElement).tagName);
-/** Focus is somewhere a key types text: a text-like <input>, a <textarea>, contenteditable. */
-const typingTarget=(e: KeyboardEvent)=>{ const t=e.target as HTMLElement|null; if(!t) return false;
-  if(t.isContentEditable||t.tagName==="TEXTAREA") return true;
-  return t.tagName==="INPUT"&&!["checkbox","radio","range","button","submit","reset","color","file"].includes((t as HTMLInputElement).type); };
-interface KeyBinding {
-  /** doc only — what the row is, for the reader */ key: string;
-  match(e: KeyboardEvent): boolean;
-  /** typing suppression; fail = fall through to later rows (old-ladder semantics) */ guard?(e: KeyboardEvent): boolean;
-  prevent?: boolean;
-  run(e: KeyboardEvent): void;
-  /** keys panel: short human description. Rows WITHOUT a hint don't appear in the panel.
-   *  A function is resolved on every panel refresh, so a key whose meaning depends on what
-   *  is armed can NAME its current action instead of describing one rule's case. */
-  hint?: string | (() => string);
-  /** keys panel: the row's STATE gate (the non-key half of `match`), evaluated live to
-   *  light/dim the panel row. Omitted = always available. Display only — dispatch still
-   *  goes through match/guard. */
-  when?(): boolean;
-}
+// One row per binding, in PRECEDENCE order: the first row that matches and is not held off by focus
+// wins (client/keymap.ts). Only the action goes through exec(); adding a key = adding one row.
 /** The armed finding's stretch on the sequence clock, padded 1.5 s each side: what keys 1/2
  *  play from one track. Null when nothing is armed or the row's span is on another clock. */
 function soloSpan(): [number, number] | null { const f=PB.audFinding;
@@ -727,43 +704,43 @@ const KEYMAP: KeyBinding[] = [
   // ⌘Z/⌃Z undo · ⇧⌘Z/⇧⌃Z or ⌃Y redo — the standard pair. preventDefault keeps the browser's
   // own text-field undo from firing; doUndo/doRedo self-guard on SY.editAvail (and the server
   // no-ops a reversal with no target), so this is safe to dispatch unconditionally outside inputs.
-  { key:"⌘Z / ⇧⌘Z", hint:"undo / redo the last edit", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&(e.key==="z"||e.key==="Z"), guard:e=>!inTag(e,"INPUT"), prevent:true,
+  { key:"⌘Z / ⇧⌘Z", hint:"undo / redo the last edit", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&(e.key==="z"||e.key==="Z"), not:typesText, prevent:true,
     run:e=>exec(e.shiftKey?"edit.redo":"edit.undo") },
-  { key:"⌃Y redo", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&(e.key==="y"||e.key==="Y"), guard:e=>!inTag(e,"INPUT"), prevent:true,
+  { key:"⌃Y redo", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&(e.key==="y"||e.key==="Y"), not:typesText, prevent:true,
     run:()=>exec("edit.redo") },
   // Space is play/pause wherever focus sits — a dropdown, a button, the fold — except where
   // it types a space (a text field). It used to stand down on any <select>, so after picking a
   // speed or a comp the focused picker ate every Space. preventDefault keeps a focused select
   // from opening and a focused button from clicking (see the keyup row below).
-  { key:"Space", hint:"play / pause (the armed band when one is armed)", match:e=>e.code==="Space", guard:e=>!typingTarget(e), prevent:true,
+  { key:"Space", hint:"play / pause (the armed band when one is armed)", match:e=>e.code==="Space", not:typesText, prevent:true,
     run:()=>exec("play.toggle") },
-  { key:"r", hint:"toggle raw-edit layers", match:e=>e.key==="r"||e.key==="R", guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"r", hint:"toggle raw-edit layers", match:e=>e.key==="r"||e.key==="R", not:takesLetters,
     run:()=>exec("layers.toggleRaw") },
   // g: cycle the spectrogram through the source lanes (off → lane 0 → lane 1 → … → off).
   // ONE lane at a time by construction — the store holds a single index, which bounds the
   // spectro tile cache and is what makes the lanes tall enough to read a frequency axis.
   { key:"g", hint:"spectrogram on the next source lane", match:e=>e.key==="g"||e.key==="G",
-    guard:e=>!inTag(e,"INPUT","SELECT"),
+    not:takesLetters,
     run:()=>{ const nt=sourceLane.laneInfo()?.NT??0;
       PB.spectroLane=(nt<1||PB.spectroLane>=nt-1)?-1:PB.spectroLane+1; drawSrc(); } },
   { key:"F8 / ⇧F8 problem walk", match:e=>e.key==="F8", prevent:true,
     run:e=>exec(e.shiftKey?"problems.prev":"problems.next") },
-  { key:"n / p", hint:"next / prev finding (also F8 / ⇧F8)", match:e=>e.key==="n"||e.key==="p", guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"n / p", hint:"next / prev finding (also F8 / ⇧F8)", match:e=>e.key==="n"||e.key==="p", not:takesLetters,
     run:e=>exec(e.key==="n"?"problems.next":"problems.prev") },
   // 1..9: toggle that choice of the current row's QUESTION (lib/fst/marks.ts) — the armed
   // finding, else the panel cursor. Before the solo keys, so a row that carries a question
   // answers it rather than soloing; inert on every row without one.
   { key:"1-9", hint:"tick that answer on the current row's question", when:()=>problems.hasQuestion(),
-    match:e=>/^[1-9]$/.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&problems.hasQuestion(), guard:e=>!inTag(e,"INPUT","SELECT"),
+    match:e=>/^[1-9]$/.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&problems.hasQuestion(), not:takesLetters,
     run:e=>exec("problems.answerMark",Number(e.key)) },
   // L: toggle audition loop (only meaningful with an armed range — no match otherwise, so
   // other L uses stay possible later).
   // 1 / 2: the armed finding's stretch from ONE source track alone (what that mic heard), to
   // tell a second voice from bleed or a laugh. Sequence-clock rows only (crosstalk, tight seam).
   ...[0,1].map((k): KeyBinding=>({ key:String(k+1), hint:()=>"solo "+(V.srcNames[k]||"track "+(k+1))+" and play the armed stretch (Space stops)",
-    when:()=>soloSpan()!==null&&k<V.srcNames.length, match:e=>e.key===String(k+1)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&soloSpan()!==null&&k<V.srcNames.length, guard:e=>!typingTarget(e),
+    when:()=>soloSpan()!==null&&k<V.srcNames.length, match:e=>e.key===String(k+1)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&soloSpan()!==null&&k<V.srcNames.length, not:typesText,
     run:()=>{ const sp=soloSpan(); if(!sp) return; if(PB.soloTrack!==k) toggleSolo(k); focusSrc(sp[0]); srcStartAt(sp[0]); } })),
-  { key:"l", hint:"loop the armed range", when:()=>!!PB.audRange, match:e=>(e.key==="l"||e.key==="L")&&!!PB.audRange, guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"l", hint:"loop the armed range", when:()=>!!PB.audRange, match:e=>(e.key==="l"||e.key==="L")&&!!PB.audRange, not:takesLetters,
     run:()=>exec("aud.loopToggle") },
   // The triage keys, on the ARMED finding (playback.audFinding), never the panel cursor: after an
   // Esc, a gutter drag, or a history-row jump the cursor can be stale, and a key must never act on
@@ -773,17 +750,17 @@ const KEYMAP: KeyBinding[] = [
   //   f       its first button, named here live; dark where you choose between speakers
   //   m       silence a filler in place — the pause stays, comp length unchanged
   // `s` is avoided (preview-ab's a/s/d hover listener owns it).
-  { key:"x / i", hint:"ignore armed finding + next", when:()=>!!problems.armedOffer()?.dismiss, match:e=>/^[xi]$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"x / i", hint:"ignore armed finding + next", when:()=>!!problems.armedOffer()?.dismiss, match:e=>/^[xi]$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, not:takesLetters,
     run:()=>exec("problems.dismissArmed") },
   { key:"f", hint:()=>problems.armedOffer()?.main?.label??"fix the armed finding (its first button)", when:()=>!!problems.armedOffer()?.main,
-    match:e=>/^f$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
+    match:e=>/^f$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, not:takesLetters,
     run:()=>exec("problems.actArmed") },
-  { key:"m", hint:"silence armed filler in place (pause stays)", when:()=>!!problems.armedOffer()?.actions.some(a=>a.kind==="silence-filler"), match:e=>(e.key==="m"||e.key==="M")&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"m", hint:"silence armed filler in place (pause stays)", when:()=>!!problems.armedOffer()?.actions.some(a=>a.kind==="silence-filler"), match:e=>(e.key==="m"||e.key==="M")&&!!PB.audFinding, not:takesLetters,
     run:()=>exec("problems.silenceArmed") },
-  { key:"⌫", hint:"delete / silence the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!(SEL.foldSel||SEL.laneSel), guard:e=>!inTag(e,"INPUT"), prevent:true,
+  { key:"⌫", hint:"delete / silence the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!(SEL.foldSel||SEL.laneSel), not:typesText, prevent:true,
     run:()=>exec("sel.deleteOrSilence") },
   // ⌫ with no marquee removes the CLICKED clip (V.pick) — never the one playback is on.
-  { key:"⌫", hint:"remove the clicked clip", when:()=>!!V.pick, match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!V.pick, guard:e=>!typingTarget(e), prevent:true,
+  { key:"⌫", hint:"remove the clicked clip", when:()=>!!V.pick, match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!V.pick, not:typesText, prevent:true,
     run:()=>{ const tid=V.pick!; V.pick=null; exec("edit.removeClip",{tauId:tid}); } },
   // The three Escape rows ARE the documented precedence: marquee → source focus → audition
   // disarm. One Esc peels one layer; row order here is that rule.
@@ -794,14 +771,8 @@ const KEYMAP: KeyBinding[] = [
 ];
 // A focused button clicks on Space's KEYUP, not keydown, so preventing keydown alone still
 // fired it: Space paused, then the button (say #play) clicked and started it again.
-window.addEventListener("keyup",e=>{ if(e.code==="Space"&&!typingTarget(e)) e.preventDefault(); });
-window.addEventListener("keydown",e=>{
-  for(const b of KEYMAP){
-    if(!b.match(e)) continue;
-    if(b.guard&&!b.guard(e)) continue;   // suppressed while typing — later rows may still claim the key
-    if(b.prevent) e.preventDefault();
-    b.run(e);
-    return; } });
+window.addEventListener("keyup",e=>{ if(e.code==="Space"&&!typesText(focusOf(e))) e.preventDefault(); });
+window.addEventListener("keydown",e=>{ dispatchKey(KEYMAP,e); });
 
 // tick() (the rAF loop driving both playheads + the #time readout) moved into widgets/transport.ts
 //; it starts itself in the widget's mount.

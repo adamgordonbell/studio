@@ -347,7 +347,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
         revert:()=>revert(tr,i,i.resolvedOp),
         ignore:on=>{ if(!i.mark) exec("edit.ignore",{i,on}); },
         // hear the mix with and without a mute before committing: writes nothing, so not gated on EDIT
-        beforeDismiss:td=>exec("preview.addABButton",{td,tr,i}),
+        beforeDismiss:(td,row)=>exec("preview.addABButton",{td,tr:row,i}),   // called while the row is made: `tr` is not set yet
       });
       const msg=tr.lastElementChild as HTMLElement;
       for(const q of rowQs(i)) renderQ(msg,tr,q);
@@ -378,7 +378,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   }
 
   /** One row as its model says (lib/fst/row-model.ts). */
-  function renderRow(m: RowModel, on: { act?: (a: RowModel["buttons"][number]["action"]) => void; revert: () => void; ignore?: (on: boolean) => void; beforeDismiss?: (td: HTMLElement) => void }, revertLabel="↩ revert"): HTMLTableRowElement {
+  function renderRow(m: RowModel, on: { act?: (a: RowModel["buttons"][number]["action"]) => void; revert: () => void; ignore?: (on: boolean) => void; beforeDismiss?: (td: HTMLElement, tr: HTMLTableRowElement) => void }, revertLabel="↩ revert"): HTMLTableRowElement {
     const el=<K extends "td" | "span" | "button">(tag: K, cls: string, text="", title="")=>{ const x=document.createElement(tag); x.className=cls; x.textContent=text; if(title) x.title=title; return x; };
     const tr=document.createElement("tr"); tr.className=m.cls; if(m.title) tr.title=m.title;
     Object.assign(tr.dataset,m.data);
@@ -393,7 +393,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     if(m.revert){ line(); const b=button("ignoreact",revertLabel,m.revert.title,on.revert);
       if(m.revert.why){ b.disabled=true; msg.appendChild(el("span","whynot",m.revert.why)); } }
     for(const a of m.buttons){ line(); button("redactact",a.label,a.title,()=>on.act?.(a.action)); }
-    on.beforeDismiss?.(msg);
+    on.beforeDismiss?.(msg,tr);
     if(m.dismiss){ const d=m.dismiss; if(!msg.querySelector("button")) line(); button("ignoreact",d.label,d.title,()=>on.ignore?.(d.on)); }
     tr.append(sev,time,type,msg);
     return tr;

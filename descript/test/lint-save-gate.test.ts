@@ -128,14 +128,14 @@ describe("save gate — no new problem the app would reject", () => {
     tau(edited, 1).text.string = "hello\n";
     const lines = lintForSave(edited, loaded);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^app would reject: Document has corrupt text\/audio alignment data: .*tau-c1/);
+    expect(lines[0]).toMatch(/^tau-text-drift: composition "c1" tau tau-c1/);
     expect(lintForSave(structuredClone(edited), edited)).toEqual([]); // the project's own, not this save's
   });
 
   it("a pinned layer whose text is not its alignment's", () => {
     const edited = good();
     edited.pinScenes = [pin("hello there world\n")];
-    expect(lintForSave(edited, good())).toEqual([expect.stringMatching(/^app would reject: Document has corrupt/)]);
+    expect(lintForSave(edited, good())).toEqual([expect.stringMatching(/^tau-text-drift: pin /)]);
     edited.pinScenes = [pin("Hello, world!\n")];
     expect(lintForSave(edited, good())).toEqual([]);
   });

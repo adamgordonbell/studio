@@ -146,7 +146,7 @@ describe("tau-text-drift rule", () => {
     expect(issues[0].message).toMatch(/text\[0\].*vs align\[1\].*Right/i);
   });
 
-  it("ignores blocked and script-clip taus", () => {
+  it("checks a struck clip like any other, as the app does", () => {
     const doc = buildDoc({
       alignment: [{ word: "hello", startTime: 0, endTime: 1 }],
       tauText: "",
@@ -155,7 +155,7 @@ describe("tau-text-drift rule", () => {
     });
     // Mark the tau as blocked
     doc.compositions[0].timeline.superTau.taus[0].isBlocked = true;
-    expect(runRule(tauTextDriftRule, doc)).toEqual([]);
+    expect(runRule(tauTextDriftRule, doc)).toHaveLength(1);
   });
 
   it("checks all three layers (transcript / sequenceScene / composition)", () => {

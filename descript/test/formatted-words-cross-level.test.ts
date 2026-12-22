@@ -78,10 +78,10 @@ function buildProject(opts: {
       formattedWords: compFW,
     }] as unknown as ResolvedComposition[],
     voiceMap: { voices: [], byId: new Map() },
-    mediaRefById: new Map(),
+    mediaRefById: new Map([["refA", opts.trackAlignment], ["combined", opts.combinedAlignment]].map(([id, alignment]) => [id, { id, voiceover: { metadata: { alignment } } }])),
     sequenceWordsById: seqWordsById,
     standaloneMedia: [],
-    doc: {},
+    doc: { sequenceScenes: [{ id: "scene1", name: "Track A", timeline: { superTau: { taus: opts.trackTaus } } }] },
   } as unknown as ResolvedProject;
 }
 

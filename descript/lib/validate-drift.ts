@@ -11,79 +11,67 @@
 
 import { normalizeWord, renderFormattedWords } from "./text/formatted-word.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
-import { isActiveAudioTau } from "./coordinate-clock.js";
+import { playsNoWords, scenesBelowCompositions, textIsChecked } from "./checked-clips.js";
 import { wordSliceIndex } from "./word-slice.js";
-import type { ResolvedProject } from "./types.js";
+import type { AlignmentWord, MediaRef, ResolvedProject, Tau } from "./types.js";
 
 /**
- * Check that each sequence/composition tau's text matches alignment.
- * Returns drift error strings (same format as validateDocumentDeep).
+ * Check that each clip's text matches its alignment, for the clips the app checks
+ * (lib/checked-clips.ts). Returns drift error strings (same format as validateDocumentDeep).
  */
 export function validateDrift(project: ResolvedProject): string[] {
   const errors: string[] = [];
+  const check = (scene: { id?: string; name?: string }, tau: Tau, expected: string[]) => {
+    const alignWords = playsNoWords(tau) ? [] : expected;
+    const tauWords = extractNormalized(tau.text?.string || "");
+    if (tauWords.length === alignWords.length && tauWords.every((w, i) => w === alignWords[i])) return;
+    errors.push(formatDriftError(scene.name || scene.id?.substring(0, 8) || "?", tau.id?.substring(0, 8), tauWords, alignWords));
+  };
 
-  // --- Sequence (track-level) drift ---
-  // Compare tau text against the raw alignment words its [offset, offset+duration] holds, by
-  // the rule every clip's text is carved by (lib/word-slice.ts): a cut that lands mid-word
-  // leaves the word to the clip with at least half of it, and an exact half to the later one.
-  for (const track of project.tracks) {
-    const wordsIn = wordSliceIndex(track.alignment);
-    const taus = track.scene.timeline?.superTau?.taus || [];
-    for (const tau of taus) {
-      if (!isActiveAudioTau(tau)) continue;
+  // The words a clip's [offset, offset+duration] holds in its media's own alignment, by the rule
+  // every clip's text is carved by (lib/word-slice.ts): a cut that lands mid-word leaves the word
+  // to the clip with at least half of it, and an exact half to the later one.
+  const slices = new Map<string, ReturnType<typeof wordSliceIndex<AlignmentWord>>>();
+  const rawWords = (ref: MediaRef, offset: number, duration: number): string[] => {
+    let wordsIn = slices.get(ref.id);
+    if (!wordsIn) slices.set(ref.id, (wordsIn = wordSliceIndex(ref.voiceover?.metadata?.alignment ?? [])));
+    return wordsIn(offset, offset + duration).map((w) => normalizeWord(w.word)).filter(Boolean);
+  };
 
-      const { offset, duration } = tau.audioSegment;
-      const alignWords = wordsIn(offset, offset + duration).map((w) => normalizeWord(w.word)).filter(Boolean);
-
-      const tauWords = extractNormalized(tau.text?.string || "");
-
-      if (alignWords.length === 0 && tauWords.length === 0) continue;
-
-      if (tauWords.length !== alignWords.length ||
-          tauWords.some((w, i) => w !== alignWords[i])) {
-        const sceneName = track.scene.name || track.scene.id?.substring(0, 8);
-        const tauLabel = tau.id?.substring(0, 8);
-        errors.push(formatDriftError(sceneName, tauLabel, tauWords, alignWords));
+  // --- Tracks, transcripts, pinned layers and restorable scenes: the media's own words ---
+  // Track → sequence consistency is not checked: overlap dedup intentionally removes some track
+  // words from the sequence's (words from the quieter speaker during overlap).
+  for (const { scenes } of scenesBelowCompositions(project.doc)) {
+    for (const scene of scenes) {
+      for (const tau of scene.timeline?.superTau?.taus ?? []) {
+        const ref = project.mediaRefById.get(tau.audioSegment?.mediaRefId ?? "");
+        if (textIsChecked(tau, ref)) check(scene, tau, rawWords(ref!, tau.audioSegment.offset, tau.audioSegment.duration));
       }
     }
   }
-
-  // --- Track → Sequence consistency ---
-  // Skipped: overlap dedup intentionally removes some track words from the
-  // sequence formattedWords (words from the quieter speaker during overlap).
-  // The text/alignment drift check above catches real mismatches.
 
   // --- Composition drift ---
   // Use sequence formattedWords (which represent active alignment words in
   // sequence time coordinates). Slice to the composition tau's time range.
   for (const comp of project.compositions) {
-    // Find sequence formattedWords for this composition's mediaRefs
     for (const tau of comp.taus) {
-      if (!isActiveAudioTau(tau)) continue;
+      const ref = project.mediaRefById.get(tau.audioSegment?.mediaRefId ?? "");
+      if (!textIsChecked(tau, ref)) continue;
+      const { offset, duration, mediaRefId } = tau.audioSegment;
 
-      // Look up formattedWords by the tau's mediaRefId (combined→seq time, per-track→source time)
-      const seqWords = project.sequenceWordsById.get(tau.audioSegment.mediaRefId);
-      if (!seqWords) continue;
-
-      const { offset, duration } = tau.audioSegment;
-      const sliced = sliceFormattedWords(seqWords, offset, duration);
+      // formattedWords by the tau's mediaRefId (combined→seq time, per-track→source time); media
+      // that is neither a sequence's nor a track's has only its own words
+      const seqWords = project.sequenceWordsById.get(mediaRefId);
+      if (!seqWords) {
+        check(comp.composition, tau, rawWords(ref!, offset, duration));
+        continue;
+      }
       // Use the same render path apply-edits uses to derive tau.text.string
       // so they agree by construction at composition-build time. Drift after
       // track edits still gets caught — formattedWords change → re-rendered
       // expected differs from stored tau.text.string.
-      const expectedText = sliced.length > 0 ? renderFormattedWords(sliced) : "";
-      const alignWords = extractNormalized(expectedText);
-
-      const tauWords = extractNormalized(tau.text?.string || "");
-
-      if (alignWords.length === 0 && tauWords.length === 0) continue;
-
-      if (tauWords.length !== alignWords.length ||
-          tauWords.some((w, i) => w !== alignWords[i])) {
-        const sceneName = comp.composition.name || comp.composition.id?.substring(0, 8);
-        const tauLabel = tau.id?.substring(0, 8);
-        errors.push(formatDriftError(sceneName, tauLabel, tauWords, alignWords));
-      }
+      const sliced = sliceFormattedWords(seqWords, offset, duration);
+      check(comp.composition, tau, sliced.length > 0 ? extractNormalized(renderFormattedWords(sliced)) : []);
     }
   }
 

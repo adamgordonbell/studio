@@ -36,21 +36,22 @@ test.describe("a /lint that fails", () => {
   /** Redraw the composition at another fold threshold: it asks for /lint again. */
   const reload = (page: Page) => page.locator(".thr:not(.on)").first().click();
 
-  test("keeps the rows, dimmed, under an error badge with the reason; the next good load clears both", async ({ page }) => {
+  test("keeps the rows, dimmed, under an error badge with the reason; the next good load clears both", async ({ page, request }) => {
     await openPanel(page);
     await expect(page.locator(ROWS).first()).toBeVisible();
     const before = await page.locator(ROWS).count();
     const badge = page.locator("#linterr");
     await expect(badge).toHaveCount(0);
 
-    await page.route("**/lint?*", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"no labels for adam"}' }));
+    // the server's own failure: a question set on disk that /lint cannot read
+    await request.post("/test/questions", { data: { set: "broken", marks: [{ id: "a", text: "about nothing" }] } });
     await reload(page);
     await expect(badge, "a server error is said, not read as no problems").toBeVisible();
-    await expect(badge).toHaveAttribute("title", /no labels for adam/);
+    await expect(badge).toHaveAttribute("title", /item "a" needs a "finding"/);
     await expect(page.locator(ROWS)).toHaveCount(before);
     await expect(page.locator("#probbody")).toHaveCSS("opacity", "0.45");
 
-    await page.unroute("**/lint?*");
+    expect((await request.post("/marks/clear", { data: { set: "broken" } })).ok()).toBeTruthy();
     await reload(page);
     await expect(badge).toHaveCount(0);
     await expect(page.locator("#probbody")).toHaveCSS("opacity", "1");

@@ -72,6 +72,7 @@ import type { BundleName } from "../scripts/build-client.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
+import { BadBody, failureReply, methodRefusal } from "../lib/fst/refusal.js";
 import { EDIT_READERS, isEditPath, readEditCommon, readIgnore, readInject, readMarkClear, readMarkFeedback, refused, type Refusal } from "../lib/fst/read-body.js";
 import { lintRows, historyRows, type PanelInput } from "../lib/fst/panel-rows.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../lib/fst/write-request.js";
@@ -1236,7 +1237,7 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
       try {
         resolve(chunks.length ? (JSON.parse(Buffer.concat(chunks).toString("utf-8")) as Record<string, unknown>) : {});
       } catch (e) {
-        reject(e);
+        reject(new BadBody(`the request body is not JSON: ${(e as Error).message}`));
       }
     });
     req.on("error", reject);
@@ -2064,7 +2065,7 @@ async function main(): Promise<void> {
     // A route's JSON reply, built against its contract (lib/fst/routes.ts).
     const sendJson = <P extends RoutePath>(_path: P, payload: RouteResponse<P>): void =>
       send("application/json", JSON.stringify(payload));
-    // A refused request's JSON body.
+    // The one way a request is refused: a status and the reason as JSON (lib/fst/refusal.ts).
     const sendError = (status: number, body: ApiErrorBody): void => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(body));
@@ -2080,6 +2081,12 @@ async function main(): Promise<void> {
         // no-store: the page embeds its own client, so a cached copy silently
         // pins the UI to an older script while the server serves new routes —
         // which reads exactly like "the buttons don't work".
+        const wrongMethod = methodRefusal(url.pathname, req.method);
+        if (wrongMethod) {
+          res.setHeader("Allow", "POST");
+          sendError(wrongMethod.status, wrongMethod.body);
+          return;
+        }
         if (url.pathname.startsWith("/chain/")) res.setHeader("Cache-Control", "no-store");
         // Path prefix we're proxied under, per-request. A reverse proxy that serves the app
         // under a prefix sets it (X-Forwarded-Prefix: /audio-editor); direct hits on
@@ -2139,17 +2146,9 @@ async function main(): Promise<void> {
             res.end(`client bundle build failed:\n${msg}`);
           }
         } else if (url.pathname === "/load") {
-          // POST-only: switching the served project is a state-swapping request, not a
-          // plain read. (The GET tolerance existed only for the deleted legacy inline page.)
-          if (req.method !== "POST") {
-            res.writeHead(405, { Allow: "POST" });
-            res.end("POST only");
-            return;
-          }
           const id = query("/load", "project") ?? "";
           if (!id) {
-            res.writeHead(400);
-            res.end("missing project");
+            sendError(400, { error: "load needs ?project=<id>" });
             return;
           }
           await writeChain.catch(() => {});
@@ -2183,11 +2182,6 @@ async function main(): Promise<void> {
           // Fire-and-forget pref ping from the client's comp switcher: remember the
           // last-viewed comp for the CURRENT project (boot + /load resume it). Not an
           // edit — no allow-write gate, no head movement.
-          if (req.method !== "POST") {
-            res.writeHead(405, { Allow: "POST" });
-            res.end("POST only");
-            return;
-          }
           const comp = query("/last-comp", "comp") ?? "";
           if (comp && cur.compNames.includes(comp)) {
             scopeTo(cur, comp); // over twins: the switched-to comp's sequence
@@ -2197,8 +2191,6 @@ async function main(): Promise<void> {
             sendError(400, { error: `unknown comp "${comp}"` });
           }
         } else if (url.pathname === "/reload") {
-          // The client POSTs this (a state-swapping refetch), but the handler doesn't gate
-          // on method — a bare GET /reload works too.
           // Re-fetch the (edited) doc for the current project and re-run lint, but carry
           // the decoded audio energy over — the edit changed, the source audio didn't.
           await writeChain.catch(() => {}); // don't race an in-flight edit's reload
@@ -2227,8 +2219,8 @@ async function main(): Promise<void> {
         } else if (url.pathname === "/test/questions") {
           // Offline test hook: write a question set (lib/fst/marks.ts) into this server's own
           // state dir — what `descript questions add` does against the real one.
-          if (!(backend instanceof LocalBackend) || req.method !== "POST") {
-            sendError(404, { error: "test hooks exist only with --offline (POST)" });
+          if (!(backend instanceof LocalBackend)) {
+            sendError(404, { error: "test hooks exist only with --offline" });
             return;
           }
           const b = (await readJsonBody(req)) as { set?: unknown; marks?: unknown };
@@ -2245,11 +2237,6 @@ async function main(): Promise<void> {
           // backend fail on purpose. Neither means anything against a real project.
           if (!(backend instanceof LocalBackend)) {
             sendError(404, { error: "test hooks exist only with --offline" });
-            return;
-          }
-          if (req.method !== "POST") {
-            res.writeHead(405, { Allow: "POST" });
-            res.end("POST only");
             return;
           }
           const local = backend;
@@ -2307,10 +2294,6 @@ async function main(): Promise<void> {
           // client-side, so someone READING the page generates no other requests —
           // without this ping they would look idle and the stale-code auto-restart
           // could yank the tab mid-thought. The bump already happened above.
-          if (req.method !== "POST") {
-            sendError(405, { error: "POST only" });
-            return;
-          }
           res.writeHead(204);
           res.end();
         } else if (url.pathname === "/restart") {
@@ -2318,10 +2301,6 @@ async function main(): Promise<void> {
           // edit that is mid-flight finishes and answers before this process exits. The
           // supervisor (launchd KeepAlive) starts the replacement; the page's EventSource
           // reconnects, sees a new serverSession in `hello`, and reloads itself.
-          if (req.method !== "POST") {
-            sendError(405, { error: "POST only" });
-            return;
-          }
           const by = query("/restart", "by") ?? "http";
           const inflight = inflightWrites;
           // Kick off only once the reply is on the wire — beginShutdown can reach
@@ -2410,8 +2389,7 @@ async function main(): Promise<void> {
           scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
-            res.writeHead(404);
-            res.end("no such comp");
+            sendError(404, { error: `no composition "${compName}" in this project` });
             return;
           }
           const issues = await ensureLint(cur);
@@ -2457,8 +2435,7 @@ async function main(): Promise<void> {
           scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
-            res.writeHead(404);
-            res.end("no such comp");
+            sendError(404, { error: `no composition "${compName}" in this project` });
             return;
           }
           sendJson("/history", { comp: compName, entries: historyRows(panelInput(cur, comp, compName)) });
@@ -2468,11 +2445,6 @@ async function main(): Promise<void> {
           // warning — in the banner AND at the CLI edit entry (shared .fst-acks/).
           // A future merge has a new commit id and alarms afresh. Local review
           // state only — never touches the project, so not gated by --allow-write.
-          if (req.method !== "POST") {
-            res.writeHead(405);
-            res.end("POST only");
-            return;
-          }
           addMergeAcks(cur.projectId, cur.warnings.map((w) => w.id));
           cur.warnings = [];
           sendJson("/ack-merges", { ok: true });
@@ -2480,11 +2452,6 @@ async function main(): Promise<void> {
           // Persist / retract a dismissal for a lint finding (rule + speaker + source
           // span → the finding's stable identity). Local review state only — never
           // touches the project, so it isn't gated by --allow-write.
-          if (req.method !== "POST") {
-            res.writeHead(405);
-            res.end("POST only");
-            return;
-          }
           const ig = readIgnore(await readJsonBody(req));
           if (refused(ig)) {
             sendError(400, ig);
@@ -2519,8 +2486,7 @@ async function main(): Promise<void> {
           scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
-            res.writeHead(404);
-            res.end("no such comp");
+            sendError(404, { error: `no composition "${compName}" in this project` });
             return;
           }
           const sets = listMarkSets(cur.projectId);
@@ -2549,11 +2515,6 @@ async function main(): Promise<void> {
             send("text/html", renderMarksHtml({ projectId: cur.projectId, projectName: cur.name, comp: cname(comp), sets, set, rows }));
           }
         } else if (url.pathname === "/marks/feedback") {
-          if (req.method !== "POST") {
-            res.writeHead(405);
-            res.end("POST only");
-            return;
-          }
           const fb = readMarkFeedback(await readJsonBody(req));
           try {
             const all = setFeedback(cur.projectId, fb.set, fb.id, { choices: fb.choices, verdict: fb.verdict, note: fb.note });
@@ -2565,11 +2526,6 @@ async function main(): Promise<void> {
           // Clear a question set (local review state, never a doc write — not gated by
           // --allow-write): set + answers move to archive/ beside it, and the rows they rode
           // on look exactly as before. `descript questions clear` is the same call.
-          if (req.method !== "POST") {
-            res.writeHead(405);
-            res.end("POST only");
-            return;
-          }
           const body = readMarkClear(await readJsonBody(req));
           try {
             sendJson("/marks/clear", { ok: true, archived: archiveSet(cur.projectId, body.set) });
@@ -2704,8 +2660,7 @@ async function main(): Promise<void> {
           scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
-            res.writeHead(404);
-            res.end("no such comp");
+            sendError(404, { error: `no composition "${compName}" in this project` });
             return;
           }
           await ensureCompSourced(cur, comp); // ensure refs sourced before assembling audio
@@ -2781,13 +2736,7 @@ async function main(): Promise<void> {
           // persist would only get applied and then reverted.
           checkHealth();
           if (!health.ok) {
-            res.writeHead(503, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: health.reason }));
-            return;
-          }
-          if (req.method !== "POST") {
-            res.writeHead(405);
-            res.end("POST only");
+            sendError(503, { error: health.reason ?? "the Descript session is not usable" });
             return;
           }
           // Draining for a restart: refuse cleanly (retryable) rather than start a write
@@ -3331,13 +3280,13 @@ async function main(): Promise<void> {
             sendError(400, { error: String((err as Error).message) });
           }
         } else {
-          res.writeHead(404);
-          res.end("not found");
+          sendError(404, { error: `no route ${url.pathname}` });
         }
       } catch (err) {
         console.error(`[500] ${url.pathname}`, err);
-        res.writeHead(500);
-        res.end(String((err as Error).message));
+        if (res.headersSent) return void res.destroy(); // a reply already begun cannot become a refusal
+        const failed = failureReply(err);
+        sendError(failed.status, failed.body);
       }
     })();
   });

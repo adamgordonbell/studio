@@ -369,7 +369,7 @@ export function buildSpecText(project: ResolvedProject, spec: TauSpec): string {
 
 function applyReplaceTau(
   project: ResolvedProject,
-  edit: { type: "replaceTau"; tauId: string; newTaus: TauSpec[] },
+  edit: Extract<Edit, { type: "replaceTau" }>,
   pendingRebuilds?: Set<string>,
 ): ResolvedProject {
   const { doc } = project;
@@ -396,7 +396,7 @@ function applyReplaceTau(
   const existingIds = collectTauIds(project);
 
   // What each piece keeps of the clip, where its spec does not say (lib/clip-piece.ts)
-  const kept = keptByPieces(originalTau, edit.newTaus);
+  const kept = keptByPieces(originalTau, edit.newTaus, edit.trim);
 
   // Build new taus from specs
   const newTaus: Tau[] = edit.newTaus.map((spec, i) => {

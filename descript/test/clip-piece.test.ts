@@ -63,7 +63,7 @@ function clipOf({ p0, id }: { p0: ResolvedProject; id: string }): Clip {
 }
 
 /** Every op that rewrites one composition clip as pieces of it, and how many pieces it leaves. */
-const OPS: { name: string; pieces: number; edits: (c: Clip) => Edit[] }[] = [
+const OPS: { name: string; pieces: number; edits: (c: Clip) => Edit[]; cutsEdge?: true }[] = [
   { name: "trim in", pieces: 1, edits: ({ p0, id, hi }) => buildCompTrimEdit(p0, { op: "trim", comp: COMP, tauId: id, edge: "end", toSrcTime: asRef(hi - 1) }) },
   { name: "trim out", pieces: 1, edits: ({ p0, id, lo }) => buildCompTrimEdit(p0, { op: "trim", comp: COMP, tauId: id, edge: "start", toSrcTime: asRef(lo - 0.4) }) },
   { name: "cut", pieces: 2, edits: ({ p0, id, lo }) => buildFillerCutEdit(p0, { op: "cut", comp: COMP, tauId: id, s0: asRef(lo + 1), s1: asRef(lo + 1.5) }) },
@@ -77,7 +77,8 @@ const OPS: { name: string; pieces: number; edits: (c: Clip) => Edit[] }[] = [
     },
   },
   { name: "silence trim", pieces: 2, edits: ({ p0, index, lo, hi }) => trimEditsToStoreEdits([{ type: "split", tauIndex: index, keeps: [{ offset: asRef(lo), duration: 1 }, { offset: asRef(lo + 1.5), duration: hi - lo - 1.5 }] }], compTaus(p0)) },
-  { name: "silence shrink", pieces: 1, edits: ({ p0, index, lo, hi }) => trimEditsToStoreEdits([{ type: "shrink", tauIndex: index, newOffset: asRef(lo), newDuration: hi - lo - 1 }], compTaus(p0)) },
+  { name: "cut to its end", pieces: 1, cutsEdge: true, edits: ({ p0, id, hi }) => buildFillerCutEdit(p0, { op: "cut", comp: COMP, tauId: id, s0: asRef(hi - 1), s1: asRef(hi) }) },
+  { name: "silence shrink", pieces: 1, cutsEdge: true, edits: ({ p0, index, lo, hi }) => trimEditsToStoreEdits([{ type: "shrink", tauIndex: index, newOffset: asRef(lo), newDuration: hi - lo - 1 }], compTaus(p0)) },
 ];
 
 /** The clip's pieces after `edits`. */
@@ -149,19 +150,38 @@ describe("a piece keeps the clip's `channels`, `ignoreAlignment` and fades", () 
       Object.assign(t.audioSegment!, { channels: "audio", audioFades: FADES, videoFades: VIDEO });
     }));
 
-  it.each(OPS)("$name", ({ pieces, edits }) => {
+  it.each(OPS)("$name", ({ pieces, edits, cutsEdge }) => {
     const c = dressed();
     const after = piecesAfter(c, edits(c));
     expect(after.map((t) => [t.ignoreAlignment, t.audioSegment!.channels])).toEqual(Array(pieces).fill([true, "audio"]));
-    // each fade once: in on the first piece, out on the last
+    // each fade once: in on the first piece, out on the last, unless the clip's end was cut off
     const has = (k: string) => after.map((t) => k in (t.audioSegment!.audioFades ?? {}) && k.replace("Shape", "Duration") in (t.audioSegment!.videoFades ?? {}));
     expect(has("fadeInShape")).toEqual(after.map((_, i) => i === 0));
-    expect(has("fadeOutShape")).toEqual(after.map((_, i) => i === pieces - 1));
+    expect(has("fadeOutShape")).toEqual(after.map((_, i) => !cutsEdge && i === pieces - 1));
   });
 
-  it.each(OPS)("$name, then undo: the composition exactly as it was", async ({ edits }) => {
+  it.each(OPS)("$name, then undo: the composition exactly as it was, and redone the same", async ({ edits }) => {
     const c = dressed();
     await expectUndoExact(c, edits(c));
+    const p1 = applyEdits(c.p0, edits(c), { share: true });
+    const undone = cliUndo(p1, manualEntriesForEdits(c.p0, edits(c), { op: "manual", comp: COMP }));
+    const look = (p: ResolvedProject) => compTaus(p).map((t) => [t.id, t.text.string, t.audioSegment]);
+    expect(look(cliUndo(undone.project, undone.entries).project)).toEqual(look(p1));
+  });
+
+  it("a cut at its start and one inside, the first undone alone: the fade is back at the start", () => {
+    const c = dressed();
+    const cutAt = (p: ResolvedProject, s0: number, s1: number) => {
+      const edits = buildFillerCutEdit(p, { op: "cut", comp: COMP, s0: asRef(c.lo + s0), s1: asRef(c.lo + s1), refId: c.tau.audioSegment!.mediaRefId });
+      return { p: applyEdits(p, edits, { share: true }), rows: manualEntriesForEdits(p, edits, { op: "cut", comp: COMP }) };
+    };
+    const a = cutAt(c.p0, 0, 0.5);
+    expect(compTaus(a.p)[c.index].audioSegment!.audioFades).toEqual({ fadeOutDuration: 0.3, fadeOutShape: 2 });
+    const b = cutAt(a.p, 2, 2.5);
+    const log = [...a.rows, ...b.rows];
+    const half = undoRows(b.p, a.rows, { live: new Set(a.rows.map((x) => x.id)), log }).project;
+    const [first, last] = compTaus(half).slice(c.index, c.index + 2).map((t) => t.audioSegment!.audioFades);
+    expect([first, last]).toEqual([{ fadeInDuration: 0.4, fadeInShape: 1 }, { fadeOutDuration: 0.3, fadeOutShape: 2 }]);
   });
 });
 

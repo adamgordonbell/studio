@@ -4,7 +4,7 @@
  *
  *   - `channels` and `ignoreAlignment` on every piece;
  *   - the fade-in on the piece that starts the clip, the fade-out on the one that ends it, no fade
- *     on a cut side; a clip only trimmed keeps both;
+ *     on a cut side; an edge moved by a trim keeps its fade;
  *   - the effects on every piece (test/clip-piece.test.ts). Volume keyframes count on the
  *     recording's clock, not from the clip's start, so a trim moves none of them.
  *
@@ -105,9 +105,16 @@ describe("which piece has which fade", () => {
     { name: "a silence at the clip's start took its fade-in", specs: [silence, p(12, 8)], has: ["", LAST] },
     { name: "a silence put before the whole clip did not", specs: [silence, p(10, 10)], has: ["", BOTH] },
     { name: "material put back in front of the clip has none", specs: [p(5, 3), p(10, 10)], has: ["", BOTH] },
+    { name: "an edge cut off took its fade", specs: [p(12, 8)], has: [LAST] },
+    { name: "a piece grown over an edge keeps it", specs: [p(8, 12)], has: [BOTH] },
     { name: "another recording has none", specs: [p(10, 10, "other")], has: [""] },
   ])("$name", ({ specs, has }) => {
     expect(of(...specs)).toEqual(has);
+  });
+
+  it("a trim moves the edges, and the fades with them", () => {
+    const kept = keptByPieces({ audioSegment: seg }, [p(12, 2), p(16, 2)], true);
+    expect(kept.map((k) => k.audioFades)).toEqual([{ fadeInDuration: 0.5 }, { fadeOutDuration: 0.5 }]);
   });
 });
 

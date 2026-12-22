@@ -204,7 +204,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
         return {
           spec,
           describe: `set     #${spec.idx} ${span(a)} → ${spec.pieces.map(([p0, p1]) => `${formatTimeHundredths(p0)}–${formatTimeHundredths(p1)}`).join(" + ")}`,
-          build: () => ({ edits: [{ type: "replaceTau", tauId: t.id, newTaus }], touched: [t.id] }),
+          build: () => ({ edits: [{ type: "replaceTau", tauId: t.id, newTaus, trim: true }], touched: [t.id] }),
         };
       }
       case "move": {

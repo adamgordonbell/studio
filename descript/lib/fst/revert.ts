@@ -33,7 +33,7 @@ import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.j
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
 import { holdsSpan, type Seg } from "../coordinate-clock.js";
 import { spacerSpec } from "../spacer.js";
-import { pieceOf } from "../clip-piece.js";
+import { fadesGivenBack, keptByPieces, pieceOf } from "../clip-piece.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
 import { sequencesWithTrack } from "../track-sequences.js";
 import type { TrackName } from "../id-types.js";
@@ -513,7 +513,9 @@ function revertCutLane(
         ...(curve && !isHostSpan ? { effects: withIdsOf(effectsOfPiece(curve, p0, p1 - p0), host.a.effects) } : {}),
       };
     });
-    edits.push({ type: "replaceTau", tauId: host.tau.id, newTaus });
+    // An edge the cut took off comes back with the fade it had.
+    const fades = was ? fadesGivenBack(was, host.tau, newTaus) : [];
+    edits.push({ type: "replaceTau", tauId: host.tau.id, newTaus: newTaus.map((n, i) => ({ ...n, ...fades[i] })), ...(lane.trim !== undefined ? { trim: lane.trim } : {}) });
   }
   return { edits };
 }
@@ -629,7 +631,7 @@ function withRestoresMerged(lanes: AppliedLane[]): AppliedLane[] {
   const out: AppliedLane[] = [];
   for (const l of lanes) {
     if (l.kind !== "restore") { out.push(l); continue; }
-    const k = `${l.refId}|${l.comp ?? ""}|${l.track ?? ""}`;
+    const k = `${l.refId}|${l.comp ?? ""}|${l.track ?? ""}|${l.trim ?? ""}`;
     const f = first.get(k);
     if (!f) {
       const copy = { ...l, bands: [...l.bands] };
@@ -668,7 +670,9 @@ function revertRestoreLane(
     if (batch.skipped.length > 0) {
       return { reason: `can't re-cut this span (${batch.skipped[0].reason}) — use undo` };
     }
-    return { edits: batch.edits };
+    // A trim's fades stay on the edge it moves back. Rows that do not say (AppliedLane.trim) are
+    // of a time when a cut kept them too.
+    return { edits: batch.edits.map((e) => (e.type === "replaceTau" ? { ...e, trim: lane.trim ?? true } : e)) };
   }
 
   // Track-level: re-silence.
@@ -775,7 +779,7 @@ function revertSilenceLane(
     return { gain: 1, speed: 1 };
   };
 
-  const was = lane.clip?.audioSegment;
+  const was = lane.clip?.audioSegment ? lane.clip : undefined;
   const edits: Edit[] = [];
   for (const { sp, bands } of bySpacer.values()) {
     const [sL, sR] = sp.src!;
@@ -796,7 +800,7 @@ function revertSilenceLane(
       duration: dur,
       ...like,
       suppressAutoMerge: true,
-      ...(was?.effects?.length ? { effects: effectsOfPiece(was, off, dur) } : {}), // the volume it had there
+      ...(was ? keptByPieces(was, [{ mediaRefId: lane.refId, offset: off, duration: dur }])[0] : {}), // its volume there, and its fade at an edge
       text: textFor(off, off + dur, off + dur >= sR - EPS && !flushAfter),
     });
     // Walk the spacer's source range emitting kept-silent/restored pieces. A sliver of

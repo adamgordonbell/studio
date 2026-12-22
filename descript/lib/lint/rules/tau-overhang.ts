@@ -262,6 +262,7 @@ export const tauOverhangRule = defineRule({
             ...(tau.isBlocked ? { isBlocked: true } : {}),
           },
         ],
+        trim: true,
       });
     }
     return edits;

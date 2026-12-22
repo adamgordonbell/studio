@@ -130,6 +130,10 @@ export type Edit =
       type: "replaceTau";
       tauId: string;
       newTaus: TauSpec[];  // 0 = remove, 1 = update, 2+ = split
+      /** The clip's outer edges were MOVED (a trim), so the outermost pieces keep its fades.
+       *  Left out, an edge no piece reaches any more was cut off, and its fade with it
+       *  (`keptByPieces`, lib/clip-piece.ts). */
+      trim?: boolean;
     }
   | {
       type: "addComposition";

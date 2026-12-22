@@ -752,7 +752,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
         const a = prev.audioSegment!;
         const aEnd = a.offset + a.duration;
         if (a.offset < s0 && aEnd > s0 + 1e-4 && s0 - a.offset >= MIN_TRIM_DUR && inside(prev).every((w) => w.endTime <= s0 + 1e-3)) {
-          trims.push({ type: "replaceTau", tauId: prev.id, newTaus: [pieceOf(a, a.offset, s0 - a.offset)] });
+          trims.push({ type: "replaceTau", tauId: prev.id, newTaus: [pieceOf(a, a.offset, s0 - a.offset)], trim: true });
           rejoined.push(prev.id);
         }
       }
@@ -760,7 +760,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
         const b = next.audioSegment!;
         const bEnd = b.offset + b.duration;
         if (b.offset > s0 && b.offset < s1 - 1e-4 && bEnd - s1 >= MIN_TRIM_DUR && inside(next).every((w) => w.startTime >= s1 - 1e-3)) {
-          trims.push({ type: "replaceTau", tauId: next.id, newTaus: [pieceOf(b, s1, bEnd - s1)] });
+          trims.push({ type: "replaceTau", tauId: next.id, newTaus: [pieceOf(b, s1, bEnd - s1)], trim: true });
           rejoined.push(next.id);
         }
       }

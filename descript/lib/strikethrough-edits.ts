@@ -187,6 +187,7 @@ export function diffStrikethrough(
       type: "replaceTau",
       tauId: tau.id,
       newTaus,
+      trim: true, // the pieces run from first word to last: the silence at the clip's edges was not cut by hand
     });
   }
 

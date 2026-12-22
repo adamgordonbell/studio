@@ -50,30 +50,34 @@ export const joinedFades = (first: Fades | undefined, last: Fades | undefined): 
 export const fadeAtSeam = (a: Pick<AudioSegment, "audioFades" | "videoFades">, b: Pick<AudioSegment, "audioFades" | "videoFades">): boolean =>
   !!(fadeSides(a.audioFades, false, true) ?? fadeSides(a.videoFades, false, true) ?? fadeSides(b.audioFades, true, false) ?? fadeSides(b.videoFades, true, false));
 
+/** Within this (s) a piece reaches its clip's edge. Far under the shortest cut (MIN_TRIM_DUR). */
+const EDGE = 1e-4;
+
 /** What a piece keeps of its clip besides what its spec says. */
 export type KeptFields = Pick<TauSpec, "effects" | "channels" | "ignoreAlignment" | "audioFades" | "videoFades">;
 
 /**
  * What each piece keeps of the clip it is cut from, as the Descript app does it
  * (docs/document-format.md, "Splitting and trimming a clip"): the effects (lib/clip-effects.ts),
- * `channels` and `ignoreAlignment` on every piece; the fade-in on the piece that starts where the clip did and the fade-out on the
- * one that ends where it did, none on a cut side. A clip replaced by one piece is a trim, and
- * keeps both, the moved edge's too. `specs` is everything the clip is replaced by, silences
+ * `channels` and `ignoreAlignment` on every piece; the fade-in on the piece that holds the clip's
+ * start and the fade-out on the one that holds its end, none on a cut side. When no piece holds an
+ * edge, it was cut off and its fade is gone, unless `trim`: the edge was moved, and the outermost
+ * piece has it (a silence that took the edge's place has not). `specs` is everything the clip is replaced by, silences
  * included; one that plays another recording keeps nothing, and one that plays none of the
  * clip's own span has no effects of it. The effects have the clip's ids on every piece: applyEdits
  * leaves them on the first and gives the others new ones.
  */
-export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">, specs: TauSpec[]): KeptFields[] {
+export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">, specs: TauSpec[], trim = false): KeptFields[] {
   const a = clip.audioSegment;
   const isPiece = (s: TauSpec) => !!a?.mediaRefId && s.mediaRefId === a.mediaRefId && s.offset !== undefined && s.duration !== undefined;
   if (!a || !specs.some(isPiece)) return specs.map(() => ({}));
-  const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
-  // No piece at the clip's own edge: the edge was trimmed, and the outermost piece has it, unless
-  // a silence took its place there.
-  const starts = specs.findIndex((s) => isPiece(s) && near(s.offset!, a.offset));
-  const ends = specs.map((s) => isPiece(s) && near(s.offset! + s.duration!, a.offset + a.duration)).lastIndexOf(true);
-  const head = starts >= 0 ? starts : 0;
-  const tail = ends >= 0 ? ends : specs.length - 1;
+  const lo = a.offset, hi = a.offset + a.duration;
+  const holds = (s: TauSpec, t: number) => isPiece(s) && s.offset! <= t + EDGE && s.offset! + s.duration! >= t - EDGE;
+  // the first piece to start at the clip's start or run over it, the last to end at its end or run over it
+  const starts = specs.findIndex((s) => holds(s, lo) && s.offset! + s.duration! > lo + EDGE);
+  const ends = specs.map((s) => holds(s, hi) && s.offset! < hi - EDGE).lastIndexOf(true);
+  const head = starts >= 0 ? starts : trim ? 0 : -1;
+  const tail = ends >= 0 ? ends : trim ? specs.length - 1 : -1;
   return specs.map((s, i) => {
     if (!isPiece(s)) return {};
     const audioFades = fadeSides(a.audioFades, i === head, i === tail);
@@ -86,5 +90,23 @@ export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">
       ...(audioFades ? { audioFades } : {}),
       ...(videoFades ? { videoFades } : {}),
     };
+  });
+}
+
+/**
+ * The fades of clip `host` once an undo has grown it into `specs` (the pieces it becomes): its own
+ * on the edges it had, and those of `was`, the clip a cut took it from, on an edge of that clip it
+ * now reaches again. Only what the host itself did not hold comes from `was`: a fade changed since
+ * stays changed.
+ */
+export function fadesGivenBack(was: AudioSegment, host: Tau, specs: TauSpec[]): Pick<TauSpec, "audioFades" | "videoFades">[] {
+  const h = host.audioSegment!;
+  const head = h.offset > was.offset + EDGE;
+  const tail = h.offset + h.duration < was.offset + was.duration - EDGE;
+  const own = keptByPieces(host, specs);
+  return keptByPieces({ audioSegment: was }, specs).map((k, i) => {
+    const audioFades = { ...fadeSides(k.audioFades, head, tail), ...own[i].audioFades };
+    const videoFades = { ...fadeSides(k.videoFades, head, tail), ...own[i].videoFades };
+    return { ...(Object.keys(audioFades).length ? { audioFades } : {}), ...(Object.keys(videoFades).length ? { videoFades } : {}) };
   });
 }

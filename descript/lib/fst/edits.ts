@@ -71,7 +71,7 @@ export interface CutSpec {
   /** Excise an interior source span [s0,s1] from a COMPOSITION clip — the other form of
    *  comp-trim: a mid-clip trim that drops a free-standing filler. The comp shortens by
    *  exactly s1−s0 (NO spacer); the clip splits into the before/after halves. An edge span
-   *  (s0==clip start or s1==clip end) degenerates to a plain edge trim. */
+   *  (s0==clip start or s1==clip end) leaves one piece, without the fade of the edge it took. */
   comp: string;
   /** Target clip hint. Cuts queue behind other edits, so by apply time a prior edit may
    *  have split/renamed the clip the CLIENT saw — the span is stable (ref clock), the id
@@ -210,7 +210,7 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
     throw new Error(`trim: resulting duration ${newDuration.toFixed(3)}s < ${MIN_TRIM_DUR}s minimum`);
   }
 
-  return [{ type: "replaceTau", tauId: spec.tauId, newTaus: [pieceOf(a, newOffset, newDuration, tau)] }];
+  return [{ type: "replaceTau", tauId: spec.tauId, newTaus: [pieceOf(a, newOffset, newDuration, tau)], trim: true }];
 }
 
 // ─── filler-cut (interior comp-trim) ──────────────────────────────────────────
@@ -257,7 +257,7 @@ export function keptPiecesAfterCuts(
 
 /** Build the `replaceTau` that excises an interior span [s0,s1] from a composition clip,
  *  splitting it into its before/after halves and shortening the comp by exactly that span.
- *  This is the "remove this free-standing filler" edit; an edge span degenerates to a trim. */
+ *  This is the "remove this free-standing filler" edit; a span at an edge leaves one piece. */
 export function buildFillerCutEdit(project: ResolvedProject, spec: CutSpec): Edit[] {
   const rc = requireComposition(project.compositions, spec.comp);
   const taus = rc.composition.timeline.superTau.taus;

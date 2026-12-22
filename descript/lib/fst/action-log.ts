@@ -99,6 +99,10 @@ export interface AppliedLane {
    *  "is the edge still where my trim left it?"). Absent when both edges moved or the
    *  clip split. */
   beforeEdge?: number;
+  /** A composition clip with fades: did the edit move the clip's edges (true, a trim, which keeps
+   *  their fades) or cut (false)? Undo and redo write the same kind of edit. Absent where there was
+   *  no fade, and on rows recorded before 2026-12-22, when every cut at an edge kept the fade. */
+  trim?: boolean;
   /**
    * Track-SOURCE anchor for a comp-level CUT (fillers, continuers, comp silence-trim,
    * delete-range) or MUTE/UNMUTE (apply-strikes). `bands` above live on the
@@ -221,7 +225,9 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
     if (!loc) continue;
     const a = loc.tau.audioSegment;
     const newTaus: TauSpec[] = ed.newTaus ?? [];
-    const lane = { comp: loc.comp, track: loc.track };
+    const faded = Object.keys(a?.audioFades ?? {}).length + Object.keys(a?.videoFades ?? {}).length > 0;
+    const trim = loc.comp ? (ed.trim ?? (faded ? false : undefined)) : undefined;
+    const lane = { comp: loc.comp, track: loc.track, ...(trim !== undefined ? { trim } : {}) };
 
     if (a?.mediaRefId && a.offset != null && a.duration != null) {
       // Old tau is an audio clip: removed = old coverage − new same-ref coverage,

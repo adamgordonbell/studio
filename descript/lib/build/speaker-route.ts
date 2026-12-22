@@ -11,15 +11,7 @@
 import { cosineSim, embedTexts } from "../embed-utils.js";
 import { isQuote, speakerKey, type ScriptSegment } from "../script.js";
 import { asSpeakerId } from "../types.js";
-import type {
-  AlignmentChunk,
-  AlignmentWord,
-  ResolvedSequence,
-  ResolvedTrack,
-  ResolvedVoiceMap,
-  SpeakerId,
-  SpeakerRoute,
-} from "../types.js";
+import type { AlignmentChunk, AlignmentWord, ResolvedSequence, ResolvedTrack, ResolvedVoiceMap, SpeakerRoute } from "../types.js";
 
 const SENTENCE_ENDERS = /[.?!]/;
 const MIN_CHUNK_WORDS = 15;
@@ -93,16 +85,14 @@ export function chunkAlignment(words: AlignmentWord[]): AlignmentChunk[] {
 const SAMPLES_PER_SPEAKER = 8;
 const MAPPING_CONFIDENCE_THRESHOLD = 0.5;
 
+/** A speaker of a recording a draft speaker could be: a route before anyone is given it. */
+type Candidate = Omit<SpeakerRoute, "confidence" | "compositionText">;
+type Routes = Map<string, SpeakerRoute>;
+
 /**
- * Discover which sequence each draft speaker maps to by sampling.
- *
- * For each unique speaker in the draft (including "narrator" for plain text),
- * take a few representative segments, embed them, and score against candidate
- * chunk groups. The best-scoring group wins.
- *
- * When a combined transcript exists, matches against speaker-grouped chunks from
- * the combined alignment (timestamps native to the combined mediaRef). Falls back
- * to per-sequence matching when no combined transcript is available.
+ * Which recording each draft speaker's lines are looked for in, by `speakerKey` (the narrator
+ * included). With `--speakers` the names given decide and nobody else is mapped; without it the
+ * speakers' lines are compared with the tape, and a speaker that leaves unmapped goes by voice name.
  */
 export async function discoverSpeakerMapping(
   sequences: ResolvedSequence[],
@@ -110,249 +100,148 @@ export async function discoverSpeakerMapping(
   segments: ScriptSegment[],
   voiceMap?: ResolvedVoiceMap,
   speakerOverrides?: Map<string, string>,
-): Promise<Map<string, SpeakerRoute>> {
+): Promise<Routes> {
+  const candidates = routeCandidates(sequences, tracks);
+  if (candidates.length === 0) throw new Error("No tracks with alignment data found");
+  if (speakerOverrides && speakerOverrides.size > 0 && voiceMap) return routesByOverride(candidates, voiceMap, speakerOverrides);
+  const routes = await routesByEmbedding(candidates, sampleLines(segments));
+  if (voiceMap) addRoutesByVoiceName(routes, voiceMap, segments);
+  return routes;
+}
 
-  // Build candidate groups for speaker scoring.
-  // When combined alignment is available, group chunks by speakerId (timestamps
-  // are native to the combined mediaRef — no coordinate mismatch).
-  // Otherwise fall back to per-track alignments.
-  interface CandidateGroup {
-    label: string; // display name for logging
-    mediaRefId: string; // mediaRefId for taus
-    alignment: AlignmentWord[]; // alignment words for boundary refinement
-    chunks: AlignmentChunk[]; // chunks for embedding/matching
-    speakerId?: SpeakerId; // combined-path only: the speakerId from alignment
+/**
+ * Each speaker of each sequence, its times native to the combined mediaRef; with no sequence, each
+ * track.
+ */
+function routeCandidates(sequences: ResolvedSequence[], tracks: ResolvedTrack[]): Candidate[] {
+  if (sequences.length === 0) {
+    return tracks.map((track) => ({
+      sequenceName: track.scene.name || "unnamed",
+      mediaRefId: track.mediaRef.id,
+      alignment: track.alignment,
+      chunks: chunkAlignment(track.alignment),
+    }));
   }
-
-  const candidates: CandidateGroup[] = [];
-
-  if (sequences.length > 0) {
-    for (const sequence of sequences) {
-      const combinedMediaRefId = sequence.mediaRef.id;
-      const combinedAlignment = sequence.alignment;
-      const combinedChunks = chunkAlignment(combinedAlignment);
-      const trackCount = sequence.tracks.length;
-      console.log(
-        `   Sequence: "${sequence.transcript.name}" (mediaRefId=${combinedMediaRefId.substring(0, 8)}, ${trackCount} tracks, ${combinedAlignment.length} words, ${combinedChunks.length} chunks)`,
-      );
-
-      // Group chunks by speakerId
-      const chunksBySpeaker = new Map<string, AlignmentChunk[]>();
-      for (const chunk of combinedChunks) {
-        const sid = chunk.speakerId || "unknown";
-        if (!chunksBySpeaker.has(sid)) chunksBySpeaker.set(sid, []);
-        chunksBySpeaker.get(sid)!.push(chunk);
-      }
-
-      for (const [speakerId, chunks] of chunksBySpeaker) {
-        candidates.push({
-          label: speakerId.substring(0, 8),
-          mediaRefId: combinedMediaRefId,
-          alignment: combinedAlignment,
-          chunks,
-          speakerId: asSpeakerId(speakerId),
-        });
-      }
-    }
-  } else {
-    // Fallback: per-track alignments (no combined sequence available)
-    for (const track of tracks) {
-      candidates.push({
-        label: track.scene.name || "unnamed",
-        mediaRefId: track.mediaRef.id,
-        alignment: track.alignment,
-        chunks: chunkAlignment(track.alignment),
-      });
-    }
-  }
-
-  if (candidates.length === 0) {
-    throw new Error("No tracks with alignment data found");
-  }
-
-  // ── Explicit speaker overrides (--speakers flag) ──
-  // When provided, bypass embedding discovery entirely. Map draft speaker
-  // names to candidates by matching voice names to candidate speakerIds.
-  if (speakerOverrides && speakerOverrides.size > 0 && voiceMap) {
-    // Build voiceName → speakerId lookup.
-    // Voice.speakerId is optional; voice.id is always present and is
-    // used as the speakerId in alignment words when we create the project.
-    const speakerIdByName = new Map<string, string>();
-    for (const voice of voiceMap.voices) {
-      if (voice.name) {
-        const sid = voice.speakerId || voice.id;
-        speakerIdByName.set(voice.name.toLowerCase(), sid);
-      }
-    }
-
-    // Build speakerId → candidate lookup
-    const candidateBySpeakerId = new Map<string, CandidateGroup>();
-    for (const cand of candidates) {
-      if (cand.speakerId) candidateBySpeakerId.set(cand.speakerId, cand);
-    }
-
-    const mapping = new Map<string, SpeakerRoute>();
-    for (const [draftSpeaker, voiceName] of speakerOverrides) {
-      const speakerId = speakerIdByName.get(voiceName.toLowerCase());
-      if (!speakerId) {
-        console.log(`   WARN: --speakers "${draftSpeaker}:${voiceName}" — no voice named "${voiceName}"`);
-        continue;
-      }
-      const cand = candidateBySpeakerId.get(speakerId);
-      if (!cand) {
-        console.log(`   WARN: --speakers "${draftSpeaker}:${voiceName}" — voice found but no candidate for speakerId`);
-        continue;
-      }
-      mapping.set(draftSpeaker, {
-        sequenceName: cand.label,
-        mediaRefId: cand.mediaRefId,
-        alignment: cand.alignment,
-        chunks: cand.chunks,
-        speakerId: cand.speakerId,
-        confidence: 1.0,
-      });
-      console.log(`   [OVERRIDE] "${draftSpeaker}" -> "${cand.label}" (voice: "${voiceName}")`);
-    }
-    return mapping;
-  }
-
-  // Collect unique speakers from draft
-  // Quotes have explicit speakers; narration is "narrator"
-  const speakerSegments = new Map<string, string[]>(); // speaker name -> sample texts
-  for (const seg of segments) {
-    if (seg.type === "speech" && seg.text.length >= 30) {
-      const key = speakerKey(seg);
-      if (!speakerSegments.has(key)) speakerSegments.set(key, []);
-      speakerSegments.get(key)!.push(seg.text);
-    }
-  }
-
-  // Sample up to N segments per speaker (spread evenly across the draft)
-  const speakerSamples = new Map<string, string[]>();
-  for (const [speaker, texts] of speakerSegments) {
-    const step = Math.max(1, Math.floor(texts.length / SAMPLES_PER_SPEAKER));
-    const samples: string[] = [];
-    for (let i = 0; i < texts.length && samples.length < SAMPLES_PER_SPEAKER; i += step) {
-      samples.push(texts[i]);
-    }
-    speakerSamples.set(speaker, samples);
-  }
-
-  // Embed: all samples + all candidate chunks
-  const sampleTexts: string[] = [];
-  const sampleOffsets = new Map<string, { start: number; count: number }>();
-  for (const [speaker, samples] of speakerSamples) {
-    sampleOffsets.set(speaker, { start: sampleTexts.length, count: samples.length });
-    sampleTexts.push(...samples);
-  }
-
-  const chunkTexts: string[] = [];
-  const chunkOffsets: { start: number; count: number }[] = [];
-  for (const cand of candidates) {
-    chunkOffsets.push({ start: chunkTexts.length, count: cand.chunks.length });
-    chunkTexts.push(...cand.chunks.map((c) => c.text));
-  }
-
-  console.log(`   Mapping: ${speakerSamples.size} speakers x ${candidates.length} candidates`);
-  console.log(`   Embedding ${sampleTexts.length} samples + ${chunkTexts.length} chunks...`);
-
-  const allEmbs = await embedTexts([...sampleTexts, ...chunkTexts]);
-  const sampleEmbs = allEmbs.slice(0, sampleTexts.length);
-  const candChunkEmbs = allEmbs.slice(sampleTexts.length);
-
-  // Score each speaker against each candidate group
-  const mapping = new Map<string, SpeakerRoute>();
-
-  for (const [speaker] of speakerSamples) {
-    const { start: sStart, count: sCount } = sampleOffsets.get(speaker)!;
-
-    const scores = candidates.map((cand, candIdx) => {
-      const { start: cStart, count: cCount } = chunkOffsets[candIdx];
-
-      // For each sample, find best matching chunk in this candidate
-      let totalBestSim = 0;
-      for (let si = 0; si < sCount; si++) {
-        const sampleEmb = sampleEmbs[sStart + si];
-        let bestSim = -1;
-        for (let ci = 0; ci < cCount; ci++) {
-          const sim = cosineSim(sampleEmb, candChunkEmbs[cStart + ci]);
-          if (sim > bestSim) bestSim = sim;
-        }
-        totalBestSim += bestSim;
-      }
-
-      return {
-        candIdx,
-        avgSim: totalBestSim / sCount,
-        label: cand.label,
-        mediaRefId: cand.mediaRefId,
-      };
-    });
-
-    scores.sort((a, b) => b.avgSim - a.avgSim);
-    const best = scores[0];
-    const secondBest = scores[1];
-    const margin = secondBest ? best.avgSim - secondBest.avgSim : best.avgSim;
-
-    const cand = candidates[best.candIdx];
-    mapping.set(speaker, {
-      sequenceName: cand.label,
-      mediaRefId: cand.mediaRefId,
-      alignment: cand.alignment,
-      chunks: cand.chunks,
-      speakerId: cand.speakerId,
-      confidence: best.avgSim,
-    });
-
-    const tag = best.avgSim >= MAPPING_CONFIDENCE_THRESHOLD ? "OK" : "LOW";
-    const allScores = scores.map((s) => `${s.label}: ${s.avgSim.toFixed(3)}`).join(", ");
+  const candidates: Candidate[] = [];
+  for (const sequence of sequences) {
+    const { alignment } = sequence;
+    const mediaRefId = sequence.mediaRef.id;
+    const allChunks = chunkAlignment(alignment);
     console.log(
-      `   [${tag}] "${speaker}" -> "${best.label}" (${best.avgSim.toFixed(3)}, margin: ${margin.toFixed(3)})  [${allScores}]`,
+      `   Sequence: "${sequence.transcript.name}" (mediaRefId=${mediaRefId.substring(0, 8)}, ${sequence.tracks.length} tracks, ${alignment.length} words, ${allChunks.length} chunks)`,
+    );
+    const chunksBySpeaker = new Map<string, AlignmentChunk[]>();
+    for (const chunk of allChunks) {
+      const sid = chunk.speakerId || "unknown";
+      if (!chunksBySpeaker.has(sid)) chunksBySpeaker.set(sid, []);
+      chunksBySpeaker.get(sid)!.push(chunk);
+    }
+    for (const [speakerId, chunks] of chunksBySpeaker) {
+      candidates.push({ sequenceName: speakerId.substring(0, 8), mediaRefId, alignment, chunks, speakerId: asSpeakerId(speakerId) });
+    }
+  }
+  return candidates;
+}
+
+/** Voice name (lower case) → the speaker id the alignment's words carry: `speakerId`, else the voice's own id. */
+function speakerIdsByName(voiceMap: ResolvedVoiceMap): Map<string, string> {
+  return new Map(voiceMap.voices.filter((v) => v.name).map((v) => [v.name.toLowerCase(), v.speakerId || v.id]));
+}
+
+/** `--speakers`: each draft speaker is the voice it was given. One that can't be found is said and left out. */
+function routesByOverride(candidates: Candidate[], voiceMap: ResolvedVoiceMap, overrides: Map<string, string>): Routes {
+  const idByName = speakerIdsByName(voiceMap);
+  const bySpeakerId = new Map(candidates.filter((c) => c.speakerId).map((c) => [c.speakerId as string, c]));
+  const routes: Routes = new Map();
+  for (const [draftSpeaker, voiceName] of overrides) {
+    const speakerId = idByName.get(voiceName.toLowerCase());
+    if (!speakerId) {
+      console.log(`   WARN: --speakers "${draftSpeaker}:${voiceName}" — no voice named "${voiceName}"`);
+      continue;
+    }
+    const cand = bySpeakerId.get(speakerId);
+    if (!cand) {
+      console.log(`   WARN: --speakers "${draftSpeaker}:${voiceName}" — voice found but no candidate for speakerId`);
+      continue;
+    }
+    routes.set(draftSpeaker, { ...cand, confidence: 1.0 });
+    console.log(`   [OVERRIDE] "${draftSpeaker}" -> "${cand.sequenceName}" (voice: "${voiceName}")`);
+  }
+  return routes;
+}
+
+/** Up to SAMPLES_PER_SPEAKER lines of each draft speaker, spread over the draft; short lines say too little. */
+function sampleLines(segments: ScriptSegment[]): Map<string, string[]> {
+  const lines = new Map<string, string[]>();
+  for (const seg of segments) {
+    if (seg.type !== "speech" || seg.text.length < 30) continue;
+    const key = speakerKey(seg);
+    if (!lines.has(key)) lines.set(key, []);
+    lines.get(key)!.push(seg.text);
+  }
+  const samples = new Map<string, string[]>();
+  for (const [speaker, texts] of lines) {
+    const step = Math.max(1, Math.floor(texts.length / SAMPLES_PER_SPEAKER));
+    samples.set(speaker, texts.filter((_, i) => i % step === 0).slice(0, SAMPLES_PER_SPEAKER));
+  }
+  return samples;
+}
+
+/** Each sampled speaker goes to the candidate whose chunks are closest to its lines. A network call. */
+async function routesByEmbedding(candidates: Candidate[], samples: Map<string, string[]>): Promise<Routes> {
+  const sampleTexts = [...samples.values()].flat();
+  const chunkTexts = candidates.flatMap((c) => c.chunks.map((chunk) => chunk.text));
+  console.log(`   Mapping: ${samples.size} speakers x ${candidates.length} candidates`);
+  console.log(`   Embedding ${sampleTexts.length} samples + ${chunkTexts.length} chunks...`);
+  const embeddings = await embedTexts([...sampleTexts, ...chunkTexts]);
+  let at = 0;
+  const take = (n: number) => embeddings.slice(at, (at += n));
+  const bySpeaker = [...samples].map(([speaker, texts]) => ({ speaker, lines: take(texts.length) }));
+  const byCandidate = candidates.map((cand) => ({ cand, chunks: take(cand.chunks.length) }));
+
+  const routes: Routes = new Map();
+  for (const { speaker, lines } of bySpeaker) {
+    const scores = byCandidate
+      .map(({ cand, chunks }) => {
+        // each line's best chunk, averaged
+        let total = 0;
+        for (const line of lines) {
+          let best = -1;
+          for (const chunk of chunks) {
+            const sim = cosineSim(line, chunk);
+            if (sim > best) best = sim;
+          }
+          total += best;
+        }
+        return { cand, avgSim: total / lines.length };
+      })
+      .sort((a, b) => b.avgSim - a.avgSim);
+    const [best, second] = scores;
+    const margin = second ? best.avgSim - second.avgSim : best.avgSim;
+    routes.set(speaker, { ...best.cand, confidence: best.avgSim });
+    const tag = best.avgSim >= MAPPING_CONFIDENCE_THRESHOLD ? "OK" : "LOW";
+    const allScores = scores.map((s) => `${s.cand.sequenceName}: ${s.avgSim.toFixed(3)}`).join(", ");
+    console.log(
+      `   [${tag}] "${speaker}" -> "${best.cand.sequenceName}" (${best.avgSim.toFixed(3)}, margin: ${margin.toFixed(3)})  [${allScores}]`,
     );
   }
+  return routes;
+}
 
-  // Voice-name fallback: for unmapped speakers, check if their name matches
-  // a voice whose speakerId is already mapped to a candidate. This handles
-  // "host" quotes when "narrator" already claimed the host's speakerId via
-  // embedding similarity.
-  if (voiceMap) {
-    // Build reverse lookup: speakerId → route (from embedding results)
-    const routeBySpeakerId = new Map<string, SpeakerRoute>();
-    for (const route of mapping.values()) {
-      if (route.speakerId) routeBySpeakerId.set(route.speakerId, route);
-    }
-
-    // Build name → speakerId lookup from voices
-    const speakerIdByName = new Map<string, string>();
-    for (const voice of voiceMap.voices) {
-      if (voice.name) {
-        const sid = voice.speakerId || voice.id;
-        speakerIdByName.set(voice.name.toLowerCase(), sid);
-      }
-    }
-
-    for (const [speaker] of speakerSamples) {
-      if (mapping.has(speaker)) continue;
-      const speakerId = speakerIdByName.get(speaker);
-      if (speakerId && routeBySpeakerId.has(speakerId)) {
-        const route = routeBySpeakerId.get(speakerId)!;
-        mapping.set(speaker, route);
-        console.log(`   [NAME] "${speaker}" -> "${route.sequenceName}" (voice name match)`);
-      }
-    }
-    // Also map unmapped speakers that had no samples (e.g., short quotes only)
-    for (const seg of segments) {
-      if (!isQuote(seg)) continue;
-      const key = speakerKey(seg);
-      if (mapping.has(key)) continue;
-      const speakerId = speakerIdByName.get(key);
-      if (speakerId && routeBySpeakerId.has(speakerId)) {
-        const route = routeBySpeakerId.get(speakerId)!;
-        mapping.set(key, route);
-        console.log(`   [NAME] "${key}" -> "${route.sequenceName}" (voice name match, no samples)`);
-      }
-    }
+/**
+ * A speaker with only short quotes was not sampled, so the embedding left it out. When its name is a
+ * voice already mapped under another speaker ("host" when the narrator claimed the host's voice), it
+ * shares that route.
+ */
+function addRoutesByVoiceName(routes: Routes, voiceMap: ResolvedVoiceMap, segments: ScriptSegment[]): void {
+  const bySpeakerId = new Map([...routes.values()].filter((r) => r.speakerId).map((r) => [r.speakerId as string, r]));
+  const idByName = speakerIdsByName(voiceMap);
+  for (const seg of segments) {
+    if (!isQuote(seg)) continue;
+    const speaker = speakerKey(seg);
+    const route = bySpeakerId.get(idByName.get(speaker) ?? "");
+    if (routes.has(speaker) || !route) continue;
+    routes.set(speaker, route);
+    console.log(`   [NAME] "${speaker}" -> "${route.sequenceName}" (voice name match, no samples)`);
   }
-
-  return mapping;
 }

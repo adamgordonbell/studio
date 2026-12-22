@@ -307,7 +307,7 @@ export interface EditStateResponse extends StackDepths {
 
 // ── edit routes ───────────────────────────────────────────────
 
-/** Fields every write body may carry. `comp` is the comp the user was working in (History
+/** Fields every edit body may carry. `comp` is the comp the user was working in (History
  *  scopes the row to it); `baseSeq` marks an optimistic write (compare-and-set on the head). */
 export interface EditCommon {
   comp?: string;
@@ -317,6 +317,9 @@ export interface EditCommon {
    *  its full lanes, so it is undoable; the row just names no finding. */
   defer?: boolean;
 }
+
+/** ⌘Z and ⌘⇧Z take no `defer`: they always relint. */
+export type UndoBody = Omit<EditCommon, "defer">;
 
 export interface TrimBody extends EditCommon {
   tauId: string;
@@ -548,8 +551,8 @@ export interface Routes {
   "/edit/revert": Write<RevertBody>;
   "/edit/resolve-slivers": Write<EditCommon>;
   "/edit/trim-silence": Write<TrimSilenceBody>;
-  "/undo": Write<EditCommon>;
-  "/redo": Write<EditCommon>;
+  "/undo": Write<UndoBody>;
+  "/redo": Write<UndoBody>;
   "/test/reset": { method: "POST"; response: { ok: true; seq: number; ms: number } };
   "/test/inject": { method: "POST"; body: InjectBody; response: { ok: true } };
   /** write a question set into the offline server's state dir (test hook) */

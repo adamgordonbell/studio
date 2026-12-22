@@ -89,7 +89,7 @@ vi.mock("../lib/doc-helpers.js", async (orig) => ({
   ...(await orig<typeof import("../lib/doc-helpers.js")>()),
   resolveProject: () => PROJECT,
 }));
-const { tauCrosstalkRule, tauContinuerRule } = await import("../lib/lint/rules/tau-crosstalk.js");
+const { tauCrosstalkRule } = await import("../lib/lint/rules/tau-crosstalk.js");
 const { computeTightSeams } = await import("../lib/lint/rules/tau-tight-seam.js");
 const { spreadPlanner } = await import("../lib/spread-edits.js");
 
@@ -103,7 +103,7 @@ const clockFree = (data: Record<string, unknown>): string =>
 function findings(shift: number): Finding[] {
   const { project, doc } = build(shift);
   PROJECT = project;
-  const issues = [...runRule(tauCrosstalkRule, doc, { tracks: TRACKS }), ...runRule(tauContinuerRule, doc, { tracks: TRACKS }), ...computeTightSeams(lintInputs({ doc, tracks: TRACKS }))];
+  const issues = [...runRule(tauCrosstalkRule, doc, { tracks: TRACKS }), ...computeTightSeams(lintInputs({ doc, tracks: TRACKS }))];
   return issues
     .map((i) => {
       const d = i.data as { srcStart: number; srcEnd: number; compTime?: number; seqTime?: number; spreads?: SpreadOffer[] };

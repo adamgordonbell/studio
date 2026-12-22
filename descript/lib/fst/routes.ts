@@ -138,6 +138,7 @@ interface RowCommon {
 export interface FindingRow extends RowCommon {
   rule: RuleName;
   mark?: undefined;
+  /** tau-filler: its removal tier; tau-crosstalk: "crosstalk" or "continuer" */
   category?: string;
   /** tau-filler: another speaker is talking over it — a cut would take their audio, so only
    *  silencing the filler speaker's track is offered */
@@ -176,7 +177,7 @@ export interface FindingRow extends RowCommon {
    *  spread button sends both back, so the applied move is the priced one. */
   overlap?: number;
   gap?: number;
-  /** tau-crosstalk / tau-continuer: the overlap's turn shape (also in the message).
+  /** tau-crosstalk: the overlap's turn shape (also in the message).
    *  floor-switch | yield | interjection */
   turn?: Turn;
   turnSub?: TurnSub;
@@ -217,7 +218,8 @@ export interface FindingRow extends RowCommon {
   savedS?: number;
   silenceKind?: SilenceKind;
   /** tau-silence: the span on each track's own recording, which no edit moves; the Trim button
-   *  sends it back (/edit/trim-silence). Other rows leave it on the server. */
+   *  sends it back (/edit/trim-silence). tau-crosstalk: the same, what `descript problems` makes
+   *  the row's id from. Other rows leave it on the server. */
   raw?: RawSpans;
 }
 

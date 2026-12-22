@@ -114,7 +114,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
     return null;
   }
   function pvPrimarySpeaker(i: LintRowLike): string | null { return (i.speaker || (Array.isArray(i.mutes)&&i.mutes[0]&&i.mutes[0].speaker) || null); }
-  function pvIsRedactFamily(i: LintRowLike){ return isRedact(i) || ((i.rule==="tau-crosstalk"||i.rule==="tau-continuer") && Array.isArray(i.mutes) && i.mutes.length>0); }
+  function pvIsRedactFamily(i: LintRowLike){ return isRedact(i) || (i.rule==="tau-crosstalk" && Array.isArray(i.mutes) && i.mutes.length>0); }
   function pvPreviewable(i: LintRowLike){ if(!PREVIEW_MIX||!pvIsRedactFamily(i)) return false; const sp=pvPrimarySpeaker(i); return !!(sp&&pvLaneForSpeaker(sp)); }
   // The A/B variants for a row: [0]=no-op, then one redact per target speaker.
   function pvVariants(i: LintRowLike){

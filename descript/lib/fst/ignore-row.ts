@@ -9,7 +9,7 @@
  * rule's times never move: such a row is its own place.
  */
 import { spanClockOfRule } from "../lint/finding-span.js";
-import { currentRule, type RuleName } from "../lint/rule-names.js";
+import { currentRule, identitySpeaker, type RuleName } from "../lint/rule-names.js";
 import { probeOfRow, sameFinding, stamped, type FindingProbe, type RawSpans } from "./finding-id.js";
 import type { IgnoreEntry } from "./ignores.js";
 
@@ -33,6 +33,6 @@ export function placeOfRow(issues: readonly { rule: RuleName; data?: unknown }[]
 /** What /unignore takes back: a History row names a stored ignore by the times it was stored with,
  *  a panel row by where its finding is now. */
 export function unignoreProbe(issues: Parameters<typeof placeOfRow>[0], stored: readonly IgnoreEntry[], row: IgnoreRowRef): FindingProbe {
-  const named = stored.find((e) => currentRule(e.rule) === currentRule(row.rule) && (e.speaker ?? "") === (row.speaker ?? "") && e.s0 === row.s0 && e.s1 === row.s1);
+  const named = stored.find((e) => currentRule(e.rule) === currentRule(row.rule) && identitySpeaker(e) === identitySpeaker(row) && e.s0 === row.s0 && e.s1 === row.s1);
   return named ?? { ...row, raw: placeOfRow(issues, row) };
 }

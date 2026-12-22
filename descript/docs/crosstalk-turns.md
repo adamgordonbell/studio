@@ -1,6 +1,6 @@
 # Crosstalk turns
 
-How the `tau-crosstalk` and `tau-continuer` lint rows are classed, and how the `spread-crosstalk` batch acts on them. Since 2026-12-03 the class comes from what happens to the floor around an overlap, not from how many words the interloper said. Code: `lib/lint/rules/tau-crosstalk.ts` (detection, turn shape) and `lib/spread-crosstalk-edits.ts` (the batch).
+How the `tau-crosstalk` lint rule sorts its rows into crosstalk and continuers, and how the `spread-crosstalk` batch acts on them. Since 2026-12-03 the class comes from what happens to the floor around an overlap, not from how many words the interloper said. Code: `lib/lint/rules/tau-crosstalk.ts` (detection, turn shape) and `lib/spread-crosstalk-edits.ts` (the batch).
 
 ## Detection
 
@@ -17,11 +17,13 @@ Each admitted span gets four features, all measured on the sequence clock (what 
 - **Yield**: not a floor switch, and the holder pauses within `YIELD_WITHIN` (0.6 s) of the overlap end. Space was given.
 - **Interjection**: anything else. The interloper stops and the holder talks straight on.
 
-Floor switches and yields become `tau-crosstalk` rows. Interjections become `tau-continuer` rows, whatever their words: a reaction, a laugh, or an aborted fragment. A one-word "Now" that starts "Now okay so the paper has…" is a takeover, not a continuer. Both row types carry `turn`, `turnSub`, `holder` and the four features in `Issue.data`, and the label is in the message.
+Floor switches and yields get the category `crosstalk` (tier Fix). Interjections get `continuer` (tier Check), whatever their words: a reaction, a laugh, or an aborted fragment. A one-word "Now" that starts "Now okay so the paper has…" is a takeover, not a continuer. Both carry `turn`, `turnSub`, `holder` and the four features in `Issue.data`, and the label is in the message.
+
+The category is not part of which finding a row is. An edit beside an overlap can turn an interjection into a yield, or back; the row's identity is its span on the two recordings, so an ignore holds and the row keeps its id in `descript problems`. Until 2026-12-22 continuers were their own rule, `tau-continuer`. What was stored under that name is read as a `tau-crosstalk` continuer (`lib/lint/rule-names.ts`), and `lint --rule tau-continuer` and `problems --rule continuer` list only those. `--rule tau-crosstalk` lists both kinds; `problems --rule crosstalk` lists crosstalk without the continuers.
 
 ## The spread batch
 
-`spread-crosstalk` plans only `tau-crosstalk` rows. Interjections stay in FST for a listen-through.
+`spread-crosstalk` plans only the `crosstalk` rows. Interjections stay in FST for a listen-through.
 
 **Direction.** The speaker who holds or finishes the floor plays first, and the one coming in is moved after: holder first for takeover, both-continue and yield, and the interloper first for finishing-speaker (`turnDirection`). The other direction is a fallback, used only when the turn direction has no plan (the planner threw) or fails at apply time. The row then records `fallback`, and the CLI lists those rows to listen to. FST marks the turn-direction spread button with ★.
 
@@ -35,7 +37,7 @@ Floor switches and yields become `tau-crosstalk` rows. Interjections become `tau
 
 ## remove-continuers
 
-`remove-continuers` does not act on the `tau-continuer` rows. It has its own energy-burst detector (short bursts under a dominant floor holder), so the reclassification above does not widen what it removes. The one link: it keeps any burst that is part of a real turn (`isTurnBurst`), measured with the lint's own turn shape (`turnReach`: the same run gap, chain gap and bleed guard), so a word is never cut off the start or end of a turn.
+`remove-continuers` does not act on the lint's continuer rows. It has its own energy-burst detector (short bursts under a dominant floor holder), so the reclassification above does not widen what it removes. The one link: it keeps any burst that is part of a real turn (`isTurnBurst`), measured with the lint's own turn shape (`turnReach`: the same run gap, chain gap and bleed guard), so a word is never cut off the start or end of a turn.
 
 ## Evidence
 

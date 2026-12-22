@@ -35,6 +35,7 @@ import { A } from "../dom.js";
 import { u } from "../mount.js";
 import type { CompT } from "../time.js";
 import { rowKey } from "../../lib/lint/finding-time.js";
+import { identitySpeaker } from "../../lib/lint/rule-names.js";
 import type { RuleName } from "../../lib/lint/rule-names.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
 import { rowOffer, type RowAction, type RowOffer } from "../../lib/fst/row-offer.js";
@@ -112,7 +113,7 @@ function liveCompTime(i: LintRowLike, end = false): number | null {
 }
 
 export function probKey(i: LintRowLike){ return i.srcStart!=null&&i.srcEnd!=null
-  ? i.rule+"|"+(i.speaker||"")+"|"+(+i.srcStart).toFixed(3)+"|"+(+i.srcEnd).toFixed(3)
+  ? i.rule+"|"+identitySpeaker(i)+"|"+(+i.srcStart).toFixed(3)+"|"+(+i.srcEnd).toFixed(3)
   : rowKey(i); }
 
 export interface ProblemsDeps {
@@ -276,10 +277,12 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   // trim stub), keep (harmless silence), listen (needs an ear). Splitting here gives each a
   // chip stop, so the one population that needs you can be soloed.
   function sliverTier(i: LintRowLike){ return i.rule==="tau-suspect-sliver"&&i.sliverAction?"sliver-"+i.sliverAction:null; }
+  // One rule finds both overlaps; its category is the chip and the row badge.
+  function isContinuer(i: LintRowLike){ return i.rule==="tau-crosstalk"&&i.category==="continuer"; }
   // The type a row files under in the type chips. Slivers are ONE type: the verdict
   // (absorb/delete/keep vs listen) already decides the tier, and the row tag shows it.
-  function typeKey(i: LintRowLike){ return isRedact(i)?"redact":isAutoFiller(i)?"auto-filler":isSeamSafe(i)?"seam-safe":isWordSafe(i)?"word-safe":i.rule==="tau-suspect-sliver"?"sliver":(loudKind(i)??i.rule); }
-  function typeLabel(i: LintRowLike | string){ const rule=typeof i==="string"?i:(sliverTier(i)??i.rule); if(SLIVER_LABEL[rule]) return SLIVER_LABEL[rule]; if(typeof i!=="string"){ if(isRedact(i))return "redact"; if(isAutoFiller(i))return "auto-filler"; if(isSeamSafe(i))return "seam-safe"; if(isWordSafe(i))return "word-safe"; } if(rule==="closable") return "cut-sound";
+  function typeKey(i: LintRowLike){ return isRedact(i)?"redact":isAutoFiller(i)?"auto-filler":isSeamSafe(i)?"seam-safe":isWordSafe(i)?"word-safe":i.rule==="tau-suspect-sliver"?"sliver":isContinuer(i)?"continuer":(loudKind(i)??i.rule); }
+  function typeLabel(i: LintRowLike | string){ const rule=typeof i==="string"?i:(sliverTier(i)??i.rule); if(SLIVER_LABEL[rule]) return SLIVER_LABEL[rule]; if(typeof i!=="string"){ if(isRedact(i))return "redact"; if(isAutoFiller(i))return "auto-filler"; if(isSeamSafe(i))return "seam-safe"; if(isWordSafe(i))return "word-safe"; if(i.rule==="tau-crosstalk")return CHIP_LABEL[typeKey(i)]; } if(rule==="closable") return "cut-sound";
     if(rule.startsWith("mark-")) return "question";
     return rule.replace(/^tau-suspect-|^tau-|^alignment-|^anchor-/,""); }
   // glyph + word per verdict, so the tiers read apart without colour
@@ -288,7 +291,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   // colour — the amber/blue palette is colorblind-safe but the shape is the tell.
   // Type-chip labels: family · sub-type, so the chips read as one list without groups.
   const CHIP_LABEL: Record<string, string>={
-    "redact":"bleed", "tau-continuer":"◗ continuer", "tau-crosstalk":"⇄ crosstalk", "sliver":"sliver",
+    "redact":"bleed", "continuer":"◗ continuer", "tau-crosstalk":"⇄ crosstalk", "sliver":"sliver",
     "auto-filler":"filler·auto", "seam-safe":"filler·seam", "word-safe":"filler·word", "tau-filler":"filler·near",
     "closable":"cut-sound·⇥ closable",
   };
@@ -407,7 +410,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       for(const key of keys){
         const on=PR.typeSel===key;
         const ch=document.createElement("span");
-        ch.className="chip"+(key==="redact"?" redactchip":key==="tau-continuer"||key==="tau-crosstalk"?" continuerchip":"")+(on?" onchip":"")+(PR.typeSel&&!on?" off":"");
+        ch.className="chip"+(key==="redact"?" redactchip":key==="continuer"||key==="tau-crosstalk"?" continuerchip":"")+(on?" onchip":"")+(PR.typeSel&&!on?" off":"");
         ch.innerHTML=chipLabel(key)+cct(counts[key]);
         ch.title=on?"showing only "+chipLabel(key)+" — click for all types":"show only "+chipLabel(key);
         ch.onclick=()=>{ PR.typeSel=on?"":key; buildChips(); renderProbs(); };
@@ -461,7 +464,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     PROBNAV.length=0; PR.probIdx=-1; tombstoneTr=null;   // rebuilt below from the filtered+sorted jumpable rows (F8 walks this)
     for(const i of rows){
       const tr=document.createElement("tr");
-      tr.className=(i.compTime!=null?"jump ":"")+(isRedact(i)?"redact":i.rule==="tau-continuer"?"continuer":i.rule==="tau-cut-sound"?"seam":"")+(i.ignored?" ignoredrow":"")+(i.resolved?" resolvedrow":"")+(i.resolved&&PR.recheck?" provisional":"");
+      tr.className=(i.compTime!=null?"jump ":"")+(isRedact(i)?"redact":isContinuer(i)?"continuer":i.rule==="tau-cut-sound"?"seam":"")+(i.ignored?" ignoredrow":"")+(i.resolved?" resolvedrow":"")+(i.resolved&&PR.recheck?" provisional":"");
       // severity as glyph + colour, never colour alone (red/amber is a colorblind trap):
       // ▲ error, ● warning, ✓ resolved — the shape carries the meaning by itself.
       // ▲ fix · ● check · ○ info (the tier), ✓ resolved, ✗ ignored. ▲ goes red on a hard error.

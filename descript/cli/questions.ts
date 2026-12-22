@@ -50,7 +50,7 @@ import { asTrack } from "../lib/clock-types.js";
 import { asTrackName } from "../lib/id-types.js";
 import type { RawSpans } from "../lib/fst/finding-id.js";
 import { parseTime } from "../lib/utils.js";
-import { currentRule } from "../lib/lint/rule-names.js";
+import { currentRule, ruleAsked } from "../lib/lint/rule-names.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -219,7 +219,8 @@ function main(argv: string[]): void {
     input = (Array.isArray(j) ? j : (j as { issues?: unknown[] }).issues ?? []) as Loose[];
     // a /lint reply's own question rows and resolved/ignored history are not things to ask about
     input = input.filter((e) => !e.mark && !e.resolved);
-    if (rule) input = input.filter((e) => typeof e.rule === "string" && currentRule(e.rule) === currentRule(rule));
+    const asked = rule ? ruleAsked(rule) : undefined;
+    if (asked) input = input.filter((e) => typeof e.rule === "string" && currentRule(e.rule) === asked.rule && (!asked.category || e.category === asked.category));
     if (first) input = input.slice(0, Number(first));
   }
   input.push(...at.map(parseAt));

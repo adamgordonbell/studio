@@ -76,6 +76,16 @@ test("a silence already trimmed offers no Trim", async ({ page }) => {
   await expect(page.locator(ROWS).getByRole("button", { name: /^Trim/ })).toHaveCount(0);
 });
 
+test("an overlap's category is its badge, its chip and its tier; crosstalk and continuer are one rule", async ({ page }) => {
+  const over = (category: string, at: number, tier: string) => finding("tau-crosstalk", { category, tier, srcStart: at, srcEnd: at + 0.3, mutes: [], spreads: [] });
+  await serveRows(page, [over("crosstalk", 5665, "fix"), over("continuer", 5667, "check")]);
+  await openPanel(page);
+  await expect(page.locator(ROWS).locator(".tdtag")).toHaveText(["⇄ crosstalk", "◗ continuer"]);
+  await page.locator("#typefilter .chip", { hasText: "◗ continuer" }).click();
+  await expect(page.locator(ROWS)).toHaveCount(1);
+  await expect(page.locator(ROWS)).toHaveAttribute("data-cat", "continuer");
+});
+
 test("a queued write the server refuses says why, and never ends on its success message", async ({ page, request }) => {
   await serveRows(page, [
     finding("tau-crosstalk", { mutes: [], spreads: [{ first: "adam", second: "don", d: 0.3 }] }),

@@ -280,7 +280,7 @@ export function isTurnBurst(words: TrackWord[], burst: { startTime: number; endT
  * Finds ALL short audio bursts on each track, then uses the energy-based
  * floor model to keep only those where the other speaker clearly dominates.
  *
- * Its own detector, independent of the tau-continuer lint rows: the lint's 2026-12-03
+ * Its own detector, independent of the lint's continuer rows: the lint's 2026-12-03
  * turn-based reclassification (content interjections are continuer ROWS now, for the
  * FST listen-through) does not reach this batch — it still removes only short
  * (≤ FLOAT_MAX_DURATION) bursts under a dominant floor holder. The one change is a

@@ -788,6 +788,7 @@ function findingIdOf(i: Issue): FindingId | null {
   return {
     rule: i.rule,
     speaker: typeof d.speaker === "string" ? d.speaker : undefined,
+    ...(i.rule === "tau-crosstalk" ? { category: i.data.category } : {}),
     // a row's span is on the clock its rule files on (spanClockOfRule) — kept as that, unread
     s0: d.srcStart,
     s1: d.srcEnd,

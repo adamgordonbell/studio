@@ -62,7 +62,7 @@ vi.mock("../lib/doc-helpers.js", async (orig) => ({
   ...(await orig<typeof import("../lib/doc-helpers.js")>()),
   resolveProject: () => PROJECT,
 }));
-const { tauCrosstalkRule, tauContinuerRule } = await import("../lib/lint/rules/tau-crosstalk.js");
+const { tauCrosstalkRule } = await import("../lib/lint/rules/tau-crosstalk.js");
 
 function energy(name: string): TrackEnergy {
   const rms = new Float64Array(LEN * HZ).fill(0.0001);
@@ -76,7 +76,7 @@ const tracks = [energy("hh"), energy("ii")];
 
 describe("turn features across a scene cut", () => {
   it("chains the interloper's words on the sequence clock: a takeover, not a yield", () => {
-    const issues = [...runRule(tauCrosstalkRule, DOC, { tracks }), ...runRule(tauContinuerRule, DOC, { tracks })];
+    const issues = runRule(tauCrosstalkRule, DOC, { tracks });
     expect(issues).toHaveLength(1);
     const d = issues[0].data as { turn: string; turnSub?: string; holder: string; turnFeatures: { iExt: number; lead: number } };
     expect(issues[0].rule).toBe("tau-crosstalk");

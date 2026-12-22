@@ -1,5 +1,5 @@
 /**
- * crosstalk-tight-seam-sequences.test.ts — tau-crosstalk / tau-continuer / tau-tight-seam
+ * crosstalk-tight-seam-sequences.test.ts — tau-crosstalk / tau-tight-seam
  * compare only tracks of ONE sequence (trackNamesByRef, lib/audio/track-clock.ts).
  *
  * ep125 draft6 plays from two sequences — interview (two tracks) and solo narration — each
@@ -70,7 +70,7 @@ vi.mock("../lib/doc-helpers.js", async (orig) => ({
   ...(await orig<typeof import("../lib/doc-helpers.js")>()),
   resolveProject: () => PROJECT,
 }));
-const { tauCrosstalkRule, tauContinuerRule } = await import("../lib/lint/rules/tau-crosstalk.js");
+const { tauCrosstalkRule } = await import("../lib/lint/rules/tau-crosstalk.js");
 const { computeTightSeams } = await import("../lib/lint/rules/tau-tight-seam.js");
 
 /** LOUD over each span, one word per 0.5s inside it, QUIET elsewhere. */
@@ -92,7 +92,7 @@ const xb = energy("xb");
 const xn = energy("xa narration");
 
 const rows = (tracks: TrackEnergy[]) =>
-  [...runRule(tauCrosstalkRule, DOC, { tracks }), ...runRule(tauContinuerRule, DOC, { tracks })].map((i) => {
+  runRule(tauCrosstalkRule, DOC, { tracks }).map((i) => {
     const d = i.data as { compTime: number; mutes: { speaker: string }[] };
     return { rule: i.rule, t: Math.round(d.compTime), mutes: d.mutes.map((m) => m.speaker) };
   });

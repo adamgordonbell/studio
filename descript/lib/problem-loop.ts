@@ -64,13 +64,14 @@ export interface Row {
   // tau-silence: the whole quiet run and what trimming it saves; tau-filler: the cut span on the clip's clock
   runStart?: number;
   runEnd?: number;
-  /** tau-silence: its place on the tracks' own recordings, sent back with a trim */
+  /** its place on the tracks' own recordings: tau-silence (sent back with a trim), tau-crosstalk */
   raw?: RawSpans;
   savedS?: number;
   durationS?: number;
   seqStart?: number;
   seqEnd?: number;
   refId?: string;
+  /** tau-filler: its removal tier; tau-crosstalk: "crosstalk" or "continuer" */
   category?: string;
   /** a ready-made trim that fixes the row (out to the breath / the dip) */
   moveEdge?: MoveEdgeOffer;
@@ -91,7 +92,7 @@ export function suggest(r: Row): { flag: string; why: string } | undefined {
     return { flag: `--spread ${o.first}-first`, why: `the smaller move (+${o.d.toFixed(1)} s)` };
   }
   const turn = offers.find((o) => r.turnFirst && o.first === r.turnFirst);
-  if (r.rule === "tau-crosstalk" && turn && (r.mutes ?? []).length === 2 && !/\b0w under/.test(r.message)) return { flag: `--spread ${turn.first}-first`, why: `turn order (+${turn.d.toFixed(1)} s)` };
+  if (r.rule === "tau-crosstalk" && r.category !== "continuer" && turn && (r.mutes ?? []).length === 2 && !/\b0w under/.test(r.message)) return { flag: `--spread ${turn.first}-first`, why: `turn order (+${turn.d.toFixed(1)} s)` };
   return undefined;
 }
 

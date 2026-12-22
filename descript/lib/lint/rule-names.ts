@@ -26,7 +26,6 @@ export const RULE_NAMES = [
   "seq-transcript-drift",
   "seq-solo-word-dropped",
   "tau-contiguous-split",
-  "tau-continuer",
   "tau-crosstalk",
   "tau-cut-sound",
   "tau-filler",
@@ -52,6 +51,8 @@ export type LiveRule = (typeof RULE_NAMES)[number];
 /** Where a rule that is gone went. */
 interface Retired {
   now: LiveRule;
+  /** The category of the current rule's findings the old rule was. */
+  category?: string;
   /** The old rule's span was the stretch around the instant the new one files (a word, where the
    *  new row is the cut inside it), so the two match when the instant is inside the stretch. */
   held?: true;
@@ -63,9 +64,12 @@ interface Retired {
  *  retiring or renaming a rule is one line here, and nobody's ignores come back.
  *
  *  - tau-energy-cut: replaced by tau-cut-sound, which carries its offers (mute, close seam, the
- *    spread, the move out to a dip). */
+ *    spread, the move out to a dip).
+ *  - tau-continuer: one scan and one classifier filed an overlap here or under tau-crosstalk by its
+ *    turn, and an edit beside it changes the turn. Now a category of tau-crosstalk. */
 const RETIRED = {
   "tau-energy-cut": { now: "tau-cut-sound", held: true },
+  "tau-continuer": { now: "tau-crosstalk", category: "continuer" },
 } as const satisfies Record<string, Retired>;
 type RetiredRule = keyof typeof RETIRED;
 export const RETIRED_RULE_NAMES = Object.keys(RETIRED) as readonly RetiredRule[];
@@ -81,6 +85,24 @@ export function currentRule(rule: string): string;
 export function currentRule(rule: string): string {
   return retired(rule)?.now ?? rule;
 }
+
+/** What a rule name someone typed asks for: a rule's findings, or one category of them
+ *  (`tau-continuer`). */
+export const ruleAsked = (name: string): { rule: string; category?: string } => {
+  const old = retired(name);
+  return old ? { rule: old.now, ...(old.category ? { category: old.category } : {}) } : { rule: name };
+};
+
+/** A stored finding's category: its own, or the one the name it was stored under stood for. An
+ *  overlap stored before the merge under tau-crosstalk was crosstalk. */
+export const storedCategory = (f: { rule: string; category?: string }): string | undefined =>
+  f.category ?? retired(f.rule)?.category ?? (f.rule === "tau-crosstalk" ? "crosstalk" : undefined);
+
+/** Rules whose `speaker` says something of the finding that an edit beside it can change (who talks
+ *  over whom), so it is no part of which finding it is: the span on the recordings is. */
+const SPEAKER_CAN_CHANGE: ReadonlySet<string> = new Set<LiveRule>(["tau-crosstalk"]);
+/** The speaker as part of a finding's identity: "" where there is none or it is not one. */
+export const identitySpeaker = (f: { rule: string; speaker?: string }): string => (SPEAKER_CAN_CHANGE.has(currentRule(f.rule)) ? "" : (f.speaker ?? ""));
 
 /** Whether findings under this name are spanned by the stretch around the current rule's instant. */
 export const holdsInstant = (rule: RuleName): boolean => retired(rule)?.held === true;

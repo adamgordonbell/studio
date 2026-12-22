@@ -25,7 +25,7 @@ import type { SeqStoredVsRebuiltPayload } from "./rules/seq-stored-vs-rebuilt.js
 import type { SeqSoloWordDroppedPayload } from "./rules/seq-solo-word-dropped.js";
 import type { SeqTranscriptDriftPayload } from "./rules/seq-transcript-drift.js";
 import type { TauContiguousSplitPayload } from "./rules/tau-contiguous-split.js";
-import type { TauContinuerPayload, TauCrosstalkPayload } from "./rules/tau-crosstalk.js";
+import type { TauCrosstalkPayload } from "./rules/tau-crosstalk.js";
 import type { TauFillerPayload } from "./rules/tau-filler.js";
 import type { TauIdUniquePayload } from "./rules/tau-id-unique.js";
 import type { TrackDurationDriftPayload } from "./rules/track-duration-drift.js";
@@ -61,7 +61,6 @@ export interface RulePayloads {
   "seq-transcript-drift": SeqTranscriptDriftPayload;
   "seq-solo-word-dropped": SeqSoloWordDroppedPayload;
   "tau-contiguous-split": TauContiguousSplitPayload;
-  "tau-continuer": TauContinuerPayload;
   "tau-crosstalk": TauCrosstalkPayload;
   "tau-filler": TauFillerPayload | undefined; // none on the truncated-labeling row
   "tau-id-unique": TauIdUniquePayload;

@@ -97,10 +97,16 @@ describe("the Problems panel's rows", () => {
     expect(lintRows(input({ issues: [i] })), "not asked for").not.toHaveProperty("questions");
   });
 
-  it("only a silence row says where it is on the tracks: its Trim button sends that back", () => {
+  it("a silence row says where it is on the tracks (its Trim button sends that back), and an overlap (its id in `descript problems`)", () => {
     const silence = { ...crosstalk(2), rule: "tau-silence" } as unknown as Issue;
-    const r = lintRows(input({ issues: [crosstalk(1), silence] }));
-    expect(r.issues.map((x) => [x.rule, "raw" in x])).toEqual([["tau-crosstalk", false], ["tau-silence", true]]);
+    const r = lintRows(input({ issues: [crosstalk(1), silence, { ...crosstalk(2.5), rule: "tau-suspect-seam" } as unknown as Issue] }));
+    expect(r.issues.map((x) => [x.rule, "raw" in x])).toEqual([["tau-crosstalk", true], ["tau-silence", true], ["tau-suspect-seam", false]]);
+  });
+
+  it("a continuer cleared when it was its own rule is drawn as tau-crosstalk's continuer; an old crosstalk row as crosstalk", () => {
+    const old = { ...cleared(crosstalk(1), "2026-01-01"), rule: "tau-continuer" as const, speaker: "don" };
+    const r = lintRows(input({ log: [old, cleared(crosstalk(2), "2026-01-02")] }));
+    expect(r.issues.map((x) => [x.rule, x.category]).sort()).toEqual([["tau-crosstalk", "continuer"], ["tau-crosstalk", "crosstalk"]]);
   });
 
   it("a cleared finding whose edit was undone is not offered for revert again, as in History", () => {

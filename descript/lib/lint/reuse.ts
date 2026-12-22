@@ -105,7 +105,7 @@ export class LintReuse {
       this.keep(k, { context, base, value });
       return value;
     };
-    const views = new Map<number, AllInputs>(); // shared by the rules of this run (tau-crosstalk and tau-continuer share one detection per view)
+    const views = new Map<number, AllInputs>(); // shared by the rules of this run (what a view works out, one rule leaves for the next)
     const viewOf = (i: number) => {
       let v = views.get(i);
       if (!v) views.set(i, (v = compositionView(inp, comps[i])));

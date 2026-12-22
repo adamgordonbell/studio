@@ -4,7 +4,7 @@
 
 import { findingText } from "./finding-time.js";
 import type { Rule, Issue } from "./types.js";
-import type { LiveRule } from "./rule-names.js";
+import { ruleAsked, type LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { appProblems } from "../app-validate.js";
@@ -20,7 +20,7 @@ import { tauPertrackSourceRule } from "./rules/tau-pertrack-source.js";
 import { tauSuspectGapRule } from "./rules/tau-suspect-gap.js";
 import { tauSuspectSeamRule } from "./rules/tau-suspect-seam.js";
 import { tauCutSoundRule } from "./rules/tau-cut-sound.js";
-import { tauCrosstalkRule, tauContinuerRule } from "./rules/tau-crosstalk.js";
+import { tauCrosstalkRule } from "./rules/tau-crosstalk.js";
 import { tauTightSeamRule } from "./rules/tau-tight-seam.js";
 import { tauFillerRule } from "./rules/tau-filler.js";
 import { tauStrikeRule } from "./rules/tau-strike.js";
@@ -66,7 +66,6 @@ export const allRules: Rule[] = [
   tauSuspectSeamRule,
   tauCutSoundRule,
   tauCrosstalkRule,
-  tauContinuerRule,
   tauTightSeamRule,
   tauFillerRule,
   tauStrikeRule,
@@ -185,6 +184,18 @@ export interface LintResult {
   reuse?: ReuseStats;
   /** The run was ended early by `opts.stop`: the result is partial. */
   stopped?: boolean;
+}
+
+/** A run's result with only the findings the names someone typed ask for: a name that is one
+ *  category of a rule (`tau-continuer`) keeps that category, unless the rule is also named. */
+export function onlyAsked(result: LintResult, names: readonly string[]): LintResult {
+  const asked = names.map(ruleAsked);
+  const issuesByRule = new Map([...result.issuesByRule].map(([rule, issues]) => {
+    const cats = asked.filter((a) => a.rule === rule).map((a) => a.category);
+    return [rule, cats.includes(undefined) ? issues : issues.filter((i) => cats.includes((i.data as { category?: string } | undefined)?.category))];
+  }));
+  const kept = [...issuesByRule.values()].flat();
+  return { ...result, issuesByRule, total: kept.length, fixable: kept.filter((i) => i.fixable).length };
 }
 
 /** Options for a run. `reuse`: keep what this run finds and take what the last run found for

@@ -1,5 +1,5 @@
 /**
- * Rules: tau-crosstalk + tau-continuer (both suspicion; need per-track audio)
+ * Rule: tau-crosstalk (suspicion; needs per-track audio), in two categories: crosstalk and continuer
  *
  * BOTH speakers voiced at once inside kept audio — genuine simultaneous speech
  * surviving into the composition. Distinct from redact-bleeds (crosstalk bleeding
@@ -15,18 +15,19 @@
  *   - FLOOR-SWITCH — the interloper keeps talking past the overlap (takeover, or
  *     both-continue when the holder presses on too), or the "interloper" is really
  *     the outgoing speaker finishing while the other came in early
- *     (finishing-speaker). Two real turns collided ⇒ tau-crosstalk.
+ *     (finishing-speaker). Two real turns collided ⇒ crosstalk.
  *   - YIELD — the interloper stops and the holder breaks off (≥0.4s pause) within
- *     0.6s: space was given, the spread lands in it ⇒ tau-crosstalk.
+ *     0.6s: space was given, the spread lands in it ⇒ crosstalk.
  *   - INTERJECTION — the interloper stops and the holder talks straight on. That is
  *     a continuer by definition, whatever its words (reaction, laugh, aborted
- *     fragment) ⇒ tau-continuer, left for a listen-through in FST.
+ *     fragment) ⇒ continuer, left for a listen-through in FST.
  *
  * So a floor switch is never a continuer: a one-word "Now" that starts "Now okay so
- * the paper has…" is a turn start, not a backchannel to redact. Both rows carry
+ * the paper has…" is a turn start, not a backchannel to redact. Both carry
  * `turn` (+ `turnSub` for floor switches) in their data and message, and the same
- * toolkit (per-speaker redacts + priced spreads). The spread batch acts only on the
- * crosstalk rows and picks the turn-consistent direction (spread-crosstalk-edits.ts).
+ * toolkit (per-speaker redacts + priced spreads). The category is what the span is today:
+ * an edit beside it that changes the turn moves it to the other, and it stays the same finding
+ * (an ignore holds). The spread batch acts only on the crosstalk category and picks the turn-consistent direction (spread-crosstalk-edits.ts).
  * Words only gate ADMISSION (`admitSpan`: a span between the two duration floors needs
  * a real in-footprint word); they never decide the class.
  *
@@ -35,7 +36,7 @@
  * word count is bleed-guarded (a word counts only if its OWN track clears its
  * noise floor there, rejecting a phantom word riding on the other's bleed).
  *
- * Both suspicions: whether a talk-over is charming or messy is editorial — listen
+ * A suspicion: whether a talk-over is charming or messy is editorial — listen
  * first; never auto-fix.
  */
 
@@ -78,7 +79,7 @@ const FLOOR_MARGIN = 1.0; // s — window each side used to decide who holds the
  * Two-floor admission: does a both-voiced span surface as a row at all? At or above
  * MIN_REPORT, always. Between CONTINUER_MIN_REPORT and MIN_REPORT, only when the
  * interloper says at least one guarded word INSIDE the footprint (a real utterance, not
- * a bleed flicker). Below CONTINUER_MIN_REPORT, never. Which row class an admitted span
+ * a bleed flicker). Below CONTINUER_MIN_REPORT, never. Which category an admitted span
  * becomes is the turn's call (classifyTurn → turnRowClass), not the word count's.
  */
 export function admitSpan(footprintWords: number, durationS: number): boolean {
@@ -157,10 +158,11 @@ export function classifyTurn(f: TurnFeatures): { turn: Turn; sub?: TurnSub } {
   return { turn: "interjection" };
 }
 
-/** The row class a turn maps to: two real turns colliding (floor switch) or space given
+/** The category a turn maps to: two real turns colliding (floor switch) or space given
  *  (yield) are crosstalk — spreadable; an interjection the holder talked straight over
  *  is a continuer, whatever its words. */
-export function turnRowClass(turn: Turn): "crosstalk" | "continuer" {
+export type OverlapCategory = "crosstalk" | "continuer";
+export function turnRowClass(turn: Turn): OverlapCategory {
   return turn === "interjection" ? "continuer" : "crosstalk";
 }
 
@@ -331,9 +333,12 @@ export function muteSpan(
   return { s0: m0, s1: m1 };
 }
 
-/** What both crosstalk rows carry: the overlap span (sequence clock), who holds the floor,
+/** What a row carries: its category, the overlap span (sequence clock), who holds the floor,
  *  the turn call, and the toolkit (per-speaker mutes on each track's own clock + spreads). */
-type CrosstalkRowPayload = {
+export type TauCrosstalkPayload = {
+  category: OverlapCategory;
+  /** "both" on crosstalk; the interloper on a continuer. No part of the finding's identity. */
+  speaker: string;
   compName: string;
   compTime: number;
   compTimeEnd: number;
@@ -349,37 +354,11 @@ type CrosstalkRowPayload = {
   mutes: MuteSpan[];
   spreads: SpreadOffer[];
 } & SeqSpan;
-export type TauCrosstalkPayload = CrosstalkRowPayload & { speaker: "both" };
-/** A continuer names the interloper as its speaker. */
-export type TauContinuerPayload = CrosstalkRowPayload & { speaker: string };
 
-interface Detection {
-  crosstalk: Issue<"tau-crosstalk">[];
-  continuers: Issue<"tau-continuer">[];
-}
-
-// One detection pass feeds both rules. runLint calls each rule's check() with the
-// same doc+tracks references in one pass, so memoize on those to avoid scanning
-// the whole project twice. The sequence scope is part of the key: over sequence twins
-// the same doc is checked once per twin (lint/inputs.ts lintPlan), each with its own tracks.
-const memo = new WeakMap<object, { tracks: unknown; scope: unknown; det: Detection }>();
-
-type DetectInputs = LintInputs<"tracks" | "project" | "clocks">;
-
-function detect(inp: DetectInputs): Detection {
-  const cached = memo.get(inp.doc);
-  const scope = inp.project.scope;
-  if (cached && cached.tracks === inp.tracks && cached.scope === scope) return cached.det;
-  const det = computeDetection(inp);
-  memo.set(inp.doc, { tracks: inp.tracks, scope, det });
-  return det;
-}
-
-function computeDetection(inp: DetectInputs): Detection {
+function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-crosstalk">[] {
   const { comps, tracks } = inp;
-  const crosstalk: Issue<"tau-crosstalk">[] = [];
-  const continuers: Issue<"tau-continuer">[] = [];
-  if (tracks.length < 2) return { crosstalk, continuers };
+  const out: Issue<"tau-crosstalk">[] = [];
+  if (tracks.length < 2) return out; // no overlap possible
 
   // Comp clip offsets are SEQUENCE-timeline times, not raw source times — a
   // redact spacer is silent and an edit can SHIFT a clip, so the two clocks
@@ -644,7 +623,7 @@ function computeDetection(inp: DetectInputs): Detection {
 
     // Crosstalk rows: longest first (stable order); uncapped — every span surfaces.
     for (const f of crossFound.sort((x, y) => y.dur - x.dur)) {
-      crosstalk.push({
+      out.push({
         rule: "tau-crosstalk",
         severity: "warn",
         at: atComp(asComp(f.ct0)),
@@ -656,6 +635,7 @@ function computeDetection(inp: DetectInputs): Detection {
           compTime: f.ct0,
           compTimeEnd: f.ct1,
           ...seqSpan(asSeq(f.s0), asSeq(f.s1)), // overlap span on the clips' ref clock
+          category: "crosstalk",
           speaker: "both",
           interloper: f.interTr.name,
           holder: f.holderName,
@@ -672,8 +652,8 @@ function computeDetection(inp: DetectInputs): Detection {
     // the full crosstalk toolkit (both mutes + spreads) rides along as insurance.
     for (const f of contFound.sort((x, y) => x.ct0 - y.ct0)) {
       const label = f.text ? `"${f.text}"` : "backchannel";
-      continuers.push({
-        rule: "tau-continuer",
+      out.push({
+        rule: "tau-crosstalk",
         severity: "warn",
         at: atComp(asComp(f.ct0)),
         message: `continuer [${turnLabel(f)}] — ${label} (${f.interTr.name}, ${f.runWords}w) under ${f.holderName} · ${f.db.toFixed(0)}dB`,
@@ -684,6 +664,7 @@ function computeDetection(inp: DetectInputs): Detection {
           compTime: f.ct0,
           compTimeEnd: f.ct1,
           ...seqSpan(asSeq(f.s0), asSeq(f.s1)), // overlap span on the clips' ref clock
+          category: "continuer",
           speaker: f.interTr.name,
           interloper: f.interTr.name,
           holder: f.holderName,
@@ -697,25 +678,15 @@ function computeDetection(inp: DetectInputs): Detection {
     }
   }
 
-  return { crosstalk, continuers };
+  return out;
 }
 
 export const tauCrosstalkRule = defineRule({
   name: "tau-crosstalk",
   description:
-    "Both speakers voiced at once inside kept audio where the floor changes hands: a floor switch (takeover / both-continue / finishing-speaker) or a yield (the holder pauses right after). Per-speaker redact + de-overlap spread; the spread-crosstalk batch takes the turn-consistent direction. Listen first.",
+    "Both speakers voiced at once inside kept audio, in two categories. crosstalk: the floor changes hands, a floor switch (takeover / both-continue / finishing-speaker) or a yield (the holder pauses right after); the spread-crosstalk batch takes the turn-consistent direction. continuer: the non-floor-holder speaks under the other, stops, and the holder talks straight on, a reaction, laugh or aborted fragment whatever its words. Both carry per-speaker redact and de-overlap spread. Listen first; never auto-fix.",
   class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
   needs: ["tracks", "project", "clocks"],
-  check: (inp) => detect(inp).crosstalk, // under two tracks: no overlap possible, none reported
-});
-
-export const tauContinuerRule = defineRule({
-  name: "tau-continuer",
-  description:
-    "An interjection: the non-floor-holder speaks under the other, stops, and the holder talks straight on — a reaction, laugh or aborted fragment, whatever its words. Never a floor switch. Redact-the-interloper, with the crosstalk toolkit (both mutes + spread) for the listen-through. Listen first; never auto-fix.",
-  class: "suspicion",
-  docReads: "per-composition", // each composition on its own (lint/reuse.ts)
-  needs: ["tracks", "project", "clocks"],
-  check: (inp) => detect(inp).continuers,
+  check: detect,
 });

@@ -15,9 +15,8 @@
  */
 
 import type { RefT } from "../clock-types.js";
-import fs from "node:fs";
 import path from "node:path";
-import { fstStateDir, writeStateFile } from "./state-dir.js";
+import { fstStateDir, objectsUnder, readStateFile, writeStateFile } from "./state-dir.js";
 import { probeOfRow, rawSpansOf, sameFinding, type FindingProbe, type RawSpans } from "./finding-id.js";
 import type { RuleName } from "../lint/rule-names.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
@@ -53,14 +52,9 @@ function fileFor(projectId: string, dir: string): string {
   return path.join(dir, `${projectId}.json`);
 }
 
-/** Read a project's ignore list ([] if none yet / unreadable). */
+/** Read a project's ignore list ([] if none yet; a corrupt file is set aside, see readStateFile). */
 export function readIgnores(projectId: string, dir: string = ignoresDir()): IgnoreEntry[] {
-  try {
-    const raw = fs.readFileSync(fileFor(projectId, dir), "utf8");
-    return (JSON.parse(raw).ignores as IgnoreEntry[]) ?? [];
-  } catch {
-    return [];
-  }
+  return readStateFile(fileFor(projectId, dir), (json) => objectsUnder<IgnoreEntry>(json, "ignores"), "findings ignored before now show as open again.") ?? [];
 }
 
 /** Append an ignore (idempotent — a matching entry is not duplicated) and persist.

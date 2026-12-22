@@ -30,7 +30,7 @@ import type { RefT } from "../clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { fstStateDir, writeStateFile } from "./state-dir.js";
+import { fstStateDir, objectsUnder, readStateFile, writeStateFile } from "./state-dir.js";
 import { sameFinding, type FindingId, type RawSpans } from "./finding-id.js";
 import { lanesOfFinding, type AppliedLane } from "./action-log.js";
 import type { Edit } from "../store/types.js";
@@ -226,14 +226,16 @@ export function newActionId(): string {
   return crypto.randomUUID();
 }
 
-/** Read a project's action log ([] if none yet / unreadable), oldest first. */
+/** Read a project's action log ([] if none yet; a corrupt file is set aside, see
+ *  readStateFile), oldest first. */
 export function readResolved(projectId: string, dir: string = resolvedDir()): ActionEntry[] {
-  try {
-    const raw = fs.readFileSync(fileFor(projectId, dir), "utf8");
-    return (JSON.parse(raw).resolved as ActionEntry[]) ?? [];
-  } catch {
-    return [];
-  }
+  return (
+    readStateFile(
+      fileFor(projectId, dir),
+      (json) => objectsUnder<ActionEntry>(json, "resolved"),
+      "undo history from before this point is unavailable (undo, redo, History, resolved rows).",
+    ) ?? []
+  );
 }
 
 /** A cheap "did the file change under us" stamp: mtime at ns resolution + size. Null when the
@@ -247,8 +249,7 @@ function stampOf(projectId: string, dir: string): string | null {
   }
 }
 
-/** The log is rewritten whole on every append, and an unparseable one reads as EMPTY
- *  (readResolved swallows), so the write is atomic: state-dir.ts writeStateFile. */
+/** The log is rewritten whole on every append, so the write is atomic: state-dir.ts writeStateFile. */
 function writeAll(projectId: string, list: ActionEntry[], dir: string): void {
   writeStateFile(fileFor(projectId, dir), JSON.stringify({ resolved: list }, null, 2) + "\n");
 }

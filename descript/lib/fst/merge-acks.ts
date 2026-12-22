@@ -9,9 +9,8 @@
  * merge alarms anew.
  */
 
-import fs from "node:fs";
 import path from "node:path";
-import { fstStateDir, writeStateFile } from "./state-dir.js";
+import { fstStateDir, readStateFile, writeStateFile } from "./state-dir.js";
 
 /** The acks folder (FST_STATE_DIR-aware; see state-dir.ts). */
 export const acksDir = (): string => fstStateDir("acks");
@@ -20,14 +19,15 @@ function fileFor(projectId: string, dir: string): string {
   return path.join(dir, `${projectId}.json`);
 }
 
-/** Acknowledged merge-commit ids for a project (empty set if none / unreadable). */
+const ackedIn = (json: unknown): string[] | undefined => {
+  const ids = (json as { acked?: unknown } | null)?.acked;
+  return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? ids : undefined;
+};
+
+/** Acknowledged merge-commit ids for a project (empty set if none; a corrupt file is set
+ *  aside, see readStateFile). */
 export function readMergeAcks(projectId: string, dir: string = acksDir()): Set<string> {
-  try {
-    const raw = fs.readFileSync(fileFor(projectId, dir), "utf8");
-    return new Set((JSON.parse(raw).acked as string[]) ?? []);
-  } catch {
-    return new Set();
-  }
+  return new Set(readStateFile(fileFor(projectId, dir), ackedIn, "merges dismissed before now warn again."));
 }
 
 /** Add merge-commit ids to a project's acknowledged set and persist. */

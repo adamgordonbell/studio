@@ -1,9 +1,7 @@
 /**
  * state-write.test.ts — a write of FST's review state that dies half way leaves the file as it
- * was (lib/fst/state-dir.ts writeStateFile).
- *
- * The readers of the ignores and the merge acks take an unreadable file as "none yet", so a
- * half-written one read as empty and the next write replaced the whole list with one entry.
+ * was (lib/fst/state-dir.ts writeStateFile), and a file that is corrupt all the same is set aside,
+ * not overwritten by the next write (readStateFile).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
@@ -12,6 +10,7 @@ import path from "node:path";
 import { asRef } from "../lib/clock-types.js";
 import { addIgnore, readIgnores, removeIgnore, type IgnoreEntry } from "../lib/fst/ignores.js";
 import { addMergeAcks, readMergeAcks } from "../lib/fst/merge-acks.js";
+import { addResolved, readResolved, type ManualEntry } from "../lib/fst/resolved.js";
 import { readFeedback, readMarkSet, setFeedback, writeMarkSet, type MarkSet } from "../lib/fst/marks.js";
 
 let dir: string;
@@ -76,5 +75,45 @@ describe("what a state write puts in the file", () => {
     addMergeAcks("p", ["b", "a"]);
     expect(fs.readFileSync(path.join(dir, "ignores", "p.json"), "utf8")).toBe(JSON.stringify({ ignores: [ignore(1)] }, null, 2) + "\n");
     expect(fs.readFileSync(path.join(dir, "acks", "p.json"), "utf8")).toBe(JSON.stringify({ acked: ["a", "b"] }, null, 1));
+  });
+});
+
+describe("a corrupt state file", () => {
+  const row = (id: string): ManualEntry => ({ manual: true, id, op: "trim", at: "2026-01-01T00:00:00.000Z" });
+  const STORES = [
+    { kind: "ignores", add: (n: number) => addIgnore("p", ignore(n)), count: () => readIgnores("p").length, wrongShape: '{"ignores":{}}', says: /ignored/ },
+    { kind: "acks", add: (n: number) => addMergeAcks("p", [`m${n}`]), count: () => readMergeAcks("p").size, wrongShape: '{"acked":[1]}', says: /warn again/ },
+    { kind: "resolved", add: (n: number) => addResolved("p", [row(`r${n}`)]), count: () => readResolved("p").length, wrongShape: "null", says: /undo history from before this point is unavailable/ },
+  ];
+  const at = (kind: string, name = "p.json") => path.join(dir, kind, name);
+
+  it.each(STORES)("$kind: is kept beside the new one, with one warning naming both", ({ kind, add, count, wrongShape, says }) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    add(1);
+    const cut = fs.readFileSync(at(kind), "utf8").slice(0, 20);
+    fs.writeFileSync(at(kind), cut);
+    expect(count()).toBe(0);
+    add(2);
+    expect(count()).toBe(1);
+    expect(fs.readFileSync(at(kind, "p.json.corrupt"), "utf8")).toBe(cut);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain(`${at(kind)} `);
+    expect(warn.mock.calls[0][0]).toContain(at(kind, "p.json.corrupt"));
+    expect(warn.mock.calls[0][0]).toMatch(says);
+
+    // it parses but is not one of ours; the first copy stays
+    fs.writeFileSync(at(kind), wrongShape);
+    add(3);
+    expect(count()).toBe(1);
+    expect(fs.readFileSync(at(kind, "p.json.corrupt"), "utf8")).toBe(cut);
+    expect(fs.readFileSync(at(kind, "p.json.corrupt-2"), "utf8")).toBe(wrongShape);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(STORES)("$kind: a missing file is empty, and nothing is said", ({ kind, count }) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(count()).toBe(0);
+    expect(warn).not.toHaveBeenCalled();
+    expect(fs.existsSync(at(kind))).toBe(false);
   });
 });

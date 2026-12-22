@@ -22,8 +22,8 @@ export function fstStateDir(kind: StateKind): string {
 
 /** Write a state file whole, made ATOMIC by temp-file + rename (the folder is made if missing).
  *  These files are rewritten whole on every change, so a plain writeFileSync leaves a window in
- *  which a reader (or a crash) sees a truncated file, and most readers here take an unparseable
- *  file as an EMPTY one: total silent loss at the next write. rename(2) within one directory is
+ *  which a reader (or a crash) sees a truncated file, which `readStateFile` can only set aside:
+ *  everything in it out of use. rename(2) within one directory is
  *  atomic, so a reader sees either the old file or the new one. */
 export function writeStateFile(target: string, text: string): void {
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -39,4 +39,48 @@ export function writeStateFile(target: string, text: string): void {
     }
     throw err;
   }
+}
+
+/** The first free name for a set-aside copy: `<file>.corrupt`, then `.corrupt-2`, `-3` … */
+function corruptName(target: string): string {
+  const first = `${target}.corrupt`;
+  let name = first;
+  for (let n = 2; fs.existsSync(name); n++) name = `${first}-${n}`;
+  return name;
+}
+
+/** Read a state file, the counterpart of `writeStateFile`. Undefined when there is none yet.
+ *
+ *  `pick` takes the parsed JSON and returns the part the caller wants, or undefined when the shape
+ *  is wrong. A file that does not parse, or has the wrong shape, is renamed to a `.corrupt` copy
+ *  beside it and reads as undefined: the caller starts from empty and its next write cannot replace
+ *  the only copy of what was there. It is reported once, since the next read finds no file.
+ *  `lost` says what being without it means, for that report.
+ *
+ *  A file that cannot be read at all (permissions, too many open files) throws: it may be sound. */
+export function readStateFile<T>(target: string, pick: (json: unknown) => T | undefined, lost: string): T | undefined {
+  let text: string;
+  try {
+    text = fs.readFileSync(target, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+  let why = "it does not have the expected shape";
+  try {
+    const got = pick(JSON.parse(text));
+    if (got !== undefined) return got;
+  } catch (err) {
+    why = (err as Error).message;
+  }
+  const aside = corruptName(target);
+  fs.renameSync(target, aside); // a failure here throws: going on from empty would overwrite the file
+  console.warn(`✖✖ CORRUPT STATE FILE: ${target} could not be read (${why}). It is kept as ${aside}, and this starts again from empty: ${lost}`);
+  return undefined;
+}
+
+/** For `pick`: the list of objects under `key`, undefined when it is anything else. */
+export function objectsUnder<T extends object>(json: unknown, key: string): T[] | undefined {
+  const list = (json as Record<string, unknown> | null)?.[key];
+  return Array.isArray(list) && list.every((x) => x !== null && typeof x === "object") ? (list as T[]) : undefined;
 }

@@ -24,7 +24,7 @@ export function swiftHelper(name: string, Unavailable: new (why: string) => Erro
   mkdirSync(dir, { recursive: true });
   const r = spawnSync("xcrun", ["swiftc", "-O", source, "-o", `${bin}.tmp`], { encoding: "utf-8" });
   if (r.status !== 0)
-    throw new Unavailable(`swiftc failed: ${(r.stderr.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`);
+    throw new Unavailable(`swiftc failed: ${(r.stderr?.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`);
   renameSync(`${bin}.tmp`, bin);
   return bin;
 }

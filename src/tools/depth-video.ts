@@ -105,7 +105,7 @@ export function ensureDepthModel(log?: (s: string) => void): string {
       if (r.status !== 0) {
         rmSync(tmp, { recursive: true, force: true });
         throw new DepthUnavailableError(
-          `downloading ${url} failed: ${(r.stderr.trim() ? r.stderr : (r.error?.message ?? "")).trim()}`,
+          `downloading ${url} failed: ${(r.stderr?.trim() ? r.stderr : (r.error?.message ?? "")).trim()}`,
         );
       }
     }
@@ -116,7 +116,8 @@ export function ensureDepthModel(log?: (s: string) => void): string {
   const r = spawnSync(depthBinary(), ["--compile", pkg, "--out", tmpC], { encoding: "utf-8" });
   if (r.status !== 0) {
     rmSync(tmpC, { recursive: true, force: true });
-    throw new DepthUnavailableError(`compiling the model failed: ${r.stderr.trim().slice(0, 400)}`);
+    const why = r.stderr?.trim() ? r.stderr : (r.error?.message ?? "");
+    throw new DepthUnavailableError(`compiling the model failed: ${why.trim().slice(0, 400)}`);
   }
   if (existsSync(compiled)) rmSync(tmpC, { recursive: true, force: true });
   else renameSync(tmpC, compiled);

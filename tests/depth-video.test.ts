@@ -3,7 +3,7 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { depthMapFile, depthModelFor, DEPTH_MODEL } from "../src/tools/depth-map";
 import {
   COREML_DEPTH,
@@ -13,6 +13,8 @@ import {
   depthModelDir,
   depthModelUrls,
   depthWants,
+  DepthUnavailableError,
+  ensureDepthModel,
   ensureDepthVideo,
   readDepthIndex,
   type DepthRun,
@@ -196,5 +198,18 @@ describe("depthPending", () => {
     expect(depthPending(store, m)).toEqual([[0, 10_500]]);
     ensureDepthVideo("/rec/host.mp4", { store, hash: "h1", rangesMs: [[0, 5_000]], padMs: 0, run: fakeRun([]) });
     expect(depthPending(store, m)).toEqual([[5_000, 10_500]]);
+  });
+});
+
+describe("ensureDepthModel", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("says the depth is unavailable when there is no curl to fetch the model with", () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), "depth-home-"));
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("PATH", home);
+    const run = () => ensureDepthModel();
+    expect(run).toThrow(DepthUnavailableError);
+    expect(run).toThrow(/downloading https:.* failed: spawnSync curl ENOENT/);
   });
 });

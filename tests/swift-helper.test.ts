@@ -55,4 +55,10 @@ describe("swiftHelper", () => {
     expect(readdirSync(binDir())).toEqual([]);
     expect(compiles()).toHaveLength(2);
   });
+
+  it("throws the caller's error when there is no xcrun to run", () => {
+    const run = () => swiftHelper("ocr-text", ReaderUnavailableError);
+    expect(run).toThrow(ReaderUnavailableError);
+    expect(run).toThrow("no reader here: swiftc failed: spawnSync xcrun ENOENT");
+  });
 });

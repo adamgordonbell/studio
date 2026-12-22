@@ -233,8 +233,10 @@ export function decodeFrames(file: string, startSec: number, durSec: number): Fr
     ],
     { maxBuffer: 1 << 28 },
   );
-  if (res.status !== 0)
-    throw new AvsyncError(`ffmpeg failed decoding frames of ${file}: ${res.stderr.toString().slice(-400)}`);
+  if (res.status !== 0) {
+    const why = res.stderr?.toString().trim() ? res.stderr.toString() : (res.error?.message ?? "");
+    throw new AvsyncError(`ffmpeg failed decoding frames of ${file}: ${why.slice(-400)}`);
+  }
   // showinfo's pts_time is relative to the seek point, so the frame's time in the file is startSec + it
   const times = [...res.stderr.toString().matchAll(/pts_time:\s*(-?[\d.]+)/g)].map((m) => startSec + parseFloat(m[1]));
   const size = FRAME_W * FRAME_H;

@@ -1,10 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   crossCorrelate,
+  decodeFrames,
   fft,
   inferSourceStart,
   measureAudio,
@@ -187,5 +188,16 @@ describe.skipIf(!haveFfmpeg)("avsync: measuring the picture (ffmpeg)", () => {
     expect(wrong.videoMs).toBeLessThan(-60);
     const right = measureVideo(early, source, 1, 0.1);
     expect(Math.abs(right.videoMs!)).toBeLessThanOrEqual(17);
+  });
+});
+
+describe("decodeFrames", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("throws its own error, with why, when there is no ffmpeg", () => {
+    vi.stubEnv("PATH", mkdtempSync(path.join(tmpdir(), "no-ffmpeg-")));
+    const run = () => decodeFrames("take.mp4", 0, 1);
+    expect(run).toThrow(AvsyncError);
+    expect(run).toThrow("ffmpeg failed decoding frames of take.mp4: spawnSync ffmpeg ENOENT");
   });
 });

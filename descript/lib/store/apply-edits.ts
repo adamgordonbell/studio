@@ -9,7 +9,7 @@
 // no node:* import (the FST client imports it through the edit builders). See A0.
 import { asRef, plus } from "../clock-types.js";
 import { produce, setAutoFreeze, current, isDraft } from "immer";
-import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, TauAnchor, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord, Effect } from "../types.js";
+import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, SceneBase, TrackComponent, AlignmentWord, Effect } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
 import { compClipWords } from "../comp-words.js";
@@ -53,6 +53,7 @@ import { requireComposition } from "../pick-comp.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
+import { documentScenes } from "../app-validate.js";
 import { eachEffect } from "../effects.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
 import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
@@ -815,6 +816,75 @@ function applySetTranscriptTauText(
 
 const ANCHOR_TRACKS = ["noAudioTrack", "cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;
 
+/** The pin scenes a scene plays, by its `pins` track, and the ones those play in turn. */
+function pinnedSceneIds(doc: DescriptDocument, scene: SceneBase): Set<string> {
+  const ids = new Set<string>();
+  const queue: SceneBase[] = [scene];
+  for (let s = queue.pop(); s; s = queue.pop()) {
+    for (const c of s.timeline.pins?.components ?? []) {
+      const id = (c as PinComponent).sceneId as string | undefined;
+      if (!id || ids.has(id)) continue;
+      ids.add(id);
+      const pinned = (doc.pinScenes ?? []).find((p) => p.id === id);
+      if (pinned) queue.push(pinned);
+    }
+  }
+  return ids;
+}
+
+/** Give a cloned scene ids of its own: the scene, its timeline, clips, components, card layers,
+ *  effects and preset animations. `newIds` gets old → new for whatever can be named elsewhere.
+ *
+ *  Card layers and effects hang off places no track walk reaches (lib/effects.ts and
+ *  lib/card-layers.ts list them). Descript refuses a document with two card layers of one id at
+ *  load, and older builds refused every edit over two effects of one id: "Multiple effect objects
+ *  with the same id", behind a generic "There was an error changing the text" toast. Each was
+ *  missed here once and locked a real project (2026-08-03, 2026-09-26; docs/descript-errors.md). */
+function remintSceneIds(scene: SceneBase, newIds: Map<string, string>): void {
+  const remint = (o: { id?: string }) => {
+    const id = uuid();
+    if (o.id) newIds.set(o.id, id);
+    o.id = id;
+  };
+  remint(scene);
+  remint(scene.timeline);
+  remint(scene.timeline.superTau);
+  for (const tau of scene.timeline.superTau.taus) remint(tau);
+  for (const trackName of ANCHOR_TRACKS) {
+    const track = scene.timeline[trackName];
+    if (!track) continue;
+    track.id = uuid();
+    for (const component of track.components) remint(component as { id?: string });
+  }
+  eachCardLayer(scene, "copy", (layer) => { if (layer.id) remint(layer); });
+  eachEffect(scene, "copy", (effect) => { if (effect.id) effect.id = uuid(); });
+  eachPresetAnimation(scene, (animation) => { if (animation.id) animation.id = uuid(); });
+}
+
+function eachPresetAnimation(node: unknown, visit: (animation: { id?: string }) => void): void {
+  if (!node || typeof node !== "object") return;
+  for (const [k, v] of Object.entries(node)) {
+    if (k === "presetAnimations" && Array.isArray(v)) v.forEach(visit);
+    else eachPresetAnimation(v, visit);
+  }
+}
+
+/** Point every reference in `node` at the copy of what it named, where that was copied too: an
+ *  anchor's clip, a pin's scene, the card a layer ends at, the layer order, a card's
+ *  `sourceSceneId` (the composition itself: left on the source, every card of the copy shows no
+ *  video). A reference to anything not copied (a recording, a track, a speaker) stays. */
+function followNewIds(node: unknown, newIds: ReadonlyMap<string, string>, isRef = false): void {
+  if (!node || typeof node !== "object") return;
+  const o = node as Record<string, unknown>;
+  for (const [k, v] of Object.entries(o)) {
+    const ref = Array.isArray(node) ? isRef : k === "layerOrder" || /Ids?$/.test(k);
+    if (typeof v === "string") {
+      const to = ref ? newIds.get(v) : undefined;
+      if (to) o[k] = to;
+    } else followNewIds(v, newIds, ref);
+  }
+}
+
 function applyCopyComposition(
   project: ResolvedProject,
   edit: { type: "copyComposition"; sourceCompositionName: string; newName?: string },
@@ -829,68 +899,21 @@ function applyCopyComposition(
   // Deep clone. On the share path `source` is an immer draft Proxy — structuredClone can't
   // clone a Proxy, so snapshot it to a plain object via current() first. On the clone path
   // `source` is already plain (isDraft === false) and this is a no-op.
-  const copy: Composition = structuredClone(isDraft(source) ? current(source) : source);
+  const plain = <T extends object>(v: T): T => structuredClone(isDraft(v) ? (current(v as object) as T) : v);
+  const copy: Composition = plain(source);
   copy.name = newName;
 
-  // Build tau ID mapping: old → new
-  const tauIdMap = new Map<string, string>();
-  const taus = copy.timeline?.superTau?.taus || [];
-  for (const tau of taus) {
-    const newId = uuid();
-    tauIdMap.set(tau.id, newId);
-    tau.id = newId;
+  // The layers pinned to it come too, each its own scene: a copy that played the original's
+  // scenes would change with them, and lose them when the original goes.
+  const newIds = new Map<string, string>();
+  const layers: PinScene[] = [];
+  for (const id of pinnedSceneIds(doc, source)) {
+    const layer = (doc.pinScenes ?? []).find((s) => s.id === id);
+    if (layer) layers.push(plain(layer));
   }
-
-  // Remap top-level IDs
-  const sourceCompId = source.id;
-  copy.id = uuid();
-  copy.timeline.id = uuid();
-  copy.timeline.superTau.id = uuid();
-
-  // Remint EVERY effect id in the copy.
-  //
-  // Effects are the one id-bearing thing not reached by the tau/track/component walks
-  // below — they hang off audioSegments, cards, comps and scenes (see lib/effects.ts for
-  // the full position list). Copying them verbatim gives the document two effect objects
-  // with one id, which Descript rejects at DOCUMENT level on the edit path:
-  // `DocumentInvalidError: Multiple effect objects with the same id`. That bricks editing
-  // across the ENTIRE project, comps and sequence and tracks alike, behind a generic
-  // "There was an error changing the text. Please try again." toast that names none of it.
-  // Cost a full diagnosis on a real episode (2026-08-03); doc-duplicate-effect-id now guards it and
-  // docs/descript-errors.md records how to read the real error.
-  eachEffect(copy, "copy", (effect) => {
-    if (effect.id) effect.id = uuid();
-  });
-
-  // Same for card layers (`cards.components[].layers[]`): Descript rejects the document at load
-  // with "Multiple cardLayer objects with the same id". Missed until 2026-09-26, when a copy of a
-  // 22-card comp locked a real video project and every clone of it.
-  //
-  // A layer's `sourceSceneId` is the composition the layer belongs to (see videoCardLayer), so
-  // in the copy it must follow the new comp id. Left pointing at the SOURCE comp, Descript shows
-  // every scene of the copy with no video and each has to be re-picked by hand (full2 → full3 on
-  // the same project, 2026-09-26). Only self-references move — a layer sourced from some other
-  // scene (a b-roll scene, say) keeps pointing there.
-  eachCardLayer(copy, "copy", (layer) => {
-    if (layer.id) layer.id = uuid();
-    if (layer.sourceSceneId === sourceCompId) layer.sourceSceneId = copy.id;
-  });
-
-  // Remap track component IDs and tauAnchor references
-  for (const trackName of ANCHOR_TRACKS) {
-    const track = copy.timeline[trackName];
-    if (!track) continue;
-    track.id = uuid();
-    for (const component of track.components) {
-      component.id = uuid();
-
-      // Remap tauAnchor if present
-      const anchor = (component as { tauAnchor?: TauAnchor }).tauAnchor;
-      if (anchor && tauIdMap.has(anchor.tauId)) {
-        anchor.tauId = tauIdMap.get(anchor.tauId)!;
-      }
-    }
-  }
+  for (const scene of [copy, ...layers]) remintSceneIds(scene, newIds);
+  for (const scene of [copy, ...layers]) followNewIds(scene, newIds);
+  if (layers.length > 0) (doc.pinScenes ??= []).push(...layers);
 
   // Add to document
   doc.compositions = doc.compositions || [];
@@ -907,6 +930,35 @@ function applyCopyComposition(
 }
 
 // ─── deleteComposition ──────────────────────────────────────────────────────
+
+/** The pin scenes that nothing plays once composition `compositionId` is gone. One another
+ *  composition plays stays: copies made before 2026-12-22 play their original's layers. */
+export function layersOnlyOn(doc: DescriptDocument, compositionId: string): Set<string> {
+  const target = (doc.compositions ?? []).find((c) => c.id === compositionId);
+  if (!target) return new Set();
+  const gone = pinnedSceneIds(doc, target);
+  if (gone.size === 0) return gone;
+  const keep = (id: string | undefined) => {
+    const pin = id && gone.has(id) ? doc.pinScenes?.find((p) => p.id === id) : undefined;
+    if (!pin) return;
+    for (const played of [pin.id, ...pinnedSceneIds(doc, pin)]) gone.delete(played);
+  };
+  for (const { scene } of documentScenes(doc)) {
+    if (scene.id === compositionId || gone.has(scene.id)) continue;
+    for (const id of pinnedSceneIds(doc, scene)) keep(id);
+    eachCardLayer(scene, "", (layer) => keep(layer.sourceSceneId)); // a card can show a layer's scene
+  }
+  // an id no pin scene has is nothing to remove
+  const there = new Set((doc.pinScenes ?? []).map((p) => p.id));
+  return new Set([...gone].filter((id) => there.has(id)));
+}
+
+function dropFolderEntry(folder: unknown, id: string): void {
+  const f = folder as { items?: { id?: string; type?: string }[] } | undefined;
+  if (!Array.isArray(f?.items)) return;
+  if (f.items.some((it) => it.id === id)) f.items = f.items.filter((it) => it.id !== id);
+  for (const it of f.items) dropFolderEntry(it, id);
+}
 
 function applyDeleteComposition(
   project: ResolvedProject,
@@ -926,14 +978,13 @@ function applyDeleteComposition(
     );
   }
 
+  const gone = layersOnlyOn(doc, target.id);
   doc.compositions = doc.compositions.filter(c => c.id !== target.id);
+  if (gone.size > 0) doc.pinScenes = doc.pinScenes!.filter((s) => !gone.has(s.id));
 
-  // Drop folder reference so the sidebar entry goes away too.
-  if (doc.rootCompositionFolder?.items) {
-    doc.rootCompositionFolder.items = doc.rootCompositionFolder.items.filter(
-      (it: { id: string }) => it.id !== target.id,
-    );
-  }
+  // Drop the folder entry, in whichever folder it is: an entry naming no composition is a
+  // reference to nothing, which the app rejects.
+  for (const root of [doc.rootFolder, doc.rootCompositionFolder]) dropFolderEntry(root, target.id);
 
   invalidateAlignment(doc);
   return resolve(doc);

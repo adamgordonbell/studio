@@ -24,7 +24,7 @@
  * PURE: imports types only, so any layer (transport included) can use it.
  */
 
-import type { AlignmentWord, DescriptDocument, MediaRef, Tau } from "./types.js";
+import type { AlignmentWord, DescriptDocument, MediaRef, SceneBase, Tau } from "./types.js";
 
 // ─── The document as the app reads it ───────────────────────────────────────
 // Raw: a field our types call required can be missing from a document, and the app's answer to
@@ -57,6 +57,12 @@ const segmentOf = (tau: RawTau): RawSegment | undefined => tau.audioSegment;
 
 /** The scene lists `ow` (990643) walks, in its order. */
 const SCENE_LISTS = ["compositions", "transcripts", "sequenceScenes", "pinScenes", "restorableScenes"] as const;
+
+/** Every scene of the document that holds clips, of every kind, in the app's order: compositions,
+ *  transcripts, track scenes, pinned layers and restorable scenes. */
+export function documentScenes(doc: DescriptDocument): { list: (typeof SCENE_LISTS)[number]; scene: SceneBase }[] {
+  return SCENE_LISTS.flatMap((list) => ((doc[list] ?? []) as SceneBase[]).map((scene) => ({ list, scene })));
+}
 
 /** One reason the app would reject the document. */
 export interface AppProblem {

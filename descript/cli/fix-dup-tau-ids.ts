@@ -12,8 +12,10 @@
  * Repair: the FIRST occurrence of each id keeps it (markers/anchors resolve by
  * first match, so their targets are unchanged); every later occurrence gets a
  * fresh deterministic id (seeded off the old id + occurrence, salted until
- * unique). Posted as ONE in-place CRDT commit. Timeline content is untouched —
- * only `id` fields change.
+ * unique). A scene whose only clip of an id is renamed keeps its markers, cards and
+ * pins on that clip. Every kind of scene is looked at, pinned layers included, which
+ * the lint rule does not do yet. Posted as ONE in-place CRDT commit. Timeline content is untouched:
+ * only ids change.
  *
  * Usage:
  *   npx tsx cli/fix-dup-tau-ids.ts <project-id>            # repair
@@ -27,9 +29,11 @@
  */
 
 import http from "node:http";
+import { fileURLToPath } from "node:url";
 import { getDescriptJWT, jwtTimeRemaining, createBackup, editProjectInPlace } from "../lib/descript-api.js";
 import { deterministicId } from "../lib/store/apply-edits.js";
-import type { DescriptDocument, Tau } from "../lib/types.js";
+import { documentScenes } from "../lib/app-validate.js";
+import type { DescriptDocument, SceneBase, Tau, TauAnchor, Transcript } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
 
 // The live viewer's port (FST_PORT, default 8772) + the Playwright fixture server; --port N adds more.
@@ -49,20 +53,60 @@ function probeServer(port: number): Promise<boolean> {
   });
 }
 
-/** Every timeline that owns taus, labeled — same walk as the tau-id-unique lint. */
-function timelines(doc: DescriptDocument): { label: string; taus: Tau[] }[] {
-  const out: { label: string; taus: Tau[] }[] = [];
-  for (const comp of doc.compositions ?? []) {
-    out.push({ label: `composition "${comp.name}"`, taus: comp.timeline?.superTau?.taus ?? [] });
+/** What to call a scene in a report. */
+function sceneLabel({ list, scene }: ReturnType<typeof documentScenes>[number]): string {
+  const id = (scene.id ?? "?").slice(0, 8);
+  switch (list) {
+    case "compositions": return `composition "${scene.name}"`;
+    case "transcripts": return `transcript ${((scene as Partial<Transcript>).transcriptVoiceoverRefId ?? "?").slice(0, 8)}`;
+    case "sequenceScenes": return `track scene ${id}`;
+    case "pinScenes": return `pinned layer "${scene.name}" ${id}`;
+    case "restorableScenes": return `restorable scene ${id}`;
   }
-  for (const scene of doc.sequenceScenes ?? []) {
-    const ref = scene.timeline?.superTau?.taus?.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
-    out.push({ label: `track scene ${(scene.id ?? ref ?? "?").slice(0, 8)}`, taus: scene.timeline?.superTau?.taus ?? [] });
+}
+
+/** Give every clip whose id an earlier clip has an id of its own, in place, in scenes of every
+ *  kind. Where the scene is left with no clip of the old id, the markers, cards and pins it
+ *  anchored to that clip follow it; where the first copy is in the same scene, they stay with it. */
+export function remintDuplicateTauIds(doc: DescriptDocument): { old: string; new: string; where: string }[] {
+  const scenes = documentScenes(doc);
+  const seen = new Map<string, string>(); // id → where first seen
+  const allIds = new Set<string>();
+  const tausOf = (scene: SceneBase): Tau[] => scene.timeline?.superTau?.taus ?? [];
+  for (const { scene } of scenes) for (const t of tausOf(scene)) if (t.id) allIds.add(t.id);
+  const renames: { old: string; new: string; where: string }[] = [];
+  for (const s of scenes) {
+    const taus = tausOf(s.scene);
+    const label = sceneLabel(s);
+    const moved = new Map<string, string>();
+    for (let i = 0; i < taus.length; i++) {
+      const id = taus[i].id;
+      if (!id) continue;
+      const firstAt = seen.get(id);
+      if (firstAt === undefined) {
+        seen.set(id, `${label}[${i}]`);
+        continue;
+      }
+      let fresh = deterministicId(id + "|dedup" + renames.length);
+      for (let salt = 1; allIds.has(fresh); salt++) {
+        fresh = deterministicId(id + "|dedup" + renames.length + "|salt" + salt);
+      }
+      allIds.add(fresh);
+      renames.push({ old: id, new: fresh, where: `${label}[${i}] (first copy at ${firstAt} keeps the id)` });
+      taus[i].id = fresh;
+      if (!moved.has(id)) moved.set(id, fresh);
+    }
+    if (moved.size === 0) continue;
+    for (const t of taus) moved.delete(t.id);
+    for (const track of Object.values(s.scene.timeline) as { components?: { tauAnchor?: TauAnchor }[] }[]) {
+      if (!Array.isArray(track?.components)) continue;
+      for (const c of track.components) {
+        const to = c.tauAnchor && moved.get(c.tauAnchor.tauId);
+        if (to) c.tauAnchor!.tauId = to;
+      }
+    }
   }
-  for (const transcript of doc.transcripts ?? []) {
-    out.push({ label: `transcript ${(transcript.transcriptVoiceoverRefId ?? "?").slice(0, 8)}`, taus: transcript.timeline?.superTau?.taus ?? [] });
-  }
-  return out;
+  return renames;
 }
 
 async function main(): Promise<void> {
@@ -105,29 +149,7 @@ async function main(): Promise<void> {
   const original = live.doc;
   const edited = structuredClone(original);
 
-  // Walk the CLONE, renaming every re-sighting of an id. First occurrence keeps it.
-  const seen = new Map<string, string>(); // id → where first seen
-  const allIds = new Set<string>();
-  for (const { taus } of timelines(edited)) for (const t of taus) if (t.id) allIds.add(t.id);
-  const renames: { old: string; new: string; where: string }[] = [];
-  for (const { label, taus } of timelines(edited)) {
-    for (let i = 0; i < taus.length; i++) {
-      const id = taus[i].id;
-      if (!id) continue;
-      const firstAt = seen.get(id);
-      if (firstAt === undefined) {
-        seen.set(id, `${label}[${i}]`);
-        continue;
-      }
-      let fresh = deterministicId(id + "|dedup" + renames.length);
-      for (let salt = 1; allIds.has(fresh); salt++) {
-        fresh = deterministicId(id + "|dedup" + renames.length + "|salt" + salt);
-      }
-      allIds.add(fresh);
-      renames.push({ old: id, new: fresh, where: `${label}[${i}] (first copy at ${firstAt} keeps the id)` });
-      taus[i].id = fresh;
-    }
-  }
+  const renames = remintDuplicateTauIds(edited);
 
   if (renames.length === 0) {
     console.log(`\nNo duplicate tau ids — nothing to repair.`);
@@ -155,7 +177,9 @@ async function main(): Promise<void> {
   console.log(`Re-run lint (tau-id-unique should be clean) before further edits.`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err: Error) => {
+    console.error(`Fatal: ${err.message}`);
+    process.exit(1);
+  });
+}

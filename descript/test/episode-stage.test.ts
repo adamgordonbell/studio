@@ -72,6 +72,11 @@ describe("compositionStage: read from the commit log", () => {
     expect(compositionStage(log(build("a"), c(["beds"], { sections: ["pinScenes"] })), "a").state).toBe("rebuildable");
     expect(compositionStage(log(build("a"), c(null, { sections: ["pinScenes"] }, { edit: { actionType: "EDITOR/x" } })), "a").state).toBe("frozen");
   });
+  it("another composition made or removed together with its own layers is nothing to this one", () => {
+    for (const op of ["build", "copy-composition", "delete-composition"]) {
+      expect(compositionStage(log(build("a"), c([op], { whole: ["b"], sections: ["compositions", "pinScenes"] })), "a").state, op).toBe("rebuildable");
+    }
+  });
   it("an incomplete log, or one that was not replayed, is never read as rebuildable", () => {
     expect(compositionStage({ ...log(build("a")), partial: true }, "a").state).toBe("unknown");
     expect(compositionStage({ commits: [{ edit: { message: "studio: build" }, server: { main: true } }], partial: false }, "a").state).toBe("unknown");

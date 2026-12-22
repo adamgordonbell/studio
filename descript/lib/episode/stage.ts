@@ -71,6 +71,9 @@ const KEPT = [
 /** Passes on a composition that can be run again on a fresh build. */
 const REPEATABLE = ["silence", "remove-fillers", "merge-contiguous", "resolve-slivers", "apply-strikes", "lint-fix", "markers", "beds", "add-narration"];
 
+/** What makes or removes a whole composition brings or takes the layers that are its own. */
+const WHOLE = ["build", "copy-composition", "delete-composition"];
+
 const has = (list: string[], op: string) => list.includes(op);
 
 export interface Blocker {
@@ -108,7 +111,7 @@ export function compositionStage(log: LogView<StageCommit>, compName: string): S
     if (!here(c)) {
       // Layers (music beds, a patched word) live beside the compositions, and a change to one
       // does not say whose it is. Ours to run again is fine; anything else may be this one's.
-      if (c.touched!.sections.includes("pinScenes") && !n?.ops.every((op) => has(KEPT, op) || has(REPEATABLE, op))) {
+      if (c.touched!.sections.includes("pinScenes") && !n?.ops.every((op) => has(KEPT, op) || has(REPEATABLE, op) || has(WHOLE, op))) {
         blocking.push({ ...where, what: n ? `\`${n.ops.join(", ")}\` (layers)` : "a change to layers in the Descript app" });
       }
       continue;

@@ -341,7 +341,7 @@ export interface Timeline {
 //                          in composition taus — that bypasses the sequence
 //                          and Descript will show clips as "from file".
 
-interface SceneBase {
+export interface SceneBase {
   id: string;
   name?: string;
   timeline: Timeline;

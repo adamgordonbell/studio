@@ -1,5 +1,5 @@
 /**
- * Delete projects, by full id.
+ * Delete projects, by full id. One that could not be deleted does not stop the rest; exit 1 then.
  *
  * Usage: descript delete <id> [id...]
  */
@@ -19,6 +19,7 @@ async function main(): Promise<void> {
       console.log(`  Deleted ${id}`);
     } catch (e) {
       console.error(`  Failed to delete ${id}: ${(e as Error).message}`);
+      process.exitCode = 1;
     }
   }
 }

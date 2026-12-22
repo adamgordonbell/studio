@@ -38,8 +38,8 @@ export function formatAge(dateStr: string): string {
   return `${days}d ago`;
 }
 
-export async function pickProject(jwt: string): Promise<string> {
-  console.log("\nFetching recent projects...\n");
+export async function pickProject(jwt: string, say: (line: string) => void = console.log): Promise<string> {
+  say("\nFetching recent projects...\n");
   const projects = await listProjects(jwt, { limit: 10 });
 
   if (projects.length === 0) {
@@ -54,10 +54,10 @@ export async function pickProject(jwt: string): Promise<string> {
     const num = String(i + 1).padStart(2);
     const name = (p.name || "Untitled").substring(0, 50).padEnd(maxNameLen);
     const age = formatAge(p.updated_at || p.created_at || new Date().toISOString());
-    console.log(`  ${num}. ${name}  ${age}`);
+    say(`  ${num}. ${name}  ${age}`);
   }
 
-  console.log("");
+  say("");
   const answer = await prompt("Pick a project (number): ");
   const idx = parseInt(answer, 10) - 1;
 
@@ -67,7 +67,7 @@ export async function pickProject(jwt: string): Promise<string> {
   }
 
   const picked = projects[idx];
-  console.log(`\nSelected: "${picked.name}" (${picked.id})`);
+  say(`\nSelected: "${picked.name}" (${picked.id})`);
   return picked.id;
 }
 
@@ -113,12 +113,13 @@ export function compositionOrExit<T extends Parameters<typeof requireComposition
 /**
  * Auth + resolve project ID (from input or picker). Input may be a full id/URL, or — at least
  * MIN_SELECTOR_LEN chars — an id prefix or a name fragment, resolved against the project list
- * (one read-only GET). Ambiguity lists the candidates and exits instead of guessing.
+ * (one read-only GET). Ambiguity lists the candidates and exits instead of guessing. `say` takes
+ * the progress lines: a command whose stdout is its document passes console.error.
  */
-export async function resolveProjectId(input: string | null): Promise<{ jwt: string; projectId: string }> {
-  console.log("1. Authenticating...");
+export async function resolveProjectId(input: string | null | undefined, say: (line: string) => void = console.log): Promise<{ jwt: string; projectId: string }> {
+  say("1. Authenticating...");
   const jwt = getDescriptJWT();
-  console.log(`   JWT acquired (expires in ${jwtTimeRemaining(jwt)}s)`);
+  say(`   JWT acquired (expires in ${jwtTimeRemaining(jwt)}s)`);
 
   let projectId: string;
   if (input) {
@@ -139,14 +140,14 @@ export async function resolveProjectId(input: string | null): Promise<{ jwt: str
         );
         process.exit(1);
       }
-      console.log(`   Project "${match.name}" (${match.id}) ← "${input}"`);
+      say(`   Project "${match.name}" (${match.id}) ← "${input}"`);
       projectId = match.id;
     } else {
       console.error(`Cannot parse project ID from: ${input} (an id prefix or name fragment needs ${MIN_SELECTOR_LEN}+ chars)`);
       process.exit(1);
     }
   } else {
-    projectId = await pickProject(jwt);
+    projectId = await pickProject(jwt, say);
   }
 
   // Server-merge alarm: a divergent app branch folded onto main can silently desync

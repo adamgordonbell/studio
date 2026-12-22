@@ -2,24 +2,24 @@
 /**
  * Rename voices (speaker labels) in a live Descript project.
  *
- * Usage: descript rename-voices <projectId> old1:new1[,old2:new2 ...]
+ * Usage: descript rename-voices <project> old1:new1[,old2:new2 ...]
  *
  * Fixes projects created before `create --speakers` was used: track-derived voice
  * names like "host_cleaned" become clean labels ("Host") so `dump --sequence`
  * emits `> Host:` and replace-sequence-transcript's voiceMap lookup resolves.
  */
 import {
-  getDescriptJWT,
   ensureFreshJwt,
   editProjectInPlace,
   fetchDocument,
 } from "../lib/descript-api.js";
 import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 
 async function main(): Promise<void> {
-  const [projectId, mapArg] = commandFlags({}).positional;
-  if (!projectId || !mapArg) {
-    console.error("Usage: descript rename-voices <projectId> old1:new1[,old2:new2]");
+  const [input, mapArg] = commandFlags({}).positional;
+  if (!input || !mapArg) {
+    console.error("Usage: descript rename-voices <project> old1:new1[,old2:new2]");
     process.exit(1);
   }
   const renames = new Map(
@@ -30,8 +30,7 @@ async function main(): Promise<void> {
     }),
   );
 
-  let jwt = getDescriptJWT();
-  jwt = ensureFreshJwt(jwt);
+  const { jwt, projectId } = await resolveProjectId(input);
   const fetched = await fetchDocument(jwt, projectId);
   const serverDoc = fetched.doc as unknown as Record<string, unknown>;
   if (!fetched.headRef) throw new Error("No headRef from fetched document");
@@ -56,8 +55,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  jwt = ensureFreshJwt(jwt);
-  const result = await editProjectInPlace(jwt, {
+  const result = await editProjectInPlace(ensureFreshJwt(jwt), {
     projectId,
     originalDoc,
     editedDoc,

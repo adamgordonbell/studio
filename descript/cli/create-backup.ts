@@ -6,7 +6,7 @@
  * the full document, then packages everything as a .debackup ZIP.
  *
  * Usage:
- *   node create-backup.js <project-id-or-url> [--output <path>]
+ *   node create-backup.js <project> [--output <path>]
  *
  * Prerequisites:
  *   - Descript desktop app must be running (or recently used) so cookies exist
@@ -17,13 +17,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  getDescriptJWT,
   createBackup,
   packageBackup,
-  parseProjectId,
-  jwtTimeRemaining,
 } from "../lib/descript-api";
 import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 
 async function main(): Promise<void> {
   const { positional: [input], options } = commandFlags({ values: ["output"], booleans: ["force"] });
@@ -31,20 +29,11 @@ async function main(): Promise<void> {
   let outputPath = options.output;
 
   if (!input) {
-    console.error("Usage: node create-backup.js <project-id-or-url> [--output <path>] [--force]");
+    console.error("Usage: descript backup <project> [--output <path>] [--force]");
     process.exit(1);
   }
 
-  const projectId = parseProjectId(input);
-  if (!projectId) {
-    console.error(`Cannot parse project ID from: ${input}`);
-    process.exit(1);
-  }
-
-  // 1. Auth
-  console.log("1. Authenticating...");
-  const jwt = getDescriptJWT();
-  console.log(`   JWT acquired (expires in ${jwtTimeRemaining(jwt)}s)`);
+  const { jwt, projectId } = await resolveProjectId(input);
 
   // 2-5. Fetch, replay, validate, convert
   console.log("\n2. Creating backup...");

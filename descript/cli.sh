@@ -304,7 +304,7 @@ case "$command" in
     cd "$DESCRIPT_DIR" && npx tsx cli/list-projects.ts "$@"
     ;;
   history)
-    if [[ $# -lt 1 ]]; then echo "Usage: descript history <project-id-or-url> [--composition <name>] [--json]"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript history <project> [--composition <name>] [--json]"; exit 1; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/project-history.ts "$@"
     ;;
   dump)

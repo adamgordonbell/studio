@@ -3,14 +3,14 @@
  * Print structured details of a Descript project, mirroring the UI layout.
  *
  * Usage:
- *   descript info <project-id>        # live project
+ *   descript info <project>           # live project
  *   descript info <path.debackup>     # backup file
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
-import { getDescriptJWT, api, assertSparseGraph } from "../lib/descript-api.js";
+import { api, assertSparseGraph } from "../lib/descript-api.js";
 import { applyDelta } from "../lib/validate-project-lib.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { renderedDuration } from "../lib/coordinate-clock.js";
@@ -24,6 +24,7 @@ import type {
   ResolvedComposition,
 } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 
 function fmt(seconds: number): string {
   const [m, s] = minutesAndSeconds(seconds, 1);
@@ -61,8 +62,7 @@ async function loadFromBackup(filePath: string): Promise<{ doc: DescriptDocument
   return { doc, name };
 }
 
-async function loadFromApi(projectId: string): Promise<{ doc: DescriptDocument; name: string }> {
-  const jwt = getDescriptJWT();
+async function loadFromApi(jwt: string, projectId: string): Promise<{ doc: DescriptDocument; name: string }> {
   const project = await api<ProjectInfo>("GET", `/projects/${projectId}`, null, jwt);
   const graph = await api<SparseGraph>(
     "GET",
@@ -95,25 +95,20 @@ async function main(): Promise<void> {
   const [input] = commandFlags({}).positional;
 
   if (!input) {
-    console.error("Usage: descript info <project-id | path.debackup>");
+    console.error("Usage: descript info <project | path.debackup>");
     process.exit(1);
   }
 
-  const isFile = fs.existsSync(input) && input.endsWith(".debackup");
-  const isProjectId = /^[0-9a-f-]{36}$/.test(input);
-  const urlMatch = input.match(/([0-9a-f-]{36})/);
-  const projectId = isProjectId ? input : urlMatch?.[1];
-
   let doc: DescriptDocument;
   let name: string;
+  let projectId: string | undefined;
 
-  if (isFile) {
+  if (input.endsWith(".debackup")) {
     ({ doc, name } = await loadFromBackup(input));
-  } else if (projectId) {
-    ({ doc, name } = await loadFromApi(projectId));
   } else {
-    console.error(`Not a valid .debackup file or project ID: ${input}`);
-    process.exit(1);
+    const project = await resolveProjectId(input, console.error);
+    projectId = project.projectId;
+    ({ doc, name } = await loadFromApi(project.jwt, projectId));
   }
 
   const resolved = resolveProject(doc);

@@ -741,7 +741,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // 5-minute timeout — don't sit around if something hangs
   const TIMEOUT_MS = 5 * 60 * 1000;
   const timer = setTimeout(() => {
-    console.error("Fatal: build timed out after 3 minutes");
+    console.error(`Fatal: build timed out after ${TIMEOUT_MS / 60_000} minutes`);
     process.exit(2);
   }, TIMEOUT_MS);
   timer.unref();

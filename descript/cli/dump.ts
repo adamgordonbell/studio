@@ -36,14 +36,9 @@
 import { tauCompStarts } from "../lib/coordinate-clock.js";
 import fs from "node:fs";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
-import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
-  getDescriptJWT,
   createBackup,
-  listProjects,
-  parseProjectId,
-  jwtTimeRemaining,
 } from "../lib/descript-api";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { toScript, trackToScript } from "../lib/script-convert.js";
@@ -52,7 +47,7 @@ import { coalesceScript, flattenInternalParagraphs, scriptToMarkdown, scriptToPu
 import type { DescriptDocument } from "../lib/types.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { requireComposition } from "../lib/pick-comp.js";
-import { compositionOrExit } from "./shared.js";
+import { compositionOrExit, prompt, resolveProjectId } from "./shared.js";
 import { formatTimeTenths } from "../lib/utils.js";
 import { commandFlags } from "./flags.js";
 
@@ -130,16 +125,6 @@ function renderHighlights(hits: ReturnType<typeof collectHighlights>): string {
     lines.push(`  <sub>${h.context}</sub>`);
   }
   return lines.join("\n").trimStart() + "\n";
-}
-
-function prompt(question: string): Promise<string> {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
-    rl.question(question, (answer) => {
-      rl.close();
-      resolve(answer.trim());
-    });
-  });
 }
 
 /**
@@ -237,36 +222,7 @@ async function main(): Promise<void> {
   const input = positional[0] || null;
   let compName: string | null = options.comp ?? positional[1] ?? null;
 
-  // Auth
-  console.error("Authenticating...");
-  const jwt = getDescriptJWT();
-  console.error(`JWT acquired (expires in ${jwtTimeRemaining(jwt)}s)`);
-
-  // Resolve project
-  let projectId: string;
-  if (input) {
-    projectId = parseProjectId(input)!;
-    if (!projectId) {
-      console.error(`Cannot parse project ID from: ${input}`);
-      process.exit(1);
-    }
-  } else {
-    // Interactive picker
-    console.error("\nFetching recent projects...\n");
-    const projects = await listProjects(jwt, { limit: 10 });
-    for (let i = 0; i < projects.length; i++) {
-      const p = projects[i];
-      console.error(`  ${String(i + 1).padStart(2)}. ${(p.name || "Untitled").substring(0, 50)}`);
-    }
-    const answer = await prompt("\nPick a project (number): ");
-    const idx = parseInt(answer, 10) - 1;
-    if (isNaN(idx) || idx < 0 || idx >= projects.length) {
-      console.error("Invalid selection.");
-      process.exit(1);
-    }
-    projectId = projects[idx].id;
-    console.error(`Selected: "${projects[idx].name}"`);
-  }
+  const { jwt, projectId } = await resolveProjectId(positional[0], console.error);
 
   // Fetch
   console.error("Fetching project...");

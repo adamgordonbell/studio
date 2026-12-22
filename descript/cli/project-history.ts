@@ -17,7 +17,7 @@
  * `--composition <name>` filters to commits that touched a matching composition.
  *
  * Usage:
- *   descript history <project-id-or-url>
+ *   descript history <project>
  *   descript history <project-id> --composition "122 gate"
  *   descript history <project-id> --full        # one line per commit (default)
  *   descript history <project-id> --json
@@ -38,8 +38,6 @@
  */
 
 import {
-  getDescriptJWT,
-  parseProjectId,
   api,
   fetchCommitLog,
   classifyCommit,
@@ -53,6 +51,7 @@ import {
 import type { DescriptDocument, ProjectInfo, SparseGraph } from "../lib/types.js";
 import { runLint, saveGateRules, saveGateNoNewRules } from "../lib/lint/index.js";
 import { commandFlags } from "./flags.js";
+import { resolveProjectId } from "./shared.js";
 
 const SOURCE_LABEL: Record<CommitSource, string> = {
   cli: "CLI ",
@@ -93,12 +92,11 @@ async function main(): Promise<void> {
   const compFilter = options.composition;
 
   if (!input) {
-    console.error("Usage: descript history <project-id-or-url> [--composition <name>] [--json] [--lint]");
+    console.error("Usage: descript history <project> [--composition <name>] [--json] [--lint]");
     process.exit(1);
   }
 
-  const projectId = parseProjectId(input) || input;
-  const jwt = getDescriptJWT();
+  const { jwt, projectId } = await resolveProjectId(input, console.error);
 
   const project = await api<ProjectInfo>("GET", `/projects/${projectId}`, null, jwt);
   const { commits, partial } = await fetchCommitLog(jwt, projectId);

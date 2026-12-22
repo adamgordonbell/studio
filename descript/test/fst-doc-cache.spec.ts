@@ -14,7 +14,7 @@ import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
 import { COMP, SETTLE, type LintIssue } from "./fst-e2e-helpers.js";
 
-/** A raw /lint row with the fields the cut request needs (as in fst-server-api.spec.ts). */
+/** A raw /lint row with the fields the cut request needs (as in fst-server-api.test.ts). */
 type Raw = LintIssue & { srcEnd?: number; seqStart?: number; seqEnd?: number; tauId?: string; refId?: string };
 
 interface CacheStats { source: string; reason?: string; writes: number }

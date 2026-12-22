@@ -6,7 +6,7 @@ next to the row's own play / audition / fix buttons, and the agent reads them ba
 file. No new code per question: the agent writes a question set, then reads the answers.
 
 Code: `lib/fst/marks.ts` (format, answers, clear), `cli/questions.ts` (the agent's CLI),
-`/lint?marks=1` + `/marks/feedback` + `/marks/clear` in `cli/fst-serve.ts`, the panel side in
+`/lint?marks=1` + `/marks/feedback` + `/marks/clear` in `cli/fst/read-routes.ts` and `review-routes.ts`, the panel side in
 `client/widgets/problems.ts`. Spec: `test/fst-questions.spec.ts`.
 
 ## The file

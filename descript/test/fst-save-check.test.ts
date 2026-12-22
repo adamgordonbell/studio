@@ -1,7 +1,7 @@
 /**
  * The check every FST save waits for (cli/fst-save-check.ts), and which of the edits that wait
  * together is saved (lib/fst/save-batch.ts). The route from an edit to the undo and its message:
- * test/fst-server-api.spec.ts.
+ * test/fst-server-api.test.ts.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { appProblems } from "../lib/app-validate.js";

@@ -4,11 +4,11 @@ Status: built (2026-12-04), except where noted below. The sections from "Why" on
 
 | Step | Where |
 | --- | --- |
-| 1 backend seam | `cli/fst-backend.ts` (`FstBackend`, `DescriptBackend`); `fst-serve.ts` holds no JWT and makes no transport call of its own |
+| 1 backend seam | `cli/fst-backend.ts` (`FstBackend`, `DescriptBackend`); the server (`cli/fst/`) holds no JWT and makes no transport call of its own |
 | 2 offline + state dir | `--offline <doc.json.gz>` → `LocalBackend`; `--state-dir`, or env `FST_STATE_DIR` (`lib/fst/state-dir.ts`); offline always gets a temp dir and never resumes |
 | 3 reset | `POST /test/reset` (~1–4 s, depending on the machine's load); `POST /test/inject` |
 | 4 rows tagged | `data-rule/key/tier/state/t/cat/dur` on problems rows; `row(page, {...})` in `fst-edit-ui.spec.ts` |
-| 5 server-only tests | `test/fst-server-api.spec.ts`. These are Playwright API tests, not vitest: same per-worker server, and no browser is launched |
+| 5 server-only tests | `test/fst-server-api.test.ts` and `test/fst-sequence-twins.test.ts`: vitest, over the server's own handler in the test's process (`test/fst-app.ts`). `test/fst-server-http.spec.ts` checks what only a port shows |
 | 6 browser offline + parallel | `test/fst-offline-server.ts` (one server per worker, reset before each test); `playwright.config.ts`. Wall-clock playback tests are tagged `@timing` and run one after another in their own project |
 | 7 prune | Seven server-effect browser tests became 3 lighter UI tests (row actions send their row's edit, Done-view ↩, History view) plus the 7 API tests |
 | 8 live smoke | `test/fst-live-smoke.spec.ts`, `playwright.live.config.ts`, `just test-fst-live`; auto-resets a drifted fixture |

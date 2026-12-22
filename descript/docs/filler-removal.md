@@ -217,7 +217,7 @@ run start).
 | Word-tail concept | `lib/labels.ts` (`tailEnd`) |
 | Interior-cut primitive | `lib/fst/edits.ts` (`keptPiecesAfterCuts`) |
 | Lint rule (review rows) | `lib/lint/rules/tau-filler.ts` |
-| FST chips + Remove all + per-row buttons | `client/widgets/problems.ts`; server `/edit/remove-pool` in `cli/fst-serve.ts` |
+| FST chips + Remove all + per-row buttons | `client/widgets/problems.ts`; server `/edit/remove-pool`, planned in `lib/fst/write-plan.ts` |
 | Ignores (the veto) | `lib/fst/ignores.ts`, `.fst-ignores/` |
 | Per-op CLI defaults | `edit-defaults.yaml` |
 | Label-time passes | `python/tile.py`, `python/imprint_fill.py`, `python/finelib.py`, orchestrated by `cli/ensure-labels.ts` |

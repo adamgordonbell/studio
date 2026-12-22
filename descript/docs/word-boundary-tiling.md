@@ -26,7 +26,7 @@ returning the distinct kinds the viewer builds its layer toggles from.
 
 **The combined labeling (cross-track rollup).** `/labels?combined=1` lifts every
 track's labeling into the shared frame (the coordinate clock) and folds them into one
-via `combineLabelings` (`cli/fst-serve.ts`): per instant, the highest-priority kind —
+via `combineLabelings` (`cli/fst/read-routes.ts`): per instant, the highest-priority kind —
 `word` (anyone speaking, the **union**) > `noise` > `silence` (only where **every**
 track is quiet, the **intersection**). This is the cross-track silence intersection the
 edge-freedom roadmap below called for, now realized for the viewer's fold lane.

@@ -6,17 +6,16 @@ import { defineConfig } from "@playwright/test";
 // Descript. The live smoke tests have their own config: playwright.live.config.ts.
 //
 //   fst-edit-ui.spec.ts       — real drag / click / key affordances in the editor
-//   fst-server-api.spec.ts    — the write path through HTTP only (no page, no browser)
+//   fst-server-http.spec.ts   — the server over a port (no page); its routes are tested in node, fst-server-api.test.ts
 //   fst-reality-audio.spec.ts — the browser's audio matches /audio (read-only)
 //   fst-offline-hooks.spec.ts — failure injection: lost race, slow persist, foreign head
-//   fst-sequence-twins.spec.ts — two sequences over the same recordings: each comp's own (API only)
 //   fst-questions.spec.ts     — questions on Problems rows: record-only checkboxes, filter, clear
 //   fst-problems-panel.spec.ts — the Problems panel: a failed /lint, and what each row offers
 //   fst-sped-clips.spec.ts    — a clip played at another speed is shown but not editable
 //   fst-lane-gaps.spec.ts     — removed bands and spacers in the source lanes: hover, drag, ✕
 export default defineConfig({
   testDir: "test",
-  testMatch: ["fst-edit-ui.spec.ts", "fst-server-api.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-sequence-twins.spec.ts", "fst-doc-cache.spec.ts", "fst-questions.spec.ts", "fst-problems-panel.spec.ts", "fst-sped-clips.spec.ts", "fst-lane-gaps.spec.ts"],
+  testMatch: ["fst-edit-ui.spec.ts", "fst-server-http.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-doc-cache.spec.ts", "fst-questions.spec.ts", "fst-problems-panel.spec.ts", "fst-sped-clips.spec.ts", "fst-lane-gaps.spec.ts"],
   fullyParallel: true,
   // ~750 MB per server (the decoded fixture audio); 4 is comfortable on this machine.
   workers: process.env.FST_WORKERS ? Number(process.env.FST_WORKERS) : 4,

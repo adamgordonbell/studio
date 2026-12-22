@@ -4,7 +4,7 @@ Status: **built** (2026-07-18) — slices 0, 1, 3 (redact + cut), 2 all shipped,
 build order below; trim-revert remains on-demand-only (unbuilt, by design), `spread`
 excluded. Implementation: `lib/fst/action-log.ts` (applied-lane capture),
 `lib/fst/resolved.ts` (the generalized action log), `lib/fst/revert.ts` (the one
-guard+builder), `/history` + `/edit/revert` in `cli/fst-serve.ts`, History chip + ↩
+guard+builder), `/history` + `/edit/revert` in `cli/fst/`, History chip + ↩
 buttons in `client/widgets/problems.ts`. Tests: `test/action-log.test.ts`,
 `test/revert.test.ts`, and three end-to-end cases in `test/fst-edit-ui.spec.ts`
 (redact revert, cut revert incl. structural baseline gate, history chip).

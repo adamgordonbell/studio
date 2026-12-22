@@ -1,31 +1,38 @@
 /**
- * fst-server-api.spec.ts — FST write-path behaviour checked through the HTTP API, no browser.
+ * fst-server-api.test.ts — what an edit does on the server, asked through its routes in this process
+ * (test/fst-app.ts): the row clears on relint, undo, redo and revert come back, History is in order, and
+ * what happens to an edit that cannot be saved.
  *
- * These were browser tests that clicked a button and then checked what the SERVER did: the row
- * clears on relint, undo/redo/revert round-trip, the history log's order, the redo branch. The
- * click proved little; the server check is the test. Here they POST the same requests the
- * buttons send (client/edits-controller.ts) to the per-worker offline server, so no page is
- * opened. What the buttons send is checked in the browser suite (fst-edit-ui.spec.ts).
- *
- * Plan: docs/fst-offline-plan.md.
+ * The requests are the ones the buttons send (client/edits-controller.ts); that the buttons send them is
+ * the browser suite's (fst-edit-ui.spec.ts), and that they arrive over a port fst-server-http.spec.ts's.
  */
-
-import type { APIRequestContext } from "@playwright/test";
-import { test, expect, inject } from "./fst-offline-server.js";
+import { fstApp, type TestApp } from "./fst-app.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, test as vitest } from "vitest";
+import { writeGeneratedFixture } from "./ui-edit-bleed.js";
+import { tierDoc } from "./ui-edit-slice.js";
 import * as INV from "./fst-edit-invariants.js";
 import { formatTime } from "../lib/utils.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
 import type { FindingRow, LastWrite, LintResponse } from "../lib/fst/routes.js";
-import { COMP, SETTLE, getLintRows, editState, redactOthers, freeFillers, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
+import { COMP, SETTLE, getLintRows, editState, redactOthers, freeFillers, type Api, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
+
+let app: TestApp;
+beforeAll(async () => {
+  app = await fstApp(writeGeneratedFixture("slice", tierDoc()), COMP);
+}, 60_000);
+afterAll(() => app?.close());
+beforeEach(() => app.reset(), 60_000);
+const test = (name: string, run: (o: { request: Api }) => Promise<void>) => vitest(name, () => run({ request: app }), 120_000);
+const inject = (_: Api, i: Parameters<TestApp["inject"]>[0]) => app.inject(i);
 
 /** A raw /lint row with the fields the edit requests need. */
 type Raw = LintIssue & { srcEnd?: number; seqStart?: number; seqEnd?: number; tauId?: string; refId?: string };
 
-async function openRows(request: APIRequestContext): Promise<Raw[]> {
+async function openRows(request: Api): Promise<Raw[]> {
   const d = await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json();
   return (d.issues as Raw[]).filter((i) => !i.resolved);
 }
-async function resolvedRow(request: APIRequestContext, op: string): Promise<LintIssue | undefined> {
+async function resolvedRow(request: Api, op: string): Promise<LintIssue | undefined> {
   const d = await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json();
   return (d.issues as LintIssue[]).find((i) => i.resolved && i.resolvedOp === op && i.entryId);
 }
@@ -35,7 +42,7 @@ async function resolvedRow(request: APIRequestContext, op: string): Promise<Lint
  *  (on adam's and on don's track); neither offers a mute (the sequence carries both words, and a
  *  spread is offered instead), so the request is made over the first row's own span directly.
  *  Silencing the sound at the cut takes it away, and its row clears. */
-async function redactFirstLoudCut(request: APIRequestContext): Promise<void> {
+async function redactFirstLoudCut(request: Api): Promise<void> {
   const r = (await openRows(request)).find((i) => i.rule === "tau-cut-sound");
   expect(r, "a cut-sound row").toBeTruthy();
   const res = await request.post("/edit/redact", { data: { speaker: r!.speaker, s0: r!.srcStart, s1: r!.srcEnd } });
@@ -44,7 +51,7 @@ async function redactFirstLoudCut(request: APIRequestContext): Promise<void> {
 
 /** A free filler's Remove button: excise its span from its clip (the clip is a hint; the server
  *  re-resolves by span on the row's ref). */
-async function cutFirstFreeFiller(request: APIRequestContext): Promise<void> {
+async function cutFirstFreeFiller(request: Api): Promise<void> {
   const r = (await openRows(request)).find((i) => i.rule === "tau-filler" && i.category === "free");
   expect(r, "a free filler row").toBeTruthy();
   const res = await request.post("/edit/cut", {
@@ -53,14 +60,14 @@ async function cutFirstFreeFiller(request: APIRequestContext): Promise<void> {
   expect(res.ok(), await res.text()).toBeTruthy();
 }
 
-const loudCuts = async (request: APIRequestContext) => (await openRows(request)).filter((i) => i.rule === "tau-cut-sound").length;
-const fillers = async (request: APIRequestContext) => freeFillers(await getLintRows(request)).length;
+const loudCuts = async (request: Api) => (await openRows(request)).filter((i) => i.rule === "tau-cut-sound").length;
+const fillers = async (request: Api) => freeFillers(await getLintRows(request)).length;
 
-test.describe("FST write path — API only", () => {
+describe("FST write path", () => {
   test("a relint that reused findings is checked by a full one when the server is quiet, and agrees", async ({ request }) => {
     const lintCheck = async () => (await (await request.get("/status")).json()).lintCheck as { checked: number; mismatches: number };
     const before = await lintCheck();
-    // a composition edit: the sequence-reading rules' findings are kept (cli/fst-serve.ts verifyReusedLint)
+    // a composition edit: the sequence-reading rules' findings are kept (cli/fst/lint-plane.ts)
     await cutFirstFreeFiller(request);
     await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
     await expect.poll(async () => (await lintCheck()).checked, { timeout: SETTLE }).toBeGreaterThan(before.checked);
@@ -182,12 +189,12 @@ test.describe("FST write path — API only", () => {
   });
 
   // The save check (cli/fst-save-check.ts). `saved()` reloads, so it reads what the backend holds.
-  const mute = (request: APIRequestContext, s0: number) =>
+  const mute = (request: Api, s0: number) =>
     request.post("/edit/redact", { data: { comp: COMP, speaker: "adam", s0, s1: s0 + 0.4, coord: "sequence" }, timeout: SETTLE });
-  const hashOf = async (request: APIRequestContext) => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;
-  const settled = async (request: APIRequestContext) =>
+  const hashOf = async (request: Api) => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;
+  const settled = async (request: Api) =>
     (await (await request.get("/edit-state?settled=1", { timeout: SETTLE })).json()) as { last: LastWrite; undo: number; health: { ok: boolean; reason?: string; why?: string } };
-  const saved = async (request: APIRequestContext) => {
+  const saved = async (request: Api) => {
     await request.post("/reload", { timeout: SETTLE });
     return hashOf(request);
   };
@@ -233,7 +240,6 @@ test.describe("FST write path — API only", () => {
   test("a refused edit leaves no History row, in a project loaded after another one too", async ({ request }) => {
     const history = async () => ((await (await request.get(`/history?comp=${COMP}`)).json()) as { entries: HistEntry[] }).entries.map((e) => e.op);
     const load = (id: string) => request.post(`/load?project=${id}`, { timeout: SETTLE });
-    test.slow(); // two loads
     await mute(request, 5665); // saved at a higher seq than the second project's edits get
     expect((await settled(request)).last.ok).toBe(true);
     expect((await load("a-second-project")).ok()).toBeTruthy();
@@ -362,5 +368,56 @@ test.describe("FST write path — API only", () => {
     const moved = await get(full.hash);
     expect(moved.doc, "have = the pre-edit hash: the new doc").toBeTruthy();
     expect(moved.hash).not.toBe(full.hash);
+  });
+
+  // The page asks again only when told of new findings, and it is told of those of the head alone.
+  test("a problems list that an edit overtakes is the edited document's", async ({ request }) => {
+    const cut = (await openRows(request)).find((i) => i.rule === "tau-cut-sound")!;
+    await request.post("/reload"); // drops the findings: the next list has to work them out
+    const listed = request.get(`/lint?comp=${COMP}`);
+    await request.post("/edit/redact", { data: { speaker: cut.speaker, s0: cut.srcStart, s1: cut.srcEnd } });
+    const { issues } = (await (await listed).json()) as LintResponse;
+    expect(issues.filter((i) => i.rule === "tau-cut-sound" && !i.resolved)).toHaveLength(1);
+  });
+
+  test("an edit that names another project than the open one is refused, and nothing is changed", async ({ request }) => {
+    const before = await hashOf(request);
+    const data = { comp: COMP, speaker: "adam", s0: 5665, s1: 5665.4, coord: "sequence" };
+    const elsewhere = await request.post("/edit/redact", { data: { ...data, projectId: "a-second-project" } });
+    expect(elsewhere.status()).toBe(409);
+    expect((await elsewhere.json()).error).toMatch(/made on another project than the one now open/);
+    expect((await request.post("/undo", { data: { projectId: "a-second-project" } })).status()).toBe(409);
+    await settled(request);
+    expect(await hashOf(request)).toBe(before);
+    expect((await request.post("/edit/redact", { data: { ...data, projectId: "offline-fixture" } })).ok()).toBeTruthy();
+    expect((await settled(request)).last).toMatchObject({ ok: true, did: true });
+  });
+
+  test("each of two edits reads its own outcome by its ticket, though the other came after it", async ({ request }) => {
+    const post = async (data: object) => ((await (await request.post("/edit/redact", { data: { comp: COMP, coord: "sequence", ...data } })).json()) as { ticket: string }).ticket;
+    const refused = await post({ speaker: "nobody", s0: 1, s1: 2 });
+    const made = await post({ speaker: "adam", s0: 5665, s1: 5665.4 });
+    const last = async (ticket: string) => ((await (await request.get(`/edit-state?settled=1&write=${ticket}`)).json()) as { last: LastWrite }).last;
+    expect(await last(refused)).toMatchObject({ ok: false });
+    expect(await last(made)).toMatchObject({ ok: true, did: true });
+  });
+
+  // An undo picks its row from the log, which has the other writer's; it must stay refused until a reload.
+  test("a page that connects does not lift the refusal to undo a project that has moved in Descript", async ({ request }) => {
+    await mute(request, 5665);
+    await settled(request);
+    const first = app.listen();
+    await inject(request, { moveHead: true });
+    const alarms = (heard: typeof first) => heard.filter((e) => e.event === "head-moved" && e.data.source === "external").length;
+    await expect.poll(() => alarms(first)).toBe(1);
+    const undo = async () => (await request.post("/undo", { data: {} })).status();
+    expect(await undo()).toBe(409);
+    const stop = app.connect();
+    expect(await undo(), "with a page just opened").toBe(409);
+    await expect.poll(() => alarms(first), { message: "the new page is told too" }).toBe(2);
+    stop();
+    await request.post("/reload");
+    expect(await undo()).toBe(200);
+    await settled(request);
   });
 });

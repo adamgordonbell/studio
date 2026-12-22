@@ -75,7 +75,7 @@ test.describe("FST under backend failures (offline injection)", () => {
       rule: string; redact?: boolean; category?: string; speaker?: string; srcStart?: number; srcEnd?: number;
       seqStart?: number; seqEnd?: number; tauId?: string; refId?: string; resolved?: boolean }[];
     // a cut through a sound to redact over: the fixture has no mute row (each of its two cuts has a
-    // spread on offer instead, fst-server-api.spec.ts), so the redact is over the row's own span
+    // spread on offer instead, fst-server-api.test.ts), so the redact is over the row's own span
     const loudCut = (r: { resolved?: boolean; rule: string }) => !r.resolved && r.rule === "tau-cut-sound";
     const bleed = rows.find(loudCut)!;
     const filler = rows.find((i) => !i.resolved && i.rule === "tau-filler" && i.category === "free")!;

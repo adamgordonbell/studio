@@ -1,29 +1,37 @@
 /**
- * fst-sequence-twins.spec.ts — the editor over two sequences that play the same recordings.
+ * fst-sequence-twins.test.ts — the editor over two sequences that play the same recordings.
  *
  * The fixture gets a twin (test/ui-edit-twins.ts): a second sequence over the same two
  * recordings, with the same track names, and a composition that plays it. The server works
- * within the sequence the open composition plays (lib/sequence-twins.ts). Through the HTTP API,
- * no page: opening a composition on each twin, its problems list, its track audio, and an edit
+ * within the sequence the open composition plays (lib/sequence-twins.ts). Through the server's
+ * routes, in this process (test/fst-app.ts): opening a composition on each twin, its problems list, its track audio, and an edit
  * with its undo all stay within that twin.
  */
 
-import type { APIRequestContext } from "@playwright/test";
-import { test, expect } from "./fst-offline-server.js";
-import { COMP, SETTLE, editState, type LintIssue } from "./fst-e2e-helpers.js";
-import { TWIN } from "./ui-edit-twins.js";
+import { fstApp, type TestApp } from "./fst-app.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, test as vitest } from "vitest";
+import { COMP, SETTLE, editState, type Api, type LintIssue } from "./fst-e2e-helpers.js";
+import { writeGeneratedFixture } from "./ui-edit-bleed.js";
+import { tierDoc } from "./ui-edit-slice.js";
+import { TWIN, withTwin } from "./ui-edit-twins.js";
 import type { DescriptDocument, SequenceScope } from "../lib/types.js";
 
-test.use({ twins: true });
+let app: TestApp;
+beforeAll(async () => {
+  app = await fstApp(writeGeneratedFixture("slice-twins", withTwin(tierDoc())), COMP);
+}, 60_000);
+afterAll(() => app?.close());
+beforeEach(() => app.reset(), 60_000);
+const test = (name: string, run: (o: { request: Api }) => Promise<void>) => vitest(name, () => run({ request: app }), 120_000);
 
 type Doc = { seq: number; doc: DescriptDocument; scope?: SequenceScope; scopeProblem?: string };
 type Row = LintIssue & { compName?: string; srcStart?: number; srcEnd?: number };
 
 const q = (comp: string) => encodeURIComponent(comp);
-const open = async (request: APIRequestContext, comp: string): Promise<Doc> => (await request.get(`/doc?comp=${q(comp)}`, { timeout: SETTLE })).json();
-const lint = async (request: APIRequestContext, comp: string): Promise<Row[]> =>
+const open = async (request: Api, comp: string): Promise<Doc> => (await request.get(`/doc?comp=${q(comp)}`, { timeout: SETTLE })).json();
+const lint = async (request: Api, comp: string): Promise<Row[]> =>
   ((await (await request.get(`/lint?comp=${q(comp)}`, { timeout: SETTLE })).json()).issues as Row[]).filter((i) => !i.resolved);
-const peaks = async (request: APIRequestContext, query: string): Promise<number[][]> => (await request.get(`/peaks?s0=5700&s1=5800&n=400&${query}`)).json();
+const peaks = async (request: Api, query: string): Promise<number[][]> => (await request.get(`/peaks?s0=5700&s1=5800&n=400&${query}`)).json();
 
 /** Each sequence's combined ref, by the composition that plays it. */
 function sequenceOf(doc: DescriptDocument, comp: string): string {
@@ -37,7 +45,7 @@ function scenesOf(doc: DescriptDocument, seqRef: string): string {
   return JSON.stringify((doc.sequenceScenes ?? []).filter((s) => ids.has(s.id)));
 }
 
-test.describe("FST over sequence twins — API only", () => {
+describe("FST over sequence twins", () => {
   test("each composition opens its own sequence, and the problems list is that sequence's", async ({ request }) => {
     const a = await open(request, COMP);
     const oldRef = sequenceOf(a.doc, COMP);

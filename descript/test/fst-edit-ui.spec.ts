@@ -194,7 +194,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
   });
 
   // The server side of these actions (the row clears on relint, no text-drift, revert and
-  // redo round trips, history order) is checked without a browser in fst-server-api.spec.ts.
+  // redo round trips, history order) is checked without a browser in fst-server-api.test.ts.
   // Here: the button sends its row's edit, and the table drops the row.
   test("row actions: Redact sends the bleed's track + span, Remove sends the filler's span; each row leaves the table", async ({ page }) => {
     // Redact on a cut-sound row with a mute on offer (tr.redact) — crosstalk/continuer rows carry

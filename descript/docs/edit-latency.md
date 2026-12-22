@@ -165,7 +165,7 @@ already computed. Not used for a split (twin)
 plan.
 
 **Checked.** A relint that kept anything is served at once; when the server is quiet a full relint
-of the same head runs in the background (cli/fst-serve.ts `verifyReusedLint`). If it differs, the
+of the same head runs in the background (`recheck` in cli/fst/lint-plane.ts). If it differs, the
 panel gets the full rows (new lintGen), the reuse store is dropped, and the mismatch is logged
 (`✖✖ LINT REUSE MISMATCH … in <rules>`) and counted in `/status` → `lintCheck`. A nonzero
 `mismatches` means a declaration is wrong. The `⏱ lint` line shows what was kept.
@@ -184,4 +184,4 @@ whole-sequence composition (~1.2 s) and seq-stored-vs-rebuilt (~1.1 s: a clone a
 resolve of the document, then a rebuild per sequence). Hashing the keys is ~150 ms per relint.
 Tests: `test/lint-reuse.test.ts` (exact tier: a seeded edit run on the ui-edit fixture, reuse vs
 full after every step; declarations; label/audio changes drop what was kept) and the `/status`
-check in `test/fst-server-api.spec.ts`.
+check in `test/fst-server-api.test.ts`.

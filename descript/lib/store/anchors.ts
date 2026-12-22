@@ -383,10 +383,19 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
     const taus = s.timeline.superTau?.taus ?? [];
     if (taus.length === 0) continue;
 
+    let newIndex = indexes.get(s.timeline);
+    if (!newIndex) indexes.set(s.timeline, (newIndex = new Map(taus.map((t, i) => [t.id, i]))));
+    const original: Tau | undefined = taus[newIndex.get(s.originalTauId) ?? -1];
     let placed = false;
     if (s.mediaRefId !== undefined && s.sourceTime !== undefined) {
-      let newIndex = indexes.get(s.timeline);
-      if (!newIndex) indexes.set(s.timeline, (newIndex = new Map(taus.map((t, i) => [t.id, i]))));
+      // A clip that still holds the word keeps the component, wherever the clip was moved to. The
+      // first card is the composition's start, not a place on its clip: the next clip takes it.
+      const isStart = s.trackName === "cards" && s.componentIndex === 0;
+      if (original && !isStart) placed = placeBySourceTime(project, s.layer, [original], anchor, s.mediaRefId, s.sourceTime, s.originalTauId, true);
+      if (placed) {
+        reanchored++;
+        continue;
+      }
       const n = neighbourhood(s, newIndex, taus.length);
       const within = n.hi >= n.lo ? taus.slice(n.lo, n.hi + 1) : [];
       placed = within.length > 0 && placeBySourceTime(project, s.layer, within, anchor, s.mediaRefId, s.sourceTime, s.originalTauId);

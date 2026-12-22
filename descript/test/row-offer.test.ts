@@ -1,13 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { rowOffer } from "../lib/fst/row-offer";
+import { PANEL } from "../lib/fst/row-policy";
 import { movedFrom } from "../lib/offer";
 import { asRef } from "../lib/clock-types";
 import type { LintRow } from "../lib/fst/routes";
 
 const row = (rule: string, more: object = {}): LintRow =>
   ({ rule, speaker: "adam", srcStart: 1, srcEnd: 2, spanClock: "seq", ...more }) as unknown as LintRow;
-const kinds = (r: LintRow): string[] => rowOffer(r, true).actions.map((a) => a.kind);
-const main = (r: LintRow): string | undefined => rowOffer(r, true).main?.kind;
+const kinds = (r: LintRow): string[] => rowOffer(r, true, PANEL).actions.map((a) => a.kind);
+const main = (r: LintRow): string | undefined => rowOffer(r, true, PANEL).main?.kind;
 
 const mute = (speaker: string) => ({ speaker, s0: 1, s1: 2 });
 const spread = (first: string, second: string) => ({ first, second, d: 0.3 });
@@ -40,31 +41,31 @@ describe("rowOffer", () => {
   ])("%s", (_name, r, actions, first) => {
     expect(kinds(r)).toEqual(actions);
     expect(main(r)).toBe(first);
-    expect(rowOffer(r, true).dismiss, "x dismisses whatever the rule").toBe("ignore");
+    expect(rowOffer(r, true, PANEL).dismiss, "x dismisses whatever the rule").toBe("ignore");
   });
 
   it("a resolved row offers nothing, an ignored one only its return", () => {
     for (const r of [filler(), row("tau-silence"), row("tau-suspect-sliver", sliver), row("tau-crosstalk", both)]) {
-      expect(rowOffer({ ...r, resolved: true } as LintRow, true)).toEqual({ actions: [], main: null, dismiss: null });
-      expect(rowOffer({ ...r, ignored: true } as LintRow, true)).toEqual({ actions: [], main: null, dismiss: "unignore" });
+      expect(rowOffer({ ...r, resolved: true } as LintRow, true, PANEL)).toEqual({ actions: [], main: null, dismiss: null });
+      expect(rowOffer({ ...r, ignored: true } as LintRow, true, PANEL)).toEqual({ actions: [], main: null, dismiss: "unignore" });
     }
   });
 
   it("a row that may not be edited can still be dismissed", () => {
-    expect(rowOffer(filler(), false)).toEqual({ actions: [], main: null, dismiss: "ignore" });
+    expect(rowOffer(filler(), false, PANEL)).toEqual({ actions: [], main: null, dismiss: "ignore" });
   });
 
   it("a row with no span, and a question, can't be dismissed", () => {
-    expect(rowOffer(row("track-sync", { srcStart: null, srcEnd: null }), true).dismiss).toBeNull();
-    expect(rowOffer(row("mark-cuts", { mark: { id: "a" } }), true)).toEqual({ actions: [], main: null, dismiss: null });
+    expect(rowOffer(row("track-sync", { srcStart: null, srcEnd: null }), true, PANEL).dismiss).toBeNull();
+    expect(rowOffer(row("mark-cuts", { mark: { id: "a" } }), true, PANEL)).toEqual({ actions: [], main: null, dismiss: null });
   });
 
   it("an edge moved in says it takes audio away, not that more plays", () => {
     const inward = row("tau-cut-sound", { moveEdge: { ...move.moveEdge, why: "in to the quiet 0.12 s away" } });
-    const [a] = rowOffer(inward, true).actions;
+    const [a] = rowOffer(inward, true, PANEL).actions;
     expect(a.label).toBe("⇥ Move end (−0.12s)");
     expect(a.title).toMatch(/0\.12s of sound no longer plays/);
-    const [out] = rowOffer(row("tau-cut-sound", move), true).actions;
+    const [out] = rowOffer(row("tau-cut-sound", move), true, PANEL).actions;
     expect(out.label).toBe("⇥ Move end (+0.12s)");
     expect(out.title).toMatch(/0\.12s more of the removed audio plays/);
   });
@@ -75,10 +76,10 @@ describe("rowOffer", () => {
   });
 
   it("names the turn direction and the sizes on the buttons", () => {
-    expect(rowOffer(row("tau-crosstalk", both), true).actions.map((a) => a.label)).toEqual([
+    expect(rowOffer(row("tau-crosstalk", both), true, PANEL).actions.map((a) => a.label)).toEqual([
       "Redact adam", "Redact don", "adam ⇄ don +0.3s", "★ don ⇄ adam +0.3s",
     ]);
-    expect(rowOffer(row("tau-cut-sound", { ...seam, ...move }), true).actions.map((a) => a.label)).toEqual(["Close seam (310ms)", "⇥ Move end (+0.12s)"]);
-    expect(rowOffer(filler({ category: "near" }), true).actions.map((a) => a.label)).toEqual(["Remove “um” (near)", "Silence “um”"]);
+    expect(rowOffer(row("tau-cut-sound", { ...seam, ...move }), true, PANEL).actions.map((a) => a.label)).toEqual(["Close seam (310ms)", "⇥ Move end (+0.12s)"]);
+    expect(rowOffer(filler({ category: "near" }), true, PANEL).actions.map((a) => a.label)).toEqual(["Remove “um” (near)", "Silence “um”"]);
   });
 });

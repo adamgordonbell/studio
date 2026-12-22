@@ -4,6 +4,7 @@
 import { describe, it, expect } from "vitest";
 import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types.js";
 import { asTrackName } from "../lib/id-types.js";
+import { CLI } from "../lib/fst/row-policy.js";
 import { planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, knownOf, stillThere, type IdRow } from "../lib/problem-loop.js";
 
 const row = (id: string, compTime: number, extra: Partial<IdRow> = {}): IdRow => ({ id, rule: "tau-cut-sound", message: `${id} message`, compTime: asComp(compTime), ...extra });
@@ -19,7 +20,7 @@ describe("planFix", () => {
       row("e", 50, { tauId: "t5", cutEdge: "start" }),
       row("f", 60, { moveEdge: move, ignored: true }),
     ];
-    const p = planFix(rows);
+    const p = planFix(rows, CLI);
     expect(p.apply.map((a) => [a.id, a.flag])).toEqual([
       ["a", "--move-edge"],
       ["b", "--mute don"],

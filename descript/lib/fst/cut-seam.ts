@@ -1,8 +1,8 @@
-// client/seam.ts — where a cut's splice lands, in comp time, AFTER the edit.
+// lib/fst/cut-seam.ts — where a cut's splice lands, in comp time, AFTER the edit.
 //
 // A filler cut names its target in SOURCE clock ([s0,s1] plus a tauId that is only a hint),
 // because comp coordinates ripple: excise a span and everything to its right slides left.
-// That is what makes an F8/x burst safe — doFillerCut says so at its own tauId lookup, and
+// That is what makes an F8/x burst safe — row-command.ts says so at its own tauId lookup, and
 // buildFillerCutEdit re-resolves the containing clip by span against the current head.
 //
 // The post-edit RESEAT did not follow the same rule. It captured the splice pre-edit as

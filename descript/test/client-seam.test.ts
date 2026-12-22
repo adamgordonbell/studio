@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { seamCompForCut, type SeamSeg } from "../client/seam.js";
+import { seamCompForCut, type SeamSeg } from "../lib/fst/cut-seam.js";
 
 /** A kept clip. Comp span is [outStart,outEnd), source span [sourceStart,sourceEnd). */
 const clip = (sourceStart: number, sourceEnd: number, outStart: number, sourceId = "adam"): SeamSeg => ({

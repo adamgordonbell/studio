@@ -705,7 +705,7 @@ const sourceLane = createSourceLane({ updateStatus, audition, toggleSolo, focusS
 // tombstone row, and calls back into the still-here edit/fold code via the command stubs
 // registered below (edit.* / fold.showRange). Its non-command, non-slice needs ride in on this
 // deps object (queueRow, the EDIT flag, the project id, the boot hesitation lexicon; fmt is imported from util.ts).
-const problems = createProblems({ queueRow, EDIT, projectId: () => curProjectId, hesitations: BOOT.hesitations });
+const problems = createProblems({ queueRow, editMsg, EDIT, projectId: () => curProjectId, hesitations: BOOT.hesitations });
 // The A/B redact-audition mixer is a real widget now: it owns the pv holder + the a/s/d
 // keyboard and registers preview.addABButton itself. main.ts drives it through the returned methods
 // (pvRecheckHint from onOptimisticConfirm; the __previewAB hook below). Its main-resident needs ride

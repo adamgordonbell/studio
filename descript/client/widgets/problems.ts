@@ -11,7 +11,7 @@
 //
 // Outbound (widget -> the rest of the client): every edit/preview/fold action goes through a
 // command id via exec() from ../registry.js — this widget owns no edit and no canvas:
-//   edit.redactTrack / edit.spread / edit.spreadOut / edit.fillerCut / edit.ignore / edit.undo /
+//   edit.row (a row's action, planned by lib/fst/row-command.ts) / edit.ignore / edit.undo /
 //   edit.removePool  (registered in edits-controller.ts), preview.addABButton (widgets/preview-ab.ts),
 //   fold.showRange   (widgets/fold.ts — the geometry+draw half of the old jumpToProblem, which
 //                     reads compToX/relayout/segAtBiasAfter/draw/drawSrc, all fold-owned).
@@ -28,7 +28,7 @@
 // narrowings the sole callers already guarantee). No logic was restructured.
 
 import { store } from "../store.js";
-import { rowClipSpan, rowTrackSpan, type LintRowLike, type FindingRowLike } from "../store.js";
+import { rowClipSpan, type LintRowLike, type FindingRowLike } from "../store.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
 import { fmt, fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
@@ -38,9 +38,10 @@ import { rowKey } from "../../lib/lint/finding-time.js";
 import { identitySpeaker } from "../../lib/lint/rule-names.js";
 import type { RuleName } from "../../lib/lint/rule-names.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
-import { rowOffer, type RowAction, type RowOffer } from "../../lib/fst/row-offer.js";
-import { movedFrom } from "../../lib/offer.js";
-import { spedClipOf, SPED_WHY } from "../../lib/fst/sped-clips.js";
+import { rowOffer, type RowActionSpec, type RowOffer } from "../../lib/fst/row-offer.js";
+import { clearedWith, onSpedClip, rowCommand } from "../../lib/fst/row-command.js";
+import { PANEL } from "../../lib/fst/row-policy.js";
+import { SPED_WHY } from "../../lib/fst/sped-clips.js";
 
 /** one GET /history row (fst-serve's HRow) */
 interface HistoryRow {
@@ -120,6 +121,8 @@ export function probKey(i: LintRowLike){ return i.srcStart!=null&&i.srcEnd!=null
 export interface ProblemsDeps {
   /** mark a row queued + disable its buttons while an edit is in flight (main.ts queueRow) */
   queueRow: (tr: HTMLElement) => void;
+  /** the status line (edits-controller editMsg); bad = in the failure colour */
+  editMsg: (msg: string, bad?: boolean) => void;
   /** --allow-write is on (main.ts EDIT = ALLOWWRITE); fixed at boot */
   EDIT: boolean;
   /** CURRENT project id, for the fixture-locator copy — a getter (not a frozen string):
@@ -143,7 +146,7 @@ export interface ProblemsWidget {
 }
 
 export function createProblems(deps: ProblemsDeps): ProblemsWidget {
-  const { queueRow, EDIT } = deps;
+  const { queueRow, editMsg, EDIT } = deps;
   const projectId = deps.projectId;   // live getter — read at copy time, not frozen at boot
   const PR = store.state.problems;
   const V = store.state.view;
@@ -532,7 +535,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       // The row's buttons, in the order its offer gives them (lib/fst/row-offer.ts); the keys act
       // on the same offer. A finding on a sped clip has none (lib/fst/sped-clips.ts) and says so.
       const offer=offerOf(i);
-      if(EDIT&&!i.resolved&&spedOf(i)){ const st=document.createElement("span"); st.className="tdtag spedtag"; st.textContent="⏩ sped clip"; st.title=SPED_WHY; td3.appendChild(st); }
+      if(EDIT&&!i.resolved&&onSpedClip(i,V.segs)){ const st=document.createElement("span"); st.className="tdtag spedtag"; st.textContent="⏩ sped clip"; st.title=SPED_WHY; td3.appendChild(st); }
       for(const a of offer.actions){
         const btn=document.createElement("button"); btn.className="redactact"; btn.textContent=a.label; btn.title=a.title+(a===offer.main?" · key f":"");
         btn.onclick=ev=>{ ev.stopPropagation(); act(i,a,tr); };
@@ -717,46 +720,19 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     exec("fold.showRange",{t,tEnd:tEnd==null?undefined:tEnd,finding});   // the row rides along as the armed range's provenance (registry.AudSource "lint")
   }
 
-  /** The sped clip the finding is on, or null: the clips it names, else the one under its time. */
-  function spedOf(i: LintRowLike){ return spedClipOf(V.segs,{tauIds:[i.tauId,i.headTauId,i.moveEdge?.tauId],t0:i.compTime,t1:i.compTimeEnd}); }
-
   /** What the row lets you do; its buttons and the f / m / x keys all read this. No edit while one
    *  is on its way: the row stays armed until the relint, and a second press must not send it twice. */
-  function offerOf(i: LintRowLike): RowOffer { return rowOffer(i,EDIT&&!spedOf(i)&&!PR.pendingCleared.has(probKey(i))); }
-  /** Do one of the row's actions: the row goes to queued and leaves the list until the relint. */
-  function act(i: LintRowLike, a: RowAction, tr?: HTMLTableRowElement | null){
+  function offerOf(i: LintRowLike): RowOffer { return rowOffer(i,EDIT&&!onSpedClip(i,V.segs)&&!PR.pendingCleared.has(probKey(i)),PANEL); }
+  /** Do one of the row's actions. The row goes to queued and leaves the list until the relint only
+   *  once there is a write to send; it comes back if that edit did not happen. */
+  function act(i: LintRowLike, a: RowActionSpec, tr?: HTMLTableRowElement | null){
+    if(SY.frozen){ editMsg("editing is frozen — nothing was sent",true); return; }
+    const cmd=rowCommand(i,a,V.segs,V.comp,PANEL);
+    if("refused" in cmd){ editMsg(cmd.why,!cmd.done); return; }
+    const keys=[i,...clearedWith(i,a,PR.rows)].map(probKey);
     const row=tr??trOf(i); if(row) queueRow(row);
-    PR.pendingCleared.add(probKey(i));
-    switch(a.kind){
-      case "mute": exec("edit.redactTrack",{speaker:a.mute.speaker,s0:a.mute.s0,s1:a.mute.s1,
-        okMsg:"redacted "+a.mute.speaker+(i.rule==="tau-cut-sound"?" over the cut":" "+fmt(a.mute.s0)+"–"+fmt(a.mute.s1))});
-        armResolveListen(i); return;
-      case "spread": exec("edit.spread",{i,s:a.spread}); return;
-      case "spread-out": exec("edit.spreadOut",i); return;
-      case "move-edge": { const m=i.moveEdge!;
-        exec("edit.trim",{tauId:m.tauId,edge:m.edge,toSrcTime:m.toSrcTime,orig:movedFrom(m)}); return; }
-      case "close-seam": closeSeam(i); return;
-      case "merge": exec("edit.merge",{i}); return;
-      case "absorb": exec("edit.absorbSliver",{i}); return;
-      case "remove-sliver": exec("edit.removeSliver",{i}); return;
-      case "trim-silence": exec("edit.trimSilenceOne",{i}); return;
-      case "remove-filler": exec("edit.fillerCut",i); return;
-      case "silence-filler": { const ts=rowTrackSpan(i); if(!ts) return;
-        exec("edit.redactTrack",{speaker:ts.speaker,s0:ts.t0,s1:ts.t1,okMsg:"silenced “"+(i.text||"filler")+"” (space kept)"});
-        armResolveListen(i); return; }
-    }
-  }
-  /** Close the seam under a loud cut, clearing BOTH of its faces — a seam has two, and
-   *  closing it from either side resolves both. The edit itself re-resolves the geometry
-   *  from the live segments (edit.closeSeam), so the row's lint-time numbers are only ever
-   *  used to name the clip and the edge. */
-  function closeSeam(i: LintRowLike){
-    for(const r of PR.rows){
-      if(r===i||r.rule!=="tau-cut-sound"||r.seamFrom==null||r.seamTo==null) continue;
-      if(Math.abs(r.seamFrom-(i.seamTo as number))<1e-6&&Math.abs(r.seamTo-(i.seamFrom as number))<1e-6)
-        PR.pendingCleared.add(probKey(r));
-    }
-    exec("edit.closeSeam",{i});
+    for(const k of keys) PR.pendingCleared.add(k);
+    exec("edit.row",{cmd,failed:()=>{ for(const k of keys) PR.pendingCleared.delete(k); buildChips(); renderProbs(); }});
   }
 
   // ── batch "Remove all" (the pool-chip fire button) ────────────────────
@@ -888,18 +864,6 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
 
   function trOf(i: LintRowLike): HTMLTableRowElement | null {
     const k=probKey(i); const hit=PROBNAV.find(e=>probKey(e.i)===k); return hit?hit.tr:null;
-  }
-  // Post-resolve confirmation listen, shared by every LENGTH-PRESERVING row action (Silence
-  // filler, Redact {speaker}) — the mirror of Remove's reseatAtSeam. A
-  // redact inserts a gain:0 spacer on one track: comp times don't move, so the finding's own
-  // COMP span is still valid after the edit. Arm it widened (span edges ± AUD_ROLL via
-  // aud-policy.widenSpan — the exact span stays visible as the bright core) once the
-  // optimistic re-derive has landed, so the next Space plays the seam in context instead of
-  // leaving the user to hunt for it.
-  function armResolveListen(i: LintRowLike){
-    const c0=i.compTime, c1=i.compTimeEnd;
-    if(c0==null) return;
-    setTimeout(function(){ exec("aud.arm",{c0:c0,c1:(c1!=null&&c1>c0)?c1:c0,source:"splice",widen:true}); },0);
   }
 
   const widget: Widget = {

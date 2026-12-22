@@ -28,10 +28,9 @@
 
 import type { CompT, RefT } from "../clock-types.js";
 import { atComp, findingText } from "../lint/finding-time.js";
-import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { fstStateDir, objectsUnder, readStateFile, writeStateFile } from "./state-dir.js";
+import { fstStateDir, objectsUnder, readStateFile, stampOfState, writeStateFile } from "./state-dir.js";
 import { sameFinding, type FindingId, type RawSpans } from "./finding-id.js";
 import { lanesOfFinding, type AppliedLane } from "./action-log.js";
 import type { Edit } from "../store/types.js";
@@ -238,32 +237,33 @@ export function newActionId(): string {
   return crypto.randomUUID();
 }
 
+/** The log last read or written, good for as long as the file on disk is that one. A write asks for
+ *  the log three or four times (its target, its row, what can be undone next, the two lists) and a
+ *  long project's takes tens of milliseconds to parse. One log: one project is open at a time. */
+let known: { file: string; stamp: string; list: readonly ActionEntry[] } | null = null;
+
 /** Read a project's action log ([] if none yet; a corrupt file is set aside, see
- *  readStateFile), oldest first. */
+ *  readStateFile), oldest first. The array is the caller's own; its rows are shared and not to be
+ *  changed: a row is written once. */
 export function readResolved(projectId: string, dir: string = resolvedDir()): ActionEntry[] {
-  return (
+  const file = fileFor(projectId, dir);
+  const stamp = stampOfState(file); // before the read: a file replaced in between is read again next time
+  if (stamp && known?.file === file && known.stamp === stamp) return [...known.list];
+  const list =
     readStateFile(
-      fileFor(projectId, dir),
+      file,
       (json) => objectsUnder<ActionEntry>(json, "resolved"),
       "undo history from before this point is unavailable (undo, redo, History, resolved rows).",
-    ) ?? []
-  );
-}
-
-/** A cheap "did the file change under us" stamp: mtime at ns resolution + size. Null when the
- *  file doesn't exist yet, which is itself a state a competing writer can leave. */
-function stampOf(projectId: string, dir: string): string | null {
-  try {
-    const st = fs.statSync(fileFor(projectId, dir), { bigint: true });
-    return `${st.mtimeNs}:${st.size}`;
-  } catch {
-    return null;
-  }
+    ) ?? [];
+  known = stamp ? { file, stamp, list } : null;
+  return [...list];
 }
 
 /** The log is rewritten whole on every append, so the write is atomic: state-dir.ts writeStateFile. */
 function writeAll(projectId: string, list: ActionEntry[], dir: string): void {
-  writeStateFile(fileFor(projectId, dir), JSON.stringify({ resolved: list }, null, 2) + "\n");
+  const file = fileFor(projectId, dir);
+  const stamp = writeStateFile(file, JSON.stringify({ resolved: list }, null, 2) + "\n");
+  known = { file, stamp, list: [...list] };
 }
 
 /** How many times a read-modify-write re-reads after noticing the file moved under it. */
@@ -288,9 +288,9 @@ const RMW_RETRIES = 3;
  */
 function mutate(projectId: string, dir: string, fn: (list: ActionEntry[]) => ActionEntry[]): ActionEntry[] {
   for (let attempt = 0; ; attempt++) {
-    const before = stampOf(projectId, dir);
+    const before = stampOfState(fileFor(projectId, dir));
     const next = fn(readResolved(projectId, dir));
-    if (stampOf(projectId, dir) === before) {
+    if (stampOfState(fileFor(projectId, dir)) === before) {
       writeAll(projectId, next, dir);
       return next;
     }
@@ -348,7 +348,9 @@ export function addResolved(
   dir: string = resolvedDir(),
 ): ActionEntry[] {
   if (entries.length === 0) return readResolved(projectId, dir);
-  return mutate(projectId, dir, (list) => [...list, ...entries]);
+  // as the file will give them back, so a row reads the same whether it was just written or parsed
+  const rows = JSON.parse(JSON.stringify(entries)) as ActionEntry[];
+  return mutate(projectId, dir, (list) => [...list, ...rows]);
 }
 
 /** Remove entries by id — the persist-failure rollback (those writes were reverted

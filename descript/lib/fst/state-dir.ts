@@ -20,17 +20,27 @@ export function fstStateDir(kind: StateKind): string {
   return base ? path.join(base, kind) : path.join(REPO_ROOT, `.fst-${kind}`);
 }
 
+/** A cheap "is it still the file I know" stamp: which file it is, its mtime at ns resolution and its
+ *  size. Null when there is none yet, which is itself a state a competing writer can leave. */
+export function stampOfState(target: string): string | null {
+  const st = fs.statSync(target, { bigint: true, throwIfNoEntry: false });
+  return st ? `${st.ino}:${st.mtimeNs}:${st.size}` : null;
+}
+
 /** Write a state file whole, made ATOMIC by temp-file + rename (the folder is made if missing).
  *  These files are rewritten whole on every change, so a plain writeFileSync leaves a window in
  *  which a reader (or a crash) sees a truncated file, which `readStateFile` can only set aside:
  *  everything in it out of use. rename(2) within one directory is
- *  atomic, so a reader sees either the old file or the new one. */
-export function writeStateFile(target: string, text: string): void {
+ *  atomic, so a reader sees either the old file or the new one. Returns the stamp of the file it
+ *  wrote (`stampOfState`), taken before the rename: afterwards it could be another process's. */
+export function writeStateFile(target: string, text: string): string {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
     fs.writeFileSync(tmp, text);
+    const stamp = stampOfState(tmp)!;
     fs.renameSync(tmp, target);
+    return stamp;
   } catch (err) {
     try {
       fs.unlinkSync(tmp);

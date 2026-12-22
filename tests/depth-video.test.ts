@@ -19,7 +19,8 @@ import {
   type runDepthVideo,
 } from "../src/tools/depth-video";
 import { depthPending } from "../src/tools/analysis-worker";
-import type { Range, StoreManifest } from "../src/store";
+import type { Range } from "../src/lib/ranges";
+import type { StoreManifest } from "../src/store";
 
 describe("depthBackend", () => {
   it("is Core ML on Apple silicon and the Python script elsewhere, as encoderFor picks the encoder", () => {

@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pictureHash } from "../lib/cache";
+import { mergeRanges, missingRanges, padRanges } from "../lib/ranges";
 import { swiftHelper } from "../lib/swift-helper";
 import type { MouthSample, MouthTrack } from "../compositor/mouth";
 import type { Composition } from "../types/composition";
@@ -113,32 +114,6 @@ export function smoothSamples(samples: MouthSample[], sigma = SMOOTH_FRAMES): Mo
       }
     return { t: s.t, m: acc.map((v) => r5(v / total)) };
   });
-}
-
-/** Sorted, merged ranges. */
-export function mergeRanges(rs: [number, number][], gapMs = 0): [number, number][] {
-  const out: [number, number][] = [];
-  for (const [a, b] of [...rs].filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
-    const last = out.at(-1);
-    if (last && a <= last[1] + gapMs) last[1] = Math.max(last[1], b);
-    else out.push([a, b]);
-  }
-  return out;
-}
-
-/** The parts of `want` that `have` does not cover. */
-export function missingRanges(want: [number, number][], have: [number, number][]): [number, number][] {
-  const out: [number, number][] = [];
-  for (const [a, b] of mergeRanges(want)) {
-    let cur = a;
-    for (const [ha, hb] of mergeRanges(have)) {
-      if (hb <= cur || ha >= b) continue;
-      if (ha > cur) out.push([cur, ha]);
-      cur = Math.max(cur, hb);
-    }
-    if (cur < b) out.push([cur, b]);
-  }
-  return out;
 }
 
 export function readMouthTrack(file: string): MouthTrack | undefined {
@@ -249,12 +224,7 @@ export function ensureMouthTrack(
 /** The stretches (ms of the recording) the mouth track wants for a cut's keeps: each padded and joined; the whole
  *  file (0 to MAX_SAFE_INTEGER) when there are none. */
 export function mouthWant(keepsMs: [number, number][] | undefined): [number, number][] {
-  return keepsMs?.length
-    ? mergeRanges(
-        keepsMs.map(([a, b]) => [Math.max(0, a - PAD_MS), b + PAD_MS]),
-        3000,
-      )
-    : [[0, Number.MAX_SAFE_INTEGER]];
+  return keepsMs?.length ? padRanges(keepsMs, PAD_MS, 3000) : [[0, Number.MAX_SAFE_INTEGER]];
 }
 
 /** The mouth tracks a composition's teeth effects name (props.teeth.track), read from under publicDir. */

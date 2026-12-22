@@ -11,7 +11,8 @@ import { matteFrameAt, type MatteIndex } from "../src/compositor/matte";
 import { behindOf } from "../src/compiler/resolve";
 import { behindWindows, blurBackdropsBehind, sourceRangesUnder, stampMattes } from "../src/layers";
 import { isDeckVideo } from "../src/deck/materialize";
-import { atQuality, loadMattes, matteQualityFor, mergeRanges, missingRanges } from "../src/tools/matte";
+import { mergeRanges, missingRanges } from "../src/lib/ranges";
+import { atQuality, loadMattes, matteQualityFor } from "../src/tools/matte";
 import type { Composition, Layer } from "../src/types/composition";
 import type { DrawOp, OccluderOp, Op, Sources } from "../src/compositor/types";
 

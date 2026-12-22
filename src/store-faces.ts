@@ -15,7 +15,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import os from "node:os";
 import path from "node:path";
 import { cacheGet } from "./lib/cache";
-import { missingRanges, mergeRanges, openStore, padRanges, rangesMs, writeJsonAtomic, type Range } from "./store";
+import { mergeRanges, missingRanges, padRanges, rangesMs, type Range } from "./lib/ranges";
+import { openStore, writeJsonAtomic } from "./store";
 
 export interface FaceSampleJson {
   timeMs: number;

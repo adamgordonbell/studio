@@ -24,8 +24,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pictureHash } from "../lib/cache";
+import { mergeRanges, missingRanges, padRanges, type Range } from "../lib/ranges";
 import { swiftHelper } from "../lib/swift-helper";
-import { mergeRanges, missingRanges, type Range } from "../store";
 import { matteChunk } from "./onepass";
 import { gpuGaveNoise, isNoise, MATTE_CHECK, matteFileRegions, visionCompute } from "./matte-check";
 import type { MatteIndex } from "../compositor/matte";
@@ -79,8 +79,6 @@ export function matteBinary(): string {
   if (process.platform !== "darwin") throw new MatteUnavailableError("it needs Apple Vision (macOS)");
   return swiftHelper("person-matte", MatteUnavailableError);
 }
-
-export { mergeRanges, missingRanges };
 
 export function readMatteIndex(file: string): MatteIndex | undefined {
   try {
@@ -283,11 +281,7 @@ export function ensureMatte(
     renameSync(`${file}.tmp`, file);
   };
   if (checkChunks(index, o.store, o.log) && existsSync(file)) writeIndex();
-  const pad = o.padMs ?? PAD_MS;
-  const want = mergeRanges(
-    o.rangesMs.map(([a, b]) => [Math.max(0, a - pad), b + pad]),
-    JOIN_MS,
-  );
+  const want = padRanges(o.rangesMs, o.padMs ?? PAD_MS, JOIN_MS);
   if (!want.length) return existsSync(file) ? file : undefined;
   const todo = missingRanges(want, index.ranges);
   if (!todo.length) return file;

@@ -28,16 +28,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Composition } from "../types/composition";
-import {
-  listStores,
-  matteWants,
-  readManifest,
-  missingRanges,
-  pieces,
-  rangesMs,
-  type Range,
-  type StoreManifest,
-} from "../store";
+import { missingRanges, pieces, rangesMs, type Range } from "../lib/ranges";
+import { listStores, matteWants, readManifest, type StoreManifest } from "../store";
 import {
   ensureMatte,
   JOIN_MS,

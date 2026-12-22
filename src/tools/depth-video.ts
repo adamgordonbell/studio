@@ -18,8 +18,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import os from "node:os";
 import path from "node:path";
 import { pictureHash } from "../lib/cache";
+import { mergeRanges, missingRanges, padRanges, type Range } from "../lib/ranges";
 import { swiftHelper } from "../lib/swift-helper";
-import { mergeRanges, missingRanges, padRanges, videoDurationMs, type Range, type StoreManifest } from "../store";
+import { videoDurationMs, type StoreManifest } from "../store";
 import type { MatteIndex } from "../compositor/matte";
 import { JOIN_MS, PAD_MS } from "./matte";
 
@@ -258,11 +259,7 @@ export function ensureDepthVideo(
   const hash = o.hash ?? pictureHash(video);
   const file = depthIndexFile(o.store);
   const index = openDepthIndex(file, video, hash);
-  const pad = o.padMs ?? PAD_MS;
-  const want = mergeRanges(
-    o.rangesMs.map(([a, b]) => [Math.max(0, a - pad), b + pad]),
-    JOIN_MS,
-  );
+  const want = padRanges(o.rangesMs, o.padMs ?? PAD_MS, JOIN_MS);
   const todo = missingRanges(want, index.ranges);
   if (!todo.length) return existsSync(file) ? file : undefined;
   const secs = todo.reduce((n, [a, b]) => n + (b - a), 0) / 1000;

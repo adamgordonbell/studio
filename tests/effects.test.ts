@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { applyEffects, effectsByPath, lookOf, parseEffects } from "../src/effects";
 import { mouthAt, mouthOutline, mouthSampleAt, type MouthTrack } from "../src/compositor/mouth";
-import { missingRanges, mergeRanges, openingOf, smoothSamples } from "../src/tools/mouth";
+import { mergeRanges, missingRanges } from "../src/lib/ranges";
+import { openingOf, smoothSamples } from "../src/tools/mouth";
 import { evaluate } from "../src/compositor/evaluate";
 import type { Composition } from "../src/types/composition";
 import type { DrawOp, TeethEffect } from "../src/compositor/types";

@@ -8,19 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { MatteIndex } from "../src/compositor/matte";
-import {
-  matteProgress,
-  matteWants,
-  mergeRanges,
-  migrateMattes,
-  missingRanges,
-  openStore,
-  padRanges,
-  pieces,
-  readManifest,
-  withRanges,
-  type Range,
-} from "../src/store";
+import { mergeRanges, missingRanges, padRanges, pieces, type Range } from "../src/lib/ranges";
+import { matteProgress, matteWants, migrateMattes, openStore, readManifest, withRanges } from "../src/store";
 import { coverageOf, cutHash, ensureStoreFaces, msmKeeps, unionSamples, type FaceData } from "../src/store-faces";
 import {
   acquireAnalysisLock,

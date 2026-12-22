@@ -21,7 +21,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
-import { matteBinary, MatteUnavailableError, mergeRanges, runMatte } from "./matte";
+import { mergeRanges } from "../lib/ranges";
+import { matteBinary, MatteUnavailableError, runMatte } from "./matte";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = path.join(STUDIO_ROOT, "scripts", "parallax-plate.py");

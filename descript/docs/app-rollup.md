@@ -1,8 +1,9 @@
 # The app's roll-up (tracks → combined transcript)
 
 **Status:** every sequence roll-up runs this port of the app's merge on our own inputs (rule 2,
-"Energy" below): `sequenceRollup` in `lib/resolve-formatted-words.ts`. `DESCRIPT_ROLLUP=ours` falls
-back to the old merge (`mergeFormattedWords`; `useAppRollup()` is false only then).
+"Energy" below): `sequenceRollup` in `lib/resolve-formatted-words.ts`. There is no switch: the text
+every check compares against does not depend on the environment. Only a track without word timings
+falls back to the old merge (`mergeFormattedWords`).
 
 ## What it is
 

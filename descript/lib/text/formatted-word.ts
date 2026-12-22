@@ -208,7 +208,7 @@ export function mergeFormattedWords(...arrays: FormattedWord[][]): FormattedWord
 //
 // NOTE: this was ported from the app's top-down path (script edit → tracks), not its roll-up;
 // it never matched the app's combined transcript. Roll-ups use lib/text/app-rollup.ts
-// (sequenceRollup); this merge runs only under DESCRIPT_ROLLUP=ours — see docs/app-rollup.md.
+// (sequenceRollup); this merge runs only for a track without word timings — see docs/app-rollup.md.
 //
 // Reimplementation of Descript's simultaneous-speech deduplication from the
 // Descript web client (bundle chunk 9937, hash 378512d4, captured Feb 2025).

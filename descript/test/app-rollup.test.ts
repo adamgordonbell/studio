@@ -1,7 +1,7 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
 import { appRollup, type RollWord } from "../lib/text/app-rollup.js";
-import { formattedWordsForSequence, formattedWordsForTrack, setRollup, useAppRollup } from "../lib/resolve-formatted-words.js";
+import { formattedWordsForSequence, formattedWordsForTrack, sequenceRollup } from "../lib/resolve-formatted-words.js";
 import { makeTau } from "../lib/doc-helpers.js";
 
 const HZ = 10;
@@ -57,31 +57,13 @@ describe("appRollup — the Descript app's roll-up", () => {
   });
 });
 
-describe("DESCRIPT_ROLLUP flag", () => {
-  afterEach(() => setRollup(undefined));
+describe("formattedWordsForSequence", () => {
   const taus = [makeTau({ text: "hello there", mediaRefId: "refA", offset: 0, duration: 2 })];
   const alignment = asRawWords([{ word: "hello", startTime: 0, endTime: 0.5 }, { word: "there", startTime: 0.8, endTime: 1.2 }]);
-  const input = [{ formattedWords: formattedWordsForTrack(taus, alignment), taus, alignment }];
 
-  it("is on unless DESCRIPT_ROLLUP=ours", () => {
-    const env = process.env.DESCRIPT_ROLLUP;
-    try {
-      delete process.env.DESCRIPT_ROLLUP;
-      expect(useAppRollup()).toBe(true);
-      process.env.DESCRIPT_ROLLUP = "ours";
-      expect(useAppRollup()).toBe(false);
-    } finally {
-      if (env === undefined) delete process.env.DESCRIPT_ROLLUP;
-      else process.env.DESCRIPT_ROLLUP = env;
-    }
-  });
-
-  it("routes formattedWordsForSequence through the app roll-up when on, with the same words here", () => {
-    setRollup("ours");
-    const ours = formattedWordsForSequence(input);
-    setRollup("app");
-    const app = formattedWordsForSequence(input);
-    expect(app.map((x) => x.bare)).toEqual(ours.map((x) => x.bare));
-    expect(app.map((x) => x.formatted)).toEqual(["hello", "there"]);
+  it("is the roll-up whenever every track has word timings", () => {
+    const input = [{ formattedWords: formattedWordsForTrack(taus, alignment), taus, alignment }];
+    expect(formattedWordsForSequence(input).map((x) => x.formatted)).toEqual(sequenceRollup([{ taus, alignment }]).map((x) => x.formatted));
+    expect(formattedWordsForSequence(input).map((x) => x.formatted)).toEqual(["hello", "there"]);
   });
 });

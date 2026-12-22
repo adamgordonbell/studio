@@ -244,7 +244,9 @@ function remapWordsThroughScene<T extends { startTime: number; endTime: number }
 /**
  * Compute FormattedWord[] for a sequence by merging per-track formattedWords.
  *
- * Each track's formattedWords are in source time. This function:
+ * When every track has its recording's word timings (always, for a real project), this is
+ * sequenceRollup, the one roll-up. Only a track without them falls back to the older merge
+ * below. Each track's formattedWords are in source time. The fallback:
  *
  * 1. Remaps per-track times from source → sequence using the track's taus
  * 2. Merges all tracks via mergeFormattedWords (interleave by time, speaker breaks)
@@ -259,7 +261,9 @@ function remapWordsThroughScene<T extends { startTime: number; endTime: number }
 /**
  * Compute FormattedWord[] for a sequence by merging per-track formattedWords.
  *
- * Each track's formattedWords are in source time. This function:
+ * When every track has its recording's word timings (always, for a real project), this is
+ * sequenceRollup, the one roll-up. Only a track without them falls back to the older merge
+ * below. Each track's formattedWords are in source time. The fallback:
  *   1. Remaps per-track times from source → sequence time using track taus
  *   2. Annotates each word with audio energy from stored RMS data (when available)
  *   3. Merges all tracks via mergeFormattedWords (sort, dedup, speaker breaks)
@@ -278,7 +282,7 @@ export function formattedWordsForSequence(
   tracks: { formattedWords: TrackWord[]; taus: Tau[]; energies?: AudioEnergies; alignment?: RawWord[] }[],
 ): SeqWord[] {
   if (tracks.length === 0) return [];
-  if (useAppRollup() && tracks.every((t) => t.alignment)) {
+  if (tracks.every((t) => t.alignment)) {
     return sequenceRollup(tracks.map((t) => ({ taus: t.taus, alignment: t.alignment!, energies: t.energies })));
   }
 
@@ -377,24 +381,8 @@ function meanEnergy(decoded: DecodedRms, startTime: number, endTime: number): nu
 //
 // Every sequence roll-up is sequenceRollup: the port of the Descript app's merge
 // (lib/text/app-rollup.ts) on our inputs, energy at its true time (rule 2, docs/app-rollup.md).
-// `DESCRIPT_ROLLUP=ours` falls back to mergeFormattedWords' energy dedup (formattedWordsForSequence).
-
-let rollupOverride: "app" | "ours" | "keep" | undefined;
-
-/** Force the roll-up for this process (tests, the compare script); undefined = follow the env. */
-export function setRollup(mode: "app" | "ours" | "keep" | undefined): void {
-  rollupOverride = mode;
-}
-
-const rollupMode = (): "app" | "ours" | "keep" => {
-  const e = env("DESCRIPT_ROLLUP");
-  return rollupOverride ?? (e === "ours" || e === "keep" ? e : "app");
-};
-/** True for the app's merge and for `keep`, its variant that never lets a placeholder swallow a
- *  real word (an experiment: `DESCRIPT_ROLLUP=keep`). */
-export function useAppRollup(): boolean {
-  return rollupMode() !== "ours";
-}
+// There is one roll-up and no switch for it: the text a check compares against never depends on
+// the environment.
 
 /** Descript's energy rate for sequence roll-ups (module 119104 `gV`). */
 export const ROLLUP_HZ = 10;
@@ -437,7 +425,7 @@ export function sequenceRollup(
   /** Tests of the app's own rule only (EnergyLayout). */
   layout: EnergyLayout = "true-time",
 ): SeqWord[] {
-  const picks = appRollup(rollupInputs(tracks, layout), { hz: ROLLUP_HZ, keepSoloWords: rollupMode() === "keep" });
+  const picks = appRollup(rollupInputs(tracks, layout), { hz: ROLLUP_HZ });
   if (clipsOut) for (const { word } of picks) clipsOut.push(word.clip ?? "");
   const out: FormattedWord[] = picks.map(({ word }) => ({ ...word.fw!, startTime: word.startTime, endTime: word.endTime }));
   for (let i = 0; i < out.length; i++) out[i].trailing = ourSeparator(out[i], out[i + 1]);
@@ -479,11 +467,11 @@ export const rollupTracksOf = (seq: ResolvedSequence): RollupTrack[] =>
   seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies }));
 
 /** A sequence rolled up from its tracks' clips and recordings, the way a rebuild does it:
- *  sequenceRollup, or under `DESCRIPT_ROLLUP=ours` each track paired (formattedWordsForTrack)
- *  and merged by formattedWordsForSequence. */
+ *  sequenceRollup, or for a track without word timings each track paired
+ *  (formattedWordsForTrack) and merged by formattedWordsForSequence. */
 export function rollUpTracks(tracks: RollupTrack[]): SeqWord[] {
   // the same test formattedWordsForSequence makes, without pairing every track for nothing
-  if (tracks.length > 0 && useAppRollup() && tracks.every((t) => t.alignment)) return sequenceRollup(tracks);
+  if (tracks.length > 0 && tracks.every((t) => t.alignment)) return sequenceRollup(tracks);
   return formattedWordsForSequence(tracks.map((t) => ({
     formattedWords: formattedWordsForTrack(t.taus, t.alignment),
     taus: t.taus,

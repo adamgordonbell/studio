@@ -99,13 +99,11 @@ function earlier<W extends RollWord>(a: Cand<W> | undefined, b: Cand<W>): Cand<W
 }
 
 /** Ie: move each pointer past words that start before the last pick ends, and bleeds. */
-function skipCovered<W extends RollWord>(ptr: number[], tracks: RollTrack<W>[], last: Cand<W> | undefined, keepSoloWords = false): number[] {
+function skipCovered<W extends RollWord>(ptr: number[], tracks: RollTrack<W>[], last: Cand<W> | undefined): number[] {
   return ptr.map((p, i) => {
     if (!last) return p;
     const a = tracks[i].alignment;
-    // keepSoloWords: a placeholder that won the step covers only other placeholders — a real
-    // word that starts inside it stays pending and gets its own step.
-    const covers = (w: W) => w.startTime < last.item.endTime && !(keepSoloWords && isPlaceholder(last.item) && isReal(w));
+    const covers = (w: W) => w.startTime < last.item.endTime;
     while (p < a.length && (covers(a[p]) || a[p].bleed)) p++;
     return p;
   });
@@ -199,13 +197,9 @@ function pick<W extends RollWord>(
 /** se: the app's roll-up. Returns the real words it keeps, in order, with the track each came from. */
 export function appRollup<W extends RollWord>(
   tracks: RollTrack<W>[],
-  { hz, preferenceTime = 1, trace, keepSoloWords = false }: {
+  { hz, preferenceTime = 1, trace }: {
     hz?: number;
     preferenceTime?: number;
-    /** NOT the app's behaviour: a silent placeholder never swallows a real word. The app's merge
-     *  drops a word that starts while the other track's 0.25 s gap placeholder is still running,
-     *  though nobody is talking over it (docs/app-rollup.md "Swallowed words"). */
-    keepSoloWords?: boolean;
     /** Every step, placeholders included — for experiments. */
     trace?: (step: { word: W; track: number; held: boolean }) => void;
   } = {},
@@ -219,7 +213,7 @@ export function appRollup<W extends RollWord>(
   let prev: Cand<W> | undefined;
   let lastRealEnd = 0;
   for (;;) {
-    ptr = skipCovered(ptr, tracks, prev, keepSoloWords);
+    ptr = skipCovered(ptr, tracks, prev);
     nextMatching(ptr, nextReal, tracks, isReal);
     nextMatching(ptr, nextCorr, tracks, isCorrection);
     const r = pick(ptr, tracks, energyHz, preferenceTime, prev, nextReal, nextCorr, lastRealEnd);

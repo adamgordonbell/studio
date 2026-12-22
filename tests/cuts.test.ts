@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { parseCutsFile } from "../src/compiler/cuts";
 import { EditMap } from "../src/compiler/edit-map";
 import type { TranscriptCaption } from "../src/compiler/resolve";
@@ -15,6 +15,18 @@ describe("parseCutsFile", () => {
       { startMs: 22000, endMs: 24000 },
       { startMs: 195000, endMs: 197000 },
     ]);
+  });
+
+  it("takes a note after a drop and spaces around the numbers, and warns only on a line that is neither", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const drops = parseCutsFile("22000-24000 # a cough\n  30000 - 31000\n0:40-0:45 # not ms\n");
+    const said = warn.mock.calls;
+    warn.mockRestore();
+    expect(drops).toEqual([
+      { startMs: 22000, endMs: 24000 },
+      { startMs: 30000, endMs: 31000 },
+    ]);
+    expect(said).toEqual([['  Warning: ignoring invalid cuts line: "0:40-0:45 # not ms"']]);
   });
 });
 

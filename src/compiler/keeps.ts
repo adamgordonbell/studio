@@ -1,6 +1,7 @@
 // The keep lines of an .edits.msm: `startMs-endMs` of the recording, one a line, in the order they play. A `#` starts
 // a comment, on a line of its own or after a keep, and spaces around the numbers are allowed. The one reader in
-// TypeScript, so the cut, face detection, the grade and `studio status` see the same keeps; the Python scripts that
+// TypeScript, so the cut, face detection, the grade and `studio status` see the same keeps, and `cuts=` (cuts.ts),
+// whose lines are the same but list drops, takes the same lines; the Python scripts that
 // read the file (generate-face-bounds.py, grade-whiten.py, prep-headroom.py) take the same lines.
 import type { Range } from "../lib/ranges";
 

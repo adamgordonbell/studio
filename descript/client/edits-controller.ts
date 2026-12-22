@@ -53,7 +53,7 @@ import { invalidate as peaksInvalidate, type InvalidationLevel } from "./peaks.j
 import { fmt } from "./util.js";
 import { asComp, asRef, type RefT, type SeqT } from "./time.js";
 import { rearmSpan } from "./aud-rearm.js";
-import { seamCompForCut, fillerCutTarget } from "./seam.js";
+import { closeSeamMove, seamCompForCut, fillerCutTarget, trimAfterSpread } from "./seam.js";
 import { exec, type RevertArg, type TrimArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { EditAvail, EditCommon, EditConfirmed, EditPath, EditQueued, EditReply, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
@@ -408,10 +408,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // made when the clip grew as the offer said (or, at an end, not at all): anything else is left
   // for a look.
   function doSpreadOut(i: LintRowLike){ const s=i.spreadOut, id=i.tauId, edge=i.cutEdge;
-    const seg=function(){ return V.segs.find(x=>x.tauId===id&&x.type==="kept"&&x.sourceStart!=null&&x.sourceEnd!=null)||null; };
+    const seg=function(){ const g=V.segs.find(x=>x.tauId===id&&x.type==="kept");
+      return g?.sourceStart!=null&&g.sourceEnd!=null?{sourceStart:g.sourceStart,sourceEnd:g.sourceEnd}:null; };
     const before=seg();
     if(!s||!id||!before||!edge){ showHint("this row has no spread to make — relint and try again",true); return; }
-    const len0=before.sourceEnd!-before.sourceStart!, start0=before.sourceStart!;
     showHint("spreading "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s, big commit)…");
     const c0=i.compTime;
     const done=function(what: string){ showHint("spread "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s)"+what);
@@ -420,13 +420,11 @@ export function createEditsController(deps: EditsDeps): EditsController {
       .then(function(refused){ if(refused) return;
         const after=seg();
         if(!after){ showHint("spread is in, but the clip is gone from the timeline — its "+edge+" was NOT moved",true); return; }
-        const grew=(after.sourceEnd!-after.sourceStart!)-len0;
-        if(edge==="end"&&Math.abs(grew)<=0.005){ done(""); return; }
-        if(Math.abs(grew-s.d)>0.06||Math.abs(after.sourceStart!-start0)>0.005){
+        const move=trimAfterSpread(before,after,edge,s.d);
+        if(move===null){ done(""); return; }
+        if(move==="look"){
           showHint("spread is in (+"+s.d.toFixed(2)+"s), but the clip did not stretch as planned — its "+edge+" was NOT moved; look at it",true); return; }
-        const params=edge==="start"
-          ? {comp:V.comp,tauId:id,edge:"start" as const,toSrcTime:after.sourceStart!+grew}
-          : {comp:V.comp,tauId:id,edge:"end" as const,toSrcTime:after.sourceEnd!-grew};
+        const params={comp:V.comp,tauId:id,edge,toSrcTime:move.toSrcTime};
         return roundTrip("trim",params)
           .then(function(r2){ if(r2) return;
             done(edge==="start" ? " and moved the clip's start onto "+s.second+"'s word" : " and moved the clip's end back to where it was"); }); })
@@ -748,29 +746,14 @@ export function createEditsController(deps: EditsDeps): EditsController {
             .catch(writeFailed("absorb")); } },
       // The panel's "Close seam" button (and `f`) on a closable tau-cut-sound row.
       //
-      // Resolves the seam from the LIVE segments, not the row's seamFrom/seamTo. Those are
-      // source-clock so they survive comp ripple, but they do NOT survive the seam's own
-      // OTHER face being closed: closing "end of A" moves A's end forward to B's start, and
-      // the "start of B" row then still points at A's old end — which the server rejects with
-      // "would overlap the previous clip". Asking the live list where the clip and its
-      // neighbour are NOW makes that case a no-op instead of an error.
+      // Resolves the seam from the LIVE segments, not the row's (seam.ts closeSeamMove).
       { id:"edit.closeSeam", run(arg){
           const i=arg.i, id=i.tauId, edge=i.seamEdge;
           if(!id||(edge!=="start"&&edge!=="end")){ showHint("this row has no seam to close — relint and try again",true); return; }
-          const k=V.segs.findIndex(s=>s.tauId===id&&s.type==="kept");
-          const me=k>=0?V.segs[k]:null;
-          if(!me||me.sourceStart==null||me.sourceEnd==null){
-            showHint("that clip is no longer in the timeline — relint and try again",true); return; }
-          // nearest kept neighbour on the same source, on the side we are extending toward
-          let nb=null as (typeof V.segs)[number]|null;
-          for(let j=edge==="start"?k-1:k+1; edge==="start"?j>=0:j<V.segs.length; edge==="start"?j--:j++){
-            const n=V.segs[j];
-            if(n.type!=="kept"||n.sourceId!==me.sourceId||n.sourceStart==null||n.sourceEnd==null) continue;
-            nb=n; break; }
-          if(!nb){ showHint("no neighbouring clip on this source — nothing to close into",true); return; }
-          const target=edge==="start"?nb.sourceEnd!:nb.sourceStart!;
-          const orig=edge==="start"?me.sourceStart:me.sourceEnd;
-          const gap=edge==="start"?orig-target:target-orig;
+          const move=closeSeamMove(V.segs,id,edge);
+          if(move==="clip gone"){ showHint("that clip is no longer in the timeline — relint and try again",true); return; }
+          if(move==="no neighbour"){ showHint("no neighbouring clip on this source — nothing to close into",true); return; }
+          const {orig,target,gap}=move;
           if(gap<=0.001){ showHint("that seam is already closed",false); return; }
           // the rule decides which rows get the offer; this is the re-check against LIVE geometry,
           // so a seam that grew since the lint is refused

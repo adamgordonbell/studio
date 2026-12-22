@@ -89,3 +89,45 @@ export function fillerCutTarget<S extends SeamSeg>(
   const clip = segs.find((s) => covers(s) && (refId == null || s.sourceId === refId));
   return { clip, refId };
 }
+
+/**
+ * Where a clip's edge goes to close the seam on that side: onto the nearest kept clip of the same
+ * source. Read from the segments as they are now, because a row's own numbers do not survive the
+ * seam's other face being closed: closing the end of A moves it to B's start, and the row for B's
+ * start still names A's old end. A string when there is nothing to close, saying why.
+ */
+export function closeSeamMove(
+  segs: readonly SeamSeg[],
+  tauId: string,
+  edge: "start" | "end",
+): { orig: number; target: number; gap: number } | "clip gone" | "no neighbour" {
+  const k = segs.findIndex((s) => s.type === "kept" && s.tauId === tauId);
+  const me = segs[k];
+  if (me?.sourceStart == null || me.sourceEnd == null) return "clip gone";
+  const step = edge === "start" ? -1 : 1;
+  for (let j = k + step; j >= 0 && j < segs.length; j += step) {
+    const n = segs[j];
+    if (n.type !== "kept" || n.sourceId !== me.sourceId || n.sourceStart == null || n.sourceEnd == null) continue;
+    const orig = edge === "start" ? me.sourceStart : me.sourceEnd;
+    const target = edge === "start" ? n.sourceEnd : n.sourceStart;
+    return { orig, target, gap: edge === "start" ? orig - target : target - orig };
+  }
+  return "no neighbour";
+}
+
+/**
+ * After a spread put `d` seconds in at a clip's cut: the trim that puts the cut back on its word.
+ * null when the clip did not take up the new gap at its end, so nothing is left to do; "look" when
+ * it did not stretch as the offer said, and no trim is safe.
+ */
+export function trimAfterSpread(
+  before: { sourceStart: number; sourceEnd: number },
+  after: { sourceStart: number; sourceEnd: number },
+  edge: "start" | "end",
+  d: number,
+): { toSrcTime: number } | null | "look" {
+  const grew = after.sourceEnd - after.sourceStart - (before.sourceEnd - before.sourceStart);
+  if (edge === "end" && Math.abs(grew) <= 0.005) return null;
+  if (Math.abs(grew - d) > 0.06 || Math.abs(after.sourceStart - before.sourceStart) > 0.005) return "look";
+  return { toSrcTime: edge === "start" ? after.sourceStart + grew : after.sourceEnd - grew };
+}

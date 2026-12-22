@@ -33,7 +33,6 @@ export const SLOW: Record<string, string> = {
   "test/edit-table.test.ts": "696 cases of about 10 ms each, the kind to write",
   // sliced already
   "test/sequence-scope.test.ts": "crosstalk and bleeds on real audio over twin sequences. Cheap: built energy in place of the fixture's audio",
-  "test/ui-edit-bleed.test.ts": "lints real audio for bleed over a whole episode. Cheap: built energy, as sequence-scope",
   "test/add-sequence.test.ts": "sliced; three lint runs of whole projects. Cheap: compare one lint before with one after, once",
   "test/delete-sequence.test.ts": "sliced; lints two projects whole. Cheap: as add-sequence",
   "test/struck-clip-text.test.ts": "sliced; a rebuild, reset and undo per operation. Cheap: a small built document",

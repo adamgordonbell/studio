@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeBuildCompositionEdits } from "../lib/build/build-composition-edits.js";
+import { buildComposition } from "../lib/build/build-composition-edits.js";
 import { newMatchPathCounters } from "../lib/build/match-quote.js";
 import { asAudioTime, asConfidence } from "../lib/types.js";
 import type { MatchResult } from "../lib/types.js";
@@ -166,7 +166,7 @@ function makeLocateResult(lines: [ScriptSegment, LineFate][]): LocateResult {
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
-describe("computeBuildCompositionEdits", () => {
+describe("buildComposition", () => {
   it("basic matched quote — produces audio TauSpec with correct fields", () => {
     const { project, alignment, mediaRefId } = buildProject();
 
@@ -183,12 +183,7 @@ describe("computeBuildCompositionEdits", () => {
       ],
     ]);
 
-    const edits = computeBuildCompositionEdits([seg], located, project, "Test Comp");
-
-    expect(edits).toHaveLength(1);
-    const edit = edits[0];
-    expect(edit.type).toBe("addComposition");
-    if (edit.type !== "addComposition") return;
+    const { edit } = buildComposition([seg], located, project, "Test Comp");
 
     expect(edit.name).toBe("Test Comp");
     expect(edit.specs).toHaveLength(1);
@@ -221,9 +216,7 @@ describe("computeBuildCompositionEdits", () => {
       ],
     ]);
 
-    const edits = computeBuildCompositionEdits([seg], located, project, "Formatted");
-    const edit = edits[0];
-    if (edit.type !== "addComposition") return;
+    const { edit } = buildComposition([seg], located, project, "Formatted");
 
     // Audio TauSpec omits text — applyEdits derives it from formatted words
     expect(edit.specs[0].text).toBeUndefined();
@@ -247,10 +240,7 @@ describe("computeBuildCompositionEdits", () => {
       ],
     ]);
 
-    const edits = computeBuildCompositionEdits([heading, speech], located, project, "Test");
-
-    const edit = edits[0];
-    if (edit.type !== "addComposition") return;
+    const { edit } = buildComposition([heading, speech], located, project, "Test");
 
     // Heading doesn't produce a tau, so the next tau (speech) is at index 0
     expect(edit.markers).toHaveLength(1);
@@ -281,10 +271,7 @@ describe("computeBuildCompositionEdits", () => {
       ],
     ]);
 
-    const edits = computeBuildCompositionEdits([seg], located, project, "Test");
-
-    const edit = edits[0];
-    if (edit.type !== "addComposition") return;
+    const { edit } = buildComposition([seg], located, project, "Test");
 
     expect(edit.specs).toHaveLength(1);
     const spec = edit.specs[0];
@@ -318,9 +305,7 @@ describe("computeBuildCompositionEdits", () => {
       ],
     ]);
 
-    const edits = computeBuildCompositionEdits([seg], located, project, "Test");
-    const edit = edits[0];
-    if (edit.type !== "addComposition") return;
+    const { edit } = buildComposition([seg], located, project, "Test");
 
     const spec = edit.specs[0];
     // Gap before "hello" is 0.1s (1.0 - 0.9), which is less than PRE_ROLL (0.12)
@@ -357,10 +342,7 @@ describe("computeBuildCompositionEdits", () => {
       // narration is unmatched but is narration (no speaker) → text-only tau
     ]);
 
-    const edits = computeBuildCompositionEdits([heading, quote1, narration, quote2], located, project, "Mixed");
-
-    const edit = edits[0];
-    if (edit.type !== "addComposition") return;
+    const { edit } = buildComposition([heading, quote1, narration, quote2], located, project, "Mixed");
 
     // heading → marker + card at index 0
     // quote1 → spec[0] (audio)
@@ -395,9 +377,7 @@ describe("computeBuildCompositionEdits", () => {
       ],
     ]);
 
-    const edits = computeBuildCompositionEdits([seg], located, project, "Video");
-    const edit = edits[0];
-    if (edit.type !== "addComposition") return;
+    const { edit } = buildComposition([seg], located, project, "Video");
 
     expect(edit.videoMetadata).toEqual(videoMeta);
   });
@@ -417,9 +397,7 @@ describe("computeBuildCompositionEdits", () => {
       ],
     ]);
 
-    const edits = computeBuildCompositionEdits([seg], located, project, "Audio");
-    const edit = edits[0];
-    if (edit.type !== "addComposition") return;
+    const { edit } = buildComposition([seg], located, project, "Audio");
 
     expect(edit.videoMetadata).toBeUndefined();
   });
@@ -432,7 +410,7 @@ describe("computeBuildCompositionEdits", () => {
 // to its standard pads — build carries the pause, trim-silence decides its
 // length. Regression history: 234e326 carried it, b817d3e's tight label anchors
 // dropped it. Bounded by the next voiced onset on any OTHER labeled track.
-describe("snapTaus trailing-silence carry", () => {
+describe("placeEdges trailing-silence carry", () => {
   const ADAM = "spk-adam";
   const DON = "spk-don";
 
@@ -464,9 +442,7 @@ describe("snapTaus trailing-silence carry", () => {
     const { project, alignment, mediaRefId } = carryProject();
     const seg: ScriptSegment = { type: "speech", text: "hello world", speaker: "Alice" };
     const located = makeLocateResult([[seg, { match: mkMatch(1.0, 2.0, 0.9), mediaRefId, alignment }]]);
-    const edits = computeBuildCompositionEdits([seg], located, project, "Carry", { edges: { labelAnchors } });
-    const edit = edits[0];
-    if (edit.type !== "addComposition") throw new Error("expected addComposition");
+    const { edit } = buildComposition([seg], located, project, "Carry", { edges: { labelAnchors } });
     return edit.specs[0];
   }
 
@@ -515,7 +491,7 @@ describe("snapTaus trailing-silence carry", () => {
   });
 });
 
-describe("snapTaus notch-slide round-up (refine)", () => {
+describe("placeEdges notch-slide round-up (refine)", () => {
   const ADAM = "spk-adam";
   const DON = "spk-don";
 
@@ -576,14 +552,10 @@ describe("snapTaus notch-slide round-up (refine)", () => {
     };
     const labelAnchors = new Map<string, A[]>([[ADAM, opts.adam ?? adamAnchors]]);
     if (opts.don) labelAnchors.set(DON, opts.don);
-    const edits = computeBuildCompositionEdits([seg], located, project, "Fill", {
+    const { edit, assembly } = buildComposition([seg], located, project, "Fill", {
       edges: { trackSnap, labelAnchors, refine: opts.refine },
     });
-    const edit = edits[0];
-    if (edit.type !== "addComposition") throw new Error("expected addComposition");
-    // `located` carries the assembly verify output (computeBuildCompositionEdits sets
-    // located.stats.assembly), so callers can inspect what the build emitted.
-    return { spec: edit.specs[0], located };
+    return { spec: edit.specs[0], assembly };
   }
   const fillSpec = (opts: Parameters<typeof buildFill>[0]) => buildFill(opts).spec;
 
@@ -676,9 +648,9 @@ describe("snapTaus notch-slide round-up (refine)", () => {
   it("the slide never re-adds a word: a dip past the next word is out of reach", () => {
     // Match "one two" (ends 1.5); a breath dip sits past "three" (1.6-1.8). Riding out to the
     // dip would sweep "three" back in, and a composition is held to its draft's words.
-    const { spec, located } = buildFill({ quiet: [[1.8, 2.0]], refine: UF, matchEnd: 1.5 });
+    const { spec, assembly } = buildFill({ quiet: [[1.8, 2.0]], refine: UF, matchEnd: 1.5 });
     expect(spec.offset! + spec.duration!).toBeLessThanOrEqual(1.6 + 1e-6);
-    const a = located.stats.assembly!;
+    const a = assembly!;
     expect(a.refineWords).toBe(0);
     expect(a.echoWords).toBe(0);
     expect(a.unattributedWords).toBe(0);
@@ -698,7 +670,7 @@ describe("snapTaus notch-slide round-up (refine)", () => {
 // the pause after it or the noise before it, and the tile follows. Real case: episode 122 draft7
 // 0:24 ("…I go to bed at 8:00." ran 0.85 s past the sound into Don's noise) and 4:55 (the clip
 // started on 0.3 s of breath before "And").
-describe("snapTaus stage F: clean edges", () => {
+describe("placeEdges stage F: clean edges", () => {
   const ADAM = "spk-adam";
   const DON = "spk-don";
   type A = { s: number; e: number; tail?: number };
@@ -739,9 +711,7 @@ describe("snapTaus stage F: clean edges", () => {
     const L = opts.labels;
     const anchors = L ? new Map<string, A[]>([[ADAM, L.adam], ...(L.don ? [[DON, L.don] as [string, A[]]] : [])]) : undefined;
     const noise = L ? new Map<string, A[]>([...(L.adamNoise ? [[ADAM, L.adamNoise] as [string, A[]]] : []), ...(L.donNoise ? [[DON, L.donNoise] as [string, A[]]] : [])]) : undefined;
-    const edits = computeBuildCompositionEdits([seg], located, project, "F", { edges: { trackSnap, labelAnchors: anchors, labelNoise: noise } });
-    const edit = edits[0];
-    if (edit.type !== "addComposition") throw new Error("expected addComposition");
+    const { edit } = buildComposition([seg], located, project, "F", { edges: { trackSnap, labelAnchors: anchors, labelNoise: noise } });
     const spec = edit.specs[0];
     return { start: spec.offset!, end: spec.offset! + spec.duration! };
   }

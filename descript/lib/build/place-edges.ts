@@ -7,12 +7,11 @@
  * of the draft, the match or the headings. See docs/snap-cut-points.md.
  */
 
-import type { TauSpec } from "../store/types.js";
 import { snapStartPost, snapEndPost } from "../snap-boundaries.js";
 import { meanAmp, meanDb } from "../energy-db.js";
 import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, clearsNotch } from "../notch-gate.js";
 import type { AssemblyDeviation } from "./assembly-verify.js";
-import type { SnapMeta } from "./clip-words.js";
+import type { AudioClip, BuildClip } from "./build-clip.js";
 import type { EdgeInputs, LabelAnchor, LabelAnchors, RefineLoudCuts, TrackE } from "./edge-inputs.js";
 
 // Per-track edge placement (walk to the kept word's own silence trough, seeded
@@ -184,14 +183,14 @@ function maxWinDb(e: TrackE, t0: number, t1: number): number {
  */
 function stopBeforeNextSound(
   end: number,
-  m: SnapMeta,
+  m: AudioClip,
   la: LabelAnchor | undefined,
   { trackSnap, labelAnchors, labelNoise }: EdgeInputs,
 ): number {
-  if (!m.endSpeaker || !trackSnap) return end;
-  const te = trackSnap.bySpeaker.get(m.endSpeaker);
+  if (!m.last.speaker || !trackSnap) return end;
+  const te = trackSnap.bySpeaker.get(m.last.speaker);
   if (!te) return end;
-  const from = Math.max(la?.s ?? -Infinity, m.endWordStart ?? -Infinity);
+  const from = Math.max(la?.s ?? -Infinity, m.last.onset);
   if (!Number.isFinite(from) || from >= end) return end;
   // q: the kept word is over (the kept track quiet for EDGE_PAUSE_S from here)
   let q: number | null = null;
@@ -205,7 +204,7 @@ function stopBeforeNextSound(
   // o: the first sound on another track in (q, end)
   let o = Infinity;
   for (const [sid, e] of trackSnap.bySpeaker) {
-    if (sid === m.endSpeaker) continue;
+    if (sid === m.last.speaker) continue;
     for (let t = q; t < Math.min(o, end); t += 0.01) {
       if (meanDb(e, t, t + NOTCH_EDGE_WIN) > NOTCH_LOUD_DB) {
         o = t;
@@ -215,7 +214,7 @@ function stopBeforeNextSound(
   }
   const tileOnset = (spans: Iterable<[string, { s: number; e: number }[]]>, audible: (sid: string, w: { s: number; e: number }) => boolean) => {
     for (const [sid, ws] of spans) {
-      if (sid === m.endSpeaker) continue;
+      if (sid === m.last.speaker) continue;
       for (const w of ws) {
         if (w.s >= o || w.s >= end) break;
         if (w.s > q && audible(sid, w)) o = w.s;
@@ -249,25 +248,25 @@ function stopBeforeNextSound(
  */
 function startAtTheWord(
   offset: number,
-  m: SnapMeta,
+  m: AudioClip,
   la: LabelAnchor | undefined,
   { trackSnap, labelAnchors, labelNoise }: EdgeInputs,
 ): number {
-  if (!m.startSpeaker || !trackSnap) return offset;
-  const te = trackSnap.bySpeaker.get(m.startSpeaker);
+  if (!m.first.speaker || !trackSnap) return offset;
+  const te = trackSnap.bySpeaker.get(m.first.speaker);
   if (!te) return offset;
-  const onset = m.startWordOnset;
+  const onset = m.first.onset;
   const hi = onset - START_PREROLL;
   if (hi < offset + EDGE_MIN_MOVE) return offset;
   const wordDb = maxWinDb(te, onset, onset + 0.15);
   if (wordDb <= NOTCH_LOUD_DB) return offset; // a quiet word: its onset can't be told from noise
   if (maxWinDb(te, offset, hi) > wordDb - START_NOISE_GAP_DB) return offset; // something word-loud before the onset
   if (labelAnchors?.size) {
-    for (const w of labelAnchors.get(m.startSpeaker) ?? []) {
+    for (const w of labelAnchors.get(m.first.speaker) ?? []) {
       if (w.s >= hi) break;
       if (w !== la && w.e > offset + 1e-6) return offset; // another word of the kept speaker in the stretch
     }
-    const noise = labelNoise?.get(m.startSpeaker) ?? [];
+    const noise = labelNoise?.get(m.first.speaker) ?? [];
     // noise in the stretch, or ending right at the start (the tile edge the start sits on)
     if (!noise.some((n) => n.e > offset - START_NOISE_TOUCH && n.s < hi)) return offset;
   }
@@ -446,27 +445,26 @@ function otherOnsetWithin(
  * assembly verify can attribute the re-added span).
  */
 function placeStartEdge(
-  spec: TauSpec,
-  m: SnapMeta,
+  m: AudioClip,
   edges: EdgeInputs,
 ): { offset: number; refineStartTo: number | null } {
   const { trackSnap, labelAnchors, refine } = edges;
-  const snapE = spec.mediaRefId ? edges.snap?.get(spec.mediaRefId) : undefined;
-  let offset = spec.offset ?? 0;
+  const snapE = edges.snap?.get(m.mediaRefId);
+  let offset = m.offset;
   let refineStartTo: number | null = null;
   // A. PLACE — prefer the labeling anchor (the producer's floor-walked start); fall
   // back to the per-track RMS walk, then the combined-signal walk.
-  const la = m.startSpeaker ? nearestAnchor(labelAnchors?.get(m.startSpeaker), m.startWordOnset) : undefined;
+  const la = m.first.speaker ? nearestAnchor(labelAnchors?.get(m.first.speaker), m.first.onset) : undefined;
   if (la != null) offset = la.s;
   else {
-    const tagged = m.startSpeaker ? trackSnap?.bySpeaker.get(m.startSpeaker) : undefined;
+    const tagged = m.first.speaker ? trackSnap?.bySpeaker.get(m.first.speaker) : undefined;
     const startTrk = trackSnap
-      ? keptTrack(tagged, trackSnap.bySpeaker.values(), m.startWordOnset, m.startWordOnset + SEL_INT)
+      ? keptTrack(tagged, trackSnap.bySpeaker.values(), m.first.onset, m.first.onset + SEL_INT)
       : undefined;
-    if (startTrk) offset = snapStartPost(startTrk, m.startWordOnset);
+    if (startTrk) offset = snapStartPost(startTrk, m.first.onset);
     else if (snapE) {
-      const lo = Math.max(0, m.startWordOnset - MAX_EXPAND);
-      const s = snapStartTime(snapE, m.startWordOnset, lo);
+      const lo = Math.max(0, m.first.onset - MAX_EXPAND);
+      const s = snapStartTime(snapE, m.first.onset, lo);
       if (s != null) offset = s;
     }
   }
@@ -474,13 +472,13 @@ function placeStartEdge(
   // expand the start past the previous same-speaker word's end — an anchor mispick
   // (label word abutting the kept word's onset) or an RMS overshoot would play that
   // word ("games" edge-echo class).
-  if (m.prevWordEnd != null && m.prevWordEnd <= m.startWordOnset && offset < m.prevWordEnd) offset = m.prevWordEnd;
+  if (m.first.prevEnd != null && m.first.prevEnd <= m.first.onset && offset < m.first.prevEnd) offset = m.first.prevEnd;
   // D2. RETREAT — see placeEndEdge's D2: the same step, mirrored. A start left loud by
   // the guard steps FORWARD to the nearest quiet point before the kept word's own onset.
-  if (m.startSpeaker) {
-    const te = trackSnap?.bySpeaker.get(m.startSpeaker);
+  if (m.first.speaker) {
+    const te = trackSnap?.bySpeaker.get(m.first.speaker);
     // not into the kept word: its tile's start when the tile starts from here on, else its alignment onset
-    const hi = la != null && la.s >= offset - 1e-6 ? Math.min(la.s, m.startWordOnset) : m.startWordOnset;
+    const hi = la != null && la.s >= offset - 1e-6 ? Math.min(la.s, m.first.onset) : m.first.onset;
     if (te && meanDb(te, offset, offset + NOTCH_EDGE_WIN) > LOUD_FLOOR) {
       for (let t = offset + 0.01; t <= hi + 1e-6; t += 0.01) {
         if (meanDb(te, t, t + NOTCH_EDGE_WIN) <= LOUD_FLOOR) {
@@ -493,12 +491,12 @@ function placeStartEdge(
   // E. SLIDE — if the kept-track edge is loud, slide the start back to the nearest
   // breath dip within reach. Same-speaker words swept in are re-added on purpose;
   // skipped if the other speaker onsets in the re-added span.
-  if (refine && m.startSpeaker) {
-    const te = trackSnap?.bySpeaker.get(m.startSpeaker);
+  if (refine && m.first.speaker) {
+    const te = trackSnap?.bySpeaker.get(m.first.speaker);
     if (te) {
       const slid = slideStartToNotch(te, offset, refine);
-      const takesWord = slid != null && m.prevWordEnd != null && slid < m.prevWordEnd - 1e-6;
-      if (slid != null && slid < offset && !takesWord && !otherOnsetWithin(labelAnchors, m.startSpeaker, slid, offset)) {
+      const takesWord = slid != null && m.first.prevEnd != null && slid < m.first.prevEnd - 1e-6;
+      if (slid != null && slid < offset && !takesWord && !otherOnsetWithin(labelAnchors, m.first.speaker, slid, offset)) {
         refineStartTo = offset;
         offset = slid;
       }
@@ -548,41 +546,40 @@ function placeStartEdge(
  * assembly verify to attribute the re-added span.
  */
 function placeEndEdge(
-  spec: TauSpec,
-  m: SnapMeta,
+  m: AudioClip,
   edges: EdgeInputs,
 ): { end: number; refineEndFrom: number | null; slideEndTo: number | null } {
   const { trackSnap, labelAnchors, refine } = edges;
-  const snapE = spec.mediaRefId ? edges.snap?.get(spec.mediaRefId) : undefined;
-  let end = (spec.offset ?? 0) + (spec.duration ?? 0);
+  const snapE = edges.snap?.get(m.mediaRefId);
+  let end = m.offset + m.duration;
   let refineEndFrom: number | null = null;
   let slideEndTo: number | null = null;
   const trace: string[] = process.env.BUILD_EDGE_DEBUG ? [`raw ${end.toFixed(2)}`] : [];
   // A. PLACE + B. GAP
   let placed = false;
-  const la = m.endSpeaker ? nearestAnchor(labelAnchors?.get(m.endSpeaker), m.endWordOffset) : undefined;
+  const la = m.last.speaker ? nearestAnchor(labelAnchors?.get(m.last.speaker), m.last.end) : undefined;
   if (la != null) {
     // The word's own edge, then the silence carry — the trailing pause rides inside
     // the clip for `edit silence` to normalize later. The raw spec already carried
     // this pause via alignment timings (nextWordStart); the anchor must not shrink it back
     // to the bare word. `nextWordStart` stays as a bound for any next word the tiler
     // couldn't anchor (absent from labels).
-    end = carryTrailingSilence(la.e, la, m.endSpeaker, labelAnchors);
-    if (m.nextWordStart != null && m.nextWordStart > la.e) end = Math.min(end, m.nextWordStart);
+    end = carryTrailingSilence(la.e, la, m.last.speaker, labelAnchors);
+    if (m.last.nextOnset != null && m.last.nextOnset > la.e) end = Math.min(end, m.last.nextOnset);
     placed = true;
     if (trace.length) trace.push(`A/B label e=${la.e.toFixed(2)} tail=${la.tail?.toFixed(2)} → ${end.toFixed(2)}`);
   } else {
-    const tagged = m.endSpeaker ? trackSnap?.bySpeaker.get(m.endSpeaker) : undefined;
+    const tagged = m.last.speaker ? trackSnap?.bySpeaker.get(m.last.speaker) : undefined;
     const endTrk = trackSnap
-      ? keptTrack(tagged, trackSnap.bySpeaker.values(), m.endWordOffset - SEL_INT, m.endWordOffset)
+      ? keptTrack(tagged, trackSnap.bySpeaker.values(), m.last.end - SEL_INT, m.last.end)
       : undefined;
     if (endTrk) {
-      end = snapEndPost(endTrk, m.endWordOffset);
+      end = snapEndPost(endTrk, m.last.end);
       placed = true;
       if (trace.length) trace.push(`A snapEndPost → ${end.toFixed(2)}`);
     } else if (snapE) {
-      const hi = m.endWordOffset + MAX_EXPAND;
-      const s = snapEndTime(snapE, m.endWordOffset, hi) ?? localMinEnd(snapE, m.endWordOffset, hi);
+      const hi = m.last.end + MAX_EXPAND;
+      const s = snapEndTime(snapE, m.last.end, hi) ?? localMinEnd(snapE, m.last.end, hi);
       if (s != null) end = s;
     }
   }
@@ -599,7 +596,7 @@ function placeEndEdge(
       // digital silence to the next word (seen on a real video project, 2026-09-25).
       // Cap is measured from the kept word's offset, not from the already-carried
       // end, so A/B's carry and this walk share one budget instead of stacking.
-      end = trailingSilenceToNextSpeech(tracks, end, Math.min(nextSp, m.endWordOffset + TRAIL_CARRY_MAX), LOUD_FLOOR);
+      end = trailingSilenceToNextSpeech(tracks, end, Math.min(nextSp, m.last.end + TRAIL_CARRY_MAX), LOUD_FLOOR);
       if (trace.length) trace.push(`C nextSp=${nextSp.toFixed(2)} → ${end.toFixed(2)}`);
     }
   }
@@ -607,8 +604,8 @@ function placeEndEdge(
   // NEXT source word's onset (nextWordStart = the next aligned word on EITHER speaker) —
   // riding past it plays that word ("yeah" edge-echo class). Guard
   // nextWordStart >= endWordOffset against alignment slop shrinking the edge below the kept word.
-  if (m.nextWordStart != null && m.nextWordStart >= m.endWordOffset && end > m.nextWordStart) end = m.nextWordStart;
-  if (trace.length) trace.push(`D nextWordStart=${m.nextWordStart?.toFixed(2)} → ${end.toFixed(2)}`);
+  if (m.last.nextOnset != null && m.last.nextOnset >= m.last.end && end > m.last.nextOnset) end = m.last.nextOnset;
+  if (trace.length) trace.push(`D nextWordStart=${m.last.nextOnset?.toFixed(2)} → ${end.toFixed(2)}`);
   // D2. RETREAT — the guard's bound is the ALIGNMENT's next-word onset, and where words run
   // together the alignment and the sound disagree by tens of milliseconds: an edge held at
   // that bound can sit on the first frames of the next word. When the edge is loud on the
@@ -617,10 +614,10 @@ function placeEndEdge(
   // real two-speaker episode 35 of 372 clip ends were clamped this way; the lint's "cut
   // through a sound" row offered this same move for most of them.) An edge that finds no
   // quiet point in the gap is left for the slide below, as before.
-  if (m.endSpeaker) {
-    const te = trackSnap?.bySpeaker.get(m.endSpeaker);
+  if (m.last.speaker) {
+    const te = trackSnap?.bySpeaker.get(m.last.speaker);
     // not into the kept word: its tile's end when the tile ends by here, else its alignment end
-    const lo = la != null && la.e <= end + 1e-6 ? Math.max(la.e, m.endWordOffset) : m.endWordOffset;
+    const lo = la != null && la.e <= end + 1e-6 ? Math.max(la.e, m.last.end) : m.last.end;
     if (te && meanDb(te, end - NOTCH_EDGE_WIN, end) > LOUD_FLOOR) {
       for (let t = end - 0.01; t >= lo - 1e-6; t -= 0.01) {
         if (meanDb(te, t - NOTCH_EDGE_WIN, t) <= LOUD_FLOOR) {
@@ -636,12 +633,12 @@ function placeEndEdge(
   // dip within reach. Same-speaker words swept in are re-added on purpose; skipped if
   // the other speaker onsets in the re-added span. (Slide-before-carry was tried and
   // lost: it misses loud edges the carry creates, and the carry rode into words.)
-  if (refine && m.endSpeaker) {
-    const te = trackSnap?.bySpeaker.get(m.endSpeaker);
+  if (refine && m.last.speaker) {
+    const te = trackSnap?.bySpeaker.get(m.last.speaker);
     if (te) {
       const slid = slideEndToNotch(te, end, refine);
-      const takesWord = slid != null && m.nextWordStart != null && slid > m.nextWordStart + 1e-6;
-      if (slid != null && slid > end && !takesWord && !otherOnsetWithin(labelAnchors, m.endSpeaker, end, slid)) {
+      const takesWord = slid != null && m.last.nextOnset != null && slid > m.last.nextOnset + 1e-6;
+      if (slid != null && slid > end && !takesWord && !otherOnsetWithin(labelAnchors, m.last.speaker, end, slid)) {
         refineEndFrom = end;
         end = slid;
         slideEndTo = end;
@@ -674,7 +671,7 @@ function placeEndEdge(
   }
   if (trace.length) {
     if (slideEndTo != null) trace.push(`E slide ${refineEndFrom?.toFixed(2)} → ${slideEndTo.toFixed(2)} → ${end.toFixed(2)}`);
-    console.log(`   [edge-debug] end @${m.endWordOffset.toFixed(2)}: ${trace.join(" | ")}`);
+    console.log(`   [edge-debug] end @${m.last.end.toFixed(2)}: ${trace.join(" | ")}`);
   }
   return { end, refineEndFrom, slideEndTo };
 }
@@ -737,7 +734,7 @@ function recordEndDeviation(
  * Snap ONLY real content cuts: place each cut at the kept word's labeling anchor
  * (the producer's floor-walked edge) when available, else re-derive it on the
  * kept speaker's track (snapStartPost/snapEndPost), then a per-track trailing-silence
- * carry on the end edges. Continuous / pinned boundaries (contigNext) play straight
+ * carry on the end edges. Continuous / pinned boundaries (`end: "plays-on"`) play straight
  * through and are never snapped. Because every real cut sits between NON-adjacent
  * source regions, snapping each side independently can never create a source
  * overlap. See docs/snap-cut-points.md.
@@ -746,53 +743,20 @@ function recordEndDeviation(
  * deviation-recording pass that logs how each edge moved vs the raw span (so the
  * assembly verify can tell an intentional carry/slide from an edge-echo defect).
  */
-export function snapTaus(
-  specs: TauSpec[],
-  snapMeta: ReadonlyMap<TauSpec, SnapMeta>,
-  edges: EdgeInputs,
-  deviations: AssemblyDeviation[],
-): void {
-  // Loud-edge cut round-up (refine-loud-cuts, in placeStartEdge/placeEndEdge): where
-  // a real cut lands on a LOUD kept-track edge (an embedded/loud cut on the kept
-  // speaker's own track), the slide expands it outward to the nearest clean pause
-  // within `refine.reach`, crossing (and re-adding) the words in between. A cut
-  // already on a clean pause is left alone; a loud seam that's really the OTHER
-  // speaker bleeding reads clean on the kept track, so it's skipped here and left to
-  // redact. Text-changing, so OFF unless `refine` is set; each slide logs
-  // refine-loud-cuts. Continuous / pinned boundaries (contigNext) are never snapped.
-  for (let k = 0; k < specs.length; k++) {
-    const spec = specs[k];
-    if (!spec.mediaRefId || spec.offset == null || spec.duration == null) continue;
-    const m = snapMeta.get(spec);
-    if (!m) continue;
-    let offset = spec.offset;
-    let end = spec.offset + spec.duration;
-    // Round-up boundaries: when a slide fires, [offset, refineStartTo) / [refineEndFrom,
-    // slideEndTo) is the re-added span, logged as `refine-loud-cuts` (intentional)
-    // rather than expand/carry (defect-if-voiced).
-    let refineStartTo: number | null = null;
-    let refineEndFrom: number | null = null; // end side: where the slide began
-    let slideEndTo: number | null = null; // end side: where the slide landed (before the trailing-silence carry)
-
-    const prevContig = k > 0 && snapMeta.get(specs[k - 1])?.contigNext;
-    const startIsCut = k === 0 || !prevContig;
-    const endIsCut = k === specs.length - 1 || !m.contigNext;
-
-    if (startIsCut) {
-      ({ offset, refineStartTo } = placeStartEdge(spec, m, edges));
-    }
-    if (endIsCut) {
-      ({ end, refineEndFrom, slideEndTo } = placeEndEdge(spec, m, edges));
-    }
-
-    if (end > offset) {
-      // Record how each edge moved vs the raw (post-merge) span, so the assembly
-      // verify can attribute word-level consequences (intentional carry/slide vs
-      // edge-echo/edge-trim defect). rawStart/rawEnd read spec BEFORE reassigning it.
-      recordStartDeviation(deviations, spec.mediaRefId, spec.offset, offset, refineStartTo);
-      recordEndDeviation(deviations, spec.mediaRefId, spec.offset + spec.duration, end, refineEndFrom, slideEndTo);
-      spec.offset = offset;
-      spec.duration = end - offset;
-    }
-  }
+export function placeEdges(clips: readonly BuildClip[], edges: EdgeInputs): { clips: BuildClip[]; moved: AssemblyDeviation[] } {
+  if (!edges.snap && !edges.trackSnap && !edges.labelAnchors) return { clips: [...clips], moved: [] };
+  const moved: AssemblyDeviation[] = [];
+  const placed = clips.map((c, k): BuildClip => {
+    if (c.kind !== "audio") return c;
+    const before = clips[k - 1];
+    const startIsCut = !(before?.kind === "audio" && before.end === "plays-on");
+    const rawEnd = c.offset + c.duration;
+    const start = startIsCut ? placeStartEdge(c, edges) : { offset: c.offset, refineStartTo: null };
+    const stop = c.end === "cut" ? placeEndEdge(c, edges) : { end: rawEnd, refineEndFrom: null, slideEndTo: null };
+    if (stop.end <= start.offset) return c;
+    recordStartDeviation(moved, c.mediaRefId, c.offset, start.offset, start.refineStartTo);
+    recordEndDeviation(moved, c.mediaRefId, rawEnd, stop.end, stop.refineEndFrom, stop.slideEndTo);
+    return { ...c, offset: start.offset, duration: stop.end - start.offset };
+  });
+  return { clips: placed, moved };
 }

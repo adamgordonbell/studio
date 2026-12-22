@@ -10,9 +10,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { locateSegments } from "../../lib/build/build-composition.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
-import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";
+import { buildComposition } from "../../lib/build/build-composition-edits.js";
 import { type EdgeInputs, type EnergyLookup, type LabelAnchors, type LabelNoise, type TrackEnergy } from "../../lib/build/edge-inputs.js";
-import { type SpecProvenance } from "../../lib/build/clip-words.js";
 import { NOTCH_GAIN_DB, NOTCH_LOUD_DB, NOTCH_REACH } from "../../lib/notch-gate.js";
 import { remapToSequenceTime } from "../../lib/resolve-formatted-words.js";
 import type { LocateResult, ResolvedProject, ResolvedSequence } from "../../lib/types.js";
@@ -142,13 +141,11 @@ export async function locateBuild(name: BuildName): Promise<Loaded> {
 export type EdgeMode = "labels" | "level" | "words";
 
 export function emit({ project, segments, located, sources: s }: Loaded, mode: EdgeMode) {
-  const provenance: SpecProvenance = new Map();
   const edges: EdgeInputs =
     mode === "words"
       ? {}
       : mode === "level"
         ? { snap: s.snap, trackSnap: s.trackSnap }
         : { snap: s.snap, trackSnap: s.trackSnap, labelAnchors: s.anchors, labelNoise: s.noise, refine: REFINE };
-  const edits = computeBuildCompositionEdits(segments, located, project, "golden", { edges, provenance });
-  return { edits, provenance, assembly: located.stats.assembly! };
+  return buildComposition(segments, located, project, "golden", { edges });
 }

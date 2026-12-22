@@ -7,11 +7,11 @@
  * the line's clips are found by SOURCE SPAN against a fresh build plan of the same draft:
  *
  *   1. The plan (cli/plan-build.ts `planBuild`: the build's matcher + edge placement, nothing
- *      saved) gives every spec and, through `provenance`, the draft segments each one plays. The
- *      line's specs are the run that plays its pieces — widened to whole specs, and to any
- *      neighbouring line merged into the same spec (a contiguous take plays both lines in one
+ *      saved) gives every clip with the draft lines it plays (build-clip.ts). The
+ *      line's clips are the run that plays its pieces — widened to whole clips, and to any
+ *      neighbouring line merged into the same clip (a contiguous take plays both lines in one
  *      clip; the run is then those lines).
- *   2. The audio specs just before and after that run are the NEIGHBOUR lines, unchanged since
+ *   2. The audio clips just before and after that run are the NEIGHBOUR lines, unchanged since
  *      the comp was built. Each is found in the comp as the clip (same media ref) whose source
  *      span overlaps it; of all such pairs the closest in comp order wins.
  *   3. What plays between the end of the previous neighbour's span and the start of the next
@@ -24,14 +24,14 @@
  * INSIDE the old line's region are replaced, by design. The old region's words are compared with
  * the line's text; a poor overlap means the neighbours were mis-found and the plan is refused.
  *
- * Pure: takes the project and the plan's specs, returns Edit[] and a description.
+ * Pure: takes the project and the plan's clips, returns Edit[] and a description.
  */
 
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import type { ScriptSegment } from "../script.js";
 import { stripContinuation } from "./draft-model.js";
-import type { SpecProvenance } from "./clip-words.js";
+import { clipSpec, type AudioClip, type BuildClip } from "./build-clip.js";
 import { audioTaus, findComp, FRAME } from "../comp-edits.js";
 import { buildSpecText } from "../store/apply-edits.js";
 import { pullComp } from "../comp-roundtrip/pull.js";
@@ -101,25 +101,24 @@ export const MIN_PURITY = 0.75;
 export function planSwap(
   project: ResolvedProject,
   compName: string,
-  specs: TauSpec[],
-  provenance: SpecProvenance,
+  clips: readonly BuildClip[],
   lineSegs: ScriptSegment[],
 ): SwapPlan {
   const rc = findComp(project, compName);
   const comp = rc.composition.name ?? compName;
 
-  // 1. The run of specs that plays the line (widened over merged neighbours).
+  // 1. The run of clips that plays the line (widened over merged neighbours).
   const segs = new Set(lineSegs);
   let r0 = -1,
     r1 = -1;
   for (let grew = true; grew; ) {
     grew = false;
-    const hit = specs.map((s, i) => ((provenance.get(s) ?? []).some((g) => segs.has(g)) ? i : -1)).filter((i) => i >= 0);
+    const hit = clips.map((c, i) => (c.lines.some((g) => segs.has(g)) ? i : -1)).filter((i) => i >= 0);
     if (hit.length === 0) throw new Error(`the build plan emits no clip for this line (no match? see the [MISS]/[SCRIPT] lines above)`);
     r0 = hit[0];
     r1 = hit[hit.length - 1];
     for (let i = r0; i <= r1; i++) {
-      for (const g of provenance.get(specs[i]) ?? []) {
+      for (const g of clips[i].lines) {
         if (!segs.has(g)) {
           segs.add(g);
           grew = true;
@@ -127,38 +126,40 @@ export function planSwap(
       }
     }
   }
-  const run = specs.slice(r0, r1 + 1);
-  if (run.some((s) => !s.mediaRefId || s.offset == null || s.duration == null)) {
+  const isAudio = (c: BuildClip): c is AudioClip => c.kind === "audio";
+  const planned = clips.slice(r0, r1 + 1);
+  const run = planned.filter(isAudio);
+  if (run.length < planned.length) {
     throw new Error(`the build plan places this line as a text-only clip (no audio matched) — nothing to swap in`);
   }
-  // Draft order (the run's specs are in draft order; the Set is in discovery order).
+  // Draft order (the run's clips are in draft order; the Set is in discovery order).
   const order = new Map<ScriptSegment, number>();
-  for (const sp of run) for (const g of provenance.get(sp) ?? []) if (!order.has(g)) order.set(g, order.size);
+  for (const c of run) for (const g of c.lines) if (!order.has(g)) order.set(g, order.size);
   const segments = [...segs].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
 
-  // 2. Neighbours: the nearest audio specs either side, found in the comp by source overlap.
-  const prev = specs.slice(0, r0).reverse().find((s) => s.mediaRefId && s.offset != null && s.duration != null);
-  const next = specs.slice(r1 + 1).find((s) => s.mediaRefId && s.offset != null && s.duration != null);
+  // 2. Neighbours: the nearest audio clips either side, found in the comp by source overlap.
+  const prev = clips.slice(0, r0).reverse().find(isAudio);
+  const next = clips.slice(r1 + 1).find(isAudio);
   const A = audioTaus(rc).filter((t): t is AudioTau => !!t.audioSegment);
   // A clip holds a neighbour when they share at least half the shorter of the two spans (and more
   // than a frame). Snapped edges of consecutive lines touch, or overlap by a few hundred ms (one episode
   // has 0.08 s and 0.19 s ones); a sliver like that is not holding.
-  const holds = (t: AudioTau, s: TauSpec): boolean => {
+  const holds = (t: AudioTau, s: AudioClip): boolean => {
     if (t.audioSegment.mediaRefId !== s.mediaRefId) return false;
-    const shared = Math.min(end(t.audioSegment), s.offset! + s.duration!) - Math.max(t.audioSegment.offset, s.offset!);
-    return shared > FRAME && shared >= 0.5 * Math.min(t.audioSegment.duration, s.duration!);
+    const shared = Math.min(end(t.audioSegment), end(s)) - Math.max(t.audioSegment.offset, s.offset);
+    return shared > FRAME && shared >= 0.5 * Math.min(t.audioSegment.duration, s.duration);
   };
   const Ps = prev ? A.map((t, i) => (holds(t, prev) ? i : -1)).filter((i) => i >= 0) : [-1];
   const Ns = next ? A.map((t, i) => (holds(t, next) ? i : -1)).filter((i) => i >= 0) : [A.length];
-  if (Ps.length === 0) throw new Error(`the line before it (${formatTimeHundredths(prev!.offset!)}–${formatTimeHundredths(end(prev as { offset: number; duration: number }))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
-  if (Ns.length === 0) throw new Error(`the line after it (${formatTimeHundredths(next!.offset!)}–${formatTimeHundredths(end(next as { offset: number; duration: number }))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
+  if (Ps.length === 0) throw new Error(`the line before it (${formatTimeHundredths(prev!.offset)}–${formatTimeHundredths(end(prev!))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
+  if (Ns.length === 0) throw new Error(`the line after it (${formatTimeHundredths(next!.offset)}–${formatTimeHundredths(end(next!))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
   let P = -1,
     N = -1;
   for (const p of Ps) for (const n of Ns) if (n >= p && (N < 0 || n - p < N - P)) [P, N] = [p, n];
   if (N < 0) throw new Error(`"${comp}" plays the neighbouring lines out of order — can't place the line between them`);
 
-  const prevEnd = prev ? end(prev as { offset: number; duration: number }) : -Infinity;
-  const nextStart = next ? next.offset! : Infinity;
+  const prevEnd = prev ? end(prev) : -Infinity;
+  const nextStart = next ? next.offset : Infinity;
   const pT = P >= 0 ? A[P] : undefined;
   const nT = N < A.length ? A[N] : undefined;
   const pTail = pT && end(pT.audioSegment) > prevEnd + FRAME; // old line merged onto the previous clip
@@ -183,7 +184,7 @@ export function planSwap(
   const purity = oldWords.length ? common / oldWords.length : 1;
 
   // Text exactly as a rebuild writes it (addComposition's rule), so the clip pairs with its words.
-  const newSpecs = run.map((s) => ({ ...s, text: buildSpecText(project, s), prependText: undefined, continuesAsParagraph: undefined }));
+  const newSpecs = run.map(clipSpec).map((s) => ({ ...s, text: buildSpecText(project, s), prependText: undefined, continuesAsParagraph: undefined }));
 
   const region: SwapPlan["region"] = [];
   const edits: Edit[] = [];

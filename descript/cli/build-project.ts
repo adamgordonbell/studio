@@ -191,7 +191,7 @@ async function main(): Promise<void> {
 
   const speakerOverrides = parseSpeakersOpt(speakersOpt);
 
-  const { located, edits } = await planBuild({
+  const { located, built } = await planBuild({
     project,
     projectId,
     jwt,
@@ -241,7 +241,9 @@ async function main(): Promise<void> {
     console.log(
       `   --refine-loud-cuts: sliding loud (>${refine.loudDb}dB) cut edges to nearest breath dip within ${refine.reach}s (gain ≥${refine.gainDb}dB, reach-scale ${refine.reachScale})`,
     );
+  const edits: Edit[] = [built.edit];
   located.stats.textOnlyTaus = countTextOnlySpecs(edits);
+  located.stats.assembly = built.assembly;
   if (options.report) {
     const { writeFileSync } = await import("node:fs");
     writeFileSync(options.report, JSON.stringify(located.stats.report ?? [], null, 1));

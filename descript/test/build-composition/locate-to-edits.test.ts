@@ -1,12 +1,11 @@
 /**
  * The join between the matcher and the emitter: a short draft of a made-up two-speaker recording,
- * through `locateSegments` and then `computeBuildCompositionEdits` with every edge input. The tests
+ * through `locateSegments` and then `buildComposition` with every edge input. The tests
  * of each side make up the other's half; here each one gets what the other really gives.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";
+import { buildComposition } from "../../lib/build/build-composition-edits.js";
 import { locateSegments } from "../../lib/build/build-composition.js";
-import type { SpecProvenance } from "../../lib/build/clip-words.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
 import type { AlignmentWord, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedVoiceMap } from "../../lib/types.js";
 import { edgeSources } from "./build-fixture.js";
@@ -37,12 +36,9 @@ async function build(draft: string, said: AlignmentWord[][], dropped: AlignmentW
   const speakers = new Map([["sam", "sam"], ["pat", "pat"], ["narrator", "sam"]]);
   const located = await locateSegments(segments, project.sequences, tracks, [], VOICES, speakers);
   const { anchors, noise, snap, trackSnap } = edgeSources(project);
-  const provenance: SpecProvenance = new Map();
-  const [edit] = computeBuildCompositionEdits(segments, located, project, "comp", {
+  const { edit, clips, assembly } = buildComposition(segments, located, project, "comp", {
     edges: { snap, trackSnap, labelAnchors: anchors, labelNoise: noise },
-    provenance,
   });
-  if (edit.type !== "addComposition") throw new Error("expected addComposition");
   /** The words of either track with their middle in the clip. */
   const heard = (from: number, to: number) =>
     [...words, ...dropped]
@@ -51,15 +47,15 @@ async function build(draft: string, said: AlignmentWord[][], dropped: AlignmentW
       .map((w) => w.word)
       .join(" ");
   return {
-    clips: edit.specs.map((c) => ({
-      lines: provenance.get(c)!.map((s) => segments.indexOf(s)),
+    clips: edit.specs.map((c, i) => ({
+      lines: clips[i].lines.map((s) => segments.indexOf(s)),
       plays: c.text?.trim() ?? heard(c.offset!, c.offset! + c.duration!),
       from: c.offset,
       to: c.offset === undefined ? undefined : c.offset + c.duration!,
     })),
     markers: edit.markers,
     report: located.stats.report!,
-    assembly: located.stats.assembly!,
+    assembly: assembly!,
   };
 }
 

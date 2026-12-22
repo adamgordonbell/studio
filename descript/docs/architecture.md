@@ -196,6 +196,7 @@ descript/
       match-quote.ts         # text → text word matching, no network
       llm-match.ts           # the optional LLM tier (`--llm-match`)
       build-composition-edits.ts  # the outcomes → Edit[]
+      build-clip.ts          # one clip: its span, lines, headings and edge words; joining two
       raw-clips.ts, merge-clips.ts, place-edges.ts  # a line's clips, the joins, where cuts land
 
     # Concern: Transport (lint-enforced boundary)

@@ -287,6 +287,7 @@ LLM cache: 253/253 hits          (--llm-match only)
 | Step B reconcile | `lib/build/overlap.ts` |
 | What became of each line (`LineOutcome`: placed, script, unplaced, dropped-nested), and the report and counts read off it | `lib/build/line-outcome.ts` |
 | Orchestrator (`locateSegments`: the order of the passes) | `lib/build/build-composition.ts` |
+| One clip and all that is its own: span, lines, headings, edge words (`BuildClip`, `joinClips`) | `lib/build/build-clip.ts` |
 | Outcomes → the edit: raw clips, merge, edges | `lib/build/build-composition-edits.ts`; `raw-clips.ts`, `merge-clips.ts`, `place-edges.ts` |
 | Matcher to clips, ten lines | `test/build-composition/locate-to-edits.test.ts` |
 | Whole builds held to stored output (`UPDATE_GOLDEN=1` rewrites it) | `test/build-composition/golden-build.test.ts` |

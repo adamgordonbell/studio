@@ -45,7 +45,6 @@ import { speakerKey } from "../lib/script.js";
 import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
 import { formatTime } from "../lib/utils.js";
-import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
@@ -129,7 +128,7 @@ async function main(): Promise<void> {
   const oneSpeaker = "one-speaker" in options;
   // Over sequence twins (lib/sequence-twins.ts) the build plans within the sequence this
   // composition plays; refused when that can't be told. No twins: the project as loaded.
-  const { located, edits: buildEdits, provenance } = await planBuild({
+  const { located, built } = await planBuild({
     project: scopedProject(project, resolveSequenceScope(project, { composition: comp })),
     projectId,
     jwt,
@@ -142,9 +141,6 @@ async function main(): Promise<void> {
     beforeEnergy: labelsBeforePlan(project, { apply, noLabel, projectId, fetcher: (g) => downloadMediaAudio(jwt, projectId, g) }),
     refine: resolveRefineOpts(options),
   });
-  const add = buildEdits.find((e): e is Extract<Edit, { type: "addComposition" }> => e.type === "addComposition");
-  if (!add) throw new Error(`internal: the build plan has no addComposition edit`);
-
   console.log(`\n3. The line in the build plan`);
   for (const seg of lineSegs) {
     const r = located.stats.report?.find((x) => x.text === seg.text && x.startTime !== undefined && matchOf(located.outcomes.get(seg))?.startTime === x.startTime);
@@ -166,7 +162,7 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n4. Swap in "${comp}"`);
-  const plan = planSwap(project, comp, add.specs, provenance, lineSegs);
+  const plan = planSwap(project, comp, built.clips, lineSegs);
   for (const l of plan.describe) console.log(`   ${l}`);
   if (plan.unchanged) {
     store.discard(projectId);

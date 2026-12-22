@@ -7,16 +7,14 @@
  */
 
 import { locateSegments } from "../lib/build/build-composition.js";
-import { computeBuildCompositionEdits } from "../lib/build/build-composition-edits.js";
+import { buildComposition, type BuiltComposition } from "../lib/build/build-composition-edits.js";
 import type { RefineLoudCuts } from "../lib/build/edge-inputs.js";
-import { type SpecProvenance } from "../lib/build/clip-words.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { routeOf } from "../lib/build/line-outcome.js";
 import { NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH } from "../lib/notch-gate.js";
 import { seedSourceAudio } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
-import type { ResolvedProject } from "../lib/types.js";
-import type { Edit } from "../lib/store/types.js";
+import type { LocateResult, ResolvedProject } from "../lib/types.js";
 import type { ScriptSegment } from "../lib/script.js";
 import { stageTimes } from "../lib/build/stage-times.js";
 import { readEdgeSources } from "./edge-sources.js";
@@ -83,15 +81,14 @@ export interface PlanBuildArgs {
 
 /**
  * The build up to the edits, saving nothing: match every draft segment (locateSegments), read source
- * energy + labeling anchors for edge placement, and compute the addComposition edit. `build` saves
- * it; `swap` takes one line's specs out of it (by `provenance`) and splices them into an existing
+ * energy + labeling anchors for edge placement, and make the composition. `build` saves its
+ * edit; `swap` takes one line's clips out of it and splices them into an existing
  * comp — the same matcher and the same edges a rebuild would produce.
  */
 export async function planBuild(
   args: PlanBuildArgs,
-): Promise<{ located: Awaited<ReturnType<typeof locateSegments>>; edits: Edit[]; provenance: SpecProvenance }> {
+): Promise<{ located: LocateResult; built: BuiltComposition }> {
   const { project, projectId, jwt } = args;
-  const provenance: SpecProvenance = new Map();
   const times = stageTimes();
   console.log("\n3. Locating segments...");
   const { llmMatch, ...locate } = args.locate;
@@ -132,12 +129,11 @@ export async function planBuild(
 
   // Compute edits up front (pure, no API) so we can count what will actually be
   // emitted — including silent text-only taus — and report it before saving.
-  const edits = computeBuildCompositionEdits(args.segments, located, project, args.name, {
+  const built = buildComposition(args.segments, located, project, args.name, {
     edges: { ...sources, refine: args.refine },
     scene: args.scene,
-    provenance,
   });
   times.done("clips");
   console.error(`   [time] ${times.line()}`);
-  return { located, edits, provenance };
+  return { located, built };
 }

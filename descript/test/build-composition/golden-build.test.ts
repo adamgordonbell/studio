@@ -10,7 +10,6 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { Edit } from "../../lib/store/types.js";
 import { BUILDS, emit, locateBuild, type BuildName, type EdgeMode } from "./build-fixture.js";
 
 const DIR = join(__dirname, "golden-build");
@@ -29,11 +28,10 @@ async function build(ep: BuildName): Promise<string> {
     }
     const refs = [...new Set([...located.speakerMapping.values()].map((r) => r.mediaRefId))];
     for (const mode of ["labels", "level", "words"] satisfies EdgeMode[]) {
-      const { edits, provenance, assembly } = emit(loaded, mode);
-      const add = edits[0] as Extract<Edit, { type: "addComposition" }>;
-      out.push("", `## clips: ${mode}`, `sha edits ${sha(edits)}`, `sha assembly ${sha(assembly)}`, `markers ${add.markers!.map((m) => m.tauIndex).join(" ")}`);
-      for (const c of add.specs) {
-        const lines = provenance.get(c)!.map((s) => segments.indexOf(s)).join("+");
+      const { edit: add, clips, assembly } = emit(loaded, mode);
+      out.push("", `## clips: ${mode}`, `sha edits ${sha([add])}`, `sha assembly ${sha(assembly)}`, `markers ${add.markers!.map((m) => m.tauIndex).join(" ")}`);
+      for (const [i, c] of add.specs.entries()) {
+        const lines = clips[i].lines.map((s) => segments.indexOf(s)).join("+");
         out.push(c.mediaRefId ? `${lines} | ${refs.indexOf(c.mediaRefId)} ${t(c.offset)} ${t(c.offset! + c.duration!)}` : `${lines} | text ${c.text!.slice(0, 30).trim()}`);
       }
     }

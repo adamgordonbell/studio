@@ -201,6 +201,24 @@ test.describe("FST write path — API only", () => {
     expect(await hash(), "what the page shows is what was saved").toBe(shown);
   });
 
+  test("ignore a row listed before a spread upstream: refused; the row as listed now is ignored", async ({ request }) => {
+    const rows = await openRows(request);
+    const over = rows.find((i) => i.rule === "tau-crosstalk")!;
+    const later = rows.find((i) => i.rule === "tau-silence" && i.srcStart! > over.srcEnd! + 1)!;
+    expect(later, "a silence after the crosstalk").toBeTruthy();
+    const ignore = (r: Raw) => request.post("/ignore", { data: { rule: r.rule, s0: r.srcStart, s1: r.srcEnd, speaker: r.speaker, comp: COMP } });
+    await request.post("/edit/spread", { data: { comp: COMP, first: "adam", second: "don", s0: over.srcStart, s1: over.srcEnd } });
+    expect((await editState(request)).last).toMatchObject({ ok: true });
+    const stale = await ignore(later);
+    expect(stale.status()).toBe(409);
+    expect((await stale.json()).error).toMatch(/from before an edit/);
+    const now = (await openRows(request)).find((i) => i.rule === "tau-silence" && i.srcStart! > later.srcStart! + 0.1)!;
+    expect((await ignore(now)).ok()).toBeTruthy();
+    const listed = (await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json()) as LintResponse;
+    const ignored = listed.issues.filter((i) => i.rule === "tau-silence" && i.ignored);
+    expect(ignored.map((i) => i.srcStart)).toEqual([now.srcStart]);
+  });
+
   // A row about the sequence (seq-solo-word-dropped, track-sync, alignment-suspect-gap) is placed at
   // its composition time, and its message has to say that time, not the rule's sequence time
   // ("95:17" beside 0:37). A row outside the composition has only the sequence's, and says so.

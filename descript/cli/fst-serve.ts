@@ -83,7 +83,8 @@ import { cacheIfCurrent, lintPinned, pinHead } from "../lib/fst/head-pin.js";
 import { computeRemoveFillerEdits, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
 import { computeSpreadEdits, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { readIgnores, addIgnore, removeIgnore, ignoredIn, ignoresDir } from "../lib/fst/ignores.js";
+import { readIgnores, addIgnore, removeIgnore, ignoredIn, ignoresDir, type IgnoreEntry } from "../lib/fst/ignores.js";
+import { placeOfRow, unignoreProbe } from "../lib/fst/ignore-row.js";
 import { stampRaw, stampSeq, stamped, rawForFinding, sameFinding, type FindingId } from "../lib/fst/finding-id.js";
 import type { TrackName } from "../lib/id-types.js";
 import {
@@ -2382,26 +2383,30 @@ async function main(): Promise<void> {
             return;
           }
           const { rule, s0, s1, speaker, run } = ig;
-          // The span's place on the tracks, computed against the CURRENT clocks — the client's
-          // s0/s1 came from the current lint, so the two are in the same frame. Stored on the
-          // entry so a sequence-clock ignore survives sequence shifts (spread); a track-clock
-          // rule's span needs none and gets none.
-          const raw = rawForFinding(cur.project, rule, s0, s1);
-          const list =
-            url.pathname === "/ignore"
-              ? addIgnore(cur.projectId, {
-                  rule,
-                  speaker,
-                  s0: asRef(s0), // the client's row span, on its rule's clock
-                  s1: asRef(s1),
-                  run: run && [asRef(run[0]), asRef(run[1])],
-                  raw,
-                  text: ig.text,
-                  // display scoping only (History lists it under the working comp);
-                  // matching stays comp-blind — the dismissal applies in every comp
-                  comp: ig.comp,
-                })
-              : removeIgnore(cur.projectId, { rule, speaker, s0, s1, run, raw });
+          // Which finding the row is, in the lint of the document as it is now: a row from before
+          // an edit upstream is refused, never stored for another place (lib/fst/ignore-row.ts).
+          const issues = await ensureLint(cur);
+          let list: IgnoreEntry[];
+          try {
+            list =
+              url.pathname === "/ignore"
+                ? addIgnore(cur.projectId, {
+                    rule,
+                    speaker,
+                    s0: asRef(s0), // the client's row span, on its rule's clock
+                    s1: asRef(s1),
+                    run: run && [asRef(run[0]), asRef(run[1])],
+                    raw: placeOfRow(issues, ig),
+                    text: ig.text,
+                    // display scoping only (History lists it under the working comp);
+                    // matching stays comp-blind — the dismissal applies in every comp
+                    comp: ig.comp,
+                  })
+                : removeIgnore(cur.projectId, unignoreProbe(issues, readIgnores(cur.projectId), ig));
+          } catch (e) {
+            sendError(409, { error: (e as Error).message });
+            return;
+          }
           sendJson(url.pathname, { ok: true, ignored: list.length });
         } else if (url.pathname === "/marks" || url.pathname === "/marks.json") {
           // Review marks (lib/fst/marks.ts): points/ranges someone wants looked at, with the

@@ -8,46 +8,50 @@
  *     [--allow-write] [--no-open] [--no-resume] [--no-client-build] [--offline <fixture>] [--state-dir <dir>]
  *     [--no-lint-cache] [--no-return-gate] [--full]
  *
- * With no project it opens the one open last. The port is --port, else $FST_PORT, else 8772.
+ * `--source` takes one list, separated by commas. With no project it opens the one open last. The port is --port, else $FST_PORT, else 8772.
  *
  * See docs/folded-source-timeline.md.
  */
+import { commandFlags, FlagError, GATE_FLAGS, orFlagExit } from "./flags.js";
 import { startServer } from "./fst/server.js";
 
 /** The port when neither --port nor FST_PORT says otherwise. */
 const DEFAULT_FST_PORT = 8772;
 
-function parse(argv: string[]) {
-  const comps: string[] = [];
-  const sourceOverride: string[] = [];
-  let port = parseInt(process.env.FST_PORT ?? "", 10) || DEFAULT_FST_PORT;
-  let input: string | undefined, labelsDir: string | undefined, offline: string | undefined, stateDir: string | undefined;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--labels-dir" && argv[i + 1]) labelsDir = argv[++i];
-    else if (a === "--offline" && argv[i + 1]) offline = argv[++i];
-    else if (a === "--state-dir" && argv[i + 1]) stateDir = argv[++i];
-    else if (a === "--comp" && argv[i + 1]) comps.push(argv[++i]);
-    else if (a === "--source" && argv[i + 1]) sourceOverride.push(argv[++i]);
-    else if (a === "--port" && argv[i + 1]) port = parseInt(argv[++i], 10);
-    else if (!a.startsWith("--")) input = a;
-  }
-  return { comps, sourceOverride, port, input, labelsDir, offline, stateDir };
-}
-
 const argv = process.argv.slice(2);
-const { comps, sourceOverride, ...rest } = parse(argv);
+const { positional, options } = commandFlags(
+  {
+    values: ["comp", "port", "source", "labels-dir", "offline", "state-dir"],
+    booleans: ["allow-write", "no-open", "no-resume", "no-client-build", "no-lint-cache", ...GATE_FLAGS],
+  },
+  argv,
+);
+
+/** What the declaration cannot say: one project, one of each value (a second would replace the first
+ *  without a word), a port that is a number. */
+const port = orFlagExit(() => {
+  if (positional.length > 1) throw new FlagError(`one project at a time (got ${positional.map((p) => `"${p}"`).join(", ")})`);
+  if (argv.filter((a) => /^--source(=|$)/.test(a)).length > 1) throw new FlagError("--source is given once, its files separated by commas");
+  const n = Number(options.port ?? (process.env.FST_PORT || DEFAULT_FST_PORT));
+  if (!Number.isInteger(n) || n < 0 || n > 65535) throw new FlagError(`the port is not a number: "${options.port ?? process.env.FST_PORT}"`);
+  return n;
+});
+
 startServer({
-  ...rest,
-  comp: comps[0],
-  sources: sourceOverride.join(",") || undefined,
-  allowWrite: argv.includes("--allow-write"),
-  open: !argv.includes("--no-open"),
-  buildClient: !argv.includes("--no-client-build"),
-  resume: !argv.includes("--no-resume"),
-  lintCache: !argv.includes("--no-lint-cache"),
-  returnGate: !argv.includes("--no-return-gate"),
-  fullGate: argv.includes("--full"),
+  input: positional[0],
+  comp: options.comp,
+  sources: options.source,
+  port,
+  allowWrite: "allow-write" in options,
+  open: !("no-open" in options),
+  buildClient: !("no-client-build" in options),
+  resume: !("no-resume" in options),
+  labelsDir: options["labels-dir"],
+  offline: options.offline,
+  stateDir: options["state-dir"],
+  lintCache: !("no-lint-cache" in options),
+  returnGate: !("no-return-gate" in options),
+  fullGate: "full" in options,
 }).catch((err: Error) => {
   console.error(`Fatal: ${err.message}`);
   process.exit(1);

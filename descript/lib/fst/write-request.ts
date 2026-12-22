@@ -6,7 +6,7 @@
  * when the write's turn comes. Except for `edit`, a request names its target and the edit itself is
  * worked out then, against the document as the writes ahead of it left it.
  *
- * Types and pure functions only: reading a body and applying the edit are cli/fst-serve.ts's.
+ * Types and pure functions only: reading a body is read-body.ts's, applying the edit cli/fst-serve.ts's.
  */
 
 import type { RemoveFillersOptions, FillerPool } from "../remove-fillers-edits.js";

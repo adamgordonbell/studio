@@ -1,0 +1,24 @@
+/**
+ * head-pin.ts — is the head still the one a job started on?
+ *
+ * Decoding audio and linting are asynchronous, and an edit or a change of composition can land
+ * while they run. Such a job pins the head when it starts and asks before it caches what it made.
+ * Type-only imports: the head is anything with a document and a scope counter.
+ */
+
+import type { DescriptDocument } from "../types.js";
+
+export interface HeadPin {
+  /** The document and the sequence scope are both the ones the job started with. */
+  current(): boolean;
+  /** The scope is; the document may have moved on. Enough for a result that depends only on the
+   *  source files. */
+  sameScope(): boolean;
+}
+
+/** Pin the head as a job starts. `doc` is the document the job works on. */
+export function pinHead(L: { rawDoc: DescriptDocument; scopeGen: number }, doc: DescriptDocument = L.rawDoc): HeadPin {
+  const gen = L.scopeGen;
+  const sameScope = () => L.scopeGen === gen;
+  return { sameScope, current: () => L.rawDoc === doc && sameScope() };
+}

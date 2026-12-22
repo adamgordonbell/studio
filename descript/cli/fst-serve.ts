@@ -73,6 +73,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
 import { opLabel, reversalOf, type WriteRequest } from "../lib/fst/write-request.js";
+import { pinHead } from "../lib/fst/head-pin.js";
 import { computeRemoveFillerEdits, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
 import { computeSpreadEdits, findSpreadSpacers, spreadSeqPos, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
 import type { Edit } from "../lib/store/types.js";
@@ -666,18 +667,18 @@ function sourcesForRef(L: Loaded, refId: string | null | undefined): TrackSource
 async function ensureEnergy(L: Loaded, project: ResolvedProject = L.project, doc: DescriptDocument = L.rawDoc): Promise<EnergyMap | null> {
   if (L.energy && L.trackEnergy) return L.energy;
   if (!L.energyInflight) {
-    const gen = L.scopeGen; // a re-scope mid-decode: the result is this run's, not cached
+    const head = pinHead(L, doc); // a re-scope mid-decode: the result is this run's, not cached
     const fetcher: AudioFetcher = (g) => backend.audio(L.projectId, g);
     L.energyInflight = (async () => {
       const refIds = new Set<string>();
       for (const comp of project.compositions)
         for (const t of comp.taus) if (t.audioSegment?.mediaRefId) refIds.add(t.audioSegment.mediaRefId);
       const energy = await resolveProjectEnergy(project, refIds, { fetcher });
-      if (L.scopeGen === gen) L.energy = energy;
+      if (head.sameScope()) L.energy = energy;
       // Per-track energy (tau-filler, tau-cut-sound, tau-suspect-seam, …). Download fallback so the
       // viewer's lints work straight from the project — no manifest / local WAVs.
       const te = await resolveTrackEnergyAsync(project, { fetcher });
-      if (L.rawDoc === doc && L.scopeGen === gen) L.trackEnergy = te;
+      if (head.current()) L.trackEnergy = te;
       return energy;
     })();
     const inflight = L.energyInflight;
@@ -696,6 +697,15 @@ const LINT_CODE_STAMP = codeStamp(["lib", "cli"].map((d) => path.join(path.dirna
 /** The background check on reused relints (verifyReusedLint): counts for /status. */
 const lintCheck = { checked: 0, mismatches: 0, superseded: 0, lastMismatch: null as null | { at: number; projectId: string; rules: string[] } };
 
+/** Cache a lint of the current head and poke the sync plane. Fires for the post-edit relint,
+ *  a cold GET /lint and the reuse check; callers check the head first (pinHead), so a result is never announced
+ *  for a head that already moved on. seq names the head this lint describes. */
+function publishLint(L: Loaded, issues: Issue[]): void {
+  L.lintIssues = issues;
+  L.lintGen++;
+  sseBroadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
+}
+
 /** How long the server must have been quiet (no lint running) before the check starts. */
 const LINT_CHECK_DELAY_MS = 1500;
 
@@ -708,8 +718,7 @@ const LINT_CHECK_DELAY_MS = 1500;
  * A newer edit or re-scope ends the check (counted as superseded): the next relint gets its own.
  */
 function verifyReusedLint(L: Loaded, doc: DescriptDocument, proj: ResolvedProject, served: string, supplied: Parameters<typeof runLintYielding>[2], cacheKey: string | null): void {
-  const gen = L.scopeGen;
-  const current = () => L.rawDoc === doc && L.scopeGen === gen;
+  const { current } = pinHead(L, doc);
   setTimeout(() => {
     void (async () => {
       while (L.lintInflight) await L.lintInflight.catch(() => {}); // after any relint in flight
@@ -738,9 +747,7 @@ function verifyReusedLint(L: Loaded, doc: DescriptDocument, proj: ResolvedProjec
         stampSeq(i.data, clocks);
       }
       if (cacheKey) writeLintCache(L.projectId, cacheKey, all); // the on-disk copy took the reused rows
-      L.lintIssues = all;
-      L.lintGen++;
-      sseBroadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
+      publishLint(L, all);
     })().catch((e) => console.error(`   lint check failed: ${(e as Error).message}`));
   }, LINT_CHECK_DELAY_MS);
 }
@@ -758,7 +765,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
     // cached — the next call recomputes against the new head.
     const docAtStart = L.rawDoc;
     const projAtStart = L.project;
-    const genAtStart = L.scopeGen; // re-scoped mid-run (lib/sequence-twins.ts): return, don't cache
+    const head = pinHead(L); // re-scoped mid-run (lib/sequence-twins.ts): return, don't cache
     // Energy depends only on the source files — reuse it across reloads of the edited doc.
     // Single-flight: concurrent callers (an edit's reload + a client /lint) share ONE cold decode
     // rather than racing two full-episode PCM decodes (which crashed the process cold).
@@ -778,11 +785,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
     if (cached) {
       console.log(`   ⏱ lint: ${cached.length} issue(s) from the cache (document, code and input files unchanged)`);
       void ensureEnergy(L, projAtStart, docAtStart).catch(() => {}); // edits and audio rules want it soon; nobody waits for it here
-      if (L.rawDoc === docAtStart && L.scopeGen === genAtStart) {
-        L.lintIssues = cached;
-        L.lintGen++;
-        sseBroadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
-      }
+      if (head.current()) publishLint(L, cached);
       return cached;
     }
     const tEnergy0 = Date.now();
@@ -794,7 +797,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
     const tLint0 = Date.now();
     if (!tracks) {
       tracks = await resolveTrackEnergyAsync(projAtStart, { fetcher });
-      if (L.rawDoc === docAtStart && L.scopeGen === genAtStart) L.trackEnergy = tracks;
+      if (head.current()) L.trackEnergy = tracks;
     }
     const tRules0 = Date.now();
     const supplied = { mix, tracks, labelsDir: labelsDirOf(L.projectId), projectId: L.projectId, scope: projAtStart.scope };
@@ -823,13 +826,8 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
       stampSeq(i.data, clocks);
     }
     if (cacheKey) writeLintCache(L.projectId, cacheKey, all);
-    if (L.rawDoc === docAtStart && L.scopeGen === genAtStart) {
-      L.lintIssues = all;
-      // Fresh lint cached on a stable head → poke the sync plane. Fires for BOTH the
-      // post-edit relint and a cold GET /lint (the head guard means we never announce a
-      // result for a head that already moved on). seq names the head this lint describes.
-      L.lintGen++;
-      sseBroadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
+    if (head.current()) {
+      publishLint(L, all);
       if (reused) verifyReusedLint(L, docAtStart, projAtStart, reused, supplied, cacheKey);
     }
     return all;

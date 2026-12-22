@@ -9,14 +9,21 @@
  *   spread      the other speaker's sound leaves the cut (`problems resolve <id> --spread …`)
  *   mute        the other speaker's sound is silenced on their track (`--mute`)
  *   close-seam  the edge moves out to its neighbour; the ≤ 0.5 s between plays again
- *   draft       no move keeps the words: the cut is somewhere the speech does not stop. The
- *               options are word changes — keep the next word(s) up to the nearest real pause, or
- *               drop the fragment back to the one before — each with the pause that motivates
- *               it. Deciding between them is an editorial call (the draft's intent), not this
- *               module's; `descript cut-sound plan` prints them as draft-line changes. When the
+ *   draft       no move keeps the words: the cut is somewhere the speech does not stop. This
+ *               module is the mechanic, not the editor: it lists every clean cut point each way
+ *               — a pause (a silence tile ≥ MIN_PAUSE) or a clear dip between two touching words
+ *               (the rule's trough test: DIP_DB under the quieter word, or quiet) — out to the
+ *               first sentence end (the word before the point ends in . ? ! or a paragraph), MAX_REACH (15 s) at
+ *               most, and stopping where the other speaker talks in the stretch or the neighbour
+ *               clip already plays. Each is an option: the edge trim plus the words it adds
+ *               (extend) or drops (drop), ranked by smallest change (fewest words, then the
+ *               shortest move). None is refused for the words it changes, whole phrases
+ *               included: the standard is that the draft still reads sensibly, and that is the
+ *               reader's call (an agent or the owner, reading the draft), not this module's.
+ *               `descript cut-sound plan --draft` prints each as its draft-line diff. When the
  *               draft removed only a few words between this clip and its neighbour, putting them
  *               back (rejoin) joins the clips and the cut is gone.
- *   accept      nothing in reach: no pause within MAX_WORDS words either way
+ *   accept      no clean cut point within MAX_REACH either way
  *
  * `move-edge` and `close-seam` come with an `edit-comp` trim (`CompEditSpec`), so the mechanical
  * subset goes through `descript edit-comp` (its dry run and save gate) and nothing here writes.
@@ -29,7 +36,9 @@
 import type { ResolvedProject, ResolvedComposition } from "./types.js";
 import type { TileLabel } from "./labels.js";
 import type { Seg } from "./coordinate-clock.js";
-import { slicedAt, type TauCutSoundPayload } from "./lint/rules/tau-cut-sound.js";
+import { slicedAt, DIP_DB, QUIET_DB, type TauCutSoundPayload } from "./lint/rules/tau-cut-sound.js";
+import type { TrackEnergy } from "./audio/resolve-energy.js";
+import { dbFromAmp, sampleAt } from "./energy-db.js";
 import type { CompEditSpec } from "./comp-edits.js";
 import { audioTaus } from "./comp-edits.js";
 import { loadCompSegments } from "./fst/derive-segments.js";
@@ -39,10 +48,13 @@ import type { TrackName } from "./id-types.js";
 
 /** s — a silence tile at least this long is a pause a cut can sit in. */
 export const MIN_PAUSE = 0.1;
-/** The furthest a draft option reaches, in words, before the row is called "accept". */
-export const MAX_WORDS = 4;
-/** s — and in time. */
-const MAX_REACH = 3;
+/** s — how far each way the options reach: out to the first sentence end, this at most. */
+export const MAX_REACH = 15;
+/** A safety cap on the words one option changes (a 15 s walk of fast speech stays under it). */
+export const MAX_WORDS = 60;
+/** A word whose text ends a sentence (or a paragraph: its trailing text breaks the line): the walk
+ *  stops at the first cut point after one. */
+const SENTENCE_END = /[.?!]["'”’)\]]*\s*$/;
 /** A rejoin puts back at most this many removed words, over at most REJOIN_S seconds. */
 export const REJOIN_WORDS = 8;
 const REJOIN_S = 3;
@@ -58,8 +70,13 @@ export interface DraftOption {
    *  clips meet and the cut is gone (offered when that stretch is short) */
   kind: "extend" | "drop" | "rejoin";
   words: string[];
-  /** the pause the edge moves into: its length and its middle on the sequence clock */
+  /** where the edge lands: in a pause (silence tile ≥ MIN_PAUSE), in a clear dip between two
+   *  touching words (DIP_DB under the quieter of them), or on the neighbour's edge (rejoin) */
+  at: "pause" | "dip" | "seam";
+  /** the pause's length (0 for a dip or a seam) */
   pause: number;
+  /** a dip: how far under the quieter word's peak the level falls there, dB */
+  dipDb?: number;
   to: number;
   /** what the other track has there: quiet, or the kind of tile it is in */
   other: string;
@@ -104,6 +121,9 @@ export interface CutSoundPlanInput {
   rows: TauCutSoundPayload[];
   clocks: Map<TrackName, Seg[]>;
   tiles: (track: string) => TileLabel[];
+  /** each track's level (the rule's input), for the dips between touching words; without it only
+   *  pauses are cut points */
+  energy?: (track: string) => TrackEnergy | undefined;
 }
 
 const plain = (w: string): string => w.toLowerCase().replace(/[^a-z0-9']+/g, "").replace(/^'+|'+$/g, "");
@@ -124,7 +144,23 @@ function tileKindAt(T: TileLabel[], t: number | null): string {
   return !l || l.kind === "silence" ? "quiet" : l.kind === "word" ? `word “${l.w}”` : l.kind;
 }
 
-export function planCutSounds({ project, compName, rows, clocks, tiles }: CutSoundPlanInput): CutSoundPlanRow[] {
+/** The deepest point between two touching word tiles a (earlier) and b, when it is a clean cut:
+ *  quiet (QUIET_DB), or DIP_DB under the quieter word's peak (the rule's trough test). */
+export function troughBetween(E: TrackEnergy, a: TileLabel, b: TileLabel): { t: number; under: number } | undefined {
+  const i0 = Math.max(0, sampleAt(Math.min(a.end, b.start) - 0.04, E.hz));
+  const i1 = Math.min(E.rms.length - 1, sampleAt(Math.max(a.end, b.start) + 0.04, E.hz));
+  let m = i0;
+  for (let i = i0; i <= i1; i++) if (E.rms[i] < E.rms[m]) m = i;
+  const peak = (l: TileLabel) => {
+    let p = 0;
+    for (let i = Math.max(0, sampleAt(l.start, E.hz)); i <= Math.min(E.rms.length - 1, sampleAt(l.end, E.hz)); i++) if (E.rms[i] > p) p = E.rms[i];
+    return dbFromAmp(p);
+  };
+  const lv = dbFromAmp(E.rms[m] ?? 1), body = Math.min(peak(a), peak(b));
+  return i1 >= i0 && (lv <= QUIET_DB || lv <= body - DIP_DB) ? { t: m / E.hz, under: body - lv } : undefined;
+}
+
+export function planCutSounds({ project, compName, rows, clocks, tiles, energy }: CutSoundPlanInput): CutSoundPlanRow[] {
   const rc: ResolvedComposition | undefined = project.compositions.find((c) => c.composition.name === compName);
   if (!rc) throw new Error(`no composition "${compName}"`);
   const byIdx = new Map(audioTaus(rc).map((t, i) => [t.id, i]));
@@ -169,15 +205,61 @@ export function planCutSounds({ project, compName, rows, clocks, tiles }: CutSou
 
     const options: DraftOption[] = [];
     if (r.category.startsWith("own") && clock) {
-      // walk the speaker's tiles from the cut, each way, to the first pause long enough to cut in
+      const E = energy?.(name);
+      const lo = Math.min, hi = Math.max;
+      /** does the word tile ending at or before track time p (the last one) end a sentence? */
+      const sentenceEndsBefore = (p: number): boolean => {
+        let last: TileLabel | undefined;
+        for (const l of T) {
+          if (l.start > p + 0.01) break;
+          if (l.kind === "word" && l.end <= p + 0.01) last = l;
+        }
+        if (!last) return false;
+        const q = trackToSeq(clock, last.start);
+        if (q == null) return false;
+        const word = plain(last.w ?? "");
+        const sw = seqWords.find((w) => Math.abs(w.startTime - q) < 0.15 && plain(w.bare ?? "") === word);
+        return !!sw && (SENTENCE_END.test(sw.formatted ?? "") || /\n/.test(sw.trailing ?? ""));
+      };
+      /** a word of another track between sequence times a and b: the stretch is someone else's turn too */
+      const otherWordBetween = (a: number, b: number): boolean =>
+        others.some((o) => {
+          const co = clocks.get(o);
+          const t0 = co ? seqToTrack(co, asSeq(lo(a, b))) : null, t1 = co ? seqToTrack(co, asSeq(hi(a, b))) : null;
+          return t0 != null && t1 != null && tiles(o).some((l) => l.kind === "word" && l.end > t0 + 0.02 && l.start < t1 - 0.02);
+        });
+      // walk the speaker's tiles from the cut, each way, offering every clean cut point (a pause, or
+      // a clear dip between touching words) out to the first sentence end, MAX_REACH at most
       for (const kind of ["extend", "drop"] as const) {
         const dir = kind === "extend" ? out1 : -out1; // +1 later, -1 earlier (track time runs with the sequence here)
         const words: string[] = [];
+        /** offer the edge at track time p; "stop" ends this direction's walk */
+        const offer = (p: number, at: DraftOption["at"], pause: number, dipDb?: number): "go" | "stop" => {
+          const to = trackToSeq(clock, asTrack(p));
+          if (to == null) return "stop";
+          // an extend past where the neighbouring clip already plays from would play that stretch twice
+          if (kind === "extend" && forward && nbEdge != null && (edge === "start" ? to < nbEdge : to > nbEdge)) return "stop";
+          if (kind === "drop" && (edge === "start" ? to >= clip.sourceEnd - 0.2 : to <= clip.sourceStart + 0.2)) return "stop"; // would drop the whole clip
+          // the other speaker talking in the stretch: their words would join or leave too, past what one line holds
+          if (otherWordBetween(x, to)) return "stop";
+          // the other speaker must not be mid-word there, or the new cut slices them instead
+          const oth = otherAt(to);
+          const same = options.some((o) => o.kind === kind && o.words.length === words.length); // a second point with the same words: the nearer one stands
+          if (!/word/.test(oth) && !same) options.push({ kind, words: dir > 0 ? [...words] : [...words].reverse(), at, pause, ...(dipDb != null ? { dipDb } : {}), to, other: oth, edit: { op: "trim", idx, edge, to } });
+          return sentenceEndsBefore(p) ? "stop" : "go";
+        };
         let k = T.findIndex((l) => l.start <= tCut && tCut < l.end);
         if (k < 0) k = dir > 0 ? T.findIndex((l) => l.start >= tCut) : T.length - 1 - [...T].reverse().findIndex((l) => l.end <= tCut);
+        let prev: TileLabel | undefined; // the last word tile walked past
         for (; k >= 0 && k < T.length && words.length <= MAX_WORDS && (dir > 0 ? T[k].start - tCut : tCut - T[k].end) < MAX_REACH; k += dir) {
           const l = T[k];
           if (l.kind === "word") {
+            // touching the word before it (no pause between): a cut point when the level dips clearly there
+            const gap = prev ? (dir > 0 ? l.start - prev.end : prev.start - l.end) : Infinity;
+            if (prev && E && words.length > 0 && gap < MIN_PAUSE) {
+              const d = troughBetween(E, dir > 0 ? prev : l, dir > 0 ? l : prev);
+              if (d && offer(d.t, "dip", 0, d.under) === "stop") break;
+            }
             // which side of the cut the word is on: the clip's (kept) or the removed one; a word
             // across the cut is the clip's edge word (partly kept) or the removed neighbour's sliver
             const removedSide = edge === "end" ? l.start >= tCut - ON_TILE : l.end <= tCut + ON_TILE;
@@ -186,22 +268,14 @@ export function planCutSounds({ project, compName, rows, clocks, tiles }: CutSou
             // extend gains the removed words (finishing the clip's own edge word gains nothing);
             // drop loses the kept ones (the neighbour's sliver going is no loss)
             if (kind === "extend" ? !own : own) words.push(l.w);
+            prev = l;
           }
           if (l.kind === "silence" && l.end - l.start >= MIN_PAUSE && (dir > 0 ? l.start >= tCut - 0.03 : l.end <= tCut + 0.03)) {
-            if (words.length === 0) break; // the pause is at the cut itself: not a word change (an edge move's business)
+            if (words.length === 0) continue; // the pause at the cut itself: not a word change (an edge move's business)
             // the edge goes into the pause next to the speech the clip keeps: an end just after the
             // last kept word, a start just before the first
             const pad = Math.min(0.15, (l.end - l.start) / 2);
-            const to = trackToSeq(clock, asTrack(edge === "end" ? l.start + pad : l.end - pad));
-            if (to == null) break;
-            // the other speaker must not be mid-word there, or the new cut slices them instead
-            const oth = otherAt(to);
-            if (/word/.test(oth)) continue;
-            // an extend past where the neighbouring clip already plays from would play that stretch twice
-            if (kind === "extend" && forward && nbEdge != null && (edge === "start" ? to < nbEdge : to > nbEdge)) break;
-            if (kind === "drop" && (edge === "start" ? to >= clip.sourceEnd - 0.2 : to <= clip.sourceStart + 0.2)) break; // would drop the whole clip
-            options.push({ kind, words: dir > 0 ? words : [...words].reverse(), pause: l.end - l.start, to, other: oth, edit: { op: "trim", idx, edge, to } });
-            break;
+            if (offer(edge === "end" ? l.start + pad : l.end - pad, "pause", l.end - l.start) === "stop") break;
           }
         }
       }
@@ -210,7 +284,10 @@ export function planCutSounds({ project, compName, rows, clocks, tiles }: CutSou
     // the words removed between this clip and the next (or previous) of the same recording are few:
     // putting them back joins the clips, and there is no cut left to slice anything
     if (r.category.startsWith("own") && forward && nbEdge != null && removed.length > 0 && removed.length <= REJOIN_WORDS && Math.abs(nbEdge - x) <= REJOIN_S)
-      options.push({ kind: "rejoin", words: removed, pause: 0, to: nbEdge, other: otherAt(nbEdge), edit: { op: "trim", idx, edge, to: nbEdge } });
+      options.push({ kind: "rejoin", words: removed, at: "seam", pause: 0, to: nbEdge, other: otherAt(nbEdge), edit: { op: "trim", idx, edge, to: nbEdge } });
+    // smallest change first: fewest words, then the shortest move. Which one the draft can carry is
+    // the reader's call (the draft must still make sense), not this module's.
+    options.sort((p, q) => p.words.length - q.words.length || Math.abs(p.to - x) - Math.abs(q.to - x));
 
     const refused = [...(r.refused?.move ?? []), ...(r.refused?.spread ? [`spread: ${r.refused.spread}`] : []), ...(r.refused?.mute ? [`mute: ${r.refused.mute}`] : [])];
     const base = { compTime: r.compTime, edge, speaker: r.speaker, category: r.category, cutDb: r.cutDb, tauId: r.tauId, idx, refused, context, options };
@@ -221,9 +298,9 @@ export function planCutSounds({ project, compName, rows, clocks, tiles }: CutSou
       out.push({
         ...base,
         step: "draft",
-        why: r.category === "own-touching" ? "the words run together here; the nearest pauses change which words are kept" : "no move keeps the words: the speech does not stop here",
+        why: `no move keeps the words: ${options.length} clean cut point(s) out to the sentence ends, each a word change for the draft to choose by sense`,
       });
-    else out.push({ ...base, step: "accept", why: r.category.startsWith("other") ? "the other speaker's sound: no spread, no mute (see refused)" : `no pause within ${MAX_WORDS} words either way` });
+    else out.push({ ...base, step: "accept", why: r.category.startsWith("other") ? "the other speaker's sound: no spread, no mute (see refused)" : `no clean cut point within ${MAX_REACH} s either way (a pause, or a dip ${DIP_DB} dB under the words)` });
   }
   return out.sort((a, b) => a.compTime - b.compTime);
 }

@@ -171,7 +171,7 @@ describe("tau-cut-sound", () => {
     const touching = run([], [], XT).find((x) => x.clip === "touching")!;
     // between "a" and "b" (10–11, 11–12): moving out plays "b", moving in loses "a", and so on
     expect(touching.refused?.move?.length).toBeGreaterThan(0);
-    expect(touching.refused!.move!.every((m) => /^(no-quiet|no-dip|in |out )/.test(m))).toBe(true);
+    expect(touching.refused!.move!.every((m) => /^(no-quiet|no-dip|no-trough|in |out )/.test(m))).toBe(true);
     expect(run().find((x) => x.clip === "off-tile")!.refused).toBeUndefined();
     // the other speaker's word: the spread planner's refusal is the reason (here it never plans one)
     const bleed = run().find((x) => x.clip === "bleed")!;
@@ -228,5 +228,84 @@ describe("tau-cut-sound", () => {
     expect(r).toMatchObject({ speaker: "adam", what: "own-off-tile" });
     expect(r.move).toMatchObject({ tauId: "dip", edge: "end", why: "out to the dip 0.10 s past the cut" });
     expect(r.move!.toSrcTime).toBeCloseTo(1.5, 6);
+  });
+});
+
+describe("tau-cut-sound: tail shaves and troughs (what counts as a fit)", () => {
+  // Hand-set levels on adam's track, sample by sample (HZ = 100): [from, to, amplitude]
+  const levels = (spans: [number, number, number][]): Float64Array => {
+    const rms = new Float64Array(LEN * HZ).fill(QUIET);
+    for (const [a, b, v] of spans) for (let i = Math.round(a * HZ); i < Math.round(b * HZ); i++) rms[i] = v;
+    return rms;
+  };
+  const DIP = 0.04; // about -28 dB: 18 dB under LOUD, above the track's floor (0.01) and the quiet line
+  // "down" is tiled 17.0–17.4, but its sound ends at 17.33: the tile overruns the audio, and
+  // "around" starts sounding at 17.37, 30 ms before its tile does. "one" and "two" touch, with a
+  // dip between them only 18 dB under the words.
+  const TILES: W[] = [["down", 17.0, 17.4], ["around", 17.4, 17.8], ["one", 19.0, 19.46], ["two", 19.46, 19.9]];
+  const ADAM_LV = levels([[17.0, 17.33, LOUD], [17.37, 17.8, LOUD], [19.0, 19.45, LOUD], [19.45, 19.47, DIP], [19.47, 19.9, LOUD]]);
+  const DOC2 = {
+    compositions: [
+      {
+        name: "fit",
+        timeline: {
+          superTau: {
+            taus: [
+              clip("pad1", 0.5, 1.0, "x"),
+              clip("pad2", 3.0, 3.5, "x"),
+              clip("shave", 16.5, 17.4, "stones down"), // ends on the "down"|"around" tile boundary, in "around"'s sound
+              clip("trough", 18.5, 19.4, "the one"), // ends 60 ms before the end of its own "one", in its sound
+              clip("pad3", 25, 25.5, "x"),
+            ],
+          },
+        },
+      },
+    ],
+  } as unknown as DescriptDocument;
+  let dir2: string;
+  beforeAll(() => {
+    dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "cut-sound-fit-"));
+    const write = (name: string, ws: W[]) => fs.writeFileSync(path.join(dir2, `${name}.labels.json`), JSON.stringify({ labels: ws.map(([w, start, end]) => ({ kind: "word", w, start, end })) }));
+    write("adam", TILES);
+    write("don", [["mhm", 28, 28.3]]); // a track with no tiles is not looked at
+  });
+  const run2 = (donLoud: W[] = []) => {
+    const adam: TrackEnergy = { speakerId: "sA", name: asTrackName("adam"), rms: ADAM_LV, hz: HZ, threshold: 0.01, words: trackWords([]) };
+    return runRule(tauCutSoundRule, DOC2, { tracks: [adam, energy("don", donLoud)], labelsDir: dir2 }).map((i) => i.data);
+  };
+
+  it("shaves: under SHAVE_MAX and under a third of the word", async () => {
+    const { shaves, SHAVE_MAX } = await import("../lib/lint/rules/tau-cut-sound.js");
+    expect(SHAVE_MAX).toBeCloseTo(0.08, 9); // GRAZE + ON_TILE
+    const down = { start: 17.0, end: 17.4 };
+    expect(shaves(down, 17.37, 17.4)).toBe(true); // 30 ms of a 400 ms word: its tail
+    expect(shaves(down, 17.3, 17.4)).toBe(false); // 100 ms: a piece of the word
+    expect(shaves({ start: 5, end: 5.12 }, 5.07, 5.12)).toBe(false); // 50 ms of a 120 ms word is more than a third
+    expect(shaves(down, 18, 19)).toBe(true); // not touched at all
+  });
+
+  it("a move in that only shaves the tail of the clip's own edge word is no word lost: the edge moves", () => {
+    // crosstalk just past the cut keeps the row (on the tile boundary it would only graze "down")
+    const r = run2([["", 17.5, 17.6]]).find((x) => x.tauId === "shave")!;
+    expect(r).toMatchObject({ speaker: "adam", category: "own-touching" });
+    expect(r.moveEdge).toMatchObject({ tauId: "shave", edge: "end" });
+    expect(r.moveEdge!.why).toMatch(/^in to the quiet/);
+    expect(r.moveEdge!.toSrcTime).toBeGreaterThan(17.33); // the sound of "down" stays whole
+    expect(r.moveEdge!.toSrcTime).toBeLessThanOrEqual(17.38); // out of "around"'s sound, a 20 ms shave of the "down" tile
+  });
+
+  it("no quiet, no dip under the floor: the trough 15 dB under the word is a fit", () => {
+    const r = run2().find((x) => x.tauId === "trough")!;
+    expect(r).toMatchObject({ speaker: "adam", category: "own-off-tile" });
+    expect(r.moveEdge).toMatchObject({ tauId: "trough", edge: "end" });
+    expect(r.moveEdge!.why).toMatch(/^out to the trough 0\.0[56] s away \(18 dB under the word\)$/);
+    expect(r.moveEdge!.toSrcTime).toBeGreaterThanOrEqual(19.45);
+    expect(r.moveEdge!.toSrcTime).toBeLessThanOrEqual(19.47);
+  });
+
+  it("…but not a trough the other track talks over", () => {
+    const r = run2([["", 19.4, 19.5]]).find((x) => x.tauId === "trough")!;
+    expect(r.moveEdge).toBeUndefined();
+    expect(r.refused?.move?.some((m) => /^out to the trough .*: loud don/.test(m))).toBe(true);
   });
 });

@@ -4,8 +4,8 @@
  * The fixture as shipped has two cuts through the other speaker's "Yeah", each with a spread; with
  * the bleed copies (test/ui-edit-bleed.ts) one of them becomes a mute. A third case trims a clip's
  * end into the middle of its own word ("going" of "what's going on"), through edit-comp's own
- * trim, so the text follows: no edge move keeps the words there, and the plan says so (the rule's
- * reasons) and offers the word changes to the nearest pauses. The draft-line helpers are pure.
+ * trim, so the text follows; a start inside "Sedol" moves out to the dip before it, and deeper in
+ * no move keeps the words: the plan lists every clean cut point to the sentence ends. The draft-line helpers are pure.
  *
  * Runs on the fixture's own audio (test/fixtures/ui-edit/audio, DVC) and labels; skipped without it.
  */
@@ -44,7 +44,7 @@ describe.skipIf(!existsSync(AUDIO))("cut-sound plan on the ui-edit fixture", () 
       const project = resolveProject(doc);
       const tracks = await resolveTrackEnergyAsync(project, { fetcher });
       const issues = runRule(tauCutSoundRule, doc, { tracks, labelsDir: LABELS });
-      return planCutSounds({ project, compName: COMP, rows: issues.map((i) => i.data), clocks: sceneClocks(project), tiles: (n) => readTrackLabelsByName(project, n, LABELS) ?? [] });
+      return planCutSounds({ project, compName: COMP, rows: issues.map((i) => i.data), clocks: sceneClocks(project), tiles: (n) => readTrackLabelsByName(project, n, LABELS) ?? [], energy: (n) => tracks.find((t) => t.name === n) });
     };
     trimmed = async (doc, idx, edge, to) => {
       const p = resolveProject(doc);
@@ -79,21 +79,35 @@ describe.skipIf(!existsSync(AUDIO))("cut-sound plan on the ui-edit fixture", () 
     if (r.edit?.op === "trim") expect(r.edit.to).toBeCloseTo(5724.89, 2); // in to the end of "what's"
   }, 120_000);
 
-  it("a clip start inside its own word in running speech: no edge move, the reasons, and the word changes", async () => {
+  it("a clip start inside its own word, near the dip before it: the rule's move out to the trough keeps the word", async () => {
     // clip 3 plays "…Um, so Lee Sedol who's like he's the best…"; start it at 5728.2, inside "Sedol"
-    // (5728.09–5728.39): no quiet within reach either way, so no move keeps the words
+    // (5728.09–5728.39): nothing is quiet within reach, but the level dips between "Lee" and "Sedol"
     const rows = await plan(await trimmed(original(), 3, "start", 5728.2));
+    const r = rows.find((x) => x.idx === 3 && x.edge === "start")!;
+    expect([r.category, r.step]).toEqual(["own-off-tile", "move-edge"]);
+    expect(r.why).toMatch(/^out to the trough .* dB under the word\)/);
+    if (r.edit?.op === "trim") expect(r.edit.to).toBeLessThanOrEqual(5728.09); // "Sedol" plays whole
+  }, 120_000);
+
+  it("deeper inside the word, in running speech: every clean cut point out to the sentence end, smallest change first", async () => {
+    // start at 5728.3: the move back to the dip before "Sedol" would put "Sedol" in the text, so no
+    // text-neutral move; the options are word changes, none refused for the words they change
+    const rows = await plan(await trimmed(original(), 3, "start", 5728.3));
     const r = rows.find((x) => x.idx === 3 && x.edge === "start")!;
     expect([r.category, r.step, r.edit]).toEqual(["own-off-tile", "draft", undefined]);
     expect(r.refused.some((x) => x.startsWith("no-quiet"))).toBe(true); // every edge move the rule tried, and why not
-    // keep the words back to the pause after "Um", or drop them on to the next pause
-    expect(r.options.map((o) => [o.kind, o.words])).toEqual([
-      ["extend", ["so", "Lee"]],
-      ["drop", ["Sedol", "who's", "like"]],
-    ]);
+    const opts = r.options.map((o) => [o.kind, o.at, o.words.join(" ")]);
+    // the smallest change: "Sedol" back, at the dip between "Lee" and "Sedol"; then the pauses
+    expect(opts[0]).toEqual(["extend", "dip", "Sedol"]);
+    expect(opts).toContainEqual(["drop", "pause", "who's like"]);
+    expect(opts).toContainEqual(["extend", "pause", "so Lee Sedol"]);
+    // ranked by the words changed
+    const n = r.options.map((o) => o.words.length);
+    expect(n).toEqual([...n].sort((a, b) => a - b));
+    // the drop walk stops at the paragraph end after "this,"; the extend walk at the sentence end before "Um"
+    expect(r.options.filter((o) => o.kind === "drop").at(-1)!.words.at(-1)).toBe("this");
+    expect(r.options.filter((o) => o.kind === "extend").at(-1)!.words[0]).toBe("Um");
     for (const o of r.options) expect(o.edit).toMatchObject({ op: "trim", idx: 3, edge: "start" });
-    expect(r.options[0].to).toBeLessThan(5727.75); // before "so"
-    expect(r.options[1].to).toBeGreaterThan(5728.75); // after "like"
     expect(mechanicalEdits(rows)).toEqual([]); // a word change is the draft's, never in the edit-comp batch
   }, 120_000);
 });
@@ -101,7 +115,7 @@ describe.skipIf(!existsSync(AUDIO))("cut-sound plan on the ui-edit fixture", () 
 describe("the draft side", () => {
   const draft = ["## Part", "", "> adam: So I think, you", "", "> don: Yeah, right. It was fine.", ""].join("\n");
   const row = (edge: "start" | "end", kept: string[]) => ({ edge, context: { kept, removed: [], other: "quiet" } }) as Pick<CutSoundPlanRow, "edge" | "context">;
-  const opt = (kind: "extend" | "drop" | "rejoin", words: string[]) => ({ kind, words, pause: 0.3, to: 0, other: "quiet", edit: { op: "trim" as const, idx: 0, edge: "end" as const, to: 0 } });
+  const opt = (kind: "extend" | "drop" | "rejoin", words: string[]) => ({ kind, words, at: "pause" as const, pause: 0.3, to: 0, other: "quiet", edit: { op: "trim" as const, idx: 0, edge: "end" as const, to: 0 } });
 
   it("finds the one line holding the clip's edge words, and refuses two", () => {
     expect(findDraftEdge(draft, row("end", ["I", "think,", "you"]))).toMatchObject({ line: 3, at: 4 });

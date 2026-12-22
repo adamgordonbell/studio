@@ -7,7 +7,10 @@
  *
  * Runs the tau-cut-sound rule on the composition and gives each row one step (lib/cut-sound-plan.ts):
  * move-edge, spread, mute, close-seam (what the rule offers), draft (no move keeps the words:
- * the options are word changes, each with the pause that motivates it), or accept. Every row
+ * the options are every clean cut point — a pause, or a clear dip between touching words — each
+ * way out to the sentence ends, ≤ 15 s, smallest change first, each with the draft-line diff it
+ * implies; none is refused for the words it drops or adds: the reader picks the one the draft
+ * still makes sense with), or accept (no clean cut point at all). Every row
  * without a one-step fix lists the rule's reasons (`refused`).
  *
  * Nothing here writes to the project. The mechanical steps become an edits.json (`--edits`) for
@@ -58,6 +61,9 @@ async function loadDoc(input: string, docPath: string | undefined): Promise<{ do
   return { doc, projectId, fetcher: (g) => downloadMediaAudio(jwt, projectId, g) };
 }
 
+/** Options printed per row, smallest change first (the plan and --json carry them all). */
+const SHOWN = 6;
+
 /** The two lines cut down to where they differ, with a little either side. */
 function around(a: string, b: string): [string, string] {
   let i = 0;
@@ -77,13 +83,14 @@ function printRow(p: CutSoundPlanRow, draft: string | undefined): void {
   console.log(`             clip: ${kept}${c.removed.length ? `   removed here: ${c.removed.slice(0, 8).join(" ")}${c.removed.length > 8 ? " …" : ""}` : ""}`);
   if (c.sliced) console.log(`             sliced: ${c.sliced.kind}${c.sliced.w ? ` “${c.sliced.w}”` : ""}${c.sliced.kind === "word" ? (c.sliced.keptWord ? " (the clip's own edge word)" : " (not the clip's edge word: the removed neighbour, or a word the text lacks)") : ""}; other track: ${c.other}`);
   if (p.step !== "move-edge" && p.step !== "spread" && p.step !== "mute") for (const r of p.refused) console.log(`             refused: ${r}`);
-  for (const o of p.options) {
+  for (const o of p.options.slice(0, SHOWN)) {
     const d = draft ? draftLineDiff(draft, p, o) : undefined;
     if (o.kind === "rejoin") console.log(`             option rejoin +${o.words.length}: “${o.words.join(" ")}” back in → the clip meets its neighbour at seq ${formatTime(o.to)} and the cut is gone`);
-    else console.log(`             option ${o.kind === "extend" ? "keep +" : "drop −"}${o.words.length}: “${o.words.join(" ")}” → edge into the ${o.pause.toFixed(2)} s pause at seq ${formatTime(o.to)} (other: ${o.other})`);
+    else console.log(`             option ${o.kind === "extend" ? "keep +" : "drop −"}${o.words.length}: “${o.words.join(" ")}” → edge into ${o.at === "dip" ? `the dip (${(o.dipDb ?? 0).toFixed(0)} dB under the words)` : `the ${o.pause.toFixed(2)} s pause`} at seq ${formatTime(o.to)} (other: ${o.other})`);
     if (d) console.log(`               draft line ${d.line}:\n               - ${around(d.before, d.after)[0]}\n               + ${around(d.before, d.after)[1]}`);
     else if (draft) console.log(`               (the draft line for this edge: not found, or more than one)`);
   }
+  if (p.options.length > SHOWN) console.log(`             … ${p.options.length - SHOWN} more option(s), each a bigger change (--json lists them all)`);
 }
 
 async function main(): Promise<void> {
@@ -111,7 +118,7 @@ async function main(): Promise<void> {
     if (!t) tileCache.set(name, (t = readTrackLabelsByName(project, name, labelsDir) ?? []));
     return t;
   };
-  const plan = planCutSounds({ project, compName: comp, rows: issues.map((i) => i.data), clocks: sceneClocks(project), tiles });
+  const plan = planCutSounds({ project, compName: comp, rows: issues.map((i) => i.data), clocks: sceneClocks(project), tiles, energy: (n) => tracks.find((t) => t.name === n) });
   const draft = options.draft ? fs.readFileSync(options.draft, "utf8") : undefined;
 
   const counts = new Map<string, number>();

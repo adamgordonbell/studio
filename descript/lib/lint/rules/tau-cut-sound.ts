@@ -35,8 +35,13 @@
  *                  losing a word: to the tile boundary, or to the nearest quiet spot, whichever
  *                  is the smaller move. Words are judged on the tiles (a move inward must not
  *                  touch the tile of the clip's own edge word; a move outward must not enter any
- *                  other word's tile). Failing those, the clip's own sound gets the move OUT to
- *                  the first dip under the track's floor within 0.3 s, under the same word test.
+ *                  other word's tile). A move that takes off (or adds) only a word's tail or onset,
+ *                  under SHAVE_MAX (80 ms) and under a third of the word, loses or gains nothing:
+ *                  the tiles overrun the audio. Failing those, the clip's own sound gets the move
+ *                  OUT to the first dip under the track's floor within 0.3 s, and failing that,
+ *                  either way to the trough of the level (the lowest point within 50 ms either
+ *                  side) when it is DIP_DB (15 dB) under the word at the cut; both under the same
+ *                  word test.
  *   - `spreadOut`  the other speaker's sound: a spread that takes it out of the cut. The first
  *                  offer for that kind of row.
  *   - `mutes` (+ `redact`)
@@ -93,6 +98,33 @@ const TWIN_S = 0.3; // s — a duplicate on another microphone: the same word th
 /** s — a cut at most this far inside the clip's own edge word (from the word's removed-side edge)
  *  only grazes it: the word's natural ending or start, not raised. Heard: 42 ms, inaudible. */
 export const GRAZE = 0.05;
+/** A move that takes off (or adds) less than this much of a word's tile, and less than SHAVE_FRAC
+ *  of it, only shaves the word's tail (or onset): it is no word lost or gained. GRAZE + ON_TILE:
+ *  GRAZE is how deep into a word's far edge a cut goes unheard (owner listening, 42 ms), and
+ *  ON_TILE is how far a tile boundary may sit from the sound it marks (tiles follow Descript's
+ *  stretched alignment and overrun the real audio by tens of ms). A move only ever lands where the
+ *  level is already quiet (or deep in a dip), so the shaved stretch is the word's decay, not its
+ *  body. Heard: ep 122 draft7 43:21, "down" refused for a 30 ms move in. */
+export const SHAVE_MAX = GRAZE + ON_TILE;
+/** …and less than this share of the word: a third leaves its loud middle untouched (the old
+ *  tau-energy-cut's "loud third"), so a short word ("a", "it") is never shaved to a sliver. */
+export const SHAVE_FRAC = 1 / 3;
+/** dB — where no spot within reach is quiet (QUIET_DB) and no dip goes under the track's floor, the
+ *  edge may go to the local minimum of the level when that is at least this far under the peak of
+ *  the word at the cut: deep enough that the cut sits in the trough between sounds, not on one
+ *  (an edit that is 15 dB down from the word body reads as a gap to the ear). */
+export const DIP_DB = 15;
+/** s — a trough is the lowest level this far either side of it: a valley between two sounds, not
+ *  the first point of a word's decay that crosses DIP_DB. */
+const TROUGH_W = 0.05;
+
+/** How much of tile `l` lies inside [lo, hi] (track time). */
+const overlap = (l: { start: number; end: number }, lo: number, hi: number): number => Math.max(0, Math.min(l.end, hi) - Math.max(l.start, lo));
+/** Does a move over [lo, hi] only shave word tile `l` (SHAVE_MAX, SHAVE_FRAC)? */
+export function shaves(l: { start: number; end: number }, lo: number, hi: number): boolean {
+  const o = overlap(l, lo, hi);
+  return o < SHAVE_MAX && o < SHAVE_FRAC * (l.end - l.start);
+}
 
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 /** A word as compared across text and labels: lower-case letters, digits and inner apostrophes
@@ -146,7 +178,7 @@ export type TauCutSoundPayload = {
   /** Why an offer that applies to this kind of row is missing: each edge-move candidate tried
    *  (`move`, own-* rows with no `moveEdge`), and why no spread / mute (other-* rows without one).
    *  Each entry starts with a code (`loud`, `text`, `gains`, `loses`, `neighbour`, `clip`, `scene`,
-   *  `clock`, `reach`, `no-quiet`, `no-dip`, `no-owner`, `planner`, …) and then the detail. What
+   *  `clock`, `reach`, `no-quiet`, `no-dip`, `no-trough`, `no-owner`, `planner`, …) and then the detail. What
    *  `descript cut-sound plan` reads to say why a row has no mechanical fix. */
   refused?: { move?: string[]; spread?: string; mute?: string };
 } & TrackSpan;
@@ -405,6 +437,8 @@ export const tauCutSoundRule = defineRule({
               for (let k = k0; k < k1; k++) {
                 const l = T[k];
                 if (l.kind !== "word" || l.end <= lo + 0.01 || l.start >= hi - 0.01) continue;
+                // a move that takes off (or adds) only a word's tail or onset changes no word
+                if (shaves(l, lo, hi)) continue;
                 // outward: more of the clip's own edge word is fine, any other word is a word gained.
                 if (outward) { if (l !== own) return `gains ${f.tr.name} “${l.w ?? "?"}”`; continue; }
                 // inward: a tile that straddles the edge is the removed neighbour's sliver, and its
@@ -457,6 +491,37 @@ export const tauCutSoundRule = defineRule({
               break;
             }
             if (!dip) moveRefused.push(`no-dip: ${loud.tr.name} never under its floor within ${DIP_REACH} s out`);
+          }
+          // Still nothing, and the level never gets quiet or under the floor near the cut: the trough
+          // of the level, either way, when it is DIP_DB under the word at the cut (the same word test;
+          // the other tracks must still be quiet there).
+          if (!best && !what.startsWith("other")) {
+            const body = tile && tile.kind !== "silence" ? maxDb(loud.tr, tile.start, tile.end) : maxDb(loud.tr, loud.t - 0.1, loud.t + 0.1);
+            const need = body - DIP_DB;
+            const troughs: { dx: number; why: string }[] = [];
+            for (const dir of [out, -out]) {
+              const n = Math.round(REACH / STEP);
+              const lvAt = (k: number) => level(loud.tr, dir * k * STEP);
+              // a trough, not a point on a decaying tail: the lowest level within TROUGH_W either
+              // side (the cut itself included), and DIP_DB under the word
+              const W = Math.round(TROUGH_W / STEP);
+              const isTrough = (k: number) => {
+                const v = lvAt(k);
+                if (v > need) return false;
+                for (let j = Math.max(-W, -k); j <= W; j++) if (j !== 0 && lvAt(k + j) < v) return false;
+                return true;
+              };
+              let k = Math.ceil(MIN_MOVE / STEP);
+              while (k <= n && !isTrough(k)) k++;
+              if (k > n) { moveRefused.push(`no-trough ${dir === out ? "out" : "in"}: ${loud.tr.name} never dips ${DIP_DB} dB under the word (${body.toFixed(0)} dB) within ${REACH} s`); continue; }
+              const dx = dir * k * STEP;
+              const lv = level(loud.tr, dx);
+              const why = `${dir === out ? "out" : "in"} to the trough ${Math.abs(dx).toFixed(2)} s away (${(body - lv).toFixed(0)} dB under the word)`;
+              const no = refuse(dx, REACH, (tr) => (tr === loud.tr ? need : QUIET_DB));
+              if (no == null) troughs.push({ dx, why });
+              else moveRefused.push(`${why}: ${no}`);
+            }
+            best = troughs.sort((p, q) => Math.abs(p.dx) - Math.abs(q.dx))[0];
           }
           // the same instant on the clip's own clock, checked through the loud track's clock
           const toSeq = best ? trackToSeq(clockOf(loud.tr), asTrack(loud.t + best.dx)) : null;

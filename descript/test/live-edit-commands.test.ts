@@ -95,6 +95,7 @@ it.each(COMMANDS.filter(([name]) => name !== "set-video"))("%s --dry-run --force
 }, 90_000);
 
 it.each(["--sequence", "--seq"])("replace-sequence-transcript writes to the sequence %s names, not to the first", async (flag) => {
+  vi.spyOn(process, "exit").mockImplementation(((code: unknown) => void exits.push(code)) as never); // its one exit is its last line
   await run("replace-sequence-transcript.ts", ["p", fileURLToPath(new URL("./fixtures/one-heading.md", import.meta.url)), flag, "no such sequence"]);
   expect(out()).toContain('no sequence named "no such sequence"');
   expect(exits[0]).toBe(1);

@@ -48,7 +48,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAG_EXIT, FlagError, parseFlags } from "./flags.js";
+import { orFlagExit, parseFlags } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -327,7 +327,7 @@ export function parseExportArgs(argv: string[]): { project: string; args: Export
 }
 
 async function main(): Promise<void> {
-  const { project, args, force } = parseExportArgs(process.argv.slice(2));
+  const { project, args, force } = orFlagExit(() => parseExportArgs(process.argv.slice(2)));
   const { jwt, projectId } = await resolveProjectId(project);
   const backup = await createBackup(jwt, projectId, { force });
   const resolved = resolveProject(backup.doc);
@@ -340,6 +340,6 @@ async function main(): Promise<void> {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main().catch((err: Error) => {
     console.error(`Fatal: ${err.message}`);
-    process.exit(err instanceof FlagError ? FLAG_EXIT : 1);
+    process.exit(1);
   });
 }

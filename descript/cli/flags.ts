@@ -99,13 +99,17 @@ export function parseFlags<const S extends FlagSpec>(argv: readonly string[], sp
   return { positional, options: options as Options<S> };
 }
 
-/** A command's own command line, read by its declaration; one it cannot read is printed and exits 2. */
-export function commandFlags<const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } {
+/** What `read` reads off the command line; one it cannot read is printed and exits 2. */
+export function orFlagExit<T>(read: () => T): T {
   try {
-    return parseFlags(argv, spec);
+    return read();
   } catch (e) {
     if (!(e instanceof FlagError)) throw e;
     console.error(e.message);
     process.exit(FLAG_EXIT);
   }
 }
+
+/** A command's own command line, read by its declaration, or exit 2. */
+export const commandFlags = <const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } =>
+  orFlagExit(() => parseFlags(argv, spec));

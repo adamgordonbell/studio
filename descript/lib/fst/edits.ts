@@ -46,7 +46,7 @@ export interface TrimSpec {
   tauId: string;
   edge: "start" | "end";
   /** New edge in the clip's REF coordinate (the audioSegment.offset space). */
-  toSrcTime: number;
+  toSrcTime: RefT;
 }
 
 export interface RedactSpec {
@@ -131,7 +131,7 @@ export interface AbsorbSpec {
   tauId: string;
   edge: "start" | "end";
   /** Where the neighbour's edge lands, in its REF coordinate. */
-  toSrcTime: number;
+  toSrcTime: RefT;
 }
 
 export type FstEdit = TrimSpec | RedactSpec | CutSpec | RestoreSpec | MergeSpec | RemoveTausSpec | AbsorbSpec;

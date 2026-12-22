@@ -177,7 +177,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
         return {
           spec,
           describe: `trim    #${spec.idx} ${spec.edge} ${formatTimeHundredths(from)} → ${formatTimeHundredths(spec.to)}  (${span(a)})`,
-          build: fst({ op: "trim", comp, tauId: t.id, edge: spec.edge, toSrcTime: spec.to }, [t.id]),
+          build: fst({ op: "trim", comp, tauId: t.id, edge: spec.edge, toSrcTime: asRef(spec.to) }, [t.id]),
         };
       }
       case "remove": {
@@ -249,8 +249,8 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
             const atStart = spec.s0 - lo < FRAME, atEnd = hi - spec.s1 < FRAME;
             const e: FstEdit =
               atStart && atEnd ? { op: "remove-taus", comp, tauIds: [t.id] }
-              : atStart ? { op: "trim", comp, tauId: t.id, edge: "start", toSrcTime: spec.s1 }
-              : atEnd ? { op: "trim", comp, tauId: t.id, edge: "end", toSrcTime: spec.s0 }
+              : atStart ? { op: "trim", comp, tauId: t.id, edge: "start", toSrcTime: asRef(spec.s1) }
+              : atEnd ? { op: "trim", comp, tauId: t.id, edge: "end", toSrcTime: asRef(spec.s0) }
               : { op: "cut", comp, tauId: t.id, refId: s.mediaRefId, s0: asRef(spec.s0), s1: asRef(spec.s1) }; // spec times are on the clip's ref, checked against its offsets above
             return { edits: buildFstEdits(p, e), touched: [t.id] };
           },

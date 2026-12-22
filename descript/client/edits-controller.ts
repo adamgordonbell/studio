@@ -53,7 +53,7 @@ import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
 import { invalidate as peaksInvalidate, type InvalidationLevel } from "./peaks.js";
 import { fmt } from "./util.js";
-import { asComp, type RefT, type SeqT } from "./time.js";
+import { asComp, asRef, type RefT, type SeqT } from "./time.js";
 import { rearmSpan } from "./aud-rearm.js";
 import { seamCompForCut, fillerCutTarget } from "./seam.js";
 import { exec, type RevertArg, type TrimArg, type Widget } from "./registry.js";
@@ -290,7 +290,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const okMsg=(outw?"extended clip ":"trimmed clip ")+edge+(outw?" (+"+(Math.abs(toSrcTime-orig)).toFixed(2)+"s)":"");
     // Optimistic (B1): a trim is comp-level — the edge moves, comp ripples, source audio untouched.
     if(!SY.frozen && canApplyOptimistically("trim")){
-      optimisticEdit("trim",function(w){ return buildFstEdits(w,{op:"trim",comp:params.comp,tauId:params.tauId,edge:params.edge,toSrcTime:params.toSrcTime}); },
+      optimisticEdit("trim",function(w){ return buildFstEdits(w,{op:"trim",comp:params.comp,tauId:params.tauId,edge:params.edge,toSrcTime:asRef(params.toSrcTime)}); },   // the dragged edge, on the clip's own clock
         {op:"trim",comp:params.comp,tauId:params.tauId,edge:params.edge,toSrcTime:params.toSrcTime},
         "/edit/trim",params,okMsg,"trim failed"); return; }
     logSkip("trim");

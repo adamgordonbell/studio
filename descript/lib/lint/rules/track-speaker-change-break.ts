@@ -62,6 +62,7 @@ import { wordSliceIndex } from "../../word-slice.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sequenceLabel } from "../../doc-helpers.js";
+import type { SeqT } from "../../clock-types.js";
 import { formatTimeTenths } from "../../utils.js";
 
 /** One flagged word. */
@@ -73,7 +74,7 @@ export interface SpeakerChangeBreak {
   /** Track (source) time. */
   start: number;
   /** Sequence time. */
-  seqStart: number;
+  seqStart: SeqT;
   /** Its trailing on the track now (what the fix changes, and what the undo puts back). */
   trailing: string;
 }
@@ -83,7 +84,7 @@ export interface TrackSpeakerChangeBreakPayload {
   trackMediaRefId: TrackRefId;
   sceneId: string;
   /** Sequence time of the first flagged word, for a row's position. */
-  seqStart: number;
+  seqStart: SeqT;
   breaks: SpeakerChangeBreak[];
 }
 

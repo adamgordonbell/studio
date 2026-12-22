@@ -30,6 +30,7 @@
 import { defineRule, type Issue } from "../types.js";
 import { sequenceLabel } from "../../doc-helpers.js";
 import { trackWordsInSeqTime } from "../../store/sequence-alignment.js";
+import type { SeqT } from "../../clock-types.js";
 import { formatTime } from "../../utils.js";
 
 export interface SeqSoloWordDroppedPayload {
@@ -37,9 +38,9 @@ export interface SeqSoloWordDroppedPayload {
   mediaRefId: string;
   /** the track the words are on */
   track: string;
-  /** where, on the sequence clock (plain numbers, as the other sequence-clock rows) */
-  seqStart: number;
-  seqEnd: number;
+  /** where, on the sequence clock */
+  seqStart: SeqT;
+  seqEnd: SeqT;
   words: string;
   wordCount: number;
 }

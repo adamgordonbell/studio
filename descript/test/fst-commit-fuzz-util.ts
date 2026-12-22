@@ -131,7 +131,7 @@ export function randomFstEdit(
     const len = c.sourceEnd - c.sourceStart;
     const bite = MIN + rng() * (len - 2 * MIN); // inward amount, leaves >= MIN
     const toSrcTime = edge === "end" ? c.sourceEnd - bite : c.sourceStart + bite;
-    return { op: "trim", comp: COMP, tauId: c.tauId, edge, toSrcTime };
+    return { op: "trim", comp: COMP, tauId: c.tauId, edge, toSrcTime: asRef(toSrcTime) };
   }
 
   if (kind === "cut") {

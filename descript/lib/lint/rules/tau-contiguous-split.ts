@@ -52,6 +52,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
+import { asComp, asSeq, type CompT, type SeqT } from "../../clock-types.js";
 import { formatTime } from "../../utils.js";
 
 /** Gap (s) at or under which two same-source taus are playing continuously.
@@ -206,8 +207,8 @@ function containers(doc: DescriptDocument): Container[] {
 /** Where a contiguous-split finding is: comp time in a composition, sequence time in a
  *  track scene (sequence-only, kept out of the FST panel). */
 type ContiguousWhere =
-  | { compName: string; compTime: number; seqStart?: never; sequenceOnly?: never }
-  | { seqStart: number; sequenceOnly: true; compName?: never; compTime?: never };
+  | { compName: string; compTime: CompT; seqStart?: never; sequenceOnly?: never }
+  | { seqStart: SeqT; sequenceOnly: true; compName?: never; compTime?: never };
 
 /** A mergeable run, or a blocked seam (reported, never merged). */
 export type TauContiguousSplitPayload = ContiguousWhere &
@@ -261,7 +262,7 @@ export function computeContiguousSplits(doc: DescriptDocument): Issue<"tau-conti
         location: `${label}[${run.headIndex}…${run.headIndex + n - 1}]`,
         fixable: compName !== undefined,
         data: {
-          ...(compName ? { compName, compTime: at } : { seqStart: at, sequenceOnly: true }),
+          ...(compName ? { compName, compTime: asComp(at) } : { seqStart: asSeq(at), sequenceOnly: true }),
           headTauId: run.tauIds[0],
           tauIds: run.tauIds,
           tauCount: n,
@@ -310,7 +311,7 @@ export function computeContiguousSplits(doc: DescriptDocument): Issue<"tau-conti
           //      wants a rebuildSequenceAlignment, and a wrong alignmentSource crashes the
           //      Descript editor. Composition merges touch none of it.
           // Revisit when a sequence view exists; then this flag is the only thing to delete.
-          ...(compName ? { compName, compTime: at } : { seqStart: at, sequenceOnly: true }),
+          ...(compName ? { compName, compTime: asComp(at) } : { seqStart: asSeq(at), sequenceOnly: true }),
           firstTauId: a.id,
           secondTauId: b.id,
           mediaRefId: sa.mediaRefId,

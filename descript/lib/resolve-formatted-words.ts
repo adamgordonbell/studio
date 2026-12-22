@@ -8,7 +8,7 @@
  * refresh-composition.
  */
 
-import { asTrack, type SeqT, type TrackT } from "./clock-types.js";
+import { asTrack, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau } from "./types.js";
 import { resolvedAlignmentForTrack } from "./refresh-composition.js";
@@ -161,10 +161,10 @@ export function seqTimeToSourceTime(seqTime: SeqT, taus: Tau[]): TrackT | null {
 
 /** A source slice to read for a sequence-time window, placed `outStart` seconds
  * from the window start. */
-export type SeqWindowSlice = { outStart: number; srcStart: number; srcEnd: number };
+export type SeqWindowSlice = { outStart: number; srcStart: TrackT; srcEnd: TrackT };
 
 /**
- * Decompose a sequence-time window [s0,s1] into the source slices to read, each
+ * Decompose a sequence-time window [s0,s1] (for a standalone ref, its own time) into the source slices to read, each
  * positioned within the output window. Audio taus contribute slices; spacers and
  * inter-tau gaps (cuts) contribute nothing, so those regions stay silent. An empty
  * tau list is identity (source time == sequence time), matching the standalone-ref
@@ -176,13 +176,13 @@ export type SeqWindowSlice = { outStart: number; srcStart: number; srcEnd: numbe
  * a spacer→audio edge. Mapping the whole span instead yields a correctly-placed,
  * silence-padded slice for exactly the audio sub-range.
  */
-export function seqWindowSlices(s0: number, s1: number, taus: Tau[]): SeqWindowSlice[] {
+export function seqWindowSlices(s0: RefT, s1: RefT, taus: Tau[]): SeqWindowSlice[] {
   if (s1 <= s0) return [];
   const segs = resolve(taus);
-  if (segs.length === 0) return [{ outStart: 0, srcStart: s0, srcEnd: s1 }]; // identity
+  if (segs.length === 0) return [{ outStart: 0, srcStart: asTrack(s0), srcEnd: asTrack(s1) }]; // identity: a standalone ref's window is on its recording's own clock
   // clip re-bases outStart to (a - s0) and scales source by speed — same as the old
   // inline fold; drop refId/speed to match the SeqWindowSlice shape.
-  return clip(segs, s0, s1).map(s => ({ outStart: s.outStart, srcStart: s.srcStart, srcEnd: s.srcEnd }));
+  return clip(segs, s0, s1).map(s => ({ outStart: s.outStart, srcStart: asTrack(s.srcStart), srcEnd: asTrack(s.srcEnd) })); // a scene's clips cite recordings
 }
 
 /** A word after remapToSequenceTime: the same word, its times now on the sequence clock. */

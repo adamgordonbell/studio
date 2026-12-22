@@ -11,7 +11,7 @@
  * across clip boundaries and existing silences without changing any length.
  */
 
-import { asComp, asSeq } from "../lib/clock-types";
+import { asComp, asRef, asSeq } from "../lib/clock-types";
 import { describe, it, expect, beforeAll } from "vitest";
 import { buildCompRangeDeleteEdits, buildRemoveTausEdits, buildTrackRedactRangeEdits, buildTrackRedactEdit, buildAbsorbSliverEdits, MIN_TRIM_DUR } from "../lib/fst/edits";
 import { applyEdits, beginAnchorBatch } from "../lib/store/apply-edits";
@@ -229,7 +229,7 @@ describe("buildRemoveTausEdits", () => {
  */
 describe("buildAbsorbSliverEdits", () => {
   const require_absorb = (p: ResolvedProject, sliverTauId: string, tauId: string, toSrcTime: number) =>
-    buildAbsorbSliverEdits(p, { op: "absorb", comp: COMP_NAME, sliverTauId, tauId, edge: "end", toSrcTime });
+    buildAbsorbSliverEdits(p, { op: "absorb", comp: COMP_NAME, sliverTauId, tauId, edge: "end", toSrcTime: asRef(toSrcTime) });
 
   /** Make a real sliver: cut a clip so a short wordless tail is left as its own tau. */
   function withSliver(project: ResolvedProject) {

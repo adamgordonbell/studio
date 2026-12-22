@@ -76,7 +76,7 @@ describe("computeAppliedLanes", () => {
 
   it("trim-in records the removed band + before-edge", () => {
     const p = fakeProject({ compTaus: [tau("c1", "seq-1", 0, 100)] });
-    const edits = buildCompTrimEdit(p, { op: "trim", comp: "main", tauId: "c1", edge: "end", toSrcTime: 95 });
+    const edits = buildCompTrimEdit(p, { op: "trim", comp: "main", tauId: "c1", edge: "end", toSrcTime: asRef(95) });
     const lanes = computeAppliedLanes(p, edits);
     expect(lanes).toHaveLength(1);
     expect(lanes[0].kind).toBe("cut");
@@ -87,7 +87,7 @@ describe("computeAppliedLanes", () => {
 
   it("trim-out (extend / restore removed material) records the restored band + before-edge", () => {
     const p = fakeProject({ compTaus: [tau("c1", "seq-1", 0, 90)] });
-    const edits = buildCompTrimEdit(p, { op: "trim", comp: "main", tauId: "c1", edge: "end", toSrcTime: 96 });
+    const edits = buildCompTrimEdit(p, { op: "trim", comp: "main", tauId: "c1", edge: "end", toSrcTime: asRef(96) });
     const lanes = computeAppliedLanes(p, edits);
     expect(lanes).toHaveLength(1);
     expect(lanes[0].kind).toBe("restore");

@@ -12,6 +12,7 @@
  * sequence (a regenerated narration WAV), which still stops the scan.
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 import { buildCompTrimEdit, otherSequence } from "../lib/fst/edits.js";
@@ -31,7 +32,7 @@ const project = (taus: Tau[], sequences: Record<string, string[]> = {}): Resolve
 
 const SEQS = { INT: ["adam", "gwyn"], NAR: ["narr"] };
 const trim = (p: ResolvedProject, tauId: string, edge: "start" | "end", toSrcTime: number) =>
-  buildCompTrimEdit(p, { op: "trim", comp: "C", tauId, edge, toSrcTime });
+  buildCompTrimEdit(p, { op: "trim", comp: "C", tauId, edge, toSrcTime: asRef(toSrcTime) });
 
 describe("buildCompTrimEdit — two sequences", () => {
   // interview A [10,20), narration N [10,30), interview B [25,35): A's next interview clip

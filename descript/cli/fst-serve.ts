@@ -231,7 +231,7 @@ const pickComp = (project: ResolvedProject, name: string | undefined): ResolvedC
  * same sequence instant in every track. The mix/blend/peak math relies on that, and
  * it's what keeps the fold lane from blanking where a window straddles a spacer edge.
  */
-function readSeqWindow(path: string, taus: Tau[], s0: number, s1: number, sr: number): Float32Array {
+function readSeqWindow(path: string, taus: Tau[], s0: RefT, s1: RefT, sr: number): Float32Array {
   const count = Math.floor(s1 * sr) - Math.floor(s0 * sr);
   if (count <= 0) return new Float32Array(0);
   const out = new Float32Array(count);
@@ -254,7 +254,7 @@ function readSeqWindow(path: string, taus: Tau[], s0: number, s1: number, sr: nu
  * and silence-pad their spacers. Returns the window's full sample count (silence where
  * no track has audio) so composition timing is preserved.
  */
-function readMixWindowRemapped(trackSources: TrackSource[], s0: number, s1: number, sr: number): Float32Array {
+function readMixWindowRemapped(trackSources: TrackSource[], s0: RefT, s1: RefT, sr: number): Float32Array {
   if (trackSources.length === 0) return new Float32Array(0);
   const count = Math.floor(s1 * sr) - Math.floor(s0 * sr);
   if (count <= 0) return new Float32Array(0);
@@ -298,8 +298,8 @@ function renderCompWindow(L: Loaded, segs: ReturnType<typeof deriveViewSegments>
       // now on resolveAll, outStart/speed are speed-correct, so a sped (speed≠1) clip
       // reads the right source samples instead of running ~speed× too slow. The inner
       // ref→source hop is readMixWindowRemapped (already on the clock via seqWindowSlices).
-      const ss = s.sourceStart + (a - s.outStart) * s.speed;
-      const se = s.sourceStart + (b - s.outStart) * s.speed;
+      const ss = asRef(s.sourceStart + (a - s.outStart) * s.speed); // the segment's own clock
+      const se = asRef(s.sourceStart + (b - s.outStart) * s.speed);
       chunks.push(readMixWindowRemapped(sourcesForRef(L, (s as { sourceId?: string }).sourceId), ss, se, sr));
     }
   }
@@ -337,8 +337,8 @@ function requireTrackTaus(tr: ResolvedProject["tracks"][number], where: string):
  */
 function peaksFromPcmRemapped(
   trackSources: TrackSource[],
-  s0: number,
-  s1: number,
+  s0: RefT,
+  s1: RefT,
   n: number,
   mode: PeakMode = "peak",
 ): PeakBin[] {
@@ -1312,7 +1312,7 @@ const readTrim = (b: Raw<TrimBody>, defComp: string, project: ResolvedProject): 
     }
   }
   if (!tauId || Number.isNaN(toSrcTime)) return { error: "trim needs {comp, tauId, edge, toSrcTime|toCompTime}" };
-  return { kind: "edit", edit: { op: "trim", comp, tauId, edge: b.edge === "start" ? "start" : "end", toSrcTime } };
+  return { kind: "edit", edit: { op: "trim", comp, tauId, edge: b.edge === "start" ? "start" : "end", toSrcTime: asRef(toSrcTime) } }; // the /edit/trim contract: the clip's own clock
 };
 
 /** /edit/cut: excise an interior span (a free-standing filler) from a comp clip. tauId is a hint
@@ -1358,7 +1358,7 @@ const readAbsorb = (b: Raw<AbsorbBody>, defComp: string): WriteRequest | Refusal
   const toSrcTime = Number(b.toSrcTime);
   if (!sliverTauId || !tauId || !edge || !Number.isFinite(toSrcTime))
     return { error: "absorb needs {comp, sliverTauId, tauId, edge, toSrcTime}" };
-  return { kind: "edit", edit: { op: "absorb", comp: text(b.comp, defComp), sliverTauId, tauId, edge, toSrcTime } };
+  return { kind: "edit", edit: { op: "absorb", comp: text(b.comp, defComp), sliverTauId, tauId, edge, toSrcTime: asRef(toSrcTime) } }; // the row's absorb offer, sent back
 };
 
 /** A redact/restore target: the voice name (`speaker`, alias `track`) and/or the track's
@@ -3344,8 +3344,8 @@ async function main(): Promise<void> {
             }
           }
         } else if (url.pathname === "/peaks") {
-          const s0 = parseFloat(query("/peaks", "s0") ?? "0");
-          const s1 = parseFloat(query("/peaks", "s1") ?? "0");
+          const s0 = asRef(parseFloat(query("/peaks", "s0") ?? "0")); // on the ref's own clock
+          const s1 = asRef(parseFloat(query("/peaks", "s1") ?? "0"));
           const n = parseInt(query("/peaks", "n") ?? "800", 10);
           const mode: PeakMode = query("/peaks", "mode") === "rms" ? "rms" : "peak";
           const refTracks = sourcesForRef(cur, query("/peaks", "ref")); // segment's ref, or main sequence
@@ -3376,8 +3376,8 @@ async function main(): Promise<void> {
           // bitmap per tile. Measured ~1-8 ms/tile off the cached PCM
           // (scratch/spectro-bench.ts), which is why this computes per request
           // rather than pre-rendering.
-          const s0 = parseFloat(query("/spectro", "s0") ?? "0");
-          const s1 = parseFloat(query("/spectro", "s1") ?? "0");
+          const s0 = asRef(parseFloat(query("/spectro", "s0") ?? "0")); // on the ref's own clock
+          const s1 = asRef(parseFloat(query("/spectro", "s1") ?? "0"));
           const n = parseInt(query("/spectro", "n") ?? "512", 10);
           const bands = parseInt(query("/spectro", "bands") ?? "128", 10);
           const refTracks = sourcesForRef(cur, query("/spectro", "ref"));
@@ -3394,8 +3394,8 @@ async function main(): Promise<void> {
           const cells = spectroFromArray(win, PEAKS_CACHE_SR, n, bands);
           send("application/octet-stream", Buffer.from(cells.buffer, cells.byteOffset, cells.length));
         } else if (url.pathname === "/blendpeaks") {
-          const s0 = parseFloat(query("/blendpeaks", "s0") ?? "0");
-          const s1 = parseFloat(query("/blendpeaks", "s1") ?? "0");
+          const s0 = asRef(parseFloat(query("/blendpeaks", "s0") ?? "0")); // on the ref's own clock
+          const s1 = asRef(parseFloat(query("/blendpeaks", "s1") ?? "0"));
           const n = parseInt(query("/blendpeaks", "n") ?? "800", 10);
           const refTracks = sourcesForRef(cur, query("/blendpeaks", "ref"));
           // One PCM window per track, each remapped to its OWN source time, then
@@ -3425,8 +3425,8 @@ async function main(): Promise<void> {
           // raw source window → WAV (cut audition / source-lane play); s0/s1 in the ref's coordinate.
           // &track=i mixes ONE constituent track (the client preview-mixer's per-lane fetch);
           // absent → the all-tracks premix (unchanged — legacy source-lane play / cut audition).
-          const s0 = parseFloat(query("/audition", "s0") ?? "0");
-          const s1 = parseFloat(query("/audition", "s1") ?? "0");
+          const s0 = asRef(parseFloat(query("/audition", "s0") ?? "0")); // on the ref's own clock
+          const s1 = asRef(parseFloat(query("/audition", "s1") ?? "0"));
           const refTracks = sourcesForRef(cur, query("/audition", "ref"));
           const trackStr = query("/audition", "track"); // single constituent lane, for client preview-mix
           if (trackStr != null && refTracks[+trackStr]) {

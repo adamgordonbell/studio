@@ -156,7 +156,7 @@ export function knownOf(seen: [string, Seen][]): Set<string> {
  *  there (a move too small to clear it gives the row a new id), not a fix. */
 export const SAME_SPOT_S = 0.3;
 /** The open row, if any, that is `r`'s problem still at its spot after a change. */
-export function stillThere(rule: string, at: number | null, all: readonly IdRow[], exceptId?: string): IdRow | undefined {
+export function stillThere(rule: string, at: CompT | null, all: readonly IdRow[], exceptId?: string): IdRow | undefined {
   if (at == null) return undefined;
   return all.find((x) => x.id !== exceptId && x.rule === rule && !x.resolved && !x.ignored && x.compTime != null && Math.abs(x.compTime - at) <= SAME_SPOT_S);
 }
@@ -166,7 +166,7 @@ export const NEAR_S = 3;
 
 /** After a change: the row's state and the open rows around its spot (`known` = ids seen before,
  *  so a row the change made is marked new). `at` is where the spot plays now. */
-export function recheck(id: string, at: number | null, all: readonly IdRow[], known: ReadonlySet<string>, rule?: string): string[] {
+export function recheck(id: string, at: CompT | null, all: readonly IdRow[], known: ReadonlySet<string>, rule?: string): string[] {
   const me = all.find((r) => r.id === id);
   const out: string[] = [];
   const same = (!me || me.resolved) && (me?.rule ?? rule) ? stillThere((me?.rule ?? rule)!, at, all, id) : undefined;

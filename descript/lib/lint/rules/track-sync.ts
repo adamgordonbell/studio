@@ -53,7 +53,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { Seg } from "../../coordinate-clock.js";
 import { outEnd } from "../../coordinate-clock.js";
 import { seqToTrack, trackNamesByRef } from "../../audio/track-clock.js";
-import { asSeq } from "../../clock-types.js";
+import { asSeq, type SeqT } from "../../clock-types.js";
 import { formatTime } from "../../utils.js";
 
 const REL_TOL = 0.25; // s — co-timed tolerance; above this the pair is out of sync
@@ -80,8 +80,8 @@ const STEP = 0.2; // s — sync-scan granularity (pure arithmetic, so cheap even
 const RESYNC_WINDOW = 60; // s
 
 export interface SyncSpan {
-  s0: number;
-  s1: number;
+  s0: SeqT;
+  s1: SeqT;
   /** seconds actually sampled out of tolerance inside [s0, s1] — the span's length
    *  counts the in-sync stretches between blips, this does not. */
   outDur: number;
@@ -126,8 +126,8 @@ export function syncSpans(a: Seg[], b: Seg[]): SyncSpan[] {
     const rel = oa - ob;
     if (Math.abs(rel) > REL_TOL) {
       syncedSince = null;
-      if (!cur) cur = { s0: t, s1: t, outDur: 0, maxRel: rel, offA: oa, offB: ob };
-      cur.s1 = t;
+      if (!cur) cur = { s0: asSeq(t), s1: asSeq(t), outDur: 0, maxRel: rel, offA: oa, offB: ob };
+      cur.s1 = asSeq(t);
       cur.outDur += STEP;
       if (Math.abs(rel) > Math.abs(cur.maxRel)) {
         cur.maxRel = rel;
@@ -148,8 +148,8 @@ const sgn = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}s`;
 export interface TrackSyncPayload {
   trackA: string;
   trackB: string;
-  seqStart: number;
-  seqEnd: number;
+  seqStart: SeqT;
+  seqEnd: SeqT;
   relOffset: number;
   offsetA: number;
   offsetB: number;

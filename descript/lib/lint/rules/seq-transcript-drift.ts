@@ -18,7 +18,7 @@
  */
 
 import { defineRule, type Issue } from "../types.js";
-import type { SeqT } from "../../clock-types.js";
+import { asSeq, type SeqT } from "../../clock-types.js";
 import { sequenceLabel } from "../../doc-helpers.js";
 import { diffWords } from "../../text/word-diff.js";
 import { compareWords } from "./comp-draft-missing.js";
@@ -27,8 +27,8 @@ import { formatTimeHours } from "../../utils.js";
 export interface SeqTranscriptDriftPayload {
   /** the sequence's combined ref */
   mediaRefId: string;
-  /** where in the sequence, on its own clock (a plain number, as the other sequence-clock rows carry it: the server brands it when it maps the row into a composition) */
-  seqStart: number;
+  /** where in the sequence, on its own clock */
+  seqStart: SeqT;
   /** what the transcript file has here that the sequence does not ("" = nothing) */
   transcriptWords: string;
   /** what the sequence has here that the transcript file does not ("" = nothing) */
@@ -70,7 +70,7 @@ export const seqTranscriptDriftRule = defineRule({
       const want: string[] = [];
       for (const turn of file.turns) for (const t of compareWords(turn.text)) want.push(`${(turn.speaker ?? "").toLowerCase()}:${t}`);
       const hunks = diffWords(want, have, Math.ceil(Math.max(want.length, have.length) * UNRELATED));
-      const end = at.length ? at[at.length - 1] : (0 as SeqT);
+      const end = at.length ? at[at.length - 1] : asSeq(0);
       if (!hunks) {
         issues.push({
           rule: "seq-transcript-drift",
@@ -78,7 +78,7 @@ export const seqTranscriptDriftRule = defineRule({
           message: `${file.path} and this sequence differ in more than half their words — is it this sequence's transcript?`,
           location,
           fixable: false,
-          data: { mediaRefId: seq.mediaRef.id, seqStart: 0, transcriptWords: "", sequenceWords: "", wordCount: 0 },
+          data: { mediaRefId: seq.mediaRef.id, seqStart: asSeq(0), transcriptWords: "", sequenceWords: "", wordCount: 0 },
         });
         continue;
       }

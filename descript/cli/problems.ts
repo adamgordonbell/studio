@@ -50,6 +50,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "./shared.js";
+import { asComp, type CompT } from "../lib/clock-types.js";
 import { formatTime, formatTimeHundredths } from "../lib/utils.js";
 import { runOf } from "../lib/lint/finding-span.js";
 import { get, post, setBatch, settled, forgetClips, compClips, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
@@ -704,7 +705,7 @@ async function main(): Promise<void> {
   if (verb === "show" && want && want !== "next" && (!r || r.resolved || r.ignored)) {
     // a row a change has fixed (or moved): say so, and what is near its spot now
     const was = known?.[open.comp]?.[want];
-    const near = options.near ? parseTime(options.near) : was ? await spotNow(open.comp, was) : null;
+    const near = options.near ? asComp(parseTime(options.near)) : was ? await spotNow(open.comp, was) : null;
     if (!r && near == null) {
       console.error(`no row ${want} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
       process.exit(1);
@@ -734,10 +735,10 @@ async function main(): Promise<void> {
 }
 
 /** Where a remembered row's spot plays now: its clip edge if the clip is still there, else where it was. */
-async function spotNow(comp: string, was: Seen): Promise<number | null> {
+async function spotNow(comp: string, was: Seen): Promise<CompT | null> {
   if (was.tauId && was.edge) {
     const c = (await compClips(comp))?.clips.find((x) => x.tauId === was.tauId);
-    if (c) return was.edge === "start" ? c.outStart : c.outEnd;
+    if (c) return asComp(was.edge === "start" ? c.outStart : c.outEnd);
   }
   return was.compTime;
 }

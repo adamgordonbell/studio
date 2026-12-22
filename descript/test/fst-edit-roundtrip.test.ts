@@ -117,7 +117,7 @@ describe("FST comp-trim — structural invariants (no audio)", () => {
       const bite = 0.3;
       const toSrcTime = edge === "end" ? clip.sourceEnd - bite : clip.sourceStart + bite;
       it(`trim ${edge} of clip ${clip.tauId.slice(0, 8)} lands + shrinks comp by ${bite}s, no collateral drift`, () => {
-        const spec: TrimSpec = { op: "trim", comp: COMP, tauId: clip.tauId, edge, toSrcTime };
+        const spec: TrimSpec = { op: "trim", comp: COMP, tauId: clip.tauId, edge, toSrcTime: asRef(toSrcTime) };
         const after = segs(applyFstEdit(base, spec));
         ck(INV.trimEdgeLanded(after, clip.tauId, edge, toSrcTime));
         ck(INV.compShrankBy(before, after, bite));
@@ -158,7 +158,7 @@ describe("FST comp-trim OUT — extend restores removed material (no audio)", ()
     const bite = Math.min(0.25, (gap.sourceEnd - gap.sourceStart) / 2);
     const toSrcTime = clip.sourceEnd + bite;
     it(`extend end of clip ${clip.tauId.slice(0, 8)} restores ${bite.toFixed(2)}s, comp grows, no collateral drift`, () => {
-      const spec: TrimSpec = { op: "trim", comp: COMP, tauId: clip.tauId, edge: "end", toSrcTime };
+      const spec: TrimSpec = { op: "trim", comp: COMP, tauId: clip.tauId, edge: "end", toSrcTime: asRef(toSrcTime) };
       const after = segs(applyFstEdit(base, spec));
       ck(INV.trimEdgeLanded(after, clip.tauId, "end", toSrcTime));
       ck(INV.compShrankBy(before, after, -bite)); // negative shrink = growth
@@ -171,7 +171,7 @@ describe("FST comp-trim OUT — extend restores removed material (no audio)", ()
     const bite = Math.min(0.25, (gap.sourceEnd - gap.sourceStart) / 2);
     const toSrcTime = clip.sourceStart - bite;
     it(`extend start of clip ${clip.tauId.slice(0, 8)} restores ${bite.toFixed(2)}s, comp grows, no collateral drift`, () => {
-      const spec: TrimSpec = { op: "trim", comp: COMP, tauId: clip.tauId, edge: "start", toSrcTime };
+      const spec: TrimSpec = { op: "trim", comp: COMP, tauId: clip.tauId, edge: "start", toSrcTime: asRef(toSrcTime) };
       const after = segs(applyFstEdit(base, spec));
       ck(INV.trimEdgeLanded(after, clip.tauId, "start", toSrcTime));
       ck(INV.compShrankBy(before, after, -bite));
@@ -188,7 +188,7 @@ describe("FST comp-trim OUT — extend restores removed material (no audio)", ()
       comp: COMP,
       tauId: t.clip.tauId,
       edge: "end",
-      toSrcTime: t.gap.sourceEnd + 0.5,
+      toSrcTime: asRef(t.gap.sourceEnd + 0.5),
     };
     expect(() => applyFstEdit(base, spec)).toThrow(/overlap/);
   });

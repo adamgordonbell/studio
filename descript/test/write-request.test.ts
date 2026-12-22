@@ -15,11 +15,11 @@ const s1 = asSeq(2);
 const LABELS: [string, WriteRequest][] = [
   ["undo", { kind: "undo" }],
   ["redo", { kind: "redo" }],
-  ["trim", { kind: "edit", edit: { op: "trim", comp, tauId: "t", edge: "end", toSrcTime: 1 } }],
+  ["trim", { kind: "edit", edit: { op: "trim", comp, tauId: "t", edge: "end", toSrcTime: asRef(1) } }],
   ["cut", { kind: "edit", edit: { op: "cut", comp, s0: asRef(1), s1: asRef(2) } }],
   ["merge", { kind: "edit", edit: { op: "merge", comp, headTauId: "t" } }],
   ["remove-taus", { kind: "edit", edit: { op: "remove-taus", comp, tauIds: ["t"] } }],
-  ["absorb", { kind: "edit", edit: { op: "absorb", comp, sliverTauId: "s", tauId: "t", edge: "start", toSrcTime: 1 } }],
+  ["absorb", { kind: "edit", edit: { op: "absorb", comp, sliverTauId: "s", tauId: "t", edge: "start", toSrcTime: asRef(1) } }],
   ["redact", { kind: "edit", edit: { op: "redact", speaker: "don", s0: asTrack(1), s1: asTrack(2), seqCoord: false } }],
   ["redact", { kind: "edit", edit: { op: "redact", speaker: "don", s0, s1, seqCoord: true } }],
   ["restore", { kind: "edit", edit: { op: "restore", speaker: "don", s0, s1 } }],

@@ -24,7 +24,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
 import type { MediaRef } from "../../types.js";
 import { isActiveAudioTau, resolveAll, type Seg } from "../../coordinate-clock.js";
-import { asTrack, type SeqT } from "../../clock-types.js";
+import { asSeq, asTrack, type SeqT } from "../../clock-types.js";
 import { trackToSeq } from "../../audio/track-clock.js";
 import { asSeqRefId, type SeqRefId } from "../../id-types.js";
 import { formatTimeHours } from "../../utils.js";
@@ -35,10 +35,10 @@ const MIN_SUPPRESSED_WORDS = 3;
 /** The combined-seq gap (sequence clock), also as seqStart/seqEnd for the FST jump. */
 export interface AlignmentSuspectGapPayload {
   mediaRefId: SeqRefId;
-  gapStart: number;
-  gapEnd: number;
-  seqStart: number;
-  seqEnd: number;
+  gapStart: SeqT;
+  gapEnd: SeqT;
+  seqStart: SeqT;
+  seqEnd: SeqT;
   fillers: { refId: string; words: number }[];
 }
 
@@ -91,8 +91,8 @@ export const alignmentSuspectGapRule = defineRule({
       const combinedLabel = combined.displayName || combined.name || combined.id.substring(0, 8);
 
       for (let i = 0; i < combinedAlign.length - 1; i++) {
-        const gapStart = combinedAlign[i].endTime;
-        const gapEnd = combinedAlign[i + 1].startTime;
+        const gapStart = asSeq(combinedAlign[i].endTime); // a combined ref's alignment is on the sequence clock
+        const gapEnd = asSeq(combinedAlign[i + 1].startTime);
         const gap = gapEnd - gapStart;
         if (gap < MIN_GAP_SECONDS) continue;
 

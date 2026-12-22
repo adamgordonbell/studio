@@ -46,7 +46,7 @@ describe("rowEdge", () => {
 describe("recheck", () => {
   const known = new Set(["a", "near1"]);
   it("a row gone from the lint is fixed; a row near it that was never seen is NEW", () => {
-    const out = recheck("a", 100, [row("near1", 98.5), row("x9", 101.2), row("far", 110)], known);
+    const out = recheck("a", asComp(100), [row("near1", 98.5), row("x9", 101.2), row("far", 110)], known);
     expect(out[0]).toMatch(/^fixed: no row at this edge now/);
     expect(out.some((l) => /near\s+near1/.test(l))).toBe(true);
     expect(out.some((l) => /NEW\s+x9/.test(l))).toBe(true);
@@ -54,29 +54,29 @@ describe("recheck", () => {
     expect(out.at(-1)).toMatch(/the problem moved/);
   });
   it("a resolved row says so; nothing near says so", () => {
-    expect(recheck("a", 100, [row("a", 100, { resolved: true })], known)).toEqual(["fixed: a is in the resolved log", "no other open row within 3 s of it"]);
+    expect(recheck("a", asComp(100), [row("a", 100, { resolved: true })], known)).toEqual(["fixed: a is in the resolved log", "no other open row within 3 s of it"]);
   });
   it("a same-rule row left at the spot is the problem still there, not a fix", () => {
-    const out = recheck("a", 100, [row("a", 100, { resolved: true }), row("a2", 100.02)], known);
+    const out = recheck("a", asComp(100), [row("a", 100, { resolved: true }), row("a2", 100.02)], known);
     expect(out[0]).toMatch(/^NOT fixed: a2 is the same problem at this spot now/);
     expect(out.some((l) => /NEW\s+a2|near\s+a2/.test(l))).toBe(false);
     // gone from the lint: the rule comes from what was remembered
-    expect(recheck("a", 100, [row("a2", 99.9)], known, "tau-cut-sound")[0]).toMatch(/^NOT fixed/);
+    expect(recheck("a", asComp(100), [row("a2", 99.9)], known, "tau-cut-sound")[0]).toMatch(/^NOT fixed/);
     // another rule there is a neighbour, not the same problem
-    expect(recheck("a", 100, [row("b", 100.1, { rule: "filler" })], known, "tau-cut-sound")[0]).toMatch(/^fixed/);
+    expect(recheck("a", asComp(100), [row("b", 100.1, { rule: "filler" })], known, "tau-cut-sound")[0]).toMatch(/^fixed/);
   });
   it("a row whose id moved but says what a seen row said is not NEW", () => {
     const seen = { info1: seenOf(row("info1", 101, { rule: "seq-solo-word-dropped", message: "129:39 adam: Yeah" }), undefined, 1) };
-    const out = recheck("a", 100, [row("info2", 101.2, { rule: "seq-solo-word-dropped", message: "129:39 adam: Yeah" })], knownOf(Object.entries(seen)), "tau-cut-sound");
+    const out = recheck("a", asComp(100), [row("info2", 101.2, { rule: "seq-solo-word-dropped", message: "129:39 adam: Yeah" })], knownOf(Object.entries(seen)), "tau-cut-sound");
     expect(out.join("\n")).not.toMatch(/NEW/);
   });
   it("stillThere finds only an open row of the same rule within the spot", () => {
     const all = [row("x", 100.5), row("y", 100.1, { ignored: true }), row("z", 100.2)];
-    expect(stillThere("tau-cut-sound", 100, all)?.id).toBe("z");
+    expect(stillThere("tau-cut-sound", asComp(100), all)?.id).toBe("z");
     expect(stillThere("tau-cut-sound", null, all)).toBeUndefined();
   });
   it("with nothing remembered, nothing is called new", () => {
-    expect(recheck("a", 100, [row("x9", 101)], new Set()).join("\n")).not.toMatch(/NEW/);
+    expect(recheck("a", asComp(100), [row("x9", 101)], new Set()).join("\n")).not.toMatch(/NEW/);
   });
 });
 

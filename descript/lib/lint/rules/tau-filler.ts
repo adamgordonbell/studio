@@ -21,7 +21,7 @@
  * verdict. Listen first.
  */
 
-import { asTrack } from "../../clock-types.js";
+import { asRef, asTrack, type RefT } from "../../clock-types.js";
 import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { defineRule, type Issue } from "../types.js";
 import { staged } from "../inputs.js";
@@ -43,8 +43,8 @@ export type TauFillerPayload = {
   compTimeEnd: number;
   runStart: number;
   runEnd: number;
-  seqStart: number;
-  seqEnd: number;
+  seqStart: RefT;
+  seqEnd: RefT;
   speaker: string;
   category: string;
   otherTalking: boolean;
@@ -238,8 +238,8 @@ export const tauFillerRule = defineRule({
             ...trackSpan(asTrack(f.s0), asTrack(f.s1)), // the label cut span on f.name's own track
             runStart: f.rs0, // raw word-run span — recorded as the ignore's stable identity
             runEnd: f.rs1,
-            seqStart: f.seq0, // clip-ref-clock cut span — the FST Remove button's edit coords
-            seqEnd: f.seq1,
+            seqStart: asRef(f.seq0), // clip-ref-clock cut span — the FST Remove button's edit coords
+            seqEnd: asRef(f.seq1),
             speaker: f.name,
             category: f.cat,
             otherTalking: f.other, // someone is talking over it: no cut, silence only

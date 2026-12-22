@@ -21,7 +21,7 @@ import type {
   SilentRegion,
 } from "../types.js";
 import type { EnergyMap } from "./audio-energy.js";
-import { tauCompStarts } from "../coordinate-clock.js";
+import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
 
 // --- Constants ---
 
@@ -48,7 +48,7 @@ function tauOutRanges(taus: Tau[]): { starts: number[]; totalDuration: number } 
   const totalDuration =
     taus.length === 0
       ? 0
-      : starts[starts.length - 1] + (last.audioSegment?.duration ?? 0) / (last.audioSegment?.speed || 1);
+      : starts[starts.length - 1] + renderedDuration(last.audioSegment);
   return { starts, totalDuration };
 }
 

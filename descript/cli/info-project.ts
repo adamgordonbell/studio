@@ -13,6 +13,7 @@ import JSZip from "jszip";
 import { getDescriptJWT, api, assertSparseGraph } from "../lib/descript-api.js";
 import { applyDelta } from "../lib/validate-project-lib.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { renderedDuration } from "../lib/coordinate-clock.js";
 import type {
   DescriptDocument,
   ProjectInfo,
@@ -29,8 +30,7 @@ function fmt(seconds: number): string {
 }
 
 function tauDuration(taus: Tau[]): number {
-  // Rendered (output-clock) duration — a sped tau plays in duration/speed.
-  return taus.reduce((sum, t) => sum + (t.audioSegment?.duration ?? 0) / (t.audioSegment?.speed || 1), 0);
+  return taus.reduce((sum, t) => sum + renderedDuration(t.audioSegment), 0);
 }
 
 /** Get unique speakers from alignment, resolved to voice names. */

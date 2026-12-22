@@ -33,6 +33,7 @@
  */
 
 import type { Tau } from "../types.js";
+import { renderedDuration } from "../coordinate-clock.js";
 import { absorbOfferFor, isSilentSpan, type AbsorbOffer, type SilenceTile } from "./absorb.js";
 import { SLIVER_MAX } from "../lint/rules/tau-suspect-sliver.js";
 
@@ -65,7 +66,7 @@ export function planSliver(
   const seg = idx >= 0 ? taus[idx].audioSegment : undefined;
   if (!seg?.mediaRefId || seg.duration == null) return null;
   const s0 = seg.offset, s1 = seg.offset + seg.duration;
-  const rendered = seg.duration / (seg.speed || 1);
+  const rendered = renderedDuration(seg);
   const notPause = pause?.pause === false ? `not a clean pause (${pause.pauseWhy ?? "fails the pause tests"})` : null;
   if (rendered >= SLIVER_MAX) return { action: "listen", why: `${rendered.toFixed(2)}s with no words, ${notPause ?? "not a clean pause"} — needs an ear` };
 

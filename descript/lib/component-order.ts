@@ -20,6 +20,7 @@
  */
 
 import type { Tau, Timeline, TrackComponentEntry } from "./types.js";
+import { renderedDuration } from "./coordinate-clock.js";
 
 /** The tracks Descript's validator orders. (LEGACY_voiceoverMetadataTrack is not one of them.) */
 export const ORDERED_TRACKS = ["cards", "pins", "cues", "noAudioTrack"] as const;
@@ -53,7 +54,7 @@ export function indexTauTimes(taus: Tau[]): Map<string, TauTimeInfo> {
   let cursor = 0;
   taus.forEach((t, idx) => {
     const speed = t.audioSegment?.speed || 1;
-    const rendered = (t.audioSegment?.duration ?? 0) / speed;
+    const rendered = renderedDuration(t.audioSegment);
     info.set(t.id, { idx, start: cursor, rendered, textLen: t.text?.string?.length ?? 0, speed });
     cursor += rendered;
   });

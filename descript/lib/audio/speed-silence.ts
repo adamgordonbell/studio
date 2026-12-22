@@ -15,7 +15,7 @@ import type {
   TauMapping,
   RenderedAudio,
 } from "../types.js";
-import { tauCompStarts } from "../coordinate-clock.js";
+import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
 
 // --- Speed edit planning ---
 
@@ -76,7 +76,7 @@ export function planSpeedEdits(
       const as = tau.audioSegment;
       const speed = as.speed || 1;
       const renderStart = tauStarts[ti];
-      const renderEnd = renderStart + as.duration / speed;
+      const renderEnd = renderStart + renderedDuration(as);
 
       // Output clock → source time: srcT = offset + (outT - outStart) * speed
       // (coordinate-clock `clip`'s formula, applied per tau).

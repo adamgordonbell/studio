@@ -37,6 +37,7 @@
 import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
+import { renderedDuration } from "./coordinate-clock.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord } from "./text-layer.js";
@@ -182,7 +183,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   let hit: { tau: Tau; index: number; compStart: number } | undefined;
   for (let i = 0; i < taus.length; i++) {
     const a = taus[i].audioSegment!;
-    const rendered = a.duration / (a.speed || 1);
+    const rendered = renderedDuration(a);
     if (spec.at >= pos && spec.at < pos + rendered) {
       hit = { tau: taus[i], index: i, compStart: pos };
       break;
@@ -351,7 +352,7 @@ export function describePatchWord(plan: PatchWordPlan, result?: PatchWordResult)
   if (result) {
     const after = audioTaus(findComp(result.project, plan.comp));
     const before = audioTaus(findComp(result.split.pre, plan.comp));
-    const total = (ts: Tau[]) => ts.reduce((n, x) => n + (x.audioSegment?.duration ?? 0) / (x.audioSegment?.speed || 1), 0);
+    const total = (ts: Tau[]) => ts.reduce((n, x) => n + renderedDuration(x.audioSegment), 0);
     lines.push("");
     lines.push(`taus ${before.length} → ${after.length}; length ${total(before).toFixed(3)} → ${total(after).toFixed(3)} s`);
     const mi = after.findIndex((x) => x.id === result.muted.id);

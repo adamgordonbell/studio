@@ -15,6 +15,7 @@
 
 import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from "../types.js";
 import { isMarkerComponent } from "../types.js";
+import { renderedDuration } from "../coordinate-clock.js";
 import { refWordsStandIn, type CompWord, type RefWords } from "../text-layer.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { compClipWords } from "../comp-words.js";
@@ -190,7 +191,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
       wordAt.push(c);
     });
     pending.push(...heads);
-    clock += (tau.audioSegment?.duration ?? 0) / (tau.audioSegment?.speed || 1);
+    clock += renderedDuration(tau.audioSegment);
   });
   emitHeads(pending);
   closeLine();

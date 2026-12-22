@@ -16,11 +16,12 @@
  *   - redact from the very START drops the left remnant → single right neighbour → fL = fR − dur
  * Both reconstitute the exact silenced source span from the one neighbour that survives.
  *
- * Pure + dependency-free (Tau[] in, plain objects out) so it round-trips against
+ * Pure (Tau[] in, plain objects out) so it round-trips against
  * `applyFstEdit` in a unit test — see test/fst-removed-spans.test.ts.
  */
 
 import type { Tau } from "../types.js";
+import { renderedDuration } from "../coordinate-clock.js";
 import type { TrackRefId } from "../id-types.js";
 
 export interface RemovedSpan {
@@ -49,8 +50,6 @@ export interface RemovedSpan {
 const seg = (t: Tau) => t.audioSegment;
 const isSpacer = (t: Tau): boolean => { const a = seg(t); return !!a && !a.mediaRefId && (a.gain ?? 1) === 0; };
 const isAudio = (t: Tau): boolean => { const a = seg(t); return !!a && !!a.mediaRefId; };
-/** output/sequence duration of a tau (source duration ÷ speed). */
-const outDur = (t: Tau): number => { const a = seg(t); return (a?.duration ?? 0) / (a?.speed || 1); };
 
 /**
  * Extract every removed (silenced) span from a track's tau timeline — the mirror of
@@ -62,7 +61,7 @@ export function extractRemovedSpans(taus: Tau[], trackMediaRefId: TrackRefId | n
   let pos = 0; // running seq position
   for (let k = 0; k < taus.length; k++) {
     const t = taus[k];
-    const od = outDur(t);
+    const od = renderedDuration(seg(t));
     if (isSpacer(t)) {
       const dur = seg(t)!.duration ?? 0; // the silenced SOURCE length (builder sets duration = s1−s0)
       // nearest AUDIO tau on each side (skip any intervening spacers)

@@ -58,7 +58,7 @@
  * reporting findings nobody can act on.
  */
 
-import { tauCompStarts } from "../../coordinate-clock.js";
+import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { defineRule, type Issue } from "../types.js";
@@ -72,13 +72,6 @@ import { pauseJudge, type PauseJudge } from "../../pause-piece.js";
 export const SLIVER_MAX = 0.5;
 
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-
-/** Rendered length of a tau on the composition clock (source duration ÷ speed). */
-function renderedDuration(tau: Tau): number {
-  const seg = tau.audioSegment;
-  if (!seg) return 0;
-  return (seg.duration ?? 0) / (seg.speed || 1);
-}
 
 /**
  * True when this tau's span holds no transcript text.
@@ -128,7 +121,7 @@ export function computeSlivers(doc: DescriptDocument, judge?: () => PauseJudge |
     const taus = comp.timeline?.superTau?.taus ?? [];
     const starts = tauCompStarts(taus); // comp time of each clip
     for (const [ti, tau] of taus.entries()) {
-      const dur = renderedDuration(tau);
+      const dur = renderedDuration(tau.audioSegment);
       const start = starts[ti];
       // Text-only taus (no audioSegment) are script clips, not trim residue.
       if (!tau.audioSegment?.mediaRefId) continue;

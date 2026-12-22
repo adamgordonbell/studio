@@ -31,6 +31,7 @@
  */
 
 import type { Tau } from "../types.js";
+import { renderedDuration } from "../coordinate-clock.js";
 
 /** The labeler's tiles, already lifted to the clock the comp taus use. */
 export interface SilenceTile {
@@ -125,7 +126,7 @@ export function absorbOfferFor(
 
   // The comp shortens by the sliver's RENDERED length, so that is what the neighbour must
   // give back. Source length and rendered length differ under speed≠1.
-  const gainS = sliver.duration / sliver.speed;
+  const gainS = renderedDuration(sliver);
   if (!(gainS > 0)) return null;
 
   /** The nearest audio clip on `side`, skipping text-only taus. */

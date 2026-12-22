@@ -67,7 +67,7 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
+import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { dbFromAmp, sampleAt } from "../../energy-db.js";
 import { seqToTrack, trackToSeq, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
@@ -609,7 +609,7 @@ export const tauCutSoundRule = defineRule({
           const gap = nbEdge == null ? null : edge === "start" ? x - nbEdge : nbEdge - x;
           const closable = gap != null && gap >= 0 && gap <= CLOSE_MAX;
 
-          const compTime = edge === "start" ? starts[i] : starts[i] + a.duration / (a.speed || 1);
+          const compTime = edge === "start" ? starts[i] : starts[i] + renderedDuration(a);
           const whose = what.startsWith("other") ? `${loud.tr.name} (the other speaker)` : loud.tr.name;
           const whatStr: Record<CutSoundWhat, string> = {
             "own-off-tile": `inside “${tile?.w ?? "?"}”, ${(Math.min(toStart, toEnd) * 1000).toFixed(0)} ms off the word boundary`,

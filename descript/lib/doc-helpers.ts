@@ -16,6 +16,7 @@ import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, 
 import { scopeDrops } from "./sequence-twins.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { asRef, type RefT } from "./clock-types.js";
+import { renderedDuration } from "./coordinate-clock.js";
 import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored, trackClipWords } from "./resolve-formatted-words.js";
 import { asRawWords, type CompWord, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
 import { compClipWords, formattedWordsForComposition } from "./comp-words.js";
@@ -992,8 +993,7 @@ export function resolveProject(
     let duration = 0;
     const sourceRefs = new Map<string, MediaRef>();
     for (const tau of taus) {
-      // Rendered (output-clock) duration — a sped tau plays in duration/speed.
-      duration += (tau.audioSegment?.duration ?? 0) / (tau.audioSegment?.speed || 1);
+      duration += renderedDuration(tau.audioSegment);
       const mrid = tau.audioSegment?.mediaRefId;
       if (mrid && !sourceRefs.has(mrid)) {
         const ref = mediaRefById.get(mrid);

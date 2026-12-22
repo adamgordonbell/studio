@@ -22,6 +22,7 @@
  */
 import type { Tau, SilentRegion, TauEdit, ResolvedProject, RenderedAudio } from "../types.js";
 import type { Edit } from "../store/types.js";
+import { renderedDuration } from "../coordinate-clock.js";
 import { computeAdaptiveThreshold, computeLocalThreshold, type EnergyMap } from "./audio-energy.js";
 import { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
 import { planEdits, type WordTimingMap } from "./trim-silence.js";
@@ -108,7 +109,7 @@ export function silenceThresholdFor(audio: RenderedAudio, override?: number): nu
 function savedBy(edit: TauEdit, tau: Tau): number {
   const as = tau.audioSegment!;
   const speed = as.speed || 1;
-  if (edit.type === "remove") return as.duration / speed;
+  if (edit.type === "remove") return renderedDuration(as);
   if (edit.type === "shrink") return (as.duration - edit.newDuration) / speed;
   return (as.duration - edit.keeps.reduce((s, k) => s + k.duration, 0)) / speed;
 }

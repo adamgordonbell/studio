@@ -52,7 +52,7 @@ import { applyEdits, musicLayerSceneId } from "./store/apply-edits.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord as CompClipWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
-import { tauCompStarts } from "./coordinate-clock.js";
+import { renderedDuration, tauCompStarts } from "./coordinate-clock.js";
 import { findComp, FRAME } from "./comp-edits.js";
 import { parseTime } from "./patch-word-edits.js";
 
@@ -206,7 +206,7 @@ export function anchorToCompTime(project: ResolvedProject, rc: ResolvedCompositi
   const start = tauCompStarts(rc.taus)[i];
   const tau = rc.taus[i];
   const len = tau.text?.string?.length ?? 0;
-  const rendered = (tau.audioSegment?.duration ?? 0) / (tau.audioSegment?.speed || 1);
+  const rendered = renderedDuration(tau.audioSegment);
   return start + (len > 0 ? (a.location / len) * rendered : 0) + nudge;
 }
 

@@ -27,7 +27,7 @@ import { defineRule, type Issue } from "../types.js";
 import { staged } from "../inputs.js";
 import type { Composition, Tau } from "../../types.js";
 import type { TrackName } from "../../id-types.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
+import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "../../filler-detect.js";
 import { labelCoverage, RELABEL_HINT } from "../../labels.js";
 import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK, trackNamesByRef } from "../../audio/track-clock.js";
@@ -187,7 +187,7 @@ export const tauFillerRule = defineRule({
           srcEnd = a.offset + a.duration,
           compStart = starts[i],
           speed = a.speed || 1,
-          renderedEnd = compStart + a.duration / speed;
+          renderedEnd = compStart + renderedDuration(a);
         const ownNames = namesByRef.get(a.mediaRefId);
         for (const m of mapped) {
           const h = m.h;

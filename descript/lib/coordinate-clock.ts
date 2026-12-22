@@ -50,13 +50,23 @@ export function outEnd(s: Seg): number {
 export type Slot = { kind: "audio"; seg: Seg; tau: Tau } | { kind: "gap"; outStart: number; outEnd: number; tau: Tau };
 
 /**
+ * How long a clip takes to play: `duration / speed`, in seconds on its container's OUTPUT
+ * clock. `duration` alone is SOURCE seconds — a clip sped to 2x plays in half of them. Takes
+ * the audio segment, not the tau, so a `TauSpec` an edit is about to write measures the same
+ * way as a stored clip. No segment (a text-only tau) or no duration = 0; no speed = 1.
+ */
+export function renderedDuration(a: { duration?: number; speed?: number } | undefined): number {
+  return (a?.duration ?? 0) / (a?.speed || 1);
+}
+
+/**
  * Translate a whole container into the FULL per-tau timeline — audio slots AND
  * gaps, in order, each tagged with its tau. This is the partition a viewer wants
  * (it needs to draw silence bands and label clips); the query surface wants
  * `resolve` (audio only). `resolve` is derived from this, so the coordinate math
  * lives in exactly one place.
  *
- * `renderedDuration = duration / speed`. The audio branch fires on
+ * The audio branch fires on
  * `mediaRefId && !isBlocked && !isScriptClip` (so a blocked/struck tau is a gap,
  * not kept audio); everything else that occupies time is a gap.
  */
@@ -66,7 +76,7 @@ export function resolveAll(taus: Tau[]): Slot[] {
   for (const tau of taus) {
     const as = tau.audioSegment;
     const speed = as?.speed || 1;
-    const rendered = (as?.duration ?? 0) / speed;
+    const rendered = renderedDuration(as);
     const outStart = pos;
     if (as?.mediaRefId && !tau.isBlocked && !tau.isScriptClip) {
       out.push({
@@ -100,8 +110,7 @@ export function tauCompStarts(taus: Tau[]): number[] {
   let pos = 0;
   for (const tau of taus) {
     starts.push(pos);
-    const as = tau.audioSegment;
-    pos += (as?.duration ?? 0) / (as?.speed || 1);
+    pos += renderedDuration(tau.audioSegment);
   }
   return starts;
 }

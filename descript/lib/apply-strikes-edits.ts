@@ -26,6 +26,7 @@ import { toMappedSegments, type MappedSegment } from "./script-convert.js";
 import { scriptToMarkdown, markdownToScript, flattenInternalParagraphs } from "./script.js";
 import { diffStrikethrough, type StrikeSkip } from "./strikethrough-edits.js";
 import { extractWords } from "./text/formatted-word.js";
+import { renderedDuration } from "./coordinate-clock.js";
 import type { Edit } from "./store/types.js";
 import type { ResolvedProject, ResolvedComposition } from "./types.js";
 
@@ -140,7 +141,7 @@ export function computeApplyStrikesEdits(
     for (const t of e.newTaus) {
       if (!t.isBlocked) continue;
       blockedWords += extractWords(t.text ?? "").length;
-      blockedSeconds += (t.duration ?? 0) / (t.speed || 1);
+      blockedSeconds += renderedDuration(t);
     }
   }
 

@@ -22,6 +22,7 @@
  */
 
 import type { ResolvedComposition, ResolvedProject, Tau } from "./types.js";
+import { renderedDuration } from "./coordinate-clock.js";
 
 export type SeamKind = "spacer" | "skip" | "jump" | "source" | "insert";
 export const SEAM_KINDS: readonly SeamKind[] = ["spacer", "skip", "jump", "source", "insert"];
@@ -129,7 +130,6 @@ interface Piece {
 }
 
 const isPiece = (t: Tau): boolean => !!t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 0;
-const renderedS = (t: Tau): number => (t.audioSegment?.duration ?? 0) / (t.audioSegment?.speed || 1);
 
 /**
  * Every seam in a composition, in timeline order.
@@ -151,8 +151,8 @@ export function extractSeams(project: ResolvedProject, comp: ResolvedComposition
   for (const tau of comp.taus) {
     const seg = tau.audioSegment;
     if (!isPiece(tau) || !seg?.mediaRefId) {
-      silenceS += renderedS(tau);
-      compS += renderedS(tau);
+      silenceS += renderedDuration(tau.audioSegment);
+      compS += renderedDuration(tau.audioSegment);
       continue;
     }
     const startS = seg.offset;
@@ -203,7 +203,7 @@ export function extractSeams(project: ResolvedProject, comp: ResolvedComposition
       prev = { mediaId: seg.mediaRefId, startS, endS, compStartS: compS, text };
     }
     silenceS = 0;
-    compS += renderedS(tau);
+    compS += renderedDuration(tau.audioSegment);
   }
   return seams;
 }

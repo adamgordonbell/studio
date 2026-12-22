@@ -38,6 +38,7 @@
  */
 
 import { asRef } from "./clock-types.js";
+import { renderedDuration } from "./coordinate-clock.js";
 import type { ResolvedProject, ResolvedComposition, Tau } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
@@ -302,7 +303,7 @@ export function applyCompEditPlan(project: ResolvedProject, plan: CompEditPlan, 
 
 // ─── Report ───────────────────────────────────────────────────────────────────
 
-const total = (ts: Tau[]): number => ts.reduce((n, t) => n + (t.audioSegment?.duration ?? 0) / (t.audioSegment?.speed || 1), 0);
+const total = (ts: Tau[]): number => ts.reduce((n, t) => n + renderedDuration(t.audioSegment), 0);
 
 /** The dry-run report: the plan, the before/after totals, then every touched tau with its
  *  neighbours in the AFTER list — source span, source gap to the previous tau (a seam's jump),
@@ -348,7 +349,7 @@ export function listCompTaus(
   let pos = 0;
   taus.forEach((t, i) => {
     const a = t.audioSegment!;
-    const rendered = a.duration / (a.speed || 1);
+    const rendered = renderedDuration(a);
     if (!range || (i >= range[0] && i <= range[1])) {
       const words = t.text.string.replace(/\s+/g, " ").trim();
       lines.push(

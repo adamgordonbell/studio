@@ -27,7 +27,7 @@ import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
 import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
-import { tauCompStarts } from "../coordinate-clock.js";
+import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
@@ -394,7 +394,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     let hit: { tau: Tau; seqStart: number; speed: number } | null = null;
     for (const t of taus) {
       const a = t.audioSegment;
-      const seqDur = (a?.duration ?? 0) / (a?.speed || 1);
+      const seqDur = renderedDuration(a);
       if (a?.mediaRefId && a.offset != null && a.duration != null && pos <= spec.s0 + 1e-6 && pos + seqDur >= spec.s1 - 1e-6) {
         hit = { tau: t, seqStart: pos, speed: a.speed ?? 1 };
         break;
@@ -480,7 +480,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   const idx = taus.indexOf(tau);
   const renderedOf = (t?: Tau): number => {
     const s = t?.audioSegment;
-    return s && !s.mediaRefId ? (s.duration ?? 0) / (s.speed || 1) : 0;
+    return s && !s.mediaRefId ? renderedDuration(s) : 0;
   };
   if (newTaus[0] === spacer) {
     const prevDur = renderedOf(taus[idx - 1]);
@@ -529,7 +529,7 @@ export function buildCompRangeDeleteEdits(project: ResolvedProject, spec: CompRa
   let pos = 0;
   for (const tau of rc.composition.timeline.superTau.taus) {
     const a = tau.audioSegment;
-    const rendered = (a?.duration ?? 0) / (a?.speed || 1);
+    const rendered = renderedDuration(a);
     const end = pos + rendered;
     const ov0 = Math.max(pos, spec.t0);
     const ov1 = Math.min(end, spec.t1);
@@ -582,7 +582,7 @@ export function buildTrackRedactRangeEdits(
   let pos = 0;
   for (const tau of track.scene.timeline.superTau.taus) {
     const a = tau.audioSegment;
-    const seqDur = (a?.duration ?? 0) / (a?.speed || 1);
+    const seqDur = renderedDuration(a);
     const end = pos + seqDur;
     const ov0 = Math.max(pos, spec.s0);
     const ov1 = Math.min(end, spec.s1);
@@ -638,7 +638,7 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
   let pos = 0;
   for (const tau of taus) {
     const a = tau.audioSegment;
-    const rendered = (a?.duration ?? 0) / (a?.speed || 1);
+    const rendered = renderedDuration(a);
     if (spec.atSeq >= pos - EPS && spec.atSeq < pos + rendered - EPS) {
       const spacer: TauSpec = { mediaRefId: undefined, offset: 0, duration: spec.duration, gain: 0, suppressAutoMerge: true };
       if (!a?.mediaRefId) {
@@ -701,7 +701,7 @@ export function buildTrackRemoveSilenceEdit(
   let pos = 0;
   for (const tau of taus) {
     const a = tau.audioSegment;
-    const rendered = (a?.duration ?? 0) / (a?.speed || 1);
+    const rendered = renderedDuration(a);
     // The spacer starts AT atSeq — match the tau whose start coincides with it.
     if (Math.abs(spec.atSeq - pos) <= 1e-3) {
       if (a?.mediaRefId || (a?.gain ?? 1) !== 0) {
@@ -844,14 +844,14 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
   for (let i = 0; i < taus.length; i++) {
     const a = taus[i].audioSegment;
     const pos = starts[i];
-    const seqDur = (a?.duration ?? 0) / (a?.speed || 1);
+    const seqDur = renderedDuration(a);
     if (a && !a.mediaRefId) {
       // extend across the whole run of spacers starting here
       let to = i, runDur = seqDur;
       while (to + 1 < taus.length) {
         const nx = taus[to + 1].audioSegment;
         if (!nx || nx.mediaRefId) break;
-        runDur += (nx.duration ?? 0) / (nx.speed || 1);
+        runDur += renderedDuration(nx);
         to++;
       }
       if (pos <= spec.s0 + 1e-6 && pos + runDur >= spec.s1 - 1e-6) {

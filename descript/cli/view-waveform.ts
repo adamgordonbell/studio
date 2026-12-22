@@ -21,7 +21,7 @@ import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { tauCompStarts } from "../lib/coordinate-clock.js";
+import { renderedDuration, tauCompStarts } from "../lib/coordinate-clock.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = join(__dir, "../test/fixtures/120");
@@ -156,7 +156,7 @@ async function buildTrackViews(
       const tau = taus[k];
       const as = tau.audioSegment;
       const duration = as?.duration ?? 0; // seconds of the recording the clip covers
-      const played = duration / (as?.speed || 1); // seconds it takes to play
+      const played = renderedDuration(as); // seconds it takes to play
       const timelineCursor = starts[k];
       const gain = as?.gain ?? 1;
 

@@ -16,7 +16,7 @@ import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
+import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 
 const MIN_AUDIO_TAUS = 4; // skip seed/import comps
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
@@ -50,7 +50,7 @@ export const tauStrikeRule = defineRule({
         const a = tau.audioSegment;
         if (!a?.mediaRefId || a.offset == null || a.duration == null) return;
         const compStart = starts[i];
-        const dur = a.duration / (a.speed || 1);
+        const dur = renderedDuration(a);
         const text = (tau.text?.string ?? "").trim() || "(no text)";
         issues.push({
           rule: "tau-strike",

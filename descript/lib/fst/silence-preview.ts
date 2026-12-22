@@ -13,6 +13,7 @@
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { asSeq, type SeqT } from "../clock-types.js";
+import { renderedDuration } from "../coordinate-clock.js";
 import type { TrackRefId } from "../id-types.js";
 import { buildFstEdits, buildTrackRedactRangeEdits } from "./edits.js";
 
@@ -54,7 +55,7 @@ export function silencedSpans(project: ResolvedProject, edits: Edit[]): Silenced
     type Piece = { id: string | null; d: number; quiet: boolean };
     const before: Piece[] = track.scene.timeline.superTau.taus.map((t) => {
       const a = t.audioSegment;
-      return { id: t.id, d: (a?.duration ?? 0) / (a?.speed || 1), quiet: !a?.mediaRefId };
+      return { id: t.id, d: renderedDuration(a), quiet: !a?.mediaRefId };
     });
     const mine = replaces.filter((e) => before.some((p) => p.id === e.tauId));
     if (mine.length === 0) continue;
@@ -62,7 +63,7 @@ export function silencedSpans(project: ResolvedProject, edits: Edit[]): Silenced
     for (const e of mine) {
       const i = after.findIndex((p) => p.id === e.tauId);
       if (i < 0) continue;
-      const pieces = e.newTaus.map((n) => ({ id: null, d: (n.duration ?? 0) / (n.speed || 1), quiet: !n.mediaRefId }));
+      const pieces = e.newTaus.map((n) => ({ id: null, d: renderedDuration(n), quiet: !n.mediaRefId }));
       after = [...after.slice(0, i), ...pieces, ...after.slice(i + 1)];
     }
     for (const [s0, s1] of subtract(quietSpans(after), quietSpans(before))) {

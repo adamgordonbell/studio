@@ -25,7 +25,7 @@ import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
-import type { Seg } from "../coordinate-clock.js";
+import { renderedDuration, type Seg } from "../coordinate-clock.js";
 import type { RuleName } from "../lint/rule-names.js";
 import { asTrackName, type TrackName } from "../id-types.js";
 
@@ -165,8 +165,6 @@ function locateTau(project: ResolvedProject, tauId: string): TauLoc | null {
   return null;
 }
 
-const rendered = (t: { duration?: number; speed?: number }): number => (t.duration ?? 0) / (t.speed || 1);
-
 /**
  * Derive what an applied Edit[] batch did, per lane, from the PRE-EDIT project.
  * Pure; call with the project state the edits were built against.
@@ -241,8 +239,8 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       // Length-preserving + a gain:0 no-media spacer present → the removed material was
       // silenced in place, not cut (the track-redact shape).
       const hasSpacer = newTaus.some((n) => !n.mediaRefId && (n.gain ?? 1) === 0);
-      const oldLen = rendered(a);
-      const newLen = newTaus.reduce((s, n) => s + rendered(n), 0);
+      const oldLen = renderedDuration(a);
+      const newLen = newTaus.reduce((s, n) => s + renderedDuration(n), 0);
       const lengthPreserved = Math.abs(newLen - oldLen) < MIN_BAND;
       const removedKind: AppliedLane["kind"] = hasSpacer && lengthPreserved ? "silence" : "cut";
 

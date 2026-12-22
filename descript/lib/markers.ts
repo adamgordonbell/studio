@@ -25,6 +25,7 @@
  */
 
 import { wordKeys } from "./word-key.js";
+import { renderedDuration } from "./coordinate-clock.js";
 import type { ResolvedProject, Composition, MarkerComponent } from "./types.js";
 import { isMarkerComponent } from "./types.js";
 import type { Edit } from "./store/types.js";
@@ -54,13 +55,6 @@ export interface MarkerAt {
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 export const markerTime = mss;
 
-/** Rendered length of a tau on the composition clock (source duration ÷ speed). */
-function rendered(tau: { audioSegment?: { duration?: number; speed?: number } }): number {
-  const a = tau.audioSegment;
-  if (!a) return 0;
-  return (a.duration ?? 0) / (a.speed || 1);
-}
-
 function markersOf(comp: Composition): MarkerComponent[] {
   const components = comp.timeline?.noAudioTrack?.components ?? [];
   return components.filter(isMarkerComponent);
@@ -87,8 +81,8 @@ export function listMarkers(project: ResolvedProject, compositionName?: string):
   let at = 0;
   for (const tau of comp.timeline?.superTau?.taus ?? []) {
     startOf.set(tau.id, at);
-    tauOf.set(tau.id, { lengthS: rendered(tau), chars: tau.text?.string?.length ?? 0 });
-    at += rendered(tau);
+    tauOf.set(tau.id, { lengthS: renderedDuration(tau.audioSegment), chars: tau.text?.string?.length ?? 0 });
+    at += renderedDuration(tau.audioSegment);
   }
   const total = at;
 

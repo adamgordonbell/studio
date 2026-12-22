@@ -20,6 +20,7 @@
  */
 
 import type { DescriptDocument, Composition, MediaRef, SequenceScene, Tau } from "./types.js";
+import { renderedDuration } from "./coordinate-clock.js";
 
 /** 76730.js `o3`: equal within 1/44100 s. */
 const EPS = 1 / 44100;
@@ -95,12 +96,6 @@ function unsupported(what: string): never {
 
 const isSequenceRef = (m: MediaRef | undefined): boolean => Array.isArray(m?.audio?.trackSceneIds);
 
-/** Comp-clock duration of a tau (duration ÷ speed). */
-function tauDur(t: Tau): number {
-  const a = t.audioSegment!;
-  return a.duration / (a.speed || 1);
-}
-
 function checkTau(t: Tau, where: string): void {
   const a = t.audioSegment;
   if (!a) return;
@@ -119,7 +114,7 @@ function sceneSegments(scene: SequenceScene, refs: Map<string, MediaRef>): Seg[]
     if (!t.audioSegment) continue;
     checkTau(t, `track "${scene.name}"`);
     const a = t.audioSegment;
-    const u = tauDur(t);
+    const u = renderedDuration(a);
     const ref = a.mediaRefId ? refs.get(a.mediaRefId) : undefined;
     if (ref && ref.audio && !isSequenceRef(ref)) {
       const fades = (a.audioFades ?? {}) as { fadeInDuration?: number; fadeOutDuration?: number };
@@ -285,7 +280,7 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
     const segs: Seg[] = [];
     for (const t of taus) {
       const a = t.audioSegment!;
-      const u = tauDur(t);
+      const u = renderedDuration(a);
       const ref = a.mediaRefId ? refs.get(a.mediaRefId) : undefined;
       if (lay && ref && ref.id === lay.seqRefId) {
         if (!sceneCache.has(lay.sceneId)) sceneCache.set(lay.sceneId, sceneSegments(scene!, refs));

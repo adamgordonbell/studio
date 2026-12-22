@@ -26,10 +26,8 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { staged } from "../inputs.js";
-import type { Composition, Tau } from "../../types.js";
 import type { TrackName } from "../../id-types.js";
-import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
-import { isCutComp } from "../../cut-comp.js";
+import { renderedDuration } from "../../coordinate-clock.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "../../filler-detect.js";
 import { labelCoverage, RELABEL_HINT } from "../../labels.js";
 import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK } from "../../audio/track-clock.js";
@@ -61,7 +59,7 @@ export const tauFillerRule = defineRule({
 
   needs: ["tracks", "labels", "project", "clocks"],
   check(inp) {
-    const { doc } = inp;
+    const { comps } = inp;
     const issues: Issue<"tau-filler">[] = [];
     // The detection reads the tracks, their labels and clocks, never a composition: a relint
     // after a composition edit takes it from the last one (lint/inputs.ts staged).
@@ -123,8 +121,8 @@ export const tauFillerRule = defineRule({
     // below reads raw label spans directly). Map through the clock only when one
     // exists, and REQUIRE the clock there — a missing one would silently identity-map
     // a hit and place it in the wrong kept clip (see lib/audio/track-clock.ts).
-    const seqComp = (doc.compositions ?? []).some((c) =>
-      (c.timeline?.superTau?.taus ?? []).some(
+    const seqComp = comps.some((c) =>
+      c.taus.some(
         (t) => t.audioSegment?.mediaRefId && cited(t.audioSegment.mediaRefId).kind === "sequence",
       ),
     );
@@ -140,11 +138,8 @@ export const tauFillerRule = defineRule({
       mapped.push({ h, run, cut0, cut1 });
     }
 
-    const comps: Composition[] = doc.compositions ?? [];
-    for (const comp of comps) {
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      if (!isCutComp(taus)) continue;
-      const compName = comp.name ?? "?";
+    for (const { isCut, name: compName, taus, starts } of comps) {
+      if (!isCut) continue;
 
       type Found = {
         tauId: string; // the containing clip — the board re-resolves the row's LIVE comp time from it
@@ -168,7 +163,6 @@ export const tauFillerRule = defineRule({
         confWhy?: string;
       };
       const found: Found[] = [];
-      const starts = tauCompStarts(taus);
       taus.forEach((tau, i) => {
         const a = tau.audioSegment;
         if (!a?.mediaRefId || a.offset == null || a.duration == null) return;

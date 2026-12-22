@@ -21,13 +21,14 @@
  */
 
 import { defineRule, type Issue } from "../types.js";
+import type { CompView } from "../comp-view.js";
 import type { DescriptDocument, Tau } from "../../types.js";
 
 /** Every timeline that owns taus, labeled for the message. */
-function timelines(doc: DescriptDocument): { label: string; taus: Tau[] }[] {
+function timelines(doc: DescriptDocument, comps: readonly CompView[]): { label: string; taus: Tau[] }[] {
   const out: { label: string; taus: Tau[] }[] = [];
-  for (const comp of doc.compositions ?? []) {
-    out.push({ label: `composition "${comp.name ?? "?"}"`, taus: comp.timeline?.superTau?.taus ?? [] });
+  for (const { name, taus } of comps) {
+    out.push({ label: `composition "${name}"`, taus });
   }
   for (const scene of doc.sequenceScenes ?? []) {
     const ref = scene.timeline?.superTau?.taus?.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
@@ -52,11 +53,11 @@ export const tauIdUniqueRule = defineRule({
   class: "assertion",
   autoFix: false, // re-minting ids is a deliberate repair (anchors reference ids) — cli/fix-dup-tau-ids.ts
 
-  check({ doc }) {
+  check({ doc, comps }) {
     const issues: Issue<"tau-id-unique">[] = [];
     // first sighting of each id → its container label; report every RE-sighting
     const seen = new Map<string, string>();
-    for (const { label, taus } of timelines(doc)) {
+    for (const { label, taus } of timelines(doc, comps)) {
       for (let i = 0; i < taus.length; i++) {
         const id = taus[i].id;
         if (!id) continue;

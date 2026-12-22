@@ -27,8 +27,7 @@
 
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Tau, MediaRef, AlignmentWord, Composition } from "../../types.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
+import type { Tau, AlignmentWord } from "../../types.js";
 import { asComp, type CompT } from "../../clock-types.js";
 
 const MIN_GAP_SEC = 2.0;
@@ -97,8 +96,7 @@ function gapSpans(words: AlignmentWord[], tauStart: number, tauEnd: number): Gap
   return gaps;
 }
 
-function looksLikeSeedComp(comp: Composition): boolean {
-  const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
+function looksLikeSeedComp(taus: readonly Tau[]): boolean {
   const audioTaus = taus.filter((t) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 0);
   if (audioTaus.length < MIN_TAUS_FOR_EDITED_COMP) return true;
   const totalDur = audioTaus.reduce((s, t) => s + (t.audioSegment!.duration ?? 0), 0);
@@ -113,25 +111,18 @@ export const tauSuspectGapRule = defineRule({
     "Composition tau has ≥2s of audio not covered by aligned words — script reads blank/short while audio plays. May be a deliberate pause/breath or genuinely missing audio; investigate before deleting, never auto-fix.",
   class: "suspicion",
 
-  check({ doc }) {
+  check({ comps, refById }) {
     const issues: Issue<"tau-suspect-gap">[] = [];
-
-    const refs = doc.mediaLibrary?.mediaRefs ?? [];
-    const refById = new Map<string, MediaRef>();
-    for (const r of refs) refById.set(r.id, r);
 
     interface Hit {
       payload: TauSuspectGapPayload;
       maxGap: number;
     }
 
-    for (const comp of doc.compositions ?? []) {
-      if (looksLikeSeedComp(comp)) continue;
-      const compName = comp.name ?? "?";
+    for (const { name: compName, taus, starts } of comps) {
+      if (looksLikeSeedComp(taus)) continue;
 
       const hits: Hit[] = [];
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      const starts = tauCompStarts(taus);
       let idx = 0;
 
       for (const tau of taus) {

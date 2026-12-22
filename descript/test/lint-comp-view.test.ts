@@ -9,6 +9,7 @@ import { tauSuspectGapRule } from "../lib/lint/rules/tau-suspect-gap.js";
 import { tauPertrackSourceRule } from "../lib/lint/rules/tau-pertrack-source.js";
 import { tauIdUniqueRule } from "../lib/lint/rules/tau-id-unique.js";
 import { tauStrikeRule } from "../lib/lint/rules/tau-strike.js";
+import { compViews } from "../lib/lint/comp-view.js";
 import type { DescriptDocument } from "../lib/types.js";
 
 const clip = (id: string, ref: string, offset: number, extra: object = {}, seg: object = {}) => ({
@@ -51,5 +52,12 @@ describe("a composition as the rules read it", () => {
 
   it("a clip's place counts a sped-up clip before it at the length it plays", () => {
     expect(runRule(tauPertrackSourceRule, DOC)[0].data.seqOffset).toBe(2 + 4 + 4);
+  });
+
+  it("a seam is between two clips of one recording side by side; its gap is what was removed", () => {
+    const [view] = compViews(DOC);
+    expect(view.starts).toEqual([0, 2, 6, 10, 14]);
+    expect(view.isCut).toBe(true);
+    expect(view.seams.map((s) => s?.gap ?? null)).toEqual([6, 6, null, null]);
   });
 });

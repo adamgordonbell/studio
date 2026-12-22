@@ -4,9 +4,10 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { makeTau, resolveProject } from "../lib/doc-helpers.js";
+import { makeTau } from "../lib/doc-helpers.js";
 import { isSpacer } from "../lib/spacer.js";
 import { findingText } from "../lib/lint/finding-time.js";
+import { runRule } from "../lib/lint/index.js";
 import { alignmentSuspectGapRule } from "../lib/lint/rules/alignment-suspect-gap.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
 
@@ -29,7 +30,7 @@ function check(taus: Tau[], guest: ReturnType<typeof word>[], combined: ReturnTy
     transcripts: [],
     compositions: [],
   } as unknown as DescriptDocument;
-  return alignmentSuspectGapRule.check({ doc, project: resolveProject(doc) } as Parameters<typeof alignmentSuspectGapRule.check>[0]);
+  return runRule(alignmentSuspectGapRule, doc);
 }
 
 const dropped = [word("one", 62), word("two", 63), word("three", 64)];

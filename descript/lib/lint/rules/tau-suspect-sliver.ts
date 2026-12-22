@@ -58,12 +58,13 @@
  * reporting findings nobody can act on.
  */
 
-import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
+import { renderedDuration } from "../../coordinate-clock.js";
 import { asComp, asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { DescriptDocument, Tau } from "../../types.js";
+import type { CompView } from "../comp-view.js";
+import type { Tau } from "../../types.js";
 import { pauseJudge, type PauseJudge } from "../../pause-piece.js";
 import { formatTime } from "../../utils.js";
 
@@ -105,7 +106,7 @@ export type TauSuspectSliverPayload = {
  * reads no labels) is the pause-piece verdict; without one, every short wordless clip is
  * reported with no verdict, as before there was one.
  */
-export function computeSlivers(doc: DescriptDocument, judge?: () => PauseJudge | undefined): Issue<"tau-suspect-sliver">[] {
+export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJudge | undefined): Issue<"tau-suspect-sliver">[] {
   const issues: Issue<"tau-suspect-sliver">[] = [];
   let made = false;
   let j: PauseJudge | undefined;
@@ -116,10 +117,7 @@ export function computeSlivers(doc: DescriptDocument, judge?: () => PauseJudge |
     }
     return j;
   };
-  for (const comp of doc.compositions ?? []) {
-    const name = comp.name ?? "?";
-    const taus = comp.timeline?.superTau?.taus ?? [];
-    const starts = tauCompStarts(taus); // comp time of each clip
+  for (const { name, taus, starts } of comps) {
     for (const [ti, tau] of taus.entries()) {
       const dur = renderedDuration(tau.audioSegment);
       const start = starts[ti];
@@ -180,7 +178,7 @@ export const tauSuspectSliverRule = defineRule({
   // `inp`, not destructured: the project (and with it the clocks) is resolved only when a
   // wordless clip asks for a verdict.
   check: (inp) =>
-    computeSlivers(inp.doc, () => {
+    computeSlivers(inp.comps, () => {
       try {
         return pauseJudge(inp.project, inp.clocks, (name) => {
           try {

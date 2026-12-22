@@ -48,16 +48,16 @@ export const compShortenGapsFlagRule = defineRule({
   description: `Composition has features.${FATAL_FLAG} set (Descript writes it on apply) — reopening Shorten word gaps on such a comp crashes the editor; fix removes the flag.`,
   class: "assertion",
 
-  check({ doc }) {
+  check({ comps }) {
     const issues: Issue<"comp-shorten-gaps-flag">[] = [];
-    for (const comp of doc.compositions ?? []) {
+    for (const { comp, name } of comps) {
       const features = comp.features;
       if (!features || !features[FATAL_FLAG]) continue;
       issues.push({
         rule: "comp-shorten-gaps-flag",
         severity: "error",
         message: `features.${FATAL_FLAG} is set — next Shorten word gaps open crashes the editor on this comp`,
-        location: `composition "${comp.name ?? "?"}"`,
+        location: `composition "${name}"`,
         fixable: true,
         data: { compId: comp.id },
       });

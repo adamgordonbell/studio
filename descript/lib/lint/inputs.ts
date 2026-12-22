@@ -8,6 +8,8 @@
  *   layer     what it is                                             comes from
  *   -------   ----------------------------------------------------   -------------------------
  *   doc       the raw document                                       always present
+ *   comps     its compositions: name, clips, starts, seams           derived from doc, always present
+ *   refById   its media refs, by id                                  derived from doc, always present
  *   project   the document resolved (tracks, sequences, comps)       derived from doc, once
  *   clocks    each track's scene clock: sequence time ↔ track time   derived from project, once
  *   tracks    per speaker: RMS envelope + words, on TRACK time       a source (the caller's WAVs)
@@ -26,10 +28,11 @@
  * it has — take `inp`, not a destructured `{ project }`, in such a rule.
  */
 
-import type { Composition, DescriptDocument, ResolvedProject, SequenceScope } from "../types.js";
+import type { Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScope } from "../types.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import type { TrackEnergy } from "../audio/resolve-energy.js";
 import type { TrackName } from "../id-types.js";
+import { compViews, type CompView } from "./comp-view.js";
 import { layersOf, type Rule, type Issue } from "./types.js";
 import { scopeDrops, twinGroups } from "../sequence-twins.js";
 import { trackMeta } from "../audio/resolve-energy.js";
@@ -104,10 +107,18 @@ export interface LintSources {
   scope?: SequenceScope;
 }
 
+/** What every rule is given: the raw document, and the two ways into it the rules share. Neither
+ *  resolves the project, so a rule may read them while it still needs the document as stored. */
+export interface DocInputs {
+  readonly doc: DescriptDocument;
+  readonly comps: readonly CompView[];
+  readonly refById: ReadonlyMap<string, MediaRef>;
+}
+
 /** A rule's view: the document, the layers it `needs`, and the layers it `wants` (those may
  *  be absent, so they are optional). `stage`, when present, is how a rule keeps an expensive
  *  part of its work that reads no composition across relints (see `staged`). */
-export type LintInputs<L extends LayerName = never, O extends LayerName = never> = { readonly doc: DescriptDocument; readonly stage?: Stage } & Readonly<
+export type LintInputs<L extends LayerName = never, O extends LayerName = never> = DocInputs & { readonly stage?: Stage } & Readonly<
   Pick<LintLayers, L>
 > &
   Readonly<Partial<Pick<LintLayers, O>>>;
@@ -195,8 +206,16 @@ export function lintInputs(src: LintSources): AllInputs {
     drops && drops.seqRefIds.size > 0
       ? { ...src.doc, compositions: (src.doc.compositions ?? []).filter((c) => !(c.timeline?.superTau?.taus ?? []).some((t) => drops.seqRefIds.has(t.audioSegment?.mediaRefId ?? ""))) }
       : src.doc;
+  let comps: CompView[] | undefined;
+  let refById: Map<string, MediaRef> | undefined;
   const inp: AllInputs = {
     doc,
+    get comps() {
+      return (comps ??= compViews(doc));
+    },
+    get refById() {
+      return (refById ??= new Map((doc.mediaLibrary?.mediaRefs ?? []).map((r) => [r.id, r])));
+    },
     get project() {
       return (project ??= resolveProject(src.doc, src.scope ? { scope: src.scope } : undefined));
     },
@@ -288,6 +307,10 @@ export function compositionView(inp: AllInputs, comp: Composition): AllInputs {
   let project: ResolvedProject | undefined;
   const view: AllInputs = {
     doc,
+    comps: inp.comps.filter((c) => c.comp === comp),
+    get refById() {
+      return inp.refById;
+    },
     get project() {
       return (project ??= projectWithOnly(inp.project, comp, doc));
     },

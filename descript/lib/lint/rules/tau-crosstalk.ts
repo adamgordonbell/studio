@@ -44,11 +44,8 @@ import { asComp, earlier, later, plus, type TrackT, asSeq } from "../../clock-ty
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
-import type { Composition, Tau } from "../../types.js";
 import type { MuteSpan, SpreadOffer } from "../../offer.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
-import { isCutComp } from "../../cut-comp.js";
 import { meanDb, meanAmp } from "../../energy-db.js";
 import { NOTCH_LOUD_DB } from "../../notch-gate.js";
 import { trackToSeq, requireSeqSpanToTrack } from "../../audio/track-clock.js";
@@ -379,11 +376,10 @@ function detect(inp: DetectInputs): Detection {
 }
 
 function computeDetection(inp: DetectInputs): Detection {
-  const { doc, tracks } = inp;
+  const { comps, tracks } = inp;
   const crosstalk: Issue<"tau-crosstalk">[] = [];
   const continuers: Issue<"tau-continuer">[] = [];
   if (tracks.length < 2) return { crosstalk, continuers };
-  const comps: Composition[] = doc.compositions ?? [];
 
   // Comp clip offsets are SEQUENCE-timeline times, not raw source times — a
   // redact spacer is silent and an edit can SHIFT a clip, so the two clocks
@@ -489,14 +485,11 @@ function computeDetection(inp: DetectInputs): Detection {
 
   type Span = { s: number; e: number; tau: number; ref: CitedRef; tracks: TrackEnergy[] };
 
-  for (const comp of comps) {
-    const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
+  for (const { isCut, name: compName, taus, starts, seams } of comps) {
     // A sequence's own full-length composition is one clip over the whole sequence: not a seed
     // comp, and where crosstalk is looked for before any draft exists. Scan it.
     const wholeSequence = taus.some((t) => !!t.audioSegment?.mediaRefId && cited(t.audioSegment.mediaRefId).kind === "sequence" && (t.audioSegment.duration ?? 0) >= WHOLE_SEQUENCE_MIN);
-    if (!wholeSequence && !isCutComp(taus)) continue;
-    const compName = comp.name ?? "?";
-    const starts = tauCompStarts(taus);
+    if (!wholeSequence && !isCut) continue;
 
     // ── Detection: RMS both-voiced spans (UNCHANGED) ──
     const spans: Span[] = [];
@@ -530,9 +523,8 @@ function computeDetection(inp: DetectInputs): Detection {
       const p = spans[i - 1];
       const q = spans[i];
       if (q.tau !== p.tau + 1) continue;
-      const pa = taus[p.tau].audioSegment!;
-      const qa = taus[q.tau].audioSegment!;
-      if (pa.mediaRefId !== qa.mediaRefId || Math.abs((pa.offset ?? 0) + (pa.duration ?? 0) - (qa.offset ?? 0)) > 1e-3) continue;
+      const seam = seams[p.tau];
+      if (!seam || Math.abs(seam.gap) > 1e-3) continue;
       if (q.s - p.e > HOLE + 1e-6) continue;
       p.e = q.e;
       spans.splice(i, 1);

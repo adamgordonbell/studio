@@ -32,7 +32,6 @@
 
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, MediaRef, SequenceScene } from "../../types.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
 import { formatTimeMillis } from "../../utils.js";
 
 export interface TauPertrackSourcePayload {
@@ -57,12 +56,8 @@ export const tauPertrackSourceRule = defineRule({
   description: "Composition tau references a per-track mediaRefId rather than a combined-sequence ref (informational — legitimate in duplicate-audio mode).",
   class: "assertion",
 
-  check({ doc }) {
+  check({ doc, comps, refById }) {
     const issues: Issue<"tau-pertrack-source">[] = [];
-
-    const refs = doc.mediaLibrary?.mediaRefs ?? [];
-    const refById = new Map<string, MediaRef>();
-    for (const r of refs) refById.set(r.id, r);
 
     // Track refs = the set of every sequenceScene's mediaRefId. Anything in
     // here, used as a comp tau's mediaRefId, is a "per-track" reference.
@@ -82,11 +77,7 @@ export const tauPertrackSourceRule = defineRule({
     }
 
     // Walk every comp tau; flag if its mediaRefId is in the track set.
-    for (const comp of doc.compositions ?? []) {
-      const compName = comp.name ?? "?";
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-
-      const starts = tauCompStarts(taus);
+    for (const { name: compName, taus, starts } of comps) {
       let tauIdx = 0;
       for (const tau of taus) {
         const start = starts[tauIdx++];

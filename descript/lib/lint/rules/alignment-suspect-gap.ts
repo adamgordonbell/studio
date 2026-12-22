@@ -48,11 +48,9 @@ export const alignmentSuspectGapRule = defineRule({
   class: "suspicion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
 
-  check({ doc }) {
+  check({ doc, refById }) {
     const issues: Issue<"alignment-suspect-gap">[] = [];
     const refs = doc.mediaLibrary?.mediaRefs ?? [];
-    const refById = new Map<string, MediaRef>();
-    for (const r of refs) refById.set(r.id, r);
 
     for (const combined of refs) {
       const trackSceneIds = combined.audio?.trackSceneIds;

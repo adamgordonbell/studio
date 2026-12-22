@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { allRules, runLint, runRule, isDocOnly, anyRuleReads } from "../lib/lint/index.js";
-import { lintInputs, missingLayers } from "../lib/lint/inputs.js";
+import { compositionView, lintInputs, missingLayers } from "../lib/lint/inputs.js";
 import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
 import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import type { DescriptDocument } from "../lib/types.js";
@@ -17,6 +17,16 @@ describe("lint inputs", () => {
     expect(inp.project).toBe(inp.project);
     expect(inp.clocks).toBe(inp.clocks);
     expect(inp.project.doc).toBe(EMPTY);
+  });
+
+  it("one composition's inputs read the compositions and media refs already worked out for the whole document", () => {
+    const comps = ["a", "b"].map((name) => ({ id: name, name }));
+    const doc = { ...EMPTY, compositions: comps, mediaLibrary: { mediaRefs: [{ id: "r" }] } } as unknown as DescriptDocument;
+    const inp = lintInputs({ doc });
+    const one = compositionView(inp, doc.compositions[1]);
+    expect(one.comps.map((c) => c.name)).toEqual(["b"]);
+    expect(one.comps[0]).toBe(inp.comps[1]);
+    expect(one.refById).toBe(inp.refById);
   });
 
   it("a source layer is missing when not supplied or empty; derived layers never are", () => {

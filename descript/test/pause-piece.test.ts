@@ -11,10 +11,13 @@
 import { describe, it, expect } from "vitest";
 import { pauseJudge } from "../lib/pause-piece.js";
 import { computeSlivers } from "../lib/lint/rules/tau-suspect-sliver.js";
+import { compViews } from "../lib/lint/comp-view.js";
 import { trackLabel, type TileLabel } from "../lib/labels.js";
 import { asTrackName, type TrackName } from "../lib/id-types.js";
 import type { Seg } from "../lib/coordinate-clock.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
+
+const slivers = (doc: DescriptDocument, judge?: Parameters<typeof computeSlivers>[1]) => computeSlivers(compViews(doc), judge);
 
 const SEQ = "seq-ref";
 const LEN = 100;
@@ -131,16 +134,16 @@ describe("tau-suspect-sliver with a pause verdict", () => {
   const cutWord = () => judgeWith(project([...ADAM, ["And", 12.05, 12.5]], DON, SEQ_WORDS), { adam: adamLabels(), don: donLabels() });
 
   it("files a short pause piece as one (info), and leaves a long one unreported", () => {
-    const short = computeSlivers(doc(comp(12, 0.15)), good);
+    const short = slivers(doc(comp(12, 0.15)), good);
     expect(short).toHaveLength(1);
     expect(short[0].data).toMatchObject({ pause: true });
     expect(short[0].message).toContain("piece of a pause");
-    expect(computeSlivers(doc(comp(12, 1.3)), good)).toHaveLength(0);
+    expect(slivers(doc(comp(12, 1.3)), good)).toHaveLength(0);
   });
 
   it("files a wordless clip that fails the tests as not a pause, short or long", () => {
     for (const dur of [0.15, 1.3]) {
-      const issues = computeSlivers(doc(comp(12, dur)), cutWord);
+      const issues = slivers(doc(comp(12, dur)), cutWord);
       expect(issues).toHaveLength(1);
       expect(issues[0].data).toMatchObject({ pause: false, pauseWhy: `adam's word "And" is in it` });
       expect(issues[0].message).toContain("not a clean pause");
@@ -149,15 +152,15 @@ describe("tau-suspect-sliver with a pause verdict", () => {
 
   it("without a verdict, does what it always did: short ones with no verdict, long ones not at all", () => {
     const none = () => undefined;
-    const short = computeSlivers(doc(comp(12, 0.15)), none);
+    const short = slivers(doc(comp(12, 0.15)), none);
     expect(short).toHaveLength(1);
     expect(short[0].data.pause).toBeUndefined();
-    expect(computeSlivers(doc(comp(12, 1.3)), none)).toHaveLength(0);
+    expect(slivers(doc(comp(12, 1.3)), none)).toHaveLength(0);
   });
 
   it("asks for no verdict when no clip is wordless", () => {
     let asked = 0;
-    computeSlivers(doc([clip(9, 3, "I know.\n")]), () => (asked++, good()));
+    slivers(doc([clip(9, 3, "I know.\n")]), () => (asked++, good()));
     expect(asked).toBe(0);
   });
 });

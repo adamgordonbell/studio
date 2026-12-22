@@ -16,9 +16,7 @@ import { asComp, asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Composition, Tau } from "../../types.js";
-import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
-import { isCutComp } from "../../cut-comp.js";
+import { renderedDuration } from "../../coordinate-clock.js";
 
 export type TauStrikePayload = {
   compName: string;
@@ -34,14 +32,10 @@ export const tauStrikeRule = defineRule({
     "Blocked (struck) tau — a pre-applied, reversible word trim awaiting review. One item per strike with the struck text and a jump target. Agree → leave struck; disagree → unblock in Descript. Never auto-fixed.",
   class: "suspicion",
 
-  check({ doc }) {
+  check({ comps }) {
     const issues: Issue<"tau-strike">[] = [];
-    const comps: Composition[] = doc.compositions ?? [];
-    for (const comp of comps) {
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      if (!isCutComp(taus)) continue;
-      const compName = comp.name ?? "?";
-      const starts = tauCompStarts(taus);
+    for (const { isCut, name: compName, taus, starts } of comps) {
+      if (!isCut) continue;
 
       taus.forEach((tau, i) => {
         if (!tau.isBlocked) return;

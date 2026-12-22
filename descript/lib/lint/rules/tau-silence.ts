@@ -26,7 +26,6 @@ import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
-import { isCutComp } from "../../cut-comp.js";
 import { planSilence, buildWordTimingMap, type SilenceItem, type SilenceKind } from "../../audio/silence-plan.js";
 import { formatTime } from "../../utils.js";
 
@@ -48,15 +47,12 @@ export type TauSilencePayload = {
   silenceKind: SilenceKind;
 } & SeqSpan;
 
-export function computeSilenceRows({ mix: audio, project }: LintInputs<"mix" | "project">): Issue<"tau-silence">[] {
+export function computeSilenceRows({ mix: audio, project, comps }: LintInputs<"mix" | "project">): Issue<"tau-silence">[] {
   const words = buildWordTimingMap(project);
   const issues: Issue<"tau-silence">[] = [];
-  for (const rc of project.compositions) {
-    const comp = rc.composition;
-    const name = comp.name ?? "?";
+  for (const { name, taus, isCut } of comps) {
     if (name === "raw") continue;
-    const taus = rc.taus;
-    if (!isCutComp(taus)) continue; // silences in a seed/import comp are the tape, not an edit's residue
+    if (!isCut) continue; // silences in a seed/import comp are the tape, not an edit's residue
     const audioRefs = taus.map((t) => t.audioSegment?.mediaRefId).filter((x): x is string => !!x);
     // A clip whose ref has no energy renders as zeros — a false silence across the whole
     // clip. Plan only comps the energy map covers completely.

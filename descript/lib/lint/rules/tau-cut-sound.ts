@@ -67,11 +67,10 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { asComp, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Composition, Tau } from "../../types.js";
+import type { Tau } from "../../types.js";
 import { isClosable, seamBeside } from "../../close-seam.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOutOffer } from "../../offer.js";
-import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
-import { isCutComp } from "../../cut-comp.js";
+import { renderedDuration } from "../../coordinate-clock.js";
 import { dbFromAmp, sampleAt } from "../../energy-db.js";
 import { seqToTrack, trackToSeq, requireClock } from "../../audio/track-clock.js";
 import { citedRefs } from "../../audio/cited-ref.js";
@@ -261,9 +260,8 @@ export const tauCutSoundRule = defineRule({
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
 
   needs: ["tracks", "project", "clocks", "labels"],
-  check({ doc, tracks, project, clocks, labels }) {
+  check({ comps, tracks, project, clocks, labels }) {
     const issues: Issue<"tau-cut-sound">[] = [];
-    const comps: Composition[] = doc.compositions ?? [];
     const cited = citedRefs(project, clocks, "tau-cut-sound");
     const tilesOf = new Map<string, TileLabel[]>();
     const tiles = (tr: TrackEnergy): TileLabel[] => {
@@ -281,8 +279,8 @@ export const tauCutSoundRule = defineRule({
     // full a minute later).
     type Played = { ref: string; s0: number; s1: number; words: Set<string> };
     let played: Played[] = [];
-    const playedBy = (c: Composition): Played[] =>
-      (c.timeline?.superTau?.taus ?? []).flatMap((tau) => {
+    const playedBy = (taus: Tau[]): Played[] =>
+      taus.flatMap((tau) => {
         const a = tau.audioSegment;
         if (!a?.mediaRefId || cited(a.mediaRefId).kind !== "sequence" || tau.isBlocked || a.offset == null || a.duration == null) return [];
         return [{ ref: a.mediaRefId, s0: a.offset, s1: a.offset + a.duration, words: new Set((tau.text?.string ?? "").split(/\s+/).map(plain).filter(Boolean)) }];
@@ -324,12 +322,9 @@ export const tauCutSoundRule = defineRule({
       return !twin;
     };
 
-    for (const comp of comps) {
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      if (!isCutComp(taus)) continue;
-      const compName = comp.name ?? "?";
-      const starts = tauCompStarts(taus);
-      played = playedBy(comp);
+    for (const { isCut, name: compName, taus, starts } of comps) {
+      if (!isCut) continue;
+      played = playedBy(taus);
 
       taus.forEach((tau, i) => {
         const a = tau.audioSegment;

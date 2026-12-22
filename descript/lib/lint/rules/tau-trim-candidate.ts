@@ -24,9 +24,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Composition, Tau } from "../../types.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
-import { isCutComp } from "../../cut-comp.js";
 
 const LABELS_DIR = ".labels";
 
@@ -73,19 +70,15 @@ export const tauTrimCandidateRule = defineRule({
     "External editorial word-trim candidate (sidecar .labels/trim-candidates-*.json) — an advisory finding with a jump target, nothing pre-applied. Act on it or ignore it; a candidate already trimmed out of the comp stops appearing. Never auto-fixed.",
   class: "suspicion",
 
-  check({ doc }) {
+  check({ doc, comps }) {
     const issues: Issue<"tau-trim-candidate">[] = [];
     const files = loadCandidateFiles().filter(
       (f) => !f.projectId || !doc.projectId || f.projectId === doc.projectId,
     );
     if (files.length === 0) return issues;
 
-    const comps: Composition[] = doc.compositions ?? [];
-    for (const comp of comps) {
-      const compName = comp.name ?? "?";
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      if (!isCutComp(taus)) continue;
-      const starts = tauCompStarts(taus);
+    for (const { isCut, name: compName, taus, starts } of comps) {
+      if (!isCut) continue;
 
       for (const file of files) {
         if (file.comp && file.comp !== compName) continue;

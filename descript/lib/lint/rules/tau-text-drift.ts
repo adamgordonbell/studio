@@ -122,7 +122,7 @@ interface SceneShape {
 }
 
 /** Drift rows for the scenes of the given layers, in order. */
-function driftRows(refMap: Map<string, MediaRef>, scenesByLayer: { layer: string; scenes: SceneShape[] }[]): Issue<"tau-text-drift">[] {
+function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { layer: string; scenes: SceneShape[] }[]): Issue<"tau-text-drift">[] {
   const issues: Issue<"tau-text-drift">[] = [];
   for (const { layer, scenes } of scenesByLayer) {
     for (const scene of scenes) {
@@ -132,7 +132,7 @@ function driftRows(refMap: Map<string, MediaRef>, scenesByLayer: { layer: string
       for (const tau of taus) {
         if (!isActiveAudioTau(tau)) continue;
         const seg = tau.audioSegment;
-        const ref = refMap.get(seg.mediaRefId);
+        const ref = refById.get(seg.mediaRefId);
         const alignment = ref?.voiceover?.metadata?.alignment;
         if (!alignment || alignment.length === 0) continue;
 
@@ -168,18 +168,16 @@ export const tauTextDriftRule = defineRule({
   class: "assertion",
 
   check(inp) {
-    const { doc } = inp;
-    const refMap = new Map<string, MediaRef>();
-    for (const r of doc.mediaLibrary?.mediaRefs ?? []) refMap.set(r.id, r);
+    const { doc, refById } = inp;
     // The transcripts and track scenes read no composition: a relint after a composition edit
     // takes their rows from the last one (lint/inputs.ts staged; copied, since callers annotate rows).
     const below = staged(inp, "tau-text-drift:below-compositions", () =>
-      driftRows(refMap, [
+      driftRows(refById, [
         { layer: "transcript", scenes: (doc.transcripts ?? []) as SceneShape[] },
         { layer: "sequenceScene", scenes: (doc.sequenceScenes ?? []) as SceneShape[] },
       ]),
     );
-    return [...structuredClone(below), ...driftRows(refMap, [{ layer: "composition", scenes: (doc.compositions ?? []) as SceneShape[] }])];
+    return [...structuredClone(below), ...driftRows(refById, [{ layer: "composition", scenes: (doc.compositions ?? []) as SceneShape[] }])];
   },
 
   fix(project, issues) {

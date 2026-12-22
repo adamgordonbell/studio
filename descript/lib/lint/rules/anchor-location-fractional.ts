@@ -20,7 +20,6 @@
  */
 
 import { defineRule, type Issue } from "../types.js";
-import type { Composition, Tau } from "../../types.js";
 
 const TRACK_NAMES = ["noAudioTrack", "cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;
 
@@ -35,13 +34,11 @@ export const anchorLocationFractionalRule = defineRule({
   class: "assertion",
   fixViaSave: true,
 
-  check({ doc }) {
+  check({ comps }) {
     const issues: Issue<"anchor-location-fractional">[] = [];
-    const comps: Composition[] = doc.compositions ?? [];
-    for (const comp of comps) {
+    for (const { comp, name: compName, taus } of comps) {
       const tl = comp.timeline;
       if (!tl) continue;
-      const taus: Tau[] = tl.superTau?.taus ?? [];
       const tauIds = new Set(taus.map((t) => t.id));
 
       let count = 0;
@@ -64,7 +61,6 @@ export const anchorLocationFractionalRule = defineRule({
       }
       if (count === 0) continue;
 
-      const compName = comp.name ?? "?";
       issues.push({
         rule: "anchor-location-fractional",
         severity: "error",

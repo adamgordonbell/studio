@@ -48,7 +48,7 @@
 
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
-import type { Tau, MediaRef, AlignmentWord } from "../../types.js";
+import type { Tau, AlignmentWord } from "../../types.js";
 import { seqToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import type { Seg } from "../../coordinate-clock.js";
@@ -96,11 +96,8 @@ export const tauOverhangRule = defineRule({
   needs: ["project", "clocks"],
   wants: ["mix", "tracks"],
   check(inp) {
-    const { doc, mix: audio, tracks } = inp;
+    const { comps, refById, mix: audio, tracks } = inp;
     const issues: Issue<"tau-overhang">[] = [];
-    const refs = doc.mediaLibrary?.mediaRefs ?? [];
-    const refById = new Map<string, MediaRef>();
-    for (const r of refs) refById.set(r.id, r);
 
     // A sequence-referenced tau's offsets are SEQUENCE times; the per-track rms
     // arrays index each track's RAW source clock (see lib/audio/track-clock.ts).
@@ -156,11 +153,9 @@ export const tauOverhangRule = defineRule({
     // TWO PASSES: gather all corruption candidates from the RAW alignment
     // first, then gate — the gate's cited() clamps the alignment in place,
     // which would destroy later candidates' raw-duration signal.
-    type Candidate = { comp: (typeof comps)[number]; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
-    const comps = doc.compositions ?? [];
+    type Candidate = { compName: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
     const candidates: Candidate[] = [];
-    for (const comp of comps) {
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
+    for (const { name: compName, taus } of comps) {
       for (const tau of taus) {
         const seg = tau.audioSegment;
         if (!seg?.mediaRefId || seg.duration <= 0) continue;
@@ -183,11 +178,11 @@ export const tauOverhangRule = defineRule({
         const sane = clampedEnd(last) + TAIL_PAD;
         const overshoot = end - sane;
         if (overshoot <= SLACK) continue;
-        candidates.push({ comp, tau, seg, refId: seg.mediaRefId, end, sane });
+        candidates.push({ compName, tau, seg, refId: seg.mediaRefId, end, sane });
       }
     }
 
-    for (const { comp, tau, seg, refId, end, sane } of candidates) {
+    for (const { compName, tau, seg, refId, end, sane } of candidates) {
       {
         // Per-track gate: flag only when muting one track won't fix it — i.e.
         // the KEPT speaker (loudest track in the tail just before the overshoot)
@@ -211,7 +206,6 @@ export const tauOverhangRule = defineRule({
 
         const newDuration = Math.max(0, sane - seg.offset);
         const snippet = (tau.text?.string ?? "").replace(/\s+/g, " ").trim().substring(0, 60);
-        const compName = comp.name ?? "?";
         const payload: TauOverhangPayload = {
           tauId: tau.id,
           compName,

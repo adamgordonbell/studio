@@ -32,8 +32,8 @@ test skips).
 
 ## Gating risk — handled by the op (was the one real bug)
 
-The crosstalk detector skips any composition with < 4 audio taus (`MIN_AUDIO_TAUS`, "skip seed/import
-comps"). A freshly created + transcribed project's full-sequence composition **is** a 1-tau passthrough,
+The crosstalk detector skips any composition with < 4 audio taus (`isCutComp` in
+`lib/cut-comp.ts`). A freshly created + transcribed project's full-sequence composition **is** a 1-tau passthrough,
 so a naive run finds **0 rows**. `spread-crosstalk` handles this itself: `withScannablePassthroughComps`
 splits any single-tau comp whose tau references a **combined-sequence ref** into N contiguous taus for
 detection only (the scan reads track RMS + words over the tau time ranges, so an even split changes

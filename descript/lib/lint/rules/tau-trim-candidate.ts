@@ -25,8 +25,8 @@ import path from "node:path";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
+import { isCutComp } from "../../cut-comp.js";
 
-const MIN_AUDIO_TAUS = 4; // skip seed/import comps
 const LABELS_DIR = ".labels";
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
@@ -84,8 +84,7 @@ export const tauTrimCandidateRule = defineRule({
     for (const comp of comps) {
       const compName = comp.name ?? "?";
       const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      const audioTaus = taus.filter((t) => t.audioSegment?.mediaRefId);
-      if (audioTaus.length < MIN_AUDIO_TAUS) continue;
+      if (!isCutComp(taus)) continue;
       const starts = tauCompStarts(taus);
 
       for (const file of files) {

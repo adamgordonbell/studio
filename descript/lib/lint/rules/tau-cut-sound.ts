@@ -68,6 +68,7 @@ import { asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
+import { isCutComp } from "../../cut-comp.js";
 import { dbFromAmp, sampleAt } from "../../energy-db.js";
 import { seqToTrack, trackToSeq, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
@@ -75,7 +76,6 @@ import type { TileLabel } from "../../labels.js";
 import { candidates, valueRange } from "../../span-index.js";
 import { spreadPlanner, SpreadRefusal } from "../../spread-edits.js";
 
-const MIN_AUDIO_TAUS = 4; // skip seed/import comps
 const CONTIG = 0.02; // s — an edge this close to its neighbour's is continuous: no cut
 const WIN = 0.015; // s — the kept-side window the edge level is read over (its minimum)
 /** dB — an edge at or above this slices something audible. */
@@ -328,7 +328,7 @@ export const tauCutSoundRule = defineRule({
 
     for (const comp of comps) {
       const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      if (taus.filter((t) => t.audioSegment?.mediaRefId).length < MIN_AUDIO_TAUS) continue;
+      if (!isCutComp(taus)) continue;
       const compName = comp.name ?? "?";
       const starts = tauCompStarts(taus);
       played = playedBy(comp);

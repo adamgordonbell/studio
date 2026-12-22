@@ -25,11 +25,8 @@ import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
+import { isCutComp } from "../../cut-comp.js";
 import { planSilence, buildWordTimingMap, type SilenceItem, type SilenceKind } from "../../audio/silence-plan.js";
-
-/** A comp with fewer audio clips is a raw import / passthrough — silences there are the
- *  tape, not an edit's residue (the same guard tau-crosstalk uses). */
-const MIN_AUDIO_TAUS = 4;
 
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
@@ -59,8 +56,8 @@ export function computeSilenceRows({ mix: audio, project }: LintInputs<"mix" | "
     const name = comp.name ?? "?";
     if (name === "raw") continue;
     const taus = rc.taus;
+    if (!isCutComp(taus)) continue; // silences in a seed/import comp are the tape, not an edit's residue
     const audioRefs = taus.map((t) => t.audioSegment?.mediaRefId).filter((x): x is string => !!x);
-    if (audioRefs.length < MIN_AUDIO_TAUS) continue;
     // A clip whose ref has no energy renders as zeros — a false silence across the whole
     // clip. Plan only comps the energy map covers completely.
     if (audioRefs.some((id) => !audio.has(id))) continue;

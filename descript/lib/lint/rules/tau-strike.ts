@@ -17,8 +17,8 @@ import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
+import { isCutComp } from "../../cut-comp.js";
 
-const MIN_AUDIO_TAUS = 4; // skip seed/import comps
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 export type TauStrikePayload = {
@@ -40,8 +40,7 @@ export const tauStrikeRule = defineRule({
     const comps: Composition[] = doc.compositions ?? [];
     for (const comp of comps) {
       const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      const audioTaus = taus.filter((t) => t.audioSegment?.mediaRefId);
-      if (audioTaus.length < MIN_AUDIO_TAUS) continue;
+      if (!isCutComp(taus)) continue;
       const compName = comp.name ?? "?";
       const starts = tauCompStarts(taus);
 

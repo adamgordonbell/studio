@@ -28,11 +28,11 @@ import { staged } from "../inputs.js";
 import type { Composition, Tau } from "../../types.js";
 import type { TrackName } from "../../id-types.js";
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
+import { isCutComp } from "../../cut-comp.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "../../filler-detect.js";
 import { labelCoverage, RELABEL_HINT } from "../../labels.js";
 import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK, trackNamesByRef } from "../../audio/track-clock.js";
 
-const MIN_AUDIO_TAUS = 4; // skip seed/import comps
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 export type TauFillerPayload = {
@@ -149,8 +149,7 @@ export const tauFillerRule = defineRule({
     const comps: Composition[] = doc.compositions ?? [];
     for (const comp of comps) {
       const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      const audioTaus = taus.filter((t) => t.audioSegment?.mediaRefId);
-      if (audioTaus.length < MIN_AUDIO_TAUS) continue;
+      if (!isCutComp(taus)) continue;
       const compName = comp.name ?? "?";
 
       type Found = {

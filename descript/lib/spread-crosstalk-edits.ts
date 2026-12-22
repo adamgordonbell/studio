@@ -343,7 +343,7 @@ export function applySpreadRows(
 /**
  * A freshly-created project's full-sequence composition is a single passthrough tau
  * spanning the whole sequence. The crosstalk detector skips any comp with < 4 audio
- * taus (`MIN_AUDIO_TAUS`, "skip seed/import comps"), so it would never scan it. Return
+ * taus (`isCutComp`, lib/cut-comp.ts), so it would never scan it. Return
  * a DETECTION-ONLY clone with each such passthrough comp tau split into N contiguous
  * taus over the same range — the scan reads track RMS + words over the tau time ranges,
  * so an even split changes nothing but clearing the guard. The spreads that follow use

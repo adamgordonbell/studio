@@ -33,12 +33,12 @@ import { asTrack, asSeq } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
+import { isCutComp } from "../../cut-comp.js";
 import { meanDb } from "../../energy-db.js";
 import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH, clearsNotch, type NotchParams } from "../../notch-gate.js";
 import { seqWindowToSrc, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 
-const MIN_AUDIO_TAUS = 4; // skip seed/import comps
 // Output cap, applied AFTER sorting largest-gap-first. It truncates SILENTLY (a capped list looks
 // like one that never gets shorter, every fix promoting the next in), so it sits above any real
 // episode: raised from 10 on 2026-07-31.
@@ -109,7 +109,7 @@ export const tauSuspectSeamRule = defineRule({
 
     for (const comp of comps) {
       const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      if (taus.filter((t) => t.audioSegment?.mediaRefId).length < MIN_AUDIO_TAUS) continue;
+      if (!isCutComp(taus)) continue;
       const compName = comp.name ?? "?";
       const starts = tauCompStarts(taus);
 

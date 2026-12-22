@@ -16,7 +16,7 @@ import { runRule } from "../lib/lint/inputs";
 
 const REF = "R";
 
-// 4 audio taus (clears MIN_AUDIO_TAUS). Only the tau0→tau1 join has removed
+// 4 audio taus (clears isCutComp). Only the tau0→tau1 join has removed
 // material (gap); the rest are contiguous and never flag.
 function buildDoc(segs: { offset: number; duration: number }[]): DescriptDocument {
   const taus = segs.map((s, i) => ({

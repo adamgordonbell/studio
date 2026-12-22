@@ -17,6 +17,7 @@
  *   labels    per speaker: the word labeling file, on TRACK time     a source (read on demand)
  *   drafts    per composition: the draft it was built from           a source (read on demand)
  *   transcripts  per sequence: the transcript file its text matches  a source (read on demand)
+ *   trimCandidates  word trims someone proposed, from files beside the labels  a source (read on demand)
  *
  * Derived layers can always be built. A source layer is present only when the caller supplied
  * it; a rule that `needs` an absent one is not run, and the runner says so (LintResult.skipped)
@@ -43,6 +44,7 @@ import type { Seg } from "../coordinate-clock.js";
 import { readTrackLabelsByName, labelsDirFor, type TileLabel } from "../labels.js";
 import { localProjectId } from "../project-local-id.js";
 import fs from "node:fs";
+import path from "node:path";
 import { draftPathFor, transcriptPathFor } from "../build/draft-registry.js";
 import { buildSegments } from "../build/build-composition.js";
 
@@ -73,6 +75,35 @@ export interface SeqTranscripts {
   forSequence(label: string): { path: string; turns: { speaker: string | undefined; text: string }[] } | null;
 }
 
+/** Word trims proposed for a project from outside: `trim-candidates-<slug>.json` in its label folder.
+ *  A span is on the clock of the media ref the clips cite. */
+export interface TrimCandidateFile {
+  /** the document's own id; absent = any */
+  projectId?: string;
+  /** the composition; absent = every one */
+  comp?: string;
+  candidates: { text: string; srcStart: number; srcEnd: number; mediaRefId?: string }[];
+}
+
+function readTrimCandidates(dir: string): TrimCandidateFile[] {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.startsWith("trim-candidates-") && n.endsWith(".json"));
+  } catch {
+    return []; // no labels yet
+  }
+  const out: TrimCandidateFile[] = [];
+  for (const n of names) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")) as Partial<TrimCandidateFile> | null;
+      if (Array.isArray(parsed?.candidates)) out.push(parsed as TrimCandidateFile);
+    } catch {
+      /* unreadable file — skip */
+    }
+  }
+  return out;
+}
+
 export interface LintLayers {
   project: ResolvedProject;
   clocks: Map<TrackName, Seg[]>;
@@ -81,6 +112,7 @@ export interface LintLayers {
   labels: TrackLabels;
   drafts: CompDrafts;
   transcripts: SeqTranscripts;
+  trimCandidates: readonly TrimCandidateFile[];
 }
 export type LayerName = keyof LintLayers;
 
@@ -208,6 +240,7 @@ export function lintInputs(src: LintSources): AllInputs {
       : src.doc;
   let comps: CompView[] | undefined;
   let refById: Map<string, MediaRef> | undefined;
+  let trimCandidates: TrimCandidateFile[] | undefined;
   const inp: AllInputs = {
     doc,
     get comps() {
@@ -228,6 +261,10 @@ export function lintInputs(src: LintSources): AllInputs {
     labels,
     drafts,
     transcripts,
+    get trimCandidates() {
+      const dir = src.labelsDir ?? (pid ? labelsDirFor(pid) : undefined);
+      return (trimCandidates ??= dir ? readTrimCandidates(dir) : []);
+    },
   };
   return inp;
 }
@@ -322,6 +359,9 @@ export function compositionView(inp: AllInputs, comp: Composition): AllInputs {
     labels: inp.labels,
     drafts: inp.drafts,
     transcripts: inp.transcripts,
+    get trimCandidates() {
+      return inp.trimCandidates;
+    },
     // the base is the same with one composition as with all of them: the same stages
     ...(inp.stage ? { stage: inp.stage } : {}),
   };

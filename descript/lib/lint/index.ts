@@ -320,7 +320,7 @@ export function anyRuleReads(layer: LayerName, rules: Rule[] = allRules): boolea
 
 /** A rule that reads only the document and what is derived from it — safe to re-run on an
  *  edited document without re-resolving audio. */
-export const isDocOnly = (rule: Rule): boolean => !layersOf(rule).some((l) => l === "tracks" || l === "mix" || l === "labels" || l === "drafts" || l === "transcripts");
+export const isDocOnly = (rule: Rule): boolean => !layersOf(rule).some((l) => l === "tracks" || l === "mix" || l === "labels" || l === "drafts" || l === "transcripts" || l === "trimCandidates");
 
 export type { Rule, Issue, IssueData, Severity } from "./types.js";
 export { issuesOf, defineRule, layersOf } from "./types.js";

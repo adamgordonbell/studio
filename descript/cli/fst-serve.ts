@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { resolveProjectId } from "./shared.js";
 import { sseSend as sseSendTo, sseBroadcast as sseBroadcastTo } from "./sse.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { compositionScope, docSequences, twinGroups } from "../lib/sequence-twins.js";
+import { compositionScope, twinGroups } from "../lib/sequence-twins.js";
 import { serializeDoc } from "../lib/hash-doc.js";
 import { codeStamp, lintCacheKey, readLintCache, writeLintCache } from "../lib/fst/lint-cache.js";
 import { ReplyCache, fileStamp, dirStamp, gzipOf, gzipOnly, type Body } from "../lib/fst/reply-cache.js";
@@ -72,6 +72,7 @@ import type { BundleName } from "../scripts/build-client.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
+import { sourceModel, type TrackSource } from "../lib/fst/source-model.js";
 import { BadBody, failureReply, methodRefusal } from "../lib/fst/refusal.js";
 import { EDIT_READERS, isEditPath, readEditCommon, readIgnore, readInject, readMarkClear, readMarkFeedback, refused, type Refusal } from "../lib/fst/read-body.js";
 import { lintRows, historyRows, type PanelInput } from "../lib/fst/panel-rows.js";
@@ -275,28 +276,6 @@ function renderCompWindow(L: Loaded, segs: ReturnType<typeof deriveViewSegments>
   return encodeWav16(concatWithXfade(chunks, sr), sr);
 }
 
-/** Per-track PCM path paired with that track's tau list for sequence↔source remapping. */
-interface TrackSource {
-  path: string;
-  taus: Tau[];
-}
-
-/** A main-sequence track's scene taus, REQUIRED. Empty taus mean identity mapping in
- *  seqWindowSlices — right for standalone (narration) refs, never for a real track: a
- *  track whose timeline went missing would silently render its audio/words at raw
- *  source time (the guest-displacement bug — an in-memory doc lost a scene binding
- *  and every viewer surface played/drew/labelled one speaker ~10s late). Fail loudly. */
-function requireTrackTaus(tr: ResolvedProject["tracks"][number], where: string): Tau[] {
-  const taus = tr.scene.timeline?.superTau?.taus;
-  if (!taus || taus.length === 0) {
-    const name = tr.scene.name ?? tr.mediaRef.name ?? tr.mediaRef.id;
-    throw new Error(
-      `${where}: track "${name}" has no scene timeline taus — refusing the identity fallback (its audio/words would be displaced to raw source time)`,
-    );
-  }
-  return taus;
-}
-
 /**
  * Mixed peak envelope for a sequence-time window [s0,s1], remapping each track to
  * its own source time first. Each track returns `n` bins over the SAME sequence-time
@@ -362,12 +341,8 @@ interface Loaded {
   projectId: string;
   pcmPaths: string[];
   trackSources: TrackSource[]; // default (main sequence) tracks; fallback when a ref isn't mapped
-  // Per-ref source model: composition refId → the track(s) whose source audio realises it,
-  // each paired with the taus that map that ref's offset coordinate to source time.
-  //  - combined sequence ref (trackSceneIds) → constituent tracks, offset in sequence coord
-  //  - standalone ref (own assetGuid, e.g. narration) → its own WAV, offset == source time (empty taus = identity)
+  // Per-ref source model: composition refId → the track(s) it plays (lib/fst/source-model.ts).
   refSources: Map<string, TrackSource[]>;
-  refNames: Map<string, string[]>; // refId → per-track display names (drives source-panel lanes)
   // track mediaRef id → decoded PCM path. Stable across edits (assets don't change), so an
   // edit rebuilds refSources/trackSources with FRESH taus from these same paths — without
   // it, /peaks keeps serving the pre-edit taus and the waveform never reflects a redact.
@@ -505,37 +480,15 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
   }
 
   console.log(`   ⏱ load: merge warnings ${tLoad1 - tLoad0}ms · track audio ${Date.now() - tLoad1}ms`);
-  const trackSources: TrackSource[] = project.tracks
-    .map((tr, i) => (trackPcm[i] ? { path: trackPcm[i], taus: requireTrackTaus(tr, "loadProject") } : null))
-    .filter((ts): ts is TrackSource => ts !== null);
   const pcmPaths = trackPcm.filter((p): p is string => !!p);
   // stable track-id → PCM path (paths don't change on edit; taus do — see rebuildSources)
   const trackPcmById = new Map<string, string>();
   project.tracks.forEach((tr, i) => {
     if (trackPcm[i]) trackPcmById.set(tr.mediaRef.id, trackPcm[i]);
   });
-
-  // ── Per-ref source model ─────────────────────────────────────────────────
-  const refSources = new Map<string, TrackSource[]>();
-  const refNames = new Map<string, string[]>();
-  // (a) Combined sequence refs → their constituent tracks (offset in sequence coordinate).
-  for (const seq of project.sequences) {
-    const tks: TrackSource[] = [];
-    const nms: string[] = [];
-    for (const tr of seq.tracks) {
-      const idx = project.tracks.indexOf(tr);
-      const p = trackPcm[idx];
-      if (!p) continue;
-      tks.push({ path: p, taus: requireTrackTaus(tr, "loadProject refSources") });
-      nms.push(tr.scene.name ?? tr.mediaRef.name ?? `track${idx}`);
-    }
-    if (tks.length) {
-      refSources.set(seq.mediaRef.id, tks);
-      refNames.set(seq.mediaRef.id, nms);
-    }
-  }
   // Standalone refs (narration/overdub) are sourced LAZILY per-composition via
   // ensureCompSourced — downloading every comp's refs upfront is slow and wasteful.
+  const { trackSources, refSources } = sourceModel(project, trackPcmById, "loadProject");
 
   const srcNames =
     sources.length > 0
@@ -570,7 +523,6 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
     pcmPaths,
     trackSources,
     refSources,
-    refNames,
     trackPcmById,
     compNames: whole.compositions.map((c) => cname(c)), // every composition, whichever twin it plays
     srcNames,
@@ -613,7 +565,6 @@ async function ensureCompSourced(L: Loaded, comp: ResolvedComposition): Promise<
     try {
       const pcm = await decodeToCachedPcm(await backend.audio(L.projectId, guid));
       L.refSources.set(refId, [{ path: pcm, taus: [] }]); // empty taus → source-time identity
-      L.refNames.set(refId, [ref?.displayName ?? `ref ${refId.slice(0, 8)}`]);
       n++;
     } catch {
       /* leave unsourced → falls back to main sequence */
@@ -1335,38 +1286,13 @@ function applyUndo(L: Loaded): boolean {
   return true;
 }
 
-/** Rebuild the per-track source model (taus) from the now-current L.project, reusing the
- *  stable PCM paths. The taus changed with the edit; /peaks + /blendpeaks read these, so
- *  without this the waveform keeps drawing the pre-edit audio (a redact never appears to
- *  empty). Mirrors the main-sequence construction in loadProject. Standalone (narration)
- *  refs are dropped here and re-sourced lazily by ensureCompSourced on next access. */
+/** Rebuild the source model from the now-current L.project, over the same PCM paths. The taus
+ *  changed with the edit; /peaks + /blendpeaks read these, so without this the waveform keeps
+ *  drawing the pre-edit audio (a redact never appears to empty). */
 function rebuildSources(L: Loaded): void {
-  const pcmFor = (tr: ResolvedProject["tracks"][number]) => L.trackPcmById.get(tr.mediaRef.id) ?? null;
-  L.trackSources = L.project.tracks
-    .map((tr) => { const p = pcmFor(tr); return p ? { path: p, taus: requireTrackTaus(tr, "rebuildSources") } : null; })
-    .filter((ts): ts is TrackSource => ts !== null);
-  const refSources = new Map<string, TrackSource[]>();
-  for (const seq of L.project.sequences) {
-    const tks: TrackSource[] = [];
-    const nms: string[] = [];
-    for (const tr of seq.tracks) {
-      const p = pcmFor(tr);
-      if (p) {
-        tks.push({ path: p, taus: requireTrackTaus(tr, "rebuildSources refSources") });
-        nms.push(tr.scene.name ?? tr.mediaRef.name ?? `track${L.project.tracks.indexOf(tr)}`);
-      }
-    }
-    if (tks.length) refSources.set(seq.mediaRef.id, tks);
-    // over twins a re-scope can bring in a sequence the load never sourced: name its lanes
-    if (tks.length && L.twins) L.refNames.set(seq.mediaRef.id, nms);
-  }
-  // Over twins, keep the other twin's lanes as they were: an edit here never touches its
-  // track scenes, and a second tab still open on it draws from them.
-  if (L.twins) {
-    const combined = new Set(docSequences(L.rawDoc).map((d) => d.refId));
-    for (const [id, tks] of L.refSources) if (combined.has(id) && !refSources.has(id)) refSources.set(id, tks);
-  }
-  L.refSources = refSources;
+  const model = sourceModel(L.project, L.trackPcmById, "rebuildSources", L);
+  L.trackSources = model.trackSources;
+  L.refSources = model.refSources;
 }
 
 /** Over sequence twins, work within the sequence composition `comp` plays: re-resolve the

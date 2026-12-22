@@ -2,26 +2,21 @@
  * edge-sources.ts — read what the sound and the labeling say of a project's recordings, for the
  * build's edge placement (lib/build/place-edges.ts, which may not import audio itself).
  *
- * In: the project, the recordings its clips play, an audio fetcher. Out: the energy and tiles of
- * lib/build/edge-inputs.ts, all on the sequence clock. Knows nothing of the draft or its matches.
+ * In: the project, the recordings its clips play, an audio fetcher. Out: a `RecordingSound`
+ * (lib/build/edge-inputs.ts) for each, all its tracks on its one clock. Knows nothing of the draft or
+ * its matches.
  */
 
-import type { EdgeInputs, EnergyLookup, TrackEnergy, LabelAnchors, LabelNoise, LabelAnchor } from "../lib/build/edge-inputs.js";
-import {
-  buildHighResEnergyMap,
-  HIGH_RES_HZ,
-  type AudioFetcher,
-  type EnergyMap,
-} from "../lib/audio/audio-energy.js";
-import { resolveTrackEnergyAsync, trackMeta } from "../lib/audio/resolve-energy.js";
-import { resolveAll } from "../lib/coordinate-clock.js";
+import type { LabelAnchor, RecordingSound, TrackE } from "../lib/build/edge-inputs.js";
+import { recordingSound, type TrackSound } from "../lib/build/recording-sound.js";
+import { buildHighResEnergyMap, HIGH_RES_HZ, type AudioFetcher } from "../lib/audio/audio-energy.js";
+import { fetchTrackEnergy, trackMeta } from "../lib/audio/resolve-energy.js";
 import { localProjectId } from "../lib/project-local-id.js";
 import { readTrackLabels, labelsDirFor } from "../lib/labels.js";
-import { sceneClocks, seqToTrack, trackToSeq, requireClock, DIRECT_CLOCK } from "../lib/audio/track-clock.js";
+import { trackClock, seqToTrack, trackToSeq, DIRECT_CLOCK } from "../lib/audio/track-clock.js";
 import { asSeq, asTrack, later, type SeqT } from "../lib/clock-types.js";
-import { outEnd, type Seg } from "../lib/coordinate-clock.js";
-import type { Tau, ResolvedProject } from "../lib/types.js";
-import type { TrackName } from "../lib/id-types.js";
+import { outEnd, resolveAll, type Seg } from "../lib/coordinate-clock.js";
+import type { Tau, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import type { TileLabel } from "../lib/labels.js";
 
 /**
@@ -50,13 +45,6 @@ function snapThreshold(rms: Float64Array): number {
   return thr;
 }
 
-/** Attach a per-ref adaptive snap threshold to a raw energy map. */
-function thresholdMap(emap: EnergyMap): EnergyLookup {
-  const out: EnergyLookup = new Map();
-  for (const [id, e] of emap) out.set(id, { rms: e.rms, hz: e.hz, threshold: snapThreshold(e.rms) });
-  return out;
-}
-
 /**
  * Raw-clock RMS → sequence-clock RMS through a track's scene clock (lib/audio/track-clock.ts):
  * every sequence frame reads the raw frame the scene plays there, 0 where it plays nothing
@@ -80,74 +68,33 @@ function rmsToSequenceClock(rms: Float64Array, hz: number, segs: Seg[] | undefin
   return out;
 }
 
-type SnapTrack = { speakerId: string; name: string; rms: Float64Array; threshold: number };
-
 /**
- * Per-speaker energy for placing clip edges: each track's own audio through the fetcher (the
- * same pull the lint makes), on the sequence clock. An edge is judged on the kept word's OWN
- * speaker track: in overlaps the combined envelope never dips (the other speaker fills the
- * gap), the speaker's own track does. `othersBySpeaker` is the max of all OTHER tracks, used
- * to stop an end-cut carrying into the other speaker. See docs/snap-cut-points.md.
- */
-async function fetchTrackSnap(project: ResolvedProject, fetcher: AudioFetcher, clocks?: Map<TrackName, Seg[]>): Promise<TrackEnergy | undefined> {
-  const tracks: SnapTrack[] = [];
-  for (const t of await resolveTrackEnergyAsync(project, { fetcher })) {
-    tracks.push({ speakerId: t.speakerId, name: t.name, rms: rmsToSequenceClock(t.rms, HIGH_RES_HZ, clocks?.get(t.name)), threshold: t.threshold });
-    console.log(`   [snap] per-track ${t.name}`);
-  }
-  return trackSnapOf(tracks);
-}
-
-function trackSnapOf(tracks: SnapTrack[]): TrackEnergy | undefined {
-  if (tracks.length === 0) return undefined;
-
-  const bySpeaker: TrackEnergy["bySpeaker"] = new Map();
-  const othersBySpeaker: TrackEnergy["othersBySpeaker"] = new Map();
-  for (const t of tracks) {
-    bySpeaker.set(t.speakerId, { rms: t.rms, hz: HIGH_RES_HZ, threshold: t.threshold });
-    const others = tracks.filter((o) => o !== t);
-    if (others.length > 0) {
-      const len = Math.max(...others.map((o) => o.rms.length));
-      const combined = new Float64Array(len);
-      for (const o of others) for (let i = 0; i < o.rms.length; i++) if (o.rms[i] > combined[i]) combined[i] = o.rms[i];
-      othersBySpeaker.set(t.speakerId, {
-        rms: combined,
-        hz: HIGH_RES_HZ,
-        threshold: Math.min(...others.map((o) => o.threshold)),
-      });
-    }
-  }
-  return { bySpeaker, othersBySpeaker };
-}
-
-/**
- * The clocks of the project's tracks when one of them does not play its recording straight through
- * from 0; undefined when they all do, and raw time is sequence time.
+ * Whether a track of the project does not play its recording straight through from 0. When none does,
+ * raw time is sequence time and is read as it is.
  *
  * Load-bearing: the edge placement compares per-track RAW data (the audio's level, the `.labels/`
  * tiles) with sequence-clock word times. The two are the same clock only while every track scene is
  * length-preserving (audio at offset 0, cuts as spacers: what import and redact make). A shifted
  * clip (`spread-crosstalk`), a shortening cut or a speed change breaks that, and the cuts would land
- * at wrong instants, so everything raw is then read through these. Per-track WORDS already are
- * (`rawWordsBySpeaker`). See lib/audio/track-clock.ts.
+ * at wrong instants, so everything raw is then read through each track's own clock. Per-track WORDS
+ * already are (`rawWordsBySpeaker`). See lib/audio/track-clock.ts.
  */
-function shiftedClocks(project: ResolvedProject): Map<TrackName, Seg[]> | undefined {
+function hasShiftedTrack(project: ResolvedProject): boolean {
   const shifted: string[] = [];
-  project.tracks.forEach((t, idx) => {
+  for (const t of project.tracks) {
     for (const slot of resolveAll(t.scene.timeline?.superTau?.taus ?? [])) {
       if (slot.kind !== "audio") continue;
-      if (Math.abs(slot.seg.outStart - slot.seg.srcStart) > 0.01 || slot.seg.speed !== 1) {
-        shifted.push(
-          `${trackMeta(project, t, idx)?.name ?? `track${idx}`}: clip src [${slot.seg.srcStart.toFixed(2)}, ${slot.seg.srcEnd.toFixed(2)}] plays at ${slot.seg.outStart.toFixed(2)} (speed ${slot.seg.speed})`,
-        );
+      const { outStart, srcStart, srcEnd, speed } = slot.seg;
+      if (Math.abs(outStart - srcStart) > 0.01 || speed !== 1) {
+        shifted.push(`${t.scene.name ?? t.mediaRef.id}: clip src [${srcStart.toFixed(2)}, ${srcEnd.toFixed(2)}] plays at ${outStart.toFixed(2)} (speed ${speed})`);
       }
     }
-  });
-  if (shifted.length === 0) return undefined;
-  console.log(
-    `\n   [clock] ${shifted.length} shifted track clip(s) (spread / edited scene) — raw-clock energy + labels translated through the scene clocks; e.g. ${shifted[0]}`,
-  );
-  return sceneClocks(project);
+  }
+  if (shifted.length > 0)
+    console.log(
+      `\n   [clock] ${shifted.length} shifted track clip(s) (spread / edited scene) — raw-clock energy + labels translated through the scene clocks; e.g. ${shifted[0]}`,
+    );
+  return shifted.length > 0;
 }
 
 /** A track's tiles on the sequence clock (`clock`): its words, each with the silence or noise after
@@ -169,9 +116,47 @@ export function edgeTiles(labels: readonly TileLabel[], clock: Parameters<typeof
   return { words, noise: onSequence(labels.filter((l) => l.kind !== "word" && l.kind !== "silence")) };
 }
 
+/** What was read of one track, on its own clock. */
+export interface TrackRead {
+  speakerId: string;
+  level?: { rms: Float64Array; threshold: number };
+  tiles?: readonly TileLabel[];
+}
+
+/** The tracks heard when a clip plays `refId`: a sequence's, or for a clip that cites a recording
+ *  itself (a project with no sequence) that recording's alone, whose own time the clip is on. */
+function tracksOf(project: ResolvedProject, refId: string): { tracks: ResolvedTrack[]; direct: boolean } {
+  const seq = project.sequences.find((s) => s.mediaRef.id === refId);
+  return seq ? { tracks: seq.tracks, direct: false } : { tracks: project.tracks.filter((t) => t.mediaRef.id === refId), direct: true };
+}
+
+/** Each recording's sound from what was read of its tracks, every track laid on the recording's clock. */
+export function layRecordings(
+  project: ResolvedProject,
+  refIds: ReadonlySet<string>,
+  read: ReadonlyMap<ResolvedTrack, TrackRead>,
+  mixes: ReadonlyMap<string, TrackE> = new Map(),
+): Map<string, RecordingSound> {
+  const shifted = hasShiftedTrack(project);
+  return new Map(
+    [...refIds].map((refId) => {
+      const { tracks, direct } = tracksOf(project, refId);
+      const laid = tracks.flatMap((t): TrackSound[] => {
+        const r = read.get(t);
+        if (!r) return [];
+        const clock = shifted && !direct ? trackClock(t) : undefined;
+        const level = r.level && { rms: rmsToSequenceClock(r.level.rms, HIGH_RES_HZ, clock), hz: HIGH_RES_HZ, threshold: r.level.threshold };
+        const { words, noise } = edgeTiles(r.tiles ?? [], clock ?? DIRECT_CLOCK);
+        return [{ speakerId: r.speakerId, level, words: words.length ? words : undefined, noise: noise.length ? noise : undefined }];
+      });
+      return [refId, recordingSound(laid, mixes.get(refId))];
+    }),
+  );
+}
+
 /**
- * Everything the edge placement reads, for the recordings in `refIds`: their energy and each
- * speaker's own (`fetcher`: an asset's slot in the audio cache), and unless `noLabel` the tiles of
+ * Everything the edge placement reads, for the recordings in `refIds`: the level of each and of each
+ * of its tracks (`fetcher`: an asset's slot in the audio cache), and unless `noLabel` the tiles of
  * every labeled track. Without audio a recording's edges fall back to the transcript's times.
  */
 export async function readEdgeSources(
@@ -179,33 +164,26 @@ export async function readEdgeSources(
   refIds: ReadonlySet<string>,
   fetcher: AudioFetcher,
   opts: { noLabel?: boolean } = {},
-): Promise<Omit<EdgeInputs, "refine">> {
-  const clocks = shiftedClocks(project);
-  let snap: EnergyLookup | undefined;
-  let trackSnap: TrackEnergy | undefined;
-  if (refIds.size > 0) {
-    const taus = [...refIds].map((id) => ({ audioSegment: { mediaRefId: id } }) as Tau);
-    snap = thresholdMap(await buildHighResEnergyMap(project, taus, fetcher));
-    trackSnap = await fetchTrackSnap(project, fetcher, clocks);
-  }
-  if (!snap || snap.size === 0) {
+): Promise<Map<string, RecordingSound>> {
+  const taus = [...refIds].map((id) => ({ audioSegment: { mediaRefId: id } }) as Tau);
+  const mixes = new Map<string, TrackE>();
+  for (const [id, { rms, hz }] of await buildHighResEnergyMap(project, taus, fetcher)) mixes.set(id, { rms, hz, threshold: snapThreshold(rms) });
+  if (mixes.size === 0) {
     console.log("\n   [snap] no source energy available — boundaries fall back to alignment-only (contiguous) joins");
   }
 
-  const labelAnchors: LabelAnchors = new Map();
-  const labelNoise: LabelNoise = new Map();
-  if (!opts.noLabel) {
-    project.tracks.forEach((t, idx) => {
-      const meta = trackMeta(project, t, idx);
-      if (!meta) return;
-      const labels = readTrackLabels(project, t, meta, labelsDirFor(localProjectId(project.doc)));
-      if (!labels) return;
-      const { words, noise } = edgeTiles(labels, clocks ? requireClock(clocks, meta.name, "build label anchors") : DIRECT_CLOCK);
-      if (words.length) labelAnchors.set(meta.speakerId, words);
-      if (noise.length) labelNoise.set(meta.speakerId, noise);
-    });
-    if (labelAnchors.size)
-      console.log(`\n   [label] cut placement from labeling anchors for ${labelAnchors.size} track(s)`);
+  const read = new Map<ResolvedTrack, TrackRead>();
+  const labelsDir = labelsDirFor(localProjectId(project.doc));
+  for (const t of new Set([...refIds].flatMap((id) => tracksOf(project, id).tracks))) {
+    const idx = project.tracks.indexOf(t);
+    const meta = trackMeta(project, t, idx);
+    if (!meta) continue;
+    const level = (await fetchTrackEnergy(project, idx, fetcher)) ?? undefined;
+    if (level) console.log(`   [snap] per-track ${meta.name}`);
+    const tiles = opts.noLabel ? undefined : (readTrackLabels(project, t, meta, labelsDir) ?? undefined);
+    read.set(t, { speakerId: meta.speakerId, level, tiles });
   }
-  return { snap, trackSnap, labelAnchors, labelNoise };
+  const labeled = [...read.values()].filter((r) => r.tiles?.some((l) => l.kind === "word")).length;
+  if (labeled) console.log(`\n   [label] cut placement from labeling anchors for ${labeled} track(s)`);
+  return layRecordings(project, refIds, read, mixes);
 }

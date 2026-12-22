@@ -3,7 +3,7 @@
  *
  * pin: a draft line is found by file line or fragment (the pieces line up with the build's own
  * parse), its `{@t}` is written / replaced / cleared on its last file line, and takes are the
- * line's occurrences in time order. swap: one line's specs from a build plan replace exactly the
+ * line's occurrences in time order. swap: one line's clips from a build plan replace exactly the
  * clips that played its old take — found by the neighbours' source spans — and nothing else; a
  * take merged onto its neighbour is cut at the plan's edge. And an anchored narration line keeps
  * the take its anchor chose (preferImmediateRetake hop:false).
@@ -19,8 +19,7 @@ import { draftLines, findDraftLine, setAnchor, parseTimeArg, findTakes, lineSegm
 import { planSwap } from "../lib/build/swap-line.js";
 import { preferImmediateRetake } from "../lib/build/match-quote.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
-import type { SpecProvenance } from "../lib/build/clip-words.js";
-import type { TauSpec } from "../lib/store/types.js";
+import { audioClip } from "./build-composition/clip-fixture.js";
 import type { ScriptSegment } from "../lib/script.js";
 import type { AlignmentWord, AudioTime, Composition, Confidence, DescriptDocument, MatchResult, MediaRef, ResolvedProject, SequenceScene, Transcript } from "../lib/types.js";
 
@@ -195,13 +194,8 @@ function plan(line: [number, number]) {
     { type: "speech", speaker: "Adam", text: WORDS.slice(line[0], line[1]).join(" ") },
     { type: "speech", speaker: "Adam", text: "ii jj" },
   ];
-  const specs: TauSpec[] = [
-    { mediaRefId: "combined-1", offset: 0, duration: 2, suppressAutoMerge: true },
-    { mediaRefId: "combined-1", offset: line[0], duration: line[1] - line[0], suppressAutoMerge: true },
-    { mediaRefId: "combined-1", offset: 8, duration: 2, suppressAutoMerge: true },
-  ];
-  const provenance: SpecProvenance = new Map(specs.map((s, i) => [s, [segs[i]]]));
-  return { segs, specs, provenance };
+  const clips = ([[0, 2], line, [8, 10]] as const).map(([from, to], i) => audioClip(from, to, { lines: [segs[i]], mediaRefId: "combined-1" }));
+  return { segs, clips };
 }
 const spans = (p: ResolvedProject) => audioTaus(findComp(p, "Cut")).map((t) => [t.id, t.audioSegment!.offset, t.audioSegment!.offset + t.audioSegment!.duration]);
 
@@ -214,8 +208,8 @@ describe("planSwap", () => {
         { id: "t3", text: "ii jj\n", offset: 8, duration: 2 },
       ]),
     );
-    const { segs, specs, provenance } = plan([5, 7]); // new take: ff gg
-    const sw = planSwap(p, "Cut", specs, provenance, [segs[1]]);
+    const { segs, clips } = plan([5, 7]); // new take: ff gg
+    const sw = planSwap(p, "Cut", clips, [segs[1]]);
     expect(sw.region.map((r) => [r.id, r.role])).toEqual([["t2", "replace"]]);
     expect(sw.unchanged).toBe(false);
     const after = applyEdits(p, sw.edits);
@@ -230,8 +224,8 @@ describe("planSwap", () => {
         { id: "t3", text: "ii jj\n", offset: 8, duration: 2 },
       ]),
     );
-    const { segs, specs, provenance } = plan([5, 7]);
-    const sw = planSwap(p, "Cut", specs, provenance, [segs[1]]);
+    const { segs, clips } = plan([5, 7]);
+    const sw = planSwap(p, "Cut", clips, [segs[1]]);
     expect(sw.region.map((r) => [r.id, r.role])).toEqual([["t1", "trim-end"]]);
     expect(sw.oldWords).toEqual(["cc", "dd"]);
     const after = applyEdits(p, sw.edits);
@@ -249,8 +243,8 @@ describe("planSwap", () => {
         { id: "t3", text: "ii jj\n", offset: 8, duration: 2 },
       ]),
     );
-    const { segs, specs, provenance } = plan([5, 7]);
-    expect(planSwap(p, "Cut", specs, provenance, [segs[1]]).unchanged).toBe(true);
+    const { segs, clips } = plan([5, 7]);
+    expect(planSwap(p, "Cut", clips, [segs[1]]).unchanged).toBe(true);
   });
 
   it("ignores a neighbour clip that only touches or slightly overlaps the line", () => {
@@ -263,14 +257,14 @@ describe("planSwap", () => {
         { id: "t3", text: "ii jj\n", offset: 8, duration: 2 },
       ]),
     );
-    const { segs, specs, provenance } = plan([5, 7]);
-    const sw = planSwap(p, "Cut", specs, provenance, [segs[1]]);
+    const { segs, clips } = plan([5, 7]);
+    const sw = planSwap(p, "Cut", clips, [segs[1]]);
     expect(sw.region.map((r) => r.id)).toEqual(["t2"]);
   });
 
   it("refuses when a neighbour line is not in the comp", () => {
     const p = project(makeComp([{ id: "t2", text: "cc dd\n", offset: 2, duration: 2 }, { id: "t3", text: "ii jj\n", offset: 8, duration: 2 }]));
-    const { segs, specs, provenance } = plan([5, 7]);
-    expect(() => planSwap(p, "Cut", specs, provenance, [segs[1]])).toThrow(/line before it/);
+    const { segs, clips } = plan([5, 7]);
+    expect(() => planSwap(p, "Cut", clips, [segs[1]])).toThrow(/line before it/);
   });
 });

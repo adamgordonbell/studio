@@ -38,7 +38,7 @@ interface CachedResponse {
 }
 
 // Cache hit/miss counters — operational telemetry, not part of MatchPath.
-// The build (`planBuild`) drains it via `flushLLMCacheStats()`.
+// The build (cli/plan-build.ts) drains it via `flushLLMCacheStats()`.
 let _llmCacheHits = 0;
 let _llmCacheMisses = 0;
 function noteLLMCacheHit(cached: boolean): void {

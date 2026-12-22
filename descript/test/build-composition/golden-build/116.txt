@@ -177,10 +177,10 @@ miss | not-found | - | - | - | narrator | So lets call this Matt Godbolt's rule:
 miss | not-found | - | - | - | narrator | Thank you to Godbolt for sharing the jou
 
 ## clips: labels
-sha edits 63a5e0d9cc504be9
-sha assembly cd08fedce5ff0b33
+sha edits 95d5c95cb5a2c21f
+sha assembly 76199cf1f65518ec
 markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
-1 | 1 9.606 12.494
+1 | 1 9.566 14.267
 2 | text Today, I want to dig into what
 3 | text I was reading this book called
 4 | text But, here's what really surpri
@@ -210,12 +210,12 @@ markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 37 | text Argonaut Games was a small stu
 38 | 0 452.820 466.800
 39+40 | 0 494.030 542.790
-41 | 0 610.466 613.680
-42+43+44 | 0 633.300 683.996
+41 | 0 610.426 613.680
+42+43+44 | 0 633.300 684.620
 45 | text At the time, the big project a
-46+47+48 | 0 542.764 610.452
+46+47+48 | 0 542.764 610.456
 49 | text Croc actually started as a Yos
-50 | 0 686.100 700.483
+50 | 0 686.100 701.025
 51+52 | 0 700.997 714.082
 54 | text That summer, Matt got thrown i
 55 | text When Matt came back after coll
@@ -225,7 +225,7 @@ markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 63 | text At the same time, the industry
 64 | text For Argonaut, this meant tryin
 65+66+67+68 | 0 1230.503 1312.290
-69 | 1 672.505 681.153
+69 | 1 672.505 682.035
 70 | text Here’s what made the Dreamcast
 71+72+73+74 | 0 1395.945 1447.305
 75 | 0 1478.232 1485.255
@@ -234,7 +234,7 @@ markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 80 | text Once that part was working, th
 82 | text Matt needed a way to print deb
 83+84 | 0 1891.965 1925.475
-85 | 1 800.583 811.767
+85 | 1 800.583 812.455
 86+87+88+89 | 0 2048.367 2138.964
 90 | 0 2142.090 2159.960
 91+92+93+94 | 0 2159.932 2232.600
@@ -255,11 +255,11 @@ markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 116 | text Consoles couldn’t upgrade. You
 117+118 | 0 2587.395 2617.805
 119+120+121+122+123+124 | 0 2629.935 2707.285
-126 | 1 878.412 880.814
+126 | 1 878.412 881.252
 127+128 | 0 2890.710 2930.160
 129 | 0 2868.070 2880.510
 130 | 0 2930.160 2940.480
-131 | 1 887.412 892.767
+131 | 1 887.412 894.770
 132 | 0 2995.050 3007.170
 133 | text Stealth wasn't about textures-
 134 | 0 2947.740 2967.930

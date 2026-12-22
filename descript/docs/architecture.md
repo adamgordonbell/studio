@@ -65,7 +65,7 @@ Five isolated concern areas, enforced by ESLint `no-restricted-imports` rules. F
 - the uploaded file itself, when it is on local disk: a symbolic link to it. If the file moves, the link is dead, reads as an empty slot, and the next fetch downloads;
 - the uploaded file, when it is on a cloud mount (Google Drive, Dropbox, iCloud): copied in once, because reading it in place streams from the network. The copy is ordinary cache and is evicted when unused.
 
-`descript create` fills the slot with what it uploads. For an existing project, name the files with `--source-audio <files|folder>` (build, swap, label; `--sources` on lint), or once in the episode's `data.toml` as `source_audio = [...]` under `[descript]`, which build reads by default and writes the first time the flag's files prove to be the uploads. A file is accepted only as the asset whose recorded size and MD5 it has, so another processing of the same recording (same length, same size) is refused. When the slots are already filled none of this runs.
+`descript create` fills the slot with what it uploads. For an existing project, name the files with `--source-audio <files|folder>` (build, swap, label; `--sources` on lint), or once in the episode's `data.toml` as `source_audio = [...]` under `[descript]`, which build reads by default and writes after the first save whose `--source-audio` files prove to be the uploads. A file is accepted only as the asset whose recorded size and MD5 it has, so another processing of the same recording (same length, same size) is refused. When the slots are already filled none of this runs.
 
 **Text can't import document model** — text-layer files take strings/word lists and return the same. That means every text transform is testable with a string literal, reusable outside Descript, and immune to changes in the tau/composition structure. The moment a text file imports `types.ts`, every text test needs a document fixture and every type change ripples into text logic.
 
@@ -143,7 +143,7 @@ descript/
     shared.ts             # shared helpers (auth, picker, live edit flow)
     edit-project.ts       # descript edit <operation>
     build-project.ts      # descript build
-    plan-build.ts, edge-sources.ts  # the build up to its edits (also what swap runs), and the sound and labels it reads
+    plan-build.ts, edge-sources.ts  # all a build reads, then its plan (also what swap runs); the sound and labels it reads
     clone-project.ts      # descript clone
     copy-composition.ts   # descript copy-composition
     ...                   # backup, import, info, dump, pull-take, sync-motion
@@ -198,7 +198,11 @@ descript/
       match-quote.ts         # text → text word matching, no network
       llm-match.ts           # the optional LLM tier (`--llm-match`)
       build-composition-edits.ts  # the outcomes → Edit[]
+      build-clip.ts          # one clip: its span, lines, headings and edge words; joining two
       raw-clips.ts, merge-clips.ts, place-edges.ts  # a line's clips, the joins, where cuts land
+      start-edge.ts, end-edge.ts, edge-sound.ts      # the stages of an edge, in order, and what they ask of the sound
+      build-verdict.ts       # may the plan be saved, and what it replaces; the same for a dry run
+      edge-inputs.ts, recording-sound.ts  # that sound: one value per recording, a voice per speaker in it
 
     # Concern: Transport (lint-enforced boundary)
     transport/

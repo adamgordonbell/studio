@@ -199,7 +199,7 @@ export async function locateSegments(
     overlapReconcile,
     ellipsisShortPieces: shortEllipsisWarnings.length,
     closestTakeWarnings,
-    textOnlyTaus: 0, // counted by the CLI, from the clips emitted
+    textOnlyTaus: 0, // counted from the clips, once there are any (planBuild)
     report,
   };
 

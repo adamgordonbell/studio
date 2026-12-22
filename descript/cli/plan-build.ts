@@ -1,22 +1,19 @@
 /**
  * plan-build.ts — the build up to its edits, saving nothing.
  *
- * In: a loaded project, a parsed draft and the build's flags. Out: every line's outcome, the
- * addComposition edit, and which clips play which line. `build` saves it; `swap` takes one line's
- * clips out of it.
+ * In: a loaded project, a parsed draft and the build's flags. Out: a `BuildPlan`: every line's
+ * outcome, the addComposition edit and its clips, each with the lines it plays. Two steps: all that is
+ * read (`gatherBuild`), then the plan, which is a function of it (`planBuild`).
  */
 
 import { locateSegments } from "../lib/build/build-composition.js";
-import { computeBuildCompositionEdits } from "../lib/build/build-composition-edits.js";
-import type { RefineLoudCuts } from "../lib/build/edge-inputs.js";
-import { type SpecProvenance } from "../lib/build/clip-words.js";
-import type { AudioFetcher } from "../lib/audio/audio-energy.js";
+import { buildComposition, type BuiltComposition } from "../lib/build/build-composition-edits.js";
+import type { RecordingSound, RefineLoudCuts } from "../lib/build/edge-inputs.js";
 import { routeOf } from "../lib/build/line-outcome.js";
 import { NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH } from "../lib/notch-gate.js";
 import { seedSourceAudio } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
-import type { ResolvedProject } from "../lib/types.js";
-import type { Edit } from "../lib/store/types.js";
+import type { BuildCompositionStats, LocateResult, ResolvedProject } from "../lib/types.js";
 import type { ScriptSegment } from "../lib/script.js";
 import { stageTimes } from "../lib/build/stage-times.js";
 import { readEdgeSources } from "./edge-sources.js";
@@ -52,14 +49,12 @@ export function parseSpeakersOpt(speakersOpt: string | undefined): Map<string, s
   return speakerOverrides;
 }
 
-/** Inputs to planBuild: the loaded project, the parsed draft, and the build's flags. */
-export interface PlanBuildArgs {
+/** What to read for a build: the loaded project, the parsed draft, and the flags that say how. */
+export interface GatherArgs {
   project: ResolvedProject;
   projectId: string;
   jwt: string;
   segments: ScriptSegment[];
-  /** The composition name the addComposition edit carries. */
-  name: string;
   speakerOverrides?: Map<string, string>;
   locate: {
     skipNarration?: boolean;
@@ -72,72 +67,85 @@ export interface PlanBuildArgs {
   sourceAudio?: string | string[];
   /** The files come from the episode's data.toml, not this command line: a stale one is reported, not fatal. */
   sourceAudioLenient?: boolean;
-  /** Told how many files were put in place of downloads. */
-  onSourceAudio?: (seeded: number) => void;
+  noLabel?: boolean;
+  /** Runs after matching, before the tiles are read: makes the track labels current. */
+  label?: () => Promise<void>;
+}
+
+/** All a plan is worked out from. */
+export interface BuildInputs {
+  project: ResolvedProject;
+  segments: ScriptSegment[];
+  /** Where each line was found (locateSegments). */
+  located: LocateResult;
+  /** The sound and tiles of each recording a line was looked for in. */
+  recordings: ReadonlyMap<string, RecordingSound>;
+}
+
+/** How to write it: the flags that change the composition and read nothing. */
+export interface PlanOptions {
+  name: string;
   refine?: RefineLoudCuts;
   scene?: string;
-  noLabel?: boolean;
-  /** Runs after matching, before source energy is read (build: the labeling pre-step). */
-  beforeEnergy?: () => Promise<void>;
+}
+
+export interface BuildPlan extends Pick<BuiltComposition, "edit" | "clips"> {
+  located: LocateResult;
+  /** The matcher's counts, with the ones only the clips can give. */
+  stats: BuildCompositionStats;
 }
 
 /**
- * The build up to the edits, saving nothing: match every draft segment (locateSegments), read source
- * energy + labeling anchors for edge placement, and compute the addComposition edit. `build` saves
- * it; `swap` takes one line's specs out of it (by `provenance`) and splices them into an existing
- * comp — the same matcher and the same edges a rebuild would produce.
+ * Everything a build reads: the draft's lines matched to the tape, then the level and the tiles of
+ * the recordings they are in. The matching comes first because it says which those are. Network,
+ * audio cache and label files are touched here and nowhere after.
  */
-export async function planBuild(
-  args: PlanBuildArgs,
-): Promise<{ located: Awaited<ReturnType<typeof locateSegments>>; edits: Edit[]; provenance: SpecProvenance }> {
-  const { project, projectId, jwt } = args;
-  const provenance: SpecProvenance = new Map();
-  const times = stageTimes();
+async function gatherBuild(args: GatherArgs, stageDone: (stage: string) => void): Promise<{ inputs: BuildInputs; seeded: number }> {
+  const { project, projectId, jwt, segments } = args;
   console.log("\n3. Locating segments...");
   const { llmMatch, ...locate } = args.locate;
   const llm = llmMatch ? await import("../lib/build/llm-match.js") : undefined; // the API client loads only here
-  const located = await locateSegments(
-    args.segments,
-    project.sequences,
-    project.tracks,
-    project.compositions,
-    project.voiceMap,
-    args.speakerOverrides,
-    { ...locate, findPassages: llm?.findPassagesByLlm, stageDone: times.done },
-  );
+  const located = await locateSegments(segments, project.sequences, project.tracks, project.compositions, project.voiceMap, args.speakerOverrides, {
+    ...locate,
+    findPassages: llm?.findPassagesByLlm,
+    stageDone,
+  });
   if (llm) {
     const { hits, misses } = llm.flushLLMCacheStats();
     if (hits + misses > 0) console.log(`   LLM cache: ${hits}/${hits + misses} hits`);
   }
 
-  // Boundary snapping needs a high-res energy map for every matched mediaRef (a combined
-  // sequence ref resolves to its tracks, combined by max: silence = every track quiet), and
-  // each speaker's own track. Both come through the fetcher, which returns an asset's slot in
+  // The level of every matched recording (a sequence is its tracks, by max: silence = every track
+  // quiet) and of each of its tracks. Both come through the fetcher, which returns an asset's slot in
   // the audio cache: a download, or the uploaded file itself when `--source-audio` named it.
-  // With no audio at all the build degrades per-ref to alignment-only (contiguous) joins.
-  const refIds = new Set<string>();
-  for (const o of located.outcomes.values()) {
-    const route = routeOf(o);
-    if (route) refIds.add(route.mediaRefId);
-  }
+  // With no audio at all the build degrades per recording to the transcript's times.
+  const refIds = new Set([...located.outcomes.values()].flatMap((o) => routeOf(o)?.mediaRefId ?? []));
+  const seeded = await seedSourceAudio(project, args.sourceAudio, (g) => assetAudioIdentity(jwt, projectId, g), { lenient: args.sourceAudioLenient });
+  await args.label?.();
+  stageDone("source files + labels");
 
-  args.onSourceAudio?.(await seedSourceAudio(project, args.sourceAudio, (g) => assetAudioIdentity(jwt, projectId, g), { lenient: args.sourceAudioLenient }));
-  const fetchAudio: AudioFetcher = (g) => downloadMediaAudio(jwt, projectId, g);
+  const recordings = await readEdgeSources(project, refIds, (g) => downloadMediaAudio(jwt, projectId, g), { noLabel: args.noLabel });
+  stageDone("levels + tiles");
+  return { inputs: { project, segments, located, recordings }, seeded };
+}
 
-  await args.beforeEnergy?.();
-  times.done("source files + labels");
+/** The composition the inputs give. Pure: reads and writes nothing, and leaves the inputs as they are. */
+export function planBuild({ project, segments, located, recordings }: BuildInputs, { name, refine, scene }: PlanOptions): BuildPlan {
+  const { edit, clips, assembly } = buildComposition(segments, located, project, name, { edges: { recordings, refine }, scene });
+  const textOnlyTaus = clips.filter((c) => c.kind === "text" && c.text.trim() !== "").length;
+  return { located, edit, clips, stats: { ...located.stats, textOnlyTaus, assembly } };
+}
 
-  const sources = await readEdgeSources(project, refIds, fetchAudio, { noLabel: args.noLabel });
-  times.done("levels + tiles");
-
-  // Compute edits up front (pure, no API) so we can count what will actually be
-  // emitted — including silent text-only taus — and report it before saving.
-  const edits = computeBuildCompositionEdits(args.segments, located, project, args.name, {
-    edges: { ...sources, refine: args.refine },
-    scene: args.scene,
-    provenance,
-  });
+/**
+ * The build up to its save: read, then plan. `build` saves the plan's edit; `swap` takes one line's
+ * clips out of it and splices them into an existing comp — the same matcher and the same edges a
+ * rebuild would produce. `seeded`: how many local files were put in place of downloads.
+ */
+export async function readAndPlan(args: GatherArgs, options: PlanOptions): Promise<{ plan: BuildPlan; seeded: number }> {
+  const times = stageTimes();
+  const { inputs, seeded } = await gatherBuild(args, times.done);
+  const plan = planBuild(inputs, options);
   times.done("clips");
   console.error(`   [time] ${times.line()}`);
-  return { located, edits, provenance };
+  return { plan, seeded };
 }

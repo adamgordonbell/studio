@@ -25,7 +25,7 @@ import { routeWords } from "../../lib/build/route-words.js";
 import { type BuildReportEntry } from "../../lib/build/line-outcome.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
 import type { FindPassages } from "../../lib/build/match-cascade.js";
-import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";
+import { buildComposition } from "../../lib/build/build-composition-edits.js";
 import { matchOf, routeOf } from "../../lib/build/line-outcome.js";
 import { unplacedLines, whyUnplaced } from "../../lib/build/unplaced.js";
 import { findTakes } from "../../lib/build/draft-lines.js";
@@ -70,8 +70,8 @@ async function locate(
     });
   // the clips the build would write, in order: a text-only one is its text, an audio one its start
   const project = { voiceMap: VOICES, doc: { sequenceScenes: [] } } as unknown as ResolvedProject;
-  const edit = computeBuildCompositionEdits(segments, located, project, "comp")[0];
-  const clips = edit.type === "addComposition" ? edit.specs.map((c) => c.text?.trim() ?? round(c.offset!)) : [];
+  const { edit } = buildComposition(segments, located, project, "comp");
+  const clips = edit.specs.map((c) => c.text?.trim() ?? round(c.offset!));
   return { lines, clips, report: located.stats.report!, stats: located.stats };
 }
 const round = (t: number) => Math.round(t * 100) / 100;

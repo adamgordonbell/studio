@@ -53,7 +53,7 @@ import { requireComposition } from "../pick-comp.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
-import { documentScenes } from "../app-validate.js";
+import { ALL_SCENES, documentScenes } from "../doc-scenes.js";
 import { eachEffect } from "../effects.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
 import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
@@ -943,7 +943,7 @@ export function layersOnlyOn(doc: DescriptDocument, compositionId: string): Set<
     if (!pin) return;
     for (const played of [pin.id, ...pinnedSceneIds(doc, pin)]) gone.delete(played);
   };
-  for (const { scene } of documentScenes(doc)) {
+  for (const { scene } of documentScenes(doc, ALL_SCENES)) {
     if (scene.id === compositionId || gone.has(scene.id)) continue;
     for (const id of pinnedSceneIds(doc, scene)) keep(id);
     eachCardLayer(scene, "", (layer) => keep(layer.sourceSceneId)); // a card can show a layer's scene

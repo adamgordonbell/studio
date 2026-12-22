@@ -21,10 +21,11 @@
  * typed text waiting for it (`isScratchText`), is never reported here; the app reports one whose
  * speech is current and whose text does not pair.
  *
- * PURE: imports types only, so any layer (transport included) can use it.
+ * PURE: imports types and the scene walk, so any layer (transport included) can use it.
  */
 
-import type { AlignmentWord, DescriptDocument, MediaRef, SceneBase, Tau } from "./types.js";
+import type { AlignmentWord, DescriptDocument, MediaRef, Tau } from "./types.js";
+import { ALL_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js";
 
 // ─── The document as the app reads it ───────────────────────────────────────
 // Raw: a field our types call required can be missing from a document, and the app's answer to
@@ -54,15 +55,6 @@ interface RawScene {
 const track = (scene: RawScene, name: string): RawTrack => scene.timeline[name] as RawTrack;
 const tausOf = (scene: RawScene): RawTau[] => scene.timeline.superTau.taus;
 const segmentOf = (tau: RawTau): RawSegment | undefined => tau.audioSegment;
-
-/** The scene lists `ow` (990643) walks, in its order. */
-const SCENE_LISTS = ["compositions", "transcripts", "sequenceScenes", "pinScenes", "restorableScenes"] as const;
-
-/** Every scene of the document that holds clips, of every kind, in the app's order: compositions,
- *  transcripts, track scenes, pinned layers and restorable scenes. */
-export function documentScenes(doc: DescriptDocument): { list: (typeof SCENE_LISTS)[number]; scene: SceneBase }[] {
-  return SCENE_LISTS.flatMap((list) => ((doc[list] ?? []) as SceneBase[]).map((scene) => ({ list, scene })));
-}
 
 /** One reason the app would reject the document. */
 export interface AppProblem {
@@ -734,21 +726,23 @@ const label = (scene: RawScene): string => `${scene.type ?? "scene"} "${scene.na
 export function appProblems(doc: DescriptDocument): AppProblem[] {
   try {
     const problems = referenceProblems(doc);
-    const { refs, scenes } = parts(doc);
-    const clips = new Map(scenes.flat().map((s) => [s, clipsOf(s, refs)]));
-    const [compositions, , , pinScenes] = scenes;
+    const refs = new Map((doc.mediaLibrary.mediaRefs as RawRef[]).map((r) => [r.id, r]));
+    const scenesOf = (...kinds: SceneKind[]) => documentScenes(doc, kinds).map((s) => s.scene as unknown as RawScene);
+    const scenes = scenesOf(...ALL_SCENES);
+    const clips = new Map(scenes.map((s) => [s, clipsOf(s, refs)]));
+    const compositions = scenesOf("composition");
     if (doc.isStoryboard) {
       const byId = new Map(compositions.map((c) => [c.id, c]));
       for (const id of folderCompositions(doc)) {
         const c = byId.get(id);
         if (c) problems.push(...cardProblems(c, clips.get(c)!));
       }
-      for (const p of pinScenes) {
+      for (const p of scenesOf("pin")) {
         if (isPlaceholderPin(p, refs)) problems.push(problem("empty pin", p.id, `Placeholder track types are deprecated. Invalid track: ${p.id}`));
       }
     }
     for (const c of compositions) problems.push(...componentProblems(c, clips.get(c)!));
-    for (const s of scenes.flat()) problems.push(...alignmentProblems(s, clips.get(s)!));
+    for (const s of scenes) problems.push(...alignmentProblems(s, clips.get(s)!));
     return problems;
   } catch (e) {
     // The app does the same: whatever its check throws, the document is invalid.
@@ -759,10 +753,3 @@ export function appProblems(doc: DescriptDocument): AppProblem[] {
 
 /** Would the Descript app reject this document? Each reason, in words; empty for no. */
 export const appWouldReject = (doc: DescriptDocument): string[] => appProblems(doc).map((p) => p.message);
-
-function parts(doc: DescriptDocument): { refs: Map<string, RawRef>; scenes: RawScene[][] } {
-  return {
-    refs: new Map((doc.mediaLibrary.mediaRefs as RawRef[]).map((r) => [r.id, r])),
-    scenes: SCENE_LISTS.map((k) => (doc[k] ?? []) as unknown as RawScene[]),
-  };
-}

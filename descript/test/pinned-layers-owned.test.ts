@@ -16,7 +16,8 @@ vi.mock("../cli/shared.js", async (orig) => ({
 vi.stubGlobal("fetch", async () => { throw new Error("no network in this test"); });
 
 import { remintDuplicateTauIds } from "../cli/fix-dup-tau-ids.js";
-import { appWouldReject, documentScenes } from "../lib/app-validate.js";
+import { appWouldReject } from "../lib/app-validate.js";
+import { ALL_SCENES, documentScenes } from "../lib/doc-scenes.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { saveFindings } from "../lib/store/project-store.js";
@@ -141,7 +142,7 @@ describe("a clip id used twice, once in a pinned layer", () => {
     expect(compNamed(doc, COMP).timeline.superTau.taus[0].id).toBe(first);
     expect((outer.timeline.pins!.components[0] as PinComponent).tauAnchor.tauId).toBe(outer.timeline.superTau.taus[0].id);
     expect(appWouldReject(doc)).toEqual([]);
-    const ids = documentScenes(doc).flatMap(({ scene }) => scene.timeline.superTau.taus.map((t) => t.id));
+    const ids = documentScenes(doc, ALL_SCENES).flatMap(({ scene }) => scene.timeline.superTau.taus.map((t) => t.id));
     expect(new Set(ids).size).toBe(ids.length);
   });
 

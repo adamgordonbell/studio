@@ -17,11 +17,12 @@
  * Sequences that share no recording with a chosen one are untouched (a narration sequence beside
  * an interview, say). A project with no twins resolves exactly as it always did.
  *
- * Doc-level and dependency-free on purpose: `resolveProject` (lib/doc-helpers.ts) calls it, and
+ * Doc-level on purpose (it imports the scene walk and nothing else): `resolveProject` (lib/doc-helpers.ts) calls it, and
  * the FST client bundles both.
  */
 
 import type { DescriptDocument, SequenceScope } from "./types.js";
+import { ALL_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js";
 
 /** A sequence as the raw document holds it: its combined ref, its track scenes, the raw
  *  recordings those scenes play. */
@@ -136,29 +137,21 @@ export interface SequenceCiter {
   clips: number;
 }
 
+const CITER_KIND: Record<SceneKind, SequenceCiter["kind"]> = { composition: "composition", pin: "pin", restorable: "restorable scene", track: "track scene", transcript: "transcript" };
+
 /** Every scene that plays the combined ref `refId`, apart from the sequence's own parts (its
  *  combined transcripts, which voice the ref, and its track scenes, which never cite it). What
- *  `descript delete-sequence` refuses on. Doc-level and dependency-free like the rest of this
- *  file (the apply path calls it). */
+ *  `descript delete-sequence` refuses on. Doc-level like the rest of this file (the
+ *  apply path calls it). */
 export function sequenceCiters(doc: DescriptDocument, refId: string): SequenceCiter[] {
   const own = new Set<string>();
   for (const r of doc.mediaLibrary?.mediaRefs ?? []) if (r.id === refId) for (const id of r.audio?.trackSceneIds ?? []) own.add(id);
   for (const t of doc.transcripts ?? []) if (t.transcriptVoiceoverRefId === refId) own.add(t.id);
-  type Scene = { id: string; name?: string; timeline?: { superTau?: { taus?: Array<{ audioSegment?: { mediaRefId?: string } }> } } };
-  const lists: Array<[SequenceCiter["kind"], Scene[]]> = [
-    ["composition", (doc.compositions ?? []) as Scene[]],
-    ["pin", (doc.pinScenes ?? []) as Scene[]],
-    ["restorable scene", (doc.restorableScenes ?? []) as Scene[]],
-    ["track scene", (doc.sequenceScenes ?? []) as Scene[]],
-    ["transcript", (doc.transcripts ?? []) as Scene[]],
-  ];
   const out: SequenceCiter[] = [];
-  for (const [kind, scenes] of lists) {
-    for (const s of scenes) {
-      if (!s || own.has(s.id)) continue;
-      const clips = (s.timeline?.superTau?.taus ?? []).filter((t) => t.audioSegment?.mediaRefId === refId).length;
-      if (clips > 0) out.push({ kind, id: s.id, name: s.name ?? "", clips });
-    }
+  for (const { kind, scene, taus } of documentScenes(doc, ALL_SCENES)) {
+    if (own.has(scene.id)) continue;
+    const clips = taus.filter((t) => t.audioSegment?.mediaRefId === refId).length;
+    if (clips > 0) out.push({ kind: CITER_KIND[kind], id: scene.id, name: scene.name ?? "", clips });
   }
   return out;
 }

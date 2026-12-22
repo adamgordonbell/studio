@@ -145,6 +145,14 @@ describe("tau-id-unique lint rule", () => {
     expect((issues[0].data as { tauId: string }).tauId).toBe("tau-dup");
   });
 
+  it("sees a pinned layer and a restorable scene, whose clips share the namespace", () => {
+    const { doc } = buildProject([{ id: "tau-dup", text: "first\n", offset: 0, duration: 2 }]);
+    const copy = { ...structuredClone(doc.sequenceScenes![0]), name: "Copy" };
+    doc.pinScenes = [{ ...copy, id: "layer", type: "pin" } as never];
+    doc.restorableScenes = [{ ...copy, id: "replaced", type: "restorable" } as never];
+    expect(runRule(tauIdUniqueRule, doc).map((i) => i.data!.second)).toEqual(['pinned layer "Copy" layer[0]', "restorable scene replaced[0]"]);
+  });
+
   it("is silent on a clean doc (including post-fix double splits)", () => {
     const result = doubleSplit(buildProject([{ id: "tau-orig", text: "all\n", offset: 0, duration: 10 }]));
     expect(runRule(tauIdUniqueRule, result.doc)).toEqual([]);

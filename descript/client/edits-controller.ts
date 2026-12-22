@@ -146,7 +146,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // Stamp every edit with the comp being worked on: the action log scopes each
     // History row to it (track-level ops carry no comp of their own otherwise).
     const stamp=body.comp===undefined&&(path.indexOf("/edit/")===0||path==="/ignore");
-    return apiPost(path,stamp?{...body,comp:V.comp}:body); }
+    return apiPost(path,{...body,...(stamp?{comp:V.comp}:{}),projectId:store.state.session.projectId??undefined}); }
   // Optimistic-write POST (Chunk 2): on a non-2xx it rejects with an ApiError carrying the status
   // + parsed body (a 409 head-moved reply carries {seq,hash}) so the caller can drop pending
   // optimism and refetch, instead of only seeing an error string. A body with baseSeq is answered
@@ -154,7 +154,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // optimistic.
   function postEdit<P extends EditPath>(path: P, body: RouteBody<P> & EditCommon): Promise<EditConfirmed> {
     const stamp=body.comp===undefined&&path.indexOf("/edit/")===0; // same working-comp stamp as postJSON
-    return apiPost(path,stamp?{...body,comp:V.comp}:body).then(function(d: EditReply){
+    return apiPost(path,{...body,...(stamp?{comp:V.comp}:{}),projectId:store.state.session.projectId??undefined}).then(function(d: EditReply){
       if(!("hash" in d)) throw new Error("the server queued an optimistic write instead of confirming it");
       return d; }); }
   // The permanent hash-confirm tripwire banner (B3): distinct BLUE bar (the merge alarm is

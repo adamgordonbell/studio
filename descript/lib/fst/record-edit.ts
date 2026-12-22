@@ -25,13 +25,7 @@
 
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import {
-  computeAppliedLanes,
-  attachSourceAnchors,
-  computeInverseEdits,
-  uninvertibleReason,
-  warnUninvertible,
-} from "./action-log.js";
+import { recordOfWrite } from "./recorded-row.js";
 import { buildActionRow, type ManualEntry } from "./resolved.js";
 
 /** One manual action-log entry per removed band in `edits`, tagged `op` — or a single
@@ -43,10 +37,9 @@ export function manualEntriesForEdits(
   edits: Edit[],
   opts: { op: string; comp?: string },
 ): ManualEntry[] {
-  const lanes = computeAppliedLanes(preProject, edits);
+  const { lanes, inverse, uninvertible } = recordOfWrite(opts.op, { pre: preProject, edits });
   const at = new Date().toISOString();
   if (lanes.length === 0) {
-    const inverse = computeInverseEdits(preProject, edits);
     const core = { op: opts.op, at, comp: opts.comp };
     // ONE ROW PER INVERSE EDIT, not one row for the batch. Each inverse edit is a
     // self-contained reversal of one independent unit (one merged run, one scene's
@@ -54,8 +47,6 @@ export function manualEntriesForEdits(
     // single unit be rolled back out of order — the whole point of recording a batch.
     // Collapsed into one row, `lint --fix` on 27 runs was a single all-or-nothing ↩.
     if (inverse.length > 0) return inverse.map((inv) => buildActionRow(core, null, { inverse: [inv] }));
-    if (edits.length > 0) warnUninvertible(opts.op, edits);
-    const uninvertible = uninvertibleReason(edits);
     return uninvertible ? [buildActionRow(core, null, { uninvertible })] : [];
   }
   // The rows below record the clip changes (and the sequence rebuild that follows a track
@@ -65,7 +56,5 @@ export function manualEntriesForEdits(
   if (unrecorded.length) {
     console.warn(`[partly recorded] ${opts.op}: History can undo the clip changes of this batch but not the rest of it (edit types: ${unrecorded.join(", ")})`);
   }
-  // Ground comp cuts to track-source time so a later length change can't strand them.
-  attachSourceAnchors(preProject, lanes);
   return lanes.map((lane) => buildActionRow({ op: opts.op, at, lanes: [lane], comp: lane.comp ?? opts.comp }, null));
 }

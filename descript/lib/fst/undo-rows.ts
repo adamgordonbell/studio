@@ -22,8 +22,8 @@ import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { partialRebuildBase } from "../store/sequence-alignment.js";
 import { computeRevert, rejoinRestoredEdits } from "./revert.js";
-import { attachSourceAnchors, computeAppliedLanes, computeInverseEdits } from "./action-log.js";
-import { buildActionRow, type ActionEntry } from "./resolved.js";
+import { reversingRow } from "./recorded-row.js";
+import type { ActionEntry } from "./resolved.js";
 import { rejoinCompEdits, rejoinEdits, restoredCompBands } from "./rejoin.js";
 import { pinnedTauIds, recordedHosts } from "./editor-revert.js";
 
@@ -122,15 +122,7 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
       continue;
     }
     // the reverting row, shaped as FST writes it, so History shows the pair and can redo it
-    const lanes = computeAppliedLanes(pre, plan.edits);
-    attachSourceAnchors(pre, lanes);
-    const inverse = lanes.length === 0 ? computeInverseEdits(pre, plan.edits) : [];
-    const entry = buildActionRow({ op: `revert:${row.op}`, at, lanes, comp: row.comp, spread: row.spreadRedo }, null, {
-      ...(inverse.length ? { inverse } : {}),
-      ...(row.spread ? { spreadRedo: row.spread } : {}),
-      reverts: row.id,
-    });
-    done.push({ row, entry });
+    done.push({ row, entry: reversingRow(row, { pre, edits: plan.edits, after: project }, { at, comp: row.comp }) });
   }
   return { project: settle(project), done, refused };
 }

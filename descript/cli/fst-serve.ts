@@ -72,6 +72,7 @@ import type { BundleName } from "../scripts/build-client.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
+import { recordOfWrite, reversingRow, spreadRecordOf } from "../lib/fst/recorded-row.js";
 import { sourceModel, type TrackSource } from "../lib/fst/source-model.js";
 import { BadBody, failureReply, methodRefusal } from "../lib/fst/refusal.js";
 import { EDIT_READERS, isEditPath, readEditCommon, readIgnore, readInject, readMarkClear, readMarkFeedback, refused, type Refusal } from "../lib/fst/read-body.js";
@@ -79,7 +80,7 @@ import { lintRows, historyRows, type PanelInput } from "../lib/fst/panel-rows.js
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../lib/fst/write-request.js";
 import { cacheIfCurrent, lintPinned, pinHead } from "../lib/fst/head-pin.js";
 import { computeRemoveFillerEdits, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
-import { computeSpreadEdits, findSpreadSpacers, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
+import { computeSpreadEdits, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import { readIgnores, addIgnore, removeIgnore, ignoredIn, ignoresDir } from "../lib/fst/ignores.js";
 import { stampRaw, stampSeq, stamped, rawForFinding, sameFinding, type FindingId } from "../lib/fst/finding-id.js";
@@ -100,12 +101,7 @@ import {
   resolvedDir,
 } from "../lib/fst/resolved.js";
 import {
-  computeAppliedLanes,
-  attachSourceAnchors,
   lanesForFinding,
-  computeInverseEdits,
-  uninvertibleReason,
-  warnUninvertible,
   type AppliedLane,
 } from "../lib/fst/action-log.js";
 import { computeRevert, type RevertPlan } from "../lib/fst/revert.js";
@@ -2773,14 +2769,9 @@ async function main(): Promise<void> {
               let spreadStats: SpreadStats | null = null;
               let sliverStats: ResolveSliversStats | null = null;
               let silenceStats: { applied: number; saved: number } | null = null;
-              let spreadSpacers: { first: string; second: string } | null = null;
-              // When this write is the REVERT of a spread, the plan that revert removed —
-              // stamped onto the new row as `spreadRedo` so reverting IT re-inserts the
-              // silence (redo). Its lanes describe the comp-clip shift instead, and would
-              // re-cut composition spans; see computeRevert's spreadRedo branch.
-              let revertedSpread: SpreadRecord | null = null;
-              let revertedRowId: string | null = null;
-              let revertedVia: "undo" | "redo" | null = null;
+              // The row this write reverses (undo, redo, ↩): its own row is reversingRow's.
+              let reversed: ActionEntry | null = null;
+              let reversedVia: "undo" | "redo" | undefined;
               let did = false;
               let casRejected = false;
               let before: Issue[] | null = null;
@@ -2790,6 +2781,7 @@ async function main(): Promise<void> {
               // itself recorded as a row, which is what lets the next press reverse IT.
               let preProject: ResolvedProject | null = null;
               let appliedEdits: Edit[] | null = null;
+              let postProject: ResolvedProject | null = null; // …and the project as the batch left it
               let seqAtApply = 0;
               let genAtApply = 0;
               // Set once the relint has run — the resolved-diff branch needs it BEFORE recording
@@ -2845,9 +2837,8 @@ async function main(): Promise<void> {
                     const plan = target ? editorRevert(cur.project, target, log) : null;
                     if (target && plan?.ok) {
                       op = `revert:${target.op}`;
-                      revertedRowId = target.id ?? null;
-                      revertedVia = request.kind === "undo" ? "undo" : "redo";
-                      revertedSpread = target.spread ?? null;
+                      reversed = target;
+                      reversedVia = request.kind;
                       applyBatchEdits(cur, plan.edits);
                       appliedEdits = plan.laneEdits;
                       did = true;
@@ -2894,9 +2885,6 @@ async function main(): Promise<void> {
                     spreadStats = s;
                     applyBatchEdits(cur, edits);
                     appliedEdits = edits;
-                    // Capture the two injected spacer taus NOW (post-apply) — the drift-proof
-                    // revert locator (composition/other-spread edits can't move a track tau id).
-                    spreadSpacers = findSpreadSpacers(cur.project, s.plan);
                     break;
                   }
                   case "delete-range":
@@ -2970,8 +2958,7 @@ async function main(): Promise<void> {
                       throw new Error("revert: entry not found (log rotated since?)");
                     }
                     op = `revert:${entry.op}`; // before persist/lastWrite/record — they all read op
-                    revertedRowId = entry.id ?? null; // which row this reverses (ActionCommon.reverts)
-                    revertedSpread = entry.spread ?? null;
+                    reversed = entry; // which row this reverses (ActionCommon.reverts)
                     const plan = editorRevert(cur.project, entry, log);
                     if (!plan.ok) throw new Error(reversalRefusal("revert", entry, plan.reason));
                     applyBatchEdits(cur, plan.edits);
@@ -2987,6 +2974,7 @@ async function main(): Promise<void> {
                 // Skip all bookkeeping on a CAS reject — the doc is untouched, so leave lastWrite
                 // and the persist chain exactly as the prior write left them.
                 if (!casRejected) {
+                  postProject = cur.project;
                   // Pre-edit findings (raw-stamped at their own detection time) for the
                   // resolved diff — invalidateDerived nulls the field, so capture first.
                   before = deferLint ? null : cur.lintIssues;
@@ -3066,55 +3054,21 @@ async function main(): Promise<void> {
                 // Skip recording when a persist failure reverted this write's lineage
                 // (persistGen moved) — the write no longer exists.
                 if (did && cur.persistGen === genAtApply) {
-                  const lanes = preProject && appliedEdits ? computeAppliedLanes(preProject, appliedEdits) : [];
-                  // Ground comp cuts to track-source time (drift-proof revert; see AppliedLane.src).
-                  if (preProject) attachSourceAnchors(preProject, lanes);
-                  // No lanes does not mean nothing happened. The ops that replace no tau
-                  // (setSceneEffects, addComposition — and now the reverts of those, which
-                  // FST can reach since blocker 2) carry a stored inverse instead; a batch
-                  // with neither is a hole and says so out loud rather than writing a row
-                  // that records THAT something happened without recording WHAT.
-                  const inverse =
-                    lanes.length === 0 && preProject && appliedEdits ? computeInverseEdits(preProject, appliedEdits) : [];
-                  let uninvertible: string | null = null;
-                  // A spread carries its plan (SpreadRecord below) and reverts through it — its
-                  // single stretchCompReferences edit yields no lanes by design, which is not a hole.
-                  if (lanes.length === 0 && inverse.length === 0 && appliedEdits && appliedEdits.length > 0 && !spreadStats) {
-                    warnUninvertible(op, appliedEdits);
-                    uninvertible = uninvertibleReason(appliedEdits);
-                  }
+                  const write = preProject && postProject && appliedEdits ? { pre: preProject, edits: appliedEdits, after: postProject } : null;
+                  const sequence = preProject?.scope?.sequenceRefIds;
+                  const forward = write && !reversed ? recordOfWrite(op, write, !!spreadStats) : null;
                   // One SpreadRecord, built once, so the resolved path and the manual path
                   // below cannot disagree about what a spread row carries.
-                  const spreadRec: SpreadRecord | undefined =
-                    spreadStats && request.kind === "spread"
-                      ? {
-                          first: request.spread.first,
-                          second: request.spread.second,
-                          pFirst: spreadStats.plan.pFirst,
-                          pSecond: spreadStats.plan.pSecond,
-                          d: spreadStats.plan.d,
-                          ...(spreadSpacers ? { spacerIds: spreadSpacers } : {}),
-                        }
-                      : undefined;
+                  const spread = spreadStats && write ? spreadRecordOf(spreadStats.plan, write.after) : undefined;
                   let ids: string[] = [];
-                  // A REVERTING write is never decomposed per re-opened finding — it reverses
-                  // exactly ONE row, so it is exactly one row, carrying that row's COMPLETE
-                  // lane set. Sending it through recordResolved instead was the multi-band redo
-                  // bug: undoing a 2-band `apply-strikes` re-opened one `tau-strike` finding, so
-                  // the row was written as a ResolvedEntry and `lanesForFinding` attributed only
-                  // the band overlapping that finding's span — the other band, 2.3s away, was
-                  // dropped from the record. Redo then inverted the truncated record and
-                  // re-removed one band of two (measured 2026-07-29 on clone 4cd40fe7: 0.1701s
-                  // of audio left in draft1 that the original edit had cut). Per-finding
-                  // attribution is only sound for a FORWARD op, where one row = one finding's
-                  // worth of edit and each is meant to be individually revertible.
-                  //
-                  // It is also the ONLY row shape that needs the relint: recordResolved diffs the
-                  // pre-edit findings against the post-edit ones, so this branch — and only this
-                  // branch — has to wait for `after`. A failure there is non-fatal by design: the
-                  // write falls through to the manual row below, which carries the write's
-                  // complete lane set and is therefore revertible, rather than nothing at all.
-                  if (before && !revertedRowId) {
+                  // A reversing write is one row whatever findings came back (reversingRow says why).
+                  // A forward one is a row per finding it resolved, and this is the ONLY row shape
+                  // that needs the relint: recordResolved diffs the pre-edit findings against the
+                  // post-edit ones, so this branch — and only this branch — has to wait for `after`.
+                  // A failure there is non-fatal by design: the write falls through to the manual
+                  // row below, which carries the write's complete lane set and is therefore
+                  // revertible, rather than nothing at all.
+                  if (before && !reversed) {
                     let after: Issue[] | null = null;
                     try {
                       after = await ensureLint(cur);
@@ -3125,39 +3079,24 @@ async function main(): Promise<void> {
                     // The await above is a window in which a persist failure can revert this
                     // write's lineage — re-check before writing anything.
                     if (after && cur.persistGen === genAtApply) {
-                      ids = recordResolved(cur, before, after, op, lanes, reqComp, { spread: spreadRec, sequence: preProject?.scope?.sequenceRefIds });
+                      ids = recordResolved(cur, before, after, op, forward?.lanes, reqComp, { spread, sequence });
                     }
                   }
                   // A write that resolved no finding is a MANUAL action (trim, drag-redact,
                   // spread, range delete) — one row, no finding attached (slice 0). Undo/redo
-                  // land here too, and always: the branch above is skipped for them
-                  // (`!revertedRowId`), so this writes their row, carrying `reverts` + `via`.
-                  if (ids.length === 0 && appliedEdits && cur.persistGen === genAtApply) {
+                  // land here too, and always: the branch above is skipped for them.
+                  if (ids.length === 0 && write && cur.persistGen === genAtApply) {
+                    const at = new Date().toISOString();
                     // The lane's own comp when comp-level, else the comp the user was
                     // working in — one model: History rows belong to the working comp.
-                    const mcomp = lanes.find((l) => l.comp)?.comp ?? reqComp;
-                    // Same builder as the resolved branch above, with no finding attached —
-                    // the `if` between them is now only about WHICH row this write is, not
-                    // about how a row is shaped. `spread` carries the plan so revert can
-                    // recompute the inverse (its applied lanes can't reconstruct an insert —
-                    // see SpreadRecord); the reversal markers are the finding-less half of
-                    // the builder's signature, unreachable from the resolved branch.
-                    const entry = buildActionRow(
-                      { op, at: new Date().toISOString(), lanes, comp: mcomp, sequence: preProject?.scope?.sequenceRefIds, spread: spreadRec },
-                      null,
-                      {
-                        inverse,
-                        ...(uninvertible ? { uninvertible } : {}),
-                        ...(revertedSpread ? { spreadRedo: revertedSpread } : {}),
-                        ...(revertedRowId ? { reverts: revertedRowId } : {}),
-                        ...(revertedVia ? { via: revertedVia } : {}),
-                      },
-                    );
+                    const entry = reversed
+                      ? reversingRow(reversed, write, { at, comp: reqComp, sequence, via: reversedVia })
+                      : buildActionRow({ op, at, lanes: forward!.lanes, comp: forward!.lanes.find((l) => l.comp)?.comp ?? reqComp, sequence, spread }, null, forward!);
                     const logNow = addResolved(cur.projectId, [entry]);
                     ids = [entry.id!];
                     // The undo self-check (lib/fst/run-check.ts): when this undo leaves a whole
                     // CLI run undone, is the text back as it was before the run? Log only.
-                    const runId = revertedRowId ? logNow.find((e) => e.id === revertedRowId)?.runStamp?.id : undefined;
+                    const runId = reversed ? logNow.find((e) => e.id === reversed.id)?.runStamp?.id : undefined;
                     if (runId) {
                       const check = selfCheckRun(cur.project, logNow, runId);
                       if (check.status === "mismatch") console.error(`[self-check-failed] ${op}: ${describeSelfCheck(check)} (expected if the sequence text was rewritten since the run)`);

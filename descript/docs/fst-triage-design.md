@@ -40,6 +40,23 @@ The server stamps the tier on each `/lint` row, so the rule lives in one place.
   
 - **Trim silences.** Solo silence in Info.
   
+## Keys
+The list is `KEYMAP` in `client/main.ts`; the triage keys act on the armed finding, never on a stale cursor.
+
+| Key | Does |
+| --- | --- |
+| `n` / `p`, F8 / ⇧F8 | next / previous finding, armed |
+| Space | play or pause; with a finding armed, only its stretch |
+| `x` or `i` | ignore the finding and go to the next; on an ignored row, bring it back |
+| `f` | the row's first button, whatever it offers |
+| `m` | silence a filler in place, length kept |
+| `1`-`9` | answer the row's question; on a row without one, `1` / `2` play the stretch from one track alone |
+| `l` | loop the armed stretch |
+| ⌫ | delete or silence the selection, else remove the clicked clip |
+| ⌘Z | undo |
+| `g`, `r` | spectrogram on the next source lane; raw-edit layers |
+| Esc | let go of one thing: the selection, the clip, the source lane, the armed stretch |
+
 ## From the command line
 `descript problems` is the same panel for a person or an agent at a terminal (`cli/problems.ts`): `list`, `show <id>` (context with the edge marked, the tiler's word tiles with times, both tracks' levels, and every option as a ready command), `resolve`, and `fix` (every row whose own option is one mechanical step: an edge move, a mute, a seam close, a spread; `--list` first). The edits behind them are plain commands by time that any task can use: `descript edge` (one clip edge to a sequence time, a shift, the neighbour with `--to seam`, or a word boundary with `--to-word`), `descript mute`, `descript cut`, `descript spread` (`cli/fst-ops.ts`). All post to the panel's own routes, so they land in History. After a change, `show <id>` says whether the row is gone and lists the rows within 3 s, marking any the change made. The loop for an agent: `.claude/skills/fix-cuts/SKILL.md`.
 

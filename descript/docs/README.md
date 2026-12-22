@@ -12,7 +12,7 @@ All edits are live — changes appear in the Descript app immediately. Clone fir
 
 **The model:** a project is [four layers](document-format.md#the-four-layers) — raw file → track → sequence → composition. That section is the canonical reference; every other doc reasons in its terms.
 
-Every `.md` in this directory is listed below (`ls docs/` is the check). Add a row when you add a doc. Design docs and references live here; work logs, dated investigations and finished plans do not — keep those out of the repo.
+Every `.md` in this directory is listed below (`ls docs/` is the check). Add a row when you add a doc. Design docs and references live here; work logs and dated investigations do not — keep those out of the repo. A plan stays once it is built only as the record of how the thing was built.
 
 ## Architecture & design
 

@@ -24,7 +24,7 @@ level**, so the project itself holds the clean transcript.
   This *removes a word's audio time* — a timeline cut, not a text edit — and Descript's own ops
   (`remove-continuers` / `remove-fillers` / the strike path) already own it.
 
-**Payoff:** the exported transcript is already clean (kills the Phase-12 re-clean), and `build-comp`
+**Payoff:** the exported transcript is already clean (kills the Phase-12 re-clean), and `descript build`
 runs clean-draft against clean-Descript — same text on both sides, so the matcher trivializes.
 
 ## The pipeline this fits into
@@ -366,7 +366,7 @@ from plain text alone** (`redistribute=0, inserts=0`, 100% mapped).
 ```bash
 npx vitest run test/clean-into-descript.test.ts test/clean-into-descript/real-episodes.test.ts
 dvc pull   # real-episode dump tiers need the per-word STT (DVC); markdown tiers run without it
-just typecheck                                     # tsc --noEmit, both projects (full suite: 569 pass / 1 skip)
+just typecheck                                     # tsc --noEmit, both projects
 ```
 
 ## To finish

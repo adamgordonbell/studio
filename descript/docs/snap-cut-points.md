@@ -44,7 +44,7 @@ Validated the strategy against the live data before building. Outcomes:
   them.
 - **Per-track is implementable (H2 refuted).** Small plumbing: stop discarding the
   per-track RMS in `audio-energy.ts`; `snapThreshold` is already per-array;
-  `SegmentMatch` needs a 3-line `speakerId` add to pick the track.
+  the match needs a small `speakerId` add to pick the track.
 - **Snap-after-merge re-tunes merge (H3-Q1 confirmed).** The merge contiguity test
   reads **snapped** `offset`/`duration` today; `BRIDGE_SPEECH`/`BRIDGE_SILENCE` were
   tuned on snapped gaps (snap shrinks gaps up to ~0.6s). Reordering to merge-on-raw

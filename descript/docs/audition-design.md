@@ -10,9 +10,9 @@ navigate-only jumps (revert pre-jumps); band/grips render through a clamped comp
 **Part 2 is deliberately vague** — direction and open questions only; do NOT build Part 2
 from this doc.
 
-Context: emerged from first live use of the edit-history work. The lint-click 1.5s
-pre-roll (`PROB_PREROLL`, client/widgets/fold.ts) is half a feature — the lead-in of
-an audition gesture whose other half (bounded playback, replay, re-arm) doesn't exist.
+Context: emerged from first live use of the edit-history work. It replaced a 1.5s
+pre-roll on a lint click, half of an audition gesture whose other half (bounded playback,
+replay, re-arm) didn't exist. The 1.5s survives as `AUD_ROLL` (`client/aud-policy.ts`).
 Prior art in one line each: Audacity (Space plays the selection bounded and stops;
 Shift+Space loops), Reaper (ONE draggable ruler range is both play bounds and loop),
 Pro Tools (pre/post-roll around edit points), Premiere Shift+K (play-around: pre-roll
@@ -96,7 +96,8 @@ in the tick loop already handles continuation — verify, don't rebuild.
 Disarm also on: any manual seek/click on the timeline outside the gutter, comp
 switch, project switch. Arming replaces (one range ever).
 
-With no armed range every key behaves exactly as today.
+With no armed range every key behaves exactly as today. The rest of the editor's keys:
+[fst-triage-design.md → Keys](fst-triage-design.md#keys).
 
 ## Implementation corners (read before coding)
 

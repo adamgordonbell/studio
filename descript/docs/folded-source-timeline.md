@@ -53,18 +53,16 @@ type ViewSegment =
    - `g < −ε` (backward, post-filter) → **jump**.
 3. Different `sourceId` → **source-change**. (Real for us: that project uses **2** sourceIds — the combined sequence plus a per-track ref.)
 
-`threshold` = `cutRevealThresholdSeconds`, UI control: **1s / 3s / 5s / 10s / 30s**. Raising it reveals more grey cut waveform; lowering it collapses more gaps into skip markers.
+`threshold` (an option of `deriveViewSegments`, `lib/fst/derive-segments.ts`), UI control: **1s / 3s / 5s / 10s / 30s**. Raising it reveals more grey cut waveform; lowering it collapses more gaps into skip markers.
 
 > **speed detail to confirm against `build-composition-edits.ts`:** whether `audioSegment.duration` is output- or source-duration when `speed ≠ 1`. For `speed === 1` (the overwhelming majority) source-span == output-span; handle the `≠1` case explicitly once confirmed.
 
-## Mapping functions (our vocabulary; explicit + unit-tested)
+## Mapping functions (`lib/fst/layout.ts`, unit-tested)
 
 ```ts
-compTimeToSegment(t: number): ViewSegment | null            // only kept/silence carry comp time
-compTimeToSource(t: number): { sourceId, sourceTime } | null
-compTimeToViewX(t: number): number                          // playable seg → x; discontinuous across cuts (playhead hops)
-viewXToSegment(x: number): ViewSegment | null
-viewXToSource(x: number): { sourceId, sourceTime } | null
+compTimeToViewX(laid, t): number          // playable seg → x; discontinuous across cuts (playhead hops)
+viewXToIndex(laid, px): number            // which laid-out segment, or -1
+viewXToSource(laid, px): { sourceId, sourceTime } | null
 ```
 
 Layout assigns each segment an `[x, width]`: kept / silence / visible-cut → `durationSeconds * pxPerSec(zoom)`; collapsed-skip / source-change / jump → fixed px. Accumulate left→right.
@@ -81,7 +79,7 @@ Layout assigns each segment an `[x, width]`: kept / silence / visible-cut → `d
 - Composition-time labels at **kept-segment boundaries** (non-uniform ticks) — *not* a uniform global ruler (view-x ≠ comp time).
 
 **Bottom — Source Context** (the selected/current segment's origin):
-- source filename / `sourceId`, a window on the clip's ref clock (or full source) with the selected `[sourceStart, sourceEnd]` highlighted, and a live source playhead (`compTimeToSource`) during playback.
+- source filename / `sourceId`, a window on the clip's ref clock (or full source) with the selected `[sourceStart, sourceEnd]` highlighted, and a live source playhead during playback.
 - Works for both `kept` and `visible-cut` selections (a grey cut shows where the omitted audio lived).
 
 ## Playback

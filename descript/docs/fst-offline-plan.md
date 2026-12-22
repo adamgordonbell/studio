@@ -14,7 +14,7 @@ Status: built (2026-12-04), except where noted below. The sections from "Why" on
 | 8 live smoke | `test/fst-live-smoke.spec.ts`, `playwright.live.config.ts`, `just test-fst-live`; auto-resets a drifted fixture |
 | 9 injection | `test/fst-offline-hooks.spec.ts`: failed save, lost race, foreign head, slow saves |
 
-Run: `just test-fst` (offline) and `just test-fst-live` (Descript). These replace the `just descript test-live` named below: `descript` subcommands are the CLI's own command table.
+Run: `just test-fst` (offline) and `just test-fst-live` (Descript). Each worker takes a free port; `FST_TEST_BASE_PORT=<n>` pins them to n + worker.
 
 ## Why
 
@@ -103,7 +103,7 @@ Today those paths (the race banner, the persist chain under a slow commit, forei
 5. **Move the 9 server-only tests out of the browser.** HTTP tests against an offline server, in vitest. Delete any vitest already covers; confirm the coverage first. *Small.*
 6. **Move the browser tests to offline.** The 23 edit-UI tests and the 18 reality-audio tests. A Playwright project per mode. The offline project runs `beforeEach → /test/reset`, drops `describe.serial`, and drops the drift gate and `drainEdits`. Retarget tests from row position to `row()`. Replace engine assertions (comp length, `sourceEnd`, text-drift) with a check on the edit request the gesture sent. *Medium.*
 7. **Parallel workers.** One offline server per worker on its own port and state dir, as a worker-scoped Playwright fixture. Only after 6 is green serially. *Small–medium.*
-8. **Keep a live smoke set.** 2–3 tests stay on the live project: one edit committed to Descript and undone, one reload, and the reality-audio parity check against a live head. They keep the drift gate, plus an automatic `reset-fixture` when the gate fails instead of stopping. They run on demand (`just descript test-live`), not on every change. *Small.*
+8. **Keep a live smoke set.** 2–3 tests stay on the live project: one edit committed to Descript and undone, one reload, and the reality-audio parity check against a live head. They keep the drift gate, plus an automatic `reset-fixture` when the gate fails instead of stopping. They run on demand (`just test-fst-live`), not on every change. *Small.*
 9. **Failure-injection tests.** 409 lost race → banner and dropped edit; slow persist → edits queue and apply in order; foreign head → reload prompt. *Small each, after 2.*
 
 ## Fix alongside (independent of the above)

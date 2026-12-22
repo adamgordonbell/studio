@@ -9,7 +9,7 @@
  * and every edit in the project then fails behind "There was an error changing the text" —
  * the same blast radius as doc-duplicate-effect-id, one position over.
  *
- * WHERE THEY COME FROM. `applyCopyComposition` did not remint `cards.components[].layers[].id`
+ * WHERE THEY COME FROM. `copyComposition` did not remint `cards.components[].layers[].id`
  * until 2026-09-26. Found on a real video project: copy-composition full2 → full3 duplicated all
  * 22 card layers, and every clone of the project inherited the lock.
  *

@@ -277,7 +277,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
           }
         }
         // NOT gated on s.text. A clip's stored tau text is SUBTRACTIVE-ONLY (carveText in
-        // lib/store/apply-edits.ts never re-adds words when a clip grows), so a clip that
+        // lib/store/carve.ts never re-adds words when a clip grows), so a clip that
         // was once trimmed to nothing keeps an empty stored text however far you reopen it.
         // V.words is now recomputed correctly for that span — see formattedWordsForComposition
         // — so the stale text must not decide whether the overlay draws at all.

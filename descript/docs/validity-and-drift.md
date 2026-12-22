@@ -76,7 +76,7 @@ For a sequence and any composition referencing it, mutating one of these without
 
 Operations that split a track around regions to remove (silence trim, retake removal, continuer removal) think of the track as one continuous timeline. But `sequenceScenes[i].timeline.superTau.taus` may already contain multiple audio-bearing taus from prior edits — e.g., a Descript-side silence trim leaves `[audio, spacer, audio]`.
 
-The `applyReplaceTau` / `carveText` path can only fill in text for new taus whose `[offset, offset+duration]` falls **inside the original tau's range**. If you take `taus[0]` as a stand-in for the whole track and produce a new tau spanning `[0, late_continuer_end]` that crosses past `taus[0]`'s end, `carveText` slices `containerWords` to `taus[0]`'s range, can't fill the rest, and the resulting tau has fewer text words than the per-track alignment slice — **layer-1 drift**.
+The `replaceTau` / `carveText` path (`lib/store/carve.ts`) can only fill in text for new taus whose `[offset, offset+duration]` falls **inside the original tau's range**. If you take `taus[0]` as a stand-in for the whole track and produce a new tau spanning `[0, late_continuer_end]` that crosses past `taus[0]`'s end, `carveText` slices `containerWords` to `taus[0]`'s range, can't fill the rest, and the resulting tau has fewer text words than the per-track alignment slice — **layer-1 drift**.
 
 Rule: any operation that splits track audio must iterate over each audio-bearing tau in the scene and produce one `replaceTau` per containing tau, scoped to that tau's range. Continuers / silences / retakes that fall in pre-existing spacer taus are dropped (already removed). See `descript/lib/remove-continuers-edits.ts` for the canonical pattern.
 
@@ -94,9 +94,9 @@ These never violate the invariant on their own:
 - **Adding/removing words from per-track alignment.** Per-track transcript text must be re-rendered AND the combined sequence rebuilt as above.
 - **Changing word `startTime` past the next word's startTime.** Alignment must remain monotonic — `lJ`'s sequential walk will desynchronize.
 
-## Worked example: `applyRebuildSequenceAlignment`
+## Worked example: `rebuildSequenceAlignment`
 
-The current implementation at `descript/lib/store/apply-edits.ts` (search for `applyRebuildSequenceAlignment`) is the canonical example of an unsafe mutation done correctly. It:
+The current implementation at `rebuildSequenceAlignment` in `descript/lib/store/handlers/sequence.ts` is the canonical example of an unsafe mutation done correctly. It:
 
 1. Re-merges per-track formatted words via `formattedWordsForSequence` (cross-talk dedup baked in)
 2. Writes the resulting array to `combinedRef.voiceover.metadata.alignment`

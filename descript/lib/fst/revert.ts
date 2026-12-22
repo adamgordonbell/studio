@@ -397,7 +397,7 @@ function revertCutLane(
   // A piece wholly outside the host's span (an island restored inside the gap) needs
   // EXPLICIT text: there is no host text to carve. Render it from the lane ref's
   // formattedWords (the sequence still plays the span — a cut was comp-level), the same
-  // source validateText checks against. A piece holding the host is carved (below).
+  // source warnOfOtherWords checks against. A piece holding the host is carved (below).
   const refWords = project.sequenceWordsById.get(lane.refId) ?? [];
   const textFor = (off: number, dur: number): string | undefined =>
     refWords.length > 0 ? renderFormattedWords(sliceFormattedWords(refWords, off, dur)) : undefined;

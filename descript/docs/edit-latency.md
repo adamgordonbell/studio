@@ -30,9 +30,9 @@ cut ≈ 0.65s + ~1s. Undo is the unmeasured leg of the loop.
 ## Where the time goes: `rebuildSequenceAlignment`
 
 Every structural edit ends with a FULL alignment rebuild over the 27k-word
-sequence (2.4s). The batch path already skips intra-batch cascades when a
-trailing rebuild is queued (lookahead in `lib/store/apply-edits.ts`) — the
-rebuild itself is the whole cost.
+sequence (2.4s). A track clip's edit writes no sequence words of its own (it is
+refused when no rebuild follows it in the batch) — the rebuild itself is the
+whole cost.
 
 But a redact is *length-preserving* and touches ONE tau's span: the correct
 alignment after it differs from the one before only inside that span. A cut

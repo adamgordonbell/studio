@@ -59,7 +59,7 @@ the sequence, and every track, all rejecting with the generic toast. The scope i
 the check is document-level, so a single duplicated id anywhere blocks everything.
 
 **Cause:** two effect objects sharing an `id`. Effects were the one id-bearing thing
-`applyCopyComposition` did not remint, so **copying a composition that carried any effect
+`copyComposition` did not remint, so **copying a composition that carried any effect
 produced a duplicate** — fixed 2026-08-03, but any document copied before that still carries one.
 
 Effects hide in more places than the name suggests, which is why `lib/effects.ts` owns the walk
@@ -102,7 +102,7 @@ const after = applyEdits(before, [{ type: "copyComposition", sourceCompositionNa
 ```
 
 That is what turned "one duplicated volume effect" into "…and 25 transition effects"; reading
-`applyCopyComposition` again would not have. `test/duplicate-effect-id.test.ts` keeps the sweep
+`copyComposition` again would not have. `test/duplicate-effect-id.test.ts` keeps the sweep
 as a standing assertion on a synthetic document, so the next id-bearing field added to the
 format fails the test rather than a project.
 

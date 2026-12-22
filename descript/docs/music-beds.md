@@ -1,6 +1,6 @@
 # Music beds
 
-`descript beds` lays music WAVs (a bass loop, a ring-out tail) under a composition's speech as pinned audio layers. Each layer has a gain, fades and optional volume keyframes. It can also open a silence in the speech at a word so the music has room. Code: `lib/music-beds.ts` (plan, anchors, gap), `lib/media-ref.ts` + `lib/register-media.ts` (registering the WAV), the `addMusicLayer` / `addMediaRef` edits in `lib/store/apply-edits.ts`, and the CLI in `cli/beds.ts`.
+`descript beds` lays music WAVs (a bass loop, a ring-out tail) under a composition's speech as pinned audio layers. Each layer has a gain, fades and optional volume keyframes. It can also open a silence in the speech at a word so the music has room. Code: `lib/music-beds.ts` (plan, anchors, gap), `lib/media-ref.ts` + `lib/register-media.ts` (registering the WAV), the `addMusicLayer` / `addMediaRef` edits in `lib/store/handlers/` (`pins.ts`, `library.ts`), and the CLI in `cli/beds.ts`.
 
 ```bash
 just descript beds <project> --comp <name> plan.json            # dry run: every layer + the save gate

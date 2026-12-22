@@ -16,7 +16,7 @@
  * try again." So the symptom is "nothing in the project can be edited" with no clue why.
  * The real exception only appears in the dev console — see docs/descript-errors.md.
  *
- * WHERE THEY COME FROM. Copying a composition: `applyCopyComposition` remints the
+ * WHERE THEY COME FROM. Copying a composition: `copyComposition` remints the
  * composition id, timeline id, superTau id, every tau id, every track id and every
  * component id, and remaps tauAnchors — but until 2026-08-03 it did not touch effect
  * ids at all. A comp carrying any effect therefore produced a duplicate the moment it

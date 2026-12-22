@@ -453,7 +453,7 @@ export function stretchCompReferencesEdits(
   delta: number,
 ): { edits: Edit[]; shifted: number; stretched: number } {
   const isSeqRef: ReadonlySet<string> = seqIds; // a clip's ref is of either kind
-  // ONE edit, applied in a single pass over the clips (applyStretchCompReferences).
+  // ONE edit, applied in a single pass over the clips (stretchCompReferences).
   // The counts are for the op's stats line only — same predicate as the apply.
   let shifted = 0;
   let stretched = 0;

@@ -358,7 +358,7 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
  * longer span, leaving 25 tau-text-drift findings on a clone that had zero. So the run's
  * tau texts are concatenated verbatim: they were adjacent in the transcript, and their
  * concatenation is exactly the text of the clip they jointly describe. Supplying `text`
- * also engages applyEdits' `validateText` against the span's words — a real check that
+ * also engages applyEdits' `warnOfOtherWords` against the span's words — a real check that
  * the merged text and the merged geometry agree.
  *
  * Composition taus only. Track-scene ids are referenced by alignmentSource, so merging

@@ -293,9 +293,9 @@ Where each transition lives, for poking around:
 | File | What's there |
 |---|---|
 | `lib/clean-into-descript.ts` | **T2** `liftCleanToSTT` (+ `tokenizeWithTrailing` / `respell` / `mergeWords` / `splitWord` / `redistribute`) and **T3** `distributeToTracks`. The head of the pipeline. |
-| `lib/store/apply-edits.ts` | **T4** `setTrackWords` Edit + `applySetTrackWords` — sets `mediaRef…alignment` wholesale, re-renders scene taus via `renderTausFromWords`. |
+| `lib/store/handlers/track-text.ts` | **T4** the `setTrackWords` edit — sets `mediaRef…alignment` wholesale, re-renders scene taus via `renderTrackClips`. |
 | `lib/text/transcript-diff.ts` | `myersDiff` + `bareFromFormatted`, used by T2. |
-| `lib/store/sequence-alignment.ts` | **T5** rollup — `rebuildSequenceFromTracks` (the `rebuildSequenceAlignment` Edit type dispatches to it in `apply-edits.ts`). |
+| `lib/store/sequence-alignment.ts` | **T5** rollup — `rebuildSequenceFromTracks` (the `rebuildSequenceAlignment` Edit type reaches it through `handlers/sequence.ts`). |
 | `lib/store/partial-rebuild.ts`, `alignment-source.ts` | The parts of T5: which stored words a rebuild keeps, and which clip owns each stretch of the sequence. |
 | `lib/resolve-formatted-words.ts` | `seqTimeToSourceTime` (sequence↔track time), `formattedWordsForSequence`. |
 | `lib/text/app-rollup.ts` | the roll-up: which track's word the combined text keeps — **defines "dominated"**. `lib/text/formatted-word.ts` has `renderFormattedWords`, `normalizeWord`. |

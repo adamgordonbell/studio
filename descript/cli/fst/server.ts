@@ -11,7 +11,6 @@ import { execSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as zlib from "node:zlib";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { COMPOSITION_NAME_EXIT, resolveProjectId } from "../shared.js";
@@ -20,7 +19,7 @@ import { resolveProject } from "../../lib/doc-helpers.js";
 import { compositionScope, twinGroups } from "../../lib/sequence-twins.js";
 import { serializeDoc } from "../../lib/hash-doc.js";
 import { codeStamp, lintCacheKey, readLintCache, writeLintCache } from "../../lib/fst/lint-cache.js";
-import { ReplyCache, fileStamp, dirStamp, gzipOf, gzipOnly, type Body } from "../../lib/fst/reply-cache.js";
+import { ReplyCache, fileStamp, dirStamp, gzipOnly } from "../../lib/fst/reply-cache.js";
 import { draftManifestFiles } from "../../lib/build/draft-registry.js";
 import { isStaleBaseError } from "../../lib/transport/projects.js";
 import { parseProjectId } from "../../lib/transport/transport.js";
@@ -54,6 +53,7 @@ import { spectroFromArray } from "../../lib/audio/spectro.js";
 import { handleChain } from "../../lib/chain/serve.js";
 import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
 import { peaksFromPcmRemapped, readMixWindowRemapped, readSeqWindow, renderCompWindow } from "./audio-windows.js";
+import { readJsonBody, replyFor } from "./reply.js";
 import { renderFstHtml } from "../fst-html.js";
 import { buildClient, buildClientBundle, ENTRIES } from "../../scripts/build-client.js";
 import type { BundleName } from "../../scripts/build-client.js";
@@ -65,7 +65,7 @@ import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, t
 import { swapDocument, WriteChain } from "../../lib/fst/write-chain.js";
 import { recordOfWrite, reversingRow, spreadRecordOf } from "../../lib/fst/recorded-row.js";
 import { sourceModel, type TrackSource } from "../../lib/fst/source-model.js";
-import { BadBody, failureReply, methodRefusal } from "../../lib/fst/refusal.js";
+import { failureReply, methodRefusal } from "../../lib/fst/refusal.js";
 import { EDIT_READERS, isEditPath, readEditCommon, readIgnore, readInject, readMarkClear, readMarkFeedback, refused, type Refusal } from "../../lib/fst/read-body.js";
 import { lintRows, historyRows, type PanelInput } from "../../lib/fst/panel-rows.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/fst/write-request.js";
@@ -116,13 +116,10 @@ import type { MergeWarning } from "../../lib/transport/history.js";
 import { readMergeAcks, addMergeAcks } from "../../lib/fst/merge-acks.js";
 import type { ResolvedComposition, ResolvedProject, SequenceScope } from "../../lib/types.js";
 import type {
-  ApiErrorBody,
   EditAvail,
   EditReply,
   Health,
   LastWrite,
-  RoutePath,
-  RouteQuery,
   RouteResponse,
   SseEvent,
   SseEvents,
@@ -1082,22 +1079,6 @@ function watchServerCode(): void {
   }
 }
 
-/** Read + parse a JSON POST body. Untrusted: each route reads it through a typed reader (lib/fst/read-body.ts). */
-function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (c) => chunks.push(c as Buffer));
-    req.on("end", () => {
-      try {
-        resolve(chunks.length ? (JSON.parse(Buffer.concat(chunks).toString("utf-8")) as Record<string, unknown>) : {});
-      } catch (e) {
-        reject(new BadBody(`the request body is not JSON: ${(e as Error).message}`));
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
 /** Advance the IN-MEMORY head to `target`. This is the moment the UI's view of the
  *  project changes — /doc, /peaks, /lint all read L.rawDoc/L.project. Durability
  *  (the Descript POST) happens later on the persist chain; see queuePersist. */
@@ -1910,45 +1891,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
       // and phantom pollers (a forgotten tab, a probe) are invisible without it.
       recentActivity[recentActivityIdx++ % recentActivity.length] = { path: url.pathname, at: Date.now() };
     }
-    const send = (ct: string, body: string | Buffer) => {
-      // gzip is a transport content-coding: gated on the client advertising it, so a
-      // client that doesn't (a raw curl) gets byte-identical bytes to before. Restricted
-      // to JSON/HTML above 1KB — audio/wav (/audio, /audition) and small bodies stay raw.
-      const buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
-      const acceptsGzip = /\bgzip\b/.test(req.headers["accept-encoding"] ?? "");
-      // octet-stream is here for /spectro: its cells are ~50% floor bytes on real
-      // tape (mutes, empty high bands), so they gzip hard. audio/wav stays out.
-      const compressible = ct.startsWith("application/json") || ct.startsWith("text/html")
-        || ct.startsWith("application/octet-stream");
-      if (acceptsGzip && compressible && buf.length > 1024) {
-        const gz = zlib.gzipSync(buf);
-        res.writeHead(200, { "Content-Type": ct, "Content-Encoding": "gzip" });
-        res.end(gz);
-      } else {
-        res.writeHead(200, { "Content-Type": ct });
-        res.end(buf);
-      }
-    };
-    /** A memoised JSON reply (lib/fst/reply-cache.ts): the same bytes `send` would write for
-     *  `body.json`, its gzip made once and kept with it. */
-    const acceptsGzip = (): boolean => /\bgzip\b/.test(req.headers["accept-encoding"] ?? "");
-    const sendBody = (body: Body): void => {
-      if (acceptsGzip() && Buffer.byteLength(body.json) > 1024) {
-        res.writeHead(200, { "Content-Type": "application/json", "Content-Encoding": "gzip" });
-        res.end(gzipOf(body));
-      } else send("application/json", body.json);
-    };
-    // A route's JSON reply, built against its contract (lib/fst/routes.ts).
-    const sendJson = <P extends RoutePath>(_path: P, payload: RouteResponse<P>): void =>
-      send("application/json", JSON.stringify(payload));
-    // The one way a request is refused: a status and the reason as JSON (lib/fst/refusal.ts).
-    const sendError = (status: number, body: ApiErrorBody): void => {
-      res.writeHead(status, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(body));
-    };
-    // A query parameter by its contract name.
-    const query = <P extends RoutePath | "/spectro" | "/audio" | "/audition" | "/marks">(_path: P, key: keyof RouteQuery<P> & string): string | null =>
-      url.searchParams.get(key);
+    const { send, sendBody, sendJson, sendError, query, acceptsGzip } = replyFor(req.headers, res, url);
     void (async () => {
       try {
         // /chain/<episode> — the stacked per-stage audio view. Owns its own
@@ -2222,8 +2165,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
             // doc), so a new tab or reload skips the ~0.8 s stringify + gzip.
             const rest = JSON.stringify(docReply(false));
             const body = cur.replies.get("doc", [cur.rawDoc], rest) ?? cur.replies.set("doc", [cur.rawDoc], rest, gzipOnly(JSON.stringify(docReply(true))));
-            res.writeHead(200, { "Content-Type": "application/json", "Content-Encoding": "gzip" });
-            res.end(body.gz);
+            sendBody(body);
           }
         } else if (url.pathname === "/events") {
           // SSE sync channel. Must NOT go through send() (which ends the response) — this

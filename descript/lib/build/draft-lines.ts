@@ -18,13 +18,12 @@ import {
   discoverSpeakerMapping,
   getActiveWindows,
   filterAlignmentByWindows,
-  splitHyphenatedWords,
+  routeAlignment,
 } from "./build-composition.js";
 import { passageToTimestamps, NEXT_LINE_FUZZY_THRESHOLD } from "./match-quote.js";
-import { buildAlignmentBySpeaker } from "./match-cascade.js";
 import { speakerKey, type ScriptSegment } from "../script.js";
 import { draftModel, matchText } from "./draft-model.js";
-import { asSpeakerAlignment, type AlignmentWord, type ResolvedProject, type SpeakerRoute } from "../types.js";
+import { asSpeakerAlignment, type AlignmentWord, type ResolvedProject } from "../types.js";
 
 export interface DraftLine {
   /** 1-based file lines the line occupies (inclusive). The anchor lives on `last`. */
@@ -136,13 +135,6 @@ export function findTakes(text: string, alignment: AlignmentWord[], threshold = 
 /** The pieces' segments of a line, from the whole-draft parse. */
 export function lineSegments(all: ScriptSegment[], line: DraftLine): ScriptSegment[] {
   return line.segIdx.map((i) => all[i]);
-}
-
-/** The words a route's line is matched against — the build's corpus for that speaker: the route's
- *  alignment filtered to its speakerId (whole with `oneSpeaker`), hyphens split. */
-export function routeAlignment(route: SpeakerRoute, oneSpeaker?: boolean): AlignmentWord[] {
-  const own = route.speakerId ? buildAlignmentBySpeaker([route], { oneSpeaker }).get(route.speakerId) : undefined;
-  return splitHyphenatedWords(own ?? route.alignment);
 }
 
 /**

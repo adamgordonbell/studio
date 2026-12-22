@@ -1,7 +1,8 @@
 /**
  * locateSegments end to end on small made-up recordings, offline: the free tiers are the real
  * ones, and `matchQuoteV2` (the LLM tier and its pre-warm) is a table of canned answers. Speakers
- * are routed by `--speakers` overrides, so nothing is embedded.
+ * are routed by `--speakers` overrides, except where a test routes them by their words: an
+ * embedding is then a count of each word.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
@@ -13,7 +14,17 @@ vi.mock("../../lib/build/match-quote.js", async (importActual) => ({
     llm.has(text) ? { passages: llm.get(text)!, path: "llm" } : { passages: null, reason: "llm-none" },
 }));
 
-import { buildSegments, locateSegments } from "../../lib/build/build-composition.js";
+vi.mock("../../lib/embed-utils.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../lib/embed-utils.js")>()),
+  embedTexts: async (texts: string[]) => {
+    const bags = texts.map((t) => t.toLowerCase().match(/[a-z']+/g) ?? []);
+    const vocabulary = [...new Set(bags.flat())];
+    return bags.map((bag) => vocabulary.map((v) => bag.filter((w) => w === v).length));
+  },
+}));
+
+import { buildSegments, locateSegments, routeAlignment } from "../../lib/build/build-composition.js";
+import { findTakes } from "../../lib/build/draft-lines.js";
 import { passagesOf, type AlignmentWord, type ResolvedSequence, type ResolvedTrack, type ResolvedVoiceMap } from "../../lib/types.js";
 
 const WORD_S = 0.4;
@@ -159,5 +170,35 @@ describe("locateSegments: the overlap reconcile", () => {
       expect(lines, again).toEqual([[[10, 12.4]], [[11.2, 12.4]]]);
       expect(stats.overlapReconcile, again).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 1 });
     }
+  });
+});
+
+describe("locateSegments: two draft speakers on one voice, in two recordings", () => {
+  // Sam's interview is seq-1; his narration, the same voice, was recorded on its own as seq-2
+  const LINE = "And that is where the story really starts";
+  const interview = recording(
+    say("sam", 10, "we started the company with one small server under my desk"),
+    say("sam", 20, "and that is where the story really starts"),
+  );
+  const narration = recording(
+    say("sam", 40, "this episode follows an engineer who kept every invoice he ever paid"),
+    say("sam", 50, "and that is where the story really starts"),
+  );
+  const draft = [
+    "> Sam: We started the company with one small server under my desk",
+    "This episode follows an engineer who kept every invoice he ever paid",
+    LINE,
+  ].join("\n\n");
+
+  it("matches each speaker in his own recording, as pin and swap do", async () => {
+    const segments = buildSegments(draft);
+    const located = await locateSegments(segments, [sequence(interview, "seq-1"), sequence(narration, "seq-2")], [], [], VOICES);
+    const route = located.speakerMapping.get("narrator")!;
+    expect([located.speakerMapping.get("sam")!.mediaRefId, route.mediaRefId]).toEqual(["seq-1", "seq-2"]);
+    expect(route.speakerId).toBe(located.speakerMapping.get("sam")!.speakerId);
+
+    const placed = located.segmentMatches.get(segments[2])!;
+    expect([placed.mediaRefId, placed.match?.startTime]).toEqual(["seq-2", 50]); // was seq-1's time, 20, on seq-2
+    expect(findTakes(LINE, routeAlignment(route)).map((t) => t.start)).toEqual([50]);
   });
 });

@@ -70,7 +70,8 @@ export interface MatchQuery {
 export interface MatchContext {
   /** Alignment available to this segment (already filtered by speaker if applicable). */
   alignment: SpeakerAlignment;
-  /** Precomputed Map<SpeakerId, AlignmentWord[]> — built once per build (Stage 1b). */
+  /** Words by speaker, looked up before `alignment`. The build leaves it unset: `alignment` is
+   *  already the route's own words. The cascade tests drive several speakers through one map. */
   alignmentBySpeaker?: Map<SpeakerId, AlignmentWord[]>;
   /** Most recent match end-time, for forward-window scopes (Tier 0 / next-line). */
   priorEnd?: AudioTime;
@@ -282,18 +283,17 @@ export async function locateOneWithTrace(
 // ─── alignmentBySpeaker precompute ──────────────────────────────────────────
 
 /**
- * Stage 1b helper — build the precomputed `Map<SpeakerId, AlignmentWord[]>`
- * that `MatchContext.alignmentBySpeaker` carries.
+ * Each speaker's words out of a set of routes: what `routeAlignment` (build-composition.ts) asks
+ * for one route, and the map `MatchContext.alignmentBySpeaker` carries.
  *
  * For each route with a `speakerId`, filter its alignment to that speaker's
  * words. Routes without `speakerId` (single-speaker / narrator) don't enter
  * the map; those callers fall through to `ctx.alignment`.
  *
- * **First-wins semantics:** if multiple routes share a `speakerId` (rare —
- * e.g. retake-window filtering produces different alignments for the same
- * speakerId across routes), only the first route's filtered alignment is
- * stored. Later routes fall back to `ctx.alignment` (their own route's
- * alignment), so each segment is still matched against its route's data.
+ * **First-wins semantics:** if multiple routes share a `speakerId` (one voice
+ * in two recordings), only the first route's words are stored, and a lookup by
+ * speakerId gives them to the later route too. So the build never makes one map
+ * of all its routes: it calls `routeAlignment` for each.
  *
  * **`oneSpeaker`** (`--one-speaker`): a solo recording. Diarization can still tag
  * stray words as a phantom second speaker (29 of 5,934 words in one solo video), and filtering

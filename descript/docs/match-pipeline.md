@@ -11,7 +11,7 @@ The pipeline is data-driven: a cascade of `(strategy × scope)` Steps, walked in
 ```
 draft segment text
    ↓ build MatchQuery (text, speakerId, preferredTime hint, anchor from {@t})
-   ↓ build MatchContext (alignment, alignmentBySpeaker, priorEnd, compositionText)
+   ↓ build MatchContext (alignment = the route's own words, priorEnd, compositionText)
    ↓
 locateOne(query, ctx, TODAY_CASCADE):
    for each Step in cascade:
@@ -85,12 +85,12 @@ The intended writer is a take picker: transcript → choose takes → a verbatim
 
 ### `--one-speaker`
 
-`buildAlignmentBySpeaker(routes, { oneSpeaker: true })` keeps each route's whole alignment instead of filtering to its `speakerId`. For solo recordings: diarization still tags stray words as a phantom second speaker (29 of 5,934 words on one solo recording), and filtering drops them, so any verbatim line containing one can't place (7 misses on that recording's verbatim draft without the flag, 0 with).
+`routeAlignment(route, true)` keeps the route's whole alignment instead of filtering to its `speakerId`. For solo recordings: diarization still tags stray words as a phantom second speaker (29 of 5,934 words on one solo recording), and filtering drops them, so any verbatim line containing one can't place (7 misses on that recording's verbatim draft without the flag, 0 with).
 
 ### Tier 0: fuzzy-substring on forward window
 
 **Strategy**: `fuzzySubstring()` in `lib/build/match-cascade.ts`.
-**Scope**: `forwardFromPriorEnd` — `[priorEnd, priorEnd + NEXT_LINE_WINDOW_SECONDS]`, speaker-filtered via `alignmentBySpeaker`. Returns null when `priorEnd` is unset.
+**Scope**: `forwardFromPriorEnd` — `[priorEnd, priorEnd + NEXT_LINE_WINDOW_SECONDS]`, over the route's own words (Stage 1b). Returns null when `priorEnd` is unset.
 **Step**: `acceptIf: r => r.confidence >= NEXT_LINE_FUZZY_THRESHOLD`.
 **Constants**: `NEXT_LINE_WINDOW_SECONDS = 60`, `NEXT_LINE_FUZZY_THRESHOLD = 0.95` (in `match-quote.ts`).
 
@@ -111,7 +111,7 @@ The Strategy intentionally does NOT pass `query.preferredTime` to `passageToTime
 
 ### Tier 2: text-search Steps
 
-Both use the `speakerFiltered` Scope: `alignmentBySpeaker.get(query.speakerId) ?? ctx.alignment`. Each builds its search transcript via `ctx.compositionText ?? slice.map(w => w.word).join(" ")` — `compositionText` (cleaned non-blocked tau text) wins when present.
+Both use the `speakerFiltered` Scope: all of the route's own words (`ctx.alignment`, Stage 1b). Each builds its search transcript via `ctx.compositionText ?? slice.map(w => w.word).join(" ")` — `compositionText` (cleaned non-blocked tau text) wins when present.
 
 #### Tier 2a — unique-substring
 
@@ -140,11 +140,11 @@ The cascade tags each match with a `MatchPath`:
 
 `embedding-none` and `llm-none` are *not* in `MatchPath` — they're non-match reasons surfaced via `[SCRIPT]` log lines and `StrategyResult.no-match.reason`, not counters.
 
-## Stage 1b: alignmentBySpeaker precompute
+## Stage 1b: each route's own words
 
-Built once per build by `buildAlignmentBySpeaker(routes, { oneSpeaker })` in `match-cascade.ts`. For each route with a `speakerId`, filters its alignment to that speaker's words (or, with `--one-speaker`, keeps it whole). Per-segment matching does an O(1) `Map<SpeakerId, AlignmentWord[]>.get` instead of re-filtering route.alignment every iteration.
+`routeAlignment(route, oneSpeaker)` in `build-composition.ts` is the word list a speaker's lines are matched against: the route's alignment filtered to its `speakerId` (whole with `--one-speaker`), hyphens split. `locateSegments` computes it once per route and passes it as `ctx.alignment`; `pin` and `swap` list takes from the same function.
 
-**First-wins semantics**: if multiple routes share a `speakerId` (rare — happens when retake-window filtering produces different alignments for the same speakerId), the first route's filtered alignment wins. Subsequent routes for the same speaker fall back to `ctx.alignment` (their own route's alignment).
+Two routes can share a `speakerId`: one voice in two recordings, say an interview and narration recorded on its own. Each is matched against its own recording, whose times its clips cite. (`MatchContext.alignmentBySpeaker`, a map by speakerId, can hold only the first of the two, so the build leaves it unset; the cascade tests use it.)
 
 ## Step B: overlap reconciliation
 
@@ -236,7 +236,7 @@ LLM cache: 253/253 hits
 | Strategies (`fuzzySubstring`, `uniqueSubstring`, `llmExtract`) | `lib/build/match-cascade.ts` |
 | Scopes (`forwardFromPriorEnd`, `speakerFiltered`) | `lib/build/match-cascade.ts` |
 | `TODAY_CASCADE: Step[]` | `lib/build/match-cascade.ts` |
-| `buildAlignmentBySpeaker` (Stage 1b precompute) | `lib/build/match-cascade.ts` |
+| `routeAlignment` (Stage 1b) | `lib/build/build-composition.ts` |
 | Counterfactual debug (`locateOneWithTrace`) + `--cascade-debug` summary | `lib/build/match-cascade.ts`, `lib/build/build-composition.ts` |
 | Tier helpers (`tryNextLineMatch`, `passageToTimestamps`, `findUniqueSubstringMatch`, `matchQuoteV2`) | `lib/build/match-quote.ts` |
 | LLM cache + `flushLLMCacheStats` | `lib/build/match-quote.ts` |

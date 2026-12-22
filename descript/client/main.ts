@@ -369,7 +369,7 @@ apiGet("/vocab").then(d=>{ PF.vocab=d.kinds||[];
 // own [lo,hi] (refClips), so the gesture can never land in the dead space between
 // clips (the "no audio tau covers" gap). Always subtractive — there is no outward
 // (additive) direction, unlike the top-bar trim.
-// srcEdge (active edge drag), hoverSrcEdge (hovered clip edge), srcClickGuard (drag-swallow guard)
+// srcEdge (active edge drag), hoverSrcEdge (hovered clip edge)
 // retired into IX.* (store.state.interaction; plain gesture state, initialState seeds null/null/false).
 // srcLaneInfo — the per-frame lane geometry {NT,names,ref,cssH,rulerCss,cuts,laneCuts,taus} — is
 // rich/non-JSON, so it stays OUT of the store; the `ux` holder that carries it is now widget-private

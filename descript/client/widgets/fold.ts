@@ -23,6 +23,7 @@ import { COL, DPR, RAWCOL, WORD_MIN_PXPS } from "../paint.js";
 import { fmt, fmtR, fmtDur, niceStep, rangeIn } from "../util.js";
 import { A } from "../dom.js";
 import type { TrackRefId } from "../../lib/id-types.js";
+import { foldClicks, srcClicks } from "../click-guard.js";
 import { findingListen } from "../aud-policy.js";
 import { flagAt, markerFlags, type Flag } from "../marker-lane.js";
 import * as layout from "../../lib/fst/layout.js";
@@ -474,11 +475,9 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function selUp(){ window.removeEventListener("mousemove",selMove); window.removeEventListener("mouseup",selUp);
     const d=IX.selDrag; IX.selDrag=null; if(!d)return;
     if(!d.armed){ clearSel(); return; }               // plain click — clear; the click handler seeks
-    // Same self-expiring guard rule as gutterUp: a mouseup off-canvas fires no click, and a
-    // stuck guard would swallow the NEXT legitimate click on that lane.
-    if(d.kind==="fold"){ IX.foldSelGuard=true; setTimeout(()=>{ IX.foldSelGuard=false; },0);
+    if(d.kind==="fold"){ foldClicks.released();
       if(SEL.foldSel&&SEL.foldSel.t1-SEL.foldSel.t0<SEL_MIN)SEL.foldSel=null; draw(); }
-    else{ IX.srcClickGuard=true; setTimeout(()=>{ IX.srcClickGuard=false; },0);
+    else{ srcClicks.released();
       if(SEL.laneSel&&SEL.laneSel.s1-SEL.laneSel.s0<SEL_MIN)SEL.laneSel=null; drawSrc(); }
     updateSelBar(); }
   const selbar=document.createElement("div"); selbar.id="selbar"; selbar.style.display="none"; document.body.appendChild(selbar);
@@ -514,13 +513,12 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // armed edge = resize. AUDITION-ONLY: it never deletes or edits anything (delete-range
   // keeps its own marquee gesture on the clip body), so it is NOT gated on EDIT.
   let gutterDrag: { mode: "new" | "t0" | "t1"; anchor: number; startX: number; armed: boolean } | null = null;
-  let gutterGuard = false;   // swallow the click the browser fires after a gutter mouseup
+
   // Marker hit targets in DEVICE-x, rebuilt every draw (one per drawn bucket, so what you
   // can click is exactly what you can see).
   let flags: Flag[] = [];
-  /** The picked clip's ✕ as last drawn (device px, canvas-relative), and a guard so its click isn't also a seek. */
+  /** The picked clip's ✕ as last drawn (device px, canvas-relative). */
   let pickDel: { x: number; y: number; r: number; tauId: string } | null = null;
-  let pickDelGuard = false;
   function onPickDel(e: MouseEvent){ if(!pickDel||!V.pick) return false; const rect=A("#fold").getBoundingClientRect();
     const dx=(e.clientX-rect.left)*DPR-pickDel.x, dy=(e.clientY-rect.top)*DPR-pickDel.y; return dx*dx+dy*dy<=pickDel.r*pickDel.r; }
   function inOverviewY(e: MouseEvent){ const rect=A("#fold").getBoundingClientRect();
@@ -566,7 +564,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // mouseup outside the canvas fires no #fold click, and a stuck guard would eat the next
     // legitimate body click. The click event dispatches synchronously after mouseup, so a
     // 0-timeout clears the flag right after the click (or the no-click) has passed.
-    gutterGuard=true; setTimeout(()=>{ gutterGuard=false; },0);
+    foldClicks.released();
     // a sub-threshold new drag arms nothing; an accidental sliver disarms (SEL_MIN parity)
     if(d.armed&&d.mode==="new"&&PB.audRange&&PB.audRange[1]-PB.audRange[0]<SEL_MIN) exec("aud.disarm");
     draw(); }
@@ -643,13 +641,11 @@ export function createFold(deps: FoldDeps): FoldWidget {
           relayout(); V.scrollX=contentPx*f-cssX; clampScroll(); draw(); drawSrc();
         } else { V.scrollX+=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY); clampScroll(); draw(); drawSrc(); }
       },{passive:false});
-      A("#fold").addEventListener("click",(e: MouseEvent)=>{ if(IX.foldSelGuard){ IX.foldSelGuard=false; return; }   // a marquee just ended — not a seek
-        if(gutterGuard){ gutterGuard=false; return; }   // a gutter drag just ended — not a seek
+      A("#fold").addEventListener("click",(e: MouseEvent)=>{ if(foldClicks.claimed()) return;   // a marquee, a gutter drag or the ✕, not a seek
         if(inGutterY(e)) return;   // the gutter is audition-only — never a seek/disarm
         const rect=A("#fold").getBoundingClientRect(); const px=(e.clientX-rect.left)+V.scrollX;
         if(edgeCandsAt(px).length)return;   // clicked a trim handle, not the clip body — don't seek
         unfocusSrc(); exec("aud.disarm"); PR.probSrcRange=null;
-        if(pickDelGuard){ pickDelGuard=false; return; }   // the ✕ was clicked — not a seek
         V.pick=null;   // a click picks the clip under it, or (off every clip) nothing
         const i=layout.segAtX(V.layout,px); if(i>=0){ V.sel=i; const s=V.segs[i]; if(EDIT&&s.type==="kept"&&s.tauId&&!isSped(s)) V.pick=s.tauId; const c=xToComp(px); PB.headC=asComp(c); if(PB.playing) startAt(c); draw(); drawSrc(); updateSelBar(); }
         if(V.pick===null) draw(); });
@@ -669,7 +665,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
         e.preventDefault(); e.stopPropagation(); exec("problems.jump",nav); });
       // The picked clip's corner ✕ — before the EDIT trim/marquee handlers on this element.
       A("#fold").addEventListener("mousedown",(e: MouseEvent)=>{ if(SY.frozen||!onPickDel(e)) return;
-        e.preventDefault(); e.stopImmediatePropagation(); pickDelGuard=true;
+        e.preventDefault(); e.stopImmediatePropagation(); foldClicks.pressed();
         const tid=pickDel!.tauId; pickDel=null; V.pick=null; exec("edit.removeClip",{tauId:tid}); });
       // Overview: click or drag to move the window over the episode.
       A("#fold").addEventListener("mousedown",(e: MouseEvent)=>{ if(!inOverviewY(e)) return;

@@ -344,7 +344,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // ── marquee selection (both lanes) ──
   // The marquee family (SEL_MIN/xToCompC/clearSel/selMove/selUp/updateSelBar + the floating selbar
   // action bar + selBtn) moved into widgets/fold.ts. foldSel/laneSel live in SEL.* and
-  // selDrag/foldSelGuard in IX.* (store slices) — unchanged. The selbar's delete/silence buttons
+  // selDrag in IX.* (store slices) — unchanged. The selbar's delete/silence buttons
   // dispatch exec("sel.deleteOrSilence") (registered below → doDeleteSel/doSilenceSel). doDeleteSel/
   // doSilenceSel themselves:
   function doDeleteSel(){ if(!SEL.foldSel)return; const t0=SEL.foldSel.t0,t1=SEL.foldSel.t1; clearSel();

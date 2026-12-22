@@ -407,13 +407,11 @@ export interface InteractionSlice {
   drag: DragState | null;
   hoverEdge: { segIdx: number; edge: string } | null;
   selDrag: SelDragState | null;
-  foldSelGuard: boolean;
   srcEdge: SrcEdgeDrag | null;
   hoverSrcEdge: SrcEdgeHit | null;
   /** A source-lane REMOVED (silenced) band under the cursor — the reveal + ✕-delete target:
    *  lane index and the removed span's [gl,gr] edges (sequence clock). */
   hoverBand: { lane: number; gl: number; gr: number } | null;
-  srcClickGuard: boolean;
   srcW0: number;
   srcW1: number;
 }
@@ -456,8 +454,8 @@ function initialState(): ClientState {
       probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false, lintError: null,
       qOnly: false, qSet: "", qOpen: false, questionSets: [] },
     prefs: { layerOn: {}, vocab: [], rms: false, foldH: 260, srcLaneH: 150 },
-    interaction: { drawPending: false, drag: null, hoverEdge: null, selDrag: null, foldSelGuard: false,
-      srcEdge: null, hoverSrcEdge: null, hoverBand: null, srcClickGuard: false, srcW0: 0, srcW1: 0 },
+    interaction: { drawPending: false, drag: null, hoverEdge: null, selDrag: null,
+      srcEdge: null, hoverSrcEdge: null, hoverBand: null, srcW0: 0, srcW1: 0 },
   };
 }
 

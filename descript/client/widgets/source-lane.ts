@@ -22,6 +22,7 @@ import { COL, DPR, RAWCOL, TRACKCOLS, TRACKDIM, WORD_MIN_PXPS } from "../paint.j
 import { rangeIn, fmt, fmtR } from "../util.js";
 import { coverageSlack } from "../../lib/label-coverage.js";
 import { bandAt, clipCuts, edgeAt, focusedWindow, gapsOnLane, labelsInView, laneAtY, laneCuts, lockedWindow, pxToSec, rawUnderGap, srcAnchor, srcRulerStep, SRC_HANDLE_PX, SRC_MIN, timeAtX, type Lanes, type Win } from "../lane-geometry.js";
+import { srcClicks } from "../click-guard.js";
 import { A } from "../dom.js";
 import type { TrackRefId } from "../../lib/id-types.js";
 import { previewTrackSilence } from "../../lib/fst/silence-preview.js";
@@ -538,7 +539,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     const d=IX.srcEdge; IX.srcEdge=null; IX.hoverSrcEdge=null; if(!d){ drawSrc(); return; }
     const s0=asSeq(Math.min(d.cut,d.pos)), s1=asSeq(Math.max(d.cut,d.pos));   // the source panel's x-axis is sequence time
     if(!d.moved||s1-s0<SRC_MIN){ drawSrc(); return; }         // no real drag = a click; let focus/seek handle it
-    IX.srcClickGuard=true;                                       // swallow the trailing click
+    srcClicks.released();
     drawSrc();
     const sp=(ux.laneInfo&&ux.laneInfo.names&&ux.laneInfo.names[d.lane])||("track "+d.lane);
     const tref=(ux.laneInfo&&ux.laneInfo.trackIds&&ux.laneInfo.trackIds[d.lane])||undefined;
@@ -569,7 +570,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
         if(yCss>=SOVER_CSS) return false;
         const t=Math.max(0,Math.min(ov.seqEnd,(e.clientX-rect.left)/rect.width*ov.seqEnd));
         focusSrc(t); PB.srcCenter=asSeq(t); drawSrc(); return true; };
-      A("#src").addEventListener("click",(e: MouseEvent)=>{ if(IX.srcClickGuard){ IX.srcClickGuard=false; return; }   // a drag-redact just happened — not a seek
+      A("#src").addEventListener("click",(e: MouseEvent)=>{ if(srcClicks.claimed()) return;   // a drag, a marquee or the ✕, not a seek
         if(overviewSeek(e)) return;
         { const r0=A("#src").getBoundingClientRect(), x=e.clientX-r0.left, y=e.clientY-r0.top;
           const hit=ux.soloBtns.findIndex((b)=>b&&x>=b.x0&&x<=b.x1&&y>=b.y0&&y<=b.y1);
@@ -610,7 +611,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
             if(dx*dx+dy*dy<=ux.delBtn.rCss*ux.delBtn.rCss){ e.preventDefault(); const d=ux.delBtn;
               const sp=(ux.laneInfo&&ux.laneInfo.names&&ux.laneInfo.names[d.lane])||("track "+d.lane);
               const tref=(ux.laneInfo&&ux.laneInfo.trackIds&&ux.laneInfo.trackIds[d.lane])||undefined;
-              IX.srcClickGuard=true; IX.hoverBand=null; ux.delBtn=null; drawSrc();
+              srcClicks.pressed(); IX.hoverBand=null; ux.delBtn=null; drawSrc();
               exec("edit.restoreTrack",{speaker:sp,ref:tref,s0:asSeq(d.gl),s1:asSeq(d.gr),okMsg:"restored "+sp+" "+fmt(d.gl)+"–"+fmt(d.gr)+" ("+(d.gr-d.gl).toFixed(2)+"s)"});
               return; } }
           // active lane selection's fine-tune handles win over the cut lines

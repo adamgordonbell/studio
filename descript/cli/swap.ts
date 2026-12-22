@@ -32,7 +32,7 @@ import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { routeAlignment } from "../lib/build/build-composition.js";
+import { routeAlignment } from "../lib/build/route-words.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
 import { draftLines, findDraftLine, lineSegments, findTakes, formatAnchor } from "../lib/build/draft-lines.js";

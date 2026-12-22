@@ -23,23 +23,19 @@ import {
   NEXT_LINE_FUZZY_THRESHOLD,
   MATCH_PATHS,
   MATCH_PATH_INFO,
-  makeGapOccupancy,
   preferImmediateRetake,
-  type GapOccupancy,
 } from "./match-quote.js";
 import { chooseClosestTakes, type ClosestWarning } from "./closest-take.js";
 import {
   locateOne,
   locateOneWithTrace,
   cascadeWith,
-  buildAlignmentBySpeaker,
   type FindPassages,
   type MatchQuery,
   type MatchContext,
   type LocateOneResult,
 } from "./match-cascade.js";
 
-import { remapToSequenceTime } from "../resolve-formatted-words.js";
 import { bridgeDominatedFragment } from "./gap-bridge.js";
 import { joinedStretches } from "./joined-line.js";
 import { splitHyphens } from "../word-key.js";
@@ -56,8 +52,6 @@ import type {
   ResolvedTrack,
   ResolvedComposition,
   ResolvedVoiceMap,
-  SpeakerAlignment,
-  SpeakerId,
   SpeakerRoute,
   LocateResult,
   Tau,
@@ -76,6 +70,7 @@ import { filterAlignmentByWindows, getActiveWindows } from "./active-windows.js"
 import { reconcileOverlaps, type OverlapInterval } from "./overlap.js";
 import type { BuildReportEntry } from "./line-outcome.js";
 import { printCascadeDebugSummary, type CascadeTrace } from "./cascade-debug.js";
+import { rawWordsBySpeaker, routeWords } from "./route-words.js";
 
 // ─── 3. Speaker mapping helpers ─────────────────────────────────────────────
 
@@ -355,71 +350,6 @@ const LOW_THRESHOLD = 0.4;
  * This is the "find where each draft paragraph lives in the recording" layer.
  * Pure matching: no Descript document mutation, no tau construction.
  */
-/**
- * Split hyphen-glued alignment tokens ("best-known" → "best", "known") so the
- * matching corpus tokenizes like the draft side (see splitHyphens in
- * match-quote.ts). Timings interpolate by character share — the parts stay
- * inside the original word's span, so time-based tau building is unaffected.
- * Cached per input array (lookupSpeakerAlignment is called per segment).
- */
-const hyphenSplitCache = new WeakMap<readonly AlignmentWord[], AlignmentWord[]>();
-export function splitHyphenatedWords(words: readonly AlignmentWord[]): AlignmentWord[] {
-  const cached = hyphenSplitCache.get(words);
-  if (cached) return cached;
-  const out: AlignmentWord[] = [];
-  for (const w of words) {
-    const parts = (w.word || "").split(/[-–—]+/).filter((p) => p.length > 0);
-    if (parts.length <= 1) {
-      out.push(w);
-      continue;
-    }
-    const total = parts.reduce((n, p) => n + p.length, 0);
-    const dur = w.endTime - w.startTime;
-    let t = w.startTime;
-    let consumed = 0;
-    for (const p of parts) {
-      consumed += p.length;
-      const end = w.startTime + dur * (consumed / total);
-      out.push({ ...w, word: p, startTime: asAudioTime(t), endTime: asAudioTime(end) });
-      t = end;
-    }
-  }
-  hyphenSplitCache.set(words, out);
-  return out;
-}
-
-/**
- * The words a route's lines are matched against: the route's own alignment, filtered to its
- * speakerId (whole with `oneSpeaker`), hyphens split. The one definition for the build, `pin` and
- * `swap`. Two routes can share a speakerId (one voice in two recordings); each has its own words.
- */
-export function routeAlignment(route: SpeakerRoute, oneSpeaker?: boolean): AlignmentWord[] {
-  const own = route.speakerId ? buildAlignmentBySpeaker([route], { oneSpeaker }).get(route.speakerId) : undefined;
-  return splitHyphenatedWords(own ?? route.alignment);
-}
-
-/**
- * Every word of every track, remapped into sequence time and grouped by
- * speaker — INCLUDING the dominated words the combined sequence dropped.
- * Never a matching corpus (see "each route's own words" in locateSegments); only used
- * by the gap bridge to confirm a fragment really is in the gap it fills.
- */
-function buildRawSeqTimeWordsBySpeaker(tracks: ResolvedTrack[]): Map<SpeakerId, AlignmentWord[]> {
-  const map = new Map<SpeakerId, AlignmentWord[]>();
-  for (const track of tracks) {
-    const taus = track.scene.timeline?.superTau?.taus ?? [];
-    for (const w of remapToSequenceTime(track.alignment, taus)) {
-      const sid = w.speaker?.speakerId;
-      if (!sid) continue;
-      let arr = map.get(sid as SpeakerId);
-      if (!arr) { arr = []; map.set(sid as SpeakerId, arr); }
-      arr.push(w);
-    }
-  }
-  for (const [sid, arr] of map) map.set(sid, splitHyphenatedWords(arr.sort((a, b) => a.startTime - b.startTime)));
-  return map;
-}
-
 /** Why every step fell through. "miss" is the LLM tier's: it named words the alignment doesn't have. */
 function unplacedFrom({ reason, at }: Extract<LocateOneResult, { kind: "no-match" }>): Unplaced {
   if (reason === undefined) return { kind: "not-found" };
@@ -516,39 +446,7 @@ export async function locateSegments(
     }
   }
 
-  // ── Stage 1b (cont.): each route's own words ──
-  // `routeAlignment`, computed once per route: every match of a speaker's lines searches the
-  // recording that speaker is routed to, whose times its clips will cite.
-  //
-  // The corpus MUST be the word list of the layer the taus slice (the route's
-  // alignment: combined-and-deduped when a combined sequence exists, per-track
-  // on the per-track-ref path). A prior version substituted the raw per-track
-  // alignments in the combined case so that draft lines made of DOMINATED
-  // words (deleted by the sequence's energy dedup during cross-talk) would
-  // still match — but a span matched over dominated instants annexes time the
-  // sequence assigned to the OTHER speaker's kept words, and reconcileOverlaps
-  // then trims those kept words (e.g. a two-word tail). Dominated-word draft
-  // lines are draft drift; they must fail loudly, not place. See
-  // docs/coordinate-system.md "Cross-speaker dedup and replay".
-  const routeWords = new Map<SpeakerRoute, SpeakerAlignment>();
-  const lookupSpeakerAlignment = (route: SpeakerRoute): SpeakerAlignment => {
-    let words = routeWords.get(route);
-    if (!words) routeWords.set(route, (words = asSpeakerAlignment(routeAlignment(route, opts?.oneSpeaker))));
-    return words;
-  };
-  // Combined-timeline occupancy for gap classification (see MatchContext.gapOccupied):
-  // union of every route's full alignment — all speakers, pre-speaker-filter. Lets the
-  // matcher place lines that span an EMPTY gap (crosstalk-gate mute) while still
-  // rejecting spans across the other speaker's words (the cross-speaker stitching hazard).
-  // One per recording: another recording's words are at other moments.
-  const wordsIn = (mediaRefId: string): AlignmentWord[] =>
-    [...new Set([...speakerMapping.values()].filter((r) => r.mediaRefId === mediaRefId).map((r) => r.alignment))].flat();
-  const occupancy = new Map<string, GapOccupancy>();
-  const gapOccupiedIn = ({ mediaRefId }: SpeakerRoute): GapOccupancy => {
-    let occ = occupancy.get(mediaRefId);
-    if (!occ) occupancy.set(mediaRefId, (occ = makeGapOccupancy(wordsIn(mediaRefId))));
-    return occ;
-  };
+  const words = routeWords(speakerMapping.values(), opts?.oneSpeaker);
 
   // All segments that need matching (quotes + narrations)
   const matchSegments = segments.filter((s) => s.type === "speech");
@@ -605,7 +503,7 @@ export async function locateSegments(
     let completed = 0;
     const runTask = async (task: { seg: ScriptSegment; speaker: string }) => {
       const info = speakerMapping.get(task.speaker)!;
-      const speakerAlignment = lookupSpeakerAlignment(info);
+      const speakerAlignment = words.of(info);
       const speakerCompositionText = info.speakerId ? undefined : info.compositionText;
       // Pre-warm primes the LLM cache; we don't need timestamps here.
       const transcript = speakerCompositionText ?? speakerAlignment.map((w) => w.word).join(" ");
@@ -668,7 +566,7 @@ export async function locateSegments(
 
     // ── Cascade: Tier 0 (next-line) → Tier 2a (unique-substring) → Tier 2c+d (LLM) ──
     // See descript/lib/build/match-cascade.ts.
-    const speakerAlignment = lookupSpeakerAlignment(info);
+    const speakerAlignment = words.of(info);
     const speakerCompositionText = info.speakerId ? undefined : info.compositionText;
     // Audio-time hint for ambiguous (multi-occurrence) passages — most recent
     // same-speaker end time. Falls back to the latest time of any speaker in the same
@@ -689,7 +587,7 @@ export async function locateSegments(
       alignment: speakerAlignment,
       priorEnd: preferredTime,
       compositionText: speakerCompositionText,
-      gapOccupied: gapOccupiedIn(info),
+      gapOccupied: words.occupied(info),
     };
 
     const label = isQuote(seg) ? seg.speaker : "narrator";
@@ -767,7 +665,7 @@ export async function locateSegments(
         if (m) { nextStart = m.startTime; break; }
       }
       if (prevEnd === undefined && nextStart === undefined) continue;
-      const corpus = lookupSpeakerAlignment(info);
+      const corpus = words.of(info);
       const text = matchText(seg);
       const tryWindow = (lo: number, hi: number, preferred: number) => {
         if (lo >= hi) return null;
@@ -798,12 +696,12 @@ export async function locateSegments(
   // ── Stage 2b¾: Gap bridge for dominated cross-talk fragments ──
   // A line still unplaced here is often made of DOMINATED words: the
   // cross-speaker dedup dropped them from the combined sequence, so no corpus
-  // step can match them (and must not — see "each route's own words"). Their audio
+  // step can match them (and must not — see `routeWords`). Their audio
   // still plays wherever the source instant is kept, so when the fragment is
   // confirmed in the raw per-track words and sits in a short gap between its
   // placed draft neighbours, place it as exactly that gap (gap-bridge.ts).
   if (sequences.length > 0) {
-    const rawBySpeaker = buildRawSeqTimeWordsBySpeaker(tracks);
+    const rawBySpeaker = rawWordsBySpeaker(tracks);
     for (let si = 1; si < matchSegments.length - 1; si++) {
       const seg = matchSegments[si];
       const outcome = outcomes.get(seg);
@@ -842,28 +740,21 @@ export async function locateSegments(
   // previous line when the speaker says it in one run with the next piece.
   let closestWarnings: ClosestWarning[] = [];
   {
-    const otherOcc = new Map<SpeakerRoute, GapOccupancy>();
     const quoteRoute = (seg: ScriptSegment) => (isQuote(seg) ? speakerMapping.get(speakerKey(seg)) : undefined);
     const closest = chooseClosestTakes(matchSegments, {
       matchOf: (seg) => matchOf(outcomes.get(seg)), // narration too: it bounds a line's window
       recordingOf: (seg) => routeOf(outcomes.get(seg))?.mediaRefId,
       corpusOf: (seg) => {
         const info = quoteRoute(seg);
-        return info ? lookupSpeakerAlignment(info) : undefined;
+        return info ? words.of(info) : undefined;
       },
       gapOccupied: (seg) => {
         const info = quoteRoute(seg);
-        return info && gapOccupiedIn(info);
+        return info && words.occupied(info);
       },
       otherSpeakerOccupied: (seg) => {
         const info = quoteRoute(seg);
-        if (!info?.speakerId) return undefined;
-        let occ = otherOcc.get(info);
-        if (!occ) {
-          occ = makeGapOccupancy(wordsIn(info.mediaRefId).filter((w) => w.speaker?.speakerId !== info.speakerId));
-          otherOcc.set(info, occ);
-        }
-        return occ;
+        return info && words.occupiedByOthers(info);
       },
     });
     for (const mv of closest.moves) {
@@ -891,7 +782,7 @@ export async function locateSegments(
       if (outcome?.kind !== "unplaced" || !outcome.route) continue;
       const { why, route } = outcome;
       if (why.kind !== "not-found" && !judgedUnsaid(why)) continue;
-      const stretches = joinedStretches(splitHyphens(matchText(seg)), lookupSpeakerAlignment(route), lastEnd.get(route.mediaRefId), gapOccupiedIn(route));
+      const stretches = joinedStretches(splitHyphens(matchText(seg)), words.of(route), lastEnd.get(route.mediaRefId), words.occupied(route));
       if (stretches) outcomes.set(seg, { kind: "unplaced", why: { kind: "joined", stretches }, route });
     }
   }
@@ -980,7 +871,7 @@ export async function locateSegments(
       if (outcome.kind !== "placed") continue;
       // Same speaker-filtered alignment the matcher ran against — using the
       // full ref alignment would count cross-talk words as span extras.
-      verifiable.push({ entry, alignment: lookupSpeakerAlignment(outcome.route), spans: passagesOf(outcome.match) });
+      verifiable.push({ entry, alignment: words.of(outcome.route), spans: passagesOf(outcome.match) });
     }
     const unplaced = report.filter((r) => r.unplaced).length;
     const rtSummary = verifyRoundtrip(verifiable, unplaced);

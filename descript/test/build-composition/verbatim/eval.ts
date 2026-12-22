@@ -11,7 +11,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { splitHyphenatedWords } from "../../../lib/build/build-composition";
+import { splitHyphenatedWords } from "../../../lib/build/route-words";
 import { locateOne, buildAlignmentBySpeaker, cascadeWith, type MatchContext } from "../../../lib/build/match-cascade";
 import { splitHyphens } from "../../../lib/build/match-quote";
 import { asAudioTime, type AlignmentWord, type SpeakerId } from "../../../lib/types";

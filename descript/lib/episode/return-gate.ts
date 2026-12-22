@@ -42,6 +42,7 @@ import { RETURN_GATE_OP, type ReturnLogState } from "./rollup-version.js";
 import { manualEntriesForEdits } from "../fst/record-edit.js";
 import { stampRun } from "../fst/run-check.js";
 import type { ActionEntry } from "../fst/resolved.js";
+import { formatTime } from "../utils.js";
 
 /** One place the stored words differ from ours. */
 export interface DifferingPlace {
@@ -113,14 +114,12 @@ export interface GateVerdict {
   message: string;
 }
 
-const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-
 /** The differences, for a report: per sequence, counts and the first few stretches. */
 export function describeDifferences(cmp: RollupComparison[]): string {
   return cmp.filter((c) => !c.equal).map((c) => {
     if (c.error) return `"${c.sequence}": cannot compare (${c.error})`;
     const head = `"${c.sequence}": ${c.stretches} word stretch${c.stretches === 1 ? "" : "es"} and ${c.separators} separator${c.separators === 1 ? "" : "s"} differ from our roll-up`;
-    const places = c.places.map((p) => `   ${mmss(p.at)}  stored: ${p.stored}  |  ours: ${p.ours}`);
+    const places = c.places.map((p) => `   ${formatTime(p.at)}  stored: ${p.stored}  |  ours: ${p.ours}`);
     return [head, ...places].join("\n");
   }).join("\n");
 }

@@ -43,6 +43,7 @@ import { asAudioTime, asConfidence } from "../types.js";
 import type { ScriptSegment } from "../script.js";
 import { matchText } from "./draft-model.js";
 import { hasInternalGap, normalizeWord, type GapOccupancy } from "./match-quote.js";
+import { formatTimeHundredths } from "../utils.js";
 
 /** How far (s) from the line's own per-piece matches a candidate may be — Tier 0's reach. */
 export const CLOSEST_REACH_SECONDS = 60;
@@ -123,7 +124,6 @@ export function exactOccurrences(
   return out;
 }
 
-const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
 const same = (a: MatchResult, b: MatchResult) =>
   Math.abs(a.startTime - b.startTime) < 0.001 && Math.abs(a.endTime - b.endTime) < 0.001;
 const preview = (seg: ScriptSegment) => {
@@ -284,7 +284,7 @@ export function chooseClosestTakes(
             kind: "far",
             line,
             seg: p,
-            message: `"${preview(p)}" at ${fmt(to.startTime)} is ${d.toFixed(1)} s from the line's anchor piece(s)`,
+            message: `"${preview(p)}" at ${formatTimeHundredths(to.startTime)} is ${d.toFixed(1)} s from the line's anchor piece(s)`,
           });
         }
       }

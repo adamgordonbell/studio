@@ -28,6 +28,7 @@
 
 import { syncSpans } from "../lib/lint/rules/track-sync.js";
 import type { Seg } from "../lib/coordinate-clock.js";
+import { formatTime } from "../lib/utils.js";
 
 type Kind = "insert" | "redact" | "cut";
 interface Event {
@@ -67,8 +68,6 @@ function parseEvent(s: string): Event {
   return e;
 }
 
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-
 function main() {
   const argv = process.argv.slice(2);
   const a: Event[] = [];
@@ -101,14 +100,14 @@ function main() {
     if (oa == null || ob == null) continue;
     const rel = oa - ob;
     if (last != null && Math.abs(rel - last) < 1e-6) continue;
-    console.log(`  ${mss(t).padStart(8)}  REL=${rel >= 0 ? "+" : ""}${rel.toFixed(3)}${Math.abs(rel) > 0.25 ? "   (out of sync)" : ""}`);
+    console.log(`  ${formatTime(t).padStart(8)}  REL=${rel >= 0 ? "+" : ""}${rel.toFixed(3)}${Math.abs(rel) > 0.25 ? "   (out of sync)" : ""}`);
     last = rel;
   }
 
   const spans = syncSpans(A, B);
   console.log(`\nVERDICT: ${spans.length === 0 ? "CLEAN — nothing reported" : `${spans.length} span(s) reported`}`);
   for (const s of spans) {
-    console.log(`  ${mss(s.s0)}–${mss(s.s1)} (${(s.s1 - s.s0).toFixed(1)}s) — relative offset up to ${Math.abs(s.maxRel).toFixed(2)}s`);
+    console.log(`  ${formatTime(s.s0)}–${formatTime(s.s1)} (${(s.s1 - s.s0).toFixed(1)}s) — relative offset up to ${Math.abs(s.maxRel).toFixed(2)}s`);
   }
 }
 

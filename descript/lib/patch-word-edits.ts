@@ -43,6 +43,7 @@ import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
 import { audioTaus, findComp, FRAME } from "./comp-edits.js";
+import { formatTimeHundredths } from "./utils.js";
 
 // ─── Spec ─────────────────────────────────────────────────────────────────────
 
@@ -130,8 +131,7 @@ export interface PatchWordPlan {
   warnings: string[];
 }
 
-const fmt = (s: number): string => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
-const span = (a: number, b: number): string => `${fmt(a)}–${fmt(b)}`;
+const span = (a: number, b: number): string => `${formatTimeHundredths(a)}–${formatTimeHundredths(b)}`;
 const norm = (w: string): string => normalizeWord(w);
 const preview = (ws: FormattedWord[]): string => ws.map((w) => w.formatted).join(" ").replace(/\s+/g, " ").trim();
 
@@ -190,12 +190,12 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
     }
     pos += rendered;
   }
-  if (!hit) throw new Error(`--at ${fmt(spec.at)} is past the end of "${comp}" (${fmt(pos)})`);
+  if (!hit) throw new Error(`--at ${formatTimeHundredths(spec.at)} is past the end of "${comp}" (${formatTimeHundredths(pos)})`);
   const { tau, index, compStart } = hit;
   const a = tau.audioSegment!;
-  if (!a.mediaRefId) throw new Error(`--at ${fmt(spec.at)} falls in a silence spacer (#${index}), not a kept clip`);
-  if (tau.isBlocked) throw new Error(`clip #${index} under ${fmt(spec.at)} is ignored (struck through) — nothing plays there to patch`);
-  if ((a.gain ?? 1) === 0) throw new Error(`clip #${index} under ${fmt(spec.at)} is already muted — patch applied once already?`);
+  if (!a.mediaRefId) throw new Error(`--at ${formatTimeHundredths(spec.at)} falls in a silence spacer (#${index}), not a kept clip`);
+  if (tau.isBlocked) throw new Error(`clip #${index} under ${formatTimeHundredths(spec.at)} is ignored (struck through) — nothing plays there to patch`);
+  if ((a.gain ?? 1) === 0) throw new Error(`clip #${index} under ${formatTimeHundredths(spec.at)} is already muted — patch applied once already?`);
   const speed = a.speed || 1;
   const src = a.offset + (spec.at - compStart) * speed;
   const clipEnd = a.offset + a.duration;
@@ -217,19 +217,19 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
       if (matches.length === 0) {
         const around = words.filter((w) => Math.abs(w.startTime - src) < 3);
         throw new Error(
-          `no "${spec.word}" in clip #${index} near ${fmt(spec.at)} — the words there are: ${preview(around.length ? around : words.slice(0, 12))}` +
+          `no "${spec.word}" in clip #${index} near ${formatTimeHundredths(spec.at)} — the words there are: ${preview(around.length ? around : words.slice(0, 12))}` +
             (word ? ` (under --at: "${word.bare}")` : ""),
         );
       }
       if (matches.length > 1 && Math.abs(matches[1].startTime - src) - Math.abs(matches[0].startTime - src) < 1) {
-        throw new Error(`"${spec.word}" occurs ${matches.length}× in clip #${index} near ${fmt(spec.at)} (${matches.map((m) => fmt(m.startTime)).join(", ")}) — give --at closer to the one you mean`);
+        throw new Error(`"${spec.word}" occurs ${matches.length}× in clip #${index} near ${formatTimeHundredths(spec.at)} (${matches.map((m) => formatTimeHundredths(m.startTime)).join(", ")}) — give --at closer to the one you mean`);
       }
       const delta = matches[0].startTime - src;
-      warnings.push(`--at ${fmt(spec.at)} was ${word ? `on "${word.bare}"` : "between words"}; took "${matches[0].bare}" ${Math.abs(delta).toFixed(2)} s ${delta > 0 ? "later" : "earlier"}`);
+      warnings.push(`--at ${formatTimeHundredths(spec.at)} was ${word ? `on "${word.bare}"` : "between words"}; took "${matches[0].bare}" ${Math.abs(delta).toFixed(2)} s ${delta > 0 ? "later" : "earlier"}`);
       word = matches[0];
     }
   }
-  if (!word) throw new Error(`no word under ${fmt(spec.at)} in clip #${index} (source ${fmt(src)}); the nearest are: ${preview(words.filter((w) => Math.abs(w.startTime - src) < 3))}`);
+  if (!word) throw new Error(`no word under ${formatTimeHundredths(spec.at)} in clip #${index} (source ${formatTimeHundredths(src)}); the nearest are: ${preview(words.filter((w) => Math.abs(w.startTime - src) < 3))}`);
 
   // The muted span: the word, clamped to the clip, snapped to an edge it nearly touches.
   let s0 = Math.max(a.offset, word.startTime);
@@ -264,7 +264,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   // The donor.
   const { ref, label } = resolveDonorRef(project, spec.donorRef, a.mediaRefId);
   const [d0, d1] = spec.donor;
-  if (ref.audio && d1 > ref.audio.duration + 1e-3) throw new Error(`--donor ${span(d0, d1)} runs past ${label} (${fmt(ref.audio.duration)} long)`);
+  if (ref.audio && d1 > ref.audio.duration + 1e-3) throw new Error(`--donor ${span(d0, d1)} runs past ${label} (${formatTimeHundredths(ref.audio.duration)} long)`);
   const donorWords = sliceFormattedWords(project.sequenceWordsById.get(ref.id) ?? [], d0, d1 - d0);
   if (donorWords.length === 0) warnings.push(`donor ${span(d0, d1)} covers no transcribed word in ${label}`);
   else if (!donorWords.some((w) => norm(w.bare) === norm(word.bare))) warnings.push(`donor says "${preview(donorWords)}", not "${word.bare}" — is the span right?`);
@@ -340,14 +340,14 @@ export function describePatchWord(plan: PatchWordPlan, result?: PatchWordResult)
   const { target: t, donor: d } = plan;
   const a = t.tau.audioSegment!;
   const lines: string[] = [];
-  lines.push(`target  clip #${t.index} ${span(a.offset, a.offset + a.duration)}  word "${t.word.bare}" ${span(t.word.startTime, t.word.endTime)}  (comp ${fmt(plan.target.compAt)})`);
+  lines.push(`target  clip #${t.index} ${span(a.offset, a.offset + a.duration)}  word "${t.word.bare}" ${span(t.word.startTime, t.word.endTime)}  (comp ${formatTimeHundredths(plan.target.compAt)})`);
   lines.push(
     `mute    ${plan.pieces
       .map((p, i) => `[${span(p.offset!, p.offset! + p.duration!)}${i === plan.mutedIndex ? " MUTED" : ""}]`)
       .join(" ")}  — the picture keeps playing`,
   );
   lines.push(`donor   ${d.label} ${span(d.s0, d.s1)} (${(d.s1 - d.s0).toFixed(2)} s)  "${preview(d.words) || "—"}"  gain ${plan.gain.toFixed(2)}  fade ${Math.round(plan.fade * 1000)} ms`);
-  lines.push(`layer   audio-only pin "${plan.name}" anchored to the muted clip @ comp ${fmt(plan.target.compAt)} (doc.pinScenes +1, "${plan.comp}" pins +1)`);
+  lines.push(`layer   audio-only pin "${plan.name}" anchored to the muted clip @ comp ${formatTimeHundredths(plan.target.compAt)} (doc.pinScenes +1, "${plan.comp}" pins +1)`);
   for (const w of plan.warnings) lines.push(`warn    ${w}`);
   if (result) {
     const after = audioTaus(findComp(result.project, plan.comp));

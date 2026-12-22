@@ -50,10 +50,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "./shared.js";
-import { formatTime } from "../lib/utils.js";
+import { formatTime, formatTimeHundredths } from "../lib/utils.js";
 import { runOf } from "../lib/lint/finding-span.js";
 import { get, post, setBatch, settled, forgetClips, compClips, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
-import { moveEdge, muteSpan, fine } from "./fst-ops.js";
+import { moveEdge, muteSpan } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, parseTime, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
 import { suggest, planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
 
@@ -195,7 +195,7 @@ const dbOf = (v: number) => (v > 0 ? `${(20 * Math.log10(v)).toFixed(0)} dB` : "
 const clipLine = (c: Clip | undefined, tag: string) => {
   if (!c) return;
   const t = c.text.replace(/\s+/g, " ").trim();
-  console.log(`  ${tag.padEnd(9)} comp ${fine(c.outStart)}–${fine(c.outEnd)}  seq ${fine(c.sourceStart)}–${fine(c.sourceEnd)}  “${t.length > 150 ? `${t.slice(0, 70)} … ${t.slice(-70)}` : t}”`);
+  console.log(`  ${tag.padEnd(9)} comp ${formatTimeHundredths(c.outStart)}–${formatTimeHundredths(c.outEnd)}  seq ${formatTimeHundredths(c.sourceStart)}–${formatTimeHundredths(c.sourceEnd)}  “${t.length > 150 ? `${t.slice(0, 70)} … ${t.slice(-70)}` : t}”`);
 };
 /** After a spread: put the composition's clip edges that sat in the parted turn back on the audio
  *  they had. A spread moves the SECOND speaker's phrase `d` later from `pSecond`, and the first
@@ -278,7 +278,7 @@ async function showCut(r: IdRow, comp: string, pad: number): Promise<void> {
   }
   const { me, prev, next } = around;
   const t = edge === "start" ? me.sourceStart : me.sourceEnd;
-  console.log(`cut through a sound ${r.id} · "${comp}" at ${at(r)} · the ${edge} of clip ${around.n} of ${around.of} (comp ${fine(edge === "start" ? me.outStart : me.outEnd)}, sequence ${fine(t)})`);
+  console.log(`cut through a sound ${r.id} · "${comp}" at ${at(r)} · the ${edge} of clip ${around.n} of ${around.of} (comp ${formatTimeHundredths(edge === "start" ? me.outStart : me.outEnd)}, sequence ${formatTimeHundredths(t)})`);
   console.log(`  ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
   console.log(`\nIn the composition`);
   const other = edge === "start" ? prev : next;
@@ -300,9 +300,9 @@ function tileLine(labels: Label[], t: number, reach: number): string {
   let cut = false;
   for (const l of labels.filter((x) => x.end > t - reach && x.start < t + reach).sort((a, b) => a.start - b.start)) {
     if (!cut && l.start >= t - 0.005) { out.push("✂"); cut = true; }
-    if (l.kind === "word" && l.w) out.push(`${l.w} ${fine(l.start)}–${fine(l.end)}`);
+    if (l.kind === "word" && l.w) out.push(`${l.w} ${formatTimeHundredths(l.start)}–${formatTimeHundredths(l.end)}`);
     else if (l.kind === "silence" && l.end - l.start >= 0.1) out.push(`‖${(l.end - l.start).toFixed(2)} s‖`);
-    else if (l.kind === "noise") out.push(`(noise ${fine(l.start)}–${fine(l.end)})`);
+    else if (l.kind === "noise") out.push(`(noise ${formatTimeHundredths(l.start)}–${formatTimeHundredths(l.end)})`);
     if (!cut && l.end > t + 0.005) { out[out.length - 1] += " [✂ inside]"; cut = true; }
   }
   if (!cut) out.push("✂");
@@ -416,8 +416,8 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
   const resolveCmd = (flag: string) => `descript problems resolve ${r.id} ${flag} ${cq}`;
   if (face) {
     const { me, edge } = face;
-    const edgeAt = `${cq} --at ${fine(edge === "start" ? me.outStart : me.outEnd)} --edge ${edge}`;
-    console.log(`\nWord tiles at the edge (the tiler's, sequence time; ‖pause‖; ✂ the edge at ${fine(face.t)})`);
+    const edgeAt = `${cq} --at ${formatTimeHundredths(edge === "start" ? me.outStart : me.outEnd)} --edge ${edge}`;
+    console.log(`\nWord tiles at the edge (the tiler's, sequence time; ‖pause‖; ✂ the edge at ${formatTimeHundredths(face.t)})`);
     for (const t of wideTracks) console.log(`  ${t.name.padEnd(6)} ${tileLine(t.labels, face.t, 2)}`);
 
     console.log(`\nOptions (each with the command that does it)`);
@@ -430,7 +430,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     if (r.spreadOut) opt(`spread ${r.spreadOut.first} first (+${r.spreadOut.d.toFixed(1)} s): ${r.spreadOut.second}'s sound moves after ${r.spreadOut.first}'s in the sequence, out of this cut; a clip edge in the turn follows its speaker`, resolveCmd(`--spread ${r.spreadOut.first}-first`));
     const across = wideTracks.map((t) => ({ name: t.name, n: t.labels.filter((l) => l.kind === "word" && l.start < face.t + 0.3 && l.end > face.t - 0.3).length }));
     if (!r.spreadOut && across.length === 2 && across.every((x) => x.n > 0))
-      for (const x of across) opt(`spread by hand, ${x.name} first: both speakers have words within 0.3 s of the edge; the clip edge may need re-placing after`, `descript spread --at ${fine(Math.max(0, face.t - 0.5))} --first ${x.name} --span 1 ${cq}`);
+      for (const x of across) opt(`spread by hand, ${x.name} first: both speakers have words within 0.3 s of the edge; the clip edge may need re-placing after`, `descript spread --at ${formatTimeHundredths(Math.max(0, face.t - 0.5))} --first ${x.name} --span 1 ${cq}`);
 
     // clean points a few words each way: the edge moved N words keeps or drops a phrase
     const cc = await compClips(comp);
@@ -453,7 +453,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
         console.log(`\n  Or move the edge to a clean point on ${own}'s track (the clip's words change: keep or drop the phrase if the composition still reads right; then \`descript pull <episode> --composition "${comp}"\`)`);
         for (const p of pts) {
           const where = p.at === "pause" ? `the ${p.pause.toFixed(2)} s pause` : `the dip (${(p.levelDb ?? 0).toFixed(0)} dB, ${(p.dipDb ?? 0).toFixed(0)} dB under the words)`;
-          opt(`${p.kind === "extend" ? "keep +" : "drop −"}${p.words.length} “${clip60(p.words.join(" "))}” → into ${where} at seq ${fine(p.to)}`, `descript edge ${edgeAt} ${p.toWord ?? `--to ${fine(p.to)}`}`);
+          opt(`${p.kind === "extend" ? "keep +" : "drop −"}${p.words.length} “${clip60(p.words.join(" "))}” → into ${where} at seq ${formatTimeHundredths(p.to)}`, `descript edge ${edgeAt} ${p.toWord ?? `--to ${formatTimeHundredths(p.to)}`}`);
         }
       } else console.log(`\n  (no clean cut point on ${own}'s track out to the sentence ends either way)`);
     }
@@ -469,7 +469,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     const logical = r.turnFirst && o.first === r.turnFirst;
     opt(`spread ${o.first} first (+${o.d.toFixed(1)} s): ${o.second}'s phrase moves after ${o.first}'s${logical ? "   ← turn order" : ""}`, resolveCmd(`--spread ${o.first}-first`));
   }
-  if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-continuer" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`descript spread --at ${fine(r.srcStart)} --first <speaker> --span ${(r.srcEnd - r.srcStart).toFixed(1)} ${cq}\`)`);
+  if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-continuer" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`descript spread --at ${formatTimeHundredths(r.srcStart)} --first <speaker> --span ${(r.srcEnd - r.srcStart).toFixed(1)} ${cq}\`)`);
   if (r.rule === "tau-silence") opt(`trim (−${(r.savedS ?? 0).toFixed(2)} s): shortens this ${(r.durationS ?? 0).toFixed(2)} s pause (the marked span is what goes)`, resolveCmd("--trim"));
   if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
   if (r.rule === "tau-suspect-gap") {
@@ -479,9 +479,9 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
   }
   if (seam) {
     const [e, s] = seam;
-    opt(`move the end of the clip before the seam (in sequence time, or a shift)`, `descript edge ${cq} --at ${fine(e.outEnd)} --edge end --to <seq time|+s|-s>`);
-    opt(`move the start of the clip after it`, `descript edge ${cq} --at ${fine(s.outStart)} --edge start --to <seq time|+s|-s>`);
-    if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, `descript edge ${cq} --at ${fine(e.outEnd)} --edge end --to seam`);
+    opt(`move the end of the clip before the seam (in sequence time, or a shift)`, `descript edge ${cq} --at ${formatTimeHundredths(e.outEnd)} --edge end --to <seq time|+s|-s>`);
+    opt(`move the start of the clip after it`, `descript edge ${cq} --at ${formatTimeHundredths(s.outStart)} --edge start --to <seq time|+s|-s>`);
+    if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, `descript edge ${cq} --at ${formatTimeHundredths(e.outEnd)} --edge end --to seam`);
   }
   if (r.rule === "tau-suspect-gap") console.log(`  (no one-step fix: audio with no words is either speech the transcript missed or a pause; \`descript problems show --at ${formatTime(r.srcStart)} --span ${(r.srcEnd - r.srcStart).toFixed(1)}\` is the same view; \`descript cut ${cq} --from <comp time> --to <comp time>\` removes a stretch)`);
   for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${m.speaker} for ${(m.s1 - m.s0).toFixed(2)} s on their own track`, resolveCmd(`--mute ${m.speaker}`));
@@ -709,7 +709,7 @@ async function main(): Promise<void> {
       console.error(`no row ${want} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
       process.exit(1);
     }
-    if (was) console.log(`${want} was: ${short(was.rule)} at comp ${was.compTime != null ? fine(was.compTime) : "?"} · ${was.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+    if (was) console.log(`${want} was: ${short(was.rule)} at comp ${was.compTime != null ? formatTimeHundredths(was.compTime) : "?"} · ${was.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
     for (const l of recheck(want, near, open.every, knownBefore(known?.[open.comp] ?? {}, want), was?.rule ?? r?.rule)) console.log(l);
     return;
   }

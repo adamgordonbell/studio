@@ -52,9 +52,6 @@ export interface MarkerAt {
   inTauS: number;
 }
 
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-export const markerTime = mss;
-
 function markersOf(comp: Composition): MarkerComponent[] {
   const components = comp.timeline?.noAudioTrack?.components ?? [];
   return components.filter(isMarkerComponent);

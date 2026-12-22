@@ -22,13 +22,12 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
 import { rebuildsForTracks } from "../lib/track-sequences.js";
+import { formatTimeHundredths } from "../lib/utils.js";
 
 function driftKey(d: string): string {
   const m = /Scene "(.*?)" tau (\w+)/.exec(d);
   return m ? `${m[1]}::${m[2]}` : d;
 }
-
-const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
 
 async function main() {
   const { positional, options } = parseArgs(process.argv.slice(2), []);
@@ -68,8 +67,8 @@ async function main() {
     console.log(`\nTrack "${track.mediaRef.name ?? track.mediaRef.id.slice(0, 8)}": ${repairs.length} packed run(s)`);
     for (const r of repairs) {
       console.log(
-        `  @${fmt(r.before[0])}  ${r.count}w in ${(r.before[1] - r.before[0]).toFixed(2)}s → ` +
-          `${fmt(r.after[0])}-${fmt(r.after[1])} (${(r.after[1] - r.after[0]).toFixed(2)}s): "${r.text.slice(0, 60)}"`,
+        `  @${formatTimeHundredths(r.before[0])}  ${r.count}w in ${(r.before[1] - r.before[0]).toFixed(2)}s → ` +
+          `${formatTimeHundredths(r.after[0])}-${formatTimeHundredths(r.after[1])} (${(r.after[1] - r.after[0]).toFixed(2)}s): "${r.text.slice(0, 60)}"`,
       );
     }
     edits.push(setTrackWordsEdit(track.mediaRef.id, words));

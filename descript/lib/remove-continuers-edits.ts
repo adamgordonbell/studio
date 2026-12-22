@@ -17,6 +17,7 @@ import { pieceOf } from "./clip-piece.js";
 import { rebuildsForTracks } from "./track-sequences.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import type { ResolvedProject, Continuer, RemoveContinuersStats, ContinuerSpeakerStats } from "./types.js";
+import { formatTime } from "./utils.js";
 
 // Threshold below which audio is considered silent — lower than FLOAT_ENERGY_TAIL
 // so widening extends past the tail into true silence
@@ -134,7 +135,7 @@ export async function computeContinuerEdits(
         count: cs.length,
         duration: cs.reduce((sum, c) => sum + (c.endTime - c.startTime), 0),
         samples: cs.slice(0, 15).map((c) => ({
-          time: `${Math.floor(c.startTime / 60)}:${String(Math.floor(c.startTime % 60)).padStart(2, "0")}`,
+          time: formatTime(c.startTime),
           timeRaw: `${c.startTime.toFixed(2)}s-${c.endTime.toFixed(2)}s`,
           text: c.text || "(untranscribed)",
         })),
@@ -143,7 +144,7 @@ export async function computeContinuerEdits(
     seqEdits: 0,
     compEdits: 0,
     turnSkipped: turnSkipped.map((c) => ({
-      time: `${Math.floor(c.startTime / 60)}:${String(Math.floor(c.startTime % 60)).padStart(2, "0")}`,
+      time: formatTime(c.startTime),
       speaker: voiceNames.get(c.speakerId) || c.speakerId?.substring(0, 8),
       text: c.text || "(untranscribed)",
     })),

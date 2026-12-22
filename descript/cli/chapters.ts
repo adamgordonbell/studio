@@ -39,11 +39,12 @@
 import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
 import { parseArgs, resolveProjectId } from "./shared.js";
-import { listMarkers, markerTime } from "../lib/markers.js";
+import { listMarkers } from "../lib/markers.js";
 import { chaptersFromJson, chaptersFromMarkers, toFfmetadata, toPodcastChapters, toToc } from "../lib/chapters.js";
 import type { ChapterSet } from "../lib/chapters.js";
 import { mediaDurationS, writeMp3Chapters } from "../lib/chapters-mp3.js";
 import { ProjectStore } from "../lib/store/project-store.js";
+import { formatTime } from "../lib/utils.js";
 
 const FORMATS = ["podcast", "toc", "ffmetadata"] as const;
 type Format = (typeof FORMATS)[number];
@@ -102,16 +103,16 @@ async function main(): Promise<void> {
     const last = markers[markers.length - 1];
     compDurationS = last.compTime + last.spanS;
     set = chaptersFromMarkers(markers, { offsetS });
-    note(`\n"${projectInfo.name}" — "${resolved}": ${markers.length} marker(s), ${markerTime(compDurationS)} long`);
+    note(`\n"${projectInfo.name}" — "${resolved}": ${markers.length} marker(s), ${formatTime(compDurationS)} long`);
   }
 
   const { chapters, dropped, estimated } = set;
   if (chapters.length === 0) fail("No chapters.");
   note("");
-  for (const c of chapters) note(`  ${markerTime(c.startTime).padStart(7)}  ${c.title}${estimated.includes(c.title) ? "  (estimated: anchored inside a clip)" : ""}`);
+  for (const c of chapters) note(`  ${formatTime(c.startTime).padStart(7)}  ${c.title}${estimated.includes(c.title) ? "  (estimated: anchored inside a clip)" : ""}`);
   for (const d of dropped) note(`  dropped  ${d.title} — ${d.reason}`);
   if (dropped.length > 0) note(`\n${dropped.length} marker(s) dropped. If these are draft section names, replace the marker set with the published headings: descript markers <project> --comp <name> --set-from transcript.md`);
-  if (chapters[0].startTime > 0) note(`\nNote: the first chapter starts at ${markerTime(chapters[0].startTime)}, not 0:00. Some players show the stretch before it as untitled.`);
+  if (chapters[0].startTime > 0) note(`\nNote: the first chapter starts at ${formatTime(chapters[0].startTime)}, not 0:00. Some players show the stretch before it as untitled.`);
 
   // ── the published file, when there is one ────────────────────────────────
   let durationS = seconds(options.duration, "duration");

@@ -25,10 +25,11 @@
 
 import { readFileSync } from "fs";
 import { parseArgs, resolveProjectId } from "./shared.js";
-import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown, markerTime } from "../lib/markers.js";
+import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown } from "../lib/markers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { formatTime } from "../lib/utils.js";
 
 /** Published headings are Title Case and capped by the TOC preprocessor. */
 const MAX_HEADING_LEN = 51;
@@ -71,7 +72,7 @@ async function main(): Promise<void> {
     const updated = edits.length > 0 ? applyEdits(project, edits) : project;
     for (const m of listMarkers(updated, resolvedComp)) {
       const span = m.spanS < 90 ? `${m.spanS.toFixed(0)}s ⚠ tight` : m.spanS > 360 ? `${(m.spanS / 60).toFixed(1)}m ⚠ gap` : `${(m.spanS / 60).toFixed(1)}m`;
-      console.log(`  ${markerTime(m.compTime).padStart(6)}  ${span.padEnd(12)} ${m.text.replace(/^#+\s*/, "")}`);
+      console.log(`  ${formatTime(m.compTime).padStart(6)}  ${span.padEnd(12)} ${m.text.replace(/^#+\s*/, "")}`);
     }
     if (edits.length === 0) {
       console.log(`\nNothing to change — the composition already carries exactly these headings.`);
@@ -96,7 +97,7 @@ async function main(): Promise<void> {
     console.log(`\n"${projectInfo.name}" — ${markers.length} marker(s) in "${compName ?? project.compositions[0].composition.name}"\n`);
     for (const m of markers) {
       const span = m.spanS < 90 ? `${m.spanS.toFixed(0)}s ⚠ tight` : m.spanS > 360 ? `${(m.spanS / 60).toFixed(1)}m ⚠ gap` : `${(m.spanS / 60).toFixed(1)}m`;
-      console.log(`  ${markerTime(m.compTime).padStart(6)}  ${span.padEnd(12)} ${m.text}`);
+      console.log(`  ${formatTime(m.compTime).padStart(6)}  ${span.padEnd(12)} ${m.text}`);
     }
     console.log(`\nSpacing flags follow the transcript-headings-clean rule: <90s too cramped, >6m leaves a gap.`);
     return;
@@ -130,7 +131,7 @@ async function main(): Promise<void> {
   console.log(`\n"${projectInfo.name}" — relabelling ${edits.length === 0 ? 0 : texts.length} marker(s)\n`);
   for (let i = 0; i < markers.length; i++) {
     const changed = markers[i].text.replace(/^#+\s*/, "") !== headings[i];
-    console.log(`  ${markerTime(markers[i].compTime).padStart(6)}  ${changed ? "→" : "="} ${headings[i]}`);
+    console.log(`  ${formatTime(markers[i].compTime).padStart(6)}  ${changed ? "→" : "="} ${headings[i]}`);
     if (changed) console.log(`          was  ${markers[i].text.replace(/^#+\s*/, "")}`);
   }
 

@@ -171,6 +171,7 @@ import type {
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn, returnGateRows } from "../lib/episode/return-gate.js";
 import { printChainAfterReset } from "./return-gate.js";
+import { formatTime } from "../lib/utils.js";
 
 /** The port when neither --port nor FST_PORT says otherwise. */
 const DEFAULT_FST_PORT = 8772;
@@ -2789,7 +2790,7 @@ async function main(): Promise<void> {
               const me = typeof d.seam === "number" ? toCompClamped(asSeq(d.seqTime + Math.max(0, d.seam))) : null;
               compTime = m ? m.compTime : null;
               compTimeEnd = m && me && me.compTime > m.compTime ? me.compTime : null;
-              if (m) message = message.replace(/^\d+:\d\d:/, `${Math.floor(m.compTime / 60)}:${String(Math.floor(m.compTime % 60)).padStart(2, "0")}:`);
+              if (m) message = message.replace(/^\d+:\d\d:/, `${formatTime(m.compTime)}:`);
             }
             // Global rows (track-sync, alignment-suspect-gap) carry a sequence-clock
             // span but no comp tau — map it into this comp so the panel can jump to it.

@@ -9,15 +9,7 @@
 import { tauCompStarts } from "../lib/coordinate-clock.js";
 import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import type { Tau } from "../lib/types.js";
-
-function fmt(s: number): string {
-  if (!isFinite(s) || s < 0) return "?";
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${sec.toFixed(3).padStart(6, "0")}`;
-  return `${m}:${sec.toFixed(3).padStart(6, "0")}`;
-}
+import { formatTimeMillis } from "../lib/utils.js";
 
 async function main() {
   const [projectId, refMatch] = process.argv.slice(2);
@@ -65,7 +57,7 @@ async function main() {
       if (seg?.mediaRefId === target.id) {
         const snippet = (t.text?.string ?? "").replace(/\s+/g, " ").trim().substring(0, 80);
         lines.push(
-          `  tau#${idx} @ seq ${fmt(seq)}  src ${fmt(seg.offset ?? 0)} +${dur.toFixed(2)}s` +
+          `  tau#${idx} @ seq ${formatTimeMillis(seq)}  src ${formatTimeMillis(seg.offset ?? 0)} +${dur.toFixed(2)}s` +
             (snippet ? `  — "${snippet}"` : "")
         );
         count++;

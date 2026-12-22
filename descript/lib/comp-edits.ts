@@ -45,6 +45,7 @@ import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
 import { buildFstEdits, MIN_TRIM_DUR, otherSequence, type FstEdit } from "./fst/edits.js";
 import { sequenceLabel } from "./doc-helpers.js";
+import { formatTimeHundredths } from "./utils.js";
 
 // ─── Spec ─────────────────────────────────────────────────────────────────────
 
@@ -146,8 +147,7 @@ export interface CompEditPlan {
   steps: PlannedStep[];
 }
 
-const fmt = (s: number): string => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
-const span = (a: { offset: number; duration: number }): string => `${fmt(a.offset)}–${fmt(a.offset + a.duration)}`;
+const span = (a: { offset: number; duration: number }): string => `${formatTimeHundredths(a.offset)}–${formatTimeHundredths(a.offset + a.duration)}`;
 
 /** Resolve every index against the composition as it is now and lay out the steps. Throws on an
  *  index past the end or a set/trim/merge aimed at a spacer; nothing is applied. */
@@ -176,7 +176,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
         const from = spec.edge === "start" ? a.offset : a.offset + a.duration;
         return {
           spec,
-          describe: `trim    #${spec.idx} ${spec.edge} ${fmt(from)} → ${fmt(spec.to)}  (${span(a)})`,
+          describe: `trim    #${spec.idx} ${spec.edge} ${formatTimeHundredths(from)} → ${formatTimeHundredths(spec.to)}  (${span(a)})`,
           build: fst({ op: "trim", comp, tauId: t.id, edge: spec.edge, toSrcTime: spec.to }, [t.id]),
         };
       }
@@ -202,7 +202,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
         const newTaus: TauSpec[] = spec.pieces.map(([p0, p1]) => pieceOf(a, p0, p1 - p0));
         return {
           spec,
-          describe: `set     #${spec.idx} ${span(a)} → ${spec.pieces.map(([p0, p1]) => `${fmt(p0)}–${fmt(p1)}`).join(" + ")}`,
+          describe: `set     #${spec.idx} ${span(a)} → ${spec.pieces.map(([p0, p1]) => `${formatTimeHundredths(p0)}–${formatTimeHundredths(p1)}`).join(" + ")}`,
           build: () => ({ edits: [{ type: "replaceTau", tauId: t.id, newTaus }], touched: [t.id] }),
         };
       }
@@ -222,7 +222,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
       case "cut": {
         return {
           spec,
-          describe: `cut     ${fmt(spec.s0)}–${fmt(spec.s1)} (source span; clip resolved at apply time)`,
+          describe: `cut     ${formatTimeHundredths(spec.s0)}–${formatTimeHundredths(spec.s1)} (source span; clip resolved at apply time)`,
           build: (p) => {
             const cur = audioTaus(findComp(p, comp));
             // A source span names a moment on ONE clock, but a comp that plays from two
@@ -235,13 +235,13 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
               return holdsSpan(s, spec.s0, spec.s1, 1e-3) && (!want || want.has(s.mediaRefId));
             });
             const t = holding[0];
-            if (!t) throw new Error(`cut: no kept clip in "${comp}"${spec.ref ? ` on ${spec.ref}` : ""} holds ${fmt(spec.s0)}–${fmt(spec.s1)} (a removed span, or a span across two clips?)`);
+            if (!t) throw new Error(`cut: no kept clip in "${comp}"${spec.ref ? ` on ${spec.ref}` : ""} holds ${formatTimeHundredths(spec.s0)}–${formatTimeHundredths(spec.s1)} (a removed span, or a span across two clips?)`);
             const other = otherSequence(p);
             const rival = holding.find((x) => other(t.audioSegment!.mediaRefId!, x.audioSegment!.mediaRefId!));
             if (rival) {
               const label = (x: Tau) => sequenceNameOf(p, x.audioSegment!.mediaRefId!);
               throw new Error(
-                `cut: ${fmt(spec.s0)}–${fmt(spec.s1)} is held by clips of two sequences ("${label(t)}" and "${label(rival)}") — add "ref" to say which`,
+                `cut: ${formatTimeHundredths(spec.s0)}–${formatTimeHundredths(spec.s1)} is held by clips of two sequences ("${label(t)}" and "${label(rival)}") — add "ref" to say which`,
               );
             }
             const s = t.audioSegment!;
@@ -346,7 +346,7 @@ export function listCompTaus(
     if (!range || (i >= range[0] && i <= range[1])) {
       const words = t.text.string.replace(/\s+/g, " ").trim();
       lines.push(
-        `#${String(i).padStart(3)}  ${fmt(pos).padStart(8)}  ${span(a).padEnd(17)} ${a.duration.toFixed(2).padStart(6)}s${a.mediaRefId ? "  " : " (spacer)"}${seqTag ? `  [${seqTag(a.mediaRefId)}]` : ""}  ${words.length > 70 ? words.slice(0, 69) + "…" : words}`,
+        `#${String(i).padStart(3)}  ${formatTimeHundredths(pos).padStart(8)}  ${span(a).padEnd(17)} ${a.duration.toFixed(2).padStart(6)}s${a.mediaRefId ? "  " : " (spacer)"}${seqTag ? `  [${seqTag(a.mediaRefId)}]` : ""}  ${words.length > 70 ? words.slice(0, 69) + "…" : words}`,
       );
     }
     pos += rendered;

@@ -35,6 +35,7 @@ import type { SpecProvenance } from "./build-composition-edits.js";
 import { audioTaus, findComp, FRAME } from "../comp-edits.js";
 import { buildSpecText } from "../store/apply-edits.js";
 import { pullComp } from "../comp-roundtrip/pull.js";
+import { formatTimeHundredths } from "../utils.js";
 
 type AudioTau = Tau & { audioSegment: NonNullable<Tau["audioSegment"]> };
 
@@ -60,7 +61,6 @@ export interface SwapPlan {
 }
 
 const end = (s: { offset: number; duration: number }): number => s.offset + s.duration;
-const fmt = (s: number): string => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
 /** Word-compare key for the overlap check (both sides go through it; lib/build may not import lib/text). */
 const key = (w: string): string => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const words = (s: string): string[] => s.split(/\s+/).map(key).filter(Boolean);
@@ -150,8 +150,8 @@ export function planSwap(
   };
   const Ps = prev ? A.map((t, i) => (holds(t, prev) ? i : -1)).filter((i) => i >= 0) : [-1];
   const Ns = next ? A.map((t, i) => (holds(t, next) ? i : -1)).filter((i) => i >= 0) : [A.length];
-  if (Ps.length === 0) throw new Error(`the line before it (${fmt(prev!.offset!)}–${fmt(end(prev as { offset: number; duration: number }))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
-  if (Ns.length === 0) throw new Error(`the line after it (${fmt(next!.offset!)}–${fmt(end(next as { offset: number; duration: number }))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
+  if (Ps.length === 0) throw new Error(`the line before it (${formatTimeHundredths(prev!.offset!)}–${formatTimeHundredths(end(prev as { offset: number; duration: number }))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
+  if (Ns.length === 0) throw new Error(`the line after it (${formatTimeHundredths(next!.offset!)}–${formatTimeHundredths(end(next as { offset: number; duration: number }))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
   let P = -1,
     N = -1;
   for (const p of Ps) for (const n of Ns) if (n >= p && (N < 0 || n - p < N - P)) [P, N] = [p, n];
@@ -236,7 +236,7 @@ export function planSwap(
       return a.mediaRefId === s.mediaRefId && Math.abs(a.offset - s.offset!) < 1e-3 && Math.abs(end(a) - (s.offset! + s.duration!)) < 1e-3;
     });
 
-  const span = (a: { offset: number; duration: number }) => `${fmt(a.offset)}–${fmt(end(a))}`;
+  const span = (a: { offset: number; duration: number }) => `${formatTimeHundredths(a.offset)}–${formatTimeHundredths(end(a))}`;
   const head = (ws: string[]) => (ws.join(" ").length > 90 ? ws.join(" ").slice(0, 89) + "…" : ws.join(" "));
   const describe: string[] = [];
   describe.push(`clips the old take occupies in "${comp}" (audio-tau index, source span):`);

@@ -44,6 +44,7 @@ import { pauseJudge } from "./pause-piece.js";
 import { sceneClocks } from "./audio/track-clock.js";
 import type { TileLabel } from "./labels.js";
 import type { TrackName } from "./id-types.js";
+import { formatTime } from "./utils.js";
 
 export interface ResolveSliversStats {
   compositionName: string;
@@ -74,8 +75,6 @@ export interface SliverKeep {
   s1: RefT;
   text: string;
 }
-
-const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 export function computeResolveSliverEdits(
   project: ResolvedProject,
@@ -136,7 +135,7 @@ export function computeResolveSliverEdits(
   const lazyWords = !opts.eagerWords;
   const anchors = opts.eagerAnchors ? undefined : beginAnchorBatch(project);
   const note = (time: number | undefined, action: SliverAction, why: string) => {
-    if (stats.sample.length < 12) stats.sample.push({ time: mss(time ?? 0), action, why });
+    if (stats.sample.length < 12) stats.sample.push({ time: formatTime(time ?? 0), action, why });
   };
   for (const f of findings) {
     const d = f.data;

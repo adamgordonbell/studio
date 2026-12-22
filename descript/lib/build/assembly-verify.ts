@@ -24,6 +24,7 @@
 import type { AlignmentWord } from "../types.js";
 import { normalizeWord } from "./match-quote.js";
 import { EDGE_EPS, spanShowsWord } from "./word-coverage.js";
+import { formatTime } from "../utils.js";
 
 const FILLERS = new Set(["um", "uh", "erm", "hmm", "mm"]);
 
@@ -274,9 +275,7 @@ export function printAssemblySummary(s: AssemblySummary): void {
       .filter((f) => f.cause === "refine-loud-cuts" && f.compTime != null)
       .sort((a, b) => (a.compTime ?? 0) - (b.compTime ?? 0));
     for (const f of fills.slice(0, 20)) {
-      const t = f.compTime!;
-      const mmss = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-      console.log(`       comp ${mmss}  [${f.refineSide ?? "?"}]  "${f.word}"`);
+      console.log(`       comp ${formatTime(f.compTime!)}  [${f.refineSide ?? "?"}]  "${f.word}"`);
     }
     if (fills.length > 20) console.log(`       … ${fills.length - 20} more (see assembly report)`);
   }
@@ -287,9 +286,8 @@ export function printAssemblySummary(s: AssemblySummary): void {
   if (s.unattributedWords > 0)
     console.log(`     [??] ${s.unattributedWords} word(s) changed by no recorded pass (investigate)`);
   for (const f of defects.slice(0, 10)) {
-    const mmss = `${Math.floor(f.startTime / 60)}:${String(Math.floor(f.startTime % 60)).padStart(2, "0")}`;
     console.log(
-      `       ${f.kind} "${f.word}" @${mmss} (${f.cause}${f.via ? ` via ${f.via}` : ""}, ${Math.round(f.playedFraction * 100)}% plays)`,
+      `       ${f.kind} "${f.word}" @${formatTime(f.startTime)} (${f.cause}${f.via ? ` via ${f.via}` : ""}, ${Math.round(f.playedFraction * 100)}% plays)`,
     );
   }
   if (defects.length > 10) console.log(`       … ${defects.length - 10} more (see assembly report)`);

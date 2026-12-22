@@ -13,19 +13,11 @@
 import { tauCompStarts } from "../lib/coordinate-clock.js";
 import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import type { Tau, MediaRef, AlignmentWord } from "../lib/types.js";
+import { formatTimeMillis } from "../lib/utils.js";
 
 const MAX_WORD_DURATION = 2.0;
 const SLACK = 0.5;
 const TAIL_PAD = 0.05;
-
-function fmt(s: number): string {
-  if (!isFinite(s) || s < 0) return "?";
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${sec.toFixed(3).padStart(6, "0")}`;
-  return `${m}:${sec.toFixed(3).padStart(6, "0")}`;
-}
 
 function clampedEnd(w: AlignmentWord): number {
   return Math.min(w.endTime, w.startTime + MAX_WORD_DURATION);
@@ -142,9 +134,9 @@ async function main() {
     console.log(`\n${key}  (${hs.length} hit${hs.length > 1 ? "s" : ""})`);
     for (const h of hs) {
       console.log(
-        `  tau#${h.tauIdx} ${h.tauId.substring(0, 8)} @ seq ${fmt(h.seqOffset)}` +
-          `  src ${fmt(h.srcOffset)} → ${fmt(h.srcOffset + h.audioDur)}` +
-          `  audio=${h.audioDur.toFixed(2)}s, words-end=${fmt(h.lastWordEnd)} (overshoot ${h.overshoot.toFixed(2)}s)` +
+        `  tau#${h.tauIdx} ${h.tauId.substring(0, 8)} @ seq ${formatTimeMillis(h.seqOffset)}` +
+          `  src ${formatTimeMillis(h.srcOffset)} → ${formatTimeMillis(h.srcOffset + h.audioDur)}` +
+          `  audio=${h.audioDur.toFixed(2)}s, words-end=${formatTimeMillis(h.lastWordEnd)} (overshoot ${h.overshoot.toFixed(2)}s)` +
           (h.text ? `\n    text: "${h.text}"` : "  (no text)")
       );
     }

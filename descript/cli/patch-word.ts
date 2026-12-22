@@ -44,6 +44,7 @@ import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { findComp, audioTaus } from "../lib/comp-edits.js";
 import { planPatchWord, applyPatchWordPlan, describePatchWord, parseTime, parseSpan, type PatchWordSpec } from "../lib/patch-word-edits.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { formatTimeHundredths } from "../lib/utils.js";
 
 const USAGE =
   "Usage: descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word <w>]\n" +
@@ -146,7 +147,7 @@ async function main(): Promise<void> {
     }
   }
   console.log(`\n--- Done (live edit) ---`);
-  console.log(`Layer "${plan.name}" laid at comp ${Math.floor(plan.target.compAt / 60)}:${(plan.target.compAt % 60).toFixed(2).padStart(5, "0")}; check it in the app before exporting.`);
+  console.log(`Layer "${plan.name}" laid at comp ${formatTimeHundredths(plan.target.compAt)}; check it in the app before exporting.`);
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 

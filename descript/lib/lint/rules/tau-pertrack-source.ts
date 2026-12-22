@@ -32,6 +32,7 @@
 
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, MediaRef, SequenceScene } from "../../types.js";
+import { formatTimeMillis } from "../../utils.js";
 
 export interface TauPertrackSourcePayload {
   compName: string;
@@ -43,15 +44,6 @@ export interface TauPertrackSourcePayload {
   sourceOffset: number;  // tau's source-file in-point (source clock)
   duration: number;
   textSnippet: string;
-}
-
-function fmtTime(seconds: number): string {
-  if (!isFinite(seconds) || seconds < 0) return "?";
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${s.toFixed(3).padStart(6, "0")}`;
-  return `${m}:${s.toFixed(3).padStart(6, "0")}`;
 }
 
 function refDisplay(ref: MediaRef | undefined): string {
@@ -120,8 +112,8 @@ export const tauPertrackSourceRule = defineRule({
             rule: "tau-pertrack-source",
             severity: "warn",
             message:
-              `tau#${tauIdx} (${tau.id.substring(0, 8)}) @ seq ${fmtTime(seqClock)} ` +
-              `→ track "${payload.sourceName}" @ src ${fmtTime(payload.sourceOffset)} +${dur.toFixed(2)}s` +
+              `tau#${tauIdx} (${tau.id.substring(0, 8)}) @ seq ${formatTimeMillis(seqClock)} ` +
+              `→ track "${payload.sourceName}" @ src ${formatTimeMillis(payload.sourceOffset)} +${dur.toFixed(2)}s` +
               (snippet ? ` — "${snippet}"` : ""),
             location: `composition "${compName}"`,
             fixable: false,

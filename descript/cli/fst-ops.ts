@@ -40,9 +40,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "./shared.js";
 import { clipSpeaker, findEdge, parseTime, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
 import { compClips, trackLabels, trackLevel, trackNames, write, post, get, type Clip } from "./fst-client.js";
+import { formatTimeHundredths } from "../lib/utils.js";
 
-/** m:ss.ss: an edge's time, fine enough to name it again. */
-export const fine = (t: number): string => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
 const flat = (t: string) => t.replace(/\s+/g, " ").trim();
 const clip60 = (t: string) => (t.length > 60 ? `${t.slice(0, 28)} … ${t.slice(-28)}` : t);
 
@@ -92,14 +91,14 @@ export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
     how = ` (onto the neighbouring clip: the seam is closed, ${Math.abs(x - to).toFixed(2)} s plays again)`;
   } else if (m.to != null) to = typeof m.to === "number" ? m.to : parseTo(m.to, x);
   else throw new Error("edge: give --to <seq time|+s|-s> or --to-word \"<words>\"");
-  if (edge === "start" ? to >= clip.sourceEnd - 0.05 : to <= clip.sourceStart + 0.05) throw new Error(`that would leave nothing of the clip (it plays seq ${fine(clip.sourceStart)}–${fine(clip.sourceEnd)})`);
+  if (edge === "start" ? to >= clip.sourceEnd - 0.05 : to <= clip.sourceStart + 0.05) throw new Error(`that would leave nothing of the clip (it plays seq ${formatTimeHundredths(clip.sourceStart)}–${formatTimeHundredths(clip.sourceEnd)})`);
   if (Math.abs(to - x) < 0.005) {
-    console.log(`the ${edge} is already at seq ${fine(x)}`);
+    console.log(`the ${edge} is already at seq ${formatTimeHundredths(x)}`);
     return { textChanged: false };
   }
   const before = flat(clip.text);
   await write("/edit/trim", { tauId: clip.tauId, edge, toSrcTime: to, comp: m.comp }, "edge move");
-  console.log(`moved the ${edge} of clip ${i + 1} (comp ${fine(edge === "start" ? clip.outStart : clip.outEnd)}) from seq ${fine(x)} to ${fine(to)} (${to > x ? "+" : "−"}${Math.abs(to - x).toFixed(2)} s)${how}`);
+  console.log(`moved the ${edge} of clip ${i + 1} (comp ${formatTimeHundredths(edge === "start" ? clip.outStart : clip.outEnd)}) from seq ${formatTimeHundredths(x)} to ${formatTimeHundredths(to)} (${to > x ? "+" : "−"}${Math.abs(to - x).toFixed(2)} s)${how}`);
   const after = (await compClips(m.comp))?.clips.find((c) => c.tauId === clip.tauId);
   const now = after ? flat(after.text) : "";
   if (after && now !== before) {
@@ -116,7 +115,7 @@ export async function muteSpan(o: { speaker: string; s0: number; s1: number; com
   const names = await trackNames();
   if (!names.includes(o.speaker)) throw new Error(`mute: --speaker must be one of ${names.join(", ")}`);
   await write("/edit/redact", { speaker: o.speaker, s0: o.s0, s1: o.s1, ...(o.clock === "track" ? {} : { coord: "sequence" }), ...(o.comp ? { comp: o.comp } : {}) }, "mute");
-  console.log(`muted ${o.speaker} for ${(o.s1 - o.s0).toFixed(2)} s (${o.clock === "track" ? "track" : "seq"} ${fine(o.s0)}–${fine(o.s1)})`);
+  console.log(`muted ${o.speaker} for ${(o.s1 - o.s0).toFixed(2)} s (${o.clock === "track" ? "track" : "seq"} ${formatTimeHundredths(o.s0)}–${formatTimeHundredths(o.s1)})`);
   console.log("  if that silenced words the sequence's text has, `descript sync <episode>` carries the change into the transcript and drafts");
 }
 
@@ -124,7 +123,7 @@ export async function muteSpan(o: { speaker: string; s0: number; s1: number; com
 export async function cutRange(o: { comp: string; t0: number; t1: number }): Promise<void> {
   if (!(o.t1 > o.t0)) throw new Error("cut: --to must be after --from");
   await write("/edit/delete-range", { comp: o.comp, t0: o.t0, t1: o.t1 }, "cut");
-  console.log(`cut comp ${fine(o.t0)}–${fine(o.t1)} (−${(o.t1 - o.t0).toFixed(2)} s) from "${o.comp}"`);
+  console.log(`cut comp ${formatTimeHundredths(o.t0)}–${formatTimeHundredths(o.t1)} (−${(o.t1 - o.t0).toFixed(2)} s) from "${o.comp}"`);
   console.log(`  the draft no longer says this: \`descript pull <episode> --composition "${o.comp}"\` carries it in`);
 }
 
@@ -137,7 +136,7 @@ export async function spreadAt(o: { at: number; first: string; span: number; com
   const rep = await post<{ seconds?: number; error?: string }>("/edit/spread", { first: o.first, second, s0: o.at, s1: o.at + o.span, ...(o.comp ? { comp: o.comp } : {}) });
   const st = await get<{ last?: { ok?: boolean; seconds?: number; error?: string } }>("/edit-state?settled=1");
   if (!st.last?.ok) throw new Error(`spread refused: ${st.last?.error ?? rep.error ?? "unknown"}`);
-  console.log(`spread at seq ${fine(o.at)}: ${o.first} first, ${second} +${(st.last.seconds ?? rep.seconds ?? 0).toFixed(1)} s`);
+  console.log(`spread at seq ${formatTimeHundredths(o.at)}: ${o.first} first, ${second} +${(st.last.seconds ?? rep.seconds ?? 0).toFixed(1)} s`);
   console.log("  the sequence's words moved: `descript sync <episode>` carries it into the transcript and drafts");
 }
 

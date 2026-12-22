@@ -28,6 +28,7 @@
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, MediaRef, AlignmentWord, Composition } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
+import { formatTimeMillis } from "../../utils.js";
 
 const MIN_GAP_SEC = 2.0;
 const MAX_GAP_SEC = 15.0;
@@ -53,15 +54,6 @@ export interface TauSuspectGapPayload {
   uncoveredSec: number;
   audioDur: number;
   textSnippet: string;
-}
-
-function fmtTime(seconds: number): string {
-  if (!isFinite(seconds) || seconds < 0) return "?";
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${s.toFixed(3).padStart(6, "0")}`;
-  return `${m}:${s.toFixed(3).padStart(6, "0")}`;
 }
 
 function clampedEnd(w: AlignmentWord): number {
@@ -196,7 +188,7 @@ export const tauSuspectGapRule = defineRule({
         issues.push({
           rule: "tau-suspect-gap",
           severity: "warn",
-          message: `${fmtTime(p.compTime)}–${fmtTime(p.compTimeEnd)} — ${p.maxGap.toFixed(2)}s gap — search ${search}`,
+          message: `${formatTimeMillis(p.compTime)}–${formatTimeMillis(p.compTimeEnd)} — ${p.maxGap.toFixed(2)}s gap — search ${search}`,
           location: `composition "${compName}"`,
           fixable: false,
           data: p,

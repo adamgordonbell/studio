@@ -48,7 +48,7 @@
 
 import { store, rowClipSpan, type SegLike, type LintRowLike, type FindingRowLike } from "./store.js";
 import { canApplyOptimistically, optimisticSkipReason, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
-import { buildFstEdits, buildCompRangeDeleteEdits } from "../lib/fst/edits.js";
+import { buildFstEdits, buildCompRangeDeleteEdits, type CompRangeDeleteSpec, type FstEdit, type TrackRedactRangeSpec } from "../lib/fst/edits.js";
 import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
 import { invalidate as peaksInvalidate, type InvalidationLevel } from "./peaks.js";
@@ -127,6 +127,40 @@ export interface EditsController {
   queueRow: (tr: HTMLElement | null) => void;
   /** the session optimistic-confirm tally, exposed on window from main.ts */
   optimisticStats: Record<string, number>;
+}
+
+/** Every write the server knows: the route it posts to and how its failure reads. A write missing
+ *  here, or one the server does not know, fails to compile; so does a body its route won't take. */
+const WRITES = {
+  "trim":            { path:"/edit/trim", fail:"trim failed" },
+  "cut":             { path:"/edit/cut", fail:"remove failed" },
+  "redact":          { path:"/edit/redact", fail:"redact failed" },
+  "restore":         { path:"/edit/restore", fail:"restore failed" },
+  "delete-range":    { path:"/edit/delete-range", fail:"delete failed" },
+  "silence-range":   { path:"/edit/delete-range", fail:"silence failed" },   // the route's track form
+  "remove-taus":     { path:"/edit/remove-taus", fail:"batch remove failed" },
+  "merge":           { path:"/edit/merge", fail:"merge failed" },
+  "absorb":          { path:"/edit/absorb", fail:"absorb failed" },
+  "spread":          { path:"/edit/spread", fail:"spread failed" },
+  "remove-pool":     { path:"/edit/remove-pool", fail:"remove-pool failed" },
+  "resolve-slivers": { path:"/edit/resolve-slivers", fail:"resolve slivers failed" },
+  "trim-silence":    { path:"/edit/trim-silence", fail:"trim silence failed" },
+  "revert":          { path:"/edit/revert", fail:"revert failed" },
+  "undo":            { path:"/undo", fail:"undo failed" },
+  "redo":            { path:"/redo", fail:"redo failed" },
+} as const satisfies Record<WriteName, { path: EditPath; fail: string }>;
+type WriteBody<O extends WriteName> = RouteBody<(typeof WRITES)[O]["path"]> & EditCommon;
+
+/** The edits this client can make itself, with the builder the server runs: `op` is the write's
+ *  name, the rest is what the builder takes. */
+type LocalEdit =
+  | Extract<FstEdit, { op: "trim" | "cut" | "redact" | "restore" | "remove-taus" }>
+  | ({ op: "delete-range" } & CompRangeDeleteSpec)
+  | ({ op: "silence-range" } & TrackRedactRangeSpec);
+function buildLocal(w: ResolvedProject, e: LocalEdit): ReturnType<EditBuilder> {
+  if(e.op==="delete-range") return buildCompRangeDeleteEdits(w,e);
+  if(e.op==="silence-range") return trackSilenceEdits(w,e);   // the call the lane's preview reads back (silence-preview.ts)
+  return buildFstEdits(w,e);
 }
 
 export function createEditsController(deps: EditsDeps): EditsController {
@@ -280,6 +314,23 @@ export function createEditsController(deps: EditsDeps): EditsController {
         if(SY.pendingPeakSpan&&SY.pendingPeakSpan.op!==op) SY.pendingPeakSpan=null;
         return autoRefresh(); })
       .then(function(){ return refused; }); }
+  function writeFailed(op: WriteName){ return function(err: unknown){ editMsg(WRITES[op].fail+": "+errText(err),true); }; }
+  // Post a write and wait for it to be applied: `okMsg` shows once it is accepted, and a refusal
+  // replaces it. Resolves TRUE when it was refused; rejects when the POST itself failed.
+  function roundTrip<O extends WriteName>(op: O, body: WriteBody<O>, okMsg?: string): Promise<boolean> {
+    return postJSON(WRITES[op].path as (typeof WRITES)[O]["path"],body)
+      .then(function(rs){ if(okMsg) editMsg(okMsg); setEditDepths(rs); return awaitAppliedRefresh(op); }); }
+  // Make an edit this client can build itself: applied here at 0 ms and confirmed by hash, or by
+  // round trip when it can't be (frozen, switched off, another in flight). `after` runs on the
+  // edited timeline either way — optimistic: after loadSegs(true)'s microtask re-derive.
+  function commitEdit<E extends LocalEdit>(edit: E, body: WriteBody<E["op"]>, okMsg: string, after?: () => void){
+    const op: E["op"]=edit.op;
+    if(!SY.frozen && canApplyOptimistically(op)){
+      optimisticEdit(op,function(w){ return buildLocal(w,edit); },edit,body,okMsg);
+      if(after) setTimeout(after,0);
+      return; }
+    logSkip(op);
+    roundTrip(op,body,okMsg).then(after).catch(writeFailed(op)); }
   // The trim COMMIT (the edits-resident half of the old winDragUp): fold's winDragUp does the gesture
   // cleanup + the negligible-move no-op, then dispatches exec("edit.trim", {tauId,edge,toSrcTime,orig}).
   // This runs the optimistic/round-trip write (unchanged) — orig rides in for the message + direction.
@@ -289,14 +340,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const params={comp:V.comp,tauId:tauId,edge:edge,toSrcTime:toSrcTime};
     const okMsg=(outw?"extended clip ":"trimmed clip ")+edge+(outw?" (+"+(Math.abs(toSrcTime-orig)).toFixed(2)+"s)":"");
     // Optimistic (B1): a trim is comp-level — the edge moves, comp ripples, source audio untouched.
-    if(!SY.frozen && canApplyOptimistically("trim")){
-      optimisticEdit("trim",function(w){ return buildFstEdits(w,{op:"trim",comp:params.comp,tauId:params.tauId,edge:params.edge,toSrcTime:asRef(params.toSrcTime)}); },   // the dragged edge, on the clip's own clock
-        {op:"trim",comp:params.comp,tauId:params.tauId,edge:params.edge,toSrcTime:params.toSrcTime},
-        "/edit/trim",params,okMsg,"trim failed"); return; }
-    logSkip("trim");
-    postJSON("/edit/trim",params)
-      .then(function(rs){ editMsg(okMsg); setEditDepths(rs); void awaitAppliedRefresh("trim"); })
-      .catch(function(err){ editMsg("trim failed: "+err.message,true); }); }
+    commitEdit({op:"trim",...params,toSrcTime:asRef(params.toSrcTime)},params,okMsg); }
   // ── marquee selection (both lanes) ──
   // The marquee family (SEL_MIN/xToCompC/clearSel/selMove/selUp/updateSelBar + the floating selbar
   // action bar + selBtn) moved into widgets/fold.ts. foldSel/laneSel live in SEL.* and
@@ -310,16 +354,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // Optimistic (B1): comp-form delete-range is comp-level (splits/removes overlapped clips,
     // comp shortens; source audio untouched → peak tiles survive). Same builder the server runs.
     // Either path reseats at t0 — the splice where the deleted range used to begin.
-    if(!SY.frozen && canApplyOptimistically("delete-range")){
-      optimisticEdit("delete-range",function(w){ return buildCompRangeDeleteEdits(w,{comp:params.comp,t0:params.t0,t1:params.t1}); },
-        {op:"delete-range",comp:params.comp,t0:params.t0,t1:params.t1},
-        "/edit/delete-range",params,okMsg,"delete failed");
-      setTimeout(function(){ reseatAtSeam(t0); },0); return; }
-    logSkip("delete-range");
-    postJSON("/edit/delete-range",params)
-      .then(function(rs){ editMsg(okMsg); setEditDepths(rs);
-        void awaitAppliedRefresh("delete-range").then(function(){ reseatAtSeam(t0); }); })
-      .catch(function(err){ editMsg("delete failed: "+err.message,true); }); }
+    commitEdit({op:"delete-range",...params},params,okMsg,function(){ reseatAtSeam(t0); }); }
   function doSilenceSel(){ if(!SEL.laneSel)return; const d=SEL.laneSel; clearSel();
     // Use the speaker FROZEN at marquee creation (SEL.laneSel.name), NOT laneInfo().names[d.lane]
     // re-resolved here — a #fold reseat repaints the source panel with a different lane set, so
@@ -332,15 +367,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const okMsg="silenced "+sp+" "+fmt(d.s0)+"–"+fmt(d.s1)+" ("+(d.s1-d.s0).toFixed(2)+"s)";
     // Optimistic (B1): track-form delete-range (silence-range) is track-level — it silences a
     // sequence span on one lane, changing the sequence audio → the waveform refreshes on confirm.
-    if(!SY.frozen && canApplyOptimistically("silence-range")){
-      // trackSilenceEdits: the one builder call the lane's preview reads back (silence-preview.ts)
-      optimisticEdit("silence-range",function(w){ return trackSilenceEdits(w,{op:"silence-range",trackMediaRefId:params.ref,speaker:params.speaker,s0:params.s0,s1:params.s1}); },
-        {op:"silence-range",trackMediaRefId:params.ref,speaker:params.speaker,s0:params.s0,s1:params.s1},
-        "/edit/delete-range",params,okMsg,"silence failed"); return; }
-    logSkip("silence-range");
-    postJSON("/edit/delete-range",params)
-      .then(function(rs){ editMsg(okMsg); setEditDepths(rs); void awaitAppliedRefresh("silence-range"); })
-      .catch(function(err){ editMsg("silence failed: "+err.message,true); }); }
+    commitEdit({op:"silence-range",trackMediaRefId:params.ref,speaker:sp,s0:d.s0,s1:d.s1},params,okMsg); }
   // silence ONE track over [s0,s1]. coord="sequence" for the source-panel cut-line drag
   // (s0,s1 are sequence/x-axis time); the cut-sound mute row omits it (source time).
   function redactTrack(speaker: string, s0: RefT, s1: RefT, okMsg?: string, coord?: "sequence", ref?: TrackRefId){ editMsg("redacting "+speaker+"…");
@@ -355,15 +382,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // server's coord:"sequence" (source-panel cut-line drag) vs source-time (mute row).
     // `ref` (the lane's track mediaRef id, frozen at gesture time) is the stable identity;
     // speaker is the display/fallback name (lint rows still send only the voice name).
-    if(!SY.frozen && canApplyOptimistically("redact")){
-      // the cut-line drag (coord "sequence") builds through trackSilenceEdits, the call its preview reads back
-      optimisticEdit("redact",function(w){ return coord==="sequence" ? trackSilenceEdits(w,{op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1}) : buildFstEdits(w,{op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:false}); },
-        {op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:coord==="sequence"},
-        "/edit/redact",params,ok,"redact failed"); return; }
-    logSkip("redact");
-    postJSON("/edit/redact",params)
-      .then(function(rs){ editMsg(ok); setEditDepths(rs); void awaitAppliedRefresh("redact"); })
-      .catch(function(err){ editMsg("redact failed: "+err.message,true); }); }
+    commitEdit({op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:coord==="sequence"},params,ok); }
   // de-overlap crosstalk: first keeps timing, second's phrase moves after it.
   // srcStart/srcEnd on a crosstalk row are the overlap span on the SEQUENCE clock
   // (exactly what /edit/spread takes). Slow commit — everything downstream shifts.
@@ -376,10 +395,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // as reseatAtSeam, which never arms off pre-edit numbers.
     const c0=i.compTime, c1=(i.compTimeEnd!=null?i.compTimeEnd:i.compTime);
     // a tight-seam row carries what its offer was priced with; crosstalk rows carry neither
-    postJSON("/edit/spread",{first:s.first,second:s.second,s0:cs.s0,s1:cs.s1,overlap:i.overlap,gap:i.gap})
-      .then(function(rs){ editMsg("spread "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s)"); setEditDepths(rs);
-        return awaitAppliedRefresh("spread").then(function(refused){ if(!refused) armResolveListen(c0,c1!=null?c1+s.d:null); }); })
-      .catch(function(err){ editMsg("spread failed: "+err.message,true); }); }
+    roundTrip("spread",{first:s.first,second:s.second,s0:cs.s0,s1:cs.s1,overlap:i.overlap,gap:i.gap},"spread "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s)")
+      .then(function(refused){ if(!refused) armResolveListen(c0,c1!=null?c1+s.d:null); })
+      .catch(writeFailed("spread")); }
   // The other speaker's sound at a cut (tau-cut-sound row carrying `spreadOut`): a spread parts
   // the two speakers so their sound is no longer at the cut. At a clip's START their sound is the
   // tail of what came before, so they go first and the clip's own speaker moves after them; the
@@ -399,8 +417,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const c0=i.compTime;
     const done=function(what: string){ editMsg("spread "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s)"+what);
       armResolveListen(c0!=null?Math.max(0,c0-1.5):c0,c0!=null?c0+2:null); };
-    postJSON("/edit/spread",{first:s.first,second:s.second,s0:s.s0,s1:s.s1,overlap:s.overlap})
-      .then(function(rs){ setEditDepths(rs); return awaitAppliedRefresh("spread"); })
+    roundTrip("spread",{first:s.first,second:s.second,s0:s.s0,s1:s.s1,overlap:s.overlap})
       .then(function(refused){ if(refused) return;
         const after=seg();
         if(!after){ editMsg("spread is in, but the clip is gone from the timeline — its "+edge+" was NOT moved",true); return; }
@@ -411,11 +428,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
         const params=edge==="start"
           ? {comp:V.comp,tauId:id,edge:"start" as const,toSrcTime:after.sourceStart!+grew}
           : {comp:V.comp,tauId:id,edge:"end" as const,toSrcTime:after.sourceEnd!-grew};
-        return postJSON("/edit/trim",params)
-          .then(function(rs){ setEditDepths(rs); return awaitAppliedRefresh("trim"); })
+        return roundTrip("trim",params)
           .then(function(r2){ if(r2) return;
             done(edge==="start" ? " and moved the clip's start onto "+s.second+"'s word" : " and moved the clip's end back to where it was"); }); })
-      .catch(function(err){ editMsg("spread failed: "+err.message,true); }); }
+      .catch(writeFailed("spread")); }
   // tau-contiguous-split resolve. Sends ONLY the run head: the server re-derives the run's
   // extent from the live document, so this stays correct if the row is stale (widened since
   // the lint) and refuses outright if the seam is gone. Round-trip — the op changes tau
@@ -424,10 +440,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // byte-identical playback, so we park the head on the seam rather than arming a band.
   function doMerge(i: LintRowLike){ if(!i.headTauId){ editMsg("no run head on this row",true); return; }
     editMsg("merging run…");
-    postJSON("/edit/merge",{headTauId:i.headTauId})   // postJSON stamps the working comp
-      .then(function(rs){ editMsg("merged into 1 clip"); setEditDepths(rs);
-        return awaitAppliedRefresh("merge").then(function(){ if(i.compTime!=null){ ensureVisible(i.compTime); draw(); drawSrc(); } }); })
-      .catch(function(err){ editMsg("merge failed: "+err.message,true); }); }
+    roundTrip("merge",{headTauId:i.headTauId},"merged into 1 clip")   // the POST is stamped with the working comp
+      .then(function(){ if(i.compTime!=null){ ensureVisible(i.compTime); draw(); drawSrc(); } })
+      .catch(writeFailed("merge")); }
   // Post-resolve confirmation listen for a crosstalk resolve (the widened band the Silence /
   // Redact row actions arm, produced here for the ops whose window has to be recomputed).
   // widen:true routes through aud-policy.widenSpan — edges ± AUD_ROLL, the exact span kept as
@@ -444,14 +459,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const ok=okMsg||("restored "+speaker);
     // Optimistic (B1): restore is track-level — the inverse of redact (a gain:0 spacer shrinks,
     // the neighbouring audio grows back), changing the sequence audio → waveform refreshes on confirm.
-    if(!SY.frozen && canApplyOptimistically("restore")){
-      optimisticEdit("restore",function(w){ return buildFstEdits(w,{op:"restore",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1}); },
-        {op:"restore",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1},
-        "/edit/restore",params,ok,"restore failed"); return; }
-    logSkip("restore");
-    postJSON("/edit/restore",params)
-      .then(function(rs){ editMsg(ok); setEditDepths(rs); void awaitAppliedRefresh("restore"); })
-      .catch(function(err){ editMsg("restore failed: "+err.message,true); }); }
+    commitEdit({op:"restore",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1},params,ok); }
   // After a filler cut, reseat the view at the SPLICE: everything left of the cut keeps its
   // comp time, so the seam sits exactly at the cut's pre-edit comp position. Park the playhead
   // there and select the clip just before it — the comp-locked source lane then frames the
@@ -496,21 +504,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // mid-burst. Only the clip's source identity is carried across, and that doesn't ripple.
     const seamSourceId=clip?clip.sourceId:undefined;
     editMsg("removing “"+label+"”…");
-    // Round-trip path (Chunk 1): cut's optimism switched off (tripwire fallback), a write freeze,
-    // or one optimistic op already in flight (single-entry FIFO). POST, wait for the applied poke.
-    if(SY.frozen||!canApplyOptimistically("cut")){
-      logSkip("cut");
-      postJSON("/edit/cut",params)
-        .then(function(rs){ editMsg("removed “"+label+"”"); setEditDepths(rs);
-          void awaitAppliedRefresh("cut").then(function(){ reseatAtSeam(seamAfterCut(s0,s1,seamSourceId)); }); })
-        .catch(function(err){ editMsg("remove failed: "+err.message,true); });
-      return; }
-    // Optimistic (Chunk 2, B1): a cut is comp-level — the excised span splits the clip, comp
-    // shortens, source audio untouched (peak tiles survive the re-derive).
-    optimisticEdit("cut",function(w){ return buildFstEdits(w,{op:"cut",comp:params.comp,tauId:params.tauId,refId:params.refId,s0:s0,s1:s1}); },
-      {op:"cut",comp:params.comp,tauId:params.tauId,refId:params.refId,s0:s0,s1:s1},
-      "/edit/cut",params,"removed “"+label+"”","remove failed");
-    setTimeout(function(){ reseatAtSeam(seamAfterCut(s0,s1,seamSourceId)); },0); }   // after loadSegs(true)'s microtask re-derive
+    // A cut is comp-level — the excised span splits the clip, comp shortens, source audio
+    // untouched (peak tiles survive the re-derive).
+    commitEdit({op:"cut",...params},params,"removed “"+label+"”",function(){ reseatAtSeam(seamAfterCut(s0,s1,seamSourceId)); }); }
   // ── Optimistic-write driver (Chunk 2, B1-B5), shared by every optimistic op ──────────
   // Permanent lightweight confirm log (B3): one line per optimistic confirm — a live proof of
   // client/server engine parity on the real docs. "match" is the expected case; "mismatch" is the
@@ -531,14 +527,13 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // {baseSeq}, confirm the server's post-apply hash. Only reached when the caller has already
   // checked canApplyOptimistically(opType) && !SY.frozen. opType keys sync.optimistic + the
   // peak-invalidation decision; editRecord is logged on divergence; okMsg is the success status.
-  function optimisticEdit<P extends EditPath>(opType: WriteName, buildEdits: EditBuilder, editRecord: unknown, path: P, params: RouteBody<P> & EditCommon, okMsg: string, failMsg: string){
+  function optimisticEdit<O extends WriteName>(opType: O, buildEdits: EditBuilder, editRecord: unknown, params: WriteBody<O>, okMsg: string){
     let edited: ResolvedProject, id: number;
     try{ ({edited,id}=applyLocalEdit(opType,buildEdits,editRecord)); }
     catch(err){ // the client builder rejected it — fall back to the round-trip (the server may differ)
       __optimisticStats.fallback=(__optimisticStats.fallback||0)+1;
       console.log("[optimistic] "+opType+" builder-fallback: "+((err as Error)?.message||String(err)));
-      postJSON(path,params).then(function(rs){ editMsg(okMsg); setEditDepths(rs); void awaitAppliedRefresh(opType); })
-        .catch(function(err){ editMsg(failMsg+": "+err.message,true); }); return; }
+      roundTrip(opType,params,okMsg).catch(writeFailed(opType)); return; }
     __optimisticStats.applied++;
     // `id` guards every deferred step below: each asks isPending(id) before acting
     const baseSeq=store.state.sync.pending!.baseSeq;
@@ -564,7 +559,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
         // the stale baseSeq and trigger a redundant second resync — skip it if we're no longer
         // the current pending op (B4/B5).
         if(!posting) return;
-        return postEdit(path,{baseSeq:baseSeq,...params})
+        return postEdit(WRITES[opType].path as (typeof WRITES)[O]["path"],{baseSeq:baseSeq,...params})
           .then(function(res){ clearTimeout(watchdog);
             if(!isPending(id)) return; // watchdog already reverted — server truth refetched
             onOptimisticConfirm(opType,res,okMsg); }); })
@@ -631,13 +626,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // relint re-opens the finding, and ⌘Z undoes the revert itself.
   function doRevert(a: RevertArg){ if(!a||!a.id){ editMsg("no revert handle on this row",true); return; }
     editMsg("reverting "+(a.op||"edit")+"…");
-    postJSON("/edit/revert",{id:a.id})
-      .then(function(rs){ editMsg("reverted — the finding re-opens (⌘Z undoes the revert)"); setEditDepths(rs); void awaitAppliedRefresh("revert"); })
-      .catch(function(err){ editMsg("revert failed: "+err.message,true); }); }
+    roundTrip("revert",{id:a.id},"reverted — the finding re-opens (⌘Z undoes the revert)").catch(writeFailed("revert")); }
   function doRemovePool(pool: string, n: number, conf?: string | null){ editMsg("removing "+n+" fillers…");
-    postJSON("/edit/remove-pool",conf?{comp:V.comp,pool:pool,conf:conf}:{comp:V.comp,pool:pool})
-      .then(function(rs){ setEditDepths(rs); void awaitAppliedRefresh("remove-pool"); })
-      .catch(function(err){ editMsg("remove-pool failed: "+err.message,true); }); }
+    roundTrip("remove-pool",conf?{comp:V.comp,pool:pool,conf:conf}:{comp:V.comp,pool:pool}).catch(writeFailed("remove-pool")); }
   // persist / retract a dismissal for this finding (rule + speaker + source span). The row
   // stays in LINT with its ignored flag flipped — it moves between the live chips and the
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
@@ -681,17 +672,17 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const plan=dir==="undo"?SY.undoPlan:SY.redoPlan;
     const fresh=!!plan&&SY.planSeq===store.state.doc.seq;
     if(!SY.frozen && fresh && canApplyOptimistically(dir)){
-      optimisticEdit(dir,function(){ return plan; },{op:dir},dir==="undo"?"/undo":"/redo",{},okMsg,dir+" failed");
+      optimisticEdit(dir,function(){ return plan; },{op:dir},{},okMsg);
       // after loadSegs(true)'s microtask re-derive, same as the cut path's reseat
       setTimeout(function(){ rearmChanged(before,beforeClips); },0);
       return; }
     logSkip(dir,plan?(SY.planSeq===store.state.doc.seq?undefined:"plan is for an older head"):"no plan advertised (refused, too big, or older server)");
-    postJSON(dir==="undo"?"/undo":"/redo",{}).then(function(d){ setEditDepths(d);
+    postJSON(WRITES[dir].path,{}).then(function(d){ setEditDepths(d);
         if(!("queued" in d)){ editMsg("nothing to "+dir,false); return; }
         // awaitAppliedRefresh's promise settles only after the refresh chain (incl. any
         // coalesced trailing rerun) — so the diff below reads post-refresh truth.
         return awaitAppliedRefresh(dir).then(function(refused){ if(!refused) editMsg(okMsg); rearmChanged(before,beforeClips); }); })
-      .catch(function(err){ editMsg(dir+" failed: "+err.message,true); }); }
+      .catch(writeFailed(dir)); }
   function doUndo(){ doUndoRedo("undo"); }
   // Stays a cheap silent no-op when there is nothing to redo — ⌘⇧Z is a keystroke, not a request.
   function doRedo(){ doUndoRedo("redo"); }
@@ -756,10 +747,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
           if(!live(a.tauId)){ editMsg("the neighbouring clip has moved on — relint and try again",true); return; }
           const where=a.side==="prev"?"previous":"next";
           editMsg("absorbing into the "+where+" clip…");
-          postJSON("/edit/absorb",{sliverTauId:i.tauId,tauId:a.tauId,edge:a.edge,toSrcTime:a.toSrcTime})
-            .then(function(rs){ editMsg("absorbed into the "+where+" clip — comp length unchanged"); setEditDepths(rs);
-              return awaitAppliedRefresh("absorb"); })
-            .catch(function(err){ editMsg("absorb failed: "+err.message,true); }); } },
+          roundTrip("absorb",{sliverTauId:i.tauId,tauId:a.tauId,edge:a.edge,toSrcTime:a.toSrcTime},"absorbed into the "+where+" clip — comp length unchanged")
+            .catch(writeFailed("absorb")); } },
       // The panel's "Close seam" button (and `f`) on a closable tau-cut-sound row.
       //
       // Resolves the seam from the LIVE segments, not the row's seamFrom/seamTo. Those are
@@ -800,15 +789,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
           const ids=arg.tauIds; if(!ids||!ids.length) return;
           editMsg("removing "+ids.length+" clips…");
           const okMsg="removed "+ids.length+" clips — one undo restores them";
-          if(!SY.frozen && canApplyOptimistically("remove-taus")){
-            optimisticEdit("remove-taus",function(w){ return buildFstEdits(w,{op:"remove-taus",comp:V.comp,tauIds:ids}); },
-              {op:"remove-taus",comp:V.comp,tauIds:ids},
-              "/edit/remove-taus",{tauIds:ids},okMsg,"batch remove failed"); return; }
-          logSkip("remove-taus");
-          postJSON("/edit/remove-taus",{tauIds:ids})   // postJSON stamps the working comp
-            .then(function(rs){ editMsg(okMsg); setEditDepths(rs);
-              return awaitAppliedRefresh("remove-taus"); })
-            .catch(function(err){ editMsg("batch remove failed: "+err.message,true); }); } },
+          commitEdit({op:"remove-taus",comp:V.comp,tauIds:ids},{tauIds:ids},okMsg); } },   // the POST is stamped with the working comp
       // Resolve slivers: the server plans and applies every open sliver in the comp (absorb /
       // delete stub / dismiss silence) as ONE commit. Round-trip only — the plan reads the
       // labeling, which lives server-side.
@@ -820,7 +801,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
               if(d&&d.last&&isWriteOf(d.last.op,"resolve-slivers")&&d.last.ok===false){ editMsg("resolve slivers failed: "+d.last.error,true); return; }
               editMsg(sv?("slivers: "+sv.absorbed+" absorbed · "+sv.deleted+" deleted · "+sv.kept+" kept"+(sv.listen?" · "+sv.listen+" left to listen":"")+" — one undo"):"slivers resolved");
               return awaitAppliedRefresh("resolve-slivers"); })
-            .catch(function(err){ editMsg("resolve slivers failed: "+err.message,true); }); } },
+            .catch(writeFailed("resolve-slivers")); } },
       // Trim silences — the batch of every un-dismissed tau-silence row in the comp, one commit.
       { id:"edit.trimSilence", run(){
           editMsg("trimming silences…");
@@ -842,7 +823,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
             .then(function(d){ if(d&&d.last&&isWriteOf(d.last.op,"trim-silence")&&d.last.ok===false){ editMsg("trim silence failed: "+d.last.error,true); return; }
               editMsg("silence trimmed"+(i.savedS!=null?" (−"+i.savedS.toFixed(2)+"s)":""));
               return awaitAppliedRefresh("trim-silence"); })
-            .catch(function(err){ editMsg("trim silence failed: "+err.message,true); }); } },
+            .catch(writeFailed("trim-silence")); } },
       { id:"edit.fillerCut", run(arg){ doFillerCut(arg); } },
       { id:"edit.ignore", run(arg){ doIgnore(arg.i,arg.on); } },
       { id:"edit.undo", run(){ doUndo(); } },

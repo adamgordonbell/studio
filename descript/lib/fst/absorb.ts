@@ -32,6 +32,7 @@
 
 import type { Tau } from "../types.js";
 import { renderedDuration } from "../coordinate-clock.js";
+import { plus, type RefT } from "../clock-types.js";
 
 /** The labeler's tiles, already lifted to the clock the comp taus use. */
 export interface SilenceTile {
@@ -48,7 +49,7 @@ export interface AbsorbOffer {
   /** which of the neighbour's edges moves */
   edge: "start" | "end";
   /** where that edge lands, in the neighbour's own ref clock */
-  toSrcTime: number;
+  toSrcTime: RefT;
   /** which side of the sliver the neighbour sits on — for the button's wording */
   side: "prev" | "next";
   /** how much the neighbour grows (= the sliver's rendered duration) */
@@ -83,7 +84,7 @@ export function isSilentSpan(tiles: readonly SilenceTile[], s0: number, s1: numb
 interface Clip {
   id: string;
   mediaRefId: string;
-  offset: number;
+  offset: RefT;
   duration: number;
   speed: number;
 }
@@ -141,8 +142,8 @@ export function absorbOfferFor(
   // Prefer growing the previous clip forward (see above).
   const prev = neighbour(-1);
   if (prev) {
-    const from = prev.offset + prev.duration;
-    const to = from + gainS * prev.speed; // source length needed for gainS of comp time
+    const from = plus(prev.offset, prev.duration);
+    const to = plus(from, gainS * prev.speed); // source length needed for gainS of comp time
     // Gate 2 — the span it would grow into must itself be silence, on ITS track.
     if (isSilentSpan(tiles[prev.mediaRefId] ?? [], from, to)) {
       return { tauId: prev.id, edge: "end", toSrcTime: to, side: "prev", gainS };
@@ -151,7 +152,7 @@ export function absorbOfferFor(
   const next = neighbour(1);
   if (next) {
     const from = next.offset;
-    const to = from - gainS * next.speed;
+    const to = plus(from, -gainS * next.speed);
     if (to >= 0 && isSilentSpan(tiles[next.mediaRefId] ?? [], to, from)) {
       return { tauId: next.id, edge: "start", toSrcTime: to, side: "next", gainS };
     }

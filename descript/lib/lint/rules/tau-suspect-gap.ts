@@ -28,6 +28,7 @@
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, MediaRef, AlignmentWord, Composition } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
+import { asComp, type CompT } from "../../clock-types.js";
 import { formatTimeMillis } from "../../utils.js";
 
 const MIN_GAP_SEC = 2.0;
@@ -48,8 +49,8 @@ export interface TauSuspectGapPayload {
   tauId: string;
   tauIndex: number;
   seqOffset: number;
-  compTime: number; // comp time where the gap (silence) BEGINS — the jump target
-  compTimeEnd: number; // comp time where it ends — the gap is the range [compTime, compTimeEnd]
+  compTime: CompT; // comp time where the gap (silence) BEGINS — the jump target
+  compTimeEnd: CompT; // comp time where it ends — the gap is the range [compTime, compTimeEnd]
   maxGap: number;
   uncoveredSec: number;
   audioDur: number;
@@ -154,8 +155,8 @@ export const tauSuspectGapRule = defineRule({
         const maxGap = big.size;
         // Map the gap's source bounds into comp time via the clock's up-map — anchored
         // at this tau's comp start (seq). The marker now lands at the silence itself.
-        const compTime = seq + (big.srcStart - start) / speed;
-        const compTimeEnd = seq + (big.srcEnd - start) / speed;
+        const compTime = asComp(seq + (big.srcStart - start) / speed);
+        const compTimeEnd = asComp(seq + (big.srcEnd - start) / speed);
         const coveredDur = words.reduce((s, w) => {
           const a = Math.max(w.startTime, start);
           const b = Math.min(clampedEnd(w), end);

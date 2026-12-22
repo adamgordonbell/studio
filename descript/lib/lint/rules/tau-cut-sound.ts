@@ -342,7 +342,7 @@ export const tauCutSoundRule = defineRule({
         const words = (tau.text?.string ?? "").split(/\s+/).map(plain).filter(Boolean);
 
         for (const edge of ["start", "end"] as const) {
-          const x = edge === "start" ? a.offset : a.offset + a.duration; // the edge, sequence time
+          const x = edge === "start" ? a.offset : plus(a.offset, a.duration); // the edge, on the clip's own clock (sequence time: the clip cites one)
           const nb = (edge === "start" ? taus[i - 1] : taus[i + 1])?.audioSegment;
           const nbEdge = nb && nb.mediaRefId === a.mediaRefId && nb.offset != null ? (edge === "start" ? nb.offset + (nb.duration ?? 0) : nb.offset) : null;
           if (nbEdge != null && Math.abs(nbEdge - x) <= CONTIG) continue; // plays straight through
@@ -630,7 +630,7 @@ export const tauCutSoundRule = defineRule({
               cutDb: loud.db,
               category: what,
               tauId: tau.id,
-              ...(best && toSeq != null ? { moveEdge: { tauId: tau.id, edge, toSrcTime: x + best.dx, by: Math.abs(best.dx), why: best.why } } : {}),
+              ...(best && toSeq != null ? { moveEdge: { tauId: tau.id, edge, toSrcTime: plus(x, best.dx), by: Math.abs(best.dx), why: best.why } } : {}),
               ...(spreadOut ? { spreadOut } : {}),
               ...(mute ? { mutes: [mute], redact: true as const } : {}),
               ...(closable ? { seamGap: gap, seamEdge: edge, seamFrom: x, seamTo: nbEdge! } : {}),

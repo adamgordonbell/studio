@@ -10,7 +10,7 @@
  * The browser client imports this file, so it imports types only.
  */
 
-import type { TrackT } from "./clock-types.js";
+import type { RefT, SeqT, TrackT } from "./clock-types.js";
 
 /** Move one edge of one clip to a better place to cut, so the clip starts or ends a little earlier
  *  or later. No other clip is touched. */
@@ -18,7 +18,7 @@ export interface MoveEdgeOffer {
   tauId: string;
   edge: "start" | "end";
   /** where the edge goes, on the clip's own ref clock (what /edit/trim takes) */
-  toSrcTime: number;
+  toSrcTime: RefT;
   /** how far that is, in seconds; always positive */
   by: number;
   /** the move in words, for the label ("out to the breath 0.12 s past the cut") */
@@ -38,8 +38,8 @@ export interface SpreadOffer {
  *  brings its own span, because the finding's span is only the instant of the cut. */
 export interface SpreadOutOffer extends SpreadOffer {
   /** the stretch to part, in sequence time; s0, s1 and overlap are what /edit/spread takes */
-  s0: number;
-  s1: number;
+  s0: SeqT;
+  s1: SeqT;
   /** how far the other speaker's sound runs past the cut into the clip, in seconds */
   overlap: number;
 }

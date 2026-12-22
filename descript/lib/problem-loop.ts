@@ -9,14 +9,16 @@
  *   recheck      after a change: is the row still there, and what rows sit near the spot now
  */
 
+import type { CompT, SeqT, TrackT } from "./clock-types.js";
+import type { TrackName } from "./id-types.js";
 import type { MoveEdgeOffer, SpreadOffer, SpreadOutOffer } from "./offer.js";
 
 /** A span on a speaker's own track (`seq` its sequence twin). */
 export interface Span {
-  speaker: string;
-  s0: number;
-  s1: number;
-  seq?: [number, number];
+  speaker: TrackName;
+  s0: TrackT;
+  s1: TrackT;
+  seq?: [SeqT, SeqT];
 }
 /** One Problems row as `/lint` serves it (the fields the command line reads). */
 export interface Row {
@@ -26,8 +28,8 @@ export interface Row {
   tier?: string;
   ignored?: boolean;
   resolved?: boolean;
-  compTime?: number | null;
-  compTimeEnd?: number | null;
+  compTime?: CompT | null;
+  compTimeEnd?: CompT | null;
   srcStart?: number;
   srcEnd?: number;
   spanClock?: string;
@@ -41,7 +43,7 @@ export interface Row {
   overlap?: number;
   gap?: number;
   // cuts through a sound (tau-cut-sound): the span is on the sliced speaker's own track, `spanSeq` the same in sequence time
-  spanSeq?: [number, number];
+  spanSeq?: [SeqT, SeqT];
   tauId?: string;
   redact?: boolean;
   cutDb?: number;
@@ -115,7 +117,7 @@ export function rowEdge(r: Row): { tauId: string; edge: "start" | "end" } | unde
 
 /** What `problems` remembers of a row it has seen, to find the spot again once the row is gone. */
 export interface Seen {
-  compTime: number | null;
+  compTime: CompT | null;
   tauId?: string;
   edge?: "start" | "end";
   rule: string;

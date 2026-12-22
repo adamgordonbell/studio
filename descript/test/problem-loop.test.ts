@@ -2,18 +2,20 @@
  * problem-loop.test.ts — `problems fix`'s plan and `problems show`'s recheck (lib/problem-loop.ts).
  */
 import { describe, it, expect } from "vitest";
+import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types.js";
+import { asTrackName } from "../lib/id-types.js";
 import { planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, knownOf, stillThere, type IdRow } from "../lib/problem-loop.js";
 
-const row = (id: string, compTime: number, extra: Partial<IdRow> = {}): IdRow => ({ id, rule: "tau-cut-sound", message: `${id} message`, compTime, ...extra });
-const move = { tauId: "t1", edge: "end" as const, toSrcTime: 12.3, by: 0.02, why: "in to the trough" };
+const row = (id: string, compTime: number, extra: Partial<IdRow> = {}): IdRow => ({ id, rule: "tau-cut-sound", message: `${id} message`, compTime: asComp(compTime), ...extra });
+const move = { tauId: "t1", edge: "end" as const, toSrcTime: asRef(12.3), by: 0.02, why: "in to the trough" };
 
 describe("planFix", () => {
   it("applies the mechanical options, leaves the rest to read", () => {
     const rows = [
       row("a", 10, { moveEdge: move }),
-      row("b", 20, { redact: true, mutes: [{ speaker: "don", s0: 1, s1: 1.4 }] }),
+      row("b", 20, { redact: true, mutes: [{ speaker: asTrackName("don"), s0: asTrack(1), s1: asTrack(1.4) }] }),
       row("c", 30, { seamGap: 0.2, seamEdge: "end", tauId: "t3" }),
-      row("d", 40, { spreadOut: { first: "adam", second: "don", s0: 5, s1: 6, overlap: 0.3, d: 0.4 } }),
+      row("d", 40, { spreadOut: { first: "adam", second: "don", s0: asSeq(5), s1: asSeq(6), overlap: 0.3, d: 0.4 } }),
       row("e", 50, { tauId: "t5", cutEdge: "start" }),
       row("f", 60, { moveEdge: move, ignored: true }),
     ];

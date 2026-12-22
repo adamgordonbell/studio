@@ -29,7 +29,7 @@
  */
 
 import { seqSpan, type SeqSpan } from "../finding-span.js";
-import { asSeq } from "../../clock-types.js";
+import { asSeq, plus, type RefT } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import type { MoveEdgeOffer } from "../../offer.js";
@@ -103,7 +103,7 @@ export const tauSuspectSeamRule = defineRule({
       const compName = comp.name ?? "?";
       const starts = tauCompStarts(taus);
 
-      type Found = { compTime: number; speaker: string; gap: number; aEndDb: number; bStartDb: number; usable: boolean; db: number; off: number; srcStart: number; srcEnd: number; aId: string; bId: string; preUsable: boolean; preOff: number; postClean: boolean };
+      type Found = { compTime: number; speaker: string; gap: number; aEndDb: number; bStartDb: number; usable: boolean; db: number; off: number; srcStart: RefT; srcEnd: RefT; aId: string; bId: string; preUsable: boolean; preOff: number; postClean: boolean };
       const found: Found[] = [];
 
       for (let i = 0; i < taus.length - 1; i++) {
@@ -115,7 +115,7 @@ export const tauSuspectSeamRule = defineRule({
         const ref = cited(a.mediaRefId);
         const clipTracks = tracks.filter((tr) => ref.mayRead(tr.name));
 
-        const aEnd = a.offset + a.duration;
+        const aEnd = plus(a.offset, a.duration);
         const gap = b.offset - aEnd;
         if (gap <= MIN_GAP || gap > MAX_GAP) continue; // contiguous/overlap, or a natural pause
 
@@ -140,7 +140,7 @@ export const tauSuspectSeamRule = defineRule({
         // clock covers it and the same mapping applies.
         let dipDb = Infinity, dipOff = 0;
         const hi = Math.min(aEnd + NOTCH_REACH, b.offset);
-        for (let t = aEnd; t <= hi; t += 0.01) {
+        for (let t: number = aEnd; t <= hi; t += 0.01) {
           const d = dbAt(kept, t - 0.005, t + 0.005, ref);
           if (d < dipDb) { dipDb = d; dipOff = t - aEnd; }
         }
@@ -197,9 +197,9 @@ export const tauSuspectSeamRule = defineRule({
             usableNotch: f.usable,
             // only when the breath is far enough out to be a move at all, and short of the next clip
             ...(f.postClean && f.off >= 0.03 && f.off < f.gap - 0.02
-              ? { moveEdge: { tauId: f.aId, edge: "end" as const, toSrcTime: f.srcStart + f.off, by: f.off, why: `out to the breath ${f.off.toFixed(2)} s past the cut` } }
+              ? { moveEdge: { tauId: f.aId, edge: "end" as const, toSrcTime: plus(f.srcStart, f.off), by: f.off, why: `out to the breath ${f.off.toFixed(2)} s past the cut` } }
               : f.preUsable && f.preOff >= 0.03 && f.preOff < f.gap - 0.02
-                ? { moveEdge: { tauId: f.bId, edge: "start" as const, toSrcTime: f.srcEnd - f.preOff, by: f.preOff, why: `back to the breath ${f.preOff.toFixed(2)} s before the cut` } }
+                ? { moveEdge: { tauId: f.bId, edge: "start" as const, toSrcTime: plus(f.srcEnd, -f.preOff), by: f.preOff, why: `back to the breath ${f.preOff.toFixed(2)} s before the cut` } }
                 : {}),
             // The removed span (sequence clock) — the join's stable identity for
             // FST ignores; comp times shift with every upstream edit, these don't.

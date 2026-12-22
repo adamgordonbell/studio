@@ -14,18 +14,13 @@
 // The widget REGISTERS the `preview.addABButton` command itself (id + {td,tr,i} arg shape frozen —
 // the problems widget execs it), replacing main.ts's stub.
 //
-// Outbound (widget -> the rest of the client), via the typed `deps` object: editMsg
-// (edits-controller.ts), audition (the transport's server-window fallback), opInvalidatesPeaks
-// (main.ts), plus the two pure classifiers isRedact/probKey that live in widgets/problems.ts —
-// main.ts imports them there and passes them through, since a widget never imports another widget.
-//
-// This module joins the STRICT tsconfig program (client/tsconfig.check.json). The bodies below are
-// the verbatim main.ts functions; only minimal honest annotations were added to satisfy strict (a
-// PvVariant type for the accumulator arrays, the imported TrackWindowSlices/RedactSpan types, non-null
-// narrowings the sole callers already guarantee, and honest string|null typing on the speaker helpers
-// — pv.hover holds the hovered ROW, not the index its old annotation claimed). No logic was restructured.
+// Needs from the rest, via `deps`: audition (the transport's server-window fallback), and the two
+// row classifiers isRedact/probKey from widgets/problems.ts, passed through by main.ts because a
+// widget never imports another widget.
 
 import { store } from "../store.js";
+import { showHint } from "../hint.js";
+import { focusOf, takesLetters } from "../keymap.js";
 import { rowRedactsOnSeq, type LintRowLike } from "../store.js";
 import { plus, later, asSeq, type SeqT } from "../time.js";
 import { type Widget, type Ctx } from "../registry.js";
@@ -48,12 +43,8 @@ const PV_PAD=5;          // ±5s window around the edit site
 type PvVariant = { label: string; spans: { speaker: string; s0: SeqT; s1: SeqT }[] };
 
 export interface PreviewDeps {
-  /** hint on the #hint line (main.ts editMsg); bad=true recolours it red */
-  editMsg: (msg: string, bad?: boolean) => void;
   /** server-window audition fallback when the mixer's decode/fetch fails (main.ts audition) */
   audition: (s0: number, s1: number, ref?: string) => void;
-  /** does this op invalidate the peak tiles (main.ts opInvalidatesPeaks) — for the recheck hint */
-  opInvalidatesPeaks: (op: unknown) => boolean;
   /** cut-sound-with-a-mute classifier (widgets/problems.ts isRedact) */
   isRedact: (i: LintRowLike) => boolean;
   /** stable per-finding identity key, used as the buffer-cache site id (widgets/problems.ts probKey) */
@@ -71,7 +62,7 @@ export interface PreviewWidget {
 }
 
 export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
-  const { editMsg, audition, opInvalidatesPeaks, isRedact, probKey } = deps;
+  const { audition, isRedact, probKey } = deps;
   const V = store.state.view;
 
   // The honest caveat (plan 262–263; 10-audio §fidelity): a redact PREVIEWS as a gain
@@ -80,7 +71,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
   // recheck hint on each redact-family commit. Fires only for redact/silence-range, only
   // while PREVIEW_MIX is on (flip the flag once the equivalence is proven → hint disappears).
   function pvRecheckHint(opType: string){
-    return (PREVIEW_MIX && opInvalidatesPeaks(opType) && (opType==="redact"||opType==="silence-range"))
+    return (PREVIEW_MIX && (opType==="redact"||opType==="silence-range"))
       ? "  ·  previewed as a level dip; committed as a spacer — recheck the seam" : "";
   }
 
@@ -131,18 +122,18 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
   // Play one A/B variant for a finding row. Fetch+decode all lanes over the padded window,
   // build the schedule (redacts = the variant's dip spans), and play. Writes NOTHING.
   function pvPlay(i: LintRowLike, variant: PvVariant){
-    const lane=pvLaneForSpeaker(pvPrimarySpeaker(i)); if(!lane){ editMsg("preview unavailable here",true); return; }
+    const lane=pvLaneForSpeaker(pvPrimarySpeaker(i)); if(!lane){ showHint("preview unavailable here",true); return; }
     const ref=lane.ref, N=lane.trackCount;
     const all=pvVariants(i).flatMap(v=>v.spans);
-    if(all.length===0){ editMsg("preview unavailable here — this span is not on the timeline",true); return; }
+    if(all.length===0){ showHint("preview unavailable here — this span is not on the timeline",true); return; }
     let lo=all[0].s0, hi=all[0].s1;
     for(const sp of all){ if(sp.s0<lo)lo=sp.s0; if(sp.s1>hi)hi=sp.s1; }
     const s0=later(asSeq(0),plus(lo,-PV_PAD)), s1=plus(hi,PV_PAD), windowDur=s1-s0;
-    if(windowDur<=0){ editMsg("preview span empty",true); return; }
-    if(pvWindowHasSpeed(ref,s0,s1)){ editMsg("preview unavailable here (speed region) — commit to hear",true); return; }
-    if(!pvEnsureAudio()){ editMsg("no Web Audio — preview unavailable",true); return; }
+    if(windowDur<=0){ showHint("preview span empty",true); return; }
+    if(pvWindowHasSpeed(ref,s0,s1)){ showHint("preview unavailable here (speed region) — commit to hear",true); return; }
+    if(!pvEnsureAudio()){ showHint("no Web Audio — preview unavailable",true); return; }
     const siteId=(typeof probKey==="function"?probKey(i):(""+lo+"_"+hi));
-    editMsg("▶ "+variant.label+"…");
+    showHint("▶ "+variant.label+"…");
     pv.cache!.ensure(ref, siteId, s0, s1, N).then(function(laneBufs){
       // laneBufs: Map<trackIdx, AudioBuffer> → keyed map for the player.
       const bufMap=new Map<string, AudioBuffer>(); const windowSlices: TrackWindowSlices[]=[];
@@ -160,7 +151,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
       pv.player!.play(schedule, bufMap);
     }).catch(function(_err){
       // Decode/network failure → drop the mixer for this region, fall back to server audition.
-      editMsg("preview fell back to server window",false);
+      showHint("preview fell back to server window",false);
       audition(s0, s1, ref);
     });
   }
@@ -189,7 +180,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
     mount(_ctx: Ctx){
       document.addEventListener("keydown",function(e){
         if(!PREVIEW_MIX||!pv.hover) return;
-        const t=e.target as HTMLElement|null; if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.isContentEditable)) return;
+        if(takesLetters(focusOf(e))) return;
         const map: Record<string, number>={a:0,s:1,d:2}; if(!(e.key in map)) return;
         const vs=pvVariants(pv.hover); const idx=map[e.key]; if(idx>=vs.length) return;
         e.preventDefault(); pvPlay(pv.hover, vs[idx]);

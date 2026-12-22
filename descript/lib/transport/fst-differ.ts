@@ -19,6 +19,8 @@
  */
 import * as jsondiffpatch from "jsondiffpatch/with-text-diffs";
 
+export type Delta = jsondiffpatch.Delta;
+
 // Only intercept arrays where the stock O(n·m) scan is actually expensive. Below this the
 // scan is trivial and the stock early-exit is cheaper than building the reference maps.
 const QUADRATIC_SCAN_GATE = 1 << 20; // len1 * len2 threshold (~1024×1024)

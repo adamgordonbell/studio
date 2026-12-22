@@ -42,6 +42,7 @@ import {
 } from "../peaks.js";
 import { fmt } from "../util.js";
 import { u } from "../mount.js";
+import { readTime } from "../../lib/utils.js";
 
 // ── server payloads ─────────────────────────────────────────────────────────
 
@@ -1155,29 +1156,10 @@ el("shorter").onclick = () => {
   laneHIdx = Math.max(0, laneHIdx - 1);
   applyLaneHeight();
 };
-/**
- * Parse a timecode the way a person writes one down.
- *
- * Accepts what the readouts and the findings actually contain: `m:ss.hh` (what
- * fmt() prints, e.g. 79:09.47), `h:mm:ss` (how comp positions get quoted), and
- * bare seconds (what measurements produce, e.g. 4749.469). Returns null on
- * anything else so a typo leaves the playhead alone rather than jumping to 0.
- */
-export function parseTimecode(s: string): number | null {
-  const t = s.trim();
-  if (!t) return null;
-  if (!/^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(t)) return null;
-  const parts = t.split(":").map(Number);
-  if (parts.some((n) => !isFinite(n))) return null;
-  // 1 part = seconds, 2 = m:ss, 3 = h:mm:ss. Seconds may carry a fraction.
-  const secs = parts.reduce((acc, n) => acc * 60 + n, 0);
-  return isFinite(secs) ? secs : null;
-}
-
 const gotoBox = el<HTMLInputElement>("goto");
 gotoBox.onkeydown = (e) => {
   if (e.key !== "Enter") return;
-  const t = parseTimecode(gotoBox.value);
+  const t = readTime(gotoBox.value);
   if (t === null) {
     gotoBox.select();
     return;

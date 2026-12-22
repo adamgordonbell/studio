@@ -71,7 +71,7 @@ Five isolated concern areas, enforced by ESLint `no-restricted-imports` rules. F
 
 **Concerns at the same depth can't cross-import** — audio analysis and text processing evolve independently. If `trim-silence` imported text-layer internals, a change to text handling could break silence detection. These things have nothing to do with each other and the import graph should reflect that.
 
-**Build can't import transport or concern directories directly** — build is already the most complex subsystem (`build-composition.ts` alone is about 2,100 lines). It reaches text-layer functions through lib-root re-exports, not by importing `../text/*` directly. This keeps the lint rules enforceable: if build could reach into text internals, the boundary between "build uses text" and "build is tangled with text" would erode file by file.
+**Build can't import transport or concern directories directly** — build is already the most complex subsystem. It reaches text-layer functions through lib-root re-exports, not by importing `../text/*` directly. This keeps the lint rules enforceable: if build could reach into text internals, the boundary between "build uses text" and "build is tangled with text" would erode file by file.
 
 **Narrow function signatures are the design, lint rules are the enforcement** — a function that takes `Tau[]` literally cannot call the API. A function that takes `string` literally cannot corrupt a composition. The lint rules catch the import-level mistakes; the signatures make the deeper coupling structurally impossible.
 
@@ -143,6 +143,7 @@ descript/
     shared.ts             # shared helpers (auth, picker, live edit flow)
     edit-project.ts       # descript edit <operation>
     build-project.ts      # descript build
+    plan-build.ts, edge-sources.ts  # the build up to its edits (also what swap runs), and the sound and labels it reads
     clone-project.ts      # descript clone
     copy-composition.ts   # descript copy-composition
     ...                   # backup, import, info, dump, pull-take, sync-motion
@@ -185,11 +186,17 @@ descript/
 
     # Concern: Build (lint-enforced boundary)
     build/
-      build-composition.ts   # draft → composition pipeline (about 2,100 lines, deliberately not split)
+      draft-model.ts         # the draft → its lines and pieces
+      build-composition.ts   # locateSegments: the order of the matcher's passes
+      speaker-route.ts, active-windows.ts, route-words.ts  # what a speaker's lines are searched in
+      place-lines.ts         # each line through the cascade, in draft order
+      rescue-fragment.ts, gap-bridge.ts, closest-take.ts, joined-line.ts, overlap.ts  # the passes after it
+      line-outcome.ts        # what became of each line; the report and counts read off it
       match-cascade.ts       # the match tiers, in order (see match-pipeline.md)
       match-quote.ts         # text → text word matching, no network
       llm-match.ts           # the optional LLM tier (`--llm-match`)
-      build-composition-edits.ts  # the matched plan → Edit[]
+      build-composition-edits.ts  # the outcomes → Edit[]
+      raw-clips.ts, merge-clips.ts, place-edges.ts  # a line's clips, the joins, where cuts land
 
     # Concern: Transport (lint-enforced boundary)
     transport/

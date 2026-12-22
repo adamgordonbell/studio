@@ -9,16 +9,17 @@
  * the take its anchor chose (preferImmediateRetake hop:false).
  */
 
+import { makeGapOccupancy } from "../lib/build/match-quote.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { buildSegments } from "../lib/build/build-composition.js";
+import { buildSegments } from "../lib/build/draft-model.js";
 import { draftLines, findDraftLine, setAnchor, parseTimeArg, findTakes, lineSegments } from "../lib/build/draft-lines.js";
 import { planSwap } from "../lib/build/swap-line.js";
 import { preferImmediateRetake } from "../lib/build/match-quote.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
-import type { SpecProvenance } from "../lib/build/build-composition-edits.js";
+import type { SpecProvenance } from "../lib/build/clip-words.js";
 import type { TauSpec } from "../lib/store/types.js";
 import type { ScriptSegment } from "../lib/script.js";
 import type { AlignmentWord, AudioTime, Composition, Confidence, DescriptDocument, MatchResult, MediaRef, ResolvedProject, SequenceScene, Transcript } from "../lib/types.js";
@@ -97,8 +98,17 @@ describe("findTakes", () => {
       ...["then", "she", "wants"].map((x, i) => w(x, 20 + i * 0.5)), // broken off
       ...["then", "she", "wants", "to", "change", "standup"].map((x, i) => w(x, 30 + i * 0.5)),
     ];
-    const takes = findTakes("Then she wants to change standup", align);
+    const takes = findTakes("Then she wants to change standup", align, makeGapOccupancy(align));
     expect(takes.map((t) => Math.round(t.start))).toEqual([10, 30]);
+  });
+
+  it("holds a take with a long pause nobody talks in, as the build does, and not one someone does", () => {
+    const line = "then she wants to change standup";
+    const paused = (at: number) => line.split(" ").map((x, i) => w(x, at + i * 0.5 + (i >= 3 ? 6 : 0)));
+    const align = [...paused(10), ...paused(40)];
+    const other = [w("right", 44)]; // the other speaker, in the second one's pause
+    const takes = findTakes(line, align, makeGapOccupancy([...align, ...other]));
+    expect(takes.map((t) => t.start)).toEqual([10]);
   });
 });
 

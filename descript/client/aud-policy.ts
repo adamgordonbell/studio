@@ -51,3 +51,15 @@ export function playFrom(range: [number, number], headC: number, stoppedAtEnd: b
   if (stoppedAtEnd || headC < a || headC >= b - 0.01) return a;
   return headC;
 }
+
+/** Findings shorter than this (seconds) are over before the ear lands on them. */
+export const SHORT_FINDING = 1.0;
+
+/** How a lint click on [t, tEnd] is heard. A finding long enough is its own band, played once. A
+ *  short one, a point, or a silence (a gap alone is nothing to hear) gets AUD_ROLL of context
+ *  each side and loops. `end` is null when the finding is a point. */
+export function findingListen(t: number, tEnd: number | undefined, rule?: string): { end: number | null; widen: boolean; loop: boolean } {
+  const end = tEnd !== undefined && tEnd > t + 0.02 ? tEnd : null;
+  const short = end === null || end - t < SHORT_FINDING || rule === "tau-silence";
+  return { end, widen: short, loop: short };
+}

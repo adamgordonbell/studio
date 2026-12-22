@@ -718,7 +718,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     const redactResp = page.waitForResponse((r) => r.url().includes("/edit/redact"));
     await row.getByRole("button", { name: /^Redact / }).click();
     expect((await redactResp).ok()).toBeTruthy();
-    // BEFORE the lint poll, not after: editMsg self-clears a non-error hint after 3.5s, and the
+    // BEFORE the lint poll, not after: showHint self-clears a non-error hint after 3.5s, and the
     // relint routinely outlasts that — so asserting the hint downstream of the poll was racing a
     // timer, and lost whenever the redact confirmed fast (the optimistic path) and lint was slow.
     await expect(page.locator("#hint"), "redact commit shows the recheck hint").toContainText("recheck the seam", {

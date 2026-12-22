@@ -16,7 +16,7 @@
 import type { AlignmentWord } from "../types.js";
 import { wordKeys } from "../word-key.js";
 import { spanShowsWord } from "./word-coverage.js";
-import type { BuildReportEntry } from "./build-composition.js";
+import type { BuildReportEntry } from "./line-outcome.js";
 
 const FILLERS = new Set(["um", "uh", "erm", "hmm", "mm"]);
 

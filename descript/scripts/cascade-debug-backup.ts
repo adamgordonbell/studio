@@ -13,7 +13,8 @@
 
 import fs from "node:fs";
 import JSZip from "jszip";
-import { parseDraft, locateSegments } from "../lib/build/build-composition.js";
+import { locateSegments } from "../lib/build/build-composition.js";
+import { parseDraft } from "../lib/build/draft-model.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
 

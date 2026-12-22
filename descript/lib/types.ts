@@ -663,9 +663,9 @@ export interface BuildCompositionStats {
   /**
    * Per-segment build report (match path, span, reconcile disposition) —
    * machine-readable input for the roundtrip text audit. See
-   * `BuildReportEntry` in `build/build-composition.ts`.
+   * `BuildReportEntry` in `build/line-outcome.ts`.
    */
-  report?: import("./build/build-composition.js").BuildReportEntry[];
+  report?: import("./build/line-outcome.js").BuildReportEntry[];
   /**
    * Ellipsis-split lines the closest-takes pass flagged: ambiguous (kept per-piece), ties, a piece
    * far from its anchor, pieces that can't be ordered. See `build/closest-take.ts`.
@@ -788,21 +788,6 @@ export interface SequenceScope {
 //
 // Typed interfaces between build-composition stages. Replaces ad-hoc `any`
 // objects that were implicit contracts between parse → embed → match → build.
-
-/** Typed output for buildComposition dryRun match details. */
-export interface MatchDebugInfo {
-  type: "heading" | "speech";
-  speaker: string | null;
-  text: string;
-  scriptClip: boolean;
-  match: {
-    startTime: number;
-    endTime: number;
-    confidence: number;
-    llmSegments?: unknown;
-    mediaRefId?: string;
-  } | null;
-}
 
 /** A sentence-sized piece of alignment data, for embedding and matching. */
 export interface AlignmentChunk {

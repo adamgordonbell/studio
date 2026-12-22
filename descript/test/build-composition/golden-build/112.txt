@@ -1,0 +1,968 @@
+# 112: 286 segments
+sha log bcfa3f33b1aa75cf
+sha stats 2e039408c4cbdd6a
+
+## lines
+miss | ambiguous | - | - | - | narrator | Hi, this is CoRecursive, and I’m Adam Go
+miss | not-found | - | - | - | narrator | Have you ever felt like you just didn’t 
+miss | not-found | - | - | - | narrator | I remember my first job out of school. T
+miss | not-found | - | - | - | narrator | But the real challenge was the people—cu
+miss | not-found | - | - | - | narrator | I could handle the technical stuff, no p
+miss | not-found | - | - | - | narrator | This episode is about that—what it’s lik
+miss | ambiguous | - | - | - | narrator | Our guest is someone who’s lived this jo
+miss | not-found | - | - | - | John | I went and found a building... close it,
+miss | joined | - | - | - | narrator | That's John Walker. I've seen him solve 
+miss | not-found | - | - | - | narrator | John and I worked together about ten yea
+miss | not-found | - | - | - | narrator | But here's the thing—John's curiosity an
+kept | extra-words | 2221.350 | 2227.530 | - | narrator | If you've ever felt your differences wer
+miss | not-found | - | - | - | narrator | It starts with drug use, and internet cu
+miss | not-found | - | - | - | narrator | John grew up on computers. He and his fr
+kept | extra-words | 408.855 | 419.340 | - | narrator | He grew up in a strict, conservative fam
+kept | extra-words | 1128.045 | 1134.795 | - | John | The reality was, I was like a nerdy, awk
+kept | next-line | 1157.895 | 1163.565 | - | John | in some ways not really about the substa
+kept | extra-words | 1099.680 | 1114.395 | - | John | And like and it became like, it felt lik
+kept | next-line | 429.390 | 433.620 | - | narrator | Computers—and the internet—played a big 
+kept | extra-words | 599.400 | 615.630 | - | John | And I think the thing I sort of hit on w
+kept | next-line | 615.630 | 636.600 | - | John | Like, here's the effect it was having on
+kept | extra-words | 439.515 | 444.135 | - | narrator | John was sharp—smart enough to start col
+kept | extra-words | 637.080 | 638.100 | - | John | But but so I was
+kept | next-line | 640.320 | 656.250 | - | John | ... struggling a lot with mental health 
+kept | next-line | 661.680 | 672.660 | - | John | But I'm, you know, my kind of like, I do
+miss | not-found | - | - | - | narrator | Things went okay for a while—until he go
+miss | not-found | - | - | - | narrator | Making friends outside of nerdy circles 
+kept | extra-words | 1835.355 | 1855.365 | - | John | And after that I was just like, you know
+kept | unique-substring | 2010.705 | 2017.965 | - | John | I think honestly it would pretty much, y
+kept | extra-words | 2001.015 | 2005.125 | - | John | And those were just kind of like the fir
+kept | next-line | 2017.965 | 2023.215 | - | John | And it was just like, well then, you kno
+kept | extra-words | 2414.535 | 2422.185 | - | narrator | Teenage drug stories usually go one of t
+kept | extra-words | 1177.635 | 1208.100 | - | John | yeah, that was so, so I got kicked outta
+kept | next-line | 1208.215 | 1233.510 | - | John | It is Westchester, Philadelphia, Pennsyl
+miss | not-found | - | - | - | narrator | Anthropologocailly interested drug deale
+kept | unique-substring | 1859.415 | 1869.765 | - | John | I don't know that like a year ago, so be
+kept | next-line | 1869.765 | 1885.995 | - | John | But for by that point in my life, it was
+kept | next-line | 1897.245 | 1905.795 | - | John | it was kind of like the train was, the t
+kept | next-line | 2451.450 | 2454.900 | - | narrator | John didn’t really have a support system
+kept | extra-words | 1295.775 | 1305.765 | - | John | Especially living in new place and stuff
+kept | next-line | 1305.795 | 1326.465 | - | John | So I think on FTE there was a group call
+kept | next-line | 1326.465 | 1350.525 | - | John | I was trying to set myself up on a datin
+miss | not-found | - | - | - | narrator | So yeah, John turned to #geekissues on I
+miss | not-found | - | - | - | narrator | So yeah John snapped photos of the baggi
+kept | next-line | 1370.895 | 1388.670 | - | John | And I think the general response that pe
+kept | next-line | 1389.330 | 1405.080 | - | John | But then found, I found someone was like
+kept | next-line | 1405.080 | 1423.680 | - | John | Like it, if you're familiar with crack i
+miss | not-found | - | - | - | narrator | Adam: And so what did you do? Did you ju
+kept | extra-words | 1509.930 | 1526.340 | - | John | pre pretty much, I think like each one o
+miss | not-found | - | - | - | narrator | Adam: Ah, that's insane. Yeah. The IRC p
+kept | unique-substring | 1609.905 | 1619.565 | - | John | I'm, I mean, once you have crack, like I
+kept | unique-substring | 1543.050 | 1549.410 | - | John | And so like I spoke however long it take
+kept | next-line | 1563.045 | 1584.735 | - | John | And so just smoking until was gone Pie w
+kept | extra-words | 1526.670 | 1542.180 | - | John | And I laid down on the couch, I was conv
+miss | not-found | - | - | - | narrator | Things kept getting worse. John didn’t h
+kept | extra-words | 10066.455 | 10077.255 | - | John | I think for me it's accepting I do want 
+kept | extra-words | 10194.330 | 10210.470 | - | John | I wanna choose not, not to kill myself. 
+kept | next-line | 10210.470 | 10225.620 | - | John | So I, I'm gonna start going to, you know
+kept | next-line | 10226.550 | 10243.155 | - | John | But. I did get a little shot of like, oh
+kept | next-line | 10243.155 | 10263.915 | - | John | And that feels really good. Like, people
+kept | whole-recording | 611.835 | 622.005 | - | narrator | John started going to meetings in person
+kept | unique-substring | 7530.375 | 7533.795 | - | John | I probably shouldn't say a witch recover
+kept | next-line | 7533.795 | 7552.995 | - | John | But I, I found an online cover recovery 
+kept | next-line | 7552.995 | 7568.235 | - | John | I didn't, you know, it's not like I was 
+miss | not-found | - | - | - | John | And then it, in, in, you know, these 12 
+miss | not-found | - | - | - | narrator | And so John volunteered to help would wi
+kept | next-line | 7600.485 | 7622.955 | - | John | So I started taking, volunteering volunt
+kept | next-line | 7622.955 | 7638.120 | - | John | There'd be like hashtag name of like in 
+kept | next-line | 7650.630 | 7668.480 | - | John | And I think there, it was kind of like, 
+miss | joined | - | - | - | narrator | Here’s the thing: if there was another J
+kept | unique-substring | 7758.195 | 7762.515 | - | John | It was just, it was, you know, a fun tec
+kept | next-line | 7762.785 | 7779.345 | - | John | And but also had that like, kind of very
+kept | next-line | 7789.035 | 7795.335 | - | John | I think even, I think that the people th
+kept | next-line | 7798.635 | 7816.035 | - | John | So the first time around that was I. I t
+kept | extra-words | 7747.425 | 7749.975 | - | John | So there's a bit of like yeah,
+kept | next-line | 7752.975 | 7757.325 | - | John | ... being involved with that I think is 
+miss | not-found | - | - | - | narrator | After getting sober, John moves to Baker
+miss | not-found | - | - | - | narrator | Say a business’s Windows server crashes 
+miss | not-found | - | - | - | narrator | John had a knack for this stuff. Take on
+miss | not-found | - | - | - | narrator | John became the IT guy people called whe
+miss | not-found | - | - | - | narrator | He could handle tough technical problems
+kept | unique-substring | 4199.955 | 4211.445 | - | John | I've always been a very anxious person a
+kept | next-line | 4211.445 | 4229.325 | - | John | And, you know just, just kind of very, v
+miss | not-found | - | - | - | narrator | Adam: About what, like what were you wor
+kept | next-line | 4233.105 | 4242.225 | - | John | I don't even know, like I still get that
+kept | anchor-rescue | 4445.595 | 4445.985 | - | John | I remember
+kept | extra-words | 4450.185 | 4459.845 | - | John | ... I went out to see a client once, it 
+kept | next-line | 4463.085 | 4482.210 | - | John | And it was like a property, like a co li
+kept | next-line | 4482.210 | 4506.090 | - | John | Not much stuff just like, like close it,
+kept | extra-words | 4569.510 | 4589.940 | - | John | But I think I was very good at like, jus
+kept | next-line | 4615.830 | 4616.760 | - | John | like I loved the work.
+kept | next-line | 4616.760 | 4628.550 | - | John | I, all the parts that involved dealing w
+kept | unique-substring | 5090.865 | 5100.975 | - | John | like in my mind it was al almost like, y
+miss | not-found | - | - | - | narrator | Adam: Yeah. Yeah. You know what's intere
+miss | not-found | - | - | - | narrator | Adam: you are able to get things done yo
+miss | not-found | - | - | - | narrator | ... about people's perception of you, bu
+miss | not-found | - | - | - | narrator | Adam: Right. Because the, it's very rare
+miss | not-found | - | - | - | narrator | Adam: But I don't think you knew that, r
+kept | unique-substring | 5042.055 | 5048.325 | - | John | no, I think there's probably an element 
+kept | next-line | 5081.775 | 5087.385 | - | John | You know, in a very real like some of it
+miss | not-found | - | - | - | narrator | So of course, they didn’t fire John. In 
+kept | extra-words | 2338.755 | 2351.745 | - | John | He was a, a good friend of one of my cow
+kept | next-line | 2375.865 | 2385.615 | - | John | it was in the Bureau of Land Management,
+kept | next-line | 2399.115 | 2409.315 | - | John | And then you'd walk in through the front
+miss | joined | - | - | - | John | And it would just be like he'd be there 
+kept | extra-words | 2430.915 | 2435.025 | - | John | And like, you know, put in a few hours t
+miss | not-found | - | - | - | narrator | AJ ran a licensed private investigator b
+kept | extra-words | 2832.120 | 2852.775 | - | John | They make efforts sometimes to contact y
+kept | next-line | 2852.775 | 2855.415 | - | John | There's, there's a reason that it wasn't
+miss | not-found | - | - | - | narrator | AJ's company tracked people down by hand
+kept | extra-words | 2945.550 | 2961.690 | - | John | So very, very open-ended, very low frict
+kept | next-line | 2974.140 | 2981.460 | - | John | The other thing, like, the thing I loved
+kept | next-line | 2981.460 | 2982.840 | - | John | Like, people like that, you know.
+miss | not-found | - | - | - | narrator | Every so often, someone would send a tha
+kept | unique-substring | 1098.405 | 1110.615 | - | narrator | When John was freelancing, most of his w
+kept | extra-words | 3263.445 | 3275.910 | - | John | And so I created a bunch of scrappers th
+kept | extra-words | 2563.545 | 2593.845 | - | John | One of the first things I did was, oh, w
+kept | next-line | 2593.845 | 2612.475 | - | John | 'cause we'll need to run like SQL somewh
+kept | next-line | 2613.315 | 2618.505 | - | John | And so like, dude, try to do all this yo
+kept | extra-words | 3276.840 | 3307.950 | - | John | I would set, set up a lot of scrapers th
+miss | not-found | - | - | - | narrator | John wasn’t breaking any laws with his s
+miss | not-found | - | - | - | narrator | For John, technical challenges were the 
+kept | extra-words | 4636.290 | 4649.310 | - | John | I stopped having panic attacks. Like I w
+kept | next-line | 4676.340 | 4690.920 | - | John | And like, I'm free. I, I'm having a good
+kept | next-line | 4699.740 | 4706.040 | - | John | But like, like I would take like the sam
+kept | next-line | 4707.360 | 4734.750 | - | John | it felt like the thing that was out, it 
+kept | next-line | 4734.750 | 4748.520 | - | John | Like, what the fuck happened in the meet
+kept | next-line | 4748.520 | 4758.840 | - | John | I don't have to do any of that. Like it'
+kept | unique-substring | 2774.790 | 2785.200 | - | narrator | With his anxiety under control—though no
+miss | not-found | - | - | - | narrator | The cities didn’t want people to process
+kept | unique-substring | 3402.810 | 3410.520 | - | John | One was it sometimes they didn't impleme
+kept | unique-substring | 3490.725 | 3501.945 | - | John | we did our own OCR Well that, that was a
+miss | not-found | - | - | - | narrator | Then they found a service that, somehow,
+kept | unique-substring | 3434.145 | 3446.175 | - | John | Like one day, like this service was sudd
+kept | next-line | 3446.175 | 3469.905 | - | John | This is the first language. And they're 
+kept | next-line | 3476.655 | 3478.725 | - | John | I thought you still they a really good O
+kept | next-line | 3509.355 | 3516.255 | - | John | But it turns out like it was, you know, 
+miss | not-found | - | - | - | narrator | John built an entire ecosystem of scrape
+miss | not-found | - | - | - | narrator | And then things would change the scraper
+kept | unique-substring | 3688.830 | 3697.320 | - | John | And I got fairly involved as far as havi
+kept | next-line | 3708.720 | 3713.280 | - | John | or like sort spinning up like hundreds o
+kept | unique-substring | 1387.980 | 1390.680 | - | narrator | The EC2 instances would act like proxies
+kept | next-line | 3745.770 | 3765.150 | - | John | So what that blocked was like all rate l
+kept | unique-substring | 3815.895 | 3828.615 | - | John | I think the fun thing about it was at ti
+kept | next-line | 3828.680 | 3841.455 | - | John | And it was like, oh, well we're just gon
+kept | extra-words | 3805.245 | 3813.165 | - | John | But I think it got to a point where at l
+kept | next-line | 3860.565 | 3870.855 | - | John | It sounds like a scammy kind of thing, b
+kept | next-line | 3871.695 | 3873.105 | - | John | What is possible to do with data collect
+miss | not-found | - | - | - | narrator | The moral certaintity came from the wall
+kept | unique-substring | 2990.250 | 2998.530 | - | John | like initially it was like only a portio
+kept | next-line | 2998.530 | 3010.950 | - | John | And then I got contacted and I got, you 
+kept | extra-words | 3067.095 | 3091.125 | - | John | So I think just, I think it felt, you kn
+kept | next-line | 3091.755 | 3109.560 | - | John | So that gives you like a sense of the sc
+kept | next-line | 3109.860 | 3121.260 | - | John | And, and I love that. Like the, the bett
+kept | next-line | 3136.260 | 3143.820 | - | John | it felt very much like, oh, like, you kn
+miss | not-found | - | - | - | narrator | As the business grew, so did John's skil
+kept | extra-words | 5929.590 | 5935.500 | - | John | I was getting into functional programmin
+kept | next-line | 5935.500 | 5945.940 | - | John | Like this is fucking, there's night and 
+kept | next-line | 5972.580 | 5984.220 | - | John | and it felt like, you know, like I'm, I'
+miss | not-found | - | - | - | narrator | Oh yeah the heroin. For years, John used
+miss | joined | - | - | - | John | yeah, so I think I was sourcing my heroi
+kept | extra-words | 6022.740 | 6032.220 | - | John | But so I'd drive down, you know, by a la
+kept | extra-words | 6361.920 | 6374.340 | - | John | This was kind of like, you know, my afte
+miss | not-found | - | - | - | narrator | Adam: What's crazy to me is like all of 
+kept | unique-substring | 6653.205 | 6667.200 | - | John | But honestly, like that stuff about like
+kept | next-line | 6667.200 | 6678.840 | - | John | Right. That's just like the quiet kid wh
+kept | extra-words | 6781.215 | 6796.785 | - | John | But on some level at some level as it co
+kept | extra-words | 1527.720 | 1538.025 | - | narrator | Besides the hassle of driving to LA—and 
+kept | unique-substring | 5436.315 | 5441.715 | - | John | So on the west coast of America, black t
+kept | next-line | 5441.775 | 5455.065 | - | John | They're kind of like, I mean, it's as bi
+kept | next-line | 5455.395 | 5459.115 | - | John | You throw it in water, you, you stirred 
+kept | next-line | 1552.695 | 1556.270 | - | narrator | So John would drive to an out-of-the-way
+kept | extra-words | 5645.280 | 5666.700 | - | John | It's kinda like an industrial area, you 
+kept | next-line | 5667.420 | 5681.940 | - | John | And then kind of, you know, do that kind
+kept | next-line | 5682.240 | 5697.300 | - | John | So I would try to like quickly set it as
+kept | next-line | 5698.095 | 5705.535 | - | John | You know, and or like figure out somethi
+miss | not-found | - | - | - | narrator | You can see where this is headed—and it’
+miss | not-found | - | - | - | John | And so I drove down. I met someone onlin
+kept | unique-substring | 6043.560 | 6047.850 | - | John | ... There's, you know, there's opiate us
+kept | extra-words | 6064.995 | 6076.695 | - | John | And and oh, they met up for the first ti
+kept | next-line | 6109.545 | 6128.175 | - | John | So I picked this person up and drove dow
+kept | next-line | 6129.165 | 6145.800 | - | John | I was driving very quickly, I think, not
+kept | next-line | 6146.040 | 6164.910 | - | John | You know, like probably convinced they w
+kept | unique-substring | 1633.770 | 1639.020 | - | narrator | They hit the road—John in the backseat, 
+kept | extra-words | 6228.180 | 6245.850 | - | John | His eye, his eye for what the right amou
+kept | next-line | 6246.390 | 6270.960 | - | John | And then like the next thing I remember 
+kept | next-line | 6271.740 | 6289.350 | - | John | And they called 9 1 1 you know, all you,
+kept | next-line | 6290.250 | 6306.750 | - | John | So I just pulled over and like took all 
+miss | not-found | - | - | - | narrator | John makes it back to Bakersfield, but e
+kept | extra-words | 6486.375 | 6502.395 | - | John | If there was any way to continue using o
+kept | next-line | 6502.395 | 6528.975 | - | John | And like there's no you could tell yours
+kept | next-line | 6529.335 | 6545.925 | - | John | And so for me, it felt like, like, 'caus
+kept | next-line | 6545.925 | 6564.645 | - | John | Like, I can't, like I can't continue to 
+miss | not-found | - | - | - | narrator | Adam: Okay.
+miss | not-found | - | - | - | narrator | ... this is gonna bother me. Like, you l
+miss | not-found | - | - | - | narrator | Adam: made for TV movie.
+kept | extra-words | 6827.565 | 6841.770 | - | John | the problem is that the made for TV movi
+kept | next-line | 6841.920 | 6859.020 | - | John | Because the thing is like when you stop 
+kept | next-line | 6870.150 | 6879.390 | - | John | for example, like, I, I stopped being ab
+miss | ambiguous | - | - | - | narrator | So John switched to working remotely. He
+kept | next-line | 6896.490 | 6908.310 | - | John | But I just sort of like just because lik
+kept | next-line | 6908.485 | 6929.415 | - | John | And, and fortunately again, you know, ve
+kept | next-line | 6945.195 | 6955.455 | - | John | And the work was all like, the, the, the
+miss | not-found | - | - | - | narrator | In recovery, John got into weight liftin
+miss | joined | - | - | - | John | I, I, I, think these scraper problems wo
+kept | extra-words | 7306.350 | 7327.650 | - | John | And it's like, you know there's all thes
+kept | next-line | 7327.650 | 7343.940 | - | John | And it's, it's kind of like these ups an
+kept | next-line | 7343.940 | 7361.070 | - | John | Right. You know, or like, no one's gonna
+kept | whole-recording | 3000.795 | 3003.405 | - | narrator | These challenges help with the critic in
+kept | next-line | 7373.130 | 7383.420 | - | John | And I find when, when there's like a com
+kept | next-line | 7384.140 | 7394.910 | - | John | And like, and is kinda like get a reprie
+kept | extra-words | 9991.305 | 10011.315 | - | John | You know? And there's a sense of like ne
+miss | not-found | - | - | - | narrator | So, John slowly found ways to cope with 
+miss | not-found | - | - | - | narrator | I worked with him there and I didn't kno
+miss | not-found | - | - | - | narrator | Adam: Like I, I knew well, 'cause I've k
+kept | unique-substring | 8798.325 | 8799.405 | - | John | about 10, no, I think .
+miss | not-found | - | - | - | narrator | Adam: that's.
+kept | next-line | 8800.335 | 8802.015 | - | John | a little less than 10. Nine. Nine. I thi
+miss | not-found | - | - | - | narrator | Adam: that's wild. But I, I. I knew when
+miss | not-found | - | - | - | narrator | Adam: 'cause I had this sense I don't, l
+miss | not-found | - | - | - | narrator | Adam: But I'm like, I, like I knew you, 
+miss | not-found | - | - | - | narrator | Adam: Yeah. Yeah. And that's a weird thi
+kept | unique-substring | 8966.595 | 8973.870 | - | John | I, like, in some ways I think that there
+kept | next-line | 8973.870 | 8983.170 | - | John | People are kind of like in the closet wi
+kept | next-line | 9017.880 | 9036.570 | - | John | Like maybe, I don't know that those are 
+kept | next-line | 9036.750 | 9042.840 | - | John | Not, are you homosexual or are you bisex
+kept | next-line | 9044.700 | 9045.510 | - | John | ... have sex with men.
+kept | next-line | 9061.830 | 9076.260 | - | John | would not fill out that box. You could n
+kept | next-line | 9076.260 | 9078.780 | - | John | But like, I'm not, but I'm not really an
+miss | not-found | - | - | - | narrator | The way this all connects, just to me, i
+miss | not-found | - | - | - | narrator | Adam: But like, it doesn't, in some ways
+miss | not-found | - | - | - | narrator | Adam: Right. But like, if it helps you u
+kept | unique-substring | 9154.070 | 9168.795 | - | John | I think, I think if I, if been at the po
+kept | next-line | 9169.605 | 9186.990 | - | John | But for whatever reason it was just not,
+kept | next-line | 9186.990 | 9197.160 | - | John | There's more people who are like, oh, th
+kept | next-line | 9214.440 | 9223.710 | - | John | It's like the, the acceptance of the dia
+miss | not-found | - | - | - | narrator | Adam: like, did, did it help to have thi
+kept | extra-words | 8517.010 | 8542.875 | - | John | I, I think it's, so, I, so to say, this 
+kept | next-line | 8543.025 | 8564.085 | - | John | Like, you gotta run harder or, you know,
+kept | next-line | 8564.085 | 8577.795 | - | John | It's causing my application to, there's 
+kept | next-line | 8578.335 | 8599.785 | - | John | I'm not, I know if I just like remember 
+kept | next-line | 8599.785 | 8634.285 | - | John | You know, like I am kind of weird in som
+kept | whole-recording | 1932.930 | 1943.190 | - | narrator | John can't rewind his life. He can't tel
+kept | unique-substring | 9802.215 | 9806.475 | - | John | I I think that would be like, there'd be
+kept | next-line | 9806.475 | 9817.605 | - | John | To myself, it would be like, because you
+kept | extra-words | 9502.395 | 9515.085 | - | John | I think that the thing that I was missin
+kept | next-line | 9515.115 | 9540.480 | - | John | But like, I think I would encourage, you
+kept | next-line | 9540.480 | 9553.320 | - | John | Because like, I think that's like a key 
+kept | next-line | 1949.975 | 1954.860 | - | narrator | When it comes to tech, John says: don’t 
+kept | extra-words | 9634.635 | 9650.445 | - | John | Like, yeah, like, chase the thing you lo
+kept | unique-substring | 10371.600 | 10376.910 | - | John | like I feel like my life continues to ge
+kept | next-line | 10376.910 | 10398.240 | - | John | Like, where it's like, you know you know
+kept | extra-words | 8651.295 | 8659.815 | - | John | But like but I think currently the ba th
+kept | extra-words | 8768.715 | 8787.615 | - | John | I'm not actually like being able to say 
+miss | not-found | - | - | - | narrator | That’s the show. Big thanks to John for 
+miss | not-found | - | - | - | narrator | Want to reach out to John? You’ll find h
+miss | not-found | - | - | - | narrator | I think we could all benefit from that k
+miss | not-found | - | - | - | narrator | If you enjoyed this episode, please tell
+miss | not-found | - | - | - | narrator | You can also join our CoRecursive commun
+miss | not-found | - | - | - | narrator | If you want to support the show and help
+miss | ambiguous | - | - | - | narrator | Until next time, thank you so much for l
+
+## clips: labels
+sha edits 834cf54dd7ee825e
+sha assembly 2e89891af8e07f9d
+markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168 175 195 198 206
+1 | text Hi, this is CoRecursive, and I
+2 | text Have you ever felt like you ju
+3 | text I remember my first job out of
+4 | text But the real challenge was the
+5 | text I could handle the technical s
+6 | text This episode is about that—wha
+7 | text Our guest is someone who’s liv
+8 | text [John] I went and found a buil
+9 | text That's John Walker. I've seen
+10 | text John and I worked together abo
+11 | text But here's the thing—John's cu
+12 | 1 2221.287 2227.845
+13 | text It starts with drug use, and i
+15 | text John grew up on computers. He
+16 | 1 408.851 419.924
+17 | 0 1128.045 1134.795
+18 | 0 1157.895 1163.764
+19 | 0 1099.680 1114.725
+20 | 1 429.346 433.748
+21+22 | 0 599.358 637.051
+23 | 1 439.480 444.435
+24 | 0 637.091 638.100
+25 | 0 640.320 656.250
+26 | 0 661.680 672.716
+27 | text Things went okay for a while—u
+28 | text Making friends outside of nerd
+29 | 0 1835.355 1855.415
+30 | 0 2010.705 2017.965
+31 | 0 2000.978 2005.171
+32 | 0 2017.965 2023.382
+34 | 1 2414.487 2422.411
+35+36 | 0 1177.610 1233.879
+37 | text Anthropologocailly interested
+38+39 | 0 1859.410 1886.605
+40 | 0 1897.245 1905.795
+42 | 1 2451.423 2455.112
+43+44+45 | 0 1295.757 1350.525
+46 | text So yeah, John turned to #geeki
+47 | text So yeah John snapped photos of
+48 | 0 1370.825 1389.041
+49+50 | 0 1389.330 1423.680
+52 | text Adam: And so what did you do?
+53 | 0 1509.902 1526.659
+54 | text Adam: Ah, that's insane. Yeah.
+55 | 0 1609.852 1619.565
+56 | 0 1543.025 1549.740
+57 | 0 1563.041 1584.735
+58 | 0 1526.629 1542.540
+60 | text Things kept getting worse. Joh
+61 | 0 10066.459 10077.645
+62+63 | 0 10194.330 10226.050
+64+65 | 0 10226.574 10264.335
+66 | 1 611.793 622.108
+68+69+70 | 0 7530.375 7568.295
+71 | text [John] And then it, in, in, yo
+72 | text And so John volunteered to hel
+73+74 | 0 7600.485 7638.446
+75 | 0 7650.588 7668.614
+76 | text Here’s the thing: if there was
+77+78 | 0 7758.169 7779.345
+79 | 0 7789.035 7795.335
+80 | 0 7798.635 7816.275
+81 | 0 7747.425 7749.975
+82 | 0 7752.947 7757.715
+84 | text After getting sober, John move
+85 | text Say a business’s Windows serve
+86 | text John had a knack for this stuf
+87 | text John became the IT guy people
+88 | text He could handle tough technica
+89+90 | 0 4199.921 4229.751
+91 | text Adam: About what, like what we
+92 | 0 4233.054 4242.225
+93 | 0 4445.595 4445.985
+94 | 0 4450.185 4459.996
+95+96 | 0 4463.072 4506.350
+97 | 0 4569.510 4589.940
+98+99 | 0 4615.814 4628.970
+100 | 0 5090.865 5101.350
+101 | text Adam: Yeah. Yeah. You know wha
+102 | text Adam: you are able to get thin
+103 | text ... about people's perception
+104 | text Adam: Right. Because the, it's
+105 | text Adam: But I don't think you kn
+106 | 0 5042.033 5048.565
+107 | 0 5081.758 5087.723
+109 | text So of course, they didn’t fire
+110 | 0 2338.755 2351.745
+111 | 0 2375.865 2385.712
+112 | 0 2399.047 2409.306
+113 | text [John] And it would just be li
+114 | 0 2430.886 2435.168
+115 | text AJ ran a licensed private inve
+116+117 | 0 2832.120 2855.415
+118 | text AJ's company tracked people do
+119 | 0 2945.512 2961.690
+120+121 | 0 2974.140 2982.994
+123 | text Every so often, someone would
+124 | 1 1098.343 1110.615
+125 | 0 3263.382 3276.333
+126+127 | 0 2563.545 2612.540
+128 | 0 2613.297 2618.505
+129 | 0 3276.811 3308.280
+130 | text John wasn’t breaking any laws
+132 | text For John, technical challenges
+133 | 0 4636.266 4649.310
+134 | 0 4676.318 4690.950
+135 | 0 4699.722 4706.040
+136+137+138 | 0 4707.360 4759.032
+140 | 1 2774.722 2785.493
+141 | text The cities didn’t want people
+142 | 0 3402.810 3410.550
+143 | 0 3490.725 3502.421
+144 | text Then they found a service that
+145+146 | 0 3434.124 3469.905
+147 | 0 3476.588 3478.755
+148 | 0 3509.335 3516.677
+150 | text John built an entire ecosystem
+151 | text And then things would change t
+152 | 0 3688.818 3697.320
+153 | 0 3708.713 3713.545
+154 | 1 1387.948 1390.847
+155 | 0 3745.715 3765.390
+156+157 | 0 3815.895 3841.815
+158 | 0 3805.210 3813.422
+159 | 0 3860.529 3871.330
+160 | 0 3871.695 3873.231
+162 | text The moral certaintity came fro
+163+164 | 0 2990.198 3011.071
+165 | 0 3067.095 3091.341
+166+167 | 0 3091.755 3121.260
+168 | 0 3136.260 3143.820
+170 | text As the business grew, so did J
+171+172 | 0 5929.590 5946.299
+173 | 0 5972.580 5984.220
+175 | text Oh yeah the heroin. For years,
+176 | text [John] yeah, so I think I was
+177 | 0 6022.727 6032.570
+178 | 0 6361.920 6374.630
+179 | text Adam: What's crazy to me is li
+180+181 | 0 6653.186 6678.840
+182 | 0 6781.215 6798.363
+184 | 1 1527.662 1538.129
+185+186+187 | 0 5436.286 5459.115
+188 | 1 1552.656 1556.404
+189 | 0 5645.214 5666.980
+190+191 | 0 5667.420 5697.596
+192 | 0 5698.065 5705.914
+194 | text You can see where this is head
+195 | text [John] And so I drove down. I
+196 | 0 6043.560 6048.150
+197 | 0 6064.954 6076.725
+198 | 0 6109.545 6128.595
+199+200 | 0 6129.126 6165.300
+201 | 1 1633.771 1639.217
+202 | 0 6228.147 6246.368
+203 | 0 6246.338 6271.298
+204 | 0 6271.740 6289.770
+205 | 0 6290.250 6306.750
+207 | text John makes it back to Bakersfi
+208+209+210+211 | 0 6486.320 6565.855
+213 | text Adam: Okay.
+214 | text ... this is gonna bother me. L
+215 | text Adam: made for TV movie.
+216+217 | 0 6827.550 6859.020
+218 | 0 6870.142 6879.648
+219 | text So John switched to working re
+220+221 | 0 6896.470 6929.415
+222 | 0 6945.195 6955.646
+224 | text In recovery, John got into wei
+225 | text [John] I, I, I, think these sc
+226+227+228 | 0 7306.304 7361.070
+229 | 1 3000.739 3003.390
+230 | 0 7373.093 7383.763
+231 | 0 7384.140 7394.910
+232 | 0 9991.305 10011.315
+234 | text So, John slowly found ways to
+235 | text I worked with him there and I
+236 | text Adam: Like I, I knew well, 'ca
+237 | 0 8798.266 8800.045
+238 | text Adam: that's.
+239 | 0 8800.279 8802.610
+240 | text Adam: that's wild. But I, I. I
+241 | text Adam: 'cause I had this sense
+242 | text Adam: But I'm like, I, like I
+243 | text Adam: Yeah. Yeah. And that's a
+244+245 | 0 8966.580 8983.170
+246+247 | 0 9017.880 9042.840
+248 | 0 9044.700 9045.710
+249+250 | 0 9061.845 9079.005
+251 | text The way this all connects, jus
+252 | text Adam: But like, it doesn't, in
+253 | text Adam: Right. But like, if it h
+254 | 0 9154.025 9169.175
+255+256 | 0 9169.575 9197.476
+257 | 0 9214.440 9224.610
+259 | text Adam: like, did, did it help t
+260+261+262 | 0 8516.961 8578.017
+263+264 | 0 8578.335 8634.285
+266 | 1 1932.871 1943.190
+267+268 | 0 9802.154 9817.845
+269+270+271 | 0 9502.395 9553.561
+272 | 1 1949.925 1955.061
+273 | 0 9634.635 9650.765
+274+275 | 0 10371.577 10398.510
+276 | 0 8651.295 8659.815
+277 | 0 8768.715 8788.032
+279 | text That’s the show. Big thanks to
+280 | text Want to reach out to John? You
+281 | text I think we could all benefit f
+282 | text If you enjoyed this episode, p
+283 | text You can also join our CoRecurs
+284 | text If you want to support the sho
+285 | text Until next time, thank you so
+
+## clips: level
+sha edits 86ff8ffdd1fe9f68
+sha assembly 8f5075c8f192af0d
+markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168 175 195 198 206
+1 | text Hi, this is CoRecursive, and I
+2 | text Have you ever felt like you ju
+3 | text I remember my first job out of
+4 | text But the real challenge was the
+5 | text I could handle the technical s
+6 | text This episode is about that—wha
+7 | text Our guest is someone who’s liv
+8 | text [John] I went and found a buil
+9 | text That's John Walker. I've seen
+10 | text John and I worked together abo
+11 | text But here's the thing—John's cu
+12 | 1 2221.320 2227.570
+13 | text It starts with drug use, and i
+15 | text John grew up on computers. He
+16 | 1 408.840 419.350
+17 | 0 1128.045 1134.750
+18 | 0 1157.940 1163.570
+19 | 0 1099.680 1114.430
+20 | 1 429.380 433.670
+21+22 | 0 599.390 636.600
+23 | 1 439.510 444.140
+24 | 0 637.080 638.080
+25 | 0 640.360 656.250
+26 | 0 661.680 672.690
+27 | text Things went okay for a while—u
+28 | text Making friends outside of nerd
+29 | 0 1835.355 1855.370
+30 | 0 2010.705 2017.965
+31 | 0 2001.010 2005.130
+32 | 0 2018.020 2023.240
+34 | 1 2414.520 2422.200
+35+36 | 0 1177.640 1233.560
+37 | text Anthropologocailly interested
+38+39 | 0 1859.410 1886.000
+40 | 0 1897.245 1905.795
+42 | 1 2451.450 2454.900
+43+44+45 | 0 1295.770 1350.480
+46 | text So yeah, John turned to #geeki
+47 | text So yeah John snapped photos of
+48 | 0 1370.860 1388.670
+49+50 | 0 1389.330 1423.660
+52 | text Adam: And so what did you do?
+53 | 0 1509.930 1526.340
+54 | text Adam: Ah, that's insane. Yeah.
+55 | 0 1609.880 1619.565
+56 | 0 1543.020 1549.440
+57 | 0 1563.030 1584.710
+58 | 0 1526.660 1542.180
+60 | text Things kept getting worse. Joh
+61 | 0 10066.450 10077.250
+62+63 | 0 10194.330 10225.630
+64+65 | 0 10226.560 10263.910
+66 | 1 611.820 622.010
+68+69+70 | 0 7530.375 7568.270
+71 | text [John] And then it, in, in, yo
+72 | text And so John volunteered to hel
+73+74 | 0 7600.485 7638.150
+75 | 0 7650.620 7668.480
+76 | text Here’s the thing: if there was
+77+78 | 0 7758.160 7779.345
+79 | 0 7789.035 7795.335
+80 | 0 7798.635 7816.060
+81 | 0 7747.425 7749.940
+82 | 0 7752.980 7757.370
+84 | text After getting sober, John move
+85 | text Say a business’s Windows serve
+86 | text John had a knack for this stuf
+87 | text John became the IT guy people
+88 | text He could handle tough technica
+89+90 | 0 4199.950 4229.330
+91 | text Adam: About what, like what we
+92 | 0 4233.080 4242.225
+93 | 0 4445.595 4445.985
+94 | 0 4450.185 4459.870
+95+96 | 0 4463.090 4506.140
+97 | 0 4569.510 4589.940
+98+99 | 0 4615.830 4628.590
+100 | 0 5090.865 5101.020
+101 | text Adam: Yeah. Yeah. You know wha
+102 | text Adam: you are able to get thin
+103 | text ... about people's perception
+104 | text Adam: Right. Because the, it's
+105 | text Adam: But I don't think you kn
+106 | 0 5042.060 5048.330
+107 | 0 5081.780 5087.400
+109 | text So of course, they didn’t fire
+110 | 0 2338.755 2351.700
+111 | 0 2375.865 2385.650
+112 | 0 2399.080 2409.320
+113 | text [John] And it would just be li
+114 | 0 2430.920 2435.040
+115 | text AJ ran a licensed private inve
+116+117 | 0 2832.140 2855.415
+118 | text AJ's company tracked people do
+119 | 0 2945.540 2961.660
+120+121 | 0 2974.140 2982.870
+123 | text Every so often, someone would
+124 | 1 1098.370 1110.615
+125 | 0 3263.410 3275.910
+126+127 | 0 2563.545 2612.510
+128 | 0 2613.310 2618.505
+129 | 0 3276.800 3307.970
+130 | text John wasn’t breaking any laws
+132 | text For John, technical challenges
+133 | 0 4636.290 4649.310
+134 | 0 4676.340 4690.950
+135 | 0 4699.740 4706.040
+136+137+138 | 0 4707.360 4758.840
+140 | 1 2774.750 2785.200
+141 | text The cities didn’t want people
+142 | 0 3402.810 3410.520
+143 | 0 3490.725 3501.950
+144 | text Then they found a service that
+145+146 | 0 3434.150 3469.850
+147 | 0 3476.620 3478.750
+148 | 0 3509.360 3516.260
+150 | text John built an entire ecosystem
+151 | text And then things would change t
+152 | 0 3688.830 3697.280
+153 | 0 3708.700 3713.310
+154 | 1 1387.980 1390.680
+155 | 0 3745.750 3765.150
+156+157 | 0 3815.895 3841.490
+158 | 0 3805.240 3813.170
+159 | 0 3860.560 3870.900
+160 | 0 3871.700 3873.140
+162 | text The moral certaintity came fro
+163+164 | 0 2990.230 3010.950
+165 | 0 3067.095 3091.160
+166+167 | 0 3091.755 3121.260
+168 | 0 3136.260 3143.770
+170 | text As the business grew, so did J
+171+172 | 0 5929.610 5945.940
+173 | 0 5972.580 5984.180
+175 | text Oh yeah the heroin. For years,
+176 | text [John] yeah, so I think I was
+177 | 0 6022.740 6032.220
+178 | 0 6361.920 6374.360
+179 | text Adam: What's crazy to me is li
+180+181 | 0 6653.210 6678.840
+182 | 0 6781.215 6796.790
+184 | 1 1527.690 1538.030
+185+186+187 | 0 5436.320 5459.115
+188 | 1 1552.690 1556.270
+189 | 0 5645.240 5666.720
+190+191 | 0 5667.420 5697.300
+192 | 0 5698.100 5705.540
+194 | text You can see where this is head
+195 | text [John] And so I drove down. I
+196 | 0 6043.560 6047.880
+197 | 0 6064.980 6076.725
+198 | 0 6109.545 6128.170
+199+200 | 0 6129.160 6164.920
+201 | 1 1633.760 1639.030
+202 | 0 6228.180 6245.870
+203 | 0 6246.370 6270.990
+204 | 0 6271.780 6289.370
+205 | 0 6290.250 6306.750
+207 | text John makes it back to Bakersfi
+208+209+210+211 | 0 6486.350 6564.680
+213 | text Adam: Okay.
+214 | text ... this is gonna bother me. L
+215 | text Adam: made for TV movie.
+216+217 | 0 6827.570 6858.970
+218 | 0 6870.130 6879.430
+219 | text So John switched to working re
+220+221 | 0 6896.490 6929.415
+222 | 0 6945.220 6955.490
+224 | text In recovery, John got into wei
+225 | text [John] I, I, I, think these sc
+226+227+228 | 0 7306.330 7361.070
+229 | 1 3000.770 3003.410
+230 | 0 7373.120 7383.450
+231 | 0 7384.140 7394.910
+232 | 0 9991.305 10011.315
+234 | text So, John slowly found ways to
+235 | text I worked with him there and I
+236 | text Adam: Like I, I knew well, 'ca
+237 | 0 8798.300 8799.410
+238 | text Adam: that's.
+239 | 0 8800.310 8802.050
+240 | text Adam: that's wild. But I, I. I
+241 | text Adam: 'cause I had this sense
+242 | text Adam: But I'm like, I, like I
+243 | text Adam: Yeah. Yeah. And that's a
+244+245 | 0 8966.590 8983.170
+246+247 | 0 9017.880 9042.840
+248 | 0 9044.700 9045.540
+249+250 | 0 9061.830 9078.780
+251 | text The way this all connects, jus
+252 | text Adam: But like, it doesn't, in
+253 | text Adam: Right. But like, if it h
+254 | 0 9154.050 9168.840
+255+256 | 0 9169.575 9197.160
+257 | 0 9214.440 9223.710
+259 | text Adam: like, did, did it help t
+260+261+262 | 0 8516.990 8577.820
+263+264 | 0 8578.360 8634.240
+266 | 1 1932.900 1943.190
+267+268 | 0 9802.180 9817.610
+269+270+271 | 0 9502.395 9553.350
+272 | 1 1949.950 1954.890
+273 | 0 9634.635 9650.490
+274+275 | 0 10371.570 10398.240
+276 | 0 8651.295 8659.815
+277 | 0 8768.715 8787.650
+279 | text That’s the show. Big thanks to
+280 | text Want to reach out to John? You
+281 | text I think we could all benefit f
+282 | text If you enjoyed this episode, p
+283 | text You can also join our CoRecurs
+284 | text If you want to support the sho
+285 | text Until next time, thank you so
+
+## clips: words
+sha edits d0e85d40ac625ada
+sha assembly 9559c5bf5f58799a
+markers 0 13 31 38 47 54 61 76 100 113 121 128 137 148 155 159 167 176 188 193 203 212 236 242 254
+1 | text Hi, this is CoRecursive, and I
+2 | text Have you ever felt like you ju
+3 | text I remember my first job out of
+4 | text But the real challenge was the
+5 | text I could handle the technical s
+6 | text This episode is about that—wha
+7 | text Our guest is someone who’s liv
+8 | text [John] I went and found a buil
+9 | text That's John Walker. I've seen
+10 | text John and I worked together abo
+11 | text But here's the thing—John's cu
+12 | 1 2221.230 2228.100
+13 | text It starts with drug use, and i
+15 | text John grew up on computers. He
+16 | 1 408.735 429.270
+17 | 0 1128.045 1134.795
+18 | 0 1157.895 1164.120
+19 | 0 1099.680 1114.605
+20 | 1 429.270 439.395
+21 | 0 599.280 615.630
+22 | 0 615.630 636.960
+23 | 1 439.395 447.465
+24 | 0 636.960 638.100
+25 | 0 640.320 656.250
+26 | 0 661.680 673.050
+27 | text Things went okay for a while—u
+28 | text Making friends outside of nerd
+29 | 0 1835.355 1855.365
+30 | 0 2010.705 2017.965
+31 | 0 2000.895 2005.395
+32 | 0 2017.965 2024.505
+34 | 1 2414.415 2425.440
+35 | 0 1177.515 1208.100
+36 | 0 1208.100 1233.780
+37 | text Anthropologocailly interested
+38 | 0 1859.410 1869.765
+39 | 0 1869.765 1886.505
+40 | 0 1897.245 1905.795
+42 | 1 2451.330 2456.610
+43 | 0 1295.655 1305.765
+44 | 0 1305.765 1326.465
+45 | 0 1326.465 1350.525
+46 | text So yeah, John turned to #geeki
+47 | text So yeah John snapped photos of
+48 | 0 1370.805 1388.940
+49 | 0 1389.330 1405.080
+50 | 0 1405.080 1423.680
+52 | text Adam: And so what did you do?
+53 | 0 1509.810 1526.550
+54 | text Adam: Ah, that's insane. Yeah.
+55 | 0 1609.785 1619.565
+56 | 0 1543.020 1549.620
+57 | 0 1562.985 1584.735
+58 | 0 1526.550 1542.420
+60 | text Things kept getting worse. Joh
+61 | 0 10066.425 10077.525
+62 | 0 10194.330 10210.470
+63 | 0 10210.470 10225.950
+64 | 0 10226.520 10243.155
+65 | 0 10243.155 10264.215
+66 | 1 611.715 625.515
+68 | 0 7530.375 7533.795
+69 | 0 7533.795 7552.995
+70 | 0 7552.995 7568.235
+71 | text [John] And then it, in, in, yo
+72 | text And so John volunteered to hel
+73 | 0 7600.485 7622.955
+74 | 0 7622.955 7638.360
+75 | 0 7650.510 7668.510
+76 | text Here’s the thing: if there was
+77 | 0 7758.135 7762.665
+78 | 0 7762.665 7779.345
+79 | 0 7789.035 7795.335
+80 | 0 7798.635 7816.155
+81 | 0 7747.425 7749.975
+82 | 0 7752.855 7757.595
+84 | text After getting sober, John move
+85 | text Say a business’s Windows serve
+86 | text John had a knack for this stuf
+87 | text John became the IT guy people
+88 | text He could handle tough technica
+89 | 0 4199.835 4211.445
+90 | 0 4211.445 4229.655
+91 | text Adam: About what, like what we
+92 | 0 4232.985 4242.225
+93 | 0 4445.595 4445.985
+94 | 0 4450.185 4459.905
+95 | 0 4462.965 4482.210
+96 | 0 4482.210 4506.240
+97 | 0 4569.510 4589.940
+98 | 0 4615.800 4616.760
+99 | 0 4616.760 4628.850
+100 | 0 5090.865 5101.230
+101 | text Adam: Yeah. Yeah. You know wha
+102 | text Adam: you are able to get thin
+103 | text ... about people's perception
+104 | text Adam: Right. Because the, it's
+105 | text Adam: But I don't think you kn
+106 | 0 5041.935 5048.445
+107 | 0 5081.715 5087.625
+109 | text So of course, they didn’t fire
+110 | 0 2338.755 2351.745
+111 | 0 2375.865 2385.855
+112 | 0 2398.995 2409.525
+113 | text [John] And it would just be li
+114 | 0 2430.795 2437.500
+115 | text AJ ran a licensed private inve
+116 | 0 2832.120 2852.775
+117 | 0 2852.775 2855.415
+118 | text AJ's company tracked people do
+119 | 0 2945.430 2961.690
+120 | 0 2974.140 2981.460
+121 | 0 2981.460 2983.080
+123 | text Every so often, someone would
+124 | 1 1098.285 1110.615
+125 | 0 3263.325 3276.240
+126 | 0 2563.545 2593.845
+127 | 0 2593.845 2612.655
+128 | 0 2613.255 2618.505
+129 | 0 3276.780 3308.160
+130 | text John wasn’t breaking any laws
+132 | text For John, technical challenges
+133 | 0 4636.170 4649.310
+134 | 0 4676.220 4690.920
+135 | 0 4699.620 4706.040
+136 | 0 4707.360 4734.750
+137 | 0 4734.750 4748.520
+138 | 0 4748.520 4758.930
+140 | 1 2774.670 2785.680
+141 | text The cities didn’t want people
+142 | 0 3402.810 3410.520
+143 | 0 3490.725 3502.335
+144 | text Then they found a service that
+145 | 0 3434.025 3446.175
+146 | 0 3446.175 3469.905
+147 | 0 3476.535 3478.725
+148 | 0 3509.325 3516.585
+150 | text John built an entire ecosystem
+151 | text And then things would change t
+152 | 0 3688.710 3697.320
+153 | 0 3708.690 3713.460
+154 | 1 1387.860 1396.440
+155 | 0 3745.650 3765.270
+156 | 0 3815.895 3828.615
+157 | 0 3828.615 3841.695
+158 | 0 3805.125 3813.315
+159 | 0 3860.445 3871.275
+160 | 0 3871.695 3873.135
+162 | text The moral certaintity came fro
+163 | 0 2990.130 2998.530
+164 | 0 2998.530 3011.220
+165 | 0 3067.095 3091.245
+166 | 0 3091.755 3109.740
+167 | 0 3109.740 3121.260
+168 | 0 3136.260 3143.820
+170 | text As the business grew, so did J
+171 | 0 5929.590 5935.500
+172 | 0 5935.500 5946.210
+173 | 0 5972.580 5984.220
+175 | text Oh yeah the heroin. For years,
+176 | text [John] yeah, so I think I was
+177 | 0 6022.620 6032.490
+178 | 0 6361.920 6374.520
+179 | text Adam: What's crazy to me is li
+180 | 0 6653.085 6667.200
+181 | 0 6667.200 6678.840
+182 | 0 6781.215 6798.300
+184 | 1 1527.600 1552.575
+185 | 0 5436.195 5441.715
+186 | 0 5441.715 5455.275
+187 | 0 5455.275 5459.115
+188 | 1 1552.575 1562.205
+189 | 0 5645.160 5666.880
+190 | 0 5667.420 5682.120
+191 | 0 5682.120 5697.495
+192 | 0 5698.065 5705.805
+194 | text You can see where this is head
+195 | text [John] And so I drove down. I
+196 | 0 6043.560 6048.030
+197 | 0 6064.875 6076.695
+198 | 0 6109.545 6128.475
+199 | 0 6129.105 6145.920
+200 | 0 6145.920 6165.180
+201 | 1 1633.650 1641.990
+202 | 0 6228.060 6246.270
+203 | 0 6246.270 6271.200
+204 | 0 6271.740 6289.650
+205 | 0 6290.250 6306.750
+207 | text John makes it back to Bakersfi
+208 | 0 6486.255 6502.395
+209 | 0 6502.395 6529.215
+210 | 0 6529.215 6545.925
+211 | 0 6545.925 6565.815
+213 | text Adam: Okay.
+214 | text ... this is gonna bother me. L
+215 | text Adam: made for TV movie.
+216 | 0 6827.445 6841.800
+217 | 0 6841.800 6859.020
+218 | 0 6870.120 6879.540
+219 | text So John switched to working re
+220 | 0 6896.460 6908.365
+221 | 0 6908.365 6929.415
+222 | 0 6945.195 6955.545
+224 | text In recovery, John got into wei
+225 | text [John] I, I, I, think these sc
+226 | 0 7306.230 7327.651
+227 | 0 7327.650 7343.940
+228 | 0 7343.940 7361.070
+229 | 1 3000.675 3007.245
+230 | 0 7373.070 7383.660
+231 | 0 7384.140 7394.910
+232 | 0 9991.305 10011.315
+234 | text So, John slowly found ways to
+235 | text I worked with him there and I
+236 | text Adam: Like I, I knew well, 'ca
+237 | 0 8798.220 8800.215
+238 | text Adam: that's.
+239 | 0 8800.215 8802.540
+240 | text Adam: that's wild. But I, I. I
+241 | text Adam: 'cause I had this sense
+242 | text Adam: But I'm like, I, like I
+243 | text Adam: Yeah. Yeah. And that's a
+244 | 0 8966.550 8973.870
+245 | 0 8973.870 8983.170
+246 | 0 9017.880 9036.630
+247 | 0 9036.630 9042.840
+248 | 0 9044.700 9045.600
+249 | 0 9061.800 9076.260
+250 | 0 9076.260 9078.900
+251 | text The way this all connects, jus
+252 | text Adam: But like, it doesn't, in
+253 | text Adam: Right. But like, if it h
+254 | 0 9153.950 9169.065
+255 | 0 9169.575 9186.990
+256 | 0 9186.990 9197.370
+257 | 0 9214.440 9224.550
+259 | text Adam: like, did, did it help t
+260 | 0 8516.890 8542.905
+261 | 0 8542.905 8564.085
+262 | 0 8564.085 8577.915
+263 | 0 8578.335 8599.785
+264 | 0 8599.785 8634.285
+266 | 1 1932.810 1943.190
+267 | 0 9802.095 9806.475
+268 | 0 9806.475 9817.725
+269 | 0 9502.395 9515.085
+270 | 0 9515.085 9540.480
+271 | 0 9540.480 9553.470
+272 | 1 1949.855 1959.630
+273 | 0 9634.635 9650.655
+274 | 0 10371.570 10376.910
+275 | 0 10376.910 10398.390
+276 | 0 8651.295 8659.815
+277 | 0 8768.715 8787.945
+279 | text That’s the show. Big thanks to
+280 | text Want to reach out to John? You
+281 | text I think we could all benefit f
+282 | text If you enjoyed this episode, p
+283 | text You can also join our CoRecurs
+284 | text If you want to support the sho
+285 | text Until next time, thank you so

@@ -60,12 +60,15 @@ type ViewSegment =
 ## Mapping functions (`lib/fst/layout.ts`, unit-tested)
 
 ```ts
-compTimeToViewX(laid, t): number          // playable seg → x; discontinuous across cuts (playhead hops)
-viewXToIndex(laid, px): number            // which laid-out segment, or -1
-viewXToSource(laid, px): { sourceId, sourceTime } | null
+layoutSegments(segs, { pxps, collapse }): { layout, totalPx }   // one { x, w } per segment
+compToX(view, t): number                  // playable seg → x, -1 on a miss; discontinuous across cuts (playhead hops)
+compToXClamped(view, t): number           // a miss takes the nearest playable edge
+xToComp(view, px): number | null          // null over removed material
+xToCompHeld(view, px): number             // every x maps; holds over removed material (drags)
+segAtX(layout, px): number                // which segment, or -1
 ```
 
-Layout assigns each segment an `[x, width]`: kept / silence / visible-cut → `durationSeconds * pxPerSec(zoom)`; collapsed-skip / source-change / jump → fixed px. Accumulate left→right.
+`view` is anything with `segs` and `layout`; the editor passes its view slice. Kept / silence / visible-cut are `durationSeconds * pxps` wide. A collapsed-skip scales with zoom between 22 and 150 px; source-change / jump are 44 px. With collapse on, everything removed has no width. Accumulate left→right.
 
 ## Rendering
 

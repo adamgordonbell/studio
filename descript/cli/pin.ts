@@ -27,7 +27,7 @@ import fs from "node:fs";
 import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { buildSegments } from "../lib/build/build-composition.js";
+import { buildSegments } from "../lib/build/draft-model.js";
 import {
   draftLines,
   findDraftLine,
@@ -38,7 +38,7 @@ import {
   lineTakes,
   type Take,
 } from "../lib/build/draft-lines.js";
-import { parseSpeakersOpt } from "./build-project.js";
+import { parseSpeakersOpt } from "./plan-build.js";
 import { formatTime } from "../lib/utils.js";
 
 const USAGE =
@@ -84,8 +84,9 @@ async function main(): Promise<void> {
     const store = new ProjectStore(jwt);
     const { project } = await store.load(projectId, { share: true });
     store.discard(projectId);
-    const { speaker, takes } = await lineTakes(project, segs, parseSpeakersOpt(options.speakers), "one-speaker" in options);
+    const { speaker, takes, struckIn } = await lineTakes(project, segs, parseSpeakersOpt(options.speakers), "one-speaker" in options);
     console.log(`   ${takes.length} take(s) of the first piece in ${speaker}'s alignment:`);
+    if (struckIn.length) console.log(`   (only what the project's compositions play was searched: struck clips in ${struckIn.map((c) => `"${c}"`).join(", ")})`);
     const at = line.anchor === undefined ? -1 : takes.findIndex((k) => line.anchor! >= k.start - 1 && line.anchor! <= k.end + 1);
     showTakes(takes, at >= 0 ? at : undefined);
     if (listOnly) return;

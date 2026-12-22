@@ -15,8 +15,12 @@
  * as exactly that gap — never wider, so it can't overlap a neighbour's span.
  */
 
-import type { AlignmentWord, MatchResult } from "../types.js";
-import { asAudioTime, asConfidence, asSpeakerAlignment } from "../types.js";
+import type { AlignmentWord, MatchResult, SpeakerId } from "../types.js";
+import { asAudioTime, asConfidence, asSpeakerAlignment, matchEnd, passagesOf } from "../types.js";
+import { isQuote, type ScriptSegment } from "../script.js";
+import { formatTime } from "../utils.js";
+import { matchText } from "./draft-model.js";
+import { matchOf, placedAt, routeOf, type LineOutcome } from "./line-outcome.js";
 import { NEXT_LINE_FUZZY_THRESHOLD, passageToTimestamps } from "./match-quote.js";
 import { compactRuns } from "./near-verbatim.js";
 
@@ -71,4 +75,43 @@ export function bridgeDominatedFragment(
     return { kind: "covered", fragment };
   }
   return null;
+}
+
+/**
+ * Try the bridge on every quote still unplaced between two placed neighbours of its recording.
+ * `rawBySpeaker` is `rawWordsBySpeaker`: the tracks' own words, the dropped ones included.
+ */
+export function bridgeFragments(
+  lines: readonly ScriptSegment[],
+  outcomes: Map<ScriptSegment, LineOutcome>,
+  rawBySpeaker: ReadonlyMap<SpeakerId, readonly AlignmentWord[]>,
+): void {
+  for (let i = 1; i < lines.length - 1; i++) {
+    const seg = lines[i];
+    const outcome = outcomes.get(seg);
+    if (outcome?.kind !== "unplaced" || !isQuote(seg)) continue;
+    const { route } = outcome;
+    if (!route?.speakerId) continue;
+    const [prevAt, nextAt] = [outcomes.get(lines[i - 1]), outcomes.get(lines[i + 1])];
+    if (routeOf(prevAt)?.mediaRefId !== route.mediaRefId || routeOf(nextAt)?.mediaRefId !== route.mediaRefId) continue;
+    const [prev, next] = [matchOf(prevAt), matchOf(nextAt)];
+    if (!prev || !next) continue;
+    const raw = rawBySpeaker.get(route.speakerId);
+    if (!raw) continue;
+    // The passages either side of the fragment: the previous line's last, the next line's first.
+    const before = { startTime: passagesOf(prev).at(-1)!.startTime, endTime: matchEnd(prev) };
+    const b = bridgeDominatedFragment(matchText(seg), raw, before, next);
+    if (!b) continue;
+    const frag = `${formatTime(b.fragment.startTime)}-${formatTime(b.fragment.endTime)}`;
+    if (b.kind === "covered") {
+      console.log(`   [COVERED] ${frag} ${seg.speaker || "narrator"}: "${seg.text.substring(0, 60)}" (dominated; plays inside its neighbours)`);
+      outcomes.set(seg, { ...outcome, why: { kind: "covered" } });
+      continue;
+    }
+    outcomes.set(seg, placedAt(b.match, "gap-bridge", route));
+    console.log(
+      `   [BRIDGE] ${formatTime(b.match.startTime)}-${formatTime(b.match.endTime)} ${seg.speaker || "narrator"}: ` +
+      `"${seg.text.substring(0, 60)}" (dominated fragment ${frag}, gap kept)`,
+    );
+  }
 }

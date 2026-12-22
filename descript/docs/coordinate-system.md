@@ -224,7 +224,7 @@ This is also why a redact can't be patched word by word: silencing a track remov
 
 This is **not** dedup and **not** overlap. The composition is a **1-D timeline**: its taus are laid end-to-end, and **exactly one piece of audio plays at any instant**. Two taus can never sound at the same composition-time moment — the data model has no layering dimension for audio (this is structural, not a UI restriction).
 
-What *can* happen: two **consecutive** taus cite **overlapping ranges of the same sequence** (e.g. tau1 = combined `[10s,15s]`, tau2 = combined `[14s,20s]`). Played back-to-back, the `[14s,15s]` audio is heard **twice, in sequence** — *duplicated playback / replay*, never simultaneity. Only our draft→sequence matcher creates this; `reconcileOverlaps` (build Step B, `lib/build/build-composition.ts`) drops/trims/flags it. A hand-edited Descript project never has it.
+What *can* happen: two **consecutive** taus cite **overlapping ranges of the same sequence** (e.g. tau1 = combined `[10s,15s]`, tau2 = combined `[14s,20s]`). Played back-to-back, the `[14s,15s]` audio is heard **twice, in sequence** — *duplicated playback / replay*, never simultaneity. Only our draft→sequence matcher creates this; `reconcileOverlaps` (build Step B, `lib/build/overlap.ts`) drops/trims/flags it. A hand-edited Descript project never has it.
 
 ### Why the distinction matters
 

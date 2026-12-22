@@ -4,7 +4,7 @@
 
 import { commitDebug, defaultCommitNote, formatCommitNote, type CommitNote } from "../commit-note.js";
 import crypto from "node:crypto";
-import { diff as fstDiff } from "./fst-differ.js";
+import { diff as fstDiff, type Delta } from "./fst-differ.js";
 import { api, ensureFreshJwt, getDriveId, ApiError, assertProjectInfo, assertProjectList, assertSparseGraph } from "./transport.js";
 import { cleanCommitMetadata, postCommitsInBatches } from "./commits.js";
 import { copyMediaAssets } from "./assets.js";
@@ -198,17 +198,19 @@ export function isStaleBaseError(e: unknown): e is StaleBaseError {
   return e instanceof StaleBaseError || (e instanceof Error && e.name === "StaleBaseError");
 }
 
-export async function editProjectInPlace(initialJwt: string, { projectId, originalDoc, editedDoc, headRef, serverIndex, note }: {
+export async function editProjectInPlace(initialJwt: string, { projectId, originalDoc, editedDoc, delta: known, headRef, serverIndex, note }: {
   projectId: string;
   originalDoc: DescriptDocument;
   editedDoc: DescriptDocument;
+  /** `fstDiff(originalDoc, editedDoc)`, when the caller has it already. */
+  delta?: Delta;
   headRef: string;
   serverIndex: number;
   /** What this commit says about itself in the project's log (lib/commit-note.ts). Without
    *  one it is labelled with the running command's name. */
   note?: CommitNote;
 }): Promise<{ newHeadRef: string; newServerIndex: number }> {
-  const delta = fstDiff(originalDoc, editedDoc);
+  const delta = known ?? fstDiff(originalDoc, editedDoc);
   if (!delta) {
     throw new Error("No differences between original and edited document");
   }

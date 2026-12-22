@@ -152,7 +152,7 @@ export async function resetFixture(request: APIRequestContext): Promise<void> {
 /** Make the offline backend fail on purpose (see LocalBackend.inject). */
 export async function inject(
   request: APIRequestContext,
-  i: { rejectPersists?: number; failPersists?: number; persistDelayMs?: number; moveHead?: boolean },
+  i: { rejectPersists?: number; failPersists?: number; persistDelayMs?: number; moveHead?: boolean; breakSaves?: number; failChecks?: number },
 ): Promise<void> {
   const r = await request.post("/test/inject", { data: i });
   expect(r.ok(), `POST /test/inject: ${r.status()}`).toBeTruthy();

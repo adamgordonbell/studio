@@ -5,6 +5,7 @@
  * not at all. The offline backend can (POST /test/inject → LocalBackend.inject):
  *   - a save fails          → the edit is rolled back and the hint says so
  *   - a save loses the race → rolled back, and the blocking "changed in Descript" modal
+ *   - an edit makes a document the app would refuse → rolled back, never sent
  *   - the head moves        → the head poll notices and raises the same modal
  *   - saves are slow        → edits still apply at once, in order; the durable barrier waits
  *
@@ -41,6 +42,17 @@ test.describe("FST under backend failures (offline injection)", () => {
     expect(st.last?.ok, "edit-state reports the failed write").toBe(false);
     expect(st.undo, "the abandoned lineage leaves nothing to undo").toBe(0);
     await expect(page.locator("#foreignhead"), "a plain failure is not a foreign head").toHaveCount(0);
+  });
+
+  test("an edit the app would refuse is rolled back; the hint says so with a glyph, and in full on hover", async ({ page, request }) => {
+    await openEditor(page);
+    await inject(request, { breakSaves: 1 });
+    await removeFreeFiller(page);
+    const hint = page.locator("#hint");
+    await expect(hint).toContainText(/^⚠ edit undone: Descript would refuse the project · clip at \d+:\d\d/, { timeout: SETTLE });
+    await expect(hint).toHaveAttribute("title", /corrupt text\/audio alignment data/);
+    await expect.poll(async () => freeFillers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(3);
+    await expect(page.locator("body"), "the next edit is allowed").not.toHaveClass(/frozen/);
   });
 
   test("a lost race (stale base) rolls back AND blocks with the changed-in-Descript modal", async ({ page, request }) => {

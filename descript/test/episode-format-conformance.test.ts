@@ -21,7 +21,7 @@ import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildSegments, parseDraft } from "../lib/build/build-composition";
+import { buildSegments, parseDraft } from "../lib/build/draft-model";
 import { draftLines } from "../lib/build/draft-lines";
 import { draftModel } from "../lib/build/draft-model";
 import { normalizeWord, splitHyphens } from "../lib/build/match-quote";

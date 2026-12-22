@@ -6,7 +6,7 @@
  * the `--report` file holds match spans, not tau ids, and goes stale at the first hand edit). So
  * the line's clips are found by SOURCE SPAN against a fresh build plan of the same draft:
  *
- *   1. The plan (cli/build-project.ts `planBuild`: the build's matcher + edge placement, nothing
+ *   1. The plan (cli/plan-build.ts `planBuild`: the build's matcher + edge placement, nothing
  *      saved) gives every spec and, through `provenance`, the draft segments each one plays. The
  *      line's specs are the run that plays its pieces — widened to whole specs, and to any
  *      neighbouring line merged into the same spec (a contiguous take plays both lines in one
@@ -31,7 +31,7 @@ import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import type { ScriptSegment } from "../script.js";
 import { stripContinuation } from "./draft-model.js";
-import type { SpecProvenance } from "./build-composition-edits.js";
+import type { SpecProvenance } from "./clip-words.js";
 import { audioTaus, findComp, FRAME } from "../comp-edits.js";
 import { buildSpecText } from "../store/apply-edits.js";
 import { pullComp } from "../comp-roundtrip/pull.js";

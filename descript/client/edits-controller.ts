@@ -3,7 +3,7 @@
 // NOT a widget: it owns no canvas and no DOM lane. It is widget-neutral by design — any surface
 // (the Problems panel, the source lane's edge-drag, the fold lane's trim/marquee, the keyboard)
 // invokes an edit through the command table, which is what keeps that table honest. The only DOM
-// it touches is the edit surface's OWN status chrome: the #hint status line (editMsg), the
+// it touches is the edit surface's OWN status chrome: the #hint status line (hint.ts), the
 // #tripwarn/#mergewarn banners (tripwireBanner / the merge-resync warning), and the #editbadge +
 // #undoBtn/#redoBtn enabled state (setEditDepths + the button wiring at mount). Those move with the
 // functions because they ARE the edit surface's readouts — no other module writes them.
@@ -19,15 +19,14 @@
 // have no exec caller today; they exist so any surface can invoke them.
 //
 // Inbound (main.ts calls these via the returned object): the SSE handlers call
-// setEditDepths/setHealth/editMsg/autoRefresh/dropOptimismAndResync; the boot editbadge+depths and
-// the #undoBtn/#redoBtn wiring run in the widget's mount(); queueRow rides into createProblems and
-// editMsg into createPreviewAB; window.__optimisticStats stays assigned FROM main.ts off the exported
+// setEditDepths/setHealth/autoRefresh/dropOptimismAndResync; the boot editbadge+depths and
+// the #undoBtn/#redoBtn wiring run in the widget's mount(); queueRow rides into createProblems;
+// window.__optimisticStats stays assigned FROM main.ts off the exported
 // `optimisticStats` object (same reference → hook shape byte-identical). onOptimisticConfirm/Dropped,
 // applyFreeze, logConfirm, tripwireBanner, reseatAtSeam, run and the do-family are controller-internal.
 //
 // Outbound (via the typed `deps`): loadSegs/loadDoc (autoRefresh + the optimistic rollbacks re-derive
-// through them), renderWarnings (the merge banner), opInvalidatesPeaks (the comp-vs-track peak-drop
-// decision — stays in main.ts's SSE section), the EDIT flag, the fold forwarders clearSel/draw/
+// through them), renderWarnings (the merge banner), the EDIT flag, the fold forwarders clearSel/draw/
 // drawSrc/segAtBiasAfter/ensureVisible, the transport methods startAt/dropAudioWindows, the source-
 // lane laneInfo getter, the problems methods renderProbs/buildChips, and the preview pvRecheckHint.
 // peaksInvalidate is imported directly (shared with main.ts's loadSegs).
@@ -54,6 +53,8 @@ import { exec, type RevertArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { EditAvail, EditCommon, EditConfirmed, EditPath, EditQueued, EditReply, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
+import { showHint } from "./hint.js";
+import { changesAudio } from "./edit-effects.js";
 import { apiGet, apiPost, ApiError } from "./api.js";
 import type { TrackRefId } from "../lib/id-types.js";
 
@@ -64,8 +65,6 @@ export interface EditsDeps {
   loadDoc: () => Promise<unknown>;
   /** render the amber merge-desync banner list (main.ts renderWarnings) */
   renderWarnings: (list: { message: string }[]) => void;
-  /** true = this op drops source-clock peak tiles (main.ts SSE section) */
-  opInvalidatesPeaks: (op: unknown) => boolean;
   /** --allow-write is on (main.ts EDIT = ALLOWWRITE); fixed at boot */
   EDIT: boolean;
   /** clear both lanes' marquee (fold forwarder) */
@@ -103,14 +102,12 @@ function errText(err: unknown): string {
 
 export interface EditsController {
   widget: Widget;
-  /** hint on the #hint line; bad=true recolours it red (SSE + passed into preview) */
-  editMsg: (msg: string, bad?: boolean) => void;
   /** fold a server payload's undo/redo state into the toolbar (SSE + boot + every write reply):
    *  `avail` (log-derived) gates the buttons, `undo` is the snapshot stack depth kept for
    *  diagnostics. Either may be absent; a call with neither just repaints from current state. */
   setEditDepths: (d?: EditDepthsIn | EditQueued | null) => void;
   /** Descript-session health → the write freeze (SSE) */
-  setHealth: (h: { ok?: boolean; reason?: string } | null | undefined) => void;
+  setHealth: (h: { ok?: boolean; reason?: string; why?: string } | null | undefined) => void;
   /** eventually-consistent post-edit refresh (SSE pokes drive it) */
   autoRefresh: () => Promise<unknown>;
   /** drop all pending optimism + resync to server truth (SSE head-moved) */
@@ -134,7 +131,7 @@ function buildLocal(w: ResolvedProject, e: LocalEdit): ReturnType<EditBuilder> {
 }
 
 export function createEditsController(deps: EditsDeps): EditsController {
-  const { loadSegs, loadDoc, renderWarnings, opInvalidatesPeaks, EDIT,
+  const { loadSegs, loadDoc, renderWarnings, EDIT,
     clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
     startAt, dropAudioWindows, renderProbs, buildChips, pvRecheckHint } = deps;
   const SY = store.state.sync;
@@ -171,8 +168,6 @@ export function createEditsController(deps: EditsDeps): EditsController {
       +" <button id=\"tripx\" style=\"margin-left:8px\">dismiss</button></div>";
     el.style.display="block";
     const b=A("#tripx"); if(b) b.onclick=function(){ el.style.display="none"; }; }
-  function editMsg(msg: string, bad?: boolean){ const h=A("#hint"); if(!h)return; h.style.color=bad?"#ff6b6b":"#7fd6a0"; h.textContent=msg;
-    if(!bad) setTimeout(function(){ if(h.textContent===msg){h.textContent="";h.style.color="";} },3500); }
   // The toolbar buttons gate on SY.editAvail — the server's LOG-derived answer to "is there a
   // row ⌘Z/⌘⇧Z can reverse", the same question /undo and /redo ask before they act. They used to
   // gate on the snapshot stack depths, which is a different question and was wrong both ways: an
@@ -218,10 +213,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // count our own switches and swallow exactly that many head-moved frames.
   function applyFreeze(){ const f=SY.healthFrozen||SY.mergeFrozen; if(f===SY.frozen) return; SY.frozen=f;
     document.body.classList.toggle("frozen",f); }
-  function setHealth(h: { ok?: boolean; reason?: string } | null | undefined){ if(!h||!EDIT) return; const was=SY.healthFrozen; SY.healthFrozen=(h.ok===false);
+  function setHealth(h: { ok?: boolean; reason?: string; why?: string } | null | undefined){ if(!h||!EDIT) return; const was=SY.healthFrozen; SY.healthFrozen=(h.ok===false);
     if(SY.healthFrozen===was) return; applyFreeze();
-    editMsg(SY.healthFrozen?"editing frozen — "+(h.reason||"Descript session unavailable")
-            :"Descript session back — editing re-enabled",SY.healthFrozen); }
+    showHint(SY.healthFrozen?"editing frozen — "+(h.reason||"Descript session unavailable")
+            :"editing re-enabled",SY.healthFrozen,h.why); }
   /** How much of the waveform cache `opType` invalidates. A span only when THIS op is the one
    *  that recorded it (SY.pendingPeakSpan is op-tagged, so a stale span from an earlier edit
    *  can never be applied to a different one); "all" otherwise, which is every op whose extent
@@ -255,7 +250,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     refreshInFlight = loadDoc().then(function(){ return loadSegs(true); })
       .then(function(v){ if(p.wasPlaying) startAt(Math.min(V.total,p.resumeAt)); return v; })
       // the view on screen is now older than the document: say so, the ↻ button retries
-      .catch(function(err){ editMsg("refresh failed: "+(err instanceof Error?err.message:String(err))+" — the view may be stale",true); })
+      .catch(function(err){ showHint("refresh failed: "+(err instanceof Error?err.message:String(err))+" — the view may be stale",true); })
       .then(function(){ if(rb){ rb.disabled=false; rb.textContent="↻ refresh"; }
         SY.refreshing=false; if(SY.refreshAgain){ SY.refreshAgain=false; return autoRefresh(); } });
     return refreshInFlight; }
@@ -279,20 +274,20 @@ export function createEditsController(deps: EditsDeps): EditsController {
     return apiGet("/edit-state").catch(function(){ return null; })
       .then(function(d){ if(d) setEditDepths(d);
         const last = d && d.last;
-        if(last && last.ok===false && isWriteOf(last.op,op) && last.error){ refused = true; editMsg(op+" refused: "+String(last.error),true); }
-        else { did = last && isWriteOf(last.op,op) ? last : null; if(okOf) editMsg(okOf(did)); }
-        if(opInvalidatesPeaks(op)) SY.pendingPeakInvalidate=true;
+        if(last && last.ok===false && isWriteOf(last.op,op) && last.error){ refused = true; showHint(op+" refused: "+String(last.error),true); }
+        else { did = last && isWriteOf(last.op,op) ? last : null; if(okOf) showHint(okOf(did)); }
+        if(changesAudio(op)) SY.pendingPeakInvalidate=true;
         // Drop a span this op didn't record, so loadSegs can't narrow on someone else's numbers.
         if(SY.pendingPeakSpan&&SY.pendingPeakSpan.op!==op) SY.pendingPeakSpan=null;
         return autoRefresh(); })
       .then(function(){ return { refused, did }; }); }
-  function writeFailed(op: WriteName){ return function(err: unknown){ editMsg(WRITES[op].fail+": "+errText(err),true); }; }
+  function writeFailed(op: WriteName){ return function(err: unknown){ showHint(WRITES[op].fail+": "+errText(err),true); }; }
   // Post a write and wait for it to be applied: `okMsg` shows once it is accepted (or, as a function
   // of what the write did, once it is applied), and a refusal replaces it. Rejects when the POST
   // itself failed.
   function roundTrip<O extends WriteName>(op: O, body: WriteBody<O>, okMsg?: string | ((did: LastWrite | null) => string)): Promise<{ refused: boolean; did: LastWrite | null }> {
     return postJSON(WRITES[op].path as (typeof WRITES)[O]["path"],body)
-      .then(function(rs){ if(typeof okMsg==="string") editMsg(okMsg); setEditDepths(rs); return awaitAppliedRefresh(op,typeof okMsg==="function"?okMsg:undefined); }); }
+      .then(function(rs){ if(typeof okMsg==="string") showHint(okMsg); setEditDepths(rs); return awaitAppliedRefresh(op,typeof okMsg==="function"?okMsg:undefined); }); }
   /** What an edit's caller is told: `after` once it is on the timeline, `failed` when it did not happen. */
   interface Outcome { after?: (did: LastWrite | null) => unknown; failed?: () => void }
   function tellRoundTrip<O extends WriteName>(op: O, body: WriteBody<O>, okMsg: string, tell: Outcome){
@@ -312,7 +307,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // deleted range. The four this client can build itself go the optimistic way; the server owns the
   // rest — an absorb is two coupled edits, a merge re-derives its run, a spread moves everything after it.
   function run(c: RowCommand, failed?: () => void){
-    editMsg(c.busy);
+    showHint(c.busy);
     const own=c.after.kind==="follow-spread"&&c.after.own ? clipNow(c.after.own.tauId) : null;
     const tell: Outcome={ failed, after:function(){ return landed(c.after,own); } };
     switch(c.write){
@@ -345,7 +340,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // re-resolved here — a #fold reseat repaints the source panel with a different lane set, so
     // commit-time resolution can silence the wrong track (see store.ts SelectionSlice.laneSel).
     const sp=d.name;
-    editMsg("silencing "+sp+"…");
+    showHint("silencing "+sp+"…");
     // d.trackRef (the lane's track mediaRef id, frozen at marquee creation) is the stable
     // identity; sp is the display/fallback name.
     const params={speaker:sp,ref:d.trackRef??undefined,s0:d.s0,s1:d.s1};
@@ -355,7 +350,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     commitEdit({op:"silence-range",trackMediaRefId:params.ref,speaker:sp,s0:d.s0,s1:d.s1},params,okMsg); }
   // silence ONE track over [s0,s1]. coord="sequence" for the source-panel cut-line drag
   // (s0,s1 are sequence/x-axis time); the cut-sound mute row omits it (source time).
-  function redactTrack(speaker: string, s0: RefT, s1: RefT, okMsg?: string, coord?: "sequence", ref?: TrackRefId){ editMsg("redacting "+speaker+"…");
+  function redactTrack(speaker: string, s0: RefT, s1: RefT, okMsg?: string, coord?: "sequence", ref?: TrackRefId){ showHint("redacting "+speaker+"…");
     const params={speaker:speaker,ref:ref,s0:s0,s1:s1,coord:coord};
     // Length-preserving AND already on the sequence clock (only when coord="sequence" — the
     // mute row sends SOURCE time, which is a different axis from the tiles') → the
@@ -376,9 +371,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const src=(s: SegLike)=>({sourceStart:s.sourceStart!,sourceEnd:s.sourceEnd!}), now=a.own&&clipNow(a.own.tauId);
     const next=a.own&&before ? ownEdgeAfterSpread(a.own,src(before),now?src(now):null,a.d) : { fine:true as const };
     if("fine" in next){ hear(); return; }
-    if("left" in next){ editMsg("spread is in (+"+a.d.toFixed(2)+"s), but "+next.left,true); return; }
+    if("left" in next){ showHint("spread is in (+"+a.d.toFixed(2)+"s), but "+next.left,true); return; }
     return roundTrip("trim",{comp:V.comp,...next.trim}).then(function(r){ if(r.refused) return;
-        editMsg("spread (+"+a.d.toFixed(2)+"s)"+(next.trim.edge==="start" ? " and moved the clip's start onto "+a.second+"'s word" : " and moved the clip's end back to where it was")); hear(); })
+        showHint("spread (+"+a.d.toFixed(2)+"s)"+(next.trim.edge==="start" ? " and moved the clip's start onto "+a.second+"'s word" : " and moved the clip's end back to where it was")); hear(); })
       .catch(writeFailed("trim")); }
   // Post-resolve confirmation listen for a crosstalk resolve (the widened band the Silence /
   // Redact row actions arm, produced here for the ops whose window has to be recomputed).
@@ -390,7 +385,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     exec("aud.arm",{c0:a,c1:b,source:"splice",widen:true});
     ensureVisible(a); draw(); drawSrc(); }
   // inverse of redact — bring back [s0,s1] (sequence time) of a silenced span on ONE track.
-  function restoreTrack(speaker: string, s0: SeqT, s1: SeqT, okMsg?: string, ref?: TrackRefId){ editMsg("restoring "+speaker+"…");
+  function restoreTrack(speaker: string, s0: SeqT, s1: SeqT, okMsg?: string, ref?: TrackRefId){ showHint("restoring "+speaker+"…");
     SY.pendingPeakSpan = {op:"restore",s0:s0,s1:s1};   // length-preserving, sequence clock — see redactTrack
     const params={speaker:speaker,ref:ref,s0:s0,s1:s1};
     const ok=okMsg||("restored "+speaker);
@@ -460,7 +455,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       if(!isPending(id)) return;
       logConfirm(opType,"dropped",null);
       rollbackPending(); tell.failed?.(); void loadSegs(true);
-      editMsg("no confirmation from the server in 12s — reverted; re-check and retry",true);
+      showHint("no confirmation from the server in 12s — reverted; re-check and retry",true);
       SY.pendingPeakInvalidate=true; void autoRefresh(); },12000);
     finalizePendingHash(edited,id)
       .then(function(posting){
@@ -482,19 +477,19 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // 409/head-moved, ignore.
   function onOptimisticConfirm(opType: string, res: EditConfirmed, okMsg: string){
     const v=confirmPending(res); logConfirm(opType,v,res.seq);
-    if(v==="match"){ editMsg(okMsg+pvRecheckHint(opType)); setEditDepths(res);
+    if(v==="match"){ showHint(okMsg+pvRecheckHint(opType)); setEditDepths(res);
       // track-level edit changed the sequence audio: pull the true post-edit waveform now (the
       // fold + source lanes both draw from sequence-clock peaks). Comp-level ops keep their tiles.
-      if(opInvalidatesPeaks(opType)){ peaksInvalidate(peakLevelFor(opType)); draw(); drawSrc(); }
+      if(changesAudio(opType)){ peaksInvalidate(peakLevelFor(opType)); draw(); drawSrc(); }
       // the served audio window predates the edit — same staleness rule as autoRefresh, which
       // this zero-repaint path deliberately skips (census F4: old client staled audio on EVERY edit)
       if(PB.playing||PB.srcPlaying) SY.audioStale=true; else dropAudioWindows();
       return; }
     if(v==="mismatch"){
       tripwireBanner(opType);
-      editMsg(okMsg+" — client render diverged, refreshed from server",false);
+      showHint(okMsg+" — client render diverged, refreshed from server",false);
       setEditDepths(res);
-      SY.pendingPeakInvalidate=opInvalidatesPeaks(opType); void autoRefresh(); }
+      SY.pendingPeakInvalidate=changesAudio(opType); void autoRefresh(); }
   }
   // A dropped optimistic write (B4/B5): 409 (the head moved under us — CAS lost) routes through
   // the merge-freeze resync; 422 (apply-diverged) / network error just reverts + refetches. No
@@ -516,8 +511,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
       tripwireBanner(opType); }
     rollbackPending();
     void loadSegs(true); // immediate visual rollback; autoRefresh then overwrites with server truth
-    editMsg("edit didn’t apply ("+errText(err)+") — reverted",true);
-    SY.pendingPeakInvalidate=opInvalidatesPeaks(opType); void autoRefresh(); }
+    showHint("edit didn’t apply ("+errText(err)+") — reverted",true);
+    SY.pendingPeakInvalidate=changesAudio(opType); void autoRefresh(); }
   // Drop all pending optimism + resync to server truth (B5), shared by head-moved (external/tab)
   // and a 409 (our POST lost the compare-and-set). Both mean the head moved under us, so we never
   // rebase: freeze writes (before any further click), roll the doc plane back to the last confirmed
@@ -534,19 +529,19 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // action-log entry. Round-trip only (the guard+builder consult the server's live head;
   // no client-side twin to run optimistically). The revert is an ordinary forward edit —
   // relint re-opens the finding, and ⌘Z undoes the revert itself.
-  function doRevert(a: RevertArg){ if(!a||!a.id){ editMsg("no revert handle on this row",true); return; }
-    editMsg("reverting "+(a.op||"edit")+"…");
+  function doRevert(a: RevertArg){ if(!a||!a.id){ showHint("no revert handle on this row",true); return; }
+    showHint("reverting "+(a.op||"edit")+"…");
     roundTrip("revert",{id:a.id},"reverted — the finding re-opens (⌘Z undoes the revert)").catch(writeFailed("revert")); }
-  function doRemovePool(pool: string, n: number, conf?: string | null){ editMsg("removing "+n+" fillers…");
+  function doRemovePool(pool: string, n: number, conf?: string | null){ showHint("removing "+n+" fillers…");
     roundTrip("remove-pool",conf?{comp:V.comp,pool:pool,conf:conf}:{comp:V.comp,pool:pool}).catch(writeFailed("remove-pool")); }
   // persist / retract a dismissal for this finding (rule + speaker + source span). The row
   // stays in LINT with its ignored flag flipped — it moves between the live chips and the
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
-  function doIgnore(i: FindingRowLike, on: boolean){ const body=ignoreBody(i,PANEL); if("refused" in body){ editMsg(body.why,true); return; }
+  function doIgnore(i: FindingRowLike, on: boolean){ const body=ignoreBody(i,PANEL); if("refused" in body){ showHint(body.why,true); return; }
     postJSON(on?"/ignore":"/unignore",body)
       .then(function(){ i.ignored=on; PR.ignored+=on?1:-1;
-        editMsg(on?"ignored — under the “ignored” chip":"unignored — back in the list"); buildChips(); renderProbs(); })
-      .catch(function(err){ editMsg("ignore failed: "+err.message,true); }); }
+        showHint(on?"ignored — under the “ignored” chip":"unignored — back in the list"); buildChips(); renderProbs(); })
+      .catch(function(err){ showHint("ignore failed: "+err.message,true); }); }
   // ── ⌘Z audition symmetry (docs/audition-design.md producer 3) ─────────────────────
   // After an undo/redo's refresh lands, re-arm the audition range around the region that
   // CHANGED — the restored material on undo, the re-removed splice on redo — so
@@ -573,7 +568,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // moved head round-trips, as does a plan the server refused to compute or judged too big.
   function doUndoRedo(dir: "undo"|"redo"){
     if(dir==="undo"?!SY.editAvail.undo:!SY.editAvail.redo) return;
-    editMsg(dir==="undo"?"undoing…":"redoing…");
+    showHint(dir==="undo"?"undoing…":"redoing…");
     // pre-undo layout + lane spans for the ⌘Z re-arm diff (loadSegs replaces both wholesale,
     // so holding the references keeps the pre-undo values)
     const before=V.segs.slice(), beforeClips=V.refClips;
@@ -586,10 +581,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
       return; }
     logSkip(dir,plan?(SY.planSeq===store.state.doc.seq?undefined:"plan is for an older head"):"no plan advertised (refused, too big, or older server)");
     postJSON(WRITES[dir].path,{}).then(function(d){ setEditDepths(d);
-        if(!("queued" in d)){ editMsg("nothing to "+dir,false); return; }
+        if(!("queued" in d)){ showHint("nothing to "+dir,false); return; }
         // awaitAppliedRefresh's promise settles only after the refresh chain (incl. any
         // coalesced trailing rerun) — so the diff below reads post-refresh truth.
-        return awaitAppliedRefresh(dir).then(function(r){ if(!r.refused) editMsg(okMsg); rearmChanged(before,beforeClips); }); })
+        return awaitAppliedRefresh(dir).then(function(r){ if(r.refused) return; showHint(okMsg); rearmChanged(before,beforeClips); }); })
       .catch(writeFailed(dir)); }
   function doUndo(){ doUndoRedo("undo"); }
   // Stays a cheap silent no-op when there is nothing to redo — ⌘⇧Z is a keystroke, not a request.
@@ -621,23 +616,23 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // authoritative apply"; the eligibility harness (test/fst-optimistic-cases.ts) puts
       // that to the test instead of taking it on faith, and remove-taus passes: the share
       // path is byte-identical to the clone path and two independent applies agree on the
-      // document hash. Comp-level, so the peak tiles survive (opInvalidatesPeaks).
+      // document hash. Comp-level, so the peak tiles survive (edit-effects.ts).
       { id:"edit.removeSliverAll", run(arg){
           const ids=arg.tauIds; if(!ids||!ids.length) return;
-          editMsg("removing "+ids.length+" clips…");
+          showHint("removing "+ids.length+" clips…");
           const okMsg="removed "+ids.length+" clips — one undo restores them";
           commitEdit({op:"remove-taus",comp:V.comp,tauIds:ids},{tauIds:ids},okMsg); } },   // the POST is stamped with the working comp
       // Resolve slivers: the server plans and applies every open sliver in the comp (absorb /
       // delete stub / dismiss silence) as ONE commit. Round-trip only — the plan reads the
       // labeling, which lives server-side.
       { id:"edit.resolveSlivers", run(){
-          editMsg("resolving slivers…");
+          showHint("resolving slivers…");
           roundTrip("resolve-slivers",{},function(did){ const v=did?.slivers;   // the POST is stamped with the working comp
             return v?("slivers: "+v.absorbed+" absorbed · "+v.deleted+" deleted · "+v.kept+" kept"+(v.listen?" · "+v.listen+" left to listen":"")+" — one undo"):"slivers resolved"; })
             .catch(writeFailed("resolve-slivers")); } },
       // Trim silences — the batch of every un-dismissed tau-silence row in the comp, one commit.
       { id:"edit.trimSilence", run(){
-          editMsg("trimming silences…");
+          showHint("trimming silences…");
           roundTrip("trim-silence",{},function(did){ const v=did?.silence;
             return v?("silences: "+v.applied+" cut · "+v.saved.toFixed(1)+"s removed — one undo"):"silences trimmed"; })
             .catch(writeFailed("trim-silence")); } },
@@ -669,10 +664,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
       { id:"edit.removeClip", run(arg){
           const g=arg?.tauId?V.segs.find(s=>s.tauId===arg.tauId&&s.type==="kept"):V.segs[V.sel];
           if(!g||g.outStart==null||g.outEnd==null||!(g.outEnd>g.outStart)){
-            editMsg("that clip is no longer in the timeline",true); V.sel=-1; return; }
+            showHint("that clip is no longer in the timeline",true); V.sel=-1; return; }
           V.sel=-1; V.pick=null;
           deleteRange(g.outStart,g.outEnd); } },
     ],
   };
-  return { widget, editMsg, setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow, optimisticStats: __optimisticStats };
+  return { widget, setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow, optimisticStats: __optimisticStats };
 }

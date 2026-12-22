@@ -9,7 +9,6 @@
 import type { ScriptSegment } from "../script.js";
 import { isNarration, isQuote } from "../script.js";
 import type { BuildCompositionStats, MatchResult, SpeakerRoute } from "../types.js";
-import type { BuildReportEntry } from "./build-composition.js";
 import { newMatchPathCounters, type MatchPath } from "./match-quote.js";
 import type { Unplaced } from "./unplaced.js";
 
@@ -64,6 +63,33 @@ export function isTextClip(seg: ScriptSegment, o: LineOutcome | undefined): bool
 /** The LLM tier judged the line never said, as against not found: `[SCRIPT]`, not `[MISS]`. */
 export const judgedUnsaid = (why: Unplaced): boolean => why.kind === "embedding-none" || why.kind === "llm-none";
 
+/**
+ * One draft segment's fate through the build, machine-readable. Emitted via
+ * `BuildCompositionStats.report` so the roundtrip audit can attribute every
+ * text diff to a stage: match path chosen, span found, and what the overlap
+ * reconciler did to it (a `trimmed` entry's lost range is `[startTime,
+ * trimmedTo)`; a `dropped` entry's audio still plays inside the containing
+ * cross-talk tau).
+ */
+export interface BuildReportEntry {
+  speaker: string;
+  text: string;
+  path?: MatchPath;
+  confidence?: number;
+  startTime?: number;
+  endTime?: number;
+  llmSegments?: { startTime: number; endTime: number }[];
+  disposition: "kept" | "miss" | "script" | "dropped-nested" | "trimmed" | "flagged-nested";
+  trimmedTo?: number;
+  /** Set exactly when no audio was found for the line (`miss`, `script`): why (unplaced.ts). */
+  unplaced?: Unplaced;
+  /** Roundtrip verify: source words inside the placed span that the draft
+   * omits — they WILL play (draft micro-drift or edge overshoot). */
+  extraInSpan?: string[];
+  /** Roundtrip verify: draft words not found inside the placed span. */
+  missingFromSpan?: string[];
+}
+
 /** The line's row in the build report; none for a line left as text on purpose. */
 export function reportEntry(seg: ScriptSegment, o: LineOutcome): BuildReportEntry | null {
   const line = { speaker: seg.speaker || "narrator", text: seg.text };
@@ -83,10 +109,13 @@ export function reportEntry(seg: ScriptSegment, o: LineOutcome): BuildReportEntr
   };
 }
 
+/** A match at or over this is a sure one; a placed line under it counts as low confidence. */
+export const HIGH_CONFIDENCE = 0.55;
+
 type Tally = Pick<BuildCompositionStats, "matched" | "lowConfidence" | "missed" | "narrationMatched" | "narrationMissed" | "matchPaths">;
 
 /** The build's counts. A dropped line counts as matched: it was, and its audio plays. */
-export function tally(outcomes: ReadonlyMap<ScriptSegment, LineOutcome>, highConfidence: number): Tally {
+export function tally(outcomes: ReadonlyMap<ScriptSegment, LineOutcome>): Tally {
   const n: Tally = { matched: 0, lowConfidence: 0, missed: 0, narrationMatched: 0, narrationMissed: 0, matchPaths: newMatchPathCounters() };
   for (const [seg, o] of outcomes) {
     if (o.kind === "script") {
@@ -99,7 +128,7 @@ export function tally(outcomes: ReadonlyMap<ScriptSegment, LineOutcome>, highCon
     } else {
       const { path, found } = o.kind === "placed" ? o : o.was;
       n.matchPaths[path]++;
-      if (found.confidence < highConfidence) n.lowConfidence++;
+      if (found.confidence < HIGH_CONFIDENCE) n.lowConfidence++;
       if (isQuote(seg)) n.matched++;
       else n.narrationMatched++;
     }

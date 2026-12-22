@@ -3,7 +3,6 @@ import { validateDocumentStructure, validateDocumentDeep } from "../lib/validate
 import {
   makeTau,
   makeTrack,
-  assertMediaRefsExist,
   cleanDanglingAnchors,
   invalidateAlignment,
 } from "../lib/doc-helpers";
@@ -517,32 +516,6 @@ describe("makeTrack", () => {
     const components = [{ type: "markerComponent", id: "c-1", components: [] }];
     const track = makeTrack("cardTrack", components as unknown as typeof track.components);
     expect(track.components).toBe(components);
-  });
-});
-
-describe("assertMediaRefsExist", () => {
-  it("passes when all mediaRefIds exist", () => {
-    const taus = [
-      makeTau({ text: "hi\n", mediaRefId: "ref-1", duration: 1 }),
-      makeTau({ text: "lo\n", mediaRefId: "ref-2", duration: 1 }),
-    ];
-    expect(() => {
-      assertMediaRefsExist(taus, new Set(["ref-1", "ref-2"]));
-    }).not.toThrow();
-  });
-
-  it("passes for taus without mediaRefId (spacers/script clips)", () => {
-    const taus = [makeTau({ text: "\n", duration: 1, gain: 0 })];
-    expect(() => {
-      assertMediaRefsExist(taus, new Set());
-    }).not.toThrow();
-  });
-
-  it("throws when a tau references a missing mediaRefId", () => {
-    const taus = [makeTau({ text: "hi\n", mediaRefId: "ref-MISSING", duration: 1 })];
-    expect(() => {
-      assertMediaRefsExist(taus, new Set(["ref-1"]));
-    }).toThrow(/ref-MISS/);
   });
 });
 

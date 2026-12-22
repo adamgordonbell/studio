@@ -46,7 +46,7 @@ import { localProjectId } from "../project-local-id.js";
 import fs from "node:fs";
 import path from "node:path";
 import { draftPathFor, transcriptPathFor } from "../build/draft-registry.js";
-import { buildSegments } from "../build/build-composition.js";
+import { buildSegments } from "../build/draft-model.js";
 
 /** A draft's spoken lines (quotes and narration), in order; headings and comments dropped. */
 const draftLines = (markdown: string): string[] =>

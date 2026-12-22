@@ -11,7 +11,7 @@
 
 import fs from "node:fs";
 import { formatTime } from "../lib/utils.js";
-import { buildSegments } from "../lib/build-composition.js";
+import { buildSegments } from "../lib/build/draft-model.js";
 import type { GoldenQuote } from "../lib/types.js";
 
 function main() {

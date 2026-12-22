@@ -11,7 +11,7 @@
  * --speakers, --one-speaker, --llm-match, --source-audio, the --refine-* knobs. Use the SAME ones
  * the comp was built with — the neighbouring lines must match where they did then.
  *
- * How: the whole draft goes through the build's own plan (`planBuild` in cli/build-project.ts:
+ * How: the whole draft goes through the build's own plan (`planBuild` in cli/plan-build.ts:
  * matcher, edge snapping, merge — nothing saved), the line's clips are taken from it, and they
  * replace whatever the comp plays between the line before and the line after (found in the comp by source span). Detail: lib/build/swap-line.ts.
  *
@@ -32,13 +32,14 @@ import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { buildSegments, routeAlignment } from "../lib/build/build-composition.js";
+import { routeWords } from "../lib/build/route-words.js";
+import { buildSegments } from "../lib/build/draft-model.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
 import { draftLines, findDraftLine, lineSegments, findTakes, formatAnchor } from "../lib/build/draft-lines.js";
 import { matchText } from "../lib/build/draft-model.js";
 import { matchOf } from "../lib/build/line-outcome.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
-import { planBuild, parseSpeakersOpt, resolveRefineOpts } from "./build-project.js";
+import { planBuild, parseSpeakersOpt, resolveRefineOpts } from "./plan-build.js";
 import { speakerKey } from "../lib/script.js";
 import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
@@ -114,7 +115,8 @@ async function main(): Promise<void> {
   const route = located.speakerMapping.get(speakerKey(lineSegs[0]));
   const chosen = matchOf(located.outcomes.get(lineSegs[0]));
   if (route) {
-    const takes = findTakes(matchText(lineSegs[0]), routeAlignment(route, oneSpeaker));
+    const words = routeWords(located.speakerMapping.values(), oneSpeaker);
+    const takes = findTakes(matchText(lineSegs[0]), words.of(route), words.occupied(route));
     console.log(`   takes of the first piece (pin one with \`descript pin <draft> ${line.first} take<N>\`):`);
     takes.forEach((t, i) => {
       const here = chosen && chosen.startTime < t.end && chosen.endTime > t.start;

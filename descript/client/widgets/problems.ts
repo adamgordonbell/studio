@@ -32,6 +32,7 @@ import { rowClipSpan, type LintRowLike, type FindingRowLike } from "../store.js"
 import { exec, type Widget, type Ctx } from "../registry.js";
 import { fmt, fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
+import { showHint } from "../hint.js";
 import { u } from "../mount.js";
 import type { CompT } from "../time.js";
 import type { RuleName } from "../../lib/lint/rule-names.js";
@@ -112,8 +113,6 @@ function liveCompTime(i: LintRowLike, end = false): number | null {
 export interface ProblemsDeps {
   /** mark a row queued + disable its buttons while an edit is in flight (main.ts queueRow) */
   queueRow: (tr: HTMLElement) => void;
-  /** the status line (edits-controller editMsg); bad = in the failure colour */
-  editMsg: (msg: string, bad?: boolean) => void;
   /** --allow-write is on (main.ts EDIT = ALLOWWRITE); fixed at boot */
   EDIT: boolean;
   /** CURRENT project id, for the fixture-locator copy — a getter (not a frozen string):
@@ -137,7 +136,7 @@ export interface ProblemsWidget {
 }
 
 export function createProblems(deps: ProblemsDeps): ProblemsWidget {
-  const { queueRow, editMsg, EDIT } = deps;
+  const { queueRow, EDIT } = deps;
   const projectId = deps.projectId;   // live getter — read at copy time, not frozen at boot
   const PR = store.state.problems;
   const V = store.state.view;
@@ -637,9 +636,9 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   /** Do one of the row's actions. The row goes to queued and leaves the list until the relint only
    *  once there is a write to send; it comes back if that edit did not happen. */
   function act(i: LintRowLike, a: RowActionSpec, tr?: HTMLTableRowElement | null){
-    if(SY.frozen){ editMsg("editing is frozen — nothing was sent",true); return; }
+    if(SY.frozen){ showHint("editing is frozen — nothing was sent",true); return; }
     const cmd=rowCommand(i,a,V.segs,V.comp,PANEL);
-    if("refused" in cmd){ editMsg(cmd.why,!cmd.done); return; }
+    if("refused" in cmd){ showHint(cmd.why,!cmd.done); return; }
     const keys=[i,...clearedWith(i,a,PR.rows)].map(probKey);
     const row=tr??trOf(i); if(row) queueRow(row);
     for(const k of keys) PR.pendingCleared.add(k);
@@ -657,7 +656,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     b.onclick=w?()=>batchPress.press(o.key,()=>fireBatch(w)):null;
   }
   function fireBatch(w: BatchWrite){
-    if(SY.frozen){ editMsg("editing is frozen — nothing was sent",true); return; }
+    if(SY.frozen){ showHint("editing is frozen — nothing was sent",true); return; }
     switch(w.kind){
       case "resolve-slivers": exec("edit.resolveSlivers"); return;
       case "trim-silence": exec("edit.trimSilence"); return;

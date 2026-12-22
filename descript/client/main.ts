@@ -1,13 +1,9 @@
 // client/main.ts — the FST editor's BOOT + REGISTRY module.
-// Originally auto-extracted VERBATIM from cli/fst-html.ts's inline <script> (the nine injected
-// constants are read from window.__FST_BOOT — see client/boot.d.ts); stages 1-6 then split each UI
-// feature into widgets/ + edits-controller.ts behind the registry.ts command table. What remains here
-// is glue: loadDoc/loadSegs/switchComp, the SSE sync plane, the store-slice aliases, renderWarnings,
-// the sidebar/layers plumbing, the widget construction + WIDGETS registration array + REG_CTX + the
-// fold forwarders, the pickers, the frozen Playwright test hooks (__fst/__src/__previewAB/__srcFocusAt),
-// applyHash, and boot. Pure DOM-free helpers moved to util.ts (a leaf the widgets import directly).
-// This module is in the STRICT tsconfig program (client/tsconfig.check.json), with honest param
-// annotations, `A(q):any` DOM lookups, and non-null narrowings the callers guarantee.
+// What is here is glue: loadDoc/loadSegs/switchComp, the SSE sync plane, the banners, the
+// sidebar/layers plumbing, the key table, widget construction and registration, the pickers, the
+// frozen Playwright test hooks (__fst/__src/__previewAB/__srcFocusAt), applyHash, and boot. Each UI
+// feature is a module in widgets/, edits are edits-controller.ts, and each module's header says
+// what it takes and gives. It is in the strict program (client/tsconfig.check.json).
 //
 // Chunk 1 (migration-research/12 A2): the client now holds the whole doc and derives the
 // view locally instead of fetching /segments. resolveProject + deriveView run off the
@@ -17,62 +13,27 @@ import { twinGroups } from "../lib/sequence-twins.js";
 import { deriveView, type DerivedView } from "./derive.js";
 import { store } from "./store.js";
 import { asComp, asSeq } from "./time.js";
-// The optimistic apply engine (./apply.js) + the shared edit builders (../lib/fst/edits.js) are
-// used only by the edits family, which moved into client/edits-controller.ts — main.ts
-// no longer imports either.
-// The tile FETCH/PAINT/bucket helpers (enqueueFetch/TILE_SEC/zoomBucket/tileBins/tileKey/get*/put*/
-// nearestTile) moved into widgets/fold.ts with the tile pipeline. main.ts keeps only what
-// loadSegs / the SSE reconcile still touch: peaksInvalidate + resetInflight + clearFetchQueue
-// (clearFetchQueue is imported in BOTH — loadSegs here, relayout in fold).
 import { clearFetchQueue, resetInflight, invalidate as peaksInvalidate } from "./peaks.js";
 import { register, exec, type Widget, type Ctx } from "./registry.js";
-// widgets/problems.ts owns the Problems panel (PR slice + PROBNAV + the tombstone row). main.ts
-// drives it through the returned methods (loadLint/renderProbs/buildChips) and registers the
-// edit.*/fold.showRange command stubs the widget calls back through. isRedact/probKey are the
-// two pure classifiers the preview widget still needs — imported here and passed into its deps
-// (a widget never imports another widget).
+// isRedact/probKey are passed into the preview's deps: a widget never imports another widget.
 import { createProblems } from "./widgets/problems.js";
 import { isRedact, probKey } from "../lib/fst/row-list.js";
-// widgets/preview-ab.ts owns the PREVIEW_MIX A/B redact-audition mixer (the pv holder + the a/s/d
-// keyboard). It REGISTERS the preview.addABButton command itself; main.ts calls pvRecheckHint from
-// the optimistic-confirm path and delegates the __previewAB test hook to its exported methods.
 import { createPreviewAB } from "./widgets/preview-ab.js";
-// widgets/transport.ts owns the PB slice + the `media` holder (both transports' playback/window/
-// follow/rate state). It REGISTERS play.toggle/focus.source/focus.comp/goto and starts the
-// rAF tick loop at mount. main.ts drives it through the returned methods (dropAudioWindows/startAt/
-// audition/focusSrc/unfocusSrc/srcStartAt/followTopFromSrc/updateStatus + the resetSrcPanel/pauseComp
-// helpers for the two inline media-touching sequences that stay in loadSegs / the project picker).
 import { createTransport } from "./widgets/transport.js";
-// widgets/source-lane.ts owns the source panel's GEOMETRY + GESTURES + PAINTING: the `ux`
-// holder (per-frame lane cache), srcWindow, drawSrc, the #src canvas handlers (wired at mount), and
-// the per-track redact edge-drag family. main.ts keeps a forwarding drawSrc() (below) that every
-// existing caller + REG_CTX still targets, exposes ux.laneInfo through sourceLane.laneInfo() to the
-// __src hook / updateSelBar / doSilenceSel, and registers the edit.redactTrack/edit.restoreTrack
-// commands the widget's edge-drag commit dispatches through. Its main-resident needs (transport fns,
-// fold geometry + shared canvas helpers, marquee handlers, paint consts) ride in on the deps below.
 import { createSourceLane } from "./widgets/source-lane.js";
-// widgets/fold.ts owns the top (composition) fold lane end-to-end (the last canvas): the
-// geometry/layout/camera, the tile pipeline, the painter + label family, zoom, nav, the trim edge-
-// drag, the marquee, drawEditOverlay, and the #fold event handlers. It exports the fold fns the rest
-// of the app pokes (draw/scheduleDraw/relayout/compToX/…); main.ts wires them to callers via hoisted
-// forwarders (below). It registers fold.showRange (was main.ts's stub) + sel.clear itself.
 import { createFold } from "./widgets/fold.js";
 import { mountLaneResizers } from "./widgets/lane-resize.js";
-// edits-controller.ts owns the whole edit surface: the optimistic-write driver + the
-// do-family + editMsg/setEditDepths/setHealth/autoRefresh/dropOptimismAndResync + tripwireBanner +
-// queueRow + reseatAtSeam + __optimisticStats. It is NOT a widget (no canvas — only its own status
-// chrome: #hint, #editbadge, the #undo/#redoBtn labels), but it registers ALL edit.* commands +
-// sel.deleteOrSilence and wires the undo/redo buttons at mount. main.ts drives it through the
-// returned methods (the SSE handlers call setEditDepths/setHealth/editMsg/autoRefresh/
-// dropOptimismAndResync; queueRow rides into problems; editMsg into preview; window.__optimisticStats
-// is assigned here off its exported stats object). Created as `edits` in boot below.
 import { createEditsController } from "./edits-controller.js";
 // The composition-by-name matcher is shared with fst-serve (server) — one copy in lib/pick-comp.ts.
 import { pickCompByName } from "../lib/pick-comp.js";
 import { A } from "./dom.js";
-import { bootMark } from "./util.js";
+import { bootMark, escapeHtml } from "./util.js";
+import { labelColour, labelKey, LON } from "./layers.js";
 import { readCachedDoc, writeCachedDoc, touchCachedDoc, whenIdle, docCacheStats, UNREADABLE } from "./doc-cache.js";
 import { u } from "./mount.js";
+import { showHint } from "./hint.js";
+import { changesAudio } from "./edit-effects.js";
+import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
 import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
 import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
@@ -167,8 +128,8 @@ function switchComp(){
   if(rc&&compNeedsSourcing(rc)) return loadDoc().then(()=>loadSegs());
   return loadSegs();
 }
-window.addEventListener("error",e=>{ const h=A("#hint"); if(h){ h.style.color="#ff6b6b"; h.textContent="JS error: "+(e.message||e.error)+" @"+(e.lineno||"?"); } });
-window.addEventListener("unhandledrejection",e=>{ const h=A("#hint"); if(h){ h.style.color="#ff6b6b"; h.textContent="promise: "+(e.reason&&e.reason.message||e.reason); } });
+window.addEventListener("error",e=>{ showHint("JS error: "+(e.message||e.error)+" @"+(e.lineno||"?"),true); });
+window.addEventListener("unhandledrejection",e=>{ showHint("promise: "+(e.reason&&e.reason.message||e.reason),true); });
 const BOOT=window.__FST_BOOT;
 const SY=store.state.sync;   // SYNC-family module globals (edit depths, audio-stale, freeze causes, refresh coalescing, peak-invalidate) live in store.state.sync; mutated in place — the imperative coordination path, no subscribers
 const PB=store.state.playback;   // PLAYBACK-family module globals (comp + source transports: playhead/windows/follow/rate, source focus/pan/zoom) live in store.state.playback; mutated in place — same imperative path, no subscribers. Its time fields carry the time.ts brands (headC/winC0/winC1 = CompT; srcCenter/srcHead/srcWinS0/srcWinS1 = SeqT); DOM/resource handles (Audio elements + object URLs) stay OUT of the store in `media` below so the store stays JSON-ish.
@@ -202,8 +163,7 @@ function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, n
   const warns=list||[], notices=notes!==undefined?(notes||[]):NOTICES;
   shownWarnings=warns;
   if(!warns.length && !notices.length){ el.classList.remove("on"); el.innerHTML=""; return; }
-  const esc=(s: unknown)=>String(s).replace(/[<>&]/g,c=>(({"<":"&lt;",">":"&gt;","&":"&amp;"} as Record<string,string>)[c]));
-  const row=(w: Pick<BannerNote,"message">)=>"<div><span class=\"wglyph\">\u26a0</span>"+esc(w.message??w)+"</div>";
+  const row=(w: Pick<BannerNote,"message">)=>"<div><span class=\"wglyph\">\u26a0</span>"+escapeHtml(w.message)+"</div>";
   el.innerHTML=warns.map(row).join("")+notices.map(row).join("")
     +(warns.length?"<div><button id=\"ackmerges\">\u2713 verified \u2014 dismiss</button></div>":"");
   el.classList.add("on");
@@ -218,7 +178,6 @@ renderWarnings(WARNINGS,NOTICES);
 function blockOnReturnGate(g: { action: "stop" | "alarm"; message: string } | null | undefined){
   const old=document.getElementById("returngate"); if(old) old.remove();
   if(!g) return;
-  const esc=(x: string)=>x.replace(/[<>&]/g,c=>(({"<":"&lt;",">":"&gt;","&":"&amp;"} as Record<string,string>)[c]));
   const [head,...lines]=g.message.split("\n");
   const o=document.createElement("div"); o.id="returngate";
   o.setAttribute("style","position:fixed;inset:0;z-index:9997;background:rgba(8,10,14,.86);"
@@ -226,8 +185,8 @@ function blockOnReturnGate(g: { action: "stop" | "alarm"; message: string } | nu
   o.innerHTML='<div style="max-width:760px;background:#12161e;border:1px solid #d08b2c;'
     +'border-radius:9px;padding:20px 22px;color:#e6e8ec;box-shadow:0 10px 40px rgba(0,0,0,.6)">'
     +'<div style="font-weight:600;margin-bottom:8px;color:#f0b357">\u26a0 '+(g.action==="alarm"?"The sequence text is not ours: a bug in our tools":"The sequence text is not ours, and the log cannot say why")+'</div>'
-    +'<p style="margin:0 0 10px">'+esc(head)+'</p>'
-    +(lines.length?'<pre style="margin:0 0 14px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;opacity:.9">'+esc(lines.join("\n"))+'</pre>':'')
+    +'<p style="margin:0 0 10px">'+escapeHtml(head)+'</p>'
+    +(lines.length?'<pre style="margin:0 0 14px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;opacity:.9">'+escapeHtml(lines.join("\n"))+'</pre>':'')
     +'<p style="margin:0 0 14px;opacity:.8">Edits are refused. <code>descript check</code> shows the same; the docs (fix-runs, document-format) say what to do.</p>'
     +'<button id="rgreload" style="background:#d08b2c;color:#12161e;border:0;border-radius:6px;'
     +'padding:8px 16px;font-weight:600;cursor:pointer">Reload</button></div>';
@@ -255,7 +214,7 @@ function renderStale(d: StaleBanner | null | undefined){ let el=A("#stalewarn");
     +(d.inflight?" once the edit in flight finishes…":"…")+" this page reloads itself when it comes back.</div>"; return; }
   const files=(d.files||[]).join(", ");
   el.innerHTML="<div><span style=\"font-weight:700;margin-right:7px\">⟳</span>server code changed"
-    +(files?" ("+String(files).replace(/[<>&]/g,"")+")":"")+" — this server is running <b>stale code</b>."
+    +(files?" ("+escapeHtml(files)+")":"")+" — this server is running <b>stale code</b>."
     +" Your edits are safe; it restarts itself after ~3 min of no activity here."
     +" <button id=\"stalego\" style=\"margin-left:8px\">restart now</button>"
     +" <span style=\"opacity:.7\">or <code>POST /restart</code></span></div>";
@@ -301,12 +260,6 @@ for(const ev of ["pointermove","pointerdown","keydown","wheel"] as const)
 // so no DOM event reaches here — poll the store's playing flags instead. Two boolean
 // reads per 30s, only ever one timer; pings only while something is actually playing.
 setInterval(()=>{ if(PB.playing||PB.srcPlaying){ lastActivityPing=0; pingActivity(); } },ACTIVITY_PING_MS);
-const DPR=2;// FOLDH/RB/MARK_* moved into widgets/fold.ts; DPR is shared with source-lane.
-const COL={keep:"#3b7fe0",cut:"#33363e",silence:"#d99a4e"};
-const TRACKCOLS=["#7c5cff","#e0913b","#3bd07f","#d04ec0"];   // one bright colour per source track
-const TRACKDIM =["#6450c8","#b0742f","#34a868","#aa3f9c"];   // context variant per track (brightened)
-// TRACKRGB + blendCol (the fold blend-wave palette) moved into widgets/fold.ts — only the
-// tile pipeline's drawWaveBlendSlice used them; TRACKCOLS rides in to fold as a dep to rebuild them.
 // comp/thr/pxps/scrollX/totalPx/total/collapse/projName retired into store.state.view (V.*),
 // seeded at boot above (total = initialState's asComp(0); its render-truth write is in loadSegs).
 // overlay layers — independent per-lane toggles (fold = top comp lane, src = source lane),
@@ -332,23 +285,12 @@ const LAYERS=[
 try{ const sv=JSON.parse(localStorage.getItem("fstLayers")||"{}"); LAYERS.forEach(l=>PF.layerOn[l.id]=(l.id in sv)?!!sv[l.id]:!!l.def); }
 catch(e){ LAYERS.forEach(l=>PF.layerOn[l.id]=!!l.def); }
 function saveLayers(){ try{ localStorage.setItem("fstLayers",JSON.stringify(PF.layerOn)); }catch(e){} }
-function LON(id: string){ return !!PF.layerOn[id]; }   // layer on?
 
 // ── Dynamic label layers — derived from the labeling file's open vocabulary ────────
 // /vocab returns the distinct label kinds (today word|silence|noise) with a hasText
 // flag. We render one toggle + colour per (lane, kind) so adding/renaming a label in
 // the labeler flows straight through — the UI never hardcodes a label name.
 // VOCAB retired into PF.vocab (store.state.prefs; initialState seeds []); [{kind,hasText}] from /vocab
-function labelKey(lane: string,kind: string){ return lane+"::"+kind; }   // stable persistence + LON key
-const LABEL_PAL=["#4ea3e0","#c77dff","#ff7b9c","#67d0c0","#d9b24e","#8a93a3","#e0a44e"];
-const LABEL_FIXED={ word:"#6fce6f", silence:"#8a93a3", noise:"#e0a44e" };   // pinned defaults
-function labelColour(kind: string){
-  let line=(LABEL_FIXED as Record<string,string>)[kind];
-  if(!line){ let h=0; for(let i=0;i<kind.length;i++) h=(h*31+kind.charCodeAt(i))|0;
-    line=LABEL_PAL[Math.abs(h)%LABEL_PAL.length]; }   // new kinds get a stable palette slot
-  const m=line.replace("#","").match(/(..)(..)(..)/)!;   // always 6-hex, so the match is non-null
-  return { line, fill:"rgba("+parseInt(m[1],16)+","+parseInt(m[2],16)+","+parseInt(m[3],16)+",0.16)" };
-}
 // Fetch the vocab once: seed layerOn for any new (lane,kind) key (default OFF, like the
 // old bound layers), preserving persisted values, then rebuild the sidebar + redraw.
 apiGet("/vocab").then(d=>{ PF.vocab=d.kinds||[];
@@ -358,8 +300,6 @@ apiGet("/vocab").then(d=>{ PF.vocab=d.kinds||[];
   buildSidebar(); draw(); drawSrc();
 }).catch(()=>{});
 // rms retired into PF.rms (store.state.prefs; initialState seeds false); waveform shape: false=min/max peaks, true=RMS energy contour
-// modeCh (the peak/rms tile-key discriminator) moved into widgets/fold.ts with the tile pipeline.
-const RAWCOL="#ff5cf0";                // raw edit-boundary marker (magenta — distinct from blue clips / white word ticks)
 // segs/layout/sel retired into V.* (store.state.view; initialState seeds []/[]/-1).
 // Optimistic edit state: findings the user just applied (hidden from renderProbs until
 // the next authoritative /lint). Whether the next reconcile must dump peak tiles
@@ -372,7 +312,6 @@ const RAWCOL="#ff5cf0";                // raw edit-boundary marker (magenta — 
 //   refTracks — refId -> per-track display names (source-panel lanes per ref)
 //   refClips  — refId -> per-lane [[lo,hi],…] audio-tau source spans (legal redact regions)
 //   srcRef    — refId the srcWords overlay belongs to (main combined sequence)
-const WORD_MIN_PXPS=14;                // below this, word marks are too dense — hidden with a hint
 // wordRange → widgets/fold.ts; rangeIn → client/util.ts; the whole playback family (PB slice + the
 // `media` holder + play/window/follow/status + the rAF tick loop) → widgets/transport.ts, created as
 // `transport` in boot below.
@@ -390,7 +329,7 @@ const WORD_MIN_PXPS=14;                // below this, word marks are too dense �
 // own [lo,hi] (refClips), so the gesture can never land in the dead space between
 // clips (the "no audio tau covers" gap). Always subtractive — there is no outward
 // (additive) direction, unlike the top-bar trim.
-// srcEdge (active edge drag), hoverSrcEdge (hovered clip edge), srcClickGuard (drag-swallow guard)
+// srcEdge (active edge drag), hoverSrcEdge (hovered clip edge)
 // retired into IX.* (store.state.interaction; plain gesture state, initialState seeds null/null/false).
 // srcLaneInfo — the per-frame lane geometry {NT,names,ref,cssH,rulerCss,cuts,laneCuts,taus} — is
 // rich/non-JSON, so it stays OUT of the store; the `ux` holder that carries it is now widget-private
@@ -402,7 +341,7 @@ const WORD_MIN_PXPS=14;                // below this, word marks are too dense �
 // ── fold widget forwarders ─────────────────────────────────────────
 // The fold geometry/paint/nav lives in widgets/fold.ts; these hoisted forwarders are the late-
 // binding seam for the callers CONSTRUCTED BEFORE fold (transport/edits take compToX/clampScroll/
-// ensureVisible/jumpTo/segAtBiasAfter/refParam/draw/clearSel via deps) plus the main.ts-resident
+// ensureVisible/jumpTo/segAtBiasAfter/draw/clearSel via deps) plus the main.ts-resident
 // callers (loadSegs/collapse/hash use compToX/clampScroll/relayout/draw). They only run after boot
 // (first paint is loadDoc().then(loadSegs) at the very end), so `fold` is live. Forwarders whose sole
 // caller was a POST-fold construction (the sourceLane deps) were dropped — those deps reference
@@ -413,14 +352,9 @@ function ensureVisible(t: number){ fold.ensureVisible(t); }
 function jumpTo(t: number){ fold.jumpTo(t); }
 function relayout(){ fold.relayout(); }
 function clampScroll(){ fold.clampScroll(); }
-function refParam(ref: string|null|undefined){ return fold.refParam(ref); }
 function draw(){ fold.draw(); }
 function clearSel(){ fold.clearSel(); }
 
-// fmt/fmtR/niceStep/fmtDur moved into client/util.ts (the leaf helper module the widgets import
-// directly, so they no longer ride the deps objects). parseTime ("45:39" / "45:39.5" / "2735"
-// → seconds) moved into widgets/transport.ts with doGoto. setBusy/clearBusy touch DOM (#busy) and are
-// used only by main.ts (loadSegs, the project picker, boot), so they stay here.
 function setBusy(msg?: string){ A("#busymsg").textContent=msg||"loading\u2026"; A("#busy").classList.add("on"); }
 function clearBusy(){ A("#busy").classList.remove("on"); }
 
@@ -501,12 +435,6 @@ function drawSrc(){ sourceLane.drawSrc(); }
 // handles + ew-resize cursor, word-boundary snap, the trimmed span greyed (not vanished),
 // visible undo.
 const EDIT=ALLOWWRITE;
-// The trim edge-drag gesture family + drawEditOverlay live in widgets/fold.ts; the whole edit surface
-// (the optimistic-write driver, tripwireBanner, editMsg/setEditDepths/setHealth, autoRefresh, the
-// do-family, sel.deleteOrSilence + ALL edit.* commands) in client/edits-controller.ts, created as
-// `edits` in boot below — its deps + dispatch surfaces are documented at the createEditsController
-// call site and in that module's header. opInvalidatesPeaks (the
-// comp-vs-track peak-drop decision) stays here in main.ts — see the SSE section below.
 // (the footer ? shortcuts popover is gone — the rail's keys tab is the keyboard surface;
 // feature-detect keeps the bundle booting against an old server's chrome that still has it)
 { const hb=A("#helpBtn"); if(hb) hb.onclick=(e: Event)=>{ e.stopPropagation(); A("#helpPop")?.classList.toggle("on"); }; }
@@ -649,69 +577,47 @@ const REG_CTX: Ctx = { drawSrc };
 // audition/focusSrc/unfocusSrc/srcStartAt/followTopFromSrc/updateStatus), and calls transport.
 // resetSrcPanel/pauseComp for the two inline media sequences in loadSegs / the project picker. Its
 // main-resident needs ride in on this deps object: the DIRECT draw (not scheduleDraw — see the
-// widget header), refParam, and the fold geometry/nav compToX/clampScroll/ensureVisible/jumpTo
+// widget header) and the fold geometry/nav compToX/clampScroll/ensureVisible/jumpTo
 //. fmt is imported from client/util.ts by the widget itself. drawSrc arrives via REG_CTX at mount.
-const transport = createTransport({ draw, refParam, compToX, clampScroll, ensureVisible, jumpTo });
+const transport = createTransport({ draw, compToX, clampScroll, ensureVisible, jumpTo });
 const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc } = transport;
 // The edits controller (NOT a widget) owns the whole edit surface. Created here — after
 // transport (it uses startAt/dropAudioWindows directly) but before the other widgets, since problems
-// takes its queueRow and preview takes its editMsg. Its widget-sourced deps that don't exist yet
+// takes its queueRow. Its widget-sourced deps that don't exist yet
 // (source-lane laneInfo, problems renderProbs/buildChips, preview pvRecheckHint) ride in as late-
 // binding closures — the same trick fold uses for laneInfo (only invoked during gestures/edits, well
-// after boot). Its main-resident deps are hoisted functions (loadSegs/loadDoc/renderWarnings/
-// opInvalidatesPeaks) + the fold forwarders + the EDIT flag (fmt is imported from util.ts by the controller).
+// after boot). Its main-resident deps are hoisted functions (loadSegs/loadDoc/renderWarnings) + the fold forwarders + the EDIT flag (fmt is imported from util.ts by the controller).
 const edits = createEditsController({
-  loadSegs, loadDoc, renderWarnings, opInvalidatesPeaks, EDIT,
+  loadSegs, loadDoc, renderWarnings, EDIT,
   clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
   startAt, dropAudioWindows,
   renderProbs: () => problems.renderProbs(),
   buildChips: () => problems.buildChips(),
   pvRecheckHint: (op) => preview.pvRecheckHint(op),
 });
-const { editMsg, setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow } = edits;
+const { setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow } = edits;
 // __optimisticStats stays exposed FROM main.ts (frozen hook shape) off the controller's stats object.
 try{ window.__optimisticStats=edits.optimisticStats; }catch(_){}
 try{ window.__docCache=docCacheStats; }catch(_){}
-// The fold lane is a real widget now (the last canvas): it owns the fold geometry/layout/
-// camera, the tile pipeline, the painter + label family, zoom, nav, the trim edge-drag, the marquee,
-// and the #fold event handlers. main.ts keeps hoisted FORWARDERS (below, near drawSrc) so every
-// existing caller + REG_CTX + the transport/source-lane deps still target the same names — the same
-// late-binding trick the drawSrc forwarder uses. It gets transport fns (startAt/audition/unfocusSrc)
-// + the source-lane laneInfo getter (updateSelBar reads it; late-binding closure — sourceLane is
-// created just below, and laneInfo is only read during gestures, well after boot) + the layer
-// helpers/constants that stay in main.ts with the sidebar/layers plumbing (LON/labelKey/labelColour +
-// DPR/WORD_MIN_PXPS/COL/RAWCOL/TRACKCOLS + EDIT). The pure formatters fmtR/fmtDur/niceStep + rangeIn
-// are imported from client/util.ts by the widget itself. Its trim-commit dispatches exec("edit.trim",
-// …) (registered below); it registers fold.showRange + sel.clear itself.
-const fold = createFold({ startAt, audition, unfocusSrc, laneInfo: () => sourceLane.laneInfo(),
-  LON, labelKey, labelColour, EDIT, DPR, WORD_MIN_PXPS, COL, RAWCOL, TRACKCOLS });
-// The source lane is a real widget now: it owns the `ux` holder + srcWindow + drawSrc +
-// the #src canvas handlers + the per-track edge-drag family. The forwarding drawSrc() above delegates
-// here; the __src hook / updateSelBar / doSilenceSel read ux.laneInfo via sourceLane.laneInfo(). Its
-// mount wires the #src listeners and dispatches edits through exec("edit.redactTrack"/"edit.restoreTrack").
-// Its main-resident needs ride in on this deps object: the transport fns (updateStatus/audition/focusSrc/
-// srcStartAt/followTopFromSrc), the fold geometry + shared canvas helpers (compToX + tilesPeak/drawTiled/
-// getLabels/drawLabels/drawFreedom/updateZoomLabel/updateSelBar — used by BOTH drawSrc and the
-// main-resident draw(), so passed not moved), the marquee handlers (fold.selMove/fold.selUp — the
-// widget's OWN references, not the forwarders, so the window listeners it adds are the exact ones
-// fold's selUp removes; a forwarder here would leak as a guarded no-op listener), the layer helpers
-// (LON/labelKey) + the EDIT flag + the paint constants (DPR/WORD_MIN_PXPS/COL/TRACKCOLS/TRACKDIM/RAWCOL).
-// The pure formatters fmt/fmtR + rangeIn are imported from client/util.ts by the widget itself.
-const sourceLane = createSourceLane({ updateStatus, audition, toggleSolo, focusSrc, srcStartAt, followTopFromSrc,
-  compToX, tilesPeak: fold.tilesPeak, drawTiled: fold.drawTiled, getLabels: fold.getLabels,
-  drawLabels: fold.drawLabels, drawFreedom: fold.drawFreedom, updateZoomLabel: fold.updateZoomLabel,
-  updateSelBar: fold.updateSelBar, LON, labelKey, selMove: fold.selMove, selUp: fold.selUp,
-  EDIT, DPR, WORD_MIN_PXPS, COL, TRACKCOLS, TRACKDIM, RAWCOL });
+// The fold lane (widgets/fold.ts). laneInfo is late-binding: sourceLane is created just below and
+// is only read during gestures. REG_CTX, transport and edits reach fold through the hoisted
+// forwarders above, because they are created first.
+const fold = createFold({ startAt, audition, unfocusSrc, laneInfo: () => sourceLane.laneInfo(), EDIT });
+// The source panel (widgets/source-lane.ts). selMove/selUp are the fold's own references, not
+// forwarders: the listeners this widget adds must be the ones fold's selUp removes.
+const sourceLane = createSourceLane({ updateStatus, toggleSolo, focusSrc, srcStartAt, followTopFromSrc,
+  compToX, updateZoomLabel: fold.updateZoomLabel, updateSelBar: fold.updateSelBar,
+  selMove: fold.selMove, selUp: fold.selUp, EDIT });
 // The Problems panel is a real widget now: it owns the PR slice + PROBNAV + the
 // tombstone row, and calls back into the still-here edit/fold code via the command stubs
 // registered below (edit.* / fold.showRange). Its non-command, non-slice needs ride in on this
 // deps object (queueRow, the EDIT flag, the project id, the boot hesitation lexicon; fmt is imported from util.ts).
-const problems = createProblems({ queueRow, editMsg, EDIT, projectId: () => curProjectId, hesitations: BOOT.hesitations });
+const problems = createProblems({ queueRow, EDIT, projectId: () => curProjectId, hesitations: BOOT.hesitations });
 // The A/B redact-audition mixer is a real widget now: it owns the pv holder + the a/s/d
 // keyboard and registers preview.addABButton itself. main.ts drives it through the returned methods
 // (pvRecheckHint from onOptimisticConfirm; the __previewAB hook below). Its main-resident needs ride
-// in on this deps object (editMsg/audition/opInvalidatesPeaks + the isRedact/probKey classifiers).
-const preview = createPreviewAB({ editMsg, audition, opInvalidatesPeaks, isRedact, probKey });
+// in on this deps object (audition + the isRedact/probKey classifiers).
+const preview = createPreviewAB({ audition, isRedact, probKey });
 const WIDGETS: Widget[] = [
   // transport: owns play.toggle/focus.source/focus.comp/goto + the tick loop;
   // its mount wires #play/#speed/#goto/#gotoBtn and captures drawSrc from Ctx.
@@ -736,32 +642,8 @@ const WIDGETS: Widget[] = [
 ];
 for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 // ── the keyboard surface, as a TABLE ──────────────────────────────────
-// One row per binding, in PRECEDENCE order (first matching row wins — the else-if the old
-// ladder encoded by position). A row fires when `match` (the key + any state condition,
-// e.g. L needs an armed range) AND `guard` (target-based typing suppression) both pass; a
-// row whose match hits but whose guard fails falls THROUGH to later rows, exactly like the
-// old ladder. Event-level policy (preventDefault, shiftKey routing) stays in the row —
-// only the action dispatch goes through exec(). Adding a key = adding one row.
-const inTag=(e: KeyboardEvent, ...tags: string[])=>tags.includes((e.target as HTMLElement).tagName);
-/** Focus is somewhere a key types text: a text-like <input>, a <textarea>, contenteditable. */
-const typingTarget=(e: KeyboardEvent)=>{ const t=e.target as HTMLElement|null; if(!t) return false;
-  if(t.isContentEditable||t.tagName==="TEXTAREA") return true;
-  return t.tagName==="INPUT"&&!["checkbox","radio","range","button","submit","reset","color","file"].includes((t as HTMLInputElement).type); };
-interface KeyBinding {
-  /** doc only — what the row is, for the reader */ key: string;
-  match(e: KeyboardEvent): boolean;
-  /** typing suppression; fail = fall through to later rows (old-ladder semantics) */ guard?(e: KeyboardEvent): boolean;
-  prevent?: boolean;
-  run(e: KeyboardEvent): void;
-  /** keys panel: short human description. Rows WITHOUT a hint don't appear in the panel.
-   *  A function is resolved on every panel refresh, so a key whose meaning depends on what
-   *  is armed can NAME its current action instead of describing one rule's case. */
-  hint?: string | (() => string);
-  /** keys panel: the row's STATE gate (the non-key half of `match`), evaluated live to
-   *  light/dim the panel row. Omitted = always available. Display only — dispatch still
-   *  goes through match/guard. */
-  when?(): boolean;
-}
+// One row per binding, in PRECEDENCE order: the first row that matches and is not held off by focus
+// wins (client/keymap.ts). Only the action goes through exec(); adding a key = adding one row.
 /** The armed finding's stretch on the sequence clock, padded 1.5 s each side: what keys 1/2
  *  play from one track. Null when nothing is armed or the row's span is on another clock. */
 function soloSpan(): [number, number] | null { const f=PB.audFinding;
@@ -771,43 +653,43 @@ const KEYMAP: KeyBinding[] = [
   // ⌘Z/⌃Z undo · ⇧⌘Z/⇧⌃Z or ⌃Y redo — the standard pair. preventDefault keeps the browser's
   // own text-field undo from firing; doUndo/doRedo self-guard on SY.editAvail (and the server
   // no-ops a reversal with no target), so this is safe to dispatch unconditionally outside inputs.
-  { key:"⌘Z / ⇧⌘Z", hint:"undo / redo the last edit", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&(e.key==="z"||e.key==="Z"), guard:e=>!inTag(e,"INPUT"), prevent:true,
+  { key:"⌘Z / ⇧⌘Z", hint:"undo / redo the last edit", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&(e.key==="z"||e.key==="Z"), not:typesText, prevent:true,
     run:e=>exec(e.shiftKey?"edit.redo":"edit.undo") },
-  { key:"⌃Y redo", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&(e.key==="y"||e.key==="Y"), guard:e=>!inTag(e,"INPUT"), prevent:true,
+  { key:"⌃Y redo", match:e=>(e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&(e.key==="y"||e.key==="Y"), not:typesText, prevent:true,
     run:()=>exec("edit.redo") },
   // Space is play/pause wherever focus sits — a dropdown, a button, the fold — except where
   // it types a space (a text field). It used to stand down on any <select>, so after picking a
   // speed or a comp the focused picker ate every Space. preventDefault keeps a focused select
   // from opening and a focused button from clicking (see the keyup row below).
-  { key:"Space", hint:"play / pause (the armed band when one is armed)", match:e=>e.code==="Space", guard:e=>!typingTarget(e), prevent:true,
+  { key:"Space", hint:"play / pause (the armed band when one is armed)", match:e=>e.code==="Space", not:typesText, prevent:true,
     run:()=>exec("play.toggle") },
-  { key:"r", hint:"toggle raw-edit layers", match:e=>e.key==="r"||e.key==="R", guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"r", hint:"toggle raw-edit layers", match:e=>e.key==="r"||e.key==="R", not:takesLetters,
     run:()=>exec("layers.toggleRaw") },
   // g: cycle the spectrogram through the source lanes (off → lane 0 → lane 1 → … → off).
   // ONE lane at a time by construction — the store holds a single index, which bounds the
   // spectro tile cache and is what makes the lanes tall enough to read a frequency axis.
   { key:"g", hint:"spectrogram on the next source lane", match:e=>e.key==="g"||e.key==="G",
-    guard:e=>!inTag(e,"INPUT","SELECT"),
+    not:takesLetters,
     run:()=>{ const nt=sourceLane.laneInfo()?.NT??0;
       PB.spectroLane=(nt<1||PB.spectroLane>=nt-1)?-1:PB.spectroLane+1; drawSrc(); } },
   { key:"F8 / ⇧F8 problem walk", match:e=>e.key==="F8", prevent:true,
     run:e=>exec(e.shiftKey?"problems.prev":"problems.next") },
-  { key:"n / p", hint:"next / prev finding (also F8 / ⇧F8)", match:e=>e.key==="n"||e.key==="p", guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"n / p", hint:"next / prev finding (also F8 / ⇧F8)", match:e=>e.key==="n"||e.key==="p", not:takesLetters,
     run:e=>exec(e.key==="n"?"problems.next":"problems.prev") },
   // 1..9: toggle that choice of the current row's QUESTION (lib/fst/marks.ts) — the armed
   // finding, else the panel cursor. Before the solo keys, so a row that carries a question
   // answers it rather than soloing; inert on every row without one.
   { key:"1-9", hint:"tick that answer on the current row's question", when:()=>problems.hasQuestion(),
-    match:e=>/^[1-9]$/.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&problems.hasQuestion(), guard:e=>!inTag(e,"INPUT","SELECT"),
+    match:e=>/^[1-9]$/.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&problems.hasQuestion(), not:takesLetters,
     run:e=>exec("problems.answerMark",Number(e.key)) },
   // L: toggle audition loop (only meaningful with an armed range — no match otherwise, so
   // other L uses stay possible later).
   // 1 / 2: the armed finding's stretch from ONE source track alone (what that mic heard), to
   // tell a second voice from bleed or a laugh. Sequence-clock rows only (crosstalk, tight seam).
   ...[0,1].map((k): KeyBinding=>({ key:String(k+1), hint:()=>"solo "+(V.srcNames[k]||"track "+(k+1))+" and play the armed stretch (Space stops)",
-    when:()=>soloSpan()!==null&&k<V.srcNames.length, match:e=>e.key===String(k+1)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&soloSpan()!==null&&k<V.srcNames.length, guard:e=>!typingTarget(e),
+    when:()=>soloSpan()!==null&&k<V.srcNames.length, match:e=>e.key===String(k+1)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&soloSpan()!==null&&k<V.srcNames.length, not:typesText,
     run:()=>{ const sp=soloSpan(); if(!sp) return; if(PB.soloTrack!==k) toggleSolo(k); focusSrc(sp[0]); srcStartAt(sp[0]); } })),
-  { key:"l", hint:"loop the armed range", when:()=>!!PB.audRange, match:e=>(e.key==="l"||e.key==="L")&&!!PB.audRange, guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"l", hint:"loop the armed range", when:()=>!!PB.audRange, match:e=>(e.key==="l"||e.key==="L")&&!!PB.audRange, not:takesLetters,
     run:()=>exec("aud.loopToggle") },
   // The triage keys, on the ARMED finding (playback.audFinding), never the panel cursor: after an
   // Esc, a gutter drag, or a history-row jump the cursor can be stale, and a key must never act on
@@ -817,17 +699,17 @@ const KEYMAP: KeyBinding[] = [
   //   f       its first button, named here live; dark where you choose between speakers
   //   m       silence a filler in place — the pause stays, comp length unchanged
   // `s` is avoided (preview-ab's a/s/d hover listener owns it).
-  { key:"x / i", hint:"ignore armed finding + next", when:()=>!!problems.armedOffer()?.dismiss, match:e=>/^[xi]$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"x / i", hint:"ignore armed finding + next", when:()=>!!problems.armedOffer()?.dismiss, match:e=>/^[xi]$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, not:takesLetters,
     run:()=>exec("problems.dismissArmed") },
   { key:"f", hint:()=>problems.armedOffer()?.main?.label??"fix the armed finding (its first button)", when:()=>!!problems.armedOffer()?.main,
-    match:e=>/^f$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
+    match:e=>/^f$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, not:takesLetters,
     run:()=>exec("problems.actArmed") },
-  { key:"m", hint:"silence armed filler in place (pause stays)", when:()=>!!problems.armedOffer()?.actions.some(a=>a.kind==="silence-filler"), match:e=>(e.key==="m"||e.key==="M")&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"m", hint:"silence armed filler in place (pause stays)", when:()=>!!problems.armedOffer()?.actions.some(a=>a.kind==="silence-filler"), match:e=>(e.key==="m"||e.key==="M")&&!!PB.audFinding, not:takesLetters,
     run:()=>exec("problems.silenceArmed") },
-  { key:"⌫", hint:"delete / silence the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!(SEL.foldSel||SEL.laneSel), guard:e=>!inTag(e,"INPUT"), prevent:true,
+  { key:"⌫", hint:"delete / silence the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!(SEL.foldSel||SEL.laneSel), not:typesText, prevent:true,
     run:()=>exec("sel.deleteOrSilence") },
   // ⌫ with no marquee removes the CLICKED clip (V.pick) — never the one playback is on.
-  { key:"⌫", hint:"remove the clicked clip", when:()=>!!V.pick, match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!V.pick, guard:e=>!typingTarget(e), prevent:true,
+  { key:"⌫", hint:"remove the clicked clip", when:()=>!!V.pick, match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!V.pick, not:typesText, prevent:true,
     run:()=>{ const tid=V.pick!; V.pick=null; exec("edit.removeClip",{tauId:tid}); } },
   // The three Escape rows ARE the documented precedence: marquee → source focus → audition
   // disarm. One Esc peels one layer; row order here is that rule.
@@ -838,17 +720,8 @@ const KEYMAP: KeyBinding[] = [
 ];
 // A focused button clicks on Space's KEYUP, not keydown, so preventing keydown alone still
 // fired it: Space paused, then the button (say #play) clicked and started it again.
-window.addEventListener("keyup",e=>{ if(e.code==="Space"&&!typingTarget(e)) e.preventDefault(); });
-window.addEventListener("keydown",e=>{
-  for(const b of KEYMAP){
-    if(!b.match(e)) continue;
-    if(b.guard&&!b.guard(e)) continue;   // suppressed while typing — later rows may still claim the key
-    if(b.prevent) e.preventDefault();
-    b.run(e);
-    return; } });
-
-// tick() (the rAF loop driving both playheads + the #time readout) moved into widgets/transport.ts
-//; it starts itself in the widget's mount.
+window.addEventListener("keyup",e=>{ if(e.code==="Space"&&!typesText(focusOf(e))) e.preventDefault(); });
+window.addEventListener("keydown",e=>{ dispatchKey(KEYMAP,e); });
 
 // comp picker
 const pick=A("#pickComp");
@@ -978,12 +851,6 @@ window.addEventListener("hashchange",()=>{ applyHash().catch(e=>{ A("#hdr").text
 // two-phase reconcile, and the live-reload tmp-file handshake all at once. Server events
 // are all NAMED, so each gets its own addEventListener (onmessage only catches unnamed
 // frames). EventSource auto-reconnects; `hello` re-baselines depths/health on every connect.
-// Comp-level edits (cut/trim/delete-range/remove-pool) keep source-clock waveform tiles;
-// track-level edits + undo/redo change the sequence audio, so they drop them (A5/R5). The
-// applied poke carries the op, so the decision is made at apply time, not guessed.
-function opInvalidatesPeaks(op: unknown){ if(typeof op!=="string") return true;
-  if(op==="trim"||op==="cut"||op==="delete-range"||op==="remove-taus"||op==="resolve-slivers"||op==="trim-silence"||op.indexOf("remove-pool")===0) return false;
-  return true; }   // redact, restore, silence-range, spread, undo, redo, ...
 function startSSE(){
   let es;
   try{ es=new EventSource(u("/events")); }catch(_){ return; }   // no SSE (old browser) -> stay on manual refresh
@@ -1019,8 +886,8 @@ function startSSE(){
     if(p&&d.op&&d.seq===p.baseSeq+1&&isWriteOf(d.op,p.op)) return;   // a ⌘Z comes back as revert:<op>
     const lw=d.lastWrite;
     if(lw&&isWriteOf(lw.op,"remove-pool")&&lw.removed!=null){
-      editMsg("removed "+lw.removed+" fillers ("+(lw.seconds!=null?lw.seconds.toFixed(1):"?")+"s) — one undo reverts the batch"); }
-    if(d.seq!==store.state.doc.seq){ if(opInvalidatesPeaks(d.op)) SY.pendingPeakInvalidate=true; void autoRefresh(); } });
+      showHint("removed "+lw.removed+" fillers ("+(lw.seconds!=null?lw.seconds.toFixed(1):"?")+"s) — one undo reverts the batch"); }
+    if(d.seq!==store.state.doc.seq){ if(changesAudio(d.op??"")) SY.pendingPeakInvalidate=true; void autoRefresh(); } });
   // avail: what ⌘Z/⌘⇧Z can reach now, re-derived from the action log AFTER the write's row was
   // appended. Its own frame because the `applied` poke fires in the apply finally, one step before
   // the row exists — riding along there would report the pre-write answer and leave ⌘⇧Z dark
@@ -1030,20 +897,20 @@ function startSSE(){
   // is reported on persist-failed. Guard ok===false defensively regardless.
   // The server only ever sends ok:true here (failures come as persist-failed); the guard is defensive.
   es.addEventListener("settled",function(e){ const d: { ok?: boolean; error?: string }=sseData("settled",e);
-    if(d.ok===false){ editMsg("save failed: "+(d.error||"persist error"),true); void autoRefresh(); } });
+    if(d.ok===false){ showHint("save failed: "+(d.error||"persist error"),true); void autoRefresh(); } });
   // persist-failed: the background save failed; the server reverted its head and cleared the
   // undo stack. Resync to the reverted truth + surface the banner.
   es.addEventListener("persist-failed",function(e){ const d=sseData("persist-failed",e);
     // The stack really is empty now; availability is whatever the log says once the abandoned
     // lineage's rows were removed — the server sends it rather than letting us assume 0/0.
     setEditDepths({undo:0,avail:d.avail});
-    editMsg(d.error||"save to Descript failed — timeline reverted",true);
+    showHint(d.error||"save to Descript failed — timeline reverted",true,d.why);
     SY.pendingPeakInvalidate=true; void autoRefresh(); });
   // record-failed: the write landed in the document but its History row did not. Everything
   // reversible about that edit lived in that row, so ⌘Z and ↩ simply cannot reach it — a
   // silent one, which is what this event exists to stop. Sticky error line; the fix is human.
   es.addEventListener("record-failed",function(e){ const d=sseData("record-failed",e);
-    editMsg("⚠ "+(d.op||"edit")+" applied but was NOT recorded in History — it cannot be undone"
+    showHint("⚠ "+(d.op||"edit")+" applied but was NOT recorded in History — it cannot be undone"
       +(d.error?" ("+d.error+")":""),true); });
   // lint-ready: a stable relint finished — pull the authoritative rows (replaces the client's
   // post-edit lint-refetch guesswork).

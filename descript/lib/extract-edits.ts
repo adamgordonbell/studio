@@ -6,6 +6,7 @@
  * no overlapping source ranges exist.
  */
 
+import { isActiveAudioTau } from "./coordinate-clock.js";
 import type { ResolvedComposition } from "./types.js";
 
 export interface KeepRange {
@@ -16,7 +17,9 @@ export interface KeepRange {
 /**
  * Extract ordered keep ranges from a resolved Descript composition.
  *
- * Filters out blocked taus and taus without an audioSegment,
+ * Takes the active audio taus only (`isActiveAudioTau`). A spacer is not one: it has an audio
+ * segment, but its offset 0 is no place in a recording. A keep list has no way to say silence, so
+ * a composition's inserted pauses are not in it. From the rest, it
  * converts offset/duration (seconds) to millisecond ranges,
  * merges adjacent keeps where the gap is < 1ms, and validates
  * that no source ranges overlap.
@@ -25,10 +28,8 @@ export function extractKeepsFromComposition(composition: ResolvedComposition): K
   const keeps: KeepRange[] = [];
 
   for (const tau of composition.taus) {
-    if (tau.isBlocked) continue;
+    if (!isActiveAudioTau(tau)) continue;
     const seg = tau.audioSegment;
-    if (!seg) continue;
-
     if (seg.duration <= 0) continue;
 
     const sourceStartMs = Math.round(seg.offset * 1000);

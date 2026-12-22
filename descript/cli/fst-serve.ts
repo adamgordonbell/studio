@@ -117,7 +117,7 @@ import { plannedGapOf } from "../lib/fst/silence-row.js";
 import { planSilence, buildWordTimingMap } from "../lib/audio/silence-plan.js";
 import { computeResolveSliverEdits, type ResolveSliversStats } from "../lib/resolve-slivers-edits.js";
 import { labelsToSequence, combineLabelings, silenceTilesByRef } from "../lib/label-lift.js";
-import { cname, CompositionNameError, pickCompByName, requireCompByName, selectComposition } from "../lib/pick-comp.js";
+import { cname, CompositionNameError, pickCompByName, requireCompByName, requireComposition } from "../lib/pick-comp.js";
 import { asRef, asTrack, type RefT } from "../lib/clock-types.js";
 import { sceneClocks, trackToSeq, rawSpanToComp } from "../lib/audio/track-clock.js";
 import { seqMappers } from "../lib/fst/seq-mappers.js";
@@ -194,8 +194,8 @@ const pickComp = (project: ResolvedProject, name: string | undefined): ResolvedC
   pickCompByName(project.compositions, name);
 /** Why `pickComp` has nothing for a name: none by that name, or several. */
 const noSuchComp = (project: ResolvedProject, name: string): string => {
-  const m = selectComposition(project.compositions, name);
-  return m.status === "found" ? "" : new CompositionNameError(name, m).message;
+  try { requireComposition(project.compositions, name); return ""; }
+  catch (e) { if (e instanceof CompositionNameError) return e.message; throw e; }
 };
 
 /**

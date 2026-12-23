@@ -15,9 +15,9 @@ import { anchoredComponents } from "../lib/store/anchors.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { FIXTURES, type FixtureName } from "./edit-table-fixtures.js";
+import { FIXTURES, SEQ, type FixtureName } from "./edit-table-fixtures.js";
 import { must } from "../lib/maps.js";
-import { bytesButGaps, halved, parting, press, settled, uneven } from "./undo-harness.js";
+import { bytesButGaps, halved, history, parting, press, settled, uneven } from "./undo-harness.js";
 
 const HOST = trackById(asTrackRefId("rec-host")), GUEST = trackById(asTrackRefId("rec-guest"));
 const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f]()));
@@ -119,4 +119,12 @@ describe("a silence", () => {
   });
   it("on two tracks at once is done again as it was", () =>
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
+});
+
+describe("the places a wide sweep of seeds found", () => {
+  const halvesOf = (f: FixtureName) => settled(halved(settled(resolveProject(FIXTURES[f](), f === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined))));
+  it("a silenced clip redone is as long as it was, to the last bit", () => {
+    history(halvesOf("trackRef"), "trackRef 2436", 2);
+    history(halvesOf("twins"), "twins 4232", 4);
+  });
 });

@@ -11,7 +11,7 @@ flowchart TD
     A -->|"audio: local file via --source,<br/>else downloaded + decoded<br/>(.labels/.audio-cache, shared)"| T
 
     subgraph L["just descript label  ·  cli/ensure-labels.ts  →  .labels/&lt;projectId&gt;/"]
-        T["<b>tile.py</b> — fix the word edges<br/>100 frames/s: loudness (RMS) · Silero VAD (small local neural model)<br/>· spectral flatness → speech / silence / noise per frame<br/>Each word snapped onto the actual speech;<br/>gaps split into silence vs 'noise' (breath, bleed, uncaptured word)<br/>Also: does Descript's mark agree with the snapped word? (sttOk)"]
+        T["<b>tile.py</b> — find the word edges<br/>100 frames/s: loudness (RMS) · Silero VAD (small local neural model)<br/>· spectral flatness → speech / silence / noise per frame<br/>Each word snapped onto the actual speech;<br/>gaps split into silence vs 'noise' (breath, bleed, uncaptured word)<br/>Also: does Descript's mark agree with the snapped word? (sttOk)"]
         T --> C[("python/.cache/tile<br/>keyed by audio + words + algo version")]
         T --> I["<b>imprint_fill.py</b> — filler check (default on, local)<br/>for um/uh/like…: compare each instance's sound (log-mel, DTW)<br/>to this episode's own clear examples → imprintOk"]
         I --> S{"--segments?"}
@@ -43,14 +43,13 @@ flowchart TD
   step calls them.
 - **Caching:** the decoded audio is cached by Descript file ID, and the `tile.py` result by
   audio + words + algorithm version. The filler and phrase passes rerun only when the words
-  moved or their version changed. Since 2026-12-03 each project has its own folder, so
-  switching projects no longer overwrites another project's labels.
-- **One file per recording + word list** (since 2026-12-21): the name carries the recording's
+  moved or their version changed. Each project has its own folder.
+- **One file per recording + word list**: the name carries the recording's
   asset guid and a hash of the track's words, so two sequences over the same recordings keep
   separate labelings once their words differ, and share one while they don't. Older
   `<speaker>.labels.json` files are renamed on the next `label` run without re-tiling, and
   files no track can use any more are pruned. Details: [labels-format.md](labels-format.md#the-file-name-which-file-is-a-tracks).
-- **What a diverged twin still re-pays:** the whole tiling. `tile.py`'s per-frame features
+- **What a twin with other words pays:** the whole tiling. `tile.py`'s per-frame features
   (RMS, Silero VAD, spectral flatness, fine RMS) depend only on the audio, but they are computed
   per chunk, and the chunks are cut at gaps in the word list, so today they can't be reused
   across word lists. Computing them once per recording and caching them by recording would let

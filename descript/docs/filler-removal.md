@@ -1,8 +1,8 @@
 # Filler words — detection, review, and auto-apply
 
 What a "filler" is in this system, the tiers it's sorted into, what **auto-apply**
-means, the guards that make it safe, and the known ways it goes wrong. Calibration
-evidence comes from a review campaign on one long two-speaker interview (2026-07-13..15).
+means, the guards that make it safe, and the known ways it goes wrong. The thresholds
+were set by ear on one long two-speaker interview.
 
 ## What counts as a filler
 
@@ -24,7 +24,9 @@ silence** — otherwise it clicks or clips a breath.
    [labels-format.md](labels-format.md).
 2. `detectFillers` (`lib/filler-detect.ts`) scans those labels for lexicon runs and
    categorizes each hit by its **worst edge on the speaker's own track**:
-   - **free** — both edges under 10dB above floor → seam clean by construction
+   - **free** — both edges under 10dB above floor → the seam should be clean. It is one
+     short frame of quiet near the edge, not proof: about three in ten free fillers have a
+     word right beside them ([Limits](word-boundary-tiling.md#limits))
    - **near** — both under 30dB but not free → close; *listen before cutting*
    - **embedded** — a side is loud (the word runs into the speaker's own speech) →
      cutting would click; never surfaced as removable
@@ -39,28 +41,27 @@ silence** — otherwise it clicks or clips a breath.
 3. The same detector feeds both the `tau-filler` lint rows in FST and the batch apply —
    one predicate, so what you review is exactly what gets applied.
 
-**The cut span is word + tail** (`01390c1`): a filler cut takes the word plus its
+**The cut span is word + tail**: a filler cut takes the word plus its
 trailing silence (0.15s lead-in kept, capped at 1.0s, never crossing the other
 speaker's onset). This is why cadence holds with no silence re-pass afterward — the
 remaining pause is the already-cadenced pre-gap, not two pauses merged into one.
 
 ## The confidence gate (conf=low) — the important safety layer
 
-A by-ear review of that episode's seam-safe pool found the labeler **mislabels ~12% of word anchors**
-(micro-slivers, merged words) — 19 bad in 153 reviewed. Cutting on a bad anchor removes
-the wrong audio. Response (`aa0c9a1`): every hit gets a boundary-confidence verdict:
+Word tiles are sometimes wrong (a scrap of silence, two words in one): 19 of 153 in a
+by-ear review of that episode. Cutting on one removes the wrong audio. So every hit gets
+a boundary-confidence verdict:
 
 - word tile ≥ 0.10s, AND
 - a one-to-one Descript-STT cross-check (matched STT word ≥50% inside the tile run)
 
 Fail either → `conf: low`. **Low-conf hits are NEVER batch-cut**, no matter the pool —
 they stay in the FST lint under the `conf:` chip with a ⚠ suffix for eyeball review.
-Calibration on that episode: flagged 19/19 of the known-bad, kept 218/294 of the good.
-Since tile-v9 the verdict is computed at label time (`sttOk`/`sttWhy` per word);
-`detectFillers` reads it for single-word runs and still cross-checks multi-word runs.
-Failure corpus + upstream-fix notes: [word-boundary-tiling.md](word-boundary-tiling.md).
+On that review it flagged all 19 bad ones and kept 218 of 294 good ones. The verdict is
+computed at label time (`sttOk`/`sttWhy` per word); `detectFillers` reads it for
+single-word runs and cross-checks multi-word runs itself.
 
-### conf=rescued — the voice-imprint rescue (2026-07-15)
+### conf=rescued — the voice-imprint rescue
 
 A third conf state between high and low. The conf gate blocks on *text-alignment*
 evidence; the imprint is an independent *acoustic* opinion: per episode,
@@ -77,42 +78,27 @@ rescore, and a `⚠ LOOSE` warning prints when thr drifts >3× the seed median.
 
 - Runs by default inside `label`/`edit remove-fillers` (`label` opts out with `--no-imprint`);
   own freshness key `imprintVersion`.
-- Feasibility: in the prototype, 0/17 human-confirmed mislabels passed the strict threshold.
-- Graduation evidence (2026-07-15): 29/29 rescues played clean by ear.
+- By ear, 29 of 29 rescues were right (one episode).
 
 ### Two-signal seam upgrade — near→free on dip + imprint
 
 The same pass also runs a **wide dip search** per scored word: the raw edge
 margin only looks ±20ms around the labeled boundary, so a 30–120ms anchor error
 hides a real silence dip. It searches ±120ms (mostly outward, bounded by
-neighbour WORD boundaries — v3.1: silence tiles remain fair territory, words
-don't, after one upgrade grabbed the next word's soft onset) and writes
+neighbour WORD boundaries: into a silence tile, never into a word, whose soft onset
+it could take) and writes
 `startR/startDbR/endR/endDbR` when the dip beats the raw edge by ≥1dB.
 `detectFillers` upgrades a single-word **near** hit to **free** ONLY when both
 signals agree — `imprintOk` (the word is real) AND the refined faces both dip
 under freeDb (cross-track checked at the dip positions) — snapping the cut faces
 to the dips. Upgrades present as conf=rescued (`two-signal upgrade: imprint … +
-end dip -31ms 18→0dB`). The pass strips all its own fields before rescoring — a
-stale `endR` once survived a version bump because nothing cleared fields that no
-longer earn themselves.
+end dip -31ms 18→0dB`). The pass strips all its own fields before
+rescoring, so none outlives what earned it.
 
-**PROMOTED 2026-07-15** (after ear-check: 29/29 rescues + 3/3 post-fix upgrades
-clean): batch filters are `conf !== "low"` in `remove-fillers-edits.ts`
-(`trusted`) and `client/widgets/problems.ts` (`updateRemoveAll`) — imprint rescues and
-two-signal upgrades ride `default` pool filler removal. `edit remove-fillers`
-is **one command end-to-end**: it self-labels via `ensureLabels` (tile +
-imprint, freshness-guarded no-ops when current; source audio through the fetcher: the asset's slot in the audio cache) before computing the batch.
-
-Two traps found doing this, both fixed: (1) the edit path's ensureLabels used to
-re-tile silently because a fresh download always looks newer than the labels —
-`preferExisting` now trusts an existing label file whose transcript inputs are
-unchanged (explicit re-labels use `--force`); (2) the download-decode wrote a
-tmp file without a .wav suffix, so ffmpeg couldn't infer the output format
-(`-f wav` fixed). Also: on a network-level save failure (fetch failed / timeout)
-the CLI self-checks — it re-fetches the commit graph, looks for the commit's
-deterministic ref, and reports plainly whether it landed ("it landed — no retry
-needed") or not ("did NOT land — safe to retry"); only if the re-check itself
-fails does it fall back to asking you to compare the commit count.
+Rescues and upgrades are cut like any trusted hit: the batch filter is `conf !== "low"`,
+in `lib/remove-fillers-edits.ts` (`trusted`) and `client/widgets/problems.ts`
+(`updateRemoveAll`). `edit remove-fillers` is one command end to end: it brings the labels
+up to date first (`ensureLabels`), and does nothing there when they are current.
 
 ### The Python/TS divide — label time vs read time
 
@@ -130,12 +116,9 @@ one place.** Three mechanisms enforce it:
   at label time. Version keys: `ALGO_VERSION` in `python/tile.py` (cache) and `imp-v4` (`imprintVersion`,
   pinned again in `cli/ensure-labels.ts`).
 
-**Long-term direction (2026-07-15): make the tiler more accurate, not the
-compensations smarter.** The tile-fields vs sidecar-diagnostics distinction — and
-why diagnostics are never folded into the tile — is in
-[labels-format.md](labels-format.md). Short version: each rescue/refinement is a
-measurement of tiler error, and the per-episode rescue rate is the
-tiler-accuracy KPI.
+**The direction is a better tiler, not cleverer compensation.** Each rescue or refinement
+is a measurement of tiler error, so the diagnostics stay beside the tile and are never
+folded into it ([labels-format.md](labels-format.md#why-the-diagnostics-stay-sidecar-never-folded-into-the-tile)).
 
 ## What "auto-apply" is
 
@@ -164,13 +147,13 @@ drift apart.
 
 | Pool | What | Why it's its own tier |
 |---|---|---|
-| `auto` | free-tier pure hesitations | Unsupervised-safe: seam clean AND the word is guaranteed disposable |
-| `seam-safe` | free-tier non-hesitations (`like`/`right`) | Seam clean by construction; whether the word carries meaning is editorial → review first |
+| `auto` | free-tier pure hesitations | The safest: a quiet seam, and the word is disposable |
+| `seam-safe` | free-tier non-hesitations (`like`/`right`) | Quiet seam; whether the word carries meaning is editorial → review first |
 | `word-safe` | near-tier pure hesitations | Word disposable, seam suspect → listen first |
 | `near-word` | near-tier non-hesitations (`like`/`right`) | Both risks at once — suspect seam AND editorial word. The riskiest tier; deliberately OUTSIDE `default`, opt in per-run |
-| `default` | union of `auto` + `seam-safe` + `word-safe` — **not** `near-word` | **Graduated 2026-07-14** after that review: safety now carried by the conf gate + FST ignores, not per-tier ceremony |
+| `default` | union of `auto` + `seam-safe` + `word-safe` — **not** `near-word` | What is safe is decided by the conf gate and FST ignores, not by tier |
 
-`default` is now the plain `edit remove-fillers` behavior via `edit-defaults.yaml`
+`default` is the plain `edit remove-fillers` behavior via `edit-defaults.yaml`
 (per-op CLI defaults; explicit flags override). Non-auto pools refuse to run without a
 projectId — no ignore list means no review happened.
 
@@ -196,12 +179,12 @@ run start).
 
 | Failure | What happens | Guard |
 |---|---|---|
-| Mislabeled word anchor (~12% pre-gate) | Cut removes wrong audio / half a real word | conf=low gate — never batch-cut, ⚠ in FST |
+| Mislabeled word anchor | Cut removes wrong audio / half a real word | conf=low gate — never batch-cut, ⚠ in FST |
 | Near seam cut anyway | Click or clipped breath at the seam | `near` excluded from free pools; listen-first per-row buttons |
 | Embedded filler cut | Audible click | Category never surfaced as removable |
 | Filler under the other speaker cut | Their words go with it | `otherTalking` rows are in no cut pool; Silence only |
-| Upgrade dip is actually a soft word onset | Cut takes part of the NEXT word | Outward dip search stops at neighbour word boundaries (v3.1); rescued rows stay reviewable |
-| Batch creates NEW seam problems | One default-pool batch added 2 `tau-energy-cut` (since replaced by `tau-cut-sound`) + 1 `tau-suspect-seam` findings | Post-apply re-lint runs automatically; new rows land in the problems panel (the "ear queue") |
+| Upgrade dip is actually a soft word onset | Cut takes part of the NEXT word | Outward dip search stops at neighbour word boundaries; rescued rows stay reviewable |
+| Batch creates NEW seam problems | New `tau-cut-sound` or `tau-suspect-seam` rows where the cuts landed | Post-apply re-lint runs automatically; new rows land in the problems panel (the "ear queue") |
 | Comp times shift under you | A 45s batch moved every downstream lint row's timestamp | Rows re-derive on re-lint; finding identity is raw-clock so ignores/resolved survive |
 | Word already edited away | Hit's span no longer inside any kept clip | Skipped + counted in stats (`covered` vs selected) |
 | Regret | — | One undo reverts the whole batch; hard rollback anchor = the `pre-edit` snapshot comp taken before the mechanical passes |
@@ -221,4 +204,4 @@ run start).
 | Ignores (the veto) | `lib/fst/ignores.ts`, `.fst-ignores/` |
 | Per-op CLI defaults | `edit-defaults.yaml` |
 | Label-time passes | `python/tile.py`, `python/imprint_fill.py`, `python/finelib.py`, orchestrated by `cli/ensure-labels.ts` |
-| Labeler failure corpus / upstream fix notes | [word-boundary-tiling.md](word-boundary-tiling.md) |
+| How good the word tiles are | [word-boundary-tiling.md](word-boundary-tiling.md) |

@@ -1,0 +1,81 @@
+# Lints: what is settled and what is open
+
+A lint rule finds one kind of problem in a project. The rules feed `descript lint`, the Problems panel in FST, `fix-run`'s before-and-after counts, and the save gate. Each rule is one file in `lib/lint/rules/`, and its header says what it finds and why.
+
+Related: how urgent a row is and how the panel is filtered, [fst-triage-design.md](fst-triage-design.md); running fixes with their undo, [fix-runs.md](fix-runs.md); where a finding is, [places-and-addresses.md](places-and-addresses.md); what a rerun after an edit keeps, [edit-latency.md](edit-latency.md).
+
+## Settled
+
+**A rule is one model** (`defineRule`, `lib/lint/types.ts`). It declares:
+
+- the **layers** it reads (`needs`, `wants`; the list is in `lib/lint/inputs.ts`): the document, the resolved project, each track's sound, the labels, the draft. Its `check` gets those and no others. When a run cannot supply a layer the rule needs, the rule is reported as skipped, not as clean;
+- its **payload**, typed by the rule's name (`lib/lint/payloads.ts`);
+- what part of the document it reads (`docReads`), so that the editor can keep its findings after an edit elsewhere. `test/lint-reuse.test.ts` holds each declaration to a full run.
+
+A rule only finds. Its header says whether what it finds is a defect or a suspicion, which someone has to listen to first; no suspicion has a repair.
+
+**A finding's time carries its clock** (`lib/lint/finding-time.ts`, `finding-span.ts`), and two findings are placed by where they are in the recordings, not on the timeline.
+
+**The save gate is a few of the rules** (`saveGateRules`, `saveGateNoNewRules` in `lib/lint/index.ts`), then the app's own document check. A project that already has a problem can still be saved, but not with a new one; only a doubled id or a broken structure refuses even when old, because an edit names its clip by id.
+
+**A finding says what it is about, by id** (`Subject`, `lib/lint/subject.ts`): the document, a sequence, a track, a composition, a clip of one of these, a recording, or an id that several things share. (A transcript and a pinned layer are subjects too.) From the subject follow:
+
+- its **scope**: which composition's list it is shown in. What is in no composition is shown with every one, and so is any error, because Descript refuses the whole document for it;
+- its **sequence**, where the subject settles it. In a project with several, the time names it: `seq 95:17 in "narration"`;
+- its **identity** when it has no span (`aboutOf`): the rule, the subject, which of the rule's findings there it is, and its time on the sequence. The message is not part of it.
+
+**A repair stands apart from its rule** (`REPAIRS`, `lib/lint/repairs.ts`), and `lint --fix` runs it. Twelve rules have one, of three kinds:
+
+| Kind | Rules | |
+|---|---|---|
+| edits | nine | run by every `lint --fix` |
+| edits, opt-in | `track-speaker-change-break` | run only when named with `--rule` |
+| `"on-load"` | `alignment-word-overlong`, `anchor-location-fractional` | reading the document puts it right (`lib/load-heals.ts`) |
+
+A rule that is not in the table finds what a person has to judge, or what nothing here can mend. A rule that is in it can still have findings its repair does not cover: `fixable` is said of each finding.
+
+**A load heal is not a fix.** It makes no edit and no History row, and there is no undo. Any later save keeps it.
+
+**The repair law** (`test/lint-repair-law.test.ts`). After a repair:
+
+- no fixable finding of that rule remains;
+- nothing has changed but what the finding is about, and what is derived from it (a track's text reaches its sequence and the compositions that play it);
+- a second run does nothing;
+- where the fix table says the whole repair is recorded, undo gives the document back.
+
+All twelve pass on small documents made to break each rule. A rule with a repair and no case there fails the test. The document-only repairs of a plain `--fix` are also run together, on damaged stretches of an episode.
+
+**Every fix says what is known about undoing it** (`lib/fst/fix-ops.ts`), and a test holds that table to the code.
+
+## Tried, and does not hold
+
+**A fix level for each rule**, from "just do it" to "ask". The rows of one rule can need different things: one cut through a sound has a single edge move, the next a choice between two speakers. Nor does a single possible edit make a row automatic: whether to make it can still be a matter of listening. Tier (how urgent), `fixable` (whether a repair covers it) and the fix table (what is known of its undo, and whether it may run alone) answer different questions and stay apart.
+
+**A dismissal as one of the resolutions.** Dismissing records a judgement and leaves the document as it is. The finding is still found, and is shown as ignored. A repair changes the document, and whether it worked is asked of the lint again.
+
+## Open
+
+**Which repairs could run without a person.** `fix-run` runs two by itself, `remove-fillers` and composition `silence`, and neither is a lint repair. A fix can join them when its undo is proven exact, the repair law holds for it, and what it does has been heard and accepted on real episodes. For the nearest candidates, what is missing:
+
+| Fix | What would have to hold |
+|---|---|
+| the silence trim, as the repair of `tau-silence` | one named expectation of how long a pause should be, and the second-run law shown on real audio |
+| absorbing a sliver (`resolve-slivers`) | its undo proven |
+| `track-speaker-change-break` | nothing more to prove: only a decision to drop the opt-in |
+| spreading a tight seam (`spread-tight-seam`) | its undo proven, and someone's agreement: it changes what is heard |
+
+The track silences (`remove-continuers`, `silence-fillers`, `redact-bleeds`) have the exact undo and lack the listening.
+
+**Undo is shown for two of the twelve repairs.** The law test takes back `track-speaker-change-break` and `tau-contiguous-split`. The fix table calls only the first `proven`; the second is still `unproven` there. `tau-text-drift` records its clip changes but not its text, so its undo cannot be whole. The other nine record nothing. For most of those nobody would want the old value back (a doubled id, unsorted components), but `seq-stored-vs-rebuilt` replaces stored words, and an earlier fix cannot be undone exactly after it.
+
+**Several notions of "the same finding" remain**, each for a caller:
+
+| Notion | Rests on | Used for |
+|---|---|---|
+| `sameFinding` (`lib/fst/finding-id.ts`) | rule, speaker, place with a tolerance | dismissals, the resolved log, questions, finding a panel row again |
+| `probKey` (`lib/fst/row-list.ts`) | rule, speaker, rounded place; with no span, the rule and what it is about (`aboutOf`) | the panel's rows, and which rows `descript problems` calls new |
+| `rowKey` (`lib/lint/finding-time.ts`) | rule, time, **the sentence** | review marks, and rows recorded before a row said what it is about |
+| `rowId` (`cli/problems.ts`) | a hash of rule, speaker and rounded place; with no span, the clip and the stretch's length, or the time | the short id typed on the command line |
+| `gateId` (`lib/lint/index.ts`), and the app check's keys | rule and subject | "no new problems" at save |
+
+`sameFinding`, `probKey` and `rowId` are one idea with different rounding, and `rowId` does not use the subject yet. A row with no span still cannot be dismissed: a dismissal is stored by its span.

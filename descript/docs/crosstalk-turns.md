@@ -1,10 +1,10 @@
 # Crosstalk turns
 
-How the `tau-crosstalk` lint rule sorts its rows into crosstalk and continuers, and how the `spread-crosstalk` batch acts on them. Since 2026-12-03 the class comes from what happens to the floor around an overlap, not from how many words the interloper said. Code: `lib/lint/rules/tau-crosstalk.ts` (detection, turn shape) and `lib/spread-crosstalk-edits.ts` (the batch).
+How the `tau-crosstalk` lint rule sorts its rows into crosstalk and continuers, and how the `spread-crosstalk` batch acts on them. The class comes from what happens to the floor around an overlap, not from how many words the interloper said. Code: `lib/lint/rules/tau-crosstalk.ts` (detection, turn shape) and `lib/spread-crosstalk-edits.ts` (the batch).
 
 ## Detection
 
-The detector is unchanged: both tracks above the loud floor at once, spans merged across small holes. A span becomes a row when it lasts at least `MIN_REPORT` (0.25 s), or between `CONTINUER_MIN_REPORT` (0.10 s) and that when the interloper says a real word inside it (`admitSpan`). The holder is the speaker with more bleed-guarded word mass in ±1 s; the other is the interloper.
+An overlap is both tracks above the loud floor at once, spans merged across small holes. A span becomes a row when it lasts at least `MIN_REPORT` (0.25 s), or between `CONTINUER_MIN_REPORT` (0.10 s) and that when the interloper says a real word inside it (`admitSpan`). The holder is the speaker with more bleed-guarded word mass in ±1 s; the other is the interloper.
 
 ## Turn classes
 
@@ -19,7 +19,7 @@ Each admitted span gets four features, all measured on the sequence clock (what 
 
 Floor switches and yields get the category `crosstalk` (tier Fix). Interjections get `continuer` (tier Check), whatever their words: a reaction, a laugh, or an aborted fragment. A one-word "Now" that starts "Now okay so the paper has…" is a takeover, not a continuer. Both carry `turn`, `turnSub`, `holder` and the four features in `Issue.data`, and the label is in the message.
 
-The category is not part of which finding a row is. An edit beside an overlap can turn an interjection into a yield, or back; the row's identity is its span on the two recordings, so an ignore holds and the row keeps its id in `descript problems`. Until 2026-12-22 continuers were their own rule, `tau-continuer`. What was stored under that name is read as a `tau-crosstalk` continuer (`lib/lint/rule-names.ts`), and `lint --rule tau-continuer` and `problems --rule continuer` list only those. `--rule tau-crosstalk` lists both kinds; `problems --rule crosstalk` lists crosstalk without the continuers.
+The category is not part of which finding a row is. An edit beside an overlap can turn an interjection into a yield, or back; the row's identity is its span on the two recordings, so an ignore holds and the row keeps its id in `descript problems`. `tau-continuer` is an old name. What was stored under it is read as a `tau-crosstalk` continuer (`lib/lint/rule-names.ts`), and `lint --rule tau-continuer` and `problems --rule continuer` list only those. `--rule tau-crosstalk` lists both kinds; `problems --rule crosstalk` lists crosstalk without the continuers.
 
 ## The spread batch
 
@@ -33,18 +33,22 @@ The category is not part of which finding a row is. An edit beside an overlap ca
 
 **Dedupe and covered rows.** The lint emits one row per composition that plays a span, so rows are first deduped per sequence span. Rows then apply latest-first. A spread's lowest insert point can sit below the next row's span, so a row starting inside an already-applied spread's window is marked *covered* and not re-planned, and a row straddling that point is planned on its still-valid part only (`applySpreadRows`).
 
-`spread-tight-seam` shares the apply path but its rows carry no turn, so it still takes the cheaper direction.
+## Tight seams
+
+The other end of the scale: the outgoing voice has hardly stopped before the other starts, so no cut fits between them ("take the host, and you get the guest"). `tau-tight-seam` (`lib/lint/rules/tau-tight-seam.ts`) measures from the end of one speaker's phrase to the start of the other's, not word to word, because a spread can add room only at the edge of a phrase. It reports a seam under 0.3 s, down to an overlap of 0.1 s; a deeper overlap is crosstalk. Tight turns are how two people talk and not a fault in themselves, so the tier is Info.
+
+`descript edit spread-tight-seam` opens each to 0.3 s. It shares the apply path with `spread-crosstalk`, but its rows carry no turn, so it takes the cheaper direction. A row that would cost more than 0.2 s over that target is in the middle of fast back-and-forth, and is left for a person. One pass can leave a new tight seam beside one it opened; run it again.
 
 ## remove-continuers
 
-`remove-continuers` does not act on the lint's continuer rows. It has its own energy-burst detector (short bursts under a dominant floor holder), so the reclassification above does not widen what it removes. The one link: it keeps any burst that is part of a real turn (`isTurnBurst`), measured with the lint's own turn shape (`turnReach`: the same run gap, chain gap and bleed guard), so a word is never cut off the start or end of a turn.
+`remove-continuers` does not act on the lint's continuer rows. It has its own energy-burst detector (short bursts under a dominant floor holder), so the classes above do not change what it removes. The one link: it keeps any burst that is part of a real turn (`isTurnBurst`), measured with the lint's own turn shape (`turnReach`: the same run gap, chain gap and bleed guard), so a word is never cut off the start or end of a turn.
 
 ## Evidence
 
-The thresholds come from an analysis of one long two-speaker interview, where the 432 overlap rows bunch into three corners of the extension × holder-pause table. The shipped rule differs from that analysis's proposal: it proposed keeping content interjections as crosstalk and making only backchannel or laugh interjections continuers, but every interjection became a continuer. A dry run of the new batch on that episode's final project: 220 crosstalk rows, 156 spread, 178.9 s injected against 238.3 s under the old cheapest-direction policy, and no row needed the fallback.
+The thresholds come from one long two-speaker interview, whose 432 overlaps bunch into three corners of a table of extension by holder's pause. Taking the turn direction there cost 179 s of silence over 156 spreads, against 238 s for the cheapest direction each time, and no row needed the fallback. No other recording has been measured.
 
 ## Limitations
 
-- **Rows from different sequences.** Dedupe and the covered-window check compare raw `s0`/`s1` values across all rows. In a project with more than one sequence (an interview plus a solo narration, say), each sequence has its own clock, so rows from different sequences could be wrongly merged or marked covered. It is latent: a single-sequence project is unaffected.
-- **Long phrase walks.** A cheap spread can still move a long stretch of the moved speaker's track (spread-audit.md, concern 1). The cost cap does not catch it.
+- **Rows from different sequences.** Dedupe and the covered-window check compare raw `s0`/`s1` values across all rows. Two sequences with crosstalk in one project (two interviews, say) each have their own clock, so rows from the two could be wrongly merged or marked covered. Give `--sequence` there.
+- **Long phrase walks.** A cheap spread can still move a long stretch of the moved speaker's track. The cost cap does not catch it.
 - **No offer on short overlaps.** Short overlaps with no labelled word inside the span on one track have no phrase-edge anchor in either direction and need a manual spread.

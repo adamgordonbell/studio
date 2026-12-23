@@ -26,8 +26,7 @@ those two:
 - `slug` — the speaker name, for people reading the folder; not part of the identity.
 
 So twins whose tracks hold the same words share one file, and once one twin's words move it gets
-its own: the other twin's labeling is never overwritten. (Until 2026-12-21 the name was
-`<slug>.labels.json`, one slot per speaker name, and every re-tile of one twin staled the other.)
+its own: the other twin's labeling is never overwritten.
 
 `trackLabelFile` in `lib/labels.ts` is the one resolver every reader and `ensureLabels` go
 through. For a track it returns, best first: the file for its key (**current**); the old
@@ -65,7 +64,7 @@ fixtures) are never moved or pruned.
 }
 ```
 
-`tiler`, `contract` and `wordsHash` (since 2026-12-23) say what made the file: `tile.py`'s `ALGO_VERSION`,
+`tiler`, `contract` and `wordsHash` say what made the file: `tile.py`'s `ALGO_VERSION`,
 the `version` of `labels-contract.json`, and the hash of the word list, as in the file's name.
 
 `labels` is a complete `word | silence | noise` cover of the track (every boundary
@@ -148,8 +147,7 @@ Every diagnostic exists because tile anchors are sometimes off by 30–120ms. It
 is tempting to "fix" the tile in place — overwrite `start` with `startR`, drop
 the evidence — but each of these fields is a *measurement of tiler error*, and
 folding them in would hide exactly the signal the long-term fix needs
-(direction, 2026-07-15: make the tiler more accurate, not the compensations
-smarter). Sidecar means:
+(make the tiler more accurate, not the compensations smarter). Sidecar means:
 
 1. Every rescue/upgrade surfaces in FST with its reasoning (`⚑ rescued: …`), so
    a bad one stays catchable by ear.
@@ -170,5 +168,5 @@ smarter). Sidecar means:
   seed exemplars (self-bootstrap).
 
 Optional extras not covered here: `logicalSegments` (LLM thought-groups,
-`docs/logical-segments.md`). The test rig and golden set for the tiling itself:
-`docs/word-boundary-tiling.md`.
+[logical-segments.md](logical-segments.md)). How the tiler works, how good it is and what is not
+known: [word-boundary-tiling.md](word-boundary-tiling.md).

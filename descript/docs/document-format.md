@@ -2,7 +2,7 @@
 
 The internal structure of a Descript project's `document.json`. Reverse-engineered from backups, deobfuscated frontend code, and observation. Reference backups in `descript/test/fixtures/120/` (blank, simple, sequence stages).
 
-Companion docs: [ui-data-mapping.md](ui-data-mapping.md) shows how each field surfaces in the UI; [validity-and-drift.md](validity-and-drift.md) lists the parallel structures that must stay byte-aligned (alignment array, alignmentSource, transcript tau text, comp tau text) and the consequences of breaking the invariant.
+Read with it: [ui-data-mapping.md](ui-data-mapping.md) for where each field shows in the app, and [validity-and-drift.md](validity-and-drift.md) for the fields that must change together.
 
 ## The four layers
 
@@ -17,7 +17,7 @@ Companion docs: [ui-data-mapping.md](ui-data-mapping.md) shows how each field su
 
 **Sharing (the non-obvious part).** Layer 1 is shared; layer 2 is not. Verified live: creating a second sequence over the same recording makes a **new** `SequenceScene` (new id) whose taus point at the **same** source `MediaRef` as the original track. So the audio + alignment are shared; the arrangement is copied. Consequence: **a `setTrackWords` edit to a source ref's alignment propagates to every sequence built on that source** — the roll-up must rebuild all of them, or the un-rebuilt ones go stale (see [clean-into-descript.md](clean-into-descript.md) → *Known limits*).
 
-**Composition-ref rule (and its one exception).** A composition tau must reference the **sequence's combined** mediaRefId, never a source ref — a source ref makes Descript render the clip "from file", bypassing the sequence. *Exception:* when **duplicate-audio tracks** are detected (same recording, multiple camera angles), per-track refs are used for clean single-speaker resolution. Detection requires **identical opening words across all tracks** (`findPrimaryTrack`, `lib/create-composition-edits.ts:111`); a two-speaker/two-mic recording never qualifies. To verify which ref a project actually uses, check a `report-assembly.json`'s `mediaRefId`s or run the `tau-pertrack-source` lint rule. That is the only case — stated here once so the scattered mentions ([architecture.md](architecture.md), [coordinate-system.md](coordinate-system.md), [ui-data-mapping.md](ui-data-mapping.md), `descript/CLAUDE.md`, `lib/types.ts`) can point here.
+**Composition-ref rule (and its one exception).** A composition clip we make cites the **sequence's combined** mediaRefId, not a source ref: a source ref makes Descript play the clip "from file", past the sequence. *Exception:* when every track of a sequence is the **same recording** (several cameras), `create-composition` cites the first track, for clean single-speaker words. That is detected by **identical opening words on all tracks** (`findPrimaryTrack`, `lib/create-composition-edits.ts`), so a recording with a microphone per speaker never qualifies. (`build` also cites tracks in a project that has no sequence at all.) A document can hold other clips on a source ref, dropped in by hand or in the app, so code that reads the words or sound under a clip asks which kind of ref it has (`citedRefs`, `lib/audio/cited-ref.ts`). The lint rule `tau-pertrack-source` lists the clips that cite a track.
 
 `clean-into-descript` edits **layer 1** (the source alignment) and rebuilds **layer 3** (the sequence); it does not touch layer 2 cuts or layer 4 comps — those re-resolve over the corrected words.
 
@@ -45,7 +45,7 @@ Words get a layer where the document is read (`asRawWords` on a recording's alig
 
 Two of these have a fallback for text that has drifted from the words under it, and each is named so the stand-in shows where it happens: `rawStandIns` (raw words standing in for a clip's track words, bare text as the formatting) and `refWordsStandIn` (a ref's track or sequence words standing in for a composition clip's own; `compClipWordsOrStandIn` pairs or falls back).
 
-Passing one layer's words where another's is declared is a compile error (`test/text-layer-types.test.ts` lists the mixes). The formatted layers are still plain `FormattedWord`s, so code that only reads bare words, times or speakers takes `FormattedWord` and does not care. Build a `setTrackWords` edit with `lib/recording-words.ts` (`setTrackWordsEdit`, or `carryRecordingWordsEdit` for another project's transcription), not a literal under `as Edit`: the edit replaces the recording's whole list, and the builders put back the words no clip plays, which a track's `formattedWords` leave out. The lint rules in `eslint-rules.ts` fail on a layer cast, on a mint outside the files that brand words, or on a `setTrackWords` literal. Two places serve composition and track timelines alike: the clip-text carve in `lib/store/apply-edits.ts` (`carveText`, `carveMediaText`) and anchor save and restore in `doc-helpers.ts`. Each is told the layer at the call (a `"comp"` or `"track"` tag on the carve source and on each anchor timeline) and pairs the clip with `compClipWords` or `trackClipWords` to match, so the type says which words it holds. No site is marked undecided, and The lint rules in `eslint-rules.ts` fail on a `text-layer: undecided` marker.
+Passing one layer's words where another's is declared is a compile error (`test/text-layer-types.test.ts` lists the mixes). The formatted layers are still plain `FormattedWord`s, so code that only reads bare words, times or speakers takes `FormattedWord` and does not care. Build a `setTrackWords` edit with `lib/recording-words.ts` (`setTrackWordsEdit`, or `carryRecordingWordsEdit` for another project's transcription), not a literal under `as Edit`: the edit replaces the recording's whole list, and the builders put back the words no clip plays, which a track's `formattedWords` leave out. The lint rules in `eslint-rules.ts` fail on a layer cast, on a mint outside the files that brand words, or on a `setTrackWords` literal. Two places serve composition and track timelines alike: the clip-text carve (`carveText`, `lib/store/carve.ts`) and anchor save and restore (`lib/store/anchors.ts`). Each is told the layer at the call (a `"comp"` or `"track"` tag on the carve source and on each anchor timeline) and pairs the clip with `compClipWords` or `trackClipWords` to match, so the type says which words it holds.
 
 ### Paragraph breaks
 
@@ -224,7 +224,7 @@ Composition {
 
 ## Pins (layers)
 
-A clip laid *on top of* the script — B-roll, a caption block, a sound — is a **pin**: a scene of its own in `doc.pinScenes[]` (on-disk `type: "pin"`, the fifth scene type next to composition / transcript / sequence / restorable) plus a component on the composition's `timeline.pins` track that says where it starts. Read off two app-made projects ("neo shorts" 2057b1c2…, "neo shorts unused resources" 69a96c7d…, 2026-09-27) and the app's insert path (chunk-5007/57164.js `sU`):
+A clip laid *on top of* the script — B-roll, a caption block, a sound — is a **pin**: a scene of its own in `doc.pinScenes[]` (on-disk `type: "pin"`, the fifth scene type next to composition / transcript / sequence / restorable) plus a component on the composition's `timeline.pins` track that says where it starts. Read off two app-made projects and the app's insert path (chunk-5007/57164.js `sU`):
 
 ```
 doc.pinScenes[] = PinScene {
@@ -248,7 +248,7 @@ composition.timeline.pins.components[] = {
 - The pin scene is **not registered in any folder** (98313.js `je` returns early for a pin), and the app-made compositions carry **no `timeline.layerOrder`** — the default stacking (pins above the script) applies.
 - A pin's media type comes from its clip, not the scene: `ref.video && audioSegment.channels !== "audio"` → video, else audio (3566.js `WF`/`DK`). So **`audioSegment.channels: "audio"` is the audio-only clip of a video file** — how `patch-word` lays a donor word from the camera recording without its picture.
 - Descript's alignment-validity walk (`ow`, 74064.js) iterates pin scenes too, so a pin clip's text is carved from the ref's alignment for its span (the app's sequence-as-pin path copies real taus the same way, 88023.js); the app's own default for a clip with no words is a single space.
-- Component order on the pins track follows the same rule as cards/markers (component-order.ts); `addAudioPin` (apply-edits.ts) inserts then runs `restoreComponentOrder`.
+- Component order on the pins track follows the same rule as cards/markers (component-order.ts); `addAudioPin` (`lib/store/handlers/pins.ts`) inserts then runs `restoreComponentOrder`.
 - `tauAnchor.location` is a CHARACTER INDEX (an integer caret) into the anchor tau's `text.string`, not a time. `offsetFromBaseTime` is a signed seconds nudge from that caret's time. The app's own layers sit on word boundaries with nudges like -0.295 or 0.411, and carry `endAnchor: {type: "endOfComposition"}`. A music layer (a dropped WAV) differs from the shape above: no cues track, no `channels`, text `""`, positive `audioFades` and an optional `volume` effect. See [music-beds.md](music-beds.md).
 
 ## Taus
@@ -344,22 +344,6 @@ Live recording uses a different path (websocket to `transcription-api.descript.c
 ## .debackup format
 
 ZIP containing: `document.json`, `project.json`, `commits.json` (synthetic), `backup.json`, optional `alignmentAssets/` and `assetJsons/` sidecars.
-
-## What we've verified (2026-03-23)
-
-| What | Status |
-|------|--------|
-| Blank project creation | Structurally identical to Descript's, opens in UI |
-| Media ref addition via incremental CRDT edit | Asset linkage works via `assetLocalId` = upload `assetGuid` |
-| Auto-transcription via speech pipeline API | Both tracks transcribe successfully |
-| Server auto-creates sequence after transcription | Observed `CREATE_SEQUENCE` commit |
-
-## Open questions
-
-- **Speaker voice assignment via API**: Can we add voices and assign them to mediaRefs via CRDT commits?
-- **Sequence auto-creation details**: Server posted `CREATE_SEQUENCE` with 1 scene (not 2). When does it create 1 vs 2?
-- **Energies data**: Waveform visualization. Not critical — Descript computes client-side.
-- **`assetJson` population**: Server fills via `MEDIA_LIBRARY_ASSET_UPDATED`. Our projects work without it.
 
 ## What the app checks
 

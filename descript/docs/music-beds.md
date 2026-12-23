@@ -75,17 +75,17 @@ A layer's position is not stored as a time. It is a `tauAnchor` plus a nudge:
 
 With a gap, the first layer sits on caret 0 of the clip after the gap, nudged back over it (`-gapBefore`).
 
-Not verified: how Descript itself converts a mid-tau caret to a time. The app-made layers sit on word boundaries (location 233 is the end of "but", 452 the start of "And", 1063 the start of "this"). Carets at 0 of a piece split at a word start are exact either way.
+Not verified: how the layers look and play in the Descript app, and how Descript itself converts a mid-tau caret to a time. The app-made layers sit on word boundaries (location 233 is the end of "but", 452 the start of "And", 1063 the start of "this"). Carets at 0 of a piece split at a word start are exact either way.
 
 ## Gap
 
 The gap is one composition `replaceTau` that splits the clip at the word into `[before] [spacer] [after]`. The spacer is `{mediaRefId: undefined, offset: 0, duration, gain: 0, suppressAutoMerge: true}`. When the word starts the clip, the split is `[spacer] [clip]`. A clip's first word that starts more than 5 ms into the clip has no anchorable caret (caret 0 would be ambiguous). A gap at that word still opens, at the clip's start: `[spacer] [clip]`, and the lead-in audio stays with the clip (`compGapPoints`). Word specs for beds with a gap resolve against that list. A mid-clip word without an anchorable caret still fails. Media pieces omit `text`, so applyEdits carves each one's words for its own span. The sequence is not touched.
 
-A spacer's text is a blank, `" "`. Before 2026-10-23, `carveText` carved spacer pieces like media pieces. A spacer at offset 0 then got the recording's first words, and the first live run wrote "live, we're going to have to do some work" onto a 3 s gap. The save gate does not check spacer text.
+A spacer's text is a blank, `" "`. It is never carved from the recording: a spacer's offset is 0, and the words there are not its own. The save gate does not check spacer text.
 
 ## What is written
 
-These shapes were captured from the app on 2026-10-23. A WAV was dropped onto the throwaway clone a41f0de1 as three layers, one with fades, volume keyframes and a nudge. The slimmed capture is `test/fixtures/music-layer/app-made-layer.slim.json`, and `test/music-beds.test.ts` compares our output against it key for key.
+These shapes were captured from the app on 2026-10-23. A WAV was dropped onto a throwaway clone as three layers, one with fades, volume keyframes and a nudge. The slimmed capture is `test/fixtures/music-layer/app-made-layer.slim.json`, and `test/music-beds.test.ts` compares our output against it key for key.
 
 **mediaRef** (`addMediaRef`):
 
@@ -132,13 +132,3 @@ A volume keyframe's `offset` is a time in the WAV, not in the clip: the clip's o
 ```
 
 The app writes a wall-clock `sortTiebreaker`. Ours comes from the shared component-order pass, because ids and values in the apply path must be deterministic. Every id is `deterministicId` seeded from the anchor, nudge, ref, span and plan position, so re-applying the same layer is refused.
-
-## First live run (2026-10-23)
-
-The run used the throwaway clone a41f0de1, composition "draft", with `loop-bass-test.wav` copied under a new name so the upload path ran. One bed at 60 s had `gapBefore` 3 and the loop repeated twice with a 0.25 s crossfade. Results:
-
-- The gap opened before "Kevffinn" at 1:00.49. The layers start at 1:00.49 and 1:23.06, and the composition grew by 3.00 s.
-- The uploaded ref, transcript scene, pin scenes and components have the app-made key sets.
-- `validate` reported HEALTHY and `lint` reported no errors.
-- A second dry run found the uploaded ref and did not upload again.
-- Not yet checked: playback and layer display in the Descript app.

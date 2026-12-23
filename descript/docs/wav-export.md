@@ -156,7 +156,7 @@ Reference: the app's own WAV export of the same composition. The project was onl
 
 ### Default (`--source original`), 2026-11-30
 
-`descript export-wav c9d50667 --comp draft6`: 3 assets, all 48 kHz mono s16 WAVs read in place;
+`descript export-wav <project> --comp draft6`: 3 assets, all 48 kHz mono s16 WAVs read in place;
 7 s to render once the originals are cached. Against the app's export:
 
 | | |
@@ -179,7 +179,7 @@ stretches where the app is one frame early are the slip, recovered blind: a per-
 
 ### App-proxy (`--source app-proxy`), the regression check
 
-`descript export-wav c9d50667 --comp draft6 --source app-proxy` (35 s with the 810 fragments
+`descript export-wav <project> --comp draft6 --source app-proxy` (35 s with the 810 fragments
 cached). Re-run 2026-11-30 after the original-media change, unchanged:
 
 | | |

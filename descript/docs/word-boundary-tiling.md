@@ -1,151 +1,109 @@
-# Word-Boundary Tiling — tooling, golden set, and the edge-freedom roadmap
+# The tiler: what it does, how good it is, what is not known
 
-The Python sandbox (`descript/python/`) that built and validated the tiling
-(the foundation the natural-edits work — labels, lints and build reading one labeling — stands on). This doc captures
-the **golden test set, the labeling workflow, and the eval** so the work isn't
-lost — and records the **edge-freedom plan** (now shipped; only its eval scoring
-is still open — see the section below).
+`python/tile.py` finds each transcribed word in the sound, and says what the gaps between words are. It does not transcribe: the words come from Descript. The result is a **labeling**: every instant of a recording is `word`, `silence` or `noise`, with no holes and no overlaps.
 
-## What the tiling is
+It has been tuned by ear and by a small set of hand labels. No test says where it puts a boundary. Read [Limits](#limits) before building on it.
 
-`python/tile.py` lays a complete `word | silence | noise` cover over a track from
-the Descript transcript + audio: corrected word anchors plus silence/noise ranges,
-every boundary a shared transition (overlap-impossible by construction). Energy +
-silero VAD only — no re-transcription, no forced alignment. Shipped as
-`just descript tile <wav> <transcript.json>` (chunked for multi-hour audio,
-hash-cached). It scores **0 gross / 0 severe** vs the golden below. Algorithm
-detail lives in the `tile_full` docstring; this doc is about the *test rig* around it.
+- How labels are made and cached: [labels-pipeline.md](labels-pipeline.md)
+- The file, field by field: [labels-format.md](labels-format.md)
+- Running the measuring tools: [python/README.md](../python/README.md)
 
-**Naming, as wired into FST.** Each per-track file is a **labeling** — its
-spans are **labels**, each with a `kind`: `word`, `silence` or `noise`, and nothing else (a file with
-another kind is refused). The review marks FST draws on a lane (`mark:<status>`) are not labels: they
-come apart from them in the `/labels` reply, as `marks`. The output key is `labels`; the cached
-per-track files live at `descript/.labels/<projectId>/<slug>.<rec>-<words>.labels.json` (from
-`descript label`, see [labels-pipeline.md](labels-pipeline.md)). FST serves them at **`/labels?track=N`** (one track) and
-**`/labels?combined=1`** (the rolled-up combined labeling, below), with **`/vocab`**
-returning the distinct kinds, marks among them, the viewer builds its layer toggles from.
+## The stages
 
-**The combined labeling (cross-track rollup).** `/labels?combined=1` lifts every
-track's labeling into the shared frame (`Tiling.lift`, on the coordinate clock) and folds them into one
-with `Tiling.combine` (`lib/tiling.ts`): per instant, the highest-priority kind —
-`word` (anyone speaking, the **union**) > `noise` > `unlabelled` (a track plays there and has no
-labels) > `silence` (only where **every** track is quiet, the **intersection**). This is the cross-track silence intersection the
-edge-freedom roadmap below called for, now realized for the viewer's fold lane.
+In: one track's audio and its words with Descript's times. Nothing else: no second transcript, no other track.
 
-## The golden test set
+1. **Chunks.** The word list is split at pauses into stretches of about ten minutes, each read alone.
+2. **Frames**, 100 a second: loudness, a neural voice detector (Silero VAD), spectral flatness. Each is speech, not speech, or silence.
+3. **Bursts.** Runs of speech frames the voice detector doubts are dropped. In the rest, a burst is what is loud beside its own neighbourhood's peak.
+4. **Words onto bursts**, in order, with side paths for a soft word beside a loud one, a word whose mark is far too long, a drawn-out word, and words that share a burst.
+5. **Order.** The transcript's order wins. No word is left with no time.
+6. **Cover.** Words and gaps become one list with shared boundaries.
+7. **Edges**, at 5 ms. An edge beside a real pause goes out to where the sound ends, and is padded (20 ms before a word, 15 ms after). A gap that never gets quiet is not a pause: the two words meet at its lowest point.
+8. **Noise.** Inside a gap, 40 ms or more of sound well over the floor and near the speech level is `noise`: a breath, a laugh, a word the transcript missed.
+9. **Edge fields.** What is beside each edge (`startKind`, `endKind`), and how quiet it gets there (`startDb`, `endDb`).
+10. **Agreement** with Descript's own marks (`sttOk`).
 
-Hand-labeled truth, the eval target. The eval set is a directory of your own clips; none ships
-with the repo (the one clip under `test/fixtures/snap/` belongs to `test/tile-word-order.test.ts`).
-Layout and commands: [python/README.md](../python/README.md).
+A second program, `python/imprint_fill.py`, then compares each filler's sound with clear examples of the same word in the same track (`imprintOk`).
 
-```
-<dir>/
-  <clip>.wav                 # the audio clip
-  <clip>.json                # Descript's marks: {words:[{w,t,e}], windowStart}
-  golden/<clip>.json         # YOUR labels: {words:[{w,start,end,status}], silences:[[s,e]]}
-```
+The reasons for each step are in the docstrings of `tile_full`, `refine_edges` and `mark_noise`. `ALGO_VERSION` names the version; changing what comes out means changing it.
 
-The set the tiler was tuned on was 14 clips from one two-speaker interview, a mix of clean
-phrases and hard cases (disfluencies, run-together words, a near-silent `if`).
-`status:"skip"` + null edges exclude a word from scoring (the undecidable ones). The golden is
-itself a word+silence tiling — boundaries coincide — which is why it scores the tiler
-directly. `ANCHORS` in `eval_bounds.py` names a few diagnostic clips: one free filler, one
-word subsumed by its neighbour, one clean phrase.
+In TypeScript a labeling is a `Tiling` (`lib/tiling.ts`). `lift` puts it on the sequence's clock, splitting tiles at cuts. `combine` folds the tracks into one: `word` where anyone speaks, `silence` only where everyone is silent.
 
-## Labeling workflow (how the golden was made)
+## What reads labels, and to decide what
+
+| Reader | Decides |
+|---|---|
+| `build` ([snap-cut-points.md](snap-cut-points.md)) | where each cut starts from, and how much pause goes with the clip |
+| spreads (`lib/spread-edits.ts`) | the edge of the phrase to move |
+| fillers: `tau-filler`, `remove-fillers`, `silence-fillers` ([filler-removal.md](filler-removal.md)) | which are fillers, which are safe to cut in a batch, how much is cut |
+| slivers (`lib/fst/absorb.ts`, `lib/pause-piece.ts`) | whether a scrap between clips is a pause |
+| `descript edge`, `mute`, `cut` by word (`lib/edit-points.ts`) | the times offered |
+| `tau-cut-sound` | nothing: the level decides, and labels only say which word was cut |
+| the editor's label lane | nothing: it draws them |
+
+`tau-suspect-seam`, `tau-crosstalk` and the silence trim measure the sound themselves, so a wrong label cannot hide a bad cut from them.
+
+## How good it is
+
+**The evidence** is 18 short clips labelled by hand: one episode, two speakers, one audio chain (gated and enhanced). They hold 236 boundaries, 74 of them beside a pause. The clips are not in the repo, and no test uses them.
+
+The current version (`tile-v15`) on those clips, counted after taking out each tool's constant offset:
+
+| | Tiler | Descript's marks |
+|---|---|---|
+| beside a pause: more than 100 ms off | 3 of 74 | 17 of 74 |
+| beside a pause: more than 200 ms off | 1 of 74 | 9 of 74 |
+| beside a pause: 90% are within | 28 ms | 279 ms |
+| between two words: more than 100 ms off | 11 of 162 | |
+| between two words: 90% are within | 75 ms | |
+
+These come from a rewrite of the metric in `python/eval_bounds.py`, not from a run of that script. The one severe miss is a word tile a second too long. An earlier version placed that word right; a later change to the floor lost it, and nothing noticed.
+
+**Checked once, by ear, and not kept as a test**: 19 of 153 filler tiles were wrong in one review, which is why the confidence check exists; 39 of 45 noise islands were the speaker's own voice, mostly laughs, and 6 were words the transcript had dropped; 29 of 29 fillers rescued by sound were right.
+
+**What the tests hold**: words come out in order, none of zero length (one five-second clip, `test/tile-word-order.test.ts`, only where `python/.venv` exists); a `Tiling` stays a cover (`test/tiling.test.ts`); files are read or refused as they should be. The readers' tests take labels as given.
+
+## Limits
+
+**Level thresholds follow the audio chain.** Each one in the tiler has been changed at least once because a recording processed another way broke it: a noise gate that marked everything, then one that marked nothing for ten weeks; pauses that never reached the floor on one kind of mastering. Each was found by ear, or by a count that looked wrong. How the present ones do on a raw track, or on a third speaker, is not known.
+
+**"Over the floor" is an absolute level on processed audio.** The floor is a low percentile of the track, but not under a fixed minimum. A gate or a denoiser makes the pauses digital silence, so the minimum is what is used: −80 dBFS. There `freeDb` 10 (`labels-contract.json`) means −70 dBFS, and `candDb` 30 means −50. On a raw track the same numbers are over real room noise and mean something else.
+
+**"Is this edge free" has two answers.** `lib/edge-freedom.ts` makes the caller say which.
+
+- *By neighbour*: the tile beside the word is not a word. The editor draws by this.
+- *By level*: the sound within 20 ms of the edge gets under `freeDb`. The filler path decides by this.
+
+They disagree on 5-7% of edges on current labels, and on 10-26% on labels from older versions. Neither means "a cut here is clean". One frame of 5 ms is enough for the level, so a stop consonant can pass. About three in ten of the fillers it calls free have a word right beside them, and most of those dips are shorter than 30 ms. The neighbour can be silence while the word's tail still sounds in it.
+
+**`sttOk` is false on about 40% of words.** It asks whether one mark of Descript's, with the same text, lies over the tile. It fails mostly where two words touch and on very short words, where neither side is exact. So it is no measure of a word's tile in general. Two things read it, both for fillers only: the confidence that keeps a filler out of a batch (`lib/filler-detect.ts`; it fails 15-19% of candidates), and the choice of examples in the imprint pass. Do not use it for other words without checking it on them first.
+
+**Silence and noise have no ground truth.** Bleed from the other microphone counts as silence, by design. A laugh or a breath under the gate does too.
+
+**A wrong word tile looks like a right one.** The known shapes: a scrap of silence near the word, a tile over the word and its neighbour, a tile stretched over the pause after the word, and a final "s" left outside. `build` has a stage of its own for the stretched ones.
+
+**Old labels are used.** A track keeps its labels until its words change or someone runs `descript label --force`, whatever version made them, and a file from before versions were recorded reads as `unknown-origin`.
+
+## Work needed, measurement first
+
+Until the first two are done, a change to the tiler cannot be told from a loss.
+
+1. **Make the score a guard.** Keep the hand-labelled clips somewhere durable, and score every new `ALGO_VERSION` on them, with the result kept.
+2. **More truth.** Clips from another speaker and another audio chain, one of them raw.
+3. **Mark which edges are free**, per edge, in those clips. That settles the two definitions, or shows that a third is needed (a shortest quiet, say).
+4. **Try the level thresholds on a raw track**, where the floor is a real one.
+5. **Truth for silence and noise**: what a cut must not land in.
+6. **Final fricatives** ("s", "z") left outside the tile.
+7. **A rule for old labels**: when to tile again, and what may still read them.
+8. **Tiles of ordinary words, checked by hand**, before `sttOk` is used for more than fillers.
+9. **Count the wrong filler tiles again.** The 19 of 153 is from a much older version.
+
+## Measuring
 
 ```bash
-export SNAP_EVAL_DIR=<dir>
-# serve the labeler (drag word start/end onto the waveform, mark silences, skip the undecidable)
-uv run --project python python python/label_ui.py            # http://localhost:8799/
-#    /        -> labeler.html (label a clip, Save -> golden/<clip>.json)
-#    /review  -> review.html  (per-clip viewer: word/silence/noise tiles + cut points; 'g' toggles golden)
-#    /points  -> review-points.json (worst-first ranking, written by eval_bounds --points)
+export SNAP_EVAL_DIR=<dir>                                      # your own clips; none ship with the repo
+uv run --project python python python/label_ui.py               # drag word edges in the browser, save
+uv run --project python python python/eval_bounds.py            # score every tool against them
 ```
 
-To add clips, `python/find_tile_misses.py --disagree` ranks the stretches of a tiled project
-worth cutting into new ones. The environment is `python/pyproject.toml`'s, made by uv on first use.
-
-## Eval
-
-```bash
-uv run --project python python python/eval_bounds.py                     # score all tools, all clips
-uv run --project python python python/eval_bounds.py --anchors           # just the 3 diagnostic clips
-uv run --project python python python/eval_bounds.py --points python/.cache/review-points.json   # feed the review UI
-```
-
-**Metric** (run-aware, in `eval_bounds.py`): each golden unit is matched to the
-*envelope* of the tool's words inside it, so a merged run scores on its outer edges.
-Boundaries split into **edge** (silence-bounded — what matters) vs **internal**
-(abutting — fuzzy, down-weighted). Per side: **bias** (mean signed offset —
-calibratable, ignore), **cal_MAD / cal_p90** (de-biased scatter), **gross>100ms** /
-**severe>200ms** (de-biased "randomly off"), **miss** (word produced nothing). The
-bar we cleared: `tile` = 0 gross / 0 severe, p90 44ms, starts unbiased; every other
-tool (raw marks, production snap, MMS/wav2vec2 aligners, Whisper/WhisperX) sat at
-7–10 gross. The aligner/Whisper columns exist only for this comparison and are not
-in `tile.py`.
-
-## Edge-freedom — shipped, except its eval scoring
-
-**Status: emitted and consumed.** `tile.py` v5 attaches per-word edge freedom — the
-neighbour-tile kind (`startKind`/`endKind` ∈ `{silence, noise, word, clip}`; a
-`silence`/`noise`/`clip` neighbour ⇒ free, a `word` neighbour ⇒ embedded) plus the
-**floor-margin** at each boundary (`startDb`/`endDb`: quietest fine-RMS within ±20ms,
-dB above the noise floor; ~0 ⇒ dips to the floor ⇒ free). `tau-filler`/`detectFillers`
-and FST read these fields straight from the labeling file. On one long interview the two agree
-sharply: free edges median **0.0 dB**, embedded median **30.3 dB**.
-
-**Design as built (not a fixed enum).** Rather than a frozen 3-way label, freedom is
-the continuous floor-margin (`startDb`/`endDb`) plus the categorical neighbour kind,
-so each consumer thresholds its own bar (cut placement and stop-word removal want
-different ones). The two do not always agree: on 7–20% of edges the neighbour says free and the level
-does not, or the reverse. `freeEdge` (`lib/edge-freedom.ts`) takes which one is meant; FST's drawing goes
-by neighbour, `detectFillers` by level. Cross-track: a word is free *in the mix* only where the **other
-speaker is also silent** — the interval **intersection** of the two tracks' silences,
-built as `Tiling.combine` / `/labels?combined=1` (see "What the labeling is" above)
-and applied in `detectFillers`' cross-track check. No new RMS walk; interval math on
-labels.
-
-**Still open — score it (the one residual).** `eval_bounds.py` scores word-boundary
-accuracy (the run-outer silence-bounded EDGE metric) but has **no freedom column**, and
-`golden/<clip>.json` doesn't carry freedom truth — so edge freedom is validated only
-informally (the medians above), not guarded against a producer regression. To
-close it: (1) add a per-word freedom mark to the golden clips in the labeler; (2) add a
-freedom column to `eval_bounds.py` against those labels. (Emit + consume — the old
-steps 2/4 — are done; the `computeWordBounds` port they referenced has been removed,
-build reads the file directly.)
-
-## Known issue — mislabeled word anchors (and the confidence workaround)
-
-The tiler still mislabels a fraction of word anchors, in two shapes (found by
-a by-ear review of one episode's seam-safe fillers, 2026-07-14 — 19 bad of 153 reviewed, ~12%):
-
-1. **Mis-anchored sliver** — the "word" tile is a 35–80ms scrap of silence/breath
-   near the real word. Impossible durations; the cut would remove silence and
-   leave the actual word (or clip its onset).
-2. **Merged words** — the tile spans the filler PLUS a neighbouring word, so a
-   clean-looking "free" cut would take real speech with it.
-
-Rather than fix the producer (open), consumers carry a **boundary-confidence
-check** (`wordConfidence` in `lib/filler-detect.ts`, calibrated on that review:
-19/19 bad flagged, 218/294 good kept):
-
-- `conf=low` when the run is shorter than 0.10s/word, or when it doesn't match
-  its own words one-to-one in the track's STT alignment (Descript's independent
-  opinion): zero STT words under it = mis-anchor, extra = merge, text mismatch,
-  or <50% overlap.
-- **Batch cuts (`remove-fillers`, FST Remove-all) never touch conf=low** — those
-  rows stay in the lint with a `⚠ low-conf: <why>` suffix and a `conf:` filter
-  chip in FST for eyeball review.
-
-Anything else that CUTS on tile word anchors should route through the same check
-before trusting a boundary. The real fix remains upstream in tile.py (better
-anchor snapping / STT-seeded tiling); until then this is the containment.
-
-**Training data for that fix already exists and keeps growing:** the FST ignore
-files (`.fst-ignores/<projectId>.json`) are human-confirmed labeler failures —
-each one is "the tiles said this was a clean free-standing word and a person
-said no." The conf=low sets are machine-suspected failures on the same axis.
-Both concentrate on "like" (short, coarticulates into neighbours — the hardest
-word in the lexicon), so they're exactly the eval/regression corpus a labeler
-improvement should be scored against, alongside the golden clips above.
+Layout of the directory, and how to pick clips: [python/README.md](../python/README.md). The score counts edges beside a pause apart from those between two words, takes out each tool's constant offset, and calls an edge over 100 ms off gross and one over 200 ms severe. Neither `sttOk` nor edge freedom is scored.

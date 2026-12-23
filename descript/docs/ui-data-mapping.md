@@ -2,10 +2,7 @@
 
 Where each thing the Descript app shows actually lives in the document, so we can verify behaviour from screenshots and write tooling against the right field.
 
-Reference docs:
-- [coordinate-system.md](coordinate-system.md) — the three time clocks (source / sequence / composition)
-- [document-format.md](document-format.md) — top-level doc shape
-- [resolved-project-diagram.md](resolved-project-diagram.md) — the `ResolvedProject` view
+Read with it: [document-format.md](document-format.md) for the fields, [resolved-project-diagram.md](resolved-project-diagram.md) for how they point at each other, [coordinate-system.md](coordinate-system.md) for the clocks.
 
 ## Three levels, three views
 
@@ -77,7 +74,7 @@ Speaker-grouped paragraphs of dialogue. The text here comes directly from each c
 Tau blocks rendered against the underlying audio's word boundaries. The labels under each block (`If you wanna be six months behind, you`, `But right now the curve…`, `feels that way. If that cur`, …) are **not** the composition tau's own text — they are the words from the **sequence-level transcript** that the comp tau's audio range covers (or the **track-level transcript** if the comp references a per-track mediaRef directly).
 
 - Data: comp tau's `audioSegment.{mediaRefId, offset, duration}` resolved against either the combined-sequence alignment or a per-track alignment, then sliced into per-tau windows.
-- Composition-level text in the document and sequence-level word labels in the timeline can drift apart — that's how the "drift" validator catches mismatches between what the comp claims to say vs what the underlying recording actually contains.
+- Composition-level text in the document and sequence-level word labels in the timeline can drift apart; the lint rule `tau-text-drift` finds where they have.
 
 ### The thing to remember
 
@@ -94,12 +91,6 @@ So if a comp tau looks "wrong" in Descript's UI, decide first which pane is wron
 
 ---
 
-## Track view (single track)
-
-> _(screenshot pending)_
-
----
-
 ## Glossary cheatsheet
 
 | Descript UI term | Code term | Notes |
@@ -109,20 +100,10 @@ So if a comp tau looks "wrong" in Descript's UI, decide first which pane is wron
 | Composition | `Composition` | references combined sequence (or per-track refs in duplicate-audio cases) |
 | Clip (block in timeline) | `Tau` | atomic timeline unit; has `audioSegment` with `offset`, `duration` |
 | Spacer | `Tau` with no `mediaRefId` | takes up time, plays no audio |
-| Word boundary (under a clip) | entry in `mediaRef.voiceover.metadata.alignment` | track-time `startTime`/`endTime` per word |
-| Underline / squiggle (drift indicator) | `validity.isAlignmentValid: false` | tripped if any tau's `text.string` doesn't pair with its sub-alignment word-for-word — see [validity-and-drift.md](validity-and-drift.md) |
+| Word boundary (under a clip) | entry in `mediaRef.voiceover.metadata.alignment` | `startTime`/`endTime` per word, on the clock of the ref |
 
 ---
 
-## Why the UI sometimes shows "everything underlined"
+## When edits in the app silently do nothing
 
-If you mutate the data model and Descript suddenly draws drift underlines across every clip (or marks a sequence as not-aligned), it's almost always because **a parallel structure that has to stay in lockstep with the alignment was left out of sync**. Each combined sequence has at least four parallel structures that must agree:
-
-1. `combinedRef.voiceover.metadata.alignment` — word array (timing per word)
-2. `combinedRef.voiceover.metadata.alignmentSource` — per-word origin index back to source track refs (advisory; auto-regenerated if invalid)
-3. `combinedTranscript.timeline.superTau.taus[*].text.string` — display text of the combined transcript
-4. every `Composition`'s `tau.text.string` for taus referencing the combined ref — Descript pairs each tau text against the alignment slice over `[offset, offset+duration]`
-
-If you change (1), you must also rewrite (3) and (4) from the *same* word source. Otherwise the lockstep pairing fails and every affected tau is flagged invalid → doc-wide `isAlignmentValid: false` → underlines everywhere. See [validity-and-drift.md](validity-and-drift.md) for the exact pairing function and how to update consistently.
-
-The reverse direction is safe: editing only word *endTimes* in `(1)` (e.g. our load-time clamp) doesn't change the word count or shape, so the parallel structures still line up — no sync required.
+A document whose text and words no longer pair opens and plays, and then every edit in it is dropped with nothing on screen. It nearly always means one of the fields that must change together was left behind: [validity-and-drift.md → What must change together](validity-and-drift.md#what-must-change-together). `descript validate <project>` names the clip.

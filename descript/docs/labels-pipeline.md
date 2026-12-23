@@ -55,6 +55,6 @@ flowchart TD
   per chunk, and the chunks are cut at gaps in the word list, so today they can't be reused
   across word lists. Computing them once per recording and caching them by recording would let
   a twin (or any re-tile after an edit) skip the VAD pass, but changes VAD context at chunk
-  edges, so it needs an `ALGO_VERSION` bump and a golden re-check (item p-am5kb). The tiler's
+  edges, so it needs an `ALGO_VERSION` bump and a golden re-check. The tiler's
   own cache (`python/.cache/tile`) is keyed by audio path + words, so an identical re-tile is
   already free.

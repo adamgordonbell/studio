@@ -46,15 +46,16 @@
  * gate live in `cli/beds.ts`.
  */
 
-import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, AudioTau } from "./types.js";
+import type { ResolvedProject, ResolvedComposition, FormattedWord, AudioTau } from "./types.js";
 import { audioTauAt, isAudioTau } from "./types.js";
 import type { Edit, RecordingSpec, SpacerSpec } from "./store/types.js";
 import { applyEdits, musicLayerSceneId } from "./store/apply-edits.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord as CompClipWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
-import { isActiveAudioTau, renderedDuration, tauCompStarts, clipOut } from "./coordinate-clock.js";
+import { renderedDuration, tauCompStarts, clipOut } from "./coordinate-clock.js";
 import { asComp, plus, asRef, earlier, later, type CompT, type RefT } from "./clock-types.js";
+import { isHeard } from "./heard.js";
 import { spacerSpec } from "./spacer.js";
 import { findComp, FRAME } from "./comp-edits.js";
 import { formatTimeHundredths, parseTime } from "./utils.js";
@@ -87,11 +88,6 @@ export interface LayerAnchor {
 }
 
 const EPS = 1e-6;
-
-/** A kept clip: an active audio tau not muted to 0. */
-function isKept(t: Tau): t is AudioTau {
-  return isActiveAudioTau(t) && (t.audioSegment.gain ?? 1) > 0;
-}
 
 /** The tau's words in its ref's clock, paired with ITS text (composition formatting). */
 function tauWords(project: ResolvedProject, tau: AudioTau): CompClipWord[] {
@@ -129,7 +125,7 @@ export function compWords(project: ResolvedProject, rc: ResolvedComposition): Co
   const starts = tauCompStarts(rc.taus);
   const out: CompWord[] = [];
   rc.taus.forEach((tau, tauIndex) => {
-    if (!isKept(tau)) return;
+    if (!isHeard(tau)) return;
     const a = tau.audioSegment;
     const end = plus(a.offset, a.duration);
     const text = tau.text?.string ?? "";

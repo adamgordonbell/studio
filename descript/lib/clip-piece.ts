@@ -35,6 +35,34 @@ export const pieceOf = <A extends { mediaRefId?: string; speed?: number; gain?: 
   ...(clip.isBlocked ? { isBlocked: true } : {}),
 });
 
+/** What `playsDifferently` and `joinChanges` read of a clip: a stored one or a recorded one. */
+type JoinedClip = Pick<Tau, "isBlocked" | "ignoreAlignment"> & {
+  audioSegment?: Partial<Pick<AudioSegment, "speed" | "gain" | "channels">>;
+  defaultSpeaker?: { speakerId?: string };
+};
+
+/** What differs in how two clips play their recording, or null: struck or not, the speed, the gain.
+ *  What is not stored is what the app takes it for: not struck, speed 1, gain 1. */
+export function playsDifferently(a: JoinedClip, b: JoinedClip): string | null {
+  const sa = a.audioSegment, sb = b.audioSegment;
+  if (Boolean(a.isBlocked) !== Boolean(b.isBlocked)) return "differing isBlocked (one side muted)";
+  if ((sa?.speed ?? 1) !== (sb?.speed ?? 1)) return "differing speed";
+  if ((sa?.gain ?? 1) !== (sb?.gain ?? 1)) return "differing gain";
+  return null;
+}
+
+/** What one clip in place of these two would change, or null when nothing: how they play, whose
+ *  words they are, whether their text follows the recording, which of its channels they take. Fades
+ *  and effects are the caller's: they sit on a clip's edges and span, not on the whole of it. */
+export function joinChanges(a: JoinedClip, b: JoinedClip): string | null {
+  const plays = playsDifferently(a, b);
+  if (plays) return plays;
+  if (a.defaultSpeaker?.speakerId !== b.defaultSpeaker?.speakerId) return "differing speaker";
+  if (Boolean(a.ignoreAlignment) !== Boolean(b.ignoreAlignment)) return "differing ignoreAlignment";
+  if (a.audioSegment?.channels !== b.audioSegment?.channels) return "differing channels";
+  return null;
+}
+
 type Fades = Record<string, unknown>;
 const IN = ["fadeInDuration", "fadeInShape", "headTransitionEffect"];
 const OUT = ["fadeOutDuration", "fadeOutShape", "tailTransitionEffect"];

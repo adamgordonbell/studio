@@ -260,10 +260,20 @@ describe("extractSeams edge rules", () => {
     expect(s[0]).toMatchObject({ jumpMs: -500, kind: "jump" });
   });
 
-  it("keeps blocked (muted) taus as pieces on the clock", () => {
+  it("a struck tau is cut from playback: what is either side of it meets, with no silence between", () => {
     const s = seamsOf([
       tau("a", "x", { offset: 0, duration: 2 }),
-      tau("b", "muted", { offset: 2, duration: 1 }, { isBlocked: true }), // contiguous: same piece
+      tau("b", "struck", { offset: 2, duration: 3 }, { isBlocked: true }),
+      tau("c", "y", { offset: 5, duration: 2 }),
+    ]);
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ fromSourceMs: 2000, toSourceMs: 5000, jumpMs: 3000, kind: "skip", silenceMs: 0, wordsBefore: "x", wordsAfter: "y" });
+  });
+
+  it("a tau at gain 0 still shows its picture: it is a piece like any other", () => {
+    const s = seamsOf([
+      tau("a", "x", { offset: 0, duration: 2 }),
+      tau("b", "muted", { offset: 2, duration: 1, gain: 0 }), // contiguous: same piece
       tau("c", "y", { offset: 20, duration: 2 }),
     ]);
     expect(s).toHaveLength(1);

@@ -54,10 +54,13 @@ describe("a composition as the rules read it", () => {
     expect(runRule(tauPertrackSourceRule, DOC)[0].data.seqOffset).toBe(2 + 4 + 4);
   });
 
-  it("a seam is between two clips of one recording side by side; its gap is what was removed", () => {
+  it("a seam is between two clips of one recording that play side by side; its gap is what was removed", () => {
     const [view] = compViews(DOC);
     expect(view.starts).toEqual([0, 2, 6, 10, 14]);
     expect(view.isCut).toBe(true);
-    expect(view.seams.map((s) => s?.gap ?? null)).toEqual([6, 6, null, null]);
+    // "b" is struck: the first clip runs on into the third
+    expect(view.heard.map((c) => c.index)).toEqual([0, 2, 3, 4]);
+    expect(view.heard.map((c) => view.seamAt(c, "end")?.gap ?? null)).toEqual([16, null, null, null]);
+    expect(view.seamAt(view.heard[1], "start")).toMatchObject({ gap: 16, beside: { index: 0 }, overStruck: true });
   });
 });

@@ -22,6 +22,7 @@ import type {
   TauEdit,
 } from "../types.js";
 import { renderedDuration, tauCompStarts, clipSrc } from "../coordinate-clock.js";
+import { isHeard } from "../heard.js";
 import { candidates } from "../span-index.js";
 import { pushTo } from "../maps.js";
 
@@ -227,8 +228,10 @@ export function planEdits(
   // Now convert accumulated cuts into edits per tau.
   for (const [ti, cuts] of editsByTau) {
     const tau = taus[ti];
+    // A spacer is a pause someone put there. A struck clip plays nothing, so its silences are not
+    // heard, and a muted one is silent on purpose (a patched word): neither is cut.
+    if (!isHeard(tau)) continue;
     const as = tau.audioSegment;
-    if (!as?.mediaRefId) continue; // don't edit spacer / text-only taus
 
     const speed = as.speed || 1;
     const renderStart = tauStarts[ti];

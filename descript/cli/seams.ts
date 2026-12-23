@@ -41,8 +41,8 @@
  * Pieces: consecutive taus of the same media whose source ranges abut (<1 ms) are one
  * piece (Descript splits taus at paragraphs without cutting), so no seam is reported
  * there. Spacer/text-only taus are not pieces; their composition time between two
- * pieces is reported on the seam as `silenceMs`. Blocked (muted) taus keep their time
- * and stay pieces. Speed: a tau's offset/duration are source-clock, so the jump needs
+ * pieces is reported on the seam as `silenceMs`. A struck tau is cut from playback: the
+ * pieces either side of it meet. One at gain 0 still shows its picture and is a piece. Speed: a tau's offset/duration are source-clock, so the jump needs
  * no speed correction; the composition clock accumulates duration ÷ speed.
  *
  * --json prints ONE ARRAY of objects (the filtered rows; summary goes to stderr).

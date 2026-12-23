@@ -19,11 +19,12 @@
  * shortening the composition by the filler plus its TAIL (labels.ts word-tail
  * concept — the trailing silence to the next onset, minus a lead-in), so cadence
  * holds without a silence re-pass. Hits landing in the same clip are merged into
- * one replaceTau. Hits whose span is no longer inside any kept clip (already
- * trimmed away) are skipped and counted.
+ * one replaceTau. Hits whose span is no longer inside any clip that is heard (trimmed
+ * away, struck or muted) are skipped and counted.
  */
 
 import { findComposition } from "./audio/audio-energy.js";
+import { isHeard, type HeardTau } from "./heard.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock } from "./audio/track-clock.js";
 import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT } from "./labels.js";
@@ -35,7 +36,6 @@ import { keptPiecesAfterCuts, buildTrackRedactBatchEdits, MIN_TRIM_DUR } from ".
 import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
 import type { ResolvedProject, Tau, AudioTau } from "./types.js";
-import { isAudioTau } from "./types.js";
 import type { Edit } from "./store/types.js";
 import type { TrackName } from "./id-types.js";
 import contract from "../labels-contract.json";
@@ -121,7 +121,7 @@ export interface RemoveFillersOptions {
   conf?: "high" | "rescued" | "low";
 }
 
-/** Group covered hits by the kept clip that contains them (pure — the testable
+/** Group covered hits by the heard clip (lib/heard.ts) that contains them (pure — the testable
  *  core). The WORD RUN must sit wholly inside one clip's source span (a run no
  *  longer inside any kept clip was already edited away); the TAIL is silence and
  *  may cross the clip's end, so the cut span clamps to the clip. Returns the
@@ -140,7 +140,7 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
   for (const h of hits) {
     if (h.cutEnd - h.cutStart < MIN_TRIM_DUR) continue;
     const refs = refsFor?.(h);
-    const tau = taus.find((t): t is AudioTau => isAudioTau(t) && holdsSpan(t.audioSegment, h.cutStart, h.end, EPS) && (!refs || refs.has(t.audioSegment.mediaRefId)));
+    const tau = taus.find((t): t is HeardTau => isHeard(t) && holdsSpan(t.audioSegment, h.cutStart, h.end, EPS) && (!refs || refs.has(t.audioSegment.mediaRefId)));
     if (!tau) continue;
     const a = tau.audioSegment;
     const span = { s0: h.cutStart, s1: earlier(h.cutEnd, asRef(a.offset + a.duration)) };

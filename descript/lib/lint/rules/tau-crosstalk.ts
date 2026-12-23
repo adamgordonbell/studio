@@ -45,15 +45,15 @@ import { asComp, earlier, later, plus, type TrackT, asSeq } from "../../clock-ty
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { staged, type LintInputs } from "../inputs.js";
+import type { HeardClip } from "../comp-view.js";
 import type { MuteSpan, SpreadOffer } from "../../offer.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import { LOUD_DB, meanDb, meanAmp } from "../../energy-db.js";
 import { trackToSeq, requireSeqSpanToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import { spreadPlanner } from "../../spread-edits.js";
-import { audioTauAt } from "../../types.js";
+import type { Turn, TurnSub } from "../../turn-direction.js";
 
-const WHOLE_SEQUENCE_MIN = 60; // seconds: one clip this long on a sequence is its full-length comp, not a seed
 // Scan granularity: the energy envelope's own resolution (HIGH_RES_HZ = 100), so there is
 // nothing between two sample points to miss. The points sit on an ABSOLUTE grid (multiples
 // of STEP on the clip's source clock), never counted from where a clip happens to start:
@@ -118,14 +118,6 @@ const ECHO_SLACK = 4;
 /** Holder voiced for less than this fraction of the interloper's extension ⇒ the holder gave way. */
 const GIVE_WAY_FRAC = 0.4;
 
-export type Turn = "floor-switch" | "yield" | "interjection";
-/** Floor-switch subtypes. takeover: the interloper takes the floor and the holder gives
- *  way. both-continue: both keep talking (contested). finishing-speaker: the "interloper"
- *  had the floor and is finishing while the other came in early — the rule's
- *  holder/interloper labels read BACKWARDS for these (the incoming speaker has more
- *  word-mass in the window). */
-export type TurnSub = "takeover" | "both-continue" | "finishing-speaker";
-
 export interface TurnFeatures {
   /** s0 minus the start of the interloper's utterance run (s). */
   lead: number;
@@ -164,14 +156,6 @@ export function classifyTurn(f: TurnFeatures): { turn: Turn; sub?: TurnSub } {
 export type OverlapCategory = "crosstalk" | "continuer";
 export function turnRowClass(turn: Turn): OverlapCategory {
   return turn === "interjection" ? "continuer" : "crosstalk";
-}
-
-/** The spread direction the turn implies: the speaker who holds / finishes the floor
- *  plays first, the one coming in moves after. For takeover, both-continue and yield
- *  that's first = holder, second = interloper; for finishing-speaker the rule's
- *  "interloper" is the outgoing speaker, so it reverses (the early starter waits). */
-export function turnDirection(sub: TurnSub | undefined, holder: string, interloper: string): { first: string; second: string } {
-  return sub === "finishing-speaker" ? { first: interloper, second: holder } : { first: holder, second: interloper };
 }
 
 /** Count a track's words overlapping [s0,s1] (source time) that clear the bleed
@@ -491,22 +475,21 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
     return { doubled: n >= 2 && n * 2 >= run.length, n };
   };
 
-  type Span = { s: number; e: number; tau: number; ref: CitedRef; tracks: TrackEnergy[] };
+  type Span = { s: number; e: number; clip: HeardClip; ref: CitedRef; tracks: TrackEnergy[] };
 
-  for (const { isCut, name: compName, taus, starts, seams } of comps) {
-    // A sequence's own full-length composition is one clip over the whole sequence: not a seed
-    // comp, and where crosstalk is looked for before any draft exists. Scan it.
-    const wholeSequence = taus.some((t) => !!t.audioSegment?.mediaRefId && cited(t.audioSegment.mediaRefId).kind === "sequence" && (t.audioSegment.duration ?? 0) >= WHOLE_SEQUENCE_MIN);
-    if (!wholeSequence && !isCut) continue;
+  for (const comp of comps) {
+    const compName = comp.name;
+    // A sequence's own full-length composition is where crosstalk is looked for before any draft
+    // exists. Scan it, uncut as it is.
+    if (!comp.isCut && !comp.isWholeSequence((refId) => cited(refId).kind === "sequence")) continue;
 
     // ── Detection: RMS both-voiced spans (UNCHANGED) ──
     const spans: Span[] = [];
-    taus.forEach((tau, i) => {
-      const a = tau.audioSegment;
-      if (!a?.mediaRefId || a.offset == null || a.duration == null) return;
+    for (const clip of comp.heard) {
+      const { a } = clip;
       const ref = cited(a.mediaRefId);
       const clipTracks = tracks.filter((tr) => ref.mayRead(tr.name));
-      if (clipTracks.length < 2) return; // a solo sequence (narration) can't talk over itself
+      if (clipTracks.length < 2) continue; // a solo sequence (narration) can't talk over itself
       const voiced = clipTracks.map((tr) => voicedAtStep(tr, ref));
       let cur: Span | null = null;
       const end = a.offset + a.duration;
@@ -515,14 +498,14 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
         const t = k * STEP;
         if (voiced.every((on) => on(k))) {
           if (cur) cur.e = t;
-          else cur = { s: t, e: t, tau: i, ref, tracks: clipTracks };
+          else cur = { s: t, e: t, clip, ref, tracks: clipTracks };
         } else if (cur && t - cur.e > HOLE + 1e-6) {
           spans.push(cur);
           cur = null;
         }
       }
       if (cur) spans.push(cur);
-    });
+    }
 
     // One overlap, not two, where it runs across a clip boundary with nothing cut out
     // (the next clip starts where this one ends, same source): each half alone can fall
@@ -530,9 +513,8 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
     for (let i = spans.length - 1; i > 0; i--) {
       const p = spans[i - 1];
       const q = spans[i];
-      if (q.tau !== p.tau + 1) continue;
-      const seam = seams[p.tau];
-      if (!seam || Math.abs(seam.gap) > 1e-3) continue;
+      const seam = comp.seamAt(p.clip, "end");
+      if (!seam || seam.beside !== q.clip || Math.abs(seam.gap) > 1e-3) continue;
       if (q.s - p.e > HOLE + 1e-6) continue;
       p.e = q.e;
       spans.splice(i, 1);
@@ -564,10 +546,10 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
       // whole scan steps: `e - s` in floats lands a hair under or over 0.10 depending on where
       // on the clock the span sits, which made a span exactly at a floor come and go
       const dur = Math.round((sp.e - sp.s) / STEP) * STEP;
-      const a = audioTauAt(taus, sp.tau).audioSegment;
+      const { a, start } = sp.clip;
       const speed = a.speed || 1;
-      const ct0 = starts[sp.tau] + (sp.s - a.offset) / speed;
-      const ct1 = starts[sp.tau] + (sp.e - a.offset) / speed;
+      const ct0 = start + (sp.s - a.offset) / speed;
+      const ct1 = start + (sp.e - a.offset) / speed;
 
       // Per-track source range for this span; floor-holder = most guarded word-mass
       // in a WIDE window; the interloper is the other speaker.

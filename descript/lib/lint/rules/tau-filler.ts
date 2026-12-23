@@ -27,7 +27,6 @@ import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { staged } from "../inputs.js";
 import type { TrackName } from "../../id-types.js";
-import { renderedDuration } from "../../coordinate-clock.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "../../filler-detect.js";
 import { labelCoverage, RELABEL_HINT } from "../../labels.js";
 import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK } from "../../audio/track-clock.js";
@@ -138,7 +137,7 @@ export const tauFillerRule = defineRule({
       mapped.push({ h, run, cut0, cut1 });
     }
 
-    for (const { isCut, name: compName, taus, starts } of comps) {
+    for (const { isCut, name: compName, heard } of comps) {
       if (!isCut) continue;
 
       type Found = {
@@ -163,18 +162,14 @@ export const tauFillerRule = defineRule({
         confWhy?: string;
       };
       const found: Found[] = [];
-      taus.forEach((tau, i) => {
-        const a = tau.audioSegment;
-        if (!a?.mediaRefId || a.offset == null || a.duration == null) return;
+      for (const { tau, a, start: compStart, end: renderedEnd } of heard) {
         // Sequence-referenced clips carry sequence-clock offsets (the normal
         // case) — compare against the hits' mapped spans. A per-track-referenced
         // clip (duplicate-audio exception) is already on the raw label clock.
         const ref = cited(a.mediaRefId);
         const srcStart = a.offset,
           srcEnd = a.offset + a.duration,
-          compStart = starts[i],
-          speed = a.speed || 1,
-          renderedEnd = compStart + renderedDuration(a);
+          speed = a.speed || 1;
         for (const m of mapped) {
           const h = m.h;
           // A hit belongs only to clips playing from its OWN track's sequence (or the track's
@@ -212,7 +207,7 @@ export const tauFillerRule = defineRule({
             confWhy: h.confWhy,
           });
         }
-      });
+      }
 
       found.sort((a, b) => a.ct0 - b.ct0);
       // Surface every candidate — the viewer reviews them all (no cap/summary).

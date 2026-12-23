@@ -149,6 +149,16 @@ describe("planFillerCutSpans", () => {
     expect(byId(planFillerCutSpans(taus, hits).byTau).get("nar")).toHaveLength(2);
   });
 
+  it("a filler is cut from the clip that plays it, not from a struck or muted copy before it", () => {
+    const struck = { ...tau("struck", "A", 0, 5.0), isBlocked: true };
+    const muted = tau("muted", "A", 0, 5.0);
+    muted.audioSegment!.gain = 0;
+    for (const unheard of [struck, muted]) {
+      expect([...planFillerCutSpans([unheard, tau("plays", "A", 0, 5.0)], [hit(1.0, 1.4)]).byTau.keys()].map((t) => t.id)).toEqual(["plays"]);
+      expect(planFillerCutSpans([unheard], [hit(1.0, 1.4)]).covered).toEqual([]);
+    }
+  });
+
   it("skips sub-minimum hit spans", () => {
     const taus = [tau("t1", "A", 0, 5.0)];
     const { covered } = planFillerCutSpans(taus, [hit(1.0, 1.0 + MIN_TRIM_DUR / 2)]);

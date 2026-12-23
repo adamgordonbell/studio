@@ -22,8 +22,7 @@
  */
 
 import { SAME_EDGE_S } from "./close-seam.js";
-import { QUIET_DB } from "./energy-db.js";
-import { DIP_DB } from "./lint/rules/tau-cut-sound.js";
+import { DIP_DB, QUIET_DB } from "./energy-db.js";
 import { parseTime } from "./utils.js";
 
 /** s — a silence this long between two words is a pause a cut can sit in. */

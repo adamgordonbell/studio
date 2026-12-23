@@ -163,7 +163,7 @@ export interface ViewSlice {
   /** The clip the user CLICKED (tau id) — what ⌫ and the corner ✕ remove. Separate from `sel`,
    *  the current clip, which playback follow moves; following the playhead must never arm a removal. */
   pick: string | null;
-  words: { t: RefT; e: RefT; w?: string }[];
+  words: { t: RefT; e: RefT; w?: string; ref: string }[];
   srcWords: { t: number; e: number; w?: string; k?: number }[];
   /** srcWords per sequence ref, k = lane index within that sequence (derive.ts) */
   srcWordsByRef: Record<string, { t: number; e: number; w?: string; k?: number }[]>;

@@ -15,7 +15,7 @@ import type { SegLike } from "./store.js";
 
 /** What the drag reads of the view (the store's view slice is one). */
 export interface TrimView extends LaidOut<SegLike>, LayoutOptions {
-  words: readonly { t: RefT; e: RefT }[];
+  words: readonly { t: RefT; e: RefT; ref: string }[];
   /** ref -> lanes -> recorded [start, end] spans */
   refClips: Readonly<Record<string, readonly (readonly [SeqT, SeqT][])[]>>;
 }
@@ -153,7 +153,8 @@ export function outwardRoom(v: Pick<TrimView, "segs" | "collapse" | "refClips">,
 export function dragSource(v: TrimView, at: EdgeAt, cx: number, free: boolean): RefT {
   const s = v.segs[at.segIdx], past = cx - edgeX(v.layout, at.segIdx, at.edge);
   const room = outwardRoom(v, at.segIdx, at.edge);
-  const snap = (lo: RefT, hi: RefT, t: RefT): RefT => (free ? t : snapToWord(v.words, v.pxps, lo, hi, t));
+  // only words of the recording this clip plays: another's are on another clock
+  const snap = (lo: RefT, hi: RefT, t: RefT): RefT => (free ? t : snapToWord(v.words.filter((w) => w.ref === s.sourceId), v.pxps, lo, hi, t));
   if (at.edge === "end") {
     const src = past > 0 ? plus(s.sourceEnd!, past / v.pxps) : srcAtX(v, at.segIdx, cx);
     return later(plus(s.sourceStart!, TRIM_MIN), earlier(room, snap(s.sourceStart!, room, src)));

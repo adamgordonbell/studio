@@ -16,6 +16,7 @@
 import type { ResolvedComposition, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import type { ViewSegment } from "../lib/fst/types.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
+import { compWordsByClip } from "../lib/comp-words.js";
 import { remapToSequenceTime } from "../lib/resolve-formatted-words.js";
 import { trackSegs, outEnd } from "../lib/coordinate-clock.js";
 import type { RefT, SeqT } from "./time.js";
@@ -30,6 +31,8 @@ export interface DerivedWord {
   t: RefT;
   e: RefT;
   w: string;
+  /** the recording whose clock `t` and `e` are on */
+  ref: string;
 }
 /** Word across every track on the combined-sequence clock (covers cut material), carrying
  *  its track index. Branded SeqT (A6) — the /peaks and refClips axis. */
@@ -181,8 +184,9 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
     if (re !== undefined) s.rawEnd = re;
   }
 
-  // word boundaries on each clip's own clock — comp.formattedWords.
-  const words: DerivedWord[] = (comp.formattedWords ?? []).map((w) => ({ t: w.startTime, e: w.endTime, w: w.bare }));
+  // word boundaries on each clip's own clock — comp.formattedWords, with the ref each is on.
+  const words: DerivedWord[] = compWordsByClip(comp.taus, resolved.sequenceWordsById)
+    .flatMap(({ refId, words: said }) => said.map((w) => ({ t: w.startTime, e: w.endTime, w: w.bare, ref: refId })));
 
   // refTracks + refClips from the combined sequences, in project.sequences order — refClips is
   // keyed off that same insertion order, so the two stay index-aligned. Per-track name =

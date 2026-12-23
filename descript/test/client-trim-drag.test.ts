@@ -99,10 +99,12 @@ describe("where the edge goes", () => {
   });
 
   it("snaps to a word edge within 6 px, and not with snapping off", () => {
-    const v = view(gap, { words: [{ t: asRef(11.2), e: asRef(11.46) }] });
+    const v = view(gap, { words: [{ t: asRef(11.2), e: asRef(11.46), ref: "seq" }] });
     expect(dragSource(v, end, 150, false)).toBe(11.46);
     expect(dragSource(v, end, 154, false)).toBeCloseTo(11.54);   // 8 px away
     expect(dragSource(v, end, 150, true)).toBeCloseTo(11.5);
+    const elsewhere = view(gap, { words: [{ t: asRef(11.2), e: asRef(11.46), ref: "narration" }] });
+    expect(dragSource(elsewhere, end, 150, false), "another recording's word").toBeCloseTo(11.5);
   });
 
   it("knows when the drag has crossed the whole clip", () => {

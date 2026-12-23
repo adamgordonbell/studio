@@ -43,14 +43,19 @@ describe("where clips are", () => {
     expect(frame(GAP, { view: { collapse: true } }).clips[1]).toMatchObject({ w: 0, body: { kind: "cut", wave: null } });
   });
   it("a stretch played twice is two clips with the same wave and the same words", () => {
-    const f = frame([clip(10, 12, 0), clip(10, 12, 2)], { view: { words: [{ t: asRef(11), e: asRef(11.4), w: "hello" }] } });
+    const f = frame([clip(10, 12, 0), clip(10, 12, 2)], { view: { words: [{ t: asRef(11), e: asRef(11.4), w: "hello", ref: "seq" }] } });
     const [a, b] = f.clips.map((c) => kept(c.body));
     expect([a.wave?.t0, a.wave?.t1]).toEqual([b.wave?.t0, b.wave?.t1]);
     expect([a.wordLines, b.wordLines]).toEqual([[200], [600]]);
     expect([a.words, b.words]).toEqual([[{ x: 202, text: "hello" }], [{ x: 602, text: "hello" }]]);
   });
+  it("a clip shows the words of the recording it plays, not another's at the same time", () => {
+    const words = [{ t: asRef(10.5), e: asRef(10.7), w: "guest", ref: "seq" }, { t: asRef(11), e: asRef(11.4), w: "narrator", ref: "narration" }];
+    const f = frame([clip(10, 12, 0), clip(10, 12, 2, { sourceId: "narration" })], { view: { words } });
+    expect(f.clips.map((c) => kept(c.body).words?.map((w) => w.text))).toEqual([["guest"], ["narrator"]]);
+  });
   it("a word that would run into the one before it is left out, and a line still marks it", () => {
-    const words = [{ t: asRef(10), e: asRef(10.1), w: "aaaa" }, { t: asRef(10.1), e: asRef(10.2), w: "b" }, { t: asRef(11), e: asRef(11.2), w: "c" }];
+    const words = [{ t: asRef(10), e: asRef(10.1), w: "aaaa", ref: "seq" }, { t: asRef(10.1), e: asRef(10.2), w: "b", ref: "seq" }, { t: asRef(11), e: asRef(11.2), w: "c", ref: "seq" }];
     const b = kept(frame([clip(10, 12, 0)], { view: { words } }).clips[0].body);
     expect(b.words?.map((w) => w.text)).toEqual(["aaaa", "c"]);
     expect(b.wordLines).toHaveLength(3);
@@ -69,7 +74,7 @@ describe("zoom and empty extremes", () => {
     expect(timeHeldAt(f, 300)).toBe(0);
   });
   it("too far out for words, labels and edges, and says so", () => {
-    const f = frame(GAP, { view: { pxps: 10, words: [{ t: asRef(11), e: asRef(11.4), w: "hello" }] }, selection: { t0: asComp(0), t1: asComp(1) } });
+    const f = frame(GAP, { view: { pxps: 10, words: [{ t: asRef(11), e: asRef(11.4), w: "hello", ref: "seq" }] }, selection: { t0: asComp(0), t1: asComp(1) } });
     expect(f).toMatchObject({ wordsHidden: true, handles: [], selection: null });
     expect(kept(f.clips[0].body)).toMatchObject({ wordLines: [], labels: null });
     expect(kinds(f, BODY, 0, 20)).toEqual(["clip", "clip"]);

@@ -37,7 +37,7 @@ const HANDLE = HANDLE_PX * DPR;
 
 /** What the frame reads of the view (the store's view slice is one). */
 export interface FoldCamera extends Omit<TrimView, "words"> {
-  words: readonly { t: RefT; e: RefT; w?: string }[];
+  words: readonly { t: RefT; e: RefT; w?: string; ref: string }[];
   scrollX: number;
   /** width of the whole composition, content px */
   totalPx: number;
@@ -170,7 +170,7 @@ function keptBody(s: SegLike, x: number, w: number, { view: v, size, layers, mea
   const t0 = s.sourceStart!, t1 = s.sourceEnd!, span = Math.max(1e-6, t1 - t0);
   const xOf = (t: number): number => x + ((t - t0) / span) * w;
   const close = v.pxps >= WORD_MIN_PXPS;
-  const [lo, hi] = close && v.words.length ? rangeIn(v.words, t0, t1) : [0, 0], spoken = v.words.slice(lo, hi);
+  const [lo, hi] = close && v.words.length ? rangeIn(v.words, t0, t1) : [0, 0], spoken = v.words.slice(lo, hi).filter((word) => word.ref === s.sourceId);
   const raw = [];
   if (layers.f_raw && s.rawStart != null) raw.push({ x: xOf(s.rawStart), edge: x, start: true });
   if (layers.f_raw && s.rawEnd != null) raw.push({ x: xOf(s.rawEnd), edge: x + w, start: false });

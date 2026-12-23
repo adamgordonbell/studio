@@ -114,12 +114,11 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
     }
     return j;
   };
-  for (const { name, taus, starts } of comps) {
-    for (const [ti, tau] of taus.entries()) {
-      const dur = renderedDuration(tau.audioSegment);
-      const start = starts[ti];
-      // Text-only taus (no audioSegment) are script clips, not trim residue.
-      if (!tau.audioSegment?.mediaRefId) continue;
+  for (const { name, taus, recorded } of comps) {
+    // Struck and muted clips too (`muted` in the row): this is about what a trim left in the list,
+    // not about what is heard. Text with no recording is a script clip, not trim residue.
+    for (const { tau, a, index: ti, start } of recorded) {
+      const dur = renderedDuration(a);
       if (!(dur > 0)) continue;
       if (!isWordless(tau)) continue;
       const long = dur >= SLIVER_MAX;
@@ -154,7 +153,7 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
           // earlier clip is removed. Working down a list of removals would then change
           // each remaining row's identity underneath the cursor and the ignore store.
           // Source offsets don't move when the composition shortens, so they don't.
-          ...seqSpan(asSeq(tau.audioSegment.offset), asSeq(tau.audioSegment.offset + (tau.audioSegment.duration ?? 0))), // the clip's own offsets
+          ...seqSpan(asSeq(a.offset), asSeq(a.offset + a.duration)), // the clip's own offsets
           tauId: tau.id,
           durationS: dur,
           muted: Boolean(tau.isBlocked),

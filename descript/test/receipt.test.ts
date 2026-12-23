@@ -17,6 +17,8 @@ import { ourCommands } from "./our-files.js";
 import { carrySteps, receiptLines, wordsChanged, type Receipt } from "../lib/receipt.js";
 import { EXIT, exitFor, exitOf } from "../cli/exit.js";
 import { Refused } from "../lib/refused.js";
+import { readResolved } from "../lib/fst/resolved.js";
+import { runsOf } from "../cli/revert.js";
 
 const app: TestApp = await fstApp(writeGeneratedFixture("slice", tierDoc()), COMP);
 let lintDown = false;
@@ -111,6 +113,19 @@ describe("an edit through the editor", () => {
     const r = receiptOf(did);
     expect(r.rows).toBeUndefined();
     expect(r).toMatchObject({ rowsUnread: expect.stringMatching(/no audio/) as string, saved: true, undo: expect.stringMatching(/--run/) as string });
+  }, 60_000);
+
+  it("a write that left two History rows is undone whole, and is not called partly undone", async () => {
+    const before = await clips();
+    // the clip whose end is a cut through a sound: the edge move is one write, on the row and beside it
+    const did = await run("fst-ops", ["edge", "--comp", COMP, "--clip", "838b7c13", "--edge", "end", "--to", "-0.4", "--json"]);
+    const r = receiptOf(did);
+    expect(r.rows?.asked).toEqual([expect.objectContaining({ state: "not fixed", now: expect.objectContaining({ rule: "tau-cut-sound" }) as object })]);
+    const { rows } = runsOf(readResolved(r.project.id)).find((x) => x.id === r.runs[0])!;
+    expect(rows.length).toBeGreaterThan(1);
+    const undo = await run("revert", (r.undo ?? "").split(" ").slice(2));
+    expect(undo.code, undo.err.join("\n")).toBe(EXIT.done);
+    expect(await clips()).toEqual(before);
   }, 60_000);
 
   it("--if-head of a project that has moved writes nothing, and is refused", async () => {

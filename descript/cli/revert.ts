@@ -8,7 +8,7 @@
  *   descript revert <project | episode> --since <id> [--apply]  # undo that run and every run after it still applied
  *   descript revert <project | episode> --row <id> [--apply]   # undo one row (id prefix is enough)
  *   descript revert <project | episode> --op <type> [--apply]  # undo every run of one fix type still applied, newest first
- *     [--open]          through the running editor server, on the project it has open: an undo saved
+ *     [--open]          (the list too) through the running editor server, on the project it has open: an undo saved
  *                       past it leaves its page on a document that is no longer Descript's
  *     [--built-on-ok]   undo a sequence-level fix even though a composition was built after it
  *     [--past-rebuild]  undo a run although the sequence text was rewritten since (not exact)
@@ -230,7 +230,12 @@ async function revertOpen(projectRef: string, options: OpenFlags): Promise<void>
   readingProject(projectId);
   const log = readResolved(projectId);
   const live = new Set(liveActions(log).map((e) => e.id));
-  const chosen = unitsToUndo(log.filter((e) => !e.reverts), live, options);
+  const forward = log.filter((e) => !e.reverts);
+  if (!options.row && !options.op && !options.run && !options.since) {
+    for (const line of runLines(runsOf(forward).reverse(), live)) console.log(line);
+    return;
+  }
+  const chosen = unitsToUndo(forward, live, options);
   if ("error" in chosen) throw new Refused(chosen.error);
   if ("nothing" in chosen) return void console.log(chosen.nothing);
   const rows = chosen.units.flatMap((u) => [...u.rows].reverse());
@@ -240,7 +245,13 @@ async function revertOpen(projectRef: string, options: OpenFlags): Promise<void>
   }
   await acting(await compToEdit(rows.find((e) => e.comp)?.comp), options, async () => {
     let done = 0;
+    const applied = (id: string | undefined) => liveActions(readResolved(projectId)).some((e) => e.id === id);
     for (const e of rows) {
+      // the rows of one write go together: the undo of the first took this one with it
+      if (live.has(e.id) && !applied(e.id)) {
+        done++;
+        continue;
+      }
       try {
         await make("revert", { id: e.id ?? "" }, `the undo of ${e.op}`);
         console.log(`undone: ${rowLines([e], live)[0]}`);

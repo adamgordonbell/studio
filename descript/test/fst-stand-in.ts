@@ -40,7 +40,6 @@ export function standIn(commands: { load(name: string): Promise<unknown> }) {
     await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
     env.FST_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     vi.stubEnv("FST_URL", env.FST_URL);
-    vi.resetModules(); // the client reads the address once, as it loads
     vi.stubEnv("HOME", home); // the command remembers the rows it saw under ~/.cache
   });
   afterAll(() => {
@@ -54,9 +53,9 @@ export function standIn(commands: { load(name: string): Promise<unknown> }) {
     env: () => ({ ...process.env, ...env }),
     answer: (r: Replies) => void (replies = r),
     async run(name: string, args: string[], r: Replies = replies): Promise<Ran> {
-      const { BASE } = await import("../cli/fst-client.js");
+      const { baseUrl } = await import("../cli/fst-client.js");
       const { exitOf } = await import("../cli/exit.js");
-      if (!env.FST_URL || BASE !== env.FST_URL) throw new Error(`the command would write to ${BASE}, not to the stand-in`);
+      if (!env.FST_URL || baseUrl() !== env.FST_URL) throw new Error(`the command would write to ${baseUrl()}, not to the stand-in`);
       replies = r;
       sent = [];
       const printed: string[] = [];

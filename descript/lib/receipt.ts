@@ -60,7 +60,8 @@ export interface RowSaid {
 
 /** The Problems rows after the write, against those before it. */
 export interface RowsAfter {
-  /** each row the command was given: is its problem gone? `now`: the row that is the same problem still there */
+  /** each row the command was given: is its problem gone? `now`: the row that is the same problem still there.
+   *  And any other row whose problem only moved with the edit, always `not fixed` */
   asked: { id: string; state: "fixed" | "not fixed" | "ignored"; now?: RowSaid }[];
   /** open rows that were not there before: the write made them */
   new: RowSaid[];

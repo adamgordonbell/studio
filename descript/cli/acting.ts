@@ -40,12 +40,15 @@ async function rowsAfter(comp: string, before: readonly IdRow[], after: readonly
   const known = knownOf(before.map((r) => [r.id, seenOf(r, undefined, 0)]));
   const open = after.filter(isOpen);
   const states: RowsAfter["asked"] = [];
-  for (const r of asked) {
-    const { state, now } = stateOf(r.id, await spotNow(comp, seenOf(r, undefined, 0)), after, r.rule);
-    states.push({ id: r.id, state, ...(now ? { now: saidRow(now) } : {}) });
-  }
-  const told = new Set([...asked.map((r) => r.id), ...states.flatMap((s) => (s.now ? [s.now.id] : []))]);
   const still = new Set(open.map((r) => r.id));
+  const meant = new Set(asked.map((r) => r.id));
+  // a row nobody named that is gone by its id may be the same problem at a moved edge: that is not cleared
+  const gone = before.filter((r) => isOpen(r) && r.tier !== "info" && !meant.has(r.id) && !still.has(r.id));
+  for (const r of [...asked, ...gone]) {
+    const { state, now } = stateOf(r.id, await spotNow(comp, seenOf(r, undefined, 0)), after, r.rule);
+    if (meant.has(r.id) || state === "not fixed") states.push({ id: r.id, state, ...(now ? { now: saidRow(now) } : {}) });
+  }
+  const told = new Set([...states.map((s) => s.id), ...states.flatMap((s) => (s.now ? [s.now.id] : []))]);
   return {
     asked: states,
     new: open.filter((r) => !told.has(r.id) && !known.has(r.id) && !known.has(rowKey(r))).map(saidRow),

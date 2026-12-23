@@ -13,20 +13,27 @@ import type { Lbl, Level } from "../lib/edit-points.js";
 import type { EditPath, EditStateResponse, HeadRef, LastWrite } from "../lib/fst/routes.js";
 import { Refused } from "../lib/refused.js";
 
-export const BASE = (process.env.FST_URL ?? `http://127.0.0.1:${process.env.FST_PORT ?? "8772"}`).replace(/\/$/, "");
+/** The editor server, asked for at each request. A test names its own: the default is the editor somebody
+ *  has open, and a test's edit would be made in it. */
+export function baseUrl(): string {
+  const { FST_URL, FST_PORT, VITEST } = process.env;
+  if (VITEST && !FST_URL) throw new Error("a test asked the default editor server: set FST_URL to the test's own");
+  return (FST_URL ?? `http://127.0.0.1:${FST_PORT ?? "8772"}`).replace(/\/$/, "");
+}
 
 export async function get<T>(path: string): Promise<T> {
+  const url = baseUrl() + path;
   // The server restarts itself onto new code at idle moments and is back within seconds: wait for it once.
   let r: Response | undefined;
   for (let attempt = 0; attempt < 12 && !r; attempt++) {
     try {
-      r = await fetch(BASE + path);
+      r = await fetch(url);
     } catch {
-      if (attempt === 0) console.error(`waiting for the FST server at ${BASE}…`);
+      if (attempt === 0) console.error(`waiting for the FST server at ${baseUrl()}…`);
       await new Promise((ok) => setTimeout(ok, 5000));
     }
   }
-  if (!r) throw new Error(`no FST server at ${BASE} (start fst-serve, or set FST_URL)`);
+  if (!r) throw new Error(`no FST server at ${baseUrl()} (start fst-serve, or set FST_URL)`);
   if (!r.ok) throw new Error(`${path}: ${r.status} ${(await r.text()).slice(0, 200)}`);
   return (await r.json()) as T;
 }
@@ -36,7 +43,7 @@ let batch: string[][] | null = null;
 
 export async function post<T>(path: string, body: unknown): Promise<T> {
   if (batch && path.startsWith("/edit/") && body && typeof body === "object") body = { ...body, defer: true };
-  const r = await fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch(baseUrl() + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const text = await r.text();
   // the server's no: it wrote nothing, and would say so again
   if (r.status >= 400 && r.status < 500) throw new Refused(saidNo(text) ?? `${path}: ${r.status} ${text.slice(0, 400)}`);

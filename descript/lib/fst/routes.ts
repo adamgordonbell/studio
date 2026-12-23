@@ -16,7 +16,7 @@ import type { CompT, RefT, SeqT } from "../clock-types.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { Edit } from "../store/types.js";
 import type { DescriptDocument, SequenceScope } from "../types.js";
-import type { SeqLabel } from "../labels.js";
+import type { MarkLabel, SeqLabel } from "../labels.js";
 import type { TrackTarget } from "../id-types.js";
 import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOffer, SpreadOutOffer } from "../offer.js";
@@ -596,8 +596,8 @@ export interface Routes {
     method: "GET";
     query: { comp?: string; s0?: number; s1?: number; ref?: string; combined?: "1"; track?: number };
     response:
-      | { combined: true; count: number; labels: SeqLabel[] }
-      | { track: number; name: string | null; count?: number; labels: SeqLabel[] };
+      | { combined: true; count: number; labels: SeqLabel[]; marks: MarkLabel<SeqT>[] }
+      | { track: number; name: string | null; count: number; labels: SeqLabel[]; marks: MarkLabel<SeqT>[] };
   };
   "/peaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak"; track?: number; raw?: "1" }; response: PeakBin[] };
   "/blendpeaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak" }; response: BlendBin[] };

@@ -30,7 +30,7 @@ import { compClip } from "../subject.js";
 import { staged } from "../inputs.js";
 import type { TrackName } from "../../id-types.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "../../filler-detect.js";
-import { labelCoverage, RELABEL_HINT } from "../../labels.js";
+import { labelsToDecide, RELABEL_HINT } from "../../labels.js";
 import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK } from "../../audio/track-clock.js";
 import { citedRefs } from "../../audio/cited-ref.js";
 
@@ -63,45 +63,41 @@ export const tauFillerRule = defineRule({
     const issues: Issue<"tau-filler">[] = [];
     // The detection reads the tracks, their labels and clocks, never a composition: a relint
     // after a composition edit takes it from the last one (lint/inputs.ts staged).
-    const { truncated, labelings, hits } = staged(inp, "tau-filler:hits", () => {
+    const { unusable, labelings, hits } = staged(inp, "tau-filler:hits", () => {
       const { tracks, labels: trackLabels } = inp;
       // Read the per-track labeling file (the same file FST/build read) for each track's
       // edge freedom; map the track's speaker identity onto it. No labeling ⇒ no candidates.
       const labelings: TrackLabeling[] = [];
       const stt = new Map<TrackName, SttWord[]>();
-      const truncated: string[] = [];
+      const unusable: string[] = [];
       for (const tr of tracks) {
-        const labels = trackLabels.forTrack(tr.name);
-        if (!labels) continue;
-        // A truncated labeling yields findings for the covered head and silence for the
+        const { tiling, why } = labelsToDecide(trackLabels.forTrack(tr.name));
+        // A unusable labeling yields findings for the covered head and silence for the
         // rest, which reads as "this track is clean" — worse than reporting nothing,
         // because it looks complete. Drop the track and say so.
-        const cov = labelCoverage(labels, tr.rms.length / tr.hz);
-        if (cov?.short) {
-          truncated.push(`${tr.name} (${cov.message})`);
-          continue;
-        }
-        labelings.push({ speakerId: tr.speakerId, name: tr.name, labels });
+        if (why) unusable.push(`${tr.name} (${why})`);
+        if (!tiling) continue;
+        labelings.push({ speakerId: tr.speakerId, name: tr.name, tiling });
         // the track's STT alignment words — the independent opinion behind conf
         stt.set(
           tr.name,
           tr.words.map((w) => ({ text: w.w, start: w.t, end: w.e })),
         );
       }
-      if (labelings.length === 0) return { truncated, labelings, hits: [] as FillerHit[] };
+      if (labelings.length === 0) return { unusable, labelings, hits: [] as FillerHit[] };
       const { clocks } = inp; // resolved here, after the labeling reads, as before
       // "Someone else is talking over it" is judged on what plays together now (through the
       // scene clocks), not on the two recordings at the same instant.
-      return { truncated, labelings, hits: detectFillers(labelings, { stt, othersOn: othersAsPlayed(labelings, clocks) }) };
+      return { unusable, labelings, hits: detectFillers(labelings, { stt, othersOn: othersAsPlayed(labelings, clocks) }) };
     });
     // Surface the dropped tracks as a finding of their own. The Problems panel is where
     // an editor already looks, and "no filler candidates" is indistinguishable from a
     // clean episode unless the missing data says so out loud.
-    if (truncated.length > 0) {
+    if (unusable.length > 0) {
       issues.push({
         rule: "tau-filler",
         severity: "warn",
-        message: `filler detection skipped — truncated labeling on ${truncated.join(", ")}; ${RELABEL_HINT}`,
+        message: `filler detection skipped — no use of the labels of ${unusable.join(", ")}; ${RELABEL_HINT}`,
         subject: { is: "document" },
         fixable: false,
       });

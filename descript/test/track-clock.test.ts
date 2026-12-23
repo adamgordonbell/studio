@@ -11,8 +11,11 @@
 import { asSeq, asTrack } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import { trackSlots, type TrackSeg } from "../lib/coordinate-clock.js";
-import { requireSeqSpanToTrack, sceneClocks, requireClock, spansAsPlayedOn } from "../lib/audio/track-clock.js";
-import type { ResolvedProject, TrackTau } from "../lib/types.js";
+import { compClocks, requireSeqSpanToTrack, sceneClocks, requireClock, spansAsPlayedOn } from "../lib/audio/track-clock.js";
+import type { DescriptDocument, ResolvedProject, TrackTau } from "../lib/types.js";
+import { appProblems } from "../lib/app-validate.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { FIXTURES, narrated } from "./edit-table-fixtures.js";
 import { asTrackName } from "../lib/id-types";
 
 const audio = (offset: number, duration: number, gain?: number): TrackTau =>
@@ -84,6 +87,25 @@ describe("sceneClocks", () => {
 
   it("skips a spacer-only (no-audio) track without throwing — nothing to look up", () => {
     expect(sceneClocks(mkProject([mkTrack([spacer(5)])])).size).toBe(0);
+  });
+});
+
+describe("one speaker's name on the tracks of two sequences", () => {
+  const read = (doc: DescriptDocument) => {
+    const p = resolveProject(doc);
+    return [() => sceneClocks(p), () => compClocks(p, p.compositions[0])];
+  };
+  it("is refused, by the sequences' clocks and a composition's: the narration's would stand for the interview's", () => {
+    for (const clocks of read(narrated("Host"))) expect(clocks).toThrow(/different recordings both have a speaker named "host".*rename/);
+  });
+  it("is no trouble when the names differ, or when both are cameras of one sequence", () => {
+    for (const clocks of read(narrated())) expect([...clocks().keys()]).toEqual(["host", "guest", "narrator"]);
+    const cameras = FIXTURES.plain();
+    for (const r of cameras.mediaLibrary.mediaRefs) for (const w of r.voiceover?.metadata?.alignment ?? []) w.speaker = { speakerId: "v-host" };
+    for (const clocks of read(cameras)) expect([...clocks().keys()]).toEqual(["host"]);
+  });
+  it("the document is one the app accepts", () => {
+    expect(appProblems(narrated())).toEqual([]);
   });
 });
 

@@ -2,7 +2,7 @@
 
 One file per recording + word list (so per track), produced ahead of time by the Python label passes
 (`cli/ensure-labels.ts` orchestrates them), read at app time by the TS consumers
-(`detectFillers`, the lint rules, FST). TS type: `TileLabel` in `lib/labels.ts`.
+(`detectFillers`, the lint rules, FST). In TypeScript what a file says is a `Tiling` (`lib/tiling.ts`).
 Shared constants (lexicon, dB tiers, conf thresholds) live in
 `descript/labels-contract.json` — both sides load that file.
 
@@ -50,6 +50,9 @@ fixtures) are never moved or pruned.
 
 ```json
 {
+  "tiler": "tile-v15",
+  "contract": "contract-v1",
+  "wordsHash": "87680820856e",
   "windowStart": 0.0,
   "labels":   [ ...tiles, the source of truth... ],
   "words":    [ ...derived: the word tiles only... ],
@@ -62,6 +65,9 @@ fixtures) are never moved or pruned.
 }
 ```
 
+`tiler`, `contract` and `wordsHash` (since 2026-12-23) say what made the file: `tile.py`'s `ALGO_VERSION`,
+the `version` of `labels-contract.json`, and the hash of the word list, as in the file's name.
+
 `labels` is a complete `word | silence | noise` cover of the track (every boundary
 shared, overlap impossible); `words`/`silences`/`noise` are convenience views of it.
 All times are track-source seconds. Two producers, two freshness keys:
@@ -70,6 +76,26 @@ All times are track-source seconds. Two producers, two freshness keys:
 |---|---|---|
 | `python/tile.py` | the tiles + edge fields + `sttOk` | `ALGO_VERSION` (cache hash, currently `tile-v15`) |
 | `python/imprint_fill.py` | `imprint*`, `startR/endR` refinements, `imprintCal` | `imprintVersion` (currently `imp-v4`, pinned again in `cli/ensure-labels.ts`) |
+
+## Reading one
+
+`readTrackLabels` (`lib/labels.ts`) is the one loader. It returns the `tiling`, how much of the recording it
+covers, and its `state`:
+
+| `state` | Means |
+|---|---|
+| `fresh` | made from this track's words as they are now, by a tiler the file names |
+| `stale` | made from this recording as cut by older words |
+| `unknown-origin` | the file does not say what made it (every file from before 2026-12-23) |
+
+A file that is not a labeling (bad JSON, another `kind`, a tile with no times, a hole or an overlap) has no
+tiling, and `refused` says why, with the file's name. Two things older tilers wrote are put right on reading:
+a word of no length is left out, and tiles up to 2 ms apart are made to meet.
+
+`labelsToDecide` is the one rule on what a labeling is good for. An edit, a finding or a price needs one that
+is not refused and covers its recording; otherwise the command says why. Labels cut short are still drawn, and
+still describe a cut. Stale ones and ones of unknown origin are used; FST's log and `just descript edit` say
+when one is stale.
 
 ## A word label — the tile vs the diagnostics
 

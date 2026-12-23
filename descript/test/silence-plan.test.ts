@@ -78,7 +78,7 @@ describe("planSilence", () => {
     const taus = [clip("a", 0, 10)];
     const plan = planSilence(taus, energy(10, [[4, 7]]), words([0, 4], [7, 10]), {
       silenceThreshold: THR,
-      isIgnored: (_s0, _s1, run) => run?.[0] === 4,
+      isIgnored: ({ run }) => run?.[0] === 4,
     });
     expect(plan.items).toHaveLength(1);
     expect(plan.items[0].ignored).toBe(true);

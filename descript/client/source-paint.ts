@@ -175,6 +175,7 @@ function paintLabels(ctx: Ctx2D, f: SourcePanel, band: (lane: number) => LabelBa
     if (typeof show !== "string") { drawLabels(ctx, "src", show, band(lane)); continue; }
     ctx.fillStyle = "#6b7383"; ctx.font = "13px -apple-system,sans-serif"; ctx.textAlign = "left"; ctx.fillText(show, 8, top(f, lane) + 42);
   }
+  f.marks.forEach((marks, lane) => drawLabels(ctx, "src", marks, band(lane)));
 }
 
 /** Orange silences, blue brings back; the words on it say which too. */

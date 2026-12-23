@@ -8,11 +8,11 @@
  */
 
 import type { SilenceItem } from "../audio/silence-plan.js";
-import { sceneClocks } from "../audio/track-clock.js";
-import { asSeq } from "../clock-types.js";
+import { sequencesOf } from "../audio/sequence-of.js";
 import type { ResolvedProject } from "../types.js";
-import { probeOfRow, sameFinding, type FindingProbe } from "./finding-id.js";
-import { placeAt, type Place } from "../place.js";
+import { sameFinding, type FindingProbe } from "./finding-id.js";
+import { probeOf } from "./finding-stamp.js";
+import type { Place } from "../place.js";
 
 /** The row as the request carries it. */
 export interface SilenceRowRef {
@@ -25,13 +25,12 @@ export interface SilenceRowRef {
 /** The planned gap that is this row's. Throws, with the reason for the editor to show, when the
  *  row is out of date: its gap is gone, or it does not say where it sits on the tracks. */
 export function plannedGapOf(project: ResolvedProject, items: readonly SilenceItem[], row: SilenceRowRef): SilenceItem {
-  const clocks = sceneClocks(project);
+  const sequences = sequencesOf(project);
   const want: FindingProbe = { rule: "tau-silence", ...row, raw: row.raw };
   for (const it of items) {
-    const raw = placeAt(clocks, asSeq(it.srcStart), asSeq(it.srcEnd));
-    const probe = probeOfRow({ rule: "tau-silence", srcStart: it.srcStart, srcEnd: it.srcEnd, runStart: it.run?.[0], runEnd: it.run?.[1], raw });
-    if (!probe || !sameFinding(probe, want)) continue;
-    if (raw && !row.raw) throw new Error("trim-silence: the row does not say where its gap is on the tracks, so it cannot be told from another gap at the same times — reload the problems list and try again");
+    const probe = probeOf(sequences, "tau-silence", it);
+    if (!sameFinding(probe, want)) continue;
+    if (probe.raw && !row.raw) throw new Error("trim-silence: the row does not say where its gap is on the tracks, so it cannot be told from another gap at the same times — reload the problems list and try again");
     return it;
   }
   throw new Error("that gap is no longer in the plan: the row is from before an edit that moved or changed it — reload the problems list and try again");

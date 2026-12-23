@@ -41,8 +41,8 @@ function paintKept(ctx: Ctx2D, f: FoldFrame, { x, w }: ClipPaint, b: Extract<Cli
     ctx.fillStyle = RAWCOL; triangle(ctx, [mx, RB], [mx + (start ? 6 : -6), RB], [mx, RB + 7]);
   }
   if (b.labels) {
-    const { ref, t0, t1 } = b.labels, labels = ink.labels(ref)?.labels, span = Math.max(1e-6, t1 - t0);
-    if (labels) drawLabels(ctx, "fold", labels, { xOf: (t) => x + ((t - t0) / span) * w, from: t0, to: t1, y0: RB + 6, y1: h - 30 });
+    const { ref, t0, t1 } = b.labels, said = ink.labels(ref), span = Math.max(1e-6, t1 - t0);
+    if (said) for (const list of [said.labels, said.marks]) drawLabels(ctx, "fold", list, { xOf: (t) => x + ((t - t0) / span) * w, from: t0, to: t1, y0: RB + 6, y1: h - 30 });
   }
   if (b.words) {
     ctx.save(); ctx.beginPath(); ctx.rect(x + 2, RB, w - 4, h - RB); ctx.clip();

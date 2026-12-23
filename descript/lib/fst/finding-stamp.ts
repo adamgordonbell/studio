@@ -3,39 +3,28 @@
  *
  *   in      a finding's payload, and the project it was found in
  *   out     the same payload with its place on the recordings, and its track spans on the sequence
- *   owns    which sequence's tracks a finding is placed by
- *   not     whether two findings are one (finding-id.ts, which the page uses too: this file reads
+ *   not     which sequence it is on (audio/sequence-of.ts); whether two findings are one (finding-id.ts, which the page uses too: this file reads
  *           a project's audio modules, which a browser cannot load)
  */
 
-import { sceneClocks, trackNamesByRef, trackToSeq } from "../audio/track-clock.js";
-import { asComp, asSeq, asTrack, plus, later, type SeqT, type TrackT } from "../clock-types.js";
-import { compSegs, toSource, type TrackSeg } from "../coordinate-clock.js";
+import type { Sequences, TimeHint } from "../audio/sequence-of.js";
+import { trackToSeq } from "../audio/track-clock.js";
+import { asSeq, asTrack, plus, later, type SeqT, type TrackT } from "../clock-types.js";
+import type { TrackSeg } from "../coordinate-clock.js";
 import { asTrackName, type TrackName } from "../id-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
 import type { RuleName } from "../lint/rule-names.js";
-import { cname } from "../pick-comp.js";
-import { placeAt, type Place } from "../place.js";
-import type { ResolvedProject } from "../types.js";
+import { placeAt, type OneTimeline, type Place } from "../place.js";
+import type { FindingProbe } from "./finding-id.js";
 
 /** s — an end is looked up this far inside its span: it can sit exactly on a clip's edge. */
 const NUDGE = 0.002;
 
-/** The clocks each finding of a project is placed by: those of the sequence it is on, by the ref or the
- *  clip it names, or the clip that plays at its composition time. Another sequence's tracks play other
- *  tape at the same seconds, which is no part of the finding. One that names none of these is placed on all. */
-export function clocksOf(project: ResolvedProject): (data: unknown) => Map<TrackName, TrackSeg[]> {
-  const all = sceneClocks(project);
-  if (project.sequences.length < 2) return () => all;
-  const names = trackNamesByRef(project), clips = new Map(project.compositions.flatMap((c) => c.taus.map((t) => [t.id, t.audioSegment?.mediaRefId])));
-  const plays = new Map(project.compositions.map((c) => [cname(c), compSegs(c.taus)]));
-  const cut = new Map([...names].map(([ref, on]) => [ref, new Map([...all].filter(([name]) => on.has(name)))]));
-  return (data) => {
-    const d = data as { mediaRefId?: string; refId?: string; tauId?: string; compName?: string; compTime?: number } | undefined;
-    const there = d?.compName !== undefined && d.compTime != null ? toSource(plays.get(d.compName) ?? [], asComp(d.compTime)) : null;
-    const ref = d?.mediaRefId ?? d?.refId ?? (d?.tauId && clips.get(d.tauId)) ?? there?.refId;
-    return (ref && cut.get(ref)) || all;
-  };
+/** A finding's span, and what says which sequence it is on. */
+export interface Spanned extends TimeHint {
+  srcStart: number;
+  srcEnd: number;
+  run?: [number, number];
 }
 
 /** Stamp a spanned finding's durable identity (`raw`) at detection time, by the clock the
@@ -44,7 +33,7 @@ export function clocksOf(project: ResolvedProject): (data: unknown) => Map<Track
  *  mapping it sequence→track (what happened to every row before `spanClock` existed) hands
  *  back a different, wrong time on any project with spacers, and two unrelated findings a
  *  spacer's width apart could then match on it. Untagged rows keep the old sequence reading. */
-export function stampRaw(data: unknown, clocks: Map<TrackName, TrackSeg[]>): void {
+export function stampRaw(data: unknown, clocks: OneTimeline<SeqT>): void {
   const d = data as { srcStart?: unknown; srcEnd?: unknown; spanClock?: unknown; raw?: Place } | undefined;
   if (!d || typeof d.srcStart !== "number" || typeof d.srcEnd !== "number") return;
   if (d.spanClock === "track") return;
@@ -78,11 +67,13 @@ export function stampSeq(data: unknown, clocks: Map<TrackName, TrackSeg[]>): voi
   }
 }
 
-/** The `raw` to record for a finding given only its rule and span (an ignore posted by the
- *  client, a dismissal written by a batch step). A sequence-clock rule's span is mapped onto
- *  the tracks; a track-clock rule gets none — its span already is the durable place, and
+/** The place of a finding that no lint stamped (a batch step's own): where its sequence plays the span on
+ *  each track. A track-clock rule gets none: its span already is the durable place, and
  *  mapping it as if it were sequence time is how stored filler ignores came to carry a
  *  `raw` that points somewhere else. */
-export function rawForFinding(project: ResolvedProject, rule: RuleName, s0: number, s1: number): Place | undefined {
-  return spanClockOfRule(rule) === "seq" ? placeAt(sceneClocks(project), asSeq(s0), asSeq(s1)) : undefined;
-}
+export const placeOf = (sequences: Sequences, rule: RuleName, f: Spanned): Place | undefined =>
+  spanClockOfRule(rule) === "seq" ? placeAt(sequences.clocks(sequences.of(f)), asSeq(f.srcStart), asSeq(f.srcEnd)) : undefined;
+
+/** The same finding as a question to the stored ones (finding-id.ts), as `/lint` asks it of its rows. */
+export const probeOf = (sequences: Sequences, rule: RuleName, f: Spanned): FindingProbe =>
+  ({ rule, s0: f.srcStart, s1: f.srcEnd, run: f.run, raw: placeOf(sequences, rule, f) });

@@ -9,22 +9,20 @@ import { apiGet } from "./api.js";
 import { labelColour, labelKey, LON } from "./layers.js";
 import type { LabelsReply } from "./peaks.js";
 import { store } from "./store.js";
-import type { SeqLabel } from "../lib/labels.js";
+import type { MarkLabel, SeqLabel } from "../lib/labels.js";
+import type { SeqT } from "../lib/clock-types.js";
+import { freeEdge } from "../lib/edge-freedom.js";
 
 type Ctx2D = CanvasRenderingContext2D;
 /** The part of a lane labels are drawn on: time to device x, the visible times, top and bottom. */
 export interface LabelBand { xOf: (t: number) => number; from: number; to: number; y0: number; y1: number }
 
-const visible = (labels: readonly SeqLabel[], { from, to }: LabelBand): SeqLabel[] => labels.filter((t) => t.end >= from && t.start <= to);
+const visible = <L extends { start: number; end: number }>(labels: readonly L[], { from, to }: LabelBand): L[] => labels.filter((t) => t.end >= from && t.start <= to);
 
-/** Does speech fall to the noise floor at this word edge? Taken from what it borders when that is
- *  known, else from its level over the floor. */
-export function edgeFree(borders?: string, db?: number): boolean {
-  return borders !== undefined ? ["silence", "noise", "clip"].includes(borders) : db !== undefined && db <= 6;
-}
+const UNKNOWN_FREE_DB = 6; // an edge with no known neighbour is drawn free up to this
 
 /** The kinds whose layer is on for this lane: a filled span with a tick at each end. */
-export function drawLabels(ctx: Ctx2D, lane: string, labels: readonly SeqLabel[], band: LabelBand): void {
+export function drawLabels(ctx: Ctx2D, lane: string, labels: readonly (SeqLabel | MarkLabel<SeqT>)[], band: LabelBand): void {
   const { xOf, y0, y1 } = band;
   for (const t of visible(labels, band)) {
     if (!LON(labelKey(lane, t.kind))) continue;
@@ -44,8 +42,8 @@ export function drawFreedom(ctx: Ctx2D, labels: readonly SeqLabel[], band: Label
     if (t.kind !== "word") continue;
     const xa = xOf(t.start), xb = xOf(t.end);
     const edges = [
-      { x: xa, free: edgeFree(t.startKind, t.startDb), db: t.startDb, textX: xa + 13 },
-      { x: xb, free: edgeFree(t.endKind, t.endDb), db: t.endDb, textX: xb - 13 },
+      { x: xa, free: freeEdge("neighbour", { kind: t.startKind, db: t.startDb }, UNKNOWN_FREE_DB), db: t.startDb, textX: xa + 13 },
+      { x: xb, free: freeEdge("neighbour", { kind: t.endKind, db: t.endDb }, UNKNOWN_FREE_DB), db: t.endDb, textX: xb - 13 },
     ];
     if (edges.every((e) => e.free)) { ctx.fillStyle = "rgba(59,127,224,0.16)"; ctx.fillRect(Math.min(xa, xb), y0, Math.max(1, Math.abs(xb - xa)), y1 - y0); }
     for (const { x, free } of edges) {

@@ -43,7 +43,7 @@ import { resolveProject } from "../doc-helpers.js";
 import { duplicatesIn, idPlaces, type EachWithId } from "../duplicate-ids.js";
 import { sceneClocks } from "../audio/track-clock.js";
 import type { TrackSeg } from "../coordinate-clock.js";
-import { readTrackLabelsByName, labelsDirFor, type TileLabel } from "../labels.js";
+import { readTrackLabelsByName, labelsDirFor, type Labeling } from "../labels.js";
 import { localProjectId } from "../project-local-id.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -56,12 +56,12 @@ const draftLines = (markdown: string): string[] =>
     .filter((s) => s.type === "speech")
     .map((s) => s.text);
 
-/** A speaker's word labels, or null when that track has no labeling file. Read once per
+/** A speaker's labels, or null when that track has no labeling file. Read once per
  *  track per run, for the track of that name in the (scoped) project — over twins the lint runs
  *  once per twin, so each reads its own track's file. With no `labelsDir` given, the project's own folder (which needs a project
  *  id — asking for labels on a document without one throws, as labelsDirFor does). */
 export interface TrackLabels {
-  forTrack(name: TrackName): TileLabel[] | null;
+  forTrack(name: TrackName): Labeling | null;
 }
 
 /** The draft a composition was built from: its path and its spoken lines, in order. Null when
@@ -223,7 +223,7 @@ export function lintInputs(src: LintSources): AllInputs {
   const pid = src.projectId ?? localProjectId(src.doc);
   let project: ResolvedProject | undefined;
   let clocks: Map<TrackName, TrackSeg[]> | undefined;
-  const labelCache = new Map<TrackName, TileLabel[] | null>();
+  const labelCache = new Map<TrackName, Labeling | null>();
   const labels: TrackLabels = {
     forTrack(name) {
       let l = labelCache.get(name);

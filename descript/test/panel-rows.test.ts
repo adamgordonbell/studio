@@ -3,7 +3,7 @@
  * the saved fixture project, with findings and log rows made here. No server, no audio.
  */
 import { describe, it, expect } from "vitest";
-import { sceneClocks } from "../lib/audio/track-clock.js";
+import { sequencesOf } from "../lib/audio/sequence-of.js";
 import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
@@ -20,7 +20,7 @@ import { COMP, loadDoc } from "./fst-commit-fuzz-util.js";
 
 const project = resolveProject(loadDoc());
 const comp = project.compositions.find((c) => cname(c) === COMP)!;
-const clocks = sceneClocks(project);
+const clocks = sequencesOf(project).clocks(sequencesOf(project).of({ compName: COMP, compTime: 0 }));
 const kept = deriveViewSegments(comp, { threshold: 5 }).filter((s) => s.type === "kept");
 /** A clip long enough to hold the findings below, and a sequence time inside it. */
 const clip = kept.find((s) => s.sourceEnd - s.sourceStart > 3)!;

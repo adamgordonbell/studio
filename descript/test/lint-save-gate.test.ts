@@ -179,6 +179,18 @@ describe("save gate — what the project already had", () => {
     expect(saveFindings(loaded, edited, { oldFindingsOk: true })).toEqual([expect.stringMatching(/^tau-id-unique/)]);
   });
 
+  it("a problem is the same one after its words change, and one more of it is another", () => {
+    const loaded = doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]);
+    const edited = structuredClone(loaded);
+    for (const d of [loaded, edited]) d.compositions[0].timeline.cards!.components = []; // "Composition "a" has 1 taus but no card boundary"
+    edited.compositions[0].name = "renamed";
+    edited.compositions[1].name = "renamed too";
+    expect(saveFindings(loaded, edited, { oldFindingsOk: true })).toEqual([]);
+    edited.compositions.push(comp("c", ["layer-dup"]));
+    loaded.compositions[0].timeline.cards!.components = comp("a", ["layer-dup"]).timeline.cards!.components;
+    expect(saveFindings(loaded, { ...edited, compositions: [loaded.compositions[0], ...edited.compositions.slice(1)] }, { oldFindingsOk: true })).toEqual([expect.stringMatching(/^doc-duplicate-card-layer-id: .*3×/)]);
+  });
+
   it("a track clip that already drifted is the same finding when its words change", () => {
     const loaded = driftDoc(["hello world\n"]);
     const t = makeTau({ text: "hello there\n", duration: 1.0, mediaRefId: "ref-1", offset: asTrack(0) });

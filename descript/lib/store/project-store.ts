@@ -5,6 +5,7 @@
  * on load and diffs on save. All transport imports are from lib/, not cli/.
  */
 
+import { notBefore } from "../no-new.js";
 import { fetchCommitLog, fetchStageLog, type CommitLog } from "../transport/history.js";
 import type { CommitNote } from "../commit-note.js";
 import { createBackup, packageBackup } from "../transport/fetch.js";
@@ -174,11 +175,6 @@ export class ProjectStore {
   }
 }
 
-/** A structural error's identity from one version of a document to the next. A drifted clip is the
- *  same drifted clip when its words change, as every other drift check here has it (scene + tau):
- *  the message quotes the words, so a corrected transcript would read as new drift. */
-const structuralKey = (error: string): string => error.replace(/(: text\/alignment drift) .*$/s, "$1");
-
 /**
  * The save gate: why `edited` must not be written over `original`, one line each; empty when it may.
  *
@@ -191,9 +187,8 @@ const structuralKey = (error: string): string => error.replace(/(: text\/alignme
  *                          references.
  */
 export function saveFindings(original: DescriptDocument, edited: DescriptDocument, opts?: SaveLintOptions): string[] {
-  const before = new Set(validateDocumentDeep(original).errors.map(structuralKey));
-  const fresh = validateDocumentDeep(edited).errors.filter((e) => !before.has(structuralKey(e)));
-  return [...fresh, ...lintForSave(edited, original, opts)];
+  const fresh = notBefore(validateDocumentDeep(edited).problems, validateDocumentDeep(original).problems, (p) => p);
+  return [...fresh.map((p) => p.message), ...lintForSave(edited, original, opts)];
 }
 
 /** backups/<ts>_<name>_pre-save.debackup — the loaded (pre-edit) document as a restorable backup. */

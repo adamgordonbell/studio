@@ -3,6 +3,9 @@
  */
 
 import { findingText } from "./finding-time.js";
+import { must } from "../maps.js";
+import { notBefore, type ProblemId } from "../no-new.js";
+import type { RulePayloads } from "./payloads.js";
 import type { Rule, Issue } from "./types.js";
 import { ruleAsked, type LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
@@ -108,7 +111,7 @@ export const liveRules: Rule[] = allRules.filter((r) => !r.cliOnly);
  * copy-composition that duplicated 22 card-layer ids sailed through the save gate and locked
  * a real video project and every clone of it.
  */
-export const saveGateRules: Rule[] = [
+export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift">>[] = [
   docDuplicateEffectIdRule,
   docDuplicateCardLayerIdRule,
   docDuplicateSceneIdRule,
@@ -127,32 +130,35 @@ export const saveGateRules: Rule[] = [
  */
 export const saveGateNoNewRules: Rule<"tau-text-drift">[] = [tauTextDriftRule];
 
-const issueKey = (rule: Rule<"tau-text-drift">, issue: Issue<"tau-text-drift">) => {
-  const d = issue.data;
-  return d.tauId ? `${rule.name}:${d.sceneId ?? ""}:${d.tauId}` : `${rule.name}:${findingText(issue)}`;
-};
+type GateRule = "doc-duplicate-effect-id" | "doc-duplicate-card-layer-id" | "doc-duplicate-scene-id" | "tau-id-unique" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
 
-/** What a line of the gate said, as the app's own check names it: the kind of problem and the whole id. */
-function appKeyOf(issue: Issue): string | null {
-  if (issue.rule === "doc-duplicate-effect-id") return `shared id:${issue.data.effectId}`;
-  if (issue.rule === "doc-duplicate-card-layer-id") return `shared id:${issue.data.layerId}`;
-  if (issue.rule === "doc-duplicate-scene-id") return `shared id:${issue.data.id}`;
-  if (issue.rule === "tau-id-unique") return `shared id:${issue.data.tauId}`;
-  return issue.rule === "tau-text-drift" ? `text:${issue.data.tauId}` : null;
+/** What each rule of the gate found, by id (lib/no-new.ts), and `app`: the key the app's own check has
+ *  for the same problem (lib/app-validate.ts), so that it is said once. */
+const GATE_ID: { [R in GateRule]: (d: RulePayloads[R]) => ProblemId & { app?: string } } = {
+  "doc-duplicate-effect-id": (d) => ({ key: d.effectId, count: d.occurrences, app: `shared id:${d.effectId}` }),
+  "doc-duplicate-card-layer-id": (d) => ({ key: d.layerId, count: d.occurrences, app: `shared id:${d.layerId}` }),
+  "doc-duplicate-scene-id": (d) => ({ key: d.id, app: `shared id:${d.id}` }),
+  "tau-id-unique": (d) => ({ key: d.tauId, app: `shared id:${d.tauId}` }),
+  "comp-components-unordered": (d) => ({ key: `${d.compositionId}:${d.track}` }),
+  "comp-video-card-no-source": (d) => ({ key: `${d.compositionId}:${d.cardId}` }),
+  "tau-text-drift": (d) => ({ key: `${d.sceneId ?? d.layer}:${d.tauId ?? ""}`, app: `text:${d.tauId}` }),
+};
+function gateId<R extends GateRule>(issue: Issue<R>): ProblemId & { app?: string } {
+  const id = GATE_ID[issue.rule](must(issue.data, `payload on a ${issue.rule} finding`));
+  return { ...id, key: `${issue.rule}:${id.key}` };
 }
 
 /** What the app would reject the document for (lib/app-validate.ts), but for what the rules have
- *  said (`said`: AppProblem keys). No-new, like the rules above: a project the app rejects today can
+ *  said (`said`: their keys). No-new, like the rules above: a project the app rejects today can
  *  still be repaired one save at a time. */
-function newAppProblems(doc: DescriptDocument, baseline: DescriptDocument | undefined, said: ReadonlySet<string | null>): string[] {
+function newAppProblems(doc: DescriptDocument, baseline: DescriptDocument | undefined, said: ReadonlySet<string | undefined>): string[] {
   const problems = appProblems(doc).filter((p) => !said.has(p.key));
   if (problems.length === 0) return [];
-  const before = new Set(baseline ? appProblems(baseline).map((p) => p.key) : []);
-  return problems.filter((p) => !before.has(p.key)).map((p) => `app would reject: ${p.message}`);
+  return notBefore(problems, baseline ? appProblems(baseline) : [], (p) => p).map((p) => `app would reject: ${p.message}`);
 }
 
 export interface SaveLintOptions {
-  /** A finding of `saveGateRules` that the baseline has too, word for word, is not reported. They
+  /** A finding of `saveGateRules` that the baseline has too is not reported. They
    *  are refused even when old because most edits name their clip by id, and a doubled id sends the
    *  edit to the wrong copy. For an edit that names no clip by id, or that repairs those ids. */
   oldFindingsOk?: boolean;
@@ -163,16 +169,16 @@ export interface SaveLintOptions {
  *  report only findings absent from it; without one (`descript validate`) they report everything. */
 export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument, opts: SaveLintOptions = {}): string[] {
   const out: string[] = [];
-  const said = new Set<string | null>();
-  const lineOf = (issue: Issue) => `${issue.rule}: ${findingText(issue)}`;
-  const say = (issue: Issue) => { out.push(lineOf(issue)); said.add(appKeyOf(issue)); };
-  const asserted = (d: DescriptDocument): Issue[] => saveGateRules.flatMap((rule) => runRule(rule, d));
-  const old = new Set(baseline && opts.oldFindingsOk ? asserted(baseline).map(lineOf) : []);
-  asserted(doc).filter((issue) => !old.has(lineOf(issue))).forEach(say);
-  for (const rule of saveGateNoNewRules) {
-    const before = baseline ? new Set(runRule(rule, baseline).map((i) => issueKey(rule, i))) : new Set<string>();
-    runRule(rule, doc).filter((issue) => !before.has(issueKey(rule, issue))).forEach(say);
-  }
+  const said = new Set<string | undefined>();
+  const check = <R extends GateRule>(rules: readonly Rule<R>[], held: DescriptDocument | undefined): void => {
+    const found = (d: DescriptDocument): Issue<R>[] => rules.flatMap((rule) => runRule(rule, d));
+    for (const issue of notBefore(found(doc), held ? found(held) : [], gateId)) {
+      out.push(`${issue.rule}: ${findingText(issue)}`);
+      said.add(gateId(issue).app);
+    }
+  };
+  check(saveGateRules, opts.oldFindingsOk ? baseline : undefined);
+  check(saveGateNoNewRules, baseline);
   return [...out, ...newAppProblems(doc, baseline, said)];
 }
 

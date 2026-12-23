@@ -10,7 +10,16 @@ import { wordsInSpan } from "../word-slice.js";
 import { isActiveAudioTau } from "../coordinate-clock.js";
 import { appProblems } from "../app-validate.js";
 
+/** One reason a document is invalid. */
+export interface DocProblem {
+  /** The same in an earlier or later version of the document (lib/no-new.ts): the kind, and ids. */
+  key: string;
+  message: string;
+}
+
 export interface ValidationResult {
+  problems: DocProblem[];
+  /** The problems' messages. */
   errors: string[];
   warnings: string[];
   info: string[];
@@ -118,28 +127,36 @@ export function replayCommits(
 
 // --- Document structure validation ---
 
+const refuseIn = (result: ValidationResult) => (key: string, message: string): void => {
+  result.problems.push({ key, message });
+  result.errors.push(message);
+};
+function noProblems(): { result: ValidationResult; refuse: ReturnType<typeof refuseIn> } {
+  const result: ValidationResult = { problems: [], errors: [], warnings: [], info: [] };
+  return { result, refuse: refuseIn(result) };
+}
+
 export function validateDocumentStructure(doc: unknown): ValidationResult {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-  const info: string[] = [];
+  const { result, refuse } = noProblems();
+  const { warnings, info } = result;
 
   if (!doc || typeof doc !== "object") {
-    errors.push("Document is null/undefined or not an object");
-    return { errors, warnings, info };
+    refuse("no document", "Document is null/undefined or not an object");
+    return result;
   }
 
   const d = doc as DescriptDocument;
   const required = ["documentVersion", "projectId", "mediaLibrary"] as const;
   for (const field of required) {
     if (d[field] === undefined) {
-      errors.push(`Missing required field: ${field}`);
+      refuse(`field:${field}`, `Missing required field: ${field}`);
     }
   }
 
   if (d.mediaLibrary) {
     const refs = d.mediaLibrary.mediaRefs;
     if (!Array.isArray(refs)) {
-      errors.push("mediaLibrary.mediaRefs is not an array");
+      refuse("mediaRefs not a list", "mediaLibrary.mediaRefs is not an array");
     } else {
       info.push(`Media refs: ${refs.length}`);
       const refsWithoutId = refs.filter((r) => !r.id);
@@ -151,18 +168,19 @@ export function validateDocumentStructure(doc: unknown): ValidationResult {
 
   if (d.compositions) {
     if (!Array.isArray(d.compositions)) {
-      errors.push("compositions is not an array");
+      refuse("compositions not a list", "compositions is not an array");
     } else {
       info.push(`Compositions: ${d.compositions.length}`);
       for (const comp of d.compositions) {
-        if (!comp.id) errors.push("Composition missing id");
+        if (!comp.id) refuse("composition without id", "Composition missing id");
         if (!comp.name) warnings.push(`Composition ${comp.id?.substring(0, 8)} has no name`);
         if (comp.timeline?.superTau?.taus && d.mediaLibrary?.mediaRefs) {
           const mediaRefIds = new Set(d.mediaLibrary.mediaRefs.map((r) => r.id));
           for (const tau of comp.timeline.superTau.taus) {
             const mrid = tau.audioSegment?.mediaRefId;
             if (mrid && !mediaRefIds.has(mrid)) {
-              errors.push(
+              refuse(
+                `missing media:${comp.id}:${tau.id}:${mrid}`,
                 `Composition "${comp.name}" tau ${tau.id?.substring(0, 8)}: ` +
                   `references missing mediaRef ${mrid.substring(0, 8)}`,
               );
@@ -175,7 +193,7 @@ export function validateDocumentStructure(doc: unknown): ValidationResult {
 
   if (d.sequenceScenes) {
     if (!Array.isArray(d.sequenceScenes)) {
-      errors.push("sequenceScenes is not an array");
+      refuse("sequenceScenes not a list", "sequenceScenes is not an array");
     } else {
       info.push(`Sequence scenes: ${d.sequenceScenes.length}`);
     }
@@ -208,7 +226,7 @@ export function validateDocumentStructure(doc: unknown): ValidationResult {
     );
   }
 
-  return { errors, warnings, info };
+  return result;
 }
 
 /** How many of the app's reasons are named before the rest are counted. */
@@ -235,7 +253,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
   if (result.errors.length > 0) return result;
 
   const d = doc as DescriptDocument;
-  const { errors, warnings, info } = result;
+  const { warnings, info } = result;
+  const refuse = refuseIn(result);
   const mediaRefMap = new Map<string, MediaRef>();
   for (const ref of d.mediaLibrary?.mediaRefs || []) {
     mediaRefMap.set(ref.id, ref);
@@ -247,7 +266,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
   // If voiceover exists but metadata is undefined, Descript crashes.
   for (const ref of d.mediaLibrary?.mediaRefs || []) {
     if (ref.voiceover && !ref.voiceover.metadata) {
-      errors.push(
+      refuse(
+        `no metadata:${ref.id}`,
         `mediaRef ${ref.id?.substring(0, 8)}: has voiceover but no metadata — ` +
           `will crash at chunk-5007/16979.js:335 ("Cannot read properties of undefined (reading 'alignment')")`,
       );
@@ -263,12 +283,14 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
       if (al && al.length > 0) {
         // Check for undecoded columnar format (header row is an array)
         if (Array.isArray(al[0])) {
-          errors.push(
+          refuse(
+            `columnar:${ref.id}`,
             `mediaRef ${ref.id?.substring(0, 8)}: alignment is still in columnar format (header+rows) — ` +
               `must be decoded to object format before import`,
           );
         } else if (al[0].startTime === undefined && (al[0] as unknown as Record<string, unknown>).start !== undefined) {
-          errors.push(
+          refuse(
+            `start/end:${ref.id}`,
             `mediaRef ${ref.id?.substring(0, 8)}: alignment words use 'start'/'end' instead of 'startTime'/'endTime' — ` +
               `must be decoded to runtime format`,
           );
@@ -286,7 +308,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
   for (const ref of d.mediaLibrary?.mediaRefs || []) {
     if (ref.voiceover && ref.audio && !ref.audio.trackSceneIds) {
       if (!ref.voiceover.metadata) {
-        errors.push(
+        refuse(
+          `transcript media without metadata:${ref.id}`,
           `Transcript mediaRef ${ref.id?.substring(0, 8)}: missing voiceover.metadata — ` +
             `Descript will crash when accessing alignment`,
         );
@@ -307,11 +330,13 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
     const firstCard = cards[0] as { tauAnchor?: { tauId?: string; location?: number } } | undefined;
     const name = comp.name ?? comp.id?.substring(0, 8) ?? "?";
     if (!firstCard) {
-      errors.push(
+      refuse(
+        `no card:${comp.id}`,
         `Composition "${name}" has ${taus.length} taus but no card boundary — Descript will reject edits ("Composition has tau but no card")`,
       );
     } else if (firstCard.tauAnchor?.tauId !== taus[0].id || firstCard.tauAnchor?.location !== 0) {
-      errors.push(
+      refuse(
+        `first card:${comp.id}`,
         `Composition "${name}" first card boundary is not at composition start (anchored to ${firstCard.tauAnchor?.tauId?.substring(0, 8)} @ loc ${firstCard.tauAnchor?.location}, expected ${taus[0].id?.substring(0, 8)} @ loc 0)`,
       );
     }
@@ -338,7 +363,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
 
       // Check that the referenced mediaRef won't cause a crash
       if (ref.voiceover && !ref.voiceover.metadata) {
-        errors.push(
+        refuse(
+          `clip of media without metadata:${scene.id}:${tau.id}`,
           `Scene "${scene.name || scene.id?.substring(0, 8)}" tau ${tau.id?.substring(0, 8)}: ` +
             `references mediaRef ${mrid.substring(0, 8)} which has voiceover but no metadata`,
         );
@@ -361,7 +387,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
       const track = (tl as unknown as Record<string, unknown>)[trackName];
       if (track === undefined || track === null) continue;
       if (typeof track !== "object" || Array.isArray(track)) {
-        errors.push(
+        refuse(
+          `track shape:${scene.id}:${trackName}`,
           `Scene "${scene.name || scene.id?.substring(0, 8)}" timeline.${trackName}: ` +
             `must be an object {type, id, components:[]}, got ${Array.isArray(track) ? "array" : typeof track}`,
         );
@@ -371,7 +398,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
           warnings.push(`Scene "${scene.name || scene.id?.substring(0, 8)}" timeline.${trackName}: missing id`);
         }
         if (!Array.isArray(t.components)) {
-          errors.push(
+          refuse(
+            `track components:${scene.id}:${trackName}`,
             `Scene "${scene.name || scene.id?.substring(0, 8)}" timeline.${trackName}: ` +
               `components must be an array, got ${typeof t.components}`,
           );
@@ -388,7 +416,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
     const taus = scene.timeline?.superTau?.taus || [];
     for (const tau of taus) {
       if (tau.text && !Array.isArray(tau.text.attributes)) {
-        errors.push(
+        refuse(
+          `attributes:${scene.id}:${tau.id}`,
           `Scene "${scene.name || scene.id?.substring(0, 8)}" tau ${tau.id?.substring(0, 8)}: ` +
             `text.attributes must be an array, got ${typeof tau.text.attributes} — ` +
             `Descript will crash on undefined.length`,
@@ -404,7 +433,7 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
     const st = scene.timeline?.superTau;
     if (!st) continue;
     if (!Array.isArray(st.taus) || st.taus.length === 0) {
-      errors.push(`Scene "${scene.name || scene.id?.substring(0, 8)}": superTau.taus must be a non-empty array`);
+      refuse(`no clips:${scene.id}`, `Scene "${scene.name || scene.id?.substring(0, 8)}": superTau.taus must be a non-empty array`);
     }
   }
 
@@ -412,7 +441,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
   // Evidence: 8767:221-224 — throws "Cannot decode transcript without transcript voiceover ref"
   for (const transcript of d.transcripts || []) {
     if (!transcript.transcriptVoiceoverRefId) {
-      errors.push(
+      refuse(
+        `transcript without media:${transcript.id}`,
         `Transcript "${transcript.name || transcript.id?.substring(0, 8)}": ` +
           `missing transcriptVoiceoverRefId — Descript will throw on decode (8767:221-224)`,
       );
@@ -424,7 +454,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
   for (const transcript of d.transcripts || []) {
     const refId = transcript.transcriptVoiceoverRefId;
     if (refId && !mediaRefMap.has(refId)) {
-      errors.push(
+      refuse(
+        `transcript media missing:${transcript.id}:${refId}`,
         `Transcript "${transcript.name || transcript.id?.substring(0, 8)}": ` +
           `transcriptVoiceoverRefId ${refId.substring(0, 8)} not found in mediaLibrary`,
       );
@@ -448,7 +479,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
         const c = comp as Record<string, unknown>;
         const anchor = c.tauAnchor as TauAnchor | undefined;
         if (anchor?.tauId && !tauIds.has(anchor.tauId)) {
-          errors.push(
+          refuse(
+            `anchor:${scene.id}:${trackName}:${c.id as string}:${anchor.tauId}`,
             `Scene "${scene.name || scene.id?.substring(0, 8)}" ${trackName} component ${(c.id as string)?.substring(0, 8)}: ` +
               `tauAnchor references tau ${anchor.tauId.substring(0, 8)} which does not exist in superTau`,
           );
@@ -473,7 +505,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
             `asset copy will be skipped on import`,
         );
       } else {
-        errors.push(
+        refuse(
+          `no asset:${ref.id}`,
           `mediaRef ${ref.id?.substring(0, 8)}: non-sequence ref missing assetGuid — ` +
             `media cannot be copied on import`,
         );
@@ -606,7 +639,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
         const tauLabel = tau.id?.substring(0, 8);
         const tauPreview = tauWords.slice(0, 5).join(" ");
         const alignPreview = alignWords.slice(0, 5).join(" ");
-        errors.push(
+        refuse(
+          `text:${scene.id}:${tau.id}`,
           `Scene "${sceneName}" tau ${tauLabel}: text/alignment drift — ` +
             `text[${tauWords.length}]: "${tauPreview}${tauWords.length > 5 ? "…" : ""}" vs ` +
             `align[${alignWords.length}]: "${alignPreview}${alignWords.length > 5 ? "…" : ""}"`,
@@ -615,5 +649,5 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
     }
   }
 
-  return { errors, warnings, info };
+  return result;
 }

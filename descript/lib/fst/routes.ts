@@ -630,6 +630,13 @@ export type EditPath = { [P in RoutePath]: Routes[P] extends { response: EditRep
 
 // ── /events (Server-Sent Events) ──────────────────────────────
 
+/** Which document is the head. The number only grows within a project, over its loads too (cli/fst/session.ts). */
+export interface HeadRef {
+  projectId: string;
+  seq: number;
+  hash: string;
+}
+
 /** Every named event on the /events stream, and its payload. */
 export interface SseEvents {
   /** on every (re)connect: re-baselines the tab */

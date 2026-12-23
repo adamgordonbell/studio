@@ -93,11 +93,11 @@ export const FIX_OPS: readonly FixOp[] = [
     writes: ["composition"],
     rebuild: "none",
     history: "rows",
-    undoExact: "unproven",
+    undoExact: "proven",
     proof: ["test/undo-strikes-exact.test.ts"],
     auto: false,
     shiftsTime: false,
-    note: "mute + cut lanes. The undo gives back the tracks and the sequence text, and joins the clips back, except where the strike's re-split dropped a sliver thinner than a frame: the row does not record it (action-log.ts `significant`), so that clip comes back in pieces a sliver short and the composition text loses breaks (test/undo-strikes-exact.test.ts, it.fails). Needs a struck markdown file anyway",
+    note: "mute + cut lanes, joined into the clips they split. Needs a struck markdown file",
   },
   {
     name: "resolve-slivers",

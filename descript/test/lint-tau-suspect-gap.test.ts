@@ -41,6 +41,11 @@ describe("a clip that plays on long after its last word", () => {
     expect(gap?.data.maxGap).toBeCloseTo(27.5, 6); // from 102.5 to the clip's end
     expect(gap.data.compTimeEnd - gap.data.compTime).toBeCloseTo(27.5, 6);
   });
+  it("a gap in a short clip is reported though one long clip is most of the composition", () => {
+    const doc = docWith([word("so", 100, 101)], 5); // 4 s of it after its one word
+    doc.compositions[0].timeline.superTau.taus.push(makeTau({ text: "a long one", offset: 200, duration: 90, mediaRefId: REF }));
+    expect(runRule(tauSuspectGapRule, doc).map((g) => g.data.compTime)).toEqual([9]);
+  });
   it("a silence that long between two words of a clip is still a natural one", () => {
     expect(runRule(tauSuspectGapRule, docWith([word("so", 100, 100.4), word("yeah", 129, 130)], 30))).toHaveLength(0);
   });

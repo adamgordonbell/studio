@@ -33,7 +33,7 @@ import { findingText } from "./lint/finding-time.js";
 import type { RefT } from "./clock-types.js";
 import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
-import type { SilenceTile } from "./fst/absorb.js";
+import type { LabelsByRef } from "./label-lift.js";
 import { planSliver, type SliverAction } from "./fst/sliver-plan.js";
 import { buildAbsorbSliverEdits, buildRemoveTausEdits } from "./fst/edits.js";
 import { begin } from "./store/txn.js";
@@ -41,7 +41,7 @@ import { compViews } from "./lint/comp-view.js";
 import { computeSlivers } from "./lint/rules/tau-suspect-sliver.js";
 import { pauseJudge, SLIVER_MAX } from "./pause-piece.js";
 import { sceneClocks } from "./audio/track-clock.js";
-import type { TileLabel } from "./labels.js";
+import type { Labeling } from "./labels.js";
 import type { TrackName } from "./id-types.js";
 import { formatTime } from "./utils.js";
 import { requireComposition } from "./pick-comp.js";
@@ -80,11 +80,11 @@ export function computeResolveSliverEdits(
   project: ResolvedProject,
   opts: {
     compositionName?: string;
-    tiles: Readonly<Record<string, readonly SilenceTile[]>>;
+    tiles: LabelsByRef;
     /** A sliver the editor already dismissed (FST Ignore = "keep this one"): left alone. */
     isIgnored?: (srcStart: number, srcEnd: number) => boolean;
-    /** A track's word labels (null when it has none), for the rule's pause verdict. */
-    labelsFor?: (name: TrackName) => TileLabel[] | null;
+    /** A track's labels (null when it has none), for the rule's pause verdict. */
+    labelsFor?: (name: TrackName) => Labeling | null;
   },
 ): { edits: Edit[]; stats: ResolveSliversStats; keeps: SliverKeep[] } {
   const comps = project.compositions;

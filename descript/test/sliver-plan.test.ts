@@ -2,17 +2,17 @@
  * sliver-plan.test.ts — the per-sliver verdict (lib/fst/sliver-plan.ts), one case per kind.
  */
 
-import { asRef } from "../lib/clock-types.js";
+import { asRef, type RefT } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers";
 import { planSliver } from "../lib/fst/sliver-plan";
-import type { SilenceTile } from "../lib/fst/absorb";
+import type { LabelsByRef } from "../lib/label-lift.js";
+import { tilingTo } from "./tiling-fixture.js";
 
 const REF = "ref-1";
 const clip = (id: string, offset: number, duration: number, text = "words here\n") =>
   Object.assign(makeTau({ text, mediaRefId: REF, offset: asRef(offset), duration }), { id });
-const tiles = (...spans: [string, number, number][]): Record<string, SilenceTile[]> =>
-  ({ [REF]: spans.map(([kind, start, end]) => ({ kind, start, end })) });
+const tiles = (...spans: [string, number, number][]): LabelsByRef => ({ [REF]: tilingTo<RefT>(0, ...spans) });
 
 describe("planSliver", () => {
   it("absorbs a silent sliver whose neighbour can grow into silence", () => {

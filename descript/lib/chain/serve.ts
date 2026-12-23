@@ -291,12 +291,12 @@ export async function handleChain(url: URL, send: Send, getDoc?: DocProvider, mo
     const speaker = asTrackName(url.searchParams.get("speaker") ?? "");
     const s0 = parseFloat(url.searchParams.get("s0") ?? "0");
     const s1 = parseFloat(url.searchParams.get("s1") ?? "0");
-    let labels: TileLabel[] | null = null;
+    let labels: readonly TileLabel[] | null | undefined = null;
     try {
       // which file is this speaker's is a question about the project's tracks (lib/labels.ts
       // trackLabelFile), so it needs the open document; without it there is no word strip
       const doc = chain.projectId && getDoc ? getDoc(chain.projectId) : null;
-      labels = chain.projectId && doc ? readTrackLabelsByName(projectOf(doc), speaker, labelsDirFor(chain.projectId)) : null;
+      labels = chain.projectId && doc ? readTrackLabelsByName(projectOf(doc), speaker, labelsDirFor(chain.projectId))?.tiling?.words : null;
     } catch {
       labels = null;
     }
@@ -306,7 +306,7 @@ export async function handleChain(url: URL, send: Send, getDoc?: DocProvider, mo
     }
     send("application/json", JSON.stringify({
       words: labels
-        .filter((l) => l.kind === "word" && l.end > s0 && l.start < s1)
+        .filter((l) => l.end > s0 && l.start < s1)
         .map((l) => ({ w: l.w, start: l.start, end: l.end })),
     }));
     return true;

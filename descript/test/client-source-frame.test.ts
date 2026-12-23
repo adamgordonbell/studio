@@ -26,7 +26,7 @@ const frameOf = (segs: ViewSegment[], { view, play, ...o }: Over = {}) => source
     srcRef: "seq", srcWords: [], srcWordsByRef: {}, ...view,
   },
   play: { srcFocus: true, srcPxps: 100, srcCenter: asSeq(15), srcHead: asSeq(11), going: null, soloTrack: null, spectroLane: -1, headC: asComp(0), ...play },
-  width: 1000, laneH: 150, edge: null, hoverEdge: null, hoverBand: null, selection: null, finding: null, layers: {}, showLabels: false, labels: [], edit: true,
+  width: 1000, laneH: 150, edge: null, hoverEdge: null, hoverBand: null, selection: null, finding: null, layers: {}, showLabels: false, labels: [], marks: [], edit: true,
   measure: (_font, text) => text.length * 10, silence: () => null, ...o,
 });
 const panel = (o?: Over, segs = SEGS): SourcePanel => { const f = frameOf(segs, o); if (f.kind !== "lanes") throw new Error("a notice"); return f; };

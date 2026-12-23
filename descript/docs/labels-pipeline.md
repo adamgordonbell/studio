@@ -36,6 +36,8 @@ flowchart TD
 - **Models used:** Silero VAD (a small neural voice detector, runs locally, free) in
   `tile.py`, and Claude Sonnet only for the opt-in phrase-grouping pass. The filler check is
   plain sound matching against the episode's own examples, with no trained model.
+- **Reading them:** every reader goes through one loader, which refuses a file that is not a labeling and says
+  whether it is fresh, stale or of unknown origin ([labels-format.md](labels-format.md#reading-one)).
 - **Not in the pipeline:** `python/groq_transcribe.py` (Whisper via Groq) and
   `python/align.py` (forced alignment) are experiment and eval tools. Nothing in the label
   step calls them.

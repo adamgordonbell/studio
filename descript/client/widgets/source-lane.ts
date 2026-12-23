@@ -90,9 +90,10 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     const c=A("#src"), ctx=context2d(c), {ref,names,NT}=laneSet(V);
     const showLabels=PF.vocab.some((l)=>PF.layerOn[labelKey("src",l.kind)]), clip=V.segs[V.sel];
     const wantLabels=(showLabels||PF.layerOn.s_free)&&!!clip&&isSourced(clip)&&names.length>0;
+    const said=wantLabels?Array.from({length:NT},(_,i)=>getLabels(i,ref)):[];
     frame=sourceFrame({ view:V, width:c.clientWidth, laneH:Math.max(60,PF.srcLaneH||150), play:PB,   // the side resize strip sets PF.srcLaneH
       edge:IX.srcEdge, hoverEdge:IX.hoverSrcEdge, hoverBand:IX.hoverBand, selection:SEL.laneSel, finding:PR.probSrcRange,
-      layers:PF.layerOn, showLabels, labels:wantLabels?Array.from({length:NT},(_,i)=>getLabels(i,ref)?.labels??null):[],
+      layers:PF.layerOn, showLabels, labels:said.map((r)=>r?.labels??null), marks:said.map((r)=>r?.marks??[]),
       edit:EDIT, silence, measure:(font,text)=>{ ctx.font=font; return ctx.measureText(text).width; } });
     // assigning canvas.width blanks the bitmap even when the value is unchanged
     if(c.width!==frame.w||c.height!==frame.h){ c.width=frame.w; c.height=frame.h; c.style.height=frame.cssH+"px"; }

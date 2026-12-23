@@ -26,20 +26,15 @@
  *
  * PURE, and given labels already lifted to SEQUENCE time: composition taus carry
  * sequence-timeline offsets, not raw source time, and mixing the two clocks is the standing
- * bug in this area. The caller does the lift (fst-serve's labelsToSequence) and passes the
+ * bug in this area. The caller does the lift (lib/label-lift.ts) and passes the
  * result, so this module never has to know which clock it is looking at.
  */
 
 import type { Tau } from "../types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { plus, type RefT, recordedLen } from "../clock-types.js";
-
-/** The labeler's tiles, already lifted to the clock the comp taus use. */
-export interface SilenceTile {
-  kind: string;
-  start: number;
-  end: number;
-}
+import type { LabelsByRef } from "../label-lift.js";
+import { isSilence } from "../tiling.js";
 
 /** A ready-made absorb, in the same shape tau-cut-sound's "close seam" offer uses: name
  *  the clip and the edge, and give the source time to drag that edge to. */
@@ -56,29 +51,9 @@ export interface AbsorbOffer {
   gainS: number;
 }
 
-/** Tolerance for "this span is inside that tile". Label edges and tau offsets are floats
- *  from different producers, so an exact containment test fails on the last bit. 1ms is
- *  well under anything audible and well over the drift. */
-const EPS = 1e-3;
-
-/** Is [s0,s1) entirely covered by tiles the labeler called silence?
- *
- *  Coverage must be CONTIGUOUS, not merely "no non-silence tile overlaps": an unlabelled
- *  hole is not evidence of silence, it is absence of evidence, and treating it as silence
- *  is how a label gap becomes an audible edit. Returns false when the labeling does not
- *  reach this span at all — the same refusal `spread` makes on a label hole. */
-export function isSilentSpan(tiles: readonly SilenceTile[], s0: number, s1: number): boolean {
-  if (!(s1 > s0)) return false;
-  let at = s0;
-  for (const t of tiles) {
-    if (t.end <= at + EPS) continue; // entirely before the point we still need covered
-    if (t.start > at + EPS) return false; // gap in the labeling — refuse
-    if (t.kind !== "silence") return false;
-    at = t.end;
-    if (at >= s1 - EPS) return true;
-  }
-  return false;
-}
+/** Is all of [s0, s1] silence, where a clip citing `ref` plays? A stretch the labels do not reach, or
+ *  sound no label speaks for, is not evidence of silence: no. */
+export const silentOn = (labels: LabelsByRef, ref: string, s0: RefT, s1: RefT): boolean => (ref in labels ? labels[ref].every(s0, s1, isSilence) : false);
 
 /** A composition tau reduced to what this decision needs. */
 interface Clip {
@@ -113,7 +88,7 @@ function asClip(tau: Tau): Clip | null {
 export function absorbOfferFor(
   taus: readonly Tau[],
   sliverTauId: string,
-  tiles: Readonly<Record<string, readonly SilenceTile[]>>,
+  tiles: LabelsByRef,
 ): AbsorbOffer | null {
   const idx = taus.findIndex((t) => t.id === sliverTauId);
   if (idx < 0) return null;
@@ -122,8 +97,7 @@ export function absorbOfferFor(
 
   // Gate 1 — the sliver itself must be silence, on its own track. If it is not, its audio
   // is doing something, and swapping it for a neighbour's tone is an edit, not a no-op.
-  const own = tiles[sliver.mediaRefId] ?? [];
-  if (!isSilentSpan(own, sliver.offset, sliver.offset + sliver.duration)) return null;
+  if (!silentOn(tiles, sliver.mediaRefId, sliver.offset, plus(sliver.offset, sliver.duration))) return null;
 
   // The comp shortens by the sliver's RENDERED length, so that is what the neighbour must
   // give back. Source length and rendered length differ under speed≠1.
@@ -146,7 +120,7 @@ export function absorbOfferFor(
     const from = plus(prev.offset, prev.duration);
     const to = plus(from, recordedLen(gainS, prev.speed)); // source length needed for gainS of comp time
     // Gate 2 — the span it would grow into must itself be silence, on ITS track.
-    if (isSilentSpan(tiles[prev.mediaRefId] ?? [], from, to)) {
+    if (silentOn(tiles, prev.mediaRefId, from, to)) {
       return { tauId: prev.id, edge: "end", toSrcTime: to, side: "prev", gainS };
     }
   }
@@ -154,7 +128,7 @@ export function absorbOfferFor(
   if (next) {
     const from = next.offset;
     const to = plus(from, -recordedLen(gainS, next.speed));
-    if (to >= 0 && isSilentSpan(tiles[next.mediaRefId] ?? [], to, from)) {
+    if (to >= 0 && silentOn(tiles, next.mediaRefId, to, from)) {
       return { tauId: next.id, edge: "start", toSrcTime: to, side: "next", gainS };
     }
   }

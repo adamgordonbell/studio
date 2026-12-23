@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { defineConfig, configDefaults } from "vitest/config";
+import { sayNotRun } from "./scripts/test-skipped";
 import { recordTimes } from "./scripts/test-times-record";
 import { patchesGlobals, testFilesUnder } from "./test/setup/patches-globals";
 
@@ -111,9 +112,15 @@ const NOT_RUN = [
   ...(process.env.RUN_EXACT ? [] : EXACT_TESTS),
 ];
 
+const OTHER_TIERS = [
+  ...(process.env.RUN_EXACT ? [] : [`exact tier (${EXACT_TESTS.length} files, and ${SLICED_TESTS.length} on whole episodes: npm run test:exact)`]),
+  ...(process.env.RUN_HEAVY ? [] : [`heavy tier (${HEAVY_TESTS.length}: npm run test:heavy)`]),
+];
+
 export default defineConfig({
   // every run adds its durations to .test-times/ (`npm run test:slow` reads them)
-  plugins: process.env.RUN_EVALS ? [] : [recordTimes(process.env.RUN_HEAVY ? "heavy" : process.env.RUN_EXACT ? "exact" : "default")],
+  // and ends with what it did not prove
+  plugins: [sayNotRun(OTHER_TIERS), ...(process.env.RUN_EVALS ? [] : [recordTimes(process.env.RUN_HEAVY ? "heavy" : process.env.RUN_EXACT ? "exact" : "default")])],
   test: {
     // a project adds its own lists to these, so with projects `include` is theirs alone
     include: split ? [] : RUN,

@@ -25,15 +25,17 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { RunnerTask as Task } from "vitest";
 import { runnerOf } from "./runner-options";
 import { expected, reasons, said, wide, type Snapshot } from "./test-misses";
 import { history, typical } from "./test-history";
+import { needs, notRunLine } from "./test-skipped";
 import { hashOfParts, TestInputs, type Parts } from "./test-inputs";
 
 const ROOT = path.join(__dirname, "..");
 type CachedTier = "default" | "exact" | "browser";
 /** `inputs`: the id of its run's line in `<tier>.inputs.jsonl`. */
-interface Pass { hash: string; file: string; ms: number; at: string; head: string; inputs?: string }
+interface Pass { hash: string; file: string; ms: number; at: string; head: string; inputs?: string; /** what its skipped tests need (scripts/test-skipped.ts) */ needs?: string[] }
 /** Lines kept per tier: some thirty whole runs' worth of changed files. */
 const KEEP = 10_000;
 /** Runs whose inputs are kept: some 40 KB each. */
@@ -72,6 +74,13 @@ function snapshotOf(parts: Iterable<Parts | null>): Snapshot {
   return { id: hashOfParts(all).slice(0, 12), parts: Object.fromEntries([...all].map(([n, h]) => [n, h.slice(0, 10)])) };
 }
 
+/** What the skipped tests of a file need. */
+function skippedNeeds(t: Task, above = ""): string[] {
+  const name = `${above} ${t.name}`;
+  if ("tasks" in t && t.tasks.length > 0) return [...new Set(t.tasks.flatMap((x) => skippedNeeds(x, name)))];
+  return t.mode === "skip" ? needs(name) : [];
+}
+
 /** Run a tier less its known passes; the exit code. */
 export async function runCached(tier: CachedTier, { only, noCache = false, list = false, why }: { only?: string[]; noCache?: boolean; list?: boolean; why?: string } = {}): Promise<number> {
   if (tier === "exact") process.env.RUN_EXACT = "1";
@@ -101,6 +110,8 @@ export async function runCached(tier: CachedTier, { only, noCache = false, list 
   const missed = noCache ? [] : reasons(run.flatMap((f) => { const p = parts.get(f); return p ? [{ file: f, parts: p }] : []; }), passes, snapshots);
   const seconds = (fs: string[]): number => fs.reduce((n, f) => n + took(f), 0);
   console.log(`${reused.length} of ${files.length} test files reused, ${run.length} to run${always.length ? ` (${always.length} of them always run)` : ""}: about ${expected(runs, seconds(run))}${missed.length ? ` instead of ${expected(runs, seconds(always))}` : ""}`);
+  const lacking = notRunLine(new Map(reused.flatMap((p) => (p.needs ? [[p.file, new Set(p.needs)]] : []))), []);
+  if (lacking) console.log(`of those reused: ${lacking}`);
   for (const line of said(missed, files.length - always.length)) console.log(line);
   if (why) {
     const m = missed.find((x) => x.file === why);
@@ -117,14 +128,14 @@ export async function runCached(tier: CachedTier, { only, noCache = false, list 
   }
 
   let ok: boolean;
-  let passed: { file: string; ms: number }[];
+  let passed: { file: string; ms: number; needs?: string[] }[];
   if (vitest) {
     if (!only && run.length === files.length) process.env.TEST_TIMES_WHOLE = "1";
     await vitest.start(run.map((f) => path.join(ROOT, f)));
     const done = vitest.state.getFiles();
     const stray = vitest.state.getUnhandledErrors().length > 0;
     ok = !stray && done.length >= run.length && done.every((f) => f.result?.state !== "fail");
-    passed = stray ? [] : done.filter((f) => f.result?.state === "pass" || f.mode === "skip").map((f) => ({ file: path.relative(ROOT, f.filepath), ms: Math.round(f.result?.duration ?? 0) }));
+    passed = stray ? [] : done.filter((f) => f.result?.state === "pass" || f.mode === "skip").map((f) => ({ file: path.relative(ROOT, f.filepath), ms: Math.round(f.result?.duration ?? 0), needs: skippedNeeds(f) }));
     await vitest.close();
   } else {
     const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "test-cached-")), "passed.json");
@@ -140,10 +151,10 @@ export async function runCached(tier: CachedTier, { only, noCache = false, list 
   const at = new Date().toISOString();
   const head = git("rev-parse", "--short", "HEAD");
   const snapshot = snapshotOf(parts.values());
-  const keep = passed.flatMap(({ file, ms }): Pass[] => {
+  const keep = passed.flatMap(({ file, ms, needs }): Pass[] => {
     const hash = hashes.get(file);
     const now = hash && partsOf(after, file);
-    return now && hashOfParts(now) === hash ? [{ hash, file, ms, at, head, inputs: snapshot.id }] : [];
+    return now && hashOfParts(now) === hash ? [{ hash, file, ms, at, head, inputs: snapshot.id, ...(needs?.length ? { needs } : {}) }] : [];
   });
   if (keep.length && !snapshots.has(snapshot.id)) addLines(storeFile(tier, ".inputs"), [snapshot], KEEP_INPUTS);
   addLines(storeFile(tier), keep, KEEP);

@@ -25,7 +25,7 @@ const matcher = async (q: string, t: string) => (await findPassagesByLlm(q, { tr
 //
 // All cases below are derived from real ep121 draft2 NONE failures.
 
-describe.skipIf(!apiKey)("matchQuote: filler cleanup tolerance", { timeout: 30_000 }, () => {
+describe.skipIf(!apiKey)("matchQuote: filler cleanup tolerance [needs ANTHROPIC_API_KEY]", { timeout: 30_000 }, () => {
   it("matches when transcript has a doubled word the draft removed", async () => {
     const draft = "We gotta bring receipts.";
     const transcript =

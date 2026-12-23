@@ -48,7 +48,7 @@ function mutate(doc: DescriptDocument, rng: () => number): string {
   return name;
 }
 
-describe.skipIf(!APP_BUNDLES)("the port and the app agree", () => {
+describe.skipIf(!APP_BUNDLES)("the port and the app agree [needs DESCRIPT_APP_BUNDLES]", () => {
   it.each(Object.keys(FIXTURE_VERDICTS))("on %s", async (name) => {
     const doc = await fixture(name);
     const app = appVerdict(doc);

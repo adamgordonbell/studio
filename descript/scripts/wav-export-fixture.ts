@@ -7,15 +7,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { buildMixTimeline } from "../lib/mixdown";
 import { renderMix, SAMPLE_RATE, type MediaSource, type ChunkInfo } from "../lib/audio/mixdown-render";
-import { FragmentMedia } from "../lib/audio/mixdown-media";
+import { FragmentMedia, type SegmentFiles } from "../lib/audio/mixdown-media";
 import { AUDIO_CACHE_DIR } from "../lib/audio-cache-dir";
+import type { DescriptDocument } from "../lib/types";
+
 async function main() {
   const [docPath, appWav, compName, a, b, outDir, playlistDir] = process.argv.slice(2);
-  const doc = JSON.parse(fs.readFileSync(docPath, "utf8"));
-  const comp = doc.compositions.find((c: any) => c.name === compName);
+  const doc = JSON.parse(fs.readFileSync(docPath, "utf8")) as DescriptDocument;
+  const comp = doc.compositions.find((c) => c.name === compName);
+  if (!comp) throw new Error(`no composition "${compName}"`);
   const tl = buildMixTimeline(doc, comp);
   const f0 = Math.round(Number(a) * SAMPLE_RATE), f1 = Math.round(Number(b) * SAMPLE_RATE);
-  const providers = new Map<string, any>();
+  const providers = new Map<string, SegmentFiles>();
   const chunkLists: Record<string, ChunkInfo[]> = {};
   for (const t of tl.tracks) for (const c of t.clips) if (!providers.has(c.assetGuid)) {
     const root = path.join(AUDIO_CACHE_DIR, "mts", c.assetGuid);
@@ -26,7 +29,7 @@ async function main() {
     providers.set(c.assetGuid, { count: info.length, startFrame: (i: number) => Math.floor(info[i].start * SAMPLE_RATE), chunkInfo: () => info, file: async (i: number) => path.join(dir, `${i}.mp4`) });
   }
   const inner = new FragmentMedia(providers);
-  const reads: any[] = [];
+  const reads: { assetGuid: string; chunk: number; from: number; count: number; file: string }[] = [];
   fs.mkdirSync(outDir, { recursive: true });
   const media: MediaSource = {
     chunks: (g) => inner.chunks(g),
@@ -56,4 +59,4 @@ async function main() {
   for (let k = 0; k < app.length; k++) { const d = Math.abs(app[k] - ours[k]); if (d) nz++; mx = Math.max(mx, d); }
   console.log(f0, f1, "reads", reads.length, "clips", keep.tracks.map((t) => t.clips.length), "diff", nz, "max", mx);
 }
-main();
+void main();

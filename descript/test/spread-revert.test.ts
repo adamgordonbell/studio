@@ -134,7 +134,7 @@ describe("spread revert: round-trip", () => {
     expect(drift, `drift:\n${drift.join("\n")}`).toEqual([]);
   }, 120_000);
 
-  it("out-of-order: revert a spread after a LATER-in-history spread shifted its clock", async () => {
+  it("out-of-order: revert a spread after a LATER-in-history spread shifted its clock", async (ctx) => {
     const project = await loadWithComposition();
     const { overlaps, names } = findOverlaps(project);
     const [first, second] = names;
@@ -144,7 +144,7 @@ describe("spread revert: round-trip", () => {
     // locator reads A's CURRENT position and lands it. This is the drift case.
     const earlier = overlaps[0];
     const later = overlaps.find((o) => o.s0 > earlier.s1 + 3);
-    if (!later) return; // fixture lacks a second separated overlap — skip silently
+    if (!later) return ctx.skip(); // fixture lacks a second separated overlap
     const A = later;
     const B = earlier;
     const seqDur0 = project.sequences[0].mediaRef.audio!.duration;

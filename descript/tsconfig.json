@@ -11,5 +11,5 @@
     "noEmit": true,
     "outDir": "dist"
   },
-  "include": ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts"]
+  "include": ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
 }

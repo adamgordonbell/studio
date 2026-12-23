@@ -11,7 +11,7 @@
  *   project      Descript project name or ID (omit for fixture mode)
  *   --spacer N   which spacer to center on (0-indexed, default 0)
  *   --window W   seconds on each side of the spacer (default 3)
- *   --out PATH   output SVG path (default /tmp/spacer-view.svg)
+ *   --out PATH   output SVG path (default: said when it is written)
  *   --fixture    force fixture mode (small reference episode)
  */
 
@@ -19,11 +19,12 @@ import { readFileSync, writeFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import JSZip from "jszip";
+import { asRef } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { buildHighResEnergyMap, type AudioFetcher } from "../lib/audio/audio-energy.js";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { downloadMediaAudio, getDescriptJWT } from "../lib/descript-api.js";
+import { downloadMediaAudio } from "../lib/descript-api.js";
 import { resolveProjectId } from "../cli/shared.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
@@ -39,7 +40,6 @@ const FLAGS_WITH_VALUES = new Set(["--spacer", "--window", "--out"]);
 const projectArg = args.find((a, i) => !a.startsWith("--") && !FLAGS_WITH_VALUES.has(args[i - 1] ?? ""));
 const spacerIndex = parseInt(getArg("--spacer") ?? "0") || 0;
 const windowSecs  = parseFloat(getArg("--window") ?? "3") || 3;
-const outPath     = getArg("--out") ?? "/tmp/spacer-view.svg";
 const useFixture  = args.includes("--fixture") || !projectArg;
 
 // --- Helpers ---
@@ -64,10 +64,11 @@ function extractSpacers(edits: Edit[], project: ResolvedProject) {
     const mediaRefId = tau.audioSegment.mediaRefId!;
 
     for (const newTau of edit.newTaus) {
+      const { duration = 0 } = newTau;
       if (newTau.gain === 0) {
-        spacers.push({ mediaRefId, startTime: cursor, endTime: cursor + newTau.duration });
+        spacers.push({ mediaRefId, startTime: cursor, endTime: cursor + duration });
       }
-      cursor += newTau.duration;
+      cursor = asRef(cursor + duration);
     }
   }
 

@@ -122,4 +122,4 @@ async function main() {
   }
   console.log(`\n--- ${allGood} backups fully matched, ${withMissing} with missing files ---`);
 }
-main();
+void main();

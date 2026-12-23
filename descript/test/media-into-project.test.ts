@@ -54,7 +54,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("create-project --into", () => {
+describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("create-project --into [needs ffmpeg]", () => {
   const wav = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "into-")), "narration.wav");
   const run = async () => {
     if (!fs.existsSync(wav)) execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=440:d=2", wav]);

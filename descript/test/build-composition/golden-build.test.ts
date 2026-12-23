@@ -45,7 +45,7 @@ async function build(ep: BuildName): Promise<string> {
 describe("a whole build of a fixture episode", () => {
   for (const ep of BUILDS) {
     // the shortest in every run, the others in the exactness tier
-    it.runIf(WHOLE || ep === "116-tape")(`${ep}: the stored lines and clips`, async () => {
+    it.runIf(WHOLE || ep === "116-tape")(`${ep}: the stored lines and clips [needs the exact tier]`, async () => {
       const got = await build(ep);
       const file = join(DIR, `${ep}.txt`);
       if (process.env.UPDATE_GOLDEN || !existsSync(file)) {

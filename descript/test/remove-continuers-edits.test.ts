@@ -24,7 +24,7 @@ const fetchAudio: AudioFetcher = async (assetGuid) => {
   return p;
 };
 
-describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits", () => {
+describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits [needs the fixture audio]", () => {
   it("returns empty edits when no words present", async () => {
     // a copy: its words are taken away below
     const project = resolveProject((await backup("120/120-sequence-small.debackup")).doc);
@@ -79,7 +79,7 @@ describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits", () => {
   });
 });
 
-describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits: ep120 round-trip", () => {
+describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits: ep120 round-trip [needs the fixture audio]", () => {
   it("composition text after cascade has continuers removed", async () => {
     const project = await backupWithComp("120/120-sequence-small.debackup", "test-comp");
 

@@ -18,7 +18,7 @@ const haveFfprobe = (() => {
   }
 })();
 
-it.runIf(haveFfprobe)("measures a file whatever a shell would make of its name", () => {
+it.runIf(haveFfprobe)("measures a file whatever a shell would make of its name [needs ffprobe]", () => {
   const file = path.join(dir, 'take $HOME `id` "2".wav');
   fs.writeFileSync(file, encodeWav16(new Float32Array(4800), 48000));
   expect(probeAudioLength(file)).toMatchObject({ path: file, sampleRate: 48000, sampleCount: 4800, bitDepth: 16, channels: 1 });

@@ -182,9 +182,9 @@ describe("FST comp-trim OUT — extend restores removed material (no audio)", ()
     });
   }
 
-  it("extending past the next same-ref clip is rejected (no overlap)", () => {
+  it("extending past the next same-ref clip is rejected (no overlap)", (ctx) => {
     const t = endTargets[0] ?? null;
-    if (!t) return; // fixture has no end-extendable gap; the guard is still covered by review
+    if (!t) return ctx.skip(); // fixture has no end-extendable gap; the guard is still covered by review
     const spec: TrimSpec = {
       op: "trim",
       comp: COMP,
@@ -230,7 +230,7 @@ describe("FST track-redact — structural invariants (no audio)", () => {
 // On the fixture with its two true bleeds (test/ui-edit-bleed.ts): one is a cut through the other
 // speaker's word with no spread to place (a mute row), the other has a spread on offer (no mute).
 
-describe.skipIf(!hasAudio)("UC1 — silence the other speaker's word at a cut: its mute row clears", () => {
+describe.skipIf(!hasAudio)("UC1 — silence the other speaker's word at a cut: its mute row clears [needs the fixture audio]", () => {
   const base = resolveProject(withBleeds(loadDoc()));
   const baseRows = lintRows(base);
   const mutes = baseRows.filter((r) => r.rule === "tau-cut-sound" && r.redact && r.mutes?.length);
@@ -254,7 +254,7 @@ describe.skipIf(!hasAudio)("UC1 — silence the other speaker's word at a cut: i
 // ─── UC2 — free fillers excised (interior comp-trim); the lint IS the oracle ────
 
 describe.skipIf(!hasAudio)(
-  "UC2 — removing a free filler clears its row, shrinking the comp by exactly the filler",
+  "UC2 — removing a free filler clears its row, shrinking the comp by exactly the filler [needs the fixture audio]",
   () => {
     const base = resolveProject(loadDoc());
     const baseRows = lintRows(base);

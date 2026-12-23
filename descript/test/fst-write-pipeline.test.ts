@@ -24,7 +24,7 @@ const newSession = (projectId = "p", doc = start) =>
     opening: { name: COMP, project: resolveProject(doc) },
   });
 const opened = (session: Session) => ({ session, headRef: `${session.projectId}-0`, serverIndex: 0 });
-const mute = (s0: number): WriteRequest => ({ kind: "edit", edit: { op: "redact", speaker: "Host", s0, s1: s0 + 0.4, seqCoord: true } as never });
+const mute = (s0: number): WriteRequest => ({ kind: "edit", edit: { op: "redact", clock: "seq", speaker: "Host", s0, s1: s0 + 0.4 } as never });
 const soon = () => new Promise((r) => setTimeout(r, 5));
 
 interface Save {
@@ -179,7 +179,7 @@ describe("an edit and its save", () => {
 describe("what became of a write, by its ticket", () => {
   it("each of two writes reads its own outcome, whichever came last", async () => {
     const { p, save, write } = setup();
-    const refused = write({ kind: "edit", edit: { op: "redact", speaker: "nobody", s0: 1, s1: 2, seqCoord: true } as never });
+    const refused = write({ kind: "edit", edit: { op: "redact", clock: "seq", speaker: "nobody", s0: 1, s1: 2 } as never });
     const made = write(mute(1));
     await made.applied;
     expect(p.outcomeOf(refused.ticket)?.last).toMatchObject({ ok: false });
@@ -220,7 +220,7 @@ describe("the findings an edit is compared with", () => {
         },
       },
     });
-    await write({ kind: "trim-silence", comp: COMP }).applied;
+    await write({ kind: "trim-silence", comp: COMP, gaps: { scope: "all" } }).applied;
     expect(order).toEqual(["mix", "before"]);
   });
 
@@ -231,7 +231,7 @@ describe("the findings an edit is compared with", () => {
     await write(mute(1)).applied;
     await soon();
     // taken in after the first edit was applied, and before its save failed
-    const sweep = write({ kind: "trim-silence", comp: COMP });
+    const sweep = write({ kind: "trim-silence", comp: COMP, gaps: { scope: "all" } });
     while (!mixed) await soon();
     (await save(0)).fail();
     await soon();

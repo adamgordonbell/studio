@@ -30,6 +30,7 @@ import type { Turn, TurnSub } from "../lint/rules/tau-crosstalk.js";
 import type { SilenceKind } from "../audio/silence-plan.js";
 import type { SpreadPlan } from "../spread-edits.js";
 import type { OpLabel } from "./write-request.js";
+import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
 
 // ── shared pieces ─────────────────────────────────────────────
 
@@ -354,14 +355,14 @@ export interface CompEdit extends EditCommon {
   comp: string;
 }
 
-export interface TrimBody extends CompEdit {
+/** One clip edge moved, to a time on exactly one clock. */
+export type TrimBody = CompEdit & {
   tauId: string;
   edge: "start" | "end";
-  /** the new edge on the clip's own ref clock */
-  toSrcTime?: number;
-  /** or the new edge in composition time, mapped through the clip */
-  toCompTime?: number;
-}
+} & (
+    | { /** on the clip's own ref clock */ toSrcTime: number; toCompTime?: never }
+    | { /** in composition time, mapped through the clip */ toCompTime: number; toSrcTime?: never }
+  );
 
 export interface CutBody extends CompEdit {
   /** a hint: the server re-resolves the clip by span at apply time */
@@ -377,8 +378,7 @@ export interface MergeBody extends CompEdit {
   headTauId: string;
 }
 
-/** `comp` as for `CompEdit`: the page adds it on the way out (client/edits-controller.ts `postJSON`). */
-export interface RemoveTausBody extends EditCommon {
+export interface RemoveTausBody extends CompEdit {
   tauIds: string[];
 }
 
@@ -400,10 +400,10 @@ export interface TrackTarget {
 }
 
 export interface RedactBody extends EditCommon, TrackTarget {
-  /** track time on that speaker's track, or sequence time with coord:"sequence" (another coord is a 400) */
+  /** which clock s0 and s1 are on: that speaker's own track, or the sequence */
+  clock: "track" | "seq";
   s0: number;
   s1: number;
-  coord?: "sequence";
 }
 
 export interface RestoreBody extends EditCommon, TrackTarget {
@@ -413,12 +413,9 @@ export interface RestoreBody extends EditCommon, TrackTarget {
 }
 
 export interface RemovePoolBody extends CompEdit {
-  /** default | auto | seam-safe | word-safe | near-word (lib/remove-fillers-edits FillerPool);
-   *  anything else is a 400 */
-  pool: string;
-  /** high | rescued | low restricts the batch to one band; left out, every band `pool` takes; anything
-   *  else is a 400 */
-  conf?: string;
+  pool: FillerPool;
+  /** one confidence band, or "pool": the bands `pool` takes by itself */
+  conf: PoolBand;
 }
 
 export interface SpreadBody extends EditCommon {
@@ -435,12 +432,14 @@ export interface SpreadBody extends EditCommon {
 
 /** Delete a composition-time range (a fold selection). */
 export interface DeleteRangeCompBody extends CompEdit {
+  kind: "comp";
   t0: number;
   t1: number;
 }
 
 /** Silence a sequence-time range on one lane (a source-lane selection). */
 export interface DeleteRangeTrackBody extends EditCommon {
+  kind: "track";
   speaker?: string;
   ref?: TrackRefId;
   s0: number;
@@ -454,15 +453,19 @@ export interface RevertBody extends EditCommon {
   id: string;
 }
 
-/** `comp` as for `CompEdit`: the page adds it on the way out (client/edits-controller.ts `postJSON`). */
-export interface TrimSilenceBody extends EditCommon {
-  /** one planned gap by its row identity; without s0/s1, every un-dismissed gap */
-  s0?: number;
-  s1?: number;
-  run?: [number, number];
-  /** the row's `raw`: which gap it is after an edit has moved the times above */
-  raw?: RawSpans;
-}
+/** Which planned gaps of a composition a trim-silence takes: every un-dismissed one, or one by the
+ *  identity of its row. */
+export type SilenceScope =
+  | { scope: "all" }
+  | {
+      scope: "span";
+      s0: number;
+      s1: number;
+      run?: [number, number];
+      /** the row's `raw`: which gap it is after an edit has moved the times above */
+      raw?: RawSpans;
+    };
+export type TrimSilenceBody = CompEdit & SilenceScope;
 
 /** A round-trip write is answered at enqueue. */
 export interface EditQueued {
@@ -591,7 +594,7 @@ export interface Routes {
   "/edit/spread": Write<SpreadBody>;
   "/edit/delete-range": Write<DeleteRangeBody>;
   "/edit/revert": Write<RevertBody>;
-  "/edit/resolve-slivers": Write<EditCommon>;
+  "/edit/resolve-slivers": Write<CompEdit>;
   "/edit/trim-silence": Write<TrimSilenceBody>;
   "/undo": Write<UndoBody>;
   "/redo": Write<UndoBody>;

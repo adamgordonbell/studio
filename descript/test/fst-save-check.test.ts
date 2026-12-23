@@ -64,7 +64,7 @@ describe("SaveCheck", () => {
   it("in a real thread: passes an edit, names the clip whose text is wrong, and passes the next good document", async () => {
     const c = await checkOn(startWorker);
     expect(c.down).toBeNull();
-    const edit: FstEdit = { op: "redact", speaker: "adam", s0: 5665, s1: 5665.4, seqCoord: true } as FstEdit;
+    const edit: FstEdit = { op: "redact", clock: "seq", speaker: "adam", s0: 5665, s1: 5665.4 } as FstEdit;
     const edited = applyEdits(project, buildFstEdits(project, edit), { share: true }).doc;
     const ok = await c.check(edited);
     expect(ok.problems).toEqual([]);

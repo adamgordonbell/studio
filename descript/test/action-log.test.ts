@@ -98,7 +98,7 @@ describe("computeAppliedLanes", () => {
 
   it("manual redact records a length-preserving silence lane with its span", () => {
     const p = fakeProject({ trackTaus: [tau("t1", "A", 0, 100)] });
-    const edits = buildTrackRedactEdit(p, { op: "redact", speaker: "adam", s0: asTrack(40), s1: asTrack(41.5) });
+    const edits = buildTrackRedactEdit(p, { op: "redact", clock: "track", speaker: "adam", s0: asTrack(40), s1: asTrack(41.5) });
     const lanes = computeAppliedLanes(p, edits);
     expect(lanes).toHaveLength(1);
     expect(lanes[0].track).toBe("adam");

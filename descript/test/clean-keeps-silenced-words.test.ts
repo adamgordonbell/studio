@@ -89,7 +89,7 @@ function silenceThree(p0: ResolvedProject) {
   const id = t.mediaRef.id;
   const stored = (p: ResolvedProject) => trackOf(p, id).alignment.filter((w) => w.startTime >= run[0].startTime && w.endTime <= run[2].endTime).map((w) => w.word);
   const played = (p: ResolvedProject) => trackOf(p, id).formattedWords.filter((w) => w.startTime >= run[0].startTime && w.endTime <= run[2].endTime).map((w) => w.bare);
-  const redacted = applyFstEdit(p0, { op: "redact", trackMediaRefId: id, s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
+  const redacted = applyFstEdit(p0, { op: "redact", clock: "track", trackMediaRefId: id, s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
   expect(played(redacted)).toEqual([]);
   const restore = (p: ResolvedProject): ResolvedProject => {
     const slots = resolveAll(trackOf(p, id).scene.timeline.superTau.taus);

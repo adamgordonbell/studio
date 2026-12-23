@@ -133,7 +133,7 @@ describe("computeRevert — redact (silence lanes)", () => {
   it("round-trips: revert of a real redact batch restores the original taus", () => {
     const before = [tau("t1", "A", 0, 100)];
     const p = fakeProject(before);
-    const redact = buildTrackRedactEdit(p, { op: "redact", speaker: "adam", s0: asTrack(40), s1: asTrack(41.5) });
+    const redact = buildTrackRedactEdit(p, { op: "redact", clock: "track", speaker: "adam", s0: asTrack(40), s1: asTrack(41.5) });
     const lanes = computeAppliedLanes(p, redact);
     // simulate the post-redact scene the live doc would hold
     const post = fakeProject([tau("t1", "A", 0, 40), tau("sp", undefined, 0, 1.5, 0), tau("t2", "A", 41.5, 58.5)]);

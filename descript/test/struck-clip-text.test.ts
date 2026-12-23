@@ -84,7 +84,7 @@ function redact(): Edit[] {
   for (const w of p0.sequences[0].formattedWords.filter((x) => x.startTime > a.offset + 1 && x.endTime < a.offset + a.duration - 1 && x.endTime - x.startTime > 0.2)) {
     const track = p0.sequences[0].tracks.find((t) => t.formattedWords.some((x) => x.speaker?.speakerId === w.speaker?.speakerId))!;
     try {
-      return buildTrackRedactEdit(p0, { op: "redact", trackMediaRefId: track.mediaRef.id, s0: asSeq(w.startTime), s1: asSeq(w.endTime), seqCoord: true });
+      return buildTrackRedactEdit(p0, { op: "redact", clock: "seq", trackMediaRefId: track.mediaRef.id, s0: asSeq(w.startTime), s1: asSeq(w.endTime) });
     } catch { /* the word crosses a silence on this track: the next one */ }
   }
   throw new Error("no word to redact");

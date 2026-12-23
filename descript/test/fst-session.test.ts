@@ -21,7 +21,7 @@ function open(d: DescriptDocument, numbers = headNumbers()("p")): Session {
 }
 const muted = (s: Session, comp?: string) => {
   const { view } = s.at(comp);
-  s.move(applyEdits(view.project, buildFstEdits(view.project, { op: "redact", speaker: "Host", s0: asSeq(1), s1: asSeq(2), seqCoord: true }), { share: true }).doc, view);
+  s.move(applyEdits(view.project, buildFstEdits(view.project, { op: "redact", clock: "seq", speaker: "Host", s0: asSeq(1), s1: asSeq(2) }), { share: true }).doc, view);
 };
 
 describe("the head", () => {

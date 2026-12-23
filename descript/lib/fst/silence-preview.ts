@@ -34,7 +34,7 @@ export function trackSilenceEdits(project: ResolvedProject, g: TrackSilenceGestu
   if (g.op === "silence-range") {
     return buildTrackRedactRangeEdits(project, { trackMediaRefId: g.trackMediaRefId, speaker: g.speaker, s0: asSeq(g.s0), s1: asSeq(g.s1) }).edits;
   }
-  return buildFstEdits(project, { op: "redact", trackMediaRefId: g.trackMediaRefId, speaker: g.speaker, s0: asSeq(g.s0), s1: asSeq(g.s1), seqCoord: true });
+  return buildFstEdits(project, { op: "redact", clock: "seq", trackMediaRefId: g.trackMediaRefId, speaker: g.speaker, s0: asSeq(g.s0), s1: asSeq(g.s1) });
 }
 
 export interface SilencedSpan {

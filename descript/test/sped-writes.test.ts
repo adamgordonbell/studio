@@ -18,7 +18,7 @@ const why = (r: WriteRequest, doc: DescriptDocument, more: Partial<PlanInputs> =
   }
 };
 const edit = (e: object): WriteRequest => ({ kind: "edit", edit: e as never });
-const mute = (s0: number, more: object = { seqCoord: true }) => edit({ op: "redact", speaker: "Host", s0, s1: s0 + 1, ...more });
+const mute = (s0: number, clock: "seq" | "track" = "seq") => edit({ op: "redact", clock, speaker: "Host", s0, s1: s0 + 1 });
 
 /** the composition's second clip (sequence 5 to 10 s) at double speed */
 const spedCut = (): DescriptDocument => {
@@ -34,7 +34,7 @@ const spedTrack = (): DescriptDocument => {
 };
 
 it("a silence inside a sped clip of a track is refused: it would move every later word", () => {
-  for (const r of [mute(1), mute(1, { seqCoord: false }), { kind: "silence-range", range: { speaker: "Host", s0: 1, s1: 2 } } as unknown as WriteRequest])
+  for (const r of [mute(1), mute(1, "track"), { kind: "silence-range", range: { speaker: "Host", s0: 1, s1: 2 } } as unknown as WriteRequest])
     expect([why(r, spedTrack()), why(r, FIXTURES.plain())]).toEqual([SPED_WHY, null]);
 });
 
@@ -54,6 +54,6 @@ it("a write to a sped clip of the composition is refused, one beside it is not",
 });
 
 it("a silence under a sped clip of the write's own composition is refused, on either clock", () => {
-  expect([mute(6), mute(6, { seqCoord: false }), mute(1), mute(10)].map((r) => why(r, spedCut()))).toEqual([SPED_WHY, SPED_WHY, null, null]);
+  expect([mute(6), mute(6, "track"), mute(1), mute(10)].map((r) => why(r, spedCut()))).toEqual([SPED_WHY, SPED_WHY, null, null]);
   expect(why(mute(6), spedCut(), { comp: undefined })).toBeNull();
 });

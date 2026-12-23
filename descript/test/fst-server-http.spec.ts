@@ -5,7 +5,7 @@
 import { test, expect } from "./fst-offline-server.js";
 import { COMP, SETTLE, editState } from "./fst-e2e-helpers.js";
 
-const redact = { comp: COMP, speaker: "adam", s0: 5665, s1: 5665.4, coord: "sequence" };
+const redact = { comp: COMP, speaker: "adam", s0: 5665, s1: 5665.4, clock: "seq" };
 
 test.describe("FST server over HTTP", () => {
   test("an edit goes in and comes out: posted, saved, and in the document sent, gzipped", async ({ request }) => {

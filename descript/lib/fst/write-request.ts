@@ -10,11 +10,11 @@
  * write-plan.ts's, applying them cli/fst/write-pipeline.ts's.
  */
 
-import type { RemoveFillersOptions, FillerPool } from "../remove-fillers-edits.js";
+import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
 import type { SpreadSpec } from "../spread-edits.js";
 import type { CompRangeDeleteSpec, FstEdit, TrackRedactRangeSpec } from "./edits.js";
-import type { RawSpans } from "./finding-id.js";
 import type { ReversalKind } from "./resolved.js";
+import type { SilenceScope } from "./routes.js";
 
 export type WriteRequest =
   /** reverse the newest row of the action log that can be undone / redone */
@@ -22,8 +22,8 @@ export type WriteRequest =
   | { kind: "redo" }
   /** one inline edit (trim, cut, redact …) */
   | { kind: "edit"; edit: FstEdit }
-  /** cut every filler of one reviewed pool, as one commit; `conf` keeps to one confidence band */
-  | { kind: "remove-pool"; comp: string; pool: FillerPool; conf?: RemoveFillersOptions["conf"] }
+  /** cut every filler of one reviewed pool, as one commit, in one confidence band or those the pool takes */
+  | { kind: "remove-pool"; comp: string; pool: FillerPool; conf: PoolBand }
   /** part two speakers who collide: silence at the phrase edges on both tracks */
   | { kind: "spread"; spread: Omit<SpreadSpec, "labelsDir"> }
   /** delete a composition-time range, splitting clips as needed */
@@ -34,9 +34,8 @@ export type WriteRequest =
   | { kind: "revert"; id: string }
   /** every open sliver in one comp, each by its plan (absorb / delete / dismiss / leave) */
   | { kind: "resolve-slivers"; comp: string }
-  /** one planned gap (s0/s1/run/raw name it: the tau-silence row's identity) or, without a span, every
-   *  un-dismissed gap in the comp as one commit */
-  | { kind: "trim-silence"; comp: string; s0?: number; s1?: number; run?: [number, number]; raw?: RawSpans };
+  /** one planned gap, named as its tau-silence row is, or every un-dismissed gap in the comp as one commit */
+  | { kind: "trim-silence"; comp: string; gaps: SilenceScope };
 
 /** Which write it is, without the details its label carries: an inline edit goes by its own op. */
 export type WriteName = Exclude<WriteRequest["kind"], "edit"> | FstEdit["op"];
@@ -57,7 +56,7 @@ export function opLabel(r: WriteRequest): OpLabel {
     case "edit":
       return r.edit.op;
     case "remove-pool":
-      return `remove-pool:${r.pool}${r.conf ? `:${r.conf}` : ""}`;
+      return `remove-pool:${r.pool}${r.conf === "pool" ? "" : `:${r.conf}`}`;
     case "spread":
       return `spread:${r.spread.first}→${r.spread.second}`;
     case "undo":

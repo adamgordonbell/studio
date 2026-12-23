@@ -50,21 +50,19 @@ export interface TrimSpec {
   toSrcTime: RefT;
 }
 
-export interface RedactSpec {
+export type RedactSpec = {
   op: "redact";
   /** The track to silence — by its per-track mediaRefId, or by speaker name. */
   trackMediaRefId?: TrackRefId;
   speaker?: string;
-  /** Span to silence. By default in the track's SOURCE coordinate (audioSegment.offset
-   *  space) — the lint mute path. When `seqCoord` is set the span is in SEQUENCE
-   *  (combined-timeline) time — the source-panel cut-line drag — and is resolved by
+} & (
+  | /** in the track's SOURCE coordinate (audioSegment.offset space) — the lint mute path */
+  { clock: "track"; s0: TrackT; s1: TrackT }
+  | /** in SEQUENCE (combined-timeline) time — the source-panel cut-line drag — resolved by
    *  walking the tau sequence positions, which is correct across length-preserving
-   *  spacers (where source time repeats) and offset/sped tracks. */
-  s0: TrackT | SeqT;
-  s1: TrackT | SeqT;
-  /** true = s0/s1 are SeqT; absent/false = TrackT on the named track. */
-  seqCoord?: boolean;
-}
+   *  spacers (where source time repeats) and offset/sped tracks */
+  { clock: "seq"; s0: SeqT; s1: SeqT }
+);
 
 export interface CutSpec {
   op: "cut";
@@ -377,7 +375,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   let tau: Tau;
   let s0: number;
   let s1: number;
-  if (spec.seqCoord) {
+  if (spec.clock === "seq") {
     // SEQUENCE-time span. Walk the tau sequence positions and find the audio tau whose
     // sequence span contains [s0,s1], then convert into that tau's source coordinate.
     // Correct across length-preserving spacers (source time repeats, so a raw source
@@ -406,7 +404,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   } else {
     // SOURCE-coordinate span (a lint mute row). The audio tau whose source range
     // contains the span. (Ambiguous if spacers make a source time repeat — callers with
-    // that risk should use seqCoord.)
+    // that risk should give sequence time.)
     const found = taus.find((t) => holdsSpan(t.audioSegment, spec.s0, spec.s1, 1e-6));
     if (!found) {
       throw new Error(`redact: no audio tau on ${track.mediaRef.id} covers [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}]`);

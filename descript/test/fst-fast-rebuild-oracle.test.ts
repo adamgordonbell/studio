@@ -103,7 +103,7 @@ describe("fast rebuild === oracle — restore", () => {
     const w = tr.formattedWords.filter((x) => x.endTime - x.startTime > 0.15).sort((a, b) => (b.endTime - b.startTime) - (a.endTime - a.startTime))[0];
     // redact a real word, on the share path, then restore exactly that span.
     resetUuid();
-    const redacted = applyEdits(p, buildFstEdits(p, { op: "redact", trackMediaRefId: tr.mediaRef.id, s0: asTrack(w.startTime), s1: asTrack(w.endTime) }), { share: true }).doc;
+    const redacted = applyEdits(p, buildFstEdits(p, { op: "redact", clock: "track", trackMediaRefId: tr.mediaRef.id, s0: asTrack(w.startTime), s1: asTrack(w.endTime) }), { share: true }).doc;
     assertOracleEqual(redacted, { op: "restore", trackMediaRefId: tr.mediaRef.id, s0: asSeq(w.startTime), s1: asSeq(w.endTime) }, "restore");
   });
 });
@@ -118,7 +118,7 @@ describe("fast rebuild === oracle — edge cases", () => {
     const tr = resolveProject(b).tracks[0];
     const first = tr.scene.timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId)!;
     const a = first.audioSegment!;
-    assertOracleEqual(b, { op: "redact", trackMediaRefId: tr.mediaRef.id, s0: asTrack(a.offset!), s1: asTrack(a.offset! + Math.min(0.3, a.duration! / 2)) }, "first-tau redact");
+    assertOracleEqual(b, { op: "redact", clock: "track", trackMediaRefId: tr.mediaRef.id, s0: asTrack(a.offset!), s1: asTrack(a.offset! + Math.min(0.3, a.duration! / 2)) }, "first-tau redact");
   });
 
   it("redact the LAST audio tau of track 0 (to its exact end)", () => {
@@ -127,7 +127,7 @@ describe("fast rebuild === oracle — edge cases", () => {
     const audios = tr.scene.timeline.superTau.taus.filter((t) => t.audioSegment?.mediaRefId);
     const last = audios[audios.length - 1];
     const a = last.audioSegment!;
-    assertOracleEqual(b, { op: "redact", trackMediaRefId: tr.mediaRef.id, s0: asTrack(a.offset! + a.duration! - Math.min(0.3, a.duration! / 2)), s1: asTrack(a.offset! + a.duration!) }, "last-tau redact");
+    assertOracleEqual(b, { op: "redact", clock: "track", trackMediaRefId: tr.mediaRef.id, s0: asTrack(a.offset! + a.duration! - Math.min(0.3, a.duration! / 2)), s1: asTrack(a.offset! + a.duration!) }, "last-tau redact");
   });
 
   it("cut the FIRST comp clip at its exact start edge (degenerates to a trim)", () => {

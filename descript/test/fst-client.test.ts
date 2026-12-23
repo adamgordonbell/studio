@@ -20,7 +20,7 @@ afterAll(() => {
   app.close();
 });
 
-const mute = (s0: number, speaker = "Host") => make("redact", { speaker, s0, s1: s0 + 0.2, coord: "sequence", comp: COMP }, "mute");
+const mute = (s0: number, speaker = "Host") => make("redact", { speaker, s0, s1: s0 + 0.2, clock: "seq", comp: COMP }, "mute");
 
 it("a batch says which of its rows is not saved, though the next one is", async () => {
   await app.inject({ failPersists: 1, persistDelayMs: 150 });

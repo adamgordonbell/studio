@@ -127,8 +127,8 @@ test("a cut line dragged into the audio previews a silence and commits a redact"
   await d.release();
   const r = await sent;
   expect(r.url()).toContain("/edit/redact");
-  const body = r.postDataJSON() as { s0: number; s1: number; speaker: string; coord: string };
-  expect(body).toMatchObject({ speaker: "adam", coord: "sequence" });
+  const body = r.postDataJSON() as { s0: number; s1: number; speaker: string; clock: string };
+  expect(body).toMatchObject({ speaker: "adam", clock: "seq" });
   expect(body.s0).toBeCloseTo(removed.gl - 0.6, 1);
   expect(body.s1).toBeCloseTo(removed.gl, 3);
   await expect.poll(async () => (await gaps(page)).removed.gl, { timeout: SETTLE }).toBeLessThan(removed.gl - 0.5);

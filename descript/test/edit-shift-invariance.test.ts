@@ -195,12 +195,12 @@ function after(L: Layout, project: ResolvedProject, edits: Edit[]): After {
 const CASES: { name: string; edits: (L: Layout, p: ResolvedProject) => Edit[]; changes: keyof After }[] = [
   {
     name: "silence a track span given in TRACK time",
-    edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) }),
+    edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", clock: "track", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) }),
     changes: "xb",
   },
   {
     name: "silence a track span given in SEQUENCE time (seqCoord)",
-    edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: seqOf(L, 11.2), s1: seqOf(L, 12.4), seqCoord: true }),
+    edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", clock: "seq", speaker: "xb", s0: seqOf(L, 11.2), s1: seqOf(L, 12.4) }),
     changes: "xb",
   },
   {
@@ -258,7 +258,7 @@ describe("edit builders take the same audio however the clocks are laid out", ()
   describe("restore a silenced span (SEQUENCE time)", () => {
     const run = (L: Layout) => {
       const project = build(L);
-      const redact = buildTrackRedactEdit(project, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) });
+      const redact = buildTrackRedactEdit(project, { op: "redact", clock: "track", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) });
       const bT = project.tracks[1];
       bT.scene.timeline.superTau.taus = applyTo(bT.scene.timeline.superTau.taus, redact);
       const silenced = after(L, project, []);
@@ -433,7 +433,7 @@ describe("batch steps take the same audio however the clocks are laid out", () =
 
   describe("history: an edit reverted from its recorded row", () => {
     const CASES_R: { name: string; edits: (L: Layout, p: ResolvedProject) => Edit[]; comp?: string }[] = [
-      { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) }) },
+      { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", clock: "track", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) }) },
       { name: "a composition cut", edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asRef(seqOf(L, 17)), s1: asRef(seqOf(L, 17.8)) }), comp: "c" },
     ];
     /** Put edits into the fixture itself, so the next step sees the edited project. */
@@ -446,7 +446,7 @@ describe("batch steps take the same audio however the clocks are laid out", () =
     // The clocks move AFTER the row was recorded: a spread earlier in the episode pushes
     // everything behind it later in sequence time. The row must still find its audio.
     const REMOTE: typeof CASES_R = [
-      { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 30), s1: trackOf(L, "xb", 31) }) },
+      { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", clock: "track", speaker: "xb", s0: trackOf(L, "xb", 30), s1: trackOf(L, "xb", 31) }) },
       { name: "a composition cut", edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asRef(seqOf(L, 17)), s1: asRef(seqOf(L, 17.8)) }), comp: "c" },
     ];
     const spread = (L: Layout, p: ResolvedProject) => computeSpreadEdits(p, { first: "xa", second: "xb", s0: seqOf(L, 11.4), s1: seqOf(L, 11.9) }).edits;

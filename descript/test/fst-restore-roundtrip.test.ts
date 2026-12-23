@@ -40,7 +40,7 @@ describe("FST restore (the reverse of redact)", () => {
     const idx = taus0.findIndex((t) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 4);
     const a0 = taus0[idx].audioSegment!;
     const len0 = outLen(taus0);
-    const p1 = applyFstEdit(p0, { op: "redact", trackMediaRefId: refId, s0: asTrack(a0.offset! + 1.0), s1: asTrack(a0.offset! + 2.0) });
+    const p1 = applyFstEdit(p0, { op: "redact", clock: "track", trackMediaRefId: refId, s0: asTrack(a0.offset! + 1.0), s1: asTrack(a0.offset! + 2.0) });
     const taus1 = trackTaus(p1, refId);
     const sIdx = taus1.findIndex(isSpacer);
     return { p1, refId, taus1, sIdx, len0, speed: a0.speed ?? 1 };
@@ -135,7 +135,7 @@ describe("FST restore across a RUN of adjacent spacers", () => {
     // them and the spacers end up adjacent — exactly how the ep123 run was built.
     let p = p0 as ResolvedProject;
     for (const [c0, c1] of [[1.0, 1.5], [1.51, 1.8], [1.81, 2.2]]) {
-      p = applyFstEdit(p, { op: "redact", trackMediaRefId: refId, s0: asTrack(a0.offset! + c0), s1: asTrack(a0.offset! + c1) });
+      p = applyFstEdit(p, { op: "redact", clock: "track", trackMediaRefId: refId, s0: asTrack(a0.offset! + c0), s1: asTrack(a0.offset! + c1) });
     }
     return { p, refId, len0, speed: a0.speed ?? 1 };
   }

@@ -42,7 +42,7 @@ import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import { invalidate as peaksInvalidate, type InvalidationLevel } from "./peaks.js";
 import { fmt } from "./util.js";
-import { asComp, asRef, asTrack, type RefT, type SeqT } from "./time.js";
+import { asComp, asRef, asTrack, type SeqT } from "./time.js";
 import { rearmSpan } from "./aud-rearm.js";
 import { seamCompForCut } from "../lib/fst/cut-seam.js";
 import { deleteCommand, ignoreBody, trimCommand, type After, type RowCommand } from "../lib/fst/row-command.js";
@@ -50,9 +50,9 @@ import { dropAction, undoPlanFor } from "../lib/fst/optimistic.js";
 import { ownEdgeAfterSpread } from "../lib/fst/spread-follow.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
-import { exec, type IgnoreArg, type RevertArg, type Widget } from "./registry.js";
+import { exec, type IgnoreArg, type RemovePoolArg, type RevertArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
-import type { EditAvail, EditCommon, EditConfirmed, EditPath, EditQueued, EditReply, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
+import type { EditAvail, EditConfirmed, EditPath, EditQueued, EditReply, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
 import { showHint } from "./hint.js";
 import { changesAudio } from "./edit-effects.js";
@@ -141,20 +141,19 @@ export function createEditsController(deps: EditsDeps): EditsController {
   const PR = store.state.problems;
   const SEL = store.state.selection;
 
-  type StampedPath = EditPath | "/ignore" | "/unignore";
-  function postJSON<P extends StampedPath>(path: P, body: RouteBody<P> & { comp?: string }): Promise<RouteResponse<P>> {
-    // Stamp every edit with the comp being worked on: the action log scopes each
-    // History row to it (track-level ops carry no comp of their own otherwise).
-    const stamp=body.comp===undefined&&(path.indexOf("/edit/")===0||path==="/ignore");
-    return apiPost(path,{...body,...(stamp?{comp:V.comp}:{}),projectId:store.state.session.projectId??undefined}); }
+  // What this page posts names the comp being worked on, always: a composition's edit is made in it,
+  // and the action log scopes each History row to it (a track's edit works in none of its own).
+  type PagePath = EditPath | "/ignore" | "/unignore";
+  type PageBody<P extends PagePath> = RouteBody<P> & (P extends `/edit/${string}` | "/ignore" ? { comp: string } : object);
+  type PageWrite<O extends WriteName> = WriteBody<O> & PageBody<(typeof WRITES)[O]["path"]>;
+  const post=<P extends PagePath>(path: P, body: PageBody<P>): Promise<RouteResponse<P>> => apiPost(path,{...body,projectId:store.state.session.projectId??undefined});
   // Optimistic-write POST (Chunk 2): on a non-2xx it rejects with an ApiError carrying the status
   // + parsed body (a 409 head-moved reply carries {seq,hash}) so the caller can drop pending
   // optimism and refetch, instead of only seeing an error string. A body with baseSeq is answered
   // after apply with the new head; anything else here is a server that did not take the write as
   // optimistic.
-  function postEdit<P extends EditPath>(path: P, body: RouteBody<P> & EditCommon): Promise<EditConfirmed> {
-    const stamp=body.comp===undefined&&path.indexOf("/edit/")===0; // same working-comp stamp as postJSON
-    return apiPost(path,{...body,...(stamp?{comp:V.comp}:{}),projectId:store.state.session.projectId??undefined}).then(function(d: EditReply){
+  function postEdit<P extends EditPath>(path: P, body: PageBody<P>): Promise<EditConfirmed> {
+    return post(path,body).then(function(d: EditReply){
       if(!("hash" in d)) throw new Error("the server queued an optimistic write instead of confirming it");
       return d; }); }
   // The permanent hash-confirm tripwire banner (B3): distinct BLUE bar (the merge alarm is
@@ -286,18 +285,18 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // Post a write and wait for it to be applied: `okMsg` shows once it is accepted (or, as a function
   // of what the write did, once it is applied), and a refusal replaces it. Rejects when the POST
   // itself failed.
-  function roundTrip<O extends WriteName>(op: O, body: WriteBody<O>, okMsg?: string | ((did: LastWrite | null) => string)): Promise<{ refused: boolean; did: LastWrite | null }> {
-    return postJSON(WRITES[op].path as (typeof WRITES)[O]["path"],body)
+  function roundTrip<O extends WriteName>(op: O, body: PageWrite<O>, okMsg?: string | ((did: LastWrite | null) => string)): Promise<{ refused: boolean; did: LastWrite | null }> {
+    return post(WRITES[op].path as (typeof WRITES)[O]["path"],body)
       .then(function(rs){ if(typeof okMsg==="string") showHint(okMsg); setEditDepths(rs); return awaitAppliedRefresh(op,typeof okMsg==="function"?okMsg:undefined); }); }
   /** What an edit's caller is told: `after` once it is on the timeline, `failed` when it did not happen. */
   interface Outcome { after?: (did: LastWrite | null) => unknown; failed?: () => void }
-  function tellRoundTrip<O extends WriteName>(op: O, body: WriteBody<O>, okMsg: string, tell: Outcome){
+  function tellRoundTrip<O extends WriteName>(op: O, body: PageWrite<O>, okMsg: string, tell: Outcome){
     roundTrip(op,body,okMsg).then(function(r){ return r.refused ? tell.failed?.() : tell.after?.(r.did); })
       .catch(function(err){ writeFailed(op)(err); tell.failed?.(); }); }
   // Make an edit this client can build itself: applied here at 0 ms and confirmed by hash, or by
   // round trip when it can't be (frozen, switched off, another in flight). `after` runs on the
   // edited timeline either way — optimistic: after loadSegs(true)'s microtask re-derive.
-  function commitEdit<E extends LocalEdit>(edit: E, body: WriteBody<E["op"]>, okMsg: string, tell: Outcome = {}){
+  function commitEdit<E extends LocalEdit>(edit: E, body: PageWrite<E["op"]>, okMsg: string, tell: Outcome = {}){
     const op: E["op"]=edit.op;
     const path=editPathNow(op);
     if("local" in path){
@@ -318,7 +317,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       case "delete-range": commitEdit({op:"delete-range",...c.body,t0:asComp(c.body.t0),t1:asComp(c.body.t1)},c.body,c.ok,tell); return;
       case "redact":   // that speaker's track time, a different axis from the waveform tiles': all of them drop
         SY.pendingPeakSpan=null;
-        commitEdit({op:"redact",speaker:c.body.speaker,s0:asTrack(c.body.s0),s1:asTrack(c.body.s1),seqCoord:false},c.body,c.ok,tell); return;
+        commitEdit({op:"redact",clock:"track",speaker:c.body.speaker,s0:asTrack(c.body.s0),s1:asTrack(c.body.s1)},c.body,c.ok,tell); return;
       case "spread": case "merge": case "absorb": case "trim-silence": tellRoundTrip(c.write,c.body,c.ok,tell); } }
   /** What a planned write asked for once it is on the timeline. */
   function landed(a: After, own: SegLike | null): unknown {
@@ -342,26 +341,23 @@ export function createEditsController(deps: EditsDeps): EditsController {
     showHint("silencing "+sp+"…");
     // d.trackRef (the lane's track mediaRef id, frozen at marquee creation) is the stable
     // identity; sp is the display/fallback name.
-    const params={speaker:sp,ref:d.trackRef??undefined,s0:d.s0,s1:d.s1};
+    const params={kind:"track" as const,comp:V.comp,speaker:sp,ref:d.trackRef??undefined,s0:d.s0,s1:d.s1};
     const okMsg="silenced "+sp+" "+fmt(d.s0)+"–"+fmt(d.s1)+" ("+(d.s1-d.s0).toFixed(2)+"s)";
     // Optimistic (B1): track-form delete-range (silence-range) is track-level — it silences a
     // sequence span on one lane, changing the sequence audio → the waveform refreshes on confirm.
     commitEdit({op:"silence-range",trackMediaRefId:params.ref,speaker:sp,s0:d.s0,s1:d.s1},params,okMsg); }
-  // silence ONE track over [s0,s1]. coord="sequence" for the source-panel cut-line drag
-  // (s0,s1 are sequence/x-axis time); the cut-sound mute row omits it (source time).
-  function redactTrack(speaker: string, s0: RefT, s1: RefT, okMsg?: string, coord?: "sequence", ref?: TrackRefId){ showHint("redacting "+speaker+"…");
-    const params={speaker:speaker,ref:ref,s0:s0,s1:s1,coord:coord};
-    // Length-preserving AND already on the sequence clock (only when coord="sequence" — the
-    // mute row sends SOURCE time, which is a different axis from the tiles') → the
-    // waveform only has to drop the tiles over [s0,s1] instead of the whole canvas.
-    SY.pendingPeakSpan = coord==="sequence" ? {op:"redact",s0:s0,s1:s1} : null;
+  // silence ONE track over [s0,s1], sequence time: the source-panel cut-line drag. A row's mute is `run`'s.
+  function redactTrack(speaker: string, s0: SeqT, s1: SeqT, okMsg?: string, ref?: TrackRefId){ showHint("redacting "+speaker+"…");
+    const params={clock:"seq" as const,comp:V.comp,speaker:speaker,ref:ref,s0:s0,s1:s1};
+    // Length-preserving AND already on the sequence clock → the waveform only has to drop the
+    // tiles over [s0,s1] instead of the whole canvas.
+    SY.pendingPeakSpan = {op:"redact",s0:s0,s1:s1};
     const ok=okMsg||("redacted "+speaker);
     // Optimistic (B1): redact is track-level — it splits the track scene with a gain:0 spacer,
-    // changing the sequence audio → the waveform refreshes on confirm. seqCoord mirrors the
-    // server's coord:"sequence" (source-panel cut-line drag) vs source-time (mute row).
+    // changing the sequence audio → the waveform refreshes on confirm.
     // `ref` (the lane's track mediaRef id, frozen at gesture time) is the stable identity;
     // speaker is the display/fallback name (lint rows still send only the voice name).
-    commitEdit({op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:coord==="sequence"},params,ok); }
+    commitEdit({op:"redact",clock:"seq",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1},params,ok); }
   const clipNow=(id: string): SegLike | null => V.segs.find(x=>x.tauId===id&&x.type==="kept"&&x.sourceStart!=null&&x.sourceEnd!=null)||null;
   // After a spread made to clear a cut, the cut's own clip gets its edge back (lib/fst/spread-follow.ts):
   // a second write, its own History row.
@@ -386,7 +382,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // inverse of redact — bring back [s0,s1] (sequence time) of a silenced span on ONE track.
   function restoreTrack(speaker: string, s0: SeqT, s1: SeqT, okMsg?: string, ref?: TrackRefId){ showHint("restoring "+speaker+"…");
     SY.pendingPeakSpan = {op:"restore",s0:s0,s1:s1};   // length-preserving, sequence clock — see redactTrack
-    const params={speaker:speaker,ref:ref,s0:s0,s1:s1};
+    const params={comp:V.comp,speaker:speaker,ref:ref,s0:s0,s1:s1};
     const ok=okMsg||("restored "+speaker);
     // Optimistic (B1): restore is track-level — the inverse of redact (a gain:0 spacer shrinks,
     // the neighbouring audio grows back), changing the sequence audio → waveform refreshes on confirm.
@@ -429,7 +425,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // {baseSeq}, confirm the server's post-apply hash. Only reached when the caller has already
   // checked editPathNow(opType). opType keys sync.optimistic + the
   // peak-invalidation decision; editRecord is logged on divergence; okMsg is the success status.
-  function optimisticEdit<O extends WriteName>(opType: O, buildEdits: EditBuilder, editRecord: unknown, params: WriteBody<O>, okMsg: string, tell: Outcome = {}){
+  function optimisticEdit<O extends WriteName>(opType: O, buildEdits: EditBuilder, editRecord: unknown, params: PageWrite<O>, okMsg: string, tell: Outcome = {}){
     let edited: ResolvedProject, id: number;
     try{ ({edited,id}=applyLocalEdit(opType,buildEdits,editRecord)); }
     catch(err){ // the client builder rejected it — fall back to the round-trip (the server may differ)
@@ -526,15 +522,15 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // relint re-opens the finding, and ⌘Z undoes the revert itself.
   function doRevert(a: RevertArg){ if(!a||!a.id){ showHint("no revert handle on this row",true); return; }
     showHint("reverting "+(a.op||"edit")+"…");
-    roundTrip("revert",{id:a.id},"reverted — the finding re-opens (⌘Z undoes the revert)").then(function(r){ if(r.refused) a.failed?.(); })
+    roundTrip("revert",{comp:V.comp,id:a.id},"reverted — the finding re-opens (⌘Z undoes the revert)").then(function(r){ if(r.refused) a.failed?.(); })
       .catch(function(err){ writeFailed("revert")(err); a.failed?.(); }); }
-  function doRemovePool(pool: string, n: number, conf?: string | null){ showHint("removing "+n+" fillers…");
-    roundTrip("remove-pool",conf?{comp:V.comp,pool:pool,conf:conf}:{comp:V.comp,pool:pool}).catch(writeFailed("remove-pool")); }
+  function doRemovePool({pool,n,conf}: RemovePoolArg){ showHint("removing "+n+" fillers…");
+    roundTrip("remove-pool",{comp:V.comp,pool,conf}).catch(writeFailed("remove-pool")); }
   // persist / retract a dismissal for this finding (rule + speaker + source span). The row
   // stays in LINT with its ignored flag flipped — it moves between the live chips and the
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
   function doIgnore({i,on,done}: IgnoreArg){ const body=ignoreBody(i,PANEL); if("refused" in body){ showHint(body.why,true); return; }
-    postJSON(on?"/ignore":"/unignore",body)
+    post(on?"/ignore":"/unignore",{...body,comp:V.comp})
       .then(function(){ i.ignored=on; PR.ignored+=on?1:-1;
         showHint(on?"ignored — it is under Done":"unignored — back in the list"); buildChips(); renderProbs(); done?.(); })
       .catch(function(err){ showHint("ignore failed: "+err.message,true); }); }
@@ -575,7 +571,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       optimisticEdit(dir,function(){ return got.plan; },{op:dir},{},okMsg,{after:function(){ rearmChanged(before,beforeClips); }});
       return; }
     logSkip(dir,"wait" in path ? path.wait : "wait" in got ? got.wait : "?");
-    postJSON(WRITES[dir].path,{}).then(function(d){ setEditDepths(d);
+    post(WRITES[dir].path,{}).then(function(d){ setEditDepths(d);
         if(!("queued" in d)){ showHint("nothing to "+dir,false); return; }
         // awaitAppliedRefresh's promise settles only after the refresh chain (incl. any
         // coalesced trailing rerun) — so the diff below reads post-refresh truth.
@@ -601,9 +597,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
       { id:"edit.trim", run(arg){ run(trimCommand(arg,V.comp)); } },
       // edit.row — a Problems row's action, already planned (widgets/problems.ts act).
       { id:"edit.row", run(arg){ run(arg.cmd,arg.failed); } },
-      // edit.redactTrack carries the optional coord ("sequence" for the source-panel cut-line drag —
-      // s0/s1 are sequence/x-axis time; omitted = source time, as the cut-sound mute row passes). The
-      { id:"edit.redactTrack", run(arg){ redactTrack(arg.speaker,arg.s0,arg.s1,arg.okMsg,arg.coord,arg.ref); } },
+      // edit.redactTrack — the source-panel cut-line drag (sequence/x-axis time).
+      { id:"edit.redactTrack", run(arg){ redactTrack(arg.speaker,arg.s0,arg.s1,arg.okMsg,arg.ref); } },
       // edit.restoreTrack — the inverse: the source-lane edge-drag INTO a removed band brings audio back.
       { id:"edit.restoreTrack", run(arg){ restoreTrack(arg.speaker,arg.s0,arg.s1,arg.okMsg,arg.ref); } },
       // Batch remove. Ids only — one History row, one undo. It used to be excluded from the
@@ -616,19 +611,19 @@ export function createEditsController(deps: EditsDeps): EditsController {
           const ids=arg.tauIds; if(!ids||!ids.length) return;
           showHint("removing "+ids.length+" clips…");
           const okMsg="removed "+ids.length+" clips — one undo restores them";
-          commitEdit({op:"remove-taus",comp:V.comp,tauIds:ids},{tauIds:ids},okMsg); } },   // the POST is stamped with the working comp
+          commitEdit({op:"remove-taus",comp:V.comp,tauIds:ids},{comp:V.comp,tauIds:ids},okMsg); } },
       // Resolve slivers: the server plans and applies every open sliver in the comp (absorb /
       // delete stub / dismiss silence) as ONE commit. Round-trip only — the plan reads the
       // labeling, which lives server-side.
       { id:"edit.resolveSlivers", run(){
           showHint("resolving slivers…");
-          roundTrip("resolve-slivers",{},function(did){ const v=did?.slivers;   // the POST is stamped with the working comp
+          roundTrip("resolve-slivers",{comp:V.comp},function(did){ const v=did?.slivers;
             return v?("slivers: "+v.absorbed+" absorbed · "+v.deleted+" deleted · "+v.kept+" kept"+(v.listen?" · "+v.listen+" left to listen":"")+" — one undo"):"slivers resolved"; })
             .catch(writeFailed("resolve-slivers")); } },
       // Trim silences — the batch of every un-dismissed tau-silence row in the comp, one commit.
       { id:"edit.trimSilence", run(){
           showHint("trimming silences…");
-          roundTrip("trim-silence",{},function(did){ const v=did?.silence;
+          roundTrip("trim-silence",{comp:V.comp,scope:"all"},function(did){ const v=did?.silence;
             return v?("silences: "+v.applied+" cut · "+v.saved.toFixed(1)+"s removed — one undo"):"silences trimmed"; })
             .catch(writeFailed("trim-silence")); } },
       { id:"edit.ignore", run(arg){ doIgnore(arg); } },
@@ -638,7 +633,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       { id:"edit.redo", run(){ doRedo(); } },
       { id:"edit.deleteSel", run(){ doDeleteSel(); } },
       { id:"edit.silenceSel", run(){ doSilenceSel(); } },
-      { id:"edit.removePool", run(arg){ doRemovePool(arg.pool,arg.n,arg.conf); } },
+      { id:"edit.removePool", run(arg){ doRemovePool(arg); } },
       // edit.revert — ↩ on a resolved row (problems widget): unresolve one entry out of order.
       { id:"edit.revert", run(arg){ doRevert(arg); } },
       // Delete/Backspace on a selection, or the selbar buttons: fold selection deletes, lane

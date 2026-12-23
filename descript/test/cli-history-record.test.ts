@@ -30,7 +30,7 @@ describe("CLI history recording", () => {
     const s0 = a0.offset! + 1.0;
     const s1 = a0.offset! + 2.0;
 
-    const edits = buildTrackRedactEdit(p0, { op: "redact", trackMediaRefId: refId, s0: asTrack(s0), s1: asTrack(s1) });
+    const edits = buildTrackRedactEdit(p0, { op: "redact", clock: "track", trackMediaRefId: refId, s0: asTrack(s0), s1: asTrack(s1) });
     const p1 = applyEdits(p0, edits);
 
     const entries = manualEntriesForEdits(p0, edits, { op: "redact-bleeds", comp: "whatever" });

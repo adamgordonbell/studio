@@ -72,15 +72,15 @@ export type After =
 
 /** The writes a row makes, each with the form of its body the row fills in. */
 interface RowBodies {
-  trim: TrimBody & { toSrcTime: number };
+  trim: Extract<TrimBody, { toSrcTime: number }>;
   cut: CutBody;
   /** a span on that speaker's own track, never sequence time */
-  redact: RedactBody & { speaker: string; coord?: undefined };
+  redact: RedactBody & { speaker: string; clock: "track" };
   spread: SpreadBody;
   merge: MergeBody;
   absorb: AbsorbBody;
   "delete-range": DeleteRangeCompBody;
-  "trim-silence": TrimSilenceBody;
+  "trim-silence": Extract<TrimSilenceBody, { scope: "span" }>;
 }
 export type RowCommand = {
   [W in keyof RowBodies]: { write: W; body: RowBodies[W] & { comp: string }; busy: string; ok: string; after: After };
@@ -142,7 +142,7 @@ export function trimCommand(t: { tauId: string; edge: Edge; toSrcTime: number; o
 export function deleteCommand(t0: number, t1: number, comp: string): Extract<RowCommand, { write: "delete-range" }> {
   return {
     write: "delete-range",
-    body: { comp, t0, t1 },
+    body: { kind: "comp", comp, t0, t1 },
     busy: `deleting ${secs(t1 - t0)}…`,
     ok: `deleted ${secs(t1 - t0)} — one undo restores it`,
     after: { kind: "reseat", t: t0 },
@@ -191,7 +191,7 @@ export function rowCommand(r: CommandRow, action: RowActionSpec, clips: readonly
       const { speaker, s0, s1 } = action.mute;
       return {
         write: "redact",
-        body: { comp, speaker, s0, s1 },
+        body: { comp, clock: "track", speaker, s0, s1 },
         busy: `redacting ${speaker}…`,
         ok: `redacted ${speaker}${r.rule === "tau-cut-sound" ? " over the cut" : ` ${formatTimeHundredths(s0)}–${formatTimeHundredths(s1)}`}`,
         after: listen(r),
@@ -202,7 +202,7 @@ export function rowCommand(r: CommandRow, action: RowActionSpec, clips: readonly
       if (!t) return refuse("no-span", "this row has no span on a speaker's own track");
       return {
         write: "redact",
-        body: { comp, speaker: t.speaker, s0: t.t0, s1: t.t1 },
+        body: { comp, clock: "track", speaker: t.speaker, s0: t.t0, s1: t.t1 },
         busy: `silencing ${t.speaker}…`,
         ok: `silenced “${r.text || "filler"}” (space kept)`,
         after: listen(r),
@@ -281,7 +281,7 @@ export function rowCommand(r: CommandRow, action: RowActionSpec, clips: readonly
       if (r.srcStart == null || r.srcEnd == null) return refuse("no-span", `this row has no span — ${AGAIN}`);
       return {
         write: "trim-silence",
-        body: { comp, s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw },
+        body: { comp, scope: "span", s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw },
         busy: "trimming silence…",
         ok: "silence trimmed" + (r.savedS != null ? ` (−${secs(r.savedS)})` : ""),
         after: NONE,

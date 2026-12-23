@@ -33,7 +33,7 @@ const seam = (edge: "start" | "end") => row("tau-cut-sound", { seamEdge: edge })
 
 /** One row per action, and the write it makes; a new action does not compile until it has one. */
 const WRITES: { [K in RowActionSpec["kind"]]: [CommandRow, Extract<RowActionSpec, { kind: K }> | { kind: K }, Partial<RowCommand>] } = {
-  mute: [row("tau-crosstalk"), { kind: "mute", mute }, { write: "redact", body: { comp: COMP, speaker: "don", s0: 100, s1: 101 }, ok: "redacted don 1:40.00–1:41.00", after: { kind: "listen", c0: 12, c1: 13 } }],
+  mute: [row("tau-crosstalk"), { kind: "mute", mute }, { write: "redact", body: { comp: COMP, clock: "track", speaker: "don", s0: 100, s1: 101 }, ok: "redacted don 1:40.00–1:41.00", after: { kind: "listen", c0: 12, c1: 13 } }],
   spread: [row("tau-tight-seam", { overlap: 0.2, gap: 0.1 }), { kind: "spread", spread }, { write: "spread", body: { comp: COMP, first: "adam", second: "don", s0: 12.3, s1: 13.3, overlap: 0.2, gap: 0.1 }, after: { kind: "follow-spread", second: "don", d: 0.4, own: null, listen: { c0: 12, c1: 13.4 } } }],
   "spread-out": [
     row("tau-cut-sound", { cutEdge: "end", compTimeEnd: null, spreadOut: { ...spread, s0: asSeq(20), s1: asSeq(21), overlap: 0.3 } }),
@@ -52,10 +52,10 @@ const WRITES: { [K in RowActionSpec["kind"]]: [CommandRow, Extract<RowActionSpec
     { kind: "absorb" },
     { write: "absorb", body: { comp: COMP, sliverTauId: "b", tauId: "a", edge: "end", toSrcTime: 10.1 }, ok: "absorbed into the previous clip — comp length unchanged" },
   ],
-  "remove-sliver": [row("tau-suspect-sliver", { compTime: 99 }), { kind: "remove-sliver" }, { write: "delete-range", body: { comp: COMP, t0: 10, t1: 20 }, after: { kind: "reseat", t: 10 } }],
-  "trim-silence": [row("tau-silence", { runStart: 12, runEnd: 14, savedS: 0.8 }), { kind: "trim-silence" }, { write: "trim-silence", body: { comp: COMP, s0: 12.3, s1: 13.3, run: [12, 14], raw: undefined }, ok: "silence trimmed (−0.80s)" }],
+  "remove-sliver": [row("tau-suspect-sliver", { compTime: 99 }), { kind: "remove-sliver" }, { write: "delete-range", body: { kind: "comp", comp: COMP, t0: 10, t1: 20 }, after: { kind: "reseat", t: 10 } }],
+  "trim-silence": [row("tau-silence", { runStart: 12, runEnd: 14, savedS: 0.8 }), { kind: "trim-silence" }, { write: "trim-silence", body: { comp: COMP, scope: "span", s0: 12.3, s1: 13.3, run: [12, 14], raw: undefined }, ok: "silence trimmed (−0.80s)" }],
   "remove-filler": [filler, { kind: "remove-filler" }, { write: "cut", body: { comp: COMP, tauId: "b", refId: "seq", s0: 12.3, s1: 12.7 }, ok: "removed “um”", after: { kind: "splice", s0: 12.3, s1: 12.7, sourceId: "seq" } }],
-  "silence-filler": [filler, { kind: "silence-filler" }, { write: "redact", body: { comp: COMP, speaker: "adam", s0: 50, s1: 50.4 }, ok: "silenced “um” (space kept)", after: { kind: "listen", c0: 12, c1: 13 } }],
+  "silence-filler": [filler, { kind: "silence-filler" }, { write: "redact", body: { comp: COMP, clock: "track", speaker: "adam", s0: 50, s1: 50.4 }, ok: "silenced “um” (space kept)", after: { kind: "listen", c0: 12, c1: 13 } }],
 };
 
 describe("rowCommand", () => {

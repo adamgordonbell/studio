@@ -66,7 +66,7 @@ import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
-import { make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
+import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
 import { movesIn } from "../lib/offer.js";
 import { suggest, planFix, whyNone, flagOptions, muteFlag, spreadFlag, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
@@ -515,8 +515,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
     // the row's clip edge, anywhere: the generic edge move with the row's clip
     const e = rowEdge(r);
     if (!e) throw new Error("this row names no clip edge: use `descript edge --comp <name> --at <comp time> --edge start|end --to …`");
-    if ("before" in options && "after" in options) throw new Error("--before or --after, not both");
-    await moveEdge({ comp, ...e, ...(options["edge-to-word"] ? { toWord: options["edge-to-word"], side: "before" in options ? "before" : "after" in options ? "after" : undefined, speaker: options.speaker } : { to: options["edge-to"] }) });
+    await moveEdge({ comp, ...e, ...edgeToOf(options["edge-to"], options["edge-to-word"], options) });
     return;
   }
   if ("ignore" in options) {

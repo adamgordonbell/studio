@@ -123,10 +123,10 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // direction decides the op: dragging INTO the adjacent removed band (the gap side) brings
     // audio back (restore); dragging into the audio silences it (redact). The reverse gesture.
     // The commit dispatches through the command table (handled in edits-controller.ts): restore via
-    // edit.restoreTrack, silence via edit.redactTrack carrying coord:"sequence".
+    // edit.restoreTrack, silence via edit.redactTrack.
     if(dragIntoGap(d)){ restore(d.lane,s0,s1); return; }
     const t=speakerOf(d.lane); if(!t) return;
-    exec("edit.redactTrack",{...t,s0:asSeq(s0),s1:asSeq(s1),okMsg:"silenced "+t.speaker+" "+spanText(s0,s1),coord:"sequence"}); }
+    exec("edit.redactTrack",{...t,s0:asSeq(s0),s1:asSeq(s1),okMsg:"silenced "+t.speaker+" "+spanText(s0,s1)}); }
 
   /** Jump the window anywhere in the sequence. Read-only navigation. focusSrc is mandatory: without
    *  focus the window is pinned to the comp playhead and would snap straight back. */

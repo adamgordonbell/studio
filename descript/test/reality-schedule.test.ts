@@ -424,7 +424,7 @@ describe("realityWindow — post-applyEdits re-derivation", () => {
     expect(before[0].dur).toBeCloseTo(8, 9);
 
     // redact seq/source [4,6) on the track — comp length must NOT change (spacer holds it)
-    const redacted = applyFstEdit(project, { op: "redact", trackMediaRefId: asTrackRefId("track-1"), s0: asTrack(4), s1: asTrack(6) });
+    const redacted = applyFstEdit(project, { op: "redact", clock: "track", trackMediaRefId: asTrackRefId("track-1"), s0: asTrack(4), s1: asTrack(6) });
     const holed = mapLaneToRaw(winSlice, laneScene(redacted));
     expect(holed).toHaveLength(2);
     // the silenced span is structurally absent; neighbours' raw offsets unchanged

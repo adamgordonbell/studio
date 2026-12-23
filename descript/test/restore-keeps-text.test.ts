@@ -40,7 +40,7 @@ describe("track silence → restore", () => {
     const before = words(p);
     expect(drift(p)).toEqual([]);
 
-    p = applyEdits(p, buildFstEdits(p, { op: "redact", trackMediaRefId: ref, s0: asSeq(s0), s1: asSeq(s1), seqCoord: true }));
+    p = applyEdits(p, buildFstEdits(p, { op: "redact", clock: "seq", trackMediaRefId: ref, s0: asSeq(s0), s1: asSeq(s1) }));
     p = applyEdits(p, buildFstEdits(p, { op: "restore", trackMediaRefId: ref, s0: asSeq(s0), s1: asSeq(s1) }));
 
     expect(drift(p)).toEqual([]);

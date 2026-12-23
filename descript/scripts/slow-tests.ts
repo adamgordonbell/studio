@@ -31,6 +31,9 @@ export const SLOW: Record<string, string> = {
   "test/clip-piece-fields.test.ts": "the same, for a clip carrying every field. Cheap: a small built document",
   "test/checked-clips.test.ts": "sliced; a planted clip per kind, each document checked whole three ways. Cheap: a small built document",
   "test/edit-table.test.ts": "696 cases of about 10 ms each, the kind to write",
+  // in the exactness tier (vitest.config.ts): the default-tier times on record are of a branch that ran them there
+  "test/editor-undo-exact.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
+  "test/silence-off-grid-undo.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
   // sliced already
   "test/sequence-scope.test.ts": "crosstalk and bleeds on real audio over twin sequences. Cheap: built energy in place of the fixture's audio",
   "test/add-sequence.test.ts": "sliced; three lint runs of whole projects. Cheap: compare one lint before with one after, once",

@@ -91,6 +91,8 @@ export interface RemoveFillersStats {
  *                safety the per-tier review used to.
  *  Non-auto pools refuse to run without projectId (no ignore list = no review). */
 export type FillerPool = "auto" | "seam-safe" | "word-safe" | "near-word" | "default";
+/** One confidence band of a pool, or the bands the pool takes by itself (never low). */
+export type PoolBand = NonNullable<RemoveFillersOptions["conf"]> | "pool";
 
 /** The pool predicate — MUST stay equal to the FST chips' classification
  *  (fst-html isAutoFiller / isSeamSafe / isWordSafe), or review and apply drift. */

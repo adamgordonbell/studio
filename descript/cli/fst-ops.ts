@@ -52,17 +52,12 @@ import { formatTimeHundredths, parseTime } from "../lib/utils.js";
 const flat = (t: string) => t.replace(/\s+/g, " ").trim();
 const clip60 = (t: string) => (t.length > 60 ? `${t.slice(0, 28)} … ${t.slice(-28)}` : t);
 
-export interface EdgeMove {
-  comp: string;
-  /** the clip by id (a row's), or by where its edge plays */
-  tauId?: string;
-  at?: number;
-  edge?: Edge;
-  to?: string | number;
-  toWord?: string;
-  side?: "before" | "after";
-  speaker?: string;
-}
+/** Which edge: a clip's by its id (a row's), or the one that plays at a comp time. */
+type EdgeAt = { at: number; edge?: Edge };
+type EdgeOf = { tauId: string; edge: Edge } | ({ tauId?: never } & EdgeAt);
+/** Where to: a time, or words on a speaker's track (the clip's own unless named). */
+type EdgeTo = { toWord?: never; to: string | number } | { toWord: string; side?: "before" | "after"; speaker?: string };
+export type EdgeMove = { comp: string } & EdgeOf & EdgeTo;
 
 /** Post one edit and wait for it. Throws with the server's reason when THIS edit was refused. */
 export async function make<O extends WriteName>(name: O, body: WriteBody<O>, what: string): Promise<Partial<LastWrite>> {
@@ -76,17 +71,16 @@ export async function make<O extends WriteName>(name: O, body: WriteBody<O>, wha
 export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
   const cc = await compClips(m.comp);
   let clip: Clip, edge: Edge, i: number;
-  if (m.tauId) {
+  if (m.tauId !== undefined) {
     i = cc.clips.findIndex((c) => c.tauId === m.tauId);
     if (i < 0) throw new Error("the clip is not in the composition any more: list again");
-    if (!m.edge) throw new Error("moveEdge: an edge with the clip id");
     [clip, edge] = [cc.clips[i], m.edge];
-  } else if (m.at != null) {
+  } else {
     ({ clip, edge, i } = findEdge(cc.clips, m.at, m.edge) as { clip: Clip; edge: Edge; i: number });
-  } else throw new Error("edge: give --at <comp time> (where the edge plays)");
+  }
   const x = edge === "start" ? clip.sourceStart : clip.sourceEnd;
   let to: number, how = "";
-  if (m.toWord) {
+  if (m.toWord !== undefined) {
     if (!cc.project.sequences.some((s) => s.mediaRef.id === clip.sourceId)) throw new Error("this clip plays a track's own clock, not the sequence: give --to");
     const tracks = await trackLabels(x - WORD_REACH - 2, x + WORD_REACH + 2);
     const name = m.speaker ?? clipSpeaker(clip, edge, tracks);
@@ -102,8 +96,7 @@ export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
     const taus = requireComposition(cc.project.compositions, cc.comp).taus;
     to = seamToClose(taus, taus.findIndex((t) => t.id === clip.tauId), edge).to;
     how = ` (onto the neighbouring clip: the seam is closed, ${Math.abs(x - to).toFixed(2)} s plays again)`;
-  } else if (m.to != null) to = typeof m.to === "number" ? m.to : parseTo(m.to, x);
-  else throw new Error("edge: give --to <seq time|+s|-s> or --to-word \"<words>\"");
+  } else to = typeof m.to === "number" ? m.to : parseTo(m.to, x);
   if (edge === "start" ? to >= clip.sourceEnd - 0.05 : to <= clip.sourceStart + 0.05) throw new Error(`that would leave nothing of the clip (it plays seq ${formatTimeHundredths(clip.sourceStart)}–${formatTimeHundredths(clip.sourceEnd)})`);
   if (Math.abs(to - x) < 0.005) {
     console.log(`the ${edge} is already at seq ${formatTimeHundredths(x)}`);
@@ -123,11 +116,11 @@ export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
 }
 
 /** Silence one speaker's track over a span: sequence time, or (a row's mute) that track's own time. */
-export async function muteSpan(o: { speaker: string; s0: number; s1: number; comp?: string; clock?: "sequence" | "track" }): Promise<void> {
+export async function muteSpan(o: { speaker: string; s0: number; s1: number; comp: string; clock: "seq" | "track" }): Promise<void> {
   if (!(o.s1 > o.s0)) throw new Error("mute: the span must be longer than 0");
   const names = await trackNames();
   if (!names.includes(o.speaker)) throw new Error(`mute: --speaker must be one of ${names.join(", ")}`);
-  await make("redact", { speaker: o.speaker, s0: o.s0, s1: o.s1, ...(o.clock === "track" ? {} : { coord: "sequence" as const }), ...(o.comp ? { comp: o.comp } : {}) }, "mute");
+  await make("redact", { speaker: o.speaker, s0: o.s0, s1: o.s1, clock: o.clock, comp: o.comp }, "mute");
   console.log(`muted ${o.speaker} for ${(o.s1 - o.s0).toFixed(2)} s (${o.clock === "track" ? "track" : "seq"} ${formatTimeHundredths(o.s0)}–${formatTimeHundredths(o.s1)})`);
   console.log("  if that silenced words the sequence's text has, `descript sync <episode>` carries the change into the transcript and drafts");
 }
@@ -135,18 +128,18 @@ export async function muteSpan(o: { speaker: string; s0: number; s1: number; com
 /** Remove a stretch of composition time. */
 export async function cutRange(o: { comp: string; t0: number; t1: number }): Promise<void> {
   if (!(o.t1 > o.t0)) throw new Error("cut: --to must be after --from");
-  await make("delete-range", { comp: o.comp, t0: o.t0, t1: o.t1 }, "cut");
+  await make("delete-range", { kind: "comp", comp: o.comp, t0: o.t0, t1: o.t1 }, "cut");
   console.log(`cut comp ${formatTimeHundredths(o.t0)}–${formatTimeHundredths(o.t1)} (−${(o.t1 - o.t0).toFixed(2)} s) from "${o.comp}"`);
   console.log(`  the draft no longer says this: \`descript pull <episode> --composition "${o.comp}"\` carries it in`);
 }
 
 /** A spread where no row offers one: the stretch and who goes first are the caller's; the server
  *  plans it (phrase edges from the labels) and refuses what it cannot place. */
-export async function spreadAt(o: { at: number; first: string; span: number; comp?: string }): Promise<void> {
+export async function spreadAt(o: { at: number; first: string; span: number; comp: string }): Promise<void> {
   const names = await trackNames();
   const second = names.find((n) => n !== o.first);
   if (!names.includes(o.first) || !second || names.length !== 2) throw new Error(`spread: --first must be one of ${names.join(", ")} (two tracks)`);
-  const did = await make("spread", { first: o.first, second, s0: o.at, s1: o.at + o.span, ...(o.comp ? { comp: o.comp } : {}) }, "spread");
+  const did = await make("spread", { first: o.first, second, s0: o.at, s1: o.at + o.span, comp: o.comp }, "spread");
   console.log(`spread at seq ${formatTimeHundredths(o.at)}: ${o.first} first, ${second} +${(did.seconds ?? 0).toFixed(1)} s`);
   console.log("  the sequence's words moved: `descript sync <episode>` carries it into the transcript and drafts");
 }
@@ -170,8 +163,23 @@ export function secondsOf(name: string, typed: string): number {
   return v;
 }
 
+/** A verb with what its flags ask for; the composition is named apart (`compToEdit`). */
+type OpCall =
+  | { verb: "edge"; args: EdgeAt & EdgeTo }
+  | { verb: "mute"; args: Omit<Parameters<typeof muteSpan>[0], "comp"> }
+  | { verb: "cut"; args: Omit<Parameters<typeof cutRange>[0], "comp"> }
+  | { verb: "spread"; args: Omit<Parameters<typeof spreadAt>[0], "comp"> };
+
+/** Where an edge goes, from the two flags that say it and the ones beside `--to-word`. */
+export function edgeToOf(to: string | undefined, toWord: string | undefined, options: Record<string, string | undefined>): EdgeTo {
+  if ("before" in options && "after" in options) throw new Error("edge: --before or --after, not both");
+  if (toWord) return { toWord, side: "before" in options ? "before" : "after" in options ? "after" : undefined, speaker: options.speaker };
+  if (!to) throw new Error("edge: give --to <seq time|+s|-s> or --to-word \"<words>\"");
+  return { to };
+}
+
 /** The flags as a call; throws naming what is missing. Exported for the tests. */
-export function opFromArgs(verb: string, options: Record<string, string | undefined>): { verb: OpVerb; args: Record<string, unknown> } {
+export function opFromArgs(verb: string, options: Record<string, string | undefined>): OpCall {
   const need = (k: string, what: string) => {
     const v = options[k];
     if (v == null) throw new Error(`${verb}: give --${k} ${what}`);
@@ -180,18 +188,19 @@ export function opFromArgs(verb: string, options: Record<string, string | undefi
   const edge = options.edge === "start" || options.edge === "end" ? options.edge : options.edge ? (() => { throw new Error("--edge is start or end"); })() : undefined;
   switch (verb) {
     case "edge": {
-      if (!options["to"] && !options["to-word"]) throw new Error("edge: give --to <seq time|+s|-s> or --to-word \"<words>\"");
-      if ("before" in options && "after" in options) throw new Error("edge: --before or --after, not both");
-      return { verb, args: { comp: need("comp", "<name>"), at: parseTime(need("at", "<comp time of the edge>")), edge, ...(options["to-word"] ? { toWord: options["to-word"], side: "before" in options ? "before" : "after" in options ? "after" : undefined, speaker: options.speaker } : { to: options.to }) } };
+      const to = edgeToOf(options.to, options["to-word"], options);
+      need("comp", "<name>");
+      return { verb, args: { at: parseTime(need("at", "<comp time of the edge>")), edge, ...to } };
     }
     case "mute": {
       const at = parseTime(need("at", "<seq time>"));
-      return { verb, args: { speaker: need("speaker", "<name>"), s0: at, s1: at + secondsOf("span", need("span", "<seconds>")), comp: options.comp } };
+      return { verb, args: { speaker: need("speaker", "<name>"), s0: at, s1: at + secondsOf("span", need("span", "<seconds>")), clock: "seq" } };
     }
     case "cut":
-      return { verb, args: { comp: need("comp", "<name>"), t0: parseTime(need("from", "<comp time>")), t1: parseTime(need("to", "<comp time>")) } };
+      need("comp", "<name>");
+      return { verb, args: { t0: parseTime(need("from", "<comp time>")), t1: parseTime(need("to", "<comp time>")) } };
     case "spread":
-      return { verb, args: { at: parseTime(need("at", "<seq time>")), first: need("first", "<speaker>"), span: options.span != null ? secondsOf("span", options.span) : 1, comp: options.comp } };
+      return { verb, args: { at: parseTime(need("at", "<seq time>")), first: need("first", "<speaker>"), span: options.span != null ? secondsOf("span", options.span) : 1 } };
   }
   throw new Error(`unknown verb ${verb} (${VERBS.join(", ")})`);
 }
@@ -201,13 +210,20 @@ export async function main(): Promise<void> {
   const verb = argv.shift() ?? "";
   if (!isVerb(verb)) throw new Error(`unknown verb ${verb} (${VERBS.join(", ")})`);
   const { options } = commandFlags(FLAGS[verb], argv);
-  const { args } = opFromArgs(verb, options);
+  const call = opFromArgs(verb, options);
   // by its own name from here on; one the project does not have, or none with several to choose from, stops here, exit 2
-  args.comp = await compToEdit(options.comp);
-  if (verb === "edge") await moveEdge(args as unknown as EdgeMove);
-  else if (verb === "mute") await muteSpan(args as Parameters<typeof muteSpan>[0]);
-  else if (verb === "cut") await cutRange(args as Parameters<typeof cutRange>[0]);
-  else if (verb === "spread") await spreadAt(args as Parameters<typeof spreadAt>[0]);
+  const comp = await compToEdit(options.comp);
+  switch (call.verb) {
+    case "edge":
+      await moveEdge({ comp, ...call.args });
+      return;
+    case "mute":
+      return muteSpan({ comp, ...call.args });
+    case "cut":
+      return cutRange({ comp, ...call.args });
+    case "spread":
+      return spreadAt({ comp, ...call.args });
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

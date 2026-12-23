@@ -36,7 +36,7 @@ describe("extractRemovedSpans (the reverse of redact)", () => {
     const a0 = taus0.find((t) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 4)!.audioSegment!;
     const s0 = a0.offset! + 1.0, s1 = a0.offset! + 2.0;
 
-    const p1 = applyFstEdit(p0, { op: "redact", trackMediaRefId: refId, s0: asTrack(s0), s1: asTrack(s1) });
+    const p1 = applyFstEdit(p0, { op: "redact", clock: "track", trackMediaRefId: refId, s0: asTrack(s0), s1: asTrack(s1) });
     const spans = extractRemovedSpans(trackTaus(p1, refId), refId);
 
     expect(spans.length, "one removed span").toBe(1);
@@ -65,7 +65,7 @@ describe("extractRemovedSpans (the reverse of redact)", () => {
     const a = trackTaus(p0, refId)[lastIdx].audioSegment!;
     const s0 = a.offset! + a.duration! - 1.0, s1 = a.offset! + a.duration!; // redact the final 1.0s → no right remnant
 
-    const p1 = applyFstEdit(p0, { op: "redact", trackMediaRefId: refId, s0: asTrack(s0), s1: asTrack(s1) });
+    const p1 = applyFstEdit(p0, { op: "redact", clock: "track", trackMediaRefId: refId, s0: asTrack(s0), s1: asTrack(s1) });
     const spans = extractRemovedSpans(trackTaus(p1, refId), refId);
     const rs = spans[spans.length - 1]; // the trailing spacer
 
@@ -89,7 +89,7 @@ describe("extractRemovedSpans (the reverse of redact)", () => {
     const a = trackTaus(p0, refId)[firstIdx].audioSegment!;
     const s0 = a.offset!, s1 = a.offset! + 1.0; // redact the first 1.0s → no left remnant
 
-    const p1 = applyFstEdit(p0, { op: "redact", trackMediaRefId: refId, s0: asTrack(s0), s1: asTrack(s1) });
+    const p1 = applyFstEdit(p0, { op: "redact", clock: "track", trackMediaRefId: refId, s0: asTrack(s0), s1: asTrack(s1) });
     const spans = extractRemovedSpans(trackTaus(p1, refId), refId);
     const rs = spans[0]; // the leading spacer
 
@@ -104,7 +104,7 @@ describe("extractRemovedSpans (the reverse of redact)", () => {
     const tr = p0.tracks.find((t) => trackTaus(p0, t.mediaRef.id).some((x) => x.audioSegment?.mediaRefId && (x.audioSegment.duration ?? 0) > 4))!;
     const refId = tr.mediaRef.id;
     const a0 = trackTaus(p0, refId).find((t) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 4)!.audioSegment!;
-    const p1 = applyFstEdit(p0, { op: "redact", trackMediaRefId: refId, s0: asTrack(a0.offset! + 1.0), s1: asTrack(a0.offset! + 2.0) });
+    const p1 = applyFstEdit(p0, { op: "redact", clock: "track", trackMediaRefId: refId, s0: asTrack(a0.offset! + 1.0), s1: asTrack(a0.offset! + 2.0) });
     const taus1 = trackTaus(p1, refId);
     const spans = extractRemovedSpans(taus1, refId);
     const sIdx = spans[0].tauIndex;

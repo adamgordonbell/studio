@@ -17,14 +17,14 @@ const GOOD: Record<EditBodyPath, [body: Record<string, unknown>, request: object
   "/edit/merge": [{ comp: "c", headTauId: "t" }, { kind: "edit", edit: { op: "merge", comp: "c", headTauId: "t" } }],
   "/edit/remove-taus": [{ comp: "c", tauIds: ["a", "", 3, "b"] }, { kind: "edit", edit: { op: "remove-taus", comp: "c", tauIds: ["a", "b"] } }],
   "/edit/absorb": [{ comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 }, { kind: "edit", edit: { op: "absorb", comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 } }],
-  "/edit/redact": [{ speaker: "adam", s0: 1, s1: 2, coord: "sequence" }, { kind: "edit", edit: { op: "redact", speaker: "adam", s0: 1, s1: 2, seqCoord: true } }],
+  "/edit/redact": [{ speaker: "adam", s0: 1, s1: 2, clock: "seq" }, { kind: "edit", edit: { op: "redact", clock: "seq", speaker: "adam", s0: 1, s1: 2 } }],
   "/edit/restore": [{ trackMediaRefId: "m", s0: 1, s1: 2 }, { kind: "edit", edit: { op: "restore", trackMediaRefId: "m", s0: 1, s1: 2 } }],
   "/edit/remove-pool": [{ comp: "c", pool: "auto", conf: "low" }, { kind: "remove-pool", comp: "c", pool: "auto", conf: "low" }],
   "/edit/spread": [{ first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 }, { kind: "spread", spread: { first: "a", second: "b", s0: 1, s1: 2, gap: 0.1 } }],
-  "/edit/delete-range": [{ comp: "c", t0: 0, t1: 3 }, { kind: "delete-range", range: { comp: "c", t0: 0, t1: 3 } }],
+  "/edit/delete-range": [{ kind: "comp", comp: "c", t0: 0, t1: 3 }, { kind: "delete-range", range: { comp: "c", t0: 0, t1: 3 } }],
   "/edit/revert": [{ id: "row" }, { kind: "revert", id: "row" }],
   "/edit/resolve-slivers": [{ comp: "c" }, { kind: "resolve-slivers", comp: "c" }],
-  "/edit/trim-silence": [{ comp: "c", s0: 1, s1: 2, raw: { adam: [1, 2], don: "x" } }, { kind: "trim-silence", comp: "c", s0: 1, s1: 2, raw: { adam: [1, 2] } }],
+  "/edit/trim-silence": [{ comp: "c", scope: "span", s0: 1, s1: 2, raw: { adam: [1, 2], don: "x" } }, { kind: "trim-silence", comp: "c", gaps: { scope: "span", s0: 1, s1: 2, raw: { adam: [1, 2] } } }],
 };
 
 describe("reading a write's body", () => {
@@ -32,8 +32,8 @@ describe("reading a write's body", () => {
     expect(read(path, body)).toEqual(request);
   });
 
-  it("a delete-range that names a track silences that track", () => {
-    expect(read("/edit/delete-range", { speaker: "adam", s0: 1, s1: 2 })).toEqual({ kind: "silence-range", range: { speaker: "adam", s0: 1, s1: 2 } });
+  it("a delete-range of a track silences that track", () => {
+    expect(read("/edit/delete-range", { kind: "track", speaker: "adam", s0: 1, s1: 2 })).toEqual({ kind: "silence-range", range: { speaker: "adam", s0: 1, s1: 2 } });
   });
 
   it("a body that names nothing to edit is refused with what the route needs", () => {
@@ -52,7 +52,7 @@ describe("reading a write's body", () => {
     ["/edit/restore", "s0"], ["/edit/restore", "s1"],
     ["/edit/spread", "s0"], ["/edit/spread", "s1"],
     ["/edit/delete-range", "t0"], ["/edit/delete-range", "t1"],
-    ["/edit/delete-range", "s0", { speaker: "adam", s0: 1, s1: 2 }], ["/edit/delete-range", "s1", { speaker: "adam", s0: 1, s1: 2 }],
+    ["/edit/delete-range", "s0", { kind: "track", speaker: "adam", s0: 1, s1: 2 }], ["/edit/delete-range", "s1", { kind: "track", speaker: "adam", s0: 1, s1: 2 }],
     ["/edit/trim-silence", "s0"], ["/edit/trim-silence", "s1"],
   ];
   it.each(times)("%s refuses a %s that is not a number, never reads it as 0", (path, field, body = GOOD[path][0]) => {
@@ -60,27 +60,30 @@ describe("reading a write's body", () => {
   });
 
   // a field whose absence once meant an edit: to the clip's end, to every band, on the track's clock, to the open composition
-  const chosen: [EditBodyPath, field: string, body?: Record<string, unknown>][] = [
-    ["/edit/trim", "edge"], ["/edit/absorb", "edge"], ["/edit/remove-pool", "conf"], ["/edit/redact", "coord"],
-    ["/edit/delete-range", "speaker"], ["/edit/delete-range", "ref"],
+  const chosen: [EditBodyPath, field: string][] = [
+    ["/edit/trim", "edge"], ["/edit/absorb", "edge"], ["/edit/remove-pool", "conf"], ["/edit/redact", "clock"],
+    ["/edit/delete-range", "kind"], ["/edit/trim-silence", "scope"],
     ...(["trim", "cut", "merge", "remove-taus", "absorb", "remove-pool", "delete-range", "resolve-slivers", "trim-silence"] as const).map((n): [EditBodyPath, string] => [`/edit/${n}`, "comp"]),
   ];
-  const mayBeLeftOut = ["conf", "coord", "speaker", "ref"];
   it.each(chosen)("%s refuses a %s that is not one, never picks one", (path, field) => {
-    for (const v of ["", 5, null, ["start"], ...(mayBeLeftOut.includes(field) ? [] : [undefined])])
+    for (const v of ["", 5, null, ["start"], undefined])
       expect(read(path, { ...GOOD[path][0], [field]: v }), String(v)).toEqual({ error: expect.stringMatching(new RegExp(` needs .*${field}`)) });
   });
 
   it("an edge, band or clock there is none of is refused", () => {
     expect(read("/edit/trim", { ...GOOD["/edit/trim"][0], edge: "strat" })).toEqual({ error: expect.stringMatching(/ needs .*edge/) });
     expect(read("/edit/remove-pool", { ...GOOD["/edit/remove-pool"][0], conf: "odd" })).toEqual({ error: expect.stringMatching(/ needs .*conf/) });
-    expect(read("/edit/redact", { ...GOOD["/edit/redact"][0], coord: "seq" })).toEqual({ error: expect.stringMatching(/ needs .*coord/) });
+    expect(read("/edit/redact", { ...GOOD["/edit/redact"][0], clock: "sequence" })).toEqual({ error: expect.stringMatching(/ needs .*clock/) });
   });
 
   it("a silence row with no times at all is refused, not read as every gap in the composition", () => {
-    expect(read("/edit/trim-silence", { comp: "c", s0: NaN, s1: NaN })).toHaveProperty("error");
-    expect(read("/edit/trim-silence", { comp: "c", raw: { adam: [1, 2] } })).toHaveProperty("error");
-    expect(read("/edit/trim-silence", { comp: "c" })).toEqual({ kind: "trim-silence", comp: "c" });
+    expect(read("/edit/trim-silence", { comp: "c", scope: "span", s0: NaN, s1: NaN })).toHaveProperty("error");
+    expect(read("/edit/trim-silence", { comp: "c", scope: "span", raw: { adam: [1, 2] } })).toHaveProperty("error");
+    expect(read("/edit/trim-silence", { comp: "c", scope: "all" })).toEqual({ kind: "trim-silence", comp: "c", gaps: { scope: "all" } });
+  });
+
+  it("a trim to two places at once is refused", () => {
+    expect(read("/edit/trim", { ...GOOD["/edit/trim"][0], toCompTime: 9 })).toHaveProperty("error");
   });
 
   it("a spread's overlap and gap may be left out, but not be something else", () => {

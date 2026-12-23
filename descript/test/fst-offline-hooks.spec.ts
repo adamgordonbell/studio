@@ -82,7 +82,7 @@ test.describe("FST under backend failures (offline injection)", () => {
     const t0 = Date.now();
     // The second POST queues behind the first edit's apply + relint (not its save) — seconds,
     // more on a busy machine, so the request gets the settle budget, not the 20s default.
-    expect((await request.post("/edit/redact", { data: { speaker: bleed.speaker, s0: bleed.srcStart, s1: bleed.srcEnd }, timeout: SETTLE })).ok()).toBeTruthy();
+    expect((await request.post("/edit/redact", { data: { clock: "track", speaker: bleed.speaker, s0: bleed.srcStart, s1: bleed.srcEnd }, timeout: SETTLE })).ok()).toBeTruthy();
     expect((await request.post("/edit/cut", {
       data: { comp: COMP, tauId: filler.tauId, refId: filler.refId, s0: filler.seqStart ?? filler.srcStart, s1: filler.seqEnd ?? filler.srcEnd },
       timeout: SETTLE,

@@ -23,7 +23,7 @@ const sped = (t: Tau): boolean => !!t.audioSegment?.mediaRefId && Math.abs((t.au
 
 export function editsSpedClip(r: WriteRequest, edits: readonly Edit[], project: ResolvedProject, compName: string | undefined): boolean {
   if (r.kind === "undo" || r.kind === "redo" || r.kind === "revert") return false; // back to what was there
-  if (r.kind === "remove-pool" || r.kind === "resolve-slivers" || (r.kind === "trim-silence" && r.s0 == null)) return false;
+  if (r.kind === "remove-pool" || r.kind === "resolve-slivers" || (r.kind === "trim-silence" && r.gaps.scope === "all")) return false;
   const replaced = new Set(edits.flatMap((e) => (e.type === "replaceTau" ? [e.tauId] : [])));
   const lists = [...project.tracks.map((t) => t.scene.timeline.superTau.taus), ...project.compositions.map((c) => c.taus)];
   if (lists.some((taus) => taus.some((t) => replaced.has(t.id) && sped(t)))) return true;
@@ -40,7 +40,7 @@ function trackStretch(r: WriteRequest, project: ResolvedProject): { seqRef: stri
   const track = spec && resolveTrack(project, spec);
   const seqRef = track && project.sequences.find((s) => s.tracks.some((t) => t.scene === track.scene))?.mediaRef.id;
   if (!spec || !track || !seqRef) return null;
-  if ("op" in spec && spec.op === "redact" && !spec.seqCoord) {
+  if ("op" in spec && spec.op === "redact" && spec.clock === "track") {
     const at = onSequence(track, spec.s0, spec.s1);
     return at && { seqRef, ...at };
   }

@@ -54,7 +54,7 @@ function redactEdits(doc: DescriptDocument): { edits: Edit[]; seqRefId: string }
   const w = tr.formattedWords
     .filter((x) => x.endTime - x.startTime > 0.15)
     .sort((a, b) => b.endTime - b.startTime - (a.endTime - a.startTime))[0];
-  return { edits: buildFstEdits(p, { op: "redact", trackMediaRefId: tr.mediaRef.id, s0: asTrack(w.startTime), s1: asTrack(w.endTime) }), seqRefId: p.sequences[0].mediaRef.id };
+  return { edits: buildFstEdits(p, { op: "redact", clock: "track", trackMediaRefId: tr.mediaRef.id, s0: asTrack(w.startTime), s1: asTrack(w.endTime) }), seqRefId: p.sequences[0].mediaRef.id };
 }
 
 describe("redact alignment write — identity preserved, value unchanged", () => {

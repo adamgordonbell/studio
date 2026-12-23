@@ -133,7 +133,7 @@ describe("buildTrackRedactRangeEdits", () => {
     const len0 = sceneLen(base);
 
     // carve an existing silence at [10, 11]
-    const withHole = applyEdits(base, buildTrackRedactEdit(base, { op: "redact", trackMediaRefId: trackId, s0: asSeq(10), s1: asSeq(11), seqCoord: true }));
+    const withHole = applyEdits(base, buildTrackRedactEdit(base, { op: "redact", clock: "seq", trackMediaRefId: trackId, s0: asSeq(10), s1: asSeq(11) }));
     expect(sceneLen(withHole)).toBeCloseTo(len0, 3);
 
     // marquee [9.5, 11.5] — crosses the hole; only the audio on both sides gets spans

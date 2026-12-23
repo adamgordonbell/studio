@@ -154,7 +154,7 @@ export function randomFstEdit(
   const words = tr.formattedWords.filter((w) => w.endTime - w.startTime > 0.1);
   if (!words.length) return null;
   const w = pick(rng, words);
-  return { op: "redact", trackMediaRefId: tr.mediaRef.id, s0: asTrack(w.startTime), s1: asTrack(w.endTime) };
+  return { op: "redact", clock: "track", trackMediaRefId: tr.mediaRef.id, s0: asTrack(w.startTime), s1: asTrack(w.endTime) };
 }
 
 /** A fresh resolved project off the fixture (independent doc each call). */

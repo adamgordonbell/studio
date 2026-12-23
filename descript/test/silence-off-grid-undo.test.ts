@@ -115,7 +115,7 @@ describe("track silences off the grid: laid where asked, undone exactly", () => 
     for (let seed = 101; seed <= 104; seed++) {
       const [sp] = randomSpans(p0, mulberry32(seed), 1);
       if (!sp) continue;
-      const edits = buildFstEdits(p0, { op: "redact", trackMediaRefId: sp.trackMediaRefId, s0: sp.s0, s1: sp.s1 } as Parameters<typeof buildFstEdits>[1]);
+      const edits = buildFstEdits(p0, { op: "redact", clock: "track", trackMediaRefId: sp.trackMediaRefId, s0: sp.s0, s1: sp.s1 } as Parameters<typeof buildFstEdits>[1]);
       const pc = pieces(p0, edits);
       expect(pc.worst, "pieces sum to the clip they replace").toBeLessThan(1e-9);
       expect(pc.off).toBeGreaterThan(0);

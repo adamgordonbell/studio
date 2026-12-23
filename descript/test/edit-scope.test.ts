@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { scopeEdits, type EditScope } from "../lib/edit-scope.js";
+import { resolveEditScope, scopeEdits, type EditScope } from "../lib/edit-scope.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { resolveProject } from "../lib/resolve-project.js";
+import { FIXTURES } from "./edit-table-fixtures.js";
 import type { Edit } from "../lib/store/types.js";
 
 function project(): ResolvedProject {
@@ -27,5 +29,15 @@ describe("scopeEdits", () => {
     expect(() =>
       scopeEdits(project(), "draft6", [{ type: "addComposition", name: "x", specs: [] } as Edit], scope),
     ).toThrow(/can't scope/);
+  });
+});
+
+describe("resolveEditScope", () => {
+  // the host recorded alone, in two sequences: `--only host` used to edit the clips of the first and drop the rest
+  it("refuses a name two tracks have, saying which sequences to pick from", () => {
+    const doc = FIXTURES.twins();
+    for (const r of doc.mediaLibrary.mediaRefs) r.audio?.trackSceneIds?.splice(1);
+    expect(() => resolveEditScope(resolveProject(doc), "Host")).toThrow(/2 tracks .*"seq", "seq-twin"/);
+    expect([...resolveEditScope(resolveProject(doc), "seq-twin").refIds]).toEqual(["seq-twin", "rec-host"]);
   });
 });

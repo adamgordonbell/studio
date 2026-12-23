@@ -17,7 +17,7 @@
  * compositions isn't scoped, and edit-project refuses it under --only (see SCOPABLE_OPS).
  */
 
-import type { ResolvedProject } from "./types.js";
+import type { ResolvedProject, ResolvedTrack } from "./types.js";
 import type { Edit } from "./store/types.js";
 import { sequenceLabel } from "./doc-helpers.js";
 import { requireComposition } from "./pick-comp.js";
@@ -49,9 +49,14 @@ export function resolveEditScope(project: ResolvedProject, name: string): EditSc
     const v = sid ? project.voiceMap.byId.get(sid) : undefined;
     return (v ? String(v) : "").toLowerCase();
   };
-  const track = project.tracks.find((t) => voiceName(t) === q || (t.scene.name ?? "").toLowerCase() === q);
+  const ownerOf = (track: ResolvedTrack) => project.sequences.find((s) => s.tracks.includes(track));
+  const [track, ...others] = project.tracks.filter((t) => voiceName(t) === q || (t.scene.name ?? "").toLowerCase() === q);
+  if (others.length > 0) {
+    const labels = [track, ...others].map((t) => { const o = ownerOf(t); return `"${o ? sequenceLabel(o) : t.mediaRef.id.slice(0, 8)}"`; });
+    throw new Error(`--only "${name}": ${labels.length} tracks have that name, in sequences ${labels.join(", ")}. Name the sequence instead.`);
+  }
   if (track) {
-    const owner = project.sequences.find((s) => s.tracks.some((t) => t.mediaRef.id === track.mediaRef.id));
+    const owner = ownerOf(track);
     if (owner && owner.tracks.length > 1) {
       throw new Error(
         `--only "${name}": that track shares sequence "${sequenceLabel(owner)}" with ${owner.tracks.length - 1} other track(s), ` +

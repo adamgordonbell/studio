@@ -27,13 +27,14 @@ import { asRef, earlier, later, playedLen, plus } from "../clock-types.js";
 import type { CompT, PlayDur, RecDur, RefT, SeqT, TrackT } from "../clock-types.js";
 import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
-import { asTrackName, trackById, trackSaid, type TrackName, type TrackTarget } from "../id-types.js";
+import { trackById, type TrackTarget } from "../id-types.js";
+import { found, resolveTrack } from "../address.js";
 import { holdsSpan, renderedDuration, trackTauStarts, clipSrc, compPlaces, trackPlaces, holds } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
 import { playsSped, SPED_WHY } from "./sped-clips.js";
 import { pieceOf } from "../clip-piece.js";
 import { rebuildsForTracks } from "../track-sequences.js";
-import type { ResolvedProject, ResolvedTrack, Tau, TrackTau, AudioTau } from "../types.js";
+import type { ResolvedProject, Tau, TrackTau, AudioTau } from "../types.js";
 import { isAudioTau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
@@ -370,10 +371,7 @@ export function buildCompCutBatchEdits(
  *  speed is refused: the silence, and every reader that finds it again (the reveal, the undo), counts
  *  one second of the track for one of the recording. */
 export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec): Edit[] {
-  const track = resolveTrack(project, spec.track);
-  if (!track) {
-    throw new Error(`redact: track not found (${trackSaid(spec.track)})`);
-  }
+  const track = found("redact", resolveTrack(project, spec.track));
   const taus = track.scene.timeline.superTau.taus;
 
   let tau: AudioTau<TrackTau>;
@@ -539,8 +537,7 @@ export function buildTrackRedactRangeEdits(
   project: ResolvedProject,
   spec: TrackRedactRangeSpec,
 ): { edits: Edit[]; silenced: number } {
-  const track = resolveTrack(project, spec.track);
-  if (!track) throw new Error(`silence-range: track not found (${trackSaid(spec.track)})`);
+  const track = found("silence-range", resolveTrack(project, spec.track));
   if (!(spec.s1 > spec.s0)) throw new Error(`silence-range: empty span [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}]`);
   const spans: { track: TrackTarget; s0: TrackT; s1: TrackT }[] = [];
   let silenced = 0;
@@ -588,10 +585,7 @@ export interface InsertSilenceSpec {
  *  length), and a trailing full `rebuildSequenceAlignment` (the standard
  *  cascade) — see lib/spread-edits.ts for the composition. */
 export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: InsertSilenceSpec): Edit {
-  const track = resolveTrack(project, spec.track);
-  if (!track) {
-    throw new Error(`insert-silence: track not found (${trackSaid(spec.track)})`);
-  }
+  const track = found("insert-silence", resolveTrack(project, spec.track));
   const taus = track.scene.timeline.superTau.taus;
 
   const places = trackPlaces(taus);
@@ -651,7 +645,7 @@ export function buildTrackRemoveSilenceEdit(
   spec: InsertSilenceSpec,
 ): { edit: Edit } | { reason: string } {
   const track = resolveTrack(project, spec.track);
-  if (!track) return { reason: `remove-silence: track not found (${trackSaid(spec.track)})` };
+  if ("reason" in track) return { reason: `remove-silence: ${track.reason}` };
   const taus = track.scene.timeline.superTau.taus;
   const EPS = 1e-6;
 
@@ -696,8 +690,8 @@ export function buildTrackRedactBatchEdits(
   const touchedTracks = new Set<string>();
   for (const spec of specs) {
     const track = resolveTrack(project, spec.track);
-    if (!track) {
-      skipped.push({ spec, reason: `track not found (${trackSaid(spec.track)})` });
+    if ("reason" in track) {
+      skipped.push({ spec, reason: track.reason });
       continue;
     }
     const taus = track.scene.timeline.superTau.taus;
@@ -759,10 +753,7 @@ export function buildTrackRedactBatchEdits(
  *  had dropped, which is contiguous with its own offset/duration) and the spacer shrinks by
  *  the same amount — so the group's output length is preserved, exactly mirroring redact. */
 export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpec): Edit[] {
-  const track = resolveTrack(project, spec.track);
-  if (!track) {
-    throw new Error(`restore: track not found (${trackSaid(spec.track)})`);
-  }
+  const track = found("restore", resolveTrack(project, spec.track));
   const taus = track.scene.timeline.superTau.taus;
 
   // Walk sequence positions and find the silenced band whose span contains [s0,s1].
@@ -996,21 +987,4 @@ export function otherSequence(project: ResolvedProject): (a: string, b: string) 
     for (const s of sa) if (sb.has(s)) return false;
     return true;
   };
-}
-
-/** The speaker NAME for a track (lowercased), via its first speaker-bearing word. */
-export function trackSpeakerName(project: ResolvedProject, track: ResolvedProject["tracks"][number]): TrackName | null {
-  const speakerId = track.formattedWords.find((w) => w.speaker)?.speaker?.speakerId;
-  if (!speakerId) return null;
-  const name = (project.voiceMap.byId.get(speakerId) ?? "").toString().toLowerCase();
-  return name ? asTrackName(name) : null;
-}
-
-/** The track a target means; null when the project has none. A name is read as the rows carry it
- *  (`trackMeta`): the voice's, or `track<n>` for a voice with no name. */
-export function resolveTrack(project: ResolvedProject, target: TrackTarget): ResolvedProject["tracks"][number] | null {
-  const is = target.by === "mediaRef"
-    ? (t: ResolvedTrack) => t.mediaRef.id === target.id
-    : (t: ResolvedTrack, i: number) => (trackSpeakerName(project, t) ?? `track${i}`) === target.name;
-  return project.tracks.find(is) ?? null;
 }

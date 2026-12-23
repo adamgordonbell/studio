@@ -52,7 +52,7 @@ function cuts(next: Next, { clip, words }: Pick<Clip, "clip" | "words">): Record
 
 const from = ({ words }: Pick<Clip, "words">): CarveSource =>
   // the media's words, spelt otherwise than the clip: what is the clip's own must not come from here
-  ({ layer: "comp", raw: words, wordsOf: () => [], refWords: asSeqWords(words.map((w) => ({ bare: w.word, formatted: w.word.toUpperCase(), trailing: " ~ ", startTime: asSeq(w.startTime), endTime: asSeq(w.endTime) }))) });
+  ({ on: "comp", raw: words, wordsOf: () => [], refWords: asSeqWords(words.map((w) => ({ bare: w.word, formatted: w.word.toUpperCase(), trailing: " ~ ", startTime: asSeq(w.startTime), endTime: asSeq(w.endTime) }))) });
 
 // The two long ones with the exactness tier: 116 has clips of every shape they have.
 const BACKUPS = [...(WHOLE ? ["112/112", "120/120-full"] : []), "116/116", "120/120-blank", "120/120-sequence-small", "120/120-sequence", "120/120-simple"];
@@ -152,7 +152,7 @@ describe("small texts", () => {
   it("grown over words after it, its paragraph's end is not left in the middle", () => {
     const words = ["so", "yeah", "right"].map((word, i): AlignmentWord => ({ word, startTime: asRef(1 + i), endTime: asRef(1.6 + i) }));
     const clip = { id: "c", text: { string: "So.\n", attributes: [] }, audioSegment: { mediaRefId: "rec", offset: asRef(0.5), duration: 1.3 } } as unknown as Recorded;
-    const theirs = (sep: string): CarveSource => ({ layer: "comp", raw: words, wordsOf: () => [], refWords: asSeqWords(words.map((w) => ({ bare: w.word, formatted: w.word, trailing: sep, startTime: asSeq(w.startTime), endTime: asSeq(w.endTime) }))) });
+    const theirs = (sep: string): CarveSource => ({ on: "comp", raw: words, wordsOf: () => [], refWords: asSeqWords(words.map((w) => ({ bare: w.word, formatted: w.word, trailing: sep, startTime: asSeq(w.startTime), endTime: asSeq(w.endTime) }))) });
     expect(carveText(theirs(" "), clip, [span(0.5, 3)])).toEqual(["So. yeah "]);
     expect(carveText(theirs("\n"), clip, [span(0.5, 3)])).toEqual(["So.\nyeah\n"]); // the media's words have it too
   });

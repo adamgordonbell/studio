@@ -196,7 +196,7 @@ Two constraints on the guard, learned the hard way:
   and per-lane, not advisory.
 
 **Minting note:** the inverse must be expressed as ordinary `applyEdits` ops — never
-hand-built taus. `findTau` now throws on duplicate ids and piece-id minting is re-salted
+hand-built taus. `clipAt` (lib/address.ts) refuses duplicate ids and piece-id minting is re-salted
 against the whole doc (post-incident hardening); any revert path that recreates or
 re-splits taus gets uniqueness + determinism for free only if it goes through the normal
 edit engine (which hash-confirm requires anyway).
@@ -239,7 +239,7 @@ reappears as open, and the greyed entry vanishes on its own.
 ## Implementation guardrails (for whoever builds this)
 
 Risk is concentrated in slice 3 — it writes compensating edits to the doc. The corruption
-classes have tripwires (track-sync lint, tau-id-unique lint, findTau multi-match throw,
+classes have tripwires (track-sync lint, tau-id-unique lint, clipAt multi-match refusal,
 hash-confirm banner); **audible correctness does not** — a revert that restores 0.3s of the
 wrong word is structurally valid and only ears catch it. Hence:
 

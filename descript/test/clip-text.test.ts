@@ -29,7 +29,7 @@ describe.each(Object.entries(FIXTURES))("%s", (_, make) => {
         for (const tau of taus) {
           if (!holdsRecordedText(tau)) continue;
           const { mediaRefId, offset, duration } = tau.audioSegment;
-          const from = carveSource(project, kind === "track" ? { trackScene: scene.id } : "comp", tau);
+          const from = carveSource(project, { on: kind === "track" ? "track" : "comp", id: scene.id }, tau);
           for (let i = 0; i < 20; i++) {
             const start = Math.max(0, offset - 1 + next() * duration), length = 0.05 + next() * duration;
             const [text] = carveText(from, tau, [{ mediaRefId, offset: asRef(start), duration: length }]);

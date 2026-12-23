@@ -32,7 +32,7 @@ const turn = (speaker: string, from: number, line: string): Said[] =>
     speaker,
   }));
 
-const SAID: Said[] = [
+export const SAID: Said[] = [
   ...turn("v-host", 0, "Alpha bravo, charlie delta echo."),
   ...turn("v-guest", 5, "Foxtrot golf hotel, india juliet."),
   ...turn("v-host", 10, "Kilo lima mike, november oscar."),
@@ -42,7 +42,7 @@ export const LENGTH = 20;
 export const HOST = "rec-host";
 export const GUEST = "rec-guest";
 export const SEQ = "seq";
-const TWIN = "seq-twin";
+export const TWIN = "seq-twin";
 export const MUSIC = "music";
 export const CUT = "cut";
 

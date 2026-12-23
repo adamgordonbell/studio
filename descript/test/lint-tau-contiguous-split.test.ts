@@ -269,8 +269,10 @@ describe("merge batch → one row per run", () => {
     text: { string: id, attributes: [] },
     audioSegment: { mediaRefId: REF, offset: asRef(offset), duration, gain: 0, speed: 1 },
   });
-  const project = (taus: Tau[]): ResolvedProject =>
-    ({ compositions: [{ taus }], tracks: [] }) as unknown as ResolvedProject;
+  const project = (taus: Tau[]): ResolvedProject => {
+    const composition = { id: "comp-1", timeline: { superTau: { taus } } };
+    return { doc: { compositions: [composition] }, compositions: [{ composition, taus }], tracks: [] } as unknown as ResolvedProject;
+  };
 
   it("inverts a many-run batch to exactly one edit per run", () => {
     // three runs — lengths 2, 3, 2 — plus an untouched tau between them

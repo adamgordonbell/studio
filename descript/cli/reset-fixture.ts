@@ -36,6 +36,7 @@ import { fileURLToPath } from "node:url";
 import { getDescriptJWT, jwtTimeRemaining, createBackup, editProjectInPlace } from "../lib/descript-api.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
+import { runMain } from "./exit.js";
 
 // The live UI-edit fixture — the same variable playwright.live.config.ts serves.
 const DEFAULT_PROJECT = process.env.DESCRIPT_FIXTURE_PROJECT;
@@ -168,7 +169,4 @@ async function main(): Promise<void> {
   console.log(`\nThe fixture now matches test/fixtures/ui-edit/document.json.gz. Re-run the suite.`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

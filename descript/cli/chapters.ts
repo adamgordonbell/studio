@@ -46,6 +46,7 @@ import { mediaDurationS, writeMp3Chapters } from "../lib/chapters-mp3.js";
 import { cname } from "../lib/pick-comp.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { formatTime } from "../lib/utils.js";
+import { runMain } from "./exit.js";
 
 const FORMATS = ["podcast", "toc", "ffmetadata"] as const;
 type Format = (typeof FORMATS)[number];
@@ -154,7 +155,4 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

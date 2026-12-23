@@ -208,7 +208,7 @@ export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Pro
 /** Exit codes of `descript fix-run`: 0 every op asked for was kept (or had nothing to do);
  *  3 some op was undone (it made the episode worse) or refused; 1 the run stopped (an undo
  *  failed); 2 a usage error. */
-export const FIX_RUN_EXIT = { kept: 0, stopped: 1, usage: 2, notAllKept: 3 } as const;
+export const FIX_RUN_EXIT = { kept: 0, stopped: 2, usage: 2, notAllKept: 3 } as const;
 
 export function fixRunExitCode(res: Pick<FixRunResult, "steps" | "stopped">): number {
   if (res.stopped || res.steps.some((s) => s.verdict === "failed")) return FIX_RUN_EXIT.stopped;

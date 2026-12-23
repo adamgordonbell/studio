@@ -11,11 +11,12 @@
  */
 
 import { commandFlags } from "./flags.js";
+import { EXIT } from "./exit.js";
 
 const { positional: [project, compName, ...files], options } = commandFlags({ values: ["speakers"] });
 if (!project || !compName || files.length === 0) {
   console.error('Usage: descript add-media <project-id> <composition-name> [--speakers "Name"] <file1> [file2 ...]');
-  process.exit(1);
+  process.exit(EXIT.error);
 }
 // argv[1] stays this file, so create-project's own "run if invoked directly" guard doesn't fire too.
 process.argv = [process.argv[0], process.argv[1], compName, "--into", project, ...(options.speakers ? ["--speakers", options.speakers] : []), ...files];

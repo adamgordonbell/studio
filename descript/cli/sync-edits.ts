@@ -33,6 +33,7 @@ import {
 } from "../lib/composition-source.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { EXIT } from "./exit.js";
 
 interface ProjectYaml {
   descript?: {
@@ -182,7 +183,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { positional: [dir], options } = commandFlags({ booleans: ["verbose", "force"] });
   if (!dir) {
     console.error("Usage: just descript sync-edits <dir>");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   syncEdits(inputPath(dir), "verbose" in options, "force" in options).then(
     (code) => process.exit(code),

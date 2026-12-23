@@ -22,6 +22,7 @@ import { lintForSave, saveGateRules, saveGateNoNewRules } from "../lib/lint/inde
 import type { Commit, DescriptDocument, SparseGraph, SparseGraphCommit } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { EXIT, runMain } from "./exit.js";
 
 // --- Main ---
 
@@ -49,7 +50,7 @@ async function main(): Promise<void> {
     console.error("Usage:");
     console.error("  descript validate <path.debackup>");
     console.error("  descript validate <project-id> [--diff]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const file = inputPath(input);
@@ -220,7 +221,4 @@ function printResults(label: string, { errors, warnings, info }: { errors: strin
   }
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

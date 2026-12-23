@@ -39,6 +39,7 @@ import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { rebuildsForTracks, sequencesWithTrack } from "../lib/track-sequences.js";
 import { minutesAndSeconds } from "../lib/utils.js";
 import { must } from "../lib/maps.js";
+import { runMain } from "./exit.js";
 
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
 
@@ -220,8 +221,5 @@ export async function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e: Error) => {
-    console.error(`Fatal: ${e.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

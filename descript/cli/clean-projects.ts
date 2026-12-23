@@ -6,6 +6,7 @@ import path from "node:path";
 import { getDescriptJWT, listProjects, api } from "../lib/descript-api.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { pushTo } from "../lib/maps.js";
+import { runMain } from "./exit.js";
 
 interface ProjectEntry {
   name: string;
@@ -133,7 +134,4 @@ async function main() {
   console.log("\nDone.");
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+runMain(main);

@@ -39,6 +39,7 @@ import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
 import { legalCutFiles, pullDecision } from "../lib/episode/legal-cut.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
+import { runMain } from "./exit.js";
 
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
@@ -118,7 +119,4 @@ async function main() {
   process.exit(d.exit);
 }
 
-main().catch((e) => {
-  console.error((e as Error).message);
-  process.exit(2);
-});
+runMain(main);

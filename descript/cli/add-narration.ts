@@ -36,6 +36,7 @@ import { textClips, ensureAiVoice, findExistingOverdub, generatedAudio, attachOv
 import type { Tau } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
 
 const USAGE = "Usage: descript add-narration <project> --comp <name> [--voice <name|id>] [--model <tts model>] [--limit N] [--dry-run]";
 
@@ -127,7 +128,7 @@ async function main(): Promise<void> {
   const [input] = positional;
   if (!input) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const dryRun = "dry-run" in options;
   const limit = orFlagExit(() => numFlag(options, "limit", { min: 1, int: true })) ?? Infinity;
@@ -226,7 +227,4 @@ async function main(): Promise<void> {
   if (failed > 0) process.exit(2);
 }
 
-main().catch((e) => {
-  console.error(`Fatal: ${(e as Error).message}`);
-  process.exit(1);
-});
+runMain(main);

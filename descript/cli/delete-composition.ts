@@ -20,6 +20,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** What deleting `target` removes, one line each. */
 function removed(doc: DescriptDocument, { composition, taus }: ResolvedComposition): string[] {
@@ -46,7 +47,7 @@ async function main(): Promise<void> {
   if (positional.length === 0) {
     console.error("Usage: descript delete-composition <project> <composition-name> [--dry-run] [--yes] [--force]");
     console.error("       descript delete-composition <composition-name>   (interactive project picker)");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const { projectInput, compositionName } = projectAndComposition(positional);
@@ -78,7 +79,4 @@ async function main(): Promise<void> {
   if (saved) console.log(`Deleted "${deleted}".`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

@@ -52,6 +52,7 @@ import type {
 import { saveFindings, writePreSaveBackup } from "../lib/store/project-store.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { runMain } from "./exit.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -744,8 +745,5 @@ export async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

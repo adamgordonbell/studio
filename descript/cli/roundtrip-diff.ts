@@ -14,12 +14,13 @@ import { formatTime } from "../lib/utils.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import type { GoldenQuote } from "../lib/types.js";
 import { must } from "../lib/maps.js";
+import { EXIT } from "./exit.js";
 
 function main() {
   const [fixturePath, draftPath] = process.argv.slice(2);
   if (!fixturePath || !draftPath) {
     console.error("Usage: npx tsx descript/cli/roundtrip-diff.ts <fixture.json> <draft.md>");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const fixture = JSON.parse(fs.readFileSync(fixturePath, "utf-8"));

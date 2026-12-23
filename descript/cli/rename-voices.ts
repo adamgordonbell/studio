@@ -17,12 +17,13 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
+import { EXIT, runMain } from "./exit.js";
 
 async function main(): Promise<void> {
   const { positional: [input, mapArg], options } = commandFlags({ booleans: ["dry-run", "force"] });
   if (!input || !mapArg) {
     console.error("Usage: descript rename-voices <project> old1:new1[,old2:new2] [--dry-run] [--force]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const renames = new Map(
     mapArg.split(",").map((pair) => {
@@ -62,8 +63,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e) => {
-    console.error(e);
-    process.exit(1);
-  });
+  runMain(main);
 }

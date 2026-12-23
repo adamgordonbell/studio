@@ -34,6 +34,7 @@ import { deleteSequence, planDeleteSequence } from "../lib/delete-sequence.js";
 import { finishLiveEdit, orRefuse } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { formatTimeTenths } from "../lib/utils.js";
+import { EXIT, runMain } from "./exit.js";
 
 const USAGE = "Usage: descript delete-sequence <project> <sequence name> [--apply] [--force]";
 
@@ -45,7 +46,7 @@ async function main(): Promise<void> {
   const name = rest.join(" ");
   if (!input || !name) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
@@ -103,7 +104,4 @@ async function main(): Promise<void> {
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

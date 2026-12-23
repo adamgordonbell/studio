@@ -24,6 +24,7 @@ import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { jsonIn } from "../lib/zip-json.js";
 import { clipOut, renderedDuration, trackTauStarts } from "../lib/coordinate-clock.js";
 import { commandFlags } from "./flags.js";
+import { runMain } from "./exit.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = join(__dir, "../test/fixtures/120");
@@ -566,4 +567,4 @@ resize();
 </html>`;
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+runMain(main);

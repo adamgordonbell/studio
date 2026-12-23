@@ -27,6 +27,7 @@ import {
 import { diffDocuments, type DiffResult } from "../lib/doc-diff.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
+import { runMain } from "./exit.js";
 
 const __dirname = path.dirname(new URL(import.meta.url).pathname);
 const DESCRIPT_DIR = path.resolve(__dirname, "..");
@@ -334,7 +335,4 @@ async function main(): Promise<void> {
   process.exit(anyFail ? 1 : 0);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+runMain(main);

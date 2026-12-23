@@ -33,6 +33,7 @@ import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import type { DescriptDocument, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { carryRecordingWordsEdit } from "../lib/recording-words.js";
+import { EXIT, runMain } from "./exit.js";
 
 async function loadSource(p: string): Promise<ResolvedProject> {
   const json = p.endsWith(".json")
@@ -93,7 +94,7 @@ async function main() {
   const [input] = positional;
   if (!input || !options.from) {
     console.error("usage: carry-transcript <project|uuid> --from <backup.debackup|document.json> [--dry-run] [--tolerance-ms N] [--force]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const dryRun = options["dry-run"] === "true";
   const tolS = (orFlagExit(() => numFlag(options, "tolerance-ms", { min: 0 })) ?? 3) / 1000;
@@ -122,8 +123,5 @@ async function main() {
 }
 
 if (process.argv[1]?.endsWith("carry-transcript.ts")) {
-  main().catch((e: Error) => {
-    console.error(`Fatal: ${e.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

@@ -65,13 +65,13 @@ it.each(["dump", "project-history", "info-project"])("%s keeps its progress off 
   expect(stdout.filter((l) => /Authenticating|JWT|Project "/.test(l))).toEqual([]);
 }, 30_000);
 
-it("delete: one that fails is exit 1, and the rest are still deleted", async () => {
+it("delete: one that fails is exit 3, and the rest are still deleted", async () => {
   gone.add("/projects/one");
-  await run("delete-project", ["one", "two"], () => asked.length === 2 && (process.exitCode !== undefined || stdout.length > 0));
+  await run("delete-project", ["one", "two"], () => process.exitCode !== undefined);
   expect(asked).toEqual(["DELETE /projects/one", "DELETE /projects/two"]);
-  expect(process.exitCode).toBe(1);
+  expect(process.exitCode).toBe(3);
 }, 30_000);
 it("delete: all done is exit 0", async () => {
-  await run("delete-project", ["one", "two"], () => stdout.length === 2);
+  await run("delete-project", ["one", "two"], () => process.exitCode !== undefined);
   expect(process.exitCode ?? 0).toBe(0);
 }, 30_000);

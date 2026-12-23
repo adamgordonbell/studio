@@ -61,11 +61,11 @@ describe("refusals", () => {
 describe("the exit code and the table", () => {
   const step = (verdict: FixRunStep["verdict"], extra: Partial<FixRunStep> = {}): FixRunStep => ({ op: "remove-fillers", verdict, rows: 3, before: state(), after: state(), ...extra });
   it("0 when every op was kept or had nothing to do; 3 when one was undone or refused; 1 when the run stopped", () => {
-    expect(FIX_RUN_EXIT).toEqual({ kept: 0, stopped: 1, usage: 2, notAllKept: 3 });
+    expect(FIX_RUN_EXIT).toEqual({ kept: 0, stopped: 2, usage: 2, notAllKept: 3 });
     expect(fixRunExitCode({ steps: [step("applied"), step("nothing")] })).toBe(0);
     expect(fixRunExitCode({ steps: [step("applied"), step("undone")] })).toBe(3);
     expect(fixRunExitCode({ steps: [step("refused")] })).toBe(3);
-    expect(fixRunExitCode({ steps: [step("failed")], stopped: "x" })).toBe(1);
+    expect(fixRunExitCode({ steps: [step("failed")], stopped: "x" })).toBe(2);
   });
 
   it("shows the regression rules' counts and whether following into the files would go through", () => {

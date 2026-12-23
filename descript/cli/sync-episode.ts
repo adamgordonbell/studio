@@ -40,6 +40,7 @@ import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { legalCutFiles } from "../lib/episode/legal-cut.js";
+import { runMain } from "./exit.js";
 
 const legal = legalCutFiles;
 
@@ -171,8 +172,5 @@ async function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e) => {
-    console.error((e as Error).message);
-    process.exit(2);
-  });
+  runMain(main);
 }

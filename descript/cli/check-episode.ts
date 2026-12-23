@@ -60,6 +60,7 @@ import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn } from "../lib/episode/return-gate.js";
 import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, labelsRow, row, SEQUENCE_LINK, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
 import { mustGet } from "../lib/maps.js";
+import { runMain } from "./exit.js";
 
 /** episode-format's legal check on one draft: is it a cut of the transcript, and is each piece in place. */
 function draftChecks(draft: string, transcript: string, rel: (p: string) => string): CheckRow[] {
@@ -221,7 +222,4 @@ async function main() {
   process.exit(checkExit(rows, offline));
 }
 
-main().catch((e) => {
-  console.error((e as Error).message);
-  process.exit(2);
-});
+runMain(main);

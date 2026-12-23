@@ -11,12 +11,13 @@ import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import type { Tau } from "../lib/types.js";
 import { formatTimeMillis } from "../lib/utils.js";
 import { commandFlags } from "./flags.js";
+import { EXIT, runMain } from "./exit.js";
 
 async function main() {
   const [projectId, refMatch] = commandFlags({}).positional;
   if (!projectId || !refMatch) {
     console.error("Usage: tsx descript/cli/find-ref-uses.ts <project-id> <ref-id-or-prefix>");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const jwt = getDescriptJWT();
@@ -77,7 +78,4 @@ async function main() {
   console.log(`\nTotal: ${total} tau(s) across ${comps.length} composition(s).`);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+runMain(main);

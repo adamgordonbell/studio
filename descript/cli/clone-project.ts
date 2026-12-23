@@ -16,6 +16,7 @@ import {
 } from "../lib/descript-api.js";
 import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
+import { runMain } from "./exit.js";
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
@@ -50,7 +51,4 @@ async function main(): Promise<void> {
   console.log(`URL: ${url}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

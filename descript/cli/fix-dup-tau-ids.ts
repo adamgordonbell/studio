@@ -41,6 +41,7 @@ import type { DescriptDocument, TauAnchor } from "../lib/types.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
+import { EXIT, runMain } from "./exit.js";
 
 // The live viewer's port (FST_PORT, default 8772) + the Playwright fixture server; --port N adds more.
 const PROBE_PORTS = [Number(process.env.FST_PORT) || 8772, 8913];
@@ -106,7 +107,7 @@ async function main(): Promise<void> {
   if (extra !== undefined) PROBE_PORTS.push(extra);
   if (!project) {
     console.error("Usage: npx tsx cli/fix-dup-tau-ids.ts <project-id> [--check] [--force] [--port <fst port>]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   if (!check) {
@@ -154,8 +155,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

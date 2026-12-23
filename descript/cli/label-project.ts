@@ -22,6 +22,7 @@ import { ensureLabels } from "./ensure-labels.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import { dataTomlOfProject } from "./open-episode.js";
+import { runMain } from "./exit.js";
 
 async function main() {
   const { positional, options } = commandFlags({ values: ["sequence", "composition"], readLists: ["source"], booleans: ["force", "segments", "no-imprint"], aliases: { "source-audio": "source" } });
@@ -60,7 +61,4 @@ async function main() {
   );
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+runMain(main);

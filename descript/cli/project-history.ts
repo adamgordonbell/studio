@@ -52,6 +52,7 @@ import type { DescriptDocument, ProjectInfo, SparseGraph } from "../lib/types.js
 import { runLint, saveGateRules, saveGateNoNewRules } from "../lib/lint/index.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
+import { EXIT, runMain } from "./exit.js";
 
 const SOURCE_LABEL: Record<CommitSource, string> = {
   cli: "CLI ",
@@ -94,7 +95,7 @@ async function main(): Promise<void> {
 
   if (!input) {
     console.error("Usage: descript history <project> [--composition <name>] [--json] [--lint]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const { jwt, projectId } = await resolveProjectId(input, console.error);
@@ -275,7 +276,4 @@ ${project.name} — ${commits.length} commits${partial ? " (PARTIAL log: replay 
   console.log("");
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

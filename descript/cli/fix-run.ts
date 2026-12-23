@@ -39,8 +39,8 @@
  * story, and what is not guaranteed.
  *
  * Exit codes (FIX_RUN_EXIT): 0 every op asked for was kept or had nothing to do; 3 some op was
- * undone (it made the episode worse) or refused; 1 the run stopped (an undo failed) or crashed;
- * 2 usage.
+ * undone (it made the episode worse) or refused; 2 the run stopped (an undo failed), crashed or could not
+ * be read.
  */
 
 import { commandFlags, GATE_FLAGS } from "./flags.js";
@@ -63,6 +63,7 @@ import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { openLive } from "./open-live.js";
 import { episodeFiles } from "./return-gate.js";
 import { labelsNeedPython, labelsPythonPresent } from "./ensure-labels.js";
+import { runMain } from "./exit.js";
 
 /** The ops among `names` that would need the labels' Python environment when it is missing,
  *  each with the reason in plain words. Empty when the environment is there. */
@@ -199,7 +200,7 @@ export async function main() {
           for (const r of rows) r.at = at;
           try {
             addResolved(projectId, rows);
-            console.log(`   Saved; recorded ${rows.length} row(s) as one run.`);
+            console.log(`   Saved; recorded ${rows.length} row(s) as run ${rows[0]?.runStamp?.id ?? "(none)"}.`);
           } catch (e) {
             console.warn(`   (saved, but its rows were not recorded, so it cannot be undone by type: ${(e as Error).message})`);
           }
@@ -227,8 +228,5 @@ export async function main() {
 }
 
 if (process.argv[1]?.endsWith("fix-run.ts")) {
-  main().catch((e) => {
-    console.error((e as Error).message);
-    process.exit(FIX_RUN_EXIT.stopped);
-  });
+  runMain(main);
 }

@@ -22,6 +22,7 @@ import {
 } from "../lib/descript-api";
 import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
+import { EXIT, runMain } from "./exit.js";
 
 async function main(): Promise<void> {
   const { positional: [input], options } = commandFlags({ writes: ["output"], booleans: ["force"] });
@@ -30,7 +31,7 @@ async function main(): Promise<void> {
 
   if (!input) {
     console.error("Usage: descript backup <project> [--output <path>] [--force]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
@@ -67,7 +68,4 @@ async function main(): Promise<void> {
   console.log(`Output: ${outputPath}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

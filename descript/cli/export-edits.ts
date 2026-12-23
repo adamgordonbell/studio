@@ -20,6 +20,7 @@ import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edi
 import { compositionOrExit } from "./shared.js";
 import { assetGuidOf, compositionSource } from "../lib/composition-source.js";
 import { commandFlags } from "./flags.js";
+import { EXIT, runMain } from "./exit.js";
 
 /**
  * Format a project.yaml as a plain string (no yaml dependency needed).
@@ -54,7 +55,7 @@ async function main(): Promise<void> {
 
   if (!input || !compositionName) {
     console.error("Usage: npx tsx descript/cli/export-edits.ts <projectId> <compositionName> --out <dir>");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const projectId = parseProjectId(input);
@@ -165,10 +166,7 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }
 
 export { formatProjectYaml };

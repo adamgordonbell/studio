@@ -25,6 +25,7 @@ import { inputPath } from "./typed-path.js";
 import { assetGuidOf } from "../lib/composition-source.js";
 import { must } from "../lib/maps.js";
 import type { MediaRef } from "../lib/types.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** A ref as a backup stores it, with the name its speaker was given. */
 type NamedRef = MediaRef & { voiceover?: { speakerIdentity?: { displayName?: string } } };
@@ -39,7 +40,7 @@ async function main(): Promise<void> {
     console.error("Usage: descript pull-sources <path-to-debackup> [--video] [--filter <name>]");
     console.error("Example: descript pull-sources test/fixtures/112/112.debackup");
     console.error("         descript pull-sources path/to/project.debackup --video --filter wide-with-head");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   if (!fs.existsSync(backupPath)) {
@@ -142,7 +143,4 @@ async function main(): Promise<void> {
   console.log(`Downloaded ${downloaded} source files to ${sourcesDir}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

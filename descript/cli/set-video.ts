@@ -40,6 +40,7 @@ import { resolveProjectId } from "./shared.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
 
 interface VideoDims { width: number; height: number; framerateNumerator: number; framerateDenominator: number }
 
@@ -109,7 +110,7 @@ export async function main(): Promise<void> {
   const dryRun = "dry-run" in options;
   if (!input) {
     console.error("Usage: tsx cli/set-video.ts <project> [--from <file.mp4>] [--width W --height H --fps N[/D]] [--scene <name>] [--dry-run] [--off]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   let dims: VideoDims | null = null;
   if (!("off" in options)) {
@@ -134,5 +135,5 @@ export async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+  runMain(main);
 }

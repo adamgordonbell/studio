@@ -27,7 +27,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getDescriptJWT, fetchDocument, parseProjectId } from "../lib/descript-api.js";
-import { isActiveAudioTau } from "../lib/coordinate-clock.js";
+import { isHeard } from "../lib/heard.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
 import { formatProjectYaml } from "./export-edits.js";
@@ -184,7 +184,7 @@ async function main(): Promise<void> {
     headed.script,
     draftLines(
       composition.taus
-        .filter((t) => isActiveAudioTau(t) && (t.audioSegment.gain ?? 1) > 0)
+        .filter((t) => isHeard(t))
         .map((t) => t.text?.string ?? "")
         .join(" "),
     ),

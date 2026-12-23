@@ -86,6 +86,7 @@ it("a batch asks how it went once, and says what it did or why not", async () =>
 /** Two seconds of the composition, deleted here at once. */
 const cut = (): void => {
   store.state.sync.optimistic = { "delete-range": true };
+  store.state.sync.editAvail = { undo: false, redo: false }; // no History row yet
   store.state.view.comp = COMP;
   store.state.selection.foldSel = { t0: asComp(10), t1: asComp(12) };
   exec("edit.deleteSel");
@@ -100,7 +101,7 @@ it("undo pressed right after an edit goes out after it, when that is answered; s
   cut(); const first = shown(store.state.sync.page);
   cut(); const second = shown(store.state.sync.page);
   expect([first === base, second === first, asked]).toEqual([false, false, ["/edit/delete-range"]]);
-  exec("edit.undo");
+  exec("edit.undo"); // with no row to undo yet: there will be one by the time it is its turn
   const confirm = async (doc: typeof first, seq: number): Promise<void> => {
     answers.shift()?.(new Response(JSON.stringify({ ok: true, op: "delete-range", ticket: "w", undo: 1, seq, hash: await hashDocAsync(doc!.doc) })));
     await settled();
@@ -127,5 +128,5 @@ it("an edit the server makes the same is on the head at once", async () => {
   cut();
   answer(new Response(JSON.stringify({ ok: true, op: "delete-range", ticket: "w", undo: 1, seq: 6, hash: await hashDocAsync(shown(store.state.sync.page)!.doc) })));
   await settled();
-  expect(held()).toEqual(["level", 6]);
+  expect([...held(), store.state.sync.editAvail.undo]).toEqual(["level", 6, true]);
 });

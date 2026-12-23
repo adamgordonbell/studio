@@ -13,6 +13,10 @@ import type { WriteName } from "../lib/fst/write-request.js";
 /** A document here is the list of the writes in it, each on the document it was made on: `p:a.b`. */
 type Doc = string;
 const op: WriteName = "trim";
+/** `expect` at every step of thousands of runs is most of their time. */
+function same(got: unknown, want: unknown, law: string): void {
+  if (got !== want) throw new Error(`${law}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+}
 
 interface Frame { head: HeadRef; from: number; descript?: boolean }
 type Job = { id: number; base: number | null; ref: string } | { fetch: number };
@@ -56,17 +60,20 @@ class Page {
     for (const f of effects) this.act(f);
     // the screen is what the state says it is
     const now = shown(state);
-    if (now !== null) expect(this.screen, `after ${e.ev}`).toBe(now);
-    if ("base" in state && state.base) expect(state.base.doc, "what it holds under a number is what the server had under it").toBe(this.world.server.had.get(state.project + state.base.seq));
-    if (state.at === "level") expect([lintIsCurrent(state, state.base.seq), lintIsCurrent(state, state.base.seq - 1)], "findings of an older head are never taken for this one's").toEqual([!state.asks.length, false]);
-    if (state.at === "forked" || state.at === "elsewhere") expect(effects.filter((f) => f.do === "send"), "nothing is sent from a page that is off").toEqual([]);
+    if (now !== null) same(this.screen, now, `the screen is what the state says, after ${e.ev}`);
+    if ("base" in state && state.base) same(state.base.doc, this.world.server.had.get(state.project + state.base.seq), "what it holds under a number is what the server had under it");
+    if (state.at === "level") {
+      same(lintIsCurrent(state, state.base.seq), !state.asks.length, "findings of this head are current");
+      same(lintIsCurrent(state, state.base.seq - 1), false, "findings of an older head are not");
+    }
+    if (state.at === "forked" || state.at === "elsewhere") same(effects.some((f) => f.do === "send"), false, "something is sent from a page that is off");
   }
   private act(f: Effect<Doc>): void {
     if (f.do === "draw") this.screen = f.doc;
     if (f.do === "send") {
-      expect(this.fate.get(f.id), "a write is sent while it waits, and once").toBe("waiting");
-      expect(this.sent).not.toContain(f.id);
-      if (f.base !== null) expect(this.out.filter(isWrite).filter((j) => j.base !== null && this.fate.get(j.id) === "waiting"), "one edit made here is out at a time").toEqual([]);
+      same(this.fate.get(f.id), "waiting", "a write is sent while it waits");
+      same(this.sent.includes(f.id), false, "a write is sent twice");
+      if (f.base !== null) same(this.out.some((j) => isWrite(j) && j.base !== null && this.fate.get(j.id) === "waiting"), false, "two edits made here are out at a time");
       this.sent.push(f.id);
       this.out.push({ id: f.id, base: f.base, ref: this.world.ref(f.id) });
     }
@@ -75,7 +82,7 @@ class Page {
     if (f.do === "dropped") { for (const id of f.ids) this.tell(id, "dropped"); if (f.moved) this.alarms++; }
   }
   tell(id: number, what: string): void {
-    expect(this.fate.get(id), `write ${id} is told of once`).toBe("waiting");
+    same(this.fate.get(id), "waiting", `write ${id} is told of once`);
     this.fate.set(id, what);
   }
 }
@@ -196,12 +203,12 @@ class World {
       if (p.s.at === "behind") p.hear({ ev: "refetch" }); // its last fetch failed, and it said so
       this.rest();
       const here = p.s.at !== "forked" && server.project === p.s.project;
-      if (here) expect([p.s.at, p.screen], "it shows the server's document").toEqual(["level", server.doc]);
-      else expect(["forked", "elsewhere"], "it says that it does not").toContain(p.s.at);
-      expect(answered(p.s) && [...p.fate.values()].filter((f) => f === "waiting"), "every write is answered").toEqual([]);
-      for (const [id, fate] of p.fate) if (fate === "made") expect(this.did.get(id)).toBe("made");
-      expect(p.sent, "writes go out in the order they were made").toEqual([...p.sent].sort((a, b) => a - b));
-      if (this.alone && this.pages.length === 1) expect(p.alarms, "nobody else moved it").toBe(0);
+      if (here) same(`${p.s.at} ${p.screen}`, `level ${server.doc}`, "it shows the server's document");
+      else same(p.s.at === "forked" || p.s.at === "elsewhere", true, "it says that it does not");
+      same(answered(p.s) && ![...p.fate.values()].includes("waiting"), true, "every write is answered");
+      for (const [id, fate] of p.fate) if (fate === "made") same(this.did.get(id), "made", `write ${id} said to be made`);
+      same(String(p.sent), String([...p.sent].sort((a, b) => a - b)), "writes go out in the order they were made");
+      if (this.alone && this.pages.length === 1) same(p.alarms, 0, "an alarm though nobody else moved it");
     }
   }
 }
@@ -242,9 +249,9 @@ function holds(pages: number, moves: readonly Move[], runs: number): void {
 
 describe("in any order things can happen", () => {
   it("one page alone: every edit is answered, in order, with no alarm, and it ends on the server's document", () => {
-    holds(1, ["edit", "edit", "edit", "ask", "request", "request", "answer", "answer", "event", "drop-stream", "reconnect", "refetch", "no-doc"], 1200);
+    holds(1, ["edit", "edit", "edit", "ask", "request", "request", "answer", "answer", "event", "drop-stream", "reconnect", "refetch", "no-doc"], 3000);
   });
-  it("two pages, a server that loses saves, answers that get lost, projects switched under them", () => holds(2, MOVES, 2000));
+  it("two pages, a server that loses saves, answers that get lost, projects switched under them", () => holds(2, MOVES, 6000));
 });
 
 it("the server's plan for an undo is used on the head it was made for, with nothing out", () => {

@@ -418,7 +418,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
         const status=err instanceof ApiError?err.status:undefined;
         const text=err instanceof DOMException&&err.name==="TimeoutError" ? "no confirmation from the server in "+GIVE_UP_MS/1000+"s — reverted; re-check and retry" : "edit didn’t apply ("+errText(err)+") — reverted";
         dispatch({ev:"refused",id,why:status===409?"moved":status===422?"cannot":"failed",text,head:headOf(err)}); }); };
-    out.set(id,{ send, failed:tell.failed, made:function(){ showHint(okMsg+pvRecheckHint(op)); setEditDepths(answer); } });
+    out.set(id,{ send, failed:tell.failed, made:function(){ showHint(okMsg+pvRecheckHint(op)); setEditDepths(answer);
+      // Its History row comes after the relint, seconds later, and `avail` with it. An undo sent before that
+      // waits for the row in the server's line, so there is one to have from now on.
+      if(op!=="undo"&&op!=="redo") setEditDepths({avail:{undo:true,redo:SY.editAvail.redo}}); } });
     dispatch({ev:"edit",write:{id,op,doc,touched:changesAudio(op) ? (touched??"all") : null}});
     if(tell.after) void drawn.then(function(){ tell.after?.(null); }); }
   // ↩ unresolve (edit-history slice 3): server-computed compensating edit for one
@@ -464,7 +467,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // is used only while `planSeq` still names the head this client holds; a keypress against a
   // moved head round-trips, as does a plan the server refused to compute or judged too big.
   function doUndoRedo(dir: "undo"|"redo"){
-    if(dir==="undo"?!SY.editAvail.undo:!SY.editAvail.redo) return;
+    if(dir==="undo"?!SY.editAvail.undo&&SY.page.at!=="ahead":!SY.editAvail.redo) return;
     showHint(dir==="undo"?"undoing…":"redoing…");
     // pre-undo layout + lane spans for the ⌘Z re-arm diff (a redraw replaces both wholesale,
     // so holding the references keeps the pre-undo values)

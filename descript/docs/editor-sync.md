@@ -56,6 +56,10 @@ Blank: nothing. "Drop" tells every unanswered write that it was not made.
 A stream that dropped is not a state. Whatever was missed comes down to one number, which `hello` gives on
 reconnecting: it is "head at N" like any other.
 
+Three things are kept beside the machine because they are not about the head: the session's health
+(`healthFrozen`, writes off while Descript cannot save), whether the audio that is sounding is an old render
+(`audioStale`), and the server process the page first spoke to (`serverSession`; another one means reload).
+
 ## The laws
 
 `test/page-sync.test.ts` checks these over generated runs in which requests and answers overtake each other,
@@ -89,3 +93,9 @@ The number says *that* the head moved. Who moved it matters in two cases only, s
 The writes of all pages stand in one line (`cli/fst/write-pipeline.ts`). A turn is: apply, tell the pages
 (`applied`), answer, relint, write the History row, tell them what ⌘Z reaches (`avail`), leave the line. The
 save goes out behind it, and one that fails undoes every edit not yet saved, which is one more move of the head.
+
+On the fixture's whole episode (2026-12-23) a redact takes ~0.9 s to apply and ~0.65 s of relint and record,
+a deleted range ~0.3 s and ~0.26 s; the next write waits for all of it. The row cannot go before the relint:
+it names the findings that went away, which is what Done lists and what ↩ on a row reverses, and only the
+findings of this very head can say. On the page the wait does not show: edits made during it are on screen at
+once, and an undo sent before the row is there waits for it in the line.

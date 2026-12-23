@@ -317,7 +317,7 @@ async function applyDraft(rest: string[]): Promise<void> {
   for (const a of asPush.retakes) console.log(`   another take for ${said(a)} (at ${fmt(a.at)}, as its {@t} says)`);
   if (asPush.unplaced.length) {
     store.discard(projectId);
-    console.error(`\n${asPush.unplaced.length} narration paragraph(s) with no one take on the narration's tape:`);
+    console.error(`\n${asPush.unplaced.length} line(s) with no one place on the tape:`);
     for (const u of asPush.unplaced) console.error(`   ${said(u)}\n      ${u.why}`);
     console.error(`Nothing written. Fix the words, or end the line in the {@t} of the take you want.`);
     process.exit(EXIT.refused);

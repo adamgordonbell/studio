@@ -3,8 +3,9 @@
  *
  * Shared by `descript pull` (which writes the result), `descript check` (which only asks) and
  * `descript apply` (which asks before it plans). There is one relation, `inStep`: the draft says what
- * the composition plays, word for word and, for the narration, take for take, under the same headings.
- * A pull changes nothing when it holds: the same code answers for all three, so they cannot disagree. docs/episode-sources.md states it in full.
+ * the composition plays, word for word and place for place on the tape, under the same headings. A pull
+ * changes nothing when it holds: the same code answers for all three, so they cannot disagree.
+ * docs/episode-sources.md states it in full.
  */
 
 import fs from "node:fs";
@@ -29,9 +30,9 @@ import { pinTakes, type Pinned } from "./takes.js";
 export interface ApartClip extends Apart { lines: number[] }
 
 export interface Pull extends PullResult {
-  /** narration lines that got a `{@t}`: the composition plays another take than the line meant */
+  /** lines that got a `{@t}`: the composition plays another place on the tape than the line meant */
   pins: Pinned["pins"];
-  /** narration lines whose take no pin can name */
+  /** lines whose place no pin can name */
   unpinned: Pinned["unpinned"];
   /** every clip with words that are not the tape's, in playing order */
   apart: ApartClip[];
@@ -130,15 +131,13 @@ export async function pullComposition(doc: DescriptDocument, sources: Sources<st
   const { draft: headed, diffs } = followHeadings(placeHeadings(project, rc, words.draft, read, said));
   const [was, now] = [draft, words.draft].map((d) => draftModel(d).headings.map((h) => h.line));
   const headings = diffs.map((d) => (d.kind === "not in draft" ? d : { ...d, line: was[now.indexOf(d.line)] ?? d.line }));
-  const { draft: pinned, pins, unpinned } = sources.narration ? await pinTakes(tape, headed, played, read) : { draft: headed, pins: [], unpinned: [] };
+  const { draft: pinned, pins, unpinned } = await pinTakes(tape, headed, played, read);
   const heardIn = (d: string) => (apart.some(isHeard) ? saidApart(stream(readTape(project, sources), plays, d, sources)) : []);
   const rest = { apart, waiting, unplaced, headings, pins, unpinned, draft: pinned, saidInDraft: heardIn(pinned) };
   if (pinned === headed) return { ...words, ...rest };
   // the lines that only got a pin, beside those whose words changed
   const before = headed.split("\n");
-  const own = pins.map(({ line }) => ({ line, before: before[line - 1], after: [] as string[] }));
-  const lines = draftModel(pinned).lines;
-  for (const c of own) c.after = lines.filter((l) => c.before.includes(l.pieces[0]?.text ?? "\0")).map((l) => pinned.slice(l.range.start, l.range.end));
+  const own = pins.map(({ line, after }) => ({ line, before: before[line - 1], after }));
   return { ...words, ...rest, changes: [...words.changes, ...own] };
 }
 

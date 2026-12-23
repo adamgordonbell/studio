@@ -43,6 +43,9 @@ export async function placeLines(
     traces?: CascadeTrace[];
     /** Where each line's result is said (default: the console). */
     say?: (line: string) => void;
+    /** Finds one line (default: `locateOne`). For a caller that places nearly the same draft many
+     *  times over and keeps the answers. */
+    locate?: typeof locateOne;
   } = {},
 ): Promise<Outcomes> {
   const say = opts.say ?? console.log;
@@ -112,7 +115,7 @@ export async function placeLines(
       opts.traces.push({ trace, speaker, preview: previewOf(seg), alignment: speakerWords as AlignmentWord<RefT>[] });
       located = trace.result;
     } else {
-      located = await locateOne(query, ctx, cascade);
+      located = await (opts.locate ?? locateOne)(query, ctx, cascade);
     }
     if (located.kind !== "matched") {
       leaveUnplaced(seg, route, unplacedFrom(located));

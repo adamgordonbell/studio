@@ -279,7 +279,7 @@ LLM cache: 253/253 hits          (--llm-match only)
 | The words a route's lines are searched in, and who talks in a gap (`routeWords`, `routeAlignment`) | `lib/build/route-words.ts` |
 | The walk down the draft (`placeLines`), its confidence cutoffs | `lib/build/place-lines.ts` |
 | Asking the LLM tier ahead (`prewarmPassages`) | `lib/build/llm-prewarm.ts` |
-| Anchor rescue; gap bridge | `lib/build/rescue-fragment.ts`; `lib/build/gap-bridge.ts` |
+| Anchor rescue; gap bridge | `lib/build/rescue-fragment.ts`; `lib/build/gap-bridge.ts`; run in order, with the closest takes, by `lib/build/settle-lines.ts` |
 | Counterfactual debug (`locateOneWithTrace`) + `--cascade-debug` summary | `lib/build/match-cascade.ts`, `lib/build/cascade-debug.ts` |
 | Tier helpers (`passageToTimestamps`, `findUniqueSubstringMatch`) | `lib/build/match-quote.ts` |
 | The LLM tier (`findPassagesByLlm`), its cache + `flushLLMCacheStats` | `lib/build/llm-match.ts` |

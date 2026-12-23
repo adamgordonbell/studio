@@ -84,8 +84,6 @@ describe("compToDraft", () => {
     expect(r.draft).toBe(DRAFT.trimEnd() + " ... We did, and nobody on the team argued\n");
     const r2 = pull(DRAFT, [CLIPS[0], at("Yeah.", 0), CLIPS[1], CLIPS[2]]);
     expect(r2.draft).toBe(DRAFT.replace("all of them.\n", "all of them.\n\n> don: Yeah.\n"));
-    expect(r2.ambiguous.map((a) => a.piece)).toEqual(["Yeah."]);
-    expect(r2.ambiguous[0].note).toContain("{@");
   });
 
   it("tells a change that takes words out of the draft from one that only adds", () => {

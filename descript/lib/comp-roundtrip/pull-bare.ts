@@ -1,6 +1,6 @@
 /**
  * lib/comp-roundtrip/pull-bare.ts — a pull with its narration written as a draft writes it: bare, and
- * with a `{@t}` on a line whose clip plays another take than the line would mean.
+ * with a `{@t}` on a line, of any source, whose clip plays another place than the line would mean.
  */
 
 import type { ResolvedProject } from "../types.js";

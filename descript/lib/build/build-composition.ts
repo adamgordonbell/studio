@@ -8,10 +8,8 @@
  */
 
 import { MATCH_PATHS, MATCH_PATH_INFO } from "./match-quote.js";
-import { moveToClosestTakes } from "./closest-take.js";
 import { cascadeWith, type FindPassages } from "./match-cascade.js";
 
-import { bridgeFragments } from "./gap-bridge.js";
 import { explainJoinedLines } from "./joined-line.js";
 import { reportEntry, tally } from "./line-outcome.js";
 import { passagesOf } from "../types.js";
@@ -27,7 +25,7 @@ import { resolveOverlaps } from "./overlap.js";
 import type { BuildReportEntry } from "./line-outcome.js";
 import { printCascadeDebugSummary, type CascadeTrace } from "./cascade-debug.js";
 import { rawWordsBySpeaker, routeWords } from "./route-words.js";
-import { rescueFragments } from "./rescue-fragment.js";
+import { settleLines } from "./settle-lines.js";
 import { placeLines } from "./place-lines.js";
 import { prewarmPassages } from "./llm-prewarm.js";
 
@@ -119,9 +117,8 @@ export async function locateSegments(
   opts?.stageDone?.("matching");
 
   // Each pass reads what the one before it returned; the order is this list's.
-  const rescued = rescueFragments(matchSegments, placed, words);
-  const bridged = sequences.length > 0 ? bridgeFragments(matchSegments, rescued, rawWordsBySpeaker(tracks)) : rescued;
-  const closest = moveToClosestTakes(matchSegments, bridged, words);
+  // with no sequence nothing was dropped from one, so there are no words to bridge
+  const closest = settleLines(matchSegments, placed, words, sequences.length > 0 ? rawWordsBySpeaker(tracks) : new Map());
   const joined = explainJoinedLines(matchSegments, closest.outcomes, words);
   const explained = explainFilteredOut(matchSegments, joined, narrowed, opts?.oneSpeaker);
   const { outcomes, stats: overlapReconcile } = resolveOverlaps(explained);

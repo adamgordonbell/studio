@@ -14,9 +14,10 @@ import { headingSides, inStep, pullComposition, saidApart, type Pull } from "../
 import { tapePlayed } from "../episode/plays.js";
 import { pickSequence } from "../episode/sequence-markdown.js";
 import { allSources, draftReader, type Sources } from "../episode/sources.js";
+import { whyUnplaced } from "../build/unplaced.js";
 import { meantTakes, pieceKey, takeDiffs } from "../episode/takes.js";
 import { readTape } from "../episode/tape.js";
-import { draftAsPush, type DraftAsPush, type NarrationTakes } from "./from-draft.js";
+import { draftAsPush, type DraftAsPush, type MeantPlaces } from "./from-draft.js";
 import { planPush, type PushPlan } from "./push.js";
 import { narratorOf, pullComp, type PullMap } from "./pull.js";
 
@@ -39,7 +40,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   const texts = allSources(sources).every((s) => s.transcript !== undefined) ? (sources as Sources<string>) : undefined;
 
   let pull: Pull | undefined;
-  let narration: NarrationTakes | undefined;
+  let meant: MeantPlaces | undefined;
   const map: PullMap = { ...pulled.map };
   if (texts) {
     try {
@@ -48,18 +49,18 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
       if (narr) throw e; // which take a line means is asked of the tape
     }
   } else if (narr) throw new Error("a sequence's transcript file is not there, and the narration's takes are read from it: `descript dump <project> --sequence <name> --output <file>` writes one");
-  if (narr && texts && pull) {
-    map.narrator = narratorOf(project, narr);
+  if (texts && pull) {
+    if (narr) map.narrator = narratorOf(project, narr);
     const read = draftReader(texts);
     const tape = readTape(resolveProject(structuredClone(project.doc)), texts);
     const { takes: means, why } = await meantTakes(tape, draft, read);
     const played = tapePlayed(project, findTaus(project, comp), tape);
     const diffs = await takeDiffs(tape, draft, played, read);
-    // an unpinned line played from another take than it means asks for nothing: it stays, and a pull pins it
-    narration = {
-      voice: map.narrator.voice,
+    // an unpinned line played from another place than it means asks for nothing: it stays, and a pull pins it
+    meant = {
+      ...(map.narrator ? { narrator: map.narrator.voice } : {}),
       at: new Map([...means].map(([k, [a]]) => [k, tape.toks[a].t0])),
-      why,
+      why: new Map([...why].map(([k, u]) => [k, whyUnplaced(u)])),
       retake: new Set(diffs.filter((d) => d.line.anchor && d.means).map((d) => pieceKey(d.line.first - 1, d.k))),
     };
   }
@@ -68,7 +69,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   const mine = new Set<string>(refs.map((r) => r.seq.mediaRef.id));
   const refOf = new Map(findTaus(project, comp).map((t) => [t.id, t.audioSegment?.mediaRefId]));
   const notMine = new Set(map.words.flatMap((w, i) => (mine.has(refOf.get(w.tau) ?? "") ? [] : [i])));
-  const asPush = draftAsPush(draft, pulled.markdown, HESITATIONS, narration, { words: notMine, lines: new Set(pull ? saidApart(pull) : []) });
+  const asPush = draftAsPush(draft, pulled.markdown, HESITATIONS, meant, { words: notMine, lines: new Set(pull ? saidApart(pull) : []) });
 
   // the text clips of lines that now play their recording
   const placed = new Set(asPush.added.map((a) => a.line));

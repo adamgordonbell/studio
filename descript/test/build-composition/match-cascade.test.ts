@@ -20,6 +20,7 @@ import {
   forwardFromPriorEnd,
   speakerFiltered,
   buildAlignmentBySpeaker,
+  uniqueSubstring,
   type Strategy,
   type Step,
   type MatchContext,
@@ -158,6 +159,18 @@ describe("speakerFiltered", () => {
     const ctx = ctxWith({ alignment: asSpeakerAlignment([]) });
     expect(speakerFiltered.slice(ctx, baseQuery)).toBeNull();
   });
+});
+
+it("uniqueSubstring: a line two compositions have, said once on the tape, is found there", async () => {
+  const tape = "right then a bank called us".split(" ").map((x, i) => word(x, i, i + 1));
+  const find = async (compositionText: string) => {
+    const r = await uniqueSubstring().match({ text: "a bank called us" }, tape, ctxWith({ compositionText }));
+    return r.kind === "matched" ? r.results[0].startTime : r.kind;
+  };
+  expect(await find("a bank called us")).toBe(2);
+  expect(await find("a bank called us a bank called us")).toBe(2); // draft1 and draft2 both have it
+  expect(await find("the bank called us")).toBe(2); // its words were edited in the composition
+  expect(await uniqueSubstring().match({ text: "called me" }, tape, ctxWith({ compositionText: "called me" }))).toEqual({ kind: "no-match" });
 });
 
 // ─── locateOne tests ────────────────────────────────────────────────────────

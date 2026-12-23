@@ -446,18 +446,22 @@ function searchTranscript(slice: AlignmentWord<RefT>[], ctx: MatchContext): stri
 
 /**
  * Tier 2a — globally-unique verbatim substring inside the speaker-filtered
- * transcript. Catches pull-quotes a human copied verbatim.
+ * transcript. Catches pull-quotes a human copied verbatim. The compositions' text first, which has no
+ * retakes in it; then the recording's words, for a line two compositions have, or whose text in them
+ * was edited.
  */
 export function uniqueSubstring(): Strategy {
   return {
     name: "unique-substring",
     async match(query, slice, ctx) {
-      const transcript = searchTranscript(slice, ctx);
-      const passage = findUniqueSubstringMatch(query.text, transcript);
-      if (passage === null) return { kind: "no-match" };
-      // the passage is the slice's own words: found exactly, or (across a real-time gap) not at all
-      const result = findExactSubstring(passage, slice, query.preferredTime, ctx.gapOccupied);
-      return result ? { kind: "matched", results: [result] } : { kind: "no-match" };
+      const own = slice.map((w) => w.word).join(" ");
+      for (const transcript of new Set([ctx.compositionText ?? own, own])) {
+        const passage = findUniqueSubstringMatch(query.text, transcript);
+        // the slice's own words are found exactly, or (across a real-time gap) not at all
+        const result = passage === null ? null : findExactSubstring(passage, slice, query.preferredTime, ctx.gapOccupied);
+        if (result) return { kind: "matched", results: [result] };
+      }
+      return { kind: "no-match" };
     },
   };
 }

@@ -46,13 +46,15 @@ export interface RestoredBands {
   /** The clip itself as it was (`AppliedLane.clip`): a join that recreates `host` gets back its
    *  id, every field and their order. */
   clip?: RecordedClip;
+  /** Words the silence cut through (`AppliedLane.split`). */
+  split?: TrackSilenceLane["split"];
 }
 
 export interface RejoinOptions {
   /** More clips this ref is known to have been, from other rows of the log. Only used to
    *  pick how far a join reaches and to give a join that recreates one of them its exact
    *  duration (and, from its record, its fields) back; they never join anything on their own. */
-  hosts?: { refId: string; host: HostClip; clip?: RecordedClip }[];
+  hosts?: { refId: string; host: HostClip; clip?: RecordedClip; split?: TrackSilenceLane["split"] }[];
   /** Tau ids another live row of the log addresses by id. A join removes every piece but the
    *  first, so a run holding one of these is left split: the undo is still right, the row
    *  that names the piece stays revertible. */
@@ -171,7 +173,8 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
         return a.effects?.length && a.offset <= first[0] + EDGE && a.offset + a.duration >= last[1] - EDGE && fromClip(a, chosen);
       });
       if (carrying && !source) continue;
-      const text = joinedText(chosen, project.mediaRefById.get(ref)?.voiceover?.metadata?.alignment ?? []);
+      const split = [...mine, ...(opts.hosts ?? []).filter((h) => h.refId === ref)].flatMap((r) => r.split ?? []);
+      const text = joinedText(chosen, project.mediaRefById.get(ref)?.voiceover?.metadata?.alignment ?? [], split);
       for (const p of chosen) joined.add(p.id);
       const bare = chosen.map((p) => plain[taus.indexOf(p)]);
       // the pieces that go, then the clip: it takes the id it had, which one of them can have
@@ -226,19 +229,20 @@ function byClip(restored: readonly RestoredBands[]): Band[][] {
  * and after each hold too little of it, and so does the restored band. The silence dropped it
  * from the transcript, the undo plays it again, and the joined clip, which holds it whole,
  * must say it: without it the clip's text is a word short of its alignment (tau-text-drift).
- * It goes back, bare, where it falls among the pieces.
+ * It goes back where it falls among the pieces, as the row has it (`split`), else bare.
  */
-function joinedText(pieces: AudioTau[], alignment: AlignmentWord[]): string {
+function joinedText(pieces: AudioTau[], alignment: AlignmentWord[], split: NonNullable<TrackSilenceLane["split"]>): string {
   const spans = pieces.map(spanOf);
   const key = (w: AlignmentWord) => `${w.startTime}:${w.endTime}`;
   const held = new Set(spans.flatMap(([a, b]) => wordsInSpan(alignment, a, b).map(key)));
   const lost = wordsInSpan(alignment, spans[0][0], spans[spans.length - 1][1]).filter((w) => !held.has(key(w)));
+  const asRecorded = (w: AlignmentWord) => split.find((s) => Math.abs(s.at - w.startTime) < EDGE && wordKeys(s.text).join() === wordKeys(w.word).join())?.text ?? `${w.word} `;
   const texts: string[] = [];
   let k = 0;
   pieces.forEach((p, i) => {
     texts.push(p.text.string);
     const next = i + 1 < pieces.length ? spans[i + 1][0] : Infinity;
-    for (; k < lost.length && (lost[k].startTime + lost[k].endTime) / 2 < next; k++) texts.push(`${lost[k].word} `);
+    for (; k < lost.length && (lost[k].startTime + lost[k].endTime) / 2 < next; k++) texts.push(asRecorded(lost[k]));
   });
   return joinTexts(texts);
 }
@@ -255,7 +259,7 @@ export const changesAClip = (l: AppliedLane): boolean => isTrackSilence(l) || ch
 
 /** Every track clip the lanes record a silence being cut out of, by ref. */
 export const recordedHosts = (lanes: readonly AppliedLane[]): NonNullable<RejoinOptions["hosts"]> =>
-  lanes.filter(isTrackSilence).flatMap(({ refId, host, clip }) => (host ? [{ refId, host, clip }] : []));
+  lanes.filter(isTrackSilence).flatMap(({ refId, host, clip, split }) => (host ? [{ refId, host, clip, split }] : []));
 
 /** The joins an undo of these lanes ends with, on the project the undo has left. */
 export const joinsOf = (project: ResolvedProject, undone: readonly AppliedLane[], opts: RejoinOptions): Edit[] => [

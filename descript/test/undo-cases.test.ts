@@ -85,6 +85,11 @@ describe("a silence", () => {
     backAndOn(p, silence(track, 5.1, 6));
     backAndOn(p, silence(track, 5.1, 5.7));
   });
+  it("inside a word, most of the word on neither side, gives back its capital and its comma (they were lost)", () => {
+    const [p] = backAndOn(on("plain"), silence(HOST, 4.49, 4.59)), t = p.tracks[0].scene.timeline.superTau.taus[0];
+    expect(t.text.string).toContain("delta echo.\n");
+    backAndOn(on("plain"), silence(HOST, 1.44, 1.56));
+  });
   it("on two tracks at once is done again as it was", () =>
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
 });

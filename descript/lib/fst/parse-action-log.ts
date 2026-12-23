@@ -45,6 +45,7 @@ const FIELD: Record<Keys<AppliedLane>, (x: unknown) => boolean> = {
   said: isStr,
   before: (x) => x === null || isStr(x),
   text: listOf(isStr),
+  split: listOf((x) => isObj(x) && isNum(x.at) && isStr(x.text)),
   storedTrailing: listOf(isObj),
   storedAround: isObj,
 };
@@ -62,7 +63,7 @@ const HOLDS: { [Home in "comp" | "track"]: { [K in LaneKind]: Record<Holds<OnA<H
     silence: { comp: true, trim: true },
   },
   track: {
-    silence: { track: true, host: true, clip: true, text: true, storedTrailing: true, storedAround: true },
+    silence: { track: true, host: true, clip: true, text: true, split: true, storedTrailing: true, storedAround: true },
     cut: { track: true },
     restore: { track: true },
     mute: { track: true },

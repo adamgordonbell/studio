@@ -123,6 +123,10 @@ interface SilencedWords {
    *  raw alignment, which has none of the formatting: the undo puts THIS back. Absent on
    *  rows recorded before 2026-12-18, which restore the bare words. */
   text?: string[];
+  /** The words it cut through that neither a band nor a clip left beside one holds (each has under half), as the
+   *  track had them, by where they start. Absent when there are none, and on rows recorded before 2026-12-24,
+   *  whose undo has the recording's bare word. */
+  split?: { at: TrackT; text: string }[];
   /** What the sequence's STORED combined text had after each word the silence removed and after the
    *  stored word just before them (lib/store/types.ts, StoredTrailing). The undo's rebuild gives those
    *  words this trailing back, not the track's: the stored text can lack a paragraph break the track
@@ -283,20 +287,26 @@ function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[], intoGap = f
   return { refId: a.mediaRefId, removed: newTaus.length === 0 ? [old] : removed, restored: significant(restored), muted, unmuted, silenced, heard: sameRef.filter((n) => !n.blocked).map((n) => n.span), host: { offset: a.offset, duration: a.duration } };
 }
 
-/** The words silencing these bands of a track's clip drops, and what the sequence stored about them. */
-function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: TrackTau, bands: TrackBand[]): SilencedWords {
+/** The words silencing these bands of a track's clip drops, and what the sequence stored about them. `heard`: what
+ *  is left of the clip. */
+function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: TrackTau, bands: TrackBand[], heard: TrackBand[]): SilencedWords {
   const words = trackClipWordsOrSlice(tau, track.formattedWords);
   // The band's words by the rule the split itself carves by (sliceFormattedWords: a word
   // straddling an edge goes to the side holding most of it), which is the rule the undo
   // checks this text against. A start-time rule left out a word that began a hair before
   // a snapped edge; the undo then found other words than recorded, fell back to the bare
   // words ending in "\n", and the re-joined clip kept that break mid-sentence.
-  const sliced = bands.map(([b0, b1]) => sliceFormattedWords(words, b0, b1 - b0));
+  const inside = ([b0, b1]: TrackBand) => sliceFormattedWords(words, b0, b1 - b0);
+  const sliced = bands.map(inside);
+  const held = new Set([...sliced, ...heard.map(inside)].flat());
+  const split = words.filter((w) => !held.has(w));
+  const gone = [...sliced.flat(), ...split];
   const seq = project.sequences.find((sq) => sq.tracks.includes(track));
-  const pins = seq ? storedTrailingFor(seq, track.scene.timeline.superTau.taus, sliced.flat()) : [];
-  const around = seq ? storedAroundFor(project.doc, seq, track.scene.timeline.superTau.taus, tau.id, sliced.flat()) : undefined;
+  const pins = seq ? storedTrailingFor(seq, track.scene.timeline.superTau.taus, gone) : [];
+  const around = seq ? storedAroundFor(project.doc, seq, track.scene.timeline.superTau.taus, tau.id, gone) : undefined;
   return {
     text: sliced.map((ws) => ws.map((w) => w.formatted + w.trailing).join("")),
+    ...(split.length > 0 ? { split: split.map((w) => ({ at: w.startTime, text: w.formatted + w.trailing })) } : {}),
     ...(pins.length > 0 ? { storedTrailing: pins } : {}),
     ...(around ? { storedAround: around } : {}),
   };
@@ -347,7 +357,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       if (c) {
         const { refId, removed, restored, muted, unmuted, host } = c;
         if (removed.length > 0)
-          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed) } : { refId, ...lane, kind: "cut", bands: removed });
+          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed, c.heard) } : { refId, ...lane, kind: "cut", bands: removed });
         if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored });
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted });
         if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });

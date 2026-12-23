@@ -45,6 +45,7 @@ const FIELD: Record<Keys<AppliedLane>, (x: unknown) => boolean> = {
   said: isStr,
   before: (x) => x === null || isStr(x),
   ahead: listOf(isStr),
+  wentWith: (x) => isObj(x) && isObj(x.components) && [...Object.values(x.components), x.layerOrder ?? [], x.cues ?? [], x.pinScenes ?? []].every(listOf((t) => isObj(t) && (isStr(t.was) || (isObj(t.was) && isStr(t.was.id))) && (t.before === null || isStr(t.before)))),
   text: listOf(isStr),
   split: listOf((x) => isObj(x) && isNum(x.at) && isStr(x.text)),
   storedTrailing: listOf(isObj),
@@ -58,8 +59,8 @@ type OnA<Home extends "comp" | "track", K> = Home extends "track" ? Extract<Appl
 /** What each kind of lane holds, by whose clip it was made on; checked against the types both ways. */
 const HOLDS: { [Home in "comp" | "track"]: { [K in LaneKind]: Record<Holds<OnA<Home, K>>, true> } } = {
   comp: {
-    cut: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true },
-    mute: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true },
+    cut: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
+    mute: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
     unmute: { comp: true, trim: true, src: true },
     restore: { comp: true, trim: true, host: true, clip: true, said: true },
     silence: { comp: true, trim: true },

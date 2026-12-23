@@ -393,6 +393,7 @@ function rejoinCompEdits(project: ResolvedProject, restored: (CompCutLane | Comp
     // one's first word can be cut too). One further off was moved there since.
     const stayed = (t: Tau): boolean => !cameBack.has(t.id);
     const near = new Set([...taus.slice(0, start).filter(stayed).slice(-2), ...pieces, ...taus.slice(start + pieces.length).filter(stayed).slice(0, 2)].map((t) => t.id));
+    if (r.kind !== "restore") for (const id of [r.before, ...(r.ahead ?? [])]) if (id) near.add(id); // where the cut itself put them
     const anchors = (r.anchors ?? []).flatMap(({ id, location, tie }) => {
       const now = anchoredComponents(rc.composition.timeline).find((x) => x.id === id)?.tauAnchor;
       return now && near.has(now.tauId) ? [{ markerId: id, tauId: taus.some((t) => t.id === c.id && !pieces.some((p) => p.id === t.id)) ? head.id : c.id, location, ...(tie !== undefined ? { tie } : {}) }] : [];

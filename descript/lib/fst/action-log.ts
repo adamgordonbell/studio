@@ -22,7 +22,7 @@ import { storedAroundFor } from "../store/stored-around.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackClipWordsOrSlice } from "../resolve-formatted-words.js";
 import { MIN_TRIM_DUR } from "./edits.js";
-import { anchoredComponents, anchorsMovedOff, type StoodAt } from "../store/anchors.js";
+import { anchoredComponents, anchorsMovedOff, goesWithLastClip, type StoodAt, type WentWith } from "../store/anchors.js";
 import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
@@ -83,6 +83,9 @@ interface AroundCut {
   /** The clips between those two, which the same write took: undone a row at a time, it stands before the
    *  first of them that is back. Absent when there are none, and on rows recorded before 2026-12-24. */
   ahead?: string[];
+  /** Taken with the composition's last clip: what stood on any of them. On one lane of the write. Absent on
+   *  rows recorded before 2026-12-24, whose undo gives back the clips alone. */
+  wentWith?: WentWith;
 }
 
 /** Made on a track's clip. */
@@ -398,6 +401,8 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
   if (invertContiguousMerge(project, edits)) return [];
   const out: AppliedLane[] = [];
   const changed = new Set(edits.flatMap((e) => (e.type === "replaceTau" ? [e.tauId] : [])));
+  /** of a composition that loses clips whole: the lane of the last of them */
+  const whole = new Map<string, CompCutLane>();
   const taken = new Set(edits.flatMap((e) => (e.type === "replaceTau" && e.newTaus.length === 0 ? [e.tauId] : [])));
   // A track whose silences grew by what its clips lost plays as long as before: nothing was cut out of it.
   const grown = new Map<string, { all: number; gaps: number }>();
@@ -454,7 +459,12 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
         const around = moved.length > 0 ? { anchors: moved } : {};
         const after = clip.taus.slice(clip.index + 1), stays = after.findIndex((t) => !taken.has(t.id)), ahead = after.slice(0, stays < 0 ? undefined : stays).map((t) => t.id);
         const gone = newTaus.length === 0 && { before: after[stays]?.id ?? null, ...(ahead.length > 0 ? { ahead } : {}) };
-        if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed } : { refId, ...lane, kind: "cut", bands: removed, host, clip: recordClip(tau), said: tau.text.string, ...around, ...gone });
+        if (removed.length > 0 && c.silenced) out.push({ refId, ...lane, kind: "silence", bands: removed });
+        else if (removed.length > 0) {
+          const cut: CompCutLane = { refId, ...lane, kind: "cut", bands: removed, host, clip: recordClip(tau), said: tau.text.string, ...around, ...gone };
+          out.push(cut);
+          if (gone && ahead.length <= (whole.get(addr.id)?.ahead?.length ?? Infinity)) whole.set(addr.id, cut);
+        }
         if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau), said: tau.text.string });
         // a strike mutes part of a composition clip and splits it there: the undo unmutes the
         // pieces and joins them into the clip as it was, as for a cut
@@ -484,6 +494,11 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
         out.push(!track || !onTrack ? { refId, comp: clip.name, ...(ed.trim !== undefined ? { trim: ed.trim } : {}), kind: "restore", bands } : { refId, ...onTrack, kind: "restore", bands: bands.map(([x, y]) => [refAsTrack(x), refAsTrack(y)]), ...aroundSilence(project, track, clip.index, changed, refId) });
       }
     }
+  }
+  for (const [id, lane] of whole) {
+    const comp = project.doc.compositions.find((x) => x.id === id);
+    const wentWith = comp?.timeline.superTau.taus.every((t) => taken.has(t.id)) ? goesWithLastClip(project.doc, comp) : undefined;
+    if (wentWith) lane.wentWith = wentWith;
   }
   return out;
 }

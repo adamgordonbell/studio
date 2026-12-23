@@ -20,7 +20,7 @@ import { must } from "../lib/maps.js";
 import { halved, history, one, parting, press, revert, settled, uneven } from "./undo-harness.js";
 
 const HOST = trackById(asTrackRefId("rec-host")), GUEST = trackById(asTrackRefId("rec-guest"));
-const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f]()));
+const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f](), f === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined));
 const op = (e: object) => (p: ResolvedProject): Edit[] => buildFstEdits(p, e as FstEdit);
 const silence = (track: typeof HOST, s0: number, s1: number) => op({ op: "redact", clock: "track", track, s0: asTrack(s0), s1: asTrack(s1) });
 const cut = (s0: number, s1: number) => op({ op: "cut", comp: "cut", tauId: "cut-1", refId: "seq", s0: asRef(s0), s1: asRef(s1) });
@@ -129,6 +129,26 @@ describe("a silence", () => {
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
 });
 
+describe("a composition's last clip, taken and put back", () => {
+  const removed = (...ids: string[]) => op({ op: "remove-taus", comp: "cut", tauIds: ids });
+  const ALL = ["cut-1", "cut-2", "cut-3", "cut-4"];
+  it.each(Object.keys(FIXTURES) as FixtureName[])("%s: its cards, headings, layers and cues come back with it (they were gone)", (f) => {
+    backAndOn(on(f), removed(...ALL));
+    backAndOn(on(f), ...ALL.map((id) => removed(id)));
+    for (const by of ["editor", "command"] as const) one(on(f), "remove every clip", 1, by);
+  });
+  it("a clip put in since keeps what stands on it", () => {
+    const p = on("cards"), edits = removed(...ALL)(p), after = applyEdits(p, edits), log = rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre: p, edits, after });
+    const t = must(clips(p)[0], "clip"), a = must(t.audioSegment, "audio");
+    const { text, ...rest } = structuredClone(t);
+    const since = applyEdits(after, [{ type: "restoreTaus", compositionId: p.compositions[0].composition.id, beforeTauId: null, newTaus: [{ mediaRefId: must(a.mediaRefId, "ref"), offset: asRef(1), duration: 1, text: text.string, clip: { ...rest, id: "since" } }] }]);
+    const mine = anchoredComponents(since.compositions[0].composition.timeline).map((c) => c.id);
+    expect(mine).toHaveLength(1);
+    const back = anchoredComponents(press(since, log, "undo").compositions[0].composition.timeline);
+    expect(back.map((c) => c.id).sort()).toEqual([...mine, ...anchoredComponents(p.compositions[0].composition.timeline).map((c) => c.id)].sort());
+  });
+});
+
 describe("two clips a command deleted with a range, undone", () => {
   const byCommand = (p: ResolvedProject, t0: number, t1: number) => {
     const edits = buildCompRangeDeleteEdits(p, { comp: "cut", t0: asComp(t0), t1: asComp(t1) }), rows = manualEntriesForEdits(p, edits, { op: "cut" });
@@ -142,7 +162,7 @@ describe("two clips a command deleted with a range, undone", () => {
 });
 
 describe("the places a wide sweep of seeds found", () => {
-  const halvesOf = (f: FixtureName) => settled(halved(settled(resolveProject(FIXTURES[f](), f === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined))));
+  const halvesOf = (f: FixtureName) => settled(halved(on(f)));
   it("a silenced clip redone is as long as it was, to the last bit", () => {
     history(halvesOf("trackRef"), "trackRef 2436", 2);
     history(halvesOf("twins"), "twins 4232", 4);

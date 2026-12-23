@@ -5,6 +5,7 @@
 import type { RecDur, RefT, SeqT, TrackT } from "../clock-types.js";
 import type { SeqRefId, TrackRefId } from "../id-types.js";
 import type { TrackWord } from "../text-layer.js";
+import type { WentWith } from "./anchors.js";
 
 /** One separator of the stored sequence text, set by `setSequenceBreaks`: the trailing after the
  *  stored word `at` (storedWordKey) whose next word is `next`, `from` → `to`. Composition text
@@ -477,6 +478,8 @@ export type Edit =
       compositionId: string;
       beforeTauId: string | null;
       newTaus: (RecordingSpec & Required<Pick<TauSpec, "clip" | "text">>)[];
+      /** What stood on the composition's clips and went with the last of them. */
+      wentWith?: WentWith;
     }
   | {
       /** Re-anchor existing heading markers, cards or layers (by component id) to a tau + character location,

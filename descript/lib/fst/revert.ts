@@ -110,7 +110,10 @@ function revertLanes(project: ResolvedProject, lanes: AppliedLane[]): RevertPlan
   const pins: { track: string; p: StoredTrailing }[] = [];
   const arounds: { track: string; a: StoredAround }[] = [];
   const silences = lanes.filter((l): l is TrackSilenceLane => l.kind === "silence" && l.track !== undefined);
-  for (const lane of withRestoresMerged(lanes)) {
+  // Clips taken side by side go back in their order, each before the first one left, whatever order they went in.
+  const behind = (l: AppliedLane): number => (l.kind === "cut" && l.track === undefined ? l.ahead?.length ?? 0 : 0);
+  const inOrder = [...withRestoresMerged(lanes)].sort((a, b) => behind(b) - behind(a));
+  for (const lane of inOrder) {
     if (lane.kind === "mute" || lane.kind === "unmute") continue; // pass 1
     if (lane.kind === "cut") {
       if (lane.track !== undefined) return { ok: false, reason: `a cut made on the track "${lane.track}" can't be taken back from History — use undo` };
@@ -374,7 +377,7 @@ function revertCutLane(
   const { said, clip, host: was } = lane, before = lane.ahead?.find((id) => taus.some((t) => t.id === id)) ?? lane.before;
   if (before !== undefined && said !== undefined && clip && was && !taus.some((t) => t.id === clip.id) && (before === null || taus.some((t) => t.id === before))) {
     const { offset, duration } = was;
-    return { edits: [{ type: "restoreTaus", compositionId: rc.composition.id, beforeTauId: before, newTaus: [{ mediaRefId: lane.refId, offset, duration, text: said, clip }] }] };
+    return { edits: [{ type: "restoreTaus", compositionId: rc.composition.id, beforeTauId: before, newTaus: [{ mediaRefId: lane.refId, offset, duration, text: said, clip }], ...(lane.wentWith ? { wentWith: lane.wentWith } : {}) }] };
   }
   // Same-ref kept clips in comp order, with their source coverage.
   const allClips = taus.flatMap((tau, order) => {

@@ -32,6 +32,7 @@ import { alignmentSourceFor, type AlignmentSourceEntry } from "./store/alignment
 import { storedWordKey } from "./store/partial-rebuild.js";
 import { trackReads } from "./store/track-reads.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
+import { reword } from "./text-of-clip.js";
 import { sliceFormattedWords, wordsToAlignment } from "./text/resolve-formatted-words.js";
 
 type SetSequenceWords = Extract<Edit, { type: "setSequenceWords" }>;
@@ -200,9 +201,7 @@ export function computeResetWordEdits(
       if (!a || a.mediaRefId !== seq.mediaRef.id || tau.isScriptClip) continue;
       if (!spans.some(([t0, t1]) => a.offset < t1 && a.offset + a.duration > t0)) continue;
       const sliced = sliceFormattedWords(next.words, refAsSeq(a.offset), a.duration);
-      const trailing = tau.text.string.match(/(\s*)$/)?.[1] || " ";
-      // a clip left with no words keeps a blank text as it was (" " or "\n"), else gets "\n"
-      const to = sliced.length > 0 ? renderFormattedWords(sliced).trimEnd() + trailing : tau.text.string.trim() === "" ? tau.text.string : "\n";
+      const to = reword(tau.text.string, sliced);
       if (to !== tau.text.string) comps.push({ tauId: tau.id, from: tau.text.string, to });
     }
   }
@@ -278,7 +277,9 @@ export function applySetSequenceWords(
     if (!found) failed.push(`composition clip ${c.tauId}: gone`);
   }
   // the alignmentSource block
-  const meta = seq.mediaRef.voiceover!.metadata!;
+  const meta = seq.mediaRef.voiceover?.metadata;
+  const tau = seq.transcript.timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId === seq.mediaRef.id);
+  if (!meta || !tau) throw new Error(`setSequenceWords: sequence ${edit.sequenceMediaRefId} has no stored text`);
   const source = (meta.alignmentSource ?? []) as AlignmentSourceEntry[];
   let sourceAt = -1;
   if (edit.source) {
@@ -289,7 +290,7 @@ export function applySetSequenceWords(
   }
   if (failed.length) throw new Error(`setSequenceWords: not reset, the stored text changed since: ${failed.join("; ")}`);
 
-  const tau = seq.transcript.timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId === seq.mediaRef.id)!;
+
   tau.text = { ...tau.text, string: renderFormattedWords(next.words) };
   meta.alignment = next.alignment;
   if (edit.source) {

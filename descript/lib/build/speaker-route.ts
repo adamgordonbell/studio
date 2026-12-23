@@ -13,6 +13,7 @@ import { cosineSim, embedTexts } from "../embed-utils.js";
 import { isQuote, speakerKey, type ScriptSegment } from "../script.js";
 import { asSpeakerId } from "../types.js";
 import type { AlignmentChunk, AlignmentWord, ResolvedSequence, ResolvedTrack, ResolvedVoiceMap, SpeakerRoute } from "../types.js";
+import { pushTo } from "../maps.js";
 
 const SENTENCE_ENDERS = /[.?!]/;
 const MIN_CHUNK_WORDS = 15;
@@ -134,8 +135,7 @@ function routeCandidates(sequences: ResolvedSequence[], tracks: ResolvedTrack[])
     const chunksBySpeaker = new Map<string, AlignmentChunk[]>();
     for (const chunk of allChunks) {
       const sid = chunk.speakerId || "unknown";
-      if (!chunksBySpeaker.has(sid)) chunksBySpeaker.set(sid, []);
-      chunksBySpeaker.get(sid)!.push(chunk);
+      pushTo(chunksBySpeaker, sid, chunk);
     }
     for (const [speakerId, chunks] of chunksBySpeaker) {
       candidates.push({ sequenceName: speakerId.substring(0, 8), mediaRefId, alignment, chunks, speakerId: asSpeakerId(speakerId) });
@@ -193,8 +193,7 @@ function sampleLines(segments: ScriptSegment[]): Map<string, string[]> {
   for (const seg of segments) {
     if (seg.type !== "speech" || seg.text.length < 30) continue;
     const key = speakerKey(seg);
-    if (!lines.has(key)) lines.set(key, []);
-    lines.get(key)!.push(seg.text);
+    pushTo(lines, key, seg.text);
   }
   const samples = new Map<string, string[]>();
   for (const [speaker, texts] of lines) {

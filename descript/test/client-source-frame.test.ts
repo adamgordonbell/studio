@@ -5,28 +5,27 @@
 import { describe, it, expect } from "vitest";
 import { DPR } from "../client/paint.js";
 import { OVERVIEW, RULER, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, xAt, type SourceInputs, type SourcePanel, type SourceTarget } from "../client/source-frame.js";
-import type { SegLike } from "../client/store.js";
-import { asSeq } from "../lib/clock-types.js";
+import type { ViewSegment } from "../lib/fst/types.js";
+import { keptSeg as clip } from "./view-segments.js";
+import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import type { TrackRefId } from "../lib/id-types.js";
 import type { SeqLabel } from "../lib/labels.js";
 import { layoutSegments } from "../lib/fst/layout.js";
 
-const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<SegLike> = {}): SegLike => ({
-  type: "kept", playable: true, tauId: `t${sourceStart}`, sourceId: "seq", sourceStart, sourceEnd, outStart, outEnd: outStart + (sourceEnd - sourceStart) / (o.speed ?? 1), ...o,
-});
+
 const SEGS = [clip(10, 20, 0), clip(20, 24, 10)];
 // adam: a removed band [12,14] and a spacer [16,18]; don: one unbroken span
 const LANES: [number, number][][] = [[[10, 12], [14, 16], [18, 40]], [[10, 40]]];
 type Over = Partial<Omit<SourceInputs, "view" | "play">> & { view?: Partial<SourceInputs["view"]>; play?: Partial<SourceInputs["play"]> };
 /** Focused on [10, 20] at 100 px/s, 1000 CSS px wide: a second is 200 canvas px. */
-const frameOf = (segs: SegLike[], { view, play, ...o }: Over = {}) => sourceFrame({
+const frameOf = (segs: ViewSegment[], { view, play, ...o }: Over = {}) => sourceFrame({
   view: {
     segs, layout: layoutSegments(segs, { pxps: 100, collapse: false }).layout, pxps: 100, scrollX: 0, sel: 0, srcNames: ["adam", "don"],
     refTracks: { seq: ["adam", "don"], voice: ["narrator"] }, refTrackIds: { seq: ["ra", "rd"] as TrackRefId[] }, refClips: { seq: LANES },
     gapKinds: { seq: [["redact", "insert"], []] }, removedSpans: { seq: [[{ seq: [12, 14], raw: [2, 4] }], []] },
     srcRef: "seq", srcWords: [], srcWordsByRef: {}, ...view,
   },
-  play: { srcFocus: true, srcPxps: 100, srcCenter: 15, srcHead: 11, going: null, soloTrack: null, spectroLane: -1, headC: 0, ...play },
+  play: { srcFocus: true, srcPxps: 100, srcCenter: asSeq(15), srcHead: asSeq(11), going: null, soloTrack: null, spectroLane: -1, headC: asComp(0), ...play },
   width: 1000, laneH: 150, edge: null, hoverEdge: null, hoverBand: null, selection: null, finding: null, layers: {}, showLabels: false, labels: [], edit: true,
   measure: (_font, text) => text.length * 10, silence: () => null, ...o,
 });
@@ -37,11 +36,11 @@ const hit = (f: SourcePanel, lane: number, t: number) => sourceHitAt(f, ...inLan
 const BAND = { lane: 0, gl: 12, gr: 14 };
 
 describe("a panel with no lanes to show", () => {
-  it.each([
+  it.each<[string, ViewSegment[], string]>([
     ["an empty composition", [], "nothingSelected"],
-    ["a silence", [{ type: "silence", playable: true, outStart: 0, outEnd: 2, dur: 2 }], "silence"],
-    ["a marker", [{ type: "jump", playable: false }], "marker"],
-  ])("%s says why, and has nothing to hit", (_name, segs: SegLike[], why) => {
+    ["a silence", [{ type: "silence", playable: true, outStart: asComp(0), outEnd: asComp(2), dur: 2 }], "silence"],
+    ["a marker", [{ type: "jump", sourceId: "seq", fromSourceTime: asRef(20), toSourceTime: asRef(10), playable: false }], "marker"],
+  ])("%s says why, and has nothing to hit", (_name, segs, why) => {
     const f = frameOf(segs);
     expect(f).toMatchObject({ kind: "notice", NT: 2, why: { kind: why } });
     for (const y of [5, RULER - 5, RULER + 100]) expect(sourceHitAt(f, 500, y)).toBeNull();
@@ -59,7 +58,7 @@ describe("what is on screen", () => {
     expect(f.caption).toBe("2 mics · 1 clip in view · current 0:10.00–0:20.00 (10.00s)");
   });
   it("following the fold lane, the two playheads share an x", () => {
-    const f = panel({ play: { srcFocus: false, headC: 3 }, view: { scrollX: 100 } });
+    const f = panel({ play: { srcFocus: false, headC: asComp(3) }, view: { scrollX: 100 } });
     expect(f.head).toEqual({ x: (300 - 100) * DPR, focused: false });
     expect(f.focusNote).toBe("");
   });
@@ -120,7 +119,7 @@ describe("gaps", () => {
     expect(g).toMatchObject({ says: { kind: "locked" }, reveal: null });
   });
   it("part of a band off screen reveals only the part on it", () => {
-    const [g] = panel({ hoverBand: BAND, play: { srcCenter: 18 } }).gaps;   // [13, 23]
+    const [g] = panel({ hoverBand: BAND, play: { srcCenter: asSeq(18) } }).gaps;   // [13, 23]
     expect(g.reveal?.wave).toEqual({ t0: 3, t1: 4, x: 0, w: 200 });
   });
 });
@@ -168,7 +167,7 @@ describe("a gesture in progress", () => {
   it("into the audio: what the edit will cut, with a tick where the pointer is instead", () => {
     const asked: object[] = [];
     const f = panel({ edge: edge({ pos: 15 }), silence: (g) => { asked.push(g); return [{ s0: asSeq(14), s1: asSeq(15.2) }]; } });
-    expect(asked).toEqual([{ op: "redact", trackMediaRefId: "ra", speaker: "adam", s0: 14, s1: 15 }]);
+    expect(asked).toEqual([{ op: "redact", track: { by: "mediaRef", id: "ra" }, s0: 14, s1: 15 }]);
     expect(f.drag).toMatchObject({ restores: false, x0: 800, x1: expect.closeTo(1040), ticks: [1000], text: "silence adam · 1.20s" });
   });
   it("into the removed band: exactly the drag, brought back", () => {

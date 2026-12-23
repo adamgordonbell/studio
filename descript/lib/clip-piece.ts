@@ -16,8 +16,8 @@
 
 import { plus } from "./clock-types.js";
 import type { RefT } from "./clock-types.js";
-import type { TauSpec } from "./store/types.js";
-import type { AudioSegment, Tau } from "./types.js";
+import { isRecordingSpec, type RecordingSpec, type TauSpec } from "./store/types.js";
+import type { AudioSegment, Tau, TimedTau } from "./types.js";
 import { effectsOfPiece } from "./clip-effects.js";
 
 /** `duration` seconds from `offset` of the recording clip `a` plays (`a` is the audio segment).
@@ -25,7 +25,7 @@ import { effectsOfPiece } from "./clip-effects.js";
  *  clip must be passed; a track clip need not be, since only composition clips are ever muted.
  *  The span may reach past the clip, as when a trim is dragged outward. suppressAutoMerge keeps
  *  Descript from folding the piece into the clips beside it. */
-export const pieceOf = (a: { mediaRefId?: string; speed?: number; gain?: number }, offset: RefT, duration: number, clip: { isBlocked?: boolean } = {}): TauSpec => ({
+export const pieceOf = <A extends { mediaRefId?: string; speed?: number; gain?: number }>(a: A, offset: RefT, duration: number, clip: { isBlocked?: boolean } = {}): TauSpec & { mediaRefId: A["mediaRefId"]; offset: RefT; duration: number } => ({
   mediaRefId: a.mediaRefId,
   offset,
   duration,
@@ -99,22 +99,22 @@ export type KeptFields = Pick<TauSpec, "effects" | "channels" | "ignoreAlignment
  */
 export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">, specs: TauSpec[], trim = false): KeptFields[] {
   const a = clip.audioSegment;
-  const isPiece = (s: TauSpec) => !!a?.mediaRefId && s.mediaRefId === a.mediaRefId && s.offset !== undefined && s.duration !== undefined;
+  const isPiece = (s: TauSpec): s is RecordingSpec => !!a?.mediaRefId && isRecordingSpec(s, a.mediaRefId);
   if (!a || !specs.some(isPiece)) return specs.map(() => ({}));
   const lo = a.offset, hi = plus(a.offset, a.duration);
-  const holds = (s: TauSpec, t: RefT) => isPiece(s) && s.offset! <= t + EDGE && s.offset! + s.duration! >= t - EDGE;
+  const holds = (s: TauSpec, t: RefT): s is RecordingSpec => isPiece(s) && s.offset <= t + EDGE && s.offset + s.duration >= t - EDGE;
   // the first piece to start at the clip's start or run over it, the last to end at its end or run over it
-  const starts = specs.findIndex((s) => holds(s, lo) && s.offset! + s.duration! > lo + EDGE);
-  const ends = specs.map((s) => holds(s, hi) && s.offset! < hi - EDGE).lastIndexOf(true);
+  const starts = specs.findIndex((s) => holds(s, lo) && s.offset + s.duration > lo + EDGE);
+  const ends = specs.map((s) => holds(s, hi) && s.offset < hi - EDGE).lastIndexOf(true);
   const head = starts >= 0 ? starts : trim ? 0 : -1;
   const tail = ends >= 0 ? ends : trim ? specs.length - 1 : -1;
   return specs.map((s, i) => {
     if (!isPiece(s)) return {};
     const audioFades = fadeSides(a.audioFades, i === head, i === tail);
     const videoFades = fadeSides(a.videoFades, i === head, i === tail);
-    const plays = s.offset! < a.offset + a.duration && s.offset! + s.duration! > a.offset;
+    const plays = s.offset < a.offset + a.duration && s.offset + s.duration > a.offset;
     return {
-      ...(a.effects?.length && plays ? { effects: effectsOfPiece(a, s.offset!, s.duration!) } : {}),
+      ...(a.effects?.length && plays ? { effects: effectsOfPiece(a, s.offset, s.duration) } : {}),
       ...(a.channels && plays ? { channels: a.channels } : {}),
       ...(clip.ignoreAlignment && plays ? { ignoreAlignment: true } : {}),
       ...(audioFades ? { audioFades } : {}),
@@ -129,8 +129,8 @@ export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">
  * now reaches again. Only what the host itself did not hold comes from `was`: a fade changed since
  * stays changed.
  */
-export function fadesGivenBack(was: AudioSegment, host: Tau, specs: TauSpec[]): Pick<TauSpec, "audioFades" | "videoFades">[] {
-  const h = host.audioSegment!;
+export function fadesGivenBack(was: AudioSegment, host: TimedTau, specs: TauSpec[]): Pick<TauSpec, "audioFades" | "videoFades">[] {
+  const h = host.audioSegment;
   const head = h.offset > was.offset + EDGE;
   const tail = h.offset + h.duration < was.offset + was.duration - EDGE;
   const own = keptByPieces(host, specs);

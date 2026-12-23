@@ -25,7 +25,6 @@ it.each([
   "console.log = () => {};",
   "globalThis.fetch = f;",
   'Object.defineProperty(globalThis, "crypto", { value });',
-  "beforeAll(() => installUuidMock());",
 ])("alone: %s", (line) => {
   expect(patchesGlobals(file("a.test.ts", line))).toBe(true);
 });

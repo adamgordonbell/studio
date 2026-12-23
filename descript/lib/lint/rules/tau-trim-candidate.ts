@@ -19,7 +19,7 @@
  * strikes required manually backing out every disagreement; findings don't.
  */
 
-import { asComp, asSeq } from "../../clock-types.js";
+import { asComp, asSeq, playedLen } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
@@ -60,7 +60,7 @@ export const tauTrimCandidateRule = defineRule({
             rule: "tau-trim-candidate",
             severity: "warn",
             at: atComp(asComp(compTime)),
-            message: `trim candidate "${cand.text}" (${(cand.srcEnd - cand.srcStart).toFixed(2)}s) — optional editorial cut`,
+            message: `trim candidate "${cand.text}" (${playedLen(cand.srcEnd - cand.srcStart, clip.a.speed).toFixed(2)}s) — optional editorial cut`,
             location: `composition "${compName}"`,
             fixable: false,
             data: {

@@ -47,6 +47,7 @@
 import { atComp, atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
+import { audioTauAt } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../../merge-contiguous-edits.js";
 import { trackTauStarts } from "../../coordinate-clock.js";
@@ -154,8 +155,8 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
     for (const seam of blocked) {
       // a section's start, which the builder keeps split on purpose — nothing to report
       if (cards.has(seam.secondTauId)) continue;
-      const a = taus[seam.index - 1], b = taus[seam.index];
-      const sa = a.audioSegment!, sb = b.audioSegment!;
+      const a = audioTauAt(taus, seam.index - 1), b = audioTauAt(taus, seam.index);
+      const sa = a.audioSegment, sb = b.audioSegment;
       const blocker = seam.reason;
       const gap = sb.offset - (sa.offset + sa.duration);
       // A POINT finding, deliberately: the second tau's rendered start IS the seam, and

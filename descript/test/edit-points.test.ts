@@ -3,6 +3,7 @@
  * and the flags of the generic edit commands (cli/fst-ops.ts opFromArgs). Synthetic tiles and
  * levels; no server.
  */
+import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { parseTo, findEdge, wordTarget, landBetween, cleanPoints, clipSpeaker, type Lbl, type Level, type ClipLike } from "../lib/edit-points.js";
 import { opFromArgs } from "../cli/fst-ops.js";
@@ -33,7 +34,7 @@ describe("times", () => {
 });
 
 describe("findEdge", () => {
-  const clip = (tauId: string, outStart: number, outEnd: number): ClipLike => ({ tauId, sourceId: "seq", sourceStart: outStart + 100, sourceEnd: outEnd + 100, outStart, outEnd, text: `${tauId} words here` });
+  const clip = (tauId: string, outStart: number, outEnd: number): ClipLike => ({ tauId, sourceId: "seq", sourceStart: asRef(outStart + 100), sourceEnd: asRef(outEnd + 100), outStart: asComp(outStart), outEnd: asComp(outEnd), text: `${tauId} words here` });
   const clips = [clip("a", 0, 5), clip("b", 5, 9)];
   it("a lone edge needs no --edge", () => {
     expect(findEdge(clips, 9.1)).toMatchObject({ edge: "end", i: 1 });
@@ -109,24 +110,24 @@ describe("cleanPoints", () => {
 describe("clipSpeaker", () => {
   it("the track with the most word time near the edge inside the clip", () => {
     const tracks = [{ name: "a", labels: OWN }, { name: "b", labels: [w("mm", 11.1, 11.3)] }];
-    expect(clipSpeaker({ sourceStart: 10, sourceEnd: 12 }, "end", tracks)).toBe("a");
+    expect(clipSpeaker({ sourceStart: asRef(10), sourceEnd: asRef(12) }, "end", tracks)).toBe("a");
   });
 });
 
 describe("the generic edit commands' flags", () => {
   it("edge: --at in composition time, --to or --to-word with a side", () => {
-    expect(opFromArgs("edge", { comp: "c", at: "1:02.5", edge: "end", to: "+0.2" }).args).toMatchObject({ comp: "c", at: 62.5, edge: "end", to: "+0.2" });
+    expect(opFromArgs("edge", { comp: "c", at: "1:02.5", edge: "end", to: "+0.2" }).args).toMatchObject({ at: 62.5, edge: "end", to: "+0.2" });
     expect(opFromArgs("edge", { comp: "c", at: "62", "to-word": "so he", before: "true" }).args).toMatchObject({ toWord: "so he", side: "before" });
     expect(() => opFromArgs("edge", { comp: "c", at: "62" })).toThrow(/--to/);
     expect(() => opFromArgs("edge", { comp: "c", at: "62", to: "1", edge: "middle" })).toThrow(/start or end/);
     expect(() => opFromArgs("edge", { at: "62", to: "1" })).toThrow(/--comp/);
   });
   it("mute: a span from --at, on one speaker", () => {
-    expect(opFromArgs("mute", { at: "1:00", span: "0.5", speaker: "don" }).args).toMatchObject({ speaker: "don", s0: 60, s1: 60.5 });
+    expect(opFromArgs("mute", { at: "1:00", span: "0.5", speaker: "don" }).args).toMatchObject({ clock: "seq", speaker: "don", s0: 60, s1: 60.5 });
     expect(() => opFromArgs("mute", { at: "1:00", speaker: "don" })).toThrow(/--span/);
   });
   it("cut: composition times; spread: --first, --span defaults to 1", () => {
-    expect(opFromArgs("cut", { comp: "c", from: "1:00", to: "1:02" }).args).toEqual({ comp: "c", t0: 60, t1: 62 });
+    expect(opFromArgs("cut", { comp: "c", from: "1:00", to: "1:02" }).args).toEqual({ t0: 60, t1: 62 });
     expect(opFromArgs("spread", { at: "10", first: "adam" }).args).toMatchObject({ at: 10, first: "adam", span: 1 });
     expect(() => opFromArgs("listen", {})).toThrow(/unknown verb/);
   });

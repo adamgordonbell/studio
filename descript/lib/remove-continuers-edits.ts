@@ -19,7 +19,9 @@ import { pieceOf } from "./clip-piece.js";
 import { rebuildsForTracks } from "./track-sequences.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import type { ResolvedProject, Continuer, RemoveContinuersStats, ContinuerSpeakerStats } from "./types.js";
+import { isAudioTau } from "./types.js";
 import { formatTime } from "./utils.js";
+import { pushTo } from "./maps.js";
 
 // Threshold below which audio is considered silent — lower than FLOAT_ENERGY_TAIL
 // so widening extends past the tail into true silence
@@ -119,8 +121,7 @@ export async function computeContinuerEdits(
   const bySpeaker = new Map<string, Continuer[]>();
   for (const c of continuers) {
     const name = voiceNames.get(c.speakerId) || c.speakerId?.substring(0, 8);
-    if (!bySpeaker.has(name)) bySpeaker.set(name, []);
-    bySpeaker.get(name)!.push(c);
+    pushTo(bySpeaker, name, c);
   }
 
   const totalDuration = continuers.reduce((sum, c) => sum + (c.endTime - c.startTime), 0);
@@ -185,7 +186,7 @@ export async function computeContinuerEdits(
     // ("A track scene can have many audio-bearing taus").
     const sceneTaus = scene.timeline.superTau.taus;
     for (const tau of sceneTaus) {
-      if (!tau.audioSegment?.mediaRefId) continue; // skip existing spacers
+      if (!isAudioTau(tau)) continue; // skip existing spacers
 
       const tauStart = tau.audioSegment.offset;
       const tauEnd = plus(tauStart, tau.audioSegment.duration);
@@ -282,7 +283,7 @@ export async function computeContinuerEdits(
         if (seg.type === "spacer") {
           return spacerSpec(seg.endTime - seg.startTime);
         }
-        return pieceOf(tau.audioSegment!, seg.startTime, seg.endTime - seg.startTime);
+        return pieceOf(tau.audioSegment, seg.startTime, seg.endTime - seg.startTime);
       });
 
       edits.push({

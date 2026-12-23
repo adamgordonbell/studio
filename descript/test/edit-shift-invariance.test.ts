@@ -31,7 +31,7 @@ import {
   buildFillerCutEdit,
   buildCompRangeDeleteEdits,
 } from "../lib/fst/edits.js";
-import { asTrackName } from "../lib/id-types";
+import { asTrackName, trackByName } from "../lib/id-types";
 import { runRule } from "../lib/lint/inputs.js";
 
 // remove-continuers reads each track's level through this — stand in a synthetic one.
@@ -195,31 +195,31 @@ function after(L: Layout, project: ResolvedProject, edits: Edit[]): After {
 const CASES: { name: string; edits: (L: Layout, p: ResolvedProject) => Edit[]; changes: keyof After }[] = [
   {
     name: "silence a track span given in TRACK time",
-    edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) }),
+    edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", clock: "track", track: trackByName(asTrackName("xb")), s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) }),
     changes: "xb",
   },
   {
     name: "silence a track span given in SEQUENCE time (seqCoord)",
-    edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: seqOf(L, 11.2), s1: seqOf(L, 12.4), seqCoord: true }),
+    edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", clock: "seq", track: trackByName(asTrackName("xb")), s0: seqOf(L, 11.2), s1: seqOf(L, 12.4) }),
     changes: "xb",
   },
   {
     name: "batch silence, two spans on two speakers (TRACK time)",
     edits: (L, p) =>
       buildTrackRedactBatchEdits(p, [
-        { speaker: "xa", s0: trackOf(L, "xa", 20), s1: trackOf(L, "xa", 20.5) },
-        { speaker: "xb", s0: trackOf(L, "xb", 30), s1: trackOf(L, "xb", 31) },
+        { track: trackByName(asTrackName("xa")), s0: trackOf(L, "xa", 20), s1: trackOf(L, "xa", 20.5) },
+        { track: trackByName(asTrackName("xb")), s0: trackOf(L, "xb", 30), s1: trackOf(L, "xb", 31) },
       ]).edits,
     changes: "xb",
   },
   {
     name: "silence a dragged range (SEQUENCE time)",
-    edits: (L, p) => buildTrackRedactRangeEdits(p, { speaker: "xa", s0: seqOf(L, 15), s1: seqOf(L, 17.5) }).edits,
+    edits: (L, p) => buildTrackRedactRangeEdits(p, { track: trackByName(asTrackName("xa")), s0: seqOf(L, 15), s1: seqOf(L, 17.5) }).edits,
     changes: "xa",
   },
   {
     name: "insert silence into a track (SEQUENCE time)",
-    edits: (L, p) => [buildTrackInsertSilenceEdit(p, { speaker: "xb", atSeq: seqOf(L, 22), duration: 0.6 })],
+    edits: (L, p) => [buildTrackInsertSilenceEdit(p, { track: trackByName(asTrackName("xb")), atSeq: seqOf(L, 22), duration: 0.6 })],
     changes: "xb",
   },
   {
@@ -258,11 +258,11 @@ describe("edit builders take the same audio however the clocks are laid out", ()
   describe("restore a silenced span (SEQUENCE time)", () => {
     const run = (L: Layout) => {
       const project = build(L);
-      const redact = buildTrackRedactEdit(project, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) });
+      const redact = buildTrackRedactEdit(project, { op: "redact", clock: "track", track: trackByName(asTrackName("xb")), s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) });
       const bT = project.tracks[1];
       bT.scene.timeline.superTau.taus = applyTo(bT.scene.timeline.superTau.taus, redact);
       const silenced = after(L, project, []);
-      const restored = after(L, project, buildTrackRestoreEdit(project, { op: "restore", speaker: "xb", s0: seqOf(L, 11.2), s1: seqOf(L, 12.4) }));
+      const restored = after(L, project, buildTrackRestoreEdit(project, { op: "restore", track: trackByName(asTrackName("xb")), s0: seqOf(L, 11.2), s1: seqOf(L, 12.4) }));
       return { silenced, restored };
     };
     const want = run(PLAIN);
@@ -419,7 +419,7 @@ describe("batch steps take the same audio however the clocks are laid out", () =
       PROJECT = p;
       const issues = runRule(tauCutSoundRule, p.doc, { tracks: [energyOf(L, "xa"), energyOf(L, "xb")], labelsDir: tilesDir(L) });
       const { targets } = selectBleedTargets(issues, [], "c");
-      const { edits } = buildTrackRedactBatchEdits(p, targets.map((t) => ({ speaker: t.speaker, s0: t.s0, s1: t.s1 })));
+      const { edits } = buildTrackRedactBatchEdits(p, targets.map((t) => ({ track: trackByName(t.speaker), s0: t.s0, s1: t.s1 })));
       return { who: targets.map((t) => t.speaker), after: after(L, p, edits), before: after(L, p, []) };
     };
     const want = run(PLAIN);
@@ -433,7 +433,7 @@ describe("batch steps take the same audio however the clocks are laid out", () =
 
   describe("history: an edit reverted from its recorded row", () => {
     const CASES_R: { name: string; edits: (L: Layout, p: ResolvedProject) => Edit[]; comp?: string }[] = [
-      { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) }) },
+      { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", clock: "track", track: trackByName(asTrackName("xb")), s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) }) },
       { name: "a composition cut", edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asTrack(seqOf(L, 17)), s1: asTrack(seqOf(L, 17.8)) }), comp: "c" },
     ];
     /** Put edits into the fixture itself, so the next step sees the edited project. */
@@ -446,7 +446,7 @@ describe("batch steps take the same audio however the clocks are laid out", () =
     // The clocks move AFTER the row was recorded: a spread earlier in the episode pushes
     // everything behind it later in sequence time. The row must still find its audio.
     const REMOTE: typeof CASES_R = [
-      { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 30), s1: trackOf(L, "xb", 31) }) },
+      { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", clock: "track", track: trackByName(asTrackName("xb")), s0: trackOf(L, "xb", 30), s1: trackOf(L, "xb", 31) }) },
       { name: "a composition cut", edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asTrack(seqOf(L, 17)), s1: asTrack(seqOf(L, 17.8)) }), comp: "c" },
     ];
     const spread = (L: Layout, p: ResolvedProject) => computeSpreadEdits(p, { first: "xa", second: "xb", s0: seqOf(L, 11.4), s1: seqOf(L, 11.9) }).edits;

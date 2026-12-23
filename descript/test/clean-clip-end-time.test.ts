@@ -71,7 +71,7 @@ describe("putting a transcript back: a word that starts before its clip does", (
   const track = seq.tracks.find((t) => t.mediaRef.id === "trkA")!;
   const back = (startTime: number, endTime: number) => {
     const [word] = asSeqWords([{ bare: "hey", formatted: "Hey", startTime, endTime, trailing: " " }]);
-    return seqWordToTrack(word, track.scene.timeline.superTau.taus, false, track.formattedWords);
+    return seqWordToTrack(word, track.scene.timeline.superTau.taus, false, track.formattedWords)!;
   };
 
   it("starts as far before its end as it does in the sequence, on the track's clock", () => {
@@ -86,6 +86,20 @@ describe("putting a transcript back: a word that starts before its clip does", (
     // it comes back at 3.51 and the track's own copy, at 3.5, was taken for a word the sequence dropped
     const { words } = putBack(load(3.51));
     expect(words).toEqual([["hello", 3.5, 4], ["world", 4.2, 5.3]]);
+  });
+});
+
+describe("putting a transcript back: a sequence word no clip of its track plays", () => {
+  it("is not written to the track at its sequence time", () => {
+    const doc = load();
+    rebuildSequenceFromTracks(resolveProject(doc), resolveProject(doc).sequences[0]);
+    const stored = resolveProject(doc).sequences[0];
+    // left over from before the silence was put in: the track plays nothing at 6 s
+    const [stale] = asSeqWords([{ bare: "world", formatted: "world", startTime: 6, endTime: 6.4, trailing: " ", speaker: { speakerId: "spkA" } }]);
+    const seq = { ...stored, formattedWords: [stale, ...stored.formattedWords] };
+    const lift = liftCleanToSTT(seq.formattedWords, "world Hullo world\nEcho foxtrot.\n");
+    const { words } = distributeToTracks(lift, seq).find((u) => u.trackMediaRefId === "trkA")!;
+    expect(words.map((w) => [w.bare, +w.startTime.toFixed(6)])).toEqual([["Hullo", 3.5], ["world", 4.2]]);
   });
 });
 

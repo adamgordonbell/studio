@@ -11,7 +11,8 @@
  *   OLD  scoped to the old sequence    ≡  the fixture before add-sequence
  *
  * "Exactly" is rows and edits equal with minted ids numbered by first appearance. Without a
- * scope, a twin project is refused with both sequences' names. The audio-reading checks need the
+ * scope, a twin project is refused with both sequences' names. On the slice of the fixture, and in the
+ * exact tier what compares two whole projects on the whole episode too. The audio-reading checks need the
  * fixture's audio (DVC) and skip without it.
  */
 
@@ -19,7 +20,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { tierEdit } from "./ui-edit-slice.js";
+import { EPISODES } from "./ui-edit-slice.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { addSequence, planAddSequenceFrom } from "../lib/add-sequence.js";
@@ -94,199 +95,201 @@ function sequenceObjects(doc: DescriptDocument, seq: ResolvedSequence): unknown 
   };
 }
 
-let before: ResolvedProject; // the fixture: the old sequence only
-let twin: ResolvedProject; // old + fresh, over the same recordings
-let oldSeq: ResolvedSequence;
-let newSeq: ResolvedSequence;
-let newOnly: ResolvedProject; // the twin project with the old sequence taken out
-let inNew: ResolvedProject; // the twin project scoped to the fresh sequence
-let inOld: ResolvedProject; // … scoped to the old one
+describe.each(EPISODES)("over %s", (_, on) => {
+  let before: ResolvedProject; // the fixture: the old sequence only
+  let twin: ResolvedProject; // old + fresh, over the same recordings
+  let oldSeq: ResolvedSequence;
+  let newSeq: ResolvedSequence;
+  let newOnly: ResolvedProject; // the twin project with the old sequence taken out
+  let inNew: ResolvedProject; // the twin project scoped to the fresh sequence
+  let inOld: ResolvedProject; // … scoped to the old one
 
-beforeAll(() => {
-  before = applyEdits(tierEdit(), []);
-  oldSeq = before.sequences[0];
-  const plan = planAddSequenceFrom(before, { name: NAME, from: sequenceLabel(oldSeq) });
-  twin = addSequence(before, { ...plan.spec, mintId: counter() }, { stripSpeakerChangeBreaks: true }).project;
-  newSeq = twin.sequences.find((s) => sequenceLabel(s) === NAME)!;
-  oldSeq = twin.sequences.find((s) => s.mediaRef.id === oldSeq.mediaRef.id)!;
-  newOnly = resolveProject(withoutSequence(twin.doc, oldSeq));
-  inNew = scopedProject(twin, resolveSequenceScope(twin, { sequence: NAME }));
-  inOld = scopedProject(twin, resolveSequenceScope(twin, { sequence: sequenceLabel(oldSeq) }));
-});
-
-describe("twins and the scope", () => {
-  it("the two sequences are twins: same names, same raw refs", () => {
-    expect(twinGroups(twin.doc)).toEqual([[oldSeq.mediaRef.id, newSeq.mediaRef.id]]);
-    expect(twinGroups(before.doc)).toEqual([]);
-    expect(newSeq.tracks.map((t) => t.scene.name).sort()).toEqual(oldSeq.tracks.map((t) => t.scene.name).sort());
-  });
-
-  it("a scoped project is the project without the twin: tracks, sequences, compositions, words", () => {
-    for (const [scoped, only] of [
-      [inNew, newOnly],
-      [inOld, before],
-    ] as const) {
-      expect(scoped.doc).toBe(twin.doc); // the whole document: edits apply to it
-      expect(scoped.sequences.map((s) => s.mediaRef.id)).toEqual(only.sequences.map((s) => s.mediaRef.id));
-      expect(scoped.tracks.map((t) => t.scene.id)).toEqual(only.tracks.map((t) => t.scene.id));
-      expect(scoped.compositions.map((c) => c.composition.id)).toEqual(only.compositions.map((c) => c.composition.id));
-      expect(canon(scoped.tracks.map((t) => t.formattedWords))).toBe(canon(only.tracks.map((t) => t.formattedWords)));
-      expect(canon(scoped.sequences.map((s) => s.formattedWords))).toBe(canon(only.sequences.map((s) => s.formattedWords)));
-      expect(canon(scoped.compositions.map((c) => c.formattedWords))).toBe(canon(only.compositions.map((c) => c.formattedWords)));
-      expect([...scoped.sequenceWordsById.keys()].sort()).toEqual([...only.sequenceWordsById.keys()].sort());
-      expect(scoped.standaloneMedia.map((r) => r.id)).toEqual(only.standaloneMedia.map((r) => r.id));
-    }
-  });
-
-  it("applyEdits keeps the scope on what it returns", () => {
-    const after = applyEdits(inNew, []);
-    expect(after.scope).toEqual(inNew.scope);
-    expect(after.tracks.map((t) => t.scene.id)).toEqual(inNew.tracks.map((t) => t.scene.id));
-    expect(applyEdits(twin, []).scope).toBeUndefined();
-  });
-
-  it("a project with no twins gets no scope and resolves exactly as before", () => {
-    expect(resolveSequenceScope(before, {})).toBeUndefined();
-    expect(resolveSequenceScope(before, { sequence: "anything at all" })).toBeUndefined();
-    const scoped = resolveProject(before.doc, { scope: { sequenceRefIds: [oldSeq.mediaRef.id] } });
-    const { scope, ...rest } = scoped;
-    expect(scope).toBeDefined();
-    expect(canon(rest)).toBe(canon(resolveProject(before.doc)));
-  });
-
-  it("the track clocks: each scope's are the clocks of a project with only that sequence; unscoped twins refuse", () => {
-    expect(canon(sceneClocks(inNew))).toBe(canon(sceneClocks(newOnly)));
-    expect(canon(sceneClocks(inOld))).toBe(canon(sceneClocks(before)));
-    expect(canon(sceneClocks(inNew))).not.toBe(canon(sceneClocks(inOld)));
-    expect(() => sceneClocks(twin)).toThrow(/two sequences over the same recordings/);
-  });
-});
-
-describe("which sequence, from the flags", () => {
-  const names = () => [sequenceLabel(oldSeq), NAME];
-
-  it("no --sequence and no composition: refused, naming both", () => {
-    const err = (() => {
-      try {
-        resolveSequenceScope(twin, {});
-      } catch (e) {
-        return (e as Error).message;
-      }
-      return "";
-    })();
-    expect(err).toMatch(/same recordings/);
-    for (const n of names()) expect(err).toContain(`"${n}"`);
-  });
-
-  it("from the composition the command edits", () => {
-    expect(resolveSequenceScope(twin, { composition: NAME })).toEqual({ sequenceRefIds: [newSeq.mediaRef.id] });
-    expect(resolveSequenceScope(twin, { composition: "ui-edit-fixture" })).toEqual({ sequenceRefIds: [oldSeq.mediaRef.id] });
-    expect(resolveSequenceScope(twin, { sequence: NAME, composition: NAME })).toEqual({ sequenceRefIds: [newSeq.mediaRef.id] });
-  });
-
-  it("refused: a composition of the other twin, a name that matches nothing", () => {
-    expect(() => resolveSequenceScope(twin, { sequence: NAME, composition: "ui-edit-fixture" })).toThrow(/same recordings/);
-    expect(() => resolveSequenceScope(twin, { sequence: "no such sequence" })).toThrow(/names no sequence/);
-    expect(() => resolveSequenceScope(twin, { composition: "no such composition" })).toThrow(/not found/);
-    // with --sequence saying which twin, and in a project without twins, the name used to be passed over
-    expect(() => resolveSequenceScope(twin, { sequence: NAME, composition: "no such composition" })).toThrow(/not found/);
-    expect(() => resolveSequenceScope(before, { composition: "no such composition" })).toThrow(/not found/);
-  });
-
-  it("the default sequence of dump/sync/pull refuses over twins; a name picks", () => {
-    expect(() => pickSequence(twin)).toThrow(/same recordings/);
-    expect(pickSequence(twin, NAME).mediaRef.id).toBe(newSeq.mediaRef.id);
-    expect(pickSequence(before).mediaRef.id).toBe(oldSeq.mediaRef.id);
-  });
-});
-
-describe("the sequence-text tools, per sequence", () => {
-  it("the return gate compares each twin on its own, as a project with only it", () => {
-    const cmp = compareWithRollup(twin);
-    expect(cmp.map((c) => c.sequence).sort()).toEqual([sequenceLabel(oldSeq), NAME].sort());
-    expect(cmp.find((c) => c.sequence === NAME)).toEqual(compareWithRollup(newOnly)[0]);
-    expect(cmp.find((c) => c.sequence !== NAME)).toEqual(compareWithRollup(before)[0]);
-  });
-
-  it("adopt-rollup scoped to the old sequence: the edits a project with only it makes", () => {
-    const within = withinSequence(twin, oldSeq.mediaRef.id);
-    expect(canon(computeAdoptRollupEdits(inOld, {}))).toBe(canon(computeAdoptRollupEdits(before, {})));
-    expect(canon(computeAdoptRollupEdits(within, {}))).toBe(canon(computeAdoptRollupEdits(before, {})));
-  });
-});
-
-describe.skipIf(!existsSync(AUDIO))("the track-level ops, scoped (fixture audio) [needs the fixture audio]", () => {
-  let energy: (p: ResolvedProject) => Promise<TrackEnergy[]>;
   beforeAll(() => {
-    process.env.STUDIO_AUDIO_CACHE ??= path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
-    energy = (p) => resolveTrackEnergyAsync(p, { fetcher });
+    before = applyEdits(on.edit(), []);
+    oldSeq = before.sequences[0];
+    const plan = planAddSequenceFrom(before, { name: NAME, from: sequenceLabel(oldSeq) });
+    twin = addSequence(before, { ...plan.spec, mintId: counter() }, { stripSpeakerChangeBreaks: true }).project;
+    newSeq = twin.sequences.find((s) => sequenceLabel(s) === NAME)!;
+    oldSeq = twin.sequences.find((s) => s.mediaRef.id === oldSeq.mediaRef.id)!;
+    newOnly = resolveProject(withoutSequence(twin.doc, oldSeq));
+    inNew = scopedProject(twin, resolveSequenceScope(twin, { sequence: NAME }));
+    inOld = scopedProject(twin, resolveSequenceScope(twin, { sequence: sequenceLabel(oldSeq) }));
   });
 
-  const seqIds = (p: ResolvedProject) => new Set<string>(p.sequences.map((s) => s.mediaRef.id));
+  describe("twins and the scope", () => {
+    on.sliceOnly("the two sequences are twins: same names, same raw refs", () => {
+      expect(twinGroups(twin.doc)).toEqual([[oldSeq.mediaRef.id, newSeq.mediaRef.id]]);
+      expect(twinGroups(before.doc)).toEqual([]);
+      expect(newSeq.tracks.map((t) => t.scene.name).sort()).toEqual(oldSeq.tracks.map((t) => t.scene.name).sort());
+    });
 
-  it("crosstalk detection: the rows a project with only that sequence gives", async () => {
-    for (const [scoped, only] of [
-      [inNew, newOnly],
-      [inOld, before],
-    ] as const) {
-      const a = planSpreadCrosstalk(scoped.doc, await energy(scoped), seqIds(scoped), { scope: scoped.scope });
-      const b = planSpreadCrosstalk(only.doc, await energy(only), seqIds(only));
-      expect(a.length).toBeGreaterThan(0);
-      expect(canon(a)).toBe(canon(b));
-    }
-  }, 120_000);
+    it("a scoped project is the project without the twin: tracks, sequences, compositions, words", () => {
+      for (const [scoped, only] of [
+        [inNew, newOnly],
+        [inOld, before],
+      ] as const) {
+        expect(scoped.doc).toBe(twin.doc); // the whole document: edits apply to it
+        expect(scoped.sequences.map((s) => s.mediaRef.id)).toEqual(only.sequences.map((s) => s.mediaRef.id));
+        expect(scoped.tracks.map((t) => t.scene.id)).toEqual(only.tracks.map((t) => t.scene.id));
+        expect(scoped.compositions.map((c) => c.composition.id)).toEqual(only.compositions.map((c) => c.composition.id));
+        expect(canon(scoped.tracks.map((t) => t.formattedWords))).toBe(canon(only.tracks.map((t) => t.formattedWords)));
+        expect(canon(scoped.sequences.map((s) => s.formattedWords))).toBe(canon(only.sequences.map((s) => s.formattedWords)));
+        expect(canon(scoped.compositions.map((c) => c.formattedWords))).toBe(canon(only.compositions.map((c) => c.formattedWords)));
+        expect([...scoped.sequenceWordsById.keys()].sort()).toEqual([...only.sequenceWordsById.keys()].sort());
+        expect(scoped.standaloneMedia.map((r) => r.id)).toEqual(only.standaloneMedia.map((r) => r.id));
+      }
+    });
 
-  it("the unscoped crosstalk lint over twins reads each twin's tracks on its own (no peers across them)", async () => {
-    const issues = (doc: DescriptDocument, tracks: TrackEnergy[], scope?: ResolvedProject["scope"]) =>
-      (runLint(doc, [tauCrosstalkRule], { tracks, ...(scope ? { scope } : {}) }).issuesByRule.get("tau-crosstalk") ?? []).map((i) => canon(i));
-    const all = issues(twin.doc, await energy(twin));
-    const perTwin = new Set([...issues(twin.doc, await energy(inNew), inNew.scope), ...issues(twin.doc, await energy(inOld), inOld.scope)]);
-    expect(all.length).toBeGreaterThan(0);
-    expect(new Set(all)).toEqual(perTwin);
-  }, 120_000);
+    on.sliceOnly("applyEdits keeps the scope on what it returns", () => {
+      const after = applyEdits(inNew, []);
+      expect(after.scope).toEqual(inNew.scope);
+      expect(after.tracks.map((t) => t.scene.id)).toEqual(inNew.tracks.map((t) => t.scene.id));
+      expect(applyEdits(twin, []).scope).toBeUndefined();
+    });
 
-  it("spread-crosstalk: the same spreads, the other twin untouched", async () => {
-    for (const [scoped, only, other] of [
-      [inNew, newOnly, oldSeq],
-      [inOld, before, newSeq],
-    ] as const) {
-      fresh();
-      const a = computeSpreadCrosstalk(scoped, scoped.doc, await energy(scoped));
-      fresh();
-      const b = computeSpreadCrosstalk(only, only.doc, await energy(only));
-      expect(a.applied.length).toBeGreaterThan(0);
-      expect(canon(a.rows)).toBe(canon(b.rows));
-      expect(canon(a.entries.map(({ id: _id, at: _at, ...e }) => e))).toBe(canon(b.entries.map(({ id: _id, at: _at, ...e }) => e)));
-      // what the spreads wrote, on the scoped sequence: as on the project with only it
-      const mine = scoped.sequences[0];
-      expect(canon(sequenceObjects(a.project.doc, mine))).toBe(canon(sequenceObjects(b.project.doc, mine)));
-      // and the other sequence exactly as it was
-      expect(sequenceObjects(a.project.doc, other)).toEqual(sequenceObjects(twin.doc, other));
-      expect(a.project.scope).toEqual(scoped.scope);
-    }
-  }, 240_000);
+    on.sliceOnly("a project with no twins gets no scope and resolves exactly as before", () => {
+      expect(resolveSequenceScope(before, {})).toBeUndefined();
+      expect(resolveSequenceScope(before, { sequence: "anything at all" })).toBeUndefined();
+      const scoped = resolveProject(before.doc, { scope: { sequenceRefIds: [oldSeq.mediaRef.id] } });
+      const { scope, ...rest } = scoped;
+      expect(scope).toBeDefined();
+      expect(canon(rest)).toBe(canon(resolveProject(before.doc)));
+    });
 
-  it("redact-bleeds and remove-continuers: the same edits, the other twin untouched", async () => {
-    for (const [scoped, only, other] of [
-      [inNew, newOnly, oldSeq],
-      [inOld, before, newSeq],
-    ] as const) {
-      fresh();
-      const a = await computeRedactBleedEdits(scoped, { fetchAudio: fetcher });
-      fresh();
-      const b = await computeRedactBleedEdits(only, { fetchAudio: fetcher });
-      expect(canon(a.stats)).toBe(canon(b.stats));
-      expect(canon(a.edits)).toBe(canon(b.edits));
-      expect(sequenceObjects(a.project.doc, other)).toEqual(sequenceObjects(twin.doc, other));
+    it("the track clocks: each scope's are the clocks of a project with only that sequence; unscoped twins refuse", () => {
+      expect(canon(sceneClocks(inNew))).toBe(canon(sceneClocks(newOnly)));
+      expect(canon(sceneClocks(inOld))).toBe(canon(sceneClocks(before)));
+      expect(canon(sceneClocks(inNew))).not.toBe(canon(sceneClocks(inOld)));
+      expect(() => sceneClocks(twin)).toThrow(/two sequences over the same recordings/);
+    });
+  });
 
-      const c = await computeContinuerEdits(scoped, fetcher);
-      const d = await computeContinuerEdits(only, fetcher);
-      expect(c.edits.length).toBeGreaterThan(0);
-      expect(canon(c.edits)).toBe(canon(d.edits));
-      expect(canon(c.stats)).toBe(canon(d.stats));
-      fresh();
-      const applied = applyEdits(scoped, c.edits, { share: true });
-      expect(sequenceObjects(applied.doc, other)).toEqual(sequenceObjects(twin.doc, other));
-    }
-  }, 240_000);
+  describe("which sequence, from the flags", () => {
+    const names = () => [sequenceLabel(oldSeq), NAME];
+
+    on.sliceOnly("no --sequence and no composition: refused, naming both", () => {
+      const err = (() => {
+        try {
+          resolveSequenceScope(twin, {});
+        } catch (e) {
+          return (e as Error).message;
+        }
+        return "";
+      })();
+      expect(err).toMatch(/same recordings/);
+      for (const n of names()) expect(err).toContain(`"${n}"`);
+    });
+
+    on.sliceOnly("from the composition the command edits", () => {
+      expect(resolveSequenceScope(twin, { composition: NAME })).toEqual({ sequenceRefIds: [newSeq.mediaRef.id] });
+      expect(resolveSequenceScope(twin, { composition: "ui-edit-fixture" })).toEqual({ sequenceRefIds: [oldSeq.mediaRef.id] });
+      expect(resolveSequenceScope(twin, { sequence: NAME, composition: NAME })).toEqual({ sequenceRefIds: [newSeq.mediaRef.id] });
+    });
+
+    on.sliceOnly("refused: a composition of the other twin, a name that matches nothing", () => {
+      expect(() => resolveSequenceScope(twin, { sequence: NAME, composition: "ui-edit-fixture" })).toThrow(/same recordings/);
+      expect(() => resolveSequenceScope(twin, { sequence: "no such sequence" })).toThrow(/names no sequence/);
+      expect(() => resolveSequenceScope(twin, { composition: "no such composition" })).toThrow(/not found/);
+      // with --sequence saying which twin, and in a project without twins, the name used to be passed over
+      expect(() => resolveSequenceScope(twin, { sequence: NAME, composition: "no such composition" })).toThrow(/not found/);
+      expect(() => resolveSequenceScope(before, { composition: "no such composition" })).toThrow(/not found/);
+    });
+
+    on.sliceOnly("the default sequence of dump/sync/pull refuses over twins; a name picks", () => {
+      expect(() => pickSequence(twin)).toThrow(/same recordings/);
+      expect(pickSequence(twin, NAME).mediaRef.id).toBe(newSeq.mediaRef.id);
+      expect(pickSequence(before).mediaRef.id).toBe(oldSeq.mediaRef.id);
+    });
+  });
+
+  describe("the sequence-text tools, per sequence", () => {
+    it("the return gate compares each twin on its own, as a project with only it", () => {
+      const cmp = compareWithRollup(twin);
+      expect(cmp.map((c) => c.sequence).sort()).toEqual([sequenceLabel(oldSeq), NAME].sort());
+      expect(cmp.find((c) => c.sequence === NAME)).toEqual(compareWithRollup(newOnly)[0]);
+      expect(cmp.find((c) => c.sequence !== NAME)).toEqual(compareWithRollup(before)[0]);
+    });
+
+    on.sliceOnly("adopt-rollup scoped to the old sequence: the edits a project with only it makes", () => {
+      const within = withinSequence(twin, oldSeq.mediaRef.id);
+      expect(canon(computeAdoptRollupEdits(inOld, {}))).toBe(canon(computeAdoptRollupEdits(before, {})));
+      expect(canon(computeAdoptRollupEdits(within, {}))).toBe(canon(computeAdoptRollupEdits(before, {})));
+    });
+  });
+
+  describe.skipIf(!existsSync(AUDIO))("the track-level ops, scoped (fixture audio) [needs the fixture audio]", () => {
+    let energy: (p: ResolvedProject) => Promise<TrackEnergy[]>;
+    beforeAll(() => {
+      process.env.STUDIO_AUDIO_CACHE ??= path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
+      energy = (p) => resolveTrackEnergyAsync(p, { fetcher });
+    });
+
+    const seqIds = (p: ResolvedProject) => new Set<string>(p.sequences.map((s) => s.mediaRef.id));
+
+    it("crosstalk detection: the rows a project with only that sequence gives", async () => {
+      for (const [scoped, only] of [
+        [inNew, newOnly],
+        [inOld, before],
+      ] as const) {
+        const a = planSpreadCrosstalk(scoped.doc, await energy(scoped), seqIds(scoped), { scope: scoped.scope });
+        const b = planSpreadCrosstalk(only.doc, await energy(only), seqIds(only));
+        expect(a.length).toBeGreaterThan(0);
+        expect(canon(a)).toBe(canon(b));
+      }
+    }, 120_000);
+
+    on.sliceOnly("the unscoped crosstalk lint over twins reads each twin's tracks on its own (no peers across them)", async () => {
+      const issues = (doc: DescriptDocument, tracks: TrackEnergy[], scope?: ResolvedProject["scope"]) =>
+        (runLint(doc, [tauCrosstalkRule], { tracks, ...(scope ? { scope } : {}) }).issuesByRule.get("tau-crosstalk") ?? []).map((i) => canon(i));
+      const all = issues(twin.doc, await energy(twin));
+      const perTwin = new Set([...issues(twin.doc, await energy(inNew), inNew.scope), ...issues(twin.doc, await energy(inOld), inOld.scope)]);
+      expect(all.length).toBeGreaterThan(0);
+      expect(new Set(all)).toEqual(perTwin);
+    }, 120_000);
+
+    on.sliceOnly("spread-crosstalk: the same spreads, the other twin untouched", async () => {
+      for (const [scoped, only, other] of [
+        [inNew, newOnly, oldSeq],
+        [inOld, before, newSeq],
+      ] as const) {
+        fresh();
+        const a = computeSpreadCrosstalk(scoped, scoped.doc, await energy(scoped));
+        fresh();
+        const b = computeSpreadCrosstalk(only, only.doc, await energy(only));
+        expect(a.applied.length).toBeGreaterThan(0);
+        expect(canon(a.rows)).toBe(canon(b.rows));
+        expect(canon(a.entries.map(({ id: _id, at: _at, ...e }) => e))).toBe(canon(b.entries.map(({ id: _id, at: _at, ...e }) => e)));
+        // what the spreads wrote, on the scoped sequence: as on the project with only it
+        const mine = scoped.sequences[0];
+        expect(canon(sequenceObjects(a.project.doc, mine))).toBe(canon(sequenceObjects(b.project.doc, mine)));
+        // and the other sequence exactly as it was
+        expect(sequenceObjects(a.project.doc, other)).toEqual(sequenceObjects(twin.doc, other));
+        expect(a.project.scope).toEqual(scoped.scope);
+      }
+    }, 240_000);
+
+    it("redact-bleeds and remove-continuers: the same edits, the other twin untouched", async () => {
+      for (const [scoped, only, other] of [
+        [inNew, newOnly, oldSeq],
+        [inOld, before, newSeq],
+      ] as const) {
+        fresh();
+        const a = await computeRedactBleedEdits(scoped, { fetchAudio: fetcher });
+        fresh();
+        const b = await computeRedactBleedEdits(only, { fetchAudio: fetcher });
+        expect(canon(a.stats)).toBe(canon(b.stats));
+        expect(canon(a.edits)).toBe(canon(b.edits));
+        expect(sequenceObjects(a.project.doc, other)).toEqual(sequenceObjects(twin.doc, other));
+
+        const c = await computeContinuerEdits(scoped, fetcher);
+        const d = await computeContinuerEdits(only, fetcher);
+        expect(c.edits.length).toBeGreaterThan(0);
+        expect(canon(c.edits)).toBe(canon(d.edits));
+        expect(canon(c.stats)).toBe(canon(d.stats));
+        fresh();
+        const applied = applyEdits(scoped, c.edits, { share: true });
+        expect(sequenceObjects(applied.doc, other)).toEqual(sequenceObjects(twin.doc, other));
+      }
+    }, 240_000);
+  });
 });

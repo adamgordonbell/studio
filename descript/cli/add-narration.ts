@@ -33,7 +33,7 @@ import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
 import { api, ensureFreshJwt, ApiError, downloadMediaArtifact } from "../lib/descript-api.js";
-import { textClips, ensureAiVoice, findExistingOverdub, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
+import { textClips, ensureAiVoice, findExistingOverdub, generatedAudio, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
 import type { Tau } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
@@ -57,10 +57,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function pickVoice(jwt: string, want: string | undefined, docVoices: { name: string; backendVoiceId?: string }[]): Promise<{ name: string; backendVoiceId: string }> {
   // 1. a voice already in the document (the UI's "Add AI speaker to project")
-  const inDoc = docVoices.filter((v) => v.backendVoiceId);
-  if (!want && inDoc.length === 1) return { name: inDoc[0].name, backendVoiceId: inDoc[0].backendVoiceId! };
+  const inDoc = docVoices.flatMap(({ name, backendVoiceId }) => (backendVoiceId ? [{ name, backendVoiceId }] : []));
+  if (!want && inDoc.length === 1) return inDoc[0];
   const byDoc = want && inDoc.find((v) => v.name.toLowerCase() === want.toLowerCase() || v.backendVoiceId === want);
-  if (byDoc) return { name: byDoc.name, backendVoiceId: byDoc.backendVoiceId! };
+  if (byDoc) return byDoc;
   // 2. the account's voices (stock + clones), by name or id
   const all = await api<AccountVoice[]>("GET", "/users/me/voices", null, jwt);
   const name = want ?? "Narrator";
@@ -100,8 +100,7 @@ async function generate(jwt: () => string, projectId: string, tau: Tau, voiceId:
 }
 
 async function fetchAsset(jwt: () => string, projectId: string, result: TaskResult): Promise<OverdubAsset> {
-  const assetGuid = result.imputation_audio_asset_id!;
-  const artifactGuid = result.imputation_audio_artifact_id!;
+  const { assetGuid, artifactGuid } = generatedAudio(result);
   const listing = await api<{ data: Artifact[] } | Artifact[]>("GET", `/projects/${projectId}/media_assets/${assetGuid}/artifacts`, null, jwt());
   const artifacts = Array.isArray(listing) ? listing : listing.data;
   const art = artifacts.find((a) => a.id === artifactGuid) ?? artifacts[0];
@@ -182,7 +181,7 @@ async function main(): Promise<void> {
           const words = (reuse.voiceover?.metadata?.alignment ?? []) as unknown as GeneratedWord[];
           attachOverdub(doc, tau, {
             job: { taskId: "reused", requestedText: tau.text.string.trim(), backendVoiceId: voice.backendVoiceId },
-            asset: { assetGuid: reuse.assetGuid!, artifactGuid: "", size: 0, md5: "", duration: reuse.audio!.duration, sampleRate: 44100, channelCount: 1, words },
+            asset: { assetGuid: reuse.assetGuid, artifactGuid: "", size: 0, md5: "", duration: reuse.audio.duration, sampleRate: 44100, channelCount: 1, words },
             speakerId,
             mintId: () => crypto.randomUUID(),
             reuse,

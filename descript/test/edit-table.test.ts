@@ -28,15 +28,16 @@ import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { serializeDoc } from "../lib/hash-doc.js";
-import { asSeqRefId } from "../lib/id-types.js";
+import { trackById, asSeqRefId } from "../lib/id-types.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { deterministicId } from "../lib/doc-ids.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { storedWordKey } from "../lib/store/partial-rebuild.js";
-import type { Edit, TauSpec } from "../lib/store/types.js";
+import type { Edit, RecordingSpec, SpacerSpec, TauSpec } from "../lib/store/types.js";
 import type { CardBoundaryComponent, DescriptDocument, MediaRef, ResolvedProject, Tau, Transcript } from "../lib/types.js";
+import { isAudioTau } from "../lib/types.js";
 
 type Doc = DescriptDocument;
 type EditType = Edit["type"];
@@ -130,12 +131,15 @@ function holds(name: string, bug: string | undefined, wrong: () => string[]): vo
 
 // ─── Batches ────────────────────────────────────────────────────────────────
 
-const specOf = (t: Tau, offset: number = t.audioSegment!.offset, duration: number = t.audioSegment!.duration): TauSpec => pieceOf(t.audioSegment!, asRef(offset), duration, t);
+const specOf = (t: Tau, offset: number = t.audioSegment!.offset, duration: number = t.audioSegment!.duration): RecordingSpec => {
+  if (!isAudioTau(t)) throw new Error(`${t.id} plays no recording`);
+  return pieceOf(t.audioSegment, asRef(offset), duration, t);
+};
 const clip = (p: ResolvedProject, n: number): Tau => clipsOf(p.doc)[n - 1];
 const seqOf = (p: ResolvedProject) => p.sequences[0];
 const rebuild = (p: ResolvedProject, more: { full?: boolean } = {}): Edit => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seqOf(p).mediaRef.id, ...more });
 const trackOf = (p: ResolvedProject, ref: string) => seqOf(p).tracks.find((t) => t.mediaRef.id === ref)!;
-const gap = (duration: number): TauSpec => ({ offset: asRef(0), duration });
+const gap = (duration: number): SpacerSpec => ({ offset: asRef(0), duration });
 
 /** `from`–`to` of a track played as silence. */
 function silence(p: ResolvedProject, ref: string, from: number, to: number): Edit {
@@ -419,7 +423,7 @@ describe("text against the recording", () => {
   holds("silences on both tracks, and their undo, leave a clip of a recording its words", undefined, () => {
     const p = checked(load("trackRef"));
     const texts = (q: ResolvedProject) => clipsOf(q.doc).map((t) => t.text.string);
-    const specs = p.tracks.flatMap((t) => t.formattedWords.filter((_, i) => i % 3 === 1).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })));
+    const specs = p.tracks.flatMap((t) => t.formattedWords.filter((_, i) => i % 3 === 1).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime })));
     const { edits } = buildTrackRedactBatchEdits(p, specs);
     const after = applyEdits(p, edits, { share: true });
     const rows = manualEntriesForEdits(p, edits, { op: "silence-fillers" });

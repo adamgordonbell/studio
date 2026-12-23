@@ -311,17 +311,29 @@ export interface DraftPiece {
  * it on), or a narration paragraph (its wrapped lines). Headings are not lines here. Every range is
  * [start, end) offsets into the markdown string (JavaScript string indices, not bytes).
  */
-export interface DraftModelLine {
+export type DraftModelLine = QuoteLine | NarrationLine;
+
+/** A line with a speaker label: tape. */
+export interface QuoteLine extends DraftLineRanges {
+  kind: "quote";
+  /** The speaker as the build reads the label: runs of space as one. */
+  speaker: string;
+  /** The label as written, `>` to the colon (`> Sam:`, `> **Sam:**`). */
+  label: { range: Range; text: string };
+}
+
+/** A line with no label. A `> text` line with none (not tape format) is one, as it is to the build. */
+export interface NarrationLine extends DraftLineRanges {
+  kind: "narration";
+  speaker?: undefined;
+  label?: undefined;
+}
+
+interface DraftLineRanges {
   /** 1-based file lines, first and last (inclusive). */
   first: number;
   last: number;
-  /** `quote` when it has a speaker label. A `> text` line with no label (not tape format) is
-   *  narration here, as it is to the build. */
-  kind: "quote" | "narration";
-  /** The speaker as the build reads the label: runs of space as one. Absent on narration. */
-  speaker?: string;
-  /** The label as written, `>` to the colon (`> Sam:`, `> **Sam:**`). */
-  label?: { range: Range; text: string };
+
   /** Whether the first line starts with a space or a tab. */
   indented: boolean;
   /** From the first character of the line to the last. */
@@ -405,14 +417,12 @@ export function draftModel(markdown: string): DraftModel {
     lines.push({
       first,
       last,
-      kind: scanned.segment.speaker ? "quote" : "narration",
-      ...(scanned.segment.speaker ? { speaker: scanned.segment.speaker } : {}),
-      ...(label ? { label } : {}),
+      ...(scanned.segment.speaker && label ? { kind: "quote", speaker: scanned.segment.speaker, label } : { kind: "narration" }),
       indented: /[ \t]/.test(markdown[lineStarts[first - 1]] ?? ""),
       range,
       body,
       ...(leadingEllipsis ? { leadingEllipsis } : {}),
-      ...(read.anchor ? { anchor: { range: must(read.anchor), seconds: read.cut.seg.anchor! } } : {}),
+      ...(read.anchor && read.cut.seg.anchor !== undefined ? { anchor: { range: must(read.anchor), seconds: read.cut.seg.anchor } } : {}),
       struck: read.struck.map(must),
       comments: comments.filter(
         (c) => (lineOf(c.start) >= first && lineOf(c.start) <= last) || (c.start < range.end && c.end > range.start),

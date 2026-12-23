@@ -50,7 +50,7 @@ beforeEach(() => {
 });
 /** Play the comp from `c` with its first window in. */
 async function playFrom(c: number): Promise<FakeAudio> {
-  transport.startAt(c); await settled();
+  transport.startAt(asComp(c)); await settled();
   asked.at(-1)!.answer(wav()); await settled();
   return FakeAudio.made.find((a) => a.playing)!;
 }
@@ -70,7 +70,7 @@ it("asks for the window at the head and plays from it", async () => {
 });
 
 it("a pause while the first window is loading cancels the play", async () => {
-  transport.startAt(100); await settled();
+  transport.startAt(asComp(100)); await settled();
   expect([PB.going, page["#play"].innerHTML]).toEqual([{ on: "comp", sounding: false }, "&#10073;&#10073; pause"]);
   exec("play.toggle");
   asked.at(-1)!.answer(wav()); await settled();
@@ -78,24 +78,24 @@ it("a pause while the first window is loading cancels the play", async () => {
 });
 
 it("the source panel started while the comp is loading plays alone, and the other way round", async () => {
-  transport.startAt(100); await settled();
+  transport.startAt(asComp(100)); await settled();
   const compWin = asked.at(-1)!;
-  transport.srcStartAt(30); await settled();
+  transport.srcStartAt(asSeq(30)); await settled();
   asked.at(-1)!.answer(wav()); compWin.answer(wav()); await settled();
   expect([src(), FakeAudio.made.filter((a) => a.playing).length]).toEqual([true, 1]);
-  transport.startAt(100); await settled();
+  transport.startAt(asComp(100)); await settled();
   asked.at(-1)!.answer(wav()); await settled();
   expect([comp(), FakeAudio.made.filter((a) => a.playing).length]).toEqual([true, 1]);
 });
 
 it("a first window that is refused leaves nothing on", async () => {
-  transport.startAt(100); await settled();
+  transport.startAt(asComp(100)); await settled();
   asked.at(-1)!.answer(refusal()); await settled();
   expect([PB.going, failures]).toEqual([null, ["no such comp"]]);
 });
 
 it("windows dropped under a play that is loading: it carries on from its head on the new audio", async () => {
-  transport.startAt(100); await settled();
+  transport.startAt(asComp(100)); await settled();
   const resume = transport.dropAudioWindows();
   asked.at(-1)!.answer(wav()); await settled();
   expect(PB.going).toBeNull();
@@ -133,7 +133,7 @@ it("a refused next window stops playback and says so", async () => {
 
 it("the source panel: a pause while loading stays paused, and a refusal is not played", async () => {
   PB.srcFocus = true;
-  transport.srcStartAt(30); await settled();
+  transport.srcStartAt(asSeq(30)); await settled();
   asked.at(-1)!.answer(wav()); await settled();
   expect([asked.at(-1)!.url, src()]).toEqual(["/audition?comp=ep&s0=28&s1=88", true]);
   const el = FakeAudio.made.find((a) => a.playing)!;
@@ -141,7 +141,7 @@ it("the source panel: a pause while loading stays paused, and a refusal is not p
   exec("play.toggle");
   asked.at(-1)!.answer(wav()); await settled();
   expect([src(), el.playing, PB.srcWinS0]).toEqual([false, false, asSeq(28)]);
-  transport.srcStartAt(500);
+  transport.srcStartAt(asSeq(500));
   asked.at(-1)!.answer(refusal()); await settled();
   expect([src(), el.playing, failures]).toEqual([false, false, ["no such comp"]]);
 });

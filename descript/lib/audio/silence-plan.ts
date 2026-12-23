@@ -20,8 +20,10 @@
  * cut sits in — last word end → next word start, on the clip's ref clock — does not move,
  * so it is the `run` identity (finding-id.ts), with the removed span as s0/s1.
  */
-import type { Tau, SilentRegion, TauEdit, ResolvedProject, RenderedAudio } from "../types.js";
+import type { Tau, SilentRegion, TauEdit, ResolvedProject, RenderedAudio, AudioTau } from "../types.js";
+import { audioTauAt } from "../types.js";
 import type { Edit } from "../store/types.js";
+import { playedLen, type PlayDur } from "../clock-types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { computeAdaptiveThreshold, computeLocalThreshold, type EnergyMap } from "./audio-energy.js";
 import { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
@@ -49,7 +51,7 @@ export interface SilenceItem {
    *  Absent when no words bound the gap (then s0/s1 is all there is). */
   run?: [number, number];
   /** Output seconds this region's cut removes. */
-  saved: number;
+  saved: PlayDur;
   /** Output seconds of gap that STAY after the cut (front + back pad). */
   keep: number;
   /** This region's edits alone — what a one-row apply posts. */
@@ -60,14 +62,14 @@ export interface SilenceItem {
 export interface SilencePlan {
   audio: RenderedAudio;
   regions: SilentRegion[];
-  totalSilence: number;
+  totalSilence: PlayDur;
   /** One per region that yields a cut (a region the pads consume yields none). */
   items: SilenceItem[];
   /** The batch: every un-ignored region planned together. */
   tauEdits: TauEdit[];
   edits: Edit[];
   /** Output seconds the batch removes. */
-  saved: number;
+  saved: PlayDur;
   ignored: number;
 }
 
@@ -107,17 +109,15 @@ export function silenceThresholdFor(audio: RenderedAudio, override?: number): nu
 }
 
 /** Output seconds a tau edit removes (keeps preserve the tau's speed). */
-function savedBy(edit: TauEdit, tau: Tau): number {
-  const as = tau.audioSegment!;
+function savedBy(edit: TauEdit, { audioSegment: as }: AudioTau): PlayDur {
   const speed = as.speed || 1;
   if (edit.type === "remove") return renderedDuration(as);
-  if (edit.type === "shrink") return (as.duration - edit.newDuration) / speed;
-  return (as.duration - edit.keeps.reduce((s, k) => s + k.duration, 0)) / speed;
+  if (edit.type === "shrink") return playedLen(as.duration - edit.newDuration, speed);
+  return playedLen(as.duration - edit.keeps.reduce((s, k) => s + k.duration, 0), speed);
 }
 
 /** The source spans a tau edit removes from its clip, ascending. */
-function removedSpans(edit: TauEdit, tau: Tau): [number, number][] {
-  const as = tau.audioSegment!;
+function removedSpans(edit: TauEdit, { audioSegment: as }: AudioTau): [number, number][] {
   const a0 = as.offset;
   const a1 = as.offset + as.duration;
   if (edit.type === "remove") return [[a0, a1]];
@@ -176,14 +176,14 @@ export function planSilence(
     // Identity from the LARGEST removed span of the first (earliest) clip the region cuts —
     // `planEdits` sorts descending by tau index, so take the last entry.
     const first = te[te.length - 1];
-    const tau = taus[first.tauIndex];
+    const tau = audioTauAt(taus, first.tauIndex);
     const spans = removedSpans(first, tau);
     // Word-snapping can leave a split whose keeps touch (nothing removed, nothing saved) —
     // a no-op edit, not a gap worth a row.
     if (spans.length === 0) continue;
     const [srcStart, srcEnd] = spans.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
-    const run = wordGapAround(words, tau.audioSegment!.mediaRefId!, srcStart, srcEnd);
-    const saved = te.reduce((s, e) => s + savedBy(e, taus[e.tauIndex]), 0);
+    const run = wordGapAround(words, tau.audioSegment.mediaRefId, srcStart, srcEnd);
+    const saved = te.reduce((s, e) => s + savedBy(e, audioTauAt(taus, e.tauIndex)), 0);
     if (!(saved > 0.001)) continue;
     const ignored = !!isIgnored?.(srcStart, srcEnd, run);
     items.push({
@@ -203,6 +203,6 @@ export function planSilence(
 
   const tauEdits = planEdits(batchRegions, mapping, audio, words, frontPad, backPad);
   const edits = trimEditsToStoreEdits(tauEdits, taus);
-  const saved = tauEdits.reduce((s, e) => s + savedBy(e, taus[e.tauIndex]), 0);
+  const saved = tauEdits.reduce((s, e) => s + savedBy(e, audioTauAt(taus, e.tauIndex)), 0);
   return { audio, regions, totalSilence, items, tauEdits, edits, saved, ignored: items.filter((i) => i.ignored).length };
 }

@@ -92,7 +92,10 @@ function restoreBreaks(now: ResolvedProject, want: Map<string, Map<string, strin
     const name = `${sequenceLabel(s)} / ${lower(t.scene.name)}`;
     const w0 = want.get(name);
     if (!w0) continue;
-    const words = t.formattedWords.filter((w) => w0.has(wkey(w)) && w0.get(wkey(w)) !== (w.trailing ?? "")).map((w) => ({ startTime: w.startTime, bare: w.bare, from: w.trailing ?? "", to: w0.get(wkey(w))! }));
+    const words = t.formattedWords.flatMap((w) => {
+      const from = w.trailing ?? "", to = w0.get(wkey(w));
+      return to !== undefined && to !== from ? [{ startTime: w.startTime, bare: w.bare, from, to }] : [];
+    });
     if (!words.length) continue;
     lines.push(`${name}: ${words.length} word(s) get back the break or space they had`);
     edits.push({ type: "setTrackTrailings", trackMediaRefId: t.mediaRef.id, sceneId: t.scene.id, words } as Edit);

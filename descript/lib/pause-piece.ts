@@ -34,7 +34,7 @@ import type { TileLabel } from "./labels.js";
 import { labelCoverage } from "./labels.js";
 import type { TrackName } from "./id-types.js";
 import type { TrackSeg } from "./coordinate-clock.js";
-import { asSeq } from "./clock-types.js";
+import { refAsSeq, plus } from "./clock-types.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { seqSpanToTrack } from "./audio/track-clock.js";
 
@@ -135,14 +135,22 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
       const ref = seg?.mediaRefId;
       if (!seg || !ref || seg.duration == null) return undefined;
       const s0 = seg.offset;
-      const s1 = seg.offset + seg.duration;
-      const infos = byRef.get(ref);
-      if (!infos || infos.length === 0 || infos.some((i) => !i.labels)) return undefined;
+      const s1 = plus(seg.offset, seg.duration);
+      const infos: { tr: TrackInfo; labels: TileLabel[] }[] = [];
+      for (const tr of byRef.get(ref) ?? []) {
+        const { labels } = tr;
+        if (!labels) return undefined;
+        infos.push({ tr, labels });
+      }
+      if (infos.length === 0) return undefined;
       const onSeq = seqRefs.has(ref);
 
       // 1. order: the nearest clips with audio either side, on the same recording, meeting it in source order
       const near = (step: -1 | 1) => {
-        for (let j = idx + step; j >= 0 && j < taus.length; j += step) if (taus[j].audioSegment?.mediaRefId) return taus[j].audioSegment!;
+        for (let j = idx + step; j >= 0 && j < taus.length; j += step) {
+          const seg = taus[j].audioSegment;
+          if (seg?.mediaRefId) return seg;
+        }
         return undefined;
       };
       const prev = near(-1);
@@ -152,20 +160,20 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
       if (next && !(next.mediaRefId === ref && s1 <= next.offset + SAME_EDGE_S))
         return { pause: false, why: "its source does not run on into the clip after" };
 
-      for (const tr of infos) {
+      for (const { tr, labels } of infos) {
         // the span on this track's own clock; a clip citing the track directly is already there
         let t0 = s0;
         let t1 = s1;
         if (onSeq) {
           const clock = clocks.get(tr.name);
           if (!clock) return undefined;
-          const span = seqSpanToTrack(clock, asSeq(s0), asSeq(s1));
+          const span = seqSpanToTrack(clock, refAsSeq(s0), refAsSeq(s1));
           if (!span) continue; // this track plays nothing here
           t0 = span.t0;
           t1 = span.t1;
         }
         // 2. silence on every track
-        const what = notSilence(tr.labels!, t0, t1, true);
+        const what = notSilence(labels, t0, t1, true);
         if (what) return { pause: false, why: `${what} on ${tr.name}'s track` };
         // 3. no word on the track, cut or kept
         const ws = tr.words;

@@ -13,10 +13,10 @@
  * Pure: takes a ResolvedProject, returns strings and data.
  */
 
-import type { RefT } from "../clock-types.js";
+import { later, plus, zero, type CompT, type RefT } from "../clock-types.js";
 import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from "../types.js";
 import { isMarkerComponent } from "../types.js";
-import { isActiveAudioTau, renderedDuration } from "../coordinate-clock.js";
+import { clipOut, isActiveAudioTau, renderedDuration } from "../coordinate-clock.js";
 import { refWordsStandIn, type CompWord, type RefWords } from "../text-layer.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { compClipWords } from "../comp-words.js";
@@ -150,7 +150,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
   const words: MapWord[] = [];
   const lines: MapLine[] = [];
   const wordAt: number[] = []; // comp time of each word
-  let clock = 0;
+  let clock = zero<CompT>();
   let lineStart = -1;
   let lineSp = "";
   const closeLine = () => {
@@ -166,7 +166,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
   };
   rc.taus.forEach((tau, ti) => {
     const heads = [...(markers.get(tau.id) ?? [])];
-    const tw = tauWords(tau, refToWords);
+    const tw = tauWords(tau, refToWords), seg = tau.audioSegment;
     const locs = wordLocations(tau, tw);
     tw.forEach((w, wi) => {
       const n = tokenKey(w.formatted);
@@ -177,7 +177,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
         pending = [];
         for (const d of due) heads.splice(heads.indexOf(d), 1);
       }
-      if (!n) return;
+      if (!n || !seg) return;
       const sp = speakerOf(project, w);
       const prev = words[words.length - 1];
       const splice = prev && (w.startTime < prev.s - 1e-3 || w.startTime - prev.e > SPLICE_GAP);
@@ -186,13 +186,12 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
         lineStart = words.length;
         lineSp = sp;
       }
-      const seg = tau.audioSegment!;
-      const c = clock + Math.max(0, w.startTime - seg.offset) / (seg.speed || 1);
+      const c = clipOut(seg, clock, later<RefT>(w.startTime, seg.offset)); // a word its clip starts partway into is heard from the clip's start
       words.push({ t: w.formatted, n, tau: tau.id, ti, s: w.startTime, e: w.endTime, sp, c: Math.round(c * 100) / 100 });
       wordAt.push(c);
     });
     pending.push(...heads);
-    clock += renderedDuration(tau.audioSegment);
+    clock = plus(clock, renderedDuration(tau.audioSegment));
   });
   emitHeads(pending);
   closeLine();

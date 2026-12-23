@@ -8,10 +8,11 @@
  */
 
 import { sceneClocks, trackToSeq, rawSpanToComp } from "../audio/track-clock.js";
-import { asComp, asRef, asSeq, asTrack, later, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
+import { asComp, asRef, asSeq, later, between, playedLen, plus, refAsSeq, refAsTrack, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
 import { atComp, findingText, placedIn } from "../lint/finding-time.js";
-import { spanClockOfRule } from "../lint/finding-span.js";
+import { seqSpan, spanAs } from "../lint/finding-span.js";
+import { setIgnored } from "./row-state.js";
 import { currentRule, storedCategory, type RuleName } from "../lint/rule-names.js";
 import type { Issue } from "../lint/types.js";
 import { spreadSeqPos, type SpreadRecord } from "../spread-edits.js";
@@ -145,7 +146,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     else scope = "global";
     if (scope === "other") continue;
     let compTime =
-      typeof d.compTime === "number" ? d.compTime : tauHit ? (tauStart.get(d.tauId!) as number) : null;
+      typeof d.compTime === "number" ? d.compTime : typeof d.tauId === "string" ? (tauStart.get(d.tauId) ?? null) : null;
     // end of the flagged range (e.g. the silence span); null for point issues
     let compTimeEnd = typeof d.compTimeEnd === "number" ? d.compTimeEnd : null;
     let at = i.at;
@@ -156,7 +157,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     if (i.rule === "tau-tight-seam" && typeof d.seqTime === "number") {
       const { toCompClamped } = mapperFor(rowSeqRef(d));
       const m = toCompClamped(d.seqTime);
-      const me = typeof d.seam === "number" ? toCompClamped(asSeq(d.seqTime + Math.max(0, d.seam))) : null;
+      const me = typeof d.seam === "number" ? toCompClamped(plus(d.seqTime, Math.max(0, d.seam))) : null;
       compTime = m ? m.compTime : null;
       compTimeEnd = m && me && me.compTime > m.compTime ? me.compTime : null;
       if (m && at?.clock === "seq") at = placedIn(at, m.compTime);
@@ -189,10 +190,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       category: d.category,
       otherTalking: d.otherTalking, // tau-filler: someone is talking over it (silence only)
       redact: d.redact,
-      // on the clock spanClock names (track or the clip's ref)
-      srcStart: onRef(d.srcStart),
-      srcEnd: onRef(d.srcEnd),
-      spanClock: d.spanClock,
+      ...spanAs(i.rule, d.srcStart, d.srcEnd, d.spanClock),
       spanSeq: seqPair(d.spanSeq),
       // raw word-run span (tau-filler) — the stable veto identity the client
       // echoes back on /ignore; srcStart/srcEnd stay the cut span (legacy key)
@@ -256,9 +254,8 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
   for (const r of rows) {
     const probe = probeOf(r);
     const hit = probe ? ignores.find((e) => sameFinding(e, probe)) : undefined;
-    r.ignored = !!hit;
-    if (hit?.at) r.ignoredAt = hit.at; // when the dismissal was recorded — the "by time" sort key (slice 1)
-    if (r.ignored) ignoredCount++;
+    setIgnored(r, !!hit, hit?.at); // when the dismissal was recorded — the "by time" sort key (slice 1)
+    if (hit) ignoredCount++;
   }
   // The resolved log (edits that cleared findings), as jumpable greyed rows
   // behind a "resolved" chip. An entry matching a currently-OPEN finding is
@@ -291,7 +288,6 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       // Where the marker goes now. The entry's place on a track's own clock (which no
       // edit moves) mapped through today's clocks; only an entry with no such place
       // falls back to the sequence time it recorded, read on its speaker's sequence.
-      const clock = spanClockOfRule(e.rule);
       let ct0: CompT | null = null;
       let ct1: CompT | null = null;
       for (const [name, [r0, r1]] of rawEntries(durableSpans(e) ?? {})) {
@@ -331,9 +327,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         compTime: ct0,
         compTimeEnd: ct0 != null && ct1 != null && ct1 > ct0 ? ct1 : null,
         scope: "comp",
-        srcStart: e.s0, // as recorded, on `clock` — a place in the comp is compTime's job
-        srcEnd: e.s1,
-        spanClock: clock,
+        ...spanAs(e.rule, e.s0, e.s1), // as recorded — a place in the comp is compTime's job
         speaker: e.speaker,
         resolved: true,
         resolvedOp: e.op,
@@ -378,13 +372,13 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         // a mark is in the comp if ANY of its start / middle / end plays there (a range
         // can straddle a cut); the row spans whatever part does
         const mEnd = pm.end ?? pm.start;
-        const pts = [pm.start, asTrack((pm.start + mEnd) / 2), mEnd]
+        const pts = [pm.start, between(pm.start, mEnd), mEnd]
           .map((t) => trackToSeq(segs, t))
           .filter((q): q is SeqT => q != null && toComp(q) != null);
-        if (!pts.length) continue;
+        const c0 = pts.length ? toComp(pts[0]) : null;
+        if (c0 == null) continue;
         const q0 = pts[0];
         const q1 = pts[pts.length - 1];
-        const c0 = toComp(q0)!;
         const c1 = toComp(q1);
         sum.placed++;
         markRows.push({
@@ -394,9 +388,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
           compTime: c0,
           compTimeEnd: c1 != null && c1 > c0 ? c1 : null,
           scope: "comp",
-          srcStart: q0,
-          srcEnd: later(q1, q0),
-          spanClock: "seq",
+          ...seqSpan(q0, later(q1, q0)),
           speaker: pm.track,
           text: m.text,
           tier: "check",
@@ -469,8 +461,8 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
       rows.push({ at: e.at, op: e.op, kind: "resolve", rule: e.rule, speaker: e.speaker, message: resolvedText(e, compTime), compTime, entryId: e.id, revert, s0: e.s0, s1: e.s1, run: e.run });
     } else {
       const lanes = e.applied ?? [];
-      const secs = lanes.reduce((s, l) => s + l.bands.reduce((x, b) => x + (b[1] - b[0]), 0), 0);
-      let compTime: number | null = spreadJump(e); // legacy spread rows: jump by spacer, not lanes
+      const secs = lanes.reduce((s, l) => s + playedLen(l.bands.reduce((x, b) => x + (b[1] - b[0]), 0), l.clip?.audioSegment?.speed), 0);
+      let compTime: CompT | null = spreadJump(e); // legacy spread rows: jump by spacer, not lanes
       for (const l of lanes) {
         if (compTime != null) break;
         const b = l.bands[0];
@@ -478,12 +470,12 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
         // A source-anchored cut jumps via its raw span (drift-proof, like a track lane);
         // otherwise a comp lane maps its sequence band, a track lane its raw band.
         const sb = l.src?.bands[0];
-        compTime = sb
-          ? rawJump(l.src!.track, sb[0], sb[1])
+        compTime = l.src && sb
+          ? rawJump(l.src.track, sb[0], sb[1])
           : sm.asSeqRef(l.refId)
-            ? (sm.forRef(l.refId).toComp(asSeq(b[0])) ?? sm.forRef(l.refId).toComp(asSeq(b[0] - 0.25)))
+            ? (sm.forRef(l.refId).toComp(refAsSeq(b[0])) ?? sm.forRef(l.refId).toComp(plus(refAsSeq(b[0]), -0.25)))
             : l.track
-              ? rawJump(l.track, asTrack(b[0]), asTrack(b[1])) // a track lane's bands are on its own clock
+              ? rawJump(l.track, refAsTrack(b[0]), refAsTrack(b[1])) // a track lane's bands are on its own clock
               : null;
         if (compTime != null) break;
       }

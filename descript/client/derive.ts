@@ -16,11 +16,13 @@
 import type { ResolvedComposition, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import type { ViewSegment } from "../lib/fst/types.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
+import { compWordsByClip } from "../lib/comp-words.js";
 import { remapToSequenceTime } from "../lib/resolve-formatted-words.js";
 import { trackSegs, outEnd } from "../lib/coordinate-clock.js";
+import { playedLen, type PlayDur } from "../lib/clock-types.js";
 import type { RefT, SeqT } from "./time.js";
 import type { RefScenes } from "./reality-schedule.js";
-import { extractRemovedSpans, type RemovedSpan } from "../lib/fst/removed-spans.js";
+import { extractRemovedSpans, silencedIn, type RemovedSpan } from "../lib/fst/removed-spans.js";
 import type { GapKind } from "../lib/fst/lane-gaps.js";
 import type { TrackRefId } from "../lib/id-types.js";
 
@@ -30,6 +32,8 @@ export interface DerivedWord {
   t: RefT;
   e: RefT;
   w: string;
+  /** the recording whose clock `t` and `e` are on */
+  ref: string;
 }
 /** Word across every track on the combined-sequence clock (covers cut material), carrying
  *  its track index. Branded SeqT (A6) — the /peaks and refClips axis. */
@@ -58,7 +62,7 @@ export interface DerivedView {
    *  edit spec (trackMediaRefId) so the server never re-resolves a display name. */
   refTrackIds: Record<string, TrackRefId[]>;
   srcRef: string | null;
-  refClips: Record<string, [number, number][][]>;
+  refClips: Record<string, [SeqT, SeqT][][]>;
   /** per-ref, per-lane resolved scene segs (the seq→raw mapping substrate for raw
    *  immutable pages — reality-schedule.ts mapWindowToRaw). `null` lane = identity
    *  (standalone-ref convention, empty taus); `[]` = all-blocked (plays nothing).
@@ -89,10 +93,10 @@ export function classifyGaps(segs: { outStart: number; srcStart: number; srcEnd:
   const out: GapKind[] = [];
   for (let g = 0; g + 1 < segs.length; g++) {
     const a = segs[g], b = segs[g + 1];
-    const gapLen = b.outStart - (a.outStart + (a.srcEnd - a.srcStart) / (a.speed ?? 1));
+    const gapLen: PlayDur = b.outStart - (a.outStart + playedLen(a.srcEnd - a.srcStart, a.speed));
     const srcJump = b.srcStart - a.srcEnd;
     if (gapLen <= EPS) out.push("redact");                 // no visible gap; nothing to offer either way
-    else if (Math.abs(gapLen - srcJump) <= EPS) out.push("redact");
+    else if (silencedIn(gapLen, srcJump, [a, b], EPS)) out.push("redact");
     else if (Math.abs(srcJump) <= EPS) out.push("insert");
     else out.push("unknown");
   }
@@ -171,7 +175,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
     const refWords = resolved.sequenceWordsById.get(s.sourceId);
     if (!refWords) continue;
     const EPS = 0.01;
-    let rs: number | undefined, re: number | undefined;
+    let rs: RefT | undefined, re: RefT | undefined;
     for (const w of refWords) {
       if (w.endTime <= s.sourceStart || w.startTime >= s.sourceEnd) continue; // no overlap
       if (w.startTime >= s.sourceStart - EPS && (rs === undefined || w.startTime < rs)) rs = w.startTime;
@@ -181,22 +185,23 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
     if (re !== undefined) s.rawEnd = re;
   }
 
-  // word boundaries on each clip's own clock — comp.formattedWords.
-  const words: DerivedWord[] = (comp.formattedWords ?? []).map((w) => ({ t: w.startTime, e: w.endTime, w: w.bare }));
+  // word boundaries on each clip's own clock — comp.formattedWords, with the ref each is on.
+  const words: DerivedWord[] = compWordsByClip(comp.taus, resolved.sequenceWordsById)
+    .flatMap(({ refId, words: said }) => said.map((w) => ({ t: w.startTime, e: w.endTime, w: w.bare, ref: refId })));
 
   // refTracks + refClips from the combined sequences, in project.sequences order — refClips is
   // keyed off that same insertion order, so the two stay index-aligned. Per-track name =
   // scene.name ?? mediaRef.name ?? `track${globalIdx}`.
   const refTracks: Record<string, string[]> = {};
   const refTrackIds: Record<string, TrackRefId[]> = {};
-  const refClips: Record<string, [number, number][][]> = {};
+  const refClips: Record<string, [SeqT, SeqT][][]> = {};
   const refScenes: RefScenes = {};
   const removedSpans: Record<string, RemovedSpan[][]> = {};
   const gapKinds: Record<string, GapKind[][]> = {};
   for (const seq of resolved.sequences) {
     const names: string[] = [];
     const trackIds: TrackRefId[] = [];
-    const clips: [number, number][][] = [];
+    const clips: [SeqT, SeqT][][] = [];
     const scenes: RefScenes[string] = [];
     const removed: RemovedSpan[][] = [];
     const kinds: GapKind[][] = [];
@@ -206,7 +211,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
       trackIds.push(tr.mediaRef.id);
       const taus = trackTaus(tr);
       const segs = trackSegs(taus);
-      clips.push(segs.map((sg): [number, number] => [sg.outStart, outEnd(sg)]));
+      clips.push(segs.map((sg): [SeqT, SeqT] => [sg.outStart, outEnd(sg)]));
       // The seq→raw mapping substrate: the resolved play instructions ARE what
       // readSeqWindow renders. Empty taus = identity (standalone-ref convention,
       // encoded null); a real track resolving to zero segs plays NOTHING ([]).
@@ -237,7 +242,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
     refTracks,
     refTrackIds,
     // Over sequence twins the doc is resolved within one (lib/sequence-twins.ts): that one's.
-    srcRef: (resolved.scope ? resolved.sequences.find((s) => resolved.scope!.sequenceRefIds.includes(s.mediaRef.id)) : undefined)?.mediaRef.id ?? resolved.sequences[0]?.mediaRef.id ?? null,
+    srcRef: resolved.sequences.find((s) => resolved.scope?.sequenceRefIds.includes(s.mediaRef.id))?.mediaRef.id ?? resolved.sequences[0]?.mediaRef.id ?? null,
     refClips,
     refScenes,
     removedSpans,

@@ -46,7 +46,7 @@
  * early-episode spread diffs the whole remaining alignment. Rare, deliberate.
  */
 
-import { asTrack, earlier, later, plus, type SeqT, type TrackT } from "./clock-types.js";
+import { asTrack, earlier, later, plus, between, type SeqT, type TrackT } from "./clock-types.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock, seqSpanToTrack } from "./audio/track-clock.js";
 import { TRACK_GRID } from "./track-grid.js";
@@ -56,7 +56,7 @@ import { localProjectId } from "./project-local-id.js";
 import type { ResolvedProject } from "./types.js";
 import { clipsCiting } from "./store/clip-text.js";
 import type { Edit } from "./store/types.js";
-import type { SeqRefId, TrackName, TrackRefId } from "./id-types.js";
+import { trackById, type SeqRefId, type TrackName, type TrackRefId } from "./id-types.js";
 import { trackTauStarts, type TrackSeg } from "./coordinate-clock.js";
 import { isSpacer, spacerSpec } from "./spacer.js";
 import { candidates, maxEndTo, startsBefore } from "./span-index.js";
@@ -296,7 +296,7 @@ export function phraseEdgeAnchor(
 /** Map a raw anchor to the sequence clock, nudging toward the word edge if the
  *  silence midpoint itself was cut/redacted out of the scene. */
 function anchorToSeq(ctx: SpeakerCtx, anchor: TrackT, towardWord: TrackT): SeqT {
-  for (const cand of [anchor, asTrack(anchor * 0.5 + towardWord * 0.5), towardWord]) { // midpoint of two track times
+  for (const cand of [anchor, between(anchor, towardWord), towardWord]) {
     const p = trackToSeq(ctx.segs, cand);
     if (p != null) return p;
   }
@@ -504,8 +504,8 @@ export function spreadEditsFromPlan(project: ResolvedProject, plan: SpreadPlan):
 
   const edits: Edit[] = [
     // scene inserts — the ripple at the track level is by construction
-    buildTrackInsertSilenceEdit(project, { trackMediaRefId: secondRef, atSeq: plan.pSecond, duration: plan.d }),
-    buildTrackInsertSilenceEdit(project, { trackMediaRefId: firstRef, atSeq: plan.pFirst, duration: plan.d }),
+    buildTrackInsertSilenceEdit(project, { track: trackById(secondRef), atSeq: plan.pSecond, duration: plan.d }),
+    buildTrackInsertSilenceEdit(project, { track: trackById(firstRef), atSeq: plan.pFirst, duration: plan.d }),
   ];
 
   const stretch = stretchCompReferencesEdits(project, seqIds, plan.pFirst, plan.d);
@@ -679,9 +679,9 @@ function revertByPosition(project: ResolvedProject, rec: SpreadRecord): { edits:
   const refs = spreadTrackRefs(project, rec.first, rec.second);
   if (!refs) return { reason: `spread revert: track for ${rec.first} or ${rec.second} no longer in the project — use undo` };
 
-  const second = buildTrackRemoveSilenceEdit(project, { trackMediaRefId: refs.secondRef, atSeq: rec.pSecond, duration: rec.d });
+  const second = buildTrackRemoveSilenceEdit(project, { track: trackById(refs.secondRef), atSeq: rec.pSecond, duration: rec.d });
   if ("reason" in second) return second;
-  const first = buildTrackRemoveSilenceEdit(project, { trackMediaRefId: refs.firstRef, atSeq: rec.pFirst, duration: rec.d });
+  const first = buildTrackRemoveSilenceEdit(project, { track: trackById(refs.firstRef), atSeq: rec.pFirst, duration: rec.d });
   if ("reason" in first) return first;
 
   const seqs = project.sequences.filter(

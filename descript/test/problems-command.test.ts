@@ -51,7 +51,7 @@ describe("flags", () => {
   it("a span that is not a number is refused, not sent as one", () => {
     expect(() => opFromArgs("mute", { at: "12", span: "abc", speaker: "adam" })).toThrow('--span is a number of seconds, not "abc"');
     expect(() => opFromArgs("spread", { at: "12", first: "adam", span: "" })).toThrow(/--span/);
-    expect(opFromArgs("spread", { at: "12", first: "adam", span: "1.5" }).args.span).toBe(1.5);
+    expect(opFromArgs("spread", { at: "12", first: "adam", span: "1.5" })).toMatchObject({ args: { span: 1.5 } });
   });
   it("a speaker's name with a space survives the suggestion `fix` applies", () => {
     expect(spreadFlag("Host narration")).toBe('--spread "Host narration-first"');

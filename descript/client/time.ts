@@ -14,7 +14,7 @@
 import type { Clocked } from "../lib/clock-types.js";
 
 export type { TrackT, SeqT, CompT, RefT, Clocked } from "../lib/clock-types.js";
-export { asTrack, asSeq, asComp, asRef, plus, earlier, later } from "../lib/clock-types.js";
+export { asTrack, asSeq, asComp, asRef, plus, earlier, later, between } from "../lib/clock-types.js";
 
 /** Strip the brand back to a plain number (a URL query param, a duration sum). Explicit, so
  *  an un-branding is visible. */

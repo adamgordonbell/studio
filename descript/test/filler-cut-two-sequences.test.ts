@@ -13,7 +13,7 @@
  * result must be what it was before.
  */
 
-import { asRef } from "../lib/clock-types";
+import { asRef, asComp } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 import { buildFillerCutEdit, buildCompCutBatchEdits } from "../lib/fst/edits.js";
@@ -90,10 +90,10 @@ describe("fillerCutTarget — the client's clip pick", () => {
     type: "kept",
     tauId,
     sourceId,
-    sourceStart,
-    sourceEnd,
-    outStart: 0,
-    outEnd: sourceEnd - sourceStart,
+    sourceStart: asRef(sourceStart),
+    sourceEnd: asRef(sourceEnd),
+    outStart: asComp(0),
+    outEnd: asComp(sourceEnd - sourceStart),
   });
   const twoSegs = [seg("nar", "NAR", 0, 20), seg("int", "INT", 0, 20)];
 

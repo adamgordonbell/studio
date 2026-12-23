@@ -9,7 +9,7 @@
  * composition plays that stretch. The sweeps are let through: they cut compositions only, over every clip
  * there is, and their cuts allow for a clip's speed.
  */
-import { asSeq, asTrack, type SeqT, type TrackT } from "../clock-types.js";
+import { refAsSeq, type SeqT, type TrackT } from "../clock-types.js";
 import { clipOut, holdsSpan, trackTauStarts } from "../coordinate-clock.js";
 import { pickCompByName } from "../pick-comp.js";
 import type { Edit } from "../store/types.js";
@@ -21,7 +21,7 @@ import type { WriteRequest } from "./write-request.js";
 
 export function editsSpedClip(r: WriteRequest, edits: readonly Edit[], project: ResolvedProject, compName: string | undefined): boolean {
   if (r.kind === "undo" || r.kind === "redo" || r.kind === "revert") return false; // back to what was there
-  if (r.kind === "remove-pool" || r.kind === "resolve-slivers" || (r.kind === "trim-silence" && r.s0 == null)) return false;
+  if (r.kind === "remove-pool" || r.kind === "resolve-slivers" || (r.kind === "trim-silence" && r.gaps.scope === "all")) return false;
   const replaced = new Set(edits.flatMap((e) => (e.type === "replaceTau" ? [e.tauId] : [])));
   const lists = [...project.tracks.map((t) => t.scene.timeline.superTau.taus), ...project.compositions.map((c) => c.taus)];
   if (lists.some((taus) => taus.some((t) => replaced.has(t.id) && playsSped(t.audioSegment)))) return true;
@@ -35,14 +35,14 @@ export function editsSpedClip(r: WriteRequest, edits: readonly Edit[], project: 
 /** The stretch of a sequence that a write to one of its tracks changes the sound of; null for any other write. */
 function trackStretch(r: WriteRequest, project: ResolvedProject): { seqRef: string; s0: SeqT; s1: SeqT } | null {
   const spec = r.kind === "silence-range" ? r.range : r.kind === "edit" && (r.edit.op === "redact" || r.edit.op === "restore") ? r.edit : null;
-  const track = spec && resolveTrack(project, spec);
+  const track = spec && resolveTrack(project, spec.track);
   const seqRef = track && project.sequences.find((s) => s.tracks.some((t) => t.scene === track.scene))?.mediaRef.id;
   if (!spec || !track || !seqRef) return null;
-  if ("op" in spec && spec.op === "redact" && !spec.seqCoord) {
-    const at = onSequence(track, asTrack(spec.s0), asTrack(spec.s1));
+  if ("op" in spec && spec.op === "redact" && spec.clock === "track") {
+    const at = onSequence(track, spec.s0, spec.s1);
     return at && { seqRef, ...at };
   }
-  return { seqRef, s0: asSeq(spec.s0), s1: asSeq(spec.s1) };
+  return { seqRef, s0: refAsSeq(spec.s0), s1: refAsSeq(spec.s1) };
 }
 
 /** A span on a track's own clock, where its clip puts it in the sequence. */

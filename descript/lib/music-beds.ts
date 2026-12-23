@@ -46,14 +46,15 @@
  * gate live in `cli/beds.ts`.
  */
 
-import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord } from "./types.js";
-import type { Edit, TauSpec } from "./store/types.js";
+import type { ResolvedProject, ResolvedComposition, FormattedWord, AudioTau } from "./types.js";
+import { audioTauAt, isAudioTau } from "./types.js";
+import type { Edit, RecordingSpec, SpacerSpec } from "./store/types.js";
 import { applyEdits, musicLayerSceneId } from "./store/apply-edits.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord as CompClipWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
 import { renderedDuration, tauCompStarts, clipOut } from "./coordinate-clock.js";
-import { asComp, plus, asRef, earlier, later, type CompT, type RefT } from "./clock-types.js";
+import { asComp, plus, asRef, earlier, later, playedLen, recordedLen, type CompT, type PlayDur, type RecDur, type RefT } from "./clock-types.js";
 import { isHeard } from "./heard.js";
 import { spacerSpec } from "./spacer.js";
 import { findComp, FRAME } from "./comp-edits.js";
@@ -80,8 +81,8 @@ export interface LayerAnchor {
   tauId: string;
   tauIndex: number;
   location: number;
-  offsetFromBaseTime: number;
-  /** Composition time of the caret (anchor time + nudge = the layer's start). */
+  offsetFromBaseTime: RecDur;
+  /** Composition time of the caret; the nudge past it is played at the clip's speed. */
   anchorTime: CompT;
   word?: string;
 }
@@ -89,8 +90,8 @@ export interface LayerAnchor {
 const EPS = 1e-6;
 
 /** The tau's words in its ref's clock, paired with ITS text (composition formatting). */
-function tauWords(project: ResolvedProject, tau: Tau): CompClipWord[] {
-  return compClipWordsOrStandIn(tau, project.sequenceWordsById.get(tau.audioSegment!.mediaRefId!) ?? []);
+function tauWords(project: ResolvedProject, tau: AudioTau): CompClipWord[] {
+  return compClipWordsOrStandIn(tau, project.sequenceWordsById.get(tau.audioSegment.mediaRefId) ?? []);
 }
 
 /**
@@ -167,7 +168,7 @@ export function compTimeToAnchor(project: ResolvedProject, rc: ResolvedCompositi
     if (p.time <= t + EPS) best = p;
     else break;
   }
-  return { tauId: best.tauId, tauIndex: best.tauIndex, location: best.location, offsetFromBaseTime: round6(t - best.time), anchorTime: best.time, word: best.word.bare };
+  return { tauId: best.tauId, tauIndex: best.tauIndex, location: best.location, offsetFromBaseTime: nudgeOf(rc, best.tauIndex, t - best.time), anchorTime: best.time, word: best.word.bare };
 }
 
 /** `"So"`, `"So#2"` (also with a `word:` prefix) → the n-th kept occurrence (1-based) of the word,
@@ -193,10 +194,10 @@ export function wordToAnchor(project: ResolvedProject, rc: ResolvedComposition, 
 /** The inverse, for reporting: where a `{tauId, location, offsetFromBaseTime}` anchor lands on the
  *  composition clock. A caret that is not a word start reads as the tau's start (location 0) or,
  *  failing that, char-proportionally through the tau (the component-order approximation). */
-export function anchorToCompTime(project: ResolvedProject, rc: ResolvedComposition, a: { tauId: string; location: number; offsetFromBaseTime?: number }, points = compAnchorPoints(project, rc)): CompT {
+export function anchorToCompTime(project: ResolvedProject, rc: ResolvedComposition, a: { tauId: string; location: number; offsetFromBaseTime?: RecDur }, points = compAnchorPoints(project, rc)): CompT {
   const i = rc.taus.findIndex((t) => t.id === a.tauId);
   if (i < 0) throw new Error(`anchor tau ${a.tauId} is not in "${rc.composition.name}"`);
-  const nudge = a.offsetFromBaseTime ?? 0;
+  const nudge = playedLen(a.offsetFromBaseTime ?? 0, rc.taus[i].audioSegment?.speed);
   const hit = points.find((p) => p.tauId === a.tauId && p.location === a.location);
   if (hit) return plus(hit.time, nudge);
   const start = tauCompStarts(rc.taus)[i];
@@ -207,30 +208,36 @@ export function anchorToCompTime(project: ResolvedProject, rc: ResolvedCompositi
 }
 
 const round6 = (x: number): number => Math.round(x * 1e6) / 1e6;
+/** How a layer `s` seconds from its caret is stored: the app plays the nudge at the clip's speed
+ *  (`componentTime`, lib/app-clips.ts). */
+const nudgeOf = (rc: ResolvedComposition, tauIndex: number, s: PlayDur): RecDur => round6(recordedLen(s, rc.taus[tauIndex].audioSegment?.speed));
 
 // ─── Spacer insert ────────────────────────────────────────────────────────────
+
+/** What a clip becomes when a gap is put in it. */
+type ClipPiece = RecordingSpec | SpacerSpec;
 
 /**
  * Open `duration` seconds of silence in the composition right before `word` (an anchor point):
  * one `replaceTau` splitting the clip into [before] [spacer] [after] — patch-word's three-piece
  * split, with the middle piece a `spacerSpec`. Every piece omits `text`: applyEdits carves each media
- * piece's words for its own span and gives the spacer "\n" (no media, no words). A word at (within a frame of) the clip's start gives [spacer] [clip].
+ * piece's words for its own span and gives the spacer a blank (no media, no words). A word at (within a frame of) the clip's start gives [spacer] [clip].
  * Composition only; the sequence is untouched.
  */
-export function insertSpacerAtWord(rc: ResolvedComposition, word: AnchorPoint, duration: number): { edits: Edit[]; splitAt: number } {
+export function insertSpacerAtWord(rc: ResolvedComposition, word: AnchorPoint, duration: PlayDur): { edits: Edit[]; pieces: ClipPiece[]; splitAt: number } {
   if (!(duration > 0)) throw new Error(`gap must be > 0 s, got ${duration}`);
   const tau = rc.taus[word.tauIndex];
-  if (!tau || tau.id !== word.tauId) throw new Error(`insertSpacerAtWord: tau ${word.tauId} moved`);
-  const a = tau.audioSegment!;
+  if (!tau || tau.id !== word.tauId || !isAudioTau(tau)) throw new Error(`insertSpacerAtWord: tau ${word.tauId} moved`);
+  const a = tau.audioSegment;
   const end = plus(a.offset, a.duration);
   const speed = a.speed || 1;
   let s: RefT = earlier<RefT>(later<RefT>(word.word.startTime, a.offset), end);
   if (s - a.offset < FRAME || word.clipStart) s = a.offset;
   if (end - s < FRAME) throw new Error(`"${word.word.bare}" starts within a frame of its clip's end — nothing to put after the gap`);
-  const piece = (o: RefT, d: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: o, duration: d, speed, gain: a.gain ?? 1, suppressAutoMerge: true });
+  const piece = (o: RefT, d: number): RecordingSpec => ({ mediaRefId: a.mediaRefId, offset: o, duration: d, speed, gain: a.gain ?? 1, suppressAutoMerge: true });
   const spacer = spacerSpec(duration);
-  const newTaus: TauSpec[] = s > a.offset ? [piece(a.offset, s - a.offset), spacer, piece(s, end - s)] : [spacer, piece(s, end - s)];
-  return { edits: [{ type: "replaceTau", tauId: tau.id, newTaus }], splitAt: s };
+  const pieces: ClipPiece[] = s > a.offset ? [piece(a.offset, s - a.offset), spacer, piece(s, end - s)] : [spacer, piece(s, end - s)];
+  return { edits: [{ type: "replaceTau", tauId: tau.id, newTaus: pieces }], pieces, splitAt: s };
 }
 
 // ─── Plan spec ────────────────────────────────────────────────────────────────
@@ -257,7 +264,7 @@ export interface BedClipSpec {
 
 export interface BedSpec {
   at: string | number;
-  gapBefore?: number;
+  gapBefore?: PlayDur;
   anchor?: "each" | "bed";
   /** Volume automation for the whole bed: offset = seconds from the bed's start, spread over every
    *  layer by its position in the bed. Exclusive with per-clip keyframes. */
@@ -358,11 +365,11 @@ export interface PlannedBed {
   atTime: CompT;
   /** The start word when the bed is word-placed or has a gap. */
   word?: string;
-  gap: number;
+  gap: PlayDur;
   anchorMode: "each" | "bed";
   layers: PlannedLayer[];
   /** Seconds the bed spans (last layer end − start). */
-  length: number;
+  length: PlayDur;
   warnings: string[];
 }
 
@@ -489,7 +496,7 @@ function nearestWordStart(points: AnchorPoint[], t: number): AnchorPoint {
 export interface AppliedBed {
   bed: PlannedBed;
   /** The gap split, when there is one: the project it was built against and its edits. */
-  split?: { pre: ResolvedProject; edits: Edit[] };
+  split?: { pre: ResolvedProject; edits: Edit[]; pieces: ClipPiece[] };
   /** The layer edits (one `addMusicLayer` per layer) and the project they were built against. */
   pins: { pre: ResolvedProject; edits: Extract<Edit, { type: "addMusicLayer" }>[] };
   /** Composition time the bed starts at in the project right after this bed (gap start). */
@@ -520,18 +527,18 @@ export function applyBedsPlan(project: ResolvedProject, plan: BedsPlan, opts?: {
       const points = compGapPoints(cur, rc);
       const w = points.find((p) => Math.abs(p.time - bed.atTime) < 1e-4 && p.word.bare === bed.word);
       if (!w) throw new Error(`bed ${bed.index}: the start word "${bed.word}" at ${formatTimeHundredths(bed.atTime)} is gone`);
-      const { edits, splitAt } = insertSpacerAtWord(rc, w, bed.gap);
+      const { edits, pieces, splitAt } = insertSpacerAtWord(rc, w, bed.gap);
       const pre = cur;
       cur = applyEdits(cur, edits, opts);
-      split = { pre, edits };
+      split = { pre, edits, pieces };
       // The piece after the gap begins at the word: anchor its caret 0, nudge back over the gap.
       const after = findComp(cur, plan.comp);
-      const ref = rc.taus[w.tauIndex].audioSegment!.mediaRefId;
-      const i = after.taus.findIndex((t, k) => k > 0 && t.audioSegment?.mediaRefId === ref && Math.abs(t.audioSegment!.offset - splitAt) < 1e-6 && !after.taus[k - 1].audioSegment?.mediaRefId);
+      const ref = audioTauAt(rc.taus, w.tauIndex).audioSegment.mediaRefId;
+      const i = after.taus.findIndex((t, k) => k > 0 && t.audioSegment?.mediaRefId === ref && Math.abs(t.audioSegment.offset - splitAt) < 1e-6 && !after.taus[k - 1].audioSegment?.mediaRefId);
       if (i < 0) throw new Error(`bed ${bed.index}: the piece after the gap is not in "${plan.comp}" after the split`);
       const caret = tauCompStarts(after.taus)[i];
       start = plus(caret, -bed.gap);
-      base = { tauId: after.taus[i].id, tauIndex: i, location: 0, offsetFromBaseTime: -bed.gap, anchorTime: caret, word: bed.word };
+      base = { tauId: after.taus[i].id, tauIndex: i, location: 0, offsetFromBaseTime: nudgeOf(after, i, -bed.gap), anchorTime: caret, word: bed.word };
     } else {
       const rc = findComp(cur, plan.comp);
       start = bed.atTime;
@@ -542,7 +549,7 @@ export function applyBedsPlan(project: ResolvedProject, plan: BedsPlan, opts?: {
     const points = compAnchorPoints(cur, rc);
     const edits = bed.layers.map((l, li): Extract<Edit, { type: "addMusicLayer" }> => {
       const t = plus(start, l.at);
-      const a = bed.anchorMode === "bed" || li === 0 ? { ...base, offsetFromBaseTime: round6(base.offsetFromBaseTime + l.at) } : compTimeToAnchor(cur, rc, t, points);
+      const a = bed.anchorMode === "bed" || li === 0 ? { ...base, offsetFromBaseTime: round6(base.offsetFromBaseTime + nudgeOf(rc, base.tauIndex, l.at)) } : compTimeToAnchor(cur, rc, t, points);
       return {
         type: "addMusicLayer",
         compositionId: plan.compositionId,
@@ -576,22 +583,22 @@ export function describeBeds(plan: BedsPlan, result: BedsResult): string[] {
   const lines: string[] = [];
   const rc = findComp(result.project, plan.comp);
   const points = compAnchorPoints(result.project, rc);
-  const pins = (rc.composition.timeline.pins?.components ?? []) as { id: string; sceneId?: string; tauAnchor?: { tauId: string; location: number }; offsetFromBaseTime?: number }[];
+  const pins = (rc.composition.timeline.pins?.components ?? []) as { id: string; sceneId?: string; tauAnchor?: { tauId: string; location: number }; offsetFromBaseTime?: RecDur }[];
   for (const ab of [...result.applied].sort((x, y) => x.bed.index - y.bed.index)) {
     const b = ab.bed;
     const where = typeof b.spec.at === "string" && b.spec.at.startsWith("word:") ? `${b.spec.at} (${formatTimeHundredths(b.atTime)})` : `${formatTimeHundredths(b.atTime)}${b.word ? ` → "${b.word}"` : ""}`;
     lines.push(`bed ${b.index}  at ${where}  ${b.layers.length} layer(s), ${b.length.toFixed(2)} s  anchor=${b.anchorMode}`);
     if (ab.split) {
-      const r = ab.split.edits[0] as Extract<Edit, { type: "replaceTau" }>;
-      lines.push(`  gap     ${b.gap.toFixed(2)} s of silence before "${b.word}" — clip split into ${r.newTaus.map((p) => (p.mediaRefId ? `[${p.offset!.toFixed(2)}+${p.duration!.toFixed(2)}]` : `[gap ${p.duration!.toFixed(2)}]`)).join(" ")}`);
+      lines.push(`  gap     ${b.gap.toFixed(2)} s of silence before "${b.word}" — clip split into ${ab.split.pieces.map((p) => (p.mediaRefId ? `[${p.offset.toFixed(2)}+${p.duration.toFixed(2)}]` : `[gap ${p.duration.toFixed(2)}]`)).join(" ")}`);
     }
     for (const w of b.warnings) lines.push(`  warn    ${w}`);
     for (const e of ab.pins.edits) {
       const sceneId = musicLayerSceneId(e);
       const c = pins.find((p) => p.sceneId === sceneId);
-      const t = c?.tauAnchor ? anchorToCompTime(result.project, rc, { ...c.tauAnchor, offsetFromBaseTime: c.offsetFromBaseTime }, points) : NaN;
-      const ti = c?.tauAnchor ? rc.taus.findIndex((x) => x.id === c.tauAnchor!.tauId) : -1;
-      const word = c?.tauAnchor ? points.find((p) => p.tauId === c.tauAnchor!.tauId && p.location === c.tauAnchor!.location)?.word.bare : undefined;
+      const at = c?.tauAnchor;
+      const t = at ? anchorToCompTime(result.project, rc, { ...at, offsetFromBaseTime: c.offsetFromBaseTime }, points) : NaN;
+      const ti = at ? rc.taus.findIndex((x) => x.id === at.tauId) : -1;
+      const word = at ? points.find((p) => p.tauId === at.tauId && p.location === at.location)?.word.bare : undefined;
       const fades = `fade ${(e.fadeIn ?? 0).toFixed(2)}/${(e.fadeOut ?? 0).toFixed(2)}`;
       const kf = e.keyframes?.length ? `  vol ${e.keyframes.map((k) => `${k.offset.toFixed(1)}:${k.value.toFixed(2)}`).join(" ")}` : "";
       lines.push(

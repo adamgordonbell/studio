@@ -6,30 +6,30 @@
  * derive, which counts rendered durations. So the refusal is per clip: a gesture may run up to
  * a sped clip's edge and never into it.
  */
+import type { CompT, RefT } from "../clock-types.js";
+import { isSpedSegment } from "../coordinate-clock.js";
 
-/** The fields of a view segment this module reads (client SegLike / derive ViewSegment). */
+/** The fields of a view segment this module reads (derive's ViewSegment, or a clip of the CLI's). */
 export interface ClipLike {
   type: string;
   tauId?: string;
   sourceId?: string;
   speed?: number;
-  outStart?: number;
-  outEnd?: number;
-  sourceStart?: number;
-  sourceEnd?: number;
+  outStart?: CompT;
+  outEnd?: CompT;
+  sourceStart?: RefT;
+  sourceEnd?: RefT;
 }
 
 /** What the editor's hover says on a sped clip. */
 export const SPED_WHY =
   "sped clip — not editable here: it plays at another speed, and this editor's gestures assume normal speed. Edit it in Descript.";
 
-const otherSpeed = (speed: number | undefined): boolean => speed != null && Math.abs(speed - 1) > 1e-6;
-
 /** The clip plays at a speed other than 1. */
-export const isSped = (s: ClipLike): boolean => s.type === "kept" && otherSpeed(s.speed);
+export const isSped = (s: ClipLike): boolean => s.type === "kept" && isSpedSegment(s);
 
 /** The same of a clip as the document has it. */
-export const playsSped = (a: { mediaRefId?: string; speed?: number } | undefined): boolean => !!a?.mediaRefId && otherSpeed(a.speed);
+export const playsSped = (a: { mediaRefId?: string; speed?: number } | undefined): boolean => !!a?.mediaRefId && isSpedSegment(a);
 
 /** Where the sped clips sit on the composition's clock. */
 export function spedInComp(segs: readonly ClipLike[]): [number, number][] {

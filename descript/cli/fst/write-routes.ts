@@ -11,6 +11,7 @@ import type { Exchange, RouteTable } from "./router.js";
 import type { WritePipeline } from "./write-pipeline.js";
 import { EDIT_READERS, readEditCommon, refused, type EditBodyPath } from "../../lib/fst/read-body.js";
 import type { EditPath, EditReply } from "../../lib/fst/routes.js";
+import { must } from "../../lib/maps.js";
 
 export interface WriteDoor {
   pipeline: WritePipeline;
@@ -57,7 +58,7 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     // that the server made the same document of it. Any other is answered now.
     if (baseSeq === undefined) return reply({ ok: true, queued: true, op, ticket });
     const done = await taken.applied;
-    if (done.did) return reply({ ok: true, op: done.op, ticket, seq: done.seq, hash: done.hash!, undo: done.undo });
+    if (done.did) return reply({ ok: true, op: done.op, ticket, seq: done.seq, hash: must(done.hash, "document hash for a write that named its head"), undo: done.undo });
     x.sendError(done.conflict ? 409 : 422, { error: done.error, seq: done.seq, hash: done.hash, ...(done.conflict ? { baseSeq } : {}) });
   };
 

@@ -25,9 +25,10 @@ export async function listProjects(jwt: string, { limit = 10 }: { limit?: number
   );
   assertProjectList(projects, `GET /drives/${driveId}/projects`);
   return projects
-    .filter((p) => p.last_viewed_at)
-    .sort((a, b) => new Date(b.last_viewed_at!).getTime() - new Date(a.last_viewed_at!).getTime())
-    .slice(0, limit);
+    .flatMap((p) => (p.last_viewed_at ? [{ p, viewed: new Date(p.last_viewed_at).getTime() }] : []))
+    .sort((a, b) => b.viewed - a.viewed)
+    .slice(0, limit)
+    .map(({ p }) => p);
 }
 
 // ─── Import project ──────────────────────────────────────────────────────────

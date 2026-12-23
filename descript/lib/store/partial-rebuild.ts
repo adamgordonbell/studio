@@ -2,18 +2,21 @@
  * partial-rebuild.ts — a rebuild of a sequence that merges again only where a batch changed track
  * words, and keeps the stored words everywhere else.
  *
- *   in      the sequence's words and its tracks' before the batch (`partialRebuildBase`), the
+ *   in      the sequence's words and its tracks before the batch (`partialRebuildBase`), the
  *           words a whole merge gives now, the tracks' words now
  *   out     the sequence's words: stored outside the changed spans, merged inside
- *   owns    how far a change reaches, and the spacing where the two kinds of word meet
+ *   owns    how far a change reaches, and the separators where the two kinds of word meet
  *   not     the document: nothing here is written; how the merge picks (lib/text/app-rollup.ts)
  *
  * Stored text need not be what a full merge writes (the app's rule, an older rule of ours), and a
- * local edit must not pick words again far from itself: so an edit and its undo change only the
- * spans around the words they touch.
+ * local edit must not pick words again where it changes nothing: so an edit and its undo change
+ * only the words around the ones they touch, and those our own merge now picks otherwise.
+ *
+ * The laws (docs/text-and-rollup-laws.md, test/rollup-laws.test.ts): a stored text that is our
+ * merge is our merge again after any edit; any other stored text changes only in the spans.
  */
 import type { SeqT } from "../clock-types.js";
-import { formattedWordsForTrack, remapToSequenceTime } from "../resolve-formatted-words.js";
+import { formattedWordsForTrack, ourSeparator, remapToSequenceTime, rollUpTracks } from "../resolve-formatted-words.js";
 import type { SeqWord, TrackWord } from "../text-layer.js";
 import type { FormattedWord, ResolvedSequence, TrackTau } from "../types.js";
 import { trackReads, type TrackReads } from "./track-reads.js";
@@ -25,9 +28,13 @@ export interface PartialRebuildBase {
   stored: SeqWord[];
   /** Each track's active words, remapped to sequence time. */
   tracks: TrackWord<SeqT>[][];
+  /** What our merge made of the tracks as they were. A whole merge: asked for only when the stored
+   *  words differ from the fresh ones away from the edit. */
+  rollUp: () => SeqWord[];
 }
 
-/** Padding around a changed word before re-merging (seconds). */
+/** Padding around a changed word before re-merging (seconds). Not the merge's reach, which has no
+ *  bound (`changedPicks`): it is what of another rule's text around an edit becomes ours. */
 const SPLICE_PAD = 0.5;
 
 /** Each track's active words in sequence time — what the merge consumes. */
@@ -44,7 +51,10 @@ export function playedWordsInSeqTime(seq: ResolvedSequence): TrackWord<SeqT>[][]
 /** Taken before the batch changes anything. */
 export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | undefined {
   if (!seq.formattedWords?.length) return undefined;
-  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(trackReads(seq)) };
+  const reads = trackReads(seq);
+  // the batch may change the clips in place; a recording's word list it only ever replaces
+  const before = reads.map((t) => ({ ...t, taus: structuredClone(t.taus) }));
+  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(reads), rollUp: () => rollUpTracks(before) };
 }
 
 /** A word's name in a StoredTrailing: `bare|start|end`, sequence seconds to the millisecond. */
@@ -160,15 +170,20 @@ export function growSplicedSpans(spans: [number, number][], all: readonly { star
   return spans;
 }
 
+type Same = (x: FormattedWord, y: FormattedWord) => boolean;
+/** The same word at the same place: stored times can differ from a merge's in the last decimals. */
+const sameWord: Same = (x, y) => Math.abs(x.startTime - y.startTime) < 1e-3 && Math.abs(x.endTime - y.endTime) < 1e-3 && x.bare === y.bare && x.speaker?.speakerId === y.speaker?.speakerId;
+const sameText: Same = (x, y) => x.startTime === y.startTime && x.endTime === y.endTime && x.bare === y.bare && x.formatted === y.formatted && x.trailing === y.trailing;
+
 /** Two lists of words in time order, walked side by side: the words of each that have no equal
  *  beside them in the other. Every word left out has one, so only these need a look at the whole
  *  other list (an edit changes a handful of tens of thousands). */
-function unpaired(a: readonly FormattedWord[], b: readonly FormattedWord[]): { onlyA: FormattedWord[]; onlyB: FormattedWord[] } {
+function unpaired(a: readonly FormattedWord[], b: readonly FormattedWord[], same: Same): { onlyA: FormattedWord[]; onlyB: FormattedWord[] } {
   const onlyA: FormattedWord[] = [], onlyB: FormattedWord[] = [];
   let i = 0, j = 0;
   while (i < a.length && j < b.length) {
     const x = a[i], y = b[j];
-    if (x.startTime === y.startTime && x.endTime === y.endTime && x.bare === y.bare && x.formatted === y.formatted && x.trailing === y.trailing) { i++; j++; }
+    if (same(x, y)) { i++; j++; }
     else if (x.startTime < y.startTime) { onlyA.push(x); i++; }
     else if (y.startTime < x.startTime) { onlyB.push(y); j++; }
     else { onlyA.push(x); onlyB.push(y); i++; j++; }
@@ -198,92 +213,107 @@ function lastIndexById(words: readonly FormattedWord[], id: (w: FormattedWord) =
   };
 }
 
-/** Stored words outside the spans where track words changed, freshly merged words inside.
- *  `pins` (an undo of a track silence): the stored trailing recorded for words the silence
- *  removed and the word before them. Those words come back "touched" and would take the fresh
- *  merge's trailing (the track's); each one beside its recorded next word takes the record's. */
+/** Is a word's middle in one of the spans? They are sorted and disjoint. */
+const within = (spans: readonly [number, number][]) => (w: FormattedWord): boolean => {
+  const m = (w.startTime + w.endTime) / 2;
+  // only the last one starting at or before m can hold it
+  let lo = 0, hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (spans[mid][0] <= m) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 && m <= spans[lo - 1][1];
+};
+
+/**
+ * Where, outside `spans`, the edit made our merge pick other words. The merge is a walk that
+ * remembers who spoke last, so one word gone can hand the floor to the other speaker, whose next
+ * word then covers another, and so on through a stretch of crosstalk: up to a couple of seconds
+ * before the edit, and any distance after it. No padding holds that; comparing the merge before
+ * with the merge now does. A place where the stored words are not our merge's is
+ * another rule's choice, and stays.
+ */
+function changedPicks(base: PartialRebuildBase, fresh: SeqWord[], spans: [number, number][], all: readonly FormattedWord[]): [number, number][] {
+  const near = within(spans);
+  const apart = (a: readonly FormattedWord[], b: readonly FormattedWord[]) => {
+    const { onlyA, onlyB } = unpaired(a, b, sameWord);
+    return [...onlyA, ...onlyB].filter((w) => !near(w));
+  };
+  if (apart(base.stored, fresh).length === 0) return [];
+  const ours = base.rollUp();
+  const changed = apart(ours, fresh);
+  if (changed.length === 0) return [];
+  return growSplicedSpans(changed.map((w) => [w.startTime, w.endTime]), [...all, ...ours]).filter((span) => {
+    const here = within([span]);
+    const stored = base.stored.filter(here), was = ours.filter(here);
+    return stored.length === was.length && stored.every((w, i) => sameWord(w, was[i]));
+  });
+}
+
+/**
+ * Stored words outside the spans the batch changed, freshly merged words inside.
+ *
+ * A separator is a fact about two words side by side, so each pair of the result takes it from the
+ * first text that has the same two side by side: what an undone silence recorded (`pins`), the
+ * stored text (unless the batch changed the word), the fresh merge; a pair none of them has is
+ * separated as a merge separates it. So the stored text's own spacing stays wherever its words do,
+ * whether or not a merge would write it.
+ */
 export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after: TrackWord<SeqT>[][], seed: [number, number][] = [], pins: StoredTrailing[] = []): SeqWord[] {
   // formatted + trailing too: a punctuation or paragraph-break correction on a track must flow up
   const key = (w: FormattedWord) => `${w.bare}|${w.formatted}|${w.trailing}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
   // `seed`: spans to re-merge though no track word changed there (a repair at known spots).
   let spans: [number, number][] = seed.map(([a, b]) => [a, b]);
-  // the track words the batch changed (added, removed, or re-spelt/re-spaced), by position
-  const at = (w: FormattedWord) => `${w.bare}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
+  // the track words the batch changed (added, removed, or re-spelt/re-spaced), by position: what
+  // follows them may be new
   const touched = new Set<string>();
   const n = Math.max(base.tracks.length, after.length);
   for (let i = 0; i < n; i++) {
     const b = base.tracks[i] ?? [], a = after[i] ?? [];
-    const { onlyA, onlyB } = unpaired(a, b);
+    const { onlyA, onlyB } = unpaired(a, b, sameText);
     if (onlyA.length === 0 && onlyB.length === 0) continue;
     // a word with no twin beside it can still have one further off: only words of its spelling can be it
     const bares = new Set([...onlyA, ...onlyB].map((w) => w.bare));
     const keysOf = (ws: readonly FormattedWord[]) => new Set(ws.filter((w) => bares.has(w.bare)).map(key));
     const kb = keysOf(b), ka = keysOf(a);
-    for (const w of onlyA) if (!kb.has(key(w))) { spans.push([w.startTime - SPLICE_PAD, w.endTime + SPLICE_PAD]); touched.add(at(w)); }
-    for (const w of onlyB) if (!ka.has(key(w))) { spans.push([w.startTime - SPLICE_PAD, w.endTime + SPLICE_PAD]); touched.add(at(w)); }
+    // a track's last word has no spacing of its own (it is ""), so becoming the last, or no longer
+    // being it, does not space a word anew
+    const lasts = [a, b].flatMap((ws) => ws.slice(-1));
+    for (const w of [...onlyA.filter((x) => !kb.has(key(x))), ...onlyB.filter((x) => !ka.has(key(x)))]) {
+      spans.push([w.startTime - SPLICE_PAD, w.endTime + SPLICE_PAD]);
+      if (!lasts.some((l) => sameWord(l, w))) touched.add(storedWordKey(w));
+    }
   }
-  if (spans.length === 0) return base.stored.map((w) => ({ ...w }));
-
+  // No word changed is not nothing changed: a silence over a noise, or a gain, moves the energy the
+  // merge picks by.
+  //
   // Grow each span until no word (stored, fresh, or on any track) straddles its edge, so an
   // overlap cluster is decided as a whole, by one rule.
-  spans = growSplicedSpans(spans, [...base.stored, ...fresh, ...after.flat(), ...base.tracks.flat()]);
-  const inSpan = (w: FormattedWord) => {
-    const m = (w.startTime + w.endTime) / 2;
-    // spans are sorted and disjoint: only the last one starting at or before m can hold it
-    let lo = 0, hi = spans.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (spans[mid][0] <= m) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo > 0 && m <= spans[lo - 1][1];
-  };
-  const storedNext = new Map<FormattedWord, FormattedWord | undefined>(base.stored.map((w, i) => [w, base.stored[i + 1]]));
+  const all = [...base.stored, ...fresh, ...after.flat(), ...base.tracks.flat()];
+  spans = growSplicedSpans(spans, all);
+  spans = growSplicedSpans([...spans, ...changedPicks(base, fresh, spans, all)], all);
+  const inSpan = within(spans);
   const picked = [...base.stored.filter((w) => !inSpan(w)), ...fresh.filter(inSpan)].sort((x, y) => x.startTime - y.startTime);
-  const out = picked.map((w) => ({ ...w }));
-  const wordId = (w: FormattedWord) => `${w.speaker?.speakerId ?? ""}|${w.bare}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
+
+  const storedNext = new Map<FormattedWord, FormattedWord | undefined>(base.stored.map((w, i) => [w, base.stored[i + 1]]));
+  const wordId = (w: FormattedWord) => `${w.speaker?.speakerId ?? ""}|${storedWordKey(w)}`;
   const freshAt = lastIndexById(fresh, wordId);
   const storedAt = lastIndexById(base.stored, wordId);
-  // A speaker change always breaks the paragraph (as the roll-up writes it, ourSeparator). A stored
-  // word whose neighbour changed in the splice drops a lone "\n" that marked a speaker change
-  // no longer there (e.g. the continuer that split the paragraph was cut). Every other
-  // trailing — including a stored paragraph break inside one speaker's run — is kept.
-  for (let i = 0; i < out.length; i++) {
-    const next = out[i + 1];
-    if (!next) { out[i].trailing = ""; break; }
-    const change = !!out[i].speaker?.speakerId && !!next.speaker?.speakerId && out[i].speaker!.speakerId !== next.speaker.speakerId;
-    // A freshly merged word that is a stored word the batch did not touch, beside the same
-    // neighbour as before, keeps the stored trailing: it is in the span only for being near a
-    // change. The stored text need not be what a full rebuild writes (a project's older roll-up
-    // left out paragraph breaks its tracks carry), and taking the fresh trailing there wrote
-    // those breaks into words no edit changed, which the undo could not take back out.
-    const s = storedNext.has(picked[i]) ? undefined : storedAt(out[i]);
-    if (s !== undefined && !touched.has(at(out[i])) && base.stored[s + 1] && wordId(base.stored[s + 1]) === wordId(next)) {
-      out[i].trailing = base.stored[s].trailing;
-      continue;
-    }
-    // Only a STORED word can carry such a leftover. Any other freshly merged word (one the batch
-    // changed, or with a new neighbour) keeps what the full rebuild writes: the track's own
-    // spacing, paragraph breaks included. A stored word's neighbour is compared by word, not
-    // by object: the stored word after it may sit in the span and come back as its fresh twin.
-    const sn = storedNext.get(picked[i]);
-    const neighbourChanged = storedNext.has(picked[i]) && (!sn || (sn !== picked[i + 1] && wordId(sn) !== wordId(next)));
-    // …and where the full rebuild has the same two words side by side, its trailing is the
-    // answer for a stored word too (the break may be the track's own, which stays, or it may
-    // come back when the word that was removed after it is restored).
-    const f = neighbourChanged ? freshAt(picked[i]) : undefined;
-    if (f !== undefined && fresh[f + 1] && wordId(fresh[f + 1]) === wordId(picked[i + 1])) out[i].trailing = fresh[f].trailing;
-    else if (change && !out[i].trailing.includes("\n")) out[i].trailing = "\n";
-    else if (!change && neighbourChanged && out[i].trailing === "\n") out[i].trailing = " ";
-    else if (out[i].trailing === "") out[i].trailing = " ";
-  }
-  if (pins.length > 0) {
-    const pin = new Map(pins.map((p) => [p.at, p]));
-    for (let i = 0; i < out.length; i++) {
-      const p = pin.get(storedWordKey(out[i]));
-      const next = out[i + 1] ? storedWordKey(out[i + 1]) : undefined;
-      if (p && p.next === next) out[i].trailing = p.trailing;
-    }
-  }
-  return out;
+  const pinAt = new Map(pins.map((p) => [p.at, p]));
+  /** The separator `text` has between the two words, if it has them side by side. */
+  const between = (text: readonly FormattedWord[], i: number | undefined, next: FormattedWord): string | undefined =>
+    i !== undefined && i + 1 < text.length && wordId(text[i + 1]) === wordId(next) ? text[i].trailing : undefined;
+  const ownSpacing = (w: FormattedWord): string =>
+    after.flatMap((t) => t.filter((x) => sameWord(x, w))).at(0)?.trailing ?? " ";
+  const separator = (w: FormattedWord, next: FormattedWord | undefined): string => {
+    if (!next) return "";
+    const pin = pins.length > 0 ? pinAt.get(storedWordKey(w)) : undefined;
+    if (pin && pin.next === storedWordKey(next)) return pin.trailing;
+    if (storedNext.get(w) === next) return w.trailing; // most words: no id is made for them
+    return (touched.has(storedWordKey(w)) ? undefined : between(base.stored, storedAt(w), next))
+      ?? between(fresh, freshAt(w), next)
+      ?? ourSeparator({ ...w, trailing: ownSpacing(w) }, next);
+  };
+  return picked.map((w, i) => ({ ...w, trailing: separator(w, picked[i + 1]) }));
 }

@@ -12,8 +12,9 @@ import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 import { runNumber, runsOf, runsToUndo } from "../cli/revert.js";
 import { silence, tick, type Spec } from "./fix-run-helpers.js";
-import { tierRolledUp as start } from "./ui-edit-slice.js";
+import { sliceRolledUp as start } from "./ui-edit-slice.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
+import { trackById } from "../lib/id-types.js";
 
 const state = (o: Partial<CheckState["lint"]> = {}, follow?: string[]): CheckState => ({
   links: [{ link: "sequence = transcript", verdict: "ok", failing: 0, detail: "" }],
@@ -92,7 +93,7 @@ describe("the simulated follow refuses where the real sync would", () => {
     const cw = p0.compositions[0].formattedWords[40];
     const t = p0.tracks.find((tr) => tr.formattedWords.some((w) => w.bare === cw.bare && Math.abs(w.startTime - cw.startTime) < 0.05)) ?? p0.tracks[0];
     const w = t.formattedWords.find((x) => x.bare === cw.bare && Math.abs(x.startTime - cw.startTime) < 0.05) ?? t.formattedWords[40];
-    const p1 = silence(p0, "redact-bleeds", [{ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime } as Spec]).project;
+    const p1 = silence(p0, "redact-bleeds", [{ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime } as Spec]).project;
     await tick();
     // the episode-format check stood in for: clean before, out of place after the patch
     const legal = (d: string) => (d === draft ? { ok: true, line: "legal" } : { ok: false, line: "1 piece(s) out of place" });

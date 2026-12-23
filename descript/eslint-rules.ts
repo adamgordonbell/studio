@@ -15,8 +15,15 @@ const LAYERED = "TSTypeReference[typeName.name=/^((Raw|Track|Seq|Comp)Word|RefWo
 const calls = (names: string): string => `CallExpression[callee.name=/^as(${names})Words$/]`;
 const MINTED = "A mint claims which layer words are on and nobody checks it (lib/text-layer.ts): it belongs where words first get a layer. Take typed words, or use a converter.";
 
+/** `as SeqT`, `as SeqT[]`, and the outer half of `as unknown as SeqT` */
+const CLOCK = "TSTypeReference[typeName.name=/^((Track|Seq|Comp|Ref)T|Clocked)$/]";
+/** A number written out (`asSeq(0)`, `asSeq(-Infinity)`) is on whichever clock the code says. */
+const WRITTEN = "[arguments.0.type=/^(Literal|UnaryExpression)$/], [arguments.0.name='Infinity']";
+
 export default {
   rules: {
+    "mint-clock": never(`CallExpression[callee.name=/^as(Track|Seq|Comp|Ref)$/]:not(${WRITTEN})`, "This claims which clock a number is on and nobody checks it (lib/clock-types.ts): it belongs where a time is first read. Take a typed time, move it with plus/earlier/later/between, or convert it (lib/coordinate-clock.ts, lib/audio/track-clock.ts)."),
+    "cast-clock": never(`TSAsExpression > ${CLOCK}, TSAsExpression > TSArrayType > ${CLOCK}`, "A cast to a clock goes around the markers (lib/clock-types.ts), so neither lint nor check:clocks sees it."),
     "mint-words": never(calls("Raw|Track|Seq|Comp"), MINTED),
     "mint-raw-words": never(calls("Raw"), `Raw words come only from reading the document. ${MINTED}`),
     "mint-comp-words": never(calls("Comp"), `Composition words come only from lib/comp-words.ts. ${MINTED}`),

@@ -158,13 +158,17 @@ export function chooseClosestTakes(
     if (line.length < 2) continue;
     const speaker = line[0].speaker?.toLowerCase();
     if (!speaker || line.some((p) => p.type !== "speech" || p.speaker?.toLowerCase() !== speaker)) continue;
-    const pieces = line.filter((p) => matchOf(p));
+    const placed = line.flatMap((p) => {
+      const m = matchOf(p);
+      return m ? [{ p, m }] : [];
+    });
+    const pieces = placed.map((x) => x.p);
     if (pieces.length < 2) continue;
     const corpus = opts.corpusOf(pieces[0]);
     if (!corpus) continue;
 
     // window: the neighbours' matches when they are in order with the line, and the reach
-    const own = pieces.map((p) => matchOf(p)!);
+    const own = placed.map((x) => x.m);
     const lineLo = Math.min(...own.map((m) => m.startTime));
     const lineHi = Math.max(...own.map(matchEnd));
     let lo = lineLo - CLOSEST_REACH_SECONDS;
@@ -188,8 +192,7 @@ export function chooseClosestTakes(
     const cands: MatchResult[][] = [];
     const anchor: boolean[] = [];
     let tooMany: ScriptSegment | undefined;
-    for (const p of pieces) {
-      const m = matchOf(p)!;
+    for (const { p, m } of placed) {
       const words = matchText(p).split(/\s+/).filter(Boolean).length;
       // the cascade's fixed points: a pin, an LLM match, a fuzzy one (its words aren't verbatim)
       const fixed = p.anchor !== undefined || m.llmSegments !== undefined || m.confidence < 1;
@@ -271,7 +274,7 @@ export function chooseClosestTakes(
       });
     }
     const anchors = pick.filter((_, i) => anchor[i]);
-    pieces.forEach((p, i) => {
+    placed.forEach(({ p, m: from }, i) => {
       const to = pick[i];
       if (!anchor[i]) {
         const d = Math.min(
@@ -286,7 +289,6 @@ export function chooseClosestTakes(
           });
         }
       }
-      const from = matchOf(p)!;
       if (same(from, to)) return;
       moved.set(p, to);
       moves.push({ seg: p, from, to });

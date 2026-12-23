@@ -36,6 +36,7 @@ Every `.md` in this directory is listed below (`ls docs/` is the check). Add a r
 | [fix-runs.md](fix-runs.md) | Automatic fix runs (`fix-run`), the fix-type table, undo by type (`revert --op`), the undo self-check, what is not guaranteed |
 | [edit-latency.md](edit-latency.md) | Where an FST edit's time goes: the measured cost model, the share-path fix, undo on the optimistic path |
 | [app-rollup.md](app-rollup.md) | The app's tracks → combined-transcript roll-up, ported: how it works, quirks kept on purpose |
+| [text-and-rollup-laws.md](text-and-rollup-laws.md) | What a clip's text and a sequence's roll-up are: the rules every edit keeps, and where they stop |
 | [wav-export.md](wav-export.md) | Rendering a composition to WAV locally, sample-matched to the app's export |
 | [overdub-api-findings.md](overdub-api-findings.md) | The overdub (AI speech) API as observed, behind `add-narration` |
 | [chapters.md](chapters.md) | Heading markers as podcast chapters: why marker times equal file times, when they do not, the output formats |

@@ -21,9 +21,11 @@
 import type { Page, APIRequestContext } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
 import * as INV from "./fst-edit-invariants.js";
-import { COMP, SETTLE, getLintRows, editState, redactOthers, freeFillers, type LintIssue } from "./fst-e2e-helpers.js";
+import { COMP, SETTLE, getLintRows, editState, nextBody, postBody, redactOthers, freeFillers, type LintIssue } from "./fst-e2e-helpers.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveView } from "../client/derive.js";
+import type { RuleName } from "../lib/lint/rule-names.js";
 import type { DescriptDocument } from "../lib/types.js";
 import type { ViewSegment } from "../lib/fst/types.js";
 
@@ -48,7 +50,7 @@ type PageSeg = Seg & { x: number; w: number };
 // (types are erased before Playwright serializes the closure, so the alias is free at runtime).
 interface AudState { range: [number, number] | null; core: [number, number] | null; stopAtC: number | null; stoppedAtEnd: boolean; loop: boolean;
   source: "lint" | "gutter" | "splice" | "zundo" | null; hasFinding: boolean;
-  finding: { rule: string; speaker: string; srcStart: number; srcEnd: number; text?: string } | null }
+  finding: { rule: RuleName; speaker: string; srcStart: number; srcEnd: number; text?: string } | null }
 interface FstSnap { comp: string; scrollX: number; pxps: number; total: number; playing: boolean; headC: number;
   reality: { active: boolean; lastPath: "client" | "element" | null };
   aud: AudState; segs: PageSeg[];
@@ -203,23 +205,24 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     const bleed = page.locator("#probbody tr.redact").first();
     const bleedKey = await bleed.getAttribute("data-key");
     const [mute] = redactOthers(await getLintRows(page.request))[0].mutes!;
-    const redactReq = page.waitForRequest((r) => r.url().includes("/edit/redact"));
+    const redacted = nextBody(page, "/edit/redact");
     await bleed.getByRole("button", { name: /^Redact / }).click();
-    const rb = JSON.parse((await redactReq).postData() ?? "{}") as { speaker?: string; s0?: number; s1?: number };
+    const rb = await redacted;
     // the request names the row's mute: their track, over their sound at the cut
-    expect(rb.speaker, "redact names the bleeding track").toBe(mute.speaker);
-    expect(rb.s0!.toFixed(3)).toBe(mute.s0.toFixed(3));
-    expect(rb.s1!.toFixed(3)).toBe(mute.s1.toFixed(3));
+    expect(rb.track, "redact names the bleeding track").toEqual(trackByName(asTrackName(mute.speaker)));
+    expect(rb.clock).toBe("track");
+    expect(rb.s0.toFixed(3)).toBe(mute.s0.toFixed(3));
+    expect(rb.s1.toFixed(3)).toBe(mute.s1.toFixed(3));
     await expect(page.locator(`#probbody tr[data-key="${bleedKey}"]`), "the redacted row leaves the To do table").toHaveCount(0, { timeout: SETTLE });
 
     // Remove on a FREE filler — near fillers carry a listen-first "Remove … (near)" instead
     const filler = await row(page, { rule: "tau-filler", cat: "free" });
     const fillerKey = await filler.getAttribute("data-key");
-    const cutReq = page.waitForRequest((r) => r.url().includes("/edit/cut"));
+    const removed = nextBody(page, "/edit/cut");
     await filler.getByRole("button", { name: /^Remove / }).click();
-    const cb = JSON.parse((await cutReq).postData() ?? "{}") as { comp?: string; s0?: number; s1?: number };
+    const cb = await removed;
     expect(cb.comp).toBe(COMP);
-    expect(cb.s1! - cb.s0!, "remove cuts the filler's span").toBeGreaterThan(0);
+    expect(cb.s1 - cb.s0, "remove cuts the filler's span").toBeGreaterThan(0);
     await expect(page.locator(`#probbody tr[data-key="${fillerKey}"]`), "the removed row leaves the To do table").toHaveCount(0, { timeout: SETTLE });
   });
 
@@ -234,17 +237,19 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     // now — it applies the revert plan the server shipped with `avail` locally, at 0ms, and the
     // baseSeq is what the server CASes against before confirming with {seq,hash}. Without it the
     // undo silently fell back to the ~600ms refetch path and this test would still pass.
-    const undoReq = page.waitForRequest((r) => r.url().includes("/undo"));
+    const undone = nextBody(page, "/undo");
     await page.locator("#undoBtn").click();
     expect(
-      (JSON.parse((await undoReq).postData() ?? "{}") as { baseSeq?: number }).baseSeq,
+      (await undone).baseSeq,
       "undo took the round-trip path — no baseSeq in the POST",
     ).toEqual(expect.any(Number));
     await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
     await expect(page.locator("#redoBtn")).toBeEnabled();
 
     // redo → redact re-applied, the row gone again
-    const redoResp = page.waitForResponse((r) => r.url().includes("/redo"));
+    // The answer comes once the redo's turn does, behind the undo's relint: seconds, more on a busy machine.
+    // No limit of its own (it would take the 20 s a click has); the test's still ends it.
+    const redoResp = page.waitForResponse((r) => r.url().includes("/redo"), { timeout: 0 });
     await page.locator("#redoBtn").click();
     expect((await redoResp).ok()).toBeTruthy();
     await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(0);
@@ -254,7 +259,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     // make the edit through the API — this test is about the Done view's button
     const r = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues.find((i: LintIssue) => i.rule === "tau-cut-sound" && i.redact);
     const [m] = r.mutes!;
-    expect((await request.post("/edit/redact", { data: { speaker: m.speaker, s0: m.s0, s1: m.s1 } })).ok()).toBeTruthy();
+    expect((await postBody(request, "/edit/redact", { clock: "track", track: trackByName(asTrackName(m.speaker)), s0: m.s0, s1: m.s1 })).ok()).toBeTruthy();
     // one redact can resolve more than one finding, each its own entry — any of them is "this redact"
     const resolved = async (): Promise<LintIssue[]> =>
       ((await (await request.get(`/lint?comp=${COMP}`)).json()).issues as LintIssue[]).filter((i) => i.resolved && i.resolvedOp === "redact" && i.entryId);
@@ -265,15 +270,15 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     await expect(page.locator("#sortToggle"), "Done opens with what was done last on top").toHaveText("sort: edit time");
     const revertBtn = page.locator("#probbody button:not([disabled])", { hasText: "↩ revert" }).first();
     await expect(revertBtn).toBeVisible({ timeout: SETTLE });
-    const revertReq = page.waitForRequest((q) => q.url().includes("/edit/revert"));
+    const reverted = nextBody(page, "/edit/revert");
     await revertBtn.click();
-    expect(entryIds, "the button reverts an entry of THAT redact").toContain((JSON.parse((await revertReq).postData() ?? "{}") as { id?: string }).id);
+    expect(entryIds, "the button reverts an entry of THAT redact").toContain((await reverted).id);
   });
 
   test("History view: the table swaps to the action feed, newest first; To do brings the lint rows back", async ({ page, request }) => {
     const r = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues.find((i: LintIssue) => i.rule === "tau-cut-sound" && i.redact);
     const [m] = r.mutes!;
-    expect((await request.post("/edit/redact", { data: { speaker: m.speaker, s0: m.s0, s1: m.s1 } })).ok()).toBeTruthy();
+    expect((await postBody(request, "/edit/redact", { clock: "track", track: trackByName(asTrackName(m.speaker)), s0: m.s0, s1: m.s1 })).ok()).toBeTruthy();
     await expect.poll(async () => page.locator("#historyChip").count(), { timeout: SETTLE }).toBeGreaterThan(0);
     await page.locator("#historyChip").click();
     await expect(page.locator("#probbody tr").first()).toContainText(/redact/, { timeout: SETTLE });
@@ -926,7 +931,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     // cleanup: unignore through the API with the finding's own key, so the fixture's row
     // set is unchanged for the rest of the suite (ignores persist server-side)
     const f = a0.finding!;
-    const un = await request.post("/unignore", { data: { rule: f.rule, speaker: f.speaker, s0: f.srcStart, s1: f.srcEnd, text: f.text } });
+    const un = await postBody(request, "/unignore", { rule: f.rule, speaker: f.speaker, s0: f.srcStart, s1: f.srcEnd, text: f.text });
     expect(un.ok()).toBeTruthy();
   });
 

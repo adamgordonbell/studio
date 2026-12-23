@@ -3,7 +3,7 @@
  * and the audio/composition pipeline.
  */
 
-import { asRef, type RefT, type SeqT, type TrackT } from "./clock-types.js";
+import { asRef, type PlayDur, type RecDur, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import type { SeqRefId, TrackRefId } from "./id-types.js";
 import type { ScriptSegment } from "./script.js";
 import type { CompWord, RawWord, RefWords, TrackWord, SeqWord } from "./text-layer.js";
@@ -170,7 +170,7 @@ export interface Effect {
 export interface AudioSegment<C extends RefT = RefT> {
   mediaRefId?: string;
   offset: C;
-  duration: number;
+  duration: RecDur;
   gain?: number;
   speed?: number;
   suppressAutoMerge?: boolean;
@@ -222,6 +222,37 @@ export interface Tau<C extends RefT = RefT> {
 /** A track scene's clip: its offset is a time in the recording. */
 export type TrackTau = Tau<TrackT>;
 
+/**
+ * The kinds of tau. The wire has no tag for them: a recording's clip has an audio segment that
+ * cites a recording, a spacer has one that cites none (lib/spacer.ts), and text alone (a script
+ * clip, narration not recorded yet) has no segment. So `Tau` stays as the app writes it, and
+ * code that needs one kind asks with a guard, once, and takes the narrowed type as its parameter.
+ *
+ * `T` is for clips that are not a whole `Tau` (the text layer's own, a recorded one).
+ */
+interface TauAudio {
+  audioSegment?: { mediaRefId?: string };
+}
+/** A tau that takes time on its timeline: a recording's clip or a spacer. */
+export type TimedTau<T extends TauAudio = Tau> = T & { audioSegment: NonNullable<T["audioSegment"]> };
+/** A tau whose audio is a recording's. It may be struck through or muted:
+ *  `isActiveAudioTau` (lib/coordinate-clock.ts) asks whether it counts. */
+export type AudioTau<T extends TauAudio = Tau> = T & {
+  audioSegment: NonNullable<T["audioSegment"]> & { mediaRefId: string };
+};
+export function isTimedTau<T extends TauAudio>(tau: T): tau is TimedTau<T> {
+  return !!tau.audioSegment;
+}
+export function isAudioTau<T extends TauAudio>(tau: T): tau is AudioTau<T> {
+  return !!tau.audioSegment?.mediaRefId;
+}
+/** The recording's clip at `index`, for a plan that names clips by their place. */
+export function audioTauAt<C extends RefT>(taus: readonly Tau<C>[], index: number): AudioTau<Tau<C>> {
+  const tau = taus[index];
+  if (!tau || !isAudioTau(tau)) throw new Error(`clip #${index} of ${taus.length} is not a recording's clip`);
+  return tau;
+}
+
 export interface TauAnchor {
   tauId: string;
   location: number;
@@ -232,7 +263,7 @@ export interface MarkerComponent {
   id: string;
   text: string;
   tauAnchor: TauAnchor;
-  offsetFromBaseTime?: number;
+  offsetFromBaseTime?: RecDur;
   offsetFromAnchor?: number;
   sortTiebreaker?: number;
   isBlocked?: boolean;
@@ -253,7 +284,7 @@ export interface CardBoundaryComponent {
   type: "cardBoundaryComponent";
   id: string;
   tauAnchor: TauAnchor;
-  offsetFromBaseTime?: number;
+  offsetFromBaseTime?: RecDur;
   offsetFromAnchor?: number;
   sortTiebreaker?: number;
   isBlocked?: boolean;
@@ -277,7 +308,7 @@ export interface CardBoundaryComponent {
 export interface PinComponent {
   type: "sceneComponent";
   id: string;
-  offsetFromBaseTime?: number;
+  offsetFromBaseTime?: RecDur;
   offsetFromAnchor?: number;
   tauAnchor: TauAnchor;
   sortTiebreaker?: number;
@@ -749,7 +780,7 @@ export interface ResolvedVoiceMap {
 export interface ResolvedComposition {
   composition: Composition;
   taus: Tau[];                           // shortcut: composition.timeline.superTau.taus
-  duration: number;                      // rendered (output-clock) duration: Σ duration/speed
+  duration: PlayDur;                     // rendered (output-clock) duration: Σ duration/speed
   sourceRefs: Map<string, MediaRef>;     // mediaRefId → MediaRef used by taus
   formattedWords: CompWord[];       // layer 4 (lib/text-layer.ts): each clip's text paired from its ref's words; times match audioSegment.offset coordinates (sequence time for combined refs, source time for per-track refs)
 }
@@ -871,7 +902,7 @@ export interface SpeakerRoute {
 export interface RenderedAudio {
   samples: Float64Array;  // energy values at regular intervals
   sampleRate: number;     // samples per second
-  duration: number;       // total seconds
+  duration: PlayDur;      // total seconds
 }
 
 /** Parallel mapping from each sample back to the tau that owns it. */
@@ -885,14 +916,14 @@ export interface TauMapping {
 export interface SilentRegion {
   start: number;    // seconds into composition
   end: number;      // seconds into composition
-  duration: number; // end - start
+  duration: PlayDur; // end - start
 }
 
 // ─── Tau edits ──────────────────────────────────────────────────────────────
 
 export type TauEdit =
-  | { type: "shrink"; tauIndex: number; newOffset: RefT; newDuration: number }
-  | { type: "split"; tauIndex: number; keeps: { offset: RefT; duration: number }[] }
+  | { type: "shrink"; tauIndex: number; newOffset: RefT; newDuration: RecDur }
+  | { type: "split"; tauIndex: number; keeps: { offset: RefT; duration: RecDur }[] }
   | { type: "remove"; tauIndex: number };
 
 // ─── Golden fixture types ───────────────────────────────────────────────────

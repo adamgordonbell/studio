@@ -126,7 +126,7 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
       return reversal("revert", target, log, project, `revert:${target.op}`);
     }
     case "remove-pool": {
-      const { edits, stats } = computeRemoveFillerEdits(project, { compositionName: r.comp, projectId: at.projectId, pool: r.pool, conf: r.conf });
+      const { edits, stats } = computeRemoveFillerEdits(project, { compositionName: r.comp, projectId: at.projectId, pool: r.pool, conf: r.conf === "pool" ? undefined : r.conf });
       return sweep(edits, { removed: stats.covered, seconds: stats.timeSaved });
     }
     case "spread": {
@@ -158,8 +158,8 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
       const comp = pickCompByName(project.compositions, r.comp);
       if (!comp) throw new NotPlanned(`trim-silence: no composition "${r.comp}"`, op);
       const all = planSilence(comp.taus, at.mix, buildWordTimingMap(project), { isIgnored: ignoredIn(project, "tau-silence", at.ignores()) });
-      if (r.s0 == null || r.s1 == null) return sweep(all.edits, { silence: { applied: all.items.filter((it) => !it.ignored).length, saved: all.saved } });
-      const one = plannedGapOf(project, all.items, { s0: r.s0, s1: r.s1, run: r.run, raw: r.raw });
+      if (r.gaps.scope === "all") return sweep(all.edits, { silence: { applied: all.items.filter((it) => !it.ignored).length, saved: all.saved } });
+      const one = plannedGapOf(project, all.items, r.gaps);
       return sweep(one.edits, { silence: { applied: 1, saved: one.saved } });
     }
     case "edit":

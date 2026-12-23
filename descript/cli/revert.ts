@@ -72,11 +72,11 @@
 import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
+import { compsOf, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { cname, selectComposition } from "../lib/pick-comp.js";
-import { compsOf, revertGuards } from "../lib/fst/revert-since.js";
+import { revertGuards } from "../lib/fst/revert-since.js";
 import { describeSelfCheck, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
 import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
@@ -149,10 +149,11 @@ export function unitsToUndo(
 ): { units: Unit[] } | { error: string } | { nothing: string } {
   const runs = runsOf(forward).reverse();
   const runUnit = (r: Run): Unit => ({ label: `run ${runNumber(runs, r)} (${when(r.from)})`, run: r, rows: r.rows });
-  if (choice.row) {
-    const chosen = forward.filter((e) => e.id?.startsWith(choice.row!));
+  const { row } = choice;
+  if (row) {
+    const chosen = forward.filter((e): e is ActionEntry & { id: string } => !!e.id?.startsWith(row));
     if (chosen.length !== 1) return { error: chosen.length ? `"${choice.row}" matches ${chosen.length} rows: give more of the id` : `No row with id ${choice.row}` };
-    return { units: [{ label: `row ${chosen[0].id!.slice(0, 10)}`, run: runs.find((r) => r.rows.includes(chosen[0])), rows: chosen }] };
+    return { units: [{ label: `row ${chosen[0].id.slice(0, 10)}`, run: runs.find((r) => r.rows.includes(chosen[0])), rows: chosen }] };
   }
   if (choice.op) {
     const byType = runsToUndo(forward, live, choice.op);

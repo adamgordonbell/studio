@@ -11,12 +11,8 @@
 import { mainLine, PARTIAL_LOG, type LogView } from "../commit-log.js";
 import { parseCommitNote } from "../commit-note.js";
 import type { StageCommit } from "../episode/stage.js";
-import type { ActionEntry } from "./resolved.js";
+import { compsOf, type ActionEntry } from "./resolved.js";
 import { rewritesSince } from "./run-check.js";
-
-/** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
- *  A row with none edited the sequence or a track, which no rebuild replaces. */
-export const compsOf = (e: Pick<ActionEntry, "applied">): string[] => [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
 
 export interface SinceFlags {
   /** --built-on-ok */
@@ -71,7 +67,7 @@ export function revertGuards(log: LogView<StageCommit>, flags: SinceFlags): Reve
     },
     row(row) {
       const rebuilt = compsOf(row).find((c) => (builtAt.get(c) ?? "") > row.at);
-      if (rebuilt) return `"${rebuilt}" was rebuilt since (${when(builtAt.get(rebuilt)!)}): the clips this row changed are gone`;
+      if (rebuilt) return `"${rebuilt}" was rebuilt since (${when(builtAt.get(rebuilt) ?? "")}): the clips this row changed are gone`;
       const blind = blindSince(row.at);
       if (blind && compsOf(row).length > 0 && !flags.pastRebuild) return `${blind}, so whether ${compsOf(row).map((c) => `"${c}"`).join(", ")} was rebuilt since cannot be told. Pass --past-rebuild to undo anyway`;
       // A fix made under the compositions (a redacted bleed, a silenced backchannel) that a

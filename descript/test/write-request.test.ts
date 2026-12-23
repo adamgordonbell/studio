@@ -6,7 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { isWriteOf, opLabel, reversalOf, type WriteName, type WriteRequest } from "../lib/fst/write-request";
 import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types";
-import { asTrackRefId } from "../lib/id-types";
+import { asTrackRefId, asTrackName, trackById, trackByName } from "../lib/id-types";
 
 const comp = "draft1";
 const s0 = asSeq(1);
@@ -20,23 +20,23 @@ const LABELS: [string, WriteRequest][] = [
   ["merge", { kind: "edit", edit: { op: "merge", comp, headTauId: "t" } }],
   ["remove-taus", { kind: "edit", edit: { op: "remove-taus", comp, tauIds: ["t"] } }],
   ["absorb", { kind: "edit", edit: { op: "absorb", comp, sliverTauId: "s", tauId: "t", edge: "start", toSrcTime: asRef(1) } }],
-  ["redact", { kind: "edit", edit: { op: "redact", speaker: "don", s0: asTrack(1), s1: asTrack(2), seqCoord: false } }],
-  ["redact", { kind: "edit", edit: { op: "redact", speaker: "don", s0, s1, seqCoord: true } }],
-  ["restore", { kind: "edit", edit: { op: "restore", speaker: "don", s0, s1 } }],
-  ["remove-pool:default", { kind: "remove-pool", comp, pool: "default" }],
-  ["remove-pool:auto", { kind: "remove-pool", comp, pool: "auto", conf: undefined }],
+  ["redact", { kind: "edit", edit: { op: "redact", clock: "track", track: trackByName(asTrackName("don")), s0: asTrack(1), s1: asTrack(2) } }],
+  ["redact", { kind: "edit", edit: { op: "redact", clock: "seq", track: trackByName(asTrackName("don")), s0, s1 } }],
+  ["restore", { kind: "edit", edit: { op: "restore", track: trackByName(asTrackName("don")), s0, s1 } }],
+  ["remove-pool:default", { kind: "remove-pool", comp, pool: "default", conf: "pool" }],
+  ["remove-pool:auto", { kind: "remove-pool", comp, pool: "auto", conf: "pool" }],
   ["remove-pool:near-word:high", { kind: "remove-pool", comp, pool: "near-word", conf: "high" }],
   ["remove-pool:seam-safe:rescued", { kind: "remove-pool", comp, pool: "seam-safe", conf: "rescued" }],
   ["remove-pool:word-safe:low", { kind: "remove-pool", comp, pool: "word-safe", conf: "low" }],
   ["spread:adam→don", { kind: "spread", spread: { first: "adam", second: "don", s0, s1 } }],
   ["spread:adam→don", { kind: "spread", spread: { first: "adam", second: "don", s0, s1, overlap: 0.05, gap: 0.1 } }],
   ["delete-range", { kind: "delete-range", range: { comp, t0: asComp(1), t1: asComp(2) } }],
-  ["silence-range", { kind: "silence-range", range: { speaker: "don", s0, s1 } }],
-  ["silence-range", { kind: "silence-range", range: { trackMediaRefId: asTrackRefId("R"), s0, s1 } }],
+  ["silence-range", { kind: "silence-range", range: { track: trackByName(asTrackName("don")), s0, s1 } }],
+  ["silence-range", { kind: "silence-range", range: { track: trackById(asTrackRefId("R")), s0, s1 } }],
   ["revert", { kind: "revert", id: "e1" }],
   ["resolve-slivers", { kind: "resolve-slivers", comp }],
-  ["trim-silence", { kind: "trim-silence", comp }],
-  ["trim-silence", { kind: "trim-silence", comp, s0: 1, s1: 2, run: [3, 4] }],
+  ["trim-silence", { kind: "trim-silence", comp, gaps: { scope: "all" } }],
+  ["trim-silence", { kind: "trim-silence", comp, gaps: { scope: "span", s0: 1, s1: 2, run: [3, 4] } }],
 ];
 
 describe("opLabel", () => {

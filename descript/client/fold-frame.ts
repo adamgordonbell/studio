@@ -9,14 +9,17 @@
 //
 // Must not know: the canvas, mouse events, the store's live state, or what a press does.
 
+import { plus, zero } from "../lib/clock-types.js";
+import type { CompT, RefT } from "../lib/clock-types.js";
 import { compToX, compToXClamped, edgeX, segAtX, xToComp, xToCompHeld, type LaidOut, type Slot } from "../lib/fst/layout.js";
 import { isSped } from "../lib/fst/sped-clips.js";
 import { onCross, type Cross, type Measure } from "./frame.js";
 import { flagAt, markerFlags, type Flag, type Marker } from "./marker-lane.js";
 import { DPR, WORD_MIN_PXPS } from "./paint.js";
 import { zoomBucket } from "./peaks.js";
-import type { DragState, SegLike } from "./store.js";
-import { atTrimFloor, dragPreview, edgeCands, handleHalf, HANDLE_PX, pickEdge, type Edge, type EdgeAt, type TrimView } from "./trim-drag.js";
+import { keptAt, type KeptSegment, type SourcedSegment, type ViewSegment } from "../lib/fst/types.js";
+import type { DragState } from "./store.js";
+import { atTrimFloor, dragPreview, edgeCands, handleHalf, HANDLE_PX, pickEdge, seated, type Edge, type EdgeAt, type TrimView } from "./trim-drag.js";
 import { fmtDur, fmtR, niceStep, rangeIn } from "./util.js";
 
 // The strips above the clips, top to bottom: the whole episode (not scrolled), one flag per
@@ -35,7 +38,7 @@ const HANDLE = HANDLE_PX * DPR;
 
 /** What the frame reads of the view (the store's view slice is one). */
 export interface FoldCamera extends Omit<TrimView, "words"> {
-  words: readonly { t: number; e: number; w?: string }[];
+  words: readonly { t: RefT; e: RefT; w?: string; ref: string }[];
   scrollX: number;
   /** width of the whole composition, content px */
   totalPx: number;
@@ -52,13 +55,13 @@ export interface FoldInputs {
   drag: DragState | null;
   hoverEdge: EdgeAt | null;
   /** the playhead, composition time */
-  head: number;
+  head: CompT;
   /** the armed listening range; `core` is the finding itself where the range was widened */
-  band: { range: readonly [number, number]; core: readonly [number, number] | null; loop: boolean } | null;
+  band: { range: readonly [CompT, CompT]; core: readonly [CompT, CompT] | null; loop: boolean } | null;
   markers: readonly Marker[];
   /** row of the problems cursor, -1 for none */
   cursor: number;
-  selection: { t0: number; t1: number } | null;
+  selection: { t0: CompT; t1: CompT } | null;
   /** which overlay layers are on, by layer id */
   layers: Readonly<Record<string, boolean>>;
   edit: boolean;
@@ -66,7 +69,7 @@ export interface FoldInputs {
 }
 
 /** A stretch of a recording and the x-range it fills. */
-export interface Wave { ref: string; t0: number; t1: number; x: number; w: number }
+export interface Wave { ref: string; t0: RefT; t1: RefT; x: number; w: number }
 export interface Word { x: number; text: string }
 
 export type ClipBody =
@@ -80,7 +83,7 @@ export type ClipBody =
       /** the word edge before it was snapped, and the clip edge it was snapped to */
       raw: { x: number; edge: number; start: boolean }[];
       /** where the recording's labels go: source times t0..t1 across the clip */
-      labels: { ref: string | undefined; t0: number; t1: number } | null;
+      labels: { ref: string | undefined; t0: RefT; t1: RefT } | null;
       /** the strip of words along the bottom; null = no strip */
       words: Word[] | null;
     };
@@ -115,11 +118,11 @@ export interface FoldFrame {
   w: number;
   h: number;
   /** the view on screen */
-  view: LaidOut<SegLike> & { layout: readonly Slot[]; scrollX: number; pxps: number; totalPx: number };
+  view: LaidOut<ViewSegment> & { layout: readonly Slot[]; scrollX: number; pxps: number; totalPx: number };
   /** zoom bucket of the waveform tiles */
   bucket: number;
   edit: boolean;
-  headC: number;
+  headC: CompT;
   clips: ClipPaint[];
   ruler: { x: number; label: string }[];
   band: { x0: number; x1: number; core: [number, number] | null; loop: boolean } | null;
@@ -132,7 +135,7 @@ export interface FoldFrame {
   handles: Handle[];
   /** the edge being dragged */
   trim: { x: number; side: Edge; text: string } | null;
-  selection: { t0: number; t1: number; x0: number; x1: number; text: string } | null;
+  selection: { t0: CompT; t1: CompT; x0: number; x1: number; text: string } | null;
 }
 
 /** What is under a point. Every kind needs an answer wherever a press or a click is handled. */
@@ -148,7 +151,7 @@ export type FoldTarget =
   /** the clicked clip's ✕ */
   | { kind: "remove"; tauId: string }
   | { kind: "selectionEdge"; end: "t0" | "t1"; /** its other end */ fixed: number }
-  | { kind: "trim"; segIdx: number; edge: Edge; tauId: string; at: number }
+  | { kind: "trim"; segIdx: number; edge: Edge; tauId: string; at: RefT }
   | { kind: "clip"; segIdx: number; sped: boolean }
   /** past either end of the composition */
   | { kind: "empty" };
@@ -157,18 +160,18 @@ export type FoldTarget =
 const toCanvas = (scrollX: number) => (px: number): number => (px - scrollX) * DPR;
 
 /** The part of a clip on screen, and the source time it covers. */
-function waveOnScreen(s: SegLike, x: number, w: number, width: number): Wave | null {
+function waveOnScreen(s: SourcedSegment, x: number, w: number, width: number): Wave | null {
   const x0 = Math.max(x, 0), x1 = Math.min(x + w, width);
   if (x1 <= x0 || w <= 0) return null;
-  const span = s.sourceEnd! - s.sourceStart!;
-  return { ref: s.sourceId || "", t0: s.sourceStart! + ((x0 - x) / w) * span, t1: s.sourceStart! + ((x1 - x) / w) * span, x: x0, w: x1 - x0 };
+  const span = s.sourceEnd - s.sourceStart;
+  return { ref: s.sourceId, t0: plus(s.sourceStart, ((x0 - x) / w) * span), t1: plus(s.sourceStart, ((x1 - x) / w) * span), x: x0, w: x1 - x0 };
 }
 
-function keptBody(s: SegLike, x: number, w: number, { view: v, size, layers, measure }: FoldInputs): ClipBody {
-  const t0 = s.sourceStart!, t1 = s.sourceEnd!, span = Math.max(1e-6, t1 - t0);
+function keptBody(s: KeptSegment, x: number, w: number, { view: v, size, layers, measure }: FoldInputs): ClipBody {
+  const t0 = s.sourceStart, t1 = s.sourceEnd, span = Math.max(1e-6, t1 - t0);
   const xOf = (t: number): number => x + ((t - t0) / span) * w;
   const close = v.pxps >= WORD_MIN_PXPS;
-  const [lo, hi] = close && v.words.length ? rangeIn(v.words, t0, t1) : [0, 0], spoken = v.words.slice(lo, hi);
+  const [lo, hi] = close && v.words.length ? rangeIn(v.words, t0, t1) : [0, 0], spoken = v.words.slice(lo, hi).filter((word) => word.ref === s.sourceId);
   const raw = [];
   if (layers.f_raw && s.rawStart != null) raw.push({ x: xOf(s.rawStart), edge: x, start: true });
   if (layers.f_raw && s.rawEnd != null) raw.push({ x: xOf(s.rawEnd), edge: x + w, start: false });
@@ -193,21 +196,21 @@ function keptBody(s: SegLike, x: number, w: number, { view: v, size, layers, mea
   };
 }
 
-function clipBody(s: SegLike, x: number, w: number, inp: FoldInputs): ClipBody {
+function clipBody(s: ViewSegment, x: number, w: number, inp: FoldInputs): ClipBody {
   switch (s.type) {
     case "silence": return { kind: "silence" };
     case "kept": return keptBody(s, x, w, inp);
     case "visible-cut": return { kind: "cut", wave: waveOnScreen(s, x, w, inp.size.w) };
-    case "collapsed-skip": return { kind: "mark", look: "collapsed-skip", label: "⋯ " + fmtDur(s.duration!) + " ⋯" };
+    case "collapsed-skip": return { kind: "mark", look: "collapsed-skip", label: "⋯ " + fmtDur(s.duration) + " ⋯" };
     case "source-change": return { kind: "mark", look: "source-change", label: s.toName || "source change" };
-    default: return { kind: "mark", look: "jump", label: "↩ jump" };
+    case "jump": return { kind: "mark", look: "jump", label: "↩ jump" };
   }
 }
 
 /** A sped clip says so at its visible left, in as many words as fit. */
-function spedBadge(s: SegLike, x: number, w: number, width: number, measure: Measure): ClipPaint["badge"] {
+function spedBadge(s: KeptSegment, x: number, w: number, width: number, measure: Measure): ClipPaint["badge"] {
   const x0 = Math.max(x, 0) + 8, room = Math.min(x + w, width) - x0 - 8;
-  for (const text of ["⏩ " + s.speed!.toFixed(2).replace(/\.?0+$/, "") + "× · not editable here", "⏩"]) {
+  for (const text of ["⏩ " + s.speed.toFixed(2).replace(/\.?0+$/, "") + "× · not editable here", "⏩"]) {
     const bw = measure(FOLD_FONT.badge, text) + 14;
     if (bw <= room) return { x: x0, w: bw, text };
   }
@@ -219,21 +222,21 @@ function clipsOnScreen(inp: FoldInputs, canvasX: (px: number) => number): ClipPa
   v.segs.forEach((s, i) => {
     const x = canvasX(v.layout[i].x), w = v.layout[i].w * DPR;
     if (x + w < 0 || x > size.w) return;
-    const picked = edit && s.type === "kept" && !!v.pick && s.tauId === v.pick;
+    const picked = edit && s.type === "kept" && s.tauId === v.pick ? s : null;
     out.push({
       x, w, body: clipBody(s, x, w, inp), current: i === v.sel,
-      badge: edit && isSped(s) ? spedBadge(s, x, w, size.w, measure) : null,
-      picked: picked ? { cross: w > 40 ? { x: x + w - 18, y: RB + 18, tauId: v.pick! } : null } : null,
+      badge: edit && s.type === "kept" && isSped(s) ? spedBadge(s, x, w, size.w, measure) : null,
+      picked: picked && { cross: w > 40 ? { x: x + w - 18, y: RB + 18, tauId: picked.tauId } : null },
     });
   });
   return out;
 }
 
 /** Even composition times. They land unevenly: the lane is not linear in time across cuts. */
-function rulerTicks(v: FoldCamera, width: number, head: number, canvasX: (px: number) => number): FoldFrame["ruler"] {
+function rulerTicks(v: FoldCamera, width: number, head: CompT, canvasX: (px: number) => number): FoldFrame["ruler"] {
   const a = xToComp(v, v.scrollX) ?? head, b = xToComp(v, v.scrollX + width / DPR) ?? head;
   const from = Math.min(a, b), to = Math.max(a, b), step = niceStep(96 / Math.max(1, v.pxps)), out = [];
-  for (let t = Math.ceil(from / step) * step; t <= to + step; t += step) {
+  for (let t = plus(zero<CompT>(), Math.ceil(from / step) * step); t <= to + step; t = plus(t, step)) {
     const px = compToX(v, t), x = canvasX(px);
     if (px >= 0 && x >= -2 && x <= width) out.push({ x, label: fmtR(t) });
   }
@@ -280,34 +283,35 @@ function handlesOnScreen(v: FoldCamera, { w: width, h }: FoldInputs["size"], hov
 
 /** The line at the dragged edge. The previewed clip already ends where the pointer put it. */
 function trimLine(v: FoldCamera, d: DragState, canvasX: (px: number) => number): FoldFrame["trim"] {
-  const gone = atTrimFloor(v.segs[d.segIdx], d.edge, d.previewSrc);
+  const gone = atTrimFloor(keptAt(v.segs, d.segIdx), d.edge, d.previewSrc);
   return { x: canvasX(edgeX(v.layout, d.segIdx, d.edge)), side: d.edge, text: gone ? "✕ release to remove clip" : "trim " + d.edge };
 }
 
 export function foldFrame(settled: FoldInputs): FoldFrame {
-  const { size, drag, head, markers, selection, edit, measure } = settled;
+  const { size, head, markers, selection, edit, measure } = settled;
+  const drag = settled.drag && seated(settled.view.segs, settled.drag);
   const v: FoldCamera = { ...settled.view, ...(drag && dragPreview(settled.view, drag, drag.previewSrc)) };
   const inp = { ...settled, view: v }, canvasX = toCanvas(v.scrollX);
   /** both ends on the canvas; null when either has no place */
-  const ends = (place: (view: FoldCamera, t: number) => number, [a, b]: readonly [number, number]): [number, number] | null => {
+  const ends = (place: (view: FoldCamera, t: CompT) => number, [a, b]: readonly [CompT, CompT]): [number, number] | null => {
     const x0 = place(v, a), x1 = place(v, b);
     return x0 >= 0 && x1 >= 0 ? [canvasX(x0), canvasX(x1)] : null;
   };
   // An end inside removed material takes the nearest edge: a band still bounds playback when one
   // of its ends is in a gap, so it must not vanish.
-  const band = settled.band && ends(compToXClamped, settled.band.range);
+  const armed = settled.band, band = armed && ends(compToXClamped, armed.range);
   const lints = !!settled.layers.f_lints && markers.length > 0;
-  const flagX = (t: number): number | null => { const px = compToXClamped(v, t); return px < 0 ? null : canvasX(px); };
+  const flagX = (t: CompT): number | null => { const px = compToXClamped(v, t); return px < 0 ? null : canvasX(px); };
   const under = lints && settled.cursor >= 0 ? markers.find((m) => m.nav === settled.cursor) : undefined;
   const headPx = compToX(v, head), headX = canvasX(headPx);
   const tools = edit && v.pxps >= WORD_MIN_PXPS;   // too far out to aim at an edge
-  const sel = tools && selection ? ends(compToX, [selection.t0, selection.t1]) : null;
+  const sel = tools && selection ? { ...selection, at: ends(compToX, [selection.t0, selection.t1]) } : null;
   return {
     w: size.w, h: size.h, edit, headC: head, bucket: zoomBucket(v.pxps),
     view: { segs: v.segs, layout: v.layout, scrollX: v.scrollX, pxps: v.pxps, totalPx: v.totalPx },
     clips: clipsOnScreen(inp, canvasX),
     ruler: rulerTicks(v, size.w, head, canvasX),
-    band: band && { x0: band[0], x1: band[1], loop: settled.band!.loop, core: settled.band!.core && ends(compToXClamped, settled.band!.core) },
+    band: armed && band && { x0: band[0], x1: band[1], loop: armed.loop, core: armed.core && ends(compToXClamped, armed.core) },
     flags: lints ? namedFlags(markerFlags(markers, flagX, size.w), measure) : [],
     cursorX: under ? flagX(under.t) : null,
     overview: lints ? overviewStrip(v, markers, size.w) : null,
@@ -315,7 +319,7 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
     wordsHidden: v.pxps < WORD_MIN_PXPS && v.words.length > 0,
     handles: tools ? handlesOnScreen(v, size, settled.hoverEdge, canvasX) : [],
     trim: tools && drag ? trimLine(v, drag, canvasX) : null,
-    selection: sel && { ...selection!, x0: sel[0], x1: sel[1], text: (selection!.t1 - selection!.t0).toFixed(2) + "s selected" },
+    selection: sel?.at ? { t0: sel.t0, t1: sel.t1, x0: sel.at[0], x1: sel.at[1], text: (sel.t1 - sel.t0).toFixed(2) + "s selected" } : null,
   };
 }
 
@@ -324,9 +328,9 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
 /** Canvas x to content px. */
 export const contentX = (f: FoldFrame, x: number): number => x / DPR + f.view.scrollX;
 /** Composition time at x for a drag: every x has one. */
-export const timeHeldAt = (f: FoldFrame, x: number): number => xToCompHeld(f.view, contentX(f, x));
+export const timeHeldAt = (f: FoldFrame, x: number): CompT => xToCompHeld(f.view, contentX(f, x));
 /** The segment at x and the composition time a click there means. */
-export function segmentAt(f: FoldFrame, x: number): { segIdx: number; comp: number } | null {
+export function segmentAt(f: FoldFrame, x: number): { segIdx: number; comp: CompT } | null {
   const px = contentX(f, x), segIdx = segAtX(f.view.layout, px);
   return segIdx < 0 ? null : { segIdx, comp: xToComp(f.view, px) ?? f.headC };
 }
@@ -356,12 +360,12 @@ export function foldHitAt(f: FoldFrame, x: number, y: number): FoldTarget {
   }
   const cross = f.clips.find((c) => c.picked?.cross && onCross(c.picked.cross, x, y))?.picked?.cross;
   if (cross) return { kind: "remove", tauId: cross.tauId };
-  const end = nearEnd(f.selection, x);   // a selection's own handles win over the clip edges under them
-  if (end) return { kind: "selectionEdge", end, fixed: end === "t0" ? f.selection!.t1 : f.selection!.t0 };
+  const sel = f.selection, end = nearEnd(sel, x);   // a selection's own handles win over the clip edges under them
+  if (sel && end) return { kind: "selectionEdge", end, fixed: end === "t0" ? sel.t1 : sel.t0 };
   const edge = trimEdgeAt(f, x, y);
   if (edge) {
-    const s = f.view.segs[edge.segIdx];
-    return { kind: "trim", ...edge, tauId: s.tauId!, at: edge.edge === "start" ? s.sourceStart! : s.sourceEnd! };
+    const s = keptAt(f.view.segs, edge.segIdx);
+    return { kind: "trim", ...edge, tauId: s.tauId, at: edge.edge === "start" ? s.sourceStart : s.sourceEnd };
   }
   const at = segmentAt(f, x);
   return at ? { kind: "clip", segIdx: at.segIdx, sped: f.edit && isSped(f.view.segs[at.segIdx]) } : { kind: "empty" };

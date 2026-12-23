@@ -104,7 +104,7 @@ describe("batchOffer", () => {
 
   it("a pool chip offers its pool: how many, how long, what stays", () => {
     const rows = [um(), um(), um({ conf: "low" }), row("tau-suspect-seam")];
-    expect(batch(rows, { typeSel: "auto-filler" })).toMatchObject({ label: "Remove all 2 (1.0s) · 1 low-conf stay", confirm: "really remove 2?", write: { kind: "remove-pool", pool: "auto", n: 2, conf: null } });
+    expect(batch(rows, { typeSel: "auto-filler" })).toMatchObject({ label: "Remove all 2 (1.0s) · 1 low-conf stay", confirm: "really remove 2?", write: { kind: "remove-pool", pool: "auto", n: 2, conf: "pool" } });
     expect(batch(rows), "no kind chosen").toBeNull();
     expect(batch(rows, { typeSel: "tau-suspect-seam" }), "a kind with no batch").toBeNull();
   });

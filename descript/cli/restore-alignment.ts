@@ -59,6 +59,7 @@ import type {
   Tau,
 } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
+import { mustGet } from "../lib/maps.js";
 
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 const wc = (s?: string) => (s ? s.trim().split(/\s+/).filter(Boolean).length : 0);
@@ -125,7 +126,7 @@ export function backupWords(backup: ResolvedProject): Map<string, BackupWords> {
  *  every clip of the recording (tracks and its own transcript), and the sequences rolled up. */
 export function restoreWords(doc: DescriptDocument, refIds: string[], srcByRef: Map<string, BackupWords>): ResolvedProject {
   for (const id of refIds) {
-    const src = srcByRef.get(id)!;
+    const src = mustGet(srcByRef, id, "backup words");
     const ref = findRef(doc, id);
     if (!ref?.voiceover?.metadata) throw new Error(`mediaRef ${id} missing voiceover.metadata`);
     ref.voiceover.metadata.alignment = src.align.map((w) => ({ ...w }));

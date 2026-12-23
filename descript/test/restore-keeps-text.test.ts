@@ -10,40 +10,34 @@
 
 import { asSeq } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { backup } from "./exact-fixtures.js";
+import { FIXTURES } from "./edit-table-fixtures.js";
+import { resolveProject } from "../lib/resolve-project";
+import { playedWordsInSeqTime } from "../lib/store/partial-rebuild";
 import { buildFstEdits } from "../lib/fst/edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
+import { trackById } from "../lib/id-types";
 
-const load = (): Promise<ResolvedProject> => backup("120/120-full.debackup");
 const drift = (p: ResolvedProject): string[] => {
   const r = validateDocumentDeep(p.doc) as unknown as { errors?: string[] } | string[];
   return (Array.isArray(r) ? r : r.errors ?? []).filter((e) => /drift/.test(e));
 };
 const words = (p: ResolvedProject) => p.sequences.map((s) => (s.alignment ?? []).length);
 
-describe("track silence → restore", () => {
-  it("leaves no text/alignment drift and the combined word count where it started", async () => {
-    let p = await load();
-    const track = p.tracks[0];
-    const ref = track.mediaRef.id;
-    // a span inside the first long audio clip, in sequence time
-    let pos = 0, s0 = -1;
-    for (const t of track.scene.timeline.superTau.taus) {
-      const a = t.audioSegment; const d = (a?.duration ?? 0) / (a?.speed || 1);
-      if (a?.mediaRefId && d > 300) { s0 = pos + 200.3; break; }
-      pos += d;
+describe.each(Object.keys(FIXTURES) as (keyof typeof FIXTURES)[])("track silence → restore: %s", (name) => {
+  it("leaves no text/alignment drift and the combined word count where it started", () => {
+    const start = resolveProject(FIXTURES[name]());
+    const before = words(start);
+    expect(drift(start)).toEqual([]);
+    for (const [i, track] of start.sequences[0].tracks.entries()) {
+      const [first, last] = playedWordsInSeqTime(start.sequences[0])[i].slice(2, 4); // two words, silenced and brought back
+      const span = { track: trackById(track.mediaRef.id), s0: asSeq(first.startTime - 0.05), s1: asSeq(last.endTime + 0.05) };
+      const silenced = applyEdits(start, buildFstEdits(start, { op: "redact", clock: "seq", ...span }));
+      expect(words(silenced)).not.toEqual(before);
+      const restored = applyEdits(silenced, buildFstEdits(silenced, { op: "restore", ...span }));
+      expect(drift(restored)).toEqual([]);
+      expect(words(restored)).toEqual(before);
     }
-    expect(s0, "fixture needs a long clip on track 0").toBeGreaterThan(0);
-    const s1 = s0 + 1.8;
-    const before = words(p);
-    expect(drift(p)).toEqual([]);
-
-    p = applyEdits(p, buildFstEdits(p, { op: "redact", trackMediaRefId: ref, s0: asSeq(s0), s1: asSeq(s1), seqCoord: true }));
-    p = applyEdits(p, buildFstEdits(p, { op: "restore", trackMediaRefId: ref, s0: asSeq(s0), s1: asSeq(s1) }));
-
-    expect(drift(p)).toEqual([]);
-    expect(words(p)).toEqual(before);
   });
 });

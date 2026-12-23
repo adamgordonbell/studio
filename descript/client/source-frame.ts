@@ -11,9 +11,11 @@
 //
 // Must not know: the canvas, mouse events, the store's live state, or what a press does.
 
+import { asSeq, plus } from "../lib/clock-types.js";
+import type { CompT, SeqT } from "../lib/clock-types.js";
 import { coverageSlack } from "../lib/label-coverage.js";
 import type { SeqLabel } from "../lib/labels.js";
-import type { TrackRefId } from "../lib/id-types.js";
+import { trackById, type TrackRefId } from "../lib/id-types.js";
 import { dragIntoGap, LANE_GAP_MIN_S, type GapKind, type LaneGap } from "../lib/fst/lane-gaps.js";
 import { compToX, type LaidOut } from "../lib/fst/layout.js";
 import type { TrackSilenceGesture } from "../lib/fst/silence-preview.js";
@@ -25,7 +27,8 @@ import {
 } from "./lane-geometry.js";
 import { DPR, WORD_MIN_PXPS } from "./paint.js";
 import { zoomBucket } from "./peaks.js";
-import type { LaneTrack, SegLike, SrcEdgeDrag, SrcEdgeHit } from "./store.js";
+import { isSourced, segRef, type KeptSegment, type SourcedSegment, type ViewSegment } from "../lib/fst/types.js";
+import type { LaneTrack, SrcEdgeDrag, SrcEdgeHit } from "./store.js";
 import { sounds, type Play } from "./transport-tick.js";
 import { fmt, fmtR, rangeIn } from "./util.js";
 
@@ -44,7 +47,7 @@ type Word = { t: number; w?: string; k?: number };
 type Span = [number, number];
 
 /** What the frame reads of the view (the store's view slice is one). */
-export interface SourceView extends LaidOut<SegLike> {
+export interface SourceView extends LaidOut<ViewSegment> {
   pxps: number;
   scrollX: number;
   sel: number;
@@ -65,8 +68,8 @@ export interface LaneSet { ref: string | null; names: string[]; trackIds: TrackR
 
 /** The panel's own transport (the store's playback slice is one). */
 export interface SourcePlayback {
-  srcFocus: boolean; srcPxps: number; srcCenter: number; srcHead: number; going: Play;
-  soloTrack: number | null; spectroLane: number; headC: number;
+  srcFocus: boolean; srcPxps: number; srcCenter: SeqT; srcHead: SeqT; going: Play;
+  soloTrack: number | null; spectroLane: number; headC: CompT;
 }
 
 export interface SourceInputs {
@@ -159,21 +162,23 @@ export type SourceFrame = SourceNotice | SourcePanel;
 /** What is under a point. `t` is the sequence time a click there means. */
 export type SourceTarget =
   /** the whole-sequence strip */
-  | { kind: "overview"; t: number }
-  | { kind: "solo"; lane: number; t: number }
+  | { kind: "overview"; t: SeqT }
+  | { kind: "solo"; lane: number; t: SeqT }
   /** the ✕ of a removed band */
-  | { kind: "restore"; lane: number; gl: number; gr: number; t: number }
-  | { kind: "selectionEdge"; track: LaneTrack; lane: number; end: "s0" | "s1"; /** its other end */ fixed: number; t: number }
-  | { kind: "cut"; edge: SrcEdgeHit; t: number }
-  | { kind: "lane"; lane: number; sped: boolean; t: number }
-  | { kind: "ruler"; t: number };
+  | { kind: "restore"; lane: number; gl: number; gr: number; t: SeqT }
+  | { kind: "selectionEdge"; track: LaneTrack; lane: number; end: "s0" | "s1"; /** its other end */ fixed: number; t: SeqT }
+  | { kind: "cut"; edge: SrcEdgeHit; t: SeqT }
+  | { kind: "lane"; lane: number; sped: boolean; t: SeqT }
+  | { kind: "ruler"; t: SeqT };
 
 /** A combined clip shows every microphone; a narration clip its own single track. */
 export function laneSet(v: Pick<SourceView, "segs" | "sel" | "srcNames" | "refTracks" | "refTrackIds">): LaneSet {
-  const ref = v.segs[v.sel]?.sourceId ?? null, names = (ref && v.refTracks[ref]) || v.srcNames;
+  const ref = segRef(v.segs[v.sel]), names = (ref && v.refTracks[ref]) || v.srcNames;
   return { ref, names, trackIds: (ref && v.refTrackIds[ref]) || [], NT: Math.max(1, names.length) };
 }
 
+/** Said where a gesture on such a lane is let go: there is no track to edit. */
+export const NO_TRACK = "this lane is not a track of the sequence: nothing to edit on it";
 const laneName = (names: readonly string[], lane: number): string => names[lane] || "track " + lane;
 /** The microphone a lane stands for now. Whatever acts on it later keeps this: another selected
  *  clip can put another recording's microphones on the lanes. */
@@ -182,7 +187,7 @@ export const trackOf = (f: SourcePanel, lane: number): LaneTrack =>
 /** Sequence time to canvas x. */
 export const xAt = (f: Pick<SourcePanel, "win" | "w">, t: number): number => ((t - f.win.w0) / (f.win.w1 - f.win.w0)) * f.w;
 /** Canvas x to sequence time. */
-export const timeAt = (f: SourcePanel, x: number): number => timeAtX(f.win, x, f.w);
+export const timeAt = (f: SourcePanel, x: number): SeqT => timeAtX(f.win, x, f.w);
 
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-3;
 
@@ -251,7 +256,7 @@ function wordsInView({ layers, measure }: SourceInputs, p: Pick<SourcePanel, "wi
  *  layer, so the heading names it. */
 function coverageNote(inp: SourceInputs, { ref, names }: LaneSet): string {
   if (!inp.showLabels && !inp.layers.s_free) return "";
-  const extent = inp.view.segs.reduce((m, k) => (k.type === "kept" && (k.sourceId ?? null) === ref ? Math.max(m, k.sourceEnd!) : m), 0);
+  const extent = inp.view.segs.reduce((m, k) => (k.type === "kept" && k.sourceId === ref ? Math.max(m, k.sourceEnd) : m), 0);
   const short = inp.labels.flatMap((labels, i) => {
     const to = labels?.at(-1)?.end ?? 0;
     return labels && extent - to > coverageSlack(extent) ? [laneName(names, i) + " ends " + fmt(to)] : [];
@@ -275,7 +280,7 @@ function edgeDrag(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">
   const d = inp.edge;
   if (!inp.edit || !d || d.lane >= p.lanes.NT) return null;
   const s0 = Math.min(d.cut, d.pos), s1 = Math.max(d.cut, d.pos), restores = dragIntoGap(d), name = laneName(p.lanes.names, d.lane);
-  const cut = restores ? null : inp.silence({ op: "redact", trackMediaRefId: p.lanes.trackIds[d.lane], speaker: p.lanes.names[d.lane], s0, s1 });
+  const cut = restores || !p.lanes.trackIds[d.lane] ? null : inp.silence({ op: "redact", track: trackById(p.lanes.trackIds[d.lane]), s0, s1 });
   const c0 = cut ? Math.min(...cut.map((x) => x.s0)) : s0, c1 = cut ? Math.max(...cut.map((x) => x.s1)) : s1;
   const secs = cut ? cut.reduce((t, x) => t + x.s1 - x.s0, 0) : s1 - s0;
   return {
@@ -288,28 +293,30 @@ function edgeDrag(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">
 function laneSelection(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">): SourcePanel["selection"] {
   const sel = inp.selection, { w0, w1 } = p.win;
   if (!inp.edit || !sel || sel.lane >= p.lanes.NT || sel.s1 <= w0 || sel.s0 >= w1) return null;
-  const { s0, s1, ...track } = sel, { lane, name, trackRef } = track;
+  const { s0, s1, ...track } = sel, { lane, trackRef } = track;
   const onScreen = (a: number, b: number): Span => [xAt(p, Math.max(w0, a)), xAt(p, Math.min(w1, b))];
-  const silences = inp.silence({ op: "silence-range", trackMediaRefId: trackRef ?? undefined, speaker: name, s0, s1 })?.map((x) => ({ s0: x.s0, s1: x.s1 })) ?? null;
+  const silences = (trackRef && inp.silence({ op: "silence-range", track: trackById(trackRef), s0, s1 })?.map((x) => ({ s0: x.s0, s1: x.s1 }))) || null;
   const [x0, x1] = onScreen(s0, s1);
   return { track, lane, s0, s1, x0, x1, text: (s1 - s0).toFixed(2) + "s selected", silences, cuts: (silences ?? []).map((x) => onScreen(x.s0, x.s1)) };
 }
 
-function noticeFor(s: SegLike | undefined, names: readonly string[]): Pick<SourceNotice, "why" | "caption"> | null {
+/** The segment the panel shows, or why there is nothing to show. */
+function shownClip(s: ViewSegment | undefined, names: readonly string[]): { clip: SourcedSegment } | Pick<SourceNotice, "why" | "caption"> {
   if (!s) return { why: { kind: "nothingSelected" }, caption: "click a clip in the fold lane above" };
-  if (s.type === "silence") return { why: { kind: "silence", secs: s.dur! }, caption: "inserted silence — no source" };
-  if (s.sourceStart === undefined) return { why: { kind: "marker" }, caption: null };
-  return names.length ? null : { why: { kind: "noAudio" }, caption: null };
+  if (s.type === "silence") return { why: { kind: "silence", secs: s.dur }, caption: "inserted silence — no source" };
+  if (!isSourced(s)) return { why: { kind: "marker" }, caption: null };
+  return names.length ? { clip: s } : { why: { kind: "noAudio" }, caption: null };
 }
 
 export function sourceFrame(inp: SourceInputs): SourceFrame {
-  const { view: v, play, layers, edit } = inp, set = laneSet(v), { ref, names, NT } = set, s = v.segs[v.sel];
+  const { view: v, play, layers, edit } = inp, set = laneSet(v), { ref, names, NT } = set;
   // Every lane grows for a spectrogram, not only the one that shows it: a cursor's y maps to a
   // lane by equal heights.
   const spectro = play.spectroLane >= 0 && play.spectroLane < NT;
   const cssH = 28 + OVERVIEW_CSS + NT * (spectro ? Math.max(260, inp.laneH) : inp.laneH);
-  const size = { w: Math.floor(inp.width * DPR), h: Math.floor(cssH * DPR), cssH }, notice = noticeFor(s, names);
-  if (notice) return { kind: "notice", ...size, NT, ...notice };
+  const size = { w: Math.floor(inp.width * DPR), h: Math.floor(cssH * DPR), cssH }, shown = shownClip(v.segs[v.sel], names);
+  if (!("clip" in shown)) return { kind: "notice", ...size, NT, ...shown };
+  const s = shown.clip;
 
   const viewW = inp.width || 1000, pxps = play.srcFocus ? play.srcPxps : v.pxps, close = pxps >= WORD_MIN_PXPS;
   const win = play.srcFocus ? focusedWindow(play.srcCenter, play.srcPxps, viewW) : lockedWindow(v, s, play.headC, compToX(v, play.headC), viewW);
@@ -322,8 +329,8 @@ export function sourceFrame(inp: SourceInputs): SourceFrame {
     },
   };
   const x = (t: number): number => xAt(p, t), inView = (t: number): boolean => t >= w0 && t <= w1;
-  const clips = v.segs.filter((k) => k.type === "kept" && k.sourceId === s.sourceId && k.sourceEnd! > w0 && k.sourceStart! < w1);
-  const kept = s.type === "kept", b0 = Math.max(w0, s.sourceStart!), b1 = Math.min(w1, s.sourceEnd!);
+  const clips = v.segs.filter((k): k is KeptSegment => k.type === "kept" && k.sourceId === s.sourceId && k.sourceEnd > w0 && k.sourceStart < w1);
+  const kept = s.type === "kept", b0 = Math.max(w0, s.sourceStart), b1 = Math.min(w1, s.sourceEnd);
   const words = v.srcWordsByRef[ref || v.srcRef || ""] ?? (!ref || ref === v.srcRef ? v.srcWords : []);
   const wantWords = !!(layers.s_words || layers.s_wordlines) && words.length > 0;
   const ruler = [], step = srcRulerStep(w1 - w0);
@@ -332,13 +339,13 @@ export function sourceFrame(inp: SourceInputs): SourceFrame {
   const plural = (n: number, what: string): string => n + " " + what + (n !== 1 ? "s" : "");
   return {
     kind: "lanes", ...size, ...p, ruler, bucket: zoomBucket(pxps),
-    caption: `${plural(NT, "mic")} · ${plural(clips.length, "clip")} in view · current ${fmt(s.sourceStart!)}–${fmt(s.sourceEnd!)} (${(s.sourceEnd! - s.sourceStart!).toFixed(2)}s)` + coverageNote(inp, set),
+    caption: `${plural(NT, "mic")} · ${plural(clips.length, "clip")} in view · current ${fmt(s.sourceStart)}–${fmt(s.sourceEnd)} (${(s.sourceEnd - s.sourceStart).toFixed(2)}s)` + coverageNote(inp, set),
     focusNote: play.srcFocus ? "◉ FOCUSED — " + fmt(play.srcHead) + (sounds(play.going, "src") ? " ▶" : "") + " · space=play source · click top to relock" : "",
     rows: Array.from({ length: NT }, (_, i) => laneRow(inp, p, spectro, i)),
     overview: overviewStrip(spans, win, size.w),
     clips: clips.map((k) => ({
-      x0: x(Math.max(w0, k.sourceStart!)), x1: x(Math.min(w1, k.sourceEnd!)), current: k === s,
-      raw: ([[k.rawStart, k.sourceStart!], [k.rawEnd, k.sourceEnd!]] as const).flatMap(([at, edge]) => (layers.s_raw && at != null && inView(at) ? [{ x: x(at), edge: x(edge) }] : [])),
+      x0: x(Math.max(w0, k.sourceStart)), x1: x(Math.min(w1, k.sourceEnd)), current: k === s,
+      raw: ([[k.rawStart, k.sourceStart], [k.rawEnd, k.sourceEnd]] as const).flatMap(([at, edge]) => (layers.s_raw && at != null && inView(at) ? [{ x: x(at), edge: x(edge) }] : [])),
     })),
     gaps: !edit ? [] : Array.from({ length: NT }, (_, lane) => gapsOnLane(p.lanes, lane)
       .filter((g) => g.end - g.start >= LANE_GAP_MIN_S && g.end >= w0 && g.start <= w1).map((g) => gapPaint(inp, p, lane, g))).flat(),
@@ -364,7 +371,7 @@ export function sourceHoverAt(f: SourcePanel, x: number, y: number): { edge: Src
 /** What is under the point, the topmost first; null on a notice. */
 export function sourceHitAt(f: SourceFrame, x: number, y: number): SourceTarget | null {
   if (f.kind === "notice") return null;
-  if (f.overview && y < OVERVIEW) return { kind: "overview", t: Math.max(0, Math.min(1, x / f.w)) * f.overview.end };
+  if (f.overview && y < OVERVIEW) return { kind: "overview", t: plus(asSeq(0), Math.max(0, Math.min(1, x / f.w)) * f.overview.end) };
   const t = timeAt(f, x), lane = laneAtY(f.lanes, y / DPR);
   if (lane < 0) return { kind: "ruler", t };
   const solo = f.rows.findIndex(({ solo: b }) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);

@@ -41,7 +41,7 @@
  */
 
 import { seqSpan, type SeqSpan } from "../finding-span.js";
-import { asComp, earlier, later, plus, type TrackT, asSeq } from "../../clock-types.js";
+import { asComp, earlier, later, plus, type RecDur, type TrackT, asSeq } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { staged, type LintInputs } from "../inputs.js";
@@ -64,7 +64,9 @@ import type { Turn, TurnSub } from "../../turn-direction.js";
 const STEP = 0.01;
 const WIN = 0.03; // s — voicing window each side of the sample point
 const HOLE = 0.25; // s — spans closer than this merge into one event
-const MIN_REPORT = 0.25; // s — crosstalk / energy-only floor: shorter spans are noise-grade
+// Both floors are lengths of recorded sound, whatever speed a clip plays it at: they ask whether it
+// is an utterance or a flicker, and playing it faster does not change that.
+const MIN_REPORT: RecDur = 0.25; // s — crosstalk / energy-only floor: shorter spans are noise-grade
 // Lower floor for the continuer path only. A backchannel's BOTH-VOICED overlap
 // footprint is shorter than the interloper's own burst — the old batch
 // remove-continuers accepted 0.05–0.8s bursts measured on the interloper's own
@@ -72,7 +74,7 @@ const MIN_REPORT = 0.25; // s — crosstalk / energy-only floor: shorter spans a
 // p50 0.10 / p90 0.20s on a real episode. So 0.10, not 0.05: a span in [0.10, 0.25) surfaces
 // only as a continuer, and only when the interloper actually says a guarded word
 // (a real "yeah", not a bleed flicker).
-export const CONTINUER_MIN_REPORT = 0.1;
+export const CONTINUER_MIN_REPORT: RecDur = 0.1;
 const FLOOR_MARGIN = 1.0; // s — window each side used to decide who holds the floor
 
 /**
@@ -82,7 +84,7 @@ const FLOOR_MARGIN = 1.0; // s — window each side used to decide who holds the
  * a bleed flicker). Below CONTINUER_MIN_REPORT, never. Which category an admitted span
  * becomes is the turn's call (classifyTurn → turnRowClass), not the word count's.
  */
-export function admitSpan(footprintWords: number, durationS: number): boolean {
+export function admitSpan(footprintWords: number, durationS: RecDur): boolean {
   if (durationS < CONTINUER_MIN_REPORT) return false;
   return durationS >= MIN_REPORT || footprintWords >= 1;
 }
@@ -638,7 +640,7 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
         rule: "tau-crosstalk",
         severity: "warn",
         at: atComp(asComp(f.ct0)),
-        message: `crosstalk [${turnLabel(f)}] — ${f.dur.toFixed(2)}s both voiced; ${f.interTr.name} ${f.runWords}w${f.text ? ` "${f.text}"` : ""} under ${f.holderName}${f.turnSub === "finishing-speaker" ? ` (${f.interTr.name} finishing, ${f.holderName} came in early)` : ""}`,
+        message: `crosstalk [${turnLabel(f)}] — ${(f.ct1 - f.ct0).toFixed(2)}s both voiced; ${f.interTr.name} ${f.runWords}w${f.text ? ` "${f.text}"` : ""} under ${f.holderName}${f.turnSub === "finishing-speaker" ? ` (${f.interTr.name} finishing, ${f.holderName} came in early)` : ""}`,
         location: `composition "${compName}"`,
         fixable: false,
         data: {

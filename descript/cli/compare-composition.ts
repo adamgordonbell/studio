@@ -15,9 +15,9 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { buildSegments } from "../lib/build/draft-model.js";
-import { getDescriptJWT, createBackup, parseProjectId } from "../lib/descript-api.js";
+import { createBackup } from "../lib/descript-api.js";
 import { dumpComposition } from "../lib/dump.js";
-import { compositionOrExit } from "./shared.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import type { ScriptSegment } from "../lib/script.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
@@ -275,7 +275,7 @@ function printResults(results: ComparisonResults): number {
 
 // ─── Main ───────────────────────────────────────────────────────────────────
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["project", "comp"] });
   const [draftPath, rtPath] = positional.map(inputPath);
   const { project: projectInput, comp: compName } = options;
@@ -293,9 +293,8 @@ async function main(): Promise<void> {
     rtMd = fs.readFileSync(rtPath, "utf8");
   } else if (projectInput) {
     // Fetch live and dump
+    const { jwt, projectId } = await resolveProjectId(projectInput, console.error);
     console.error("Fetching project...");
-    const jwt = getDescriptJWT();
-    const projectId = parseProjectId(projectInput)!;
     const backup = await createBackup(jwt, projectId);
     console.error(`Project: "${backup.project.name}"`);
 
@@ -311,7 +310,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const results = compareComposition(draftMd, rtMd!);
+  const results = compareComposition(draftMd, rtMd);
   const issues = printResults(results);
   process.exit(issues > 0 ? 1 : 0);
 }

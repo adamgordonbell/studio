@@ -49,7 +49,7 @@
  */
 
 import { requireSeqSpan } from "./lint/finding-span.js";
-import { asSeq, earlier, type SeqT } from "./clock-types.js";
+import { asSeq, earlier, plus, type SeqT } from "./clock-types.js";
 import type { DescriptDocument, ResolvedProject, SequenceScope } from "./types.js";
 import type { TrackEnergy } from "./audio/resolve-energy.js";
 import type { SpreadOffer } from "./offer.js";
@@ -255,12 +255,12 @@ export function applySpreadRows(
   // what the one rebuild diffs against: each sequence's words BEFORE the batch
   const bases = new Map((project.sequences ?? []).map((sq) => [sq.mediaRef.id, partialRebuildBase(sq)] as const));
   let floor = asSeq(Infinity); // lowest sequence instant any applied spread re-timed
-  let floorBy: CrosstalkRow | null = null;
+  let floorBy: CrosstalkRow | null = null; // the row whose spread set it
   const captured: AppliedSpread[] = [];
   const applied: CrosstalkRow[] = [];
   for (const r of applicable) {
-    if (r.s0 >= floor - 1e-6) {
-      r.covered = `inside the spread at ${formatTimeTenths(floorBy!.s0)} (its window starts ${formatTimeTenths(floor)}) — already re-timed; re-lint to confirm`;
+    if (floorBy && r.s0 >= floor - 1e-6) {
+      r.covered = `inside the spread at ${formatTimeTenths(floorBy.s0)} (its window starts ${formatTimeTenths(floor)}) — already re-timed; re-lint to confirm`;
       continue;
     }
     const s1 = earlier(r.s1, floor);
@@ -358,17 +358,17 @@ function withScannablePassthroughComps(rawDoc: DescriptDocument, seqIds: Set<str
   const clone = structuredClone(rawDoc) as unknown as { compositions?: RawComp[] };
   for (const c of clone.compositions ?? []) {
     const comp = c.composition ?? c;
-    const taus = comp.timeline?.superTau?.taus;
-    if (!taus || taus.length !== 1) continue;
-    const t = taus[0];
+    const superTau = comp.timeline?.superTau;
+    if (superTau?.taus?.length !== 1) continue;
+    const t = superTau.taus[0];
     const a = t.audioSegment;
     if (!a?.mediaRefId || !seqIds.has(a.mediaRefId) || a.offset == null || a.duration == null || a.duration < 4) continue;
     const N = Math.max(4, Math.round(a.duration / 120));
-    const q = a.duration / N;
-    comp.timeline!.superTau!.taus = Array.from({ length: N }, (_, k) => ({
+    const q = a.duration / N, { offset } = a;
+    superTau.taus = Array.from({ length: N }, (_, k) => ({
       ...t,
       id: `spx-${k}-${t.id}`,
-      audioSegment: { ...a, offset: a.offset! + k * q, duration: q },
+      audioSegment: { ...a, offset: offset + k * q, duration: q },
     }));
   }
   return clone as unknown as DescriptDocument;
@@ -458,8 +458,8 @@ export function finishSpreadBatch(
       at,
       ...label(c.row, c.offer),
       speaker: c.row.interloper,
-      s0: asSeq(c.row.s0 + shift), // tau-crosstalk files on sequence time
-      s1: asSeq(c.row.s1 + shift),
+      s0: plus(c.row.s0, shift),
+      s1: plus(c.row.s1, shift),
       spread: {
         first: c.offer.first,
         second: c.offer.second,

@@ -10,6 +10,8 @@
 // "edit.redactTrack", "edit.restoreTrack"). It never imports another widget; main.ts wires what
 // crosses.
 
+import { later } from "../../lib/clock-types.js";
+import type { SeqT } from "../../lib/clock-types.js";
 import { store } from "../store.js";
 import { asSeq } from "../time.js";
 import { exec, type Widget } from "../registry.js";
@@ -19,12 +21,15 @@ import { labelKey } from "../layers.js";
 import { fmt } from "../util.js";
 import { SRC_MIN } from "../lane-geometry.js";
 import type { Marquee } from "../marquee-drag.js";
-import { laneSet, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, trackOf, type SourceFrame, type SourceTarget } from "../source-frame.js";
+import { laneSet, NO_TRACK, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, trackOf, type SourceFrame, type SourceTarget } from "../source-frame.js";
 import { paintSource } from "../source-paint.js";
 import { srcClicks } from "../click-guard.js";
-import { A, pointIn } from "../dom.js";
+import { A, context2d, pointIn } from "../dom.js";
 import { previewTrackSilence, type TrackSilenceGesture } from "../../lib/fst/silence-preview.js";
 import { SPED_WHY } from "../../lib/fst/sped-clips.js";
+import { trackById, trackSaid } from "../../lib/id-types.js";
+import { showHint } from "../hint.js";
+import { isSourced } from "../../lib/fst/types.js";
 import { dragIntoGap } from "../../lib/fst/lane-gaps.js";
 
 export interface SourceLaneDeps {
@@ -33,11 +38,11 @@ export interface SourceLaneDeps {
   /** solo / unsolo one source lane in the source panel (transport.toggleSolo) — the lane's button */
   toggleSolo: (lane: number) => void;
   /** take source-panel focus at source-time t (transport.focusSrc) — click / wheel */
-  focusSrc: (t: number | null) => void;
+  focusSrc: (t: SeqT | null) => void;
   /** seek + play the source transport at source-time t (transport.srcStartAt) — click scrub */
-  srcStartAt: (t: number) => void;
+  srcStartAt: (t: SeqT) => void;
   /** top lane follows a source click to the mapped comp point (transport.followTopFromSrc) — click */
-  followTopFromSrc: (t: number) => void;
+  followTopFromSrc: (t: SeqT) => void;
   /** refresh the #zoomval readout (widgets/fold.ts, forwarded) */
   updateZoomLabel: () => void;
   /** the marquee (widgets/marquee.ts): a press on a lane starts one, a draw moves its bar along */
@@ -71,8 +76,8 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   type Silence = { s0: number; s1: number }[] | null;
   const cuts=new Map<TrackSilenceGesture["op"],{ key: string; spans: Silence }>();
   function silence(g: TrackSilenceGesture): Silence {
-    const doc=store.state.doc, ref=g.trackMediaRefId; if(!doc.resolved||!(g.s1>g.s0)) return null;
-    const key=[ref,g.speaker,g.s0,g.s1,doc.seq].join("|"), was=cuts.get(g.op); if(was?.key===key) return was.spans;
+    const doc=store.state.doc, ref=g.track.by==="mediaRef"?g.track.id:null; if(!doc.resolved||!(g.s1>g.s0)) return null;
+    const key=[trackSaid(g.track),g.s0,g.s1,doc.seq].join("|"), was=cuts.get(g.op); if(was?.key===key) return was.spans;
     const spans=previewTrackSilence(doc.resolved,g)?.filter((x)=>!ref||x.trackMediaRefId===ref)??null;
     cuts.set(g.op,{key,spans}); return spans; }
 
@@ -82,9 +87,9 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
 
   function drawSrc(){
     updateStatus();
-    const c=A("#src") as HTMLCanvasElement, ctx=c.getContext("2d")!, {ref,names,NT}=laneSet(V);
+    const c=A("#src"), ctx=context2d(c), {ref,names,NT}=laneSet(V);
     const showLabels=PF.vocab.some((l)=>PF.layerOn[labelKey("src",l.kind)]), clip=V.segs[V.sel];
-    const wantLabels=(showLabels||PF.layerOn.s_free)&&clip?.sourceStart!==undefined&&names.length>0;
+    const wantLabels=(showLabels||PF.layerOn.s_free)&&!!clip&&isSourced(clip)&&names.length>0;
     frame=sourceFrame({ view:V, width:c.clientWidth, laneH:Math.max(60,PF.srcLaneH||150), play:PB,   // the side resize strip sets PF.srcLaneH
       edge:IX.srcEdge, hoverEdge:IX.hoverSrcEdge, hoverBand:IX.hoverBand, selection:SEL.laneSel, finding:PR.probSrcRange,
       layers:PF.layerOn, showLabels, labels:wantLabels?Array.from({length:NT},(_,i)=>getLabels(i,ref)?.labels??null):[],
@@ -106,10 +111,11 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   // cross into a gap (lane-geometry.ts edgeRange).
   const at=(e: MouseEvent)=>pointIn(A("#src"),e);
   /** The track a lane of the last frame stands for, as an edit names it. */
-  function speakerOf(lane: number){ if(frame?.kind!=="lanes") return null; const t=trackOf(frame,lane); return { speaker:t.name, ref:t.trackRef??undefined }; }
+  function targetOf(lane: number){ if(frame?.kind!=="lanes") return null; const t=trackOf(frame,lane);
+    if(!t.trackRef){ showHint(NO_TRACK,true); return null; } return { label:t.name, track:trackById(t.trackRef) }; }
   const spanText=(s0: number,s1: number)=>fmt(s0)+"–"+fmt(s1)+" ("+(s1-s0).toFixed(2)+"s)";
-  function restore(lane: number,s0: number,s1: number){ const t=speakerOf(lane); if(!t) return;
-    exec("edit.restoreTrack",{...t,s0:asSeq(s0),s1:asSeq(s1),okMsg:"restored "+t.speaker+" "+spanText(s0,s1)}); }
+  function restore(lane: number,s0: number,s1: number){ const t=targetOf(lane); if(!t) return;
+    exec("edit.restoreTrack",{...t,s0:asSeq(s0),s1:asSeq(s1),okMsg:"restored "+t.label+" "+spanText(s0,s1)}); }
 
   function srcEdgeMove(e: MouseEvent){ const d=IX.srcEdge; if(!d||frame?.kind!=="lanes")return;
     d.pos=Math.max(d.lo,Math.min(d.hi,timeAt(frame,at(e).x)));  // clamp to the tau containing the cut
@@ -123,14 +129,14 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // direction decides the op: dragging INTO the adjacent removed band (the gap side) brings
     // audio back (restore); dragging into the audio silences it (redact). The reverse gesture.
     // The commit dispatches through the command table (handled in edits-controller.ts): restore via
-    // edit.restoreTrack, silence via edit.redactTrack carrying coord:"sequence".
+    // edit.restoreTrack, silence via edit.redactTrack.
     if(dragIntoGap(d)){ restore(d.lane,s0,s1); return; }
-    const t=speakerOf(d.lane); if(!t) return;
-    exec("edit.redactTrack",{...t,s0:asSeq(s0),s1:asSeq(s1),okMsg:"silenced "+t.speaker+" "+spanText(s0,s1),coord:"sequence"}); }
+    const t=targetOf(d.lane); if(!t) return;
+    exec("edit.redactTrack",{...t,s0:asSeq(s0),s1:asSeq(s1),okMsg:"silenced "+t.label+" "+spanText(s0,s1)}); }
 
   /** Jump the window anywhere in the sequence. Read-only navigation. focusSrc is mandatory: without
    *  focus the window is pinned to the comp playhead and would snap straight back. */
-  function overviewSeek(t: number){ focusSrc(t); PB.srcCenter=asSeq(t); drawSrc(); }
+  function overviewSeek(t: SeqT){ focusSrc(t); PB.srcCenter=t; drawSrc(); }
   function follow(move: (e: MouseEvent)=>void,up: ()=>void){ window.addEventListener("mousemove",move); window.addEventListener("mouseup",up); }
 
   /** The pointer over each target. */
@@ -171,7 +177,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     if(hit.kind==="overview"){ overviewSeek(hit.t); return; }
     if(hit.kind==="solo"){ toggleSolo(hit.lane); return; }
     if(!PB.srcFocus) focusSrc(hit.t);                            // first click = take focus + drop playhead
-    else { PB.srcHead=asSeq(Math.max(0,hit.t)); if(PB.going?.on==="src") srcStartAt(PB.srcHead); drawSrc(); }   // scrub
+    else { PB.srcHead=later(asSeq(0),hit.t); if(PB.going?.on==="src") srcStartAt(PB.srcHead); drawSrc(); }   // scrub
     followTopFromSrc(hit.t); }
 
   // Double-click plays from here on the source transport: the playhead moves and Space stops it (a
@@ -179,7 +185,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   function doubleClick(e: MouseEvent){ if(!frame) return; const {x,y}=at(e), hit=sourceHitAt(frame,x,y); if(!hit) return;
     const lane=!e.altKey||hit.kind==="overview"||hit.kind==="ruler"?-1:hit.kind==="cut"?hit.edge.lane:hit.lane;
     if(lane>=0&&PB.soloTrack!==lane) toggleSolo(lane);
-    focusSrc(Math.max(0,hit.t)); srcStartAt(Math.max(0,hit.t)); }
+    focusSrc(later(asSeq(0),hit.t)); srcStartAt(later(asSeq(0),hit.t)); }
 
   function wheel(e: WheelEvent){ e.preventDefault(); if(frame?.kind!=="lanes") return;
     const {x}=at(e), tAt=timeAt(frame,x), f=x/frame.w;
@@ -193,7 +199,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   const widget: Widget = {
     id: "source-lane",
     mount(){
-      const c=A("#src") as HTMLCanvasElement;
+      const c=A("#src");
       c.addEventListener("click",click);
       c.addEventListener("dblclick",doubleClick);
       c.addEventListener("mousedown",press);

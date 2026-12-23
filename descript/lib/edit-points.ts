@@ -21,6 +21,7 @@
  * sound clean), not this module's.
  */
 
+import type { CompT, RefT } from "./clock-types.js";
 import { SAME_EDGE_S } from "./close-seam.js";
 import { DIP_DB, QUIET_DB } from "./energy-db.js";
 import { parseTime } from "./utils.js";
@@ -65,10 +66,10 @@ export function parseTo(s: string, now: number): number {
 export interface ClipLike {
   tauId: string;
   sourceId: string;
-  sourceStart: number;
-  sourceEnd: number;
-  outStart: number;
-  outEnd: number;
+  sourceStart: RefT;
+  sourceEnd: RefT;
+  outStart: CompT;
+  outEnd: CompT;
   text: string;
 }
 
@@ -162,7 +163,9 @@ export function landBetween(labels: readonly Lbl[], a: Lbl | undefined, b: Lbl |
   return { to: edge === "end" ? a.end : b.start, at: "boundary", pause: 0 };
 }
 
-const wordsOf = (labels: readonly Lbl[]): Lbl[] => labels.filter((l) => l.kind === "word" && l.w).sort((x, y) => x.start - y.start);
+type WordLbl = Lbl & { w: string };
+/** The words of a track's labels that have their text, in time order. */
+export const wordsOf = (labels: readonly Lbl[]): WordLbl[] => labels.filter((l): l is WordLbl => l.kind === "word" && !!l.w).sort((x, y) => x.start - y.start);
 
 /** `--to-word "<words>" [--before|--after]`: the occurrence of these words (consecutive, on this
  *  track) nearest the edge at x, within WORD_REACH, and where the edge then lands. `after`
@@ -175,7 +178,7 @@ export function wordTarget(labels: readonly Lbl[], x: number, edge: Edge, phrase
   const s = side ?? (edge === "end" ? "after" : "before");
   const hits: { j: number; d: number }[] = [];
   for (let j = 0; j + want.length <= W.length; j++) {
-    if (!want.every((w, k) => plain(W[j + k].w!) === w)) continue;
+    if (!want.every((w, k) => plain(W[j + k].w) === w)) continue;
     const t = s === "after" ? W[j + want.length - 1].end : W[j].start;
     if (Math.abs(t - x) <= WORD_REACH) hits.push({ j, d: Math.abs(t - x) });
   }
@@ -251,7 +254,7 @@ export function cleanPoints(inp: CleanPointsInput): CleanPoint[] {
       const words = W.filter((w) => {
         const m = (w.start + w.end) / 2;
         return m > Math.min(x, to) && m < Math.max(x, to);
-      }).map((w) => w.w!);
+      }).map((w) => w.w);
       if (words.length > MAX_WORDS) break;
       if (land.at !== "boundary" && !otherMid(to) && words.length > 0 && !out.some((o) => Math.abs(o.to - to) < 0.02)) {
         out.push({ kind, words, ...land, toWord: phraseFor(own, W, i, edge, x, to, level) });
@@ -265,12 +268,12 @@ export function cleanPoints(inp: CleanPointsInput): CleanPoint[] {
 }
 
 /** The shortest `--to-word` phrase (up to three words) that `wordTarget` maps back to this boundary. */
-function phraseFor(own: readonly Lbl[], W: Lbl[], i: number, edge: Edge, x: number, to: number, level?: Level): string | undefined {
+function phraseFor(own: readonly Lbl[], W: WordLbl[], i: number, edge: Edge, x: number, to: number, level?: Level): string | undefined {
   const side = edge === "end" ? "after" : "before";
   for (let n = 1; n <= 3; n++) {
     const ws = side === "after" ? W.slice(Math.max(0, i - n + 1), i + 1) : W.slice(i + 1, i + 1 + n);
     if (ws.length < n) break;
-    const phrase = ws.map((w) => w.w!.replace(/"/g, "")).join(" ");
+    const phrase = ws.map((w) => w.w.replace(/"/g, "")).join(" ");
     try {
       if (Math.abs(wordTarget(own, x, edge, phrase, side, level).to - to) < 0.005) return `--to-word "${phrase}" --${side}`;
     } catch {

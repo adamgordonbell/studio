@@ -18,6 +18,7 @@ import { formatTime } from "../lib/utils.js";
 import type { GoldenQuote } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { must } from "../lib/maps.js";
 
 function wordCount(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
@@ -33,10 +34,13 @@ function wordOverlap(a: string, b: string): number {
   return overlap / Math.max(aWords.size, bWords.length);
 }
 
+/** Where the quote is in the recording: every quote but a placeholder has it. */
+const groundTruth = (q: GoldenQuote) => must(q.ground_truth, `ground truth for ${q.quote_id}`);
+
 function diagnose(q: GoldenQuote): string[] {
   const issues: string[] = [];
   if (q.is_placeholder) return issues;
-  const gt = q.ground_truth!;
+  const gt = groundTruth(q);
   const draftWords = wordCount(q.draft_text);
   const transcriptWords = wordCount(gt.transcript_text);
   const ratio = transcriptWords / draftWords;
@@ -83,7 +87,7 @@ function main() {
       continue;
     }
 
-    const gt = q.ground_truth!;
+    const gt = groundTruth(q);
     const issues = diagnose(q);
     const draftWords = wordCount(q.draft_text);
     const transcriptWords = wordCount(gt.transcript_text);

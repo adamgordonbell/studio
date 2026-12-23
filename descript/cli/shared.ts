@@ -127,6 +127,16 @@ export function chooseSequence<T extends { tracks: unknown[] }>(sequences: reado
   return { error: candidates.length ? `--sequence is required: the project has ${candidates.length} sequences:${list(candidates)}` : "the project has no sequence" };
 }
 
+/** The sequence whose text a transcript file is recorded for (`lint --transcript`), by its label: the one
+ *  named exactly, else the first with several tracks, else the first. */
+export function transcriptSequence(sequences: readonly ResolvedSequence[], name: string | undefined): { label: string } | { error: string } {
+  if (!sequences.length) return { error: "--transcript: the project has no sequence" };
+  const labels = sequences.map(sequenceLabel);
+  const label = name ?? sequenceLabel(sequences.find((q) => q.tracks.length >= 2) ?? sequences[0]);
+  if (!labels.includes(label)) return { error: `--sequence: no sequence "${label}" (have: ${labels.map((l) => JSON.stringify(l)).join(", ")})` };
+  return { label };
+}
+
 /** chooseSequence for a command that writes: says which it took, or prints why not and exits 2. */
 export function sequenceOrExit(sequences: readonly ResolvedSequence[], name: string | undefined): ResolvedSequence {
   const r = chooseSequence(sequences, sequenceLabel, name);

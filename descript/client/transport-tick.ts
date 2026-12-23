@@ -6,7 +6,7 @@
 
 import { asComp, asSeq, type CompT, type SeqT } from "../lib/clock-types.js";
 import { atBound } from "./aud-policy.js";
-import type { SegLike } from "./store.js";
+import type { PlayableSegment } from "../lib/fst/types.js";
 
 /** The one transport that is on: the composition's or the source panel's, never both. Asked to play it is
  *  on at once, and `sounding` when its first window is in; until then a press stops it like any other. */
@@ -42,11 +42,11 @@ export interface CompInputs extends CompState {
   winC0: number;
   winC1: number;
   total: number;
-  segs: readonly Pick<SegLike, "playable" | "outStart" | "outEnd">[];
+  segs: readonly (Pick<PlayableSegment, "playable" | "outStart" | "outEnd"> | { playable: false })[];
   audRange: readonly [CompT, CompT] | null;
   audLoop: boolean;
   /** the fold lane's window when it follows the head (CSS px; `x` is a content x, -1 for none) */
-  follow: { width: number; scrollX: number; x: (t: number) => number } | null;
+  follow: { width: number; scrollX: number; x: (t: CompT) => number } | null;
 }
 export type CompEffect =
   | { kind: "stop" }
@@ -81,7 +81,7 @@ export function nextComp(s: CompInputs, now: Clock): { state: CompState; effects
     // a bound at the composition's end can lose the race to `ended` by a float hair: still bounded
     else if (now.ended) stopAt(state.headC, s.stopAtC !== null);
   }
-  const at = s.segs.findIndex((g) => g.playable && state.headC >= g.outStart! - 1e-6 && state.headC < g.outEnd!);
+  const at = s.segs.findIndex((g) => g.playable && state.headC >= g.outStart - 1e-6 && state.headC < g.outEnd);
   if (at >= 0) state.sel = at;
   if (s.follow) {
     const { width, scrollX } = s.follow, x = s.follow.x(state.headC);

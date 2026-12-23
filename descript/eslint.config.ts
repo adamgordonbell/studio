@@ -10,6 +10,24 @@ const WIDGET_LEAVES = [
 ];
 const SOURCE = ["lib/**/*.ts", "cli/**/*.ts", "client/**/*.ts"];
 
+/** Where a number may be said to be on a clock (studio/mint-clock). A file that no longer does comes off. */
+const CLOCK_EDGES = [
+  "lib/clock-types.ts",
+  // read from outside: a request, a flag, a stored or a computed file
+  "cli/fst/read-routes.ts", "cli/fst/review-routes.ts", "cli/insert-words.ts", "cli/questions.ts", "lib/fst/read-body.ts",
+  "lib/audio/resolve-energy.ts", "lib/music-beds.ts",
+  // a finding's or a row's span, whose clock is a tag beside it (lib/lint/finding-span.ts)
+  "lib/lint/finding-span.ts", "lib/fst/{action-log,finding-id,ignores,panel-rows,row-span,row-state,silence-preview,silence-row,write-record}.ts",
+  // measured in the sound: a frame of a level, a rendered buffer, an edge found in it
+  "cli/edge-sources.ts", "lib/audio/{speed-silence,trim-silence}.ts", "lib/build/place-edges.ts", "lib/filler-detect.ts",
+  "lib/remove-continuers.ts", "lib/remove-continuers-edits.ts", "lib/spread-edits.ts",
+  // a time moved from one clock to the other by a shift
+  "lib/label-lift.ts", "lib/resolve-formatted-words.ts", "lib/sequence-words.ts",
+  // still to do: plain numbers passed between functions on one side of the marker
+  "cli/fst/audio-windows.ts", "cli/problems.ts", "lib/lint/rules/*.ts",
+  "client/{edits-controller,main,transport-tick}.ts", "client/widgets/{fold,marquee,source-lane,transport}.ts",
+];
+
 export default tseslint.config(
   { ignores: ["reference/**", "client/dist/**"] },   // client/dist holds the built app.js bundle, not source
   { files: ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "client/**/*.ts"] },
@@ -37,7 +55,19 @@ export default tseslint.config(
       "@typescript-eslint/no-base-to-string": "error",
       "@typescript-eslint/switch-exhaustiveness-check": "error",
       "@typescript-eslint/no-unnecessary-type-assertion": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/restrict-plus-operands": "error",
+      "@typescript-eslint/restrict-template-expressions": "error",
     },
+  },
+  // No `!`: a type that says what is there (AudioTau, ViewSegment by kind, RecordingSpec), a check that
+  // keeps what it found, or `must` / `mustGet` (lib/maps.ts), which say what was missing.
+  {
+    files: SOURCE,
+    ignores: ["lib/fst/action-log.ts", "lib/fst/row-list.ts"],   // the last 7: a spec's offset and duration, a row's tauId
+    rules: { "@typescript-eslint/no-non-null-assertion": "error" },
   },
   // An unawaited promise in a test is a test that can pass wrongly.
   {
@@ -59,6 +89,8 @@ export default tseslint.config(
   { files: SOURCE, ignores: ["lib/text-layer.ts", "lib/resolve-project.ts", "lib/store/clip-text.ts"], rules: { "studio/mint-raw-words": "error" } },
   { files: SOURCE, ignores: ["lib/text-layer.ts", "lib/comp-words.ts"], rules: { "studio/mint-comp-words": "error" } },
   { files: SOURCE, ignores: ["lib/text-layer.ts"], rules: { "studio/cast-words": "error" } },
+  { files: SOURCE, ignores: CLOCK_EDGES, rules: { "studio/mint-clock": "error" } },
+  { files: SOURCE, ignores: ["lib/clock-types.ts", "lib/coordinate-clock.ts"], rules: { "studio/cast-clock": "error" } },
   { files: [...SOURCE, "test/**/*.ts"], ignores: ["lib/recording-words.ts"], rules: { "studio/set-track-words-literal": "error" } },
   { files: SOURCE, ignores: ["lib/resolve-formatted-words.ts"], rules: { "studio/app-energy-layout": "error" } },
   // code that serves more than one text layer says which at the call; none is left marked as undecided
@@ -203,6 +235,30 @@ export default tseslint.config(
       // dead expressions. Off for client only, for that verbatim style.
       "@typescript-eslint/no-unused-expressions": "off",
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", caughtErrors: "none" }],
+    },
+  },
+  // A request body has one type (lib/fst/routes.ts), which the server reads it by. What builds a body by
+  // hand, or reads one back through a cast, is not told when that type changes.
+  {
+    files: ["client/**/*.ts"],
+    ignores: ["client/api.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "CallExpression[callee.name='fetch'] Property[key.name='body']",
+        message: "Post through apiPost (client/api.ts), whose body is the route's type.",
+      }],
+    },
+  },
+  {
+    files: ["test/**/*.spec.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "CallExpression[callee.property.name=/^postData/]",
+        message: "Read a request's body with nextBody or sentBody (test/fst-e2e-helpers.ts), which give it the route's type.",
+      }, {
+        selector: "CallExpression[callee.property.name='post'][arguments.0.value=/^\\/(edit|undo|redo|ignore|unignore|marks)/]",
+        message: "Post with postBody (test/fst-e2e-helpers.ts), whose body is the route's type.",
+      }],
     },
   },
   // Nobody imports main.ts — it is the boot entry (esbuild's single entryPoint) — and only main.ts

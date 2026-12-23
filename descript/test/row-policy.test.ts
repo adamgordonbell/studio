@@ -4,11 +4,12 @@
  * settled them on the panel's side. WAS keeps those answers working, so giving one back is naming it
  * in CLI.
  */
+import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { rowOffer } from "../lib/fst/row-offer.js";
 import { ignoreBody, rowCommand } from "../lib/fst/row-command.js";
 import { CLI, PANEL, type RowPolicy } from "../lib/fst/row-policy.js";
-import { planFix, suggest, whyNone, type Row } from "../lib/problem-loop.js";
+import { planFix, suggest, whyNone } from "../lib/problem-loop.js";
 import type { FindingRow } from "../lib/fst/routes.js";
 import type { ClipLike } from "../lib/fst/sped-clips.js";
 
@@ -24,11 +25,11 @@ const WAS: RowPolicy = {
   ignoreText: "text",
 };
 
-const row = (rule: string, more: object): FindingRow & Row => ({ rule, message: "m", speaker: "adam", srcStart: 1, srcEnd: 2, spanClock: "seq", tauId: "me", ...more }) as unknown as FindingRow & Row;
-const clip = (tauId: string, sourceId: string, s0: number, s1: number, speed = 1): ClipLike => ({ type: "kept", tauId, sourceId, sourceStart: s0, sourceEnd: s1, outStart: s0, outEnd: s1, speed });
+const row = (rule: string, more: object): FindingRow => ({ rule, message: "m", speaker: "adam", srcStart: 1, srcEnd: 2, spanClock: "seq", tauId: "me", ...more }) as unknown as FindingRow;
+const clip = (tauId: string, sourceId: string, s0: number, s1: number, speed = 1): ClipLike => ({ type: "kept", tauId, sourceId, sourceStart: asRef(s0), sourceEnd: asRef(s1), outStart: asComp(s0), outEnd: asComp(s1), speed });
 /** What `f` does, and what `problems fix` applies, under one policy. */
 const pressF = (r: FindingRow, p: RowPolicy): string | undefined => rowOffer(r, true, p).main?.label;
-const fixes = (r: Row, p: RowPolicy): string | undefined => suggest(r, p)?.flag;
+const fixes = (r: FindingRow, p: RowPolicy): string | undefined => suggest(r, p)?.flag;
 const spreads = [{ first: "adam", second: "don", d: 0.6 }, { first: "don", second: "adam", d: 0.3 }];
 const mutes = [{ speaker: "adam", s0: 1, s1: 2 }, { speaker: "don", s0: 1, s1: 2 }];
 
@@ -90,7 +91,7 @@ describe("each choice, both ways", () => {
     const lands = (cs: ClipLike[]) => ([CLI.seamNeighbour, WAS.seamNeighbour, "nearest-same-recording"] as const).map((r) => { const c = close(r, cs); return "refused" in c ? c.refused : c.write === "trim" && c.body.toSrcTime; });
     expect(lands([clips[0], clips[2]])).toEqual([10.3, 10.3, 10.3]);
     expect(lands(clips), "another recording between them").toEqual(["no-neighbour", 10.1, 10.3]);
-    expect(lands([clips[0], { type: "silence", outStart: 10, outEnd: 11 }, clips[2]]), "a silence between them").toEqual(["no-neighbour", 10.3, 10.3]);
+    expect(lands([clips[0], { type: "silence", outStart: asComp(10), outEnd: asComp(11) }, clips[2]]), "a silence between them").toEqual(["no-neighbour", 10.3, 10.3]);
     expect(lands([clips[0], { type: "visible-cut" }, clips[2]]), "a marker plays nothing").toEqual([10.3, 10.3, 10.3]);
   });
 

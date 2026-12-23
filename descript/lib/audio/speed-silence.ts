@@ -11,13 +11,15 @@
  */
 
 import { asComp, earlier, later, plus } from "../clock-types.js";
-import type { RefT } from "../clock-types.js";
+import type { PlayDur, RecDur, RefT } from "../clock-types.js";
 import type {
   SilentRegion,
   TauMapping,
   RenderedAudio,
 } from "../types.js";
+import { audioTauAt } from "../types.js";
 import { renderedDuration, tauCompStarts, clipSrc } from "../coordinate-clock.js";
+import { pushTo } from "../maps.js";
 import { isHeard } from "../heard.js";
 
 // --- Speed edit planning ---
@@ -25,7 +27,7 @@ import { isHeard } from "../heard.js";
 /** A segment within a tau: either silent (speed up) or audible (keep at 1x). */
 export interface SpeedSegment {
   offset: RefT;     // source time
-  duration: number;
+  duration: RecDur;
   speed: number;     // 1 = normal, >1 = sped up
 }
 
@@ -88,8 +90,7 @@ export function planSpeedEdits(
       const srcEnd = clipSrc(as, renderStart, earlier(asComp(cutEnd), renderEnd));
       if (srcEnd <= srcStart) continue;
 
-      if (!cutsByTau.has(ti)) cutsByTau.set(ti, []);
-      cutsByTau.get(ti)!.push({ start: srcStart, end: srcEnd });
+      pushTo(cutsByTau, ti, { start: srcStart, end: srcEnd });
     }
   }
 
@@ -97,7 +98,7 @@ export function planSpeedEdits(
   const edits: SpeedEdit[] = [];
 
   for (const [ti, cuts] of cutsByTau) {
-    const as = taus[ti].audioSegment!;
+    const as = audioTauAt(taus, ti).audioSegment;
     const tauStart = as.offset;
     const tauEnd = plus(as.offset, as.duration);
     // A tau that's already sped keeps its speed on audible segments; silent
@@ -155,10 +156,10 @@ export interface SpeedSilenceStats {
   audioTaus: number;
   renderedDuration: number;
   silentRegions: number;
-  totalSilence: number;
+  totalSilence: PlayDur;
   tausSplit: number;
   segmentsSped: number;
-  silenceSpedDuration: number;
+  silenceSpedDuration: PlayDur;
   timeSaved: number;
   tausAfter: number;
   silentSpeed: number;

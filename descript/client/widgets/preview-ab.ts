@@ -24,6 +24,7 @@ import { focusOf, takesLetters } from "../keymap.js";
 import { rowRedactsOnSeq, type LintRowLike } from "../store.js";
 import { plus, later, asSeq, type SeqT } from "../time.js";
 import { type Widget, type Ctx } from "../registry.js";
+import { spedInSource } from "../../lib/fst/sped-clips.js";
 import { buildPreviewSchedule, bufferKey as pvBufferKey,
   type TrackWindowSlices, type RedactSpan } from "../preview-schedule.js";
 import { PreviewPlayer, PreviewBufferCache } from "../preview-player.js";
@@ -83,18 +84,17 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
   // Preview-player plumbing (WebAudio context + player + buffer cache + the hovered row).
   // Rich, non-JSON handles (AudioContext, class instances) — a module holder, never the store.
   const pv: {
-    ctx: AudioContext | null;
-    player: PreviewPlayer | null;
-    cache: PreviewBufferCache | null;
+    audio: { ctx: AudioContext; player: PreviewPlayer; cache: PreviewBufferCache } | null;
     hover: LintRowLike | null;
-  } = { ctx: null, player: null, cache: null, hover: null };
+  } = { audio: null, hover: null };
   function pvEnsureAudio(){
-    if(!pv.ctx){
+    if(!pv.audio){
       const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return null;
-      pv.ctx=new AC(); pv.player=new PreviewPlayer(pv.ctx); pv.cache=new PreviewBufferCache(pv.ctx);
+      const ctx=new AC(); pv.audio={ ctx, player:new PreviewPlayer(ctx), cache:new PreviewBufferCache(ctx) };
     }
-    if(pv.ctx.state==="suspended"&&pv.ctx.resume) void pv.ctx.resume(); // best effort: resume only fails on a closed context
-    return pv.ctx;
+    const { ctx }=pv.audio;
+    if(ctx.state==="suspended"&&ctx.resume) void ctx.resume(); // best effort: resume only fails on a closed context
+    return pv.audio;
   }
   // speaker → {ref, trackIdx, trackCount}. Scans refTracks (same lane order as /audition&track=i
   // and the server's /peaks&track= branch). null when the speaker isn't a client-side lane
@@ -117,7 +117,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
   // overlapping a speed≠1 kept segment (same ref) is not mixer-safe (07 §playbackRate).
   // The podcast corpus speeds only silence, so this never trips on a redact — but gate anyway.
   function pvWindowHasSpeed(ref: string, s0: SeqT, s1: SeqT){
-    return (V.segs||[]).some(s=>s&&s.type==="kept"&&s.sourceId===ref&&s.speed&&s.speed!==1&&s.sourceStart!=null&&s.sourceEnd!=null&&s.sourceEnd>s0&&s.sourceStart<s1);
+    return spedInSource(V.segs, ref).some(([a,b])=>b>s0&&a<s1);
   }
   // Play one A/B variant for a finding row. Fetch+decode all lanes over the padded window,
   // build the schedule (redacts = the variant's dip spans), and play. Writes NOTHING.
@@ -131,14 +131,14 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
     const s0=later(asSeq(0),plus(lo,-PV_PAD)), s1=plus(hi,PV_PAD), windowDur=s1-s0;
     if(windowDur<=0){ showHint("preview span empty",true); return; }
     if(pvWindowHasSpeed(ref,s0,s1)){ showHint("preview unavailable here (speed region) — commit to hear",true); return; }
-    if(!pvEnsureAudio()){ showHint("no Web Audio — preview unavailable",true); return; }
+    const audio=pvEnsureAudio(); if(!audio){ showHint("no Web Audio — preview unavailable",true); return; }
     const siteId=(typeof probKey==="function"?probKey(i):(""+lo+"_"+hi));
     showHint("▶ "+variant.label+"…");
-    pv.cache!.ensure(ref, siteId, s0, s1, N).then(function(laneBufs){
+    audio.cache.ensure(ref, siteId, s0, s1, N).then(function(laneBufs){
       // laneBufs: Map<trackIdx, AudioBuffer> → keyed map for the player.
       const bufMap=new Map<string, AudioBuffer>(); const windowSlices: TrackWindowSlices[]=[];
       for(let k=0;k<N;k++){ const key=pvBufferKey(ref,k);
-        if(laneBufs.has(k)) bufMap.set(key, laneBufs.get(k)!);
+        const buf=laneBufs.get(k); if(buf) bufMap.set(key, buf);
         windowSlices.push({trackIdx:k, bufferKey:key, slices:[{srcOffset:0, destTime:0, dur:windowDur, speed:1}]});
       }
       const redacts: RedactSpan[]=[];
@@ -148,7 +148,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
       for(const sp of variant.spans){ const k=(V.refTracks[ref]||[]).indexOf(sp.speaker); if(k<0)continue;
         redacts.push({trackIdx:k, s0:sp.s0-s0, s1:sp.s1-s0}); }
       const schedule=buildPreviewSchedule({windowSlices:windowSlices, windowDur:windowDur, trackCount:N, redacts:redacts});
-      pv.player!.play(schedule, bufMap);
+      audio.player.play(schedule, bufMap);
     }).catch(function(_err){
       // Decode/network failure → drop the mixer for this region, fall back to server audition.
       showHint("preview fell back to server window",false);

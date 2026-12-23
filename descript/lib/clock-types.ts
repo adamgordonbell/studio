@@ -15,7 +15,9 @@
  * They are plain numbers at runtime. The brand exists so a function that declares which
  * clock it takes cannot be handed another one: on an unedited recording track time equals
  * sequence time, so mixing them passes every test and is wrong by minutes once spreads have
- * been applied. DURATIONS are plain `number` — a difference of two times on the same clock.
+ * been applied. A difference of two times on one clock is a plain
+ * `number`; a LENGTH that is kept or passed on says whose seconds it counts, `RecDur` or
+ * `PlayDur` below: they differ on a sped clip.
  *
  * A branded time is assignable to `number`, so untyped code keeps compiling and adoption is
  * gradual: each signature that names its clock starts protecting its callers. Going the
@@ -60,6 +62,16 @@ export const refAsSeq = (t: RefT): SeqT => t as SeqT;
 export const zero = <T extends Clocked>(): T => 0 as T;
 /** Halfway between two times on one clock. */
 export const between = <T extends Clocked>(a: T, b: T): T => ((a + b) / 2) as T;
+
+declare const unitBrand: unique symbol;
+/** Seconds of a recording: how much of it a clip takes. */
+export type RecDur = number & { readonly [unitBrand]?: "recorded" };
+/** Seconds as heard: how long it takes to play. A silence's length, a pad and a limit on what is
+ *  worth a cut are these. A plain number may be either and says nothing; one kind is never taken
+ *  for the other, and in arithmetic `npm run check:clocks` says so. Speed is the only way across. */
+export type PlayDur = number & { readonly [unitBrand]?: "played" };
+export const playedLen = (d: RecDur, speed: number | undefined): PlayDur => d / (speed || 1);
+export const recordedLen = (d: PlayDur, speed: number | undefined): RecDur => d * (speed || 1);
 
 /** Spans known to be on a track's own clock (a hand-built fixture, a parsed file). */
 export const trackSpans = <S extends { t: number; e: number }>(spans: S[]): (Omit<S, "t" | "e"> & { t: TrackT; e: TrackT })[] =>

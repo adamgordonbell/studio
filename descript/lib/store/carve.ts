@@ -16,12 +16,11 @@ import { plainOf } from "../plain.js";
 import { trackClipWords } from "../resolve-formatted-words.js";
 import { attributesOfPiece } from "../text-attributes.js";
 import { rawStandIns, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
-import { renderFormattedWords } from "../text/formatted-word.js";
-import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, Tau, TextAttribute } from "../types.js";
-import { wordsInSpan } from "../word-slice.js";
+import { BLANK, clipTextOf, endingOf, isBlank, printClipText } from "../text-of-clip.js";
+import { wordSliceIndex } from "../word-slice.js";
 import { mediaWords, spanText } from "./clip-text.js";
-import type { TauSpec } from "./types.js";
+import { isRecordingSpec, type RecordingSpec, type TauSpec } from "./types.js";
 
 /**
  * Look up source words (sequence or track) for the tau's mediaRefId.
@@ -70,7 +69,7 @@ function rawAlignmentOf(project: ResolvedProject, refId: string | undefined): Al
   if (!refId) return [];
   const alignment = project.mediaRefById.get(refId)?.voiceover?.metadata?.alignment ?? [];
   // Share path: the alignment is an immer draft, and carving scans it once per piece
-  // (wordsInSpan) — every element read a proxy trap that also mints a child draft.
+  // — every element read a proxy trap that also mints a child draft.
   // `current` hands back the plain array with the same values: the untouched base itself
   // when the draft is unmodified (O(1), the usual case), else a one-off plain copy. The
   // carve only reads it. (240 silenced words on a ~28k-word episode spent ~9 s of a 15 s
@@ -79,36 +78,54 @@ function rawAlignmentOf(project: ResolvedProject, refId: string | undefined): Al
 }
 
 /**
- * Carve the original tau text across multiple new specs.
+ * One text per piece the clip becomes.
  *
- * For composition taus we cannot slice `containerWords` directly by the
- * original tau's source-time range, because the words come from the source
- * mediaRef and don't carry composition-level formatting. We re-pair the
- * original tau's text against the source-time slice (`carveClipWords`)
- * to recover composition formatting, then carve those per-tau words for each
- * new spec.
- *
- * Returns one text string per spec. Specs covering no words get "\n".
- *
- * A spec may reach PAST the original tau (a trim that extends an edge, a take swap to other
- * source spans). Its text must then pair with the whole new span, or Descript rejects the
- * document ("corrupt text/audio alignment data") and refuses every edit. So each spec's words
- * are the container slice for its OWN span, with the original tau's formatted words substituted
- * where they overlap (by start time), keeping composition-level formatting (case, punctuation,
- * corrected words). Carving only the original tau's words gave an extended tau its old text
- * and a swapped one "\n" — 12 drifted taus on a real video project, 2026-09-25.
+ * A piece's words are those its media has in its own span, which can reach past the clip (an edge
+ * trimmed outward, a take swapped to other spans): the recording's raw words say which, as the
+ * app's own check pairs a text with them. Each is spelt as the clip spells it, else as the media's
+ * words do, else raw. The separators are the clip's own, its ending included, but where the
+ * clip's last word is now followed by another: a paragraph the clip ended is not one there unless
+ * the media's words have it too. What stood before the clip's first word stays before it.
  */
-export function carveText(from: CarveSource, originalTau: Tau, specs: TauSpec[]): string[] {
-  // A spacer piece (no mediaRefId) plays no media, so it has no words: it gets the no-words text
-  // "\n" (the value the spacer test in apply-edits.test.ts pins). Carving it like a media piece
-  // sliced the ref at the spacer's own [offset, offset+duration) — for the usual offset 0 the
-  // recording's FIRST words — and wrote them onto the gap (found 2026-10-23 by the `descript beds`
-  // smoke test).
-  // A piece that plays other media than the clip did, a silence's included, is no piece of its words.
-  const carved = carveMediaText(from, originalTau, specs);
-  const clipRef = originalTau.audioSegment?.mediaRefId;
-  return specs.map(({ mediaRefId, offset, duration }, i) =>
-    !mediaRefId ? "\n" : mediaRefId === clipRef ? carved[i] : spanText(from.wordsOf(mediaRefId), offset ?? asRef(0), duration ?? 0, "\n"));
+export function carveText(from: CarveSource, clip: Tau, specs: TauSpec[]): string[] {
+  const seg = clip.audioSegment;
+  const text = clip.text?.string ?? "";
+  // Paired as if audible: a struck clip's words are still its own. A composition clip's are paired
+  // alone: its media can play twice in the composition, spelt two ways.
+  const { lead, words } = clipTextOf<FormattedWord>(text, carveClipWords(from, { ...clip, isBlocked: false }) ?? []);
+  const own = new Map(words.map((w, i) => [w.startTime, i]));
+  // Each piece reads the media's words: one index, not a scan per piece.
+  const refWords = wordSliceIndex<FormattedWord>(from.refWords), rawWords = wordSliceIndex(from.raw);
+
+  const piece = (offset: RefT, duration: number): string => {
+    if (!seg) return BLANK;
+    const end = plus(offset, duration), endsClip = end >= plus(seg.offset, seg.duration) - 1e-6;
+    const theirs = inRaw(refWords(offset, end), rawWords(offset, end));
+    // a clip with nothing said in it: its blank, which can be a paragraph's end, stays with the first piece
+    if (theirs.length === 0) return isBlank(text) && offset <= seg.offset + 1e-6 ? text || BLANK : BLANK;
+    const at = theirs.map((w) => own.get(w.startTime));
+    const said = theirs.map((their, i) => {
+      const k = at[i], mine = k === undefined ? their : words[k];
+      if (i === theirs.length - 1) return words.length === 0 && endsClip ? { ...mine, trailing: endingOf(text) || BLANK } : mine; // the clip's text does not pair: its ending is still its own
+      if (k !== undefined && at[i + 1] === k + 1) return mine;
+      const breaks = mine.trailing.includes("\n") && !their.trailing.includes("\n");
+      return { ...mine, trailing: (breaks ? their.trailing : mine.trailing || their.trailing) || BLANK };
+    });
+    return printClipText({ lead: at[0] === 0 ? lead : "", words: said });
+  };
+  // A silence plays no media, so it has no words, whatever its own offset. The words of other media
+  // are worked out only for a spec that does not say its text: an undo's always does.
+  return specs.map(({ mediaRefId, offset = asRef(0), duration = 0, text: given }) =>
+    !mediaRefId ? BLANK : mediaRefId === seg?.mediaRefId ? piece(offset, duration) : given ?? spanText(from.wordsOf(mediaRefId), offset, duration));
+}
+
+/** The raw words, each one's formatted twin where there is one. The formatted ones are those a
+ *  track PLAYS: a piece grown over audio that was silenced has words there they lack. */
+function inRaw(formatted: FormattedWord[], raw: AlignmentWord[]): FormattedWord[] {
+  if (raw.length === 0 || (raw.length === formatted.length && raw.every((w, i) => Math.abs(w.startTime - formatted[i].startTime) < 1e-6))) return formatted;
+  const at = (w: { startTime: number }) => Math.round(w.startTime * 1e6);
+  const twins = new Map(formatted.map((w) => [at(w), w]));
+  return raw.map((w) => twins.get(at(w)) ?? rawStandIns([w])[0]);
 }
 
 /**
@@ -117,7 +134,7 @@ export function carveText(from: CarveSource, originalTau: Tau, specs: TauSpec[])
  */
 export function carveAttributes(from: CarveSource, clip: Tau, specs: TauSpec[], texts: string[], trim: boolean | undefined): TextAttribute[][] {
   const a = clip.audioSegment;
-  const isPiece = (s: TauSpec) => !!a?.mediaRefId && s.mediaRefId === a.mediaRefId && s.offset !== undefined && s.duration !== undefined;
+  const isPiece = (s: TauSpec): s is RecordingSpec => !!a?.mediaRefId && isRecordingSpec(s, a.mediaRefId);
   const pieces = specs.filter(isPiece);
   if (!a || !clip.text?.attributes?.length || pieces.length === 0) return specs.map(() => []);
   const textOf = (span: TauSpec) => carveText(from, clip, [span])[0];
@@ -126,105 +143,15 @@ export function carveAttributes(from: CarveSource, clip: Tau, specs: TauSpec[], 
   let whole: Tau["text"] = clip.text;
   let end: RefT = plus(a.offset, a.duration);
   if (trim) {
-    const from = pieces.map((s) => s.offset!).reduce(earlier), to = pieces.map((s) => plus(s.offset!, s.duration!)).reduce(later);
+    const from = pieces.map((s) => s.offset).reduce(earlier), to = pieces.map((s) => plus(s.offset, s.duration)).reduce(later);
     const string = textOf(span(from, to));
     whole = { string, attributes: attributesOfPiece(whole, string, near(to, end) ? "end" : "start") };
     end = to;
   }
   return specs.map((spec, i) => {
     if (!isPiece(spec)) return [];
-    const rest = near(spec.offset! + spec.duration!, end) ? texts[i] : textOf(span(spec.offset!, later(end, plus(spec.offset!, spec.duration!))));
+    const rest = near(spec.offset + spec.duration, end) ? texts[i] : textOf(span(spec.offset, later(end, plus(spec.offset, spec.duration))));
     const left = { string: rest, attributes: attributesOfPiece(whole, rest, "end") };
     return attributesOfPiece(left, spec.text ?? texts[i], "start");
-  });
-}
-
-/** Plain text for a media span straight from the raw alignment: the words Descript's own
- *  pairing (`lJ`) expects to find there, so the piece pairs even though no formatted word
- *  covered it. "\n" only when the span truly holds no words. A piece that ends mid-clip
- *  (`endsClip` false) ends with a space, not a paragraph break (see carveMediaText). */
-function rawTextForSpan(rawAlignment: AlignmentWord[], offset: RefT, duration: number, endsClip = true): string {
-  const words = wordsInSpan(rawAlignment, offset, plus(offset, duration));
-  return words.length > 0 ? words.map((w) => w.word).join(" ") + (endsClip ? "\n" : " ") : "\n";
-}
-
-/** The span's words as the raw alignment has them, each one's formatted twin from `sliced`
- *  where there is one. `containerWords` hold only a track's ACTIVE ranges, so a piece grown
- *  over audio that was silenced (a source-lane restore) has words there that the container
- *  lacks: slicing the container alone wrote text short of the alignment — new drift, and
- *  Descript refuses the clip (observed 2026-10-29: "I want" lost at a 353 s seam). The raw
- *  alignment is what the pairing check reads, so it decides WHICH words; formatting is kept
- *  wherever the container had the word. No raw alignment → `sliced` as it was. */
-function fillFromRaw(sliced: FormattedWord[], rawAlignment: AlignmentWord[], offset: RefT, duration: number): FormattedWord[] {
-  if (rawAlignment.length === 0) return sliced;
-  const raw = wordsInSpan(rawAlignment, offset, plus(offset, duration));
-  if (raw.length === sliced.length && raw.every((w, i) => Math.abs(w.startTime - sliced[i].startTime) < 1e-6)) return sliced;
-  const byStart = new Map(sliced.map((w) => [Math.round(w.startTime * 1e6), w]));
-  return raw.map((w) => byStart.get(Math.round(w.startTime * 1e6))
-    ?? rawStandIns([w])[0]);
-}
-
-function carveMediaText(
-  from: CarveSource,
-  originalTau: Tau,
-  specs: TauSpec[],
-): string[] {
-  const rawAlignment = from.raw;
-  const seg = originalTau.audioSegment;
-  if (!seg?.mediaRefId) return specs.map(() => "\n");
-  // The ref's words, read only for times, bare words and formatting: either layer will do.
-  const containerWords: FormattedWord[] = from.refWords;
-  // No formatted words at all for this ref: carve from the raw alignment rather than
-  // writing "\n" onto audio that has words (that text drifts — Descript's `lJ` pairs
-  // each scene tau against the raw alignment, and a "\n" over 186 words fails it).
-  // Only the piece that ends where the clip ended ends its paragraph (see the drift fallback).
-  const endsClip = (off: number, dur: number): boolean => off + dur >= seg.offset + seg.duration - 1e-6;
-  if (containerWords.length === 0) return specs.map((spec) => rawTextForSpan(rawAlignment, spec.offset ?? asRef(0), spec.duration ?? 0, endsClip(spec.offset ?? asRef(0), spec.duration ?? 0)));
-
-  // The clip's own words (a composition clip's formatting recovered by re-pairing), by the
-  // layer the caller named (carveClipWords). The pairing slices the ref's words to the tau's
-  // range and re-pairs against the tau's text — so duplicate words from overlapping taus
-  // elsewhere in the composition can't pollute the result.
-  // A muted clip still holds its words, so it is paired as if audible: read as "no words", its
-  // pieces took the ref's text and lost the clip's own punctuation and corrections.
-  const tauWords = carveClipWords(from, { ...originalTau, isBlocked: false });
-  if (!tauWords || tauWords.length === 0) {
-    // Fallback: re-pairing failed (text/alignment drift on the original tau).
-    // Slice containerWords directly by source-time as a last resort.
-    // A piece whose span even that has nothing for falls through to the raw alignment: a
-    // "\n" piece over spoken words is new drift, and every later split of it inherits the
-    // blank (one episode lost 13k of one speaker's words that way, 2026-10-23, back when the resolver
-    // skipped an unpairable clip outright). Raw alignment is the floor.
-    const sliced = sliceFormattedWords(containerWords, seg.offset, seg.duration);
-    return specs.map(spec => {
-      const off = spec.offset ?? asRef(0);
-      const dur = spec.duration ?? 0;
-      const s = fillFromRaw(sliced.length > 0 ? sliceFormattedWords(sliced, off, dur) : [], rawAlignment, off, dur);
-      const last = endsClip(off, dur);
-      if (s.length === 0) return rawTextForSpan(rawAlignment, off, dur, last);
-      // The piece that ends where the clip ended ends its paragraph, as the clip's text did. A
-      // piece that ends mid-clip keeps the slice's own spacing, as the paired path below does:
-      // forcing "\n" there wrote a paragraph break mid-sentence, which a later re-join of the
-      // pieces (rejoinRestoredEdits joins texts end to end) kept for good.
-      return last ? renderFormattedWords(s).replace(/\s+$/, "") + "\n" : renderFormattedWords(s);
-    });
-  }
-
-  // Each spec's words = the container slice for its own span, the original tau's formatted
-  // word standing in wherever one exists at the same source time.
-  // Read by time and text only, so the layer's clock does not matter from here on.
-  const own: FormattedWord[] = tauWords;
-  const formattedAt = new Map(own.map((w) => [w.startTime, w]));
-  const lastOriginal = own[own.length - 1];
-  return specs.map(spec => {
-    const offset = spec.offset ?? asRef(0);
-    const duration = spec.duration ?? 0;
-    const sliced = fillFromRaw(sliceFormattedWords(containerWords, offset, duration), rawAlignment, offset, duration).map((w) => formattedAt.get(w.startTime) ?? w);
-    if (sliced.length === 0) return "\n";
-    // The original's closing paragraph break belongs at the end of the tau, not mid-text when an
-    // extension carries words past it. (Breaks inside the original are real paragraphs; kept.)
-    const i = sliced.indexOf(lastOriginal);
-    if (i >= 0 && i < sliced.length - 1 && lastOriginal.trailing.includes("\n")) sliced[i] = { ...lastOriginal, trailing: " " };
-    return renderFormattedWords(sliced);
   });
 }

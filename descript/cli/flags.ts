@@ -168,5 +168,5 @@ export function speakerPairs(options: { speakers?: string }): Map<string, string
     if (!from || !to || more.length) throw new Error(`"${piece.trim()}" is not <name in the text>:<name>`);
     return [from.toLowerCase(), to];
   }));
-  return flagAs(options, "speakers", read) ?? new Map();
+  return flagAs(options, "speakers", read) ?? new Map<string, string>();
 }

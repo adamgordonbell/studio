@@ -26,7 +26,7 @@ import type {
   MediaRef,
   ResolvedProject,
 } from "../lib/types.js";
-import { asTrackRefId } from "../lib/id-types";
+import { asTrackRefId, trackById } from "../lib/id-types";
 
 function word(w: string, start: number, end: number): AlignmentWord {
   return { word: w, startTime: start, endTime: end };
@@ -114,6 +114,18 @@ function buildProject(compositions: Composition[]): ResolvedProject {
 const freshProject = () =>
   buildProject([makeComp("c", [{ id: "tau-1", text: "hello\n", mediaRefId: "combined-1", offset: 0, duration: 10 }])]);
 
+describe("deriveView words", () => {
+  it("each names the recording its time is on", () => {
+    const p = buildProject([makeComp("c", [
+      { text: "w0 w1\n", mediaRefId: "combined-1", offset: 0, duration: 1 },
+      { text: "w0 w1\n", mediaRefId: "track-1", offset: 0, duration: 1 },
+    ])]);
+    expect(deriveView(p, p.compositions[0], { threshold: 5 }).words.map((w) => [w.w, w.t, w.ref])).toEqual([
+      ["w0", 0, "combined-1"], ["w1", 0.5, "combined-1"], ["w0", 0, "track-1"], ["w1", 0.5, "track-1"],
+    ]);
+  });
+});
+
 describe("deriveView refScenes — per-lane scene substrate", () => {
   it("stable and deterministic across re-derivation of the same doc", () => {
     const p = freshProject();
@@ -127,7 +139,7 @@ describe("deriveView refScenes — per-lane scene substrate", () => {
   it("a track-level redact CHANGES the lane scene (the mapping grows a hole)", () => {
     const p = freshProject();
     const before = deriveView(p, p.compositions[0], { threshold: 5 }).refScenes["combined-1"];
-    const after = applyFstEdit(p, { op: "redact", trackMediaRefId: asTrackRefId("track-1"), s0: asTrack(2), s1: asTrack(3) });
+    const after = applyFstEdit(p, { op: "redact", clock: "track", track: trackById(asTrackRefId("track-1")), s0: asTrack(2), s1: asTrack(3) });
     const scenes = deriveView(after, after.compositions[0], { threshold: 5 }).refScenes["combined-1"];
     expect(scenes, "sequence survives the post-redact re-resolve").toBeTruthy();
     expect(scenes).not.toEqual(before);

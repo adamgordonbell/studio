@@ -47,7 +47,7 @@ import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { draftPathFor, pairedWith, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
-import { compositionOrExit, resolveProjectId } from "./shared.js";
+import { compositionOrExit, resolveProjectId, transcriptSequence } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -185,13 +185,13 @@ export async function main(): Promise<void> {
       process.exit(2);
     }
     const seqs = resolveProject(rawDoc).sequences;
-    const labels = seqs.map(sequenceLabel);
-    const label = options.sequence ?? sequenceLabel(seqs.find((q) => q.tracks.length >= 2) ?? seqs[0]);
-    if (!labels.includes(label)) {
-      console.error(`\n--sequence: no sequence "${label}" (have: ${labels.map((l) => JSON.stringify(l)).join(", ")})`);
+    const picked = transcriptSequence(seqs, options.sequence);
+    if ("error" in picked) {
+      console.error(`\n${picked.error}`);
       process.exit(2);
     }
-    if (dryRun) paired.transcripts = pairedWith(projectId, labels, { name: label, file: options.transcript }, transcriptPathFor);
+    const { label } = picked;
+    if (dryRun) paired.transcripts = pairedWith(projectId, seqs.map(sequenceLabel), { name: label, file: options.transcript }, transcriptPathFor);
     else registerTranscript(projectId, label, options.transcript);
     console.log(`   Transcript for sequence "${label}": ${options.transcript} (${dryRun ? "this run only" : "recorded"})`);
   }

@@ -59,6 +59,7 @@ import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn } from "../lib/episode/return-gate.js";
 import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, labelsRow, row, SEQUENCE_LINK, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
+import { mustGet } from "../lib/maps.js";
 
 /** episode-format's legal check on one draft: is it a cut of the transcript, and is each piece in place. */
 function draftChecks(draft: string, transcript: string, rel: (p: string) => string): CheckRow[] {
@@ -214,7 +215,7 @@ async function main() {
   }
 
   // ── report, in the order the work flows ──
-  const rows = [...(gate ? [gate] : []), labels, sequence, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, c.transcript, rel), comps.get(c.name)!])];
+  const rows = [...(gate ? [gate] : []), labels, sequence, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, c.transcript, rel), mustGet(comps, c.name, "row of the composition")])];
   if (ptr.compositions.length === 0) console.log("\n(no [[descript.composition]] in data.toml: nothing to hold a draft to)");
   for (const line of formatCheck(rows, stages)) console.log(line);
   process.exit(checkExit(rows, offline));

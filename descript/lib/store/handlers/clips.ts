@@ -7,7 +7,7 @@
  *   not     the words of a sequence, which a rebuild after the edit writes; anchors, which the
  *           batch re-places at its end (apply-edits.ts)
  */
-import type { ResolvedProject, Tau, DescriptDocument, Effect, TextAttribute, Timeline } from "../../types.js";
+import type { ResolvedProject, Tau, DescriptDocument, Effect, TextAttribute, Timeline, TimedTau } from "../../types.js";
 import { invalidateAlignment, sequenceLabel } from "../../doc-helpers.js";
 import { keptByPieces, type KeptFields } from "../../clip-piece.js";
 import { ALL_SCENES, documentScenes } from "../../doc-scenes.js";
@@ -117,7 +117,7 @@ type SpanSpec = TauSpec & { offset: number; duration: number };
 const hasSpan = (spec: TauSpec): spec is SpanSpec => spec.offset !== undefined && spec.duration !== undefined;
 
 /** The clip a spec asks for. `kept`: what it keeps of the clip it is a piece of, where the spec does not say. */
-function clipOf(spec: SpanSpec, text: string, attributes: TextAttribute[] = [], kept: KeptFields = {}): Tau {
+function clipOf(spec: SpanSpec, text: string, attributes: TextAttribute[] = [], kept: KeptFields = {}): TimedTau {
   const tau = makeTau({
     text,
     mediaRefId: spec.mediaRefId,
@@ -137,19 +137,19 @@ function clipOf(spec: SpanSpec, text: string, attributes: TextAttribute[] = [], 
     videoFades: spec.videoFades ?? kept.videoFades,
   };
   if (spec.ignoreAlignment ?? kept.ignoreAlignment) tau.ignoreAlignment = true;
-  if (keep.channels) tau.audioSegment!.channels = keep.channels;
-  if (Object.keys(keep.audioFades ?? {}).length > 0) tau.audioSegment!.audioFades = keep.audioFades;
-  if (Object.keys(keep.videoFades ?? {}).length > 0) tau.audioSegment!.videoFades = keep.videoFades;
+  if (keep.channels) tau.audioSegment.channels = keep.channels;
+  if (Object.keys(keep.audioFades ?? {}).length > 0) tau.audioSegment.audioFades = keep.audioFades;
+  if (Object.keys(keep.videoFades ?? {}).length > 0) tau.audioSegment.videoFades = keep.videoFades;
   if (spec.defaultSpeakerId) tau.defaultSpeaker = { speakerId: spec.defaultSpeakerId };
   if (spec.clip) {
     // the clip as it was: every field but id, text and span (an undo's re-join), in the order
     // it had them (id and text first, as every clip has them)
-    const { attributes = [], audioSegment, ...rest } = structuredClone(spec.clip);
-    const text = { ...tau.text, attributes };
-    const seg = audioSegment ? { ...audioSegment, offset: tau.audioSegment!.offset, duration: spec.duration } : tau.audioSegment;
+    const { attributes = [], blank, audioSegment, ...rest } = structuredClone(spec.clip);
+    const text = { ...tau.text, attributes, ...(blank !== undefined && tau.text.string.trim() === "" ? { string: blank } : {}) };
+    const seg = audioSegment ? { ...audioSegment, offset: tau.audioSegment.offset, duration: spec.duration } : tau.audioSegment;
     const ordered: Record<string, unknown> = { id: tau.id, text };
     for (const k of Object.keys(spec.clip)) {
-      if (k === "id" || k === "attributes") continue;
+      if (k === "id" || k === "attributes" || k === "blank") continue;
       ordered[k] = k === "audioSegment" ? seg : (rest as Record<string, unknown>)[k];
     }
     for (const k of Object.keys(tau)) if (!(k in ordered)) ordered[k] = (tau as unknown as Record<string, unknown>)[k];

@@ -20,7 +20,8 @@
  */
 
 import type { DescriptDocument, Composition, MediaRef, SequenceScene, Tau } from "./types.js";
-import { renderedDuration } from "./coordinate-clock.js";
+import { isTimedTau } from "./types.js";
+import { isSpedSegment, renderedDuration } from "./coordinate-clock.js";
 
 /** 76730.js `o3`: equal within 1/44100 s. */
 const EPS = 1 / 44100;
@@ -72,20 +73,23 @@ export interface MixTimeline {
   tracks: MixTrack[];
 }
 
-interface Seg {
-  type: "Clip" | "Gap";
+interface GapSeg {
+  type: "Gap";
   id: string;
   duration: number;
   offset: number;
-  // clip only
-  mediaRefId?: string;
-  moff?: number;
-  mdur?: number;
-  gain?: number;
-  speed?: number;
+}
+interface ClipSeg extends Omit<GapSeg, "type"> {
+  type: "Clip";
+  ref: MediaRef;
+  moff: number;
+  mdur: number;
+  gain: number;
+  speed: number;
   fin?: number;
   fout?: number;
 }
+type Seg = ClipSeg | GapSeg;
 
 export class UnsupportedMix extends Error {}
 function unsupported(what: string): never {
@@ -94,12 +98,13 @@ function unsupported(what: string): never {
   );
 }
 
-const isSequenceRef = (m: MediaRef | undefined): boolean => Array.isArray(m?.audio?.trackSceneIds);
+type SequenceRef = MediaRef & { audio: { trackSceneIds: string[] } };
+const isSequenceRef = (m: MediaRef | undefined): m is SequenceRef => Array.isArray(m?.audio?.trackSceneIds);
 
 function checkTau(t: Tau, where: string): void {
   const a = t.audioSegment;
   if (!a) return;
-  if ((a.speed ?? 1) !== 1) unsupported(`speed-changed clip in ${where} (tau ${t.id}, speed ${a.speed}) — the app time-stretches with its Kali WSOLA`);
+  if (isSpedSegment(a)) unsupported(`speed-changed clip in ${where} (tau ${t.id}, speed ${a.speed}) — the app time-stretches with its Kali WSOLA`);
   if (a.effects && a.effects.length > 0) unsupported(`clip effects in ${where} (tau ${t.id})`);
   if (t.ignoreAlignment) unsupported(`ignoreAlignment tau in ${where} (tau ${t.id}) — the app merges these`);
   if ((a as unknown as Record<string, unknown>).enableRoomtone) unsupported(`room tone in ${where}`);
@@ -119,7 +124,7 @@ function sceneSegments(scene: SequenceScene, refs: Map<string, MediaRef>): Seg[]
     if (ref && ref.audio && !isSequenceRef(ref)) {
       const fades = (a.audioFades ?? {}) as { fadeInDuration?: number; fadeOutDuration?: number };
       segs.push({
-        type: "Clip", id: t.id, offset: 0, duration: u, mediaRefId: ref.id,
+        type: "Clip", id: t.id, offset: 0, duration: u, ref,
         moff: a.offset, mdur: u * (a.speed ?? 1), gain: a.gain ?? 1, speed: a.speed ?? 1,
         fin: fades.fadeInDuration, fout: fades.fadeOutDuration,
       });
@@ -144,7 +149,7 @@ function sliceTrack(segs: Seg[], off: number, dur: number, gain: number): Seg[] 
   for (const g0 of segs) {
     // 85783.js `C4` with `j4`: strict overlap
     if (!(g0.offset < c && g0.offset + g0.duration > a)) continue;
-    const g: Seg = { ...g0 };
+    const g = { ...g0 };
     if (ge(g.offset, a) && le(g.offset + g.duration, c)) {
       out.push(g);
       r += g.duration;
@@ -155,11 +160,11 @@ function sliceTrack(segs: Seg[], off: number, dur: number, gain: number): Seg[] 
     const ne = Math.min(g.offset + g.duration, c);
     const nd = Math.max(ne, no) - no;
     if (g.type === "Clip") {
-      const e = g.speed ?? 1;
+      const e = g.speed;
       let cutStart = false;
       let cutEnd = false;
       if (no > g.offset) {
-        g.moff = g.moff! + (no - g.offset) * e;
+        g.moff = g.moff + (no - g.offset) * e;
         cutStart = true;
       }
       if (nd < g.duration) {
@@ -174,7 +179,7 @@ function sliceTrack(segs: Seg[], off: number, dur: number, gain: number): Seg[] 
     r += nd;
   }
   if (lt(r, dur)) out.push({ type: "Gap", id: "spacer", offset: 0, duration: dur - r });
-  for (const g of out) if (g.type === "Clip" && gain !== 1) g.gain = g.gain! * gain;
+  for (const g of out) if (g.type === "Clip" && gain !== 1) g.gain = g.gain * gain;
   return out;
 }
 
@@ -194,12 +199,12 @@ function defaultFades(segs: Seg[], A = DEFAULT_FADE): void {
 }
 
 /** 2565.js `O` (legacyCrossfades false, not room tone): fade keyframes + crossfade stretch. */
-function scheduleClip(s: Seg, assetGuid: string): MixClip {
+function scheduleClip(s: ClipSeg, assetGuid: string): MixClip {
   let t = s.offset;
   let dur = s.duration;
-  let n = s.moff!;
-  let h = s.mdur!;
-  const y = s.speed!; // ÷ parentSpeed (1)
+  let n = s.moff;
+  let h = s.mdur;
+  const y = s.speed; // ÷ parentSpeed (1)
   const k: Keyframe[] = [];
   const v = s.fin;
   const b = s.fout;
@@ -224,7 +229,7 @@ function scheduleClip(s: Seg, assetGuid: string): MixClip {
     }
     k.push({ offset: n + h - tt, value: 1 }, { offset: n + h, value: 0 });
   }
-  return { id: s.id, mediaRefId: s.mediaRefId!, assetGuid, offset: t, mediaOffset: n, duration: dur, speed: y, gain: s.gain!, keyframes: k };
+  return { id: s.id, mediaRefId: s.ref.id, assetGuid, offset: t, mediaOffset: n, duration: dur, speed: y, gain: s.gain, keyframes: k };
 }
 
 /** Build the export timeline for one composition. Throws UnsupportedMix for anything unported. */
@@ -238,7 +243,7 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
   if ((comp as unknown as Record<string, unknown>).duckingParameters) unsupported("audio ducking");
   if (comp.isSoloed) unsupported("a soloed composition");
   const muted = Boolean(comp.isMuted);
-  const taus = tl.superTau.taus.filter((t) => t.audioSegment);
+  const taus = tl.superTau.taus.filter(isTimedTau);
   for (const t of tl.superTau.taus) {
     if (t.isBlocked) unsupported(`blocked (muted) tau ${t.id} in the composition`);
     checkTau(t, "the composition");
@@ -246,51 +251,48 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
   }
 
   // 34065.js `K`: standard + each track scene of each sequence, first-use order
-  type Layout = { seqRefId: string; index: number; sceneId: string } | null;
+  type Layout = { seqRef: SequenceRef; sceneId: string } | null;
   const layouts: Layout[] = [null];
   const seen = new Set<string>();
   for (const t of taus) {
-    const ref = t.audioSegment!.mediaRefId ? refs.get(t.audioSegment!.mediaRefId) : undefined;
-    if (ref && isSequenceRef(ref)) {
-      ref.audio!.trackSceneIds!.forEach((sid: string, index: number) => {
-        if (!seen.has(sid)) {
-          seen.add(sid);
-          layouts.push({ seqRefId: ref.id, index, sceneId: sid });
-        }
-      });
+    const ref = t.audioSegment.mediaRefId ? refs.get(t.audioSegment.mediaRefId) : undefined;
+    if (isSequenceRef(ref)) {
+      for (const sceneId of ref.audio.trackSceneIds) {
+        if (seen.has(sceneId)) continue;
+        seen.add(sceneId);
+        layouts.push({ seqRef: ref, sceneId });
+      }
     }
   }
 
-  const sceneCache = new Map<string, Seg[]>();
+
   const tracks: MixTrack[] = [];
   let duration = 0;
   for (const lay of layouts) {
-    let scene: SequenceScene | undefined;
-    let soloGate = false;
+    /** the track this layout plays: its clips laid out once, however often the composition cuts to it */
+    let track: { scene: SequenceScene; seqRefId: string; soloGate: boolean; segs: Seg[] } | null = null;
     if (lay) {
-      scene = scenes.get(lay.sceneId);
+      const scene = scenes.get(lay.sceneId);
       if (!scene) throw new Error(`track scene ${lay.sceneId} missing from the document`);
       if (scene.effects && scene.effects.length > 0) unsupported(`track effects on "${scene.name}"`);
       if (scene.timeline.superTau.effects?.length) unsupported(`effects on track "${scene.name}"`);
       if ((scene as unknown as Record<string, unknown>).duckingParameters) unsupported(`ducking on "${scene.name}"`);
-      const seqRef = refs.get(lay.seqRefId)!;
-      const siblings = seqRef.audio!.trackSceneIds!.map((id: string) => scenes.get(id));
-      soloGate = siblings.length > 1 && siblings.some((s) => s?.isSoloed);
+      const siblings = lay.seqRef.audio.trackSceneIds.map((id) => scenes.get(id));
+      track = { scene, seqRefId: lay.seqRef.id, soloGate: siblings.length > 1 && siblings.some((s) => s?.isSoloed), segs: sceneSegments(scene, refs) };
     }
     const segs: Seg[] = [];
     for (const t of taus) {
-      const a = t.audioSegment!;
+      const a = t.audioSegment;
       const u = renderedDuration(a);
       const ref = a.mediaRefId ? refs.get(a.mediaRefId) : undefined;
-      if (lay && ref && ref.id === lay.seqRefId) {
-        if (!sceneCache.has(lay.sceneId)) sceneCache.set(lay.sceneId, sceneSegments(scene!, refs));
+      if (track && ref && ref.id === track.seqRefId) {
         // 34065.js `de`: a = muted / soloed-out track → 0, else the tau's gain
-        const g = scene!.isMuted || (soloGate && !scene!.isSoloed) ? 0 : muted ? 0 : (a.gain ?? 1);
-        segs.push(...sliceTrack(sceneCache.get(lay.sceneId)!, a.offset, u * (a.speed ?? 1), g));
-      } else if (!lay && ref && ref.audio && !isSequenceRef(ref)) {
+        const g = track.scene.isMuted || (track.soloGate && !track.scene.isSoloed) ? 0 : muted ? 0 : (a.gain ?? 1);
+        segs.push(...sliceTrack(track.segs, a.offset, u * (a.speed ?? 1), g));
+      } else if (!track && ref && ref.audio && !isSequenceRef(ref)) {
         // loose media straight on the composition
         segs.push({
-          type: "Clip", id: t.id, offset: 0, duration: u, mediaRefId: ref.id,
+          type: "Clip", id: t.id, offset: 0, duration: u, ref,
           moff: a.offset, mdur: u * (a.speed ?? 1), gain: muted ? 0 : (a.gain ?? 1), speed: a.speed ?? 1,
         });
       } else {
@@ -307,12 +309,12 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
     const clips: MixClip[] = [];
     for (const s of segs) {
       if (s.type !== "Clip") continue;
-      const ref = refs.get(s.mediaRefId!)!;
+      const { ref } = s;
       if (!ref.assetGuid) throw new Error(`media ${ref.displayName ?? ref.id} has no assetGuid — not an uploaded asset`);
-      if ((s.gain ?? 1) <= 0) continue; // 2565.js `Y.isMuted`: a clip with gain ≤ 0 never plays
+      if (s.gain <= 0) continue; // 2565.js `Y.isMuted`: a clip with gain ≤ 0 never plays
       clips.push(scheduleClip(s, ref.assetGuid));
     }
-    tracks.push({ label: lay ? `${scene!.name}` : "standard", gain: lay ? (scene!.gain ?? 1) : 1, clips });
+    tracks.push({ label: track ? `${track.scene.name}` : "standard", gain: track?.scene.gain ?? 1, clips });
   }
   return {
     compId: comp.id,

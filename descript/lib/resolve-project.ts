@@ -122,8 +122,9 @@ function resolved(doc: DescriptDocument, opts: ResolveHow | undefined): Resolved
 
   // Find all sequences (combined refs): mediaRefs with audio.trackSceneIds
   const sequences: ResolvedSequence[] = [];
-  const combinedRefs = mediaRefs.filter((r: MediaRef) => r.audio?.trackSceneIds && r.audio.trackSceneIds.length > 0 && !drops.seqRefIds.has(r.id));
-  for (const combinedRef of combinedRefs) {
+  for (const combinedRef of mediaRefs) {
+    const sceneIds = combinedRef.audio?.trackSceneIds;
+    if (!sceneIds?.length || drops.seqRefIds.has(combinedRef.id)) continue;
     // The combined ref's words and transcript are on the sequence's clock.
     const alignment = combinedRef.voiceover?.metadata?.alignment as AlignmentWord<SeqT>[] | undefined;
     const transcript = transcripts.find((t): t is Transcript<SeqT> => {
@@ -132,7 +133,7 @@ function resolved(doc: DescriptDocument, opts: ResolveHow | undefined): Resolved
     });
     if (transcript && alignment && alignment.length > 0) {
       // Resolve constituent tracks from trackSceneIds
-      const trackSceneIds = new Set(combinedRef.audio!.trackSceneIds);
+      const trackSceneIds = new Set(sceneIds);
       const seqTracks = tracks.filter((t) => trackSceneIds.has(t.scene.id));
       // Prefer Descript's stored sequence alignment as the source for sequence
       // formattedWords. The transcript's taus carry the rendered text Descript

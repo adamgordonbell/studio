@@ -22,26 +22,12 @@ import { downloadMediaArtifact } from "../lib/transport/assets.js";
 import { ensureFreshJwt } from "../lib/transport/transport.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { assetGuidOf } from "../lib/composition-source.js";
+import { must } from "../lib/maps.js";
+import type { MediaRef } from "../lib/types.js";
 
-interface MediaRef {
-  id: string;
-  displayName?: string;
-  assetGuid?: string;
-  guid?: string;
-  asset?: { guid?: string };
-  audio?: {
-    duration?: number;
-    trackSceneIds?: string[];
-  };
-  voiceover?: {
-    metadata?: {
-      alignment?: unknown[];
-    };
-    speakerIdentity?: {
-      displayName?: string;
-    };
-  };
-}
+/** A ref as a backup stores it, with the name its speaker was given. */
+type NamedRef = MediaRef & { voiceover?: { speakerIdentity?: { displayName?: string } } };
 
 async function main(): Promise<void> {
   const { positional: [typed], options } = commandFlags({ values: ["filter"], booleans: ["video"] });
@@ -86,9 +72,9 @@ async function main(): Promise<void> {
   console.log(`   ID: ${projectId}`);
 
   // Find per-track media refs (ones with assetGuids and alignment)
-  const mediaRefs: MediaRef[] = doc.mediaLibrary?.mediaRefs || [];
-  const trackRefs = mediaRefs.filter((ref: MediaRef) => {
-    const guid = ref.assetGuid || ref.guid || ref.asset?.guid;
+  const mediaRefs: NamedRef[] = doc.mediaLibrary?.mediaRefs || [];
+  const trackRefs = mediaRefs.filter((ref: NamedRef) => {
+    const guid = assetGuidOf(ref);
     const alignment = ref.voiceover?.metadata?.alignment;
     // Want refs that have audio with alignment (actual recordings, not combined refs)
     // Skip combined refs (ones with trackSceneIds) — they reference other scenes, not raw audio
@@ -109,7 +95,7 @@ async function main(): Promise<void> {
 
   console.log(`\n2. Found ${trackRefs.length} track refs with alignment:`);
   for (const ref of trackRefs) {
-    const words = (ref.voiceover?.metadata?.alignment as unknown[])?.length || 0;
+    const words = ref.voiceover?.metadata?.alignment?.length || 0;
     const speaker = ref.voiceover?.speakerIdentity?.displayName || ref.displayName || "?";
     const dur = ref.audio?.duration ? `${Math.round(ref.audio.duration)}s` : "?";
     console.log(`   ${speaker.padEnd(15)} ${String(words).padStart(6)} words  ${dur}`);
@@ -129,7 +115,7 @@ async function main(): Promise<void> {
 
   let downloaded = 0;
   for (const ref of trackRefs) {
-    const assetGuid = (ref.assetGuid || ref.guid || ref.asset?.guid)!;
+    const assetGuid = must(assetGuidOf(ref), "asset for a recording that was listed with one");
     const speaker = ref.voiceover?.speakerIdentity?.displayName || ref.displayName || ref.id.substring(0, 8);
     const safeName = speaker.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+/g, "-");
     const outPath = path.join(sourcesDir, `${safeName}.${ext}`);

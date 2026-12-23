@@ -7,6 +7,7 @@ import { buildFstEdits } from "../lib/fst/edits.js";
 import { compositionScope } from "../lib/sequence-twins.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
 import { CUT as COMP, FIXTURES } from "./edit-table-fixtures.js";
 import { TWIN, withTwin } from "./ui-edit-twins.js";
 
@@ -21,7 +22,7 @@ function open(d: DescriptDocument, numbers = headNumbers()("p")): Session {
 }
 const muted = (s: Session, comp?: string) => {
   const { view } = s.at(comp);
-  s.move(applyEdits(view.project, buildFstEdits(view.project, { op: "redact", speaker: "Host", s0: asSeq(1), s1: asSeq(2), seqCoord: true }), { share: true }).doc, view);
+  s.move(applyEdits(view.project, buildFstEdits(view.project, { op: "redact", clock: "seq", track: trackByName(asTrackName("host")), s0: asSeq(1), s1: asSeq(2) }), { share: true }).doc, view);
 };
 
 describe("the head", () => {

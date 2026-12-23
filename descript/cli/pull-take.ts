@@ -47,6 +47,7 @@ import {
   wordsFileAction,
   type TimedWord,
 } from "../lib/pull-take.js";
+import { must } from "../lib/maps.js";
 
 /** Studio's videoHash (src/lib/cache.ts): sha256 of the whole file. */
 function fileHash(file: string): string {
@@ -100,7 +101,7 @@ async function main(): Promise<void> {
   const syncedAt = new Date().toISOString();
   const videos: { name: string; file: string; edits: string }[] = [];
   for (const w of wanted.tracks) {
-    const t = tracks.find((d) => d.descriptName === w.track)!;
+    const t = must(tracks.find((d) => d.descriptName === w.track), `download of track "${w.track}"`);
     const editsFile = `${t.descriptName.replace(/[^a-zA-Z0-9._-]/g, "-")}.edits.msm`;
     fs.writeFileSync(
       path.join(takeDir, editsFile),

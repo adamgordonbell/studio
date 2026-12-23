@@ -17,6 +17,7 @@ import { buildTrackInsertSilenceEdit, MIN_TRIM_DUR } from "../lib/fst/edits";
 import { trackMeta } from "../lib/audio/resolve-energy";
 import type { ResolvedProject } from "../lib/types";
 import { asSeq } from "../lib/clock-types";
+import { trackById } from "../lib/id-types";
 import { backupWithComp } from "./fixture-docs";
 
 const NO_LABELS = join(__dirname, "fixtures/120/no-labels");
@@ -82,7 +83,7 @@ describe("insert-silence near a clip edge", () => {
     const a = tau.audioSegment!;
     const rendered = a.duration / (a.speed || 1);
     const audioIn = (atSeq: number) => {
-      const edit = buildTrackInsertSilenceEdit(project, { trackMediaRefId: track.mediaRef.id, atSeq: asSeq(atSeq), duration: 0.2 });
+      const edit = buildTrackInsertSilenceEdit(project, { track: trackById(track.mediaRef.id), atSeq: asSeq(atSeq), duration: 0.2 });
       if (edit.type !== "replaceTau") throw new Error("expected replaceTau");
       return {
         audio: edit.newTaus.filter((t) => t.mediaRefId).reduce((s, t) => s + (t.duration ?? 0), 0),

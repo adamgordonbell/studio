@@ -11,6 +11,7 @@
  */
 
 import type { RefT, SeqT, TrackT } from "./clock-types.js";
+import type { TrackName } from "./id-types.js";
 
 /** Move one edge of one clip to a better place to cut, so the clip starts or ends a little earlier
  *  or later. No other clip is touched. */
@@ -56,7 +57,7 @@ export interface SpreadOutOffer extends SpreadOffer {
  *  The times are on that speaker's track (what /edit/redact takes), so the silence holds wherever
  *  that stretch of the recording is used. */
 export interface MuteSpan {
-  speaker: string;
+  speaker: TrackName;
   s0: TrackT;
   s1: TrackT;
 }

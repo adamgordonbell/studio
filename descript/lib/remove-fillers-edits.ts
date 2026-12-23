@@ -24,20 +24,20 @@
  */
 
 import { findComposition } from "./audio/audio-energy.js";
-import { isHeard } from "./heard.js";
+import { isHeard, type HeardTau } from "./heard.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock } from "./audio/track-clock.js";
 import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT } from "./labels.js";
 import { localProjectId } from "./project-local-id.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "./filler-detect.js";
 import { holdsSpan } from "./coordinate-clock.js";
-import { asRef, earlier, type RefT, type TrackT } from "./clock-types.js";
+import { earlier, plus, type RefT, type TrackT } from "./clock-types.js";
 import { keptPiecesAfterCuts, buildTrackRedactBatchEdits, MIN_TRIM_DUR } from "./fst/edits.js";
 import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
-import type { ResolvedProject, Tau } from "./types.js";
+import type { ResolvedProject, Tau, AudioTau } from "./types.js";
 import type { Edit } from "./store/types.js";
-import type { TrackName } from "./id-types.js";
+import { trackByName, trackSaid, type TrackName } from "./id-types.js";
 import contract from "../labels-contract.json";
 
 /** Pure hesitations — the pool predicate's lexicon. Subset of filler-detect's
@@ -92,6 +92,8 @@ export interface RemoveFillersStats {
  *                safety the per-tier review used to.
  *  Non-auto pools refuse to run without projectId (no ignore list = no review). */
 export type FillerPool = "auto" | "seam-safe" | "word-safe" | "near-word" | "default";
+/** One confidence band of a pool, or the bands the pool takes by itself (never low). */
+export type PoolBand = NonNullable<RemoveFillersOptions["conf"]> | "pool";
 
 /** The pool predicate — MUST stay equal to the FST chips' classification
  *  (fst-html isAutoFiller / isSeamSafe / isWordSafe), or review and apply drift. */
@@ -134,22 +136,19 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
    *  Without it, a hit lands on ANY clip covering its time — wrong once a comp plays from two
    *  sequences (e.g. interview fillers cut narration clips at the same seconds). */
   refsFor?: (h: H) => Set<string> | undefined,
-): { byTau: Map<string, { s0: RefT; s1: RefT }[]>; covered: (H & { s0: RefT; s1: RefT })[] } {
-  const byTau = new Map<string, { s0: RefT; s1: RefT }[]>();
+): { byTau: Map<AudioTau, { s0: RefT; s1: RefT }[]>; covered: (H & { s0: RefT; s1: RefT })[] } {
+  const byTau = new Map<AudioTau, { s0: RefT; s1: RefT }[]>();
   const covered: (H & { s0: RefT; s1: RefT })[] = [];
   for (const h of hits) {
     if (h.cutEnd - h.cutStart < MIN_TRIM_DUR) continue;
     const refs = refsFor?.(h);
-    const tau = taus.find((t) => {
-      const a = t.audioSegment;
-      return isHeard(t) && holdsSpan(a, h.cutStart, h.end, EPS) && (!refs || refs.has(a.mediaRefId));
-    });
+    const tau = taus.find((t): t is HeardTau => isHeard(t) && holdsSpan(t.audioSegment, h.cutStart, h.end, EPS) && (!refs || refs.has(t.audioSegment.mediaRefId)));
     if (!tau) continue;
-    const a = tau.audioSegment!;
-    const span = { s0: h.cutStart, s1: earlier(h.cutEnd, asRef(a.offset + a.duration)) };
-    const spans = byTau.get(tau.id) ?? [];
+    const a = tau.audioSegment;
+    const span = { s0: h.cutStart, s1: earlier(h.cutEnd, plus(a.offset, a.duration)) };
+    const spans = byTau.get(tau) ?? [];
     spans.push(span);
-    byTau.set(tau.id, spans);
+    byTau.set(tau, spans);
     covered.push({ ...h, ...span });
   }
   return { byTau, covered };
@@ -277,13 +276,12 @@ export function computeRemoveFillerEdits(
 
   const edits: Edit[] = [];
   let timeSaved = 0;
-  for (const [tauId, spans] of byTau) {
-    const tau = taus.find((t) => t.id === tauId)!;
-    const a = tau.audioSegment!;
+  for (const [tau, spans] of byTau) {
+    const a = tau.audioSegment;
     const newTaus = keptPiecesAfterCuts(tau, spans);
     const keptDur = newTaus.reduce((s, p) => s + (p.duration ?? 0), 0);
     timeSaved += ((a.duration ?? 0) - keptDur) / (a.speed || 1);
-    edits.push({ type: "replaceTau", tauId, newTaus });
+    edits.push({ type: "replaceTau", tauId: tau.id, newTaus });
   }
 
   const bySpeaker: RemoveFillersStats["bySpeaker"] = {};
@@ -344,9 +342,9 @@ export function computeSilenceFillerEdits(
   const { comp, selected, trusted, kept, covered } = planFillerPass(project, options, true);
   const { edits, skipped: skippedRaw } = buildTrackRedactBatchEdits(
     project,
-    covered.map((h) => ({ speaker: h.name, s0: h.trackCut.t0, s1: h.trackCut.t1 })),
+    covered.map((h) => ({ track: trackByName(h.name), s0: h.trackCut.t0, s1: h.trackCut.t1 })),
   );
-  const missOf = (h: (typeof covered)[number]) => skippedRaw.find((x) => x.spec.speaker === h.name && x.spec.s0 === h.trackCut.t0 && x.spec.s1 === h.trackCut.t1);
+  const missOf = (h: (typeof covered)[number]) => skippedRaw.find((x) => trackSaid(x.spec.track) === h.name && x.spec.s0 === h.trackCut.t0 && x.spec.s1 === h.trackCut.t1);
   const bySpeaker: SilenceFillersStats["bySpeaker"] = {};
   const skipped: SilenceFillersStats["skipped"] = [];
   const done: typeof covered = [];

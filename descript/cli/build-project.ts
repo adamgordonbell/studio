@@ -228,9 +228,9 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
   await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force, saving: time.saving });
   const retired = episode?.retired.find((r) => r.projectId === projectId);
-  if (retired && !("allow-retired" in options)) {
-    console.error(`\n${episode!.dataToml} lists this project as retired${retired.note ? ` (${retired.note})` : ""}.`);
-    console.error(`The episode's current project is ${episode!.projectId}. Build there, or pass --allow-retired to build here anyway.`);
+  if (episode && retired && !("allow-retired" in options)) {
+    console.error(`\n${episode.dataToml} lists this project as retired${retired.note ? ` (${retired.note})` : ""}.`);
+    console.error(`The episode's current project is ${episode.projectId}. Build there, or pass --allow-retired to build here anyway.`);
     process.exit(1);
   }
 

@@ -8,7 +8,8 @@
 
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
-import { SETTLE } from "./fst-e2e-helpers.js";
+import { SETTLE, nextBody, postBody, sentBody } from "./fst-e2e-helpers.js";
+import type { RouteBody } from "../lib/fst/routes.js";
 
 type FstWin = Window & typeof globalThis & { __fst(): { segs: unknown[] } };
 
@@ -51,7 +52,7 @@ test.describe("a /lint that fails", () => {
     await expect(page.locator(ROWS)).toHaveCount(before);
     await expect(page.locator("#probbody")).toHaveCSS("opacity", "0.45");
 
-    expect((await request.post("/marks/clear", { data: { set: "broken" } })).ok()).toBeTruthy();
+    expect((await postBody(request, "/marks/clear", { set: "broken" })).ok()).toBeTruthy();
     await reload(page);
     await expect(badge).toHaveCount(0);
     await expect(page.locator("#probbody")).toHaveCSS("opacity", "1");
@@ -93,8 +94,8 @@ test("a queued write the server refuses says why, and never ends on its success 
     finding("tau-silence", { srcStart: 5668, srcEnd: 5668.5, resolved: true, resolvedOp: "trim-silence", entryId: "row", revert: { ok: true } }),
   ]);
   // The panel's own request, asking for something the server can't do.
-  const spoil = (path: string, by: Record<string, string>) =>
-    page.route("**" + path, (r) => r.continue({ postData: JSON.stringify({ ...(r.request().postDataJSON() as object), ...by }) }));
+  const spoil = <P extends "/edit/spread" | "/edit/remove-pool" | "/edit/revert">(path: P, by: Partial<RouteBody<P>>) =>
+    page.route("**" + path, (r) => r.continue({ postData: JSON.stringify(Object.assign({}, sentBody(r.request(), path), by)) }));
   await spoil("/edit/spread", { second: "nobody" });
   await spoil("/edit/remove-pool", { comp: "no-such-comp" });
   await spoil("/edit/revert", { id: "no-such-row" });
@@ -145,9 +146,9 @@ test.describe("keys on the armed row", () => {
     await openPanel(page);
     for (const f of Object.values(ROW)) {
       await arm(page, 0);   // the row before it has moved to Done
-      const sent = page.waitForRequest((r) => r.url().endsWith("/ignore"));
+      const sent = nextBody(page, "/ignore");
       await page.keyboard.press("x");
-      expect((await sent).postDataJSON()).toMatchObject({ rule: f.rule, s0: f.srcStart });
+      expect(await sent).toMatchObject({ rule: f.rule, s0: f.srcStart });
       await expect(page.locator(`#probbody tr.jump[data-rule="${f.rule as string}"]`)).toHaveCount(0);
     }
     expect(edits).toEqual([]);

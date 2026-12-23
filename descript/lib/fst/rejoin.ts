@@ -19,11 +19,13 @@ import { plus } from "../clock-types.js";
 import type { RefT } from "../clock-types.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../merge-contiguous-edits.js";
 import { wordsInSpan } from "../word-slice.js";
-import type { AlignmentWord, Effect, ResolvedProject, Tau } from "../types.js";
-import type { Edit, TauSpec } from "../store/types.js";
+import type { AlignmentWord, Effect, ResolvedProject, Tau, AudioSegment, AudioTau } from "../types.js";
+import { audioTauAt, isAudioTau, isTimedTau } from "../types.js";
+import { isRecordingSpec, type Edit, type TauSpec } from "../store/types.js";
 import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
 import { laneComp } from "./lane-home.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
+import { joinTexts } from "../text-of-clip.js";
 import { joinChanges, playsDifferently } from "../clip-piece.js";
 
 /** A clip as it stood before a silence split it: `AppliedLane.host`. */
@@ -59,26 +61,19 @@ const EPS = 5e-3;
 /** Tolerance for "this piece lies inside that clip": float residue of offset + duration. */
 const EDGE = 1e-6;
 
-const spanOf = (t: Tau): [RefT, RefT] | null => {
-  const a = t.audioSegment;
-  return a?.offset != null && a.duration != null ? [a.offset, plus(a.offset, a.duration)] : null;
-};
-
-type Audio = Tau["audioSegment"] & object;
+const spanOf = ({ audioSegment: a }: AudioTau): [RefT, RefT] => [a.offset, plus(a.offset, a.duration)];
 
 /** Do pieces carry what a cut leaves of the recorded clip's effects? None at all will do: cuts
  *  made before pieces kept them left none. */
-const fromClip = (was: Audio, pieces: Tau[]): boolean =>
-  pieces.every((p) => {
-    const a = p.audioSegment!;
-    return !a.effects?.length || (a.offset >= was.offset - EDGE && a.offset + a.duration <= was.offset + was.duration + EDGE && hasEffectsOf(was, a));
-  });
+const fromClip = (was: AudioSegment, pieces: AudioTau[]): boolean =>
+  pieces.every(({ audioSegment: a }) =>
+    !a.effects?.length || (a.offset >= was.offset - EDGE && a.offset + a.duration <= was.offset + was.duration + EDGE && hasEffectsOf(was, a)));
 
 /** Is a joined clip the one another row recorded, but for the fields a join cannot tell (their
  *  order, flags no pair of pieces has to agree on)? Unlike the undone row's own record, such a
  *  record may be older than an edit to the clip. */
-function isRecorded(rec: RecordedClip, joined: TauSpec, head: Tau, effects: Effect[]): boolean {
-  const a = rec.audioSegment!;
+function isRecorded(rec: AudioTau<RecordedClip>, joined: TauSpec, head: AudioTau, effects: Effect[]): boolean {
+  const a = rec.audioSegment;
   const alike = (x: unknown, y: unknown) => JSON.stringify(x ?? {}) === JSON.stringify(y ?? {});
   return (
     joinChanges(rec, head) === null &&
@@ -111,24 +106,25 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
     if (bands.length === 0) continue;
     const taus = track.scene.timeline.superTau.taus;
     const anchored = anchoredTauIds(track.scene.timeline);
-    const byId = new Map(taus.map((t) => [t.id, t]));
+    /** a recorded clip of this track's recording */
+    const onRef = <T extends { audioSegment?: AudioSegment }>(t: T | undefined): t is AudioTau<T> => !!t && t.audioSegment?.mediaRefId === ref;
     // the row's own clip first: on a tie in width it is the one to trust
     const hosts: HostClip[] = [
       ...mine.flatMap((r) => (r.host ? [r.host] : [])),
       ...(opts.hosts ?? []).filter((h) => h.refId === ref).map((h) => h.host),
     ];
-    const records = [...mine, ...(opts.hosts ?? []).filter((h) => h.refId === ref)].flatMap((r) => (r.clip?.audioSegment?.mediaRefId === ref ? [r.clip] : []));
+    const records = [...mine, ...(opts.hosts ?? []).filter((h) => h.refId === ref)].map((r) => r.clip).filter(onRef);
     const plain = taus.map((t) =>
-      t.audioSegment?.mediaRefId === ref && t.audioSegment.effects?.length && records.some((c) => fromClip(c.audioSegment!, [t]))
+      onRef(t) && t.audioSegment.effects?.length && records.some((c) => fromClip(c.audioSegment, [t]))
         ? { ...t, audioSegment: { ...t.audioSegment, effects: [] } }
         : t,
     );
     for (const run of contiguousRuns(plain, anchored).runs) {
-      const pieces = run.tauIds.map((id) => byId.get(id)!);
+      const pieces = run.tauIds.map((_, k) => audioTauAt(taus, run.headIndex + k));
       const hit = bands.filter(([b0, b1]) =>
         pieces.some((p) => {
           const s = spanOf(p);
-          return !!s && s[0] < b1 - EPS && s[1] > b0 + EPS;
+          return s[0] < b1 - EPS && s[1] > b0 + EPS;
         }),
       );
       if (hit.length === 0) continue;
@@ -144,11 +140,11 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
         const w0 = h.offset;
         const w1 = h.offset + h.duration;
         const inside = pieces.filter((p) => {
-          const s = spanOf(p)!;
+          const s = spanOf(p);
           return s[0] >= w0 - EDGE && s[1] <= w1 + EDGE;
         });
         const straddles = pieces.some((p) => {
-          const s = spanOf(p)!;
+          const s = spanOf(p);
           return s[0] < w1 - EDGE && s[1] > w0 + EDGE && !(s[0] >= w0 - EDGE && s[1] <= w1 + EDGE);
         });
         if (straddles) continue;
@@ -157,12 +153,12 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
         break;
       }
       if (chosen.length < 2) continue;
-      if (opts.pinned && chosen.some((p) => opts.pinned!.has(p.id))) continue;
+      if (chosen.some((p) => opts.pinned?.has(p.id))) continue;
       // the one recorded clip whose effects all the pieces have
-      const [first, last] = [spanOf(chosen[0])!, spanOf(chosen[chosen.length - 1])!];
-      const carrying = chosen.find((p) => p.audioSegment!.effects?.length);
+      const [first, last] = [spanOf(chosen[0]), spanOf(chosen[chosen.length - 1])];
+      const carrying = chosen.find((p) => p.audioSegment.effects?.length);
       const source = carrying && records.find((c) => {
-        const a = c.audioSegment!;
+        const a = c.audioSegment;
         return a.effects?.length && a.offset <= first[0] + EDGE && a.offset + a.duration >= last[1] - EDGE && fromClip(a, chosen);
       });
       if (carrying && !source) continue;
@@ -180,12 +176,12 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
           if (was) n.duration = was.duration;
           // …and, when it is the clip the row recorded whole, every field it had
           const rec = was && mine.find((r) => r.host === was && r.clip && r.clip.audioSegment?.mediaRefId === ref)?.clip;
-          if (source) n.effects = withIdsOf(effectsOfPiece(source.audioSegment!, n.offset!, n.duration!), (chosen[0].audioSegment!.effects?.length ? chosen[0] : carrying).audioSegment!.effects);
+          if (source && isRecordingSpec(n)) n.effects = withIdsOf(effectsOfPiece(source.audioSegment, n.offset, n.duration), (chosen[0].audioSegment.effects?.length ? chosen[0] : carrying).audioSegment.effects);
           if (rec) n.clip = rec;
           else if (was) {
             // the last of several silences in one clip, undone out of order: another row recorded it whole
-            const whole = (opts.hosts ?? []).filter((h) => h.refId === ref && h.host.offset === was.offset && h.host.duration === was.duration && h.clip?.audioSegment?.mediaRefId === ref).at(-1)?.clip;
-            if (whole && isRecorded(whole, n, chosen[0], n.effects ?? []) && (!source || fromClip(whole.audioSegment!, chosen))) n.clip = whole;
+            const whole = (opts.hosts ?? []).filter((h) => h.refId === ref && h.host.offset === was.offset && h.host.duration === was.duration).map((h) => h.clip).filter(onRef).at(-1);
+            if (whole && isRecorded(whole, n, chosen[0], n.effects ?? []) && (!source || fromClip(whole.audioSegment, chosen))) n.clip = whole;
           }
         }
         edits.push(e);
@@ -196,11 +192,7 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
 }
 
 /**
- * The text of track pieces joined back into one clip: their texts end to end, except that a
- * piece with no words carries a lone "\n" (every clip must have some text), which was never
- * part of the transcript: left in, each undone silence would add a blank paragraph.
- *
- * …plus any word of the recording that NO piece holds but the joined clip does. A clip holds
+ * The text of track pieces joined back into one clip (`joinTexts`), plus any word of the recording that NO piece holds but the joined clip does. A clip holds
  * a word when at least half of it lies inside (wordsInSpan), so a silence narrower
  * than half a word, inside it, leaves that word in none of the three pieces: the audio before
  * and after each hold too little of it, and so does the restored band. The silence dropped it
@@ -208,23 +200,19 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
  * must say it: without it the clip's text is a word short of its alignment (tau-text-drift).
  * It goes back, bare, where it falls among the pieces.
  */
-function joinedText(pieces: Tau[], alignment: AlignmentWord[]): string {
-  const spans = pieces.map((p) => spanOf(p)!);
+function joinedText(pieces: AudioTau[], alignment: AlignmentWord[]): string {
+  const spans = pieces.map(spanOf);
   const key = (w: AlignmentWord) => `${w.startTime}:${w.endTime}`;
   const held = new Set(spans.flatMap(([a, b]) => wordsInSpan(alignment, a, b).map(key)));
   const lost = wordsInSpan(alignment, spans[0][0], spans[spans.length - 1][1]).filter((w) => !held.has(key(w)));
-  let out = "";
+  const texts: string[] = [];
   let k = 0;
   pieces.forEach((p, i) => {
-    const t = p.text?.string ?? "";
-    if (t.trim() !== "") out += t;
+    texts.push(p.text.string);
     const next = i + 1 < pieces.length ? spans[i + 1][0] : Infinity;
-    for (; k < lost.length && (lost[k].startTime + lost[k].endTime) / 2 < next; k++) {
-      if (out !== "" && !/\s$/.test(out)) out += " ";
-      out += `${lost[k].word} `;
-    }
+    for (; k < lost.length && (lost[k].startTime + lost[k].endTime) / 2 < next; k++) texts.push(`${lost[k].word} `);
   });
-  return out !== "" ? out : "\n";
+  return joinTexts(texts);
 }
 
 // ─── composition clips ───────────────────────────────────────────────────────
@@ -241,14 +229,14 @@ export interface RestoredCompBands {
 
 /** The composition cuts and strikes among a row's lanes, as an undo restores them. */
 export function restoredCompBands(lanes: AppliedLane[] | undefined): RestoredCompBands[] {
-  return (lanes ?? []).filter((l) => (l.kind === "cut" || l.kind === "mute") && l.comp).map((l) => ({ comp: l.comp, refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }));
+  return (lanes ?? []).flatMap((l) => ((l.kind === "cut" || l.kind === "mute") && l.track === undefined ? [{ comp: l.comp, refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }] : []));
 }
 
 /**
  * The edits that give each composition clip a cut being undone had split its pieces back as
  * the one clip it was: id (the first piece already has it), span and duration to the last
  * bit, and every field the row recorded (gain, speed, mute flag, effects, speaker). The text
- * is the pieces' texts end to end.
+ * is the pieces' texts joined (`joinTexts`).
  *
  * Undoing a cut puts the removed material back as a clip of its own between the pieces the
  * cut left, so one clip comes back as flush pieces (a filler cut twice: five). Only a row
@@ -258,14 +246,14 @@ export function restoredCompBands(lanes: AppliedLane[] | undefined): RestoredCom
  * gain, speed or effects a later edit changed). A run holding a clip another live row names
  * by id (`pinned`) is left split too. A single piece that is the
  * recorded span is given its recorded fields and duration back. Composition clips are not
- * what the sequence's text is built from: no rebuild is owed. A piece with no words adds
- * nothing to the text (its "\n" is only there because a clip must have text).
+ * what the sequence's text is built from: no rebuild is owed.
  */
 export function rejoinCompEdits(project: ResolvedProject, restored: RestoredCompBands[], opts: Pick<RejoinOptions, "pinned"> = {}): Edit[] {
   const edits: Edit[] = [];
   const claimed = new Set<string>();
   for (const r of restored) {
-    if (!r.host || !r.clip) continue;
+    const c = r.clip;
+    if (!r.host || !c) continue;
     const rc = laneComp(project, r);
     if (!rc) continue;
     const taus: Tau[] = rc.composition.timeline.superTau.taus;
@@ -276,42 +264,39 @@ export function rejoinCompEdits(project: ResolvedProject, restored: RestoredComp
     // when it is still there (the cut's first piece keeps it): a composition that plays the
     // same audio twice has another clip starting at the same point.
     const startsSpan = (t: Tau) => t.audioSegment?.mediaRefId === r.refId && t.audioSegment.offset != null && Math.abs(t.audioSegment.offset - w0) <= EDGE;
-    const byId = taus.findIndex((t) => t.id === r.clip!.id && startsSpan(t));
+    const byId = taus.findIndex((t) => t.id === c.id && startsSpan(t));
     const start = byId >= 0 ? byId : taus.findIndex(startsSpan);
     if (start < 0) continue;
-    const pieces: Tau[] = [];
+    const pieces: AudioTau[] = [];
     let end = w0;
     for (let i = start; i < taus.length; i++) {
-      const s = spanOf(taus[i]);
-      if (!s || taus[i].audioSegment?.mediaRefId !== r.refId || Math.abs(s[0] - end) > EDGE || s[1] > w1 + EDGE) break;
-      pieces.push(taus[i]);
+      const t = taus[i];
+      if (!isAudioTau(t) || t.audioSegment.mediaRefId !== r.refId || t.audioSegment.offset == null || t.audioSegment.duration == null) break;
+      const s = spanOf(t);
+      if (Math.abs(s[0] - end) > EDGE || s[1] > w1 + EDGE) break;
+      pieces.push(t);
       end = s[1];
       if (Math.abs(end - w1) <= EDGE) break;
     }
     if (Math.abs(end - w1) > EDGE) continue; // the span is not tiled: not the clip it was
     if (pieces.some((p) => claimed.has(p.id))) continue;
-    if (opts.pinned && pieces.slice(1).some((p) => opts.pinned!.has(p.id))) continue;
+    if (pieces.slice(1).some((p) => opts.pinned?.has(p.id))) continue;
     // Each piece must still be what the cut (and the undo) left of the clip: its mute flag,
     // gain and speed (the pieces carry those), and its effects what a cut leaves of the clip's.
     // Anything else was changed by a later edit, which the join must not undo.
-    const c = r.clip;
     if (
-      !fromClip(c.audioSegment!, pieces) ||
+      !isTimedTau(c) ||
+      !fromClip(c.audioSegment, pieces) ||
       pieces.some((p) => playsDifferently(p, c) !== null)
     )
       continue;
     const head = pieces[0];
-    if (pieces.length === 1 && head.audioSegment!.duration === r.host.duration && sameFields(recordClip(head), r.clip)) continue;
+    if (pieces.length === 1 && head.audioSegment.duration === r.host.duration && sameFields(recordClip(head), c)) continue;
     for (const p of pieces) claimed.add(p.id);
-    // As on a track: a piece with no words carries a lone "\n" (every clip must have some
-    // text), which was never part of the clip's text. The cut leaves one where it trims the
-    // silence after the last word short of the clip's end, and kept in, the joined clip gained
-    // a line break ("I know.\n" came back "I know.\n\n").
-    const said = pieces.map((p) => p.text?.string ?? "").filter((t) => t.trim() !== "");
     edits.push({
       type: "replaceTau",
       tauId: head.id,
-      newTaus: [{ mediaRefId: r.refId, offset: w0, duration: r.host.duration, text: said.length ? said.join("") : "\n", clip: r.clip }],
+      newTaus: [{ mediaRefId: r.refId, offset: w0, duration: r.host.duration, text: joinTexts(pieces.map((p) => p.text.string)), clip: c }],
     });
     for (const p of pieces.slice(1)) edits.push({ type: "replaceTau", tauId: p.id, newTaus: [] });
   }

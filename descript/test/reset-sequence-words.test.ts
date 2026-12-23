@@ -13,8 +13,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
-import { backupProject } from "./fixture-docs.js";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { episode } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { computeResetBreakEdits } from "../lib/sequence-breaks.js";
@@ -29,7 +28,6 @@ import { asSeq, refAsSeq } from "../lib/clock-types.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import type { DescriptDocument, ResolvedProject, ResolvedSequence } from "../lib/types.js";
 
-const load = async (name: string): Promise<ResolvedProject> => (name === "ui-edit" ? freshProject() : backupProject(`${name}/${name}.debackup`));
 const docJson = (d: DescriptDocument) => JSON.stringify({ ...d, validity: undefined });
 const seqOf = (p: ResolvedProject) => p.sequences.find((s) => s.tracks.length > 0)!;
 const ours = (seq: ResolvedSequence) => sequenceRollup(rollupTracksOf(seq));
@@ -44,7 +42,7 @@ function undoBoth(p: ResolvedProject, rows: ReturnType<typeof manualEntriesForEd
   for (const row of [...rows].reverse()) {
     const plan = computeEditorRevert(q, row, rows);
     if (!plan.ok) throw new Error(plan.reason);
-    q = applyEdits(q, plan.edits);
+    q = applyEdits(q, plan.edits, { share: true });
   }
   expect(docJson(q.doc) === before, "editor undo").toBe(true);
 }
@@ -62,17 +60,19 @@ const PINNED: Record<string, { stretches: number; onlyStored: number; onlyOurs: 
 describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout: 90_000 }, (name) => {
   let run: Awaited<ReturnType<typeof setup>> | undefined;
   async function setup() {
-    const p0 = applyEdits(await load(name), []); // any apply settles the composition's card boundary
+    const p0 = applyEdits(await episode(name), []); // any apply settles the composition's card boundary
     const before = docJson(p0.doc);
     await tick();
     const { edits, stats } = computeResetWordEdits(p0);
     const rows = manualEntriesForEdits(p0, edits, { op: "reset-sequence-words" });
     await tick();
-    const p1 = applyEdits(p0, edits);
+    const p1 = applyEdits(p0, edits, { share: true });
     await tick();
     return { p0, before, edits, stats, rows, p1 };
   }
   const get = async () => (run ??= await setup());
+  /** Of one stretch or one row: 116 adds nothing to the other two (its last case undoes the row as well). */
+  const onTwo = it.skipIf(name === "116");
 
   it("finds the stretches measured under rule 3; a clip with an edge inside a stretch still pairs with its words after", async () => {
     const { p0, p1, stats, edits } = await get();
@@ -111,7 +111,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     expect(changed.sort()).toEqual((edits[0].comps ?? []).map((c) => c.tauId).sort());
   });
 
-  it("one History row whose inverse gives the document back exactly (command line and editor)", async () => {
+  onTwo("one History row whose inverse gives the document back exactly (command line and editor)", async () => {
     const { p1, rows, before } = await get();
     expect(rows).toHaveLength(1);
     expect(rows[0].inverse?.[0].type).toBe("setSequenceWords");
@@ -122,7 +122,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     const { p1, rows, before } = await get();
     const b = computeResetBreakEdits(p1);
     const rowsB = manualEntriesForEdits(p1, b.edits, { op: "reset-sequence-breaks" });
-    const p2 = applyEdits(p1, b.edits);
+    const p2 = applyEdits(p1, b.edits, { share: true });
     const s2 = seqOf(p2), o = ours(s2);
     expect(storedText(s2)).toBe(renderFormattedWords(o));
     // the alignment: ours entry for entry, times to the microsecond (the roll-up's clock; a word
@@ -132,7 +132,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     undoBoth(p2, [...rows, ...rowsB], before);
   });
 
-  it("a time range resets only the stretches starting inside it", async () => {
+  onTwo("a time range resets only the stretches starting inside it", async () => {
     const { p0, edits } = await get();
     const all = edits[0].stretches;
     const t = (st: (typeof all)[number]) => Math.min(...[...st.from, ...st.to].map((e) => e.align.startTime));
@@ -142,7 +142,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     expect(part.length).toBe(all.filter((st) => t(st) < mid).length);
   });
 
-  it("refuses a stretch whose stored words changed since, naming them, and writes nothing", async () => {
+  onTwo("refuses a stretch whose stored words changed since, naming them, and writes nothing", async () => {
     const { p0, edits } = await get();
     const st = edits[0].stretches[0];
     const stale = { ...edits[0], stretches: [{ ...st, from: st.to.length ? st.to : [{ ...st.from[0], formatted: "zzz" }] }] };

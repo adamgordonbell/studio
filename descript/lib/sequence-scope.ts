@@ -50,7 +50,10 @@ export function resolveSequenceScope(project: ResolvedProject, target: ScopeTarg
   const groups = twinGroups(project.doc);
   if (groups.length === 0) return undefined;
   const seqById = new Map(project.sequences.map((s) => [s.mediaRef.id as string, s]));
-  const label = (id: string) => (seqById.get(id) ? sequenceLabel(seqById.get(id)!) : id.slice(0, 8));
+  const label = (id: string) => {
+    const s = seqById.get(id);
+    return s ? sequenceLabel(s) : id.slice(0, 8);
+  };
   const members = (g: string[]) => g.map((id) => `"${label(id)}"`).join(", ");
   const chosen = new Set<string>();
 

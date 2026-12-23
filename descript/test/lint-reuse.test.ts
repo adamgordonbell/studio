@@ -29,6 +29,7 @@ import { liveRules, runLint, LintReuse, type LintResult } from "../lib/lint/inde
 import { compositionView, lintInputs, checkWith } from "../lib/lint/inputs.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
+import { trackById } from "../lib/id-types.js";
 import { uiEdit } from "./exact-fixtures.js";
 import { energy, envelopes } from "./lint-energy.js";
 import { mulberry32, randomFstEdit, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
@@ -91,7 +92,7 @@ describe("lint reuse", () => {
         const tr = project.tracks[Math.floor(rng() * project.tracks.length)];
         const ws = tr.formattedWords.filter((w) => w.endTime - w.startTime > 0.1);
         const i0 = Math.floor(rng() * Math.max(1, ws.length - 8));
-        apply(buildTrackRedactBatchEdits(project, ws.slice(i0, i0 + 6).map((w) => ({ trackMediaRefId: tr.mediaRef.id, s0: w.startTime, s1: w.endTime }))).edits);
+        apply(buildTrackRedactBatchEdits(project, ws.slice(i0, i0 + 6).map((w) => ({ track: trackById(tr.mediaRef.id), s0: w.startTime, s1: w.endTime }))).edits);
       } else if (kind === "spread") {
         const rows = [...(last!.issuesByRule.get("tau-tight-seam") ?? []), ...(last!.issuesByRule.get("tau-crosstalk") ?? [])] as { data?: Record<string, unknown> }[];
         let done = false;

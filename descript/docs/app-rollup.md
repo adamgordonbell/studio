@@ -156,7 +156,8 @@ by a deliberate full rebuild:
 
 Its commit note is `studio: rollup-<n>`, now `rollup-3` (`lib/commit-note.ts`). That note is an undo barrier
 (`SEQUENCE_REWRITE_NOTES`): History rows from before it cannot be undone exactly. A partial rebuild
-(any track edit of ours) re-merges its spans under the current rule whatever the project was adopted under.
+(any track edit of ours) re-merges its spans under the current rule whatever the project was adopted under, and every place
+where the edit changed the merge's choice ([text-and-rollup-laws.md](text-and-rollup-laws.md)).
 If the stored text already is what the current rule writes there is nothing to commit, so no note.
 
 `rollupState` (`lib/episode/rollup-version.ts`) reads the log back:
@@ -187,8 +188,13 @@ source touched them. The return gate reads it through `returnLogState` (`docs/fi
   the app's builder does. `resolveAll` (`remapToSequenceTime`, `trackWordsInSeqTime`, the lints, the
   partial rebuild's spans) gives a blocked clip its length and divides by speed. They disagree for
   a blocked track clip (a later word at 0.2 s against 4.2 s) and for speed ≠ 1 (4.2 s against
-  2.2 s). Which clock the app plays such a clip on has not been observed. No fixture has either
-  case. Pinned as skipped tests in `test/rollup-energy-layout.test.ts`.
+  2.2 s). For a blocked clip the evidence is with the roll-up: in a composition, ignoring a clip
+  shortened the export by its length (live test 2026-09-27, `lib/patch-word-edits.ts`), and the
+  app's own clip length is 0 when blocked (`rendered`, `lib/app-clips.ts`). So `resolveAll` is
+  probably wrong there, and correcting it moves every time after an ignored clip. For speed the
+  app's parts disagree with each other: `rendered` divides by it, the roll-up's builder does not.
+  No fixture has either case on a track. Pinned as known failures in
+  `test/rollup-energy-layout.test.ts`.
 
 - **A live check.** Edit a track on a throwaway clone in the app, back it up, and compare. The port
   should be exact. So far it has been verified on one app-written two-speaker state, plus three

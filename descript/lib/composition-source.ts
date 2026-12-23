@@ -69,8 +69,9 @@ export function findCompositionByIdOrName(
 ): ResolvedComposition {
   const byId = ref.id ? compositions.find((c) => c.composition.id === ref.id) : undefined;
   if (byId) return byId;
-  const byName = ref.name
-    ? compositions.find((c) => c.composition.name?.toLowerCase() === ref.name!.toLowerCase())
+  const name = ref.name?.toLowerCase();
+  const byName = name
+    ? compositions.find((c) => c.composition.name?.toLowerCase() === name)
     : undefined;
   if (byName) return byName;
   const available = compositions.map((c) => `"${c.composition.name || "(unnamed)"}"`).join(", ");

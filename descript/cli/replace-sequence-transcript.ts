@@ -33,11 +33,12 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
-import type { FormattedWord } from "../lib/types.js";
+import type { FormattedWord, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { rebuildsForTracks, sequencesWithTrack } from "../lib/track-sequences.js";
 import { minutesAndSeconds } from "../lib/utils.js";
+import { must } from "../lib/maps.js";
 
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
 
@@ -76,7 +77,8 @@ export async function main() {
   const seq0 = sequenceOrExit(project.sequences, options.sequence);
   rebuildSequenceFromTracks(project, seq0);
   const rolled = resolveProject(project.doc);
-  const seq = rolled.sequences.find((s) => s.mediaRef.id === seq0.mediaRef.id)!;
+  const inProject = (p: ResolvedProject) => must(p.sequences.find((s) => s.mediaRef.id === seq0.mediaRef.id), `sequence "${sequenceLabel(seq0)}" after the rebuild`);
+  const seq = inProject(rolled);
   const combined = seq.formattedWords;
   const cleaned = fs.readFileSync(cleanedPath, "utf8");
 
@@ -206,7 +208,7 @@ export async function main() {
   // labels + blockquote markers from the clean first, so a speaker-format clean compares on WORDS
   // (the flat re-render carries no labels); otherwise the labels alone would read as a difference.
   const stripLabels = (s: string) => s.replace(/^>\s*[A-Za-z][\w'’ .-]*?:\s?/gm, "").replace(/^>\s?/gm, "");
-  const after = renderFormattedWords(result.sequences.find((q) => q.mediaRef.id === seq.mediaRef.id)!.formattedWords);
+  const after = renderFormattedWords(inProject(result).formattedWords);
   const putGet = norm(after) === norm(stripLabels(cleaned));
   console.log(`PutGet (combined'' == clean): ${putGet ? "✅ exact" : "≈ differs (expected unless the clean is dump-aligned)"}`);
 

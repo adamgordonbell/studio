@@ -21,6 +21,8 @@
  * (speaker→track) and re-inserts DOMINATED words (on a track but never in combined) untouched,
  * preserving the one-way dedup.
  */
+import { plus } from "./clock-types.js";
+import type { SeqT, TrackT } from "./clock-types.js";
 import type { FormattedWord, ResolvedSequence, ResolvedTrack, TrackTau } from "./types.js";
 import { asTrackWords, type SeqWord, type TrackWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
@@ -28,8 +30,9 @@ import { myersDiff, bareFromFormatted, type DiffOp } from "./text/transcript-dif
 import { seqTimeToSourceTime } from "./resolve-formatted-words.js";
 import { outEnd, trackSegs } from "./coordinate-clock.js";
 import { wordSliceIndex, wordsInSpan } from "./word-slice.js";
-import { markdownToScript } from "./script.js";
+import { isQuote, markdownToScript } from "./script.js";
 import type { TrackRefId } from "./id-types.js";
+import { getOrMake, mustGet, pushTo } from "./maps.js";
 
 const EPS = 1e-6;
 
@@ -425,7 +428,7 @@ export function liftCleanToSTT<W extends FormattedWord>(
   opts: { resolveSpeaker?: (label: string) => string | undefined } = {},
 ): LiftResult<W> {
   const script = markdownToScript(cleanedMd);
-  const speechWithSpeaker = script.segments.filter((s) => s.type === "speech" && s.speaker);
+  const speechWithSpeaker = script.segments.filter(isQuote);
 
   // Flat mode: no speaker labels → one stream, original behavior (back-compat with plain dumps).
   if (speechWithSpeaker.length === 0) {
@@ -441,12 +444,12 @@ export function liftCleanToSTT<W extends FormattedWord>(
   const combinedBySpk = new Map<string, W[]>();
   for (const w of combined) {
     const k = spkKey(w.speaker?.speakerId);
-    (combinedBySpk.get(k) ?? combinedBySpk.set(k, []).get(k)!).push(w);
+    pushTo(combinedBySpk, k, w);
   }
   const cleanBySpk = new Map<string, CleanTok[]>();
   for (const seg of speechWithSpeaker) {
-    const k = spkKey(toId(seg.speaker!));
-    const toks = (cleanBySpk.get(k) ?? cleanBySpk.set(k, []).get(k)!);
+    const k = spkKey(toId(seg.speaker));
+    const toks = getOrMake(cleanBySpk, k, () => []);
     toks.push(...tokenizeWithTrailing(seg.text + "\n"));
   }
 
@@ -598,8 +601,8 @@ export interface TrackUpdate {
 /** The words a track's clip edges cut through: the clip edge in sequence time, and the word's own
  *  start or end on the track's clock. */
 interface CutWords {
-  starts: { at: number; own: number }[];
-  ends: { at: number; own: number }[];
+  starts: { at: SeqT; own: TrackT }[];
+  ends: { at: SeqT; own: TrackT }[];
 }
 
 /** A stored sequence time names a clip edge within this (seqTimeToSourceTime's own tolerance). */
@@ -619,7 +622,7 @@ function cutWordsOf(taus: TrackTau[], trackWords: TrackWord[]): CutWords {
   return cuts;
 }
 
-const ownEdge = (edges: { at: number; own: number }[], t: number): number | undefined => edges.find((e) => Math.abs(e.at - t) < EDGE_EPS)?.own;
+const ownEdge = (edges: { at: SeqT; own: TrackT }[], t: SeqT): TrackT | undefined => edges.find((e) => Math.abs(e.at - t) < EDGE_EPS)?.own;
 
 /**
  * The sequence → track crossing (lib/text-layer.ts): one cleaned sequence word as a word of the
@@ -630,7 +633,7 @@ const ownEdge = (edges: { at: number; own: number }[], t: number): number | unde
  * start or end back (`cuts`). Otherwise a word ending where its clip does has no source time
  * there (a clip's range excludes its end): it ends as far after its start as it did in sequence
  * time; a word that starts before its clip does starts as far before its end. A word with neither
- * end in a clip has no track time at all: keepUnplayableEdits takes such an edit back first.
+ * end in a clip has no track time at all, and is null.
  *
  * Text: the break at a speaker change belongs to the combined text, not to the track — the
  * roll-up writes it again at every speaker change. Carried down, it would stay on the track as a
@@ -638,12 +641,15 @@ const ownEdge = (edges: { at: number; own: number }[], t: number): number | unde
  * next cleaned word goes to another track), a "\n" is replaced by the spacing the track itself
  * has after that word (a break the track really has stays). `trackWords` are that track's words.
  */
-export function seqWordToTrack(word: SeqWord, taus: TrackTau[], endsTurn: boolean, trackWords: TrackWord[], cuts: CutWords = cutWordsOf(taus, trackWords)): TrackWord {
+export function seqWordToTrack(word: SeqWord, taus: TrackTau[], endsTurn: boolean, trackWords: TrackWord[], cuts: CutWords = cutWordsOf(taus, trackWords)): TrackWord | null {
   const ss = seqTimeToSourceTime(word.startTime, taus);
   const se = seqTimeToSourceTime(word.endTime, taus);
   const length = word.endTime - word.startTime;
-  const start = ownEdge(cuts.starts, word.startTime) ?? ss ?? (se != null ? se - length : word.startTime);
-  const end = ownEdge(cuts.ends, word.endTime) ?? se ?? (ss != null ? ss + length : word.endTime);
+  const ownStart = ownEdge(cuts.starts, word.startTime), ownEnd = ownEdge(cuts.ends, word.endTime);
+  const from = ss ?? ownStart, to = se ?? ownEnd;
+  const start = ownStart ?? ss ?? (to != null ? plus(to, -length) : null);
+  const end = ownEnd ?? se ?? (from != null ? plus(from, length) : null);
+  if (start == null || end == null) return null;
   const out = asTrackWords([{ ...word, startTime: start, endTime: end }])[0];
   if (endsTurn && out.trailing.includes("\n")) {
     // the same word on the track: nearest in time (a corrected or re-timed word still sits within a second)
@@ -681,7 +687,7 @@ function playable(word: SeqWord, taus: TrackTau[], trackWords: TrackWord[], cuts
   // One end in a silence: most of the word must play in one clip where the sequence has it.
   if (starts !== ends && !segs.some((s) => wordsInSpan([word], s.outStart, outEnd(s)).length > 0)) return false;
   const own = seqWordToTrack(word, taus, false, trackWords, cuts);
-  return segs.some((s) => wordsInSpan([own], s.srcStart, s.srcEnd).length > 0);
+  return !!own && segs.some((s) => wordsInSpan([own], s.srcStart, s.srcEnd).length > 0);
 }
 
 /**
@@ -712,8 +718,8 @@ export function keepUnplayableEdits(lift: LiftResult<SeqWord>, seq: ResolvedSequ
   const edits = new Map<SeqWord, LiftedWord<SeqWord>[]>();
   const runs = new Map<TimingRepair, LiftedWord<SeqWord>[]>();
   for (const l of lift.lifted) {
-    (edits.get(l.sources[0]) ?? edits.set(l.sources[0], []).get(l.sources[0])!).push(l);
-    if (l.respread) (runs.get(l.respread) ?? runs.set(l.respread, []).get(l.respread)!).push(l);
+    pushTo(edits, l.sources[0], l);
+    if (l.respread) pushTo(runs, l.respread, l);
   }
   const back = new Set<LiftedWord<SeqWord>>();
   const why = new Map<LiftedWord<SeqWord>, string>();
@@ -723,7 +729,7 @@ export function keepUnplayableEdits(lift: LiftResult<SeqWord>, seq: ResolvedSequ
       if (back.has(l)) continue;
       back.add(l);
       why.set(l, word);
-      todo.push(...edits.get(l.sources[0])!, ...(l.respread ? runs.get(l.respread)! : []));
+      todo.push(...(edits.get(l.sources[0]) ?? []), ...((l.respread && runs.get(l.respread)) || []));
     }
   };
   for (const l of lift.lifted) {
@@ -739,7 +745,7 @@ export function keepUnplayableEdits(lift: LiftResult<SeqWord>, seq: ResolvedSequ
       lifted.push(l);
       continue;
     }
-    const cell = edits.get(l.sources[0])!;
+    const cell = mustGet(edits, l.sources[0], "edit");
     if (l.kind === "equal") {
       const [src] = l.sources;
       lifted.push({ kind: "equal", sources: l.sources, word: { ...l.word, startTime: src.startTime, endTime: src.endTime } });
@@ -780,10 +786,14 @@ export function distributeToTracks(asLifted: LiftResult<SeqWord>, seq: ResolvedS
     }
     const trackId = [...routes][0];
     if (!trackId) throw new Error(`distribute: no provenance route for "${l.word.formatted}" (no speaker)`);
-    const taus = trackById.get(trackId)!.scene.timeline.superTau.taus;
+    const track = mustGet(trackById, trackId, "track");
+    const taus = track.scene.timeline.superTau.taus;
     const next = lift.lifted[li + 1];
     const endsTurn = !!next && !next.sources.some((sw) => routeOf(sw) === trackId);
-    const word = seqWordToTrack(l.word, taus, endsTurn, trackById.get(trackId)!.formattedWords, cutsById.get(trackId));
+    const word = seqWordToTrack(l.word, taus, endsTurn, track.formattedWords, cutsById.get(trackId));
+    // No clip plays it: the track has no time for it, and holds the word itself if it is on the recording.
+    // Only a word nobody edited gets here so (keepUnplayableEdits).
+    if (!word) continue;
     let arr = perTrack.get(trackId);
     if (!arr) {
       arr = [];
@@ -798,10 +808,11 @@ export function distributeToTracks(asLifted: LiftResult<SeqWord>, seq: ResolvedS
     const replaced = perTrack.get(track.mediaRef.id);
     if (!replaced) continue;
     const taus = track.scene.timeline.superTau.taus;
+    const { starts } = mustGet(cutsById, track.mediaRef.id, "cut words");
     const retained: number[] = [];
     for (const cw of seq.formattedWords) {
       if (routeOf(cw) !== track.mediaRef.id) continue;
-      const s = ownEdge(cutsById.get(track.mediaRef.id)!.starts, cw.startTime) ?? seqTimeToSourceTime(cw.startTime, taus);
+      const s = ownEdge(starts, cw.startTime) ?? seqTimeToSourceTime(cw.startTime, taus);
       if (s !== null) retained.push(s);
     }
     const isRetained = (t: number) => retained.some((r) => Math.abs(r - t) < EPS);

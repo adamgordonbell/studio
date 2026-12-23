@@ -113,6 +113,7 @@ describe("keptPiecesAfterCuts", () => {
 // --- planFillerCutSpans ---
 
 describe("planFillerCutSpans", () => {
+  const byId = (cuts: ReturnType<typeof planFillerCutSpans>["byTau"]) => new Map([...cuts].map(([t, spans]) => [t.id, spans]));
   it("groups hits by the kept clip that contains them; uncovered hits drop", () => {
     const taus = [
       tau("t1", "A", 0, 5.0),
@@ -128,12 +129,12 @@ describe("planFillerCutSpans", () => {
     ];
     const { byTau, covered } = planFillerCutSpans(taus, hits);
     expect(covered).toHaveLength(3);
-    expect([...byTau.keys()]).toEqual(["t1", "t2"]);
-    expect(byTau.get("t1")).toEqual([
+    expect([...byId(byTau).keys()]).toEqual(["t1", "t2"]);
+    expect(byId(byTau).get("t1")).toEqual([
       { s0: 1.0, s1: 1.4 },
       { s0: 3.0, s1: 3.3 },
     ]);
-    expect(byTau.get("t2")).toEqual([{ s0: 9.0, s1: 9.5 }]);
+    expect(byId(byTau).get("t2")).toEqual([{ s0: 9.0, s1: 9.5 }]);
   });
 
   it("with refsFor, a hit only lands on clips from its own source (ep125: two sequences, same seconds)", () => {
@@ -142,10 +143,10 @@ describe("planFillerCutSpans", () => {
     const hits = [hit(2.0, 2.4, "um", "gwyn"), hit(5.0, 5.4, "uh", "adam narration")];
     const refs = new Map([["gwyn", new Set(["INT"])], ["adam narration", new Set(["NAR"])]]);
     const { byTau } = planFillerCutSpans(taus, hits, (h) => refs.get(h.name));
-    expect(byTau.get("int")).toEqual([{ s0: 2.0, s1: 2.4 }]);
-    expect(byTau.get("nar")).toEqual([{ s0: 5.0, s1: 5.4 }]);
+    expect(byId(byTau).get("int")).toEqual([{ s0: 2.0, s1: 2.4 }]);
+    expect(byId(byTau).get("nar")).toEqual([{ s0: 5.0, s1: 5.4 }]);
     // Without it (the old behaviour), the interview filler cut the narration clip listed first.
-    expect(planFillerCutSpans(taus, hits).byTau.get("nar")).toHaveLength(2);
+    expect(byId(planFillerCutSpans(taus, hits).byTau).get("nar")).toHaveLength(2);
   });
 
   it("a filler is cut from the clip that plays it, not from a struck or muted copy before it", () => {
@@ -153,7 +154,7 @@ describe("planFillerCutSpans", () => {
     const muted = tau("muted", "A", 0, 5.0);
     muted.audioSegment!.gain = 0;
     for (const unheard of [struck, muted]) {
-      expect([...planFillerCutSpans([unheard, tau("plays", "A", 0, 5.0)], [hit(1.0, 1.4)]).byTau.keys()]).toEqual(["plays"]);
+      expect([...planFillerCutSpans([unheard, tau("plays", "A", 0, 5.0)], [hit(1.0, 1.4)]).byTau.keys()].map((t) => t.id)).toEqual(["plays"]);
       expect(planFillerCutSpans([unheard], [hit(1.0, 1.4)]).covered).toEqual([]);
     }
   });

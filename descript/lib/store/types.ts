@@ -2,7 +2,7 @@
  * store/types.ts — Edit description types for applyEdits.
  */
 
-import type { RefT, SeqT, TrackT } from "../clock-types.js";
+import type { RecDur, RefT, SeqT, TrackT } from "../clock-types.js";
 import type { SeqRefId, TrackRefId } from "../id-types.js";
 import type { TrackWord } from "../text-layer.js";
 
@@ -71,13 +71,13 @@ export interface StoredTrailing {
 export interface StoredAround {
   source: import("./alignment-source.js").AlignmentSourceEntry[];
   words: string;
-  comps: { tauId: string; offset: RefT; duration: number; text: string }[];
+  comps: { tauId: string; offset: RefT; duration: RecDur; text: string }[];
 }
 
 export interface TauSpec {
   mediaRefId?: string;  // undefined for spacer taus / text-only taus
   offset?: RefT;        // on the clock of what it cites; omit for text-only taus (no audioSegment)
-  duration?: number;    // omit for text-only taus (no audioSegment)
+  duration?: RecDur;    // omit for text-only taus (no audioSegment)
   isBlocked?: boolean;
   speed?: number;
   gain?: number;
@@ -110,10 +110,23 @@ export interface TauSpec {
    * A clip as it once was, without its text (an undo's re-join, lib/fst/rejoin.ts): the new
    * tau takes every field of it (the mute flag, effects, speaker, the audio segment's other
    * fields, the text's attributes) but its id, its text and its span, which come from this
-   * spec as usual. The fields above are ignored when it is given.
+   * spec as usual. The fields above are ignored when it is given. `blank`: the text it had, when it
+   * had no words; the new tau takes it when it has none either.
    */
-  clip?: Omit<import("../types.js").Tau, "text"> & { attributes?: import("../types.js").Tau["text"]["attributes"] };
+  clip?: Omit<import("../types.js").Tau, "text"> & { attributes?: import("../types.js").Tau["text"]["attributes"]; blank?: string };
 }
+
+/** A `TauSpec` by kind. What reads one gets its kind from `isRecordingSpec` or from its maker;
+ *  `replaceTau` holds the open `TauSpec`, because a stored action log row does. */
+export type RecordingSpec = TauSpec & { mediaRefId: string; offset: RefT; duration: RecDur };
+/** Silence that holds time open (lib/spacer.ts). */
+export type SpacerSpec = TauSpec & { mediaRefId?: undefined; offset: RefT; duration: RecDur };
+/** A line with no audio: an unmatched narration line, a script clip. */
+export type TextSpec = Pick<TauSpec, "text" | "isBlocked" | "isScriptClip" | "defaultSpeakerId"> & { mediaRefId?: undefined; offset?: undefined; duration?: undefined };
+
+/** Does this spec play a span of a recording (of `mediaRefId`, when given)? */
+export const isRecordingSpec = (s: TauSpec, mediaRefId: string | undefined = s.mediaRefId): s is RecordingSpec =>
+  !!mediaRefId && s.mediaRefId === mediaRefId && s.offset !== undefined && s.duration !== undefined;
 
 /** Marker anchored to a tau (appears on noAudioTrack as a heading label). */
 export interface MarkerSpec {
@@ -139,7 +152,7 @@ export type Edit =
   | {
       type: "addComposition";
       name: string;
-      specs: TauSpec[];
+      specs: (RecordingSpec | TextSpec)[];
       registerInFolder?: boolean;    // add to rootCompositionFolder.items
       addCardBoundary?: boolean;     // add cardBoundaryComponent anchored to first tau
       markers?: MarkerSpec[];        // heading markers on noAudioTrack
@@ -333,7 +346,7 @@ export type Edit =
       mediaRefId: string;
       /** Source seconds in the ref's own clock (audioSegment.offset space). */
       offset: RefT;
-      duration: number;
+      duration: RecDur;
       /** Layer name in the app's timeline; defaults to the media's display name. */
       name?: string;
       gain?: number;
@@ -359,12 +372,12 @@ export type Edit =
       anchorTauId: string;
       /** Character index into the anchor tau's `text.string` (an integer caret position). */
       location: number;
-      /** Seconds added to the anchor's time; signed. */
-      offsetFromBaseTime: number;
+      /** How far from the anchor it starts, in seconds of the anchor clip's recording; signed. */
+      offsetFromBaseTime: RecDur;
       mediaRefId: string;
       /** Source seconds of the ref (audioSegment.offset space). */
       offset: RefT;
-      duration: number;
+      duration: RecDur;
       name?: string;
       /** audioSegment.gain (linear). Default 1. */
       gain?: number;

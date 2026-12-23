@@ -64,6 +64,7 @@ import type { ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { finishLiveEdit, gateLiveEdit, saveLiveEdit, type LiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { mustGet } from "../lib/maps.js";
 
 const USAGE = "Usage: descript beds <project> --comp <name> (<plan.json> | --score <score.md> [--kit kit.json]) [--apply] [--force]";
 
@@ -97,7 +98,7 @@ function assetsFor(files: Map<string, PlanFile>, registered: Map<string, AddMedi
   for (const [key, f] of files) {
     let a = f.existing;
     if (!a) {
-      const e = registered.get(key)!;
+      const e = mustGet(registered, key, "registered music file");
       edits.push(e);
       a = { mediaRefId: e.mediaRef.id, duration: f.file.duration, label: f.file.filename };
     }
@@ -186,8 +187,8 @@ async function main(): Promise<void> {
   const pending: [string, PlanFile][] = [];
   for (const [key, f] of files) {
     const ref = findExistingMediaRef(loaded.doc, f.file);
-    if (ref) {
-      f.existing = { mediaRefId: ref.id, duration: ref.audio!.duration, label: ref.displayName ?? f.file.filename };
+    if (ref?.audio) {
+      f.existing = { mediaRefId: ref.id, duration: ref.audio.duration, label: ref.displayName ?? f.file.filename };
       console.log(`   ${f.file.filename}: already in the project (mediaRef ${ref.id.slice(0, 8)}) — not uploading`);
     } else pending.push([key, f]);
   }

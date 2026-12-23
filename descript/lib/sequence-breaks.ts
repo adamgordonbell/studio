@@ -27,6 +27,7 @@ import { storedWordKey } from "./store/partial-rebuild.js";
 import { compClipWords } from "./comp-words.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import type { CompWord } from "./text-layer.js";
+import { getOrMake, pushTo } from "./maps.js";
 
 export type BreakKind = "break added" | "break removed" | "spacing";
 
@@ -205,9 +206,9 @@ export function invertSetSequenceBreaks(project: ResolvedProject, edit: { sequen
       const b = want.get(k);
       if (!b) continue;
       const own = c.words[i].trailing;
-      const comps = was.get(k) ?? was.set(k, new Map()).get(k)!;
+      const comps = getOrMake(was, k, () => new Map());
       const clip = c.taus[c.i].id;
-      (comps.get(c.compId) ?? comps.set(c.compId, []).get(c.compId)!).push({ clip, own, changed: compSeparator(b, c.compId, clip, own) !== undefined });
+      pushTo(comps, c.compId, { clip, own, changed: compSeparator(b, c.compId, clip, own) !== undefined });
     }
   }
   const stored = new Map<string, string>();

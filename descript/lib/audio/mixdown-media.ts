@@ -20,6 +20,7 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { noteCacheUse } from "../audio-cache-dir.js";
 import { floatToS16, s16ToFloat, type ChunkInfo, type MediaSource } from "./mixdown-render.js";
+import { dropOldest, mustGet } from "../maps.js";
 
 /** What the media layer needs from a segment provider (lib/transport/mts.ts MtsSegments). */
 export interface SegmentFiles {
@@ -36,7 +37,7 @@ export function decodeFragment(file: string, sr = 48000): Promise<Float32Array> 
     const out: Buffer[] = [];
     let err = "";
     p.stdout.on("data", (d: Buffer) => out.push(d));
-    p.stderr.on("data", (d: Buffer) => (err += d));
+    p.stderr.setEncoding("utf8").on("data", (d: string) => (err += d));
     p.on("error", reject);
     p.on("close", (code) => {
       if (code !== 0) return reject(new Error(`ffmpeg decode ${file}: ${err.trim()}`));
@@ -67,10 +68,10 @@ export class FragmentMedia implements MediaSource {
       this.lru.set(key, hit);
       return hit;
     }
-    const prov = this.providers.get(asset)!;
+    const prov = mustGet(this.providers, asset, "audio files");
     const data = await this.decode(await prov.file(i));
     this.lru.set(key, data);
-    while (this.lru.size > this.keep) this.lru.delete(this.lru.keys().next().value!);
+    dropOldest(this.lru, this.keep);
     return data;
   }
 
@@ -260,8 +261,8 @@ function run(cmd: string, args: string[]): Promise<string> {
     const p = spawn(cmd, args);
     let out = "";
     let err = "";
-    p.stdout.on("data", (d: Buffer) => (out += d));
-    p.stderr.on("data", (d: Buffer) => (err += d));
+    p.stdout.setEncoding("utf8").on("data", (d: string) => (out += d));
+    p.stderr.setEncoding("utf8").on("data", (d: string) => (err += d));
     p.on("error", reject);
     p.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(`${cmd} ${args.join(" ")}: ${err.trim()}`))));
   });

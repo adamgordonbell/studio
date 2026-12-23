@@ -194,26 +194,7 @@ export async function locateOne(
   ctx: MatchContext,
   cascade: readonly Step[],
 ): Promise<LocateOneResult> {
-  let last: { reason?: NonMatchReason; at?: readonly Passage[] } = {};
-
-  for (const step of cascade) {
-    if (last.reason === "ambiguous" && !step.settlesTies) continue;
-    const slice = step.scope.slice(ctx, query);
-    if (!slice || slice.length === 0) continue;
-
-    const out = await step.strategy.match(query, slice, ctx);
-    if (out.kind === "no-match") {
-      if (out.reason && last.reason !== "ambiguous") last = { reason: out.reason, at: out.at };
-      continue;
-    }
-    if (out.results.length === 0) continue; // defensive — kind="matched" should imply non-empty
-
-    const top = out.results[0];
-    if (step.acceptIf && !step.acceptIf(top, query, slice)) continue;
-
-    return { kind: "matched", match: top, path: step.path };
-  }
-  return { kind: "no-match", ...last };
+  return (await walk(query, ctx, cascade, false)).result;
 }
 
 // ─── Counterfactual / debug variant ─────────────────────────────────────────
@@ -243,9 +224,7 @@ export interface LocateOneTrace {
 }
 
 /**
- * Counterfactual variant of `locateOne`: runs *every* Step regardless of
- * earlier wins, records a per-Step trace, and returns the same first-wins
- * `LocateOneResult` along with the trace.
+ * `locateOne` and what each Step made of the line: *every* Step runs, those after the winner too.
  *
  * Use only behind a debug flag. Cost: every Step's strategy runs for every
  * segment instead of short-circuiting. Cached strategies (LLM, embedding)
@@ -257,54 +236,42 @@ export async function locateOneWithTrace(
   ctx: MatchContext,
   cascade: readonly Step[],
 ): Promise<LocateOneTrace> {
+  return walk(query, ctx, cascade, true);
+}
+
+/** The one walk, so that a trace describes the matcher a build runs. `everyStep`: go on past the
+ *  winner, and run the steps a tie passes over. */
+async function walk(query: MatchQuery, ctx: MatchContext, cascade: readonly Step[], everyStep: boolean): Promise<LocateOneTrace> {
   const steps: StepTrace[] = [];
   let winnerIdx: number | null = null;
+  let result: LocateOneResult | undefined;
   let last: { reason?: NonMatchReason; at?: readonly Passage[] } = {};
 
-  for (let i = 0; i < cascade.length; i++) {
-    const step = cascade[i];
-    const slice = step.scope.slice(ctx, query);
-    const scopeAvailable = !!slice && slice.length > 0;
+  for (const step of cascade) {
+    if (result && !everyStep) break;
     const tied = last.reason === "ambiguous" && !step.settlesTies;
+    const slice = (!tied || everyStep) && step.scope.slice(ctx, query);
+    const scopeAvailable = !!slice && slice.length > 0;
+    const out: StrategyResult = scopeAvailable ? await step.strategy.match(query, slice, ctx) : { kind: "no-match" };
+    const top = out.kind === "matched" ? out.results[0] : undefined;
+    const wouldAccept = !!top && scopeAvailable && (!step.acceptIf || step.acceptIf(top, query, slice));
+    if (out.kind === "no-match" && out.reason && last.reason !== "ambiguous") last = { reason: out.reason, at: out.at };
 
-    let stepResult: StrategyResult;
-    let wouldAccept = false;
-
-    if (!scopeAvailable) {
-      stepResult = { kind: "no-match" };
-    } else {
-      stepResult = await step.strategy.match(query, slice, ctx);
-      if (stepResult.kind === "matched" && stepResult.results.length > 0) {
-        wouldAccept = !step.acceptIf || step.acceptIf(stepResult.results[0], query, slice);
-      } else if (stepResult.kind === "no-match" && stepResult.reason && last.reason !== "ambiguous") {
-        last = { reason: stepResult.reason, at: stepResult.at };
-      }
+    if (top && wouldAccept && !tied && !result) {
+      winnerIdx = steps.length;
+      result = { kind: "matched", match: top, path: step.path };
     }
-
     steps.push({
       path: step.path,
       scopeName: step.scope.name,
       strategyName: step.strategy.name,
       scopeAvailable,
-      sliceSize: slice?.length ?? 0,
-      result: stepResult,
+      sliceSize: scopeAvailable ? slice.length : 0,
+      result: out,
       wouldAccept,
     });
-
-    if (winnerIdx === null && wouldAccept && !tied) winnerIdx = i;
   }
-
-  let result: LocateOneResult;
-  if (winnerIdx !== null) {
-    const winner = steps[winnerIdx];
-    // wouldAccept guarantees matched + non-empty results
-    const top = (winner.result as { kind: "matched"; results: readonly MatchResult[] }).results[0];
-    result = { kind: "matched", match: top, path: winner.path };
-  } else {
-    result = { kind: "no-match", ...last };
-  }
-
-  return { steps, winnerIdx, result };
+  return { steps, winnerIdx, result: result ?? { kind: "no-match", ...last } };
 }
 
 // ─── alignmentBySpeaker precompute ──────────────────────────────────────────
@@ -628,8 +595,9 @@ export const TODAY_CASCADE: readonly Step[] = [
   { strategy: fuzzyAnywhere(), scope: speakerFiltered, path: "whole-recording" },
 
   // The transcriber joined or split words the draft writes the other way
-  { strategy: gluedWords(), scope: forwardFromPriorEnd, path: "glued-words" },
-  { strategy: gluedWords(PLACE_MIN_WORDS), scope: speakerFiltered, path: "glued-words" },
+  // (all its letters and nothing else, so its one place is a better one than two with extra or misheard words)
+  { strategy: gluedWords(), scope: forwardFromPriorEnd, settlesTies: true, path: "glued-words" },
+  { strategy: gluedWords(PLACE_MIN_WORDS), scope: speakerFiltered, settlesTies: true, path: "glued-words" },
 ];
 
 /** The free Steps, then `find` (Tier 2c+d) when there is one. */

@@ -247,6 +247,11 @@ describe("locateSegments: tape that is not word for word the draft, with no LLM"
     expect(await placed("> Sam: they did standup and chat", say("sam", 10, "they did stand up and chat"))).toEqual([["glued-words", [10, 12.4]]]);
   });
 
+  it("takes the one place that has the line's words and no others over two with an extra one", async () => {
+    const loose = [say("sam", 10, "they did um standup and chat"), say("sam", 300, "they did like standup and chat")];
+    expect(await placed("> Sam: they did standup and chat", ...loose, say("sam", 200, "they did stand up and chat"))).toEqual([["glued-words", [200, 202.4]]]);
+  });
+
   it("places a short joined line only near the line before it", async () => {
     const draft = "> Sam: we started\n\n> Sam: Like AI?";
     const start = say("sam", 100, "we started");
@@ -484,6 +489,12 @@ describe("locateSegments: two speakers, each in his own recording", () => {
     );
     expect(lines).toEqual([["seq-2", 95, 97], ["seq-2", 110, 110.4], ["seq-2", 110.4, 112], ["seq-1", 108, 110.4]]);
   });
+});
+
+it("locateSegments: two speakers on one recording: the first line of one, said before the other's, is still found", async () => {
+  const early = "we built the whole thing twice", late = "that was a very long year for us";
+  const { lines } = await locate(`> Sam: ${late}\n\n> Pat: ${early}`, recording(say("pat", 10, early), say("sam", 500, late), say("pat", 510, "we built the thing")));
+  expect(lines.map((l) => l?.[0][0])).toEqual([500, 10]);
 });
 
 describe("locateSegments: --cascade-debug", () => {

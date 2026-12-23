@@ -53,10 +53,14 @@ export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
   const attributes = carveAttributes(from, originalTau, edit.newTaus, carvedTexts, edit.trim);
 
   // Build new taus from specs
-  const newTaus: Tau[] = edit.newTaus.map((spec, i) => {
-    if (!hasSpan(spec)) {
+  const newTaus: Tau[] = edit.newTaus.map((given, i) => {
+    if (!hasSpan(given)) {
       throw new Error("replaceTau: offset and duration are required");
     }
+    // A piece that is all of the clip is as long as the clip was, to the last bit: the end less the start
+    // can miss that. A recorded clip has its own number.
+    const was = originalTau.audioSegment;
+    const spec = was && !given.clip && given.offset === was.offset && Math.abs(given.duration - was.duration) < 1e-9 ? { ...given, duration: was.duration } : given;
     const text = spec.text ?? carvedTexts[i];
     if (spec.text !== undefined) {
       // a track clip has every word the recording has there, one that a silence took from the track's
@@ -77,7 +81,7 @@ export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
     //
     // Salted where a piece of an earlier split still has the id (lib/doc-ids.ts).
     // A clip as it once was is that one again.
-    const old = spec.clip && spec.clip.id !== originalTau.id && !ids.has(spec.clip.id) ? spec.clip.id : undefined;
+    const old = spec.clip && !ids.has(spec.clip.id) ? spec.clip.id : undefined;
     if (old) ids.claim(old);
     if (old && i === 0) ids.release(originalTau.id);
     tau.id = old ?? (i === 0 ? originalTau.id : ids.mint(originalTau.id + "|piece" + i));

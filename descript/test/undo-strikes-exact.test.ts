@@ -7,14 +7,9 @@
  * drop the gaps between struck words); the undo unmutes and restores, then joins the pieces
  * into the clip the row recorded (lib/fst/rejoin.ts). Both undo paths.
  *
- * Measured: the tracks and the sequence text come back; the composition does not. The strike's
- * re-split drops thin slivers beside some struck words (here 19 ms at three of them, e.g. a
- * clip ending 5724.354 where the next piece starts 5724.373), and the row does not record a
- * removal thinner than a frame (action-log.ts, `significant`), so the undo cannot put them back.
- * Those clips come back in pieces with the sliver missing (8 clips → 14 pieces here, one clip
- * 19 ms short), and the composition text loses the paragraph breaks at their seams. The clips
- * whose strikes dropped no sliver are joined back exactly. So apply-strikes stays `unproven`,
- * and the exact cases are kept as `it.fails`.
+ * Two things a strike did that nobody asked for, and no row could give back, made these fail until
+ * 2026-12-23: it dropped what lay between two pieces when that was under a frame (19 ms here), and it wrote
+ * each piece's text from the sequence's words, so the clip lost its own punctuation and paragraph's end.
  */
 import { describe, it, expect } from "vitest";
 import { sliceStoredBreaks as scenario } from "./ui-edit-slice.js";
@@ -67,19 +62,17 @@ describe("apply-strikes then undo", () => {
     expect(seqText(cli)).toBe(seqText(p0));
   }, 180_000);
 
-  // Fails: the unrecorded slivers (see the header) leave breaks out of the composition text.
-  it.fails("the composition text comes back", () => {
+  it("the composition text comes back", () => {
     const { p0, cli } = applyAndUndo();
     expect(cli.compositions.map((c) => words(c.formattedWords))).toStrictEqual(p0.compositions.map((c) => words(c.formattedWords)));
   }, 180_000);
 
-  // Fails: three clips come back in pieces, a sliver short.
-  it.fails("the command line's undo: every composition exactly as it was", () => {
+  it("the command line's undo: every composition exactly as it was", () => {
     const { p0, cli } = applyAndUndo();
     expect(comps(cli)).toStrictEqual(comps(p0));
   }, 180_000);
 
-  it.fails("the editor's undo: the same", () => {
+  it("the editor's undo: the same", () => {
     const { p0, editor } = applyAndUndo();
     expect(comps(editor)).toStrictEqual(comps(p0));
   }, 180_000);

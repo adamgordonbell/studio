@@ -84,6 +84,7 @@ export const setMarkerAnchors: Handler<"setMarkerAnchors"> = (ctx, edit) => {
     if (!m) throw new Error(`setMarkerAnchors: marker ${a.markerId} not in composition "${comp.name}"`);
     if (!live.has(a.tauId)) throw new Error(`setMarkerAnchors: tau ${a.tauId} not in composition "${comp.name}"`);
     m.tauAnchor = { tauId: a.tauId, location: a.location };
+    if (a.tie !== undefined) m.sortTiebreaker = a.tie;
   }
   restoreComponentOrder(comp, refLookup(doc));
 };

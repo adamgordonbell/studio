@@ -1,5 +1,5 @@
 /**
- * stored-around.ts — what a silence of a track must keep of the sequence around it, so its undo
+ * stored-around.ts — what a change to a track must keep of the sequence around it, so its undo
  * puts the stored entries and texts back exactly, where a merge would write its own.
  *
  *   in      the document and sequence before the silence; at the undo, the merged words
@@ -9,11 +9,11 @@
  *   not     how words are merged, or the spacing after a word (`storedTrailingFor`)
  */
 import { storeWords } from "../doc-helpers.js";
-import { earlier, later, refAsSeq, type SeqT } from "../clock-types.js";
-import { holdsRecordedText, outEnd, outOf, trackSlots } from "../coordinate-clock.js";
-import type { SeqWord, TrackWord } from "../text-layer.js";
+import { refAsSeq, type SeqT } from "../clock-types.js";
+import { holdsRecordedText } from "../coordinate-clock.js";
+import type { SeqWord } from "../text-layer.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
-import type { AlignmentWord, DescriptDocument, ResolvedSequence, TrackTau } from "../types.js";
+import type { AlignmentWord, DescriptDocument, ResolvedProject, ResolvedSequence } from "../types.js";
 import { entriesSpan, putBackEntries, type AlignmentSourceEntry } from "./alignment-source.js";
 import { anchorsOnWords } from "./anchors.js";
 import { clipsCiting, pairsWith, setClipText } from "./clip-text.js";
@@ -40,31 +40,27 @@ export function sequenceWordsPrint(words: readonly AlignmentWord[], from: SeqT, 
 }
 
 /**
- * What a track silence must record for its undo to put the sequence back exactly
- * (StoredAround): the stored alignmentSource entries over the clip it splits (the silence
- * re-owns the clip's later words, so all of the clip's runs can change), a fingerprint of the
- * stored words they cover, and the text of each clip of a composition or a layer citing the
- * sequence that overlaps the words it removes. Undefined when the sequence has no
- * alignmentSource and no such clip.
+ * What a change to a track must record for its undo to put the sequence back exactly
+ * (StoredAround): the stored alignmentSource entries `over` the clips it changes (a silence
+ * re-owns its clip's later words, so all of the clip's runs can change), a fingerprint of the
+ * stored words they cover, the text of each clip of a composition or a layer citing the
+ * sequence `where` the words come or go, and what stands on the ones that go (by where they
+ * `start`). Undefined when the sequence has no alignmentSource and no such clip.
  */
-export function storedAroundFor(doc: DescriptDocument, seq: ResolvedSequence, trackTaus: TrackTau[], hostId: string, removed: readonly TrackWord[]): StoredAround | undefined {
+export function storedAroundFor(project: ResolvedProject, seq: ResolvedSequence, over: [SeqT, SeqT], where: [SeqT, SeqT], starts: readonly SeqT[]): StoredAround | undefined {
   const meta = seq.mediaRef.voiceover?.metadata;
   const stored = (meta?.alignmentSource ?? []) as AlignmentSourceEntry[];
-  const slot = trackSlots(trackTaus).find((x) => x.kind === "audio" && x.tau.id === hostId);
-  if (!slot || slot.kind !== "audio") return undefined;
-  const s0 = slot.seg.outStart, s1 = outEnd(slot.seg);
-  const source = stored.filter((e) => e.offset < s1 && e.offset + e.duration > s0).map((e) => ({ offset: e.offset, duration: e.duration, sceneId: e.sceneId, tauId: e.tauId }));
+  // with the entry before and the one after: two meet halfway between two words, so other words here move their ends
+  const at = stored.flatMap((e, i) => (e.offset < over[1] && e.offset + e.duration > over[0] ? [i] : []));
+  const source = at.length === 0 ? [] : stored.slice(Math.max(at[0] - 1, 0), at[at.length - 1] + 2).map((e) => ({ offset: e.offset, duration: e.duration, sceneId: e.sceneId, tauId: e.tauId }));
   const words = source.length ? sequenceWordsPrint(meta?.alignment ?? [], ...entriesSpan(source)) : "";
-  // the removed words in sequence time: the host clip plays its source at outStart
-  const w0 = removed.length ? outOf(slot.seg, removed.map((w) => w.startTime).reduce(earlier)) : s0;
-  const w1 = removed.length ? outOf(slot.seg, removed.map((w) => w.endTime).reduce(later)) : s1;
   const comps: StoredAround["comps"] = [];
-  for (const { tau: t } of clipsCiting(doc, (id) => id === seq.mediaRef.id)) {
+  for (const { tau: t } of clipsCiting(project.doc, (id) => id === seq.mediaRef.id)) {
     const a = t.audioSegment;
-    if (t.text?.string !== undefined && holdsRecordedText(t) && a.offset < w1 && a.offset + a.duration > w0) comps.push({ tauId: t.id, offset: a.offset, duration: a.duration, text: t.text.string });
+    if (t.text?.string !== undefined && holdsRecordedText(t) && a.offset < where[1] && a.offset + a.duration > where[0]) comps.push({ tauId: t.id, offset: a.offset, duration: a.duration, text: t.text.string });
   }
   if (source.length === 0 && comps.length === 0) return undefined;
-  const anchors = anchorsOnWords(doc, seq.mediaRef.id, seq.formattedWords, removed.map((w) => outOf(slot.seg, w.startTime)));
+  const anchors = anchorsOnWords(project, seq.mediaRef.id, starts);
   return { source, words, comps, ...(anchors.length > 0 ? { anchors } : {}) };
 }
 

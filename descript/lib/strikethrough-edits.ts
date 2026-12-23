@@ -12,10 +12,11 @@
  */
 
 import { extractWords, normalizeWord } from "./text/formatted-word.js";
-import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
+import { pairSlice, sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import type { FormattedWord } from "./types.js";
-import type { RefT } from "./clock-types.js";
+import { plus, type RefT } from "./clock-types.js";
+import { MIN_TRIM_DUR } from "./fst/edits.js";
 
 /**
  * Diff struck-through Script segments against original mapped segments.
@@ -123,6 +124,9 @@ export function diffStrikethrough(
       continue;
     }
 
+    // the clip's own spelling and breaks, which need not be the sequence's
+    const said = pairSlice(tau, tauWords) ?? tauWords;
+
     // Determine blocked status for each word by walking the stripped text.
     // The stripped text's normalized words correspond 1:1 to formattedWords.
     const wordBlocked: boolean[] = [];
@@ -165,7 +169,7 @@ export function diffStrikethrough(
 
         // Build text from formatted words, preserving original whitespace.
         const isLastSpan = i === tauWords.length;
-        const text = spanWords.map((w) => w.formatted + w.trailing).join("")
+        const text = said.slice(spanStart, i).map((w) => w.formatted + w.trailing).join("")
           || (isLastSpan ? "\n" : " ");
 
         const spec: TauSpec = {
@@ -187,12 +191,25 @@ export function diffStrikethrough(
     edits.push({
       type: "replaceTau",
       tauId: tau.id,
-      newTaus,
+      newTaus: withoutSlivers(newTaus, seg),
       trim: true, // the pieces run from first word to last: the silence at the clip's edges was not cut by hand
     });
   }
 
   return edits;
+}
+
+/** The pieces of a clip, each reaching the next, or the clip's edge, where less than a frame lies between:
+ *  that is no pause to take out, and no edit is so short that a row records it. */
+function withoutSlivers(pieces: TauSpec[], clip: { offset: RefT; duration: number }): TauSpec[] {
+  const sliver = (from: number, to: number) => to > from && to - from < MIN_TRIM_DUR;
+  const [first, end] = [pieces[0]?.offset, plus(clip.offset, clip.duration)];
+  return pieces.map((p, i) => {
+    if (p.offset === undefined || p.duration === undefined || first === undefined) return p;
+    const from = i === 0 && sliver(clip.offset, first) ? clip.offset : p.offset, was = plus(p.offset, p.duration);
+    const next = pieces[i + 1]?.offset ?? end;
+    return { ...p, offset: from, duration: (sliver(was, next) ? next : was) - from };
+  });
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────

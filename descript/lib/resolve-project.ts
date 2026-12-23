@@ -130,7 +130,8 @@ function resolved(doc: DescriptDocument, opts: ResolveHow | undefined): Resolved
     // The combined ref's words and transcript are on the sequence's clock.
     const alignment = combinedRef.voiceover?.metadata?.alignment as AlignmentWord<SeqT>[] | undefined;
     const transcript = transcripts.find((t): t is Transcript<SeqT> => playedRefId(t.timeline) === combinedRef.id);
-    if (!transcript || !alignment?.length) {
+    // An empty word list is a sequence whose every word is silenced, which giving one back must find
+    if (!transcript || !alignment) {
       leftOut.push({ kind: "sequence", id: combinedRef.id, name: combinedRef.displayName || combinedRef.id.slice(0, 8), reason: transcript ? "it has no words" : "it has no transcript", wordless: !!transcript });
       continue;
     }
@@ -158,7 +159,7 @@ function resolved(doc: DescriptDocument, opts: ResolveHow | undefined): Resolved
       // the previous behaviour silently handed a derived roll-up to callers that
       // believed they were reading stored state, which is the same failure that
       // let one episode's divergence hide behind a clean-looking `dump --sequence`.
-      const wordsAreDerived = seqFormattedWords.length === 0;
+      const wordsAreDerived = seqFormattedWords.length === 0 && alignment.length > 0;
       if (wordsAreDerived) {
         seqFormattedWords = formattedWordsForSequence(
           seqTracks.map(t => ({

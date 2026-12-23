@@ -35,7 +35,7 @@ import { silencedIn } from "./removed-spans.js";
 import { playsSped, SPED_WHY } from "./sped-clips.js";
 import { pieceOf } from "../clip-piece.js";
 import { rebuildsForTracks } from "../track-sequences.js";
-import type { ResolvedProject, Tau, TrackTau, AudioTau } from "../types.js";
+import type { AudioSegment, ResolvedProject, Tau, TrackTau, AudioTau } from "../types.js";
 import { isAudioTau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
@@ -462,14 +462,21 @@ function intoGaps(taus: readonly TrackTau[], pieces: ReadonlyMap<TrackTau, TauSp
   const gaps = new Map<TrackTau, number>(); // the silences that change, by their new length
   const lengthOf = (gap: TrackTau) => gaps.get(gap) ?? renderedDuration(gap.audioSegment);
   const edits: Edit[] = [];
+  const goes = (t: TrackTau) => pieces.get(t)?.length === 1 && isSpacer(pieces.get(t)?.[0]); // silenced whole
+  /** Is the silence that will be here, across the clips that go, as long as the recording between each two clips? */
   const fits = (i: number): boolean => {
+    const silent = (t: TrackTau | undefined) => !!t && (isSpacer(t.audioSegment) || goes(t));
     let [l, r] = [i, i];
-    while (isSpacer(taus[l]?.audioSegment)) l--;
-    while (isSpacer(taus[r]?.audioSegment)) r++;
-    const [a, b] = [taus[l]?.audioSegment, taus[r]?.audioSegment];
-    if (!taus[l] || !taus[r]) return true; // the track's start or end: nothing to disagree with
-    const silent = taus.slice(l + 1, r).reduce((sum, t) => sum + renderedDuration(t.audioSegment), 0);
-    return !!a?.mediaRefId && a.mediaRefId === b?.mediaRefId && silencedIn(silent, b.offset - plus(a.offset, a.duration), [a, b], 5e-3) !== undefined;
+    while (silent(taus[l])) l--;
+    while (silent(taus[r])) r++;
+    let last: AudioSegment<TrackT> | undefined, quiet = 0; // at the track's start or end: nothing to disagree with
+    for (const t of taus.slice(Math.max(l, 0), r + 1)) {
+      const a = t.audioSegment;
+      if (isSpacer(a)) { quiet += renderedDuration(a); continue; }
+      if (last && (!a?.mediaRefId || a.mediaRefId !== last.mediaRefId || silencedIn(quiet, a.offset - plus(last.offset, last.duration), [last, a], 5e-3) === undefined)) return false;
+      [last, quiet] = [a, 0];
+    }
+    return true;
   };
   let before: TrackTau | undefined; // the silence the clip being looked at comes right after
   taus.forEach((tau, i) => {

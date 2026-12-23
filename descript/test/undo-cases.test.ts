@@ -15,9 +15,9 @@ import { anchoredComponents } from "../lib/store/anchors.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { FIXTURES, type FixtureName } from "./edit-table-fixtures.js";
+import { FIXTURES, SEQ, type FixtureName } from "./edit-table-fixtures.js";
 import { must } from "../lib/maps.js";
-import { bytesButGaps, halved, parting, press, settled, uneven } from "./undo-harness.js";
+import { halved, history, one, parting, press, revert, settled, uneven } from "./undo-harness.js";
 
 const HOST = trackById(asTrackRefId("rec-host")), GUEST = trackById(asTrackRefId("rec-guest"));
 const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f]()));
@@ -42,7 +42,7 @@ function backAndOn(p: ResolvedProject, ...writes: ((p: ResolvedProject) => Edit[
     at.push(after);
   }
   let q = at[at.length - 1];
-  const same = (i: number, key: "undo" | "redo") => expect(parting(bytesButGaps(at[i]), bytesButGaps((q = press(q, log, key)))), `${key} to ${i}`).toBeNull();
+  const same = (i: number, key: "undo" | "redo") => expect(parting(at[i], (q = press(q, log, key))), `${key} to ${i}`).toBeNull();
   for (let i = writes.length - 1; i >= 0; i--) same(i, "undo");
   for (let i = 1; i <= writes.length; i++) same(i, "redo");
   return at;
@@ -56,6 +56,18 @@ describe("a heading, a card or a layer", () => {
     expect(places(applyEdits(p, silence(HOST, 3.2, 3.8)(p)))).toContainEqual(["cut-early", "cut-1", 6]);
   });
   it("goes back to its word when the undo brings that word back (it stayed on the next one)", () => void backAndOn(on("cards"), cut(1.1, 1.9)));
+  it("stays on its word when that is struck, and when another word of the struck clip is silenced (it went to the clip's first word)", () => {
+    const at = backAndOn(on("cards"), strike("cut-1", 0.1, 4.9), silence(HOST, 2.1, 2.9));
+    expect(at.map((p) => places(p).find(([id]) => id === "cut-early")?.[2])).toEqual([6, 6, 6]);
+  });
+  it("standing after a clip's last word goes back there (it went before the word)", () => {
+    const tail = (s0: number, s1: number) => op({ op: "cut", comp: "cut", tauId: "cut-3", refId: "seq", s0: asRef(s0), s1: asRef(s1) });
+    backAndOn(on("pinned"), tail(11.2, 13), tail(10.8, 11.2));
+  });
+  it("whose word is cut goes to the next word of its clip, though the clip before is cut in the same write (it went to that one's end)", () => {
+    const p = on("cards"), both = buildCompCutBatchEdits(p, "cut", [{ s0: asRef(6.3), s1: asRef(6.8) }, { s0: asRef(10), s1: asRef(11.8) }], "seq").edits;
+    expect(places(applyEdits(p, both))).toContainEqual(["cut-middle", "cut-3", 0]);
+  });
 });
 
 describe("a composition's clip", () => {
@@ -66,6 +78,12 @@ describe("a composition's clip", () => {
   it("deleted whole as the one beside it is trimmed: a delete, not a merge", () =>
     void backAndOn(on("plain"), (p) => buildCompCutBatchEdits(p, "cut", [{ s0: asRef(16.4), s1: asRef(16.8) }]).edits, deleted(12.8, 17)));
   it("struck, undone, is struck again by a redo (it was refused: part of a larger clip)", () => void backAndOn(on("plain"), strike("cut-2", 6.2, 6.8)));
+  it("struck, undone and struck again has its pieces to the last bit", () => {
+    backAndOn(on("plain"), strike("cut-3", 12.259911023918539, 12.8));
+    backAndOn(on("plain"), (p) => buildCompCutBatchEdits(p, "cut", [{ s0: asRef(1.9738619262934662), s1: asRef(5) }], "seq").edits, strike("cut-1", 0.6036108659351066, 1.8));
+  });
+  it("deleted whole where its speaker plays from a hair after its start comes back whole (a hundredth of a second stayed out)", () =>
+    void backAndOn(on("plain"), silence(HOST, 10.3, 12.81), (p) => buildCompCutBatchEdits(p, "cut", [{ s0: asRef(11), s1: asRef(12.803) }], "seq").edits, deleted(11, 11.197)));
   it("trimmed outward and back has the flags it had", () => void backAndOn(on("plain"), op({ op: "trim", comp: "cut", tauId: "cut-3", edge: "end", toSrcTime: asRef(13.6) })));
   it("grown past its last word and back ends its paragraph again (the break was lost)", () =>
     void backAndOn(on("plain"), op({ op: "remove-taus", comp: "cut", tauIds: ["cut-2"] }), op({ op: "trim", comp: "cut", tauId: "cut-1", edge: "end", toSrcTime: asRef(6.9) })));
@@ -85,6 +103,51 @@ describe("a silence", () => {
     backAndOn(p, silence(track, 5.1, 6));
     backAndOn(p, silence(track, 5.1, 5.7));
   });
+  it("up to the very middle of a word gives the word back once (it was said twice)", () => void backAndOn(on("plain"), silence(HOST, 1.2, 1.5)));
+  it("inside a word, most of the word on neither side, gives back its capital and its comma (they were lost)", () => {
+    const [p] = backAndOn(on("plain"), silence(HOST, 4.49, 4.59)), t = p.tracks[0].scene.timeline.superTau.taus[0];
+    expect(t.text.string).toContain("delta echo.\n");
+    backAndOn(on("plain"), silence(HOST, 1.44, 1.56));
+  });
+  it("over a whole clip beside another that is not as long as the recording there gives it back (it was refused)", () => {
+    const p = settled(uneven(on("plain"))), track = trackById(p.tracks[0].mediaRef.id);
+    backAndOn(p, silence(track, 0, 3.8), silence(track, 3.8, 4));
+  });
+  it("given back in part, and that undone, is the silence it was, between the clips that were there (their ids were others)", () => {
+    const given = (s0: number, s1: number) => op({ op: "restore", track: GUEST, s0: asSeq(s0), s1: asSeq(s1) });
+    for (const [s0, s1] of [[6, 8.4], [6, 7], [7.5, 8.4]]) backAndOn(on("plain"), silence(GUEST, 6, 8.4), given(s0, s1));
+  });
+  it("given back in part, and that undone, leaves the clip beside it its paragraph's end (it became a space)", () =>
+    void backAndOn(on("plain"), silence(GUEST, 15.2, 16.8), op({ op: "restore", track: GUEST, s0: asSeq(15.2), s1: asSeq(16) })));
+  it("of every word there is gives the transcript back (it stayed empty, with the words on the tracks)", () => {
+    const [, gone] = backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [HOST, GUEST].map((track) => ({ track, s0: asTrack(0.1), s1: asTrack(19.9) }))).edits);
+    expect(gone.sequences.map((s) => s.formattedWords.length)).toEqual([0]);
+  });
+  it("in a clip that grew when another was given back leaves that one as it grew (it stayed in two)", () =>
+    void backAndOn(on("plain"), silence(HOST, 4, 5.2), op({ op: "restore", track: HOST, s0: asSeq(4), s1: asSeq(5.2) }), silence(HOST, 2.2, 2.8), silence(HOST, 1.2, 1.8)));
   it("on two tracks at once is done again as it was", () =>
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
+});
+
+describe("two clips a command deleted with a range, undone", () => {
+  const byCommand = (p: ResolvedProject, t0: number, t1: number) => {
+    const edits = buildCompRangeDeleteEdits(p, { comp: "cut", t0: asComp(t0), t1: asComp(t1) }), rows = manualEntriesForEdits(p, edits, { op: "cut" });
+    const undone = revert(applyEdits(p, edits), rows, [...rows]);
+    expect(parting(p, undone)).toBeNull();
+    return undone;
+  };
+  it("play in the order they did (the second came first)", () =>
+    expect(clips(byCommand(on("plain"), 3, 14)).map((t) => t.id)).toEqual(["cut-1", "cut-2", "cut-3", "cut-4"]));
+  it("leave the cards on them in the order they were", () => void byCommand(on("cards"), 4.83, 10.57));
+});
+
+describe("the places a wide sweep of seeds found", () => {
+  const halvesOf = (f: FixtureName) => settled(halved(settled(resolveProject(FIXTURES[f](), f === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined))));
+  it("a silenced clip redone is as long as it was, to the last bit", () => {
+    history(halvesOf("trackRef"), "trackRef 2436", 2);
+    history(halvesOf("twins"), "twins 4232", 4);
+  });
+  it("a card on a clip with no words left has one place in it", () => history(on("struck"), "struck 5351", 4));
+  it("a card on a word the track's clip starts inside", () => history(halvesOf("cards"), "cards 6176", 4));
+  it("a silence and the clip beside it that have each other's ids get their own back", () => void one(settled(uneven(on("plain"))), "redact a batch", 36, "command"));
 });

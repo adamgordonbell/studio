@@ -391,13 +391,9 @@ describe("apply-strikes: muted material is recorded and revertible (plan revised
     // And it gave back exactly what the row recorded — the gaps AND the muted speech, no more.
     expect(audibleSec(p2) - audibleSec(p1)).toBeCloseTo(laneSec(lanes, "cut") + laneSec(lanes, "mute"), 6);
 
-    // The remaining shortfall against the original is the sub-frame gaps `significant` drops on
-    // purpose (a band under one frame is not a producible edit), and NOTHING else — that
-    // equality is the honest form of "the revert lost nothing it recorded".
-    const droppedByFilter = geometryRemoved - laneSec(lanes, "cut");
-    expect(droppedByFilter).toBeGreaterThan(0);
-    expect(droppedByFilter).toBeLessThan(MIN_TRIM_DUR * edits.length * 2);
-    expect(audibleSec(p0) - audibleSec(p2)).toBeCloseTo(droppedByFilter, 6);
+    // And the row recorded all the strike took: nothing is short of the original, a gap under a frame included.
+    expect(geometryRemoved - laneSec(lanes, "cut")).toBeCloseTo(0, 6);
+    expect(audibleSec(p0) - audibleSec(p2)).toBeCloseTo(0, 6);
 
     // The undo's own record has to describe the flag change too, or redo cannot re-apply it.
     expect(undoLanes.some((l) => l.kind === "unmute")).toBe(true);

@@ -33,7 +33,7 @@ import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
 import { api, ensureFreshJwt, ApiError, downloadMediaArtifact } from "../lib/descript-api.js";
-import { textClips, ensureAiVoice, findExistingOverdub, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
+import { textClips, ensureAiVoice, findExistingOverdub, generatedAudio, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
 import type { Tau } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
@@ -100,8 +100,7 @@ async function generate(jwt: () => string, projectId: string, tau: Tau, voiceId:
 }
 
 async function fetchAsset(jwt: () => string, projectId: string, result: TaskResult): Promise<OverdubAsset> {
-  const assetGuid = result.imputation_audio_asset_id!;
-  const artifactGuid = result.imputation_audio_artifact_id!;
+  const { assetGuid, artifactGuid } = generatedAudio(result);
   const listing = await api<{ data: Artifact[] } | Artifact[]>("GET", `/projects/${projectId}/media_assets/${assetGuid}/artifacts`, null, jwt());
   const artifacts = Array.isArray(listing) ? listing : listing.data;
   const art = artifacts.find((a) => a.id === artifactGuid) ?? artifacts[0];

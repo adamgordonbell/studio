@@ -104,6 +104,13 @@ export function findExistingOverdub(doc: DescriptDocument, text: string, speaker
   });
 }
 
+/** The audio a finished generation task names. */
+export function generatedAudio(result: { imputation_audio_asset_id?: string; imputation_audio_artifact_id?: string }): { assetGuid: string; artifactGuid: string } {
+  const { imputation_audio_asset_id: assetGuid, imputation_audio_artifact_id: artifactGuid } = result;
+  if (!assetGuid || !artifactGuid) throw new Error("the generation finished without audio");
+  return { assetGuid, artifactGuid };
+}
+
 /** The media ref of a generated line: always has its audio. */
 type OverdubRef = MediaRef & { audio: NonNullable<MediaRef["audio"]> };
 

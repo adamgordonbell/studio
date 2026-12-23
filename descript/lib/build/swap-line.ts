@@ -27,6 +27,7 @@
  * Pure: takes the project and the plan's clips, returns Edit[] and a description.
  */
 
+import { clipName } from "../clip-name.js";
 import { asRef, plus } from "../clock-types.js";
 import type { RefT } from "../clock-types.js";
 import type { ResolvedProject, TimedTau } from "../types.js";
@@ -242,9 +243,9 @@ export function planSwap(
   const span = (a: { offset: RefT; duration: number }) => `${formatTimeHundredths(a.offset)}–${formatTimeHundredths(end(a))}`;
   const head = (ws: string[]) => (ws.join(" ").length > 90 ? ws.join(" ").slice(0, 89) + "…" : ws.join(" "));
   const describe: string[] = [];
-  describe.push(`clips the old take occupies in "${comp}" (audio-tau index, source span):`);
+  describe.push(`clips the old take occupies in "${comp}" (place, clip, source span):`);
   if (region.length === 0) describe.push(`  (none — the line isn't in the comp; the new take is inserted after #${P})`);
-  for (const r of region) describe.push(`  #${String(r.idx).padStart(3)} ${span(A[r.idx].audioSegment).padEnd(17)} ${r.role}`);
+  for (const r of region) describe.push(`  #${String(r.idx).padStart(3)} ${clipName(A[r.idx].id)} ${span(A[r.idx].audioSegment).padEnd(17)} ${r.role}`);
   describe.push(`old words: ${head(oldWords)}`);
   describe.push(`new take:  ${newSpecs.map((s) => span(s as { offset: RefT; duration: number })).join(" + ")}`);
   describe.push(`new words: ${head(newWords)}`);

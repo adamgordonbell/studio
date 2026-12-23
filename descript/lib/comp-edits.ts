@@ -1,30 +1,32 @@
 /**
- * comp-edits.ts — a batch of composition clip edits written down as JSON, addressed by CLIP INDEX.
+ * comp-edits.ts — a batch of composition clip edits written down as JSON, addressed by clip id.
  *
- * The verb behind `descript edit-comp`. An editor reviewing an export says "drop clips 21–23, start
- * clip 24 at 33:29.2, and clip 130 is two takes of the same line — merge them". This module turns
+ * The verb behind `descript edit-comp`. An editor reviewing an export says "drop these three clips,
+ * start the next at 33:29.2, and this one is two takes of the same line — merge them". This module turns
  * that list into the edit primitives FST already has (`lib/fst/edits.ts`) plus one `replaceTau` for
  * a take swap, applies them in order through `applyEdits`, and describes what changed.
  *
  * Spec (one JSON array, applied in order):
  *
- *   {"op":"trim",   "idx":24,  "edge":"start"|"end", "to":<src s>}   move one edge (in OR out)
- *   {"op":"remove", "idx":[21,22,23]}                               delete whole clips
- *   {"op":"merge",  "idx":130}                                      collapse the contiguous run headed here
- *   {"op":"cut",    "s0":<src s>, "s1":<src s>[, "ref":<seq>]}      excise a source span from whichever
+ *   {"op":"trim",   "clip":"838b7c13", "edge":"start"|"end", "to":<src time>}   move one edge (in OR out)
+ *   {"op":"remove", "clip":["838b7c13","1c3626e0"]}                 delete whole clips
+ *   {"op":"merge",  "clip":"838b7c13"}                              collapse the contiguous run headed here
+ *   {"op":"cut",    "s0":<src time>, "s1":<src time>[, "ref":<seq>]}  excise a source span from whichever
  *                                                                   clip holds it (edge spans → trim/remove);
  *                                                                   "ref" = sequence name or ref id, needed
  *                                                                   when clips of two sequences hold it
- *   {"op":"set",    "idx":7, "pieces":[[s0,s1],…]}                  replace a clip with new source spans
+ *   {"op":"set",    "clip":"838b7c13", "pieces":[[s0,s1],…]}        replace a clip with new source spans
  *                                                                   (a take swap — no bound against the
  *                                                                   neighbours' source, unlike trim)
- *   {"op":"move",   "idx":[40,41], "before":36|"end"}               reorder: lift these clips (in this
+ *   {"op":"move",   "clip":["838b7c13"], "before":"1c3626e0"|"end"} reorder: lift these clips (in this
  *                                                                   order) and reinsert them before
- *                                                                   clip 36 — ids, spans, text unchanged
+ *                                                                   that one — ids, spans, text unchanged
  *
- * `idx` is a position among the composition's audio taus (taus with an `audioSegment`, spacers
- * included) AS OF BEFORE ANY EDIT. Every index is resolved to a tau id when the plan is built, so a
- * remove does not shift the indexes that follow it in the same file. `cut` carries no index: a source
+ * A clip is named as every listing prints it (lib/clip-name.ts); a time is seconds or `m:ss.ss`, as
+ * printed. `idx` is the older spelling of `clip`. A number is a position among the composition's audio
+ * taus (spacers included) AS OF BEFORE ANY EDIT, and is read only when the caller says so (`byIndex`,
+ * `edit-comp --by-index`): other listings count otherwise. Every clip is resolved to its id when the
+ * plan is built. `cut` names no clip: a source
  * span is stable across the earlier edits in the batch, so it resolves to the clip holding it at
  * apply time.
  *
@@ -38,7 +40,7 @@
  */
 
 import { type RecDur, type RefT } from "./clock-types.js";
-import { holdsSpan, compPlaces, compLength } from "./coordinate-clock.js";
+import { holdsSpan, compPlaces, compLength, isActiveAudioTau } from "./coordinate-clock.js";
 import { pieceOf } from "./clip-piece.js";
 import type { ResolvedProject, ResolvedComposition, Tau, AudioTau, TimedTau } from "./types.js";
 import { isAudioTau, isTimedTau } from "./types.js";
@@ -46,18 +48,20 @@ import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
 import { buildFstEdits, MIN_TRIM_DUR, otherSequence, type FstEdit } from "./fst/edits.js";
 import { sequenceLabel } from "./doc-helpers.js";
-import { formatTimeHundredths } from "./utils.js";
+import { formatTimeHundredths, readTime } from "./utils.js";
+import { found } from "./address.js";
+import { clipName, clipNamed, type ClipRef } from "./clip-name.js";
 import { requireComposition } from "./pick-comp.js";
 
 // ─── Spec ─────────────────────────────────────────────────────────────────────
 
 export type CompEditSpec =
-  | { op: "trim"; idx: number; edge: "start" | "end"; to: RefT }
-  | { op: "remove"; idx: number[] }
-  | { op: "merge"; idx: number }
+  | { op: "trim"; clip: ClipRef; edge: "start" | "end"; to: RefT }
+  | { op: "remove"; clip: ClipRef[] }
+  | { op: "merge"; clip: ClipRef }
   | { op: "cut"; s0: RefT; s1: RefT; ref?: string }
-  | { op: "set"; idx: number; pieces: [RefT, RefT][] }
-  | { op: "move"; idx: number[]; before: number | "end" };
+  | { op: "set"; clip: ClipRef; pieces: [RefT, RefT][] }
+  | { op: "move"; clip: ClipRef[]; before: ClipRef };
 
 export const COMP_EDIT_OPS = ["trim", "remove", "merge", "cut", "set", "move"] as const;
 
@@ -65,59 +69,68 @@ export const COMP_EDIT_OPS = ["trim", "remove", "merge", "cut", "set", "move"] a
 export const FRAME: RecDur = 1001 / 30000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isIndex = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
-/** A second of a clip's own source, as the file gives it. */
-const isTime = (v: unknown): v is RefT => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const isClip = (v: unknown): v is ClipRef => (typeof v === "number" ? Number.isInteger(v) && v >= 0 : typeof v === "string" && v.trim() !== "");
+/** A moment of a clip's own source, as the file gives it: seconds, or `m:ss.ss`. Null when it is neither. */
+const timeOf = (v: unknown): RefT | null => {
+  const t = typeof v === "string" ? readTime(v) : typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+  return t as RefT | null;
+};
 
 /** Validate a parsed edits.json. Throws naming the offending entry (`edits[3]: …`); never guesses. */
 export function parseCompEditSpecs(raw: unknown): CompEditSpec[] {
   if (!Array.isArray(raw)) throw new Error("edits.json must be a JSON array of edit objects");
-  return raw.map((e, i) => {
+  return raw.map((e: unknown, i) => {
     const at = `edits[${i}]`;
     if (!isObj(e)) throw new Error(`${at}: not an object`);
-    const op = e.op;
+    const { op } = e;
+    if (e.clip !== undefined && e.idx !== undefined) throw new Error(`${at}: "clip" and "idx" are one field: give "clip"`);
+    const named = e.clip ?? e.idx;
+    const one = (what = ""): ClipRef => {
+      if (!isClip(named)) throw new Error(`${at}: ${String(op)} needs "clip": a clip's id${what}`);
+      return named;
+    };
+    const several = (what: string): ClipRef[] => {
+      const all: unknown[] = Array.isArray(named) ? named : [named];
+      if (all.length === 0 || !all.every(isClip)) throw new Error(`${at}: ${String(op)} needs "clip": a clip's id, or a non-empty list of them${what}`);
+      return all;
+    };
     switch (op) {
       case "trim": {
-        if (!isIndex(e.idx)) throw new Error(`${at}: trim needs an integer idx ≥ 0`);
+        const clip = one();
         if (e.edge !== "start" && e.edge !== "end") throw new Error(`${at}: trim edge must be "start" or "end"`);
-        if (!isTime(e.to)) throw new Error(`${at}: trim needs "to" (source seconds ≥ 0)`);
-        return { op, idx: e.idx, edge: e.edge, to: e.to };
+        const to = timeOf(e.to);
+        if (to === null) throw new Error(`${at}: trim needs "to" (a source time: seconds or m:ss.ss)`);
+        return { op, clip, edge: e.edge, to };
       }
-      case "remove": {
-        const idx = Array.isArray(e.idx) ? e.idx : isIndex(e.idx) ? [e.idx] : null;
-        if (!idx || idx.length === 0 || !idx.every(isIndex)) throw new Error(`${at}: remove needs idx: [int, …] (a non-empty list of clip indexes)`);
-        return { op, idx: idx };
-      }
-      case "merge": {
-        if (!isIndex(e.idx)) throw new Error(`${at}: merge needs an integer idx ≥ 0 (the head of the run)`);
-        return { op, idx: e.idx };
-      }
+      case "remove":
+        return { op, clip: several("") };
+      case "merge":
+        return { op, clip: one(" (the head of the run)") };
       case "cut": {
-        if (!isTime(e.s0) || !isTime(e.s1)) throw new Error(`${at}: cut needs s0 and s1 (source seconds ≥ 0)`);
-        if (!(e.s1 > e.s0)) throw new Error(`${at}: cut needs s1 > s0 (got ${e.s0}–${e.s1})`);
+        const s0 = timeOf(e.s0), s1 = timeOf(e.s1);
+        if (s0 === null || s1 === null) throw new Error(`${at}: cut needs s0 and s1 (source times: seconds or m:ss.ss)`);
+        if (!(s1 > s0)) throw new Error(`${at}: cut needs s1 > s0 (got ${s0}–${s1})`);
         if (e.ref !== undefined && (typeof e.ref !== "string" || !e.ref)) throw new Error(`${at}: cut ref must be a sequence name or a mediaRef id`);
-        return typeof e.ref === "string" ? { op, s0: e.s0, s1: e.s1, ref: e.ref } : { op, s0: e.s0, s1: e.s1 };
+        return typeof e.ref === "string" ? { op, s0, s1, ref: e.ref } : { op, s0, s1 };
       }
       case "set": {
-        if (!isIndex(e.idx)) throw new Error(`${at}: set needs an integer idx ≥ 0`);
-        const pieces = e.pieces;
+        const clip = one();
+        const { pieces } = e;
         if (!Array.isArray(pieces) || pieces.length === 0) throw new Error(`${at}: set needs pieces: [[s0, s1], …] (at least one span)`);
-        const out: [RefT, RefT][] = [];
-        pieces.forEach((p, k) => {
-          if (!Array.isArray(p) || p.length !== 2 || !isTime(p[0]) || !isTime(p[1])) throw new Error(`${at}: pieces[${k}] must be [s0, s1] in source seconds`);
-          if (p[1] - p[0] < MIN_TRIM_DUR) throw new Error(`${at}: pieces[${k}] is ${(p[1] - p[0]).toFixed(3)}s — a piece needs at least ${MIN_TRIM_DUR}s`);
-          out.push([p[0], p[1]]);
-        });
-        return { op, idx: e.idx, pieces: out };
+        return {
+          op, clip,
+          pieces: pieces.map((p: unknown, k): [RefT, RefT] => {
+            const [s0, s1] = Array.isArray(p) && p.length === 2 ? [timeOf(p[0]), timeOf(p[1])] : [null, null];
+            if (s0 === null || s1 === null) throw new Error(`${at}: pieces[${k}] must be [s0, s1], source times (seconds or m:ss.ss)`);
+            if (s1 - s0 < MIN_TRIM_DUR) throw new Error(`${at}: pieces[${k}] is ${(s1 - s0).toFixed(3)}s — a piece needs at least ${MIN_TRIM_DUR}s`);
+            return [s0, s1];
+          }),
+        };
       }
       case "move": {
-        const idx = Array.isArray(e.idx) ? e.idx : isIndex(e.idx) ? [e.idx] : null;
-        if (!idx || idx.length === 0 || !idx.every(isIndex)) throw new Error(`${at}: move needs idx: [int, …] (the clips to lift, in their new order)`);
-        if (new Set(idx).size !== idx.length) throw new Error(`${at}: move lists a clip twice`);
-        const before = e.before;
-        if (before !== "end" && !isIndex(before)) throw new Error(`${at}: move needs "before": a clip index, or "end"`);
-        if (before !== "end" && idx.includes(before)) throw new Error(`${at}: move target #${before} is one of the moved clips`);
-        return { op, idx: idx, before };
+        const clip = several(" (the clips to lift, in their new order)");
+        if (!isClip(e.before)) throw new Error(`${at}: move needs "before": a clip's id, or "end"`);
+        return { op, clip, before: e.before };
       }
       default:
         throw new Error(`${at}: unknown op ${JSON.stringify(op)} (one of ${COMP_EDIT_OPS.join(", ")})`);
@@ -127,7 +140,7 @@ export function parseCompEditSpecs(raw: unknown): CompEditSpec[] {
 
 // ─── Plan ─────────────────────────────────────────────────────────────────────
 
-/** The taus an `idx` counts over: every tau carrying an audioSegment (kept clips AND spacers), in
+/** The taus a clip's place counts over: every tau carrying an audioSegment (kept clips AND spacers), in
  *  composition order. Text-only script clips are skipped. */
 export function audioTaus(rc: ResolvedComposition): TimedTau[] {
   return rc.taus.filter(isTimedTau);
@@ -135,9 +148,9 @@ export function audioTaus(rc: ResolvedComposition): TimedTau[] {
 
 export interface PlannedStep {
   spec: CompEditSpec;
-  /** One line for the dry-run report, with the source times the index resolved to. */
+  /** One line for the dry-run report, with the source times the clip resolved to. */
   describe: string;
-  /** Build the Edit[] against the CURRENT project. Index-addressed steps carry their tau ids from
+  /** Build the Edit[] against the CURRENT project. Steps that name a clip carry its id from
    *  planning; `cut` resolves its clip here, against the state the earlier steps left. Returns the
    *  tau ids the step touched (for the neighbourhood report). */
   build: (project: ResolvedProject) => { edits: Edit[]; touched: string[] };
@@ -145,28 +158,28 @@ export interface PlannedStep {
 
 export interface CompEditPlan {
   comp: string;
-  /** Audio taus before any edit — what every `idx` in the file meant. */
+  /** Audio taus before any edit — what the file's clips were found in. */
   before: Tau[];
   steps: PlannedStep[];
 }
 
 const span = (a: { offset: number; duration: number }): string => `${formatTimeHundredths(a.offset)}–${formatTimeHundredths(a.offset + a.duration)}`;
 
-/** Resolve every index against the composition as it is now and lay out the steps. Throws on an
- *  index past the end or a set/trim/merge aimed at a spacer; nothing is applied. */
-export function planCompEdits(project: ResolvedProject, compName: string, specs: CompEditSpec[]): CompEditPlan {
+/** Resolve every clip against the composition as it is now and lay out the steps. Throws on one that
+ *  is not there or a set/trim/merge aimed at a spacer; nothing is applied. `byIndex`: a number in the
+ *  file is a clip's place, from 0 (lib/clip-name.ts). */
+export function planCompEdits(project: ResolvedProject, compName: string, specs: CompEditSpec[], { byIndex = false } = {}): CompEditPlan {
   const rc = findComp(project, compName);
   const before = audioTaus(rc);
   const comp = rc.composition.name ?? compName;
 
-  const tauAt = (i: number, what: string): TimedTau => {
-    const t = before[i];
-    if (!t) throw new Error(`${what}: no clip #${i} — "${comp}" has ${before.length} audio taus (#0–#${before.length - 1})`);
-    return t;
-  };
-  const clipAt = (i: number, what: string): AudioTau => {
-    const t = tauAt(i, what);
-    if (!isAudioTau(t)) throw new Error(`${what}: clip #${i} (${span(t.audioSegment)}) is a spacer, not a kept audio clip`);
+  const heard = before.filter(isActiveAudioTau);
+  const tauAt = (ref: ClipRef, what: string): TimedTau => before[found(`${what} in "${comp}"`, clipNamed(ref, before, { byIndex, heard })).index];
+  /** a clip as the report names it: its place now, its id, its span */
+  const said = (t: TimedTau): string => `#${before.indexOf(t)} ${clipName(t.id)} ${span(t.audioSegment)}`;
+  const clipAt = (ref: ClipRef, what: string): AudioTau => {
+    const t = tauAt(ref, what);
+    if (!isAudioTau(t)) throw new Error(`${what}: clip ${said(t)} is a spacer, not a kept audio clip`);
     return t;
   };
   const fst = (e: FstEdit, touched: string[]) => (p: ResolvedProject) => ({ edits: buildFstEdits(p, e), touched });
@@ -174,48 +187,50 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
   const steps: PlannedStep[] = specs.map((spec) => {
     switch (spec.op) {
       case "trim": {
-        const t = clipAt(spec.idx, "trim");
+        const t = clipAt(spec.clip, "trim");
         const a = t.audioSegment;
         const from = spec.edge === "start" ? a.offset : a.offset + a.duration;
         return {
           spec,
-          describe: `trim    #${spec.idx} ${spec.edge} ${formatTimeHundredths(from)} → ${formatTimeHundredths(spec.to)}  (${span(a)})`,
+          describe: `trim    ${said(t)}: ${spec.edge} ${formatTimeHundredths(from)} → ${formatTimeHundredths(spec.to)}`,
           build: fst({ op: "trim", comp, tauId: t.id, edge: spec.edge, toSrcTime: spec.to }, [t.id]),
         };
       }
       case "remove": {
-        const taus = spec.idx.map((i) => tauAt(i, "remove"));
+        const taus = spec.clip.map((c) => tauAt(c, "remove"));
         return {
           spec,
-          describe: spec.idx.map((i, k) => `remove  #${i} ${span(taus[k].audioSegment)}`).join("\n"),
+          describe: taus.map((t) => `remove  ${said(t)}`).join("\n"),
           build: fst({ op: "remove-taus", comp, tauIds: taus.map((t) => t.id) }, taus.map((t) => t.id)),
         };
       }
       case "merge": {
-        const t = clipAt(spec.idx, "merge");
+        const t = clipAt(spec.clip, "merge");
         return {
           spec,
-          describe: `merge   run headed by #${spec.idx} ${span(t.audioSegment)}`,
+          describe: `merge   run headed by ${said(t)}`,
           build: fst({ op: "merge", comp, headTauId: t.id }, [t.id]),
         };
       }
       case "set": {
-        const t = clipAt(spec.idx, "set");
+        const t = clipAt(spec.clip, "set");
         const a = t.audioSegment;
         const newTaus: TauSpec[] = spec.pieces.map(([p0, p1]) => pieceOf(a, p0, p1 - p0, t));
         return {
           spec,
-          describe: `set     #${spec.idx} ${span(a)} → ${spec.pieces.map(([p0, p1]) => `${formatTimeHundredths(p0)}–${formatTimeHundredths(p1)}`).join(" + ")}`,
+          describe: `set     ${said(t)} → ${spec.pieces.map(([p0, p1]) => `${formatTimeHundredths(p0)}–${formatTimeHundredths(p1)}`).join(" + ")}`,
           build: () => ({ edits: [{ type: "replaceTau", tauId: t.id, newTaus, trim: true }], touched: [t.id] }),
         };
       }
       case "move": {
-        const taus = spec.idx.map((i) => tauAt(i, "move"));
+        const taus = spec.clip.map((c) => tauAt(c, "move"));
         const target = spec.before === "end" ? null : tauAt(spec.before, "move");
-        const where = target ? `before #${spec.before} ${span(target.audioSegment)}` : "to the end";
+        if (new Set(taus).size !== taus.length) throw new Error("move lists a clip twice");
+        if (target && taus.includes(target)) throw new Error(`move target ${said(target)} is one of the moved clips`);
+        const where = target ? `before ${said(target)}` : "to the end";
         return {
           spec,
-          describe: spec.idx.map((i, k) => `move    #${i} ${span(taus[k].audioSegment)} ${where}`).join("\n"),
+          describe: taus.map((t) => `move    ${said(t)} ${where}`).join("\n"),
           build: () => ({
             edits: [{ type: "moveTaus", tauIds: taus.map((t) => t.id), beforeTauId: target?.id ?? null }],
             touched: taus.map((t) => t.id),
@@ -319,13 +334,13 @@ export function describeCompEdits(plan: CompEditPlan, result: CompEditResult): s
     const words = t.text.string.replace(/\s+/g, " ").trim();
     const head = words.length > 48 ? words.slice(0, 47) + "…" : words;
     lines.push(
-      `  #${String(i).padStart(3)} ${span(a).padEnd(17)} gap ${gap == null ? "    ×" : gap.toFixed(3).padStart(8)}${a.mediaRefId ? "" : " (spacer)"}${result.touched.has(t.id) ? "  *" : "   "}  ${head}`,
+      `  #${String(i).padStart(3)} ${clipName(t.id)} ${span(a).padEnd(17)} gap ${gap == null ? "    ×" : gap.toFixed(3).padStart(8)}${a.mediaRefId ? "" : " (spacer)"}${result.touched.has(t.id) ? "  *" : "   "}  ${head}`,
     );
   });
   return lines;
 }
 
-/** Every audio tau with the index an edits.json would use: `#idx  comp m:ss.s  source span  dur  words`.
+/** Every audio tau with the id an edits.json would use: `#place  id  comp m:ss.s  source span  dur  words`.
  *  Comp time accumulates duration ÷ speed (the output clock); the source span is what `to`/`s0`/`s1`
  *  and `pieces` are written in. `range` narrows to [a, b] inclusive. */
 export function listCompTaus(
@@ -342,7 +357,7 @@ export function listCompTaus(
     if (!range || (i >= range[0] && i <= range[1])) {
       const words = t.text.string.replace(/\s+/g, " ").trim();
       lines.push(
-        `#${String(i).padStart(3)}  ${formatTimeHundredths(pos).padStart(8)}  ${span(a).padEnd(17)} ${a.duration.toFixed(2).padStart(6)}s${a.mediaRefId ? "  " : " (spacer)"}${seqTag ? `  [${seqTag(a.mediaRefId)}]` : ""}  ${words.length > 70 ? words.slice(0, 69) + "…" : words}`,
+        `#${String(i).padStart(3)}  ${clipName(t.id).padEnd(8)}  ${formatTimeHundredths(pos).padStart(8)}  ${span(a).padEnd(17)} ${a.duration.toFixed(2).padStart(6)}s${a.mediaRefId ? "  " : " (spacer)"}${seqTag ? `  [${seqTag(a.mediaRefId)}]` : ""}  ${words.length > 70 ? words.slice(0, 69) + "…" : words}`,
       );
     }
   });

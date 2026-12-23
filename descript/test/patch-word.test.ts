@@ -382,7 +382,7 @@ describe("patch-word — the save gate", () => {
     const project = buildProject();
     const plan = planPatchWord(project, spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)] }));
     const lines = describePatchWord(plan, applyPatchWordPlan(project, plan));
-    expect(lines[0]).toMatch(/target\s+clip #1 0:02.00–0:04.00\s+word "dd" 0:03.00–0:04.00\s+\(comp 0:03.00\)/);
+    expect(lines[0]).toMatch(/target\s+clip #1 tau-2 0:02.00–0:04.00\s+word "dd" 0:03.00–0:04.00\s+\(comp 0:03.00\)/);
     expect(lines[1]).toMatch(/mute\s+\[0:02.00–0:03.00\] \[0:03.00–0:04.00 MUTED\]/);
     expect(lines[2]).toMatch(/donor\s+sequence ".*" 0:06.00–0:07.00 \(1.00 s\)\s+"gg"\s+gain 1.00\s+fade 12 ms/);
     expect(lines.some((l) => /taus 3 → 4; length 6.000 → 6.000 s/.test(l))).toBe(true);

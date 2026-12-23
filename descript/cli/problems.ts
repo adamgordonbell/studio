@@ -8,7 +8,7 @@
  *   descript problems show --at <sequence time> [--span <seconds>]      any spot, row or not
  *   descript problems review [--rule <r>] [--tier <t>] [--out <file.md>]   every open row's view + a suggested option, as one sheet
  *   descript problems resolve <id> [<id> …] --spread <speaker>-first | --mute <speaker> | --move-edge | --close-seam | --trim | --cut | --ignore  [--comp <name>]
- *   descript problems resolve <id> --edge-to <seq time|+s|-s|seam> | --edge-to-word "<words>" [--before|--after]  [--comp <name>]
+ *   descript problems resolve <id> --edge-to <seq time|+s|-s|seam> | --edge-to-word "<words>" [--before|--after] [--word-at <seq time>]  [--comp <name>]
  *   descript problems fix [--rule cut-sound] [--comp <name>] [--list]
  *
  * A client of the running FST server (`fst-serve`, $FST_URL or http://127.0.0.1:8772): the rows
@@ -69,6 +69,7 @@ import { edgesAfterSpread, ownEdgeAfterSpread, plainWord, type EdgeTrim, type Tr
 import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
+import { clipName } from "../lib/clip-name.js";
 import { updateStateFile } from "../lib/fst/state-dir.js";
 import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
@@ -217,7 +218,7 @@ const dbOf = (v: number) => (v > 0 ? `${(20 * Math.log10(v)).toFixed(0)} dB` : "
 const clipLine = (c: Clip | undefined, tag: string) => {
   if (!c) return;
   const t = c.text.replace(/\s+/g, " ").trim();
-  console.log(`  ${tag.padEnd(9)} comp ${formatTimeHundredths(c.outStart)}–${formatTimeHundredths(c.outEnd)}  seq ${formatTimeHundredths(c.sourceStart)}–${formatTimeHundredths(c.sourceEnd)}  “${t.length > 150 ? `${t.slice(0, 70)} … ${t.slice(-70)}` : t}”`);
+  console.log(`  ${tag.padEnd(9)} ${clipName(c.tauId)}  comp ${formatTimeHundredths(c.outStart)}–${formatTimeHundredths(c.outEnd)}  seq ${formatTimeHundredths(c.sourceStart)}–${formatTimeHundredths(c.sourceEnd)}  “${t.length > 150 ? `${t.slice(0, 70)} … ${t.slice(-70)}` : t}”`);
 };
 async function wordsAround(s0: number, s1: number): Promise<TrackWords> {
   return (await trackLabels(s0, s1)).map((t) => ({ name: t.name, words: t.labels.filter((x) => x.kind === "word" && x.w).map((x) => ({ w: plainWord(x.w ?? ""), start: x.start, end: x.end })) }));
@@ -240,7 +241,7 @@ async function followSpread(comp: string, before: Clip[], tracks: TrackWords, pl
     else if (CLI.afterSpread === "every-clip") { await trim(e.trim); console.log(`  ${e.said}`); }
     else {
       const { edge, by } = e.trim;
-      console.log(`  NOT moved (only the row's own clip follows a spread now): ${e.said}\n      descript edge --comp "${comp}" --at ${formatTimeHundredths(edge === "start" ? e.clip.outStart : e.clip.outEnd)} --edge ${edge} --to ${by > 0 ? "+" : "-"}${Math.abs(by).toFixed(2)}`);
+      console.log(`  NOT moved (only the row's own clip follows a spread now): ${e.said}\n      descript edge --comp "${comp}" --clip ${clipName(e.clip.tauId)} --edge ${edge} --to ${by > 0 ? "+" : "-"}${Math.abs(by).toFixed(2)}`);
     }
   }
   if (!edges.length) console.log(own ? "  no other clip had an edge in the turn" : "  no clip had an edge in the turn");
@@ -266,7 +267,7 @@ async function showCut(r: IdRow, comp: string, pad: number): Promise<void> {
   }
   const { me, prev, next } = around;
   const t = edge === "start" ? me.sourceStart : me.sourceEnd;
-  console.log(`cut through a sound ${r.id} · "${comp}" at ${at(r)} · the ${edge} of clip ${around.n} of ${around.of} (comp ${formatTimeHundredths(edge === "start" ? me.outStart : me.outEnd)}, sequence ${formatTimeHundredths(t)})`);
+  console.log(`cut through a sound ${r.id} · "${comp}" at ${at(r)} · the ${edge} of clip ${clipName(me.tauId)} (${around.n} of ${around.of}; comp ${formatTimeHundredths(edge === "start" ? me.outStart : me.outEnd)}, sequence ${formatTimeHundredths(t)})`);
   console.log(`  ${saidOf(r)}`);
   console.log(`\nIn the composition`);
   const other = edge === "start" ? prev : next;
@@ -410,7 +411,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   const resolveCmd = (flag: string) => `descript problems resolve ${r.id} ${flag} ${cq}`;
   if (face) {
     const { me, edge } = face;
-    const edgeAt = `${cq} --at ${formatTimeHundredths(edge === "start" ? me.outStart : me.outEnd)} --edge ${edge}`;
+    const edgeAt = `${cq} --clip ${clipName(me.tauId)} --edge ${edge}`;
     console.log(`\nWord tiles at the edge (the tiler's, sequence time; ‖pause‖; ✂ the edge at ${formatTimeHundredths(face.t)})`);
     for (const t of wideTracks) console.log(`  ${t.name.padEnd(6)} ${tileLine(t.labels, face.t, 2)}`);
 
@@ -473,9 +474,9 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   }
   if (seam) {
     const [e, s] = seam;
-    opt(`move the end of the clip before the seam (in sequence time, or a shift)`, `descript edge ${cq} --at ${formatTimeHundredths(e.outEnd)} --edge end --to <seq time|+s|-s>`);
-    opt(`move the start of the clip after it`, `descript edge ${cq} --at ${formatTimeHundredths(s.outStart)} --edge start --to <seq time|+s|-s>`);
-    if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, `descript edge ${cq} --at ${formatTimeHundredths(e.outEnd)} --edge end --to seam`);
+    opt(`move the end of the clip before the seam (in sequence time, or a shift)`, `descript edge ${cq} --clip ${clipName(e.tauId)} --edge end --to <seq time|+s|-s>`);
+    opt(`move the start of the clip after it`, `descript edge ${cq} --clip ${clipName(s.tauId)} --edge start --to <seq time|+s|-s>`);
+    if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, `descript edge ${cq} --clip ${clipName(e.tauId)} --edge end --to seam`);
   }
   if (r.rule === "tau-suspect-gap") console.log(`  (no one-step fix: audio with no words is either speech the transcript missed or a pause; \`descript problems show --at ${formatTime(r.srcStart)} --span ${(r.srcEnd - r.srcStart).toFixed(1)}\` is the same view; \`descript cut ${cq} --from <comp time> --to <comp time>\` removes a stretch)`);
   for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${m.speaker} for ${(m.s1 - m.s0).toFixed(2)} s on their own track`, resolveCmd(muteFlag(m.speaker)));
@@ -516,7 +517,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
     // the row's clip edge, anywhere: the generic edge move with the row's clip
     const e = rowEdge(r);
     if (!e) throw new Error("this row names no clip edge: use `descript edge --comp <name> --at <comp time> --edge start|end --to …`");
-    await moveEdge({ comp, ...e, ...edgeToOf(options["edge-to"], options["edge-to-word"], options) });
+    await moveEdge({ comp, clip: e.tauId, edge: e.edge, ...edgeToOf(options["edge-to"], options["edge-to-word"], options) });
     return;
   }
   if ("ignore" in options) {
@@ -539,7 +540,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
     case "trim": {
       const { tauId, edge, toSrcTime } = cmd.body;
       if (r.moveEdge && action.kind === "move-edge") console.log(`${r.id}: the ${edge} ${r.moveEdge.why}`);
-      await moveEdge({ comp, tauId, edge, to: action.kind === "close-seam" ? "seam" : toSrcTime });
+      await moveEdge({ comp, clip: tauId, edge, to: action.kind === "close-seam" ? "seam" : toSrcTime });
       return;
     }
     case "redact":
@@ -608,7 +609,7 @@ function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSp
 }
 
 const FLAGS = {
-  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "speaker", "near"], writes: ["out"],
+  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near"], writes: ["out"],
   booleans: ["all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "before", "after"],
 } as const;
 

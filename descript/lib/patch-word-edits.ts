@@ -34,6 +34,7 @@
  * Pure: no I/O, no transport. Loading, the gate report and saving live in `cli/patch-word.ts`.
  */
 
+import { clipName } from "./clip-name.js";
 import { earlier, later, plus, playedLen } from "./clock-types.js";
 import type { RefT, CompT } from "./clock-types.js";
 import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef, AudioTau } from "./types.js";
@@ -316,7 +317,7 @@ export function describePatchWord(plan: PatchWordPlan, result?: PatchWordResult)
   const { target: t, donor: d } = plan;
   const a = t.tau.audioSegment;
   const lines: string[] = [];
-  lines.push(`target  clip #${t.index} ${span(a.offset, a.offset + a.duration)}  word "${t.word.bare}" ${span(t.word.startTime, t.word.endTime)}  (comp ${formatTimeHundredths(plan.target.compAt)})`);
+  lines.push(`target  clip #${t.index} ${clipName(t.tau.id)} ${span(a.offset, a.offset + a.duration)}  word "${t.word.bare}" ${span(t.word.startTime, t.word.endTime)}  (comp ${formatTimeHundredths(plan.target.compAt)})`);
   lines.push(
     `mute    ${plan.pieces
       .map((p, i) => `[${span(p.offset, p.offset + p.duration)}${i === plan.mutedIndex ? " MUTED" : ""}]`)
@@ -337,7 +338,7 @@ export function describePatchWord(plan: PatchWordPlan, result?: PatchWordResult)
       const s = x.audioSegment;
       const words = x.text.string.replace(/\s+/g, " ").trim();
       const star = i >= mi - plan.mutedIndex && i <= mi - plan.mutedIndex + plan.pieces.length - 1 ? "*" : " ";
-      lines.push(`  #${String(i).padStart(3)} ${span(s.offset, s.offset + s.duration).padEnd(17)}${x.audioSegment?.gain === 0 && x.audioSegment.mediaRefId ? " MUTED" : x.isBlocked ? " IGNRD" : "      "} ${star}  ${words.length > 60 ? words.slice(0, 59) + "…" : words}`);
+      lines.push(`  #${String(i).padStart(3)} ${clipName(x.id)} ${span(s.offset, s.offset + s.duration).padEnd(17)}${x.audioSegment?.gain === 0 && x.audioSegment.mediaRefId ? " MUTED" : x.isBlocked ? " IGNRD" : "      "} ${star}  ${words.length > 60 ? words.slice(0, 59) + "…" : words}`);
     }
     const pins = findComp(result.project, plan.comp).composition.timeline.pins?.components ?? [];
     lines.push(`pins on "${plan.comp}": ${pins.length}; pin scenes in document: ${(result.project.doc.pinScenes ?? []).length}`);

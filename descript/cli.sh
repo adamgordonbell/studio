@@ -82,9 +82,9 @@ case "$command" in
     cd "$DESCRIPT_DIR" && npx tsx cli/edit-project.ts "$@"
     ;;
   edit-comp)
-    # Composition clip edits by index from edits.json: trim / remove / merge / cut / set. DRY RUN by
+    # Composition clip edits from edits.json, each clip by its id: trim / remove / merge / cut / set. DRY RUN by
     # default — prints the plan and the save-gate result; --apply saves (live edit).
-    if [[ $# -lt 1 ]]; then echo "Usage: descript edit-comp <project> --comp <name> <edits.json> [--expect <comp.json>] [--apply]   ·   --list [--range a-b] to see the indexes"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript edit-comp <project> --comp <name> <edits.json> [--by-index] [--expect <comp.json>] [--apply]   ·   --list [--range a-b] to see the clips"; exit 1; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/edit-comp.ts "$@"
     ;;
   comp-pull)

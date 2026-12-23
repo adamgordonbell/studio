@@ -34,8 +34,8 @@ and is undone there. Pass `--comp <name>` every time. Touch no row outside that 
 
 | Need | Command |
 | --- | --- |
-| move a clip edge | `descript edge --comp <c> --at <comp time> --edge start\|end --to <seq time\|+s\|-s>` |
-| edge to a word boundary (drop or keep words) | `… --to-word "<words>" --before\|--after` (lands in the pause, else the quietest point within 120 ms) |
+| move a clip edge | `descript edge --comp <c> --clip <id> --edge start\|end --to <seq time\|+s\|-s>` |
+| edge to a word boundary (drop or keep words) | `… --to-word "<words>" --before\|--after` (lands in the pause, else the quietest point within 120 ms; words said twice near the edge are refused and listed, `--word-at <seq time>` picks one) |
 | close a seam (the removed sliver plays again) | `… --to seam` |
 | silence one speaker | `descript mute --comp <c> --at <seq time> --span <s> --speaker <name>` |
 | remove composition time | `descript cut --comp <c> --from <comp time> --to <comp time>` |

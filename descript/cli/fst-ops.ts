@@ -3,7 +3,8 @@
  * fst-ops.ts — plain edits by time, through the running FST server.
  *
  *   descript edge   --comp <name> --at <comp time> [--edge start|end] --to <seq time | +s | -s>
- *   descript edge   --comp <name> --at <comp time> [--edge start|end] --to-word "<words>" [--before|--after] [--speaker <name>]
+ *   descript edge   --comp <name> --at <comp time> [--edge start|end] --to-word "<words>" [--before|--after] [--word-at <seq time>] [--speaker <name>]
+ *                   (--clip <id> --edge start|end in place of --at: a clip's id outlives an edit, its times do not)
  *   descript mute   --at <seq time> --span <seconds> --speaker <name> [--comp <name>]
  *   descript cut    --comp <name> --from <comp time> --to <comp time>
  *   descript spread --at <seq time> --first <speaker> [--span <seconds>] [--comp <name>]
@@ -28,7 +29,8 @@
  *         the clip's own track (or `--speaker`'s) near the edge: `--after` (the default for an end)
  *         keeps through them, `--before` (the default for a start) stops at or starts on them; the
  *         edge lands in the pause there, else the dip between the words. Moving out N words keeps a
- *         phrase, moving in drops one. When the clip's words change, the draft no longer says what
+ *         phrase, moving in drops one. Words said more than once near the edge are refused and listed;
+ *         `--word-at` names the one meant. When the clip's words change, the draft no longer says what
  *         the composition plays: `descript pull <episode> --composition <name>`.
  * mute    silences one speaker's track over a stretch of sequence time (the picture keeps
  *         playing; every composition using the sequence hears it). Then `descript sync <episode>`
@@ -41,6 +43,8 @@
 import { fileURLToPath } from "node:url";
 import { commandFlags, readNumber, type FlagSpec } from "./flags.js";
 import { seamToClose } from "../lib/close-seam.js";
+import { found } from "../lib/address.js";
+import { clipName, clipNamed } from "../lib/clip-name.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
 import { compClips, compToEdit, trackLabels, trackLevel, trackNames, write, UNKNOWN, type Clip } from "./fst-client.js";
@@ -55,9 +59,9 @@ const clip60 = (t: string) => (t.length > 60 ? `${t.slice(0, 28)} … ${t.slice(
 
 /** Which edge: a clip's by its id (a row's), or the one that plays at a comp time. */
 type EdgeAt = { at: number; edge?: Edge };
-type EdgeOf = { tauId: string; edge: Edge } | ({ tauId?: never } & EdgeAt);
+type EdgeOf = { clip: string; edge: Edge } | ({ clip?: never } & EdgeAt);
 /** Where to: a time, or words on a speaker's track (the clip's own unless named). */
-type EdgeTo = { toWord?: never; to: string | number } | { toWord: string; side?: "before" | "after"; speaker?: string };
+type EdgeTo = { toWord?: never; to: string | number } | { toWord: string; side?: "before" | "after"; speaker?: string; wordAt?: number };
 export type EdgeMove = { comp: string } & EdgeOf & EdgeTo;
 
 /** Post one edit and wait for it. Throws with the server's reason when THIS edit was refused. */
@@ -71,13 +75,11 @@ export async function make<O extends WriteName>(name: O, body: WriteBody<O>, wha
 /** Move one clip edge; prints what moved and whether the clip's words changed. */
 export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
   const cc = await compClips(m.comp);
-  let clip: Clip, edge: Edge, i: number;
-  if (m.tauId !== undefined) {
-    i = cc.clips.findIndex((c) => c.tauId === m.tauId);
-    if (i < 0) throw new Error("the clip is not in the composition any more: list again");
-    [clip, edge] = [cc.clips[i], m.edge];
+  let clip: Clip, edge: Edge;
+  if (m.clip !== undefined) {
+    [clip, edge] = [cc.clips[found(`no edge to move in "${cc.comp}"`, clipNamed(m.clip, cc.clips.map((c) => ({ id: c.tauId })))).index], m.edge];
   } else {
-    ({ clip, edge, i } = findEdge(cc.clips, m.at, m.edge) as { clip: Clip; edge: Edge; i: number });
+    ({ clip, edge } = findEdge(cc.clips, m.at, m.edge));
   }
   const x = edge === "start" ? clip.sourceStart : clip.sourceEnd;
   let to: number, how = "";
@@ -88,9 +90,9 @@ export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
     const t = tracks.find((x) => x.name === name);
     if (!t) throw new Error(`no track ${m.speaker ?? "with words in this clip"} (tracks: ${tracks.map((x) => x.name).join(", ")})`);
     const level = await trackLevel(t.k, x - WORD_REACH - 2, x + WORD_REACH + 2);
-    const w = wordTarget(t.labels, x, edge, m.toWord, m.side, level);
+    const w = wordTarget(t.labels, x, edge, m.toWord, m.side, level, m.wordAt);
     to = w.to;
-    how = ` (${m.side ?? (edge === "end" ? "after" : "before")} “${m.toWord}” on ${name}'s track, ${w.at === "pause" ? `in the ${w.pause.toFixed(2)} s pause` : w.at === "dip" ? `in the dip (${(w.levelDb ?? 0).toFixed(0)} dB, ${(w.dipDb ?? 0).toFixed(0)} dB under the words)` : `at the quietest point by the word boundary (${(w.levelDb ?? 0).toFixed(0)} dB): no pause or clean dip there, listen`}${w.of > 1 ? `; the nearest of ${w.of}` : ""})`;
+    how = ` (${m.side ?? (edge === "end" ? "after" : "before")} “${m.toWord}” on ${name}'s track, ${w.at === "pause" ? `in the ${w.pause.toFixed(2)} s pause` : w.at === "dip" ? `in the dip (${(w.levelDb ?? 0).toFixed(0)} dB, ${(w.dipDb ?? 0).toFixed(0)} dB under the words)` : `at the quietest point by the word boundary (${(w.levelDb ?? 0).toFixed(0)} dB): no pause or clean dip there, listen`})`;
   } else if (m.to === "seam") {
     // out to where the neighbour of the same recording begins playing: the two become contiguous, the cut is gone
     // (by the composition's whole list: a silence between two clips is not in cc.clips)
@@ -105,7 +107,7 @@ export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
   }
   const before = flat(clip.text);
   await make("trim", { tauId: clip.tauId, edge, toSrcTime: to, comp: m.comp }, "edge move");
-  console.log(`moved the ${edge} of clip ${i + 1} (comp ${formatTimeHundredths(edge === "start" ? clip.outStart : clip.outEnd)}) from seq ${formatTimeHundredths(x)} to ${formatTimeHundredths(to)} (${to > x ? "+" : "−"}${Math.abs(to - x).toFixed(2)} s)${how}`);
+  console.log(`moved the ${edge} of clip ${clipName(clip.tauId)} (comp ${formatTimeHundredths(edge === "start" ? clip.outStart : clip.outEnd)}) from seq ${formatTimeHundredths(x)} to ${formatTimeHundredths(to)} (${to > x ? "+" : "−"}${Math.abs(to - x).toFixed(2)} s)${how}`);
   const after = (await compClips(m.comp)).clips.find((c) => c.tauId === clip.tauId);
   const now = after ? flat(after.text) : "";
   if (after && now !== before) {
@@ -151,7 +153,7 @@ const isVerb = (v: string): v is OpVerb => (VERBS as readonly string[]).includes
 
 /** Each verb's flags. */
 const FLAGS: Record<OpVerb, FlagSpec> = {
-  edge: { values: ["comp", "at", "edge", "to", "to-word", "speaker"], booleans: ["before", "after"] },
+  edge: { values: ["comp", "at", "clip", "edge", "to", "to-word", "word-at", "speaker"], booleans: ["before", "after"] },
   mute: { values: ["comp", "at", "span", "speaker"] },
   cut: { values: ["comp", "from", "to"] },
   spread: { values: ["comp", "at", "first", "span"] },
@@ -168,7 +170,7 @@ export function secondsOf(name: string, typed: string): number {
 
 /** A verb with what its flags ask for; the composition is named apart (`compToEdit`). */
 type OpCall =
-  | { verb: "edge"; args: EdgeAt & EdgeTo }
+  | { verb: "edge"; args: EdgeOf & EdgeTo }
   | { verb: "mute"; args: Omit<Parameters<typeof muteSpan>[0], "comp"> }
   | { verb: "cut"; args: Omit<Parameters<typeof cutRange>[0], "comp"> }
   | { verb: "spread"; args: Omit<Parameters<typeof spreadAt>[0], "comp"> };
@@ -176,7 +178,7 @@ type OpCall =
 /** Where an edge goes, from the two flags that say it and the ones beside `--to-word`. */
 export function edgeToOf(to: string | undefined, toWord: string | undefined, options: Record<string, string | undefined>): EdgeTo {
   if ("before" in options && "after" in options) throw new Error("edge: --before or --after, not both");
-  if (toWord) return { toWord, side: "before" in options ? "before" : "after" in options ? "after" : undefined, speaker: options.speaker };
+  if (toWord) return { toWord, side: "before" in options ? "before" : "after" in options ? "after" : undefined, speaker: options.speaker, ...(options["word-at"] ? { wordAt: parseTime(options["word-at"]) } : {}) };
   if (!to) throw new Error("edge: give --to <seq time|+s|-s> or --to-word \"<words>\"");
   return { to };
 }
@@ -193,6 +195,11 @@ export function opFromArgs(verb: string, options: Record<string, string | undefi
     case "edge": {
       const to = edgeToOf(options.to, options["to-word"], options);
       need("comp", "<name>");
+      if (options.clip != null) {
+        if (options.at != null) throw new Error("edge: --clip or --at, not both");
+        if (!edge) throw new Error("edge: --clip needs --edge start|end");
+        return { verb, args: { clip: options.clip, edge, ...to } };
+      }
       return { verb, args: { at: parseTime(need("at", "<comp time of the edge>")), edge, ...to } };
     }
     case "mute": {

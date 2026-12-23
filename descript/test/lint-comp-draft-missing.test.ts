@@ -8,7 +8,7 @@ import path from "node:path";
 import { runLint, runRule } from "../lib/lint/index.js";
 import { compDraftMissingRule, compareWords } from "../lib/lint/rules/comp-draft-missing.js";
 import { diffWords } from "../lib/text/word-diff.js";
-import { draftPathFor, registerDraft } from "../lib/build/draft-registry.js";
+import { draftPathFor, pairedWith, registerDraft } from "../lib/build/draft-registry.js";
 import type { DescriptDocument } from "../lib/types.js";
 
 let dir: string;
@@ -109,4 +109,13 @@ describe("word diff", () => {
   it("gives up past the edit bound", () => {
     expect(diffWords(w("a b c d"), w("w x y z"), 3)).toBeNull();
   });
+});
+
+it("a dry run holds a composition to the draft it was given, and records no pairing", () => {
+  const records = fs.mkdtempSync(path.join(dir, "records-"));
+  registerDraft("p", "d1", draft, records);
+  const before = fs.readFileSync(path.join(records, fs.readdirSync(records)[0]), "utf8");
+  const drafts = pairedWith("p", ["d1", "d2", "d3"], { name: "d2", file: "/x/d2.md" }, draftPathFor, records);
+  expect(drafts).toEqual({ d1: draft, d2: "/x/d2.md" });
+  expect(fs.readdirSync(records).map((f) => fs.readFileSync(path.join(records, f), "utf8"))).toEqual([before]);
 });

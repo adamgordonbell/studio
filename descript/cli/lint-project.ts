@@ -45,7 +45,7 @@ import { findingText } from "../lib/lint/finding-time.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
-import { registerDraft, registerTranscript } from "../lib/build/draft-registry.js";
+import { draftPathFor, pairedWith, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
@@ -55,7 +55,7 @@ import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
-import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly, type LintResult, type Rule } from "../lib/lint/index.js";
+import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly, type LintResult, type LintSupplied, type Rule } from "../lib/lint/index.js";
 import { currentRule, type RuleName } from "../lib/lint/rule-names.js";
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -161,6 +161,9 @@ export async function main(): Promise<void> {
   }
   const doc = narrowTo(rawDoc, compId);
 
+  // What --draft and --transcript pair, for this run alone, in a dry run: it writes nothing.
+  const paired: Pick<LintSupplied, "drafts" | "transcripts"> = {};
+
   // --draft: record which draft a composition was built from (the reference comp-draft-missing
   // holds it to). The composition is --composition, else the draft's file name, as build names it.
   if (options.draft) {
@@ -169,8 +172,9 @@ export async function main(): Promise<void> {
       console.error(`\n--draft: no such file: ${options.draft}`);
       process.exit(2);
     }
-    registerDraft(projectId, comp, options.draft);
-    console.log(`   Draft for "${comp}": ${options.draft} (recorded)`);
+    if (dryRun) paired.drafts = pairedWith(projectId, rawDoc.compositions.flatMap((c) => c.name ?? []), { name: comp, file: options.draft }, draftPathFor);
+    else registerDraft(projectId, comp, options.draft);
+    console.log(`   Draft for "${comp}": ${options.draft} (${dryRun ? "this run only" : "recorded"})`);
   }
 
   // --transcript: record the transcript file a sequence's text is meant to match
@@ -187,8 +191,9 @@ export async function main(): Promise<void> {
       console.error(`\n--sequence: no sequence "${label}" (have: ${labels.map((l) => JSON.stringify(l)).join(", ")})`);
       process.exit(2);
     }
-    registerTranscript(projectId, label, options.transcript);
-    console.log(`   Transcript for sequence "${label}": ${options.transcript} (recorded)`);
+    if (dryRun) paired.transcripts = pairedWith(projectId, labels, { name: label, file: options.transcript }, transcriptPathFor);
+    else registerTranscript(projectId, label, options.transcript);
+    console.log(`   Transcript for sequence "${label}": ${options.transcript} (${dryRun ? "this run only" : "recorded"})`);
   }
 
   // Resolve source energy ONLY if a selected rule needs it (e.g. tau-suspect-seam),
@@ -221,7 +226,7 @@ export async function main(): Promise<void> {
   }
 
   console.log(`\n3. Running ${rules.length} rule(s)...`);
-  const full = runLint(doc, rules, { mix: audio, tracks, projectId });
+  const full = runLint(doc, rules, { mix: audio, tracks, projectId, ...paired });
   const result = typed ? onlyAsked(full, typed) : full;
 
   for (const line of lintReportLines(result, rules)) console.log(line);
@@ -265,7 +270,7 @@ export async function main(): Promise<void> {
     // What the repaired document would lint as: the same rules on the same composition, but only the
     // doc-only ones (the audio arrays were computed for the original taus, and a fix can change them).
     const again = rules.filter(isDocOnly);
-    const relint = runLint(narrowTo(updated.doc, compId), again, { projectId });
+    const relint = runLint(narrowTo(updated.doc, compId), again, { projectId, ...paired });
     const after = typed ? onlyAsked(relint, typed) : relint;
     const before = again.reduce((n, r) => n + (result.issuesByRule.get(r.name)?.length ?? 0), 0);
     console.log(`\n5. Re-check of the repaired document (doc-only rules): ${after.total} issue(s), ${before} before`);

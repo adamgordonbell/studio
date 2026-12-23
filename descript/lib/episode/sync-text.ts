@@ -41,17 +41,18 @@
 
 import { diffWords, type DiffHunk } from "../text/word-diff.js";
 import { draftModel, type DraftModelLine, type Range } from "../build/draft-model.js";
-import { labelledLines, linesOf, transcriptReader, type LineReader, type SourceRole } from "./sources.js";
+import { LABELLED, labelledLines, type LineReader, type Reading } from "./sources.js";
+import { UNLABELLED } from "../script.js";
 import { wordKey } from "../word-key.js";
 import { mustGet, pushTo } from "../maps.js";
 
-const NEAR = 60; // words: how far from its neighbours an ambiguous piece may sit (as the legal check)
+const NEAR = 60; // words: how far from its neighbours an ambiguous piece may sit
 
 export interface Tok {
   /** index into the file's lines */
   line: number;
-  /** the stretch one kept piece can run through: a line of an interview (a turn), all of a
-   *  narration (one voice, whose paragraphs are only where the transcriber broke it) */
+  /** the stretch one kept piece can run through: a line (a turn), or all of a file that one voice
+   *  says, whose paragraphs are only where the transcriber broke it */
   turn: number;
   /** the chunk's place in the line */
   c0: number;
@@ -66,8 +67,8 @@ export interface Parsed {
   span: Map<number, [number, number]>;
   /** the same, per turn */
   turns: Map<number, [number, number]>;
-  /** per tape line (index into `lines`): its label as written, then one space (`> Sam: `); "" for a
-   *  narration's bare line */
+  /** per tape line (index into `lines`): the label a draft's line of it has, then one space (`> Sam: `);
+   *  "" for the unlabelled speaker's */
   labels: Map<number, string>;
 }
 
@@ -105,15 +106,15 @@ const tapeLines = (markdown: string, read: LineReader): { l: DraftModelLine; spk
 const labelOf = (l: DraftModelLine): string => (l.label ? `${l.label.text} ` : "");
 
 /** A tape file (a source's transcript, the sequence's text) as words: every kept piece's words, in order. */
-export function parse(markdown: string, role: SourceRole = "interview"): Parsed {
+export function parse(markdown: string, { who, voice }: Reading = LABELLED): Parsed {
   const lines = markdown.split("\n");
   const starts = lineStarts(markdown);
   const blank = blankComments(markdown);
   const toks: Tok[] = [];
   const span = new Map<number, [number, number]>();
   const labels = new Map<number, string>();
-  for (const { l, spk } of tapeLines(markdown, transcriptReader(role))) {
-    for (let i = l.first - 1; i < l.last; i++) labels.set(i, labelOf(l));
+  for (const { l, spk } of tapeLines(markdown, who)) {
+    for (let i = l.first - 1; i < l.last; i++) labels.set(i, voice?.label ?? labelOf(l));
     for (const p of l.pieces) {
       // a word is a run between white space and dashes, as wordKeys splits
       for (const m of blank.slice(p.range.start, p.range.end).matchAll(/[^\s\-–—]+/g)) {
@@ -121,7 +122,7 @@ export function parse(markdown: string, role: SourceRole = "interview"): Parsed 
         if (!norm) continue;
         const at = p.range.start + m.index;
         const line = lineAt(starts, at);
-        toks.push({ line, turn: role === "narration" ? 0 : line, c0: at - starts[line], c1: at - starts[line] + m[0].length, norm, spk });
+        toks.push({ line, turn: voice ? 0 : line, c0: at - starts[line], c1: at - starts[line] + m[0].length, norm, spk });
       }
     }
   }
@@ -265,7 +266,7 @@ export interface PlacedDraft {
 
 /** Read a draft's kept lines into pieces and find where each sits in the transcript: a piece
  *  that occurs once is there; any other is taken at the occurrence nearest its neighbours
- *  (the legal check's rule). */
+ *  (what the build looks for too). */
 export function placeDraft(old: Pick<Parsed, "toks" | "turns">, draft: string, read: LineReader = labelledLines): PlacedDraft {
   const dLines = draft.split("\n");
   const pieces: Piece[] = [];
@@ -358,12 +359,13 @@ function matchedRuns(hunks: Span[], oldLen: number): { a: number; b: number; len
   return runs;
 }
 
-/** `role`: the source the two texts are of. A draft's lines of the other sources are not touched. */
-export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: undefined, role?: SourceRole): SyncResult;
-export function syncText(oldTranscript: string, sequenceMarkdown: string, draft: string, role?: SourceRole): SyncResult & { draft: string };
-export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: string, role: SourceRole = "interview"): SyncResult {
-  const old = parse(oldTranscript, role);
-  const neu = parse(sequenceMarkdown, role);
+/** `reading`: how the two texts are read. `elsewhere`: the episode's other transcripts, whose words a
+ *  draft line of a speaker who is in this one too may be. Lines of other sequences are not touched. */
+export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: undefined, reading?: Reading, elsewhere?: readonly Parsed[]): SyncResult;
+export function syncText(oldTranscript: string, sequenceMarkdown: string, draft: string, reading?: Reading, elsewhere?: readonly Parsed[]): SyncResult & { draft: string };
+export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: string, reading: Reading = LABELLED, elsewhere: readonly Parsed[] = []): SyncResult {
+  const old = parse(oldTranscript, reading);
+  const neu = parse(sequenceMarkdown, reading);
   const hunks = diffWords(old.toks.map(key), neu.toks.map(key)) ?? [];
   // paragraph breaks: words both texts have, where one starts a line and the other does not
   let breaks = 0;
@@ -421,7 +423,19 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
   if (draft === undefined) return result;
 
   // ── draft: place every piece in the old transcript, then re-cut the ones a hunk touches ──
-  const placed = placeDraft(old, draft, linesOf(role));
+  // The words of its speakers in every transcript, this one's first: a line cut from another one stays.
+  const mine = new Set(old.toks.map((t) => t.spk));
+  const all: Pick<Parsed, "toks" | "turns"> = { toks: [...old.toks], turns: new Map(old.turns) };
+  for (const file of elsewhere) {
+    if (!file.toks.some((t) => mine.has(t.spk))) continue;
+    const from = all.toks.length, turn = Math.max(-1, ...all.turns.keys()) + 1;
+    for (const t of file.toks) all.toks.push({ ...t, turn: t.turn + turn });
+    for (const [k, [a, z]] of file.turns) all.turns.set(k + turn, [a + from, z + from]);
+  }
+  const placed = placeDraft(all, draft, (l) => {
+    const spk = labelledLines(l) ?? UNLABELLED;
+    return mine.has(spk) ? spk : undefined;
+  });
   const { lines: dLines, pieces, perLine, occ } = placed;
 
   const wordHunks: Span[] = diffWords(old.toks.map((t) => t.norm), neu.toks.map((t) => t.norm)) ?? hunks;
@@ -432,6 +446,7 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
   const newPieces = new Map<Piece, { spk: string; label: string; text: string }[] | "gone">();
 
   for (const [i, p] of pieces.entries()) {
+    if (p.at !== undefined && p.at >= old.toks.length) continue; // another sequence's
     if (p.at === undefined) {
       if (occ[i].length && hunks.some((h) => occ[i].some(piecesNear(h)))) result.unplaced.push({ line: p.line + 1, piece: p.text, note: "could be at more than one place in the transcript; a change is near one of them" });
       continue;

@@ -4,8 +4,8 @@
  *   descript comp-pull <project> --comp <name> --out <dir|file.md>
  *       Write <file>.md (the comp as `> Speaker:` lines + `## heading` markers) and <file>.map.json
  *       (every word's clip + source time), plus <file>.timed.md (each line with its comp start time,
- *       for finding ear notes). When an episode's data.toml names the project and its narration
- *       sequence, narration is written bare, as the draft has it. Read-only.
+ *       for finding ear notes). When an episode's data.toml names the project and has an
+ *       unlabelled sequence, that one's lines are written bare, as the draft has them. Read-only.
  *
  *   descript comp-push <project> --comp <name> <edited.md> [--map <file.map.json>] [--apply] [--allow-refused]
  *       [--seams <dir> [--seams-base <original.map.json>]]
@@ -38,10 +38,10 @@
  *       done on it. The composition's headings become the draft's: added, taken out, moved and
  *       reworded. Fillers the draft keeps and the composition has cut stay cut. Words the
  *       draft has that the composition does not play are only brought back with --restore
- *       (otherwise they may be a cut made by ear that the draft has not pulled yet). A bare
- *       paragraph none of whose words play is new narration: it goes in from the narration's own
- *       recording, on the take a build would use or its {@t} names, with no flag. DRY RUN
- *       unless --apply, with the same in-memory replay and checks as comp-push.
+ *       (otherwise they may be a cut made by ear that the draft has not pulled yet). A line that is
+ *       text in the composition needs no flag: it has no recording yet, and gets it. A line that goes in
+ *       plays the take a build would use, or its {@t} names. DRY RUN unless --apply, with the same
+ *       in-memory replay and checks as comp-push.
  *
  * The map defaults to <edited>.map.json, then base.map.json beside the edited file. A map is
  * stale once the comp changes — the push refuses and asks for a fresh pull.
@@ -330,7 +330,7 @@ async function applyDraft(rest: string[]): Promise<void> {
   if (asPush.unknownSpeakers.length) console.log(`   ⚠ speaker(s) the composition has no words from: ${asPush.unknownSpeakers.join(", ")} (their lines are matched as written)`);
   if (asPush.fillersLeft) console.log(`   ${asPush.fillersLeft} place(s) where the draft keeps fillers the composition has cut: left cut`);
 
-  for (const a of asPush.added) console.log(`   + new narration, ${saidOn(a)} (take at ${fmt(a.at)})`);
+  for (const a of asPush.added) console.log(`   + new, ${saidOn(a)} (take at ${fmt(a.at)})`);
   for (const a of asPush.retakes) console.log(`   another take for ${saidOn(a)} (at ${fmt(a.at)}, as its {@t} says)`);
   for (const r of planned.saidAgain) console.log(`   ⚠ line ${r.line} is said again (at ${takeTimes(r.takes)}) with no {@t}: the closest take goes in. \`descript pins ${ptr.episodeDir}\` pins it to the last`);
   if (asPush.unplaced.length) {
@@ -342,14 +342,14 @@ async function applyDraft(rest: string[]): Promise<void> {
   // Words the draft has and the composition does not play mean one of two things, and only
   // the editor knows which: a line brought back on purpose, or a cut made by ear in the
   // composition that the draft has not been told about yet. Applying the second kind puts
-  // the cut words back. So it is asked for by name. A whole narration paragraph the composition has
-  // none of is not one of these (above): that is how narration recorded late arrives.
+  // the cut words back. So it is asked for by name. A line that is text in the composition is
+  // not one of these: nobody cut it, it has no recording yet.
   if (asPush.restores.length && !("restore" in options)) {
     store.discard(projectId);
     console.error(`\nThe draft has ${asPush.restores.length} stretch(es) the composition does not play:`);
     for (const r of asPush.restores.slice(0, 12)) console.error(`   ${r.sp}: "${r.words.join(" ").slice(0, 110)}"`);
     if (asPush.restores.length > 12) console.error(`   … and ${asPush.restores.length - 12} more`);
-    console.error(`If they were cut from the composition (by ear, in FST): \`descript pull\` first, so the draft knows, then make your draft edit again.\nIf you are bringing them back from the recording: pass --restore.`);
+    console.error(`If they were cut from the composition (by ear, in FST): \`descript pull\` first, so the draft knows, then make your draft edit again.\nIf they are new, or you are bringing them back from the recording: pass --restore.`);
     process.exit(EXIT.refused);
   }
 

@@ -113,7 +113,7 @@ async function main(): Promise<void> {
   const segments = buildSegments(markdown);
   const line = findDraftLine(draftLines(markdown), sel);
   const lineSegs = lineSegments(segments, line);
-  console.log(`Line L${line.first}${line.last > line.first ? `–${line.last}` : ""} ${line.speaker ?? "narration"}: ${line.text.length > 90 ? line.text.slice(0, 89) + "…" : line.text}`);
+  console.log(`Line L${line.first}${line.last > line.first ? `–${line.last}` : ""} ${line.speaker ?? "unlabelled"}: ${line.text.length > 90 ? line.text.slice(0, 89) + "…" : line.text}`);
   console.log(`   anchor: ${line.anchor === undefined ? "none" : `{@${formatAnchor(line.anchor)}} (${formatTime(line.anchor)})`}`);
 
   const { jwt, projectId } = await resolveProjectId(input);

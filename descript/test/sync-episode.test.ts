@@ -12,7 +12,7 @@ vi.mock("../lib/transport/fetch.js", () => ({ createBackup: async () => ({ doc: 
 vi.mock("../lib/episode/sequence-markdown.js", () => ({ sourceMarkdown: () => h.sequence }));
 vi.mock("../lib/episode/legal-cut.js", () => ({ legalCut: h.legal }));
 
-import { interviewOnly } from "../lib/episode/sources.js";
+import { oneSource } from "../lib/episode/sources.js";
 import { syncVerdict } from "../cli/sync-episode.js";
 
 const broken = [{ draft: "d.md", line: "ILLEGAL" }];
@@ -35,7 +35,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "sync-test-"));
   fs.writeFileSync(path.join(dir, "t.md"), "> adam: one two three four five.\n");
   fs.writeFileSync(path.join(dir, "d.md"), "> adam: two three four\n");
-  h.episode = { episodeDir: dir, dataToml: "data.toml", projectId: "p", sources: interviewOnly(path.join(dir, "t.md")), compositions: [{ name: "c", draft: path.join(dir, "d.md"), transcript: path.join(dir, "t.md") }] };
+  h.episode = { episodeDir: dir, dataToml: "data.toml", projectId: "p", sources: oneSource(path.join(dir, "t.md")), compositions: [{ name: "c", draft: path.join(dir, "d.md"), transcript: path.join(dir, "t.md") }] };
   h.sequence = "> adam: one two seven four five.\n";
 });
 afterEach(() => {

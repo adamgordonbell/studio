@@ -36,6 +36,7 @@ import { fileURLToPath } from "node:url";
 import { commandFlags, FlagError, orFlagExit } from "../cli/flags.js";
 import { EXIT, runMain } from "../cli/exit.js";
 import { api, getDescriptJWT, parseProjectId } from "../lib/descript-api.js";
+import { unlabelledSource } from "../lib/episode/sources.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import {
   addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, describePlan, editHeadings, firstToEnd,
@@ -276,7 +277,7 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const file = path.join(w.dir, "data.toml");
     fs.writeFileSync(file, dataToml({ projectId: projectOf(w), interview, narration: NARRATION_SEQUENCE }));
     const { sources } = loadEpisodePointers(file);
-    if (sources.interviews.length !== 1 || sources.narration?.sequence !== NARRATION_SEQUENCE) throw new StageFailed(`${file} does not read back as one interview and the narration`);
+    if (sources.length !== 2 || unlabelledSource(sources)?.sequence !== NARRATION_SEQUENCE) throw new StageFailed(`${file} does not read back as two sequences, "${NARRATION_SEQUENCE}" the unlabelled one`);
     return Promise.resolve(`"${interview}" → ${TRANSCRIPT}, "${NARRATION_SEQUENCE}" → ${NARRATION}`);
   },
 
@@ -361,9 +362,9 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     fs.writeFileSync(w.draft, restoreEnds(await draftBefore(w), cut));
     let pinned = 0;
     for (;;) {
-      const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
+      const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir, "--restore");
       if (dry.code === 0) {
-        expect(dry, /^\s*\+ new narration, line \d+/m.test(dry.out), "the paragraphs planned as new narration");
+        expect(dry, /^\s*\+ new, line \d+/m.test(dry.out), "the paragraphs planned as new lines");
         break;
       }
       const { offers, others } = offeredTakes(dry.stderr);
@@ -373,7 +374,7 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
       fs.writeFileSync(w.draft, draft);
       pinned += offers.length;
     }
-    await applyInPlace(w);
+    await applyInPlace(w, PLAYS_DRAFT, "--restore");
     return `two paragraphs back, ${pinned} given a {@t}; ${await inStep(w)}`;
   },
 
@@ -402,7 +403,7 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const take = takes[takes.length - 1];
     note(w, `line ${line}: takes at ${seconds(takes)}; the last is pinned`);
     fs.writeFileSync(w.draft, pinTake(draft, line, take));
-    await applyInPlace(w);
+    await applyInPlace(w, PLAYS_DRAFT, "--restore");
     return `"${found.words}" from ${take.toFixed(2)}, the last of ${takes.length} takes; ${await inStep(w)}`;
   },
 

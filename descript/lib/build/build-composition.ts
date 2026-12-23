@@ -15,7 +15,7 @@ import { reportEntry, tally } from "./line-outcome.js";
 import { passagesOf } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
 import type { BuildCompositionStats, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, LocateResult, SpeakerRoute } from "../types.js";
-import { isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
+import { isUnlabelled, isQuote, speakerKey, type ScriptSegment } from "../script.js";
 
 import { findShortEllipsisPieces, MIN_ELLIPSIS_PIECE_WORDS } from "./short-pieces.js";
 import { discoverSpeakerMapping, unsureRoutes } from "./speaker-route.js";
@@ -50,7 +50,7 @@ export async function locateSegments(
 ): Promise<LocateResult> {
   const cascade = cascadeWith(opts?.findPassages);
   const quotes = segments.filter((s) => isQuote(s));
-  const narrations = segments.filter((s) => isNarration(s));
+  const narrations = segments.filter((s) => isUnlabelled(s));
   const headingCount = segments.filter((s) => s.type === "heading").length;
 
   console.log(`   Draft: ${quotes.length} quotes, ${narrations.length} narration, ${headingCount} headings`);

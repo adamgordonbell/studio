@@ -29,7 +29,7 @@ export const openEpisodeIfNamed = (arg: string): EpisodePointers | null => orExi
 export const dataTomlOfProject = (projectId: string): string | null => orExit(() => dataTomlForProject(projectId));
 
 /** The recordings of the episode a project is being cut in, for a command that is given the project:
- *  which sequence is the narration. Undefined when no episode names the project. */
+ *  which sequence is the unlabelled one. Undefined when no episode names the project. */
 export function sourcesOfProject(projectId: string): EpisodePointers["sources"] | undefined {
   const dataToml = dataTomlOfProject(projectId);
   return dataToml ? orExit(() => loadEpisodePointers(dataToml)).sources : undefined;

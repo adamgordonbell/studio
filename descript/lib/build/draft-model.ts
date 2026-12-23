@@ -308,10 +308,10 @@ export interface DraftPiece {
 
 /**
  * One line of a draft as the build reads it: a `> Name:` quote line (with any `>` lines that carry
- * it on), or a narration paragraph (its wrapped lines). Headings are not lines here. Every range is
+ * it on), or a bare paragraph (its wrapped lines). Headings are not lines here. Every range is
  * [start, end) offsets into the markdown string (JavaScript string indices, not bytes).
  */
-export type DraftModelLine = QuoteLine | NarrationLine;
+export type DraftModelLine = QuoteLine | BareLine;
 
 /** A line with a speaker label: tape. */
 export interface QuoteLine extends DraftLineRanges {
@@ -323,8 +323,8 @@ export interface QuoteLine extends DraftLineRanges {
 }
 
 /** A line with no label. A `> text` line with none (not tape format) is one, as it is to the build. */
-export interface NarrationLine extends DraftLineRanges {
-  kind: "narration";
+export interface BareLine extends DraftLineRanges {
+  kind: "bare";
   speaker?: undefined;
   label?: undefined;
 }
@@ -434,7 +434,7 @@ export function draftModel(markdown: string): DraftModel {
     lines.push({
       first,
       last,
-      ...(scanned.segment.speaker && label ? { kind: "quote", speaker: scanned.segment.speaker, label } : { kind: "narration" }),
+      ...(scanned.segment.speaker && label ? { kind: "quote", speaker: scanned.segment.speaker, label } : { kind: "bare" }),
       indented: /[ \t]/.test(markdown[lineStarts[first - 1]] ?? ""),
       range,
       body,

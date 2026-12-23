@@ -6,7 +6,7 @@
  * has to be, to the letter, the one `llmExtract` asks. Only run with `--llm-match`.
  */
 
-import { isNarration, speakerKey, type ScriptSegment } from "../script.js";
+import { isUnlabelled, speakerKey, type ScriptSegment } from "../script.js";
 import type { SpeakerRoute } from "../types.js";
 import { matchText } from "./draft-model.js";
 import type { FindPassages } from "./match-cascade.js";
@@ -24,7 +24,7 @@ export async function prewarmPassages(
 ): Promise<void> {
   const tasks: { seg: ScriptSegment; speaker: string; route: SpeakerRoute }[] = [];
   for (const seg of lines) {
-    if (isNarration(seg) && opts.skipNarration) continue;
+    if (isUnlabelled(seg) && opts.skipNarration) continue;
     if (seg.anchor !== undefined) continue; // anchored lines place on Step 0; LLM only if that fails
     const speaker = speakerKey(seg);
     const route = routes.get(speaker);

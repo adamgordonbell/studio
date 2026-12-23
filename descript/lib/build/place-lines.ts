@@ -9,7 +9,7 @@
  */
 
 import type { RefT } from "../clock-types.js";
-import { isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
+import { isUnlabelled, isQuote, speakerKey, type ScriptSegment } from "../script.js";
 import { asAudioTime, matchEnd } from "../types.js";
 import type { AlignmentWord, SpeakerRoute } from "../types.js";
 import { formatTime } from "../utils.js";
@@ -72,7 +72,7 @@ export async function placeLines(
     // When --skip-narration is set, narration becomes script clips without matching.
     // Used when narration hasn't been recorded yet — matching would hit interview
     // takes from the same speaker.
-    if (opts.skipNarration && isNarration(seg)) {
+    if (opts.skipNarration && isUnlabelled(seg)) {
       outcomes.set(seg, { kind: "script", route });
       say(`   [SCRIPT] ---       narrator: "${previewOf(seg)}" (narration → script clip)`);
       continue;

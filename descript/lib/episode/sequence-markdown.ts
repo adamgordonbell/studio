@@ -1,8 +1,8 @@
 /**
  * lib/episode/sequence-markdown.ts — a sequence's combined transcript as `> speaker:` markdown,
  * exactly as stored. What `descript dump --sequence` prints, and the text `descript sync`
- * carries into the episode's transcript file. A narration's is written bare: it has one voice, and
- * the draft writes it bare too (lib/episode/sources.ts).
+ * carries into the episode's transcript file. One whose file is bare is written bare
+ * (lib/episode/sources.ts).
  */
 
 import { twinGroups } from "../sequence-twins.js";
@@ -10,7 +10,7 @@ import { resolveProject, sequenceLabel } from "../doc-helpers.js";
 import { sequenceToScript } from "../script-convert.js";
 import { coalesceScript, flattenInternalParagraphs, scriptToMarkdown } from "../script.js";
 import type { DescriptDocument, ResolvedProject, ResolvedSequence } from "../types.js";
-import type { Source } from "./sources.js";
+import { readingOf, type Source } from "./sources.js";
 
 /** Pick a sequence: by name, else the multi-track one, else the first. */
 export function pickSequence(resolved: ResolvedProject, name?: string): ResolvedSequence {
@@ -51,7 +51,7 @@ export function pickSequence(resolved: ResolvedProject, name?: string): Resolved
 export function sequenceMarkdown(
   doc: DescriptDocument,
   seqName: string | undefined,
-  /** `bare`: no labels, as a narration's transcript is written */
+  /** `bare`: no labels, for a transcript written so */
   opts: { coalesce?: boolean; bare?: boolean },
 ): string {
   const resolved = resolveProject(doc);
@@ -72,6 +72,6 @@ export function sequenceMarkdown(
   return scriptToMarkdown(opts.bare ? { ...script, segments: script.segments.map(({ speaker: _, ...s }) => s) } : script);
 }
 
-/** A source's sequence as its transcript file is written. */
-export const sourceMarkdown = (doc: DescriptDocument, source: Pick<Source<unknown>, "role" | "sequence">): string =>
-  sequenceMarkdown(doc, source.sequence, { bare: source.role === "narration" });
+/** A source's sequence as its transcript file is written: bare when the file is, or is to be. */
+export const sourceMarkdown = (doc: DescriptDocument, { transcript = "", ...source }: Omit<Source, "transcript"> & { transcript?: string }): string =>
+  sequenceMarkdown(doc, source.sequence, { bare: readingOf({ ...source, transcript }).voice !== undefined });

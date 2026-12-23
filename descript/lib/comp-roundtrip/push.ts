@@ -52,7 +52,7 @@ export interface EdTok { t: string; n: string; cut?: true }
 /** `at`: the line ends in a `{@t}`, the source second its take starts at. */
 export type EdLine = { kind: "h"; text: string; ln: number } | { kind: "l"; sp: string; toks: EdTok[]; ln: number; at?: number };
 
-/** `voice`: the speaker a bare paragraph is (a pull that writes its narration bare); without one a
+/** `voice`: the speaker a bare paragraph is (the pull says); without one a
  *  bare line is a note. */
 export function parseEdited(md: string, voice?: string): EdLine[] {
   const out: EdLine[] = [];
@@ -392,7 +392,7 @@ export interface PushPlan {
   deleted: number;
   /** Expected (speaker, norm) stream after the push. */
   expect: { sp: string; n: string }[];
-  /** Text clips to take out: narration that now plays its recording. */
+  /** Text clips to take out: lines that now play their recording. */
   dropTexts: string[];
   /** The md's headings beside the markers of the composition the words were put into. */
   headings: (after: ResolvedProject) => HeadingSides;
@@ -426,17 +426,19 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
   let lastSrc: { ref: string; t: number } | null = null;
   const lastIn = new Map<string, number>(); // recording → where its last word written ends
   /** The recording a speaker's words with no neighbour on their line are looked for in: where they
-   *  talk. The narration's voice talks in its own; anyone else in the one the composition plays them from. */
+   *  talk. The unlabelled speaker's is the pull's to say; anyone else's the one the composition plays them from. */
   const recordings = new Map<string, string>();
   for (const w of W) if (!recordings.has(w.sp)) { const a = tauById.get(w.tau)?.audioSegment; if (a?.mediaRefId) recordings.set(w.sp, a.mediaRefId); }
   if (map.narrator) recordings.set(map.narrator.voice, map.narrator.ref);
   const recordingOf = (sp: string): string | undefined => {
     if (!recordings.has(sp)) {
-      const seq = project.sequences.find((s) => s.mediaRef.id !== map.narrator?.ref && s.formattedWords.some((w) => speakerOf(project, w) === sp));
+      const seq = project.sequences.find((s) => s.formattedWords.some((w) => speakerOf(project, w) === sp));
       if (seq) recordings.set(sp, seq.mediaRef.id);
     }
     return recordings.get(sp);
   };
+  /** That one, then every other sequence they talk in. */
+  const recordingsOf = (sp: string): string[] => [...new Set([recordingOf(sp) ?? compRef, ...project.sequences.filter((s) => s.formattedWords.some((w) => speakerOf(project, w) === sp)).map((s) => s.mediaRef.id)])];
 
   // heading lines → the item index they sit before
   const edHeadAt: { text: string; at: number; ln: number }[] = [];
@@ -477,9 +479,12 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
     let k = 0;
     // The line names its take: what it plays now stays when it is that take, else it is brought in from there.
     if (el.at !== undefined && el.toks.length) {
-      const { at } = el, ref = recordingOf(el.sp) ?? compRef, src = refToWords.get(ref) ?? [];
-      const off = (p: number[]) => Math.abs(src[p[0]].startTime - at);
-      const [pos] = findSeq(project, src, el.toks.map((t) => t.n), el.sp).sort((a, b) => off(a) - off(b));
+      const { at } = el, norms = el.toks.map((t) => t.n);
+      const [there] = recordingsOf(el.sp).flatMap((ref) => {
+        const src = refToWords.get(ref) ?? [];
+        return findSeq(project, src, norms, el.sp).map((pos) => ({ ref, src, pos, off: Math.abs(src[pos[0]].startTime - at) }));
+      }).sort((a, b) => a.off - b.off);
+      const { ref, src, pos } = there ?? { ref: compRef, src: [], pos: undefined };
       const g0 = assign[ei][0];
       if (pos && !(g0 !== null && Math.abs(W[g0].s - src[pos[0]].startTime) < 1e-3)) {
         for (const g of assign[ei]) if (g !== null) used[g] = 0;

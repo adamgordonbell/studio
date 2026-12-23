@@ -12,7 +12,7 @@
  * run. Changes nothing.
  */
 
-import { NARRATOR, type ScriptSegment } from "../script.js";
+import { UNLABELLED, type ScriptSegment } from "../script.js";
 import { matchEnd, type SpeakerRoute } from "../types.js";
 import { formatTimeHundredths } from "../utils.js";
 import { findTakes, type Take } from "./draft-lines.js";
@@ -95,7 +95,7 @@ export function repeatLines(repeats: readonly Repeat[], episode = "<episode>"): 
   if (repeats.length === 0) return [];
   return [
     `${repeats.length} line(s) said again within ${REPEAT_WINDOW_SECONDS} s, with no {@t}, and the lines around do not say which take: the closest plays. \`descript pins ${episode}\` pins each to its last take, \`descript pin <draft> <line> <time>\` one to another`,
-    ...repeats.map(({ seg, takes }) => `  ${seg.speaker ?? NARRATOR}: "${seg.text.length > 90 ? `${seg.text.slice(0, 90)}…` : seg.text}" — said at ${takeTimes(takes)}`),
+    ...repeats.map(({ seg, takes }) => `  ${seg.speaker ?? UNLABELLED}: "${seg.text.length > 90 ? `${seg.text.slice(0, 90)}…` : seg.text}" — said at ${takeTimes(takes)}`),
   ];
 }
 

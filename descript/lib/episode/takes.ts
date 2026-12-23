@@ -1,7 +1,7 @@
 /**
  * lib/episode/takes.ts — which place on the tape a draft's line means, and saying so.
  *
- * A line's words can be on the tape several times: a narration is recorded with retakes, and people
+ * A line's words can be on the tape several times: a script is read with retakes, and people
  * say a thing twice. What a line means is what the build does with it (lib/build/place-lines.ts and
  * settle-lines.ts: on from its speaker's last line, else the only place, `{@t}` when it is given).
  * This asks the build's own matcher, so there is one rule, for every source. The tape asked is the
@@ -76,7 +76,7 @@ function voices(tape: Tape): Voices {
         if (sourceOf.has(spk)) inTwo.add(spk);
         const voice = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
         sourceOf.set(spk, source);
-        routes.set(spk, { sequenceName: seq.transcript.name ?? source.role, mediaRefId: seq.mediaRef.id, alignment: seq.alignment as AlignmentWord<RefT>[], chunks: [], confidence: 1, ...(voice ? { speakerId: asSpeakerId(voice) } : {}) });
+        routes.set(spk, { sequenceName: seq.transcript.name ?? "sequence", mediaRefId: seq.mediaRef.id, alignment: seq.alignment as AlignmentWord<RefT>[], chunks: [], confidence: 1, ...(voice ? { speakerId: asSpeakerId(voice) } : {}) });
       }
     }
     for (const spk of inTwo) for (const m of [routes, sourceOf]) m.delete(spk);

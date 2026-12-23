@@ -100,14 +100,14 @@ describe("what apply and comp-pull say of a plan", () => {
 });
 
 describe("the episode's files", () => {
-  it("data.toml loads as one interview and the narration, whatever the names hold", () => {
+  it("data.toml loads as two sequences, the second one unlabelled, whatever the names hold", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "live-walk-test-"));
     try {
       const file = path.join(dir, "data.toml");
       fs.writeFileSync(file, dataToml({ projectId: ID, interview: 'Adam "A" and Gwyn', narration: "Narration" }));
       expect(loadEpisodePointers(file)).toMatchObject({
         projectId: ID, compositions: [],
-        sources: { interviews: [{ sequence: 'Adam "A" and Gwyn', transcript: path.join(dir, "transcript.md") }], narration: { sequence: "Narration", transcript: path.join(dir, "narration.md") } },
+        sources: [{ sequence: 'Adam "A" and Gwyn', transcript: path.join(dir, "transcript.md") }, { sequence: "Narration", unlabelled: true, transcript: path.join(dir, "narration.md") }],
       });
     } finally {
       fs.rmSync(dir, { recursive: true });

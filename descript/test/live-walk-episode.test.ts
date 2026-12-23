@@ -46,7 +46,7 @@ it("three headings", async () => {
 });
 
 it("a paragraph the narration says twice: refused with its takes, and the last goes in", async () => {
-  const found = saidAgain(ep.sources.narration?.transcript ?? "", ep.draft, { least: 6, most: 20 });
+  const found = saidAgain(ep.sources[1].transcript, ep.draft, { least: 6, most: 20 });
   const { draft, line } = addParagraph(ep.draft, found?.words ?? "");
   const { offers, others } = await refused(draft);
   expect([offers.map((o) => [o.line, o.takes.length]), others]).toEqual([[[line, found?.times]], []]);
@@ -54,7 +54,7 @@ it("a paragraph the narration says twice: refused with its takes, and the last g
 });
 
 it("an interview line said twice, near neither line around it: refused with its places, and it goes to the one pinned, then to the other", async () => {
-  const found = saidAgain(ep.sources.interviews[0].transcript, ep.draft, { least: 3, most: 8 });
+  const found = saidAgain(ep.sources[0].transcript, ep.draft, { least: 3, most: 8 });
   const { draft, line } = addInterviewLine(ep.draft, found?.speaker ?? "", found?.words ?? "");
   const { offers, others } = await refused(draft);
   expect([offers.map((o) => [o.line, o.takes.length]), others]).toEqual([[[line, found?.times]], []]);

@@ -64,14 +64,14 @@ export interface MappedSegment {
  * @param opts.skipBlocked — if true, omit taus where isBlocked is set
  * @param opts.chronological — if true, split overlapping taus and sort by
  *   source-recording time. Default false (preserve composition tau-array order).
- * @param opts.narrationRef — the narration's sequence (its mediaRef): its clips are written as
+ * @param opts.unlabelledRef — the narration's sequence (its mediaRef): its clips are written as
  *   narration, with no speaker
  */
 export function toMappedSegments(
   comp: ResolvedComposition,
   sequences: ResolvedSequence[],
   voiceMap: ResolvedVoiceMap,
-  opts?: { skipBlocked?: boolean; chronological?: boolean; narrationRef?: string },
+  opts?: { skipBlocked?: boolean; chronological?: boolean; unlabelledRef?: string },
 ): MappedSegment[] {
   const chronological = opts?.chronological ?? false;
   const taus = comp.taus;
@@ -165,7 +165,7 @@ export function toMappedSegments(
     const tauFW = compClipWordsOrStandIn(tau, refWords);
 
     const seqName = refToSeqName.get(mediaRefId);
-    const isNarration = mediaRefId === opts?.narrationRef || seqName === "Microphone" || (!seqName && !!tau.isScriptClip);
+    const isNarration = mediaRefId === opts?.unlabelledRef || seqName === "Microphone" || (!seqName && !!tau.isScriptClip);
 
     // A single composition tau can span words from MORE THAN ONE speaker when it
     // references a combined multi-voice sequence — e.g. a project created from two
@@ -287,7 +287,7 @@ export function toScript(
   comp: ResolvedComposition,
   sequences: ResolvedSequence[],
   voiceMap: ResolvedVoiceMap,
-  opts: { stripSingleSpeaker?: boolean; narrationRef?: string; skipBlocked?: boolean } = {},
+  opts: { stripSingleSpeaker?: boolean; unlabelledRef?: string; skipBlocked?: boolean } = {},
 ): Script {
   const mapped = toMappedSegments(comp, sequences, voiceMap, opts);
   const segments = mapped.map((m) => m.segment);

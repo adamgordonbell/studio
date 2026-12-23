@@ -16,7 +16,7 @@ import { placeDraft } from "../lib/episode/sync-text.js";
 import { readTape } from "../lib/episode/tape.js";
 import { didOf } from "../lib/fst/did.js";
 import { wordKeys } from "../lib/word-key.js";
-import { apply, build, clipSaying, episode125, expectInStep, expectOthersSame, planOf, editClips, editMarkers, pull, retime, saidAt, tausOf, type Episode } from "./episode-walk-harness.js";
+import { apply, build, clipSaying, episode125, labelledSources, expectInStep, expectOthersSame, planOf, editClips, editMarkers, pull, retime, saidAt, tausOf, type Episode } from "./episode-walk-harness.js";
 
 const NEAR = { words: "the very first time I talked to him", at: [1209.5, 1212.85] }; // twice in four seconds
 const FAR = { words: "and I was like,", at: [1226.13, 4265.64] };
@@ -138,9 +138,9 @@ describe("an interview line whose words are said twice", () => {
     expect(asPush.unplaced).toMatchObject([{ words: FAR.words.split(" "), why: expect.stringMatching(/more than one place \(.*, .*\)/) }]);
   });
 
-  it("a new line with a pin goes in there, and is asked about like any other interview line", async () => {
+  it("a new line with a pin goes in there, and asks for --restore like any other line", async () => {
     const { asPush } = await planOf(withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words} {@${FAR.at[1]}}`));
-    expect(asPush).toMatchObject({ added: [], unplaced: [], restores: [{ sp: "Gwyn", words: FAR.words.split(" ") }] });
+    expect(asPush).toMatchObject({ added: [{ words: FAR.words.split(" ") }], unplaced: [], restores: [{ sp: "Gwyn", words: FAR.words.split(" ") }] });
     expect(asPush.markdown).toContain(`> Gwyn: ${FAR.words} {@4265.6`);
   });
 
@@ -226,7 +226,7 @@ describe("an interview line whose words are said twice", () => {
   it("the same in an episode with no narration named", async () => {
     const [one, other] = FAR.at;
     const ep = await playing(FAR.words, one);
-    const only = { ...dragged(ep, FAR.words, other), sources: { interviews: ep.sources.interviews } };
+    const only = { ...dragged(ep, FAR.words, other), sources: labelledSources(ep.sources) };
     const p = await pull(only);
     expect(p.draft).toBe(ep.draft.replace(`{@${one}}`, `{@${other}}`));
     expect(inStep(await pull({ ...only, draft: p.draft }))).toBe(true);

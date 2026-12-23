@@ -12,7 +12,8 @@
 
 import type { ResolvedProject, ResolvedSequence } from "../types.js";
 import { wordKeys } from "../word-key.js";
-import { allSources, type SourceRole, type Sources } from "./sources.js";
+import { UNLABELLED } from "../script.js";
+import { readingOf, type Source, type Sources } from "./sources.js";
 import { pickSequence } from "./sequence-markdown.js";
 import { parse, type Parsed, type Tok } from "./sync-text.js";
 
@@ -26,7 +27,6 @@ export interface SeqWord {
 
 /** One source as the tape holds it: its tokens are [from, to). */
 export interface TapeSource {
-  role: SourceRole;
   from: number;
   to: number;
   /** the sequence it is, when it was read from a project */
@@ -62,25 +62,29 @@ export const emptyTape = (): Tape => ({ lines: [], toks: [], span: new Map(), tu
 
 /** The tape of these sources. Throws when a transcript is not its sequence's text, word for word:
  *  its words then have no known place on the clock. */
-export function tapeOf(sources: readonly { role: SourceRole; name?: string; transcript: string; words: readonly SeqWord[]; seq?: ResolvedSequence }[]): Tape {
+export function tapeOf(sources: readonly { source: Source; words: readonly SeqWord[]; seq?: ResolvedSequence }[]): Tape {
   const tape = emptyTape();
-  for (const { role, name, transcript, words, seq } of sources) {
-    const file = parse(transcript, role);
+  for (const { source, words, seq } of sources) {
+    const file = parse(source.transcript, readingOf(source));
     // one entry per word key: a hyphenated sequence word is two words here, as in the transcript
     const said = words.flatMap((w) => wordKeys(w.text).map((norm) => ({ ...w, norm })));
     if (said.length !== file.toks.length || said.some((w, i) => w.norm !== file.toks[i].norm)) {
-      throw new Error(`the transcript${sources.length > 1 && name ? ` of "${name}"` : ""} is not the sequence's text, word for word: run \`descript sync\` first`);
+      throw new Error(`the transcript${sources.length > 1 && source.sequence ? ` of "${source.sequence}"` : ""} is not the sequence's text, word for word: run \`descript sync\` first`);
     }
-    tape.sources.push({ role, ...append(tape, file, (i) => said[i]), ...(seq ? { seq } : {}) });
+    tape.sources.push({ ...append(tape, file, (i) => said[i]), ...(seq ? { seq } : {}) });
   }
   return tape;
 }
 
 /** The tape of an episode: its transcripts, each on its sequence's clock. */
 export function readTape(project: ResolvedProject, sources: Sources<string>): Tape {
-  return tapeOf(allSources(sources).map((s) => {
-    const seq = pickSequence(project, s.sequence);
-    return { role: s.role, name: s.sequence, transcript: s.transcript, seq, words: seq.formattedWords.map((w) => ({ text: w.bare ?? w.formatted ?? "", t0: w.startTime, t1: w.endTime })) };
+  return tapeOf(sources.map((source) => {
+    const seq = pickSequence(project, source.sequence);
+    const { voice } = readingOf(source);
+    // the draft's label is looked for under the voice's name, so a bare transcript's one name has to be it
+    const [said] = seq.formattedWords.flatMap((w) => project.voiceMap.byId.get(w.speaker?.speakerId ?? "") ?? []);
+    if (voice && voice.key !== UNLABELLED && said && said.toLowerCase() !== voice.key) throw new Error(`data.toml says ${source.speakers?.[0]} talks in ${source.sequence ? `"${source.sequence}"` : "the sequence"}, and its voice there is "${said}"`);
+    return { source, seq, words: seq.formattedWords.map((w) => ({ text: w.bare ?? w.formatted ?? "", t0: w.startTime, t1: w.endTime })) };
   }));
 }
 

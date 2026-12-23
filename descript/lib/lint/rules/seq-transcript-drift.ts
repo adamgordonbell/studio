@@ -54,7 +54,7 @@ export const seqTranscriptDriftRule = defineRule({
       const file = transcripts.forSequence(label);
       if (!file) continue;
       const subject = { is: "sequence", id: seq.mediaRef.id } as const;
-      // one voice, nobody to compare: a narration's transcript is written bare (lib/episode/sources.ts),
+      // one voice, nobody to compare: a bare transcript (lib/episode/sources.ts),
       // and a label left on some line of it, or on every line, says nothing
       const labelled = new Set(seq.formattedWords.map((w) => w.speaker?.speakerId ?? "")).size > 1;
       // the sequence's words as `speaker:word`, each with its time
@@ -99,7 +99,7 @@ export const seqTranscriptDriftRule = defineRule({
           rule: "seq-transcript-drift",
           severity: "warn",
           at: atSeq(seqStart),
-          message: `${who || "narration"}: ${what}`,
+          message: `${who || "the unlabelled speaker"}: ${what}`,
           subject,
           which: [inFile, inSeq].map((ws) => ws.join(" ")).join(" → "),
           fixable: false,

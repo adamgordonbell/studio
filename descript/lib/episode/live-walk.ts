@@ -7,7 +7,7 @@ import { draftModel, parseAnchorTime, type DraftModelLine } from "../build/draft
 import { HESITATIONS } from "../filler-detect.js";
 import { getOrMake } from "../maps.js";
 import { wordKeys } from "../word-key.js";
-import { bareLines, labelledLines } from "./sources.js";
+import { labelledLines } from "./sources.js";
 
 // ─── the stages ──────────────────────────────────────────────────────────────
 
@@ -31,7 +31,7 @@ export const STAGES = [
   { name: "build", runs: "build --draft", asserts: "saved, and the composition is in data.toml", minutes: 30 },
   { name: "in-step", runs: "pull --force, check, pull, apply (dry)", asserts: "check holds; the second pull and apply have nothing to do", minutes: 15 },
   { name: "cut-narration", runs: "apply --apply on a draft without its first and last narration paragraph; check", asserts: "saved with no clip moved, and check holds", minutes: 15 },
-  { name: "add-narration", runs: "apply with the two paragraphs back, each given a {@t} if it fits several takes; check; pull", asserts: "they go in as new narration with no clip moved, check holds, pull has nothing to do", minutes: 20 },
+  { name: "add-narration", runs: "apply with the two paragraphs back, each given a {@t} if it fits several takes; check; pull", asserts: "they go in as new lines with no clip moved, check holds, pull has nothing to do", minutes: 20 },
   { name: "headings", runs: "apply --apply on a draft with its first heading reworded, one added and one taken out; check; pull", asserts: "the plan lists those three headings and moves no clip, check holds, pull has nothing to do", minutes: 15 },
   { name: "pick-take", runs: "apply (dry) with a paragraph the narration says more than once; apply --apply with the {@t} of the last take offered; check; pull", asserts: "the dry run refuses it and offers the takes; then no clip is moved, check holds, and pull has nothing to do and leaves the {@t}. Skipped when nothing is said twice", minutes: 15 },
   { name: "pin-interview", runs: "apply (dry) with a new interview line that is said more than once; apply --apply --restore with the {@t} of the first place offered; check; pull; the same with its {@t} changed to the last", asserts: "the dry run refuses it and names the places; no clip is moved, check holds, pull has nothing to do. Skipped when nothing is said twice", minutes: 30 },
@@ -154,7 +154,7 @@ transcript = ${q(TRANSCRIPT)}
 [[descript.sequence]]
 name = ${q(narration)}
 transcript = ${q(NARRATION)}
-narration = true
+unlabelled = true
 `;
 }
 
@@ -193,7 +193,7 @@ export interface Cut {
   removed: [Removed, Removed];
 }
 
-const narrationLines = (draft: string): DraftModelLine[] => draftModel(draft).lines.filter((l) => bareLines(l) !== undefined && l.pieces.length > 0);
+const narrationLines = (draft: string): DraftModelLine[] => draftModel(draft).lines.filter((l) => labelledLines(l) === undefined && l.pieces.length > 0);
 
 /** A line of the draft as whole lines of the file: with a comment that opens or ends beside it, and the
  *  blank lines after it. */

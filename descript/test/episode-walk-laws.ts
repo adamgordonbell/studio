@@ -39,7 +39,7 @@ export async function pullHeld(ep: Episode): Promise<Episode & { waits: boolean 
     const { changes, unpinned, headings } = await pull(after);
     same(said([...changes, ...unpinned, ...headings]), "");
   });
-  return { ...after, waits: p.waiting.length + p.unplaced.length > 0 };
+  return { ...after, waits: p.asText.length > 0 };
 }
 const said = (xs: readonly unknown[]): string => xs.map((x) => JSON.stringify(x)).join("\n");
 
@@ -75,7 +75,7 @@ export async function applyHeld(ep: Episode): Promise<{ after: Episode; refused?
   const { after } = done, p = await pull(after);
   await law("after an apply a pull writes no word and no heading, only a {@t}", () => {
     same(speech(p.draft).join(" "), speech(after.draft).join(" "));
-    same(said([...p.headings, ...p.waiting]), "");
+    same(said([...p.headings, ...p.asText]), "");
   });
   await law("apply touches only the clips the draft's change concerns", () => expectMinimal(ep, done));
   return { after: await pullHeld(after) };

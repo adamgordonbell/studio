@@ -8,8 +8,8 @@
  *                                                clean-into-descript round-trip)
  *   descript dump <project> --track <name>       a single TRACK's source transcript
  *
- * When an episode's data.toml names the project (under $FST_CHAIN_DIR) and one of its sequences is
- * the narration, that sequence and its clips are written bare, as the episode's files have them.
+ * When an episode's data.toml names the project (under $FST_CHAIN_DIR), a sequence whose transcript
+ * is bare is written bare, and so are the clips of the unlabelled one, as the episode's files have them.
  * A struck clip's words are left out of a composition dump, and counted.
  *
  * All three resolve speakers through the project's own voiceMap and render via the SAME
@@ -47,6 +47,8 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { nameOf } from "../lib/pick-comp.js";
 import { buildStrikeMarkdown } from "../lib/apply-strikes-edits.js";
 import { pickSequence, sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { readingOf, unlabelledSource, type Sources } from "../lib/episode/sources.js";
+import type { ResolvedProject } from "../lib/types.js";
 import { sourcesOfProject } from "./open-episode.js";
 import { compositionOrExit, prompt, resolveProjectId } from "./shared.js";
 import { collectHighlights, dumpComposition, dumpTrack, renderHighlights } from "../lib/dump.js";
@@ -57,6 +59,14 @@ import { EXIT, runMain } from "./exit.js";
 export function pickedName(listed: readonly { name?: string }[], answer: string): string | undefined {
   const i = Number(answer) - 1;
   return Number.isInteger(i) && i >= 0 && i < listed.length ? nameOf(listed[i]) : undefined;
+}
+
+/** Is a sequence's transcript file bare, or to be? */
+function isWrittenBare(project: ResolvedProject, sources: Sources<string | undefined>, name?: string): boolean {
+  const ref = sources.length ? pickSequence(project, name).mediaRef.id : undefined;
+  const source = sources.find((s) => pickSequence(project, s.sequence).mediaRef.id === ref);
+  const { transcript: file } = source ?? {};
+  return !!source && readingOf({ ...source, transcript: file && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "" }).voice !== undefined;
 }
 
 // ─── Main ────────────────────────────────────────────────────────────────────
@@ -130,8 +140,7 @@ async function main(): Promise<void> {
 
   // --sequence / --track: dump a SOURCE transcript instead of a composition.
   if (seqMode || trackName) {
-    const narration = seqMode ? sourcesOfProject(projectId)?.narration : undefined;
-    const bare = !!narration && pickSequence(resolveProject(doc), seqName ?? undefined).mediaRef.id === pickSequence(resolveProject(doc), narration.sequence).mediaRef.id;
+    const bare = seqMode && isWrittenBare(resolveProject(doc), sourcesOfProject(projectId) ?? [], seqName ?? undefined);
     const markdown = seqMode || trackName === null
       ? sequenceMarkdown(doc, seqName ?? undefined, { coalesce: !noCoalesce, bare })
       : dumpTrack(doc, trackName, { coalesce: !noCoalesce });
@@ -181,16 +190,16 @@ async function main(): Promise<void> {
     console.error(`Mark cuts with ~~strikethrough~~ ONLY — change no other words.`);
     console.error(`Then: descript edit apply-strikes ${input ?? "<project>"} --composition "${compName}" --from <struck.md>`);
   } else {
-    const narration = sourcesOfProject(projectId)?.narration;
+    const unlabelled = unlabelledSource(sourcesOfProject(projectId) ?? []);
     const r = dumpComposition(doc, compName, {
-      ...(narration && { narrationRef: pickSequence(resolveProject(doc), narration.sequence).mediaRef.id }),
+      ...(unlabelled && { unlabelledRef: pickSequence(resolveProject(doc), unlabelled.sequence).mediaRef.id }),
       coalesce: !noCoalesce,
       publish,
       speakerNames,
     });
     markdown = r.markdown;
     const stats = r.stats;
-    console.error(`\n${stats.tauCount} taus → ${stats.quoteTaus} quotes, ${stats.narrationTaus} narration, ${stats.markerCount} markers${stats.struck ? `; ${stats.struck} struck clip(s) left out` : ""}`);
+    console.error(`\n${stats.tauCount} taus → ${stats.quoteTaus} labelled, ${stats.narrationTaus} unlabelled, ${stats.markerCount} markers${stats.struck ? `; ${stats.struck} struck clip(s) left out` : ""}`);
   }
 
   if (outputPath) {

@@ -10,7 +10,7 @@
  * where the text changed (lib/episode/sync-text.ts):
  *
  *   each transcript  touched lines are swapped for the sequence's own; the rest is untouched
- *                    (a narration's is written bare, lib/episode/sources.ts)
+ *                    (a bare one is written bare, lib/episode/sources.ts)
  *   each draft       a kept piece the change falls inside is re-cut over the same stretch of
  *                    the new text; every other piece is untouched
  *
@@ -37,11 +37,10 @@ import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { openEpisode } from "./open-episode.js";
 import { cutFromSources } from "../lib/episode/pointers.js";
-import { allSources, mapTranscripts } from "../lib/episode/sources.js";
+import { mapTranscripts } from "../lib/episode/sources.js";
 import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
-import { syncSource } from "../lib/episode/chain-check.js";
+import { sourceDrift, syncSource } from "../lib/episode/chain-check.js";
 import { pullComposition, saidApart } from "../lib/episode/comp-plays.js";
-import { syncText } from "../lib/episode/sync-text.js";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { legalCut } from "../lib/episode/legal-cut.js";
 import { EXIT, runMain } from "./exit.js";
@@ -74,7 +73,7 @@ async function main() {
 
   const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
-  const named = allSources(ptr.sources);
+  const named = ptr.sources;
   if (named.some((s) => !s.transcript)) {
     console.error(`${ptr.dataToml}: no [descript.sequence] transcript to sync`);
     process.exit(EXIT.error);
@@ -93,17 +92,17 @@ async function main() {
   const { jwt, projectId } = await resolveProjectId(ptr.projectId);
   const { doc, project: info } = await createBackup(jwt, projectId, {});
   console.log(`Project: "${info.name}"`);
-  const seqMds = named.map((s) => sourceMarkdown(doc, s));
+  const seqMds = before.map((s) => sourceMarkdown(doc, s));
 
   // each source against its own sequence, one after the other: a draft takes every one's changes
   let sources = before;
   let texts = drafts.map((d) => fs.readFileSync(d.draft, "utf8"));
   const original = [...texts];
   const steps = named.map((_, i) => {
-    const r = syncSource(sources, allSources(sources)[i], seqMds[i], texts);
+    const r = syncSource(sources, sources[i], seqMds[i], texts);
     ({ sources } = r);
     texts = r.cut.map((c) => c.draft);
-    return { path: named[i].transcript ?? "", seqMd: seqMds[i], role: named[i].role, ...r };
+    return { path: named[i].transcript ?? "", ...r };
   });
   const moved = steps.filter((s) => s.own.differences > 0 || s.own.breaks > 0);
   const files = named.map((s) => rel(s.transcript ?? ""));
@@ -161,8 +160,8 @@ async function main() {
     });
   }
 
-  const left = steps.reduce((n, { own, seqMd, role }) => {
-    const after = syncText(own.transcript, seqMd, undefined, role);
+  const left = sources.reduce((n, s, i) => {
+    const after = sourceDrift(s, seqMds[i]);
     return n + after.differences + after.breaks;
   }, 0);
   // Judge the result before anything is written: a patched draft that is not a clean cut of

@@ -7,7 +7,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { inStep } from "../lib/episode/comp-plays.js";
 import type { Tau } from "../lib/types.js";
 import {
-  apply, build, clipSaying, editClips, editMarkers, episode125, expectCleanCut, expectOthersSame, planOf, pull, saidAt, takeNarrationOut, tausOf,
+  apply, build, clipSaying, editClips, editMarkers, episode125, expectCleanCut, expectOthersSame, labelledSources, planOf, pull, saidAt, takeNarrationOut, tausOf,
   type Episode, type MarkerAt,
 } from "./episode-walk-harness.js";
 
@@ -18,7 +18,7 @@ beforeAll(async () => {
   ep = await build(e);
   const doc = structuredClone(e.doc);
   takeNarrationOut(doc);
-  textOnly = await build({ doc, sources: { interviews: e.sources.interviews }, draft: e.draft });
+  textOnly = await build({ doc, sources: labelledSources(e.sources), draft: e.draft });
 });
 
 const swap = (e: Episode, from: string, to: string): Episode => {

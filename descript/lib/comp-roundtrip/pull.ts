@@ -56,14 +56,15 @@ export interface PullMap {
   taus: string[];
   words: MapWord[];
   lines: MapLine[];
-  /** the episode's narration: whose bare lines the markdown's are, and the recording they are said in */
-  narrator?: Narrator;
+  /** the unlabelled speaker: whose the markdown's bare lines are, and the recording they are said in.
+   *  (The name is the one map files on disk have.) */
+  narrator?: UnlabelledVoice;
 }
 
-export interface Narrator { voice: string; ref: string }
+export interface UnlabelledVoice { voice: string; ref: string }
 
-/** The narration's sequence, and the voice in it as a pull writes it. */
-export function narratorOf(project: ResolvedProject, { mediaRef, formattedWords }: ResolvedSequence): Narrator {
+/** The voice of the sequence bare paragraphs are cut from, as a pull writes it. */
+export function unlabelledVoice(project: ResolvedProject, { mediaRef, formattedWords }: ResolvedSequence): UnlabelledVoice {
   const first = formattedWords.find((w) => w.speaker?.speakerId);
   return { voice: first ? speakerOf(project, first) : "Narrator", ref: mediaRef.id };
 }
@@ -210,7 +211,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
 }
 
 /** A pull's lines as markdown, and as the read-only copy with times. `bare`: the lines (by index in
- *  `map.lines`) with no label, as a draft writes its narration. */
+ *  `map.lines`) with no label. */
 export function writePull(map: PullMap, wordAt: readonly number[] = map.words.map((w) => w.c ?? 0), bare: readonly boolean[] = []): Pick<PullResult, "markdown" | "timed"> {
   const { comp, words, lines } = map;
   const md: string[] = [`<!-- comp-pull: composition "${comp}" — edit lines, then comp-push; map in the .map.json beside this file -->`, ""];

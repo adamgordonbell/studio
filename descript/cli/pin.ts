@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   const md = fs.readFileSync(draftPath, "utf8");
   const line = findDraftLine(draftLines(md), sel);
   const segs = lineSegments(buildSegments(md), line);
-  console.log(`L${line.first}${line.last > line.first ? `–${line.last}` : ""} ${line.speaker ?? "narration"}: ${line.text.length > 90 ? line.text.slice(0, 89) + "…" : line.text}`);
+  console.log(`L${line.first}${line.last > line.first ? `–${line.last}` : ""} ${line.speaker ?? "unlabelled"}: ${line.text.length > 90 ? line.text.slice(0, 89) + "…" : line.text}`);
   console.log(`   anchor now: ${line.anchor === undefined ? "none" : `{@${formatAnchor(line.anchor)}} (${formatTime(line.anchor)})`}`);
 
   const n = takeArg(what);

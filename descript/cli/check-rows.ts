@@ -4,7 +4,6 @@
  */
 import type { GateAction } from "../lib/episode/return-gate.js";
 import type { ApartWhy } from "../lib/episode/plays.js";
-import type { Source } from "../lib/episode/sources.js";
 import { inStep, outOfStep, type Pull } from "../lib/episode/comp-plays.js";
 import { takeTimes } from "../lib/build/repeats.js";
 import type { RepeatPin } from "../lib/episode/pin-repeats.js";
@@ -18,7 +17,6 @@ const clip = (s: string, n = 140) => (s.length <= n ? s : `${s.slice(0, n / 2)} 
 export const row = (verdict: Verdict, link: string, detail: string, lines: string[] = []): CheckRow => ({ verdict, link, detail, lines });
 
 export const SEQUENCE_LINK = "sequence = transcript";
-export const sequenceLink = (s: Pick<Source<unknown>, "role">) => (s.role === "narration" ? "narration = transcript" : SEQUENCE_LINK);
 export const compositionLink = (name: string) => `composition = draft (${name})`;
 
 const GATE_VERDICT: Record<GateAction, Verdict> = { proceed: "ok", notice: "warn", reset: "warn", stop: "fail", alarm: "fail" };
@@ -60,7 +58,7 @@ export interface CompositionFacts {
   /** the comparison the other way, words only the composition has: the lines a pull would change;
    *  the draft is cut from another file (its path) than the sequence's transcript (its path);
    *  the transcript is not the sequence's text, so it cannot be judged; or not asked. */
-  pull?: Pick<Pull, "changes" | "waiting" | "unplaced" | "unpinned" | "playsOnce" | "apart" | "headings"> | { cutFrom: string; notFrom: string } | "transcript differs";
+  pull?: Pick<Pull, "changes" | "asText" | "bareIsText" | "unpinned" | "playsOnce" | "apart" | "headings"> | { cutFrom: string; notFrom: string } | "transcript differs";
 }
 
 export function compositionRow(f: CompositionFacts): CheckRow {
@@ -104,16 +102,15 @@ const WHY: Record<ApartWhy, string> = {
 };
 
 /** What a pull (or a check) found beside the lines whose words differ, a line each: the headings that
- *  differ, clips whose words are no transcript's, narration still waiting for its tape, takes no pin can
- *  name. Struck clips are a cut, and are not said again. */
-export function pullNotes(p: Pick<Pull, "waiting" | "unplaced" | "unpinned" | "playsOnce" | "apart" | "headings">): string[] {
-  const apart = p.apart.filter((a) => a.why !== "struck" && !a.lines.some((l) => p.waiting.includes(l) || p.unplaced.includes(l)));
+ *  differ, clips whose words are no transcript's, lines that are still text, takes no pin can name. Struck clips are a cut, and are not said again. */
+export function pullNotes(p: Pick<Pull, "asText" | "bareIsText" | "unpinned" | "playsOnce" | "apart" | "headings">): string[] {
+  const apart = p.apart.filter((a) => a.why !== "struck" && !a.lines.some((l) => p.asText.includes(l)));
   return [
     ...p.headings.map((h) => `  ${describeHeading(h)}`),
     ...apart.slice(0, SHOW).map((a) => `  clip ${WHY[a.why]}: "${clip(a.text, 100)}" ${a.lines.length ? `(line ${a.lines.join(", ")} of the draft says it)` : "(not in the draft)"}`),
-    ...(apart.length > SHOW ? [`  … and ${apart.length - SHOW} more such clips. If they are the narration, name its sequence in data.toml ([[descript.sequence]], narration = true)`] : []),
-    ...(p.waiting.length ? [`  line ${p.waiting.join(", ")}: narration still text in the composition. \`descript apply\` puts its recording in`] : []),
-    ...(p.unplaced.length ? [`  line ${p.unplaced.join(", ")}: the build found no place for it, so it is text in the composition and is not heard. Reword it to words its transcript says in a row, or take it out`] : []),
+    ...(apart.length > SHOW ? [`  … and ${apart.length - SHOW} more such clips. If they play a sequence of the episode, name it in data.toml ([[descript.sequence]])`] : []),
+    ...(p.asText.length ? [`  line ${p.asText.join(", ")}: text in the composition, so not heard. \`descript apply\` puts its recording in. If a build found no place for it, reword it to words its transcript says in a row, or take it out`] : []),
+    ...(p.bareIsText ? ["  bare paragraphs of the draft are text only (no sequence in data.toml is unlabelled): one added, cut or moved is not noticed here, and not applied"] : []),
     ...p.unpinned.map((u) => (u.nowhere
       ? `  line ${u.line}: the composition plays "${clip(u.text, 80)}", but a build finds those words said together nowhere on the tape`
       : `  line ${u.line}: the composition plays another take of "${clip(u.text, 80)}" than the draft means, and no {@t} says which`)),

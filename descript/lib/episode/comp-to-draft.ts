@@ -20,7 +20,7 @@
  * New text is copied from the transcript, so the result is a legal cut by construction. Which place on
  * the tape a line means, when its words are said twice, is not this file's to say: takes.ts pins it.
  * Lines the differences do not touch stay byte for byte, as do headings, comments, and a bare
- * paragraph when the narration has no recording yet.
+ * paragraph when no sequence is unlabelled.
  * A line they touch is rewritten in place (sync-text's `spliceLine`): its label, leading `...`,
  * trims, comments and anchor stay as written, and a `~~struck~~` word stays cut unless the
  * composition now plays it.
@@ -85,9 +85,9 @@ export function alignDraft(tape: Tape, placed: PlacedDraft, played: readonly num
   return { said, hunks };
 }
 
-/** The draft of one interview, from plain words and spans (`patchDraft` with the tape made here). */
+/** The draft of one sequence, from plain words and spans (`patchDraft` with the tape made here). */
 export function compToDraft(transcript: string, draft: string, seqWords: readonly SeqWord[], clips: readonly ClipSpan[], fillers: ReadonlySet<string> = new Set()): PullResult {
-  const tape = tapeOf([{ role: "interview", transcript, words: seqWords }]);
+  const tape = tapeOf([{ source: { transcript }, words: seqWords }]);
   return patchDraft(tape, draft, clips.flatMap((c) => wordsIn(tape, tape.sources[0], c.s0, c.s1)), labelledLines, fillers);
 }
 

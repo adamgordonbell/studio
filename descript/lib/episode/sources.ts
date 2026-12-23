@@ -1,70 +1,83 @@
 /**
- * lib/episode/sources.ts — an episode's sources, and which of them says a line.
+ * lib/episode/sources.ts — an episode's sequences, who talks in each, and which of them say a line.
  *
- * A source is a recording with words (a Descript sequence) and its transcript. An episode has one
- * or more interviews, whose lines are labelled (`> Sam: …`), and at most one narration, recorded
- * on its own and written bare. Three things follow, and everything that reads an episode's files
- * takes them from here (docs/episode-sources.md):
+ * A source is a recording with words (a Descript sequence) and its transcript file. Three things
+ * follow, and everything that reads an episode's files takes them from here (docs/episode-sources.md):
  *
- *   a draft line       is a cut of ONE source: a labelled line of the interviews, a bare paragraph
- *                      of the narration, once there is a narration recording. Until there is, a
- *                      bare paragraph is text to be recorded, and no tape is asked for it.
+ *   a draft line       is a cut of its speaker's words, in a sequence that speaker is in. The label
+ *                      says who (`> Sam: …`); a bare paragraph is the unlabelled speaker's, whose
+ *                      sequence data.toml marks. With none marked, a bare paragraph is only text.
  *   a composition      plays a stream of (source, word).
  *   in step            the draft says that stream, word for word and take for take.
+ *
+ * A transcript file is labelled, or written bare when one voice says all of it; the file shows which.
  *
  * This file is the types and the reading of a line. What `data.toml` says is pointers.ts's; the
  * words are tape.ts's.
  */
 
-import { NARRATOR } from "../script.js";
-import type { DraftModelLine } from "../build/draft-model.js";
-
-export type SourceRole = "interview" | "narration";
+import { UNLABELLED } from "../script.js";
+import { draftModel, type DraftModelLine } from "../build/draft-model.js";
 
 /** `T` is the transcript: a path as data.toml names it, or its text. */
 export interface Source<T = string> {
-  role: SourceRole;
   /** the sequence's name; undefined = the project's multi-track sequence */
   sequence?: string;
   transcript: T;
+  /** who is in it, when data.toml says; else the labels of its transcript do */
+  speakers?: string[];
+  /** a draft's bare paragraphs are cut from this one. One voice: a label left in its transcript is read past */
+  unlabelled?: true;
 }
 
-export interface Sources<T = string> {
-  interviews: Source<T>[];
-  /** the narration's own recording; undefined while it is not recorded (or there is none) */
-  narration?: Source<T>;
-}
+/** One entry per sequence, in data.toml's order; at most one is `unlabelled`. */
+export type Sources<T = string> = readonly Source<T>[];
 
-/** Every source, the interviews first. */
-export const allSources = <T>(s: Sources<T>): Source<T>[] => [...s.interviews, ...(s.narration ? [s.narration] : [])];
+/** One sequence, its speakers labelled: what a single `[descript.sequence]` table means. */
+export const oneSource = <T>(transcript: T, sequence?: string): Sources<T> => [{ ...(sequence !== undefined ? { sequence } : {}), transcript }];
 
-/** One interview and nothing else: what a single `[descript.sequence]` table means. */
-export const interviewOnly = <T>(transcript: T, sequence?: string): Sources<T> => ({ interviews: [{ role: "interview", ...(sequence !== undefined ? { sequence } : {}), transcript }] });
+/** The sequence a draft's bare paragraphs are cut from. */
+export const unlabelledSource = <T>(sources: Sources<T>): Source<T> | undefined => sources.find((s) => s.unlabelled);
 
 /** The same sources with each transcript turned into something else (a path into its text). */
-export function mapTranscripts<A, B>(s: Sources<A>, to: (transcript: A, source: Source<A>) => B): Sources<B> {
-  const one = (x: Source<A>): Source<B> => ({ ...x, transcript: to(x.transcript, x) });
-  return { interviews: s.interviews.map(one), ...(s.narration ? { narration: one(s.narration) } : {}) };
-}
+export const mapTranscripts = <A, B>(sources: Sources<A>, to: (transcript: A, source: Source<A>) => B): Sources<B> =>
+  sources.map((s) => ({ ...s, transcript: to(s.transcript, s) }));
 
 // ─── reading a line ──────────────────────────────────────────────────────────
 
-/** Who says a line on tape: a speaker's key, `NARRATOR`, or undefined for a line that is only text. */
+/** Who says a line on tape: a speaker's key, `UNLABELLED`, or undefined for a line that is only text. */
 export type LineReader = (line: DraftModelLine) => string | undefined;
 
 /** The labelled lines, each under its speaker. */
 export const labelledLines: LineReader = (l) => (l.kind === "quote" ? l.speaker.toLowerCase() : undefined);
 
-/** A source's own transcript. The narration's is written bare, as the draft writes it, and has one
- *  voice, so a label left on a line of it says nothing: every line is the narrator's. */
-export const transcriptReader = (role: SourceRole): LineReader => (role === "narration" ? () => NARRATOR : labelledLines);
+/** A draft: a labelled line is its speaker's, a bare paragraph the unlabelled speaker's, when a sequence has one. */
+export const draftReader = (sources: Sources<unknown>): LineReader => (unlabelledSource(sources) ? (l) => labelledLines(l) ?? UNLABELLED : labelledLines);
 
-/** The bare lines, as the narrator's. */
-export const bareLines: LineReader = (l) => (labelledLines(l) === undefined ? NARRATOR : undefined);
+/** How a transcript is read. */
+export interface Reading {
+  who: LineReader;
+  /** One voice says all of it: who, and the label a draft's line of theirs has ("" = none). */
+  voice?: { key: string; label: string };
+}
 
-/** A draft: labelled lines are the interviews', and a bare paragraph is the narration's once the
- *  narration is recorded. */
-export const draftReader = (sources: Pick<Sources<unknown>, "narration">): LineReader => (sources.narration ? (l) => labelledLines(l) ?? NARRATOR : labelledLines);
+export const LABELLED: Reading = { who: labelledLines };
 
-/** The lines of a draft one kind of source says. */
-export const linesOf = (role: SourceRole): LineReader => (role === "narration" ? bareLines : labelledLines);
+const oneVoice = (key: string, label: string): Reading => ({ who: () => key, voice: { key, label } });
+
+/** How a source's transcript is read: bare, or by its labels. Throws when a bare one does not say whose words it has. */
+export function readingOf({ sequence, transcript, speakers, unlabelled }: Source): Reading {
+  if (unlabelled) return oneVoice(UNLABELLED, "");
+  const lines = draftModel(transcript).lines.filter((l) => l.pieces.length > 0);
+  const name = sequence ? `"${sequence}"` : "the sequence";
+  if (lines.length && lines.every((l) => labelledLines(l) === undefined)) {
+    if (speakers?.length === 1) return oneVoice(speakers[0].toLowerCase(), `> ${speakers[0]}: `);
+    throw new Error(`the transcript of ${name} has no labels, so it does not say who talks. In data.toml, under that sequence: speakers = ["Name"], or unlabelled = true if the draft's bare paragraphs are cut from it`);
+  }
+  if (speakers) {
+    const known = new Set(speakers.map((s) => s.toLowerCase()));
+    const other = lines.find((l) => l.speaker !== undefined && !known.has(l.speaker.toLowerCase()));
+    if (other) throw new Error(`the transcript of ${name} has a line of ${other.speaker} (line ${other.first}), who is not among its speakers in data.toml (${speakers.join(", ")})`);
+  }
+  return LABELLED;
+}

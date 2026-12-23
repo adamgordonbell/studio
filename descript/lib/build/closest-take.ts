@@ -305,6 +305,7 @@ export function moveToClosestTakes(
   lines: readonly ScriptSegment[],
   outcomes: Outcomes,
   words: RouteWords,
+  say: (line: string) => void = console.log,
 ): { outcomes: Outcomes; warnings: ClosestWarning[] } {
   /** `ask` of the line's own route, when it is a quote with one. */
   const ofRoute = <T>(ask: (route: SpeakerRoute) => T) => (seg: ScriptSegment): T | undefined => {
@@ -320,13 +321,13 @@ export function moveToClosestTakes(
   });
   const moved = new Map(outcomes);
   for (const mv of moves) {
-    console.log(
+    say(
       `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker}: "${mv.seg.text.substring(0, 60)}" ` +
         `(closest take to the line's other pieces; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
     );
     const at = outcomes.get(mv.seg);
     if (at?.kind === "placed") moved.set(mv.seg, placedAt(mv.to, at.path, at.route));
   }
-  for (const w of warnings) console.log(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker}: ${w.message}`);
+  for (const w of warnings) say(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker}: ${w.message}`);
   return { outcomes: moved, warnings };
 }

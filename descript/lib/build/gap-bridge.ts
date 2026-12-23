@@ -86,6 +86,7 @@ export function bridgeFragments(
   lines: readonly ScriptSegment[],
   from: Outcomes,
   rawBySpeaker: ReadonlyMap<SpeakerId, readonly AlignmentWord<RefT>[]>,
+  say: (line: string) => void = console.log,
 ): Outcomes {
   const outcomes = new Map(from);
   for (let i = 1; i < lines.length - 1; i++) {
@@ -106,12 +107,12 @@ export function bridgeFragments(
     if (!b) continue;
     const frag = `${formatTime(b.fragment.startTime)}-${formatTime(b.fragment.endTime)}`;
     if (b.kind === "covered") {
-      console.log(`   [COVERED] ${frag} ${seg.speaker || "narrator"}: "${seg.text.substring(0, 60)}" (dominated; plays inside its neighbours)`);
+      say(`   [COVERED] ${frag} ${seg.speaker || "narrator"}: "${seg.text.substring(0, 60)}" (dominated; plays inside its neighbours)`);
       outcomes.set(seg, { ...outcome, why: { kind: "covered" } });
       continue;
     }
     outcomes.set(seg, placedAt(b.match, "gap-bridge", route));
-    console.log(
+    say(
       `   [BRIDGE] ${formatTime(b.match.startTime)}-${formatTime(b.match.endTime)} ${seg.speaker || "narrator"}: ` +
       `"${seg.text.substring(0, 60)}" (dominated fragment ${frag}, gap kept)`,
     );

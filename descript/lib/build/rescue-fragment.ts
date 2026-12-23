@@ -29,6 +29,7 @@ export function rescueFragments(
   lines: readonly ScriptSegment[],
   before: Outcomes,
   words: RouteWords,
+  say: (line: string) => void = console.log,
 ): Outcomes {
   const outcomes = new Map(before); // read as it fills: a fragment placed bounds the next one
   lines.forEach((seg, at) => {
@@ -67,7 +68,7 @@ export function rescueFragments(
     }
     if (!r) return;
     outcomes.set(seg, placedAt(r, "anchor-rescue", route));
-    console.log(
+    say(
       `   [RESCUE] ${formatTime(r.startTime)}-${formatTime(r.endTime)} ${seg.speaker || "narrator"}: ` +
       `"${seg.text.substring(0, 60)}" (${how}, ${r.confidence.toFixed(3)})`,
     );

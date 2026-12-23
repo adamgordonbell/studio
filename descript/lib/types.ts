@@ -900,6 +900,8 @@ export interface LocateResult {
   outcomes: import("./build/line-outcome.js").Outcomes;
   /** Speaker → source routing discovered during matching. */
   speakerMapping: Map<string, SpeakerRoute>;
+  /** Lines with no `{@t}` that are said again, and which take is meant is not told (repeats.ts). */
+  repeats: import("./build/repeats.js").Repeat[];
   /** Aggregate stats. */
   stats: BuildCompositionStats;
 }

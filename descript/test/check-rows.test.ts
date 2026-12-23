@@ -1,7 +1,7 @@
 /** What `descript check` says of each link, and its exit code (cli/check-rows.ts). */
 import { describe, expect, it } from "vitest";
 import type { HeadingDiff } from "../lib/comp-roundtrip/headings.js";
-import { checkExit, compositionRow, formatCheck, gateRow, labelsRow, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
+import { checkExit, compositionRow, formatCheck, gateRow, labelsRow, repeatsRows, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
 
 it.each([
   ["proceed", "", true, "ok", "the stored sequence text is our roll-up"],
@@ -20,6 +20,14 @@ it("labels and the sequence", () => {
   expect(sequenceRow("n", []).verdict).toBe("ok");
   expect(sequenceRow("n", ["a", "b"])).toMatchObject({ verdict: "fail", detail: "n: 2 difference(s)", lines: ["  a", "  b"] });
   expect(sequenceRow("n", [], ["transcripts"])).toMatchObject({ verdict: "skip", detail: "n: rule could not run (needs transcripts)" });
+});
+
+it("lines said again with no {@t}: a warning that names each, its takes and the command; no row for none", () => {
+  const takes = [{ start: 10, end: 12, confidence: 1 }, { start: 14.5, end: 16, confidence: 1 }];
+  const [r] = repeatsRows("d1.md", "ep", [{ line: 7, text: "we bought a second one", takes }]);
+  expect(r).toEqual(row("warn", "takes pinned", "d1.md: 1 line(s) said again on the tape with no {@t}. `descript pins ep` pins each to its last take", ['  line 7: "we bought a second one" (said at 0:10.00, 0:14.50)']));
+  expect(checkExit([r], false)).toBe(0);
+  expect(repeatsRows("d1.md", "ep", [])).toEqual([]);
 });
 
 describe("compositionRow", () => {

@@ -25,6 +25,7 @@ import { resolveOverlaps } from "./overlap.js";
 import type { BuildReportEntry } from "./line-outcome.js";
 import { printCascadeDebugSummary, type CascadeTrace } from "./cascade-debug.js";
 import { rawWordsBySpeaker, routeWords } from "./route-words.js";
+import { repeatedLines } from "./repeats.js";
 import { settleLines } from "./settle-lines.js";
 import { placeLines } from "./place-lines.js";
 import { prewarmPassages } from "./llm-prewarm.js";
@@ -184,7 +185,7 @@ export async function locateSegments(
 
   if (traces?.length) printCascadeDebugSummary(traces, cascade);
 
-  return { outcomes, speakerMapping, stats };
+  return { outcomes, speakerMapping, repeats: repeatedLines(matchSegments, closest.outcomes, words), stats };
 }
 
 /** The route as the project's compositions leave it: only the words they play, once a retake was struck in

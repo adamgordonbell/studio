@@ -62,11 +62,13 @@ import { legalRuns, outOfPlace, reportSection } from "../lib/episode/legal-cut.j
 import { pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
 import { cutFromSources, type CompositionPointer } from "../lib/episode/pointers.js";
 import { allSources, interviewOnly, type SourceRole, type Sources } from "../lib/episode/sources.js";
+import { unpinnedRepeats } from "../lib/episode/pin-repeats.js";
+import { readTape } from "../lib/episode/tape.js";
 import { compositionStage, describeStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn } from "../lib/episode/return-gate.js";
-import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, labelsRow, row, sequenceLink, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
+import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, labelsRow, repeatsRows, row, sequenceLink, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
 import { mustGet } from "../lib/maps.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -127,6 +129,7 @@ async function main() {
   const said = new Map<string, number[]>(); // each composition's draft lines heard from a clip of no source
   const comps = new Map(ptr.compositions.map((c) => [c.name, row("skip", compositionLink(c.name), "--offline")]));
   const stages: string[] = [];
+  const repeats = new Map<string, CheckRow[]>(); // each composition's draft lines said again with no {@t}
 
   if (!offline) {
     const { jwt, projectId } = await resolveProjectId(ptr.projectId);
@@ -227,6 +230,7 @@ async function main() {
             // text to it, and the lint rule's reading of them stands.
             if (texts.narration) facts.missing = [];
             said.set(c.name, saidApart(pulled));
+            repeats.set(c.name, repeatsRows(rel(c.draft), ptr.episodeDir, await unpinnedRepeats(readTape(whole, texts), fs.readFileSync(c.draft, "utf8"))));
           } catch {
             // a transcript is not its sequence's text: that link reports it, and this one cannot be judged until it holds
             facts.pull = "transcript differs";
@@ -243,7 +247,7 @@ async function main() {
     texts && cutFromSources(ptr, c)
       ? { sources: texts, names: { interview: names("interview"), narration: names("narration") } }
       : { sources: interviewOnly(fs.readFileSync(c.transcript, "utf8")), names: { interview: rel(c.transcript), narration: "" } };
-  const rows = [...(gate ? [gate] : []), labels, ...sequences, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, against(c), said.get(c.name) ?? [], rel), mustGet(comps, c.name, "row of the composition")])];
+  const rows = [...(gate ? [gate] : []), labels, ...sequences, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, against(c), said.get(c.name) ?? [], rel), ...(repeats.get(c.name) ?? []), mustGet(comps, c.name, "row of the composition")])];
   if (ptr.compositions.length === 0) console.log("\n(no [[descript.composition]] in data.toml: nothing to hold a draft to)");
   for (const line of formatCheck(rows, stages)) console.log(line);
   process.exit(checkExit(rows, offline));

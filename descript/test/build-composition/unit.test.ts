@@ -1014,6 +1014,15 @@ describe("reconcileOverlaps", () => {
     expect(r.stats.trimmedPartial).toBe(2);
   });
 
+  it("a trimmed line is compared from where it now starts", () => {
+    // Don's line starts at 10 once Adam's is taken off it, and what Adam said at 6 is not in it
+    const r = reconcileOverlaps([I("adam", 0, 10, "Adam"), I("don", 5, 12, "Don"), I("again", 6, 8, "Adam")]);
+    expect(r.actions).toEqual([
+      { kind: "trim", id: "don", newStart: 10, reason: "cross-talk-partial" },
+      { kind: "flag", idA: "adam", idB: "again", reason: "same-speaker-nested" },
+    ]);
+  });
+
   it("dropped segments don't trigger further reconciliation", () => {
     // Don is fully inside Adam → dropped. Then a separate Adam later: no overlap.
     const r = reconcileOverlaps([

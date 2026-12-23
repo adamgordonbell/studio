@@ -65,7 +65,7 @@ describe("narration", () => {
     expect(s.sourcesFor(ref)).toEqual(own);
     muted(s);
     expect(s.sourcesFor(ref)).toEqual(own);
-    expect(s.sourcesFor("no such ref")).toBe(s.shown.view.sources.trackSources);
+    expect(s.sourcesFor("a ref whose file was not to be had")).toEqual([]);
   });
 });
 
@@ -88,6 +88,8 @@ describe("over sequence twins", () => {
     expect(s.shown.name).toBe(COMP);
     expect(s.sourcesFor(twinRef)).toBe(s.at(TWIN).view.sources.refSources.get(twinRef));
     expect(s.sourcesFor(null)).toBe(s.shown.view.sources.trackSources);
+    // a page on the other twin, asking for its own composition's
+    expect([s.viewOf(null, TWIN), s.viewOf(twinRef, COMP)]).toEqual([s.at(TWIN).view, s.at(TWIN).view]);
   });
 
   it("an edit in one is in the document of both", () => {

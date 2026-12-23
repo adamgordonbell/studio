@@ -64,12 +64,9 @@ export function normalizeWord(word: string): string {
   return w;
 }
 
-/** Extract normalized words from text for matching. */
+/** The words of a text, as `pairTextWithAlignment` counts them: a token with no word in it is none. */
 export function extractWords(text: string): string[] {
-  return text
-    .split(/\s+/)
-    .map((w) => w.replace(/[^\w']/g, "").toLowerCase())
-    .filter(Boolean);
+  return text.split(/\s+/).map(normalizeWord).filter(Boolean);
 }
 
 // ─── Pair ───────────────────────────────────────────────────────────────────

@@ -20,7 +20,7 @@ import { renderFormattedWords } from "../text/formatted-word.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, Tau, TextAttribute } from "../types.js";
 import { wordsInSpan } from "../word-slice.js";
-import { mediaWords } from "./clip-text.js";
+import { mediaWords, spanText } from "./clip-text.js";
 import type { TauSpec } from "./types.js";
 
 /**
@@ -39,9 +39,9 @@ import type { TauSpec } from "./types.js";
  * What a clip is carved from, by the kind of timeline it is on: a composition clip's text pairs
  * with the words of the ref it cites (CompWord), a track clip's with its track's words
  * (TrackWord). `refWords` are the cited ref's words either way, `raw` the same media's alignment
- * as it is stored.
+ * as it is stored. `wordsOf`: the words of any other media, for a piece that plays something else.
  */
-export type CarveSource = { raw: AlignmentWord[] } & (
+export type CarveSource = { raw: AlignmentWord[]; wordsOf: (mediaRefId: string) => FormattedWord[] } & (
   | { layer: "comp"; refWords: RefWords }
   | { layer: "track"; refWords: TrackWord[] }
 );
@@ -50,13 +50,15 @@ export type CarveSource = { raw: AlignmentWord[] } & (
 const carveClipWords = (from: CarveSource, tau: Tau): CompWord[] | TrackWord[] | undefined =>
   from.layer === "comp" ? compClipWords(tau, from.refWords) : trackClipWords(asTrackTau(tau), from.refWords);
 
-/** What `tau` is carved from, `layer` naming the kind of timeline it is on. */
-export function carveSource(project: ResolvedProject, layer: CarveSource["layer"], tau: Tau): CarveSource {
+/** What `tau` is carved from, `on` naming the timeline it is on: a composition, or the track with that
+ *  scene. Not the track of that recording: two sequences can each have one, cut differently. */
+export function carveSource(project: ResolvedProject, on: "comp" | { trackScene: string }, tau: Tau): CarveSource {
   const refId = tau.audioSegment?.mediaRefId;
   const raw = rawAlignmentOf(project, refId);
-  if (layer === "comp") return { layer, raw, refWords: refId ? mediaWords(project, refId) : [] };
-  const track = refId ? project.tracks.find((t) => t.mediaRef.id === refId) : undefined;
-  return { layer, raw, refWords: track?.formattedWords ?? [] };
+  const wordsOf = (id: string) => mediaWords(project, id);
+  if (on === "comp") return { layer: on, raw, wordsOf, refWords: refId ? mediaWords(project, refId) : [] };
+  const track = project.tracks.find((t) => t.scene.id === on.trackScene);
+  return { layer: "track", raw, wordsOf, refWords: track?.formattedWords ?? [] };
 }
 
 /** The ref's RAW alignment — the immutable word list under `containerWords`. Last-resort
@@ -102,8 +104,11 @@ export function carveText(from: CarveSource, originalTau: Tau, specs: TauSpec[])
   // sliced the ref at the spacer's own [offset, offset+duration) — for the usual offset 0 the
   // recording's FIRST words — and wrote them onto the gap (found 2026-10-23 by the `descript beds`
   // smoke test).
+  // A piece that plays other media than the clip did, a silence's included, is no piece of its words.
   const carved = carveMediaText(from, originalTau, specs);
-  return specs.map((spec, i) => (spec.mediaRefId ? carved[i] : "\n"));
+  const clipRef = originalTau.audioSegment?.mediaRefId;
+  return specs.map(({ mediaRefId, offset, duration }, i) =>
+    !mediaRefId ? "\n" : mediaRefId === clipRef ? carved[i] : spanText(from.wordsOf(mediaRefId), offset ?? asRef(0), duration ?? 0, "\n"));
 }
 
 /**

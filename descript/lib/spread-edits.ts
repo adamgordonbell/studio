@@ -512,7 +512,7 @@ export function spreadEditsFromPlan(project: ResolvedProject, plan: SpreadPlan):
   edits.push(...stretch.edits);
 
   for (const seq of seqs) {
-    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, deltaSeconds: plan.d });
+    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, at: plan.pFirst, deltaSeconds: plan.d });
     edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
   }
 
@@ -665,7 +665,7 @@ function revertBySpacerIds(project: ResolvedProject, rec: SpreadRecord, ids: { f
   const edits: Edit[] = [pull(ids.second, s.duration), pull(ids.first, f.duration)];
   edits.push(...stretchCompReferencesEdits(project, seqIds, f.seqPos, -rec.d).edits);
   for (const seq of seqs) {
-    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, deltaSeconds: -rec.d });
+    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, at: f.seqPos, deltaSeconds: -rec.d });
     edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
   }
   return { edits };
@@ -693,7 +693,7 @@ function revertByPosition(project: ResolvedProject, rec: SpreadRecord): { edits:
   const edits: Edit[] = [second.edit, first.edit];
   edits.push(...stretchCompReferencesEdits(project, seqIds, rec.pFirst, -rec.d).edits);
   for (const seq of seqs) {
-    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, deltaSeconds: -rec.d });
+    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, at: rec.pFirst, deltaSeconds: -rec.d });
     edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
   }
   return { edits };

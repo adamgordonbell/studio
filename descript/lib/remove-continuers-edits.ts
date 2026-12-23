@@ -14,6 +14,7 @@ import { rmsAsPlayedOn } from "./audio/track-clock.js";
 import type { TrackSeg } from "./coordinate-clock.js";
 import { settledEdge } from "./clip-edge.js";
 import { spacerSpec } from "./spacer.js";
+import { playsSped, SPED_WHY } from "./fst/sped-clips.js";
 import { pieceOf } from "./clip-piece.js";
 import { rebuildsForTracks } from "./track-sequences.js";
 import type { Edit, TauSpec } from "./store/types.js";
@@ -192,6 +193,10 @@ export async function computeContinuerEdits(
       // Only continuers that fully fall within this tau's range
       const inTau = trackCs.filter((c) => c.startTime >= tauStart && c.endTime <= tauEnd);
       if (inTau.length === 0) continue;
+      if (playsSped(tau.audioSegment)) {
+        console.log(`   ${inTau.length} left alone on ${track.scene.name ?? track.mediaRef.id}: ${SPED_WHY}`);
+        continue;
+      }
 
       // Widen each continuer to silence boundaries (clamped to this tau's range)
       let widenedCs = inTau.map((c) =>

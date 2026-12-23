@@ -21,7 +21,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-/** Parse KEY=VALUE text. Later duplicates of a key lose: the first assignment stands. */
+/** Parse KEY=VALUE text as cli.sh does (test/cli-sh.test.ts holds the two together). The first value given
+ *  to a key stands; an empty one is none. */
 export function parseEnvFile(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const raw of text.split(/\r?\n/)) {
@@ -35,9 +36,9 @@ export function parseEnvFile(text: string): Record<string, string> {
     if ((q === '"' || q === "'") && value.length >= 2 && value.endsWith(q)) {
       value = value.slice(1, -1);
     } else {
-      value = value.replace(/\s+#.*$/, "").trim();
+      value = ` ${value}`.replace(/\s#.*$/, "").trim();
     }
-    if (!(key in out)) out[key] = value;
+    if (value && !(key in out)) out[key] = value;
   }
   return out;
 }

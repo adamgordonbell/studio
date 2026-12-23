@@ -12,7 +12,7 @@ export interface TrackSource {
 }
 
 export interface SourceModel {
-  /** the main sequence's tracks: what a ref that is not in `refSources` falls back to */
+  /** the main sequence's tracks: what a request that names no ref is about */
   trackSources: TrackSource[];
   /** each sequence's ref → its tracks, offsets on the sequence clock. A standalone ref (narration, an overdub)
    *  is no track's: cli/fst/session.ts holds those. */

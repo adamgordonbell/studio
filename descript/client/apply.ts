@@ -61,7 +61,7 @@ export function applyLocalEdit(opType: WriteName, buildEdits: EditBuilder, editR
   // applies the same reuse over L.project, and the reuse-equivalence fuzz suite proves the
   // edited docs stay byte-identical, with the hash tripwire as the runtime net.
   const cached = base.resolved;
-  const working = cached && cached.doc === base.raw ? cached : resolveProject(base.raw as DescriptDocument);
+  const working = cached && cached.doc === base.raw ? cached : resolveProject(base.raw as DescriptDocument, cached?.scope && { scope: cached.scope });
   const edited = applyEdits(working, buildEdits(working), { share: true });
   const id = nextPendingId++;
   store.update("doc", (s) => {

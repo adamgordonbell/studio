@@ -138,6 +138,11 @@ export function sequenceOrExit(sequences: readonly ResolvedSequence[], name: str
   return r.sequence;
 }
 
+/** `[<project>] <composition name>` as typed: one argument is the composition, its project to be picked. */
+export function projectAndComposition([first, ...rest]: readonly string[]): { projectInput: string | null; compositionName: string } {
+  return rest.length ? { projectInput: first, compositionName: rest.join(" ") } : { projectInput: null, compositionName: first };
+}
+
 /**
  * Auth + resolve project ID (from input or picker). Input may be a full id/URL, or — at least
  * MIN_SELECTOR_LEN chars — an id prefix or a name fragment, resolved against the project list

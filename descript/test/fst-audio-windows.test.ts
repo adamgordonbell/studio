@@ -55,8 +55,8 @@ describe("several tracks", () => {
     expect(peaksFromPcmRemapped(tracks, s(0), s(2), 2).map(([, hi]) => Number(hi.toFixed(3)))).toEqual([0.5, 0.5]);
     expect(peaksFromPcmRemapped([tracks[0]], s(0), s(2), 2).map(([, hi]) => Number(hi.toFixed(3)))).toEqual([0.2, 0]);
   });
-  it("no tracks: nothing", () => {
-    expect(readMixWindowRemapped([], s(0), s(2), SR)).toHaveLength(0);
+  it("no tracks: silence as long as was asked for, so what plays after it keeps its time", () => {
+    expect(readMixWindowRemapped([], s(0), s(2), SR)).toEqual(new Float32Array(2 * SR));
     expect(peaksFromPcmRemapped([], s(0), s(2), 2)).toEqual([]);
   });
 });

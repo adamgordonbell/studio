@@ -150,6 +150,12 @@ describe("save gate — no new problem the app would reject", () => {
   it("says once what a rule already said", () => {
     expect(lintForSave(driftDoc(["hello\n", "hello world\n"]), good())).toEqual([expect.stringMatching(/^tau-text-drift: /)]);
   });
+
+  it("and says another problem, though the drifted text has the name of what it is about", () => {
+    const edited = driftDoc(["hello world\n", "hello nobody\n"]);
+    tau(edited, 0).defaultSpeaker = { speakerId: "nobody" };
+    expect(lintForSave(edited, good())).toEqual([expect.stringMatching(/^tau-text-drift: .*nobody/), expect.stringMatching(/^app would reject: Missing speaker/)]);
+  });
 });
 
 describe("save gate — what the project already had", () => {
@@ -249,6 +255,12 @@ describe("ProjectStore.save runs the gate", () => {
     const { project } = await store.load("p1");
     return { store, project };
   }
+
+  it("does not load for a plan made from an earlier head", async () => {
+    vi.mocked(createBackup).mockImplementation(async () => ({ doc: doc([comp("a", ["layer-a"])]), project: projectInfo, headRef: "h1", serverIndex: 1 }));
+    await expect(new ProjectStore("fake-jwt").load("p1", { readAt: "h0" })).rejects.toThrow("was edited after it was read");
+    await expect(new ProjectStore("fake-jwt").load("p1", { readAt: "h1" })).resolves.toBeDefined();
+  });
 
   it("refuses to commit a document with duplicated card-layer ids", async () => {
     const { store, project } = await loadWith(doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]));

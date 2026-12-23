@@ -29,7 +29,7 @@ import { wordSliceIndex } from "../word-slice.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
 import type { SeqWord } from "../text-layer.js";
 import { alignmentSourceFor } from "./alignment-source.js";
-import { pairsWith, refreshClips } from "./clip-text.js";
+import { spanText, pairsWith, refreshClips } from "./clip-text.js";
 import { spliceRebuild, trackWordsInSeqTime, type PartialRebuildBase } from "./partial-rebuild.js";
 import { restoreStoredAround } from "./stored-around.js";
 import { trackReads, type TrackReads } from "./track-reads.js";
@@ -147,13 +147,14 @@ export function writeSequenceAlignment(
   // edit rewrote hundreds of entries nowhere near it.
   metadata.alignmentSource = alignmentSourceFor(tracks, { entries: prevSource, words: prevAlignment }, storedSequenceAlignment(seq.mediaRef), seq.mediaRef.audio?.duration);
 
-  // (3) Combined transcript tau text — rendered from the same merged source.
+  // (3) Combined transcript text — rendered from the same merged source: all of it on the one clip
+  // there nearly always is, and of several, on each the words of its own span.
   const combinedTranscriptTaus = seq.transcript.timeline?.superTau?.taus ?? [];
-  if (combinedTranscriptTaus.length > 0) {
-    combinedTranscriptTaus[0].text = {
-      ...combinedTranscriptTaus[0].text,
-      string: renderFormattedWords(merged),
-    };
+  for (const tau of combinedTranscriptTaus) {
+    const a = tau.audioSegment;
+    if (combinedTranscriptTaus.length > 1 && !a?.mediaRefId) continue; // a silence has no words
+    const string = combinedTranscriptTaus.length > 1 ? spanText(merged, a!.offset, a!.duration, "\n") : renderFormattedWords(merged);
+    tau.text = { ...tau.text, string };
   }
 
   // (4) The text of every clip that plays this sequence OR one of its recordings (a clip

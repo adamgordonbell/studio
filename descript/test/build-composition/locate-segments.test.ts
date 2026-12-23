@@ -424,6 +424,12 @@ describe("locateSegments: two draft speakers on one voice, in two recordings", (
   });
 });
 
+it("says so when a voice named in --speakers talks in two sequences", async () => {
+  const words = say("sam", 10, "we started with one small server");
+  await locateSegments(buildSegments("> Sam: we started with one small server"), [sequence(words, "seq-1"), sequence(words.slice(0, 2), "seq-2")], [], [], VOICES, new Map([["sam", "sam"]]));
+  expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain('"sam" talks in 2 sequences: seq-1 (6 words), seq-2 (2 words). The lines of "sam" are looked for in the last only');
+});
+
 describe("locateSegments: two speakers, each in his own recording", () => {
   // both recordings start at 0, so the same time in the two is two different moments
   const locateApart = async (draft: string, sam: AlignmentWord<RefT>[], pat: AlignmentWord<RefT>[]) => {

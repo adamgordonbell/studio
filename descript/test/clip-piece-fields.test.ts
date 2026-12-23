@@ -113,6 +113,12 @@ describe("which piece has which fade", () => {
     expect(of(...specs)).toEqual(has);
   });
 
+  it("another take from the same recording keeps nothing of the clip it replaces", () => {
+    const clip = { audioSegment: { ...seg, channels: "audio" as const }, ignoreAlignment: true };
+    expect(keptByPieces(clip, [p(40, 5), p(20, 1)])).toEqual([{}, {}]);
+    expect(keptByPieces(clip, [p(12, 2)])).toEqual([{ channels: "audio", ignoreAlignment: true }]);
+  });
+
   it("a trim moves the edges, and the fades with them", () => {
     const kept = keptByPieces({ audioSegment: seg }, [p(12, 2), p(16, 2)], true);
     expect(kept.map((k) => k.audioFades)).toEqual([{ fadeInDuration: 0.5 }, { fadeOutDuration: 0.5 }]);

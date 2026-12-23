@@ -259,10 +259,9 @@ export function decodeRms(energies: AudioEnergies): DecodedRms | null {
   const totalSamples = last.offset + last.length;
   const rms = new Float64Array(totalSamples);
   for (const chunk of chunks) {
-    const buf = Buffer.from(chunk.rmsValuesEncoded, "base64");
-    const u16 = new Uint16Array(buf.buffer, buf.byteOffset, buf.byteLength / 2);
-    for (let i = 0; i < u16.length && i < chunk.length; i++) {
-      rms[chunk.offset + i] = u16[i];
+    const bytes = atob(chunk.rmsValuesEncoded); // not Buffer: the editor's page runs this too
+    for (let i = 0; i < chunk.length && 2 * i + 1 < bytes.length; i++) {
+      rms[chunk.offset + i] = bytes.charCodeAt(2 * i) | (bytes.charCodeAt(2 * i + 1) << 8); // low byte first
     }
   }
   return { rms, hz };

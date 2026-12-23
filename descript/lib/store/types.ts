@@ -424,11 +424,13 @@ export type Edit =
       // length-CHANGING track-scene edit (spread). Redact-style edits are
       // length-preserving and never needed this; a spread inserts real time, so
       // the sequence mediaRef's audio.duration and the combined transcript's
-      // timeline tau must stretch by the same delta or Descript shows a ragged
+      // clips must stretch by the same delta, at the same point, or Descript shows a ragged
       // sequence. The track scenes themselves need nothing — their lengths are
       // the sum of their taus.
       type: "adjustSequenceDuration";
       sequenceMediaRefId: SeqRefId;
+      /** where the time was put in or taken out, on the sequence clock */
+      at: SeqT;
       deltaSeconds: number;
     }
   | {

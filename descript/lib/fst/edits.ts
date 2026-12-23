@@ -30,6 +30,7 @@ import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
 import { holdsSpan, renderedDuration, trackTauStarts, clipSrc } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
+import { playsSped, SPED_WHY } from "./sped-clips.js";
 import { pieceOf } from "../clip-piece.js";
 import { rebuildsForTracks } from "../track-sequences.js";
 import type { ResolvedProject, Tau, TrackTau } from "../types.js";
@@ -367,7 +368,9 @@ export function buildCompCutBatchEdits(
 // ─── track-redact ─────────────────────────────────────────────────────────────
 
 /** Build the `replaceTau` (split with a gain:0 spacer) + `rebuildSequenceAlignment`
- *  that silences ONE track over [s0,s1] while the other track keeps playing. */
+ *  that silences ONE track over [s0,s1] while the other track keeps playing. A clip played at another
+ *  speed is refused: the silence, and every reader that finds it again (the reveal, the undo), counts
+ *  one second of the track for one of the recording. */
 export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec): Edit[] {
   const track = resolveTrack(project, spec);
   if (!track) {
@@ -419,6 +422,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   }
 
   const a = tau.audioSegment!;
+  if (playsSped(a)) throw new Error(SPED_WHY);
   const lo = a.offset;
   const hi = plus(a.offset, a.duration);
   if (s1 - s0 < MIN_TRIM_DUR) {
@@ -557,8 +561,8 @@ export function buildTrackRedactRangeEdits(
     const ov0 = later(pos, spec.s0);
     const ov1 = earlier(end, spec.s1);
     if (a?.mediaRefId && a.offset != null && a.duration != null && ov1 > ov0) {
-      const speed = a.speed || 1;
-      if ((ov1 - ov0) * speed >= MIN_TRIM_DUR) {
+      if (ov1 - ov0 >= MIN_TRIM_DUR) {
+        if (playsSped(a)) throw new Error(SPED_WHY);
         spans.push({ trackMediaRefId: track.mediaRef.id, s0: clipSrc(a, pos, ov0), s1: clipSrc(a, pos, ov1) });
         silenced += ov1 - ov0;
       }
@@ -700,8 +704,8 @@ export function buildTrackRemoveSilenceEdit(
  *  the ~10s alignment rebuild on a full-episode sequence — once PER SPAN; batching
  *  makes N redacts cost one rebuild. Spans are SOURCE-coordinate (the lint's
  *  payload), clamped per clip; overlapping/adjacent spans merge. Spans that don't
- *  land wholly inside one audio tau are returned in `skipped`, not thrown — the
- *  batch caller reports them. */
+ *  land wholly inside one audio tau, or are in one played at another speed, are
+ *  returned in `skipped`, not thrown — the batch caller reports them. */
 export function buildTrackRedactBatchEdits(
   project: ResolvedProject,
   specs: { trackMediaRefId?: TrackRefId; speaker?: string; s0: TrackT; s1: TrackT }[],
@@ -720,6 +724,10 @@ export function buildTrackRedactBatchEdits(
     const tau = taus.find((t) => holdsSpan(t.audioSegment, spec.s0, spec.s1, 1e-6));
     if (!tau) {
       skipped.push({ spec, reason: `no audio tau covers [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}]` });
+      continue;
+    }
+    if (playsSped(tau.audioSegment)) {
+      skipped.push({ spec, reason: SPED_WHY });
       continue;
     }
     if (spec.s1 - spec.s0 < MIN_TRIM_DUR) {

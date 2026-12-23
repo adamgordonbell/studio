@@ -31,6 +31,7 @@ import { trackById, type TrackTarget } from "../id-types.js";
 import { found, resolveTrack } from "../address.js";
 import { holdsSpan, renderedDuration, trackTauStarts, clipSrc, compPlaces, trackPlaces, holds } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
+import { silencedIn } from "./removed-spans.js";
 import { playsSped, SPED_WHY } from "./sped-clips.js";
 import { pieceOf } from "../clip-piece.js";
 import { rebuildsForTracks } from "../track-sequences.js";
@@ -452,11 +453,24 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
  * goes INTO the silence next to it: that one grows, and the clip keeps its id and loses the piece. Two
  * silences side by side look and sound like one, and the document would carry the run for ever (one
  * episode had 0.156 + 0.030 + 0.280 from three redacts of the same pause).
+ *
+ * Only where the silence is as long as what the recording has there (`fits`). Beside one the app made
+ * by cutting time away too, the new silence stays its own: grown into the other, nothing would say
+ * where in it the clip was, and an undo would put it back at another place.
  */
 function intoGaps(taus: readonly TrackTau[], pieces: ReadonlyMap<TrackTau, TauSpec[]>): Edit[] {
   const gaps = new Map<TrackTau, number>(); // the silences that change, by their new length
   const lengthOf = (gap: TrackTau) => gaps.get(gap) ?? renderedDuration(gap.audioSegment);
   const edits: Edit[] = [];
+  const fits = (i: number): boolean => {
+    let [l, r] = [i, i];
+    while (isSpacer(taus[l]?.audioSegment)) l--;
+    while (isSpacer(taus[r]?.audioSegment)) r++;
+    const [a, b] = [taus[l]?.audioSegment, taus[r]?.audioSegment];
+    if (!taus[l] || !taus[r]) return true; // the track's start or end: nothing to disagree with
+    const silent = taus.slice(l + 1, r).reduce((sum, t) => sum + renderedDuration(t.audioSegment), 0);
+    return !!a?.mediaRefId && a.mediaRefId === b?.mediaRefId && silencedIn(silent, b.offset - plus(a.offset, a.duration), [a, b], 5e-3) !== undefined;
+  };
   let before: TrackTau | undefined; // the silence the clip being looked at comes right after
   taus.forEach((tau, i) => {
     const specs = [...(pieces.get(tau) ?? [])];
@@ -465,13 +479,13 @@ function intoGaps(taus: readonly TrackTau[], pieces: ReadonlyMap<TrackTau, TauSp
         // the whole clip between two silences went: they are one
         gaps.set(before, lengthOf(before) + lengthOf(tau));
         gaps.set(tau, 0);
-      } else before = isSpacer(tau.audioSegment) ? tau : undefined;
+      } else before = isSpacer(tau.audioSegment) && fits(i) ? tau : undefined;
       return;
     }
     const whole = specs.length === 1;
     if (before && isSpacer(specs[0])) gaps.set(before, lengthOf(before) + (specs.shift()?.duration ?? 0));
     const next = taus[i + 1], last = specs.at(-1);
-    if (next && last && isSpacer(next.audioSegment) && isSpacer(last)) gaps.set(next, lengthOf(next) + (specs.pop()?.duration ?? 0));
+    if (next && last && isSpacer(next.audioSegment) && isSpacer(last) && fits(i + 1)) gaps.set(next, lengthOf(next) + (specs.pop()?.duration ?? 0));
     edits.push({ type: "replaceTau", tauId: tau.id, newTaus: specs });
     if (!whole || specs.length > 0) before = undefined;
   });

@@ -144,7 +144,7 @@ type OfKind<K extends LaneKind, L> = K extends LaneKind ? L & { kind: K } : neve
 export type CompCutLane = OfKind<"cut" | "mute", LaneBase<RefT> & OnComp & Anchored & SplitClip<RefT> & AroundCut & None<keyof SilencedWords>>;
 export type CompUnmuteLane = LaneBase<RefT> & OnComp & Anchored & None<keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut> & { kind: "unmute" };
 /** Audio given to a composition: by growing a clip (which is recorded, since 2026-12-23), or as one of its own. */
-export type CompRestoreLane = LaneBase<RefT> & OnComp & SplitClip<RefT> & None<keyof Anchored | keyof SilencedWords | keyof AroundCut> & { kind: "restore" };
+export type CompRestoreLane = LaneBase<RefT> & OnComp & SplitClip<RefT> & Pick<AroundCut, "said"> & None<keyof Anchored | keyof SilencedWords | "anchors" | "before"> & { kind: "restore" };
 /** The log cannot take it back. */
 export type CompSilenceLane = LaneBase<RefT> & OnComp & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut> & { kind: "silence" };
 /** A redact. */
@@ -366,7 +366,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
         const around = moved.length > 0 ? { anchors: moved } : {};
         const gone = newTaus.length === 0 && { before: clip.taus.slice(clip.index + 1).find((t) => !taken.has(t.id))?.id ?? null };
         if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed } : { refId, ...lane, kind: "cut", bands: removed, host, clip: recordClip(tau), said: tau.text.string, ...around, ...gone });
-        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau) });
+        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau), said: tau.text.string });
         // a strike mutes part of a composition clip and splits it there: the undo unmutes the
         // pieces and joins them into the clip as it was, as for a cut
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted, host, clip: recordClip(tau), said: tau.text.string, ...(removed.length > 0 ? {} : around) });

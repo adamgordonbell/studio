@@ -8,6 +8,7 @@ import { pieceOf } from "../lib/clip-piece.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
+import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { rowsForWrite } from "../lib/fst/write-record.js";
 import { asTrackRefId, trackById } from "../lib/id-types.js";
 import { anchoredComponents } from "../lib/store/anchors.js";
@@ -16,7 +17,7 @@ import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { FIXTURES, type FixtureName } from "./edit-table-fixtures.js";
 import { must } from "../lib/maps.js";
-import { bytesButGaps, halved, parting, press, settled } from "./undo-harness.js";
+import { bytesButGaps, halved, parting, press, settled, uneven } from "./undo-harness.js";
 
 const HOST = trackById(asTrackRefId("rec-host")), GUEST = trackById(asTrackRefId("rec-guest"));
 const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f]()));
@@ -66,6 +67,12 @@ describe("a composition's clip", () => {
     void backAndOn(on("plain"), (p) => buildCompCutBatchEdits(p, "cut", [{ s0: asRef(16.4), s1: asRef(16.8) }]).edits, deleted(12.8, 17)));
   it("struck, undone, is struck again by a redo (it was refused: part of a larger clip)", () => void backAndOn(on("plain"), strike("cut-2", 6.2, 6.8)));
   it("trimmed outward and back has the flags it had", () => void backAndOn(on("plain"), op({ op: "trim", comp: "cut", tauId: "cut-3", edge: "end", toSrcTime: asRef(13.6) })));
+  it("grown past its last word and back ends its paragraph again (the break was lost)", () =>
+    void backAndOn(on("plain"), op({ op: "remove-taus", comp: "cut", tauIds: ["cut-2"] }), op({ op: "trim", comp: "cut", tauId: "cut-1", edge: "end", toSrcTime: asRef(6.9) })));
+  it("merged is one row to a command too, with what stands on it", () => {
+    const p = settled(halved(on("cards")));
+    expect(manualEntriesForEdits(p, op({ op: "merge", comp: "cut", headTauId: "cut-2" })(p), { op: "merge" })).toHaveLength(1);
+  });
   it("merged, unmerged, is merged again by a redo (there was nothing to redo)", () => void backAndOn(settled(halved(on("plain"))), op({ op: "merge", comp: "cut", headTauId: "cut-1" })));
 });
 
@@ -73,6 +80,11 @@ describe("a silence", () => {
   it("that touches one made before is taken back alone (it was refused)", () => void backAndOn(on("plain"), silence(GUEST, 5.2, 5.8), silence(GUEST, 5.8, 6.8)));
   it("laid over an earlier one from both sides gives both sides back (one was lost, and the track grew)", () =>
     void backAndOn(on("plain"), silence(GUEST, 5.2, 5.9), (p) => buildTrackRedactRangeEdits(p, { track: GUEST, s0: asSeq(4.1), s1: asSeq(7.4) }).edits));
+  it("over a whole short clip between two that are not as long as the recording there gives it back in its place (it came back 1.3 s off)", () => {
+    const p = settled(uneven(on("plain"))), track = trackById(p.tracks[0].mediaRef.id);
+    backAndOn(p, silence(track, 5.1, 6));
+    backAndOn(p, silence(track, 5.1, 5.7));
+  });
   it("on two tracks at once is done again as it was", () =>
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
 });

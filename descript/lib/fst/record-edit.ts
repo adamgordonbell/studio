@@ -46,7 +46,15 @@ export function manualEntriesForEdits(
     // effects), so splitting them keeps the log reviewable after the fact and lets a
     // single unit be rolled back out of order — the whole point of recording a batch.
     // Collapsed into one row, `lint --fix` on 27 runs was a single all-or-nothing ↩.
-    if (by?.by === "edits") return by.edits.map((inv) => buildActionRow({ ...core, by: { by: "edits", edits: [inv] } }, null));
+    // What stood on a merged run's clip goes back with it (invertContiguousMerge).
+    if (by?.by === "edits") {
+      const units: Edit[][] = [];
+      for (const inv of by.edits) {
+        if (inv.type === "setMarkerAnchors" && units.length > 0) units[units.length - 1].push(inv);
+        else units.push([inv]);
+      }
+      return units.map((unit) => buildActionRow({ ...core, by: { by: "edits", edits: unit } }, null));
+    }
     return by ? [buildActionRow({ ...core, by }, null)] : [];
   }
   // The rows below record the clip changes (and the sequence rebuild that follows a track

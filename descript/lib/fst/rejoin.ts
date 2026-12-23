@@ -325,9 +325,10 @@ function rejoinCompEdits(project: ResolvedProject, restored: (CompCutLane | Comp
       continue;
     const head = pieces[0];
     const text = asSaid(project, r, joinTexts(pieces.map((p) => p.text.string)));
-    // after the join, on the clip's id; a cut leaves them on a piece or on the clip beside it
+    // after the join, on the clip's id; a cut leaves them on a piece or on a clip or two away (the next
+    // one's first word can be cut too). One further off was moved there since.
     const stayed = (t: Tau): boolean => !cameBack.has(t.id);
-    const near = new Set([taus.slice(0, start).filter(stayed).at(-1)?.id, ...pieces.map((p) => p.id), taus.slice(start + pieces.length).find(stayed)?.id]);
+    const near = new Set([...taus.slice(0, start).filter(stayed).slice(-2), ...pieces, ...taus.slice(start + pieces.length).filter(stayed).slice(0, 2)].map((t) => t.id));
     const anchors = (r.anchors ?? []).flatMap(({ id, location }) => {
       const now = anchoredComponents(rc.composition.timeline).find((x) => x.id === id)?.tauAnchor;
       return now && near.has(now.tauId) ? [{ markerId: id, tauId: taus.some((t) => t.id === c.id && !pieces.some((p) => p.id === t.id)) ? head.id : c.id, location }] : [];
@@ -353,7 +354,7 @@ const sameWord = (a: string, b: string): boolean => a === b || wordKeys(a).join(
 
 /** The joined text, or the one the clip had (`said`) when they differ only in the words that came
  *  back and the breaks beside them: a change to any other word since is not the undo's to take back. */
-function asSaid(project: ResolvedProject, { said, host, clip, refId, bands }: CompCutLane | CompRestoreLane, joined: string): string {
+function asSaid(project: ResolvedProject, { kind, said, host, clip, refId, bands }: CompCutLane | CompRestoreLane, joined: string): string {
   const ref = project.sequenceWordsById.get(refId);
   if (said === undefined || said === joined || !host || !clip || !ref) return joined;
   const was = compClipWords({ ...clip, isBlocked: false, text: { string: said, attributes: [] } } as Tau, ref) ?? [];
@@ -362,7 +363,8 @@ function asSaid(project: ResolvedProject, { said, host, clip, refId, bands }: Co
   for (const [i, w] of was.entries()) {
     const [, word, after] = /^(\S*)(\s*)/.exec(rest) ?? ["", "", ""];
     // one that both sides of the cut held too little of is in no piece
-    if (word === w.formatted ? after !== w.trailing && !back(w) && !back(was[i + 1]) : !back(w)) return joined;
+    const beside = back(was[i + 1]) || (kind === "restore" && i === was.length - 1); // a clip that grew went on past its last word
+    if (word === w.formatted ? after !== w.trailing && !back(w) && !beside : !back(w)) return joined;
     if (sameWord(word, w.formatted)) rest = rest.slice(word.length + after.length);
   }
   return was.length > 0 && rest === "" ? said : joined;

@@ -594,13 +594,17 @@ function mapSpacers<C extends RefT>(taus: Tau<C>[], refId: string): SpacerSpan<C
   return out;
 }
 
-/** The silence that is this band alone, in a run that does not add up to the recording between its clips
- *  (the app cut some of that away): as long as the band, and flush with the clip that ends or starts there. */
-function besideItsClip(taus: TrackTau[], refId: string, spacers: SpacerSpan<TrackT>[], band: Band<TrackT>): MappedSpacer | undefined {
+/** The silence that is this band and no more, wherever `mapSpacers` would have it: as long as the band, and
+ *  the clip it was laid over whole, or flush with the audio that ends or starts there. Silences side by
+ *  side need not lie as the recording does (the app cuts some of it away), and mapping them in order
+ *  then puts a clip back at another one's place. */
+function thatBandAlone(taus: TrackTau[], lane: TrackSilenceLane, spacers: SpacerSpan<TrackT>[], band: Band<TrackT>): MappedSpacer | undefined {
+  const was = lane.clip?.audioSegment, whole = !!was && Math.abs(was.offset - band[0]) < EPS && Math.abs(was.duration - (band[1] - band[0])) < EPS;
   for (const s of spacers) {
-    if (s.src) continue;
     const at = taus.indexOf(s.tau), [l, r] = [taus[at - 1]?.audioSegment, taus[at + 1]?.audioSegment];
-    const clip = l?.mediaRefId === refId && Math.abs(l.offset + l.duration - band[0]) < EPS ? l : r?.mediaRefId === refId && Math.abs(r.offset - band[1]) < EPS ? r : undefined;
+    const clip = whole && s.tau.id === lane.clip?.id ? was
+      : l?.mediaRefId === lane.refId && Math.abs(l.offset + l.duration - band[0]) < EPS ? l
+      : r?.mediaRefId === lane.refId && Math.abs(r.offset - band[1]) < EPS ? r : undefined;
     if (clip && Math.abs(recordedUnder(renderedDuration(s.tau.audioSegment), clip) - (band[1] - band[0])) < EPS) return { ...s, src: band, speed: clip.speed };
   }
   return undefined;
@@ -759,7 +763,7 @@ function revertSilences(
   const bySpacer = new Map<string, { sp: MappedSpacer; bands: typeof all }>();
   for (const one of all) {
     const { band } = one;
-    const sp = spacers.find((s): s is MappedSpacer => !!s.src && s.src[0] - EPS <= band[0] && band[1] <= s.src[1] + EPS) ?? besideItsClip(taus, lane.refId, spacers, band);
+    const sp = thatBandAlone(taus, one.of, spacers, band) ?? spacers.find((s): s is MappedSpacer => !!s.src && s.src[0] - EPS <= band[0] && band[1] <= s.src[1] + EPS);
     if (!sp) {
       return { reason: "the silenced gap holding this span has changed since — use undo" };
     }

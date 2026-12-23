@@ -1,14 +1,15 @@
 /**
  * undo-harness.ts — writes made at random on a document, recorded as each front end records them, and
- * taken back: what test/undo-exact.test.ts holds every one of them to.
+ * taken back: what test/undo-exact.test.ts and test/undo-exact-episode.test.ts hold every one of them to.
  *
  * A write is one the editor or a command makes, through its own builder, at a place picked by the
  * seed: a word's edges, a clip's, a silence's, or anywhere at all in a clip. Each is planned on the
  * document the ones before it left, so later ones cut pieces, run into silences and reach the joins of
  * earlier ones.
  */
+import { isDeepStrictEqual } from "node:util";
 import { expect } from "vitest";
-import { asComp, asRef, asSeq, plus, type RefT } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq, asTrack, plus, type RefT } from "../lib/clock-types.js";
 import { pieceOf } from "../lib/clip-piece.js";
 import { compPlaces, trackPlaces } from "../lib/coordinate-clock.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
@@ -18,9 +19,11 @@ import { reversingRow } from "../lib/fst/recorded-row.js";
 import { liveActions, newestRedoable, newestUndoable, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { rowsForWrite } from "../lib/fst/write-record.js";
+import { mulberry32 } from "./seeded-rng.js";
 import { trackById } from "../lib/id-types.js";
 import { anchoredComponents } from "../lib/store/anchors.js";
-import { isSpacer } from "../lib/spacer.js";
+import { isSpacer, spacerSpec } from "../lib/spacer.js";
+import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { anchoredTauIds, contiguousRuns } from "../lib/merge-contiguous-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { AlignmentSourceEntry } from "../lib/store/alignment-source.js";
@@ -30,14 +33,20 @@ import { isAudioTau, type AudioTau, type ResolvedProject, type Tau } from "../li
 /** The document's bytes, but for the one flag every edit clears: `isAlignmentValid`,
  *  which tells the app to pair its texts with the audio again when it opens the project. */
 export const bytes = (p: ResolvedProject): string => JSON.stringify({ ...p.doc, validity: undefined });
-/** The same, less what no row records and nothing shows: the id of a silence that came back after a
- *  clip had taken its place, the last bit of its length, and how many entries of one owner side by side say whose a stretch
+/** The same, less what no row records and nothing shows: how many silences lie side by side once one was
+ *  given back in part, their ids, the last bit of their length, and how many entries of one owner side by side say whose a stretch
  *  of the sequence is. */
 export const bytesButGaps = (p: ResolvedProject): string => JSON.stringify({ ...p.doc, validity: undefined }, (key, v: unknown) => {
-  if (key === "taus" && Array.isArray(v)) return (v as Tau[]).map((t) => (isSpacer(t.audioSegment) ? { ...t, id: "gap", audioSegment: { ...t.audioSegment, duration: Math.round((t.audioSegment?.duration ?? 0) * 1e9) } } : t));
+  if (key === "taus" && Array.isArray(v)) return silencesAsOne(v as Tau[]);
   if (key !== "alignmentSource" || !Array.isArray(v)) return v;
   return (v as AlignmentSourceEntry[]).filter((e, i, all) => i === 0 || e.tauId !== all[i - 1].tauId).map((e) => [Math.round(e.offset * 1e6), e.tauId]);
 });
+const silencesAsOne = (taus: Tau[]): unknown[] => taus.reduce<unknown[]>((out, t) => {
+  const last = out.at(-1);
+  if (!t.audioSegment || t.audioSegment.mediaRefId) out.push(t);
+  else out.push({ silent: (last && typeof last === "object" && "silent" in last ? Number((out.pop() as { silent: number }).silent) : 0) + t.audioSegment.duration });
+  return out;
+}, []).map((t) => (t && typeof t === "object" && "silent" in t ? { silent: Math.round(Number(t.silent) * 1e6) } : t));
 /** One of those with every object's keys in order: a clip the app wrote has them in an order of its own,
  *  which a clip we write again does not keep. No reader of the document sees it. */
 export const byKey = (text: string): string => JSON.stringify(JSON.parse(text), (_, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v));
@@ -99,7 +108,7 @@ export const WRITES = {
     return s && op(p, { op: "redact", clock: "track", ...s });
   }),
   "redact a batch": (p, rnd) => {
-    const n = 2 + Math.floor(rnd() * 5);
+    const n = 2 + Math.floor(rnd() * 13);
     const specs = Array.from({ length: n }, () => trackSpan(pick(rnd, p.tracks), rnd)).filter((s) => s !== null);
     return buildTrackRedactBatchEdits(p, specs as Parameters<typeof buildTrackRedactBatchEdits>[1]).edits;
   },
@@ -109,9 +118,13 @@ export const WRITES = {
     const s0 = rnd() * (end - 6);
     return buildTrackRedactRangeEdits(p, { track: trackById(track.mediaRef.id), s0: asSeq(s0), s1: asSeq(s0 + 0.5 + rnd() * 5) }).edits;
   }),
-  // a silence given back, whole or from one of its edges
+  // a silence as long as the recording under it, given back whole or from one of its edges
   restore: onTrack((p, track, rnd) => {
-    const at = trackPlaces(track.scene.timeline.superTau.taus).filter(({ tau }) => isSpacer(tau.audioSegment));
+    const at = trackPlaces(track.scene.timeline.superTau.taus).filter(({ tau }, i, all) => {
+      const [l, r] = [all[i - 1]?.tau.audioSegment, all[i + 1]?.tau.audioSegment];
+      const gap = tau.audioSegment;
+      return gap && isSpacer(gap) && l?.mediaRefId && r?.mediaRefId && Math.abs(r.offset - l.offset - l.duration - gap.duration) < 1e-6;
+    });
     if (at.length === 0) return null;
     const { start, end } = pick(rnd, at);
     const len = rnd() < 0.5 ? end - start : (end - start) * rnd();
@@ -172,6 +185,22 @@ export function halved(p: ResolvedProject): ResolvedProject {
   })));
 }
 
+/** Every track with some of it silenced: something to give back. */
+export const silenced = (p: ResolvedProject): ResolvedProject =>
+  applyEdits(p, buildTrackRedactBatchEdits(p, p.tracks.flatMap((t) => [2, 8, 14].map((s) => ({ track: trackById(t.mediaRef.id), s0: asTrack(s), s1: asTrack(s + 1.43) })))).edits);
+
+/** The first track with a short clip between two silences, which are together as long as what the
+ *  recording has between the clips around them, and neither as long as its own part of it: the app
+ *  leaves such, having cut time out of the recording. */
+export function uneven(p: ResolvedProject): ResolvedProject {
+  const { scene } = p.tracks[0], t = played(scene.timeline.superTau.taus)[0], a = t.audioSegment;
+  const piece = (from: number, to: number) => pieceOf(a, plus(a.offset, from), to - from, t);
+    return applyEdits(p, [
+    { type: "replaceTau", tauId: t.id, newTaus: [piece(0, 4), spacerSpec(1.7), piece(5.1, 6), spacerSpec(0.2), piece(6.8, a.duration)] },
+    ...rebuildsForTracks(p, new Set([p.tracks[0].mediaRef.id])),
+  ]);
+}
+
 /** The document as a batch leaves it: any batch puts a caret that stands inside a word, or right after
  *  a clip's last one, at the word's start, and gives every composition a first card. */
 export function settled(p: ResolvedProject): ResolvedProject {
@@ -192,7 +221,8 @@ export interface Step { kind: WriteKind; edits: Edit[]; p: ResolvedProject; rows
 /** How a front end records a write: the editor one row, a command one for each stretch it took away. */
 export type By = "editor" | "command";
 const AT = "2026-01-01T00:00:00.000Z";
-const recorded = (by: By, kind: string, pre: ResolvedProject, edits: Edit[], after: ResolvedProject): ActionEntry[] =>
+/** The rows of a write. */
+export const recorded = (by: By, kind: string, pre: ResolvedProject, edits: Edit[], after: ResolvedProject): ActionEntry[] =>
   by === "command" ? manualEntriesForEdits(pre, edits, { op: kind }) : rowsForWrite({ op: kind as never, at: AT, pre, edits, after });
 
 /** Write `kind` on `p` where `rnd` says, trying elsewhere when it cannot be done there. */
@@ -228,4 +258,70 @@ export function revert(p: ResolvedProject, rows: ActionEntry[], log: ActionEntry
   expect(u.refused.map((r) => `${r.row.op}: ${r.why}`)).toEqual([]);
   log.push(...u.done.map((d) => d.entry));
   return u.project;
+}
+
+// ─── the law ────────────────────────────────────────────────────────────────
+
+export const KINDS = Object.keys(WRITES) as WriteKind[];
+const only = process.env.UNDO_CASE;
+/** A failure no row's record can prevent, by the message it gives. */
+const KNOWN = [
+  /track ".*" no longer in the project/, // silenced whole: the project's scenes name a recording by its clips
+];
+
+/** What the step says it did, for a failure that can be read. */
+const said = (s: Step) => `${s.kind} ${JSON.stringify(s.edits.map((e) => (e.type === "replaceTau" ? [e.tauId.slice(0, 13), ...e.newTaus.map((t) => `${t.mediaRefId ?? "gap"}@${t.offset}+${t.duration}${t.isBlocked ? " muted" : ""}`)] : e.type)))}`;
+function same(was: ResolvedProject, now: ResolvedProject, what: string, steps: Step[], as = bytes) {
+  const [a, b] = [as(was), as(now)];
+  if (a === b || isDeepStrictEqual(JSON.parse(a), JSON.parse(b))) return;
+  const d = parting(byKey(a), byKey(b));
+  if (d) expect.fail(`${what}\n${steps.map(said).join("\n")}\n${d}`);
+}
+
+/** One write, taken back. Said false when nothing of the kind can be done. */
+export function one(p: ResolvedProject, kind: WriteKind, seed: number, by: By): boolean {
+  const s = write(p, kind, mulberry32(seed), by);
+  if (s) backAndOn(p, s, by, `${kind}, seed ${seed}, ${by}`);
+  return s !== null;
+}
+export function backAndOn(p: ResolvedProject, s: Step, by: By, what: string) {
+  const log = [...s.rows];
+  try {
+    if (by === "command") {
+      const undone = revert(s.p, s.rows, log);
+      same(p, undone, `undo of ${what}`, [s], s.kind === "restore" ? bytesButGaps : bytes);
+      same(s.p, revert(undone, log.slice(s.rows.length), log), `redo of ${what}`, [s], bytesButGaps);
+      return;
+    }
+    const undone = press(s.p, log, "undo");
+    same(p, undone, `undo of ${what}`, [s], s.kind === "restore" ? bytesButGaps : bytes);
+    const redone = press(undone, log, "redo");
+    same(s.p, redone, `redo of ${what}`, [s], bytesButGaps);
+    same(p, press(redone, log, "undo"), `undo of the redo of ${what}`, [s], bytesButGaps);
+  } catch (e) {
+    const why = (e as Error).message;
+    if (!KNOWN.some((k) => k.test(why))) expect.fail(`${what}: ${why}\n${said(s)}`);
+  }
+}
+
+/** `length` writes piled up, all taken back, all done again. */
+export function history(p: ResolvedProject, name: string, length: number) {
+  if (only && only !== name) return;
+  const rnd = mulberry32(Number(name.split(" ").at(-1)) * 104729);
+  const steps: Step[] = [], at = [p], log: ActionEntry[] = [];
+  for (let i = 0; i < length; i++) {
+    const s = write(at[at.length - 1], KINDS[Math.floor(rnd() * KINDS.length)], rnd, "editor");
+    if (!s) continue;
+    steps.push(s);
+    at.push(s.p);
+    log.push(...s.rows);
+  }
+  let q = at[at.length - 1];
+  try {
+    for (let i = steps.length - 1; i >= 0; i--) same(at[i], (q = press(q, log, "undo")), `${name}: undo of ${steps[i].kind}`, steps, bytesButGaps);
+    for (let i = 0; i < steps.length; i++) same(at[i + 1], (q = press(q, log, "redo")), `${name}: redo of ${steps[i].kind}`, steps, bytesButGaps);
+  } catch (e) {
+    const why = (e as Error).message;
+    if (!KNOWN.some((k) => k.test(why))) expect.fail(`${name}: ${why}\n${steps.map(said).join("\n")}`);
+  }
 }

@@ -17,7 +17,7 @@
  *   begin(p).run(edits).commit()     =  applyEdits(p, edits), when a rebuild is only ever at the end
  *
  * and the clips of `sketch` are the clips of `commit()`, ids and all, for the edits that mint no
- * random id (replaceTau, moveTaus, insertTaus). A Txn is a value: `run` returns another, and one
+ * random id (replaceTau, moveTaus, insertTaus, restoreTaus). A Txn is a value: `run` returns another, and one
  * whose edits throw leaves the one it was run on as it was.
  */
 import type { ResolvedProject } from "../types.js";

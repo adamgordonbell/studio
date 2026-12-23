@@ -58,7 +58,7 @@ const HOLDS: { [Home in "comp" | "track"]: { [K in LaneKind]: Record<Holds<OnA<H
     cut: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true },
     mute: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true },
     unmute: { comp: true, trim: true, src: true },
-    restore: { comp: true, trim: true, host: true, clip: true },
+    restore: { comp: true, trim: true, host: true, clip: true, said: true },
     silence: { comp: true, trim: true },
   },
   track: {

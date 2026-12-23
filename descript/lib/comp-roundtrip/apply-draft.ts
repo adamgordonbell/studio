@@ -47,7 +47,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
     } catch (e) {
       if (narr) throw e; // which take a line means is asked of the tape
     }
-  } else if (narr) throw new Error("the narration's transcript is not there: run `descript sync` first");
+  } else if (narr) throw new Error("a sequence's transcript file is not there, and the narration's takes are read from it: `descript dump <project> --sequence <name> --output <file>` writes one");
   if (narr && texts && pull) {
     map.narrator = narratorOf(project, narr);
     const read = draftReader(texts);

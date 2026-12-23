@@ -97,6 +97,19 @@ describe("narration recorded after the cut was finished by hand", () => {
     expect(asPush.unplaced).toMatchObject([{ words: END.split(" "), why: expect.stringMatching(/fits more than one place \(.*, .*\): pin one with \{@t\}/) }]);
   });
 
+  it("a clip of a recording data.toml does not name stays where it is, whether or not the draft says it", async () => {
+    const { stray } = await episode125();
+    const doc = structuredClone(withTape.doc);
+    tausOf(doc).splice(2, 0, { ...stray, id: "stray-voice" });
+    const ep = paragraphs({ ...withTape, doc }, FRONT, END);
+    const { after, plan } = await apply(ep);
+    expect(plan.pull!.apart.filter((a) => a.tau === "stray-voice")).toMatchObject([{ why: "no source", lines: [] }]);
+    expectOthersSame(ep.doc, after.doc);
+    expect(tausOf(after.doc).findIndex((t) => t.id === "stray-voice")).toBe(3); // the front paragraph is before it
+    expect(tausOf(after.doc)).toHaveLength(tausOf(doc).length + 2);
+    expect((await planOf(after)).inStep).toBe(true);
+  });
+
   it("the draft it ends with is a clean cut of both transcripts by the episode-format tool [needs uv]", async () => {
     const ep = paragraphs(withTape, FRONT, END);
     expect(legalCut(ep.draft, ep.sources)).toMatchObject({ ok: true });

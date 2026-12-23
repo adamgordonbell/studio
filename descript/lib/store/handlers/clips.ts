@@ -15,9 +15,12 @@ import { renderedDuration } from "../../coordinate-clock.js";
 import { uniqueId } from "../../doc-ids.js";
 import { isSpacer } from "../../spacer.js";
 import { eachEffect } from "../../effects.js";
-import { carveAttributes, carveSource, carveText } from "../carve.js";
+import { carveAttributes, carveSource, carveText, rawAlignmentOf } from "../carve.js";
 import { warnOfOtherWords } from "../clip-text.js";
 import { makeTau } from "../make.js";
+import { plus } from "../../clock-types.js";
+import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
+import { wordsInSpan } from "../../word-slice.js";
 import type { Handler } from "../apply-context.js";
 import type { TauSpec } from "../types.js";
 
@@ -55,7 +58,12 @@ export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
     }
     const text = spec.text ?? carvedTexts[i];
     if (spec.text !== undefined) {
-      warnOfOtherWords(spec.text, from.refWords, spec.offset, spec.duration);
+      // a track clip has every word the recording has there, one that a silence took from the track's
+      // words too: undoing it gives the word back
+      const said = from.on === "track"
+        ? wordsInSpan(rawAlignmentOf(project, spec.mediaRefId), spec.offset, plus(spec.offset, spec.duration)).map((w) => w.word)
+        : sliceFormattedWords(from.refWords, spec.offset, spec.duration).map((w) => w.bare);
+      warnOfOtherWords(spec.text, said, spec.offset, spec.duration);
     }
 
     const tau = clipOf(spec, text, attributes[i], kept[i]);

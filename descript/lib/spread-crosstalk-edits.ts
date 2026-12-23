@@ -57,13 +57,11 @@ import { issuesOf, runLint } from "./lint/index.js";
 import { tauCrosstalkRule } from "./lint/rules/tau-crosstalk.js";
 import { turnDirection, type Turn, type TurnSub } from "./turn-direction.js";
 import { computeSpreadEdits, findSpreadSpacers } from "./spread-edits.js";
-import { applyEdits } from "./store/apply-edits.js";
-import { partialRebuildBase } from "./store/partial-rebuild.js";
+import { begin } from "./store/txn.js";
 import type { Edit } from "./store/types.js";
 import { newActionId, type ResolvedEntry } from "./fst/resolved.js";
 import { formatTimeTenths } from "./utils.js";
 import type { RuleName } from "./lint/rule-names.js";
-import type { SeqRefId } from "./id-types.js";
 
 /** A guard, not a live path for crosstalk: minimalShift seeds d ≥ overlap + gap, so a
  *  crosstalk offer never prices this low (the planner throws instead when there's nothing
@@ -241,19 +239,14 @@ export interface AppliedSpread {
  * de-overlapped — and is marked covered; a row straddling `floor` is planned on its
  * still-valid part [s0, floor).
  */
-const DEFER_REBUILD = (): boolean => process.env.SPREAD_DEFER_REBUILD !== "0";
-
 export function applySpreadRows(
   project: ResolvedProject,
   rows: CrosstalkRow[],
   opts: { labelsDir?: string } = {},
 ): { project: ResolvedProject; captured: AppliedSpread[]; applied: CrosstalkRow[] } {
   const applicable = rows.filter((r) => !r.skip).sort((a, b) => b.s0 - a.s0); // latest first
-  let cur = project;
-  const pendingRebuild = new Set<SeqRefId>(); // sequences whose combined transcript is rebuilt once, after the loop
+  let batch = begin(project);
   const tail: Edit[] = []; // every row's non-track edits, in apply order
-  // what the one rebuild diffs against: each sequence's words BEFORE the batch
-  const bases = new Map((project.sequences ?? []).map((sq) => [sq.mediaRef.id, partialRebuildBase(sq)] as const));
   let floor = asSeq(Infinity); // lowest sequence instant any applied spread re-timed
   let floorBy: CrosstalkRow | null = null; // the row whose spread set it
   const captured: AppliedSpread[] = [];
@@ -267,7 +260,7 @@ export function applySpreadRows(
     let lastErr = "";
     for (const [k, offer] of r.offers.entries()) {
       try {
-        const { edits, stats } = computeSpreadEdits(cur, {
+        const { edits, stats } = computeSpreadEdits(batch.sketch, {
           first: offer.first,
           second: offer.second,
           s0: r.s0,
@@ -282,25 +275,15 @@ export function applySpreadRows(
           r.skipKind = "capped";
           break;
         }
-        if (DEFER_REBUILD()) {
-          // Latest-first: a spread moves only what is after it, and planning the next row reads
-          // only the tracks. So apply the track inserts now and queue the rest — the comp
-          // renumbering, the sequence length, the transcript rebuild — to run once, in the same
-          // order, after the loop. Same document, without a whole-project rebuild per row.
-          const now = edits.filter((e) => e.type === "replaceTau");
-          for (const e of edits) {
-            if (e.type === "replaceTau") continue;
-            if (e.type === "rebuildSequenceAlignment") pendingRebuild.add(e.sequenceMediaRefId);
-            else tail.push(e);
-          }
-          cur = applyEdits(cur, now, { rebuildLater: true });
-        } else {
-          cur = applyEdits(cur, edits);
-        }
+        // Latest-first: a spread moves only what is after it, and planning the next row reads
+        // only the tracks. So the track inserts are run now, and the comp renumbering and the
+        // sequence length wait for the end of the loop.
+        batch = batch.run(edits.filter((e) => e.type === "replaceTau" || e.type === "rebuildSequenceAlignment"));
+        tail.push(...edits.filter((e) => e.type !== "replaceTau" && e.type !== "rebuildSequenceAlignment"));
         if (k > 0 && !r.fallback) {
           r.fallback = `${r.offers[0].first}→${r.offers[0].second} failed to apply (${lastErr}); used ${offer.first}→${offer.second}`;
         }
-        const spacers = findSpreadSpacers(cur, stats.plan);
+        const spacers = findSpreadSpacers(batch.sketch, stats.plan);
         captured.push({ row: r, offer, plan: { pFirst: stats.plan.pFirst, pSecond: stats.plan.pSecond, d: stats.plan.d }, spacers: spacers ?? undefined });
         r.applied = { ...offer, d: stats.plan.d }; // the cost actually paid
         applied.push(r);
@@ -319,14 +302,7 @@ export function applySpreadRows(
       r.skipKind = "apply-failed";
     }
   }
-  if (tail.length || pendingRebuild.size) {
-    cur = applyEdits(
-      cur,
-      [...tail, ...[...pendingRebuild].map((id) => ({ type: "rebuildSequenceAlignment" as const, sequenceMediaRefId: id }))],
-      { rebuildBases: bases },
-    );
-  }
-  return { project: cur, captured, applied };
+  return { project: batch.run(tail).commit(), captured, applied };
 }
 
 /**

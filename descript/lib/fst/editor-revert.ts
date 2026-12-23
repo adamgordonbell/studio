@@ -27,11 +27,10 @@
 
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import { applyEdits } from "../store/apply-edits.js";
+import { begin, type Txn } from "../store/txn.js";
 import { computeRevert } from "./revert.js";
-import { attributableLanes, liveActions, type ActionEntry } from "./resolved.js";
-import { rejoinCompEdits, rejoinEdits, restoredCompBands, type HostClip, type RestoredBands } from "./rejoin.js";
-import type { RecordedClip } from "./action-log.js";
+import { attributableLanes, liveActions, reversalOf, type ActionEntry } from "./resolved.js";
+import { cutsAClip, joinsOf, recordedHosts, type RejoinOptions } from "./rejoin.js";
 
 export type EditorRevertPlan =
   | {
@@ -43,32 +42,29 @@ export type EditorRevertPlan =
     }
   | { ok: false; reason: string };
 
-/** Tau ids that a live row other than `except` names directly: a stored inverse (a contiguous
+/** Tau ids that a live row names directly: a stored inverse (a contiguous
  *  merge's re-split addresses its head clip by id) and a spread's injected spacers. Everything
  *  else in a row is recording time. */
-export function pinnedTauIds(log: ActionEntry[], except?: ActionEntry): Set<string> {
+function pinnedTauIds(log: ActionEntry[]): Set<string> {
   const ids = new Set<string>();
   for (const e of liveActions(log)) {
-    if (e === except || (except?.id && e.id === except.id)) continue;
-    for (const ed of e.inverse ?? []) if (ed.type === "replaceTau") ids.add(ed.tauId);
-    for (const s of [e.spread, e.spreadRedo]) {
-      if (s?.spacerIds) {
-        ids.add(s.spacerIds.first);
-        ids.add(s.spacerIds.second);
-      }
-    }
+    const r = reversalOf(e);
+    if (r.by === "edits") for (const ed of r.edits) if (ed.type === "replaceTau") ids.add(ed.tauId);
+    if (r.by === "spread" || r.by === "respread") for (const id of Object.values(r.plan.spacerIds ?? {})) ids.add(id);
   }
   return ids;
 }
 
-/** Every track clip the log has recorded a silence being cut out of, by ref. */
-export function recordedHosts(log: ActionEntry[]): { refId: string; host: HostClip; clip?: RecordedClip }[] {
-  return log.flatMap((e) => (e.applied ?? []).flatMap((l) => (l.kind === "silence" && l.track !== undefined && l.host ? [{ refId: l.refId, host: l.host, clip: l.clip }] : [])));
+/** What the log says of the clips an undo joins again: the clips other rows recorded, and the pieces
+ *  that a row still in effect once `undoing` are gone names by id. */
+export function joinOptions(log: ActionEntry[], undoing: readonly ActionEntry[]): RejoinOptions {
+  const gone = new Set(undoing.map((e) => e.id ?? e));
+  return { hosts: recordedHosts(log.flatMap((e) => e.applied ?? [])), pinned: pinnedTauIds(log.filter((e) => !gone.has(e.id ?? e))) };
 }
 
 /**
  * `computeRevert` for the editor: the same plan, plus the join of every clip a track silence
- * or a composition cut being undone had split (`rejoinEdits`, `rejoinCompEdits`). `log` is the
+ * or a composition cut being undone had split (`joinsOf`). `log` is the
  * action log the target came from (for the clips other rows recorded and the ids they pin). A
  * plan with nothing to join comes back as computeRevert made it.
  */
@@ -76,22 +72,14 @@ export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry
   const plan = computeRevert(project, entry);
   if (!plan.ok) return plan;
   const plain: EditorRevertPlan = { ok: true, edits: plan.edits, laneEdits: plan.edits };
-  if (!project.doc) return plain;
   const lanes = attributableLanes(entry) ?? [];
-  const restored: RestoredBands[] = lanes
-    .flatMap((l) => (l.kind === "silence" && l.track !== undefined ? [{ refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }] : []));
-  const cuts = restoredCompBands(lanes).filter((c) => c.host && c.clip);
-  if (restored.length === 0 && cuts.length === 0) return plain;
-  const rebuilds = plan.edits.filter((e) => e.type === "rebuildSequenceAlignment");
-  const rest = plan.edits.filter((e) => e.type !== "rebuildSequenceAlignment");
-  let after: ResolvedProject;
+  if (!lanes.some(cutsAClip)) return plain;
+  let undo: Txn;
   try {
-    after = applyEdits(project, rest, { share: true, rebuildLater: true });
+    undo = begin(project).run(plan.edits);
   } catch {
     return plain; // the plan itself will not apply: let the real apply say why
   }
-  const pinned = pinnedTauIds(log, entry);
-  const joins = [...rejoinEdits(after, restored, { hosts: recordedHosts(log), pinned }), ...rejoinCompEdits(after, cuts, { pinned })];
-  if (joins.length === 0) return plain;
-  return { ok: true, edits: [...rest, ...joins, ...rebuilds], laneEdits: plan.edits };
+  const joins = joinsOf(undo.sketch, lanes, joinOptions(log, [entry]));
+  return joins.length > 0 ? { ...plain, edits: undo.run(joins).edits } : plain;
 }

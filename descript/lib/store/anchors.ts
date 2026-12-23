@@ -40,8 +40,6 @@ import type { CompWord, TrackWord } from "../text-layer.js";
 export interface SavedSourceAnchor {
   component: Record<string, unknown>;
   timeline: Timeline;
-  /** Which timeline, so that a batch that spans several copy-on-write applies can find the same
-   *  component in a later document (`rebindSourceAnchors`). */
   addr: TimelineAddr;
   trackName: string;
   /** The tau the anchor was on. When it survives the batch (e.g. an in-place
@@ -219,29 +217,6 @@ export function saveNewAnchors(project: ResolvedProject, saved: readonly SavedSo
   return saveSourceAnchors(project)
     .filter((s) => !had.has(key(s)))
     .map((s) => ({ ...s, addedOn: clipNow(s.timeline.superTau.taus[s.oldIndex]) }));
-}
-
-/**
- * Point anchors saved against an EARLIER document at the same components in `project.doc`.
- * Saved anchors are live references; a copy-on-write apply (immer `share`) hands the next call
- * new objects for every touched timeline, so anchors saved before a multi-call batch would
- * re-place components of a document nobody reads any more. Rebinding goes by where each
- * component sat (owner id, anchor track, index). Valid only when nothing between the save and
- * now added, removed or reordered anchor components — which is what deferring the anchor pass
- * guarantees (applyEdits `anchorsLater` skips the one step that does: the re-place, with its
- * dangler clean and sort). Throws rather than guess when a component is not where it was.
- */
-export function rebindSourceAnchors(project: ResolvedProject, saved: readonly SavedSourceAnchor[]): SavedSourceAnchor[] {
-  const byOwner = new Map(anchorTimelines(project).map((t) => [`${t.addr.on}:${t.addr.id}`, t.timeline]));
-  return saved.map((s) => {
-    const timeline = byOwner.get(`${s.addr.on}:${s.addr.id}`);
-    const component = (timeline?.[s.trackName as (typeof ANCHOR_TRACK_NAMES)[number]]?.components?.[s.componentIndex]) as Record<string, unknown> | undefined;
-    const was = s.component.id;
-    if (!timeline || !component || (was !== undefined && component.id !== was)) {
-      throw new Error(`rebindSourceAnchors: ${s.trackName}[${s.componentIndex}] of ${s.addr.on} ${s.addr.id} is not the component that was saved`);
-    }
-    return { ...s, timeline, component };
-  });
 }
 
 /** Place one anchor by source-time onto the tau (same mediaRef) whose source
@@ -584,27 +559,4 @@ export function cleanDanglingAnchors(timeline: Timeline): AnchoredComponent[] {
   }
 
   return removed;
-}
-
-// ─── A batch in several calls ────────────────────────────────────────────────
-
-/**
- * An anchor batch — the composition-side twin of `rebuildLater`. A caller that applies one
- * logical batch of clip edits as several applyEdits calls (each planned on the previous one's
- * output, like the sliver pass) would otherwise save and re-place every marker/card anchor per
- * call: a walk pairing every clip's words, most of each call's cost on a long episode, and a
- * per-slice re-place the single-call form of the same batch never does.
- *
- *   const anchors = beginAnchorBatch(project);              // save once, before slice one
- *   cur = applyEdits(cur, slice, { anchorsLater: true });   // per slice: tau surgery only
- *   cur = applyEdits(cur, last, { anchorBatch: anchors });  // re-place once (`last` may be [])
- *
- * Between those calls anchors are left where they were — some on clips a slice removed — so
- * the intermediate documents are for planning, not for saving. Slices must not add, remove or
- * reorder anchor components (markers, cards: setMarkers, sortCompositionComponents, …); the
- * close finds each saved component again by position and throws if it moved.
- */
-export interface AnchorBatch { readonly saved: readonly SavedSourceAnchor[] }
-export function beginAnchorBatch(project: ResolvedProject): AnchorBatch {
-  return { saved: saveSourceAnchors(project) };
 }

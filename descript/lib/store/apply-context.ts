@@ -62,9 +62,8 @@ export function applyContext(
   start: ResolvedProject,
   edits: readonly Edit[],
   how: ResolveOpts,
-  /** every sequence is rebuilt after this batch, by its caller */
-  rebuildLater: boolean,
-  bases: ReadonlyMap<string, PartialRebuildBase | undefined>,
+  /** what each sequence's rebuild compares with; none for a part of a batch, whose rebuilds are its end's */
+  bases?: ReadonlyMap<string, PartialRebuildBase | undefined>,
 ): { ctx: ApplyCtx; at: (index: number) => void } {
   const { doc } = start;
   let project: ResolvedProject | undefined = start;
@@ -78,8 +77,8 @@ export function applyContext(
     project: () => (project ??= resolveCounted(doc, how)),
     stale: () => { project = undefined; },
     get last() { return index === edits.length - 1; },
-    willRebuild: (id) => rebuildLater || (lastRebuild.get(id) ?? -1) > index,
-    rebuildBase: (id) => bases.get(id),
+    willRebuild: (id) => !bases || (lastRebuild.get(id) ?? -1) > index,
+    rebuildBase: (id) => bases?.get(id),
   };
   return { ctx, at: (i) => { index = i; } };
 }

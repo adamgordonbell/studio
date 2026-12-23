@@ -64,7 +64,7 @@ export function carveSource(project: ResolvedProject, addr: TimelineAddr, tau: T
  *  track's ACTIVE ranges, so a piece that extends over cut audio has words here and nowhere
  *  else. (A drifted clip's own words are no longer missing — formattedWordsForTrack keeps
  *  them raw rather than skipping the clip.) */
-function rawAlignmentOf(project: ResolvedProject, refId: string | undefined): AlignmentWord[] {
+export function rawAlignmentOf(project: ResolvedProject, refId: string | undefined): AlignmentWord[] {
   if (!refId) return [];
   const alignment = project.mediaRefById.get(refId)?.voiceover?.metadata?.alignment ?? [];
   // Share path: the alignment is an immer draft, and carving scans it once per piece

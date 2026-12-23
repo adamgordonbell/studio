@@ -13,7 +13,7 @@
 import { produce, setAutoFreeze } from "immer";
 import { inheritOpenedAs } from "../project-local-id.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
-import { reanchorSourceAnchors, rebindSourceAnchors, saveNewAnchors, saveSourceAnchors, type AnchorBatch } from "./anchors.js";
+import { reanchorSourceAnchors, saveNewAnchors, saveSourceAnchors } from "./anchors.js";
 import { applyContext, resolveCounted, workCounters, type Handler, type ResolveOpts } from "./apply-context.js";
 import { finishBatch } from "./finish.js";
 import * as clips from "./handlers/clips.js";
@@ -80,34 +80,27 @@ const HANDLERS: { readonly [T in Edit["type"]]: Entry<T> } = {
 const entryOf = <T extends Edit["type"]>(edit: Extract<Edit, { type: T }>): Entry<T> => HANDLERS[edit.type] as unknown as Entry<T>;
 
 /** Run the edits on a document that is the batch's own to write. */
-function runBatch(doc: DescriptDocument, edits: Edit[], how: ResolveOpts, opts: ApplyOpts): void {
+function runBatch(doc: DescriptDocument, edits: Edit[], how: ResolveOpts): void {
   const start = resolveCounted(doc, how);
   // Anchors are kept by the batch, not by the edit: each one's place in the recording is saved
   // once, before any clip changes, and found again once, after all have. Saved per edit, late
   // anchors ratcheted onto the last clip as a silence pass shrank the timeline under them.
-  //
-  // `rebuildLater`: this call is a slice that touches only tracks, and the anchors on compositions
-  // are the caller's closing call's to keep. `anchorsLater`: a slice of an anchor batch
-  // (beginAnchorBatch); `anchorBatch`: the call that closes it, with the anchors saved before slice one.
-  let saved = opts.anchorBatch
-    ? rebindSourceAnchors(start, opts.anchorBatch.saved)
-    : opts.anchorsLater || opts.rebuildLater ? [] : saveSourceAnchors(start);
+  let saved = saveSourceAnchors(start);
 
-  // A partial rebuild compares each sequence's track words with their state before the batch, or
-  // before the first of the caller's calls when it spread one batch over several.
-  const bases = new Map<string, PartialRebuildBase | undefined>(opts.rebuildBases ?? []);
+  // A partial rebuild compares each sequence's track words with their state before the batch.
+  const bases = new Map<string, PartialRebuildBase | undefined>();
   for (const e of edits) {
     if (e.type !== "rebuildSequenceAlignment" || e.full || bases.has(e.sequenceMediaRefId)) continue;
     const seq = start.sequences.find((s) => s.mediaRef.id === e.sequenceMediaRefId);
     bases.set(e.sequenceMediaRefId, seq ? partialRebuildBase(seq) : undefined);
   }
 
-  const { ctx, at } = applyContext(start, edits, how, !!opts.rebuildLater, bases);
+  const { ctx, at } = applyContext(start, edits, how, bases);
   let unsaved = false;
   edits.forEach((edit, i) => {
     at(i);
     const { run, anchors } = entryOf(edit);
-    if (anchors === "moves" && unsaved && !opts.anchorsLater) {
+    if (anchors === "moves" && unsaved) {
       saved.push(...saveNewAnchors(ctx.project(), saved));
       unsaved = false;
     }
@@ -124,16 +117,10 @@ function runBatch(doc: DescriptDocument, edits: Edit[], how: ResolveOpts, opts: 
   finishBatch(doc);
 }
 
-type ApplyOpts = {
+export interface ApplyOpts {
+  /** Build the result on the input document's own unchanged parts (`applyEdits`). */
   share?: boolean;
-  rebuildLater?: boolean;
-  lazyWords?: boolean;
-  rebuildBases?: Map<string, PartialRebuildBase | undefined>;
-  /** A slice of an anchor batch (beginAnchorBatch): skip the anchor save and re-place. */
-  anchorsLater?: boolean;
-  /** The anchor batch's closing call: re-place the anchors it saved, instead of saving now. */
-  anchorBatch?: AnchorBatch;
-};
+}
 
 /**
  * Apply a list of edits to a resolved project, returning a new ResolvedProject.
@@ -156,21 +143,37 @@ export function applyEdits(
   edits: Edit[],
   opts: ApplyOpts = {},
 ): ResolvedProject {
-  if (opts.anchorsLater && opts.anchorBatch) throw new Error("applyEdits: anchorsLater and anchorBatch are exclusive");
   workCounters.applyCalls++;
-  // `lazyWords` alone: the same deferred pairing with nothing else skipped, for a caller that
-  // plans many edits one after another and reads words only where an edit needs them
-  // (the sliver pass: one resolve-pair per scrap was five minutes on a long episode).
-  const how: ResolveOpts = { lazyWords: !!(opts.rebuildLater || opts.lazyWords), scope: project.scope };
+  const how: ResolveOpts = { lazyWords: false, scope: project.scope };
   let doc: DescriptDocument;
   if (opts.share) {
     // Words are read off the draft's plain values (lib/plain.ts), edits so far included: over
     // the draft itself every read of the ~28k/54k-word alignments is a proxy trap.
-    doc = produce(project.doc, (draft) => runBatch(draft as DescriptDocument, edits, how, opts));
+    doc = produce(project.doc, (draft) => runBatch(draft as DescriptDocument, edits, how));
   } else {
     doc = structuredClone(project.doc);
-    runBatch(doc, edits, how, opts);
+    runBatch(doc, edits, how);
   }
+  const out = resolveCounted(doc, how);
+  inheritOpenedAs(project.doc, out.doc);
+  return out;
+}
+
+/**
+ * A part of a batch, for planning the next (txn.ts): the edits and nothing the batch does around
+ * them. Text is paired with timing only where something reads it: a pass over an episode runs
+ * hundreds of these, and pairing it all for each was five minutes.
+ */
+export function sketchEdits(project: ResolvedProject, edits: Edit[]): ResolvedProject {
+  workCounters.applyCalls++;
+  const how: ResolveOpts = { lazyWords: true, scope: project.scope };
+  const doc = produce(project.doc, (draft) => {
+    const { ctx, at } = applyContext(resolveCounted(draft as DescriptDocument, how), edits, how);
+    edits.forEach((edit, i) => {
+      at(i);
+      entryOf(edit).run(ctx, edit);
+    });
+  });
   const out = resolveCounted(doc, how);
   inheritOpenedAs(project.doc, out.doc);
   return out;

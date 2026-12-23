@@ -20,7 +20,7 @@ it("the row says what was swapped, and an undo refuses it: by its cut alone both
   const row = swapRow("draft1", { first: 12 }, { oldWords: ["so", "um"], newWords: ["so"] });
   expect(row).toMatchObject({ op: "swap", comp: "draft1", uninvertible: 'a swap of draft line 12 ("so um" → "so"): pin the old take (descript pin) and swap again' });
   const project = tierEdit();
-  const r = undoRows(project, [row], { live: new Set([row.id]) });
+  const r = undoRows(project, [row], { live: new Set([row.id]), log: [row] });
   expect(r.done).toEqual([]);
   expect(r.refused[0].why).toContain("swap again");
   expect(r.project).toBe(project);

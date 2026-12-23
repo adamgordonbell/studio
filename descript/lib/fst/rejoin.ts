@@ -11,8 +11,8 @@
  * and the joined clip gets back the duration it had to the last bit (`AppliedLane.host`), not
  * `end - offset`.
  *
- * Both undo paths use this: the command line (`rejoinRestoredEdits`, cli/revert.ts) and the
- * editor's ⌘Z / ⌘⇧Z / ↩ (`computeEditorRevert`, lib/fst/editor-revert.ts).
+ * Both undo paths use this (`joinsOf`): the command line (lib/fst/undo-rows.ts) and the
+ * editor's ⌘Z / ⌘⇧Z / ↩ (lib/fst/editor-revert.ts).
  */
 
 import { plus } from "../clock-types.js";
@@ -22,7 +22,7 @@ import { wordsInSpan } from "../word-slice.js";
 import type { AlignmentWord, Effect, ResolvedProject, Tau, AudioSegment, AudioTau } from "../types.js";
 import { audioTauAt, isAudioTau, isTimedTau } from "../types.js";
 import { isRecordingSpec, type Edit, type TauSpec } from "../store/types.js";
-import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
+import { recordClip, type AppliedLane, type Band, type CompCutLane, type RecordedClip, type TrackSilenceLane } from "./action-log.js";
 import { laneComp } from "./lane-home.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
 import { joinTexts } from "../text-of-clip.js";
@@ -227,10 +227,21 @@ export interface RestoredCompBands {
   clip?: RecordedClip;
 }
 
-/** The composition cuts and strikes among a row's lanes, as an undo restores them. */
-export function restoredCompBands(lanes: AppliedLane[] | undefined): RestoredCompBands[] {
-  return (lanes ?? []).flatMap((l) => ((l.kind === "cut" || l.kind === "mute") && l.track === undefined ? [{ comp: l.comp, refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }] : []));
-}
+const isTrackSilence = (l: AppliedLane): l is TrackSilenceLane => l.kind === "silence" && l.track !== undefined;
+const isCompCut = (l: AppliedLane): l is CompCutLane => (l.kind === "cut" || l.kind === "mute") && l.track === undefined;
+
+/** Did it split a clip, whose pieces an undo joins again? */
+export const cutsAClip = (l: AppliedLane): boolean => isTrackSilence(l) || isCompCut(l);
+
+/** Every track clip the lanes record a silence being cut out of, by ref. */
+export const recordedHosts = (lanes: readonly AppliedLane[]): NonNullable<RejoinOptions["hosts"]> =>
+  lanes.filter(isTrackSilence).flatMap(({ refId, host, clip }) => (host ? [{ refId, host, clip }] : []));
+
+/** The joins an undo of these lanes ends with, on the project the undo has left. */
+export const joinsOf = (project: ResolvedProject, undone: readonly AppliedLane[], opts: RejoinOptions): Edit[] => [
+  ...rejoinEdits(project, undone.filter(isTrackSilence), opts),
+  ...rejoinCompEdits(project, undone.filter(isCompCut), opts),
+];
 
 /**
  * The edits that give each composition clip a cut being undone had split its pieces back as
@@ -248,7 +259,7 @@ export function restoredCompBands(lanes: AppliedLane[] | undefined): RestoredCom
  * recorded span is given its recorded fields and duration back. Composition clips are not
  * what the sequence's text is built from: no rebuild is owed.
  */
-export function rejoinCompEdits(project: ResolvedProject, restored: RestoredCompBands[], opts: Pick<RejoinOptions, "pinned"> = {}): Edit[] {
+function rejoinCompEdits(project: ResolvedProject, restored: RestoredCompBands[], opts: Pick<RejoinOptions, "pinned"> = {}): Edit[] {
   const edits: Edit[] = [];
   const claimed = new Set<string>();
   for (const r of restored) {

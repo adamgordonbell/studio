@@ -28,7 +28,6 @@ import { MIN_TRIM_DUR, buildTrackRedactBatchEdits, buildCompCutBatchEdits } from
 import type { ActionEntry } from "./resolved.js";
 import type { AppliedLane, Band, CompCutLane, CompUnmuteLane, TrackSilenceLane } from "./action-log.js";
 import { laneComp, laneTrack } from "./lane-home.js";
-import { rejoinEdits, type RestoredBands } from "./rejoin.js";
 import { reversalOf } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
@@ -834,17 +833,4 @@ function revertSilenceLane(
     edits.push({ type: "replaceTau", tauId: sp.tau.id, newTaus });
   }
   return { edits, trackMediaRefId: track.mediaRef.id };
-}
-
-
-/**
- * After a track silence is undone the restored audio sits between the two pieces the silence
- * split its clip into: three clips where there was one. Join them again, giving the clip its
- * recorded duration back (`lib/fst/rejoin.ts`, shared with the editor's undo).
- *
- * Track clips are what the sequence's alignment points at: the caller owes a
- * `rebuildSequenceAlignment` after these edits (the undo already ends with one).
- */
-export function rejoinRestoredEdits(project: ResolvedProject, restored: RestoredBands[]): Edit[] {
-  return rejoinEdits(project, restored);
 }

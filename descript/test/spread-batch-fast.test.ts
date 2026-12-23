@@ -9,9 +9,8 @@
  *     the short piece, shortening one track against the other.
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { join } from "path";
-import { resolveProject } from "../lib/doc-helpers";
 import { applySpreadRows, type CrosstalkRow } from "../lib/spread-crosstalk-edits";
 import { buildTrackInsertSilenceEdit, MIN_TRIM_DUR } from "../lib/fst/edits";
 import { trackMeta } from "../lib/audio/resolve-energy";
@@ -46,24 +45,15 @@ function overlapRows(project: ResolvedProject, max: number): CrosstalkRow[] {
 }
 
 describe("spread batch: whole-project work once at the end", () => {
-  afterEach(() => {
-    delete process.env.SPREAD_DEFER_REBUILD;
-  });
-
-  it("lands on the same document as the per-row path", async () => {
-    const base = await load(); // once: creating the comp mints random ids
-    const run = async (perRow: boolean) => {
-      if (perRow) process.env.SPREAD_DEFER_REBUILD = "0";
-      else delete process.env.SPREAD_DEFER_REBUILD;
-      const project = resolveProject(structuredClone(base.doc));
-      const { project: out, applied } = applySpreadRows(project, overlapRows(project, 4), { labelsDir: NO_LABELS });
-      return { doc: JSON.stringify(out.doc), n: applied.length, d: applied.map((r) => r.applied!.d) };
-    };
-    const slow = await run(true);
-    const fast = await run(false);
-    expect(fast.n).toBeGreaterThanOrEqual(2); // a batch, not a single spread
-    expect(fast.d).toEqual(slow.d);
-    expect(fast.doc === slow.doc).toBe(true);
+  it("lands on the same document as a batch for each row", async () => {
+    const project = await load();
+    const opts = { labelsDir: NO_LABELS };
+    const rows = () => overlapRows(project, 4);
+    const fast = applySpreadRows(project, rows(), opts);
+    expect(fast.applied.length).toBeGreaterThanOrEqual(2); // a batch, not a single spread
+    // latest first, as the batch takes them: each spread saved and rebuilt before the next
+    const slow = rows().reverse().reduce((p, r) => applySpreadRows(p, [r], opts).project, project);
+    expect(JSON.stringify(slow.doc) === JSON.stringify(fast.project.doc)).toBe(true);
   });
 });
 

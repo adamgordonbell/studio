@@ -170,8 +170,8 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
     const s = o.session();
     const ref = x.query("/labels", "ref");
     const view = s.viewOf(ref, x.query("/labels", "comp"));
-    const s0 = parseFloat(x.query("/labels", "s0") ?? "0");
-    const s1 = parseFloat(x.query("/labels", "s1") ?? "1e9");
+    const s0 = x.number("/labels", "s0", 0);
+    const s1 = x.number("/labels", "s1", 1e9);
     const energies = await lint.tracks(view);
     const { project } = view;
     // With several sequences the lanes are `ref`'s own: over all tracks, a narration's first lane drew the
@@ -187,7 +187,7 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
       const list = shown([...combineLabelings(lifted), ...reviewed]);
       return x.sendJson("/labels", { combined: true, count: list.length, labels: list });
     }
-    const track = parseInt(x.query("/labels", "track") ?? "0", 10);
+    const track = x.number("/labels", "track", 0, "index");
     const lane = lanes[track];
     const own = lane && labels.of(project, s.projectId, lane.name);
     if (!own) return x.sendJson("/labels", { track, name: lane?.name ?? null, labels: [] });
@@ -198,7 +198,7 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
   // ── audio: a window on the clock of the ref it names ──
 
   type Windowed = "/peaks" | "/spectro" | "/blendpeaks" | "/audition";
-  const windowOf = (x: Exchange, route: Windowed): [RefT, RefT] => [asRef(parseFloat(x.query(route, "s0") ?? "0")), asRef(parseFloat(x.query(route, "s1") ?? "0"))];
+  const windowOf = (x: Exchange, route: Windowed): [RefT, RefT] => [asRef(x.number(route, "s0", 0)), asRef(x.number(route, "s1", 0))];
   const tracksOf = (x: Exchange, route: Windowed) => {
     const s = o.session();
     const ref = x.query(route, "ref");
@@ -227,7 +227,7 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
     "/labels": labelList,
     "/peaks": (x) => {
       const [s0, s1] = windowOf(x, "/peaks");
-      const n = parseInt(x.query("/peaks", "n") ?? "800", 10);
+      const n = x.number("/peaks", "n", 800, "count");
       const mode = modeOf(x, "/peaks");
       const one = oneTrack(x, "/peaks", s0, s1);
       x.sendJson("/peaks", one ? peaksFromArray(one, n, mode) : peaksFromPcmRemapped(tracksOf(x, "/peaks"), s0, s1, n, mode));
@@ -235,8 +235,8 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
     // Decibels, not a picture: the page colours them, and recolours without asking again (docs/spectro-lane.md).
     "/spectro": (x) => {
       const [s0, s1] = windowOf(x, "/spectro");
-      const n = parseInt(x.query("/spectro", "n") ?? "512", 10);
-      const bands = parseInt(x.query("/spectro", "bands") ?? "128", 10);
+      const n = x.number("/spectro", "n", 512, "count");
+      const bands = x.number("/spectro", "bands", 128, "count");
       const samples = oneTrack(x, "/spectro", s0, s1) ?? readMixWindowRemapped(tracksOf(x, "/spectro"), s0, s1, SR);
       const cells = spectroFromArray(samples, SR, n, bands);
       x.send("application/octet-stream", Buffer.from(cells.buffer, cells.byteOffset, cells.length));
@@ -244,7 +244,7 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
     // Each bin with every track's share of it, for the fold's speaker colours. The windows are of one length.
     "/blendpeaks": (x) => {
       const [s0, s1] = windowOf(x, "/blendpeaks");
-      const n = parseInt(x.query("/blendpeaks", "n") ?? "800", 10);
+      const n = x.number("/blendpeaks", "n", 800, "count");
       const windows = tracksOf(x, "/blendpeaks").map((t) => readSeqWindow(t.path, t.taus, s0, s1, SR));
       x.sendJson("/blendpeaks", blendPeaksFromArrays(windows, n, modeOf(x, "/blendpeaks")));
     },
@@ -256,8 +256,8 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
       await s.sourceRefs(view, comp, pcmOf(o.backend, s.projectId));
       const { project } = view;
       const segments = deriveViewSegments(comp, { threshold: 5, refName: (id) => project.mediaRefById.get(id)?.displayName ?? id.slice(0, 8) });
-      const c0 = parseFloat(x.query("/audio", "c0") ?? "0");
-      const c1 = parseFloat(x.query("/audio", "c1") ?? "0");
+      const c0 = x.number("/audio", "c0", 0);
+      const c1 = x.number("/audio", "c1", 0);
       x.send("audio/wav", renderCompWindow((ref) => s.sourcesFor(ref, view), segments, c0, c1));
     },
     // One track as recorded or as edited, unattenuated: the page mixes them. No track: the mix of all.

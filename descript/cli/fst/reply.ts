@@ -25,6 +25,18 @@ export interface Reply {
   acceptsGzip(): boolean;
   /** A query parameter by its contract name. */
   query<P extends RoutePath | keyof BinaryRoutes>(path: P, key: keyof RouteQuery<P> & string): string | null;
+  /** The same, read as a number: `or` when it is not given, a refusal (400) when it is and is not one. */
+  number<P extends RoutePath | keyof BinaryRoutes>(path: P, key: keyof RouteQuery<P> & string, or: number, kind?: "count" | "index"): number;
+}
+
+/** A query's number. `count`: a whole number from 1; `index`: one from 0. Throws `BadBody`: a NaN let through
+ *  reads the wrong stretch of audio, or asks for an array of no length, and answers as if that were right. */
+export function queryNumber(key: string, text: string | null, or: number, kind?: "count" | "index"): number {
+  if (text === null) return or;
+  const n = text.trim() === "" ? NaN : Number(text);
+  const least = kind === undefined ? -Infinity : kind === "count" ? 1 : 0;
+  if (!Number.isFinite(n) || n < least || (kind !== undefined && !Number.isInteger(n))) throw new BadBody(`${key} is not ${kind === undefined ? "a number" : `a whole number from ${least}`}: "${text}"`);
+  return n;
 }
 
 /** octet-stream is /spectro: its cells are ~50% floor bytes on real tape (mutes, empty high bands),
@@ -64,6 +76,7 @@ export function replyFor(headers: http.IncomingHttpHeaders, res: Res, url: URL):
       res.end(JSON.stringify(body));
     },
     query: (_path, key) => url.searchParams.get(key),
+    number: (_path, key, or, kind) => queryNumber(key, url.searchParams.get(key), or, kind),
   };
 }
 

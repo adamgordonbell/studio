@@ -20,10 +20,21 @@ import type {
   TauEdit,
 } from "../types.js";
 import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
+import { candidates } from "../span-index.js";
 
 // --- Constants ---
 const FRONT_PAD = 0.35;          // 350ms after previous sound
 const BACK_PAD = 0.15;           // 150ms before next sound
+
+type Timed = { startTime: number; endTime: number };
+const startOf = (w: Timed) => w.startTime;
+const endOf = (w: Timed) => w.endTime;
+
+/** The words with any part inside (start, end), in order, by index: the plan asks once per silence. */
+function wordsOverlapping(words: Timed[], start: number, end: number): Timed[] {
+  const [from, to] = candidates(words, "start-end", startOf, endOf, start, end);
+  return words.slice(from, to).filter((w) => w.endTime > start && w.startTime < end);
+}
 
 // --- Layer 3: Edit ---
 
@@ -263,7 +274,7 @@ export function planEdits(
     // A cut in the middle of a clip with words on both sides is clamped exactly as before.
     const clipEnd = as.offset + as.duration;
     const refWordsAll = as.mediaRefId ? wordTimingMap.get(as.mediaRefId) : undefined;
-    const wordsForClamp = refWordsAll?.filter(w => w.endTime > as.offset && w.startTime < clipEnd);
+    const wordsForClamp = refWordsAll && wordsOverlapping(refWordsAll, as.offset, clipEnd);
     // Smaller cuts aren't worth a seam. With the word-edge pads this makes the
     // effective rule "aligned word gap > frontPad+backPad+MIN_REMOVAL (0.75s)
     // → shorten to 0.5s" — the same shape as Descript's shorten-word-gaps
@@ -304,8 +315,8 @@ export function planEdits(
 
     // Snap keep boundaries to alignment word edges, clamped to the tau's
     // source range so straddling words can't pull a keep past the tau end.
-    const refWords = as.mediaRefId ? wordTimingMap.get(as.mediaRefId) : undefined;
-    keeps = snapKeepsToWords(keeps, refWords, as.offset, as.offset + as.duration);
+    // Every edge is inside the clip, so a word over one is among the clip's.
+    keeps = snapKeepsToWords(keeps, wordsForClamp?.length ? wordsForClamp : refWordsAll, as.offset, clipEnd);
 
     // Filter out tiny keeps (< 50ms)
     const meaningfulKeeps = keeps.filter(k => k.duration >= 0.05);

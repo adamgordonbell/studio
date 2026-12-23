@@ -8,6 +8,7 @@
  *   not     the document: nothing is written; ids, anchors, the piece's other fields
  *           (lib/clip-piece.ts)
  */
+import { TimeIndex } from "../time-index.js";
 import { earlier, later, plus, asRef } from "../clock-types.js";
 import { trackOfScene, type TimelineAddr } from "../address.js";
 import type { RefT } from "../clock-types.js";
@@ -122,9 +123,9 @@ export function carveText(from: CarveSource, clip: Tau, specs: TauSpec[]): strin
  *  track PLAYS: a piece grown over audio that was silenced has words there they lack. */
 function inRaw(formatted: FormattedWord[], raw: AlignmentWord[]): FormattedWord[] {
   if (raw.length === 0 || (raw.length === formatted.length && raw.every((w, i) => Math.abs(w.startTime - formatted[i].startTime) < 1e-6))) return formatted;
-  const at = (w: { startTime: number }) => Math.round(w.startTime * 1e6);
-  const twins = new Map(formatted.map((w) => [at(w), w]));
-  return raw.map((w) => twins.get(at(w)) ?? rawStandIns([w])[0]);
+  const twins = new TimeIndex<FormattedWord>(1e-6);
+  for (const w of formatted) twins.add("", w.startTime, w);
+  return raw.map((w) => twins.near("", w.startTime)[0] ?? rawStandIns([w])[0]);
 }
 
 /**

@@ -68,8 +68,8 @@ For a composition with work in it that a build would throw away:
 descript add-media <project> "Narration" --speakers "Adam narration" narration.wav
 # data.toml: name the sequence, narration = true
 descript dump  <project> --sequence Narration --output narration.md   # written bare; `sync` keeps it after this
-# write the bare paragraphs into the draft
-descript pull  <episode> --dry-run  # first, if the composition was edited since the last pull
+descript pull  <episode>            # BEFORE writing: a pull takes out lines the composition does not play yet
+# now write the bare paragraphs into the draft
 descript apply <episode>            # dry run: names each new line and its take
 descript apply <episode> --apply
 descript check <episode>

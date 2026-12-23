@@ -9,11 +9,11 @@
  *     recording's clock, not from the clip's start, so a trim moves none of them.
  *
  * And undoing any of it gives the clip back exactly. The ops on a composition clip, one by one:
- * test/clip-piece.test.ts.
+ * test/clip-piece.test.ts. As there, the exact tier runs one case more, on the whole episode.
  */
 import { describe, it, expect } from "vitest";
-import { cliUndo, editorUndo, shared } from "./exact-fixtures.js";
-import { tierEdit, tierStoredBreaks } from "./ui-edit-slice.js";
+import { cliUndo, editorUndo, shared, storedBreaks } from "./exact-fixtures.js";
+import { sliceEdit, sliceStoredBreaks, WHOLE } from "./ui-edit-slice.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
 import { asRef, asTrack } from "../lib/clock-types.js";
 import { keptByPieces } from "../lib/clip-piece.js";
@@ -27,6 +27,7 @@ import { findDuplicateEffectIds } from "../lib/effects.js";
 import { buildMergeContiguousEdits } from "../lib/merge-contiguous-edits.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { AudioSegment, Effect, ResolvedProject, Tau } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const volume = (lo: number) => ({ id: "0f0f0f0f-0000-4000-8000-000000000004", type: "volume", keyframes: [{ offset: lo + 2, value: 1 }, { offset: lo + 3, value: 0.5 }], isDisabled: false }) as unknown as Effect;
 const compTaus = (p: ResolvedProject): Tau[] => p.compositions.find((c) => c.composition.name === COMP)!.composition.timeline.superTau.taus;
@@ -36,7 +37,7 @@ const clip = () =>
   shared(
     "clip-fields",
     () => {
-      const doc = structuredClone(tierEdit().doc);
+      const doc = structuredClone(sliceEdit().doc);
       const taus = doc.compositions!.find((c) => c.name === COMP)!.timeline.superTau.taus;
       const tau = taus.filter((t) => t.audioSegment?.mediaRefId).sort((x, y) => y.audioSegment!.duration - x.audioSegment!.duration)[0];
       tau.ignoreAlignment = true;
@@ -128,7 +129,7 @@ describe("which piece has which fade", () => {
 describe("a track clip with all of it, silenced inside", () => {
   /** A track clip carrying the fields, a second of it silenced. */
   const scene = () => {
-    const doc = structuredClone(tierStoredBreaks().p0.doc);
+    const doc = structuredClone(sliceStoredBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const tau = taus.find((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 6)!;
     tau.ignoreAlignment = true;
@@ -136,7 +137,7 @@ describe("a track clip with all of it, silenced inside", () => {
     const p0 = applyEdits(resolveProject(doc), []);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
     const lo = tau.audioSegment!.offset;
-    const { edits } = buildTrackRedactBatchEdits(p0, [{ trackMediaRefId: track.mediaRef.id, s0: asTrack(lo + 2), s1: asTrack(lo + 3) }]);
+    const { edits } = buildTrackRedactBatchEdits(p0, [{ track: trackById(track.mediaRef.id), s0: asTrack(lo + 2), s1: asTrack(lo + 3) }]);
     return { p0, p1: applyEdits(p0, edits), id: tau.id, sceneId: track.scene.id, rows: manualEntriesForEdits(p0, edits, { op: "redact" }) };
   };
   const tausOf = (p: ResolvedProject, sceneId: string) => p.tracks.find((t) => t.scene.id === sceneId)!.scene.timeline.superTau.taus;
@@ -156,8 +157,8 @@ describe("a track clip with all of it, silenced inside", () => {
 });
 
 describe("a track clip with a volume curve, silenced in two places", () => {
-  const scene = () => {
-    const doc = structuredClone(tierStoredBreaks().p0.doc);
+  const scene = (episode = sliceStoredBreaks) => {
+    const doc = structuredClone(episode().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const tau = taus.find((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 10)!;
     const lo = tau.audioSegment!.offset;
@@ -166,7 +167,7 @@ describe("a track clip with a volume curve, silenced in two places", () => {
     const p0 = applyEdits(resolveProject(doc), []);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
     const silence = (p: ResolvedProject, s0: number, s1: number) => {
-      const { edits } = buildTrackRedactBatchEdits(p, [{ trackMediaRefId: track.mediaRef.id, s0: asTrack(lo + s0), s1: asTrack(lo + s1) }]);
+      const { edits } = buildTrackRedactBatchEdits(p, [{ track: trackById(track.mediaRef.id), s0: asTrack(lo + s0), s1: asTrack(lo + s1) }]);
       return { p: applyEdits(p, edits), rows: manualEntriesForEdits(p, edits, { op: "redact" }) };
     };
     const a = silence(p0, 2, 3);
@@ -182,8 +183,8 @@ describe("a track clip with a volume curve, silenced in two places", () => {
     expect(findDuplicateEffectIds(p2.doc)).toEqual([]);
   });
 
-  it.each(["newest first", "oldest first", "both at once"])("undone %s, both ways: the clip as it was", async (order) => {
-    const { p0, p2, a, b, tausOf } = scene();
+  it.each([["newest first", ""], ["oldest first", ""], ["both at once", ""], ...(WHOLE ? [["oldest first", "on the whole episode"]] : [])])("undone %s, both ways: the clip as it was %s", async (order, whole) => {
+    const { p0, p2, a, b, tausOf } = scene(whole ? storedBreaks : sliceStoredBreaks);
     const log = [...a, ...b];
     const batches = order === "newest first" ? [b, a] : order === "oldest first" ? [a, b] : [log];
     let cli = p2, editor = p2;
@@ -213,6 +214,33 @@ describe("a track clip with a volume curve, silenced in two places", () => {
     const r = undoRows(resolveProject(doc), log, { live: new Set(log.map((x) => x.id)), log });
     expect(tausOf(r.project).length).toBe(tausOf(p0).length + 1); // that piece stands alone, the rest are one again
     expect(tausOf(r.project).find((t) => t.id === last.id)!.audioSegment!.effects).toEqual(last.audioSegment!.effects);
+  });
+});
+
+/** The app gives a clip it finds no words in the text " "; a piece of ours with none has "\n". */
+describe("a track clip with no words, silenced inside", () => {
+  it.each([" ", "\n", "  "])("the undo gives its blank text back, both ways: %j", async (blank) => {
+    const doc = structuredClone(sliceStoredBreaks().p0.doc);
+    const scene = doc.sequenceScenes![0];
+    const tau = scene.timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 10)!;
+    const lo = tau.audioSegment!.offset, hi = lo + tau.audioSegment!.duration;
+    // its recording has no words over the clip
+    const ref = doc.mediaLibrary.mediaRefs.find((r) => r.id === tau.audioSegment!.mediaRefId)!;
+    ref.voiceover!.metadata!.alignment = ref.voiceover!.metadata!.alignment!.filter((w) => w.endTime <= lo || w.startTime >= hi);
+    tau.text.string = blank;
+    const p0 = resolveProject(doc);
+    const textOf = (p: ResolvedProject) => p.tracks.find((t) => t.scene.id === scene.id)!.scene.timeline.superTau.taus;
+    const silence = (p: ResolvedProject, s0: number) => {
+      const { edits } = buildTrackRedactBatchEdits(p, [{ track: trackById(p0.tracks.find((t) => t.scene.id === scene.id)!.mediaRef.id), s0: asTrack(lo + s0), s1: asTrack(lo + s0 + 1) }]);
+      return { p: applyEdits(p, edits), rows: manualEntriesForEdits(p, edits, { op: "redact" }) };
+    };
+    const a = silence(p0, 2), b = silence(a.p, 6);
+    expect(textOf(b.p).length).toBe(textOf(p0).length + 4);
+    // one silence, then two in one clip
+    for (const [p, rows] of [[a.p, a.rows], [b.p, [...a.rows, ...b.rows]]] as const) {
+      expect(textOf(cliUndo(p, [...rows]).project)).toEqual(textOf(p0));
+      expect(textOf(await editorUndo(p, [...rows]))).toEqual(textOf(p0));
+    }
   });
 });
 

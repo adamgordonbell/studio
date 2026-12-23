@@ -20,7 +20,7 @@ import { describe, it, expect } from "vitest";
 import { backup } from "./exact-fixtures.js";
 import { join } from "node:path";
 import { specs, silence, tick } from "./fix-run-helpers.js";
-import { tierRolledUp as start } from "./ui-edit-slice.js";
+import { sliceRolledUp, tierRolledUp as start } from "./ui-edit-slice.js"; // the edits that hold, on the whole episode in the exact tier; the broken ones on the slice
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -33,6 +33,7 @@ import { asSeq, asRef } from "../lib/clock-types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 type Replace = Extract<Edit, { type: "replaceTau" }>;
 const replaces = (edits: Edit[]): Replace[] => edits.filter((e): e is Replace => e.type === "replaceTau");
@@ -59,7 +60,7 @@ describe("track silences keep every other word where it was", () => {
   it("spans across word edges (redact-bleeds' shape)", async () => {
     await tick();
     const w = p0.tracks[1].formattedWords.filter((_, i) => i % 400 === 21);
-    const s = w.map((x) => ({ trackMediaRefId: p0.tracks[1].mediaRef.id, s0: x.startTime + 0.3 * (x.endTime - x.startTime), s1: x.endTime + 0.4 }));
+    const s = w.map((x) => ({ track: trackById(p0.tracks[1].mediaRef.id), s0: x.startTime + 0.3 * (x.endTime - x.startTime), s1: x.endTime + 0.4 }));
     const { project, rows } = silence(p0, "redact-bleeds", s as Parameters<typeof silence>[2]);
     const t = checkTiming(p0, project, { rows });
     expect(t.violations, describeTiming(t)).toEqual([]);
@@ -75,7 +76,7 @@ describe("track silences keep every other word where it was", () => {
 });
 
 describe("edits broken on purpose fail it", () => {
-  const p0 = start();
+  const p0 = sliceRolledUp();
 
   it("a clip whose offset into the recording moved 0.5 s, duration and text unchanged: the right words over the wrong audio", async () => {
     await tick();
@@ -98,7 +99,7 @@ describe("edits broken on purpose fail it", () => {
   it("a silence that shortens its track instead of holding the time", async () => {
     await tick();
     const w = p0.tracks[0].formattedWords[200];
-    const { edits } = buildTrackRedactBatchEdits(p0, [{ trackMediaRefId: p0.tracks[0].mediaRef.id, s0: w.startTime, s1: w.endTime } as never]);
+    const { edits } = buildTrackRedactBatchEdits(p0, [{ track: trackById(p0.tracks[0].mediaRef.id), s0: w.startTime, s1: w.endTime }]);
     const short = edits.map((e) => (e.type === "replaceTau" ? { ...e, newTaus: e.newTaus.filter((n) => n.mediaRefId) } : e));
     expect(replaces(short)[0].newTaus.length).toBeLessThan(replaces(edits)[0].newTaus.length);
     const rows = manualEntriesForEdits(p0, short, { op: "silence-fillers" });
@@ -201,7 +202,7 @@ describe("a fix run that breaks it is not kept", () => {
       checker: { evaluate: () => ({ links: [], lint: { total: 0, errors: 0 } }), accept: () => {} },
       apply: async (_op, p) => {
         await tick();
-        const { edits } = buildTrackRedactBatchEdits(p, [{ trackMediaRefId: p.tracks[0].mediaRef.id, s0: w.startTime, s1: w.endTime } as never]);
+        const { edits } = buildTrackRedactBatchEdits(p, [{ track: trackById(p.tracks[0].mediaRef.id), s0: w.startTime, s1: w.endTime }]);
         const short = edits.map((e) => (e.type === "replaceTau" ? { ...e, newTaus: e.newTaus.filter((n) => n.mediaRefId) } : e));
         return { project: applyEdits(p, short, { share: true }), rows: manualEntriesForEdits(p, short, { op: "silence-fillers" }), edits: short };
       },

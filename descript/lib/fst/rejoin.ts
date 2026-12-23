@@ -236,7 +236,7 @@ export interface RestoredCompBands {
 
 /** The composition cuts and strikes among a row's lanes, as an undo restores them. */
 export function restoredCompBands(lanes: AppliedLane[] | undefined): RestoredCompBands[] {
-  return (lanes ?? []).filter((l) => (l.kind === "cut" || l.kind === "mute") && l.comp).map((l) => ({ comp: l.comp, refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }));
+  return (lanes ?? []).flatMap((l) => ((l.kind === "cut" || l.kind === "mute") && l.track === undefined ? [{ comp: l.comp, refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }] : []));
 }
 
 /**

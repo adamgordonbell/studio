@@ -28,7 +28,7 @@ import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { serializeDoc } from "../lib/hash-doc.js";
-import { asSeqRefId } from "../lib/id-types.js";
+import { trackById, asSeqRefId } from "../lib/id-types.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
@@ -423,7 +423,7 @@ describe("text against the recording", () => {
   holds("silences on both tracks, and their undo, leave a clip of a recording its words", undefined, () => {
     const p = checked(load("trackRef"));
     const texts = (q: ResolvedProject) => clipsOf(q.doc).map((t) => t.text.string);
-    const specs = p.tracks.flatMap((t) => t.formattedWords.filter((_, i) => i % 3 === 1).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })));
+    const specs = p.tracks.flatMap((t) => t.formattedWords.filter((_, i) => i % 3 === 1).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime })));
     const { edits } = buildTrackRedactBatchEdits(p, specs);
     const after = applyEdits(p, edits, { share: true });
     const rows = manualEntriesForEdits(p, edits, { op: "silence-fillers" });

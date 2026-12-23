@@ -12,6 +12,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const bare = (s: string) => s.replace(/\.$/, "");
 
@@ -49,7 +50,7 @@ describe("appWouldReject", () => {
     const played = new Set(p.compositions.flatMap((c) => c.taus.map((t) => t.audioSegment?.mediaRefId)));
     const track = p.tracks.find((t) => played.has(t.mediaRef.id))!;
     const { startTime: s0, endTime: s1 } = track.formattedWords[9];
-    const { edits } = buildTrackRedactBatchEdits(p, [{ trackMediaRefId: track.mediaRef.id, s0, s1 }]);
+    const { edits } = buildTrackRedactBatchEdits(p, [{ track: trackById(track.mediaRef.id), s0, s1 }]);
     expect(appWouldReject(applyEdits(p, edits).doc)).toEqual([]);
   });
 

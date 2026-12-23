@@ -26,7 +26,7 @@ import type {
   MediaRef,
   ResolvedProject,
 } from "../lib/types.js";
-import { asTrackRefId } from "../lib/id-types";
+import { asTrackRefId, trackById } from "../lib/id-types";
 
 function word(w: string, start: number, end: number): AlignmentWord {
   return { word: w, startTime: start, endTime: end };
@@ -139,7 +139,7 @@ describe("deriveView refScenes — per-lane scene substrate", () => {
   it("a track-level redact CHANGES the lane scene (the mapping grows a hole)", () => {
     const p = freshProject();
     const before = deriveView(p, p.compositions[0], { threshold: 5 }).refScenes["combined-1"];
-    const after = applyFstEdit(p, { op: "redact", trackMediaRefId: asTrackRefId("track-1"), s0: asTrack(2), s1: asTrack(3) });
+    const after = applyFstEdit(p, { op: "redact", clock: "track", track: trackById(asTrackRefId("track-1")), s0: asTrack(2), s1: asTrack(3) });
     const scenes = deriveView(after, after.compositions[0], { threshold: 5 }).refScenes["combined-1"];
     expect(scenes, "sequence survives the post-redact re-resolve").toBeTruthy();
     expect(scenes).not.toEqual(before);

@@ -5,6 +5,8 @@
  * process (fst-app.ts).
  */
 
+import type { Page, Request } from "@playwright/test";
+import type { BodyPath, RouteBody } from "../lib/fst/routes.js";
 import * as INV from "./fst-edit-invariants.js";
 
 export interface ApiReply {
@@ -17,8 +19,20 @@ export interface ApiReply {
 /** Asks a server: Playwright's `request`, or a node test's own. */
 export interface Api {
   get(url: string, o?: { timeout?: number }): Promise<ApiReply>;
-  post(url: string, o?: { data?: unknown; timeout?: number }): Promise<ApiReply>;
+  post(url: string, o?: PostOptions & { data?: unknown }): Promise<ApiReply>;
 }
+interface PostOptions { timeout?: number; headers?: Record<string, string> }
+
+/** Post a route's body, of the type the page and the server share (lib/fst/routes.ts). */
+export const postBody = <P extends BodyPath>(req: Api, path: P, body: RouteBody<P>, o: PostOptions = {}): Promise<ApiReply> => req.post(path, { ...o, data: body });
+const goesTo = (r: Request, path: string): boolean => new URL(r.url()).pathname === path;
+/** The body of a request the page made to `path`, of that same type; one to anywhere else fails. */
+export function sentBody<P extends BodyPath>(r: Request, path: P): RouteBody<P> {
+  if (!goesTo(r, path)) throw new Error(`the page posted to ${new URL(r.url()).pathname}, not ${path}`);
+  return r.postDataJSON() as RouteBody<P>;
+}
+/** The body of the page's next request to `path`. */
+export const nextBody = <P extends BodyPath>(page: Page, path: P): Promise<RouteBody<P>> => page.waitForRequest((r) => goesTo(r, path)).then((r) => sentBody(r, path));
 
 export const COMP = "ui-edit-fixture";
 // An edit's relint + in-memory persist settle in seconds offline; give polls generous room.

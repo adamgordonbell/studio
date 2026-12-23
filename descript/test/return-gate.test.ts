@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { backup, sharedAsync } from "./exact-fixtures.js";
-import { tierEdit, WHOLE } from "./ui-edit-slice.js";
+import { sliceEdit, WHOLE } from "./ui-edit-slice.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { sequenceRollup, rollupTracksOf, ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
@@ -145,8 +145,6 @@ describe("foreignChange (the editor's \"changed in Descript\" notice)", () => {
 
 // ─── on a fixture ────────────────────────────────────────────────────────────
 
-/** Episode 116 in the exact tier, the ui-edit slice by default (SLICED_TESTS, vitest.config.ts). */
-const load = async (): Promise<ResolvedProject> => (WHOLE ? backup("116/116.debackup") : tierEdit());
 const docJson = (d: DescriptDocument) => JSON.stringify({ ...d, validity: undefined });
 const seqOf = (p: ResolvedProject) => p.sequences.find((s) => s.tracks.length > 0)!;
 const storedText = (p: ResolvedProject) => { const s = seqOf(p); return s.transcript.timeline!.superTau!.taus!.find((t) => t.audioSegment?.mediaRefId === s.mediaRef.id)!.text.string; };
@@ -154,8 +152,7 @@ const oursText = (p: ResolvedProject) => renderFormattedWords(sequenceRollup(rol
 
 /** The project with our text (a full rebuild), then the app's re-roll of the same tracks: its
  *  own merge with the truncating energy layout, written as the stored text. */
-async function appReRolled(): Promise<{ ours: ResolvedProject; app: ResolvedProject }> {
-  const raw = await load();
+async function appReRolled(raw: ResolvedProject): Promise<{ ours: ResolvedProject; app: ResolvedProject }> {
   const oursP = applyEdits(raw, raw.sequences.filter((s) => s.tracks.length > 0).map((s) => ({ type: "rebuildSequenceAlignment" as const, sequenceMediaRefId: s.mediaRef.id, full: true })));
   const p = resolveProject(structuredClone(oursP.doc));
   const seq = seqOf(p);
@@ -166,17 +163,19 @@ async function appReRolled(): Promise<{ ours: ResolvedProject; app: ResolvedProj
 
 // whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
 describe("on a fixture the app re-rolled", { timeout: 90_000 }, () => {
-  const get = () => sharedAsync("re-rolled", appReRolled, (x) => [x.ours.doc, x.app.doc]);
+  /** The ui-edit slice; what the comparison and the reset do, in the exact tier, on episode 116 too. */
+  const get = (name = "slice") => sharedAsync(`re-rolled:${name}`, async () => appReRolled(name === "slice" ? sliceEdit() : await backup(name)), (x) => [x.ours.doc, x.app.doc]);
+  const EACH = ["slice", ...(WHOLE ? ["116/116.debackup"] : [])];
 
-  it("the simulated re-roll differs from ours, and ours after a full rebuild does not", async () => {
-    const { ours: o, app: a } = await get();
+  it.each(EACH)("the simulated re-roll differs from ours, and ours after a full rebuild does not (%s)", async (name) => {
+    const { ours: o, app: a } = await get(name);
     expect(compareWithRollup(o).every((c) => c.equal)).toBe(true);
     const c = compareWithRollup(a);
     expect(c.some((x) => !x.equal && !x.error)).toBe(true);
   });
 
-  it("an app commit since ours: reset automatically; the text is ours after; both undo paths give the re-rolled document back", async () => {
-    const { app: a } = await get();
+  it.each(EACH)("an app commit since ours: reset automatically; the text is ours after; both undo paths give the re-rolled document back (%s)", async (name) => {
+    const { app: a } = await get(name);
     const before = docJson(a.doc);
     const r = returnGateOn(a, returnLogState(log(adopt(), app(["sequenceScenes"]))));
     expect(r.verdict.action).toBe("reset");
@@ -193,7 +192,7 @@ describe("on a fixture the app re-rolled", { timeout: 90_000 }, () => {
     for (const row of [...rows].reverse()) {
       const plan = computeEditorRevert(q, row, rows);
       if (!plan.ok) throw new Error(plan.reason);
-      q = applyEdits(q, plan.edits);
+      q = applyEdits(q, plan.edits, { share: true });
     }
     expect(docJson(q.doc) === before, "editor undo").toBe(true);
   });

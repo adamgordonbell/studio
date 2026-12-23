@@ -31,6 +31,7 @@ import { resolveTrackEnergyAsync } from "./audio/resolve-energy.js";
 import type { AudioFetcher } from "./audio/audio-energy.js";
 import { buildTrackRedactBatchEdits } from "./fst/edits.js";
 import { applyEdits } from "./store/apply-edits.js";
+import { trackByName, trackSaid, type TrackName } from "./id-types.js";
 import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
 import type { ResolvedProject } from "./types.js";
@@ -39,7 +40,7 @@ import { cname, requireComposition } from "./pick-comp.js";
 
 /** One mute lifted off a tau-cut-sound row. */
 export interface BleedSpec {
-  speaker: string;
+  speaker: TrackName;
   s0: TrackT; // the sound's span on `speaker`'s own track (the row's `mutes` entry)
   s1: TrackT;
   /** what was sliced: their word, or their breath/noise */
@@ -136,13 +137,13 @@ export async function computeRedactBleedEdits(
 
   const { edits, skipped: skippedRaw } = buildTrackRedactBatchEdits(
     project,
-    targets.map((t) => ({ speaker: t.speaker, s0: t.s0, s1: t.s1 })),
+    targets.map((t) => ({ track: trackByName(t.speaker), s0: t.s0, s1: t.s1 })),
   );
   const skipped: RedactBleedsStats["skipped"] = [];
   const bySpeaker: RedactBleedsStats["bySpeaker"] = {};
   let applied = 0;
   for (const t of targets) {
-    const miss = skippedRaw.find((s) => `${s.spec.speaker}:${s.spec.s0}:${s.spec.s1}` === `${t.speaker}:${t.s0}:${t.s1}`);
+    const miss = skippedRaw.find((s) => `${trackSaid(s.spec.track)}:${s.spec.s0}:${s.spec.s1}` === `${t.speaker}:${t.s0}:${t.s1}`);
     if (miss) {
       skipped.push({ spec: t, reason: miss.reason });
       continue;

@@ -11,7 +11,8 @@ import { sceneClocks, trackToSeq, rawSpanToComp } from "../audio/track-clock.js"
 import { asComp, asRef, asSeq, later, between, playedLen, plus, refAsSeq, refAsTrack, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
 import { atComp, findingText, placedIn } from "../lint/finding-time.js";
-import { spanClockOfRule } from "../lint/finding-span.js";
+import { seqSpan, spanAs } from "../lint/finding-span.js";
+import { setIgnored } from "./row-state.js";
 import { currentRule, storedCategory, type RuleName } from "../lint/rule-names.js";
 import type { Issue } from "../lint/types.js";
 import { spreadSeqPos, type SpreadRecord } from "../spread-edits.js";
@@ -189,10 +190,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       category: d.category,
       otherTalking: d.otherTalking, // tau-filler: someone is talking over it (silence only)
       redact: d.redact,
-      // on the clock spanClock names (track or the clip's ref)
-      srcStart: onRef(d.srcStart),
-      srcEnd: onRef(d.srcEnd),
-      spanClock: d.spanClock,
+      ...spanAs(i.rule, d.srcStart, d.srcEnd, d.spanClock),
       spanSeq: seqPair(d.spanSeq),
       // raw word-run span (tau-filler) — the stable veto identity the client
       // echoes back on /ignore; srcStart/srcEnd stay the cut span (legacy key)
@@ -256,9 +254,8 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
   for (const r of rows) {
     const probe = probeOf(r);
     const hit = probe ? ignores.find((e) => sameFinding(e, probe)) : undefined;
-    r.ignored = !!hit;
-    if (hit?.at) r.ignoredAt = hit.at; // when the dismissal was recorded — the "by time" sort key (slice 1)
-    if (r.ignored) ignoredCount++;
+    setIgnored(r, !!hit, hit?.at); // when the dismissal was recorded — the "by time" sort key (slice 1)
+    if (hit) ignoredCount++;
   }
   // The resolved log (edits that cleared findings), as jumpable greyed rows
   // behind a "resolved" chip. An entry matching a currently-OPEN finding is
@@ -291,7 +288,6 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       // Where the marker goes now. The entry's place on a track's own clock (which no
       // edit moves) mapped through today's clocks; only an entry with no such place
       // falls back to the sequence time it recorded, read on its speaker's sequence.
-      const clock = spanClockOfRule(e.rule);
       let ct0: CompT | null = null;
       let ct1: CompT | null = null;
       for (const [name, [r0, r1]] of rawEntries(durableSpans(e) ?? {})) {
@@ -331,9 +327,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         compTime: ct0,
         compTimeEnd: ct0 != null && ct1 != null && ct1 > ct0 ? ct1 : null,
         scope: "comp",
-        srcStart: e.s0, // as recorded, on `clock` — a place in the comp is compTime's job
-        srcEnd: e.s1,
-        spanClock: clock,
+        ...spanAs(e.rule, e.s0, e.s1), // as recorded — a place in the comp is compTime's job
         speaker: e.speaker,
         resolved: true,
         resolvedOp: e.op,
@@ -394,9 +388,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
           compTime: c0,
           compTimeEnd: c1 != null && c1 > c0 ? c1 : null,
           scope: "comp",
-          srcStart: q0,
-          srcEnd: later(q1, q0),
-          spanClock: "seq",
+          ...seqSpan(q0, later(q1, q0)),
           speaker: pm.track,
           text: m.text,
           tier: "check",

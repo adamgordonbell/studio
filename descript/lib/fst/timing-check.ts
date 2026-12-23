@@ -150,7 +150,7 @@ function namedBands(rows: ActionEntry[]): { removed: Map<string, [number, number
   const restored = new Map<string, [number, number][]>();
   for (const r of rows) {
     for (const l of r.applied ?? []) {
-      if (l.comp) continue; // a composition lane: track words are not its business
+      if (l.track === undefined) continue; // a composition lane: track words are not its business
       const into = l.kind === "silence" || l.kind === "cut" || l.kind === "mute" ? removed : l.kind === "restore" ? restored : null;
       if (!into) continue;
       const list = into.get(l.refId) ?? [];

@@ -12,10 +12,13 @@
  *
  * Its `channels`, `ignoreAlignment` and fades go to the pieces as the app gives them
  * (test/clip-piece-fields.test.ts), whichever op cut it, and come back exactly on undo.
+ *
+ * The ops, one by one, run on the slice in every tier: it has the composition's clips and all of
+ * their words. The exact tier adds one clip with everything on it, cut in three, on the whole episode.
  */
 import { describe, it, expect } from "vitest";
-import { shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
-import { tierStoredBreaks } from "./ui-edit-slice.js";
+import { shared, comps, cliUndo, editorUndo, storedBreaks } from "./exact-fixtures.js";
+import { sliceStoredBreaks, WHOLE } from "./ui-edit-slice.js";
 import { asComp, asRef, asSeq, plus } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -32,17 +35,18 @@ import { spreadEditsFromPlan } from "../lib/spread-edits.js";
 import { speedEditsToStoreEdits } from "../lib/audio/speed-silence-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { Effect, ResolvedProject, Tau } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
-const COMP = tierStoredBreaks().p0.compositions[0].composition.name!;
+const COMP = sliceStoredBreaks().p0.compositions[0].composition.name!;
 const compTaus = (p: ResolvedProject): Tau[] => p.compositions[0].taus;
 
 /** The fixture with one clip of the composition changed by `change`: the longest one that has
  *  room before it in the recording to be trimmed outward. */
-const withClip = (key: string, change: (t: Tau) => void) =>
+const withClip = (key: string, change: (t: Tau) => void, episode = sliceStoredBreaks) =>
   shared(
     key,
     () => {
-      const doc = structuredClone(tierStoredBreaks().p0.doc);
+      const doc = structuredClone(episode().p0.doc);
       const taus = doc.compositions!.find((c) => c.name === COMP)!.timeline.superTau.taus;
       const roomy = taus.filter((t, i) => {
         const a = t.audioSegment;
@@ -276,7 +280,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
   });
 
   it("a silenced span given back on a track", () => {
-    const doc = structuredClone(tierStoredBreaks().p0.doc);
+    const doc = structuredClone(sliceStoredBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const i = taus.findIndex((t, k) => t.audioSegment?.mediaRefId && taus[k + 1]?.audioSegment && !taus[k + 1].audioSegment!.mediaRefId && taus[k + 1].audioSegment!.duration > 0.3);
     expect(i).toBeGreaterThanOrEqual(0);
@@ -285,7 +289,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     const p0 = resolveProject(doc);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
     const s0 = trackTauStarts(track.scene.timeline.superTau.taus)[i + 1];
-    const p1 = applyEdits(p0, buildTrackRestoreEdit(p0, { op: "restore", trackMediaRefId: track.mediaRef.id, s0: asSeq(s0), s1: asSeq(s0 + 0.2) }));
+    const p1 = applyEdits(p0, buildTrackRestoreEdit(p0, { op: "restore", track: trackById(track.mediaRef.id), s0: asSeq(s0), s1: asSeq(s0 + 0.2) }));
     const grown = p1.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus[i].audioSegment!;
     expect(grown.duration).toBeGreaterThan(taus[i].audioSegment!.duration);
     expect(grown.effects).toEqual([FX]);
@@ -300,7 +304,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     { name: "at its start", at: () => 0, becomes: ["", "fx"] },
     { name: "a hair before its end", at: (d: number) => d - 0.01, becomes: ["fx", ""] },
   ])("a silence a spread inserts on a track, $name", ({ at, becomes }) => {
-    const doc = structuredClone(tierStoredBreaks().p0.doc);
+    const doc = structuredClone(sliceStoredBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const i = taus.findIndex((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 2);
     taus[i].audioSegment!.effects = [fx(taus[i].audioSegment!)];
@@ -314,5 +318,31 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     const after = p1.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus.slice(i, i + becomes.length);
     expect(after.map((t) => (t.audioSegment!.mediaRefId ? (t.audioSegment!.effects?.length ? "fx" : "none") : ""))).toEqual(becomes);
     expect(findDuplicateEffectIds(p1.doc)).toEqual([]);
+  });
+});
+
+describe.runIf(WHOLE)("on the whole episode", () => {
+  it("a muted clip with fades, channels and a volume curve, cut in three: every piece keeps its part, and both undos and the redo are exact", async () => {
+    const id = "0f0f0f0f-0000-4000-8000-000000000005";
+    const c = clipOf(withClip("whole", (t) => {
+      const a = t.audioSegment!;
+      t.isBlocked = t.ignoreAlignment = true;
+      Object.assign(a, { channels: "audio", audioFades: { fadeInDuration: 0.4, fadeOutDuration: 0.3 } });
+      a.effects = [{ id, type: "volume", keyframes: [{ offset: a.offset + 0.5, value: 1 }, { offset: a.offset + a.duration - 1, value: 0.8 }], isDisabled: false }] as unknown as Effect[];
+    }, storedBreaks));
+    const op = OPS.find((o) => o.name === "batch cut")!;
+    const edits = op.edits(c);
+    const pieces = piecesAfter(c, edits);
+    expect(pieces.map((t) => [t.isBlocked, t.ignoreAlignment, t.audioSegment!.channels, t.audioSegment!.audioFades])).toEqual([
+      [true, true, "audio", { fadeInDuration: 0.4 }],
+      [true, true, "audio", undefined],
+      [true, true, "audio", { fadeOutDuration: 0.3 }],
+    ]);
+    expect(new Set(pieces.map((t) => t.audioSegment!.effects![0].id)).size).toBe(3);
+    await expectUndoExact(c, edits);
+    const p1 = applyEdits(c.p0, edits, { share: true });
+    const undone = cliUndo(p1, manualEntriesForEdits(c.p0, edits, { op: "manual", comp: COMP }));
+    const look = (p: ResolvedProject) => compTaus(p).map((t) => [t.id, t.text.string, t.isBlocked, t.audioSegment]);
+    expect(look(cliUndo(undone.project, undone.entries).project)).toEqual(look(p1));
   });
 });

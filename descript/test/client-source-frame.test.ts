@@ -167,7 +167,7 @@ describe("a gesture in progress", () => {
   it("into the audio: what the edit will cut, with a tick where the pointer is instead", () => {
     const asked: object[] = [];
     const f = panel({ edge: edge({ pos: 15 }), silence: (g) => { asked.push(g); return [{ s0: asSeq(14), s1: asSeq(15.2) }]; } });
-    expect(asked).toEqual([{ op: "redact", trackMediaRefId: "ra", speaker: "adam", s0: 14, s1: 15 }]);
+    expect(asked).toEqual([{ op: "redact", track: { by: "mediaRef", id: "ra" }, s0: 14, s1: 15 }]);
     expect(f.drag).toMatchObject({ restores: false, x0: 800, x1: expect.closeTo(1040), ticks: [1000], text: "silence adam · 1.20s" });
   });
   it("into the removed band: exactly the drag, brought back", () => {

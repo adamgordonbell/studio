@@ -63,7 +63,7 @@ export function pinnedTauIds(log: ActionEntry[], except?: ActionEntry): Set<stri
 
 /** Every track clip the log has recorded a silence being cut out of, by ref. */
 export function recordedHosts(log: ActionEntry[]): { refId: string; host: HostClip; clip?: RecordedClip }[] {
-  return log.flatMap((e) => (e.applied ?? []).flatMap((l) => (l.kind === "silence" && l.track && l.host ? [{ refId: l.refId, host: l.host, clip: l.clip }] : [])));
+  return log.flatMap((e) => (e.applied ?? []).flatMap((l) => (l.kind === "silence" && l.track !== undefined && l.host ? [{ refId: l.refId, host: l.host, clip: l.clip }] : [])));
 }
 
 /**
@@ -79,8 +79,7 @@ export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry
   if (!project.doc) return plain;
   const lanes = attributableLanes(entry) ?? [];
   const restored: RestoredBands[] = lanes
-    .filter((l) => l.kind === "silence" && l.track)
-    .map((l) => ({ refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }));
+    .flatMap((l) => (l.kind === "silence" && l.track !== undefined ? [{ refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }] : []));
   const cuts = restoredCompBands(lanes).filter((c) => c.host && c.clip);
   if (restored.length === 0 && cuts.length === 0) return plain;
   const rebuilds = plan.edits.filter((e) => e.type === "rebuildSequenceAlignment");

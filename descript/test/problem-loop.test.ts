@@ -7,7 +7,8 @@ import { asTrackName } from "../lib/id-types.js";
 import { CLI } from "../lib/fst/row-policy.js";
 import { planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, knownOf, stillThere, type IdRow } from "../lib/problem-loop.js";
 
-const row = (id: string, compTime: number, extra: Partial<IdRow> = {}): IdRow => ({ id, rule: "tau-cut-sound", message: `${id} message`, compTime: asComp(compTime), ...extra });
+const row = (id: string, compTime: number, extra: Partial<IdRow> = {}): IdRow =>
+  ({ id, rule: "tau-cut-sound", message: `${id} message`, compTime: asComp(compTime), ...extra }) as IdRow;
 const move = { tauId: "t1", edge: "end" as const, toSrcTime: asRef(12.3), by: 0.02, why: "in to the trough" };
 
 describe("planFix", () => {
@@ -64,7 +65,7 @@ describe("recheck", () => {
     // gone from the lint: the rule comes from what was remembered
     expect(recheck("a", asComp(100), [row("a2", 99.9)], known, "tau-cut-sound")[0]).toMatch(/^NOT fixed/);
     // another rule there is a neighbour, not the same problem
-    expect(recheck("a", asComp(100), [row("b", 100.1, { rule: "filler" })], known, "tau-cut-sound")[0]).toMatch(/^fixed/);
+    expect(recheck("a", asComp(100), [row("b", 100.1, { rule: "tau-filler" })], known, "tau-cut-sound")[0]).toMatch(/^fixed/);
   });
   it("a row whose id moved but says what a seen row said is not NEW", () => {
     const seen = { info1: seenOf(row("info1", 101, { rule: "seq-solo-word-dropped", message: "129:39 adam: Yeah" }), undefined, 1) };

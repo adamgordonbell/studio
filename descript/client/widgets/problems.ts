@@ -13,13 +13,15 @@ import { outOf } from "../../lib/coordinate-clock.js";
 import type { CompT } from "../../lib/clock-types.js";
 import { pieceIn } from "../../lib/fst/layout.js";
 import { store } from "../store.js";
-import { rowClipSpan, type LintRowLike, type FindingRowLike } from "../store.js";
+import { rowClipSpan, type LintRowLike } from "../store.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
 import { fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
 import { showHint } from "../hint.js";
 import { u } from "../mount.js";
+import { apiPost } from "../api.js";
 import type { HistoryRow, LintResponse } from "../../lib/fst/routes.js";
+import { rowOfDismissal } from "../../lib/fst/row-state.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
 import type { KeptSegment } from "../../lib/fst/types.js";
 import { rowOffer, type RowActionSpec, type RowOffer } from "../../lib/fst/row-offer.js";
@@ -154,8 +156,8 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
    *  without waiting for the next /lint, and the set's tally with it. */
   function saveAnswer(q: RowQuestion, choices: string[], note: string): Promise<void>{
     const was=qAnswered(q);
-    return fetch(u("/marks/feedback"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:q.set,id:q.id,choices,note})})
-      .then(r=>r.json()).then(j=>{ if(!j.ok) throw new Error(j.error||"not saved");
+    return apiPost("/marks/feedback",{set:q.set,id:q.id,choices,note})
+      .then(()=>{
         q.answer=choices.slice(); q.answerNote=note||undefined;
         const sum=PR.questionSets.find(x=>x.set===q.set); if(sum) sum.answered+=(qAnswered(q)?1:0)-(was?1:0); }); }
   /** the answer after pressing choice `c`: a checkbox toggles, a radio picks (or clears) */
@@ -191,8 +193,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   /** Clear (archive) a whole question set — two presses, like Remove all. */
   const clearPress=twoPress(()=>buildChips());
   function clearSet(set: string){
-    fetch(u("/marks/clear"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set})}).then(r=>r.json()).then(j=>{
-      if(!j.ok) throw new Error(j.error||"not cleared");
+    apiPost("/marks/clear",{set}).then(()=>{
       PR.qOnly=false; PR.qSet=""; PR.qOpen=false; loadLint(); }).catch(markFailed);
   }
   // ── triage model (docs/fst-triage-design.md): View · Tier · Type ──────────────
@@ -430,7 +431,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
         const tr=renderRow(historyRowModel(e,{edit:EDIT,recorded:fmtWhen(e.at)}),{
           revert:()=>revert(tr,e,e.op),
           // the list behind this view still has it ignored: ask again once it isn't
-          ignore:on=>{ queueRow(tr); exec("edit.ignore",{i:{rule:e.rule,speaker:e.speaker,srcStart:e.s0,srcEnd:e.s1,runStart:e.run?.[0],runEnd:e.run?.[1],text:e.message} as FindingRowLike,on,done:loadLint}); },
+          ...(e.kind==="ignore"?{ ignore:(on: boolean)=>{ queueRow(tr); exec("edit.ignore",{i:rowOfDismissal(e),on,done:loadLint}); } }:{}),
         });
         const t=e.compTime; if(t!=null) tr.onclick=()=>exec("fold.showRange",{t});
         body.appendChild(tr);

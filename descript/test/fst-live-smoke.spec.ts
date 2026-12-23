@@ -19,6 +19,8 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
+import { asTrackName, trackByName } from "../lib/id-types.js";
+import { postBody } from "./fst-e2e-helpers.js";
 
 const COMP = "ui-edit-fixture";
 const SETTLE = 120_000;
@@ -86,17 +88,14 @@ test.describe.serial("FST live smoke — real Descript", () => {
     const b = (await openRows(request)).find((i) => i.rule === "tau-cut-sound")!;
     expect(
       (
-        await request.post("/edit/redact", {
-          data: { speaker: b.speaker, s0: b.srcStart, s1: b.srcEnd },
-          timeout: SETTLE,
-        })
+        await postBody(request, "/edit/redact", { clock: "track", track: trackByName(asTrackName(b.speaker!)), s0: b.srcStart!, s1: b.srcEnd! }, { timeout: SETTLE })
       ).ok(),
     ).toBeTruthy();
     expect((await settle(request)).last?.ok, "the redact saved to Descript").not.toBe(false);
     await reloadFromDescript(request);
     expect(await bleeds(request), "a fresh fetch from Descript has the redact").toBe(1);
 
-    expect((await request.post("/undo", { data: {}, timeout: SETTLE })).ok()).toBeTruthy();
+    expect((await postBody(request, "/undo", {}, { timeout: SETTLE })).ok()).toBeTruthy();
     expect((await settle(request)).last?.ok, "the undo saved to Descript").not.toBe(false);
     await reloadFromDescript(request);
     expect(await bleeds(request), "a fresh fetch from Descript has the undo").toBe(2);

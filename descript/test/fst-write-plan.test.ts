@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { asRef } from "../lib/clock-types.js";
+import { asTrack, asRef } from "../lib/clock-types.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type WritePlan } from "../lib/fst/write-plan.js";
@@ -12,13 +12,14 @@ import type { WriteRequest } from "../lib/fst/write-request.js";
 import type { Issue } from "../lib/lint/types.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
 import { tierEdit as uiEdit } from "./ui-edit-slice.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
 
 process.env.FST_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "fst-plan-"));
 
 const AT = "2026-01-01T00:00:00.000Z";
-const redact: WriteRequest = { kind: "edit", edit: { op: "redact", speaker: "adam", s0: 5665, s1: 5665.4 } as never };
+const redact: WriteRequest = { kind: "edit", edit: { op: "redact", clock: "track", track: trackByName(asTrackName("adam")), s0: asTrack(5665), s1: asTrack(5665.4) } };
 const inputs = (project: ResolvedProject, log: ActionEntry[] = [], more: Partial<PlanInputs> = {}): PlanInputs => ({
   projectId: "p",
   project,
@@ -56,8 +57,8 @@ const comp = () => uiEdit().compositions.find((c) => c.composition.name === COMP
 
 describe("planWrite", () => {
   it("names the slow input each write reads, so that it is fetched before the head is", () => {
-    expect([slowInputOf({ kind: "resolve-slivers", comp: COMP }), slowInputOf({ kind: "trim-silence", comp: COMP }), slowInputOf(redact)]).toEqual(["tiles", "mix", null]);
-    expect(refusal({ kind: "trim-silence", comp: COMP }, inputs(uiEdit())).message).toBe("trim-silence: no energy for this project");
+    expect([slowInputOf({ kind: "resolve-slivers", comp: COMP }), slowInputOf({ kind: "trim-silence", comp: COMP, gaps: { scope: "all" } }), slowInputOf(redact)]).toEqual(["tiles", "mix", null]);
+    expect(refusal({ kind: "trim-silence", comp: COMP, gaps: { scope: "all" } }, inputs(uiEdit())).message).toBe("trim-silence: no energy for this project");
   });
 
   it("undo, redo and revert reverse one row each, by the log, under the name of what they reverse", () => {

@@ -27,6 +27,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { InjectBody } from "../lib/fst/routes.js";
+import { postBody } from "./fst-e2e-helpers.js";
 import { writeBleedFixture } from "./ui-edit-bleed.js";
 import { writeTwinFixture } from "./ui-edit-twins.js";
 
@@ -153,9 +155,9 @@ export async function resetFixture(request: APIRequestContext): Promise<void> {
 /** Make the offline backend fail on purpose (see LocalBackend.inject). */
 export async function inject(
   request: APIRequestContext,
-  i: { rejectPersists?: number; failPersists?: number; persistDelayMs?: number; moveHead?: boolean; breakSaves?: number; failChecks?: number },
+  i: InjectBody,
 ): Promise<void> {
-  const r = await request.post("/test/inject", { data: i });
+  const r = await postBody(request, "/test/inject", i);
   expect(r.ok(), `POST /test/inject: ${r.status()}`).toBeTruthy();
 }
 

@@ -6,13 +6,14 @@
  */
 import { describe, it, expect } from "vitest";
 import { clips, seqText, silence, specs, tick, type Spec } from "./fix-run-helpers.js";
-import { tierRolledUp as start } from "./ui-edit-slice.js";
+import { sliceRolledUp as start, tierRolledUp } from "./ui-edit-slice.js"; // one case takes the whole episode in the exact tier
 import { textPrints } from "../lib/fst/run-check.js";
 import { checkWorse, planFixRun, runFixes, type Checker, type CheckState } from "../lib/fst/fix-run.js";
 import { chainLinks, chainWorse, followFiles, type ChainFiles } from "../lib/episode/chain-check.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const clean = (errors = 0): CheckState => ({ links: [{ link: "sequence = transcript", verdict: "ok", failing: 0, detail: "" }], lint: { total: 0, errors } });
 
@@ -42,7 +43,7 @@ describe("planFixRun: what may run, in what order", () => {
 
 describe("a fix run whose second fix type makes the check worse", () => {
   it("undoes the second at once, the self-check passes, the document is the one after the first", async () => {
-    const p0 = start();
+    const p0 = tierRolledUp();
     // the fixes: continuers on track 0, bleeds on track 1
     const plan: Record<string, Spec[]> = { "remove-continuers": specs(p0, 0, 7, 500), "redact-bleeds": specs(p0, 1, 11, 500) };
     // the check: a link that fails once the second fix's first word is gone from the sequence
@@ -112,7 +113,7 @@ describe("the chain check in memory", () => {
     const cw = p0.compositions[0].formattedWords[40];
     const t = p0.tracks.find((tr) => tr.formattedWords.some((w) => w.bare === cw.bare && Math.abs(w.startTime - cw.startTime) < 0.05)) ?? p0.tracks[0];
     const w = t.formattedWords.find((x) => x.bare === cw.bare && Math.abs(x.startTime - cw.startTime) < 0.05) ?? t.formattedWords[40];
-    const p1 = silence(p0, "redact-bleeds", [{ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime } as Spec]).project;
+    const p1 = silence(p0, "redact-bleeds", [{ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime } as Spec]).project;
     await tick();
     const stale = chainLinks(p1.doc, files);
     await tick();

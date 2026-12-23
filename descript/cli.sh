@@ -359,6 +359,10 @@ case "$command" in
   roundtrip)
     cd "$DESCRIPT_DIR" && npx tsx cli/roundtrip-test.ts "$@"
     ;;
+  live-walk)
+    # LIVE: one episode through every step, on a sandbox project it makes and deletes (docs/episode-sources.md).
+    cd "$DESCRIPT_DIR" && npx tsx scripts/live-walk.ts "$@"
+    ;;
   *)
     echo "Unknown descript command: $command" >&2
     echo "Run \`descript help\` for the command index." >&2

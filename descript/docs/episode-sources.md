@@ -87,3 +87,19 @@ descript check <episode>
 | a narration line moved in the draft to where its words mean two takes | `apply` keeps the take it plays and says that `pull` will write a `{@t}` |
 | an interview clip dragged to another take of the very same words | not noticed: the relation asks for takes of the narration only |
 | a new heading in the draft | not added: `apply` says so. Add it in Descript, or rebuild |
+
+## Walking it for real
+
+`test/episode-walk.test.ts` takes an episode through its life in memory. `descript live-walk` does the same against Descript, with the commands themselves:
+
+```bash
+descript live-walk --source <project id> --draft <draft.md> \
+  --recordings adam_enhanced.auph.wav,gwyn_enhanced.auph.wav --speakers Adam,Gwyn \
+  --narration narration_enhanced.auph.wav --narrator "Adam narration"
+```
+
+It makes a project from the source project's recordings, spreads it, dumps and corrects the transcripts, labels, builds the draft, and asks `check`, `pull` and `apply` whether they agree. Then it takes the first and last narration paragraphs out of the finished composition and puts them back. The stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`.
+
+On Descript it writes only to the project it makes. The source project is read. The project is deleted at the end, after a failure or a Ctrl-C too, if its title still says "sandbox". The episode's files and each stage's output stay in a folder in the temp folder, whose path is printed first. Labels, backups and downloaded audio stay in this package's own caches, as after any command.
+
+`--until <stage>` stops after a stage and keeps the project. It prints what to add to the command to go on from there (`--from-stage`, `--project`, `--dir`). `--keep` keeps the project after a whole run.

@@ -9,7 +9,7 @@ import { ourText } from "./our-files.js";
 // the actual cli.sh dispatch, so no command can be undocumented (the trap that hid
 // `delete`/`list`) and help can't drift (the stale `rename` entry). See help.ts.
 
-const FILES = new Set([...Object.keys(ourText("cli/*", "scripts/pull-asset.ts")), "python/tile.py"]);
+const FILES = new Set([...Object.keys(ourText("cli/*", "scripts/pull-asset.ts", "scripts/live-walk.ts")), "python/tile.py"]);
 
 /** Dispatch case labels from cli.sh, e.g. `restore-alignment|restore)` → ["restore-alignment","restore"]. */
 function dispatchCases(): string[] {

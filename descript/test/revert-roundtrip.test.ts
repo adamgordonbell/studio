@@ -1,26 +1,20 @@
 /**
- * revert-roundtrip.test.ts — the acceptance harness for edit history
- * (docs/edit-history-design.md): is every op class revertible, and does revert-of-revert redo it?
+ * revert-roundtrip.test.ts — reversals whose audio comes back but not the bytes, or that
+ * test/undo-exact.test.ts does not make: a row whose bands have drifted, part of a row, a spread,
+ * apply-strikes, and the ops that move no clip.
  *
- *   clocks(doc0)              === clocks(revert(apply(op, doc0)))          # revert
- *   clocks(apply(op, doc0))   === clocks(revert(revert(apply(op, doc0))))  # redo
- *
- * WHY CLOCKS, NOT DOCUMENTS: a revert is a COMPENSATING EDIT, not a rewind
- * (lib/fst/revert.ts:5) — it mints fresh taus and re-splits spacers, so a correctly
- * reverted doc is never byte-identical to the pre-edit doc and a deep-equal oracle
- * would fail on correct behaviour. What must match is what you HEAR: which source
- * spans play, in what order. Both layers matter — a comp-level cut never touches a
- * track scene, and a redact never touches the composition — so the observable is
- * track scene clocks PLUS the composition's clip list.
+ * What is compared is what you HEAR (`observable`): which source spans play, in what order, on the
+ * tracks and in the composition. A spread's silences and a strike's thin slivers come back as other
+ * clips than they were.
  */
 
 import { describe, it, expect } from "vitest";
-import { asSeq, asComp, asRef, plus } from "../lib/clock-types";
+import { asSeq, asComp, asRef } from "../lib/clock-types";
 import { randomFstEdit, mulberry32, installUuidMock, resetUuid, cloneJson, COMP } from "./fst-commit-fuzz-util.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { EPISODES, sliceEdit } from "./ui-edit-slice.js"; // the fixture, loaded once for the worker and never changed
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { buildFstEdits, buildCompRangeDeleteEdits, buildCompCutBatchEdits, buildTrackRedactRangeEdits, MIN_TRIM_DUR, type FstEdit } from "../lib/fst/edits.js";
+import { buildFstEdits, buildCompRangeDeleteEdits, MIN_TRIM_DUR, type FstEdit } from "../lib/fst/edits.js";
 import { computeAppliedLanes, attachSourceAnchors, computeInverseEdits, uninvertibleReason, type AppliedLane, type TrackBand } from "../lib/fst/action-log.js";
 import { buildStrikeMarkdown, computeApplyStrikesEdits } from "../lib/apply-strikes-edits.js";
 import type { Edit } from "../lib/store/types.js";
@@ -30,7 +24,6 @@ import { sceneClocks } from "../lib/audio/track-clock.js";
 import { computeSpreadEdits, findSpreadSpacers } from "../lib/spread-edits.js";
 import type { ManualEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { asTrackName, trackByName } from "../lib/id-types.js";
 
 const R = (n: number | undefined): number => Math.round((n ?? 0) * 1e6) / 1e6;
 const EPS = 1e-6;
@@ -126,24 +119,8 @@ function pickEdit(p: ResolvedProject, kind: "trim" | "cut" | "redact", seed = 7)
   throw new Error(`no valid ${kind} edit found in the fixture`);
 }
 
-describe.each(EPISODES)("revert round-trip — is each op class revertible? (plan criterion 1), on %s", (_, on) => {
+describe("a cut whose recorded bands sit off the true ones", () => {
   installUuidMock();
-
-  for (const kind of ["redact", "cut", "trim"] as const) {
-    it(`${kind}: clocks(doc0) === clocks(revert(apply(${kind}, doc0)))`, () => {
-      resetUuid();
-      const p0 = on.edit();
-      const before = observable(p0);
-      const { p1, entry } = applyOp(p0, pickEdit(p0, kind));
-
-      // the edit must actually have changed something, or the test proves nothing
-      expect(observable(p1)).not.toEqual(before);
-
-      const plan = computeRevert(p1, entry);
-      if (!plan.ok) throw new Error(`NOT REVERTIBLE (${kind}): ${plan.reason}`);
-      expect(observable(apply(p1, plan.edits))).toEqual(before);
-    });
-  }
 
   /**
    * Sub-frame projection drift must NOT read as "a later edit restored this".
@@ -167,9 +144,9 @@ describe.each(EPISODES)("revert round-trip — is each op class revertible? (pla
     ["sub-frame drift still reverts", MIN_TRIM_DUR / 2, true],
     ["supra-frame drift greys out", MIN_TRIM_DUR * 4, false],
   ] as const) {
-    on.sliceOnly(`cut: ${label} (${drift}s)`, () => {
+    it(`cut: ${label} (${drift}s)`, () => {
       resetUuid();
-      const p0 = on.edit();
+      const p0 = sliceEdit();
       const before = observable(p0);
       const { p1, entry } = applyOp(p0, pickEdit(p0, "cut"));
       expect(observable(p1)).not.toEqual(before);
@@ -187,44 +164,6 @@ describe.each(EPISODES)("revert round-trip — is each op class revertible? (pla
       const plan = computeRevert(p1, drifted);
       expect(plan.ok).toBe(revertible);
       if (plan.ok) expect(observable(apply(p1, plan.edits))).toEqual(before);
-    });
-  }
-});
-
-/**
- * Redo needs NO separate mechanism: a revert is itself a logged action (fst-serve.ts:2695
- * stamps `op = "revert:<op>"`), so redo is just reverting that row.
- *
- * Both cases here failed until 2026-07-29, for two independent reasons — the harness is
- * what separated them:
- *
- *   cut    → "revert of restore (revert:cut) not supported yet"  — no inverse existed for a
- *            `restore` lane (plan 6a; fixed by revertRestoreLane)
- *   redact → "recorded before revert support (no applied data)"  — a redact's revert replaces
- *            the SPACER with audio, and computeAppliedLanes recorded nothing for that shape,
- *            so the revert row was unrevertible by construction (plan 6b; fixed in
- *            action-log.ts). Independent of 6a: fixing only the verb would not have helped.
- */
-describe.each(EPISODES)("redo round-trip — revert of revert (plan criterion 2), on %s", (_, on) => {
-  installUuidMock();
-
-  for (const kind of ["redact", "cut"] as const) {
-    it(`${kind}: clocks(apply) === clocks(revert(revert(apply)))`, () => {
-      resetUuid();
-      const p0 = on.edit();
-      const { p1, entry } = applyOp(p0, pickEdit(p0, kind));
-      const afterEdit = observable(p1);
-
-      const undoPlan = computeRevert(p1, entry);
-      if (!undoPlan.ok) throw new Error(`NOT REVERTIBLE (${kind}): ${undoPlan.reason}`);
-      // the revert is itself a logged action (fst-serve.ts:2695 stamps op="revert:<op>"),
-      // so redo is just reverting THAT row — no separate mechanism.
-      const revertLanes = computeAppliedLanes(p1, undoPlan.edits);
-      const p2 = apply(p1, undoPlan.edits);
-
-      const redoPlan = computeRevert(p2, manual(`revert:${kind}`, revertLanes));
-      if (!redoPlan.ok) throw new Error(`NO REDO (${kind}): ${redoPlan.reason}`);
-      expect(observable(apply(p2, redoPlan.edits))).toEqual(afterEdit);
     });
   }
 });
@@ -292,51 +231,8 @@ describe.each(EPISODES)("spread — revert and redo (plan item 7), on %s", { tim
   });
 });
 
-/**
- * The remaining FST edit endpoints. FST has seven write endpoints (trim, redact, cut, spread,
- * restore, delete-range, remove-pool); the suites above cover four. These are the other two
- * that can be driven from the fixture — each was verified to round-trip when this was written,
- * so the point of the suite is to keep them that way.
- *
- * remove-pool has no coverage here: the fixture yields zero filler hits, so exercising it needs
- * a fixture with detectable fillers rather than a test change.
- */
-describe("remaining edit endpoints", () => {
+describe("part of what a cut took", () => {
   installUuidMock();
-
-  it("restore: re-silencing a restored span returns the redacted state", () => {
-    resetUuid();
-    const p0 = sliceEdit();
-    const e = pickEdit(p0, "redact") as Extract<FstEdit, { op: "redact" }>;
-    const redacted = apply(p0, buildFstEdits(p0, e)); // restore needs a spacer to act on
-    const before = observable(redacted);
-
-    const spec: FstEdit = { op: "restore", track: e.track, s0: asSeq(e.s0), s1: asSeq((e.s0 + e.s1) / 2) }; // the fixture has no spacers, so the redact's track span is also its sequence span
-    const edits = buildFstEdits(redacted, spec);
-    const lanes = computeAppliedLanes(redacted, edits);
-    const p1 = apply(redacted, edits);
-    expect(observable(p1)).not.toEqual(before);
-    expect(lanes.some((l) => l.kind === "restore")).toBe(true); // the kind 6a added an inverse for
-
-    const plan = computeRevert(p1, manual("restore", lanes));
-    if (!plan.ok) throw new Error(`NOT REVERTIBLE (restore): ${plan.reason}`);
-    expect(observable(apply(p1, plan.edits))).toEqual(before);
-  });
-
-  it("delete-range (comp): revert restores the deleted composition range", () => {
-    resetUuid();
-    const p0 = sliceEdit();
-    const before = observable(p0);
-    const edits = buildCompRangeDeleteEdits(p0, { comp: COMP, t0: asComp(2.0), t1: asComp(3.0) });
-    const lanes = computeAppliedLanes(p0, edits);
-    attachSourceAnchors(p0, lanes); // what fst-serve does before recording
-    const p1 = apply(p0, edits);
-    expect(observable(p1)).not.toEqual(before);
-
-    const plan = computeRevert(p1, manual("delete-range", lanes));
-    if (!plan.ok) throw new Error(`NOT REVERTIBLE (delete-range comp): ${plan.reason}`);
-    expect(observable(apply(p1, plan.edits))).toEqual(before);
-  });
 
   /**
    * SEVERAL bands of one lane landing in ONE live gap.
@@ -380,77 +276,6 @@ describe("remaining edit endpoints", () => {
     expect(dur(p2)).toBeLessThan(dur(p0));
   });
 
-  /**
-   * The multi-band comp cut, undone and redone. This is the shape `apply-strikes` produces
-   * when two struck utterances live in the same composition clip: ONE lane, two bands.
-   *
-   * It was broken in both halves, and each half hid the other. The record was truncated
-   * first — undoing the cut re-opened one `tau-strike` finding, so fst-serve wrote the undo
-   * as a resolved row and `lanesForFinding` kept only the band overlapping that finding's
-   * span, silently dropping the other. Redo then inverted the truncated record and put back
-   * only one band; measured on an ep123 clone, 0.1701s of struck audio survived a redo that
-   * claimed to have re-applied the edit. And once the record was complete, the comp branch of
-   * `revertRestoreLane` refused two bands outright, so redo failed instead of half-working.
-   *
-   * Hence a full there-and-back: after undo the comp must be byte-identical to before the
-   * cut, and after redo identical to the cut state — with BOTH bands gone, not one.
-   */
-  it("cut: a two-band comp cut in one clip undoes and redoes whole", () => {
-    resetUuid();
-    const p0 = sliceEdit();
-    const before = observable(p0);
-
-    // Two disjoint spans inside ONE comp clip — the case a per-span builder loop cannot do
-    // (the second call would address a tau the first had already split).
-    const host = (p0.compositions.find((c) => c.composition.name === COMP)?.composition.timeline?.superTau?.taus ?? [])
-      .filter((t) => t.audioSegment?.mediaRefId && (t.audioSegment?.duration ?? 0) > 4)
-      .sort((a, b) => (b.audioSegment!.duration ?? 0) - (a.audioSegment!.duration ?? 0))[0];
-    if (!host) throw new Error("fixture has no comp clip longer than 4s");
-    const lo = host.audioSegment!.offset!;
-    const spans = [
-      { s0: plus(lo, 0.5), s1: plus(lo, 1.0) },
-      { s0: plus(lo, 2.5), s1: plus(lo, 3.0) },
-    ];
-
-    const cut = buildCompCutBatchEdits(p0, COMP, spans);
-    expect(cut.skipped).toEqual([]);
-    const cutLanes = computeAppliedLanes(p0, cut.edits);
-    attachSourceAnchors(p0, cutLanes);
-    // One lane, two bands — the record has to carry both or the redo below cannot be right.
-    expect(cutLanes.filter((l) => l.kind === "cut")).toHaveLength(1);
-    expect(cutLanes.find((l) => l.kind === "cut")!.bands).toHaveLength(2);
-    const p1 = apply(p0, cut.edits);
-    const cutState = observable(p1);
-    expect(cutState).not.toEqual(before);
-
-    // Undo: reverse the cut row. Back to the original exactly.
-    const undo = computeRevert(p1, manual("apply-strikes", cutLanes));
-    if (!undo.ok) throw new Error(`NOT REVERTIBLE (two-band cut): ${undo.reason}`);
-    const undoLanes = computeAppliedLanes(p1, undo.edits);
-    const p2 = apply(p1, undo.edits);
-    expect(observable(p2)).toEqual(before);
-    // The undo's own record must describe BOTH bands it gave back, else redo re-cuts one.
-    expect(undoLanes.flatMap((l) => l.bands)).toHaveLength(2);
-
-    // Redo: reverse the undo row. Back to the cut state — both bands gone again.
-    const redo = computeRevert(p2, manual("revert:apply-strikes", undoLanes));
-    if (!redo.ok) throw new Error(`REDO NOT AVAILABLE (two-band restore): ${redo.reason}`);
-    expect(observable(apply(p2, redo.edits))).toEqual(cutState);
-  });
-
-  it("delete-range (track): revert un-silences the deleted track range", () => {
-    resetUuid();
-    const p0 = sliceEdit();
-    const before = observable(p0);
-    const edits = buildTrackRedactRangeEdits(p0, { track: trackByName(asTrackName("adam")), s0: asSeq(100.0), s1: asSeq(101.0) }).edits;
-    const lanes = computeAppliedLanes(p0, edits);
-    const p1 = apply(p0, edits);
-    expect(observable(p1)).not.toEqual(before);
-
-    const plan = computeRevert(p1, manual("delete-range", lanes));
-    if (!plan.ok) throw new Error(`NOT REVERTIBLE (delete-range track): ${plan.reason}`);
-    expect(observable(apply(p1, plan.edits))).toEqual(before);
-  });
 });
 
 /**
@@ -605,49 +430,6 @@ describe("apply-strikes: muted material is recorded and revertible (plan revised
     expect(plan.ok).toBe(false);
     if (plan.ok) return;
     expect(plan.reason).toContain("already audible here");
-  });
-});
-
-/**
- * Criterion 5 — CLI and interactive edits are indistinguishable in History.
- *
- * The two paths build rows at DIFFERENT GRANULARITY, and that part is deliberate: the CLI
- * (`manualEntriesForEdits`) emits one row per lane, because one `remove-fillers` pass is
- * hundreds of independent removals a reviewer wants to accept or reverse one at a time;
- * FST (`fst-serve.ts:2812`) emits one row holding every lane of the gesture, because one
- * drag IS one action. What must NOT differ is the outcome — both share
- * `computeAppliedLanes` + `attachSourceAnchors`, so reverting either shape has to land
- * on the same clocks. This pins that, since it is currently true only by construction.
- */
-describe("CLI ≡ interactive in History (plan criterion 5)", () => {
-  installUuidMock();
-
-  it("the same edit reverts to the same clocks through either row shape", () => {
-    resetUuid();
-    const p0 = sliceEdit();
-    const before = observable(p0);
-    const edits = buildCompRangeDeleteEdits(p0, { comp: COMP, t0: asComp(2.0), t1: asComp(6.0) });
-    const p1 = apply(p0, edits);
-    expect(observable(p1)).not.toEqual(before);
-
-    // interactive shape: one row, every lane on it
-    const lanes = computeAppliedLanes(p0, edits);
-    attachSourceAnchors(p0, lanes);
-    const fstPlan = computeRevert(p1, manual("delete-range", lanes));
-    if (!fstPlan.ok) throw new Error(`FST row not revertible: ${fstPlan.reason}`);
-
-    // CLI shape: one row per lane, reverted newest-first as History would
-    const cliRows = manualEntriesForEdits(p0, edits, { op: "delete-range", comp: COMP });
-    expect(cliRows.length).toBe(lanes.length);
-    let cli = p1;
-    for (const row of [...cliRows].reverse()) {
-      const plan = computeRevert(cli, row);
-      if (!plan.ok) throw new Error(`CLI row not revertible: ${plan.reason}`);
-      cli = apply(cli, plan.edits);
-    }
-
-    expect(observable(apply(p1, fstPlan.edits))).toEqual(before);
-    expect(observable(cli)).toEqual(before);
   });
 });
 

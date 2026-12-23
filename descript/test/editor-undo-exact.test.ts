@@ -1,16 +1,12 @@
 /**
- * editor-undo-exact.test.ts — the editor's undo (⌘Z / ⌘⇧Z / ↩) of a track silence leaves the
- * tracks exactly as they were: the same clips, the same text, the same durations to the bit.
- *
- * The command line's undo got this first (revert-exact.test.ts). The editor's undo applies
- * `computeEditorRevert` (lib/fst/editor-revert.ts) and records its row from the plan's
- * `laneEdits`, which is what `step` below does, the way cli/fst-serve.ts's /undo, /redo and
- * /revert handlers do it: pick the row from the log, apply the plan in one batch, append the
- * reverting row.
+ * editor-undo-exact.test.ts — the editor's undo of a track silence where the row's log, its age or the
+ * order it is undone in decides what comes back. That any silence undoes to the byte is
+ * test/undo-exact.test.ts; `step` is the editor's /undo, /redo and /revert: pick the row from the log,
+ * apply the plan in one batch, append the reverting row recorded from its `laneEdits`.
  */
 import { describe, it, expect } from "vitest";
 import { trackClips } from "./exact-fixtures.js";
-import { EPISODES } from "./ui-edit-slice.js";
+import { sliceRolledUp } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, buildTrackRedactRangeEdits } from "../lib/fst/edits.js";
 import { attachSourceAnchors, computeAppliedLanes } from "../lib/fst/action-log.js";
@@ -94,10 +90,10 @@ function straddlingRedact(p: ResolvedProject, breakAfter: boolean) {
   throw new Error("no such word in the fixture");
 }
 
-describe.each(EPISODES)("on %s", (_, on) => {
+describe("on the slice", () => {
   /** The roll-up's own reading of the fixture's tracks, so the claims are about the undo; loaded
    *  once for the worker. */
-  const start = on.rolledUp;
+  const start = sliceRolledUp;
 
   /** The silence four cases start from (track 0, its third long clip), written once; each case
    *  gets its own log holding its own copy of the row. */
@@ -113,16 +109,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
   }
 
   describe("the editor's undo of a track silence is exact", () => {
-    it("silence then ⌘Z: tracks strictly equal (ids, offsets, durations to the bit, text) and the same sequence text", () => {
-      const log: ActionEntry[] = [];
-      const { p0, p1 } = firstSilence(log);
-      expect(clips(p1)).not.toEqual(clips(p0));
-      const p2 = step(p1, log, "undo");
-      expect(clips(p2)).toStrictEqual(clips(p0));
-      expect(seqText(p2)).toStrictEqual(seqText(p0));
-    }, 120_000);
-
-    on.sliceOnly("the plain computeRevert plan leaves the clip split (what the join is for)", () => {
+    it("the plain computeRevert plan leaves the clip split (what the join is for)", () => {
       const log: ActionEntry[] = [];
       const { p0, p1 } = firstSilence(log);
       const plain = computeRevert(p1, newestUndoable(log)!);
@@ -132,25 +119,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(clips(split)[0].length).toBeGreaterThan(clips(p0)[0].length);
     }, 120_000);
 
-    it("⌘Z ⌘⇧Z ⌘Z: the redo is the silence again, the second undo exact again", () => {
-      const p0 = start();
-      const log: ActionEntry[] = [];
-      const p1 = write(p0, log, buildTrackRedactRangeEdits(p0, dragInClip(p0, 1, 1)).edits, "silence-range");
-      const p2 = step(p1, log, "undo");
-      expect(clips(p2)).toStrictEqual(clips(p0));
-      const p3 = step(p2, log, "redo");
-      expect(clips(p3)).toStrictEqual(clips(p1));
-      expect(seqText(p3)).toStrictEqual(seqText(p1));
-      const p4 = step(p3, log, "undo");
-      expect(clips(p4)).toStrictEqual(clips(p0));
-      expect(seqText(p4)).toStrictEqual(seqText(p0));
-      // and once more round, to be sure the redo's row carries what the next undo needs
-      const p5 = step(p4, log, "redo");
-      expect(clips(p5)).toStrictEqual(clips(p1));
-      expect(clips(step(p5, log, "undo"))).toStrictEqual(clips(p0));
-    }, 120_000);
-
-    on.sliceOnly("↩ on an earlier silence while a later one splits the same clip: handled, and undoing both is exact", () => {
+    it("↩ on an earlier silence while a later one splits the same clip: handled, and undoing both is exact", () => {
       const p0 = start();
       const log: ActionEntry[] = [];
       const p1 = write(p0, log, buildTrackRedactRangeEdits(p0, dragInClip(p0, 0, 3, 0.2, 0.3)).edits, "silence-range");
@@ -169,7 +138,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(seqText(p4)).toStrictEqual(seqText(p0));
     }, 120_000);
 
-    on.sliceOnly("a piece another live row names by id is left split, and that row still applies", () => {
+    it("a piece another live row names by id is left split, and that row still applies", () => {
       const log: ActionEntry[] = [];
       const { p0, p1 } = firstSilence(log);
       const silenced = log[0];
@@ -196,7 +165,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(() => applyEdits(p2, [...inverse, rebuild], { share: true })).not.toThrow();
     }, 120_000);
 
-    on.sliceOnly("a row with no track silence comes back as computeRevert made it", () => {
+    it("a row with no track silence comes back as computeRevert made it", () => {
       const log: ActionEntry[] = [];
       const { p1 } = firstSilence(log);
       const p2 = step(p1, log, "undo");
@@ -205,21 +174,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       const ed = computeEditorRevert(p2, redoRow, log);
       expect(ed).toStrictEqual(plain.ok ? { ok: true, edits: plain.edits, laneEdits: plain.edits } : plain);
     }, 120_000);
-    it("a silence starting a hair inside a word: ⌘Z gives the clip its text back, no break where it was cut", () => {
-      const p0 = start();
-      const log: ActionEntry[] = [];
-      const r = straddlingRedact(p0, false);
-      expect(r.clipText).toContain(`${r.first.formatted} `); // the cut point is mid-sentence
-      const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", clock: "track", track: r.track, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
-      // the straddling word is the silence's: the row records it, as the split carved it out
-      const lane = log[0].applied!.find((l) => l.kind === "silence")!;
-      expect(lane.text![0].startsWith(`${r.first.formatted} `)).toBe(true);
-      const p2 = step(p1, log, "undo");
-      expect(clips(p2)).toStrictEqual(clips(p0));
-      expect(seqText(p2)).toStrictEqual(seqText(p0));
-    }, 120_000);
-
-    on.sliceOnly("a row recorded without the straddling word (the old rule) still undoes without a break", () => {
+    it("a row recorded without the straddling word (the old rule) still undoes without a break", () => {
       const p0 = start();
       const log: ActionEntry[] = [];
       const r = straddlingRedact(p0, false);
@@ -235,7 +190,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(breaks(p2)).toStrictEqual(breaks(p0));
     }, 120_000);
 
-    on.sliceOnly("a real paragraph break at the end of the silenced words survives the undo", () => {
+    it("a real paragraph break at the end of the silenced words survives the undo", () => {
       const p0 = start();
       const log: ActionEntry[] = [];
       const r = straddlingRedact(p0, true);
@@ -250,7 +205,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
     // Under it no piece holds half the word (before: 30%, the silence: 40%, after: 30%), so the
     // silence takes the word out of the transcript. The undo joins the pieces back into the clip,
     // which holds it whole: the word comes back, and the clip's text matches its alignment again.
-    on.sliceOnly("gives the joined clip back the word, with the clips as they were and no text drift", async () => {
+    it("gives the joined clip back the word, with the clips as they were and no text drift", async () => {
       const { runLint } = await import("../lib/lint/index.js");
       const { tauTextDriftRule } = await import("../lib/lint/rules/tau-text-drift.js");
       const drift = (p: ResolvedProject) => runLint(p.doc, [tauTextDriftRule], {}).issuesByRule.get("tau-text-drift")?.length ?? 0;

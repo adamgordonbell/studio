@@ -163,7 +163,6 @@ describe.each(EPISODES)("on %s", (_, on) => {
 
   describe("the same through the redact batch builder (silence-fillers, redact-bleeds)", () => {
     // silencing the word whose track trailing is the break the stored text lacks
-    const layers = (p: ResolvedProject) => ({ clips: trackClips(p), seq: storedSeq(p), comps: storedComps(p) });
     let run: { p0: ResolvedProject; p1: ResolvedProject; rows: Row[] } | null = null;
     const silenced = () => {
       if (run) return run;
@@ -174,37 +173,11 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(storedSeq(run.p1)).not.toStrictEqual(storedSeq(p0));
       return run;
     };
-    const undo = (p: ResolvedProject, rows: Row[], log: Row[]) => {
-      const u = undoRows(p, rows, { live: new Set(rows.map((r) => r.id)), log });
-      expect(u.refused.map((r) => r.why)).toEqual([]);
-      return { project: u.project, entries: u.done.map((d) => d.entry) };
-    };
-
     on.sliceOnly("while applied, the timing check holds (the silence-fillers / redact-bleeds geometry)", () => {
       const { p0, p1, rows } = silenced();
       const t = checkTiming(p0, p1, { rows });
       expect(t.violations, describeTiming(t)).toEqual([]);
     }, 60_000);
 
-    it("silence the break word itself, then undo: every layer byte for byte", () => {
-      const { p0, p1, rows } = silenced();
-      expect(layers(undo(p1, rows, rows).project)).toStrictEqual(layers(p0));
-    }, 60_000);
-
-    on.sliceOnly("the editor's undo: the same", async () => {
-      const { p0, p1, rows } = silenced();
-      expect(layers(await editorUndo(p1, rows))).toStrictEqual(layers(p0));
-    }, 60_000);
-
-    on.sliceOnly("redo after undo is the silence again; undo → redo → undo is the document as it was", () => {
-      const { p0, p1, rows } = silenced();
-      const u1 = undo(p1, rows, rows);
-      const log1 = [...rows, ...u1.entries];
-      const redo = undo(u1.project, u1.entries, log1);
-      expect(layers(redo.project)).toStrictEqual(layers(p1));
-      const log2 = [...log1, ...redo.entries];
-      const u2 = undo(redo.project, redo.entries, log2);
-      expect(layers(u2.project)).toStrictEqual(layers(p0));
-    }, 60_000);
   });
 });

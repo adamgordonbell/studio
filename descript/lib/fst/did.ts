@@ -186,7 +186,11 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
         break;
       }
       case "insertTaus": cut(compOfClip(e.afterTauId)); break;
-      case "restoreTaus": cut(e.compositionId); break;
+      case "restoreTaus":
+        cut(e.compositionId);
+        // what stood on the last clip comes back with it
+        for (const taken of Object.values(e.wentWith?.components ?? {})) for (const { was } of taken) if ("text" in was && typeof was.text === "string") heading(e, `the heading “${was.text}” is back`);
+        break;
       case "moveTaus": for (const t of e.tauIds) { const id = compOfClip(t), h = id && compNow(id).get(t); if (h) note(id, t, { lost: [], gained: [] }, [h], "moved"); } break;
       case "stretchCompReferences":
         // time put into the sequence, or taken out, inside a clip that plays across it

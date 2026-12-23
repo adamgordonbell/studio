@@ -1,10 +1,12 @@
 /** What the laws leave open (clock-laws.test.ts): which clip has an instant a hair from a cut, and a stretch
- *  taken by sequence order. */
+ *  taken by sequence order; and the law of a track's words. */
 import { describe, it, expect } from "vitest";
-import { compSegs, type Seg, toSource, toOutput, seqToCompMapper, isSpedSegment } from "../lib/coordinate-clock";
+import { compSegs, type Seg, toSource, toOutput, seqToCompMapper, srcOf, trackSegs, asTrackTau, isSpedSegment } from "../lib/coordinate-clock";
 import { makeTau } from "../lib/doc-helpers";
-import type { Tau } from "../lib/types";
-import { asSeq, asRef } from "../lib/clock-types";
+import { remapToSequenceTime } from "../lib/resolve-formatted-words";
+import type { Tau, TrackTau } from "../lib/types";
+import { asSeq, asRef, asTrack } from "../lib/clock-types";
+import { numbers, oneOf, type Next } from "./conversation";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -28,6 +30,37 @@ describe("half a millisecond before a cut", () => {
   it("but float noise is the cut itself, to a mapper", () => {
     const { toComp } = seqToCompMapper([audio("SEQ", 0, 10), spacer(2), audio("SEQ", 10, 10)], "SEQ");
     expect(toComp(asSeq(10 - 1e-9))).toBeCloseTo(12, 6);
+  });
+});
+
+// ─── the laws of re-timing (docs/text-and-rollup-laws.md) ─────────────────────
+
+describe("a track's words, over made-up timelines", () => {
+  /** Clips and silences, some sped, some struck, each stretch of the recording played at most once and in order. */
+  const scene = (next: Next): TrackTau[] => {
+    let at = 0;
+    return Array.from({ length: 1 + Math.floor(next() * 6) }, () => {
+      const duration = 0.2 + next() * 4, kind = next(), offset = at;
+      if (kind < 0.25) return asTrackTau(spacer(duration));
+      at += duration + (next() < 0.5 ? 0 : next());
+      return asTrackTau(kind < 0.35 ? { ...audio("R", offset, duration), isBlocked: true } : audio("R", offset, duration, oneOf(next, [1, 1, 1.5, 2, 3, 0.5])));
+    });
+  };
+  const seeds = Array.from({ length: 300 }, (_, i) => i);
+
+  it("a track's words keep their number and their order, each lasts as long as its clip's speed makes it, and maps back", () => {
+    for (const seed of seeds) {
+      const next = numbers(seed), taus = scene(next), segs = trackSegs(taus);
+      const words = segs.flatMap((s) => [0.1, 0.4, 0.7].map((f) => ({ startTime: asTrack(s.srcStart + f * (s.srcEnd - s.srcStart)), endTime: asTrack(s.srcStart + (f + 0.2) * (s.srcEnd - s.srcStart)), seg: s })));
+      const placed = remapToSequenceTime(words, taus);
+      expect(placed.length).toBe(words.length);
+      for (const [i, w] of placed.entries()) {
+        const was = words[i], s = was.seg;
+        expect(i === 0 || placed[i - 1].endTime <= w.startTime + 1e-9, `seed ${seed} word ${i}`).toBe(true);
+        expect(w.endTime - w.startTime, `seed ${seed} word ${i}`).toBeCloseTo((was.endTime - was.startTime) / s.speed, 2);
+        expect(Math.abs(srcOf(s, w.startTime) - was.startTime), `seed ${seed} word ${i}`).toBeLessThan(0.004); // a clip within 1 ms of its place counts as in place
+      }
+    }
   });
 });
 

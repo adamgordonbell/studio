@@ -101,9 +101,7 @@ export const tauOverhangRule = defineRule({
     // through the track's scene — a sample where the scene plays nothing
     // (spacer / cut / gain 0) is silence, NOT the raw WAV's bleed.
     //
-    // resolveProject is LAZY here on purpose: it clamps degenerate alignment
-    // endTimes in place — the very overlong-word signal this rule detects — so
-    // it must not run before the raw-duration reads below.
+    // Lazy: most documents have no candidate below, and then need no resolve here.
     let lazy: ReturnType<typeof citedRefs> | undefined;
     const cited = (refId: string): CitedRef => (lazy ??= citedRefs(inp.project, inp.clocks, "tau-overhang"))(refId);
     const rmsAt = (tr: TrackEnergy, t: number, segs: TrackSeg[]): number => {
@@ -146,9 +144,7 @@ export const tauOverhangRule = defineRule({
       return 20 * Math.log10(peak + 1e-12);
     };
 
-    // TWO PASSES: gather all corruption candidates from the RAW alignment
-    // first, then gate — the gate's cited() clamps the alignment in place,
-    // which would destroy later candidates' raw-duration signal.
+    // Two passes: gather the corruption candidates from the RAW alignment, then gate them.
     type Candidate = { compName: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
     const candidates: Candidate[] = [];
     const lookups = new Map<string, ReturnType<typeof lastWordUnder>>();

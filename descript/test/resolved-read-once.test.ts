@@ -57,7 +57,7 @@ describe("reading the action log", () => {
     expect(readResolved("p", dir)).toEqual([]);
   });
 
-  it.runIf(process.env.LOG_BENCH)("cost of one write's asking on a 7.7 MB log", () => {
+  it.runIf(process.env.LOG_BENCH)("cost of one write's asking on a 7.7 MB log [needs LOG_BENCH]", () => {
     const lanes = Array.from({ length: 4 }, (_, i) => ({ kind: "silence", refId: `ref-${i}`, track: "adam", bands: [[i, i + 0.5], [i + 1, i + 1.25]] }));
     const rows = Array.from({ length: 9000 }, (_, n) => ({ ...row(n), applied: lanes, message: "a finding's line, about as long as they are in the log" }) as unknown as ActionEntry);
     while (JSON.stringify({ resolved: rows }, null, 2).length > 7.7e6) rows.length -= 100;

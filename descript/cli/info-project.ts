@@ -24,6 +24,7 @@ import type {
   ResolvedComposition,
 } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 import { resolveProjectId } from "./shared.js";
 
 function fmt(seconds: number): string {
@@ -104,7 +105,7 @@ async function main(): Promise<void> {
   let projectId: string | undefined;
 
   if (input.endsWith(".debackup")) {
-    ({ doc, name } = await loadFromBackup(input));
+    ({ doc, name } = await loadFromBackup(inputPath(input)));
   } else {
     const project = await resolveProjectId(input, console.error);
     projectId = project.projectId;

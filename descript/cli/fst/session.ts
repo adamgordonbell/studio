@@ -10,6 +10,7 @@
  * is worked in within the sequence it plays, so that the tracks, their audio, the findings and the edits
  * are that twin's alone. A project without twins has one view, of all of it.
  */
+import path from "node:path";
 import { createHash } from "node:crypto";
 import type { FstBackend } from "../fst-backend.js";
 import type { TrackSource } from "../../lib/fst/source-model.js";
@@ -80,9 +81,9 @@ export class View {
     this.judged = g;
   }
 
-  /** `doc` as this view would hold it. Throws when it cannot be drawn (a track without a timeline). */
+  /** `doc` as this view would hold it (the `doc` that comes back may be a repaired copy). Throws when it cannot be drawn (a track without a timeline). */
   resolve(doc: DescriptDocument, project = resolveProject(doc, this.scope ? { scope: this.scope } : undefined)) {
-    return { doc, project, sources: sourceModel(project, this.session.pcmByTrack, "the open project") };
+    return { doc: project.doc, project, sources: sourceModel(project, this.session.pcmByTrack, "the open project") };
   }
 
   /** The session's head is now `next`. */
@@ -186,7 +187,7 @@ export class Session {
    *  hold throws before anything has changed; the others follow when asked. */
   move(target: DescriptDocument, by: View = this.open.view): void {
     const next = by.resolve(target);
-    this.doc = target;
+    this.doc = next.doc;
     this.seq = this.number();
     this.headHash = null;
     for (const v of this.views.values()) v.replies.clear();
@@ -273,8 +274,8 @@ export async function openSession(
   const start =
     (on.remembered ? pickCompByName(all, on.remembered) : null) ??
     (on.typed ? requireCompByName(all, on.typed) : (pickCompByName(all, undefined) ?? all[0]));
-  const { scope, problem } = start ? compositionScope(doc, cname(start)) : {};
-  const project = scope ? resolveProject(doc, { scope }) : whole;
+  const { scope, problem } = start ? compositionScope(whole.doc, cname(start)) : {};
+  const project = scope ? resolveProject(whole.doc, { scope }) : whole;
   const t2 = Date.now();
   console.log(`   ⏱ load: resolve ${t1 - t0}ms · scoped resolve ${t2 - t1}ms`);
   const warnings = await o.backend.mergeWarnings(projectId, readMergeAcks(projectId));
@@ -284,18 +285,23 @@ export async function openSession(
   // The project's own audio, by asset, so that what is drawn is what Descript plays. Local files only when
   // given: read from a build's manifest, they once drew raw, unprocessed audio.
   const local = await Promise.all(localFiles.map(decodeToCachedPcm));
+  const own = filesOfTracks(localFiles, project.tracks.map((tr) => tr.scene.name ?? tr.mediaRef.name ?? ""));
   const pcmByTrack = new Map<string, string>();
   for (const [i, tr] of project.tracks.entries()) {
-    const file = localFor(local, tr.scene.name ?? tr.mediaRef.name ?? "", i) ?? (tr.mediaRef.assetGuid ? await pcmOf(o.backend, projectId)(tr.mediaRef.assetGuid).catch(() => null) : null);
+    const at = own[i];
+    const file = at !== null ? local[at] : (tr.mediaRef.assetGuid ? await pcmOf(o.backend, projectId)(tr.mediaRef.assetGuid).catch(() => null) : null);
     if (file) pcmByTrack.set(tr.mediaRef.id, file);
   }
   console.log(`   ⏱ load: merge warnings ${t3 - t2}ms · track audio ${Date.now() - t3}ms`);
 
-  const session = new Session(doc, o.numbers(projectId), {
+  const session = new Session(whole.doc, o.numbers(projectId), {
     projectId,
     name: info.name,
     compNames: all.map(cname),
-    srcNames: localFiles.length > 0 ? localFiles.map((s) => s.split("/").pop() ?? s) : project.tracks.map((t) => t.scene.name ?? t.mediaRef.name ?? "track"),
+    srcNames: project.tracks.map((t, i) => {
+      const at = own[i];
+      return at !== null ? path.basename(localFiles[at]) : (t.scene.name ?? t.mediaRef.name ?? "track");
+    }),
     pcmByTrack,
     warnings,
     opening: { name: start ? cname(start) : "", scope, problem, project },
@@ -311,17 +317,11 @@ export async function openSession(
   return { session, headRef, serverIndex };
 }
 
-/** The local file for a track: by the start of its name, else by its place. */
-function localFor(files: string[], trackName: string, i: number): string | null {
-  if (files.length === 0) return null;
-  const stem = (name: string) => name.toLowerCase().replace(/\.(f32|wav|flac|m4a|mp3|aiff?)$/i, "");
-  const track = stem(trackName);
-  return (
-    files.find((f) => {
-      const base = stem(f.slice(f.lastIndexOf("/") + 1));
-      return base.startsWith(track.slice(0, 5)) || track.startsWith(base.slice(0, 5));
-    }) ??
-    files[i] ??
-    null
-  );
+/** Which of the files given belongs to each track: the one with the track's name, then those no name
+ *  claims, in the order given. Null for a track there is no file for. */
+export function filesOfTracks(files: readonly string[], tracks: readonly string[]): (number | null)[] {
+  const stem = (name: string) => path.basename(name).toLowerCase().replace(/\.(f32|wav|flac|m4a|mp3|aiff?)$/, "");
+  const named = tracks.map((t) => (stem(t) ? files.findIndex((f) => stem(f) === stem(t)) : -1));
+  const rest = files.map((_, i) => i).filter((i) => !named.includes(i));
+  return named.map((i) => (i >= 0 ? i : (rest.shift() ?? null)));
 }

@@ -46,6 +46,7 @@ import {
 } from "../lib/descript-api.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 import { finishLiveEdit, gateLiveEdit, type LiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -119,7 +120,7 @@ export function repointMedia(doc: DescriptDocument, mediaRefId: string, assetGui
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["current", "tolerance-ms"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["tolerance-ms"], reads: ["current"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
   const force = "force" in options;
   const toleranceMs = orFlagExit(() => numFlag(options, "tolerance-ms", { min: 0 })) ?? DEFAULT_TOLERANCE_MS;
@@ -131,13 +132,13 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
-  const currentFile = options.current ? path.resolve(options.current) : undefined;
+  const currentFile = options.current;
   if (currentFile && !fs.existsSync(currentFile)) {
     console.error(`--current file not found: ${currentFile}`);
     process.exit(1);
   }
 
-  const newFile = path.resolve(newFileArg);
+  const newFile = inputPath(newFileArg);
   if (!fs.existsSync(newFile)) {
     console.error(`New file not found: ${newFile}`);
     process.exit(1);

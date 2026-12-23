@@ -49,7 +49,7 @@ function formatProjectYaml(opts: {
 }
 
 async function main(): Promise<void> {
-  const { positional: [input, compositionName], options } = commandFlags({ values: ["out"], aliases: { output: "out" } });
+  const { positional: [input, compositionName], options } = commandFlags({ writes: ["out"], aliases: { output: "out" } });
   const outDir = options.out;
 
   if (!input || !compositionName) {

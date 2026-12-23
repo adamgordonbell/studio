@@ -19,6 +19,7 @@
  * "I know.\n") or a second break from the wordless piece: 99 of 202 rejoined clips on a live
  * trial.
  */
+import { isBlank } from "../lib/text-of-clip.js";
 import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect, vi } from "vitest";
 import { tick } from "./tick.js";
@@ -137,8 +138,8 @@ describe.each(EPISODES)("on %s", (_, on) => {
 
   const plain = (): ResolvedProject => on.storedBreaks().p0;
 
-  /** The clips the trim left a piece with no words in (text "\n"), on the fabricated fixture. */
-  const wordlessPieces = (p: ResolvedProject) => p.compositions[0].composition.timeline.superTau.taus.filter((t) => t.audioSegment?.mediaRefId && t.text.string === "\n").length;
+  /** The clips the trim left a piece with no words in (a blank text), on the fabricated fixture. */
+  const wordlessPieces = (p: ResolvedProject) => p.compositions[0].composition.timeline.superTau.taus.filter((t) => t.audioSegment?.mediaRefId && isBlank(t.text.string)).length;
 
   // the whole episode takes the second, which has everything the first has and the two endings besides
   for (const [label, fixture] of ([["the fixture", plain], ["clip endings unlike the sequence's", endingsUnlikeSequence]] as const).slice(on.whole ? 1 : 0)) describe(`composition silence trim then undo: ${label}`, () => {

@@ -4,9 +4,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { createTransport } from "../client/widgets/transport.js";
 import { exec, register } from "../client/registry.js";
 import { store } from "../client/store.js";
+import { sounds } from "../client/transport-tick.js";
 import { asComp, asSeq } from "../client/time.js";
 
 const PB = store.state.playback, V = store.state.view;
+const comp = (): boolean => sounds(PB.going, "comp"), src = (): boolean => sounds(PB.going, "src");
 const box = (): Record<string, unknown> => ({ style: {}, classList: { toggle: vi.fn(), add: vi.fn(), remove: vi.fn() }, addEventListener: vi.fn(), select: vi.fn(), value: "", clientWidth: 800 });
 const page: Record<string, ReturnType<typeof box>> = {};
 
@@ -64,7 +66,44 @@ it("the go-to box takes h:mm:ss, and a typo goes nowhere", () => {
 it("asks for the window at the head and plays from it", async () => {
   const el = await playFrom(100);
   expect(asked.map((a) => a.url)).toEqual(["/audio?comp=ep&c0=100&c1=160"]);
-  expect([PB.playing, PB.winC0, el.currentTime]).toEqual([true, 100, 0]);
+  expect([comp(), PB.winC0, el.currentTime]).toEqual([true, 100, 0]);
+});
+
+it("a pause while the first window is loading cancels the play", async () => {
+  transport.startAt(asComp(100)); await settled();
+  expect([PB.going, page["#play"].innerHTML]).toEqual([{ on: "comp", sounding: false }, "&#10073;&#10073; pause"]);
+  exec("play.toggle");
+  asked.at(-1)!.answer(wav()); await settled();
+  expect([PB.going, FakeAudio.made.some((a) => a.playing), asked.length]).toEqual([null, false, 1]);
+});
+
+it("the source panel started while the comp is loading plays alone, and the other way round", async () => {
+  transport.startAt(asComp(100)); await settled();
+  const compWin = asked.at(-1)!;
+  transport.srcStartAt(asSeq(30)); await settled();
+  asked.at(-1)!.answer(wav()); compWin.answer(wav()); await settled();
+  expect([src(), FakeAudio.made.filter((a) => a.playing).length]).toEqual([true, 1]);
+  transport.startAt(asComp(100)); await settled();
+  asked.at(-1)!.answer(wav()); await settled();
+  expect([comp(), FakeAudio.made.filter((a) => a.playing).length]).toEqual([true, 1]);
+});
+
+it("a first window that is refused leaves nothing on", async () => {
+  transport.startAt(asComp(100)); await settled();
+  asked.at(-1)!.answer(refusal()); await settled();
+  expect([PB.going, failures]).toEqual([null, ["no such comp"]]);
+});
+
+it("windows dropped under a play that is loading: it carries on from its head on the new audio", async () => {
+  transport.startAt(asComp(100)); await settled();
+  const resume = transport.dropAudioWindows();
+  asked.at(-1)!.answer(wav()); await settled();
+  expect(PB.going).toBeNull();
+  resume(); await settled();
+  asked.at(-1)!.answer(wav()); await settled();
+  expect([comp(), PB.winC0, asked.length]).toEqual([true, 100, 2]);
+  resume();
+  expect(comp(), "not while something is on").toBe(true);
 });
 
 it("a pause while the next window is loading stays paused", async () => {
@@ -73,7 +112,7 @@ it("a pause while the next window is loading stays paused", async () => {
   expect(asked.at(-1)!.url).toBe("/audio?comp=ep&c0=160&c1=220");
   exec("play.toggle");
   asked.at(-1)!.answer(wav()); await settled();
-  expect([PB.playing, el.playing]).toEqual([false, false]);
+  expect([comp(), el.playing]).toEqual([false, false]);
 });
 
 it("the head keeps to the window that is playing until the next one is in", async () => {
@@ -88,7 +127,7 @@ it("a refused next window stops playback and says so", async () => {
   const el = await playFrom(100);
   el.currentTime = 59.9; frame(); await settled();
   asked.at(-1)!.answer(refusal()); await settled();
-  expect([PB.playing, el.playing, PB.winC0]).toEqual([false, false, 100]);
+  expect([comp(), el.playing, PB.winC0]).toEqual([false, false, 100]);
   expect(failures).toEqual(["no such comp"]);
 });
 
@@ -96,13 +135,13 @@ it("the source panel: a pause while loading stays paused, and a refusal is not p
   PB.srcFocus = true;
   transport.srcStartAt(asSeq(30)); await settled();
   asked.at(-1)!.answer(wav()); await settled();
-  expect([asked.at(-1)!.url, PB.srcPlaying]).toEqual(["/audition?comp=ep&s0=28&s1=88", true]);
+  expect([asked.at(-1)!.url, src()]).toEqual(["/audition?comp=ep&s0=28&s1=88", true]);
   const el = FakeAudio.made.find((a) => a.playing)!;
   el.currentTime = 59.9; frame();
   exec("play.toggle");
   asked.at(-1)!.answer(wav()); await settled();
-  expect([PB.srcPlaying, el.playing, PB.srcWinS0]).toEqual([false, false, asSeq(28)]);
+  expect([src(), el.playing, PB.srcWinS0]).toEqual([false, false, asSeq(28)]);
   transport.srcStartAt(asSeq(500));
   asked.at(-1)!.answer(refusal()); await settled();
-  expect([PB.srcPlaying, el.playing, failures]).toEqual([false, false, ["no such comp"]]);
+  expect([src(), el.playing, failures]).toEqual([false, false, ["no such comp"]]);
 });

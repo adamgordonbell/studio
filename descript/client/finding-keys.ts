@@ -44,7 +44,7 @@ export const FINDING_KEYS = {
   solo1: solo(0),
   solo2: solo(1),
   dismiss: { key: "x / i", hint: () => "ignore armed finding + next", lit: (s) => !!s.armed?.dismiss, command: onArmed("xi", "problems.dismissArmed") },
-  act: { key: "f", hint: (s) => s.armed?.main?.label ?? "fix the armed finding (its first button)", lit: (s) => !s.frozen && !!s.armed?.main, command: onArmed("f", "problems.actArmed") },
+  act: { key: "f", hint: (s) => s.armed?.main?.label ?? "fix the armed finding (its first button)", lit: (s) => !!s.armed?.main && (!s.frozen || s.armed.main.kind === "dismiss"), command: onArmed("f", "problems.actArmed") },
   silence: {
     key: "m", hint: () => "silence armed filler in place (pause stays)",
     lit: (s) => !s.frozen && !!s.armed?.actions.some((a) => a.kind === "silence-filler"), command: onArmed("m", "problems.silenceArmed"),

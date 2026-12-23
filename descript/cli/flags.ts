@@ -6,14 +6,23 @@
  *
  *   --name value     a value flag; `--name=value` too. No value, or an empty one, is an error.
  *   --name           a boolean flag; read it as `"name" in options`
+ *   --name file      a value flag that names a file (`reads`, `writes`, `readLists`): in `options` it is
+ *                    absolute, from where the command was typed (cli/typed-path.ts)
  *   --name [value]   an optional-value flag: "" in `options` when the value is left out
  *
  * `options` is typed by the declaration, so reading `options.x` of a flag not declared does not compile.
  */
+import { inputPath, inputPaths, outputPath } from "./typed-path.js";
 
 export interface FlagSpec {
-  /** flags that take a value */
+  /** flags that take a value; one that names a file goes in one of the next three */
   readonly values?: readonly string[];
+  /** a file or folder to read */
+  readonly reads?: readonly string[];
+  /** a file or folder to write */
+  readonly writes?: readonly string[];
+  /** files or folders to read, separated by commas */
+  readonly readLists?: readonly string[];
   readonly booleans?: readonly string[];
   /** flags whose value may be left out; one is taken when the next word is not a flag */
   readonly optional?: readonly string[];
@@ -22,7 +31,7 @@ export interface FlagSpec {
 }
 
 type NamesIn<L> = L extends readonly (infer N extends string)[] ? N : never;
-export type Options<S extends FlagSpec> = { [K in NamesIn<S["values"]> | NamesIn<S["booleans"]> | NamesIn<S["optional"]>]?: string };
+export type Options<S extends FlagSpec> = { [K in NamesIn<S["values"]> | NamesIn<S["reads"]> | NamesIn<S["writes"]> | NamesIn<S["readLists"]> | NamesIn<S["booleans"]> | NamesIn<S["optional"]>]?: string };
 
 /** Two spellings of one flag: a command that takes either takes both. */
 const SPELLINGS: readonly (readonly [string, string])[] = [["seq", "sequence"], ["comp", "composition"]];
@@ -59,7 +68,8 @@ function nearest(typed: string, known: string[]): string | undefined {
 
 /** Read a command line by its declaration. Throws FlagError. */
 export function parseFlags<const S extends FlagSpec>(argv: readonly string[], spec: S): { positional: string[]; options: Options<S> } {
-  const values = new Set(spec.values), optional = new Set(spec.optional), booleans = new Set(spec.booleans);
+  const files = new Map([...(spec.reads ?? []).map((n) => [n, inputPath] as const), ...(spec.writes ?? []).map((n) => [n, outputPath] as const), ...(spec.readLists ?? []).map((n) => [n, inputPaths] as const)]);
+  const values = new Set([...(spec.values ?? []), ...files.keys()]), optional = new Set(spec.optional), booleans = new Set(spec.booleans);
   const aliases = new Map(Object.entries(spec.aliases ?? {}));
   const takes = (name: string) => values.has(name) || optional.has(name) || booleans.has(name);
   for (const [a, b] of SPELLINGS) {
@@ -93,7 +103,7 @@ export function parseFlags<const S extends FlagSpec>(argv: readonly string[], sp
     } else if (values.has(name) || optional.has(name)) {
       if (given === undefined && i + 1 < argv.length && !argv[i + 1].startsWith("--")) given = argv[++i];
       if (given === "" || (given === undefined && values.has(name))) throw new FlagError(`--${typed} needs a value`);
-      options[name] = given ?? "";
+      options[name] = files.get(name)?.(given ?? "") ?? given ?? "";
     } else throw unknown(`--${typed}`, typed);
   }
   return { positional, options: options as Options<S> };

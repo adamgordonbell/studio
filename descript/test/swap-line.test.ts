@@ -121,6 +121,14 @@ describe("preferImmediateRetake hop:false", () => {
   });
 });
 
+it("trims an abandoned start off a narration line, but not an opening the line itself says twice", () => {
+  const said = "we had to move fast because we had to move out";
+  const align = said.split(" ").map((x, i) => w(x, i * 0.5));
+  const m: MatchResult = { startTime: 0 as AudioTime, endTime: 5.4 as AudioTime, confidence: 1 as Confidence };
+  expect(preferImmediateRetake(m, align, undefined, { line: "We had to move out" }).startTime).toBe(3);
+  expect(preferImmediateRetake(m, align, undefined, { line: "We had to move fast, because we had to move out." }).startTime).toBe(0);
+});
+
 // ─── swap: the planner on a tiny project ──────────────────────────────────────
 
 /** Ten one-second words aa…jj on the combined ref (the comp-edits.test.ts fixture shape). */

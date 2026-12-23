@@ -21,6 +21,7 @@ import { getDescriptJWT, jwtTimeRemaining } from "../lib/descript-api.js";
 import { downloadMediaArtifact } from "../lib/transport/assets.js";
 import { ensureFreshJwt } from "../lib/transport/transport.js";
 import { commandFlags } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 import { assetGuidOf } from "../lib/composition-source.js";
 import { must } from "../lib/maps.js";
 import type { MediaRef } from "../lib/types.js";
@@ -29,10 +30,11 @@ import type { MediaRef } from "../lib/types.js";
 type NamedRef = MediaRef & { voiceover?: { speakerIdentity?: { displayName?: string } } };
 
 async function main(): Promise<void> {
-  const { positional: [backupPath], options } = commandFlags({ values: ["filter"], booleans: ["video"] });
+  const { positional: [typed], options } = commandFlags({ values: ["filter"], booleans: ["video"] });
   const videoMode = "video" in options;
   const filterPattern = options.filter?.toLowerCase();
 
+  const backupPath = typed && inputPath(typed);
   if (!backupPath) {
     console.error("Usage: descript pull-sources <path-to-debackup> [--video] [--filter <name>]");
     console.error("Example: descript pull-sources test/fixtures/112/112.debackup");
@@ -100,7 +102,7 @@ async function main(): Promise<void> {
   }
 
   // Output directory: sources/ next to the .debackup file
-  const fixtureDir = path.dirname(path.resolve(backupPath));
+  const fixtureDir = path.dirname(backupPath);
   const sourcesDir = path.join(fixtureDir, "sources");
   fs.mkdirSync(sourcesDir, { recursive: true });
 

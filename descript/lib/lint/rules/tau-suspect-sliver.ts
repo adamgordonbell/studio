@@ -64,20 +64,21 @@ import { defineRule, type Issue } from "../types.js";
 import type { CompView } from "../comp-view.js";
 import type { Tau } from "../../types.js";
 import { pauseJudge, SLIVER_MAX, type PauseJudge } from "../../pause-piece.js";
+import { isBlank } from "../../text-of-clip.js";
 import { formatTime } from "../../utils.js";
 
 /**
  * True when this tau's span holds no transcript text.
  *
  * The store (`store/clip-text.ts`) writes a tau's text from the alignment words its span
- * covers, and emits `"\n"` when that set is empty — so an all-whitespace text IS
+ * covers, and a blank when there are none — so an all-whitespace text IS
  * the document's own record of "no words in here". Reading the stored text rather
  * than re-deriving from alignment keeps this test on the document alone (no audio,
  * no media refs to resolve) and agrees with what the fold displays. (Whether a
  * wordless clip is a pause piece is the separate, label-backed question below.)
  */
 function isWordless(tau: Tau): boolean {
-  return (tau.text?.string ?? "").trim() === "";
+  return isBlank(tau.text?.string ?? "");
 }
 
 export type TauSuspectSliverPayload = {

@@ -54,7 +54,7 @@ function trackTaus(track: ResolvedSequence["tracks"][number]) {
 const sceneSlug = (s: string) => s.replace(/[^\w.-]+/g, "_").toLowerCase();
 
 async function main() {
-  const { positional, options } = commandFlags({ values: ["out", "sequence"] });
+  const { positional, options } = commandFlags({ values: ["sequence"], writes: ["out"] });
   const target = positional[0];
   const outDir = options.out;
   if (!target || !outDir) throw new Error("usage: dump-fixture <project|uuid> --out <dir> [--sequence <name>]");

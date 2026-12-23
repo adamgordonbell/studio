@@ -18,6 +18,7 @@ import { plainOf } from "../plain.js";
 import { recordingWords } from "../recording-words.js";
 import { asRawWords, type RefWords } from "../text-layer.js";
 import { normalizeWord, pairTextWithAlignment, renderFormattedWords } from "../text/formatted-word.js";
+import { printClipText, reword } from "../text-of-clip.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { wordSliceIndex } from "../word-slice.js";
 import { getOrMake, mustGet } from "../maps.js";
@@ -82,19 +83,13 @@ export function refreshClips(
     const now = tau.audioSegment.channels === "video" ? [] : slice(offset, plus(offset, duration));
     if (keeps(tau, now)) continue;
     const old = tau.text.string;
-    // A clip with nothing said in it keeps its blank text (a lone space, as the app writes it).
-    if (now.length === 0 && !old.trim()) continue;
-    const text = now.length > 0 ? renderFormattedWords(now).trimEnd() : "\n";
-    if (text === old.trimEnd()) continue;
-    setClipText(taus, index, now.length > 0 ? text + (old.slice(old.trimEnd().length) || " ") : text);
+    const text = reword(old, now);
+    if (text !== old) setClipText(taus, index, text);
   }
 }
 
-/** The words in a span, written out as they are formatted; `empty` when there are none. */
-export function spanText(words: FormattedWord[], offset: RefT, duration: number, empty: string): string {
-  const inside = sliceFormattedWords(words, offset, duration);
-  return inside.length > 0 ? renderFormattedWords(inside) : empty;
-}
+/** The words in a span, written out as they are formatted. */
+export const spanText = (words: FormattedWord[], offset: RefT, duration: number): string => printClipText({ lead: "", words: sliceFormattedWords(words, offset, duration) });
 
 /** Rewrite each audio tau's text from the words whose startTime lies in its source span. */
 export function renderTrackClips(taus: Tau[], words: FormattedWord[]): void {
@@ -108,10 +103,9 @@ export function renderTrackClips(taus: Tau[], words: FormattedWord[]): void {
     // boundary-straddling word is dropped on rollup. The old raw startTime-containment
     // filter disagreed with the read path and silently lost words on split/spacered tracks.
     const inTau = sliceFormattedWords(words, seg.offset, seg.duration);
-    // A clip no word falls in has nothing to render: its text (a lone space, as the app writes
-    // it) stays rather than becoming "".
-    if (inTau.length === 0 && !(tau.text?.string ?? "").trim()) continue;
-    tau.text = { ...tau.text, string: renderFormattedWords(inTau) };
+    const old = tau.text?.string ?? "";
+    // A clip no word falls in keeps its ending as its blank text; the others are the words'.
+    tau.text = { ...tau.text, string: inTau.length > 0 ? renderFormattedWords(inTau) : reword(old, inTau) };
   }
 }
 
@@ -131,7 +125,7 @@ export function buildSpecText(project: ResolvedProject, spec: RecordingSpec): st
     text = spec.text;
     warnOfOtherWords(text, words, spec.offset, spec.duration);
   } else if (words.length > 0) {
-    text = spanText(words, spec.offset, spec.duration, "\n");
+    text = spanText(words, spec.offset, spec.duration);
   } else {
     throw new Error("addComposition: audio tau spec must include text or have formatted words");
   }

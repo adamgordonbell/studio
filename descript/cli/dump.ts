@@ -49,15 +49,15 @@ import { commandFlags, orFlagExit, speakerPairs } from "./flags.js";
 
 /** The name of the composition a number typed at the list means; undefined when it is no number on it. */
 export function pickedName(listed: readonly { name?: string }[], answer: string): string | undefined {
-  const i = parseInt(answer, 10) - 1;
-  return i >= 0 && i < listed.length ? nameOf(listed[i]) : undefined;
+  const i = Number(answer) - 1;
+  return Number.isInteger(i) && i >= 0 && i < listed.length ? nameOf(listed[i]) : undefined;
 }
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
   const { positional, options } = commandFlags({
-    values: ["comp", "track", "output", "alignment", "speakers"],
+    values: ["comp", "track", "speakers"], writes: ["output", "alignment"],
     optional: ["sequence"], // its name may be left out
     booleans: ["force", "no-coalesce", "publish", "strikes", "highlights"],
   });

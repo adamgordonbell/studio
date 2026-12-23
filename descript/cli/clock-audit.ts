@@ -24,6 +24,7 @@
  */
 import ts from "typescript";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 const BR: Record<string, string[]> = { TrackT: ["track"], SeqT: ["seq"], CompT: ["comp"], RefT: ["seq", "track"] };
 const MARK: Record<string, string[]> = { asTrack: ["track"], asSeq: ["seq"], asComp: ["comp"], asRef: ["seq", "track"] };
 const found: string[] = [];
@@ -71,7 +72,7 @@ function run(cfg: string) {
   const OPS = new Set([ts.SyntaxKind.MinusToken, ts.SyntaxKind.LessThanToken, ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.LessThanEqualsToken, ts.SyntaxKind.GreaterThanEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.PlusToken, ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
   for (const sf of prog.getSourceFiles()) {
     if (sf.isDeclarationFile || sf.fileName.includes("node_modules") || /(^|\/)test\//.test(sf.fileName)) continue;
-    const rel = path.relative(process.cwd(), sf.fileName);
+    const rel = path.relative(fileURLToPath(new URL("..", import.meta.url)), sf.fileName);
     const at = (n: ts.Node) => `${rel}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
     const list = (s: Iterable<string>) => `[${[...s].join(",")}]`;
     const walk = (n: ts.Node) => {

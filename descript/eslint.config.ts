@@ -30,7 +30,7 @@ const CLOCK_EDGES = [
 
 export default tseslint.config(
   { ignores: ["reference/**", "client/dist/**"] },   // client/dist holds the built app.js bundle, not source
-  { files: ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts", "client/**/*.ts"] },
+  { files: ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "client/**/*.ts"] },
   ...tseslint.configs.recommended,
   {
     rules: {
@@ -39,9 +39,9 @@ export default tseslint.config(
     },
   },
   // Type information for the type-aware rules below. Two TypeScript programs: the root one covers
-  // lib/, cli/ and test/; client/ has its own (DOM libs) in client/tsconfig.check.json.
+  // lib/, cli/, test/ and scripts/; client/ has its own (DOM libs) in client/tsconfig.check.json.
   {
-    files: ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts"],
+    files: ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"],
     languageOptions: { parserOptions: { project: ["./tsconfig.json"], tsconfigRootDir: import.meta.dirname } },
   },
   {
@@ -71,7 +71,7 @@ export default tseslint.config(
   },
   // An unawaited promise in a test is a test that can pass wrongly.
   {
-    files: ["test/**/*.ts"],
+    files: ["test/**/*.ts", "scripts/**/*.ts"],
     rules: {
       "@typescript-eslint/no-floating-promises": "error",
     },
@@ -97,7 +97,9 @@ export default tseslint.config(
   { files: SOURCE, rules: { "no-warning-comments": ["error", { terms: ["text-layer: undecided"], location: "anywhere" }] } },
   { files: ["cli/**/*.ts", "client/**/*.ts", "test/**/*.ts"], rules: { "studio/legacy-client": "error" } },
   { files: ["cli/fst-html.ts"], rules: { "max-lines": ["error", 399] } },   // the page's shell only: the page is client/
-  { files: ["cli/**/*.ts"], rules: { "studio/undo-handoff": "error", "studio/relint-all-rules": "error" } },
+  { files: ["cli/**/*.ts"], rules: { "studio/undo-handoff": "error", "studio/relint-all-rules": "error", "studio/raw-number": "error" } },
+  { files: ["cli/*.ts"], ignores: ["cli/typed-path.ts"], rules: { "studio/typed-path": "error" } },
+  { files: ["test/**/*.ts"], rules: { "studio/skip-says-why": "error" } },
   // Audio concern: cannot import transport, text, build, or descript-api
   {
     files: ["lib/audio/**/*.ts"],

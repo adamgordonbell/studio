@@ -141,7 +141,7 @@ export function restoreWords(doc: DescriptDocument, refIds: string[], srcByRef: 
 }
 
 async function main(): Promise<void> {
-  const { positional: [input], options } = commandFlags({ values: ["from", "tracks"], booleans: ["dry-run", "all-tracks"] });
+  const { positional: [input], options } = commandFlags({ values: ["tracks"], reads: ["from"], booleans: ["dry-run", "all-tracks"] });
   const dryRun = "dry-run" in options;
   const allTracks = "all-tracks" in options;
   const backupPath = options.from;

@@ -151,7 +151,7 @@ describe("insertSpacerAtWord", () => {
     const w = points.find((p) => p.location > 0 && p.time > 30)!;
     const after = applyEdits(base, insertSpacerAtWord(rc, w, 5).edits);
     const gap = findComp(after, COMP).taus.find((t) => t.audioSegment && !t.audioSegment.mediaRefId)!;
-    expect(gap.text.string).toBe("\n");
+    expect(gap.text.string).toBe(" ");
     expect(gap.audioSegment!.duration).toBe(5);
   });
 

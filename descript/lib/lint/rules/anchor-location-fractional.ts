@@ -14,8 +14,8 @@
  * char offsets, so `replaceTau` calls in compositions with markers produced
  * fractional locations whenever an earlier tau's duration changed.
  *
- * Fix is applied automatically by `clampComponentLocations` in
- * `resolveProject` — saving the project after load persists the integer-only
+ * Fix is applied automatically by the repair every load makes
+ * (lib/load-heals.ts) — saving the project after load persists the integer-only
  * locations.
  */
 

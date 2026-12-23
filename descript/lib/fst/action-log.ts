@@ -28,6 +28,7 @@ import { invertSetSequenceWords } from "../sequence-words.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
 import { renderedDuration, type TrackSeg } from "../coordinate-clock.js";
 import { isSpacer } from "../spacer.js";
+import { isBlank } from "../text-of-clip.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { None } from "../none.js";
 import { asTrackName, type TrackName } from "../id-types.js";
@@ -145,14 +146,14 @@ export type AppliedLane = CompCutLane | CompUnmuteLane | CompPlainLane | TrackSi
 /** A composition clip as it stood before a cut, without its text: `AppliedLane.clip`. */
 export type RecordedClip = NonNullable<TauSpec["clip"]>;
 
-/** The clip without its text (its text's attributes kept when it has any, and the blank a clip with no
- *  words holds when that is not the "\n" a piece of ours gets: the app writes " "). */
+/** The clip without its text (its text's attributes kept when it has any, and the text of a clip
+ *  with no words, which can be a paragraph's end). */
 export function recordClip(t: Tau): RecordedClip {
   const { text, ...rest } = structuredClone(t);
   return {
     ...rest,
     ...(text?.attributes?.length ? { attributes: text.attributes } : {}),
-    ...(text && text.string !== "\n" && text.string.trim() === "" ? { blank: text.string } : {}),
+    ...(text && isBlank(text.string) ? { blank: text.string } : {}),
   };
 }
 

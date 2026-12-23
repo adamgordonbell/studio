@@ -30,6 +30,10 @@ export function apiUrl<P extends RoutePath | keyof BinaryRoutes>(path: P, query?
   return u(parts.length ? path + "?" + parts.join("&") : path);
 }
 
+/** This page, among those open on the server: it says so when it loads a project, and knows the notice
+ *  every page gets of that load for its own. */
+export const PAGE_ID = Math.random().toString(36).slice(2);
+
 /** GET routes. */
 export type GetPath = { [P in RoutePath]: Routes[P]["method"] extends "GET" ? P : never }[RoutePath];
 /** POST routes that take no body (their input is the query string). */

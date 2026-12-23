@@ -18,6 +18,7 @@ import { asSeq, asTrack, later, type SeqT } from "../lib/clock-types.js";
 import { outEnd, trackSlots, playsInPlace, type TrackSeg } from "../lib/coordinate-clock.js";
 import type { Tau, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import type { TileLabel } from "../lib/labels.js";
+import { readNumber } from "./flags.js";
 
 /**
  * Silence threshold for boundary snapping. Unlike the trim-silence adaptive
@@ -36,7 +37,7 @@ function snapThreshold(rms: Float64Array): number {
   const p10 = pct(0.1),
     p50 = pct(0.5),
     p90 = pct(0.9);
-  const frac = process.env.SNAP_FRACTION ? parseFloat(process.env.SNAP_FRACTION) : 0.05;
+  const frac = process.env.SNAP_FRACTION ? readNumber(process.env.SNAP_FRACTION, { min: 0 }) : 0.05;
   const thr = Math.max(p10 * 3, p90 * frac);
   const db = (x: number) => (20 * Math.log10(x + 1e-12)).toFixed(0);
   console.log(

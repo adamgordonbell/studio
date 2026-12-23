@@ -304,7 +304,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     if(!on){ draw(); return; }
     const s=frame.view.segs[on.segIdx]; V.sel=on.segIdx;
     if(EDIT&&s.type==="kept"&&s.tauId&&!isSped(s)) V.pick=s.tauId;
-    PB.headC=on.comp; if(PB.playing) startAt(on.comp); draw(); drawSrc(); marquee.place(); }
+    PB.headC=on.comp; if(PB.going?.on==="comp") startAt(on.comp); draw(); drawSrc(); marquee.place(); }
 
   const widget: Widget = {
     id: "fold",

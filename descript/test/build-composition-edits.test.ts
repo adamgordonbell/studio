@@ -143,7 +143,7 @@ function emptyStats(): BuildCompositionStats {
     overlapReconcile: {
       droppedNested: 0,
       trimmedPartial: 0,
-      flaggedSameSpeaker: 0,
+      flaggedSameSpeaker: 0, flaggedPassages: 0,
     },
     ellipsisShortPieces: 0,
     textOnlyTaus: 0,

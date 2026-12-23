@@ -68,19 +68,26 @@ const MAX_RECONCILE_BAND = 2000; // entries; a length-preserving edit touches fa
  *  reconcile band (thousands of "changed" words per redact → 100k+ commit
  *  deltas). Sub-µs time drift is far below audio addressability; reusing the
  *  committed prev object keeps both the value and the reference stable. */
-function wordsEq(a: AlignmentWord, b: AlignmentWord): boolean {
+export function wordsEq(a: AlignmentWord, b: AlignmentWord): boolean {
   return (
     a.word === b.word &&
     Math.abs(a.startTime - b.startTime) < 1e-6 &&
     Math.abs(a.endTime - b.endTime) < 1e-6 &&
     a.speaker?.speakerId === b.speaker?.speakerId &&
     // the word's flags: a word whose filler mark changed is a changed word
-    a.attrs === b.attrs && a.tag === b.tag && JSON.stringify(a.extra) === JSON.stringify(b.extra)
+    a.attrs === b.attrs && a.tag === b.tag && sameValue(a.extra, b.extra)
   );
 }
 
-function reconcilePreservingEnds<T>(prev: T[], next: T[], eqFn?: (a: T, b: T) => boolean): T[] {
-  const eq = eqFn ?? ((a: T, b: T) => JSON.stringify(a) === JSON.stringify(b));
+/** Two JSON values that say the same, in whatever order their keys were written. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [x, y] = [new Map(Object.entries(a)), new Map(Object.entries(b))];
+  return x.size === y.size && [...x].every(([k, v]) => y.has(k) && sameValue(v, y.get(k)));
+}
+
+function reconcilePreservingEnds<T>(prev: T[], next: T[], eq: (a: T, b: T) => boolean): T[] {
   let p = 0;
   while (p < prev.length && p < next.length && eq(prev[p], next[p])) p++;
   let s = 0;
@@ -154,7 +161,7 @@ export function writeSequenceAlignment(
     const a = tau.audioSegment;
     const several = combinedTranscriptTaus.length > 1;
     if (several && !a?.mediaRefId) continue; // a silence has no words
-    const string = several && a ? spanText(merged, a.offset, a.duration, "\n") : renderFormattedWords(merged);
+    const string = several && a ? spanText(merged, a.offset, a.duration) : renderFormattedWords(merged);
     tau.text = { ...tau.text, string };
   }
 

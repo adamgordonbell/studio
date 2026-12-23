@@ -39,12 +39,15 @@ export function sequenceLabel(s: ResolvedSequence): string {
   return s.mediaRef.name || (s.mediaRef as { displayName?: string }).displayName || s.transcript?.name || "";
 }
 
-/** The sequence with tracks a command names: by label, an exact match first, then the first
- *  whose label contains `name` (case ignored); without a name, the first sequence with tracks. */
+/** The sequence with tracks a command names: by label, an exact match first, then the one
+ *  whose label contains `name` (case ignored; two of them are an error); without a name, the first sequence with tracks. */
 export function sequenceWithTracks(project: ResolvedProject, name?: string): ResolvedSequence {
   const withTracks = project.sequences.filter((s) => s.tracks.length > 0);
   const q = name?.toLowerCase();
-  const seq = q ? (withTracks.find((s) => sequenceLabel(s).toLowerCase() === q) ?? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q))) : withTracks[0];
+  const partly = q ? withTracks.filter((s) => sequenceLabel(s).toLowerCase().includes(q)) : [];
+  const exact = partly.find((s) => sequenceLabel(s).toLowerCase() === q);
+  if (!exact && partly.length > 1) throw new Error(`"${name}" is part of ${partly.length} sequence names: ${partly.map((s) => `"${sequenceLabel(s)}"`).join(", ")}. Give one in full`);
+  const seq = q ? (exact ?? partly[0]) : withTracks[0];
   if (!seq) throw new Error(q ? `no sequence with tracks matching "${name}"` : "no sequence with tracks");
   return seq;
 }

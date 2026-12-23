@@ -139,7 +139,7 @@ function ffmpegCanEncodeMp3(): boolean {
 const HAVE_FFMPEG = ffmpegCanEncodeMp3();
 if (!HAVE_FFMPEG) console.warn("chapters.test.ts: ffmpeg with libmp3lame not found — skipping the ID3 chapter tests");
 
-describe.skipIf(!HAVE_FFMPEG)("ID3 chapters in an MP3", () => {
+describe.skipIf(!HAVE_FFMPEG)("ID3 chapters in an MP3 [needs ffmpeg with libmp3lame]", () => {
   const chapters = [
     { title: "Intro", startTime: 0, level: 2 },
     { title: "Second; Section", startTime: 2.5, level: 2 },

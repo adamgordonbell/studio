@@ -65,6 +65,7 @@ import { registerDraft } from "../lib/build/draft-registry.js";
 import { loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio, type EpisodePointers } from "../lib/episode/pointers.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
+import { takesWords } from "../lib/episode/comp-to-draft.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { buildVerdict, type NameTaken } from "../lib/build/build-verdict.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
@@ -78,7 +79,7 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import type { BuildCompositionStats, DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { isQuote, type ScriptSegment } from "../lib/script.js";
-import { readAndPlan, resolveRefineOpts } from "./plan-build.js";
+import { quoteLimit, readAndPlan, resolveRefineOpts } from "./plan-build.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { NO_LIMIT, timeLimit, type TimeLimit } from "../lib/time-limit.js";
 
@@ -143,14 +144,14 @@ function writeReports(file: string, stats: BuildCompositionStats): void {
  * `descript check` reads, and the files the project was made from (`sourceFiles`, when this build
  * proved them). Then the draft itself.
  */
-function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name: string; draft: string; sourceFiles: string[]; doc: DescriptDocument }): void {
+function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name: string; draft: string; sourceFiles: string[]; doc: DescriptDocument; markdown: string }): void {
   const { dataToml } = episode;
   const did = recordComposition(dataToml, o.projectId, o.name, o.draft);
   if (did === "other-project") {
     console.log(`   ${dataToml} names another project (${episode.projectId}): "${o.name}" not recorded there`);
     return;
   }
-  console.log(`   ${dataToml}: composition "${o.name}" ↔ ${path.relative(episode.episodeDir, path.resolve(o.draft))} (${did})`);
+  console.log(`   ${dataToml}: composition "${o.name}" ↔ ${path.relative(episode.episodeDir, o.draft)} (${did})`);
   // The build is saved: what can't be written here is said, and stops nothing.
   try {
     if (recordSourceAudio(dataToml, o.projectId, o.sourceFiles) === "added") console.log(`   ${dataToml}: source_audio recorded (${o.sourceFiles.length} file(s))`);
@@ -158,7 +159,7 @@ function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name:
     console.warn(`   (source_audio not recorded: ${(e as Error).message})`);
   }
   try {
-    writePlayedWords(dataToml, o.name, o.doc);
+    writePlayedWords(dataToml, o.name, o.doc, o.markdown);
   } catch (e) {
     console.warn(`   (draft not updated with the build's played-through words: ${(e as Error).message})`);
   }
@@ -169,33 +170,37 @@ function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name:
  * of speech between two kept pieces sounds worse than the word). Write them into the draft, so the
  * draft says exactly what was built and `descript check` holds with no exceptions. Safe to do here and
  * only here: a composition cut by hand is frozen and never comes back through build
- * (build-verdict.ts), so a word you removed by ear is never put back by this.
+ * (build-verdict.ts), so a word you removed by ear is never put back by this. It only adds: a line the
+ * build did not place, or that `--limit` left out, stays in the draft. `built` is the text that was
+ * built; a draft edited since is its owner's.
  */
-function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument): void {
+function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument, built: string): void {
   const ep = loadEpisodePointers(dataToml);
   const pair = ep.compositions.find((c) => c.name === name);
   if (!pair) return;
-  const pulled = pullComposition(doc, ep.sequenceName, name, fs.readFileSync(pair.transcript, "utf8"), fs.readFileSync(pair.draft, "utf8"));
+  if (fs.readFileSync(pair.draft, "utf8") !== built) return console.log("   draft: edited while it was built, so left as it is");
+  const pulled = pullComposition(doc, ep.sequenceName, name, fs.readFileSync(pair.transcript, "utf8"), built);
   if (!pulled.changes.length) return;
+  const lost = takesWords(pulled);
+  if (lost.length) return console.log(`   draft: left as it is: ${lost.length} line(s) say words the build does not play (line ${lost.map((c) => c.line).join(", ")})`);
   fs.writeFileSync(pair.draft, pulled.draft);
   console.log(`   draft: ${pulled.changes.length} line(s) updated with the words the build plays through`);
   for (const c of pulled.changes) console.log(`     line ${c.line}: ${c.after.join(" | ").slice(0, 150)}`);
 }
 
 export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["draft", "name", "sequence", "speakers", "limit", "source-audio", "report", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "cascade-debug", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["name", "sequence", "speakers", "limit", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], reads: ["draft"], writes: ["report"], readLists: ["source-audio"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "cascade-debug", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
 
-  const speakerOverrides = orFlagExit(() => speakerPairs(options)); // e.g. "narrator:Host,host:Host,guest:Guest"
+  const { speakerOverrides, refine, limit } = orFlagExit(() => ({
+    speakerOverrides: speakerPairs(options), // e.g. "narrator:Host,host:Host,guest:Guest"
+    refine: resolveRefineOpts(options), // the loud-edge cut round-up, ON by default
+    limit: quoteLimit(options),
+  }));
   const dryRun = "dry-run" in options;
   const force = "force" in options;
   const replace = "replace" in options;
   const noLabel = "no-label" in options;
-  // Loud-edge cut round-up (refine-loud-cuts) — ON by default; see resolveRefineOpts.
-  const refine = resolveRefineOpts(options);
-  // A relative --draft is read from where the command was typed (the wrapper has cd'd here);
-  // one that only exists relative to this folder still works, as it always did.
-  const typedFrom = options.draft && !path.isAbsolute(options.draft) ? path.resolve(process.env.STUDIO_CWD || process.cwd(), options.draft) : null;
-  const draft = typedFrom && fs.existsSync(typedFrom) ? typedFrom : options.draft;
+  const { draft } = options;
   if (!draft) {
     console.error("Usage: descript build <project> --draft <path> [--name <name>] [--scene <camera>] [--dry-run]");
     console.error("");
@@ -252,8 +257,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
 
   // 3. The draft's lines, and the plan
   const whole = buildSegments(markdown);
-  const limit = options.limit ? parseInt(options.limit, 10) : 0;
-  const segments = limit ? upToQuote(whole, limit) : whole;
+  const segments = limit !== undefined ? upToQuote(whole, limit) : whole;
   if (segments.length < whole.length) console.log(`   --limit ${limit}: truncated to ${segments.length} segments`);
   if (!segments.some(isQuote)) {
     store.discard(projectId);
@@ -329,7 +333,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
     // Files named here that all proved to be the uploads become the episode's pointer. A folder with
     // other files in it is not a clean list to record.
     const named = seeded > 0 && sourceAudio ? expandSourceFiles(sourceAudio) : [];
-    recordInEpisode(episode, { projectId, name, draft, sourceFiles: named.length === seeded ? named : [], doc: result.doc });
+    recordInEpisode(episode, { projectId, name, draft, sourceFiles: named.length === seeded ? named : [], doc: result.doc, markdown });
   }
 
   printUnplaced(stats.report);
@@ -362,6 +366,7 @@ export function printStats(stats: BuildCompositionStats): void {
   if (stats.lowConfidence > 0) console.log(`  ~ ${stats.lowConfidence} low confidence (placed, but uncertain)`);
   if (r.flaggedSameSpeaker > 0)
     console.log(`  ⚑ ${r.flaggedSameSpeaker} flagged same-speaker-nested (kept — needs review)`);
+  if (r.flaggedPassages > 0) console.log(`  ⚑ ${r.flaggedPassages} with a passage that also plays in another line (kept whole — see [FLAG] above)`);
   if (r.trimmedPartial > 0) console.log(`  ↹ ${r.trimmedPartial} trimmed at partial overlap (kept)`);
 
   if (stats.narrationCount > 0) {

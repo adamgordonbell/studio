@@ -27,7 +27,7 @@
 //
 // Outbound (via the typed `deps`): loadSegs/loadDoc (autoRefresh + the optimistic rollbacks re-derive
 // through them), renderWarnings (the merge banner), the EDIT flag, the fold forwarders clearSel/draw/
-// drawSrc/segAtBiasAfter/ensureVisible, the transport methods startAt/dropAudioWindows, the
+// drawSrc/segAtBiasAfter/ensureVisible, the transport method dropAudioWindows, the
 // problems methods renderProbs/buildChips, and the preview pvRecheckHint.
 // peaksInvalidate is imported directly (shared with main.ts's loadSegs).
 //
@@ -84,9 +84,8 @@ export interface EditsDeps {
   /** scroll only if comp-time t is off-screen (fold forwarder) */
   ensureVisible: (t: CompT) => void;
   /** seek + play the comp transport at comp-time c (transport) */
-  startAt: (c: CompT) => void;
   /** drop BOTH cached audio windows, returning the resume point (transport) */
-  dropAudioWindows: () => { wasPlaying: boolean; resumeAt: CompT };
+  dropAudioWindows: () => () => void;
   /** re-render the Problems table body (problems widget) */
   renderProbs: () => void;
   /** rebuild the Problems filter chips (problems widget) */
@@ -139,7 +138,7 @@ function buildLocal(w: ResolvedProject, e: LocalEdit): ReturnType<EditBuilder> {
 export function createEditsController(deps: EditsDeps): EditsController {
   const { loadSegs, loadDoc, renderWarnings, EDIT,
     clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
-    startAt, dropAudioWindows, renderProbs, buildChips, pvRecheckHint } = deps;
+    dropAudioWindows, renderProbs, buildChips, pvRecheckHint } = deps;
   const SY = store.state.sync;
   const V = store.state.view;
   const PB = store.state.playback;
@@ -211,11 +210,6 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // causes: health.ok===false (the Descript session can't persist) and SY.mergeFrozen (an SSE
   // head-moved landed — resynced to server truth but write-frozen until consistent again).
   // SY.frozen (effective) / SY.healthFrozen / SY.mergeFrozen (the two causes) live in store.state.sync.
-  // head-moved pokes THIS tab caused via its own /load or /reload (SY.selfHeadMoves). The server
-  // broadcasts head-moved to ALL /events clients and can't tell the originating tab apart (the /load
-  // HTTP request and the SSE socket are separate connections), so a single-tab project switch
-  // would otherwise raise a false "another tab moved the project" merge alarm on itself. We
-  // count our own switches and swallow exactly that many head-moved frames.
   function applyFreeze(){ const f=SY.healthFrozen||SY.mergeFrozen; if(f===SY.frozen) return; SY.frozen=f;
     document.body.classList.toggle("frozen",f); }
   function setHealth(h: { ok?: boolean; reason?: string; why?: string } | null | undefined){ if(!h||!EDIT) return; const was=SY.healthFrozen; SY.healthFrozen=(h.ok===false);
@@ -250,10 +244,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
     SY.refreshing=true;
     const rb=A("#relintBtn"); if(rb){ rb.disabled=true; rb.textContent="↻ refreshing…"; }
     clearSel();   // any structural change invalidates a marquee's times
-    let p={wasPlaying:false,resumeAt:asComp(0)};
-    if(PB.playing||PB.srcPlaying) SY.audioStale=true; else p=dropAudioWindows();
+    let resume=function(){};   // a play still waiting for its audio waits for the refreshed one
+    if(PB.going?.sounding) SY.audioStale=true; else resume=dropAudioWindows();
     refreshInFlight = loadDoc().then(function(){ return loadSegs(true); })
-      .then(function(v){ if(p.wasPlaying) startAt(earlier(V.total,p.resumeAt)); return v; })
+      .then(function(v){ resume(); return v; })
       // the view on screen is now older than the document: say so, the ↻ button retries
       .catch(function(err){ showHint("refresh failed: "+(err instanceof Error?err.message:String(err))+" — the view may be stale",true); })
       .then(function(){ if(rb){ rb.disabled=false; rb.textContent="↻ refresh"; }
@@ -268,15 +262,15 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // resolving says only "accepted" — a write that then REFUSED (⌘Z on a row the document has moved
   // under: "can't re-cut this span…") left the caller on its success path, so a refused undo said
   // "undone" and changed nothing. /edit-state's `last` is where the server reports that outcome;
-  // read it here, once, for every round-trip op rather than in each do-function. Matched on the
-  // write's name (writeOutcome: a spread's label carries its speakers, a revert's the op it reversed)
-  // because `last` is the last write GLOBALLY — another tab's or the CLI's failure is not ours.
+  // read it here, once, for every round-trip op rather than in each do-function. Asked for by the
+  // write's ticket: the plain `last` is anyone's last write, and another tab's of the same kind
+  // (a second delete, refused) once read as ours.
   // Resolves with whether it was refused, so a caller that reports success afterwards
   // (doUndo/doRedo) can stay quiet instead of overwriting the reason with "undone", and with what
   // the server says the write did. `okOf` words that for the status line.
-  function awaitAppliedRefresh(op: WriteName, okOf?: (did: LastWrite | null) => string): Promise<{ refused: boolean; did: LastWrite | null }> {
+  function awaitAppliedRefresh(op: WriteName, ticket: string, okOf?: (did: LastWrite | null) => string): Promise<{ refused: boolean; did: LastWrite | null }> {
     let refused = false, did: LastWrite | null = null;
-    return apiGet("/edit-state").catch(function(){ return null; })
+    return apiGet("/edit-state",{write:ticket}).catch(function(){ return null; })
       .then(function(d){ if(d) setEditDepths(d);
         const o = writeOutcome(d?.last,op);
         if("refused" in o){ refused = true; showHint(op+" refused: "+o.refused,true); }
@@ -292,7 +286,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // itself failed.
   function roundTrip<O extends WriteName>(op: O, body: PageWrite<O>, okMsg?: string | ((did: LastWrite | null) => string)): Promise<{ refused: boolean; did: LastWrite | null }> {
     return post(WRITES[op].path as (typeof WRITES)[O]["path"],body)
-      .then(function(rs){ if(typeof okMsg==="string") showHint(okMsg); setEditDepths(rs); return awaitAppliedRefresh(op,typeof okMsg==="function"?okMsg:undefined); }); }
+      .then(function(rs){ if(typeof okMsg==="string") showHint(okMsg); setEditDepths(rs); return awaitAppliedRefresh(op,rs.ticket,typeof okMsg==="function"?okMsg:undefined); }); }
   /** What an edit's caller is told: `after` once it is on the timeline, `failed` when it did not happen. */
   interface Outcome { after?: (did: LastWrite | null) => unknown; failed?: () => void }
   function tellRoundTrip<O extends WriteName>(op: O, body: PageWrite<O>, okMsg: string, tell: Outcome){
@@ -480,7 +474,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       if(changesAudio(opType)){ peaksInvalidate(peakLevelFor(opType)); draw(); drawSrc(); }
       // the served audio window predates the edit — same staleness rule as autoRefresh, which
       // this zero-repaint path deliberately skips (census F4: old client staled audio on EVERY edit)
-      if(PB.playing||PB.srcPlaying) SY.audioStale=true; else dropAudioWindows();
+      if(PB.going?.sounding) SY.audioStale=true; else dropAudioWindows()();   // a play still loading starts over on the new audio
       return; }
     if(v==="mismatch"){
       tripwireBanner(opType);
@@ -578,7 +572,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
         if(!("queued" in d)){ showHint("nothing to "+dir,false); return; }
         // awaitAppliedRefresh's promise settles only after the refresh chain (incl. any
         // coalesced trailing rerun) — so the diff below reads post-refresh truth.
-        return awaitAppliedRefresh(dir).then(function(r){ if(r.refused) return; showHint(okMsg); rearmChanged(before,beforeClips); }); })
+        return awaitAppliedRefresh(dir,d.ticket).then(function(r){ if(r.refused) return; showHint(okMsg); rearmChanged(before,beforeClips); }); })
       .catch(writeFailed(dir)); }
   function doUndo(){ doUndoRedo("undo"); }
   // Stays a cheap silent no-op when there is nothing to redo — ⌘⇧Z is a keystroke, not a request.

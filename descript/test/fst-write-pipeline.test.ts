@@ -6,16 +6,17 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SaveFailed, type Cursor, type Saved, type Saver, type ToSave } from "../cli/fst/saver.js";
 import { headNumbers, Session } from "../cli/fst/session.js";
 import { WritePipeline, type Findings, type Outcome, type WriteOrder } from "../cli/fst/write-pipeline.js";
+import { readIgnores } from "../lib/fst/ignores.js";
 import { readResolved } from "../lib/fst/resolved.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
 import type { Issue } from "../lib/lint/types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
-import { asSeq } from "../lib/clock-types.js";
+import { asRef, asSeq } from "../lib/clock-types.js";
 import { CUT as COMP, FIXTURES } from "./edit-table-fixtures.js";
 
 const start = FIXTURES.plain();
@@ -36,9 +37,11 @@ interface Save {
   /** saved, all of it or the first `n`; the next one is then refused */
   ok: (n?: number) => void;
   fail: (staleBase?: boolean) => void;
+  /** the first `n` saved, and the first one refused */
+  refuse: (n: number) => void;
 }
 
-function setup(o: { findings?: Partial<Findings> } = {}) {
+function setup(o: { findings?: Partial<Findings>; doc?: typeof start } = {}) {
   const saves: Save[] = [];
   const told: { event: string; data: Record<string, unknown> }[] = [];
   let stale = 0;
@@ -52,13 +55,14 @@ function setup(o: { findings?: Partial<Findings> } = {}) {
             done({
               cursor: n > 0 ? { doc: batch[n - 1].doc, headRef: `${projectId}-${batch[n - 1].seq}`, serverIndex: from.serverIndex + 1 } : from,
               saved: n,
-              ...(n < batch.length ? { refused: { text: (undone: number) => ({ error: `refused, ${undone} undone` }) } } : {}),
+              ...(n < batch.length ? { refused: { edit: batch[n], text: (undone: number) => ({ error: `refused, ${undone} undone` }) } } : {}),
             }),
+          refuse: (n) => done({ cursor: { ...from, doc: batch[n - 1].doc }, saved: n, refused: { edit: batch[0], text: () => ({ error: "refused" }) } }),
           fail: (staleBase) => failed(new SaveFailed({ error: "no network" }, staleBase)),
         });
       }),
   };
-  const session = newSession();
+  const session = newSession("p", o.doc);
   const p = new WritePipeline(opened(session), {
     saver,
     findings: { issues: async () => [], cached: () => null, mix: async () => new Map() as never, tiles: async () => ({}), ...o.findings },
@@ -86,6 +90,16 @@ beforeEach(() => {
 });
 
 describe("an edit and its save", () => {
+  it("answers a write whose turn finds the head moved, though its outcome was dropped while it waited", async () => {
+    const { session, write } = setup();
+    const quiet = vi.spyOn(console, "log").mockImplementation(() => {}); // a line each
+    const waiting = Array.from({ length: 502 }, () => write(mute(1), { baseSeq: session.seq })); // 500 are kept
+    const second = await Promise.race([waiting[1].applied, new Promise((r) => setTimeout(r, 1000, "no answer"))]);
+    expect(second).toMatchObject({ did: false, conflict: true, error: "head moved" });
+    await Promise.all(waiting.map((w) => w.applied));
+    quiet.mockRestore();
+  });
+
   it("is applied and answered before it is saved, and saved from where the backend was left", async () => {
     const { p, session, save, write } = setup();
     const { doc } = session;
@@ -151,6 +165,21 @@ describe("an edit and its save", () => {
     expect(p.last).toMatchObject({ ok: false, error: "refused, 1 undone" });
   });
 
+  it("a refusal that comes with the whole batch saved, or with nothing to undo on disk, still ends the save", async () => {
+    const { p, save, write } = setup();
+    write(mute(1));
+    const first = await save(0);
+    const { FST_STATE_DIR } = process.env;
+    process.env.FST_STATE_DIR = "/dev/null/no-such-folder";
+    first.refuse(1);
+    await p.settled();
+    process.env.FST_STATE_DIR = FST_STATE_DIR;
+    expect(p.last).toMatchObject({ ok: false, op: "redact", error: "refused" });
+    expect(await write(mute(2)).applied).toMatchObject({ did: true });
+    (await save(1)).ok();
+    await p.settled();
+  });
+
   it("a write waiting behind one that is undone is not made on the timeline without it", async () => {
     let relint!: () => void;
     const { p, session, save, write } = setup({ findings: { issues: () => new Promise((r) => (relint = () => r([]))) } });
@@ -175,6 +204,41 @@ describe("an edit and its save", () => {
     (await save(0)).fail(true);
     await p.settled();
     expect(stale()).toBe(1);
+  });
+});
+
+describe("a finding a batch decides to leave as it is", () => {
+  /** A quarter of a second of silence between two cuts, that no neighbour can take in. */
+  const doc = structuredClone(start);
+  const taus = doc.compositions.find((c) => c.name === COMP)!.timeline.superTau.taus;
+  const like = taus[2];
+  taus.splice(3, 0, { ...like, id: "sliver", text: { string: "", attributes: [] }, audioSegment: { ...like.audioSegment!, offset: asRef(13.2), duration: 0.25 } });
+  const tiles = async () => ({ seq: [{ kind: "silence", w: "", start: 13.2, end: 13.45 }] }) as never;
+  const sweep: WriteRequest = { kind: "resolve-slivers", comp: COMP };
+
+  it("is on record at once when nothing waits to be saved", async () => {
+    const { p, saves, write } = setup({ doc, findings: { tiles } });
+    expect(await write(sweep).applied).toMatchObject({ did: false });
+    expect([saves.length, p.ignores().length, readIgnores("p").length]).toEqual([0, 1, 1]);
+  });
+
+  it("is hidden while the edits it was judged with wait, and goes on record with their save", async () => {
+    const { p, save, write } = setup({ doc, findings: { tiles } });
+    write(mute(1));
+    await write(sweep).applied;
+    expect([p.ignores().length, readIgnores("p").length]).toEqual([1, 0]);
+    (await save(0)).ok();
+    await p.settled();
+    expect([p.ignores().length, readIgnores("p").length]).toEqual([1, 1]);
+  });
+
+  it("is open again when that save fails", async () => {
+    const { p, save, write } = setup({ doc, findings: { tiles } });
+    write(mute(1));
+    await write(sweep).applied;
+    (await save(0)).fail();
+    await p.settled();
+    expect([p.ignores(), readIgnores("p")]).toEqual([[], []]);
   });
 });
 

@@ -271,7 +271,7 @@ describe("syncText: paragraph breaks with no word changed beside them", () => {
     expect(r.draft).toBe(draft);
   });
 
-  it.skipIf(!uv)("the re-cut draft is a clean cut of the new transcript, both ways (episode-format legal check)", () => {
+  it.skipIf(!uv)("the re-cut draft is a clean cut of the new transcript, both ways (episode-format legal check) [needs uv]", () => {
     const spanning = md("> adam: write every rule down by hand. Then we read them all", "> don: That sounds slow.");
     expect(legal(spanning, ONE)).toBe(true);
     expect(legal(spanning, TWO)).toBe(false); // the failure the sync used to leave behind

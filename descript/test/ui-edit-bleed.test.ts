@@ -26,7 +26,7 @@ type Row = {
   spreadOut?: { first: string };
 };
 
-describe.skipIf(!existsSync(AUDIO))("the ui-edit fixture with its two bleeds", () => {
+describe.skipIf(!existsSync(AUDIO))("the ui-edit fixture with its two bleeds [needs the fixture audio]", () => {
   // the energy decode caches beside the fixture's own audio, apart from the live cache (as the server does)
   let lint: (doc: DescriptDocument) => Promise<{ cuts: Row[]; textDrift: number }>;
   beforeAll(async () => {

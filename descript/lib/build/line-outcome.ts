@@ -20,7 +20,7 @@ export interface Placed {
   path: MatchPath;
   /** What plays: `found`, or a later start where the overlap reconcile trimmed it. */
   match: MatchResult;
-  /** Its words also play in another of the same speaker's lines (reconcile: for a person to see). */
+  /** Its words, or one passage of them, also play in another line (reconcile: for a person to see). */
   nested?: true;
   route: SpeakerRoute;
 }

@@ -43,6 +43,16 @@ export function registerDraft(projectId: string, compName: string, draftPath: st
   fs.writeFileSync(fileFor(projectId, dir), JSON.stringify(m, null, 2));
 }
 
+/** The recorded pairings of `names` with one more, for a run that records nothing (a dry run).
+ *  `pathFor`: draftPathFor or transcriptPathFor. */
+export function pairedWith(projectId: string, names: readonly string[], more: { name: string; file: string }, pathFor: typeof draftPathFor, dir: string = DIR): Record<string, string> {
+  const recorded = names.flatMap((n) => {
+    const file = pathFor(projectId, n, dir);
+    return file ? [[n, file] as const] : [];
+  });
+  return { ...Object.fromEntries(recorded), [more.name]: path.resolve(more.file) };
+}
+
 // ─── a sequence and its transcript file ──────────────────────────────────────
 // The other pairing: a sequence's text is meant to match the project's transcript.md one to
 // one (seq-transcript-drift). Same manifest, under a key no composition name can take.

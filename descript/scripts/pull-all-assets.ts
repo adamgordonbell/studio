@@ -79,7 +79,7 @@ async function main() {
   const result = await api<ApiAsset[] | { data: ApiAsset[] }>(
     "GET", `/projects/${projectId}/media_assets`, null, jwt
   );
-  const apiAssets: ApiAsset[] = Array.isArray(result) ? result : (result as any).data || [];
+  const apiAssets: ApiAsset[] = Array.isArray(result) ? result : result.data || [];
   console.log(`API assets: ${apiAssets.length}`);
 
   // Scan disk

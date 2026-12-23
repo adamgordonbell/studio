@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Readable } from "node:stream";
 import zlib from "node:zlib";
 import type http from "node:http";
-import { readJsonBody, replyFor, type Res } from "../cli/fst/reply.js";
+import { queryNumber, readJsonBody, replyFor, type Res } from "../cli/fst/reply.js";
 import { gzipOnly } from "../lib/fst/reply-cache.js";
 import { failureReply } from "../lib/fst/refusal.js";
 
@@ -65,3 +65,20 @@ describe("readJsonBody", () => {
     expect(failureReply(err).status).toBe(400);
   });
 });
+
+describe("queryNumber", () => {
+  it.each([[null, undefined, 7], ["0", undefined, 0], ["-1.5e-7", undefined, -1.5e-7], ["512", "count", 512], ["0", "index", 0]] as const)("%j (%s) is %d", (text, kind, n) => {
+    expect(queryNumber("s0", text, 7, kind)).toBe(n);
+  });
+  it.each([["", undefined], ["NaN", undefined], ["abc", undefined], ["1e999", undefined], ["0", "count"], ["2.5", "count"], ["-1", "index"]] as const)("%j (%s) is the sender's mistake", (text, kind) => {
+    expect(failureReplyOf(() => queryNumber("s0", text, 7, kind))).toMatchObject({ status: 400, body: { error: expect.stringContaining("s0 is not") } });
+  });
+});
+
+function failureReplyOf(run: () => unknown) {
+  try {
+    return run();
+  } catch (e) {
+    return failureReply(e);
+  }
+}

@@ -25,6 +25,7 @@ import { isRecordingSpec, type Edit, type TauSpec } from "../store/types.js";
 import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
 import { laneComp } from "./lane-home.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
+import { joinTexts } from "../text-of-clip.js";
 import { joinChanges, playsDifferently } from "../clip-piece.js";
 
 /** A clip as it stood before a silence split it: `AppliedLane.host`. */
@@ -191,11 +192,7 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
 }
 
 /**
- * The text of track pieces joined back into one clip: their texts end to end, except that a
- * piece with no words carries a lone "\n" (every clip must have some text), which was never
- * part of the transcript: left in, each undone silence would add a blank paragraph.
- *
- * …plus any word of the recording that NO piece holds but the joined clip does. A clip holds
+ * The text of track pieces joined back into one clip (`joinTexts`), plus any word of the recording that NO piece holds but the joined clip does. A clip holds
  * a word when at least half of it lies inside (wordsInSpan), so a silence narrower
  * than half a word, inside it, leaves that word in none of the three pieces: the audio before
  * and after each hold too little of it, and so does the restored band. The silence dropped it
@@ -208,18 +205,14 @@ function joinedText(pieces: AudioTau[], alignment: AlignmentWord[]): string {
   const key = (w: AlignmentWord) => `${w.startTime}:${w.endTime}`;
   const held = new Set(spans.flatMap(([a, b]) => wordsInSpan(alignment, a, b).map(key)));
   const lost = wordsInSpan(alignment, spans[0][0], spans[spans.length - 1][1]).filter((w) => !held.has(key(w)));
-  let out = "";
+  const texts: string[] = [];
   let k = 0;
   pieces.forEach((p, i) => {
-    const t = p.text?.string ?? "";
-    if (t.trim() !== "") out += t;
+    texts.push(p.text.string);
     const next = i + 1 < pieces.length ? spans[i + 1][0] : Infinity;
-    for (; k < lost.length && (lost[k].startTime + lost[k].endTime) / 2 < next; k++) {
-      if (out !== "" && !/\s$/.test(out)) out += " ";
-      out += `${lost[k].word} `;
-    }
+    for (; k < lost.length && (lost[k].startTime + lost[k].endTime) / 2 < next; k++) texts.push(`${lost[k].word} `);
   });
-  return out !== "" ? out : "\n";
+  return joinTexts(texts);
 }
 
 // ─── composition clips ───────────────────────────────────────────────────────
@@ -243,7 +236,7 @@ export function restoredCompBands(lanes: AppliedLane[] | undefined): RestoredCom
  * The edits that give each composition clip a cut being undone had split its pieces back as
  * the one clip it was: id (the first piece already has it), span and duration to the last
  * bit, and every field the row recorded (gain, speed, mute flag, effects, speaker). The text
- * is the pieces' texts end to end.
+ * is the pieces' texts joined (`joinTexts`).
  *
  * Undoing a cut puts the removed material back as a clip of its own between the pieces the
  * cut left, so one clip comes back as flush pieces (a filler cut twice: five). Only a row
@@ -253,8 +246,7 @@ export function restoredCompBands(lanes: AppliedLane[] | undefined): RestoredCom
  * gain, speed or effects a later edit changed). A run holding a clip another live row names
  * by id (`pinned`) is left split too. A single piece that is the
  * recorded span is given its recorded fields and duration back. Composition clips are not
- * what the sequence's text is built from: no rebuild is owed. A piece with no words adds
- * nothing to the text (its "\n" is only there because a clip must have text).
+ * what the sequence's text is built from: no rebuild is owed.
  */
 export function rejoinCompEdits(project: ResolvedProject, restored: RestoredCompBands[], opts: Pick<RejoinOptions, "pinned"> = {}): Edit[] {
   const edits: Edit[] = [];
@@ -301,15 +293,10 @@ export function rejoinCompEdits(project: ResolvedProject, restored: RestoredComp
     const head = pieces[0];
     if (pieces.length === 1 && head.audioSegment.duration === r.host.duration && sameFields(recordClip(head), c)) continue;
     for (const p of pieces) claimed.add(p.id);
-    // As on a track: a piece with no words carries a lone "\n" (every clip must have some
-    // text), which was never part of the clip's text. The cut leaves one where it trims the
-    // silence after the last word short of the clip's end, and kept in, the joined clip gained
-    // a line break ("I know.\n" came back "I know.\n\n").
-    const said = pieces.map((p) => p.text?.string ?? "").filter((t) => t.trim() !== "");
     edits.push({
       type: "replaceTau",
       tauId: head.id,
-      newTaus: [{ mediaRefId: r.refId, offset: w0, duration: r.host.duration, text: said.length ? said.join("") : "\n", clip: c }],
+      newTaus: [{ mediaRefId: r.refId, offset: w0, duration: r.host.duration, text: joinTexts(pieces.map((p) => p.text.string)), clip: c }],
     });
     for (const p of pieces.slice(1)) edits.push({ type: "replaceTau", tauId: p.id, newTaus: [] });
   }

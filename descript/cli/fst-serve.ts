@@ -12,7 +12,7 @@
  *
  * See docs/folded-source-timeline.md.
  */
-import { commandFlags, FlagError, GATE_FLAGS, orFlagExit } from "./flags.js";
+import { commandFlags, FlagError, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { startServer } from "./fst/server.js";
 
 /** The port when neither --port nor FST_PORT says otherwise. */
@@ -21,7 +21,7 @@ const DEFAULT_FST_PORT = 8772;
 const argv = process.argv.slice(2);
 const { positional, options } = commandFlags(
   {
-    values: ["comp", "port", "source", "labels-dir", "offline", "state-dir"],
+    values: ["comp", "port"], reads: ["labels-dir", "offline"], writes: ["state-dir"], readLists: ["source"],
     booleans: ["allow-write", "no-open", "no-resume", "no-client-build", "no-lint-cache", ...GATE_FLAGS],
   },
   argv,
@@ -32,9 +32,8 @@ const { positional, options } = commandFlags(
 const port = orFlagExit(() => {
   if (positional.length > 1) throw new FlagError(`one project at a time (got ${positional.map((p) => `"${p}"`).join(", ")})`);
   if (argv.filter((a) => /^--source(=|$)/.test(a)).length > 1) throw new FlagError("--source is given once, its files separated by commas");
-  const n = Number(options.port ?? (process.env.FST_PORT || DEFAULT_FST_PORT));
-  if (!Number.isInteger(n) || n < 0 || n > 65535) throw new FlagError(`the port is not a number: "${options.port ?? process.env.FST_PORT}"`);
-  return n;
+  const rule = { int: true, min: 0, max: 65535 };
+  return numFlag(options, "port", rule) ?? numFlag({ FST_PORT: process.env.FST_PORT }, "FST_PORT", rule) ?? DEFAULT_FST_PORT;
 });
 
 startServer({

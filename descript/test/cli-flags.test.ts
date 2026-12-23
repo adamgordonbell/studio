@@ -47,7 +47,7 @@ const source = CLI.text;
 const files = CLI.names;
 
 /** Not commands: modules commands are made of. */
-const MODULES = new Set(["flags", "shared", "commands", "live-edit", "check-rows", "edit-plan", "edit-report", "return-gate", "fst-client", "fst-backend", "fst-html", "ensure-labels", "open-episode", "sse", "fst-save-check", "fst-save-check-worker", "fst-save-checker", "plan-build", "edge-sources"]);
+const MODULES = new Set(["flags", "shared", "commands", "live-edit", "check-rows", "edit-plan", "edit-report", "return-gate", "fst-client", "fst-backend", "fst-html", "ensure-labels", "open-episode", "sse", "fst-save-check", "fst-save-check-worker", "fst-save-checker", "plan-build", "edge-sources", "typed-path"]);
 /** Commands that take no flags of their own, or hand them to another program's parser. All read-only on Descript. */
 const NO_SPEC = new Set(["help", "clock-audit", "gen-backup-with-commits", "roundtrip-diff", "pull-take", "questions"]);
 
@@ -66,7 +66,7 @@ const PROJECT = "00000000-0000-4000-8000-000000000000";
 /** Every command that reads a number, a time or pairs from a flag, with each such flag typed wrong. */
 const BAD: [string, string[], Record<string, string>][] = [
   ["add-narration", ["p"], { limit: "two" }],
-  ["build-project", ["p", "--draft", "d.md"], { speakers: "host:Adam,guest" }],
+  ["build-project", ["p", "--draft", "d.md"], { speakers: "host:Adam,guest", limit: "abc", "refine-loud": "loud", "refine-gain": "x", "refine-reach-scale": "x", "refine-loud-cuts": "-1" }],
   ["carry-transcript", ["p", "--from", "x.json"], { "tolerance-ms": "abc" }],
   ["chapters", ["p"], { offset: "2s", duration: "long" }],
   ["clean-projects", [], { "": "many" }], // a plain word, under the rule of a --limit
@@ -75,6 +75,7 @@ const BAD: [string, string[], Record<string, string>][] = [
   ["edit-project", ["silence", "p"], { speed: "fast", "max-spread": "0", range: "5", pool: "x" }],
   ["export", ["p"], { timeout: "soon" }],
   ["export-wav", ["p"], { range: "9-3" }],
+  ["fst-serve", [], { port: "http" }],
   ["fix-dup-tau-ids", ["p"], { port: "http" }],
   ["list-projects", [], { limit: "ten" }],
   ["patch-word", ["p"], { at: "noon", donor: "2-1", mute: "1", gain: "-1", fade: "12ms" }],

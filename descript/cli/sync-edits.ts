@@ -32,6 +32,7 @@ import {
   type CompositionSource,
 } from "../lib/composition-source.js";
 import { commandFlags } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 
 interface ProjectYaml {
   descript?: {
@@ -183,7 +184,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error("Usage: just descript sync-edits <dir>");
     process.exit(1);
   }
-  syncEdits(path.resolve(dir), "verbose" in options, "force" in options).then(
+  syncEdits(inputPath(dir), "verbose" in options, "force" in options).then(
     (code) => process.exit(code),
     (err: Error) => {
       console.error(`Fatal: ${err.message}`);

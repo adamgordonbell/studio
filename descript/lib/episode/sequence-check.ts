@@ -33,7 +33,7 @@ export function sequenceTranscriptDrift(
   transcriptPath: string,
   projectId?: string,
 ): { label: string; issues: Issue[]; skipped?: string[] } {
-  const { seq, label, scope } = namedSequence(resolveProject(structuredClone(doc)), name);
+  const { seq, label, scope } = namedSequence(resolveProject(doc), name);
   const rule = allRules.filter((r) => r.name === "seq-transcript-drift");
   const result = runLint(doc, rule, { projectId, transcripts: { [label]: transcriptPath }, ...(scope ? { scope } : {}) });
   const issues = (result.issuesByRule.get("seq-transcript-drift") ?? []).filter(

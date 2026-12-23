@@ -185,7 +185,7 @@ What can be asked of a timeline is a closed list, all in that module, and `test/
 
 Spans are half-open: an instant on a cut belongs to the clip that starts there (`holds`), with one allowance for float noise (`SAME`, 1 µs). Three callers have another rule, and each says why where it is: a point on a timeline up to a millisecond before a cut is still the clip that ends there (`segAt`), a word starting that close belongs to the clip cut at it (`playsInstant`), and the fold lane draws a time on a cut at the end of the clip before it (`compToX`). Starts are not rounded: rounding each to 1 µs adds up over hundreds of clips to more than the noise it removes, and moves stored words.
 
-A struck clip (`isBlocked`) takes no time on a composition: the clip after it starts where it would have, as in the app. A length that is added up over a composition's clips is `playsFor`, not `renderedDuration` (what the clip would play). On a track the question is open (docs/app-rollup.md).
+**A struck composition clip takes no time.** What follows a struck clip (`isBlocked`) starts where the struck clip would have. Two things say so. In a live test on 2026-09-27, striking one word on a project clone made the app's audio export shorter by exactly that word's length (8:18.6 against 8:19.4; `lib/patch-word-edits.ts`). And our port of the app's own clip code gives a struck clip a played length of 0 (`AppClip`, `lib/app-clips.ts`). So a length added up over a composition's clips is `playsFor`, not `renderedDuration`, which is what the clip would play. A struck or sped clip on a TRACK is unproven: no document we have holds one. There we keep the old arithmetic (it holds its time: `STRUCK_ON`, `lib/coordinate-clock.ts`), and the lint rule `track-clip-unproven` reports such a clip so the day one turns up is noticed. See "One clock" in [app-rollup.md](app-rollup.md).
 
 ## What flows between levels
 
@@ -258,12 +258,11 @@ Operations return `Edit[]` describing what should change. `applyEdits()` uses th
 
 When a `replaceTau` edit splits a tau into pieces, `applyEdits()` calls `carveText` to preserve text:
 
-1. Look up `formattedWords` for the tau's container (track or composition)
-2. Slice to the original tau's time range
-3. For each new piece, slice again to that piece's offset/duration
-4. Render back to text via `renderFormattedWords`
+1. Pair the tau's text with the words of what it plays, so each word has a time
+2. For each new piece, take the words in the piece's own span
+3. Write each as the tau had it, or as what it plays has it where the piece reaches past the tau
 
-The words are pre-paired with timing, so slicing by time automatically produces correct text with formatting intact.
+What a cut keeps, separators and all: [text-and-rollup-laws.md](text-and-rollup-laws.md).
 
 ### Track edits and the rebuild
 

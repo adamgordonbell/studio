@@ -6,7 +6,7 @@ import { asRef } from "../lib/clock-types.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTau } from "../lib/doc-helpers.js";
 import { runRule } from "../lib/lint/index.js";
 import { contextKey } from "../lib/lint/reuse.js";
@@ -41,6 +41,18 @@ describe("tau-trim-candidate", () => {
     write(path.join(elsewhere, ".labels"), "theirs");
     process.chdir(elsewhere);
     expect(found()).toEqual([["ours", expect.closeTo(6.1, 6)]]);
+  });
+
+  it("says once that a file could not be read, and reads the others", () => {
+    write(dir, "ours");
+    fs.writeFileSync(path.join(dir, "trim-candidates-cut-off.json"), '{"candidates": [{"te');
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect([found(), found()].map((f) => f.length)).toEqual([1, 1]);
+      expect(warn.mock.calls.flat()).toEqual([expect.stringContaining("trim-candidates-cut-off.json: ")]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("a file made for another document is not this one's", () => {

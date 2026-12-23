@@ -42,7 +42,7 @@ function findComp(doc: { compositions: { name?: string; timeline: { superTau: { 
   return doc.compositions.find(c => c.name === COMP_NAME)!;
 }
 
-describe.skipIf(!HAVE_AUDIO)("remove-continuers: ep120 integration", () => {
+describe.skipIf(!HAVE_AUDIO)("remove-continuers: ep120 integration [needs the fixture audio]", () => {
   it("produces expected text after removing continuers", async () => {
     const project = await loadWithComposition();
 

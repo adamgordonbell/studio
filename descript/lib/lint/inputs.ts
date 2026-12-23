@@ -23,10 +23,9 @@
  * it; a rule that `needs` an absent one is not run, and the runner says so (LintResult.skipped)
  * rather than reporting no findings.
  *
- * Every layer is built on first read and then shared by every rule in the run. That matters
- * for `project`: resolving clamps degenerate alignment in place, so a rule that inspects the
- * RAW document first (tau-overhang) must read `inp.project` only after
- * it has — take `inp`, not a destructured `{ project }`, in such a rule.
+ * Every layer is built on first read and then shared by every rule in the run. `project` is resolved
+ * from a repaired copy of `doc` where it needs repair (lib/load-heals.ts): a rule about the
+ * document as stored reads `doc`, in any order.
  */
 
 import type { Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScope } from "../types.js";
@@ -86,6 +85,14 @@ export interface TrimCandidateFile {
   candidates: { text: string; srcStart: number; srcEnd: number; mediaRefId?: string }[];
 }
 
+/** Files said to be unreadable already, with what was wrong: the editor lints after every edit. */
+const saidUnreadable = new Map<string, string>();
+function sayUnreadable(file: string, why: string): void {
+  if (saidUnreadable.get(file) === why) return;
+  saidUnreadable.set(file, why);
+  console.warn(`   (trim candidates not read, so none of them is in the findings: ${file}: ${why})`);
+}
+
 function readTrimCandidates(dir: string): TrimCandidateFile[] {
   let names: string[];
   try {
@@ -98,8 +105,9 @@ function readTrimCandidates(dir: string): TrimCandidateFile[] {
     try {
       const parsed = JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")) as Partial<TrimCandidateFile> | null;
       if (Array.isArray(parsed?.candidates)) out.push(parsed as TrimCandidateFile);
-    } catch {
-      /* unreadable file — skip */
+      else sayUnreadable(path.join(dir, n), "it has no list of candidates");
+    } catch (e) {
+      sayUnreadable(path.join(dir, n), (e as Error).message);
     }
   }
   return out;

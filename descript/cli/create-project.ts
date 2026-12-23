@@ -49,6 +49,7 @@ import type {
 } from "../lib/types.js";
 import { saveFindings, writePreSaveBackup } from "../lib/store/project-store.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -72,7 +73,7 @@ export function probeVideo(filePath: string): VideoInfo {
   const ext = path.extname(filePath).replace(".", "");
   const fileSize = fs.statSync(filePath).size;
 
-  const raw = execFileSync("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_streams", "-show_format", path.resolve(filePath)], { encoding: "utf-8" });
+  const raw = execFileSync("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_streams", "-show_format", filePath], { encoding: "utf-8" });
   const probe = JSON.parse(raw);
   const videoStream = probe.streams?.find(
     (s: Record<string, unknown>) => s.codec_type === "video",
@@ -80,7 +81,7 @@ export function probeVideo(filePath: string): VideoInfo {
   const audioStream = probe.streams?.find(
     (s: Record<string, unknown>) => s.codec_type === "audio",
   );
-  const duration = parseFloat(
+  const duration = Number(
     probe.format?.duration || videoStream?.duration || "0",
   );
 
@@ -298,7 +299,8 @@ export async function waitForPipeline(
 export async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["into", "speakers", "timeout"] });
   const timeoutMin = orFlagExit(() => numFlag(options, "timeout", { above: 0 })) ?? TRANSCRIBE_TIMEOUT_MIN;
-  const [projectName, ...videoPaths] = positional;
+  const [projectName, ...typedPaths] = positional;
+  const videoPaths = typedPaths.map(inputPath);
   const intoProjectId = options.into;
   const speakerNames = options.speakers?.split(",").map((s) => s.trim()) ?? [];
 

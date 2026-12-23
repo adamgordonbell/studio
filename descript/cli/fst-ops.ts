@@ -39,7 +39,7 @@
  *         cannot place. Then `descript sync <episode>`.
  */
 import { fileURLToPath } from "node:url";
-import { commandFlags, type FlagSpec } from "./flags.js";
+import { commandFlags, readNumber, type FlagSpec } from "./flags.js";
 import { seamToClose } from "../lib/close-seam.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
@@ -159,9 +159,11 @@ const FLAGS: Record<OpVerb, FlagSpec> = {
 
 /** A flag that is a number of seconds. */
 export function secondsOf(name: string, typed: string): number {
-  const v = Number(typed);
-  if (!typed.trim() || !Number.isFinite(v) || v < 0) throw new Error(`--${name} is a number of seconds, not "${typed}"`);
-  return v;
+  try {
+    return readNumber(typed, { min: 0 });
+  } catch {
+    throw new Error(`--${name} is a number of seconds, not "${typed}"`);
+  }
 }
 
 /** A verb with what its flags ask for; the composition is named apart (`compToEdit`). */

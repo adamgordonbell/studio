@@ -321,7 +321,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
   });
 });
 
-describe.runIf(WHOLE)("on the whole episode", () => {
+describe.runIf(WHOLE)("on the whole episode [needs the exact tier]", () => {
   it("a muted clip with fades, channels and a volume curve, cut in three: every piece keeps its part, and both undos and the redo are exact", async () => {
     const id = "0f0f0f0f-0000-4000-8000-000000000005";
     const c = clipOf(withClip("whole", (t) => {

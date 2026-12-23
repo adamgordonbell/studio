@@ -34,9 +34,9 @@
  */
 
 import fs from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFlags, flagAs, FlagError, orFlagExit } from "./flags.js";
+import { outputPath } from "./typed-path.js";
 import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -95,7 +95,7 @@ export function neededFragments(tl: MixTimeline, providers: Map<string, SegmentF
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "out", "range", "source"], booleans: ["force"] });
+  const { positional, options } = commandFlags({ values: ["comp", "range", "source"], writes: ["out"], booleans: ["force"] });
   if (positional.length === 0) throw new Error(USAGE);
 
   const source = (options.source ?? "original") as Source;
@@ -107,10 +107,10 @@ async function main(): Promise<void> {
   const backup = await createBackup(jwt, projectId, { force: options.force === "true" });
   const resolved = resolveProject(backup.doc);
   const comp = pickExportComp(resolved.compositions, options.comp, backup.project.name);
-  const tl = buildMixTimeline(backup.doc, comp.composition);
+  const tl = buildMixTimeline(resolved.doc, comp.composition);
   const total = totalFrames(tl);
   const [f0, f1] = orFlagExit(() => rangeFrames(range, total));
-  const out = path.resolve(options.out ?? `${safeFileStem(tl.compName)}.wav`);
+  const out = options.out ?? outputPath(`${safeFileStem(tl.compName)}.wav`);
   if (fs.existsSync(out)) throw new Error(`${out} already exists — pass --out <new file> (never overwritten).`);
   const nclips = tl.tracks.reduce((n, t) => n + t.clips.length, 0);
   console.log(`2. "${tl.compName}": ${tl.tracks.length} tracks, ${nclips} clips, ${total} frames (${(total / SAMPLE_RATE).toFixed(3)} s)`);

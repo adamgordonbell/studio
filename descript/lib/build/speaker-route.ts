@@ -176,6 +176,17 @@ function routesByOverride(candidates: Candidate[], voiceMap: ResolvedVoiceMap, o
   return routes;
 }
 
+/** Why a build may not go on with these routes: a quoted speaker whose lines are like nobody's on the tape
+ *  was given the least unlike recording, and what is found there is somebody else. Not the narrator: a
+ *  narration not recorded yet is like nothing on the tape, and its lines go in as text. */
+export function unsureRoutes(routes: ReadonlyMap<string, SpeakerRoute>, segments: readonly ScriptSegment[]): string | null {
+  const quoted = new Set<string>(segments.filter(isQuote).map(speakerKey));
+  const unsure = [...routes].filter(([speaker, r]) => quoted.has(speaker) && r.confidence < MAPPING_CONFIDENCE_THRESHOLD);
+  if (unsure.length === 0) return null;
+  const guesses = unsure.map(([speaker, r]) => `"${speaker}" (best guess "${r.sequenceName}", likeness ${r.confidence.toFixed(2)})`);
+  return `the draft's lines of ${guesses.join(", ")} are like nobody's in the recording. Say whose voice each speaker is: --speakers "${unsure.map(([s]) => `${s}:<voice>`).join(",")}"`;
+}
+
 /** Up to SAMPLES_PER_SPEAKER lines of each draft speaker, spread over the draft; short lines say too little. */
 function sampleLines(segments: ScriptSegment[]): Map<string, string[]> {
   const lines = new Map<string, string[]>();
@@ -246,7 +257,7 @@ function addRoutesByVoiceName(routes: Routes, voiceMap: ResolvedVoiceMap, segmen
     const speaker = speakerKey(seg);
     const route = bySpeakerId.get(idByName.get(speaker) ?? "");
     if (routes.has(speaker) || !route) continue;
-    routes.set(speaker, route);
+    routes.set(speaker, { ...route, confidence: 1 });
     console.log(`   [NAME] "${speaker}" -> "${route.sequenceName}" (voice name match, no samples)`);
   }
 }

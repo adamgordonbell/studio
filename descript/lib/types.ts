@@ -693,6 +693,7 @@ export interface BuildCompositionStats {
     droppedNested: number;     // cross-talk segments fully inside another
     trimmedPartial: number;    // partial overlap, later start moved forward
     flaggedSameSpeaker: number; // same-speaker nested — surfaced, not auto-fixed
+    flaggedPassages: number; // one passage of a line also plays in another — surfaced, not auto-fixed
   };
   /**
    * Per-segment build report (match path, span, reconcile disposition) —
@@ -888,11 +889,11 @@ export interface LocateResult {
 export interface SpeakerRoute {
   sequenceName: string;       // display label (speaker ID prefix or track name)
   mediaRefId: string;         // mediaRefId to use in composition taus
-  alignment: AlignmentWord<RefT>[]; // full alignment for boundary refinement
+  readonly alignment: AlignmentWord<RefT>[]; // full alignment for boundary refinement
   chunks: AlignmentChunk[];   // pre-chunked alignment for embedding search
   speakerId?: SpeakerId;      // combined-path only: speakerId from alignment
   confidence: number;         // embedding similarity confidence (0-1)
-  compositionText?: string;   // clean text from non-blocked composition taus (for V2 matching)
+  readonly compositionText?: string;   // clean text from non-blocked composition taus (for V2 matching)
 }
 
 // ─── Rendered audio types ───────────────────────────────────────────────────

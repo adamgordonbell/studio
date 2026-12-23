@@ -525,7 +525,7 @@ export function loadEditDefaults(): Record<string, OptionTexts | undefined> {
 
 export async function main(): Promise<void> {
   const { positional, options } = commandFlags({
-    values: ["draft", "name", "composition", "speed", "sequence", "from", "pool", "only", "max-spread", "range"],
+    values: ["name", "composition", "speed", "sequence", "pool", "only", "max-spread", "range"], reads: ["draft", "from"],
     booleans: ["dry-run", "force", "no-sync", ...GATE_FLAGS],
     aliases: { "silent-speed": "speed" }, // the flag's old name
   });
@@ -632,18 +632,20 @@ export async function main(): Promise<void> {
     }
   }
 
-  // Dismissals only touch local review state (.fst-ignores/), never the project, so they are
-  // recorded before the save and whether or not anything else changed. Identity matches
-  // what FST's own /ignore records: source span + raw-clock spans against the loaded doc.
-  if (!dryRun && keeps.length > 0) {
-    // within the chosen sequence: over two sequences of the same recordings a track name is two
-    // tracks, and reading clocks on the whole project refuses (after the plan, before the save)
-    const loaded = scopedProject(loadedProject, scope);
-    for (const k of keeps) addIgnore(projectId, { ...k, raw: rawForFinding(loaded, k.rule, k.s0, k.s1), comp: namedOptions.compositionName });
-    console.log(`   Dismissed ${keeps.length} harmless sliver(s) in FST.`);
-  }
+  // Dismissals only touch local review state (.fst-ignores/), never the project, so they are recorded
+  // whether or not anything else changed, but not when the save was refused or failed: they were judged on
+  // the timeline it would have left. Identity matches what FST's own /ignore records: source span +
+  // raw-clock spans against the loaded doc, within the chosen sequence (over two sequences of the same
+  // recordings a track name is two tracks, and reading clocks on the whole project refuses).
+  const judgedIn = !dryRun && keeps.length > 0 ? scopedProject(loadedProject, scope) : null;
+  const dismissed = judgedIn ? keeps.map((k) => ({ ...k, raw: rawForFinding(judgedIn, k.rule, k.s0, k.s1), comp: namedOptions.compositionName })) : [];
+  const recordDismissed = (): void => {
+    for (const k of dismissed) addIgnore(projectId, k);
+    if (dismissed.length > 0) console.log(`   Dismissed ${dismissed.length} harmless sliver(s) in FST.`);
+  };
 
   if (!anyChanges) {
+    recordDismissed();
     console.log("\nNothing to change — no edit needed.");
     store.discard(projectId);
     return;
@@ -662,6 +664,7 @@ export async function main(): Promise<void> {
     history: [{ what: "the removals", rows: () => historyEntries }],
   });
   if (!saved) return;
+  recordDismissed();
 
   const url = `https://web.descript.com/${projectId}`;
   console.log(`\n--- Done (live edit) ---`);

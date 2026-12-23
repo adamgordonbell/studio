@@ -7,7 +7,7 @@ import type { Rule, Issue } from "./types.js";
 import { ruleAsked, type LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import { appProblems, type AppProblem } from "../app-validate.js";
+import { appProblems } from "../app-validate.js";
 import { layersOf } from "./types.js";
 import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
 import type { LintReuse, ReuseStats } from "./reuse.js";
@@ -132,18 +132,20 @@ const issueKey = (rule: Rule<"tau-text-drift">, issue: Issue<"tau-text-drift">) 
   return d.tauId ? `${rule.name}:${d.sceneId ?? ""}:${d.tauId}` : `${rule.name}:${findingText(issue)}`;
 };
 
-/** The rules that find a kind of app problem too: a line of theirs that names the object has said it. */
-const SAID_BY: Partial<Record<string, readonly string[]>> = {
-  "shared id": [docDuplicateEffectIdRule.name, docDuplicateCardLayerIdRule.name, docDuplicateSceneIdRule.name, tauIdUniqueRule.name],
-  text: [tauTextDriftRule.name],
-};
+/** What a line of the gate said, as the app's own check names it: the kind of problem and the whole id. */
+function appKeyOf(issue: Issue): string | null {
+  if (issue.rule === "doc-duplicate-effect-id") return `shared id:${issue.data.effectId}`;
+  if (issue.rule === "doc-duplicate-card-layer-id") return `shared id:${issue.data.layerId}`;
+  if (issue.rule === "doc-duplicate-scene-id") return `shared id:${issue.data.id}`;
+  if (issue.rule === "tau-id-unique") return `shared id:${issue.data.tauId}`;
+  return issue.rule === "tau-text-drift" ? `text:${issue.data.tauId}` : null;
+}
 
-/** What the app would reject the document for (lib/app-validate.ts), but for what a line of `said`
- *  already says. No-new, like the rules above: a project the app rejects today can still be
- *  repaired one save at a time. */
-function newAppProblems(doc: DescriptDocument, baseline: DescriptDocument | undefined, said: string[]): string[] {
-  const saysIt = (line: string, p: AppProblem) => !!SAID_BY[p.kind]?.some((rule) => line.startsWith(`${rule}:`)) && line.includes(p.id.slice(0, 8));
-  const problems = appProblems(doc).filter((p) => !said.some((line) => saysIt(line, p)));
+/** What the app would reject the document for (lib/app-validate.ts), but for what the rules have
+ *  said (`said`: AppProblem keys). No-new, like the rules above: a project the app rejects today can
+ *  still be repaired one save at a time. */
+function newAppProblems(doc: DescriptDocument, baseline: DescriptDocument | undefined, said: ReadonlySet<string | null>): string[] {
+  const problems = appProblems(doc).filter((p) => !said.has(p.key));
   if (problems.length === 0) return [];
   const before = new Set(baseline ? appProblems(baseline).map((p) => p.key) : []);
   return problems.filter((p) => !before.has(p.key)).map((p) => `app would reject: ${p.message}`);
@@ -161,16 +163,17 @@ export interface SaveLintOptions {
  *  report only findings absent from it; without one (`descript validate`) they report everything. */
 export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument, opts: SaveLintOptions = {}): string[] {
   const out: string[] = [];
-  const asserted = (d: DescriptDocument) => saveGateRules.flatMap((rule) => runRule(rule, d).map((issue) => `${rule.name}: ${findingText(issue)}`));
-  const old = new Set(baseline && opts.oldFindingsOk ? asserted(baseline) : []);
-  out.push(...asserted(doc).filter((line) => !old.has(line)));
+  const said = new Set<string | null>();
+  const lineOf = (issue: Issue) => `${issue.rule}: ${findingText(issue)}`;
+  const say = (issue: Issue) => { out.push(lineOf(issue)); said.add(appKeyOf(issue)); };
+  const asserted = (d: DescriptDocument): Issue[] => saveGateRules.flatMap((rule) => runRule(rule, d));
+  const old = new Set(baseline && opts.oldFindingsOk ? asserted(baseline).map(lineOf) : []);
+  asserted(doc).filter((issue) => !old.has(lineOf(issue))).forEach(say);
   for (const rule of saveGateNoNewRules) {
     const before = baseline ? new Set(runRule(rule, baseline).map((i) => issueKey(rule, i))) : new Set<string>();
-    for (const issue of runRule(rule, doc)) {
-      if (!before.has(issueKey(rule, issue))) out.push(`${rule.name}: ${findingText(issue)}`);
-    }
+    runRule(rule, doc).filter((issue) => !before.has(issueKey(rule, issue))).forEach(say);
   }
-  return [...out, ...newAppProblems(doc, baseline, out)];
+  return [...out, ...newAppProblems(doc, baseline, said)];
 }
 
 /** What a run may be given besides the document (lint/inputs.ts). */

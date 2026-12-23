@@ -21,6 +21,7 @@ import { createProblems } from "./widgets/problems.js";
 import { isRedact, probKey } from "../lib/fst/row-list.js";
 import { createPreviewAB } from "./widgets/preview-ab.js";
 import { createTransport } from "./widgets/transport.js";
+import { sounds } from "./transport-tick.js";
 import { createSourceLane } from "./widgets/source-lane.js";
 import { createFold } from "./widgets/fold.js";
 import { createMarquee } from "./widgets/marquee.js";
@@ -37,7 +38,7 @@ import { showHint } from "./hint.js";
 import { FINDING_KEYS, findingCommand, type FindingKey, type FindingState } from "./finding-keys.js";
 import { changesAudio } from "./edit-effects.js";
 import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
-import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
+import { apiGet, apiPostQuery, apiUrl, ApiError, PAGE_ID, sseData } from "./api.js";
 import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
 import { isWriteOf } from "../lib/fst/write-request.js";
@@ -84,7 +85,7 @@ function loadDoc(): Promise<DocReply> {
       // over twins the banner's notices and the return gate are the open sequence's own
       if (dd.notices !== undefined) { renderWarnings(shownWarnings, dd.notices); blockOnReturnGate(dd.returnGate ?? null); }
       store.update("doc", (s) => {
-        s.raw = dd.doc;
+        s.raw = rp.doc;
         s.resolved = rp;
         s.seq = dd.seq;
         s.hash = dd.hash;
@@ -174,7 +175,8 @@ function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, n
     +(warns.length?"<div><button id=\"ackmerges\">\u2713 verified \u2014 dismiss</button></div>":"");
   el.classList.add("on");
   const b=A("#ackmerges");
-  if(b) b.onclick=async()=>{ await fetch(apiUrl("/ack-merges"),{method:"POST"}); renderWarnings([],notices); };
+  if(b) b.onclick=async()=>{ const r=await fetch(apiUrl("/ack-merges"),{method:"POST"}).catch(()=>null);
+    if(r?.ok) renderWarnings([],notices); else showHint("not dismissed: "+(r?"the server refused it ("+r.status+")":"no answer from the server"),true); };
 }
 renderWarnings(WARNINGS,NOTICES);
 // The return gate (lib/episode/return-gate.ts) stopped this project on load: the stored sequence
@@ -199,7 +201,7 @@ function blockOnReturnGate(g: { action: "stop" | "alarm"; message: string } | nu
   document.body.appendChild(o);
   const b=document.getElementById("rgreload");
   if(b) b.addEventListener("click",function(){ b.textContent="Reloading\u2026"; b.setAttribute("disabled","");
-    fetch(apiUrl("/reload"),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
+    fetch(apiUrl("/reload",{by:PAGE_ID}),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
 }
 blockOnReturnGate(BOOT.returnGate);
 // ── "this server is running stale code" banner ──────────────────────────────
@@ -265,7 +267,7 @@ for(const ev of ["pointermove","pointerdown","keydown","wheel"] as const)
 // Playback is hands-off listening: the Audio elements are detached (`new Audio()`),
 // so no DOM event reaches here — poll the store's playing flags instead. Two boolean
 // reads per 30s, only ever one timer; pings only while something is actually playing.
-setInterval(()=>{ if(PB.playing||PB.srcPlaying){ lastActivityPing=0; pingActivity(); } },ACTIVITY_PING_MS);
+setInterval(()=>{ if(PB.going){ lastActivityPing=0; pingActivity(); } },ACTIVITY_PING_MS);
 // comp/thr/pxps/scrollX/totalPx/total/collapse/projName retired into store.state.view (V.*),
 // seeded at boot above (total = initialState's asComp(0); its render-truth write is in loadSegs).
 // overlay layers — independent per-lane toggles (fold = top comp lane, src = source lane),
@@ -339,7 +341,7 @@ apiGet("/vocab",{comp:V.comp}).then(d=>{ PF.vocab=d.kinds||[];
 // retired into IX.* (store.state.interaction; plain gesture state, initialState seeds null/null/false).
 // What the source panel shows is its last frame (client/source-frame.ts), read through sourceLane.frame().
 // (The pool-chip's live setTimeout `removeArm` moved with updateRemoveAll into widgets/problems.ts.)
-// srcPlaying/srcWinS0/srcWinS1/srcLoadingNext live in PB; srcAudio/srcURL live in `media` (widgets/transport.ts).
+// srcWinS0/srcWinS1/srcLoadingNext live in PB; srcAudio/srcURL live in `media` (widgets/transport.ts).
 
 // ── fold widget forwarders ─────────────────────────────────────────
 // The fold geometry/paint/nav lives in widgets/fold.ts; these hoisted forwarders are the late-
@@ -448,7 +450,7 @@ document.querySelectorAll<HTMLElement>(".thr").forEach(b=>b.onclick=()=>{V.thr=N
 A("#collapse").classList.toggle("on",V.collapse); A("#thrgrp").style.opacity=V.collapse?"0.4":"1"; // reflect default-on
 A("#collapse").onclick=()=>{ V.collapse=!V.collapse; A("#collapse").classList.toggle("on",V.collapse);
   A("#thrgrp").style.opacity=V.collapse?"0.4":"1";
-  const on=V.segs[V.sel], anchor=PB.playing?PB.headC:on?.playable?on.outStart:asComp(0);
+  const on=V.segs[V.sel], anchor=PB.going?.on==="comp"?PB.headC:on?.playable?on.outStart:asComp(0);
   relayout(); const W=A("#fold").clientWidth, px=compToX(anchor); if(px>=0){ V.scrollX=px-W/2; clampScroll(); } draw();
 };
 
@@ -586,7 +588,7 @@ const REG_CTX: Ctx = { drawSrc };
 const transport = createTransport({ draw, compToX, clampScroll, ensureVisible, jumpTo });
 const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc } = transport;
 // The edits controller (NOT a widget) owns the whole edit surface. Created here — after
-// transport (it uses startAt/dropAudioWindows directly) but before the other widgets, since problems
+// transport (it uses dropAudioWindows directly) but before the other widgets, since problems
 // takes its queueRow. Its widget-sourced deps that don't exist yet
 // (problems renderProbs/buildChips, preview pvRecheckHint) ride in as late-
 // binding closures — the same trick fold uses for sourceFrame (only invoked during gestures/edits, well
@@ -594,7 +596,7 @@ const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc,
 const edits = createEditsController({
   loadSegs, loadDoc, renderWarnings, EDIT,
   clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
-  startAt, dropAudioWindows,
+  dropAudioWindows,
   renderProbs: () => problems.renderProbs(),
   buildChips: () => problems.buildChips(),
   pvRecheckHint: (op) => preview.pvRecheckHint(op),
@@ -750,14 +752,13 @@ function loadProjectById(id: string): Promise<void>{
   transport.pauseComp();   // pause the comp transport (media holder lives in widgets/transport.ts now)
   exec("aud.disarm");   // a project switch invalidates the armed audition range (audition-design.md)
   PB.winC0=PB.winC1=null;
-  SY.selfHeadMoves++;   // our own /load echoes head-moved back to us — swallow it (not a foreign move)
-  return apiPostQuery("/load",{project:id}).then(d=>{   // POST: state-swapping, not a plain read
+  return apiPostQuery("/load",{project:id,by:PAGE_ID}).then(d=>{   // POST: state-swapping, not a plain read
     curProjectId=id;   // the live project is now `id` — loadDoc/copyLocator pick it up (not the boot PROJECTID)
     V.projName=d.project; V.srcNames=d.srcNames||[]; renderWarnings(d.warnings,d.notices); blockOnReturnGate(d.returnGate);   // notices are per-project too — the switched-to project has its own labelings
     const o=ppick.querySelector("option[value=\""+id+"\"]"); if(o)o.textContent=d.project;
     syncChainLink();   // the episode changed with the project
     fillComps(d.comps,d.defaultComp); ppick.disabled=false; pick.disabled=false; V.scrollX=0; syncHash(); return loadDoc().then(()=>loadSegs());   // new project: fetch its /doc, then derive (A4)
-  }).catch(e=>{ SY.selfHeadMoves=Math.max(0,SY.selfHeadMoves-1); clearBusy(); A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:e); ppick.disabled=false; pick.disabled=false; });   // /load failed → no head-moved broadcast; undo the reservation
+  }).catch(e=>{ clearBusy(); A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:e); ppick.disabled=false; pick.disabled=false; });
 }
 
 // refresh: re-fetch the edited doc + re-run lint. Retries through a server restart
@@ -767,9 +768,8 @@ A("#relintBtn").onclick=async ()=>{ const b=A("#relintBtn"); b.disabled=true; b.
   // poke hard-reloads every tab. If SSE is unavailable, fall back to an in-place re-derive.
   // The old 30x400ms restart-retry loop is gone: EventSource auto-reconnect + the hello
   // nonce now handle a dev-server bounce (the stale-tab reload).
-  SY.selfHeadMoves++;   // /reload also echoes head-moved back to us — swallow our own
   let failed="";
-  try{ await apiPostQuery("/reload"); }catch(e){ SY.selfHeadMoves=Math.max(0,SY.selfHeadMoves-1); failed="\u26a0 refresh failed: "+(e instanceof Error?e.message:String(e)); }   // refused or unreachable: no head-moved comes back
+  try{ await apiPostQuery("/reload",{by:PAGE_ID}); }catch(e){ failed="\u26a0 refresh failed: "+(e instanceof Error?e.message:String(e)); }
   exec("aud.disarm"); loadDoc().then(()=>loadSegs()).then(()=>{ if(failed) A("#hdr").textContent=failed; }).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
   b.disabled=false; b.textContent="↻ refresh"; };
 document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ const key=th.dataset.sort; if(!key)return;
@@ -783,7 +783,7 @@ const placeLaneResizers=mountLaneResizers({ PF, relayout, drawSrc, laneCount:()=
 window.__fst=function(){ return {comp:V.comp, scrollX:V.scrollX, pxps:V.pxps, total:V.total, foldSel:SEL.foldSel, laneSel:SEL.laneSel,
   // audition-range state (additive — docs/audition-design.md): the Playwright bounded-stop
   // + re-arm specs read these alongside the frozen fields above.
-  playing:PB.playing, headC:PB.headC,
+  playing:sounds(PB.going,"comp"), headC:PB.headC,
   // reality-playback routing (additive): which comp-audio
   // path is live; the Gate 3 specs assert client-path playback + fallback routing on it.
   reality:transport.realityState(),
@@ -963,17 +963,16 @@ function startSSE(){
     if(b) b.addEventListener("click",function(){
       const btn=b;
       btn.textContent="Reloading\u2026"; btn.setAttribute("disabled","");
-      fetch(apiUrl("/reload"),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
+      fetch(apiUrl("/reload",{by:PAGE_ID}),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
   }
   // head-moved: the project moved on the server (another tab's /load-/reload, or an external
   // writer). Chunk 2 (B5): freeze writes, DROP all pending optimism (roll back to the last
   // confirmed doc — never rebase onto a foreign head), resync to server truth + relint, raise
   // the merge-alarm banner; un-freeze once consistent. Colorblind-safe amber banner.
   es.addEventListener("head-moved",function(e){ const d=sseData("head-moved",e);
-    // Our own /load or /reload echoes head-moved back to us (the server can't exclude the
-    // originating tab). Swallow exactly those — no merge alarm, no freeze: we are already
-    // resyncing locally via loadDoc(). Only a move THIS tab didn't cause is a real merge event.
-    if(SY.selfHeadMoves>0){ SY.selfHeadMoves--; return; }
+    // Our own /load or /reload is told to every page, this one too: no merge alarm, no freeze, we are
+    // already resyncing via loadDoc(). Known by its name; counting them once ate somebody else's move.
+    if(d.by===PAGE_ID) return;
     // An EXTERNAL move is not recoverable by resyncing in place (plan criterion 4). Our
     // in-memory doc is now a fork of a document someone else advanced, and every view,
     // lint result and pending edit is computed from it. A banner leaves the editor usable

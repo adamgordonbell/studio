@@ -353,31 +353,31 @@ describe("locateSegments: after a match of several passages", () => {
   });
 });
 
-/**
- * The overlap reconcile sees a match's first passage only. Not fixed: what a line with several
- * passages should become is a choice. Either each passage is reconciled on its own (a nested one
- * goes, the others stay, and the report needs a disposition for a line dropped in part), or the
- * line stays whole and is flagged for a person. These state the first.
- */
+/** A line of several passages is never dropped or cut short for an overlap (the owner's call): it stays
+ *  whole and is flagged. */
 describe("locateSegments: overlaps of a match of several passages", () => {
   const PAT = "Right, and we paid for it later";
 
-  it.fails("a line whose first passage is inside another speaker's turn keeps its later passage", async () => {
+  it("a line whose first passage is inside another speaker's turn keeps all it has, flagged", async () => {
     llm.set(PAT, ["right yes", "we paid for that later"]);
-    const { lines } = await locate(
+    const { lines, report, stats } = await locate(
       `> Sam: we started with one small server\n\n> Pat: ${PAT}`,
       recording(say("sam", 10, "we started with one small server"), say("pat", 11, "right yes"), say("pat", 20, "we paid for that later")),
     );
-    expect(lines).toEqual([[[10, 12.4]], [[20, 22]]]); // now: the whole line is dropped
+    expect(lines).toEqual([[[10, 12.4]], [[11, 11.8], [20, 22]]]); // it was dropped, 20–22 with it
+    expect([report[1].disposition, stats.overlapReconcile.flaggedPassages]).toEqual(["flagged-nested", 1]);
   });
 
-  it.fails("a later passage does not replay another line's audio", async () => {
+  it("a line whose later passage plays in another line is flagged, and neither is trimmed", async () => {
     llm.set(PAT, ["right yes", "we paid for that later"]);
-    const { lines } = await locate(
+    const { lines, report, stats } = await locate(
       `> Pat: ${PAT}\n\n> Sam: we started with one small server and a very long invoice`,
       recording(say("pat", 5, "right yes"), say("sam", 20, "we started with one small server and a very long invoice"), say("pat", 21, "we paid for that later")),
     );
-    expect(lines).toEqual([[[5, 5.8]], [[20, 24.4]]]); // now: 21–23 plays in both lines
+    expect(lines).toEqual([[[5, 5.8], [21, 23]], [[20, 24.4]]]);
+    expect(report.map((r) => r.disposition)).toEqual(["flagged-nested", "kept"]); // it was not said
+    expect(stats.overlapReconcile).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0, flaggedPassages: 1 });
+    expect(log.mock.calls.flat().join("\n")).toContain('[FLAG Pat/Sam] passage 2 of');
   });
 });
 
@@ -388,7 +388,7 @@ describe("locateSegments: the overlap reconcile", () => {
     for (const again of ["Sam", "sam", "SAM"]) {
       const { lines, stats } = await locate(`> Sam: we started with one small server\n\n> ${again}: one small server`, said);
       expect(lines, again).toEqual([[[10, 12.4]], [[11.2, 12.4]]]);
-      expect(stats.overlapReconcile, again).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 1 });
+      expect(stats.overlapReconcile, again).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 1, flaggedPassages: 0 });
     }
   });
 });
@@ -424,6 +424,14 @@ describe("locateSegments: two draft speakers on one voice, in two recordings", (
   });
 });
 
+it("stops on a quoted speaker whose lines are like nobody's on the tape, and not on such a narrator", async () => {
+  const tape = [sequence(say("sam", 10, "we started the company with one small server under my desk"))];
+  const run = (draft: string) => locateSegments(buildSegments(draft), tape, [], [], VOICES);
+  await expect(run("> Kim: Purple elephants dance quietly beneath distant moons")).rejects.toThrow('--speakers "kim:<voice>"');
+  const { stats } = await run("> Sam: We started the company with one small server under my desk\n\nPurple elephants dance quietly beneath distant moons");
+  expect(stats).toMatchObject({ matched: 1, narrationMissed: 1 });
+});
+
 it("says so when a voice named in --speakers talks in two sequences", async () => {
   const words = say("sam", 10, "we started with one small server");
   await locateSegments(buildSegments("> Sam: we started with one small server"), [sequence(words, "seq-1"), sequence(words.slice(0, 2), "seq-2")], [], [], VOICES, new Map([["sam", "sam"]]));
@@ -452,7 +460,7 @@ describe("locateSegments: two speakers, each in his own recording", () => {
       recording(say("pat", 11, "right"), say("pat", 12, "and we paid for it with a loan")),
     );
     expect(lines).toEqual([["seq-1", 10, 12.4], ["seq-2", 11, 11.4], ["seq-2", 12, 15.2]]);
-    expect(stats.overlapReconcile).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0 });
+    expect(stats.overlapReconcile).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0, flaggedPassages: 0 });
   });
 
   it("does not look for a line after a time from the other recording", async () => {
@@ -508,5 +516,14 @@ describe("locateSegments: a composition with a struck clip", () => {
     expect(whyUnplaced(stats.report![1].unplaced!)).toBe(
       `it is on the tape at 0:40.00, which was not searched: "draft1" has a struck clip of this recording, so only what the project's compositions play is`,
     );
+  });
+
+  it("says so for each of two draft speakers on one voice, and leaves the project's words alone", async () => {
+    // "sam" is only quoted in short lines, so he goes by the voice name to the narrator's route
+    const segments = buildSegments("We started with one small server under my desk\n\n> Sam: then a bank called us");
+    const tape = recording(say("sam", 10, "we started with one small server under my desk"), say("sam", 40, "then a bank called us"));
+    const { stats } = await locateSegments(segments, [sequence(tape)], [], [lastDraft], VOICES);
+    expect(stats.report!.map((r) => r.unplaced?.kind)).toEqual([undefined, "filtered-out"]);
+    expect(tape).toHaveLength(14);
   });
 });

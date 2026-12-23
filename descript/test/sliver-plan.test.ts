@@ -39,6 +39,12 @@ describe("planSliver", () => {
     expect(p?.action).toBe("keep");
   });
 
+  it("keeps silence between struck clips, which give back no time, and says that is why", () => {
+    const struck = (t: ReturnType<typeof clip>) => ({ ...t, isBlocked: true });
+    const p = planSliver([struck(clip("a", 0, 10)), clip("s", 30, 0.127, "\n"), struck(clip("b", 50, 5))], "s", tiles(["silence", 0, 60]));
+    expect(p).toMatchObject({ action: "keep", why: expect.stringContaining("a clip beside it is struck") });
+  });
+
   it("keeps labelled silence only when the rule does not know it fails the pause tests", () => {
     const taus = [clip("a", 0, 10), clip("s", 30, 0.127, "\n"), clip("b", 50, 5)];
     const t = tiles(["word", 0, 29], ["silence", 29, 31], ["word", 31, 60]);

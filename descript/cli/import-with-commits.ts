@@ -39,6 +39,7 @@ import type { DescriptDocument, Commit, ProjectInfo, SignedUploadUrlResponse } f
 import { compLength } from "../lib/coordinate-clock.js";
 import { jsonIn } from "../lib/zip-json.js";
 import { commandFlags } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 
 // --- S3 document upload fallback (unique to this file) ---
 
@@ -156,15 +157,16 @@ export {
 // --- Main (CLI only) ---
 
 async function main(): Promise<void> {
-  const { positional: [inputPath], options } = commandFlags({ booleans: ["flatten"] });
+  const { positional: [typed], options } = commandFlags({ booleans: ["flatten"] });
   const flatten = "flatten" in options;
 
-  if (!inputPath) {
+  if (!typed) {
     console.error("Usage: descript import <input.debackup> [--flatten]");
     process.exit(1);
   }
 
-  console.log(`Input: ${inputPath}`);
+  const backupPath = inputPath(typed);
+  console.log(`Input: ${backupPath}`);
   if (flatten) console.log("Mode: flatten (skip commit replay, use S3 upload)");
 
   // 1. Auth
@@ -174,7 +176,7 @@ async function main(): Promise<void> {
 
   // 2. Parse backup
   console.log("\n2. Parsing backup...");
-  const buf = fs.readFileSync(inputPath);
+  const buf = fs.readFileSync(backupPath);
   const zip = await JSZip.loadAsync(buf);
 
   const doc = await jsonIn<DescriptDocument>(zip, "document.json");

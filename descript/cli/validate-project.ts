@@ -21,6 +21,7 @@ import { getDescriptJWT, api, assertSparseGraph } from "../lib/descript-api.js";
 import { lintForSave, saveGateRules, saveGateNoNewRules } from "../lib/lint/index.js";
 import type { Commit, DescriptDocument, SparseGraph, SparseGraphCommit } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 
 // --- Main ---
 
@@ -51,7 +52,8 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const isFile = fs.existsSync(input) && input.endsWith(".debackup");
+  const file = inputPath(input);
+  const isFile = file.endsWith(".debackup") && fs.existsSync(file);
   const isProjectId = /^[0-9a-f-]{36}$/.test(input);
   const urlMatch = input.match(/([0-9a-f-]{36})/);
   const projectId = isProjectId ? input : urlMatch?.[1];
@@ -61,10 +63,10 @@ async function main(): Promise<void> {
   let source: string;
 
   if (isFile) {
-    source = `backup: ${path.basename(input)}`;
-    console.log(`\nValidating backup: ${input}\n`);
+    source = `backup: ${path.basename(file)}`;
+    console.log(`\nValidating backup: ${file}\n`);
 
-    const buf = fs.readFileSync(input);
+    const buf = fs.readFileSync(file);
     const zip = await JSZip.loadAsync(buf);
 
     const commitsFile = zip.file("commits.json");

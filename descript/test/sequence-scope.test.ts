@@ -217,7 +217,7 @@ describe.each(EPISODES)("over %s", (_, on) => {
     });
   });
 
-  describe.skipIf(!existsSync(AUDIO))("the track-level ops, scoped (fixture audio)", () => {
+  describe.skipIf(!existsSync(AUDIO))("the track-level ops, scoped (fixture audio) [needs the fixture audio]", () => {
     let energy: (p: ResolvedProject) => Promise<TrackEnergy[]>;
     beforeAll(() => {
       process.env.STUDIO_AUDIO_CACHE ??= path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");

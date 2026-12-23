@@ -48,7 +48,8 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
   const { pipeline, pages, life, self } = o;
 
   /** A load moved the head for every page. Merges to warn of mean that someone else has written to it. */
-  const tellMoved = (s: Session): void => pages.broadcast("head-moved", { seq: s.seq, hash: s.hash(), source: s.warnings.length > 0 ? "external" : "tab" });
+  const tellMoved = (s: Session, by: string | null): void =>
+    pages.broadcast("head-moved", { seq: s.seq, hash: s.hash(), source: s.warnings.length > 0 ? "external" : "tab", ...(by ? { by } : {}) });
 
   return {
     "/": (x) => {
@@ -89,7 +90,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
         notices: bannerNotices(o.labels, s, shown),
         returnGate: shown.view.gate.block,
       });
-      tellMoved(s);
+      tellMoved(s, x.query("/load", "by"));
     },
     "/last-comp": (x) => {
       const comp = x.query("/last-comp", "comp") ?? "";
@@ -105,7 +106,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
       // The page needs the document to draw; the findings come when they are there.
       void o.lint.issues(s.shown.view).catch((e: Error) => console.warn(`   (reload: lint failed: ${e.message})`));
       x.sendJson("/reload", { project: s.name, comps: s.compNames, reloaded: true });
-      tellMoved(s);
+      tellMoved(s, x.query("/reload", "by"));
       pages.broadcast("reload", {});
     },
     // A restart is seen here by its `serverSession` (scripts, supervisors).

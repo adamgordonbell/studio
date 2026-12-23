@@ -1,18 +1,20 @@
 /**
  * resolve-project.ts — a raw document read into tracks, sequences, compositions and their words.
  *
- *   in      a raw document (an immer draft being edited will do), and which twin sequences to
- *           leave out
- *   out     pointers into that document, not copies: a write through them is a write to it
+ *   in      a raw document, and which twin sequences to leave out
+ *   out     pointers into `project.doc`, not copies: a write through them is a write to it. That is
+ *           the document given, unless it needed a repair (lib/load-heals.ts): then a repaired copy,
+ *           and the one given still says what it said
  *   owns    which transcript, recording and tracks belong together; when words are paired
- *   not     edits. It writes nothing itself; the repairs it asks for are lib/load-heals.ts
+ *   not     edits: `resolveProject` writes nothing. `resolveOwn` repairs in place, for a batch of edits
  */
 
 // No node:* import: the FST client bundles this module. See migration-research/12 A0.
 import type { SeqT, TrackT } from "./clock-types.js";
 import type { DescriptDocument, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, Composition, SequenceScope, WordsByRef, TrackTau, AlignmentWord, Transcript } from "./types.js";
 import { scopeDrops } from "./sequence-twins.js";
-import { healDocument } from "./load-heals.js";
+import { healDocument, healed } from "./load-heals.js";
+import { inheritOpenedAs } from "./project-local-id.js";
 import { plainOf } from "./plain.js";
 import { recordingWords } from "./recording-words.js";
 import { compLength } from "./coordinate-clock.js";
@@ -44,32 +46,43 @@ const seqRef = (r: MediaRef): ResolvedSequence["mediaRef"] => r as ResolvedSeque
 const trackWordsOf = (taus: TrackTau[], alignment: RawWord[]): TrackWord[] =>
   formattedWordsForTrack(taus, alignment);
 
+export interface ResolveHow {
+  /** Pair text with timing (formattedWords, for every track, sequence and composition) only when
+   *  something reads it. That pairing is two thirds of a resolve on a long project, and a batch
+   *  that makes many track edits before one rebuild (the spread batch) never reads it in between. */
+  lazyWords?: boolean;
+  /** resolve as if every twin of a chosen sequence were not there (lib/sequence-twins.ts) */
+  scope?: SequenceScope;
+}
+
 /**
- * Resolve a raw Descript document into typed structures.
- *
- * Returns pointers into the original doc (not copies) — mutations go straight
- * through to the underlying document.
- *
- * `doc` may be an immer draft being edited: the words are read off its plain values
- * (lib/plain.ts), the edits made so far included.
- *
- *  `lazyWords` — pair text with timing (formattedWords, for every track, sequence and
- *  composition) only when something reads it. That pairing is two thirds of a resolve on a
- *  long project, and a batch that makes many track edits before one rebuild (the spread batch)
- *  never reads it in between. */
-export function resolveProject(
-  doc: DescriptDocument,
-  opts?: { lazyWords?: boolean; scope?: SequenceScope },
-): ResolvedProject {
+ * Resolve a raw Descript document into typed structures. `doc` is not changed. What comes back
+ * points into `project.doc`: work on that one from here on, not on `doc`, which may still hold the
+ * bad values a repair replaced.
+ */
+export function resolveProject(doc: DescriptDocument, opts?: ResolveHow): ResolvedProject {
+  const whole = healed(doc);
+  inheritOpenedAs(doc, whole);
+  return resolved(whole, opts);
+}
+
+/**
+ * The same for a document that is the caller's own to write (a batch of edits, over its clone or
+ * its immer draft): repaired in place, so `project.doc` is always the very object given. The words
+ * are read off a draft's plain values (lib/plain.ts), the edits made so far included.
+ */
+export function resolveOwn(doc: DescriptDocument, opts?: ResolveHow): ResolvedProject {
+  healDocument(doc);
+  return resolved(doc, opts);
+}
+
+function resolved(doc: DescriptDocument, opts: ResolveHow | undefined): ResolvedProject {
   const lazyWords = !!opts?.lazyWords;
-  // `scope`: resolve as if every twin of a chosen sequence were not there (lib/sequence-twins.ts).
   const scope = opts?.scope;
   const drops = scopeDrops(doc, scope);
   const mediaRefs = doc.mediaLibrary?.mediaRefs || [];
   const seqScenes = doc.sequenceScenes || [];
   const transcripts = doc.transcripts || [];
-
-  healDocument(doc);
 
   // Build tracks: pair each sequenceScene with its transcript and mediaRef
   const tracks: ResolvedTrack[] = [];

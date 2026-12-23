@@ -47,7 +47,7 @@ describe.each(Object.entries(FIXTURES))("%s", (_, make) => {
       if (!ref.voiceover?.metadata?.alignment?.length) continue;
       for (let i = 0; i < 40; i++) {
         const start = next() * (ref.audio?.duration ?? 10), length = 0.05 + next() * 8;
-        const text = spanText(mediaWords(project, id), asRef(start), length, " ");
+        const text = spanText(mediaWords(project, id), asRef(start), length);
         expect(textProblem(text, alignmentOf(id), start, length), `${id} ${start}+${length}`).toBeUndefined();
       }
     }

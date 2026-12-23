@@ -49,6 +49,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { flagAs, orFlagExit, parseFlags } from "./flags.js";
+import { callerDir } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -208,7 +209,7 @@ export interface ExportOutcome {
 
 export async function runExport(target: ExportTarget, args: ExportArgs, io: ExportIO = {}): Promise<ExportOutcome> {
   const env = io.env ?? process.env;
-  const cwd = io.cwd ?? process.cwd();
+  const cwd = io.cwd ?? callerDir();
   const log = io.log ?? ((l: string) => console.log(l));
   const req = buildPublishRequest(target, args);
   const mediaType = req.media_type;
@@ -305,7 +306,7 @@ export function parseTimeoutMs(input: string): number {
 
 export function parseExportArgs(argv: string[]): { project: string; args: ExportArgs; force: boolean } {
   const { positional, options } = parseFlags(argv, {
-    values: ["comp", "res", "out", "timeout"],
+    values: ["comp", "res", "timeout"], writes: ["out"],
     booleans: ["audio", "dry-run", "force"],
     aliases: { resolution: "res" },
   });

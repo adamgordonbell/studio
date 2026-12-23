@@ -551,9 +551,9 @@ export interface Routes {
    *  head's hash the reply leaves `doc` out — the caller's copy is current, byte for byte;
    *  otherwise, and whenever `have` is absent, `doc` is the head. `projectId`: whose doc this is. */
   "/doc": { method: "GET"; query: { comp?: string; have?: string }; response: { seq: number; hash: string; doc?: DescriptDocument; projectId?: string; scope?: SequenceScope; scopeProblem?: string; notices?: BannerNote[]; returnGate?: ReturnGateBlock | null } };
-  "/load": { method: "POST"; query: { project: string }; response: LoadResponse };
+  "/load": { method: "POST"; query: { project: string; by?: string }; response: LoadResponse };
   "/last-comp": { method: "POST"; query: { comp: string }; response: { ok: true } };
-  "/reload": { method: "POST"; response: { project: string; comps: string[]; reloaded: true } };
+  "/reload": { method: "POST"; query: { by?: string }; response: { project: string; comps: string[]; reloaded: true } };
   "/status": { method: "GET"; response: StatusResponse };
   /** interaction heartbeat: 204, no body */
   "/activity": { method: "POST"; response: null };
@@ -655,8 +655,9 @@ export interface SseEvents {
   "server-stale": StaleInfo;
   restarting: { by: string; inflight: number };
   "client-changed": { file: string };
-  /** `changed`: what the foreign commits touched, when the log says (lib/fst/head-poll.ts foreignChange) */
-  "head-moved": { seq: number; hash: string; source: "external" | "tab"; changed?: "tracks-or-sequence" | "compositions-only" | "unknown" };
+  /** `by`: the page whose /load or /reload it was, as it named itself. `changed`: what the foreign commits
+   *  touched, when the log says (lib/fst/head-poll.ts foreignChange) */
+  "head-moved": { seq: number; hash: string; source: "external" | "tab"; by?: string; changed?: "tracks-or-sequence" | "compositions-only" | "unknown" };
   health: Health;
   reload: Record<string, never>;
 }

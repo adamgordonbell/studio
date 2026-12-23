@@ -15,7 +15,7 @@
  *             resolved by hand on a real project went this way. A stub that CONTINUES a neighbour's
  *             audio is not residue — deleting it would take a bite out of running speech —
  *             so contiguity is the guard, not length alone.
- *   keep    — silence that cannot be absorbed (a neighbour would grow into words). Silence
+ *   keep    — silence that cannot be absorbed (a neighbour would grow into words, or is struck). Silence
  *             joined to silence is inaudible, so it is harmless as it stands: dismissed, not
  *             removed, because removing it would only tighten the pause it sits in.
  *   listen  — anything else: voiced and long enough to be a breath or a word fragment. The
@@ -84,6 +84,6 @@ export function planSliver(
 
   if (orphan && rendered < DELETE_MAX) return { action: "delete", why: `${ms} trim stub, continues neither neighbour${labelled && !silent ? " — carries a chip of cut audio" : ""}` };
   if (silent && notPause) return { action: "listen", why: `${ms} of labelled silence, but ${notPause} — needs an ear` };
-  if (silent) return { action: "keep", why: `${ms} of silence between cuts — harmless; a neighbour can't grow over it without taking in words` };
+  if (silent) return { action: "keep", why: `${ms} of silence between cuts — harmless; no neighbour can grow over it${taus[idx - 1]?.isBlocked || taus[idx + 1]?.isBlocked ? ": a clip beside it is struck" : " without taking in words"}` };
   return { action: "listen", why: labelled ? `${ms} of ${orphan ? "isolated " : ""}voice — a breath or a word fragment; needs an ear` : `${ms}, no labeling here — needs an ear` };
 }

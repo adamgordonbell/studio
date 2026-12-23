@@ -227,3 +227,11 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
   result.draft = out.join("\n");
   return result;
 }
+
+/** The changes that take words out of the draft, rather than only add some a composition plays. */
+export const takesWords = (r: PullResult): PullChange[] =>
+  r.changes.filter(({ before, after }) => {
+    const left = wordKeys(after.join(" "));
+    let from = 0;
+    return wordKeys(before).some((w) => (from = left.indexOf(w, from) + 1) === 0);
+  });

@@ -1,6 +1,6 @@
 /** client-transport-tick.test.ts — one frame of playback: what moves, and what it asks for. */
 import { describe, expect, it } from "vitest";
-import { nextComp, nextSrc, scheduleClock, type Clock, type CompInputs } from "../client/transport-tick.js";
+import { nextComp, nextPlay, nextSrc, scheduleClock, sounds, type Clock, type CompInputs, type Going, type Play, type PlayEvent } from "../client/transport-tick.js";
 import { asComp, asSeq } from "../lib/clock-types.js";
 
 const SEGS: CompInputs["segs"] = [{ playable: true, outStart: asComp(0), outEnd: asComp(50) }, { playable: false }, { playable: true, outStart: asComp(50), outEnd: asComp(200) }];
@@ -59,4 +59,13 @@ it("the source panel holds still until the head nears an edge, and pages its aud
   expect(src(5)).toEqual({ state: { srcHead: 105, srcCenter: 105, srcLoadingNext: false }, effects: [] });
   expect(src(9.5).state.srcCenter).toBeCloseTo(113.7);
   expect(src(59.8)).toMatchObject({ state: { srcLoadingNext: true }, effects: [{ kind: "page", from: 160 }] });
+});
+
+it("which transport is on: one at a time, silent until its audio is in", () => {
+  const steps = (...evs: [Going["on"], PlayEvent][]): Play => evs.reduce<Play>((now, [on, ev]) => nextPlay(now, on, ev), null);
+  expect(steps(["comp", "ask"])).toEqual({ on: "comp", sounding: false });
+  expect(sounds(steps(["comp", "ask"], ["comp", "sound"]), "comp")).toBe(true);
+  expect(steps(["comp", "ask"], ["comp", "stop"], ["comp", "sound"]), "stopped before its audio came").toBeNull();
+  expect(steps(["comp", "ask"], ["src", "ask"], ["comp", "sound"]), "overtaken").toEqual({ on: "src", sounding: false });
+  expect(steps(["src", "ask"], ["src", "sound"], ["comp", "stop"]), "the other one's stop").toEqual({ on: "src", sounding: true });
 });

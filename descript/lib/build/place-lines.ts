@@ -120,7 +120,7 @@ export async function placeLines(
     // unless the line's {@t} anchor picked the take (Step 0), which it then keeps.
     const match = isQuote(seg)
       ? located.match
-      : preferImmediateRetake(located.match, speakerWords as AlignmentWord<RefT>[], undefined, { hop: located.path !== "time-anchor" });
+      : preferImmediateRetake(located.match, speakerWords as AlignmentWord<RefT>[], undefined, { hop: located.path !== "time-anchor", line: query.text });
     if (match !== located.match) {
       console.log(`   [RETAKE] narrator: later take at ${formatTime(match.startTime)} (was ${formatTime(located.match.startTime)})`);
     }

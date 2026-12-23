@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 import { finishWordsEdit } from "./live-edit.js";
 import { resolveProjectId, sequenceOrExit } from "./shared.js";
 import { keepUnplayableEdits, liftCleanToSTT, distributeToTracks, preflightGate } from "../lib/clean-into-descript.js";
@@ -42,8 +43,9 @@ import { must } from "../lib/maps.js";
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
 
 export async function main() {
-  const { positional, options } = commandFlags({ values: ["sequence", "max-deletions", "min-anchor", "report"], booleans: ["dry-run", "allow-discourse", "force"] });
-  const [input, cleanedPath] = positional;
+  const { positional, options } = commandFlags({ values: ["sequence", "max-deletions", "min-anchor"], writes: ["report"], booleans: ["dry-run", "allow-discourse", "force"] });
+  const [input, typed] = positional;
+  const cleanedPath = typed && inputPath(typed);
   if (!input || !cleanedPath) {
     console.error(
       "usage: replace-sequence-transcript <project|uuid> <cleaned-combined.md>\n" +

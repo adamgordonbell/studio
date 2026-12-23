@@ -23,7 +23,7 @@ async function main() {
   const doc = JSON.parse(await docFile.async("string"));
 
   const refs = doc.mediaLibrary?.mediaRefs || {};
-  const sources = new Map<string, { name: string; duration: number; isSequence: boolean }>();
+  const sources = new Map<string, { name: string; duration: number }>();
   for (const [id, ref] of Object.entries(refs)) {
     const r = ref as Record<string, unknown>;
     const audio = r.audio as Record<string, unknown> | undefined;
@@ -83,4 +83,4 @@ async function main() {
     for (const m of missing) console.log(m);
   }
 }
-main();
+void main();

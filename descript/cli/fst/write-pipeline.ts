@@ -11,11 +11,11 @@
  * waits by then. A save that fails undoes every edit not saved: they were made on top of each other.
  */
 import type { Broadcast } from "./tabs.js";
-import { SaveFailed, type Cursor, type Said, type Saver } from "./saver.js";
+import { SaveFailed, type Cursor, type Said, type Saver, type ToSave } from "./saver.js";
 import type { LintPlane } from "./lint-plane.js";
 import type { Place, Session, View } from "./session.js";
 import { availOf } from "../../lib/fst/avail.js";
-import { addIgnore, readIgnores } from "../../lib/fst/ignores.js";
+import { addIgnore, readIgnores, type IgnoreEntry } from "../../lib/fst/ignores.js";
 import { addResolved, readResolved, removeActions, staleHeadRefusal, type ActionEntry } from "../../lib/fst/resolved.js";
 import type { RefusedReply } from "../../lib/fst/refusal.js";
 import type { EditAvail, LastWrite } from "../../lib/fst/routes.js";
@@ -27,7 +27,7 @@ import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/
 import { applyEdits } from "../../lib/store/apply-edits.js";
 import type { Edit } from "../../lib/store/types.js";
 import type { DescriptDocument } from "../../lib/types.js";
-import { dropOldest, mustGet } from "../../lib/maps.js";
+import { dropOldest } from "../../lib/maps.js";
 
 /** What the pipeline asks of the lint (cli/fst/lint-plane.ts). */
 export type Findings = Pick<LintPlane, "issues" | "cached" | "mix" | "tiles">;
@@ -66,6 +66,8 @@ interface Revision {
   ticket: string;
   /** its History rows, which go when it goes */
   rows: string[];
+  /** findings it was decided to leave as they are: put on record once it is saved */
+  dismissed: IgnoreEntry[];
   lost: boolean;
 }
 
@@ -132,6 +134,11 @@ export class WritePipeline {
   /** Writes taken in and not answered yet (`hold`). */
   get inflight(): number {
     return this.held;
+  }
+
+  /** The open project's dismissed findings, with those that wait for a save. */
+  ignores(): IgnoreEntry[] {
+    return [...readIgnores(this.session.projectId), ...this.unsaved.flatMap((r) => r.dismissed)];
   }
 
   /** Saves lost since the server started. */
@@ -287,7 +294,7 @@ export class WritePipeline {
     let made: Pick<Made, "write" | "rev" | "before"> = {};
     let did = false;
     if (w.baseSeq !== undefined && w.baseSeq !== s.seq) {
-      mustGet(this.outcomes, at.ticket, "outcome of the write").last = { ok: false, op, error: MOVED };
+      this.noteOutcome(at.ticket, { ok: false, op, error: MOVED });
       return { op, view, outcome: { did: false, conflict: true, error: MOVED, seq: s.seq, hash: hash() } };
     }
     try {
@@ -301,7 +308,7 @@ export class WritePipeline {
         project: view.project,
         comp: w.comp,
         log: () => readResolved(s.projectId),
-        ignores: () => readIgnores(s.projectId),
+        ignores: () => this.ignores(),
         labelsFor: this.o.labelsFor(view),
       });
       op = plan.op;
@@ -309,13 +316,13 @@ export class WritePipeline {
       const pre = view.project;
       did = "snapshot" in plan ? this.restoreSnapshot(view) : plan.did;
       if (!("snapshot" in plan)) {
-        for (const k of plan.dismiss) addIgnore(s.projectId, k);
         if (did) {
           this.apply(view, plan.edits);
           made = { before, write: recorded(plan, { pre, after: view.project, comp: w.comp }) };
         }
       }
       if (did) made.rev = this.queueSave(view, op, at.ticket);
+      if (!("snapshot" in plan)) this.dismiss(s.projectId, plan.dismiss);
       last = { ok: true, op, did, ...("snapshot" in plan ? {} : plan.stats), undo: this.undoDepth };
     } catch (err) {
       did = false;
@@ -405,11 +412,19 @@ export class WritePipeline {
     return before !== undefined;
   }
 
+  /** Findings to leave as they are: with the last unsaved edit, since they were judged on the timeline it
+   *  made and go when it goes; at once when everything is saved. */
+  private dismiss(projectId: string, found: IgnoreEntry[]): void {
+    const rev = this.unsaved.at(-1);
+    if (rev) rev.dismissed.push(...found);
+    else for (const k of found) addIgnore(projectId, k);
+  }
+
   // ── saves ──
 
   private queueSave(view: View, op: OpLabel, ticket: string): Revision {
     const { doc, seq } = view.session;
-    const rev: Revision = { op, seq, doc: this.o.saver.prepare(doc), view, ticket, rows: [], lost: false };
+    const rev: Revision = { op, seq, doc: this.o.saver.prepare(doc), view, ticket, rows: [], dismissed: [], lost: false };
     this.unsaved.push(rev);
     this.saving ??= this.saveAll().finally(() => {
       this.saving = null;
@@ -426,9 +441,10 @@ export class WritePipeline {
       try {
         const r = await this.o.saver.save(at.session.projectId, at.saved, batch);
         at.saved = r.cursor;
-        this.unsaved.splice(0, r.saved);
+        const kept = this.unsaved.splice(0, r.saved);
+        this.quietly("dismissals", () => { for (const k of kept.flatMap((e) => e.dismissed)) addIgnore(at.session.projectId, k); });
         if (r.saved > 0) this.o.tell("settled", { seq: batch[r.saved - 1].seq, ok: true });
-        if (r.refused) this.undoUnsaved(at, batch[r.saved], r.refused.text(this.unsaved.length));
+        if (r.refused) this.undoUnsaved(at, r.refused.edit, r.refused.text(this.unsaved.length));
       } catch (err) {
         const said = err instanceof SaveFailed ? err.said : { error: `save to Descript failed (${String((err as Error).message)}) — timeline reverted to the last saved state` };
         this.undoUnsaved(at, batch[batch.length - 1], said);
@@ -439,13 +455,13 @@ export class WritePipeline {
 
   /** Back to what the backend holds, and say so. Undoing is enough: that document was saved, and the next
    *  edit's is checked in its turn. */
-  private undoUnsaved(at: Opening, culprit: Revision, said: Said): void {
+  private undoUnsaved(at: Opening, culprit: Pick<ToSave, "op" | "seq">, said: Said): void {
     const lost = this.unsaved;
     this.unsaved = [];
     this.failures++;
     at.snapshots = []; // of a timeline that is no more
     at.session.move(at.saved.doc);
-    removeActions(at.session.projectId, lost.flatMap((r) => r.rows));
+    this.quietly("the undone edits' History rows", () => removeActions(at.session.projectId, lost.flatMap((r) => r.rows)));
     for (const r of lost) {
       r.lost = true;
       this.report(r.ticket, { ok: false, op: r.op, ...said });
@@ -454,8 +470,22 @@ export class WritePipeline {
     this.o.tell("persist-failed", { seq: culprit.seq, revertedToSeq: at.session.seq, hash: at.session.hash(), ...said, avail: this.avail() });
   }
 
+  /** Write a state file beside a save: a disk that refuses it must not stop the save, or the undoing. */
+  private quietly(what: string, write: () => void): void {
+    try {
+      write();
+    } catch (err) {
+      console.error(`[state] ${what} could not be written:`, err);
+    }
+  }
+
   private report(ticket: string, last: LastWrite): void {
     this.latest = last;
+    this.noteOutcome(ticket, last);
+  }
+
+  /** Nothing is noted of a write too long ago to be kept (KEPT_OUTCOMES), or forgotten: its caller is answered all the same. */
+  private noteOutcome(ticket: string, last: LastWrite): void {
     const o = this.outcomes.get(ticket);
     if (o) o.last = last;
   }

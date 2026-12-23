@@ -26,4 +26,4 @@ async function main() {
     console.log(`Renamed to: "${result.name}" (${result.id})`);
   }
 }
-main();
+void main();

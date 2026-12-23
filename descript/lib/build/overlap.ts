@@ -8,7 +8,7 @@
 
 import type { SpeakerKey } from "../id-types.js";
 import { speakerKey, type ScriptSegment } from "../script.js";
-import { asAudioTime, withFirstPassage } from "../types.js";
+import { asAudioTime, passagesOf, withFirstPassage } from "../types.js";
 import type { LineOutcome, Placed } from "./line-outcome.js";
 
 export interface OverlapInterval {
@@ -23,6 +23,8 @@ export interface OverlapInterval {
    * pair, overlaps more than REPLAY_DISTANCE apart are treated as intentional
    * replays (a draft callback re-using earlier audio) and left alone. */
   order?: number;
+  /** One passage of a line that plays several: the line's id, and which of them this is. */
+  passage?: { line: string; at: number };
 }
 
 /** Comp-order distance beyond which a source-time overlap is a REPLAY, not a
@@ -34,11 +36,14 @@ export const REPLAY_DISTANCE = 10;
 export type OverlapAction =
   | { kind: "drop"; id: string; reason: "cross-talk-nested" }
   | { kind: "trim"; id: string; newStart: number; reason: "cross-talk-partial" | "same-speaker-partial" }
-  | { kind: "flag"; idA: string; idB: string; reason: "same-speaker-nested" };
+  | { kind: "flag"; idA: string; idB: string; reason: "same-speaker-nested" }
+  /** A line of several passages, one of which also plays in another line. Never dropped or cut short: the
+   *  rest of it plays nowhere else, and which of the two should give way is for a person to say. */
+  | { kind: "flag-passage"; line: string; at: number; over: string };
 
 export interface OverlapReconcileResult {
   actions: OverlapAction[];
-  stats: { droppedNested: number; trimmedPartial: number; flaggedSameSpeaker: number };
+  stats: { droppedNested: number; trimmedPartial: number; flaggedSameSpeaker: number; flaggedPassages: number };
 }
 
 /**
@@ -63,6 +68,8 @@ export interface OverlapReconcileResult {
  *   - Same-speaker nested:  FLAG only (don't auto-resolve). Likely an echo —
  *                           draft asks for the same words twice but tape only
  *                           has them once. Surface for human decision.
+ *   - A line of several passages: FLAG only, for any overlap of a later passage and
+ *                           for a first one nested in another turn.
  *
  * Pure function over a list of intervals; caller applies actions to its own
  * data structures.
@@ -75,7 +82,14 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
   const items = intervals.map((it) => ({ ...it, dropped: false })).sort(byStart);
 
   const actions: OverlapAction[] = [];
-  const stats = { droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0 };
+  const stats = { droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0, flaggedPassages: 0 };
+  const flagged = new Set<string>();
+  const flagPassage = (it: OverlapInterval, over: OverlapInterval) => {
+    if (!it.passage || flagged.has(it.passage.line)) return;
+    flagged.add(it.passage.line);
+    actions.push({ kind: "flag-passage", ...it.passage, over: over.passage?.line ?? over.id });
+    stats.flaggedPassages++;
+  };
 
   for (let i = 0; i < items.length; i++) {
     const a = items[i];
@@ -95,11 +109,20 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
         continue; // intentional replay — comp-distant taus may share source audio
       }
 
+      if (a.passage && a.passage.line === b.passage?.line) continue; // one line, as its passages were found
+      const later = [a, b].filter((it) => it.passage && it.passage.at > 0);
+      if (later.length > 0) {
+        for (const it of later) flagPassage(it, it === a ? b : a);
+        continue;
+      }
+
       const sameSpeaker = a.speaker === b.speaker;
       const aContainsB = a.endTime >= b.endTime; // sorted ⇒ a.start <= b.start
 
       if (aContainsB) {
-        if (sameSpeaker) {
+        if (b.passage) {
+          flagPassage(b, a);
+        } else if (sameSpeaker) {
           actions.push({ kind: "flag", idA: a.id, idB: b.id, reason: "same-speaker-nested" });
           stats.flaggedSameSpeaker++;
         } else {
@@ -130,19 +153,31 @@ export function resolveOverlaps(outcomes: Map<ScriptSegment, LineOutcome>): Over
   const placed: { seg: ScriptSegment; at: Placed }[] = [];
   for (const [seg, at] of outcomes) if (at.kind === "placed") placed.push({ seg, at });
   const { actions, stats } = reconcileOverlaps(
-    placed.map(({ seg, at }, order) => ({
-      id: String(order),
-      startTime: at.match.startTime,
-      endTime: at.match.endTime,
-      speaker: speakerKey(seg),
-      recording: at.route.mediaRefId,
-      order,
-    })),
+    placed.flatMap(({ seg, at }, order) => {
+      const passages = passagesOf(at.match);
+      const line = String(order);
+      return passages.map(({ startTime, endTime }, k) => ({
+        id: k === 0 ? line : `${line}.${k}`,
+        startTime,
+        endTime,
+        speaker: speakerKey(seg),
+        recording: at.route.mediaRefId,
+        order,
+        ...(passages.length > 1 && { passage: { line, at: k } }),
+      }));
+    }),
   );
   const nameOf = (seg: ScriptSegment) => seg.speaker || "narrator";
   const flags: string[] = [];
   const drops: string[] = [];
   for (const action of actions) {
+    if (action.kind === "flag-passage") {
+      const [{ seg }, over] = [placed[Number(action.line)], placed[Number(action.over)].seg];
+      flags.push(`     [FLAG ${nameOf(seg)}/${nameOf(over)}] passage ${action.at + 1} of "${seg.text.substring(0, 50)}…" also plays in "${over.text.substring(0, 50)}…": left whole`);
+      const at = outcomes.get(seg);
+      if (at?.kind === "placed") outcomes.set(seg, { ...at, nested: true });
+      continue;
+    }
     if (action.kind === "flag") {
       const [a, b] = [placed[Number(action.idA)].seg, placed[Number(action.idB)].seg];
       flags.push(`     [FLAG ${nameOf(a)}/${nameOf(b)}] "${a.text.substring(0, 50)}…" ⊃ "${b.text.substring(0, 50)}…"`);
@@ -163,7 +198,8 @@ export function resolveOverlaps(outcomes: Map<ScriptSegment, LineOutcome>): Over
   if (actions.length > 0) {
     console.log(
       `   [RECONCILE] dropped ${stats.droppedNested} cross-talk-nested, ` +
-      `trimmed ${stats.trimmedPartial} partial, flagged ${stats.flaggedSameSpeaker} same-speaker-nested`,
+      `trimmed ${stats.trimmedPartial} partial, flagged ${stats.flaggedSameSpeaker} same-speaker-nested` +
+      (stats.flaggedPassages > 0 ? `, ${stats.flaggedPassages} with a passage of another line` : ""),
     );
     for (const line of [...flags, ...drops]) console.log(line);
   }

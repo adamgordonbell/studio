@@ -78,7 +78,7 @@ describe("checkDuration", () => {
   });
 });
 
-describe.skipIf(!hasFfmpeg())("with a synthetic clip", () => {
+describe.skipIf(!hasFfmpeg())("with a synthetic clip [needs ffmpeg]", () => {
   let dir: string;
   let clip: string;
 

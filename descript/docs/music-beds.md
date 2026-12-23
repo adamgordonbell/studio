@@ -81,7 +81,7 @@ Not verified: how Descript itself converts a mid-tau caret to a time. The app-ma
 
 The gap is one composition `replaceTau` that splits the clip at the word into `[before] [spacer] [after]`. The spacer is `{mediaRefId: undefined, offset: 0, duration, gain: 0, suppressAutoMerge: true}`. When the word starts the clip, the split is `[spacer] [clip]`. A clip's first word that starts more than 5 ms into the clip has no anchorable caret (caret 0 would be ambiguous). A gap at that word still opens, at the clip's start: `[spacer] [clip]`, and the lead-in audio stays with the clip (`compGapPoints`). Word specs for beds with a gap resolve against that list. A mid-clip word without an anchorable caret still fails. Media pieces omit `text`, so applyEdits carves each one's words for its own span. The sequence is not touched.
 
-A spacer's text is `"\n"`. Before 2026-10-23, `carveText` carved spacer pieces like media pieces. A spacer at offset 0 then got the recording's first words, and the first live run wrote "live, we're going to have to do some work" onto a 3 s gap. The save gate does not check spacer text.
+A spacer's text is a blank, `" "`. Before 2026-10-23, `carveText` carved spacer pieces like media pieces. A spacer at offset 0 then got the recording's first words, and the first live run wrote "live, we're going to have to do some work" onto a 3 s gap. The save gate does not check spacer text.
 
 ## What is written
 

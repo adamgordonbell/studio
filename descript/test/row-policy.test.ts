@@ -21,6 +21,7 @@ const WAS: RowPolicy = {
   fillerUnderSpeech: "cut",
   spedClip: "edit",
   seamNeighbour: "next-clip",
+  keptSliver: "remove",
   ignoreText: "text",
 };
 
@@ -92,6 +93,14 @@ describe("each choice, both ways", () => {
     expect(lands(clips), "another recording between them").toEqual(["no-neighbour", 10.1, 10.3]);
     expect(lands([clips[0], { type: "silence", outStart: asComp(10), outEnd: asComp(11) }, clips[2]]), "a silence between them").toEqual(["no-neighbour", 10.3, 10.3]);
     expect(lands([clips[0], { type: "visible-cut" }, clips[2]]), "a marker plays nothing").toEqual([10.3, 10.3, 10.3]);
+  });
+
+  it("keptSliver: f dismisses a sliver its plan keeps, as Resolve slivers does; the button still removes it", () => {
+    const sliver = (sliverAction: string) => row("tau-suspect-sliver", { durationS: 0.2, sliverAction });
+    expect([pressF(sliver("keep"), PANEL), pressF(sliver("keep"), WAS)]).toEqual(["Ignore: harmless silence", "Remove 200ms clip"]);
+    const kept = rowOffer(sliver("keep"), true, PANEL);
+    expect([kept.main?.kind, kept.actions.map((a) => a.kind)]).toEqual(["dismiss", ["remove-sliver"]]);
+    for (const v of ["listen", "delete"]) expect(pressF(sliver(v), PANEL), v).toBe("Remove 200ms clip");
   });
 
   it("ignoreText: an ignore of a row with no words of its own keeps what the row says", () => {

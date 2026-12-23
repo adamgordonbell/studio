@@ -37,7 +37,6 @@
  */
 
 import { readFileSync, writeFileSync } from "fs";
-import { resolve } from "path";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { listMarkers } from "../lib/markers.js";
@@ -59,9 +58,6 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
-/** The wrapper cds into the toolkit before running this; file arguments are relative to where the user was. */
-const userPath = (p: string | undefined) => (p == null ? undefined : resolve(process.env.STUDIO_CWD || process.cwd(), p));
-
 /** Run `load` with what it says on stdout sent to stderr: stdout is for the document. */
 async function progressOnStderr<T>(load: () => Promise<T>): Promise<T> {
   const log = console.log;
@@ -74,16 +70,13 @@ async function progressOnStderr<T>(load: () => Promise<T>): Promise<T> {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "format", "out", "offset", "mp3", "mp3-out", "duration", "from"], booleans: ["force"] });
+  const { positional, options } = commandFlags({ values: ["comp", "format", "offset", "duration"], reads: ["mp3", "from"], writes: ["out", "mp3-out"], booleans: ["force"] });
   const typed = options.comp;
   const format = (options.format ?? "podcast") as Format;
   if (!FORMATS.includes(format)) fail(`--format must be one of ${FORMATS.join(", ")}`);
   const { offsetS = 0, typedDurationS } = orFlagExit(() => ({ offsetS: numFlag(options, "offset"), typedDurationS: numFlag(options, "duration", { above: 0 }) }));
   const force = options.force === "true";
-  const from = userPath(options.from);
-  const out = userPath(options.out);
-  const mp3 = userPath(options.mp3);
-  const mp3Out = userPath(options["mp3-out"]);
+  const { from, out, mp3, "mp3-out": mp3Out } = options;
   if (mp3Out && !mp3) fail("--mp3-out needs --mp3");
   if (positional.length === 0 && !from) {
     fail("Usage: descript chapters <project> --comp <name> [--format podcast|toc|ffmetadata] [--out file] [--offset s] [--mp3 file [--mp3-out file]]\n       descript chapters --from chapters.json [...]");

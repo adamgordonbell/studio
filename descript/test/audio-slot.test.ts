@@ -198,7 +198,7 @@ describe("seedSourceAudio", () => {
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 
-describe.skipIf(!hasFfmpeg)("loudness decode", () => {
+describe.skipIf(!hasFfmpeg)("loudness decode [needs ffmpeg]", () => {
   it("reads in blocks and gives the same windows as the whole file at once", () => {
     // 50 s is longer than one read block (441 × 4096 samples ≈ 41 s) and not a whole number of them.
     const wav = path.join(outside, "noise.wav");

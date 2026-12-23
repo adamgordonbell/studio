@@ -8,7 +8,7 @@
  *   not     what any edit does
  */
 import { DocIds } from "../doc-ids.js";
-import { resolveProject } from "../resolve-project.js";
+import { resolveOwn } from "../resolve-project.js";
 import type { DescriptDocument, ResolvedProject, SequenceScope } from "../types.js";
 import type { PartialRebuildBase } from "./partial-rebuild.js";
 import type { Edit } from "./types.js";
@@ -49,10 +49,11 @@ export function resetWorkCounters(): void {
   workCounters.applyCalls = workCounters.fullResolves = workCounters.lightResolves = workCounters.transcriptRebuilds = 0;
 }
 
+/** The batch's own document resolved, in place. */
 export function resolveCounted(doc: DescriptDocument, how: ResolveOpts): ResolvedProject {
   if (how.lazyWords) workCounters.lightResolves++;
   else workCounters.fullResolves++;
-  return resolveProject(doc, how);
+  return resolveOwn(doc, how);
 }
 
 /** The context of a batch, and `at`, which moves it to the edit with that index. */

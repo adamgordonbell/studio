@@ -513,7 +513,7 @@ async function review(comp: string, list: IdRow[], filterText: string, pad: numb
     let sg = suggest(r, CLI);
     // a gap whose pause has its own silence row: that row's trim is the suggestion
     const sil = r.rule === "tau-suspect-gap" ? buf.map((l) => /silence row (\S+): .* takes ([\d.]+) s/.exec(l)).filter((m): m is RegExpExecArray => !!m) : [];
-    if (!sg && sil.length) sg = { flag: `resolve ${sil.map((m) => m[1]).join(" ")} --trim --rule silence`, why: `tighten the pause inside it (−${sil.reduce((x, m) => x + parseFloat(m[2]), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
+    if (!sg && sil.length) sg = { flag: `resolve ${sil.map((m) => m[1]).join(" ")} --trim --rule silence`, why: `tighten the pause inside it (−${sil.reduce((x, m) => x + Number(m[2]), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
     out.push(`## ${++n}. ${r.id} · ${at(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : whyNone(r, CLI)}`, "", "Verdict:", "");
   }
   return out.join("\n");
@@ -619,7 +619,7 @@ function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSp
 }
 
 const FLAGS = {
-  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "out", "edge-to", "edge-to-word", "speaker", "near"],
+  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "speaker", "near"], writes: ["out"],
   booleans: ["all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "before", "after"],
 } as const;
 

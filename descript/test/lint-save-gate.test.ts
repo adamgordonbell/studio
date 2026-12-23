@@ -151,6 +151,16 @@ describe("save gate — no new problem the app would reject", () => {
     expect(lintForSave(driftDoc(["hello\n", "hello world\n"]), good())).toEqual([expect.stringMatching(/^tau-text-drift: /)]);
   });
 
+  it("and says another problem whose id starts like the one a rule named", () => {
+    const doc = driftDoc(["hello world\n", "hello world\n"]);
+    for (const c of doc.compositions) {
+      const cards = c.timeline.cards!;
+      cards.components = comp("c0", ["deadbeef-1"]).timeline.cards!.components.map((card) => ({
+        ...(card as CardBoundaryComponent), id: "deadbeef-2", tauAnchor: { tauId: c.timeline.superTau.taus[0].id, location: 0 }, videoFades: undefined }));
+    }
+    expect(lintForSave(doc, good())).toEqual([expect.stringMatching(/^doc-duplicate-card-layer-id: .*deadbeef-1/), expect.stringMatching(/^app would reject: Multiple .* same id: deadbeef-2/)]);
+  });
+
   it("and says another problem, though the drifted text has the name of what it is about", () => {
     const edited = driftDoc(["hello world\n", "hello nobody\n"]);
     tau(edited, 0).defaultSpeaker = { speakerId: "nobody" };

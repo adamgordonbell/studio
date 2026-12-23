@@ -60,9 +60,9 @@ export async function pickProject(jwt: string, say: (line: string) => void = con
 
   say("");
   const answer = await prompt("Pick a project (number): ");
-  const idx = parseInt(answer, 10) - 1;
+  const idx = Number(answer) - 1;
 
-  if (isNaN(idx) || idx < 0 || idx >= projects.length) {
+  if (!Number.isInteger(idx) || idx < 0 || idx >= projects.length) {
     console.error("Invalid selection.");
     process.exit(1);
   }

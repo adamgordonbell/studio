@@ -70,11 +70,11 @@ describe("store — microtask-coalesced notify", () => {
 
   it("exposes the __state debug snapshot detached from the live state", async () => {
     const dump = (globalThis as unknown as { __state: () => typeof store.state }).__state;
-    store.update("sync", (s) => (s.selfHeadMoves = 42));
+    store.update("sync", (s) => (s.planSeq = 42));
     await tick();
     const snap = dump();
-    expect(snap.sync.selfHeadMoves).toBe(42);
-    snap.sync.selfHeadMoves = 0; // mutating the snapshot must not touch live state
-    expect(store.state.sync.selfHeadMoves).toBe(42);
+    expect(snap.sync.planSeq).toBe(42);
+    snap.sync.planSeq = 0; // mutating the snapshot must not touch live state
+    expect(store.state.sync.planSeq).toBe(42);
   });
 });

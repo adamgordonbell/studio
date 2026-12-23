@@ -113,6 +113,10 @@ describe("a silence", () => {
     const p = settled(uneven(on("plain"))), track = trackById(p.tracks[0].mediaRef.id);
     backAndOn(p, silence(track, 0, 3.8), silence(track, 3.8, 4));
   });
+  it("of every word there is gives the transcript back (it stayed empty, with the words on the tracks)", () => {
+    const [, gone] = backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [HOST, GUEST].map((track) => ({ track, s0: asTrack(0.1), s1: asTrack(19.9) }))).edits);
+    expect(gone.sequences.map((s) => s.formattedWords.length)).toEqual([0]);
+  });
   it("on two tracks at once is done again as it was", () =>
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
 });

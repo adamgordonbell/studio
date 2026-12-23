@@ -53,17 +53,14 @@ export class ProjectStore {
    *  not immer-safe, so copy-composition must NOT pass share.) `originalDoc` is the *repaired*
    *  base the edit actually starts from (`resolveProject` returns one); a healthy doc needs no
    *  repair, so the committed delta is byte-identical to the clone path's. */
-  /** `readAt`: the head an earlier read of the project had, for edits worked out from that one. Throws when
-   *  somebody has saved since. */
-  async load(projectId: string, opts?: { force?: boolean; share?: boolean; readAt?: string }): Promise<{ project: ResolvedProject; projectInfo: ProjectInfo }> {
+  /** `stored` is the document as Descript has it, before any repair (what `lint` judges). It is the
+   *  snapshot: read it, never write it. Under `share` a repair may have changed it. */
+  async load(projectId: string, opts?: { force?: boolean; share?: boolean }): Promise<{ project: ResolvedProject; projectInfo: ProjectInfo; stored: DescriptDocument }> {
     if (this.snapshots.has(projectId)) {
       throw new Error(`Project ${projectId} already loaded — call save() or discard() first`);
     }
 
     const backup = await createBackup(this.jwt, projectId, { force: opts?.force });
-    if (opts?.readAt && backup.headRef !== opts.readAt) {
-      throw new Error("The project was edited after it was read, so what was planned may not fit it any more. Nothing is saved: run the command again.");
-    }
 
     noteOpenedAs(backup.doc, projectId);
     // Snapshot base. Clone path: the doc as stored, cloned, since a command may write project.doc in
@@ -79,7 +76,7 @@ export class ProjectStore {
       serverIndex: backup.serverIndex,
     });
 
-    return { project, projectInfo: backup.project };
+    return { project, projectInfo: backup.project, stored: originalDoc };
   }
 
   /** The save gate, without the save: every error `save()` would refuse on for this edited

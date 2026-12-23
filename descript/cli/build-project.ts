@@ -80,7 +80,7 @@ import type { BuildCompositionStats, DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { isQuote, type ScriptSegment } from "../lib/script.js";
 import { quoteLimit, readAndPlan, resolveRefineOpts } from "./plan-build.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 import { NO_LIMIT, timeLimit, type TimeLimit } from "../lib/time-limit.js";
 
 /** The draft's text, once the pre-flight checks pass: CriticMarkup and collapsed speaker turns stop the
@@ -225,8 +225,6 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
 
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force, saving: time.saving });
   const retired = episode?.retired.find((r) => r.projectId === projectId);
   if (episode && retired && !("allow-retired" in options)) {
     console.error(`\n${episode.dataToml} lists this project as retired${retired.note ? ` (${retired.note})` : ""}.`);
@@ -234,24 +232,30 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
     process.exit(1);
   }
 
-  // 2. Load project via ProjectStore
-  const store = new ProjectStore(jwt);
+  // 2. Load the project
+  const whatIsReplaced = async (clips: number): Promise<NameTaken> => {
+    if (!replace) return { clips, replace: { kind: "not-asked" } };
+    if ("discard-comp-edits" in options) return { clips, replace: { kind: "whatever-it-holds" } };
+    return { clips, replace: { kind: "if-rebuildable", stage: compositionStage(await new ProjectStore(jwt).commitLog(projectId), name) } };
+  };
   console.log("\n2. Fetching project...");
-  // share: true — build emits only addComposition/deleteComposition (immer-safe). Fast commit.
-  const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
+  const { store, project: loaded, projectInfo, target: { taken, scope } } = await openLive(jwt, projectId, {
+    apply: !dryRun, force, saving: time.saving,
+    share: true, // build emits only addComposition/deleteComposition (immer-safe). Fast commit.
+    resolve: async (p) => {
+      // `name` is the new composition's: only one already called exactly that is replaced
+      const existing = p.compositions.find((c) => c.composition.name === name); // over the whole project, the scope aside
+      const held = existing && (await whatIsReplaced(existing.taus.length));
+      // a name that will be refused whatever the plan says: before any download (a dry run prints the plan first)
+      const early = buildVerdict({ name, matched: 1, taken: held, dryRun });
+      if (!dryRun && early.kind === "refused") throw new Error(early.why);
+      // Sequence twins (lib/sequence-twins.ts): over two sequences that play the same recordings the
+      // build matches, snaps and labels within ONE — --sequence, else the sequence the composition it
+      // replaces plays; neither refuses. No twins: no scope, as before.
+      return { taken: held, scope: resolveSequenceScope(p, { sequence: options.sequence, composition: replace && existing ? name : undefined }) };
+    },
+  });
   console.log(`   Project: "${projectInfo.name}"`);
-  // `name` is the new composition's: only one already called exactly that is replaced
-  const existing = loaded.compositions.find((c) => c.composition.name === name); // over the whole project, the scope aside
-  // Sequence twins (lib/sequence-twins.ts): over two sequences that play the same recordings the
-  // build matches, snaps and labels within ONE — --sequence, else the sequence the composition it
-  // replaces plays; neither refuses. No twins: no scope, as before.
-  let scope;
-  try {
-    scope = resolveSequenceScope(loaded, { sequence: options.sequence, composition: replace && existing ? name : undefined });
-  } catch (e) {
-    store.discard(projectId);
-    throw e;
-  }
   const project = scopedProject(loaded, scope);
   if (scope) console.log(`   Sequence: ${describeScope(loaded, scope)} (sequences over the same recordings left out)`);
 
@@ -292,12 +296,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   if (stats.assembly) printAssemblySummary(stats.assembly);
 
   // 4. May it be saved?
-  const taken = async (clips: number): Promise<NameTaken> => {
-    if (!replace) return { clips, replace: { kind: "not-asked" } };
-    if ("discard-comp-edits" in options) return { clips, replace: { kind: "whatever-it-holds" } };
-    return { clips, replace: { kind: "if-rebuildable", stage: compositionStage(await store.commitLog(projectId), name) } };
-  };
-  const verdict = buildVerdict({ name, matched: stats.matched, taken: existing && (await taken(existing.taus.length)), dryRun });
+  const verdict = buildVerdict({ name, matched: stats.matched, taken, dryRun });
   if (verdict.kind === "refused") {
     store.discard(projectId);
     if (dryRun) printUnplaced(stats.report); // the plan is what a dry run is for, refused or not

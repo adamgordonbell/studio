@@ -71,7 +71,10 @@ it.each([[[]], [["--rows"]], [["--run", "1", "--rows", "--apply"]]])("listing (%
 it("--run N is the run that was listed, though the gate then records a reset of its own", async () => {
   h.log = [entry("old", "silence", 1, "r1")];
   // the reset's row lands in the log while the gate runs
-  h.gate.mockReset().mockImplementation(async () => void h.log.push(entry("reset", "reset-sequence-words", 9, "r9")));
+  h.gate.mockReset().mockImplementation(async () => {
+    h.log.push(entry("reset", "reset-sequence-words", 9, "r9"));
+    return { reset: false };
+  });
   h.undo.mockReset().mockReturnValue({ project: EMPTY, done: [], refused: [] });
   await revert("--run", "1");
   await vi.waitFor(() => expect(h.undo).toHaveBeenCalled(), { timeout: 20_000 });

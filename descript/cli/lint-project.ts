@@ -49,7 +49,6 @@ import { draftPathFor, pairedWith, registerDraft, registerTranscript, transcript
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId, transcriptSequence } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
@@ -72,7 +71,7 @@ import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 
 /** The rules a `--rule a,b` names, each by its current name (a category of a rule means the rule);
  *  every rule without one. Any name that is not a rule: the unknown ones instead. */
@@ -140,20 +139,24 @@ export async function main(): Promise<void> {
   const { jwt, projectId } = await resolveProjectId(positional[0]);
   // the episode whose files follow a fix, asked before anything is written
   const episodeToml = fix && !("no-sync" in options) ? dataTomlOfProject(projectId) : null;
-  // the return gate, before --fix writes: is the stored sequence text still ours? (cli/return-gate.ts)
-  if (fix) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
+
+  // The one composition this run is about, if any; its id and its own name.
+  const onlyComp = (of: DescriptDocument, projectName: string) =>
+    options.composition || (fix && !fixesWholeProject(selected)) ? compositionOrExit(of.compositions ?? [], options.composition, projectName) : undefined;
 
   // Phase 1: the check reads the project as the server has it. (A resolve works on a repaired copy:
   // the rules get `doc`, never `project.doc`.)
   console.log("\n2. Fetching project (raw, pre-clamp)...");
-  const { doc: rawDoc, project: projectInfo, headRef } = await createBackup(jwt, projectId, { force });
+  const opened = fix ? await openLive(jwt, projectId, { apply: !dryRun, force, resolve: (p, { name }) => onlyComp(p.doc, name) }) : undefined;
+  const read = opened ? { doc: opened.stored, project: opened.projectInfo } : await createBackup(jwt, projectId, { force });
+  const { doc: rawDoc, project: projectInfo } = read;
 
   console.log(`   Project: "${projectInfo.name}"`);
 
   // Narrow to one composition, if asked. The unfiltered original stays available as rawDoc.
   let compId: string | undefined;
-  if (options.composition || (fix && !fixesWholeProject(selected))) {
-    const kept = compositionOrExit(rawDoc.compositions ?? [], options.composition, projectInfo.name);
+  const kept = opened ? opened.target : onlyComp(rawDoc, projectInfo.name);
+  if (kept) {
     options.composition = kept.name ?? options.composition; // by its own name from here on
     compId = kept.id;
     const dropped = rawDoc.compositions.length - 1;
@@ -233,20 +236,17 @@ export async function main(): Promise<void> {
 
   if (result.total === 0) return;
 
-  if (!fix) {
+  if (!opened) {
     console.log("\nRun with --fix to apply auto-fixable rules.");
     process.exitCode = lintExit(result.issuesByRule);
     return;
   }
 
-  // Phase 2: load via store (clamp + resolve), collect Edits, apply, save.
+  // Phase 2: collect Edits on the same load, repaired and resolved; apply, save.
   console.log(dryRun ? `\n4. Planning fixes (dry run — nothing is saved)...` : `\n4. Applying fixes...`);
-  const store = new ProjectStore(jwt);
-  const { project } = await store.load(projectId, { force, readAt: headRef });
+  const { store, project } = opened;
 
-  // Re-run check on the just-loaded RAW doc isn't necessary — but we do need
-  // to translate the original raw-phase issues to fix-phase Edits using the
-  // resolved project. The data payload on each Issue carries the rule's
+  // The raw-phase issues become fix-phase Edits using the resolved project. The data payload on each Issue carries the rule's
   // tau/ref identifiers, so fix() can find them in the clamped project.
   const runs = planFixRuns(result, project, rules, new Set(rules.filter((r) => named.has(r.name)).map((r) => r.name)));
   const edits = runs.flatMap((r) => r.edits);

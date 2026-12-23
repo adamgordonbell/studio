@@ -145,6 +145,7 @@ Take the first of these that can hold the guarantee:
 ## Key rules
 
 - Operations return `Edit[]` — all mutations flow through `applyEdits()` and `ProjectStore`
+- A command that writes opens the project with `openLive` (`cli/open-live.ts`): it finds everything typed on the command line in the project, and only then asks the return gate, which can save a reset. Lint refuses both a gate asked any other way and a name looked up after it
 - Markers and cards keep their place through any edit: `applyEdits()` saves every anchor in source time before the batch and re-places it after (`saveSourceAnchors`, `reanchorSourceAnchors`). Operations don't do it themselves
 - The save gate (`ProjectStore.save`) refuses what an edit newly breaks: structure errors, `lintForSave` (`lib/lint/index.ts`), and the app's own document check, ported in `lib/app-validate.ts`. `descript validate` runs the same checks on a whole project. Not behind it: the FST editor's saves; run `validate` after those. A document the app finds invalid still opens and plays, but every edit in it is silently dropped ([docs/document-format.md → What the app checks](docs/document-format.md#what-the-app-checks))
 - The document is four layers — raw file (source alignment, *the edit target*, shared across sequences) → track (`SequenceScene` cut timeline) → sequence (combined `Transcript`) → composition. Canonical reference: [docs/document-format.md → "The four layers"](docs/document-format.md).

@@ -99,6 +99,8 @@ export default tseslint.config(
   { files: ["cli/fst-html.ts"], rules: { "max-lines": ["error", 399] } },   // the page's shell only: the page is client/
   { files: ["cli/**/*.ts"], rules: { "studio/undo-handoff": "error", "studio/relint-all-rules": "error", "studio/raw-number": "error" } },
   { files: ["cli/*.ts"], ignores: ["cli/typed-path.ts"], rules: { "studio/typed-path": "error" } },
+  { files: ["cli/**/*.ts"], rules: { "studio/names-before-gate": "error" } },
+  { files: ["cli/**/*.ts"], ignores: ["cli/open-live.ts", "cli/return-gate.ts"], rules: { "studio/gate-by-open-live": "error" } },
   { files: ["test/**/*.ts"], rules: { "studio/skip-says-why": "error" } },
   // Audio concern: cannot import transport, text, build, or descript-api
   {

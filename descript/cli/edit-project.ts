@@ -90,7 +90,6 @@ import { addIgnore, ignoredIn, readIgnores } from "../lib/fst/ignores.js";
 import { rawForFinding } from "../lib/fst/finding-stamp.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { cname } from "../lib/pick-comp.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits, workCounters, resetWorkCounters } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import { computeMergeContiguousEdits } from "../lib/merge-contiguous-edits.js";
@@ -124,7 +123,7 @@ import { rollupNoteOp } from "../lib/episode/rollup-version.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
@@ -558,30 +557,32 @@ export async function main(): Promise<void> {
   const { jwt, projectId } = await resolveProjectId(input);
   // the episode whose files follow the edit, asked before anything is written
   const episodeToml = "no-sync" in options ? null : dataTomlOfProject(projectId);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  if (needsReturnGate) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
 
   // 2. Fetch project
   console.log(dryRun ? "\n2. Fetching project (read-only)..." : "\n2. Fetching project...");
-  const store = new ProjectStore(jwt);
   // share: true — every op above uses immer-safe handlers (replaceTau / rebuildSequenceAlignment /
   // setSceneEffects / addComposition), so the structural-sharing fast commit applies to the whole
   // pipeline.
-  const { project: loadedProject, projectInfo } = await store.load(projectId, { force, share: true });
+  const { store, project: loadedProject, projectInfo, target: { compName, scope, inScope, editScope } } = await openLive(jwt, projectId, {
+    apply: !dryRun, force, share: true,
+    gate: needsReturnGate,
+    resolve: (p, { name }) => {
+      // the composition typed, by its own name from here on: the ops, the action log and the notes all go by it
+      // (after create-composition, the one it makes: below)
+      const creates = sortedOps.includes("create-composition");
+      const typed = compositionForOps(p.compositions, creates ? [] : sortedOps, namedOptions.compositionName, name);
+      // Sequence twins (lib/sequence-twins.ts): a project with two sequences over the same
+      // recordings is edited within ONE — the one --sequence names, else the one --composition plays;
+      // with neither, refuse rather than act on the first. No twins: no scope, as before.
+      const within = resolveSequenceScope(p, { sequence: namedOptions.sequence, composition: typed ?? namedOptions.compositionName });
+      const inScope = scopedProject(p, within);
+      return { compName: typed, scope: within, inScope, editScope: namedOptions.only ? resolveEditScope(inScope, namedOptions.only) : undefined };
+    },
+  });
   console.log(`   Project: "${projectInfo.name}"`);
-
-  // Sequence twins (lib/sequence-twins.ts): a project with two sequences over the same
-  // recordings is edited within ONE — the one --sequence names, else the one --composition plays;
-  // with neither, refuse rather than act on the first. No twins: no scope, as before.
-  // the composition typed, by its own name from here on: the ops, the action log and the notes all go by it
-  // (after create-composition, the one it makes: below)
-  const creates = sortedOps.includes("create-composition");
-  const compName = compositionForOps(loadedProject.compositions, creates ? [] : sortedOps, namedOptions.compositionName, projectInfo.name);
   if (compName) namedOptions.compositionName = compName;
-  const scope = resolveSequenceScope(loadedProject, { sequence: namedOptions.sequence, composition: namedOptions.compositionName });
-  let project = scopedProject(loadedProject, scope);
+  let project = inScope;
   if (scope) console.log(`   Sequence: ${describeScope(loadedProject, scope)} (sequences over the same recordings left out)`);
-  const editScope = namedOptions.only ? resolveEditScope(project, namedOptions.only) : undefined;
   if (editScope) console.log(`   --only: edits restricted to clips from ${editScope.resolved}`);
   const editDefaults = loadEditDefaults();
   let anyChanges = false;

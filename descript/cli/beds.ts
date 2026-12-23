@@ -50,7 +50,6 @@ import path from "node:path";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { cname } from "../lib/pick-comp.js";
 import { uploadAsset } from "../lib/descript-api.js";
@@ -63,7 +62,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { finishLiveEdit, gateLiveEdit, saveLiveEdit, type LiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 import { mustGet } from "../lib/maps.js";
 
 const USAGE = "Usage: descript beds <project> --comp <name> (<plan.json> | --score <score.md> [--kit kit.json]) [--apply] [--force]";
@@ -149,13 +148,12 @@ async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: force });
-  const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
-  const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
+  const { store, project: loaded, projectInfo, target: rc } = await openLive(jwt, projectId, {
+    apply, force, share: true,
+    resolve: (project, { name }) => compositionOrExit(project.compositions, options.comp, name),
+  });
   console.log(`   Project: "${projectInfo.name}"`);
-  const rc = compositionOrExit(loaded.compositions, options.comp, projectInfo.name);
   const comp = cname(rc);
   console.log(`   Composition: "${comp}" (${rc.taus.length} taus, ${rc.duration.toFixed(2)} s, ${rc.composition.timeline.pins?.components.length ?? 0} pins)`);
 

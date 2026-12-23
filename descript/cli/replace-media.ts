@@ -44,7 +44,6 @@ import {
   downloadMediaArtifact,
   uploadAsset,
 } from "../lib/descript-api.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { finishLiveEdit, gateLiveEdit, type LiveEdit } from "./live-edit.js";
@@ -57,7 +56,7 @@ import {
   type AudioLength,
 } from "../lib/audio/audio-length.js";
 import type { DescriptDocument, MediaRef, ResolvedProject, ResolvedTrack } from "../lib/types.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 import { minutesAndSeconds } from "../lib/utils.js";
 
 /** Stands in for the new asset until there is one, so the gate can be asked first. */
@@ -148,81 +147,83 @@ async function main(): Promise<void> {
   const auth = await resolveProjectId(projectSelector);
   const projectId = auth.projectId;
   let jwt = auth.jwt;
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
+
+  /** Refuses a file that is not as long as the one it replaces. */
+  const checkLength = async (track: ResolvedTrack, currentGuid: string): Promise<void> => {
+    // ── Length guard ──────────────────────────────────────────────────────────
+    // Three ways to learn the current length, best first: a local copy of the
+    // current media (`--current`, no download); the original audio artifact
+    // (download, cached); the document's own `audio.duration` when that download
+    // can't be held in memory (a 49-min 1080p source is 3 GB, past Node's buffer
+    // limit — the same wall the build hits without `--source-audio`). The last
+    // is duration-only, so the guard runs on the ms-tolerance rule.
+    let currentLen: AudioLength;
+    if (currentFile) {
+      console.log(`\n3. Probing lengths (current media from --current ${path.basename(currentFile)})...`);
+      currentLen = probeAudioLength(currentFile);
+    } else {
+      console.log("\n3. Probing lengths (this downloads the current original audio; cached after first run)...");
+      jwt = ensureFreshJwt(jwt);
+      try {
+        const currentAudioPath = await downloadMediaArtifact(jwt, projectId, currentGuid, {
+          type: "audio",
+          quality: "original",
+        });
+        currentLen = probeAudioLength(currentAudioPath);
+      } catch (e) {
+        const docDuration = track.mediaRef.audio?.duration ?? 0;
+        if (!docDuration) throw e;
+        console.log(
+          `   download failed (${(e as Error).message.split("\n")[0]}); ` +
+            `using the document's audio.duration instead (duration-only guard; pass --current <file> for a sample-exact check)`,
+        );
+        currentLen = {
+          path: "(document audio.duration)",
+          sampleRate: 0,
+          bitDepth: 0,
+          sampleCount: 0,
+          durationSec: docDuration,
+          channels: 0,
+          codec: "",
+        };
+      }
+    }
+    const incomingLen = probeAudioLength(newFile);
+    printLength("current ", currentLen);
+    printLength("new     ", incomingLen);
+
+    const verdict = compareAudioLength(currentLen, incomingLen, toleranceMs);
+    if (!verdict.ok) {
+      console.error(`\n   REFUSED: new file is not the same audio length.`);
+      console.error(`   ${verdict.reason}`);
+      console.error(`   No changes made.`);
+      process.exit(1);
+    }
+    console.log(`   OK (${verdict.rule}): ${verdict.reason}`);
+  };
 
   console.log("\n2. Fetching project...");
-  const store = new ProjectStore(jwt);
-  const { project: resolved } = await store.load(projectId, { force });
-  const { doc } = resolved;
-  const track = findTrack(resolved.tracks, trackSelector);
-  if (!track) {
-    const available = resolved.tracks
-      .map((t) => `${t.scene.name || "(unnamed)"} [${refAssetGuid(t.mediaRef)?.substring(0, 8) ?? "?"}]`)
-      .join(", ");
-    throw new Error(`Track "${trackSelector}" not found. Available tracks: ${available}`);
-  }
-
-  const mediaRefId = track.mediaRef.id;
-  const currentGuid = refAssetGuid(track.mediaRef);
-  if (!currentGuid) {
-    throw new Error(`Track "${track.scene.name}" has no current asset GUID — cannot compare length.`);
-  }
-  console.log(
-    `   Track "${track.scene.name}"  mediaRef ${mediaRefId.substring(0, 8)}  ` +
-      `asset ${currentGuid.substring(0, 8)}  ${track.alignment.length} words`,
-  );
-
-  // ── Length guard ──────────────────────────────────────────────────────────
-  // Three ways to learn the current length, best first: a local copy of the
-  // current media (`--current`, no download); the original audio artifact
-  // (download, cached); the document's own `audio.duration` when that download
-  // can't be held in memory (a 49-min 1080p source is 3 GB, past Node's buffer
-  // limit — the same wall the build hits without `--source-audio`). The last
-  // is duration-only, so the guard runs on the ms-tolerance rule.
-  let currentLen: AudioLength;
-  if (currentFile) {
-    console.log(`\n3. Probing lengths (current media from --current ${path.basename(currentFile)})...`);
-    currentLen = probeAudioLength(currentFile);
-  } else {
-    console.log("\n3. Probing lengths (this downloads the current original audio; cached after first run)...");
-    jwt = ensureFreshJwt(jwt);
-    try {
-      const currentAudioPath = await downloadMediaArtifact(jwt, projectId, currentGuid, {
-        type: "audio",
-        quality: "original",
-      });
-      currentLen = probeAudioLength(currentAudioPath);
-    } catch (e) {
-      const docDuration = track.mediaRef.audio?.duration ?? 0;
-      if (!docDuration) throw e;
+  const { store, project: { doc }, target: { track, currentGuid } } = await openLive(jwt, projectId, {
+    apply: !dryRun, force,
+    resolve: async (p) => {
+      const found = findTrack(p.tracks, trackSelector);
+      if (!found) {
+        const available = p.tracks
+          .map((t) => `${t.scene.name || "(unnamed)"} [${refAssetGuid(t.mediaRef)?.substring(0, 8) ?? "?"}]`)
+          .join(", ");
+        throw new Error(`Track "${trackSelector}" not found. Available tracks: ${available}`);
+      }
+      const guid = refAssetGuid(found.mediaRef);
+      if (!guid) throw new Error(`Track "${found.scene.name}" has no current asset GUID — cannot compare length.`);
       console.log(
-        `   download failed (${(e as Error).message.split("\n")[0]}); ` +
-          `using the document's audio.duration instead (duration-only guard; pass --current <file> for a sample-exact check)`,
+        `   Track "${found.scene.name}"  mediaRef ${found.mediaRef.id.substring(0, 8)}  ` +
+          `asset ${guid.substring(0, 8)}  ${found.alignment.length} words`,
       );
-      currentLen = {
-        path: "(document audio.duration)",
-        sampleRate: 0,
-        bitDepth: 0,
-        sampleCount: 0,
-        durationSec: docDuration,
-        channels: 0,
-        codec: "",
-      };
-    }
-  }
-  const incomingLen = probeAudioLength(newFile);
-  printLength("current ", currentLen);
-  printLength("new     ", incomingLen);
-
-  const verdict = compareAudioLength(currentLen, incomingLen, toleranceMs);
-  if (!verdict.ok) {
-    console.error(`\n   REFUSED: new file is not the same audio length.`);
-    console.error(`   ${verdict.reason}`);
-    console.error(`   No changes made.`);
-    process.exit(1);
-  }
-  console.log(`   OK (${verdict.rule}): ${verdict.reason}`);
+      await checkLength(found, guid);
+      return { track: found, currentGuid: guid };
+    },
+  });
+  const mediaRefId = track.mediaRef.id;
 
   const newStat = fs.statSync(newFile);
   const newExt = path.extname(newFile).replace(/^\./, "") || "wav";

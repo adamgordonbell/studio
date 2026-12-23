@@ -62,7 +62,7 @@ import { planPush, applyPush, firstDiff, type PushPlan, type PushResult } from "
 import { timesAcross, seamView, checkSourceOrder, type SourceOrder } from "../lib/comp-roundtrip/across.js";
 import { formatTimeTenths as fmt } from "../lib/utils.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 
 /** A file (a map, a data.toml) says which composition an edit goes to: that very name, ignoring
  *  case at most. A name nobody typed is not matched by part: after a rename it could mean another. */
@@ -145,19 +145,11 @@ async function push(rest: string[]): Promise<void> {
   await planVerifySave({ jwt, projectId, store, project, map, md, apply, allowRefused, seams: options.seams, seamsBase: options["seams-base"], op: "comp-push" });
 }
 
-/** The project an edit goes to, once `check` has passed it (it throws or exits when the edit names
- *  the wrong composition) and then the return gate. In that order: the gate can save a reset, and
- *  a command that is about to refuse must not have written anything. */
+/** The project an edit goes to, once `check` has passed it: it throws or exits when the edit names the
+ *  wrong composition. */
 async function loadChecked(jwt: string, projectId: string, apply: boolean, check: (project: ResolvedProject, name: string) => void) {
-  const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
-  const loaded = await store.load(projectId, { share: true });
-  check(loaded.project, loaded.projectInfo.name);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  const gate = await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
-  if (gate?.action !== "reset" || !apply) return { store, project: loaded.project };
-  store.discard(projectId); // the reset is a commit: the document loaded above is the old one
-  return { store, project: (await store.load(projectId, { share: true })).project };
+  return openLive(jwt, projectId, { apply, share: true, resolve: (p, { name }) => check(p, name) });
 }
 
 interface PushRun {

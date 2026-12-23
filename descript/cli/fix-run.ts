@@ -45,7 +45,6 @@
 
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
@@ -61,7 +60,8 @@ import { followEpisode } from "../lib/episode/follow.js";
 import { compositionForOps, getOperation, historyRowsFor, loadEditDefaults, runOperation } from "./edit-project.js";
 import { plannedOp, type OperationName, type OptionTexts } from "./edit-plan.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
-import { episodeFiles, gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
+import { episodeFiles } from "./return-gate.js";
 import { labelsNeedPython, labelsPythonPresent } from "./ensure-labels.js";
 
 /** The ops among `names` that would need the labels' Python environment when it is missing,
@@ -122,22 +122,17 @@ export async function main() {
   const episode = openEpisodeIfNamed(input);
   const { jwt, projectId } = await resolveProjectId(episode?.projectId ?? input);
   const dataToml = episode?.dataToml ?? dataTomlOfProject(projectId);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
-
-  const store = new ProjectStore(jwt);
-  const { project: whole, projectInfo } = await store.load(projectId, { share: true });
+  const { store, project: whole, projectInfo, target: { composition, scope } } = await openLive(jwt, projectId, {
+    apply, share: true,
+    resolve: (p, { name }) => {
+      const typed = compositionForOps(p.compositions, order.map((o) => o.name as OperationName), options.composition, name);
+      // Sequence twins (lib/sequence-twins.ts): every op acts within one sequence, as `descript edit` does.
+      return { composition: typed, scope: resolveSequenceScope(p, { sequence: options.sequence, composition: typed }) };
+    },
+  });
   console.log(`Project: "${projectInfo.name}"${dataToml ? `\nEpisode: ${dataToml}` : "\n(no episode names this project: lint counts only)"}`);
   // by its own name from here on: the ops and the action log go by it
-  options.composition = compositionForOps(whole.compositions, order.map((o) => o.name as OperationName), options.composition, projectInfo.name);
-  // Sequence twins (lib/sequence-twins.ts): every op acts within one sequence, as `descript edit` does.
-  let scope;
-  try {
-    scope = resolveSequenceScope(whole, { sequence: options.sequence, composition: options.composition });
-  } catch (e) {
-    store.discard(projectId);
-    throw e;
-  }
+  options.composition = composition;
   const within = (p: ResolvedProject) => scopedProject(p, scope);
   const loaded = within(whole);
   if (scope) console.log(`Sequence: ${describeScope(whole, scope)} (sequences over the same recordings left out)`);

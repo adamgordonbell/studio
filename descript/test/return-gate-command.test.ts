@@ -1,7 +1,6 @@
 /** What a command does about the return gate's answer (cli/return-gate.ts), and that a reset is saved only then. */
 import { afterEach, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ store: { load: vi.fn(), save: vi.fn(), discard: vi.fn(), rawCommitLog: vi.fn() }, on: vi.fn() }));
-vi.mock("../lib/store/project-store.js", () => ({ ProjectStore: function ProjectStore() { return h.store; } }));
 vi.mock("../lib/episode/return-gate.js", async (orig) => ({ ...(await orig<typeof import("../lib/episode/return-gate.js")>()), needsComparison: () => true, returnGateOn: h.on, returnGateRows: () => [] }));
 vi.mock("../lib/episode/pointers.js", async (orig) => ({ ...(await orig<typeof import("../lib/episode/pointers.js")>()), dataTomlForProject: () => null }));
 
@@ -28,11 +27,11 @@ it.each<[GateAction, boolean, number, number[]]>([["reset", false, 1, []], ["res
   const exits: unknown[] = [];
   vi.spyOn(process, "exit").mockImplementation(((c: unknown) => void exits.push(c)) as never);
   for (const f of Object.values(h.store)) f.mockReset();
-  h.store.load.mockResolvedValue({ project: {} });
   h.store.rawCommitLog.mockResolvedValue([]);
   h.on.mockReturnValue(answer(action, 1));
-  await returnGateBeforeEdit("", "p", { dryRun });
+  const { reset } = await returnGateBeforeEdit({ store: h.store, projectId: "p", project: {} } as never, { dryRun });
+  expect(reset).toBe(saves > 0);
   expect(h.store.save).toHaveBeenCalledTimes(saves);
-  expect(h.store.discard).toHaveBeenCalledTimes(1 - saves);
+  expect(h.store.load).not.toHaveBeenCalled(); // the project is the one the command has open
   expect(exits).toEqual(codes);
 });

@@ -266,12 +266,6 @@ describe("ProjectStore.save runs the gate", () => {
     return { store, project };
   }
 
-  it("does not load for a plan made from an earlier head", async () => {
-    vi.mocked(createBackup).mockImplementation(async () => ({ doc: doc([comp("a", ["layer-a"])]), project: projectInfo, headRef: "h1", serverIndex: 1 }));
-    await expect(new ProjectStore("fake-jwt").load("p1", { readAt: "h0" })).rejects.toThrow("was edited after it was read");
-    await expect(new ProjectStore("fake-jwt").load("p1", { readAt: "h1" })).resolves.toBeDefined();
-  });
-
   it("refuses to commit a document with duplicated card-layer ids", async () => {
     const { store, project } = await loadWith(doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]));
     project.doc.compositions[0].name = "renamed"; // some edit, so there is a delta to commit

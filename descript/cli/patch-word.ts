@@ -40,13 +40,12 @@ import { asComp, asRef } from "../lib/clock-types.js";
 import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS, flagAs, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { audioTaus } from "../lib/comp-edits.js";
 import { planPatchWord, applyPatchWordPlan, describePatchWord, type PatchWordSpec } from "../lib/patch-word-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 import { formatTimeHundredths, parseSpan, parseTime } from "../lib/utils.js";
 
 const USAGE =
@@ -72,33 +71,31 @@ export async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: force });
-  const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   // share: true — both steps are immer-safe handlers (replaceTau, addAudioPin), so the diff on save
   // is the structural-sharing fast path (see ProjectStore.load).
-  const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
+  const { store, project: loaded, projectInfo, target: { rc, comp, plan } } = await openLive(jwt, projectId, {
+    apply, force, share: true,
+    resolve: (project, info) => {
+      const found = compositionOrExit(project.compositions, options.comp, info.name);
+      const spec: PatchWordSpec = {
+        comp: cname(found),
+        at,
+        word: options.word,
+        donor,
+        donorRef: options["donor-ref"],
+        mute,
+        gain,
+        fade: fadeMs === undefined ? undefined : fadeMs / 1000,
+        name: options.name,
+      };
+      return { rc: found, comp: cname(found), plan: planPatchWord(project, spec) };
+    },
+  });
   console.log(`   Project: "${projectInfo.name}"`);
-
-  const rc = compositionOrExit(loaded.compositions, options.comp, projectInfo.name);
-  const comp = cname(rc);
   console.log(`   Composition: "${comp}" (${audioTaus(rc).length} audio taus, ${rc.composition.timeline.pins?.components.length ?? 0} pins)`);
 
-  const spec: PatchWordSpec = {
-    comp,
-    at,
-    word: options.word,
-    donor,
-    donorRef: options["donor-ref"],
-    mute,
-    gain,
-    fade: fadeMs === undefined ? undefined : fadeMs / 1000,
-    name: options.name,
-  };
-
   console.log(`\n3. Planning...`);
-  const plan = planPatchWord(loaded, spec);
   const result = applyPatchWordPlan(loaded, plan, { share: true });
   for (const line of describePatchWord(plan, result)) console.log(`   ${line}`);
 

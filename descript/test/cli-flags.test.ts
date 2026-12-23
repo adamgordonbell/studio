@@ -47,7 +47,7 @@ const source = CLI.text;
 const files = CLI.names;
 
 /** Not commands: modules commands are made of. */
-const MODULES = new Set(["flags", "shared", "commands", "live-edit", "check-rows", "edit-plan", "edit-report", "return-gate", "fst-client", "fst-backend", "fst-html", "ensure-labels", "open-episode", "sse", "fst-save-check", "fst-save-check-worker", "fst-save-checker", "plan-build", "edge-sources", "typed-path"]);
+const MODULES = new Set(["flags", "shared", "commands", "live-edit", "check-rows", "edit-plan", "edit-report", "return-gate", "open-live", "fst-client", "fst-backend", "fst-html", "ensure-labels", "open-episode", "sse", "fst-save-check", "fst-save-check-worker", "fst-save-checker", "plan-build", "edge-sources", "typed-path"]);
 /** Commands that take no flags of their own, or hand them to another program's parser. All read-only on Descript. */
 const NO_SPEC = new Set(["help", "clock-audit", "gen-backup-with-commits", "roundtrip-diff", "pull-take", "questions"]);
 

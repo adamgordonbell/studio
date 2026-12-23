@@ -20,6 +20,9 @@ const CLOCK = "TSTypeReference[typeName.name=/^((Track|Seq|Comp|Ref)T|Clocked)$/
 /** A number written out (`asSeq(0)`, `asSeq(-Infinity)`) is on whichever clock the code says. */
 const WRITTEN = "[arguments.0.type=/^(Literal|UnaryExpression)$/], [arguments.0.name='Infinity']";
 
+/** What finds a typed name in a project, or refuses it. */
+const LOOKS_UP = "/^(compositionOrExit|sequenceOrExit|compositionForOps|requireComposition|soleComposition|resolveSequenceScope|resolveEditScope|pickVoice|findTrack|findOneSequence|planAddSequenceFrom|planDeleteSequence|planCompEdits|planPatchWord)$/";
+
 export default {
   rules: {
     "mint-clock": never(`CallExpression[callee.name=/^as(Track|Seq|Comp|Ref)$/]:not(${WRITTEN})`, "This claims which clock a number is on and nobody checks it (lib/clock-types.ts): it belongs where a time is first read. Take a typed time, move it with plus/earlier/later/between, or convert it (lib/coordinate-clock.ts, lib/audio/track-clock.ts)."),
@@ -38,6 +41,11 @@ export default {
     "raw-number": never(
       "CallExpression[callee.name=/^parse(Int|Float)$/], CallExpression[callee.object.name='Number'][callee.property.name=/^parse/], CallExpression[callee.name='Number'] MemberExpression[object.name=/^(options|opts|args|argv)$/], UnaryExpression[operator='+'] > MemberExpression[object.name=/^(options|opts|args|argv)$/]",
       "A number someone typed is read with numFlag or readNumber (cli/flags.ts), a query's with x.number (cli/fst/reply.ts): both refuse what is not one. parseFloat reads \"3x\" as 3 and a typo as NaN, which passed as \"no limit\" and saved a whole build.",
+    ),
+    "gate-by-open-live": never("Identifier[name='returnGateBeforeEdit']", "Open the project with openLive (cli/open-live.ts): the return gate can save a reset, so it is asked only once what the command line names is found in the project."),
+    "names-before-gate": never(
+      `:matches(VariableDeclaration, ExpressionStatement):has(CallExpression[callee.name='openLive']) ~ * CallExpression[callee.name=${LOOKS_UP}]`,
+      "This can refuse what was typed after the return gate has saved a reset. Look it up in openLive's `resolve`, which is asked before the gate (cli/open-live.ts).",
     ),
     "skip-says-why": never(
       "CallExpression[callee.callee.property.name=/^(skipIf|runIf)$/] > Literal.arguments:first-child:not([value=/\\[needs .+\\]/]), CallExpression[callee.callee.property.name=/^(skipIf|runIf)$/] > TemplateLiteral.arguments:first-child:not(:has(TemplateElement[value.raw=/\\[needs .+\\]/]))",

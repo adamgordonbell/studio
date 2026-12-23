@@ -51,7 +51,7 @@ function step(p: ResolvedProject, log: ActionEntry[], how: "undo" | "redo" | Act
 }
 
 /** A sequence-time stretch inside one clip of track `ti`, the shape of a drag on its lane:
- *  the k-th long clip with words in it (a wordless clip's blank text " " comes back as "\n"), the words between 30% and 45% of it. */
+ *  the k-th long clip, the words between 30% and 45% of it. */
 function dragInClip(p: ResolvedProject, ti: number, k: number, from = 0.3, to = 0.45) {
   const track = p.tracks[ti];
   let pos = 0;
@@ -59,7 +59,7 @@ function dragInClip(p: ResolvedProject, ti: number, k: number, from = 0.3, to = 
   for (const t of track.scene.timeline.superTau.taus) {
     const a = t.audioSegment;
     const d = (a?.duration ?? 0) / (a?.speed || 1);
-    if (a?.mediaRefId && d > 8 && t.text.string.trim()) long.push({ s: pos, e: pos + d });
+    if (a?.mediaRefId && d > 8) long.push({ s: pos, e: pos + d });
     pos += d;
   }
   const c = long[k];

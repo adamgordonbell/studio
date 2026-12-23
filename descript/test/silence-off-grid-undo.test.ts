@@ -48,8 +48,7 @@ function randomSpans(p: ResolvedProject, rnd: () => number, n: number): Spec[] {
     const a = clip.audioSegment!;
     const s0 = a.offset + 0.05 + rnd() * (a.duration - 1.2);
     const s1 = s0 + 0.05 + rnd() * 0.9;
-    // not in a clip with no words: its blank text " " comes back from the undo as "\n"
-    if (clip.text.string.trim()) out.push({ trackMediaRefId: t.mediaRef.id, s0, s1 } as Spec);
+    out.push({ trackMediaRefId: t.mediaRef.id, s0, s1 } as Spec);
   }
   return out;
 }

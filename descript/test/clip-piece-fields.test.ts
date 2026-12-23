@@ -216,6 +216,33 @@ describe("a track clip with a volume curve, silenced in two places", () => {
   });
 });
 
+/** The app gives a clip it finds no words in the text " "; a piece of ours with none has "\n". */
+describe("a track clip with no words, silenced inside", () => {
+  it.each([" ", "\n", "  "])("the undo gives its blank text back, both ways: %j", async (blank) => {
+    const doc = structuredClone(sliceStoredBreaks().p0.doc);
+    const scene = doc.sequenceScenes![0];
+    const tau = scene.timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 10)!;
+    const lo = tau.audioSegment!.offset, hi = lo + tau.audioSegment!.duration;
+    // its recording has no words over the clip
+    const ref = doc.mediaLibrary.mediaRefs.find((r) => r.id === tau.audioSegment!.mediaRefId)!;
+    ref.voiceover!.metadata!.alignment = ref.voiceover!.metadata!.alignment!.filter((w) => w.endTime <= lo || w.startTime >= hi);
+    tau.text.string = blank;
+    const p0 = resolveProject(doc);
+    const textOf = (p: ResolvedProject) => p.tracks.find((t) => t.scene.id === scene.id)!.scene.timeline.superTau.taus;
+    const silence = (p: ResolvedProject, s0: number) => {
+      const { edits } = buildTrackRedactBatchEdits(p, [{ trackMediaRefId: p0.tracks.find((t) => t.scene.id === scene.id)!.mediaRef.id, s0: asTrack(lo + s0), s1: asTrack(lo + s0 + 1) }]);
+      return { p: applyEdits(p, edits), rows: manualEntriesForEdits(p, edits, { op: "redact" }) };
+    };
+    const a = silence(p0, 2), b = silence(a.p, 6);
+    expect(textOf(b.p).length).toBe(textOf(p0).length + 4);
+    // one silence, then two in one clip
+    for (const [p, rows] of [[a.p, a.rows], [b.p, [...a.rows, ...b.rows]]] as const) {
+      expect(textOf(cliUndo(p, [...rows]).project)).toEqual(textOf(p0));
+      expect(textOf(await editorUndo(p, [...rows]))).toEqual(textOf(p0));
+    }
+  });
+});
+
 describe("merging two clips that play through", () => {
   const two = (a: Partial<AudioSegment>, b: Partial<AudioSegment>): Tau[] => [
     Object.assign(makeTau({ text: "one ", mediaRefId: "r", offset: asRef(0), duration: 2 }), { id: "a" }),

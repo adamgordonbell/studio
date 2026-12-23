@@ -144,12 +144,12 @@ function clipOf(spec: SpanSpec, text: string, attributes: TextAttribute[] = [], 
   if (spec.clip) {
     // the clip as it was: every field but id, text and span (an undo's re-join), in the order
     // it had them (id and text first, as every clip has them)
-    const { attributes = [], audioSegment, ...rest } = structuredClone(spec.clip);
-    const text = { ...tau.text, attributes };
+    const { attributes = [], blank, audioSegment, ...rest } = structuredClone(spec.clip);
+    const text = { ...tau.text, attributes, ...(blank !== undefined && tau.text.string.trim() === "" ? { string: blank } : {}) };
     const seg = audioSegment ? { ...audioSegment, offset: tau.audioSegment!.offset, duration: spec.duration } : tau.audioSegment;
     const ordered: Record<string, unknown> = { id: tau.id, text };
     for (const k of Object.keys(spec.clip)) {
-      if (k === "id" || k === "attributes") continue;
+      if (k === "id" || k === "attributes" || k === "blank") continue;
       ordered[k] = k === "audioSegment" ? seg : (rest as Record<string, unknown>)[k];
     }
     for (const k of Object.keys(tau)) if (!(k in ordered)) ordered[k] = (tau as unknown as Record<string, unknown>)[k];

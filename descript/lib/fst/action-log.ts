@@ -121,10 +121,15 @@ export interface AppliedLane {
 /** A composition clip as it stood before a cut, without its text: `AppliedLane.clip`. */
 export type RecordedClip = NonNullable<TauSpec["clip"]>;
 
-/** The clip without its text (its text's attributes kept when it has any). */
+/** The clip without its text (its text's attributes kept when it has any, and the blank a clip with no
+ *  words holds when that is not the "\n" a piece of ours gets: the app writes " "). */
 export function recordClip(t: Tau): RecordedClip {
   const { text, ...rest } = structuredClone(t);
-  return text?.attributes?.length ? { ...rest, attributes: text.attributes } : rest;
+  return {
+    ...rest,
+    ...(text?.attributes?.length ? { attributes: text.attributes } : {}),
+    ...(text && text.string !== "\n" && text.string.trim() === "" ? { blank: text.string } : {}),
+  };
 }
 
 const EPS = 1e-6;

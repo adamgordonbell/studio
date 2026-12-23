@@ -1,5 +1,5 @@
 /**
- * Rule: seq-breaks-not-ours (assertion; report only)
+ * Rule: seq-breaks-not-ours (report only)
  *
  * The stored sequence text has separators our roll-up would not write. seq-stored-vs-rebuilt
  * compares the WORDS only; this compares the separators between them, on the words both texts
@@ -56,7 +56,6 @@ export const seqBreaksNotOursRule = defineRule({
   name: "seq-breaks-not-ours",
   description:
     "The stored sequence text has paragraph breaks or spacing our roll-up would not write (usually the Descript app re-rolled it after a track edit made there). Reset with `descript edit reset-sequence-words,reset-sequence-breaks` (word picks, then separators).",
-  class: "assertion",
   cliOnly: true,
   needs: ["project"],
 

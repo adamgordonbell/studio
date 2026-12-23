@@ -1,5 +1,5 @@
 /**
- * Rule: alignment-suspect-gap (suspicion)
+ * Rule: alignment-suspect-gap
  *
  * The combined sequence alignment has a multi-second gap during which one of
  * the per-track alignments has words THAT STILL PLAY — usually Descript's
@@ -42,7 +42,6 @@ export interface AlignmentSuspectGapPayload {
 export const alignmentSuspectGapRule = defineRule({
   name: "alignment-suspect-gap",
   description: "Combined-sequence alignment has a multi-second gap that another track's alignment fills with words — either cross-talk Descript's merger dropped (traceable to an upstream alignment-word-overlong) OR a deliberate manual crosstalk mute. Listen first; never auto-fix.",
-  class: "suspicion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   check({ doc, refById }) {

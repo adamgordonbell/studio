@@ -1,5 +1,5 @@
 /**
- * Rule: alignment-word-overlong (assertion)
+ * Rule: alignment-word-overlong
  *
  * STT-produced alignment data sometimes contains words with grossly inflated
  * endTimes (a single word spanning tens of seconds across what is actually a
@@ -26,8 +26,6 @@ export interface AlignmentWordOverlongPayload {
 export const alignmentWordOverlongRule = defineRule({
   name: "alignment-word-overlong",
   description: "STT alignment word with duration exceeding 2.0s — a word cannot span this much speech, so the inflated endTime is always bad data from a recognizer that failed to terminate cleanly across a pause or cross-talk.",
-  class: "assertion",
-  fixViaSave: true,
 
   check({ doc, whole }) {
     const issues: Issue<"alignment-word-overlong">[] = [];

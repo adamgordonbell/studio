@@ -204,7 +204,7 @@ describe("save gate — what the project already had", () => {
 });
 
 describe("saveGateRules", () => {
-  it("is exactly the document-validity assertions, all audio-free", () => {
+  it("is exactly the document-validity rules, all audio-free", () => {
     expect(saveGateRules.map((r) => r.name)).toEqual([
       "doc-duplicate-effect-id",
       "doc-duplicate-card-layer-id",
@@ -213,10 +213,7 @@ describe("saveGateRules", () => {
       "comp-components-unordered",
       "comp-video-card-no-source",
     ]);
-    for (const r of saveGateRules) {
-      expect(r.class).toBe("assertion");
-      expect(isDocOnly(r)).toBe(true);
-    }
+    for (const r of saveGateRules) expect(isDocOnly(r)).toBe(true);
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * Rule: tau-text-drift (assertion; formerly lj-drift)
+ * Rule: tau-text-drift (formerly lj-drift)
  *
  * For every clip whose text the app checks (lib/checked-clips.ts: in compositions, transcripts,
  * track scenes, pinned layers and restorable scenes, struck through or not), check that its
@@ -47,7 +47,7 @@
  */
 
 import { plus } from "../../clock-types.js";
-import { defineRule, type Issue } from "../types.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
 import { staged } from "../inputs.js";
 import type { AlignmentWord, MediaRef, ResolvedTrack, FormattedWord, TimedTau, TrackTau } from "../../types.js";
 import { isAudioTau } from "../../types.js";
@@ -118,7 +118,6 @@ function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { laye
 export const tauTextDriftRule = defineRule({
   name: "tau-text-drift",
   description: "Tau text doesn't pair with the raw alignment slice (50% occupancy) — Descript would show drift squiggles. Deterministic mirror of lJ.",
-  class: "assertion",
 
   check(inp) {
     const { doc, refById } = inp;
@@ -129,13 +128,15 @@ export const tauTextDriftRule = defineRule({
     );
     return [...structuredClone(below), ...driftRows(refById, [{ layer: "composition", scenes: (doc.compositions ?? []) as CheckedScene[] }])];
   },
+});
 
-  fix(project, issues) {
+export const tauTextDriftRepair: Repair<"tau-text-drift"> = {
+  on: "project",
+  edits(project, issues) {
     const edits: Edit[] = [];
     const touched = new Set<ResolvedTrack>();
     for (const issue of issues) {
       const p = issue.data;
-      if (!p.blank && !p.missing) continue;
       if (p.layer === "transcript") {
         // A standalone Transcript short of words its own alignment has: insert them where they
         // fall. Text only, so no sequence rebuild follows.
@@ -166,7 +167,7 @@ export const tauTextDriftRule = defineRule({
     }
     return edits;
   },
-});
+};
 
 /** The words a blank clip's span holds, as text. The standalone Transcript is the better
  *  source (its formatting survives) when it still pairs against the whole alignment; else the

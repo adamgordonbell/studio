@@ -1,5 +1,5 @@
 /**
- * Rule: tau-cut-sound (suspicion; needs per-track audio and the word labels)
+ * Rule: tau-cut-sound (needs per-track audio and the word labels)
  *
  * The general "this cut slices a sound" check. At every real cut in a composition, on every
  * track of the sequence the clip plays, it asks one question of the AUDIO: is the level at the
@@ -245,7 +245,6 @@ export const tauCutSoundRule = defineRule({
   name: "tau-cut-sound",
   description:
     "A cut whose edge lands on audible sound on some track (level at the edge, nothing about words), described from the word labels: the clip's own speaker off a tile boundary, a noise, two touching words, or the other speaker's sound. Carries a ready edge move when one lands in quiet with no word gained or lost. Needs per-track source audio and labels.",
-  class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
 
   needs: ["tracks", "project", "clocks", "labels"],

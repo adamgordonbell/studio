@@ -1,5 +1,5 @@
 /**
- * Rule: seq-stored-vs-rebuilt (assertion)
+ * Rule: seq-stored-vs-rebuilt
  *
  * A combined sequence's STORED alignment must match what re-deriving it from
  * the per-track transcripts produces. There is one derivation
@@ -50,8 +50,7 @@
 
 import { plus } from "../../clock-types.js";
 import type { SeqT } from "../../clock-types.js";
-import { defineRule, type Issue } from "../types.js";
-import type { Edit } from "../../store/types.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
 import { playedWordsInSeqTime } from "../../store/partial-rebuild.js";
 import { trackReads } from "../../store/track-reads.js";
 import { rollUpTracks } from "../../resolve-formatted-words.js";
@@ -145,7 +144,6 @@ export const seqStoredVsRebuiltRule = defineRule({
   name: "seq-stored-vs-rebuilt",
   description:
     "A sequence's stored combined alignment must equal a fresh roll-up from its tracks — a gap is words build can never match.",
-  class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   needs: ["project"],
@@ -176,8 +174,8 @@ export const seqStoredVsRebuiltRule = defineRule({
       issues.push({
         rule: "seq-stored-vs-rebuilt",
         // one episode's gap was 4.5% of words; a handful is a merge or re-alignment difference.
-        // Only a real gap is auto-fixable: the fix is a full re-merge, which replaces every
-        // stored crosstalk choice (with our rule, but a warn is no reason to touch them).
+        // Only a real gap is mended: re-merging around the faults replaces the stored crosstalk
+        // choices there (with our rule, but a warn is no reason to touch them).
         severity: bad ? "error" : "warn",
         message:
           `stored alignment (${stored.length} words) is not a valid merge of its tracks: ` +
@@ -194,20 +192,9 @@ export const seqStoredVsRebuiltRule = defineRule({
 
     return issues;
   },
-
-  fix(_project, issues) {
-    const edits: Edit[] = [];
-    for (const issue of issues) {
-      // a warn-level gap is a few words of an older roll-up — not worth re-merging the sequence
-      if (!issue.fixable) continue;
-      const d = issue.data;
-      if (!d?.sequenceMediaRefId || !d.spans?.length) continue;
-      edits.push({
-        type: "rebuildSequenceAlignment",
-        sequenceMediaRefId: d.sequenceMediaRefId,
-        spans: d.spans,
-      });
-    }
-    return edits;
-  },
 });
+
+export const seqStoredVsRebuiltRepair: Repair<"seq-stored-vs-rebuilt"> = {
+  on: "project",
+  edits: (_project, issues) => issues.flatMap(({ data }) => (data ? [{ type: "rebuildSequenceAlignment" as const, ...data }] : [])),
+};

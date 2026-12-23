@@ -1,5 +1,5 @@
 /**
- * Rule: comp-shorten-gaps-flag (assertion)
+ * Rule: comp-shorten-gaps-flag
  *
  * A composition carrying `features.shorten_word_gaps: true` crashes the
  * Descript web editor ("Something went wrong") the next time the Shorten
@@ -34,8 +34,7 @@
  * flags (e.g. filler_word_removal) are not flagged by this rule.
  */
 
-import { defineRule, type Issue } from "../types.js";
-import type { Edit } from "../../store/types.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
 
 const FATAL_FLAG = "shorten_word_gaps";
 
@@ -46,7 +45,6 @@ export interface CompShortenGapsFlagPayload {
 export const compShortenGapsFlagRule = defineRule({
   name: "comp-shorten-gaps-flag",
   description: `Composition has features.${FATAL_FLAG} set (Descript writes it on apply) — reopening Shorten word gaps on such a comp crashes the editor; fix removes the flag.`,
-  class: "assertion",
 
   check({ comps }) {
     const issues: Issue<"comp-shorten-gaps-flag">[] = [];
@@ -64,13 +62,9 @@ export const compShortenGapsFlagRule = defineRule({
     }
     return issues;
   },
-
-  fix(_project, issues) {
-    const edits: Edit[] = [];
-    for (const issue of issues) {
-      const { compId } = issue.data;
-      edits.push({ type: "removeCompositionFeatures", compositionId: compId, features: [FATAL_FLAG] });
-    }
-    return edits;
-  },
 });
+
+export const compShortenGapsFlagRepair: Repair<"comp-shorten-gaps-flag"> = {
+  on: "composition",
+  edits: (_project, issues) => issues.map(({ data }) => ({ type: "removeCompositionFeatures", compositionId: data.compId, features: [FATAL_FLAG] })),
+};

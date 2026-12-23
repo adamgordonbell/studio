@@ -1,5 +1,5 @@
 /**
- * Rule: tau-silence (suspicion; needs audio)
+ * Rule: tau-silence (needs audio)
  *
  * The silence trim, shown BEFORE it runs. One row per silent region the `silence` op
  * would cut, with what it does (shrink the clip edge, split the clip, drop it) and what
@@ -87,7 +87,6 @@ export const tauSilenceRule = defineRule({
   name: "tau-silence",
   description:
     "A silent gap the silence trim would shorten — the op's own plan, one row per gap, so a deliberate beat can be auditioned and dismissed before the batch runs. Suspicion, never auto-fixed: apply from FST (Trim, or Trim silences) or `descript edit silence`; an Ignore here is honoured by both.",
-  class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
   needs: ["mix", "project"],
   check: (inp) => computeSilenceRows(inp),

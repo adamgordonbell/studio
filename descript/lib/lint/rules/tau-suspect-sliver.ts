@@ -1,5 +1,5 @@
 /**
- * Rule: tau-suspect-sliver (suspicion; geometry, plus the word labels when there are some)
+ * Rule: tau-suspect-sliver (geometry, plus the word labels when there are some)
  *
  * A composition clip trimmed down until nothing is left in it — a few frames of
  * audio carrying no words at all. Residue, not an edit.
@@ -23,9 +23,8 @@
  * wordless clip is at 0.5s.
  *
  * SUSPICION, and it must stay one. A tiny wordless clip CAN be deliberate — a
- * breath kept between phrases, a plosive tail held back from a seam. The runner
- * enforces that suspicions never auto-fix (`collectFixEdits`), which is exactly
- * the behaviour wanted here: `lint --fix` must never silently shorten a
+ * breath kept between phrases, a plosive tail held back from a seam. It has no
+ * repair (lint/repairs.ts): `lint --fix` must never silently shorten a
  * composition. Removal is one click per finding, from the panel, by a human.
  *
  * REMOVAL IS A COMP-FORM DELETE-RANGE over the clip's own span. A range that
@@ -135,7 +134,7 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
         at: atComp(start),
         message,
         location: `composition "${name}" @ ${formatTime(start)}`,
-        // Never auto-fixable: suspicion class, and removal shortens the composition.
+        // Never auto-fixable: removal shortens the composition.
         fixable: false,
         data: {
           compName: name,
@@ -165,7 +164,6 @@ export const tauSuspectSliverRule = defineRule({
   name: "tau-suspect-sliver",
   description:
     "A composition clip under 0.5s carrying no words — what a fold trim leaves when you drag a handle all the way across and TRIM_MIN clamps instead of deleting. With word labels, a piece of a pause (source in order, silence on every track, no track word in it) is marked as such (info), and a wordless clip of any length that is not one is a check. Suspicion, never auto-fixed: a tiny wordless clip can be a deliberate breath. Remove it one at a time from the panel (comp shortens by the sliver).",
-  class: "suspicion",
   needs: ["project", "clocks", "labels"],
   // `inp`, not destructured: the project (and with it the clocks) is resolved only when a
   // wordless clip asks for a verdict.

@@ -4,8 +4,9 @@
  * business) and wordless-but-long (a deliberate held beat).
  */
 
+import { REPAIRS } from "../lib/lint/repairs.js";
 import { describe, it, expect } from "vitest";
-import { computeSlivers, tauSuspectSliverRule } from "../lib/lint/rules/tau-suspect-sliver.js";
+import { computeSlivers } from "../lib/lint/rules/tau-suspect-sliver.js";
 import { SLIVER_MAX } from "../lib/pause-piece.js";
 import { compViews } from "../lib/lint/comp-view.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
@@ -103,10 +104,8 @@ describe("computeSlivers", () => {
   });
 
   it("is never auto-fixable", () => {
-    // Removal shortens the composition — `lint --fix` must not do it. Two independent
-    // guards: the suspicion class (enforced by collectFixEdits) and fixable:false.
-    expect(tauSuspectSliverRule.class).toBe("suspicion");
-    expect(tauSuspectSliverRule.fix).toBeUndefined();
+    // Removal shortens the composition — `lint --fix` must not do it.
+    expect(REPAIRS).not.toHaveProperty("tau-suspect-sliver");
     expect(slivers(docOf([tau(0.15, "\n")]))[0].fixable).toBe(false);
   });
 });

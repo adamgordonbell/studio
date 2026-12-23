@@ -1,5 +1,5 @@
 /**
- * Rule: doc-duplicate-effect-id (assertion)
+ * Rule: doc-duplicate-effect-id
  *
  * Two effect objects anywhere in the document sharing one `id`. Descript's document
  * validator rejects it outright:
@@ -33,8 +33,7 @@
  * referencing it by id still resolves; later ones are the accidental twins.
  */
 
-import { defineRule, type Issue } from "../types.js";
-import type { Edit } from "../../store/types.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
 import { eachEffect } from "../../effects.js";
 import { duplicateIds } from "../inputs.js";
 
@@ -47,7 +46,6 @@ export const docDuplicateEffectIdRule = defineRule({
   name: "doc-duplicate-effect-id",
   description:
     "Two effect objects share one id — Descript raises DocumentInvalidError on EVERY edit in the project (comps, sequence and tracks alike), behind a generic \"There was an error changing the text\" toast. Usually a composition copy that reused an effect id; fix remints the duplicates.",
-  class: "assertion",
 
   check(inp) {
     const issues: Issue<"doc-duplicate-effect-id">[] = [];
@@ -65,14 +63,10 @@ export const docDuplicateEffectIdRule = defineRule({
     }
     return issues;
   },
-
-  fix(_project, issues) {
-    const edits: Edit[] = [];
-    for (const issue of issues) {
-      const { effectId } = issue.data;
-      // Keep the first, remint the rest — see the header note on id references.
-      edits.push({ type: "remintDuplicateEffectIds", effectId });
-    }
-    return edits;
-  },
 });
+
+export const docDuplicateEffectIdRepair: Repair<"doc-duplicate-effect-id"> = {
+  on: "project",
+  // Keep the first, remint the rest — see the header note on id references.
+  edits: (_project, issues) => issues.map(({ data: { effectId } }) => ({ type: "remintDuplicateEffectIds", effectId })),
+};

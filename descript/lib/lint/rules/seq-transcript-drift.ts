@@ -1,5 +1,5 @@
 /**
- * Rule: seq-transcript-drift (assertion; needs the sequence's transcript file)
+ * Rule: seq-transcript-drift (needs the sequence's transcript file)
  *
  * The pipeline's first invariant: a sequence's combined text and the project's transcript.md
  * say the same thing, turn for turn. The transcript is dumped from the sequence, cleaned, and
@@ -46,7 +46,6 @@ export const seqTranscriptDriftRule = defineRule({
   name: "seq-transcript-drift",
   description:
     "A sequence's combined text and its transcript file differ — the two are meant to match turn for turn. One row per place, either direction; spelling-only differences are not reported. Needs the transcript recorded for the sequence (`descript lint --transcript`).",
-  class: "assertion",
   needs: ["project", "transcripts"],
 
   check({ project, transcripts }) {

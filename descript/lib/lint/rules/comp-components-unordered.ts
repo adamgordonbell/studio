@@ -1,5 +1,5 @@
 /**
- * Rule: comp-components-unordered (assertion)
+ * Rule: comp-components-unordered
  *
  * Descript refuses a document in which a composition's markers, layers or cards are out of order
  * ("Components are in incorrect order"), and every later edit in the app fails. The rule itself is
@@ -25,8 +25,7 @@
  * index), stay paired.
  */
 
-import { defineRule, type Issue } from "../types.js";
-import type { Edit } from "../../store/types.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
 import { refLookup } from "../../app-clips.js";
 import { ORDERED_TRACKS, clipIndex, findOrderViolations, type OrderedTrack } from "../../component-order.js";
 
@@ -39,8 +38,6 @@ export const compComponentsUnorderedRule = defineRule({
   name: "comp-components-unordered",
   description:
     "Composition anchor-track components must be ordered by resolved anchor time with strictly-increasing tiebreakers on ties — Descript rejects the whole document otherwise. Fix re-sorts the track, anchors untouched.",
-  class: "assertion",
-  autoFix: true,
 
   check({ doc, comps }) {
     const issues: Issue<"comp-components-unordered">[] = [];
@@ -64,19 +61,9 @@ export const compComponentsUnorderedRule = defineRule({
     }
     return issues;
   },
-
-  fix(_project, issues) {
-    // One sort per (composition, track), however many adjacent pairs it reported.
-    const seen = new Set<string>();
-    const edits: Edit[] = [];
-    for (const issue of issues) {
-      if (!issue.fixable) continue;
-      const { compositionId, track } = issue.data;
-      const key = `${compositionId}/${track}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      edits.push({ type: "sortCompositionComponents", compositionId, track });
-    }
-    return edits;
-  },
 });
+
+export const compComponentsUnorderedRepair: Repair<"comp-components-unordered"> = {
+  on: "composition",
+  edits: (_project, issues) => issues.map(({ data: { compositionId, track } }) => ({ type: "sortCompositionComponents", compositionId, track })),
+};

@@ -55,15 +55,12 @@ import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type Tr
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
 import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly, type LintResult, type LintSupplied, type Rule } from "../lib/lint/index.js";
-import { currentRule, type RuleName } from "../lib/lint/rule-names.js";
+import { currentRule } from "../lib/lint/rule-names.js";
+import { repairOf } from "../lib/lint/repairs.js";
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { stampRun } from "../lib/fst/run-check.js";
 import { fixOp, rewritesStoredText, type FixOp } from "../lib/fst/fix-ops.js";
-
-/** Rules whose fix is not a composition's: an id doubled across the document (the twins usually sit
- *  in two compositions, so one alone shows nothing), or the sequence's stored text and the tracks. */
-const PROJECT_FIXES = new Set<RuleName>(["doc-duplicate-effect-id", "doc-duplicate-card-layer-id", "seq-alignment-source-schema", "seq-stored-vs-rebuilt", "tau-text-drift", "track-speaker-change-break"]);
 
 const NO_REWRITE = { rebuild: "none" } as FixOp;
 import { dataTomlOfProject } from "./open-episode.js";
@@ -86,7 +83,7 @@ export function selectRules(all: Rule[], ruleFlag: string | undefined): { rules:
 /** Does a --fix of these work on the whole project? Only when each rule was asked for by name and
  *  its fix is not a composition's. Any other fix works in one composition. */
 export const fixesWholeProject = ({ rules, typed }: { rules: Rule[]; typed?: string[] }): boolean =>
-  typed !== undefined && rules.every((r) => PROJECT_FIXES.has(r.name));
+  typed !== undefined && rules.every((r) => repairOf(r)?.on === "project");
 
 /** The document with only the composition of that id; whole where none is given. Sequences and tracks stay. */
 export const narrowTo = (doc: DescriptDocument, compositionId: string | undefined): DescriptDocument =>
@@ -252,7 +249,7 @@ export async function main(): Promise<void> {
   const runs = planFixRuns(result, project, rules, new Set(rules.filter((r) => named.has(r.name)).map((r) => r.name)));
   const edits = runs.flatMap((r) => r.edits);
   for (const r of rules) {
-    if (r.fixOptIn && !named.has(r.name) && (result.issuesByRule.get(r.name) ?? []).some((i) => i.fixable)) {
+    if (repairOf(r)?.optIn && !named.has(r.name) && (result.issuesByRule.get(r.name) ?? []).some((i) => i.fixable)) {
       console.log(`   ${r.name}: not fixed — its fix runs only when named: --fix --rule ${r.name}`);
     }
   }
@@ -285,9 +282,7 @@ export async function main(): Promise<void> {
   const inStepBefore = episodeToml && !dryRun ? compositionsInStep(episodeToml, project.doc) : [];
   // A fix that rewrites stored sequence text where no row records it says so in the note: an
   // earlier run's undo is not exact past it (lib/fst/fix-ops.ts, cli/revert.ts).
-  // (the rules collectFixEdits took edits from, by its own conditions)
-  const contributed = rules.filter((r) => r.fix && r.class === "assertion" && r.autoFix !== false && (!r.fixOptIn || named.has(r.name)) && (result.issuesByRule.get(r.name) ?? []).length > 0);
-  const rewrote = edits.length > 0 && contributed.some((r) => rewritesStoredText(fixOp(`lint:${r.name}`) ?? NO_REWRITE));
+  const rewrote = runs.some((run) => run.rules.some((r) => rewritesStoredText(fixOp(`lint:${r}`) ?? NO_REWRITE)));
   const saved = await finishLiveEdit({
     store, projectId, project: updated, apply: !dryRun, forcePastGate: force, toSave: "run with --fix to save",
     note: { ops: rewrote ? ["lint-fix", "seq-rewrite"] : ["lint-fix"] },

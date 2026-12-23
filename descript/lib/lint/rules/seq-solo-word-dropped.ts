@@ -1,5 +1,5 @@
 /**
- * Rule: seq-solo-word-dropped (assertion, info tier)
+ * Rule: seq-solo-word-dropped (info tier)
  *
  * A word that is on a speaker's track, is not in the sequence's combined text, and has no word from
  * another speaker over it.
@@ -61,7 +61,6 @@ export const seqSoloWordDroppedRule = defineRule({
   name: "seq-solo-word-dropped",
   description:
     "A word is on a track but the merge leaves it out of the sequence text, though nobody talked over it: expected (the other speaker held the floor; docs/app-rollup.md). It still plays wherever a clip covers it.",
-  class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
   needs: ["project"],
 

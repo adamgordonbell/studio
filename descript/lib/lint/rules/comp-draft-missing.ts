@@ -1,5 +1,5 @@
 /**
- * Rule: comp-draft-missing (assertion; needs the composition's draft)
+ * Rule: comp-draft-missing (needs the composition's draft)
  *
  * A composition is built from a draft, and the draft is what the episode is meant to say.
  * This rule reads the composition's own transcript text against that draft and reports every
@@ -59,7 +59,6 @@ export const compDraftMissingRule = defineRule({
   name: "comp-draft-missing",
   description:
     "Words the composition's draft has that the composition no longer plays — a step removed speech it should have kept. Compared on the composition's own transcript text; spelling-only differences and hesitations (um, uh) are not reported. Needs the draft the composition was built from (recorded by `descript build`, or `descript lint --draft`).",
-  class: "assertion",
   needs: ["drafts"],
 
   check({ comps, drafts }) {

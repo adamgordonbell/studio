@@ -1,5 +1,5 @@
 /**
- * Rule: tau-overhang (assertion)
+ * Rule: tau-overhang
  *
  * RMS BY DESIGN — the optional overshoot audit (loud = corruption, silent =
  * benign trailing breath) reads raw RMS on purpose and does NOT consult the
@@ -13,7 +13,7 @@
  * the tau plays tens of seconds of unrelated audio carried by the bogus word.
  * This is the comp-tau-layer mirror of `alignment-word-overlong`: same
  * deterministic defect (a word that cannot be that long), observed on the
- * built composition — hence an assertion, not a suspicion.
+ * built composition.
  *
  * This is the ONLY case we flag. A healthy last word (raw duration within
  * MAX_WORD_DURATION) followed by trailing silence — e.g. a breath/pause the
@@ -87,7 +87,6 @@ function lastWordUnder(alignment: AlignmentWord[]): (offset: number, end: number
 export const tauOverhangRule = defineRule({
   name: "tau-overhang",
   description: "Composition tau whose audioSegment.duration extends past its last alignment word's clamped endTime *because that word is itself overlong* — the comp-layer mirror of alignment-word-overlong. The remedy is an upstream alignment rebuild, so there is no fix.",
-  class: "assertion",
 
   needs: ["project", "clocks"],
   wants: ["mix", "tracks"],

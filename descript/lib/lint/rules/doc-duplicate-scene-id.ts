@@ -1,5 +1,5 @@
 /**
- * Rule: doc-duplicate-scene-id (assertion)
+ * Rule: doc-duplicate-scene-id
  *
  * The id-keyed objects everything else points at — compositions, track scenes
  * (`sequenceScenes`), transcripts and media refs — must each carry a unique id across the
@@ -41,8 +41,6 @@ export const docDuplicateSceneIdRule = defineRule({
   name: "doc-duplicate-scene-id",
   description:
     "Compositions, track scenes, transcripts and media refs must have unique ids — layers, taus and folders look them up by id and take the first match.",
-  class: "assertion",
-  autoFix: false,
 
   check({ doc }) {
     const issues: Issue<"doc-duplicate-scene-id">[] = [];

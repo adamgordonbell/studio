@@ -11,7 +11,7 @@
 import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { compComponentsUnorderedRule } from "../lib/lint/rules/comp-components-unordered.js";
-import { allRules, runLint, collectFixEdits } from "../lib/lint/index.js";
+import { repairEdits } from "../lib/lint/repairs.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { restoreComponentOrder } from "../lib/store/anchors.js";
@@ -136,19 +136,11 @@ describe("comp-components-unordered: fix (sortCompositionComponents)", () => {
     const d = doc([comp]);
     const issues = runRule(compComponentsUnorderedRule, d);
     expect(issues).toHaveLength(3);
-    const edits = compComponentsUnorderedRule.fix!(resolveProject(d), issues);
+    const edits = repairEdits(compComponentsUnorderedRule, resolveProject(d), issues);
     expect(edits).toEqual([
       { type: "sortCompositionComponents", compositionId: "full2", track: "noAudioTrack" },
       { type: "sortCompositionComponents", compositionId: "full2", track: "cards" },
     ]);
-  });
-
-  it("is an auto-fix: collectFixEdits includes it", () => {
-    const { comp } = full2Shape();
-    const d = doc([comp]);
-    expect(compComponentsUnorderedRule.autoFix).toBe(true);
-    const edits = collectFixEdits(runLint(d, allRules), resolveProject(d), allRules);
-    expect(edits.filter((e) => e.type === "sortCompositionComponents")).toHaveLength(2);
   });
 
   it("re-sorts full2 by anchor time, keeps every anchor, repairs tiebreakers, and keeps cards paired with markers", () => {
@@ -160,7 +152,7 @@ describe("comp-components-unordered: fix (sortCompositionComponents)", () => {
       markers: Object.fromEntries(comp.timeline.noAudioTrack!.components.map((c) => [(c as MarkerComponent).id, { ...(c as MarkerComponent).tauAnchor }])),
     };
     const issues = runRule(compComponentsUnorderedRule, d);
-    const result = applyEdits(project, compComponentsUnorderedRule.fix!(project, issues));
+    const result = applyEdits(project, repairEdits(compComponentsUnorderedRule, project, issues));
     const tl = result.doc.compositions[0].timeline;
 
     // Stored order is now time order: heading 6 (tau 23) before heading 5 (tau 25).

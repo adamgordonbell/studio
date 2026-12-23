@@ -1,5 +1,5 @@
 /**
- * Rule: tau-crosstalk (suspicion; needs per-track audio), in two categories: crosstalk and continuer
+ * Rule: tau-crosstalk (needs per-track audio), in two categories: crosstalk and continuer
  *
  * BOTH speakers voiced at once inside kept audio — genuine simultaneous speech
  * surviving into the composition. Distinct from redact-bleeds (crosstalk bleeding
@@ -707,7 +707,6 @@ export const tauCrosstalkRule = defineRule({
   name: "tau-crosstalk",
   description:
     "Both speakers voiced at once inside kept audio, in two categories. crosstalk: the floor changes hands, a floor switch (takeover / both-continue / finishing-speaker) or a yield (the holder pauses right after); the spread-crosstalk batch takes the turn-consistent direction. continuer: the non-floor-holder speaks under the other, stops, and the holder talks straight on, a reaction, laugh or aborted fragment whatever its words. Both carry per-speaker redact and de-overlap spread. Listen first; never auto-fix.",
-  class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
   needs: ["tracks", "project", "clocks"],
   check: detect,

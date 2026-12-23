@@ -7,6 +7,8 @@
  *   it is taken back  the undo of what `lint --fix` records gives the document back, where
  *                     lib/fst/fix-ops.ts says anything is recorded
  *
+ * Each finding's own repair clears that finding, too.
+ *
  * A rule with a fix and no case here fails the first test. Each case is a small document that breaks the
  * rule (test/edit-table-fixtures.ts). Then all the fixes together, on stretches of an episode broken at random.
  */
@@ -15,6 +17,7 @@ import { asTrack } from "../lib/clock-types.js";
 import { makeTau, storeWords } from "../lib/doc-helpers.js";
 import { fixOp } from "../lib/fst/fix-ops.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
+import { REPAIRS, repairEdits, repairOf } from "../lib/lint/repairs.js";
 import { allRules, isDocOnly, planFixRuns, runLint } from "../lib/lint/index.js";
 import type { LiveRule } from "../lib/lint/rule-names.js";
 import { healed } from "../lib/load-heals.js";
@@ -122,6 +125,7 @@ const CASES: Partial<Record<LiveRule, Case[]>> = {
   ],
   "tau-contiguous-split": [
     { says: "every clip in two", doc: () => halved(resolveProject(FIXTURES.plain())).doc, changes: [`compositions/${CUT}`] },
+    { says: "in the second of two compositions with one name", doc: () => but(halved(resolveProject(FIXTURES.plain())).doc, (d) => { d.compositions.unshift({ ...structuredClone(FIXTURES.plain().compositions[0]), id: "first", timeline: { superTau: { taus: [] } } as never }); }), changes: [`compositions/${CUT}`] },
   ],
   "track-speaker-change-break": [
     { says: "breaks where the other speaker comes in", doc: FIXTURES.plain, changes: ["sequenceScenes/seq-host", "sequenceScenes/seq-guest"] },
@@ -129,7 +133,7 @@ const CASES: Partial<Record<LiveRule, Case[]>> = {
 };
 
 const lintOf = (doc: DescriptDocument, name: LiveRule) => runLint(doc, allRules.filter((r) => r.name === name));
-const LOAD_HEALED: readonly LiveRule[] = allRules.filter((r) => r.fixViaSave).map((r) => r.name);
+const LOAD_HEALED: readonly LiveRule[] = (Object.keys(REPAIRS) as LiveRule[]).filter((r) => REPAIRS[r] === "on-load");
 
 /** The document read, and written with the rule's fix, as `descript lint --fix --rule <name>` does. */
 function fixed(doc: DescriptDocument, name: LiveRule): { pre: ResolvedProject; after: ResolvedProject; runs: ReturnType<typeof planFixRuns> } {
@@ -153,7 +157,7 @@ function changed(a: DescriptDocument, b: DescriptDocument): string[] {
 }
 
 it("every rule with a fix has a case", () => {
-  expect(Object.keys(CASES).sort()).toEqual(allRules.filter((r) => r.fix || r.fixViaSave).map((r) => r.name).sort());
+  expect(Object.keys(CASES).sort()).toEqual(Object.keys(REPAIRS).sort());
 });
 
 describe.each(Object.entries(CASES) as [LiveRule, Case[]][])("%s", (name, cases) => {
@@ -172,6 +176,14 @@ describe.each(Object.entries(CASES) as [LiveRule, Case[]][])("%s", (name, cases)
     expect(changed(from, to).length > 0, "changed at all").toBe(c.changes.length > 0);
     expect(fixed(after.doc, name).runs, "a second run").toEqual([]);
     expect(healed(to), "a second load").toBe(to);
+
+    // each finding by itself: it has edits exactly when it is called fixable, and they clear it
+    const rule = allRules.find((r) => r.name === name)!, said = (i: object) => JSON.stringify((i as { data: unknown }).data);
+    for (const one of LOAD_HEALED.includes(name) ? [] : found.issuesByRule.get(name)!) {
+      const edits = repairEdits(rule, pre, [one]);
+      expect(edits.length > 0, one.message).toBe(one.fixable);
+      if (one.fixable) expect(lintOf(applyEdits(pre, edits).doc, name).issuesByRule.get(name)!.map(said)).not.toContain(said(one));
+    }
 
     const op = fixOp(`lint:${name}`)!;
     const rows = runs.flatMap((r) => manualEntriesForEdits(pre, r.edits, { op: r.op }));
@@ -213,7 +225,7 @@ describe("all of them at once, on stretches of an episode", () => {
   };
   // What a plain --fix runs. An opt-in fix beside them can need a second run: words given back to a clip come
   // with the breaks their recording's transcript has.
-  const rules = allRules.filter((r) => isDocOnly(r) && !r.fixOptIn);
+  const rules = allRules.filter((r) => isDocOnly(r) && !repairOf(r)?.optIn);
   const fixable = (doc: DescriptDocument) => [...runLint(doc, rules).issuesByRule.values()].flat().filter((i) => i.fixable);
 
   it.each(Object.entries(DAMAGE))("%s", (_, damage) => {

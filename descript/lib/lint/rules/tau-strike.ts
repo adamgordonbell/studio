@@ -1,5 +1,5 @@
 /**
- * Rule: tau-strike (suspicion; doc-only)
+ * Rule: tau-strike (doc-only)
  *
  * Surfaces every BLOCKED (struck) tau in a composition as its own reviewable
  * item — the strike-review category. `apply-strikes` pre-applies word trims as
@@ -30,7 +30,6 @@ export const tauStrikeRule = defineRule({
   name: "tau-strike",
   description:
     "Blocked (struck) tau — a pre-applied, reversible word trim awaiting review. One item per strike with the struck text and a jump target. Agree → leave struck; disagree → unblock in Descript. Never auto-fixed.",
-  class: "suspicion",
 
   check({ comps }) {
     const issues: Issue<"tau-strike">[] = [];

@@ -1,5 +1,5 @@
 /**
- * Rule: tau-filler (suspicion; needs per-track audio for the track→labeling map)
+ * Rule: tau-filler (needs per-track audio for the track→labeling map)
  *
  * Flags the speaker's own FREE-STANDING filler / stop words (um, uh, like, "you
  * know", …) — the removal candidates for a `remove-fillers` tool. Shares the
@@ -55,7 +55,6 @@ export const tauFillerRule = defineRule({
   name: "tau-filler",
   description:
     "Free-standing filler/stop word (um, uh, like, 'you know') whose edges dip to the noise floor — a clean removal candidate, reported with its cut range and per-edge floor margin. Edge freedom is read from the per-track labeling file (descript/.labels/, tile.py v5). WHICH to drop is editorial; never auto-fix.",
-  class: "suspicion",
 
   needs: ["tracks", "labels", "project", "clocks"],
   check(inp) {

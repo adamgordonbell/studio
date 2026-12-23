@@ -1,14 +1,10 @@
 /**
  * lint/types.ts — Shared types for the lint framework.
  *
- * Rules check for problems and (optionally) produce fixes. Two phases:
- *   1. check(inputs) → Issue[] — pure read of the raw document and the layers the rule
- *      declared (lint/inputs.ts).
- *   2. fix(project, issues) → Edit[] — produced lazily, applied by runner.
- *
- * Rules whose fix is implicit in the load+save cycle (e.g. alignment cleanup
- * happens automatically inside resolveProject) set `fixViaSave: true` and
- * return no Edits — the runner saves anyway, persisting the in-place mutation.
+ * A rule only finds: `check` is a pure read of the raw document and the layers it declared
+ * (lint/inputs.ts). What to do about a finding is not the rule's. A repair nobody needs to choose is in
+ * lint/repairs.ts; the edits a row offers, one of which someone picks, are fst/row-offer.ts; leaving it as
+ * it is, is fst/ignores.ts. Whether an edit worked is asked of the lint again.
  */
 
 import type { ResolvedProject } from "../types.js";
@@ -20,20 +16,6 @@ import type { RulePayloads } from "./payloads.js";
 
 export type Severity = "error" | "warn";
 
-/**
- * Detection confidence — the load-bearing distinction in this engine, encoded
- * so the runner can *enforce* it rather than relying on convention:
- *
- *   - "assertion": deterministic. The defect is definitely present (a value
- *     that cannot be valid). Safe to act on — may have a `fix()`, which
- *     `--fix` runs; `autoFix: false` says the real fix is upstream. Named plainly: `<subject>-<defect>`.
- *   - "suspicion": heuristic. The signal is "listen first" — it may be a
- *     deliberate edit (a carried pause, an intentional crosstalk mute). NEVER
- *     auto-fixed by `--fix`, so it has no `fix()`. Named with a `suspect`
- *     marker: `<subject>-suspect-<defect>`.
- */
-export type RuleClass = "assertion" | "suspicion";
-
 type PayloadOf<K extends LiveRule> = undefined extends RulePayloads[K] ? { data?: RulePayloads[K] } : { data: RulePayloads[K] };
 
 /** A rule's name with its payload. Narrowing on `rule` gives that rule's `data` (RulePayloads);
@@ -41,7 +23,7 @@ type PayloadOf<K extends LiveRule> = undefined extends RulePayloads[K] ? { data?
 type DataByRule = { [K in LiveRule]: { rule: K } & PayloadOf<K> };
 export type IssueData<N extends LiveRule = LiveRule> = DataByRule[N];
 
-/** One finding. `data` is the rule-specific payload preserved across check → fix. */
+/** One finding. `data` is the rule-specific payload. */
 type IssueByRule = { [K in LiveRule]: DataByRule[K] & IssueCommon };
 export type Issue<N extends LiveRule = LiveRule> = IssueByRule[N];
 
@@ -53,6 +35,7 @@ interface IssueCommon {
   /** What was found, without its time: print a finding with `findingText`. */
   message: string;
   location?: string;
+  /** Its rule's repair (lint/repairs.ts) mends this one. */
   fixable: boolean;
 }
 
@@ -64,11 +47,6 @@ export function issuesOf<I extends IssueData, N extends LiveRule>(issues: readon
 export interface Rule<N extends LiveRule = LiveRule, L extends LayerName = LayerName, O extends LayerName = LayerName> {
   name: N;
   description: string;
-  /** Detection confidence — gates auto-fix (see RuleClass). */
-  class: RuleClass;
-  /** `false` on an `assertion` says the remedy is upstream or by hand, not under `--fix`. Such a
-   *  rule, like a suspicion, has no `fix()`: nothing would run it (test/fix-ops.test.ts). */
-  autoFix?: boolean;
   /** The layers `check` cannot run without (lint/inputs.ts). When the caller has no way to
    *  supply one — no source audio for `tracks` or `mix` — the rule is not run and the runner
    *  reports it skipped. Omitted = the rule reads only the document. */
@@ -78,12 +56,6 @@ export interface Rule<N extends LiveRule = LiveRule, L extends LayerName = Layer
   /** Pure read of the inputs it declared. The document is the raw, unmodified one until
    *  something reads `project` (see lint/inputs.ts on why that order matters). */
   check(inp: LintInputs<L, O>): Issue<N>[];
-  /** Produce Edits to fix the given issues. Receives the resolved project
-   *  (post-clamp) so fixes can use up-to-date alignment data. */
-  fix?(project: ResolvedProject, issues: Issue<N>[]): Edit[];
-  /** The fix runs only when the rule is named (`lint --fix --rule <name>`); a plain fix-all
-   *  reports the finding and leaves it. For a fix the owner has not signed off for every run. */
-  fixOptIn?: boolean;
   /** Not run by the editor's live relint after every edit (fst-serve): too slow for that, and
    *  nothing there acts on it. `descript lint` still runs it. */
   cliOnly?: boolean;
@@ -97,9 +69,18 @@ export interface Rule<N extends LiveRule = LiveRule, L extends LayerName = Layer
    *  A wrong declaration shows stale rows, so declare only what the code plainly does;
    *  test/lint-reuse.test.ts checks every declaration against a full run. */
   docReads?: "sequences" | "per-composition";
-  /** True if this rule's fix is applied implicitly by the load+save cycle
-   *  (e.g. mutations during resolveProject). */
-  fixViaSave?: boolean;
+}
+
+/** The edits that mend findings of one rule with nothing to choose: they put back what the document has to
+ *  keep, and change nothing else (test/lint-repair-law.test.ts). */
+export interface Repair<N extends LiveRule = LiveRule> {
+  /** What it works on: one composition, or what they all share (ids, tracks, the sequence's stored text). */
+  on: "composition" | "project";
+  /** Runs only when the rule is named (`lint --fix --rule <name>`): the owner has not signed it off for
+   *  every run. */
+  optIn?: true;
+  /** Run it with `repairEdits` (lint/repairs.ts), which hands it the fixable ones and drops an edit asked for twice. */
+  edits(project: ResolvedProject, issues: readonly Issue<N>[]): Edit[];
 }
 
 /** Declare a rule. The name and the declared layers are inferred from the literal, so `check`

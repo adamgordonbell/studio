@@ -1,5 +1,5 @@
 /**
- * Rule: tau-id-unique (assertion; pure structure, no audio)
+ * Rule: tau-id-unique (pure structure, no audio)
  *
  * INVARIANT: a tau id appears exactly ONCE across the document's timelines, of
  * every kind (compositions, transcripts, sequence scenes, pinned layers, restorable scenes). Every edit that targets a tau
@@ -15,7 +15,7 @@
  * (caught then by track-sync). This rule catches the corruption at its BIRTH,
  * while it is still one silent latent defect instead of four minutes of drift.
  *
- * ERROR severity, assertion class: a duplicate id is a deterministic defect.
+ * ERROR severity: a duplicate id is a deterministic defect.
  * Never auto-fixed — re-minting ids is a repair with its own blast radius
  * (markers/anchors reference tau ids); run cli/fix-dup-tau-ids.ts deliberately.
  */
@@ -33,8 +33,6 @@ export const tauIdUniqueRule = defineRule({
   name: "tau-id-unique",
   description:
     "A tau id must appear exactly once across all timelines. Edits target taus by id, so a duplicate makes replaceTau land on the wrong copy (seen once as a 232s lane-shift). ERROR; repair with cli/fix-dup-tau-ids.ts.",
-  class: "assertion",
-  autoFix: false, // re-minting ids is a deliberate repair (anchors reference ids) — cli/fix-dup-tau-ids.ts
 
   check({ doc }) {
     const issues: Issue<"tau-id-unique">[] = [];

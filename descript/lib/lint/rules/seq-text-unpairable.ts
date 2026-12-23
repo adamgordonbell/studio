@@ -1,5 +1,5 @@
 /**
- * Rule: seq-text-unpairable (assertion)
+ * Rule: seq-text-unpairable
  *
  * A combined sequence's transcript text must pair against its own stored
  * alignment. When it doesn't, `resolveProject` cannot produce the sequence's
@@ -31,7 +31,6 @@ export const seqTextUnpairableRule = defineRule({
   name: "seq-text-unpairable",
   description:
     "A sequence's combined transcript text must pair with its stored alignment — otherwise its words are a track roll-up masquerading as stored state.",
-  class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   needs: ["project"],

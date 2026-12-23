@@ -1,5 +1,5 @@
 /**
- * Rule: tau-trim-candidate (suspicion)
+ * Rule: tau-trim-candidate
  *
  * Surfaces EXTERNAL word-trim candidates as advisory findings — the
  * findings-only vehicle for editorial micro-trims (the draft2-edited parity
@@ -35,7 +35,6 @@ export const tauTrimCandidateRule = defineRule({
   name: "tau-trim-candidate",
   description:
     "External editorial word-trim candidate (trim-candidates-*.json in the project's label folder) — an advisory finding with a jump target, nothing pre-applied. Act on it or ignore it; a candidate already trimmed out of the comp stops appearing. Never auto-fixed.",
-  class: "suspicion",
 
   needs: ["trimCandidates"],
 

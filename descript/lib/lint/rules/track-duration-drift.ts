@@ -1,5 +1,5 @@
 /**
- * Rule: track-duration-drift (assertion; pure geometry, no audio)
+ * Rule: track-duration-drift (pure geometry, no audio)
  *
  * INVARIANT: a track clip's duration is never a hair UNDER a tenth of a second.
  *
@@ -41,9 +41,7 @@ export const trackDurationDriftRule = defineRule({
   name: "track-duration-drift",
   description:
     "A track clip's duration sits a hair under a tenth of a second (float drift from an edit that split and re-joined it). The app's roll-up truncates clip durations to tenths, so when it re-rolls the text the track's energy runs 0.1 s ahead of its words from that clip on and the sequence text is merged from the wrong loudness.",
-  class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
-  autoFix: false,
 
   check({ doc }) {
     const issues: Issue<"track-duration-drift">[] = [];

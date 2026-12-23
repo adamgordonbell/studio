@@ -1,5 +1,5 @@
 /**
- * Rule: tau-suspect-seam (suspicion; needs per-track audio)
+ * Rule: tau-suspect-seam (needs per-track audio)
  *
  * The "no-breath join". Two consecutive same-source clips joined across removed
  * material where the SAME speaker is loud on BOTH sides — a phrase butting
@@ -64,7 +64,6 @@ export const tauSuspectSeamRule = defineRule({
   name: "tau-suspect-seam",
   description:
     "No-breath join: two same-source clips joined across removed speech with the SAME speaker loud on both sides (potential choppiness). The complement of tau-cut-sound (clean edges, missing breath). Per-track. Listen first; never auto-fix.",
-  class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
 
   needs: ["tracks", "project", "clocks"],

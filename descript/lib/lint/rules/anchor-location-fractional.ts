@@ -1,5 +1,5 @@
 /**
- * Rule: anchor-location-fractional (assertion)
+ * Rule: anchor-location-fractional
  *
  * Marker / card-boundary / pin / cue components carry a `tauAnchor.location`
  * which Descript expects to be an INTEGER character offset into the tau's
@@ -30,8 +30,6 @@ export interface AnchorLocationFractionalPayload {
 export const anchorLocationFractionalRule = defineRule({
   name: "anchor-location-fractional",
   description: "Marker/card/pin component with non-integer tauAnchor.location — violates Descript's integer char-offset contract; Descript crashes on the broken comp with 'Expected offset to be an integer'.",
-  class: "assertion",
-  fixViaSave: true,
 
   check({ comps }) {
     const issues: Issue<"anchor-location-fractional">[] = [];

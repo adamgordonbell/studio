@@ -1,13 +1,6 @@
 /**
  * Rule: tau-pertrack-source
  *
- * NOTE on class: tagged `assertion` per the rename taxonomy (a comp tau pointing
- * at a per-track ref is structurally the "wrong" source). But see the legitimate
- * cases below — duplicate-audio mode uses per-track refs *intentionally* — so
- * this is arguably a `suspicion`. It has no fix(), so the class is behaviourally
- * moot today (nothing auto-fixes either way); the label only affects how the
- * issue is presented. Revisit if a fix() is ever added.
- *
  * A composition tau whose audioSegment.mediaRefId points at an individual
  * track (sequenceScene.mediaRefId) instead of the combined sequence's
  * mediaRefId. Descript shows these clips as "from file" — sequence-level
@@ -54,7 +47,6 @@ function refDisplay(ref: MediaRef | undefined): string {
 export const tauPertrackSourceRule = defineRule({
   name: "tau-pertrack-source",
   description: "Composition tau references a per-track mediaRefId rather than a combined-sequence ref (informational — legitimate in duplicate-audio mode).",
-  class: "assertion",
 
   check({ doc, comps, refById }) {
     const issues: Issue<"tau-pertrack-source">[] = [];

@@ -1,5 +1,5 @@
 /**
- * Rule: track-sync (assertion; pure tau math, no audio)
+ * Rule: track-sync (pure tau math, no audio)
  *
  * INVARIANT: the tracks of a combined sequence are CO-TIMED. At any sequence
  * instant both tracks map to the same real moment, so a pair's relative
@@ -14,8 +14,8 @@
  *
  * Cheap by construction — the offset comes from each track's scene clock
  * (sceneClocks / trackSlots, the same tau math playback uses), NO audio decode —
- * so it runs in every lint pass and at fst-serve load. ERROR severity, assertion
- * class: a sustained >0.25s relative offset is a deterministic defect, not a
+ * so it runs in every lint pass and at fst-serve load. ERROR severity:
+ * a sustained >0.25s relative offset is a deterministic defect, not a
  * listen-first suspicion. Never auto-fixed — the repair is upstream (re-sync in
  * Descript).
  *
@@ -159,9 +159,7 @@ export const trackSyncRule = defineRule({
   name: "track-sync",
   description:
     "Tracks of a combined sequence must stay co-timed. Flags each stretch where a pair's relative seq→source offset exceeds 0.25s for 60s or more in total (brief blips from spreads, even several within a minute of each other, stay silent) — a desync (e.g. a stale app branch server-merged over the sequence). Pure tau math, no audio; ERROR.",
-  class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
-  autoFix: false, // the fix is upstream (re-sync the tracks in Descript) — never auto-fix
 
   needs: ["project", "clocks"],
   check({ project, clocks }) {

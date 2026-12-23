@@ -1,5 +1,5 @@
 /**
- * Rule: tau-suspect-gap (suspicion; formerly tau-coverage-gap)
+ * Rule: tau-suspect-gap (formerly tau-coverage-gap)
  *
  * A composition tau plays N seconds of audio, but the source-aligned words
  * cover only part of it — leaving ≥2s where the script reads "blank" while
@@ -103,7 +103,6 @@ export const tauSuspectGapRule = defineRule({
   name: "tau-suspect-gap",
   description:
     "Composition tau has ≥2s of audio not covered by aligned words — script reads blank/short while audio plays. May be a deliberate pause/breath or genuinely missing audio; investigate before deleting, never auto-fix.",
-  class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
 
   check({ comps, refById }) {

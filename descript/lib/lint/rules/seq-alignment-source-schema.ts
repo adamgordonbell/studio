@@ -1,5 +1,5 @@
 /**
- * Rule: seq-alignment-source-schema (assertion)
+ * Rule: seq-alignment-source-schema
  *
  * A combined sequence ref's `voiceover.metadata.alignmentSource` must be in
  * Descript's native schema: contiguous `{offset, duration, sceneId, tauId}`
@@ -20,9 +20,8 @@
  * doesn't need comp text touched.
  */
 
-import { defineRule, type Issue } from "../types.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
 import type { Tau } from "../../types.js";
-import type { Edit } from "../../store/types.js";
 import { asSeqRefId, type SeqRefId } from "../../id-types.js";
 
 interface NativeEntry {
@@ -42,7 +41,6 @@ export const seqAlignmentSourceSchemaRule = defineRule({
   name: "seq-alignment-source-schema",
   description:
     "Combined ref alignmentSource must be native {offset, duration, sceneId, tauId} intervals with resolvable ids — wrong schema crashes Shorten word gaps.",
-  class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   check({ doc }) {
@@ -102,16 +100,9 @@ export const seqAlignmentSourceSchemaRule = defineRule({
     }
     return issues;
   },
-
-  fix(_project, issues) {
-    const edits: Edit[] = [];
-    const seen = new Set<string>();
-    for (const issue of issues) {
-      const { sequenceMediaRefId } = issue.data;
-      if (seen.has(sequenceMediaRefId)) continue; // one rebuild per sequence regardless of issue count
-      seen.add(sequenceMediaRefId);
-      edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId, preserveCompText: true });
-    }
-    return edits;
-  },
 });
+
+export const seqAlignmentSourceSchemaRepair: Repair<"seq-alignment-source-schema"> = {
+  on: "project",
+  edits: (_project, issues) => issues.map(({ data: { sequenceMediaRefId } }) => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId, preserveCompText: true })),
+};

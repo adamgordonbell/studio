@@ -1,5 +1,5 @@
 /**
- * Rule: tau-tight-seam (suspicion; needs per-track audio)
+ * Rule: tau-tight-seam (needs per-track audio)
  *
  * The GRAZE / no-clean-seam turn. Works at the PHRASE level: each speaker's loud words
  * are coalesced into phrases (contiguous runs bounded by >= PHRASE_GAP of silence — the
@@ -275,7 +275,6 @@ export const tauTightSeamRule = defineRule({
   name: "tau-tight-seam",
   description:
     "Flags speaker turns whose sequence-clock seam is too tight for a clean cut (the -0.1 to 0.05s collision band) — the outgoing voice hasn't cleared before the incoming one starts. Resolved by a minor de-overlap spread that opens the seam to 0.15s. Suspicion; per-track audio; never auto-fixed by lint --fix (editorial).",
-  class: "suspicion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
   needs: ["tracks", "project", "clocks"],
   check: (inp) => computeTightSeams(inp),

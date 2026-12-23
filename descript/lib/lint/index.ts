@@ -12,6 +12,7 @@ import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { appProblems } from "../app-validate.js";
 import { layersOf } from "./types.js";
+import { repairEdits, repairOf } from "./repairs.js";
 import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
 import type { LintReuse, ReuseStats } from "./reuse.js";
 import { alignmentWordOverlongRule } from "./rules/alignment-word-overlong.js";
@@ -101,7 +102,7 @@ export const allRules: Rule[] = [
 export const liveRules: Rule[] = allRules.filter((r) => !r.cliOnly);
 
 /**
- * The save gate: the assertion rules whose finding means the STORED document is one Descript
+ * The save gate: the rules whose finding means the STORED document is one Descript
  * rejects outright (DocumentInvalidError: duplicate card-layer ids, unordered components) or
  * misroutes silently (duplicate tau / scene ids, a video card with no picture source). Duplicate
  * effect ids are stricter than the app on purpose: older builds refused every edit over one, the
@@ -289,45 +290,30 @@ export async function runLintYielding(
   return { issuesByRule, total, fixable, skipped, msByRule, ruleMs, ...(plan.stats ? { reuse: plan.stats } : {}) };
 }
 
-/** Build the union of fix Edits from rules eligible for auto-fix. The class
- *  taxonomy is *enforced* here, not just documented: only `assertion` rules
- *  contribute Edits, and an assertion that opts out with `autoFix: false`
- *  (its remedy is upstream) is skipped too. test/fix-ops.test.ts keeps either
- *  kind from having a `fix()` nothing would run. Rules with `fixViaSave: true` contribute
- *  zero Edits (their fix runs through the load+save cycle on its own). */
-export function collectFixEdits(
-  result: LintResult,
-  project: ResolvedProject,
-  rules: Rule[] = allRules,
-  /** Rules the caller named. A `fixOptIn` rule contributes edits only when named here. */
-  named: ReadonlySet<LiveRule> = new Set(),
-): Edit[] {
-  const edits: Edit[] = [];
-  for (const rule of rules) {
-    const issues = result.issuesByRule.get(rule.name) ?? [];
-    if (issues.length === 0) continue;
-    if (rule.class !== "assertion") continue; // suspicions are listen-first — never auto-fix
-    if (rule.autoFix === false) continue; // the remedy is upstream
-    if (rule.fixOptIn && !named.has(rule.name)) continue; // only when asked for by name
-    if (rule.fix) edits.push(...rule.fix(project, issues));
-  }
-  return edits;
-}
-
-/** The fix edits as the runs the action log records them in: every rule's fix together as one
- *  run (op "lint-fix"), then each named opt-in rule's fix as its own run (op `lint:<rule>`), so
- *  `descript revert --op lint:<rule>` undoes that one rule's fix and nothing else. Apply them
- *  in this order and stamp each run against the document as it stood before it. */
+/** The repairs as the runs the action log records them in: all together as one run (op "lint-fix"), then each
+ *  opt-in one whose rule the caller `named` as its own (op `lint:<rule>`), so `descript revert --op
+ *  lint:<rule>` undoes that one and nothing else. Apply them in this order and stamp each run against the
+ *  document as it stood before it. `rules`: whose edits they are. */
 export function planFixRuns(
   result: LintResult,
   project: ResolvedProject,
   rules: Rule[] = allRules,
   named: ReadonlySet<LiveRule> = new Set(),
-): { op: string; edits: Edit[] }[] {
-  const own = rules.filter((r) => r.fixOptIn);
-  const runs = [{ op: "lint-fix", edits: collectFixEdits(result, project, rules.filter((r) => !r.fixOptIn), named) }];
-  for (const r of own) runs.push({ op: `lint:${r.name}`, edits: collectFixEdits(result, project, [r], named) });
-  return runs.filter((r) => r.edits.length > 0);
+): { op: string; edits: Edit[]; rules: LiveRule[] }[] {
+  const all = { op: "lint-fix", edits: [] as Edit[], rules: [] as LiveRule[] };
+  const own: (typeof all)[] = [];
+  for (const rule of rules) {
+    const optIn = repairOf(rule)?.optIn;
+    if (optIn && !named.has(rule.name)) continue;
+    const edits = repairEdits(rule, project, result.issuesByRule.get(rule.name) ?? []);
+    if (edits.length === 0) continue;
+    if (optIn) own.push({ op: `lint:${rule.name}`, edits, rules: [rule.name] });
+    else {
+      all.edits.push(...edits);
+      all.rules.push(rule.name);
+    }
+  }
+  return [all, ...own].filter((r) => r.edits.length > 0);
 }
 
 /** True if any selected rule reads this layer, required or not — the caller uses it to skip

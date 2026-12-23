@@ -1,5 +1,5 @@
 /**
- * Rule: track-clip-unproven (assertion; document only)
+ * Rule: track-clip-unproven (document only)
  *
  * A track holds a clip that is struck through (`isBlocked`) or plays at a speed. Nobody has seen
  * what the app does with either ON A TRACK: it strikes and speeds up the clips of a composition,
@@ -31,8 +31,6 @@ export const trackClipUnprovenRule = defineRule({
   name: "track-clip-unproven",
   description:
     "A track holds a struck-through or sped-up clip. How the app times one on a track has never been observed, and our track clock and roll-up disagree, so words and cuts after it may be misplaced. Compare the project with the app before editing it.",
-  class: "assertion",
-  autoFix: false, // there is nothing to repair: the document may be right and our clock wrong
 
   check({ doc }) {
     const issues: Issue<"track-clip-unproven">[] = [];

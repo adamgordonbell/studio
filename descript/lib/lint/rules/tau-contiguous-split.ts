@@ -1,5 +1,5 @@
 /**
- * Rule: tau-contiguous-split (assertion; pure geometry, no audio)
+ * Rule: tau-contiguous-split (pure geometry, no audio)
  *
  * INVARIANT (established at build, then quietly violated by editing): two
  * consecutive taus that play the SAME source FORWARD with no gap are one clip,
@@ -15,7 +15,7 @@
  * zero width. The audio is already continuous; the seam is a leftover of how you
  * got there, not a cut.
  *
- * PURE GEOMETRY, hence assertion class: same ref, forward, no gap. No
+ * PURE GEOMETRY: same ref, forward, no gap. No
  * audio, no labels, no per-track energy — unlike the audible-cut rules
  * (tau-suspect-seam, tau-cut-sound), which judge whether a REAL cut sounds bad.
  * This one judges whether a cut exists at all. Complementary, never overlapping:
@@ -45,10 +45,9 @@
  */
 
 import { atComp, atSeq } from "../finding-time.js";
-import { defineRule, type Issue } from "../types.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import { audioTauAt } from "../../types.js";
-import type { Edit } from "../../store/types.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../../merge-contiguous-edits.js";
 import { trackTauStarts } from "../../coordinate-clock.js";
 import { compViews, type CompView } from "../comp-view.js";
@@ -215,32 +214,18 @@ export const tauContiguousSplitRule = defineRule({
   name: "tau-contiguous-split",
   description:
     "Two consecutive taus playing the same source forward with no gap — one clip stored as two. Created by dragging clips together in the fold until the UI clamps them flush; mergeTaus already collapses these at build time. Lossless to merge (no playback change; markers re-anchor onto the merged clip); WARN, hygiene not correctness. A seam at a card boundary is a section start and not reported.",
-  class: "assertion",
-  // Lossless: the merged tau plays exactly the same audio, and `check` already refuses
-  // every pair where a merge could change what's heard (mute/speed/gain/speaker) or move
-  // an anchor (pinned taus). Safe under --fix.
-  autoFix: true,
 
   check({ doc, comps }) {
     return computeContiguousSplits(doc, comps);
   },
-
-  fix(project, issues): Edit[] {
-    const edits: Edit[] = [];
-    // Group run heads by composition — a run only means anything within one timeline's
-    // tau order. The builder re-scans that timeline and decides each run's real extent,
-    // so these ids are intent, not geometry.
-    const byComp = new Map<string, string[]>();
-    for (const i of issues) {
-      const d = i.data;
-      if (!i.fixable || !d.mergeable || !d.compName || !d.headTauId) continue;
-      byComp.set(d.compName, [...(byComp.get(d.compName) ?? []), d.headTauId]);
-    }
-    for (const [compName, heads] of byComp) {
-      const comp = project.compositions.find((c) => c.composition.name === compName);
-      if (!comp) continue; // comp renamed/removed since check — drop rather than guess
-      edits.push(...buildMergeContiguousEdits(comp.taus, anchoredTauIds(comp.composition.timeline), heads));
-    }
-    return edits;
-  },
 });
+
+export const tauContiguousSplitRepair: Repair<"tau-contiguous-split"> = {
+  on: "composition",
+  // The heads are what is asked for, not geometry: the builder scans each timeline again for how far a run
+  // goes. By clip, not by composition name: two compositions can have one name.
+  edits: (project, issues) => {
+    const heads = issues.flatMap(({ data }) => (data.mergeable ? [data.headTauId] : []));
+    return project.compositions.flatMap((c) => buildMergeContiguousEdits(c.taus, anchoredTauIds(c.composition.timeline), heads));
+  },
+};

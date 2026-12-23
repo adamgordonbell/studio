@@ -37,6 +37,23 @@ Undo is a new write: `computeRevert` finds the recorded stretches in the documen
 refuses when they are not as the row left them. Then the pieces are joined into the recorded clips
 (`lib/fst/rejoin.ts`). Redo is the undo of the undo's row.
 
+## What History shows
+
+Every edit has a row, made by the editor or by a command, and so has a dismissal (ignore). The log is
+append-only and has no length limit: a later write reads it, and an old row can still be undone. A write
+whose save failed has no row. What cannot be undone from the log is still in Descript's own commit history.
+
+- **A row shows under the composition it was made in.** What was done while working on another one is not
+  this one's history.
+- **A dismissal holds in every composition.** It is a judgement on the recording, so the same spot stays
+  dismissed in the next draft that plays it ([places-and-addresses.md](places-and-addresses.md)).
+- **An undo is worked out when it is asked for**, against the document as it is then, and never kept ahead of
+  time: the document can have changed by a way the log does not see (the app, another command). A row is
+  greyed with the reason the undo would refuse. The few inverses kept in a row name something with no place
+  in time (an effects list, a word and its break).
+- **Cuts side by side do not block each other.** A cut can be undone as long as its own span is still
+  inside removed material, though the band there has grown.
+
 ## The law
 
 For any write, undo gives back the same document; redo gives the document the write made; so too for

@@ -5,7 +5,7 @@ It shows what a waveform can't: *where in the spectrum* a click, a dropout, or a
 edit seam sits. A click is a full-height vertical line across every band; a bad seam is
 a hard vertical edge where broadband energy stops mid-syllable.
 
-This is a new **tile kind** in the existing tiling system, not a new view. It reuses the
+It is one more **tile kind** in the tiling system, not a view of its own. It reuses the
 fixed-grid tile cache, the zoom buckets, the bounded fetch scheduler, and the
 source-clock invalidation rules in `client/peaks.ts` unchanged.
 
@@ -39,13 +39,12 @@ instead of being pre-rendered — an ffmpeg spawn per tile is ~650 ms.
   bounds the cache and is what earns the lane enough vertical pixels to read a frequency
   axis at all.
 - **Lanes grow (150 → 260 css px) when it's on, and ALL lanes grow.** Uniform lane
-  height is load-bearing: `SRB + i*bandH` is assumed by the paint sites *and* by
-  `srcLaneFromY`/`srcEdgeInfo`, which map a cursor y back to a lane. Per-lane heights
-  would mean rewriting the redact drag hit-testing.
+  height is load-bearing: `bandH` is one number, for the painter (`client/source-paint.ts`)
+  and for the frame that maps a cursor's y back to a lane (`client/source-frame.ts`).
 - **Band count rides in the tile key's `mode` field**, so resizing a lane mints new keys
   rather than mixing row counts inside one cached tile.
 
-## Two traps, both hit during the build
+## Choices in the picture
 
 **Log bands may share an FFT bin — do not force them apart.** At 16 kHz with a 512-point
 FFT the bins are 31 Hz apart, so every log band below ~600 Hz wants the same bin. Widening
@@ -53,17 +52,10 @@ each band until it was unique (the obvious-looking fix) silently turned the bott
 axis linear and shifted every band above it, putting a 1 kHz tone in the wrong row. Letting
 bands repeat a bin is what a log-scaled image does anyway.
 
-**A third, found later, and the one that actually made it look bad.** The FFT size was
-derived from the hop (`nextPow2(hop * 2)`). At a tight zoom the hop is ~2 ms, so W came out
-**256** — 62.5 Hz bins at the 16 kHz cache rate. Combined with the log axis above, that put
-everything under ~600 Hz in the first ten bins: measured on a 120 Hz harmonic stack, the
-bottom half of the axis carried **nine distinct values across 64 rows**. It read as wide
-horizontal plateaus, which look like a rendering bug and are in fact an absence of data.
-Time resolution was never the scarce quantity here; frequency was. The FFT now FLOORS at
-1024 (15.6 Hz bins, a 64 ms window) and the hop only pushes it up, so successive columns
-overlap heavily — which is what an STFT is for, and what the factor of 2 was avoiding.
-Nine distinct values becomes twenty-one, for 13 ms/tile against 4.6. Going on to 2048 buys
-nothing measurable and costs double.
+**The FFT is at least 1024 long** (15.6 Hz bins, a 64 ms window), whatever the zoom; the hop only pushes
+it up. Sized from the hop alone it fell to 256 at a tight zoom, and with the log axis everything under
+~600 Hz then came from ten bins: wide flat bands that look like a drawing fault and are an absence of
+data. Columns overlap heavily, which is what an STFT is for. 2048 costs double and shows nothing more.
 
 **Palette applies to a WINDOWED byte, not the raw byte.** Cells span the full capture range
 (-78..-8 dBFS) and speech only occupies the middle, so mapping that range straight onto a
@@ -99,8 +91,3 @@ rest. That matters here more than in the editor: a full nine-lane episode is ~5 
 cache, which is why the cold decode is queued two at a time. A lane still decoding
 answers with an empty body — the client keeps the waveform up and retries rather than
 caching a black tile.
-
-Measured on a full-length episode track at 1000s, 8s window, 256x128 cells, one tile per stage: the reduction
-is visible in the numbers before you even look at it — `gate` leaves 51.8% of cells above
-the floor, `enhance` 31.8% (mean cell 43.0 vs 18.6). That is Adobe removing spectral
-content, which is exactly the thing the waveform cannot show you.

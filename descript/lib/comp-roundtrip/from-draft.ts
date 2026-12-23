@@ -33,8 +33,8 @@
  *   pins     a line of any source whose pin names another place than is played, or that is new and has
  *            a pin, is written with that place. A new interview line with none goes in as the push finds
  *            it: beside its neighbours, else at the place nearest the line before.
- *   headings stand where the draft has them (one only the composition has stays put). The push
- *            moves and rewords markers; it adds none.
+ *   headings are the draft's alone, where the draft has them. (`planDraft` places their markers by the
+ *            draft itself, which also has the lines a pull has no words for.)
  *   fillers  a draft keeps its "um"s and `remove-fillers` cuts them from the composition; the
  *            check allows exactly that. Read literally, every one would be a word to restore,
  *            and each apply would undo the filler pass. So a filler the draft has and the
@@ -44,7 +44,7 @@
 import { diffWords } from "../text/word-diff.js";
 import { pieceKey } from "../episode/takes.js";
 import { tokenKey } from "../word-key.js";
-import { pairHeadings, parseEdited } from "./push.js";
+import { parseEdited } from "./push.js";
 import { draftModel } from "../build/draft-model.js";
 import { pushTo } from "../maps.js";
 
@@ -232,16 +232,13 @@ function mapWords(dk: string[], ck: string[], lineStart: boolean[]): Int32Array 
 
 /** `pulled` is the composition's own markdown (pullComp(...).markdown). */
 export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<string>, meant?: MeantPlaces, apart: NotTheDrafts = { words: new Set(), lines: new Set() }): DraftAsPush {
-  // the pull: its words in order, each knowing its line, and its headings by the word they precede
-  const pulledHeads: { text: string; at: number }[] = [];
+  // the pull: its words in order, each knowing its line
   const comp: (Tok & { line: number; first: boolean })[] = [];
   const name = new Map<string, string>();
   parseEdited(pulled).forEach((l, line) => {
-    if (l.kind === "h") pulledHeads.push({ text: l.text, at: comp.length });
-    else {
-      if (!name.has(l.sp.toLowerCase())) name.set(l.sp.toLowerCase(), l.sp);
-      l.toks.forEach((t, k) => comp.push({ sp: l.sp, t: t.t, n: t.n, line, first: k === 0 }));
-    }
+    if (l.kind === "h") return;
+    if (!name.has(l.sp.toLowerCase())) name.set(l.sp.toLowerCase(), l.sp);
+    l.toks.forEach((t, k) => comp.push({ sp: l.sp, t: t.t, n: t.n, line, first: k === 0 }));
   });
 
   const unknown = new Set<string>();
@@ -256,19 +253,6 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
     const at = dw.findIndex((w) => (w.seg ?? 0) > i);
     pushTo(headAt, at < 0 ? dw.length : at, s.text);
   });
-  // …and those of the composition that the draft has not: they stay where they are, before the first
-  // word still played after them
-  {
-    const inDraft = [...headAt.values()].flat();
-    const paired = new Set(pairHeadings(pulledHeads.map((h) => h.text), inDraft).map(([i]) => i));
-    for (const [i, h] of [...pulledHeads.entries()].reverse()) {
-      if (paired.has(i)) continue;
-      let next = h.at;
-      while (next < comp.length && !m.includes(next)) next++;
-      const at = next < comp.length ? m.indexOf(next) : dw.length;
-      headAt.set(at, [h.text, ...(headAt.get(at) ?? [])]);
-    }
-  }
   const between = (a: number, b: number) => { for (let i = a; i < b; i++) if (headAt.has(i)) return true; return false; };
 
   // Pieces that name a place and are not played, or not from there: each goes in whole, from that place.

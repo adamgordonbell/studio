@@ -250,6 +250,7 @@ const TABLE: { [T in EditType]: Row } = {
   setMarkers: { ids: "random", batches: {
     "two on one clip, one on another": { edits: (p) => [{ type: "setMarkers", compositionId: CUT, markers: [{ tauId: clip(p, 1).id, text: "One" }, { tauId: clip(p, 1).id, text: "Two" }, { tauId: clip(p, 4).id, text: "Three" }] }] },
     "none": { edits: () => [{ type: "setMarkers", compositionId: CUT, markers: [] }] },
+    "one kept, put inside a clip, and a new one": { edits: (p) => [{ type: "setMarkers", compositionId: CUT, markers: [{ tauId: clip(p, 1).id, text: "New" }, { id: "cut-middle", tauId: clip(p, 4).id, location: 5, text: "Middle" }] }] },
   } },
   setMarkerTexts: { ids: "fixed", batches: {
     "renames one": { edits: () => [{ type: "setMarkerTexts", compositionId: CUT, texts: [{ id: "cut-intro", text: "Opening" }] }] },

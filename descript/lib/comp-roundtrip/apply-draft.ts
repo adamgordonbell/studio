@@ -10,7 +10,7 @@
 import { resolveProject } from "../doc-helpers.js";
 import { HESITATIONS } from "../filler-detect.js";
 import type { ResolvedProject } from "../types.js";
-import { inStep, pullComposition, saidApart, type Pull } from "../episode/comp-plays.js";
+import { headingSides, inStep, pullComposition, saidApart, type Pull } from "../episode/comp-plays.js";
 import { tapePlayed } from "../episode/plays.js";
 import { pickSequence } from "../episode/sequence-markdown.js";
 import { allSources, draftReader, type Sources } from "../episode/sources.js";
@@ -74,8 +74,11 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   // the text clips of lines that now play their recording
   const placed = new Set(asPush.added.map((a) => a.line));
   const dropTexts = (pull?.apart ?? []).filter((a) => a.why === "text" && a.lines.length && a.lines.every((l) => placed.has(l))).map((a) => a.tau);
-  const done = !!pull && inStep(pull) && pull.headings.length === 0;
-  return { inStep: done, map, asPush, plan: planPush(project, map, done ? pulled.markdown : asPush.markdown, { dropTexts }), ...(pull ? { pull } : {}) };
+  const done = !!pull && inStep(pull);
+  const plan = planPush(project, map, done ? pulled.markdown : asPush.markdown, { dropTexts });
+  // by the draft, not by the pull's words: a heading may stand before a line that is text in the composition, or a patch
+  if (texts && pull) plan.headings = (after) => headingSides(after, texts, comp, draft);
+  return { inStep: done, map, asPush, plan, ...(pull ? { pull } : {}) };
 }
 
 const findTaus = (project: ResolvedProject, comp: string) => project.compositions.find((c) => (c.composition.name ?? "") === comp)?.taus ?? [];

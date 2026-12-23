@@ -11,7 +11,7 @@
  *       [--seams <dir> [--seams-base <original.map.json>]]
  *       Diff the edited markdown against the map and compile it into clip edits on the composition:
  *       deletions and trims → kept pieces, reorders → moves, restored lines / words → new clips from
- *       the recording. DRY RUN unless --apply. The dry run replays the whole push in memory and
+ *       the recording, `##` lines → the composition's whole set of markers. DRY RUN unless --apply. The dry run replays the whole push in memory and
  *       checks the result reads back as the edited markdown (round trip), that clips the edit didn't
  *       reach are unchanged (preservation), that no word plays from earlier in the recording than
  *       the one before it outside a planned move (source order), and the save gate. Text that is
@@ -36,7 +36,8 @@
  *       composition is pulled in memory for the map, and the draft is read as what it should
  *       play. No second markdown and no map file. This is how a draft change reaches a FROZEN
  *       composition (lib/episode/stage.ts), where `build --replace` would throw away the work
- *       done on it. Fillers the draft keeps and the composition has cut stay cut. Words the
+ *       done on it. The composition's headings become the draft's: added, taken out, moved and
+ *       reworded. Fillers the draft keeps and the composition has cut stay cut. Words the
  *       draft has that the composition does not play are only brought back with --restore
  *       (otherwise they may be a cut made by ear that the draft has not pulled yet). A bare
  *       paragraph none of whose words play is new narration: it goes in from the narration's own
@@ -63,6 +64,7 @@ import { episodeComposition, openEpisode, sourcesOfProject } from "./open-episod
 import { pullNotes } from "./check-rows.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { describeHeading } from "../lib/comp-roundtrip/headings.js";
 import { planPush, applyPush, firstDiff, type PushPlan, type PushResult } from "../lib/comp-roundtrip/push.js";
 import { timesAcross, seamView, checkSourceOrder, type SourceOrder } from "../lib/comp-roundtrip/across.js";
 import { formatTimeTenths as fmt } from "../lib/utils.js";
@@ -184,7 +186,7 @@ interface PushRun {
  *  `order` is checkSourceOrder's. Knows nothing of the project, or of what the gate will say. */
 export function pushVerdict(
   plan: Pick<PushPlan, "refusals">,
-  res: Pick<PushResult, "verify" | "markerMoves" | "touched" | "moves">,
+  res: Pick<PushResult, "verify" | "headings" | "touched" | "moves">,
   order: SourceOrder,
   allowRefused: boolean,
 ): { lines: string[]; refusals: string[]; unchanged: boolean } {
@@ -193,7 +195,7 @@ export function pushVerdict(
   lines.push(`   round trip:   ${v.streamEqual ? "✓ the result reads back as the edited markdown" : `✗ diverges at word ${v.firstDiff}\n     got:  ${v.ctxGot}\n     want: ${v.ctxWant}`}`);
   lines.push(`   preservation: ${v.preservedOk ? "✓ every clip the edit didn't reach is unchanged" : `✗ ${v.preservedBad.length} clip(s) changed outside the edit: ${v.preservedBad.slice(0, 5).join(", ")}`}`);
   lines.push(`   doubled audio: ${v.doubled.length === 0 ? "✓ no clip replays audio the clip beside it plays" : `✗ ${v.doubled.length} stretch(es) of the recording would play twice in a row — a restored span over audio the clip beside it already plays: ${v.doubled.slice(0, 5).map((d) => `${fmt(d.s)}–${fmt(d.e)}`).join(", ")}`}`);
-  lines.push(`   headings:     ${v.headingsOk ? `✓ every section marker sits where the md puts it${res.markerMoves ? ` (${res.markerMoves} re-anchored)` : ""}` : `✗ ${v.headingsBad.join("; ")}`}`);
+  lines.push(`   headings:     ${v.headingsOk ? `✓ the composition's are the md's${res.headings.length ? ` (${res.headings.length} put right)` : ""}` : `✗ ${v.headingsBad.join("; ")}`}`);
   const back = order.backward.map((b) => `"${b.words}" (${fmt(b.at)})`);
   lines.push(`   source order: ${back.length === 0 ? "✓ every word steps forward through the recording (outside planned moves)" : `✗ ${back.length} backward step(s) outside the planned moves — a word matched from the wrong place: ${back.slice(0, 5).join(", ")}`}`);
   if (order.twins.length) lines.push(`   ⚠ twin copies: ${order.twins.length} kept run(s) whose identical twin sits right where the tape resumes — check they came from the right sentence: ${order.twins.slice(0, 5).map((t) => `"${t.words}" (${fmt(t.at)})`).join(", ")}`);
@@ -207,7 +209,7 @@ export function pushVerdict(
       ...(back.length > 0 ? ["words out of source order (see above)"] : []),
       ...(plan.refusals.length > 0 && !allowRefused ? ["refusals present (--allow-refused to save the rest)"] : []),
     ],
-    unchanged: res.touched.size === 0 && res.moves === 0 && res.markerMoves === 0,
+    unchanged: res.touched.size === 0 && res.moves === 0 && res.headings.length === 0,
   };
 }
 
@@ -219,9 +221,9 @@ async function planVerifySave({ jwt, projectId, store, project, map, plan, apply
   const res = applyPush(project, map, plan, { share: true });
   console.log(`   ${plan.deleted} word(s) deleted · ${plan.restored.length} restored span(s) · ${res.moves} move(s) · ${res.touched.size} clip(s) re-cut · ${res.removed.length} removed · ${res.created.length} created`);
   for (const r of plan.restored) console.log(`   restore ${r.adjacent ? "edge   " : r.inGap ? "in-line" : "line   "} ${r.sp}: "${r.words.join(" ")}" (source ${fmt(r.s)}–${fmt(r.e)})`);
-  for (const h of plan.renames) console.log(`   heading "${h.from}" → "${h.text}"`);
   if (plan.dropTexts.length) console.log(`   ${plan.dropTexts.length} text clip(s) replaced by their recording`);
-  for (const h of plan.headingChanges) console.log(`   ⚠ ${h}`);
+  if (res.headings.length) console.log(`   ${res.headings.length} heading(s) made the draft's:`);
+  for (const h of res.headings) console.log(`     ${describeHeading(h)}`);
   if (plan.refusals.length) {
     console.log(`   ✗ ${plan.refusals.length} refused (not applied):`);
     for (const r of plan.refusals) console.log(`     line ${r.ln} ${r.sp}: "${r.words.join(" ")}" — ${r.why}`);
@@ -343,7 +345,7 @@ async function applyDraft(rest: string[]): Promise<void> {
       if (!planned.pull || !sources) return [];
       left = await pullComposition(structuredClone(res.project.doc), sources, pair.name, draft);
       if (inStep(left)) return [`   in step:      ✓ check will pass and a pull would change nothing`];
-      return [`   in step:      ✗ not yet. Run \`descript pull\` after this: it would write`, ...left.changes.flatMap((c) => c.after.map((a) => `                 line ${c.line}: ${a.slice(0, 60)}${a.length > 60 ? ` […] ${a.slice(-24)}` : ""}`))];
+      return [`   in step:      ✗ not yet. Run \`descript pull\` after this: it would write`, ...left.headings.map((h) => `                 ${describeHeading(h)}`), ...left.changes.flatMap((c) => c.after.map((a) => `                 line ${c.line}: ${a.slice(0, 60)}${a.length > 60 ? ` […] ${a.slice(-24)}` : ""}`))];
     },
     afterSave: () => console.log(left && !inStep(left) ? `\nRun \`descript pull\` now: a line above plays a take its words alone do not name, and the pull writes the {@t}.` : `\nThe composition now plays the draft. \`descript check\` confirms it; a pass like redact-bleeds or silence may be worth running again on the new seams.`),
   });

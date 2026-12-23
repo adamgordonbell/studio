@@ -40,11 +40,14 @@ export const setMarkers: Handler<"setMarkers"> = (ctx, edit) => {
   const track = comp.timeline?.noAudioTrack;
   if (!track) throw new Error(`setMarkers: composition ${edit.compositionId} has no noAudioTrack`);
   const kept = (track.components ?? []).filter((c) => !isMarkerComponent(c));
+  const had = new Map((track.components ?? []).filter(isMarkerComponent).map((c) => [c.id, c]));
   let tiebreaker = 0.003;
   const fresh: MarkerComponent[] = edit.markers.map((m) => {
-    const component = makeMarker(m.tauId, m.text, tiebreaker, ids.fresh());
+    const old = m.id === undefined ? undefined : had.get(m.id);
+    if (m.id !== undefined && !old) throw new Error(`setMarkers: marker ${m.id} not in composition "${comp.name}"`);
+    const made = old ? { ...old, text: m.text, sortTiebreaker: tiebreaker } : makeMarker(m.tauId, m.text, tiebreaker, ids.fresh());
     tiebreaker += 0.001;
-    return component;
+    return { ...made, tauAnchor: { tauId: m.tauId, location: m.location ?? 0 } };
   });
   track.components = [...kept, ...fresh];
 };

@@ -1,5 +1,6 @@
 /** What `descript check` says of each link, and its exit code (cli/check-rows.ts). */
 import { describe, expect, it } from "vitest";
+import type { HeadingDiff } from "../lib/comp-roundtrip/headings.js";
 import { checkExit, compositionRow, formatCheck, gateRow, labelsRow, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
 
 it.each([
@@ -48,9 +49,17 @@ describe("compositionRow", () => {
     expect(compositionRow({ ...facts, pull: { ...pulled, apart } }).lines).toEqual(said);
     expect(compositionRow({ ...facts, pull: { ...pulled, apart, changes } }).lines.slice(-2)).toEqual(said);
   });
-  it("a heading in another place is said, and does not fail the row", () => {
-    const r = compositionRow({ ...facts, pull: { ...pulled, headings: [`"Outro" stands somewhere else in the composition`] } });
-    expect([r.verdict, r.lines[0]]).toEqual(["ok", `  heading "Outro" stands somewhere else in the composition`]);
+  it("a heading that differs fails the row, named, with the command that puts it right", () => {
+    const headings: HeadingDiff[] = [
+      { kind: "not in draft", text: "New", before: "so then" }, { kind: "not in composition", text: "Old", line: 3 },
+      { kind: "moved", text: "Outro", line: 9, before: "" }, { kind: "reworded", text: "Jobs", line: 5, to: "The Job" },
+    ];
+    const named = ['  heading "New" is in the composition only, before "so then"', '  heading "Old" (line 3) is in the draft only', '  heading "Outro" (line 9) stands somewhere else in the composition, at the end', '  heading "Jobs" (line 5) is "The Job" in the composition'];
+    const r = compositionRow({ ...facts, pull: { ...pulled, headings } });
+    expect([r.verdict, r.detail, r.lines]).toEqual(["fail", '"d1" ↔ d1.md: 4 heading(s) differ. FIX', named]);
+    const both = compositionRow({ ...facts, pull: { ...pulled, headings, waiting: [9] } });
+    expect([both.detail, both.lines.slice(0, 4)]).toEqual(['"d1" ↔ d1.md: 1 line(s) the composition does not play as the draft has them, and 4 heading(s) that differ', named]);
+    expect(compositionRow({ ...facts, missing: ["m"], pull: { ...pulled, headings } }).lines).toEqual(["  m", ...named]);
   });
   it("shows a differing line both ways", () => {
     expect(compositionRow({ ...facts, pull: { ...pulled, changes } }).lines).toEqual(["  line 4", "    draft: old", "    plays: new", "    plays: er"]);

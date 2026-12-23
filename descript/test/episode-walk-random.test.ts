@@ -5,7 +5,7 @@
  *   draft edit   apply plays it or refuses with a reason. What a pull then still has to write is a take
  *                (`{@t}`) and never a word.
  *   ear edit     one pull is enough: a second changes nothing, and what the draft says is what is heard.
- *                A heading that went with a clip is named, and an apply puts it back.
+ *                The headings are the composition's, wherever a marker was put.
  *
  * Wider, by hand: WALK_SEEDS=1000-1400 WALK_STEPS=3 npx vitest run test/episode-walk-random.test.ts
  */
@@ -16,7 +16,7 @@ import { isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { inStep } from "../lib/episode/comp-plays.js";
 import { isAudioTau, type AudioTau, type FormattedWord } from "../lib/types.js";
-import { apply, build, editClips, episode125, expectInStep, pull, speech, tausOf, type Episode } from "./episode-walk-harness.js";
+import { apply, build, editClips, editMarkers, episode125, expectInStep, pull, speech, tausOf, type Episode } from "./episode-walk-harness.js";
 import { tokenKey } from "../lib/word-key.js";
 import { mulberry32 } from "./seeded-rng.js";
 
@@ -32,6 +32,7 @@ const onBlock = (on: (b: string) => boolean, change: (blocks: string[], i: numbe
   return `${blocks.join("\n\n")}\n`;
 };
 const speaks = (b: string) => !/^(#|<!--)/.test(b);
+const isHeading = (b: string) => b.startsWith("#");
 const long = (n: number) => (b: string) => speaks(b) && !b.includes("{@") && b.split(" ").length > n;
 
 const DRAFT: Record<string, (draft: string, r: Rand) => string> = {
@@ -51,7 +52,13 @@ const DRAFT: Record<string, (draft: string, r: Rand) => string> = {
     const [b] = bs.splice(i, 1);
     bs.splice(pick(r, bs.flatMap((x, k) => (speaks(x) ? [k] : []))), 0, b);
   }),
-  "reword a heading": onBlock((b) => b.startsWith("#"), (bs, i, r) => { bs[i] += ` ${upTo(r, 100)}`; }),
+  "reword a heading": onBlock(isHeading, (bs, i, r) => { bs[i] += ` ${upTo(r, 100)}`; }),
+  "add a heading": onBlock(speaks, (bs, i, r) => void bs.splice(i + upTo(r, 2), 0, `## New ${upTo(r, 100)}`)),
+  "take a heading out": onBlock(isHeading, (bs, i) => void bs.splice(i, 1)),
+  "move a heading": onBlock(isHeading, (bs, i, r) => {
+    const [b] = bs.splice(i, 1);
+    bs.splice(2 + upTo(r, bs.length - 1), 0, b); // after the two notes the file opens with
+  }),
 };
 
 const heardClips = (ep: Episode): AudioTau[] => tausOf(ep.doc).filter(isAudioTau).filter(isActiveAudioTau) as AudioTau[];
@@ -108,11 +115,24 @@ const BY_EAR: Record<string, (ep: Episode, r: Rand) => Episode> = {
   },
 };
 
+/** A place a marker can be put: the start of a clip, or a word inside it. */
+const somewhere = (ep: Episode, r: Rand): { tauId: string; location: number } => {
+  const t = pick(r, heardClips(ep));
+  const words = [...t.text.string.matchAll(/\S+/g)];
+  return { tauId: t.id, location: r() < 0.5 ? 0 : pick(r, words).index };
+};
+Object.assign(BY_EAR, {
+  "add a marker": (ep, r) => editMarkers(ep, (ms) => [...ms, { ...somewhere(ep, r), text: `By hand ${upTo(r, 100)}` }]),
+  "take a marker out": (ep, r) => editMarkers(ep, (ms) => { const gone = upTo(r, ms.length); return ms.filter((_, i) => i !== gone); }),
+  "move a marker": (ep, r) => editMarkers(ep, (ms) => { const at = upTo(r, ms.length), to = somewhere(ep, r); return ms.map((m, i) => (i === at ? { ...m, ...to } : m)); }),
+  "reword a marker": (ep, r) => editMarkers(ep, (ms) => { const at = upTo(r, ms.length); return ms.map((m, i) => (i === at ? { ...m, text: `${m.text} ${upTo(r, 100)}` } : m)); }),
+} satisfies typeof BY_EAR);
+
 async function fromDraft(ep: Episode, edit: (draft: string, r: Rand) => string, r: Rand): Promise<Episode> {
   const { after } = await apply({ ...ep, draft: edit(ep.draft, r) });
   const p = await pull(after);
   expect(speech(p.draft)).toEqual(speech(after.draft));
-  expect(p.waiting).toEqual([]);
+  expect([p.waiting, p.headings]).toEqual([[], []]);
   return { ...after, draft: p.draft };
 }
 
@@ -121,7 +141,7 @@ async function byEar(ep: Episode, edit: (ep: Episode, r: Rand) => Episode, r: Ra
   const followed = { ...edited, draft: (await pull(edited)).draft };
   const again = await pull(followed);
   expect([again.draft, inStep(again)]).toEqual([followed.draft, true]);
-  return again.headings.length ? (await apply(followed)).after : followed;
+  return followed;
 }
 
 /** One seed's walk. `did` holds the steps taken, for the message. */

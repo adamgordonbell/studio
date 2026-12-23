@@ -25,7 +25,7 @@ import type { LineReader } from "./sources.js";
 import { getOrMake } from "../maps.js";
 import { placeDraft, type Piece } from "./sync-text.js";
 import { wordKeys } from "../word-key.js";
-import { wordsIn, type Tape, type TapeSource } from "./tape.js";
+import { runsBack, wordsIn, type Tape, type TapeSource } from "./tape.js";
 
 /** Tape tokens, first and last. */
 export type Take = readonly [number, number];
@@ -112,6 +112,8 @@ export async function meantTakes(tape: Tape, draft: string, read: LineReader): P
 export interface TakeDiff {
   line: DraftModelLine;
   k: number;
+  /** its first played word, counted among the draft's words: a pin or a split changes no word, so this stays */
+  first: number;
   /** the tape words the composition plays for the piece, in order */
   plays: number[];
   /** which of the piece's words each of them is (a filler that was cut is in neither) */
@@ -127,12 +129,12 @@ export interface TakeDiff {
 export async function takeDiffs(tape: Tape, draft: string, played: readonly number[], read: LineReader): Promise<TakeDiff[]> {
   const placed = placeDraft(tape, draft, read);
   const { said } = alignDraft(tape, placed, played);
-  const of = new Map<Piece, { plays: number[]; word: number[] }>();
+  const of = new Map<Piece, { first: number; plays: number[]; word: number[] }>();
   let n = 0;
   said.forEach((d, i) => {
     n = i > 0 && said[i - 1].piece === d.piece ? n + 1 : 0;
     if (d.tok < 0) return;
-    const p = getOrMake(of, d.piece, () => ({ plays: [], word: [] }));
+    const p = getOrMake(of, d.piece, () => ({ first: i, plays: [], word: [] }));
     p.plays.push(d.tok);
     p.word.push(n);
   });
@@ -140,14 +142,14 @@ export async function takeDiffs(tape: Tape, draft: string, played: readonly numb
   const { takes: means, why } = await meantTakes(tape, draft, read);
   return [...placed.perLine.values()].flatMap(({ model: line, pieces }) =>
     pieces.flatMap((piece, k): TakeDiff[] => {
-      const { plays, word } = of.get(piece) ?? { plays: [], word: [] };
+      const { first, plays, word } = of.get(piece) ?? { first: 0, plays: [], word: [] };
       const source = sourceOf.get(read(line) ?? "");
       // a word outside the source is a clip apart from the tape that says the line: no take of it
       if (!source || !plays.length || plays.some((t) => t < source.from || t >= source.to)) return [];
       const key = pieceKey(line.first - 1, k);
       const m = means.get(key);
       if ((why.get(key)?.kind ?? "ambiguous") !== "ambiguous") return [];
-      return m && plays.every((t, i) => t >= m[0] && t <= m[1] && (i === 0 || t > plays[i - 1])) ? [] : [{ line, k, plays, word, ...(m ? { means: m } : {}) }];
+      return m && plays.every((t, i) => t >= m[0] && t <= m[1] && (i === 0 || t > plays[i - 1])) ? [] : [{ line, k, first, plays, word, ...(m ? { means: m } : {}) }];
     }),
   );
 }
@@ -175,7 +177,7 @@ export async function pinTakes(tape: Tape, given: string, played: readonly numbe
     const next = (await takeDiffs(tape, draft, played, read)).find((d) => !unpinned.has(keyOf(d)));
     if (!next) break;
     const { line, k, plays, word } = next;
-    const jump = plays.findIndex((t, i) => i > 0 && (t < plays[i - 1] || t > plays[i - 1] + JOINED));
+    const jump = plays.findIndex((t, i) => i > 0 && (runsBack(t, plays[i - 1]) || t > plays[i - 1] + JOINED));
     // a split leaves a piece with the same words and plays, now a paragraph of its own: another state
     const key = `${keyOf(next)}|${jump}|${k}|${line.anchor ? "pinned" : ""}`;
     if (tried.has(key)) {
@@ -183,7 +185,7 @@ export async function pinTakes(tape: Tape, given: string, played: readonly numbe
       continue;
     }
     tried.add(key);
-    const written = pinLine(draft, line, k, jump > 0 ? { word: word[jump], back: plays[jump] < plays[jump - 1] } : undefined, tape.toks[plays[0]].t0);
+    const written = pinLine(draft, line, k, jump > 0 ? { word: word[jump], back: runsBack(plays[jump], plays[jump - 1]) } : undefined, tape.toks[plays[0]].t0);
     const was = from[line.first - 1];
     if (!pins.has(was)) pins.set(was, tape.toks[plays[0]].t0);
     from.splice(line.first, 0, ...Array.from({ length: written.split("\n").length - from.length }, () => was));
@@ -193,7 +195,7 @@ export async function pinTakes(tape: Tape, given: string, played: readonly numbe
   const after = (line: number) => now.filter((l) => from[l.first - 1] === line).map((l) => draft.slice(l.range.start, l.range.end));
   return { draft, pins: [...pins].sort(([a], [b]) => a - b).map(([line, at]) => ({ line, at, after: after(line) })), unpinned: [...unpinned.values()] };
   function keyOf(d: TakeDiff): string {
-    return `${d.plays[0]}|${d.plays[d.plays.length - 1]}|${d.line.pieces[d.k].text}`;
+    return `${d.first}|${d.plays.length}`; // not its words: a clip may be there twice
   }
 }
 
@@ -203,20 +205,21 @@ const JOINED = 4;
 /** One step towards a line that means what is played. The words of a piece from two places:
  *  cut with ` ... ` at the word the second starts with (`jump`), or a line of its own there when it is
  *  from earlier on the tape, which no legal line runs back to. A later piece of a line: a line of its own (only
- *  a line's first piece takes a pin), under the same label. A first piece: the pin. */
+ *  a line's first piece takes a pin), under the same label. A first piece: the pin. A pin the line has
+ *  stays with its start. */
 function pinLine(md: string, l: DraftModelLine, k: number, jump: { word: number; back: boolean } | undefined, at: number): string {
   const p = l.pieces[k];
   const apart = `\n\n${l.label ? `${l.label.text} ` : ""}`;
-  if (jump) {
+  if (jump && !jump.back) {
     const cut = p.words[jump.word].range.start;
-    return `${md.slice(0, cut).trimEnd()}${jump.back ? apart : " ... "}${md.slice(cut)}`;
+    return `${md.slice(0, cut).trimEnd()} ... ${md.slice(cut)}`;
   }
-  if (k > 0) {
-    // the join before it (` ... `, a trim, a comment) goes: the two are lines now
-    const before = l.pieces[k - 1].range.end;
+  if (jump || k > 0) {
+    // between two pieces, what joined them (` ... `, a trim, a comment) goes: the two are lines now
+    const [end, start] = jump ? [p.words[jump.word].range.start, p.words[jump.word].range.start] : [l.pieces[k - 1].range.end, p.range.start];
     const own = l.anchor ? md.slice(l.anchor.range.start, l.anchor.range.end) : "";
-    const tail = l.anchor ? md.slice(p.range.start, l.anchor.range.start).trimEnd() + md.slice(l.anchor.range.end) : md.slice(p.range.start);
-    return `${md.slice(0, before)}${own && ` ${own.trim()}`}${apart}${tail}`;
+    const tail = l.anchor ? md.slice(start, l.anchor.range.start).trimEnd() + md.slice(l.anchor.range.end) : md.slice(start);
+    return `${md.slice(0, end).trimEnd()}${own && ` ${own.trim()}`}${apart}${tail}`;
   }
   if (l.anchor) return md.slice(0, l.anchor.range.start).trimEnd() + ` ${pin(at)}` + md.slice(l.anchor.range.end);
   return `${md.slice(0, l.range.end).trimEnd()} ${pin(at)}${md.slice(l.range.end)}`;

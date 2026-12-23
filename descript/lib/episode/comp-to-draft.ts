@@ -37,7 +37,7 @@
 import { diffWords } from "../text/word-diff.js";
 import { placeDraft, spliceLine, textOf, type LinePart, type Piece, type PlacedDraft } from "./sync-text.js";
 import { labelledLines, type LineReader } from "./sources.js";
-import { tapeOf, wordsIn, type SeqWord, type Tape } from "./tape.js";
+import { runsBack, tapeOf, wordsIn, type SeqWord, type Tape } from "./tape.js";
 import { wordKeys } from "../word-key.js";
 import { mustGet, pushTo } from "../maps.js";
 
@@ -173,7 +173,7 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
       const end = r.toks[r.toks.length - 1];
       // a run from earlier in the recording than the one before it is a line of its own: joined by
       // ` ... ` it would be a reorder packed into one line, which is no legal cut
-      const back = cur && r.toks[0] < cur.end && !(untouched && cur.kept);
+      const back = cur && runsBack(r.toks[0], cur.end) && !(untouched && cur.kept);
       if (cur && cur.spk === a.spk && !back) Object.assign(cur, { end, kept: !!untouched }).parts.push(part);
       else made.push({ spk: a.spk, label, parts: [part], end, kept: !!untouched });
     }

@@ -14,7 +14,8 @@ import { tapePlayed } from "../lib/episode/plays.js";
 import { draftReader } from "../lib/episode/sources.js";
 import { placeDraft } from "../lib/episode/sync-text.js";
 import { readTape } from "../lib/episode/tape.js";
-import { apply, build, clipSaying, episode125, expectInStep, expectOthersSame, planOf, editClips, pull, retime, saidAt, tausOf, type Episode } from "./episode-walk-harness.js";
+import { wordKeys } from "../lib/word-key.js";
+import { apply, build, clipSaying, episode125, expectInStep, expectOthersSame, planOf, editClips, editMarkers, pull, retime, saidAt, tausOf, type Episode } from "./episode-walk-harness.js";
 
 const NEAR = { words: "the very first time I talked to him", at: [1209.5, 1212.85] }; // twice in four seconds
 const FAR = { words: "and I was like,", at: [1226.13, 4265.64] };
@@ -30,9 +31,9 @@ const withLine = (ep: Episode, after: string, line: string): Episode => {
   return { ...ep, draft: blocks.join("\n\n") };
 };
 const playedFrom = (ep: Episode, words: string): number => clipSaying(ep.doc, words).audioSegment?.offset ?? NaN;
-const dragged = (ep: Episode, words: string, to: number): Episode => {
+const dragged = (ep: Episode, words: string, to: number, sequence = 0): Episode => {
   const doc = structuredClone(ep.doc);
-  retime(doc, resolveProject(structuredClone(doc)).sequences[0], words, to);
+  retime(doc, resolveProject(structuredClone(doc)).sequences[sequence], words, to);
   return { ...ep, doc };
 };
 const followed = async (ep: Episode): Promise<Episode> => ({ ...ep, draft: (await pull(ep)).draft });
@@ -47,6 +48,12 @@ function pinnedAt(ep: Episode): [string, number][] {
     const tok = said.find((d) => d.piece === l.pieces[0])?.tok ?? -1;
     return [l.pieces[0].text, tape.toks[tok]?.t0 ?? NaN];
   });
+}
+/** Where each time the composition plays `words` starts on the tape. */
+function playsAt(ep: Episode, words: string): string[] {
+  const project = resolveProject(structuredClone(ep.doc));
+  const tape = readTape(project, ep.sources), played = tapePlayed(project, tausOf(ep.doc), tape), want = wordKeys(words);
+  return played.flatMap((_, i) => (want.every((n, k) => played[i + k] !== undefined && tape.toks[played[i + k]].norm === n) ? [tape.toks[played[i]].t0.toFixed(2)] : []));
 }
 /** A build of the draft plays every pinned line from where the composition does. */
 const expectPinsBuild = async (ep: Episode): Promise<void> => expect(pinnedAt(await build(ep))).toEqual(pinnedAt(ep));
@@ -157,6 +164,40 @@ describe("an interview line whose words are said twice", () => {
     await expectPinsBuild(after);
   });
 
+  // "I woke up, I worked all day" is said at 1022 and at 1024. A pin names where a line starts.
+  describe.each([["earlier", 1022, "{@17:01.9}"], ["later", 1024.2, "{@1024.30}"]])("a marker inside the pinned line that plays the %s", (_, at, pin) => {
+    const words = "I woke up, I worked all day";
+    const marked = async () => {
+      const played = await playing(words, at);
+      const ep = { ...played, draft: played.draft.replace(`${words} {@${at}}`, `${words} ${pin}`) };
+      await expectInStep(ep);
+      const clip = clipSaying(ep.doc, words);
+      return { ep, clip, after: editMarkers(ep, (ms) => [...ms, { text: "Half way", tauId: clip.id, location: clip.text.string.indexOf("I worked") }]) };
+    };
+    it("the pin stays with the first half as it is written; the second says its own place, and a build plays both there", async () => {
+      const { ep, after } = await marked();
+      const p = await followed(after);
+      const halves = /> Gwyn: I woke up, (\{@\S+\})\n\n## Half way\n\n> Gwyn: I worked all day(?: \{@([\d.]+)\})?\n/.exec(p.draft);
+      expect(halves?.[1]).toBe(pin);
+      if (halves?.[2]) expect(Number(halves[2])).toBeCloseTo(at + 0.6, 0);
+      expect(p.draft.replace(halves?.[0] ?? "", "")).toBe(ep.draft.replace(`> Gwyn: ${words} ${pin}\n`, ""));
+      await expectInStep(p);
+      const rebuilt = await build(p);
+      for (const half of ["I woke up", "I worked all day"]) expect(playsAt(rebuilt, half)).toEqual(playsAt(p, half));
+      await expectPinsBuild(p);
+    });
+    it("and when the clip was dragged as well, each half is pinned to where it plays now", async () => {
+      const { after, clip } = await marked();
+      const other = at === 1022 ? 1024.2 : 1022;
+      const moved = dragged(after, words, other);
+      expect(clipSaying(moved.doc, words).id).toBe(clip.id);
+      const p = await followed(moved);
+      expect(p.draft).toMatch(new RegExp(`I woke up, \\{@${Math.floor(other)}\\.\\d+\\}\\n\\n## Half way`));
+      await expectInStep(p);
+      await expectPinsBuild(p);
+    });
+  });
+
   it("the same in an episode with no narration named", async () => {
     const [one, other] = FAR.at;
     const ep = await playing(FAR.words, one);
@@ -166,4 +207,17 @@ describe("an interview line whose words are said twice", () => {
     expect(inStep(await pull({ ...only, draft: p.draft }))).toBe(true);
     expect(pullNotes(p).join("\n")).not.toMatch(/no \{@t\}/);
   });
+});
+
+it("a narration clip that is in the composition twice, its words said twice on the tape: one pull writes both pins", async () => {
+  const ep = await build(await episode125());
+  const words = "Gwyn gets it moved into a room, and they all do in-person updates"; // at 2397 and, right after, at 2402
+  const { doc } = dragged(ep, words, 2402.7, 1);
+  const clip = clipSaying(doc, words), a = clip.audioSegment;
+  if (!a) throw new Error("no audio");
+  const twice = editClips({ ...ep, doc }, () => [tausOf(doc)[0], tausOf(doc)[1]].map((t) => ({ type: "insertTaus", afterTauId: t.id, newTaus: [{ ...pieceOf(a, a.offset, a.duration), mediaRefId: a.mediaRefId }] })));
+  const once = await followed(twice);
+  const again = await pull(once);
+  expect([again.draft === once.draft, inStep(again)]).toEqual([true, true]);
+  await expectPinsBuild(once);
 });

@@ -15,18 +15,18 @@ describe("draftAsPush: an episode's draft written onto the composition's own pul
     expect(r.differences).toBe(0);
     expect(lines(r.markdown)).toEqual(lines(pulled));
   });
-  it("a deleted word leaves its line; a deleted line goes; the rest is the pull's", () => {
+  it("a deleted word leaves its line; a deleted line goes, and a heading the draft has not; the rest is the pull's", () => {
     const r = draftAsPush("> adam: one ... four five", pulled, FILLERS);
-    expect(lines(r.markdown)).toEqual(["## Cold open", "> Adam: one", "> Adam: four five"]);
+    expect(lines(r.markdown)).toEqual(["> Adam: one", "> Adam: four five"]);
     expect(r.differences).toBe(2);
   });
   it("a restored line is its own line, a word restored inside a line stays inside it", () => {
     const r = draftAsPush("> adam: one two\n\n> don: hello there\n\n> adam: four more five\n\n> don: six seven", pulled, FILLERS);
-    expect(lines(r.markdown)).toEqual(["## Cold open", "> Adam: one two", "> Don: hello there", "> Adam: four more five", "> Don: six seven"]);
+    expect(lines(r.markdown)).toEqual(["> Adam: one two", "> Don: hello there", "> Adam: four more five", "> Don: six seven"]);
   });
   it("words added at a line's edge go on the line of the same speaker's word they touch, with the draft's cut kept", () => {
     const r = draftAsPush("> adam: one two\n\n> adam: three four five\n\n> don: six seven eight", pulled, FILLERS);
-    expect(lines(r.markdown)).toEqual(["## Cold open", "> Adam: one two", "> Adam: three four five", "> Don: six seven eight"]);
+    expect(lines(r.markdown)).toEqual(["> Adam: one two", "> Adam: three four five", "> Don: six seven eight"]);
     // a word on a draft line of its own joins the line it leads into
     expect(lines(draftAsPush("> adam: one two\n\n> adam: three\n\n> adam: four five\n\n> don: six seven", pulled, FILLERS).markdown)).toContain("> Adam: three four five");
     // ` ... ` between a restored word and its neighbour on one draft line is written through
@@ -34,7 +34,7 @@ describe("draftAsPush: an episode's draft written onto the composition's own pul
   });
   it("a filler the composition has cut stays cut; a real word missing is put back", () => {
     const r = draftAsPush("> adam: one um two ... four went five\n\n> don: Um,\n\n> don: six seven", pulled, FILLERS);
-    expect(lines(r.markdown)).toEqual(["## Cold open", "> Adam: one two", "> Adam: four went five", "> Don: six seven"]);
+    expect(lines(r.markdown)).toEqual(["> Adam: one two", "> Adam: four went five", "> Don: six seven"]);
     expect([r.fillersLeft, r.differences]).toEqual([2, 1]);
   });
   it("lists what would come back from the recording, and not what only moved", () => {

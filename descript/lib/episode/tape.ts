@@ -38,6 +38,10 @@ export interface TapeTok extends Tok {
   t1: number;
 }
 
+/** Does a word played after another stand before it on the tape, or is it the same one again? A draft
+ *  line runs forward, so whatever writes one starts a new line there. */
+export const runsBack = (tok: number, after: number): boolean => tok <= after;
+
 export interface Tape extends Parsed {
   toks: TapeTok[];
   sources: TapeSource[];

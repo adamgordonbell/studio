@@ -7,8 +7,9 @@
  * `build` makes the composition from the draft. When the composition itself was edited (a
  * clip trimmed, extended, deleted or moved in FST or the Descript app), the draft no longer
  * says what it plays. This patches the draft where they differ (lib/episode/comp-to-draft.ts):
- * words the composition stopped playing leave the line, words it now plays join it, and
- * everything else stays byte for byte. New text is copied from the transcript, so the draft
+ * words the composition stopped playing leave the line, words it now plays join it, the
+ * composition's headings (its markers) are added, moved, reworded and taken out (a line with a marker
+ * inside it is split there: lib/episode/headings.ts), and everything else stays byte for byte. New text is copied from the transcript, so the draft
  * stays a legal cut. Fillers cut from the composition stay in the draft.
  *
  * Direction matters: this makes the DRAFT follow the COMPOSITION. If you edited the draft and
@@ -43,7 +44,7 @@ import { allSources } from "../lib/episode/sources.js";
 import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
 import { legalCut, pullDecision } from "../lib/episode/legal-cut.js";
-import { inStep, pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
+import { inStep, pullComposition, sourceTexts } from "../lib/episode/comp-plays.js";
 import { pullNotes } from "./check-rows.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -85,14 +86,14 @@ async function main() {
     process.exit(EXIT.error);
   }
   const notes = pullNotes(r);
-  if (r.changes.length === 0) {
+  if (r.draft === draft) {
     if ("quiet-in-step" in options && inStep(r)) return;
     for (const n of notes) console.log(n);
     if (!inStep(r)) return console.log(`\nNothing a pull can write: ${rel(pair.draft)} is not in step, but not because of an edit to "${pair.name}" (above).`);
     console.log(`\nIn step already: ${rel(pair.draft)} says what "${pair.name}" plays${r.fillersLeft ? ` (apart from ${r.fillersLeft} place(s) where only fillers were cut)` : ""}.`);
     return;
   }
-  console.log(`\n${rel(pair.draft)}: ${r.changes.length} line(s) changed to follow the composition${r.fillersLeft ? `; ${r.fillersLeft} filler-only cut(s) left as written` : ""}`);
+  console.log(`\n${rel(pair.draft)}: ${r.changes.length} line(s) and ${r.headings.length} heading(s) changed to follow the composition${r.fillersLeft ? `; ${r.fillersLeft} filler-only cut(s) left as written` : ""}`);
   for (const c of r.changes) {
     console.log(`  line ${c.line}`);
     console.log(`    - ${clip(c.before)}`);
@@ -118,7 +119,7 @@ async function main() {
   }
   // Judge the result before it replaces the draft: a moved or repeated clip can come out as a
   // line the draft format has no legal way to write, and the draft on disk is the only copy.
-  const v = legalCut(r.draft, sources, saidApart(r));
+  const v = legalCut(r.draft, sources, r.saidInDraft);
   const d = pullDecision(v, "force" in options, { draft: rel(pair.draft), transcript: allSources(ptr.sources).map((s) => rel(s.transcript ?? "")).join(" and ") });
   if (d.write) fs.writeFileSync(pair.draft, r.draft);
   (d.write ? console.log : console.error)(`\n${d.message}`);

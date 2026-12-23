@@ -12,7 +12,8 @@ import { buildSegments, draftModel } from "../lib/build/draft-model.js";
 import { checkSourceOrder } from "../lib/comp-roundtrip/across.js";
 import { planDraft, type DraftPlan } from "../lib/comp-roundtrip/apply-draft.js";
 import { pullBare } from "../lib/comp-roundtrip/pull-bare.js";
-import { pullComp } from "../lib/comp-roundtrip/pull.js";
+import { markersByTau, pullComp } from "../lib/comp-roundtrip/pull.js";
+import { findComp } from "../lib/comp-edits.js";
 import { applyPush, planPush, type PushResult } from "../lib/comp-roundtrip/push.js";
 import { isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
@@ -196,7 +197,7 @@ export async function expectInStep(ep: Episode): Promise<void> {
   expect(speech(pulled.markdown)).toEqual(said);
   // comp-push reads it back as no edit at all
   const back = applyPush(project, pulled.map, planPush(project, pulled.map, pulled.markdown));
-  expect([back.touched.size, back.moves, back.markerMoves]).toEqual([0, 0, 0]);
+  expect([back.touched.size, back.moves, back.headings]).toEqual([0, 0, []]);
   const dumped = dumpComposition(structuredClone(ep.doc), COMP, narration ? { narrationRef: narration.mediaRef.id } : {}).markdown;
   expect(speech(dumped).length).toBe(said.length + text.length);
   for (const md of [pulled.markdown, dumped]) expect(headings(md)).toEqual(headings(ep.draft));
@@ -269,6 +270,16 @@ export const trimClip = (ep: Episode, words: string, keep: number): Episode =>
     const said = seq.formattedWords.filter((w) => (w.startTime + w.endTime) / 2 >= a.offset && (w.startTime + w.endTime) / 2 < a.offset + a.duration);
     const end = (said[keep - 1].endTime + said[keep].startTime) / 2;
     return [{ type: "replaceTau", tauId: tau.id, newTaus: [pieceOf(a, a.offset, end - a.offset)] }];
+  });
+
+/** The composition's markers as `setMarkers` takes them, changed as a hand would. */
+export interface MarkerAt { tauId: string; text: string; location?: number; id?: string }
+export const editMarkers = (ep: Episode, change: (markers: MarkerAt[]) => MarkerAt[]): Episode =>
+  editClips(ep, (project) => {
+    const rc = findComp(project, COMP), byTau = markersByTau(rc);
+    const now = rc.taus.flatMap((t) => (byTau.get(t.id) ?? []).map((m): MarkerAt => ({ id: m.id, text: m.text, tauId: t.id, location: m.location })));
+    const compositionId = rc.composition.id;
+    return [{ type: "setMarkers", compositionId, markers: change(now) }, { type: "sortCompositionComponents", compositionId, track: "noAudioTrack" }];
   });
 
 export const cutClip = (ep: Episode, words: string): Episode => editClips(ep, () => [{ type: "replaceTau", tauId: clipSaying(ep.doc, words).id, newTaus: [] }]);

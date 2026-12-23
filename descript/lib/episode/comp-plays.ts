@@ -14,10 +14,11 @@ import { resolveProject } from "../doc-helpers.js";
 import { HESITATIONS } from "../filler-detect.js";
 import type { DescriptDocument } from "../types.js";
 import { draftModel, type DraftModelLine } from "../build/draft-model.js";
+import { readTextClip } from "../build/line-outcome.js";
 import { patchDraft, type PullResult } from "./comp-to-draft.js";
 import { cutFromSources, loadEpisodePointers, type EpisodePointers } from "./pointers.js";
 import { isApart, isHeard, playsOf, type Apart, type Played } from "./plays.js";
-import { allSources, draftReader, mapTranscripts, type Sources } from "./sources.js";
+import { allSources, draftReader, labelledLines, mapTranscripts, type Sources } from "./sources.js";
 import { parse } from "./sync-text.js";
 import { pullComp, type PullMap } from "../comp-roundtrip/pull.js";
 import { wordKeys } from "../word-key.js";
@@ -37,6 +38,9 @@ export interface Pull extends PullResult {
   /** draft lines (1-based) of narration that is recorded but still text in the composition: `apply`
    *  puts their tape in. Left as they are by a pull. */
   waiting: number[];
+  /** draft lines (1-based) of an interview that the build found no place for: text in the composition,
+   *  not heard. Left as they are by a pull. */
+  unplaced: number[];
   /** headings the composition words or places otherwise than the draft. No part of `inStep`: a pull does
    *  not write headings, and a composition whose words are right is not held up by one. `apply` does move
    *  and reword them. */
@@ -44,7 +48,11 @@ export interface Pull extends PullResult {
 }
 
 /** The one relation: the draft says what the composition plays. */
-export const inStep = (p: Pick<Pull, "changes" | "waiting" | "unpinned">): boolean => p.changes.length === 0 && p.waiting.length === 0 && p.unpinned.length === 0;
+export type StepFacts = Pick<Pull, "changes" | "waiting" | "unplaced" | "unpinned">;
+export const inStep = (p: StepFacts): boolean => outOfStep(p) === 0;
+
+/** How many places keep a draft and its composition out of step. */
+export const outOfStep = (p: StepFacts): number => p.changes.length + p.waiting.length + p.unplaced.length + p.unpinned.length;
 
 /** The draft lines a clip apart from the tape says: a run of the clip's words is the whole line, or
  *  the clip's words are a run inside one. */
@@ -71,8 +79,11 @@ function stream(tape: Tape, plays: readonly Played[], draft: string, sources: So
       for (const t of p.toks) played.push(t);
       continue;
     }
-    const file = parse(p.text, "narration"); // one voice, no label
-    const said = p.why === "struck" ? [] : linesSaying(lines, file.toks.map((t) => t.norm), used);
+    // a line the build left as text names its speaker; brackets no line of the draft is labelled with are words
+    const clip = p.why === "text" ? readTextClip(p.text) : { text: p.text };
+    const own = lines.filter((l) => labelledLines(l.line) === clip.speaker?.toLowerCase());
+    const file = parse(own.length ? clip.text : p.text, "narration"); // one voice, no label
+    const said = p.why === "struck" ? [] : linesSaying(own.length ? own : lines, file.toks.map((t) => t.norm), used);
     apart.push({ ...p, lines: said.map((l) => l.first) });
     if (!said.length) continue;
     // a clip inside a longer line leaves the line open for the clips that say the rest of it
@@ -131,12 +142,16 @@ export async function pullComposition(doc: DescriptDocument, sources: Sources<st
   const { played, apart } = stream(tape, playsOf(project, comp.timeline?.superTau?.taus ?? [], tape), draft, sources);
   const read = draftReader(sources);
   const words = patchDraft(tape, draft, played, read, HESITATIONS);
-  const waiting = sources.narration ? [...new Set(apart.filter((a) => a.why === "text").flatMap((a) => a.lines))].sort((a, b) => a - b) : [];
+  // lines that are text in the composition and have a recording to play: an interview's always, a bare one once narration is recorded
+  const quotes = new Set(draftModel(draft).lines.filter((l) => labelledLines(l) !== undefined).map((l) => l.first));
+  const asText = [...new Set(apart.filter((a) => a.why === "text").flatMap((a) => a.lines))].sort((a, b) => a - b);
+  const unplaced = asText.filter((l) => quotes.has(l));
+  const waiting = sources.narration ? asText.filter((l) => !quotes.has(l)) : [];
   const { map } = pullComp(project, compName);
   const mine = new Set<string>(tape.sources.flatMap((s) => (s.seq ? [s.seq.mediaRef.id] : [])));
   const refOf = new Map(comp.timeline.superTau.taus.map((t) => [t.id, t.audioSegment?.mediaRefId ?? ""]));
-  const headingsOf = (d: string) => headingsApart(d, sources, new Set([...waiting, ...apart.flatMap((a) => a.lines)]), map, (tau) => mine.has(refOf.get(tau) ?? ""));
-  const rest = { apart, waiting, headings: headingsOf(words.draft) };
+  const headingsOf = (d: string) => headingsApart(d, sources, new Set([...waiting, ...unplaced, ...apart.flatMap((a) => a.lines)]), map, (tau) => mine.has(refOf.get(tau) ?? ""));
+  const rest = { apart, waiting, unplaced, headings: headingsOf(words.draft) };
   if (!sources.narration) return { ...words, ...rest, pins: [], unpinned: [] };
   const { draft: pinned, pins, unpinned } = await pinTakes(tape, words.draft, played, read);
   if (pinned === words.draft) return { ...words, ...rest, pins, unpinned };

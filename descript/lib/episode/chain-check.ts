@@ -29,7 +29,7 @@ import type { DescriptDocument } from "../types.js";
 import { sourceMarkdown } from "./sequence-markdown.js";
 import { allSources, mapTranscripts, type Source, type Sources } from "./sources.js";
 import { syncText } from "./sync-text.js";
-import { inStep, pullComposition, saidApart } from "./comp-plays.js";
+import { inStep, outOfStep, pullComposition, saidApart } from "./comp-plays.js";
 
 /** The episode's files, as text. */
 export interface ChainFiles {
@@ -67,7 +67,7 @@ function seqMarkdown(doc: DescriptDocument, source: Source): string | Error {
 async function compDiffers(doc: DescriptDocument, sources: Sources<string>, { name, draft }: { name: string; draft: string }): Promise<number | Error> {
   try {
     const p = await pullComposition(structuredClone(doc), sources, name, draft);
-    return p.changes.length + p.waiting.length + p.unpinned.length;
+    return outOfStep(p);
   } catch (e) {
     return e as Error;
   }

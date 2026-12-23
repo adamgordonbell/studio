@@ -10,6 +10,8 @@ import { draftReader, interviewOnly, type Sources } from "../lib/episode/sources
 import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { parse, syncText } from "../lib/episode/sync-text.js";
 import { inStep, pullComposition, saidApart, type Pull } from "../lib/episode/comp-plays.js";
+import { pullNotes } from "../cli/check-rows.js";
+import { readTextClip, textClipText } from "../lib/build/line-outcome.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { wordKeys } from "../lib/word-key.js";
 import { episode125, retime } from "./episode-walk-harness.js";
@@ -83,6 +85,33 @@ describe("what a composition plays", () => {
     const p = await pullComposition(doc, sources, "draft6", withLine);
     expect(p.draft).toBe(withLine);
     expect(saidApart(p)).toEqual([withLine.split("\n").indexOf(words) + 1]);
+  });
+});
+
+describe("an interview line the build left as text", () => {
+  it.each([["Adam", "some words"], [undefined, "a bare line"], [undefined, "[laughs]no space, so no name"]])("its clip's text reads back: %s / %s", (speaker, text) => {
+    expect(readTextClip(textClipText(text, speaker))).toEqual({ ...(speaker ? { speaker } : {}), text });
+  });
+  const withText = async () => {
+    const { doc, sources, draft, stray } = await episode125();
+    const text = { id: "left", text: { ...stray.text, string: "[Adam] completely invented words here\n" } } as typeof stray;
+    doc.compositions[0].timeline.superTau.taus.splice(3, 0, text);
+    const line = "> Adam: completely invented words here";
+    const withLine = draft.replace("\n\nHello and", `\n\n${line}\n\nHello and`);
+    return { doc, sources, withLine, at: withLine.split("\n").indexOf(line) + 1 };
+  };
+  it("is named as unplaced, not as narration, and a pull leaves the line as it is", async () => {
+    const { doc, sources, withLine, at } = await withText();
+    const p = await pullComposition(doc, sources, "draft6", withLine);
+    expect(p.draft).toBe(withLine); // the bracketed name is the clip's label, not words of the line
+    expect(p).toMatchObject({ changes: [], waiting: [], unplaced: [at] });
+    expect(inStep(p)).toBe(false);
+    expect(pullNotes(p).join("\n")).toMatch(new RegExp(`line ${at}: the build found no place for it`));
+  });
+  it("the same with no narration named", async () => {
+    const { doc, sources, withLine, at } = await withText();
+    const p = await pullComposition(doc, { interviews: sources.interviews }, "draft6", withLine);
+    expect([p.draft === withLine, p.unplaced, p.waiting]).toEqual([true, [at], []]);
   });
 });
 

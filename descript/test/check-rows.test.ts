@@ -23,7 +23,7 @@ it("labels and the sequence", () => {
 
 describe("compositionRow", () => {
   const facts: CompositionFacts = { comp: "d1", draft: "d1.md", inProject: ["d1"], missing: [], fix: "FIX" };
-  const pulled = { changes: [], waiting: [], unpinned: [], apart: [], headings: [] };
+  const pulled = { changes: [], waiting: [], unplaced: [], unpinned: [], apart: [], headings: [] };
   const changes = [{ line: 4, before: "old", after: ["new", "er"] }];
   it.each<[string, Verdict, Partial<CompositionFacts>, string]>([
     ["agrees", "ok", { pull: pulled }, '"d1" ↔ d1.md'],
@@ -31,7 +31,8 @@ describe("compositionRow", () => {
     ["could not look", "skip", { needs: ["drafts"] }, "needs drafts"],
     ["draft words not played", "fail", { missing: ["m"], pull: pulled }, "1 place(s) where the draft has words the composition does not play. FIX"],
     ["the pull's lines say both ways", "fail", { missing: ["m"], pull: { ...pulled, changes } }, "1 line(s) where the draft and the composition differ"],
-    ["narration still text", "fail", { pull: { ...pulled, waiting: [9] } }, "1 narration line(s) the composition does not play as the draft has them"],
+    ["narration still text", "fail", { pull: { ...pulled, waiting: [9] } }, "1 line(s) the composition does not play as the draft has them"],
+    ["an interview line left as text", "fail", { pull: { ...pulled, unplaced: [4] } }, "1 line(s) the composition does not play as the draft has them"],
     ["a clip of no source, said", "ok", { pull: { ...pulled, apart: [{ why: "no source", tau: "t", text: "patched words", lines: [3] }] } }, '"d1" ↔ d1.md'],
     ["cut from another file", "skip", { pull: { cutFrom: "a.md", notFrom: "b.md" } }, "cut from a.md, not the sequence's transcript (b.md)"],
     ["transcript is not the sequence's", "skip", { pull: "transcript differs" }, "extra words not checked until sequence = transcript holds"],

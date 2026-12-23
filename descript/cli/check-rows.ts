@@ -5,7 +5,7 @@
 import type { GateAction } from "../lib/episode/return-gate.js";
 import type { ApartWhy } from "../lib/episode/plays.js";
 import type { Source } from "../lib/episode/sources.js";
-import { inStep, type Pull } from "../lib/episode/comp-plays.js";
+import { inStep, outOfStep, type Pull } from "../lib/episode/comp-plays.js";
 
 export type Verdict = "ok" | "fail" | "warn" | "skip";
 export interface CheckRow { verdict: Verdict; link: string; detail: string; lines: string[] }
@@ -57,7 +57,7 @@ export interface CompositionFacts {
   /** the comparison the other way, words only the composition has: the lines a pull would change;
    *  the draft is cut from another file (its path) than the sequence's transcript (its path);
    *  the transcript is not the sequence's text, so it cannot be judged; or not asked. */
-  pull?: Pick<Pull, "changes" | "waiting" | "unpinned" | "apart" | "headings"> | { cutFrom: string; notFrom: string } | "transcript differs";
+  pull?: Pick<Pull, "changes" | "waiting" | "unplaced" | "unpinned" | "apart" | "headings"> | { cutFrom: string; notFrom: string } | "transcript differs";
 }
 
 export function compositionRow(f: CompositionFacts): CheckRow {
@@ -74,7 +74,7 @@ export function compositionRow(f: CompositionFacts): CheckRow {
     lines.push(...pullNotes(f.pull));
     return row("fail", link, `${name}: ${f.pull.changes.length} line(s) where the draft and the composition differ (\`descript pull --dry-run\` shows them). ${f.fix}`, lines);
   }
-  if (typeof f.pull === "object" && !inStep(f.pull)) return row("fail", link, `${name}: ${f.pull.waiting.length + f.pull.unpinned.length} narration line(s) the composition does not play as the draft has them`, pullNotes(f.pull));
+  if (typeof f.pull === "object" && !inStep(f.pull)) return row("fail", link, `${name}: ${outOfStep(f.pull)} line(s) the composition does not play as the draft has them`, pullNotes(f.pull));
   if (f.missing.length) return row("fail", link, `${name}: ${f.missing.length} place(s) where the draft has words the composition does not play. ${f.fix}`, f.missing.map((m) => `  ${m}`));
   if (f.pull === "transcript differs") return row("skip", link, `${name}: draft words are all played; extra words not checked until sequence = transcript holds`);
   return row("ok", link, name, typeof f.pull === "object" ? pullNotes(f.pull) : []);
@@ -92,12 +92,13 @@ const WHY: Record<ApartWhy, string> = {
 /** What a pull (or a check) found that it does not write into the draft, a line each: clips whose words
  *  are no transcript's, narration still waiting for its tape, takes no pin can name. Struck clips are
  *  a cut, and are not said again. */
-export function pullNotes(p: Pick<Pull, "waiting" | "unpinned" | "apart" | "headings">): string[] {
-  const apart = p.apart.filter((a) => a.why !== "struck" && !a.lines.some((l) => p.waiting.includes(l)));
+export function pullNotes(p: Pick<Pull, "waiting" | "unplaced" | "unpinned" | "apart" | "headings">): string[] {
+  const apart = p.apart.filter((a) => a.why !== "struck" && !a.lines.some((l) => p.waiting.includes(l) || p.unplaced.includes(l)));
   return [
     ...apart.slice(0, SHOW).map((a) => `  clip ${WHY[a.why]}: "${clip(a.text, 100)}" ${a.lines.length ? `(line ${a.lines.join(", ")} of the draft says it)` : "(not in the draft)"}`),
     ...(apart.length > SHOW ? [`  … and ${apart.length - SHOW} more such clips. If they are the narration, name its sequence in data.toml ([[descript.sequence]], narration = true)`] : []),
     ...(p.waiting.length ? [`  line ${p.waiting.join(", ")}: narration still text in the composition. \`descript apply\` puts its recording in`] : []),
+    ...(p.unplaced.length ? [`  line ${p.unplaced.join(", ")}: the build found no place for it, so it is text in the composition and is not heard. Reword it to words its transcript says in a row, or take it out`] : []),
     ...p.unpinned.map((u) => `  line ${u.line}: the composition plays another take of "${clip(u.text, 80)}" than the draft means, and no {@t} says which`),
     ...p.headings.map((h) => `  heading ${h}`),
     ...(p.headings.length ? [`  A pull does not write headings. \`descript apply\` gives the composition the draft's: moved and reworded, not added`] : []),

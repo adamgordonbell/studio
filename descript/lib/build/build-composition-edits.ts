@@ -10,7 +10,7 @@
 
 import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, LocateResult } from "../types.js";
-import { isTextClip } from "./line-outcome.js";
+import { isTextClip, textClipText } from "./line-outcome.js";
 import { pickVideoScene } from "../script-convert.js";
 import { isQuote, type ScriptSegment } from "../script.js";
 import type { Edit } from "../store/types.js";
@@ -55,8 +55,7 @@ function draftClips(
     }
     if (outcome?.kind !== "placed") {
       if (!isTextClip(seg, outcome)) continue;
-      const label = isQuote(seg) && seg.speaker ? `[${seg.speaker}] ` : "";
-      add({ kind: "text", text: label + seg.text + "\n", speakerId: narratorId, lines: [seg], headings: [] });
+      add({ kind: "text", text: textClipText(seg.text, isQuote(seg) ? seg.speaker : undefined) + "\n", speakerId: narratorId, lines: [seg], headings: [] });
       continue;
     }
     const { route } = outcome;

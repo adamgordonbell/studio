@@ -139,3 +139,12 @@ export function tally(outcomes: Outcomes): Tally {
   }
   return n;
 }
+
+/** The text of a line that goes in with nothing to play: a quote keeps who says it, in brackets. */
+export const textClipText = (text: string, speaker?: string): string => (speaker ? `[${speaker}] ` : "") + text;
+
+/** `textClipText` read back: the speaker a text clip names, and the line's own words. */
+export function readTextClip(text: string): { speaker?: string; text: string } {
+  const m = /^\[([^\]\n]+)\] (.*)$/s.exec(text);
+  return m ? { speaker: m[1], text: m[2] } : { text };
+}

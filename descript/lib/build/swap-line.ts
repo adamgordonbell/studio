@@ -65,7 +65,7 @@ const key = (w: string): string => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "
 const words = (s: string): string[] => s.split(/\s+/).map(key).filter(Boolean);
 
 function lcs(a: string[], b: string[]): number {
-  const dp = new Array(b.length + 1).fill(0);
+  const dp = new Array<number>(b.length + 1).fill(0);
   for (const x of a) {
     let prev = 0;
     for (let j = 1; j <= b.length; j++) {

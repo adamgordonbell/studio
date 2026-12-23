@@ -49,18 +49,19 @@ function run(cfg: string) {
     if (sf.isDeclarationFile || sf.fileName.includes("node_modules") || /(^|\/)test\//.test(sf.fileName)) continue;
     const rel = path.relative(process.cwd(), sf.fileName);
     const at = (n: ts.Node) => `${rel}:${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
+    const list = (s: Iterable<string>) => `[${[...s].join(",")}]`;
     const walk = (n: ts.Node) => {
       if (ts.isBinaryExpression(n) && OPS.has(n.operatorToken.kind)) {
         const a = brands(ck.getTypeAtLocation(n.left)), b = brands(ck.getTypeAtLocation(n.right));
-        if (a.size && b.size && ![...a].some((x) => b.has(x))) found.push(`MIX\t${at(n)}\t[${[...a]}] ${n.operatorToken.getText()} [${[...b]}]\t${n.getText().slice(0, 110).replace(/\s+/g, " ")}`);
+        if (a.size && b.size && ![...a].some((x) => b.has(x))) found.push(`MIX\t${at(n)}\t${list(a)} ${n.operatorToken.getText()} ${list(b)}\t${n.getText().slice(0, 110).replace(/\s+/g, " ")}`);
       }
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && MARK[n.expression.text] && n.arguments.length === 1) {
         const want = MARK[n.expression.text];
         const have = brands(ck.getTypeAtLocation(n.arguments[0]));
         if (have.size === 0) found.push(`BARE\t${at(n)}\t${n.expression.text}`);
-        else if (![...have].some((x) => want.includes(x))) found.push(`REBRAND\t${at(n)}\t[${[...have]}] -> ${n.expression.text}\t${n.getText().slice(0, 110).replace(/\s+/g, " ")}`);
+        else if (![...have].some((x) => want.includes(x))) found.push(`REBRAND\t${at(n)}\t${list(have)} -> ${n.expression.text}\t${n.getText().slice(0, 110).replace(/\s+/g, " ")}`);
         else if ([...have].every((x) => want.includes(x)) && have.size <= want.length && [...want].every((x) => have.has(x))) found.push(`NOOP\t${at(n)}\t${n.getText().slice(0, 90).replace(/\s+/g, " ")}`);
-        else found.push(`NARROW\t${at(n)}\t[${[...have]}] -> ${n.expression.text}\t${n.getText().slice(0, 110).replace(/\s+/g, " ")}`);
+        else found.push(`NARROW\t${at(n)}\t${list(have)} -> ${n.expression.text}\t${n.getText().slice(0, 110).replace(/\s+/g, " ")}`);
       }
       ts.forEachChild(n, walk);
     };

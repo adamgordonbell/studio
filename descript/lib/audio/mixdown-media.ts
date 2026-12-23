@@ -36,7 +36,7 @@ export function decodeFragment(file: string, sr = 48000): Promise<Float32Array> 
     const out: Buffer[] = [];
     let err = "";
     p.stdout.on("data", (d: Buffer) => out.push(d));
-    p.stderr.on("data", (d: Buffer) => (err += d));
+    p.stderr.setEncoding("utf8").on("data", (d: string) => (err += d));
     p.on("error", reject);
     p.on("close", (code) => {
       if (code !== 0) return reject(new Error(`ffmpeg decode ${file}: ${err.trim()}`));
@@ -260,8 +260,8 @@ function run(cmd: string, args: string[]): Promise<string> {
     const p = spawn(cmd, args);
     let out = "";
     let err = "";
-    p.stdout.on("data", (d: Buffer) => (out += d));
-    p.stderr.on("data", (d: Buffer) => (err += d));
+    p.stdout.setEncoding("utf8").on("data", (d: string) => (out += d));
+    p.stderr.setEncoding("utf8").on("data", (d: string) => (err += d));
     p.on("error", reject);
     p.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(`${cmd} ${args.join(" ")}: ${err.trim()}`))));
   });

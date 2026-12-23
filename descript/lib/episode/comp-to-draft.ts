@@ -36,6 +36,7 @@ import { diffWords } from "../text/word-diff.js";
 import { parse, placeDraft, spliceLine, type LinePart, type Piece } from "./sync-text.js";
 import { wordKeys } from "../word-key.js";
 import { formatTimeTenths } from "../utils.js";
+import { mustGet, pushTo } from "../maps.js";
 
 export interface SeqWord {
   /** the word as the sequence stores it (any punctuation is ignored) */
@@ -109,7 +110,7 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
     for (const norm of p.norms) {
       const d: DTok = { tok: -1, norm, piece: p };
       said.push(d);
-      (lineOf.get(p.line) ?? lineOf.set(p.line, []).get(p.line)!).push(d);
+      pushTo(lineOf, p.line, d);
     }
   }
 
@@ -177,7 +178,7 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
   for (const [line, toks] of [...lineOf.entries()].sort((x, y) => y[0] - x[0])) {
     const lead = line === firstLine ? before : [];
     if (!lead.length && !toks.some((d) => d.removed || d.after || d.before)) continue;
-    const info = placed.perLine.get(line)!;
+    const info = mustGet(placed.perLine, line, "draft line");
     // the line's words now: [token, the draft piece it came from (undefined = new)]
     const now: { tok: number; from?: Piece }[] = lead.map((tok) => ({ tok }));
     for (const d of toks) {
@@ -206,7 +207,7 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
       const untouched = r.whole && !r.fresh && r.toks.length === r.whole.norms.length;
       const text = untouched ? r.whole!.text : tline.slice(a.c0, z.c1);
       const part: LinePart = { text, from: [...r.from], ...(untouched ? { whole: r.whole!.k } : {}) };
-      const label = a.spk === info.pieces[0]?.spk ? info.label : tr.labels.get(a.line)!;
+      const label = a.spk === info.pieces[0]?.spk ? info.label : mustGet(tr.labels, a.line, "label");
       const cur = made[made.length - 1];
       if (cur && cur.spk === a.spk) cur.parts.push(part);
       else made.push({ spk: a.spk, label, parts: [part] });

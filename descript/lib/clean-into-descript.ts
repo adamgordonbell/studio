@@ -30,6 +30,7 @@ import { outEnd, resolve } from "./coordinate-clock.js";
 import { wordSliceIndex, wordsInSpan } from "./word-slice.js";
 import { markdownToScript } from "./script.js";
 import type { TrackRefId } from "./id-types.js";
+import { getOrMake, mustGet, pushTo } from "./maps.js";
 
 const EPS = 1e-6;
 
@@ -441,12 +442,12 @@ export function liftCleanToSTT<W extends FormattedWord>(
   const combinedBySpk = new Map<string, W[]>();
   for (const w of combined) {
     const k = spkKey(w.speaker?.speakerId);
-    (combinedBySpk.get(k) ?? combinedBySpk.set(k, []).get(k)!).push(w);
+    pushTo(combinedBySpk, k, w);
   }
   const cleanBySpk = new Map<string, CleanTok[]>();
   for (const seg of speechWithSpeaker) {
     const k = spkKey(toId(seg.speaker!));
-    const toks = (cleanBySpk.get(k) ?? cleanBySpk.set(k, []).get(k)!);
+    const toks = getOrMake(cleanBySpk, k, () => []);
     toks.push(...tokenizeWithTrailing(seg.text + "\n"));
   }
 
@@ -712,8 +713,8 @@ export function keepUnplayableEdits(lift: LiftResult<SeqWord>, seq: ResolvedSequ
   const edits = new Map<SeqWord, LiftedWord<SeqWord>[]>();
   const runs = new Map<TimingRepair, LiftedWord<SeqWord>[]>();
   for (const l of lift.lifted) {
-    (edits.get(l.sources[0]) ?? edits.set(l.sources[0], []).get(l.sources[0])!).push(l);
-    if (l.respread) (runs.get(l.respread) ?? runs.set(l.respread, []).get(l.respread)!).push(l);
+    pushTo(edits, l.sources[0], l);
+    if (l.respread) pushTo(runs, l.respread, l);
   }
   const back = new Set<LiftedWord<SeqWord>>();
   const why = new Map<LiftedWord<SeqWord>, string>();
@@ -723,7 +724,7 @@ export function keepUnplayableEdits(lift: LiftResult<SeqWord>, seq: ResolvedSequ
       if (back.has(l)) continue;
       back.add(l);
       why.set(l, word);
-      todo.push(...edits.get(l.sources[0])!, ...(l.respread ? runs.get(l.respread)! : []));
+      todo.push(...(edits.get(l.sources[0]) ?? []), ...((l.respread && runs.get(l.respread)) || []));
     }
   };
   for (const l of lift.lifted) {
@@ -739,7 +740,7 @@ export function keepUnplayableEdits(lift: LiftResult<SeqWord>, seq: ResolvedSequ
       lifted.push(l);
       continue;
     }
-    const cell = edits.get(l.sources[0])!;
+    const cell = mustGet(edits, l.sources[0], "edit");
     if (l.kind === "equal") {
       const [src] = l.sources;
       lifted.push({ kind: "equal", sources: l.sources, word: { ...l.word, startTime: src.startTime, endTime: src.endTime } });
@@ -780,10 +781,11 @@ export function distributeToTracks(asLifted: LiftResult<SeqWord>, seq: ResolvedS
     }
     const trackId = [...routes][0];
     if (!trackId) throw new Error(`distribute: no provenance route for "${l.word.formatted}" (no speaker)`);
-    const taus = trackById.get(trackId)!.scene.timeline.superTau.taus;
+    const track = mustGet(trackById, trackId, "track");
+    const taus = track.scene.timeline.superTau.taus;
     const next = lift.lifted[li + 1];
     const endsTurn = !!next && !next.sources.some((sw) => routeOf(sw) === trackId);
-    const word = seqWordToTrack(l.word, taus, endsTurn, trackById.get(trackId)!.formattedWords, cutsById.get(trackId));
+    const word = seqWordToTrack(l.word, taus, endsTurn, track.formattedWords, cutsById.get(trackId));
     let arr = perTrack.get(trackId);
     if (!arr) {
       arr = [];
@@ -798,10 +800,11 @@ export function distributeToTracks(asLifted: LiftResult<SeqWord>, seq: ResolvedS
     const replaced = perTrack.get(track.mediaRef.id);
     if (!replaced) continue;
     const taus = track.scene.timeline.superTau.taus;
+    const { starts } = mustGet(cutsById, track.mediaRef.id, "cut words");
     const retained: number[] = [];
     for (const cw of seq.formattedWords) {
       if (routeOf(cw) !== track.mediaRef.id) continue;
-      const s = ownEdge(cutsById.get(track.mediaRef.id)!.starts, cw.startTime) ?? seqTimeToSourceTime(cw.startTime, taus);
+      const s = ownEdge(starts, cw.startTime) ?? seqTimeToSourceTime(cw.startTime, taus);
       if (s !== null) retained.push(s);
     }
     const isRetained = (t: number) => retained.some((r) => Math.abs(r - t) < EPS);

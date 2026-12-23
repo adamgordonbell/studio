@@ -77,7 +77,7 @@ export function joinedStretches(
   const out: Stretch[] = [];
   for (let d = 0, after = from; d < n; d += best[d].length) {
     const { length } = best[d];
-    const at = starts.get(draft[d].key)!.filter((s) => runLength(d, s) >= length);
+    const at = (starts.get(draft[d].key) ?? []).filter((s) => runLength(d, s) >= length);
     const s = at.find((i) => words[said[i].at].startTime >= after - 1e-3) ?? at[0];
     const last = words[said[s + length - 1].at];
     out.push({

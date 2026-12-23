@@ -41,6 +41,7 @@
 import { diffWords, type DiffHunk } from "../text/word-diff.js";
 import { draftModel, type DraftModelLine } from "../build/draft-model.js";
 import { wordKey, wordKeys } from "../word-key.js";
+import { mustGet, pushTo } from "../maps.js";
 
 const NEAR = 60; // words: how far from its neighbours an ambiguous piece may sit (as the legal check)
 
@@ -249,10 +250,10 @@ export function placeDraft(old: Parsed, draft: string): PlacedDraft {
 
   // where a piece's words occur in the old transcript, inside one line of its speaker
   const starts = new Map<string, number[]>();
-  old.toks.forEach((t, i) => (starts.get(key(t)) ?? starts.set(key(t), []).get(key(t))!).push(i));
+  old.toks.forEach((t, i) => pushTo(starts, key(t), i));
   const occurrences = (p: Piece): number[] =>
     p.norms.length === 0 ? [] : (starts.get(`${p.spk}|${p.norms[0]}`) ?? []).filter((i) => {
-      const end = old.span.get(old.toks[i].line)![1];
+      const end = mustGet(old.span, old.toks[i].line, "words")[1];
       return i + p.norms.length <= end && p.norms.every((n, j) => old.toks[i + j].norm === n);
     });
   const occ = pieces.map(occurrences);
@@ -290,7 +291,7 @@ export interface LinePart {
  * the piece. Returns the text of the line's file lines.
  */
 export function spliceLine(placed: PlacedDraft, line: number, parts: LinePart[], label?: string): string {
-  const { model: l } = placed.perLine.get(line)!;
+  const { model: l } = mustGet(placed.perLine, line, "draft line");
   const md = placed.markdown;
   const ps = l.pieces;
   const lineStart = md.lastIndexOf("\n", l.range.start - 1) + 1;
@@ -434,7 +435,7 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
       }
       const t0 = neu.toks[found], t1 = neu.toks[found + p.norms.length - 1];
       const line = neu.lines[t0.line];
-      if (!line.includes(p.text) || t0.spk !== p.spk) newPieces.set(p, [{ spk: t0.spk, label: neu.labels.get(t0.line)!, text: line.slice(t0.c0, t1.c1) }]);
+      if (!line.includes(p.text) || t0.spk !== p.spk) newPieces.set(p, [{ spk: t0.spk, label: mustGet(neu.labels, t0.line, "label"), text: line.slice(t0.c0, t1.c1) }]);
       continue; // still a cut of the transcript as written
     }
     const parts: { spk: string; label: string; text: string }[] = [];
@@ -442,7 +443,7 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
       let e = s;
       while (e + 1 < b1 && neu.toks[e + 1].line === neu.toks[s].line) e++;
       const line = neu.lines[neu.toks[s].line];
-      parts.push({ spk: neu.toks[s].spk, label: neu.labels.get(neu.toks[s].line)!, text: line.slice(neu.toks[s].c0, neu.toks[e].c1) });
+      parts.push({ spk: neu.toks[s].spk, label: mustGet(neu.labels, neu.toks[s].line, "label"), text: line.slice(neu.toks[s].c0, neu.toks[e].c1) });
       s = e + 1;
     }
     newPieces.set(p, parts);

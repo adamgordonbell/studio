@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { getDescriptJWT, listProjects, api } from "../lib/descript-api.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
+import { pushTo } from "../lib/maps.js";
 
 interface ProjectEntry {
   name: string;
@@ -30,8 +31,7 @@ async function main() {
     const name = p.name || "Untitled";
     const age = Date.now() - new Date(p.updated_at || p.created_at || "").getTime();
     const entry: ProjectEntry = { name, ageStr: formatAge(age), id: p.id };
-    if (!groups.has(name)) groups.set(name, []);
-    groups.get(name)!.push(entry);
+    pushTo(groups, name, entry);
   }
 
   // Build the interactive file — duplicates grouped together

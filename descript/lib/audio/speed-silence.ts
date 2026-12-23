@@ -17,6 +17,7 @@ import type {
 } from "../types.js";
 import { audioTauAt } from "../types.js";
 import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
+import { pushTo } from "../maps.js";
 
 // --- Speed edit planning ---
 
@@ -85,8 +86,7 @@ export function planSpeedEdits(
       const srcEnd = as.offset + (Math.min(cutEnd, renderEnd) - renderStart) * speed;
       if (srcEnd <= srcStart) continue;
 
-      if (!cutsByTau.has(ti)) cutsByTau.set(ti, []);
-      cutsByTau.get(ti)!.push({ start: srcStart, end: srcEnd });
+      pushTo(cutsByTau, ti, { start: srcStart, end: srcEnd });
     }
   }
 

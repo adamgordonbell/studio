@@ -18,6 +18,7 @@ import { asRawWords, type RefWords } from "../text-layer.js";
 import { normalizeWord, pairTextWithAlignment, renderFormattedWords } from "../text/formatted-word.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { wordSliceIndex } from "../word-slice.js";
+import { getOrMake, mustGet } from "../maps.js";
 
 type MediaClip = AudioTau;
 
@@ -75,8 +76,7 @@ export function refreshClips(
   for (const { tau, taus, index } of clipsCiting(doc, (id) => words.has(id))) {
     if (!holdsRecordedText(tau)) continue;
     const { mediaRefId, offset, duration } = tau.audioSegment;
-    let slice = slicers.get(mediaRefId);
-    if (!slice) slicers.set(mediaRefId, (slice = wordSliceIndex(words.get(mediaRefId)!())));
+    const slice = getOrMake(slicers, mediaRefId, () => wordSliceIndex(mustGet(words, mediaRefId, "words")()));
     const now = tau.audioSegment.channels === "video" ? [] : slice(offset, offset + duration);
     if (keeps(tau, now)) continue;
     const old = tau.text.string;
@@ -84,7 +84,7 @@ export function refreshClips(
     if (now.length === 0 && !old.trim()) continue;
     const text = now.length > 0 ? renderFormattedWords(now).trimEnd() : "\n";
     if (text === old.trimEnd()) continue;
-    setClipText(taus, index, now.length > 0 ? text + (old.match(/\s*$/)![0] || " ") : text);
+    setClipText(taus, index, now.length > 0 ? text + (old.slice(old.trimEnd().length) || " ") : text);
   }
 }
 

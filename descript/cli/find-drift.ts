@@ -17,6 +17,7 @@ import type { Tau, MediaRef, AlignmentWord } from "../lib/types.js";
 import { formatTimeMillis } from "../lib/utils.js";
 import { compositionOrExit } from "./shared.js";
 import { commandFlags } from "./flags.js";
+import { pushTo } from "../lib/maps.js";
 
 const SLACK = 0.5;
 const TAIL_PAD = 0.05;
@@ -122,8 +123,7 @@ async function main() {
   const byKey = new Map<string, Hit[]>();
   for (const h of hits) {
     const key = `${h.compName}  ←  ${h.refName}`;
-    if (!byKey.has(key)) byKey.set(key, []);
-    byKey.get(key)!.push(h);
+    pushTo(byKey, key, h);
   }
 
   for (const [key, hs] of byKey) {

@@ -21,6 +21,7 @@ import type {
 } from "../types.js";
 import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
 import { candidates } from "../span-index.js";
+import { pushTo } from "../maps.js";
 
 // --- Constants ---
 const FRONT_PAD = 0.35;          // 350ms after previous sound
@@ -217,8 +218,7 @@ export function planEdits(
     }
 
     for (const ti of touchedTaus) {
-      if (!editsByTau.has(ti)) editsByTau.set(ti, []);
-      editsByTau.get(ti)!.push({ cutStart, cutEnd });
+      pushTo(editsByTau, ti, { cutStart, cutEnd });
     }
   }
 

@@ -27,6 +27,7 @@ import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/
 import { applyEdits } from "../../lib/store/apply-edits.js";
 import type { Edit } from "../../lib/store/types.js";
 import type { DescriptDocument } from "../../lib/types.js";
+import { dropOldest } from "../../lib/maps.js";
 
 /** What the pipeline asks of the lint (cli/fst/lint-plane.ts). */
 export type Findings = Pick<LintPlane, "issues" | "cached" | "mix" | "tiles">;
@@ -217,7 +218,7 @@ export class WritePipeline {
     const applied = this.take(w, { ticket, op, session: s, failures: this.failures, turn, queued: Date.now() });
     this.front = applied;
     this.outcomes.set(ticket, { applied, last: null });
-    if (this.outcomes.size > KEPT_OUTCOMES) this.outcomes.delete(this.outcomes.keys().next().value!);
+    dropOldest(this.outcomes, KEPT_OUTCOMES);
     return { ticket, op, applied };
   }
 

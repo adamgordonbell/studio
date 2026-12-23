@@ -37,6 +37,7 @@ import { diffWords } from "../text/word-diff.js";
 import { tokenKey } from "../word-key.js";
 import { parseEdited } from "./push.js";
 import { draftModel } from "../build/draft-model.js";
+import { pushTo } from "../maps.js";
 
 export interface DraftAsPush {
   /** the pulled markdown with the draft's differences written in, ready for planPush */
@@ -99,7 +100,7 @@ function mapWords(dk: string[], ck: string[], lineStart: boolean[]): Int32Array 
   const where = new Map<string, number[]>();
   for (let p = 0; p + TILE <= ck.length; p++) {
     const g = ck.slice(p, p + TILE).join(" ");
-    (where.get(g) ?? where.set(g, []).get(g)!).push(p);
+    pushTo(where, g, p);
   }
   const runs: { d: number; c: number; len: number }[] = [];
   for (let i = 0; i + TILE <= dk.length; i++) {
@@ -192,7 +193,7 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
   const headBefore = new Map<number, string[]>();
   const name = new Map<string, string>();
   parseEdited(pulled).forEach((l, line) => {
-    if (l.kind === "h") (headBefore.get(comp.length) ?? headBefore.set(comp.length, []).get(comp.length)!).push(l.text);
+    if (l.kind === "h") pushTo(headBefore, comp.length, l.text);
     else {
       if (!name.has(l.sp.toLowerCase())) name.set(l.sp.toLowerCase(), l.sp);
       l.toks.forEach((t, k) => comp.push({ sp: l.sp, t: t.t, n: t.n, line, first: k === 0 }));
@@ -266,7 +267,7 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
         while (next < comp.length && !m.includes(next)) next++;
         if (next === c) {
           flush();
-          for (const text of headBefore.get(h)!) out.push(`## ${text}`, "");
+          for (const text of headBefore.get(h) ?? []) out.push(`## ${text}`, "");
           headBefore.delete(h);
         }
       }

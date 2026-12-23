@@ -20,6 +20,7 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { noteCacheUse } from "../audio-cache-dir.js";
 import { floatToS16, s16ToFloat, type ChunkInfo, type MediaSource } from "./mixdown-render.js";
+import { dropOldest, mustGet } from "../maps.js";
 
 /** What the media layer needs from a segment provider (lib/transport/mts.ts MtsSegments). */
 export interface SegmentFiles {
@@ -67,10 +68,10 @@ export class FragmentMedia implements MediaSource {
       this.lru.set(key, hit);
       return hit;
     }
-    const prov = this.providers.get(asset)!;
+    const prov = mustGet(this.providers, asset, "audio files");
     const data = await this.decode(await prov.file(i));
     this.lru.set(key, data);
-    while (this.lru.size > this.keep) this.lru.delete(this.lru.keys().next().value!);
+    dropOldest(this.lru, this.keep);
     return data;
   }
 

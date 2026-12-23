@@ -155,9 +155,9 @@ const ownWords = ({ alignment, speakerId }: SpeakerRoute) => (speakerId ? alignm
 
 /**
  * Run the rules over every placed line and return the outcomes they make: a dropped line keeps what
- * it was, a trimmed one gets a later start, a flagged one is marked. Prints what it did.
+ * it was, a trimmed one gets a later start, a flagged one is marked. `say`: where what it did is said.
  */
-export function resolveOverlaps(before: Outcomes): { outcomes: Outcomes; stats: OverlapReconcileResult["stats"] } {
+export function resolveOverlaps(before: Outcomes, say: (line: string) => void = console.log): { outcomes: Outcomes; stats: OverlapReconcileResult["stats"] } {
   const outcomes = new Map(before); // read as it fills: a line can be trimmed and flagged
   const placed: { seg: ScriptSegment; at: Placed }[] = [];
   for (const [seg, at] of outcomes) if (at.kind === "placed") placed.push({ seg, at });
@@ -206,12 +206,12 @@ export function resolveOverlaps(before: Outcomes): { outcomes: Outcomes; stats: 
     }
   }
   if (actions.length > 0) {
-    console.log(
+    say(
       `   [RECONCILE] dropped ${stats.droppedNested} cross-talk-nested, ` +
       `trimmed ${stats.trimmedPartial} partial, flagged ${stats.flaggedSameSpeaker} same-speaker-nested` +
       (stats.flaggedPassages > 0 ? `, ${stats.flaggedPassages} with a passage of another line` : ""),
     );
-    for (const line of [...flags, ...drops]) console.log(line);
+    for (const line of [...flags, ...drops]) say(line);
   }
   return { outcomes, stats };
 }

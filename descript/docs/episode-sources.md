@@ -73,9 +73,11 @@ Two things in the build's rule go by the kind of line. Narration said again righ
 
 So the first line of a draft needs a `{@t}` if its words are on the tape twice, and so does a line out of the recording's order.
 
-**Out of a composition** (`pull`, and `comp-pull` when the episode has a narration), a line that would mean another place than the clip plays, or either of two, gets a `{@t}`. No other line does, and a `{@t}` that is right stays as it is written. If one piece of a line plays from two places, it is cut there with ` ... `, or made two lines when the second is from earlier on the tape.
+**Out of a composition** (`pull`, and `comp-pull` when the episode has a narration), a line that would mean another place than the clip plays, or either of two, gets a `{@t}`. No other line does, and a `{@t}` that is right stays as it is written. If one piece of a line plays from two places, it is cut there with ` ... `, or made two lines when the second is from earlier on the tape. A line the build would find nowhere, because the tape breaks off inside it (words cut out of it, or a long silence), is cut there with ` ... ` too.
 
-**Into a composition** (`apply`), a line whose `{@t}` names another place than its clip plays is moved there. A new line with a `{@t}` goes in at that place. A new line without one:
+**A pull writes only what changed.** A line whose clips are as they were stays as it is written, comma for comma: a line that is played whole is paired whole (`diffLines` in `lib/text/word-diff.ts`), so a cut beside it takes no word of it.
+
+**Into a composition** (`apply`), the edits are of the clips the draft's change is about, and no other. A line worded anew has its clips cut; a new line has a clip put in where it goes; and when lines are in another order, the fewest clips are moved that can be. (Words brought back that run on from a clip beside them on the tape become one clip with it, though it may be another line's. What is heard is the same.) A draft with no line to play is refused, for a composition cannot be empty. A line whose `{@t}` names another place than its clip plays is moved there. A new line with a `{@t}` goes in at that place. A new line without one:
 
 - narration goes in where it means, and is refused with both times when it could be either of two.
 - an interview line goes in beside its neighbours when the recording has it there, else at the place nearest the line before it. If its words alone do not mean that place, `apply` says that `pull` will write a `{@t}`.
@@ -104,8 +106,9 @@ descript check <episode>
 | an interview clip copied to another place, or words from elsewhere put inside a line | they join the line before them with ` ... `, which has to run forward on the tape. `pull` refuses to write it and says so. (A clip moved, in either source, and a narration clip copied, are written.) |
 | a clip extended over a gap into the next sentence, with retakes near | the line gets a `{@t}`, but no `{@t}` can name what it plays. `check` fails, and it and `pull` say which line |
 | a line moved in the draft to where its words mean two places | `apply` keeps the place it plays and says that `pull` will write a `{@t}` |
-| a line with words cut out of it and no ` ... ` there, so many that the build finds it nowhere | not noticed: it has no place to differ from, and no `{@t}` gives it one. A build leaves it as text. Write ` ... ` at the cuts |
+| a clip dragged out over words a clip near it plays too, so they are heard twice | in step: both lines say them. But a build plays the same audio once in lines this near each other (`lib/build/overlap.ts`), so `check`, `pull` and `apply` name the line |
 | a clip of someone who talks in two of the episode's interviews, dragged to another place with the same words | not noticed: a build looks for them in one of the two only, so what the line means is not asked |
+| with no narration recorded, a bare paragraph added, cut or moved in the draft | not noticed: it is text in both, and has no place on the tape to compare. `apply` leaves the text clips where they are, unless everything around one moves together |
 | the draft's headings replaced by published ones (`descript markers --set-from`) | the composition's headings are then the published ones: `check` fails until a `pull` writes them into the draft, or an `apply` puts the draft's back |
 
 ## Walking it for real

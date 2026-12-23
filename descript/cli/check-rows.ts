@@ -58,7 +58,7 @@ export interface CompositionFacts {
   /** the comparison the other way, words only the composition has: the lines a pull would change;
    *  the draft is cut from another file (its path) than the sequence's transcript (its path);
    *  the transcript is not the sequence's text, so it cannot be judged; or not asked. */
-  pull?: Pick<Pull, "changes" | "waiting" | "unplaced" | "unpinned" | "apart" | "headings"> | { cutFrom: string; notFrom: string } | "transcript differs";
+  pull?: Pick<Pull, "changes" | "waiting" | "unplaced" | "unpinned" | "playsOnce" | "apart" | "headings"> | { cutFrom: string; notFrom: string } | "transcript differs";
 }
 
 export function compositionRow(f: CompositionFacts): CheckRow {
@@ -97,7 +97,7 @@ const WHY: Record<ApartWhy, string> = {
 /** What a pull (or a check) found beside the lines whose words differ, a line each: the headings that
  *  differ, clips whose words are no transcript's, narration still waiting for its tape, takes no pin can
  *  name. Struck clips are a cut, and are not said again. */
-export function pullNotes(p: Pick<Pull, "waiting" | "unplaced" | "unpinned" | "apart" | "headings">): string[] {
+export function pullNotes(p: Pick<Pull, "waiting" | "unplaced" | "unpinned" | "playsOnce" | "apart" | "headings">): string[] {
   const apart = p.apart.filter((a) => a.why !== "struck" && !a.lines.some((l) => p.waiting.includes(l) || p.unplaced.includes(l)));
   return [
     ...p.headings.map((h) => `  ${describeHeading(h)}`),
@@ -105,7 +105,10 @@ export function pullNotes(p: Pick<Pull, "waiting" | "unplaced" | "unpinned" | "a
     ...(apart.length > SHOW ? [`  … and ${apart.length - SHOW} more such clips. If they are the narration, name its sequence in data.toml ([[descript.sequence]], narration = true)`] : []),
     ...(p.waiting.length ? [`  line ${p.waiting.join(", ")}: narration still text in the composition. \`descript apply\` puts its recording in`] : []),
     ...(p.unplaced.length ? [`  line ${p.unplaced.join(", ")}: the build found no place for it, so it is text in the composition and is not heard. Reword it to words its transcript says in a row, or take it out`] : []),
-    ...p.unpinned.map((u) => `  line ${u.line}: the composition plays another take of "${clip(u.text, 80)}" than the draft means, and no {@t} says which`),
+    ...p.unpinned.map((u) => (u.nowhere
+      ? `  line ${u.line}: the composition plays "${clip(u.text, 80)}", but a build finds those words said together nowhere on the tape`
+      : `  line ${u.line}: the composition plays another take of "${clip(u.text, 80)}" than the draft means, and no {@t} says which`)),
+    ...p.playsOnce.map((u) => `  line ${u.line}: a line near it plays some of the audio of "${clip(u.text, 80)}" too. That is in step, but a build would play it once`),
   ];
 }
 

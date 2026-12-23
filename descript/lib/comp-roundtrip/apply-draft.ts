@@ -15,7 +15,7 @@ import { tapePlayed } from "../episode/plays.js";
 import { pickSequence } from "../episode/sequence-markdown.js";
 import { allSources, draftReader, type Sources } from "../episode/sources.js";
 import { whyUnplaced } from "../build/unplaced.js";
-import { meantTakes, pieceKey, takeDiffs } from "../episode/takes.js";
+import { pieceKey, takeDiffs } from "../episode/takes.js";
 import { readTape } from "../episode/tape.js";
 import { draftAsPush, type DraftAsPush, type MeantPlaces } from "./from-draft.js";
 import { planPush, type PushPlan } from "./push.js";
@@ -53,9 +53,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
     if (narr) map.narrator = narratorOf(project, narr);
     const read = draftReader(texts);
     const tape = readTape(resolveProject(structuredClone(project.doc)), texts);
-    const { takes: means, why } = await meantTakes(tape, draft, read);
-    const played = tapePlayed(project, findTaus(project, comp), tape);
-    const diffs = await takeDiffs(tape, draft, played, read);
+    const { meant: { takes: means, why }, diffs } = await takeDiffs(tape, draft, tapePlayed(project, findTaus(project, comp), tape), read);
     // an unpinned line played from another place than it means asks for nothing: it stays, and a pull pins it
     meant = {
       ...(map.narrator ? { narrator: map.narrator.voice } : {}),

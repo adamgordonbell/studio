@@ -12,8 +12,9 @@
  *              still unmatched is REFUSED — text that isn't on tape is never guessed.
  *   3. COMPILE the target word order into clip edits:
  *              A. each touched clip → its kept pieces (`replaceTau`; cut point = gap midpoint),
- *              B. restored spans → new clips (`insertTaus`), each put in where it goes,
- *              C. clip order → `moveTaus` for every run not on the longest already-ordered chain,
+ *              B. clip order → `moveTaus`, the fewest clips there can be: the runs that stay are the
+ *                 heaviest already-ordered chain,
+ *              C. restored spans → new clips (`insertTaus`), each put in where it goes,
  *              D. headings → the composition's markers are the md's (headings.ts): added, taken out,
  *                 moved and reworded.
  *   4. VERIFY  in memory: the result's word stream equals the edited markdown's (minus refusals),
@@ -41,6 +42,7 @@ import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../me
 import { refWordsFor, speakerOf, compWordStream, pullComp, tauWords, wordLocations, type PullMap } from "./pull.js";
 import { describeHeading, headingEdits, headingText, matchHeadings, type HeadingDiff, type HeadingSides } from "./headings.js";
 import { must, mustGet } from "../maps.js";
+import { heaviestChain } from "../heaviest-chain.js";
 
 // ─── Parse ────────────────────────────────────────────────────────────────────
 
@@ -110,6 +112,14 @@ export function matchWords(map: PullMap, ed: EdLine[]): { assign: (number | null
   const eToP = new Array<number>(elines.length).fill(-1); // edited line → the pulled line it mostly came from (for proximity)
 
   const take = (ei: number, ti: number, g: number) => { assign[ei][ti] = g; used[g] = 1; };
+
+  // 0. no word is different: each is itself, however the lines are broken
+  const edited = elines.flatMap((l) => l.toks.map((t) => ({ n: t.n, sp: l.sp })));
+  if (edited.length === W.length && firstDiff(edited, W) === W.length) {
+    let g = 0;
+    assign.forEach((a, ei) => a.forEach((_, ti) => take(ei, ti, g++)));
+    return { assign, used };
+  }
 
   // 1. exact lines, in order
   for (const [i, j] of lcsPairs(plines, ekeys.map((k, i) => ({ k, i })), (p, e) => p.key === e.k)) {
@@ -252,9 +262,12 @@ export function matchWords(map: PullMap, ed: EdLine[]): { assign: (number | null
 
 export interface Restored {
   ref: string; s: RefT; e: RefT; sp: string; words: string[]; inGap: boolean;
+  /** the line has a word before it, or after it: there it is one line with the clip beside it */
+  joins: { before: boolean; after: boolean };
   /** taken from right against a kept clip (that clip extended over them), not searched for */
   adjacent?: boolean;
 }
+/** `words`: none when it is the whole md that is refused. */
 export interface Refusal { ln: number; sp: string; words: string[]; why: string }
 
 const RESTORE_PAD = 0.25;
@@ -262,8 +275,9 @@ const RESTORE_PAD = 0.25;
 /** Max source words skipped between two consecutive restored words (fillers the auto-ops cut). */
 const MAX_SKIP = 3;
 
-/** Places in `src` (time-sorted words) where `norms` occur in order, speaker-matched, with at most
- *  MAX_SKIP other words between consecutive ones. Each hit is the src index of every token. */
+/** Places in `src` (time-sorted words) where `norms` are said in a row by the speaker; when there is none,
+ *  where they occur in order with at most MAX_SKIP other words between consecutive ones. Each hit is the
+ *  src index of every token. */
 function findSeq(project: ResolvedProject, src: RefWords, norms: string[], sp: string, lo = 0, hi = src.length): number[][] {
   const out: number[][] = [];
   const is = (i: number, n: string) => tokenKey(src[i].formatted) === n && speakerOf(project, src[i]) === sp;
@@ -279,7 +293,8 @@ function findSeq(project: ResolvedProject, src: RefWords, norms: string[], sp: s
     }
     if (ok) out.push(pos);
   }
-  return out;
+  const inARow = out.filter((p) => p[p.length - 1] - p[0] === norms.length - 1);
+  return inARow.length ? inARow : out;
 }
 
 /**
@@ -427,7 +442,7 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
   const edHeadAt: { text: string; at: number; ln: number }[] = [];
 
   /** Words found in a recording, as the spans that play them. */
-  function bringIn(ref: string, src: RefWords, pos: number[], chunk: EdTok[], sp: string, inGap: boolean): void {
+  function bringIn(ref: string, src: RefWords, pos: number[], chunk: EdTok[], sp: string, inGap: boolean, joins: Restored["joins"]): void {
     // contiguous runs of the hit → one restored span each (skipped source words stay out)
     const runsOf: [number, number][] = [];
     for (let q = 0; q < pos.length; q++) {
@@ -442,7 +457,7 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
         later(plus(first.startTime, -RESTORE_PAD), prevW ? between(prevW.endTime, first.startTime) : asRef(0)),
         earlier(plus(last.endTime, RESTORE_PAD), nextW ? between(last.endTime, nextW.startTime) : plus(last.endTime, RESTORE_PAD)),
         first.startTime, last.endTime);
-      const r: Restored = { ref, s: s0, e: e0, sp: sp, words: chunk.slice(qa, qb + 1).map((t) => t.t), inGap: inGap };
+      const r: Restored = { ref, s: s0, e: e0, sp: sp, words: chunk.slice(qa, qb + 1).map((t) => t.t), inGap: inGap, joins: { before: qa > 0 || joins.before, after: qb + 1 < pos.length || joins.after } };
       restored.push(r);
       items.push({ k: "r", r });
     });
@@ -464,11 +479,11 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
     if (el.at !== undefined && el.toks.length) {
       const { at } = el, ref = recordingOf(el.sp) ?? compRef, src = refToWords.get(ref) ?? [];
       const off = (p: number[]) => Math.abs(src[p[0]].startTime - at);
-      const [pos] = findSeq(project, src, el.toks.map((t) => t.n), el.sp).sort((a, b) => off(a) - off(b) || a[a.length - 1] - a[0] - (b[b.length - 1] - b[0]));
+      const [pos] = findSeq(project, src, el.toks.map((t) => t.n), el.sp).sort((a, b) => off(a) - off(b));
       const g0 = assign[ei][0];
       if (pos && !(g0 !== null && Math.abs(W[g0].s - src[pos[0]].startTime) < 1e-3)) {
         for (const g of assign[ei]) if (g !== null) used[g] = 0;
-        bringIn(ref, src, pos, el.toks, el.sp, false);
+        bringIn(ref, src, pos, el.toks, el.sp, false, { before: false, after: false });
         return;
       }
     }
@@ -486,14 +501,14 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
       const norms = chunk.map((t) => t.n);
       const gp = k > 0 ? assign[ei][k - 1] : null;
       const gn = k2 < el.toks.length ? assign[ei][k2] : null;
-      const beside = gp ?? gn;
+      const beside = gp ?? gn, joins = { before: gp !== null, after: gn !== null };
       const ref = beside !== null ? playedBy(mustGet(tauById, W[beside].tau, "clip")) : recordingOf(el.sp) ?? (lastSrc as { ref: string } | null)?.ref ?? compRef;
       const src = refToWords.get(ref) ?? [];
       // 0) right against the kept clip either side on its line, unless the line cuts between
       //    them (` ... `)
       const adj = adjacentSpan(project, W, tauById, rc.taus, refToWords, norms, el.sp, gp, gn, !!chunk[0].cut, k2 < el.toks.length && !!el.toks[k2].cut);
       if (adj) {
-        const r: Restored = { ref: adj.ref, s: adj.s, e: adj.e, sp: el.sp, words: chunk.map((t) => t.t), inGap: gp !== null && gn !== null, adjacent: true };
+        const r: Restored = { ref: adj.ref, s: adj.s, e: adj.e, sp: el.sp, words: chunk.map((t) => t.t), inGap: gp !== null && gn !== null, joins, adjacent: true };
         restored.push(r);
         items.push({ k: "r", r });
         lastSrc = { ref: adj.ref, t: adj.e };
@@ -542,10 +557,16 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
         k = k2;
         continue;
       }
-      bringIn(ref, src, hit.pos, chunk, el.sp, hit.inGap);
+      bringIn(ref, src, hit.pos, chunk, el.sp, hit.inGap, joins);
       k = k2;
     }
   });
+
+  // A composition has at least one clip. An md that would leave none is refused whole.
+  if (!items.length && rc.taus.every((t) => t.audioSegment ?? dropTexts.includes(t.id))) {
+    refusals.push({ ln: 1, sp: "", words: [], why: "it has no line to play, and a composition cannot be empty: every line stays" });
+    W.forEach((_, g) => items.push({ k: "w", g }));
+  }
 
   const kept = new Set(items.filter((x): x is { k: "w"; g: number } => x.k === "w").map((x) => x.g));
   // expected stream: what the compiled items play
@@ -577,8 +598,6 @@ export interface PushResult {
   removed: string[];
   created: string[];
   moves: number;
-  /** Indices into map.words of the words in moved runs (a backward step into or out of one is expected). */
-  moved: Set<number>;
   /** Where to listen: each new adjacency in the result, as comp time + the words either side. */
   listenAt: { at: number; before: string; after: string }[];
   /** the headings that were not the md's, and now are */
@@ -679,35 +698,40 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   const wordsByTi = new Map<number, number[]>();
   W.forEach((w, g) => { const l = wordsByTi.get(w.ti) ?? []; l.push(g); wordsByTi.set(w.ti, l); });
 
-  // state of a wordless tau: preceding word's run, else following
+  // the words either side of each clip
   const prevWordAt: number[] = [], nextWordAt: number[] = [];
   { let last = -1; for (let ti = 0; ti < taus.length; ti++) { const ws = wordsByTi.get(ti); prevWordAt[ti] = last; if (ws) last = ws[ws.length - 1]; } }
-  { let nxt = -1; for (let ti = taus.length - 1; ti >= 0; ti--) { const ws = wordsByTi.get(ti); nextWordAt[ti] = nxt; if (ws) nxt = ws[0]; } }
+  { let nxt = W.length; for (let ti = taus.length - 1; ti >= 0; ti--) { const ws = wordsByTi.get(ti); nextWordAt[ti] = nxt; if (ws) nxt = ws[0]; } }
+  const stays = (w: number) => w >= 0 && w < W.length && runOf[w] !== DEL;
+  /** The run a clip that says nothing goes with: of the clip before it that stays, else of the first one after. */
+  const carriedWith = (ti: number): number => {
+    let w = prevWordAt[ti];
+    while (w >= 0 && !stays(w)) w--;
+    if (w < 0) for (w = nextWordAt[ti]; w < W.length && !stays(w); w++);
+    if (w < W.length) return runOf[w];
+    runs.push({ kind: "w" });
+    return runs.length - 1;
+  };
 
   // A. pieces per tau
-  type Piece = { s0: RefT; s1: RefT; run: number };
+  type Piece = { s0: RefT; s1: RefT; run: number | undefined };
   const piecesByTi: Piece[][] = [];
   /** clip index → the clip and its audio */
   const changed = new Map<number, { tau: Tau; a: AudioSegment }>();
   taus.forEach((tau, ti) => {
     const a = tau.audioSegment;
+    // Text with no audio is not the push's to cut, nor to move but inside a run that moves whole: it is in no
+    // run then, and stays. A pause or a struck clip goes when the words on both sides of it do.
     if (!a) {
-      // Text with no audio is not the push's to cut: it stays after the clip it follows, or
-      // before the first one left.
-      let w = prevWordAt[ti];
-      while (w >= 0 && runOf[w] === DEL) w--;
-      if (w < 0) for (w = Math.max(0, nextWordAt[ti]); w < W.length && runOf[w] === DEL; w++);
-      if (w >= W.length) { runs.push({ kind: "w" }); piecesByTi.push([{ s0: asRef(0), s1: asRef(0), run: runs.length - 1 }]); }
-      else piecesByTi.push([{ s0: asRef(0), s1: asRef(0), run: runOf[w] }]);
-      return;
+      const [w, x] = [prevWordAt[ti], nextWordAt[ti]];
+      return void piecesByTi.push([{ s0: asRef(0), s1: asRef(0), run: stays(w) && stays(x) && runOf[w] === runOf[x] ? runOf[w] : undefined }]);
     }
-    const lo = a.offset, hi = plus(a.offset, a.duration);
     const ws = wordsByTi.get(ti);
+    const lo = a.offset, hi = plus(a.offset, a.duration);
     if (!ws) {
-      const p = prevWordAt[ti], n = nextWordAt[ti];
-      const run = p >= 0 && runOf[p] !== DEL ? runOf[p] : n >= 0 ? runOf[n] : p >= 0 ? runOf[p] : DEL;
-      if (run === DEL) changed.set(ti, { tau, a });
-      piecesByTi.push(run === DEL ? [] : [{ s0: lo, s1: hi, run }]);
+      if (stays(prevWordAt[ti]) || stays(nextWordAt[ti])) return void piecesByTi.push([{ s0: lo, s1: hi, run: carriedWith(ti) }]);
+      changed.set(ti, { tau, a });
+      piecesByTi.push([]);
       return;
     }
     const ps: Piece[] = [];
@@ -743,6 +767,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   // map pieces → ids by walking the new tau list in order
   const after = findComp(p1, map.comp).taus;
   const runTaus: string[][] = runs.map(() => []);
+  const inNoRun = new Set<string>();
   {
     let j = 0;
     taus.forEach((tau, ti) => {
@@ -750,18 +775,30 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
       for (const p of ps) {
         const t = after[j++];
         if (!t) throw new Error("piece walk overran the edited composition");
-        runTaus[p.run].push(t.id);
+        if (p.run === undefined) inNoRun.add(t.id);
+        else runTaus[p.run].push(t.id);
       }
     });
     if (j !== after.length) throw new Error(`piece walk mismatch: ${j} pieces vs ${after.length} taus`);
   }
 
-  // B. restored spans → new clips
+  // B. order: the runs that stay put are the ones that keep the most clips where they are
+  const pos = new Map(after.flatMap((t, i) => (inNoRun.has(t.id) ? [] : [[t.id, i]])));
+  const target = runTaus.flat();
+  if (target.length !== pos.size || new Set(target).size !== target.length) throw new Error(`order cover mismatch: target ${target.length} vs comp ${pos.size}`);
+  const inOrder = runTaus.filter((ids) => ids.length);
+  const at = (ids: string[]) => mustGet(pos, ids[0], "place");
+  const staying = new Set(heaviestChain(inOrder, (ids, before) => at(ids) > at(before), (ids) => ids.length));
+  const moveEdits: Edit[] = [];
+  for (let i = inOrder.length - 1; i >= 0; i--) if (!staying.has(i)) moveEdits.push({ type: "moveTaus", tauIds: inOrder[i], beforeTauId: i + 1 < inOrder.length ? inOrder[i + 1][0] : null });
+  if (moveEdits.length) p1 = step(p1, moveEdits);
+
+  // C. restored spans → new clips
   const created: string[] = [];
+  const joins = new Map<string | undefined, Restored["joins"]>(); // by new clip
   if (plan.restored.length) {
-    // Each goes in right after the clip that precedes it in the target, whatever that plays, or in
-    // front of the first when none does. Anywhere else, inside a run, it would break that run in two,
-    // and every clip of the run would be moved to mend it.
+    // Each goes in right after the clip that precedes it in the target, whatever that plays, and any
+    // text beside that; or in front of the first when none does.
     for (let ri = 0; ri < runs.length; ri++) {
       const run = runs[ri];
       if (run.kind !== "r") continue;
@@ -773,55 +810,26 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
       let pi = ri - 1; while (pi >= 0 && !runTaus[pi].length) pi--;
       const before = pi >= 0 ? [...runTaus[pi]].reverse() : [];
       const like = before.map((id) => byId.get(id)).find(isClean) ?? curTaus.find(isClean); // a clip of the same recording: its gain and speed
-      const [last] = before, first = runTaus.slice(ri + 1).find((ids) => ids.length)?.[0];
+      let [last] = before;
+      for (let i = curTaus.findIndex((t) => t.id === last) + 1; last !== undefined && inNoRun.has(curTaus[i]?.id); i++) last = curTaus[i].id;
+      const first = runTaus.slice(ri + 1).find((ids) => ids.length)?.[0];
       const place = last !== undefined ? { afterTauId: last } : first !== undefined ? { beforeTauId: first } : undefined;
       if (!place) throw new Error("no clip to insert restored audio next to");
       p1 = step(p1, [{ type: "insertTaus", ...place, newTaus: [{ ...pieceOf(like?.audioSegment ?? { mediaRefId: r.ref }, r.s, r.e - r.s), mediaRefId: r.ref }] }]);
       const { id } = must(findComp(p1, map.comp).taus.find((t) => !byId.has(t.id)), "the clip put in");
       runTaus[ri].push(id);
       created.push(id);
+      joins.set(id, r.joins);
     }
   }
-
-  // C. order: target = runs in order; move runs off the longest increasing chain
-  const curOrder = findComp(p1, map.comp).taus.map((t) => t.id);
-  const pos = new Map(curOrder.map((id, i) => [id, i]));
-  const target = runTaus.flat();
-  if (target.length !== curOrder.length || new Set(target).size !== target.length) throw new Error(`order cover mismatch: target ${target.length} vs comp ${curOrder.length}`);
-  const runPos = runTaus.map((ids) => (ids.length ? mustGet(pos, ids[0], "place") : -1));
-  // runs whose taus are contiguous and in place relative to each other: LIS over runPos
-  const lisKeep = new Set<number>();
-  {
-    const idx = runTaus.map((_, i) => i).filter((i) => runTaus[i].length && runTaus[i].every((id, k) => pos.get(id) === runPos[i] + k));
-    const tails: number[] = [], prev = new Map<number, number>();
-    for (const i of idx) {
-      let lo = 0, hi = tails.length;
-      while (lo < hi) { const m2 = (lo + hi) >> 1; if (runPos[tails[m2]] < runPos[i]) lo = m2 + 1; else hi = m2; }
-      if (lo > 0) prev.set(i, tails[lo - 1]);
-      tails[lo] = i;
-    }
-    let c: number | undefined = tails[tails.length - 1];
-    while (c !== undefined) { lisKeep.add(c); c = prev.get(c); }
-  }
-  const moveEdits: Edit[] = [];
-  const movedRuns = new Set<number>();
-  for (let i = runTaus.length - 1; i >= 0; i--) {
-    if (!runTaus[i].length || lisKeep.has(i)) continue;
-    movedRuns.add(i);
-    let n = i + 1; while (n < runTaus.length && !runTaus[n].length) n++;
-    moveEdits.push({ type: "moveTaus", tauIds: runTaus[i], beforeTauId: n < runTaus.length ? runTaus[n][0] : null });
-  }
-  if (moveEdits.length) p1 = step(p1, moveEdits);
-  const moved = new Set<number>();
-  runOf.forEach((r, g) => { if (movedRuns.has(r)) moved.add(g); });
 
   // C2. a restored clip joins its neighbours cleanly. Its span was chosen from the words around
   // it in the recording; the clip it now sits beside was cut earlier, and may run a little
   // past that boundary (its own padding, or the half-way point of a cut made before). Where
   // the two overlap, that sliver of audio played twice. So the neighbour is trimmed back to
   // where the restored clip starts (or forward to where it ends), provided no word of the
-  // neighbour's lies in the overlap; and clips that are then flush in the recording become one
-  // clip again, by the same lossless rule `merge-contiguous` uses.
+  // neighbour's lies in the overlap; and where the two are one line of the text and then flush in the
+  // recording they become one clip again, by the same lossless rule `merge-contiguous` uses.
   const rejoined: string[] = []; // ids of original clips this changed or absorbed
   if (created.length) {
     const isNew = new Set(created);
@@ -856,11 +864,12 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     });
     if (trims.length) p1 = step(p1, trims);
     const fc = findComp(p1, map.comp);
-    const { runs: flush } = contiguousRuns(fc.taus, anchoredTauIds(fc.composition.timeline));
-    const mine = flush.filter((r) => r.tauIds.some((id) => isNew.has(id)));
-    if (mine.length) {
-      for (const r of mine) for (const id of r.tauIds) if (!isNew.has(id)) rejoined.push(id);
-      p1 = step(p1, buildMergeContiguousEdits(fc.taus, anchoredTauIds(fc.composition.timeline), mine.map((r) => r.tauIds[0])));
+    const apart = anchoredTauIds(fc.composition.timeline);
+    fc.taus.forEach((t, i) => { if (!joins.get(t.id)?.before && !joins.get(fc.taus[i - 1]?.id)?.after) apart.add(t.id); });
+    const merged = contiguousRuns(fc.taus, apart).runs.flatMap((r) => r.tauIds);
+    if (merged.length) {
+      rejoined.push(...merged.filter((id) => !isNew.has(id)));
+      p1 = step(p1, buildMergeContiguousEdits(fc.taus, apart));
     }
   }
 
@@ -912,7 +921,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   }
 
   return {
-    project: p1, steps, touched, removed: [...removed, ...dropped], created, moves: moveEdits.length, moved, listenAt, headings, pulled: pullComp(p1, map.comp).map,
+    project: p1, steps, touched, removed: [...removed, ...dropped], created, moves: moveEdits.length, listenAt, headings, pulled: pullComp(p1, map.comp).map,
     verify: { streamEqual, firstDiff: fd, ctxGot: ctx(got), ctxWant: ctx(plan.expect), preservedOk: preservedBad.length === 0, preservedBad, headingsOk: headBad.length === 0, headingsBad: headBad, doubled: newlyDoubled(taus, final) },
   };
 }

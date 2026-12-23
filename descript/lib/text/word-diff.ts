@@ -5,7 +5,13 @@
  * range in `a` and in `b`; an empty range on one side is a pure insertion or deletion, both
  * non-empty is a replacement. Sized for a transcript against its draft (~10^4 words, ~10^3
  * differences).
+ *
+ * `diffWords` knows words only. Between two texts of common words it pairs whichever come cheapest, so a
+ * line can lose its first word to the end of a line that was cut. `diffLines` knows the lines too.
  */
+
+import { heaviestChain } from "../heaviest-chain.js";
+import { pushTo } from "../maps.js";
 
 export interface DiffHunk {
   /** a[a0..a1) is not in b here */
@@ -80,4 +86,33 @@ export function diffWords(a: readonly string[], b: readonly string[], maxEdits =
     } else hunks.push({ a0, a1, b0, b1 });
   }
   return hunks;
+}
+
+/** A line said in more places than this says nothing of where it is. */
+const MANY_PLACES = 20;
+
+/**
+ * Where `a` and `b` differ, with the lines of `a` that `b` has whole kept whole: as many words of them as
+ * can keep their order. What is between them is compared word by word. `line`: per word of `a`, which line
+ * it is of; undefined for a word that `b` may lack with the line still whole (a hesitation).
+ */
+export function diffLines(a: readonly string[], b: readonly string[], line: readonly unknown[]): DiffHunk[] {
+  const places = new Map<string, number[]>();
+  b.forEach((w, i) => pushTo(places, w, i));
+  const whole: { a: number; b: number; len: number }[] = [];
+  for (let i = 0, end: number; i < a.length; i = end) {
+    for (end = i + 1; end < a.length && line[end] === line[i]; end++);
+    if (line[i] === undefined) continue;
+    const words = a.slice(i, end), at = (places.get(a[i]) ?? []).filter((p) => words.every((w, k) => b[p + k] === w));
+    if (at.length <= MANY_PLACES) whole.push(...at.map((p) => ({ a: i, b: p, len: end - i })));
+  }
+  const kept = heaviestChain(whole, (x, before) => x.a > before.a && x.b >= before.b + before.len, (x) => x.len).map((i) => whole[i]);
+  const out: DiffHunk[] = [];
+  let a0 = 0, b0 = 0;
+  for (const k of [...kept, { a: a.length, b: b.length, len: 0 }]) {
+    for (const h of diffWords(a.slice(a0, k.a), b.slice(b0, k.b)) ?? []) out.push({ a0: a0 + h.a0, a1: a0 + h.a1, b0: b0 + h.b0, b1: b0 + h.b1 });
+    a0 = k.a + k.len;
+    b0 = k.b + k.len;
+  }
+  return out;
 }

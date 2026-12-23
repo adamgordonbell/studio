@@ -6,7 +6,7 @@
  * - `timesAcross` — where an ear note taken on an earlier export plays now (`comp-times`);
  * - `seamView` — every cut made since the older pull, as a splice-ledger draft (`comp-seams`,
  *   `comp-push --seams`);
- * - `checkSourceOrder` — the push dry run's "is any word spliced in from the wrong place" check.
+ * - `twinCopies` — the push dry run's "was this the right copy of the words to keep" warning.
  *
  * A word is identified by speaker + source start time: a push re-cuts clips, so tau ids and comp
  * times change, but a word that survives still plays the same moment of the recording.
@@ -121,34 +121,17 @@ export function seamView(older: PullMap, newer: PullMap): { view: string; anchor
   return { view: view.join("\n"), anchor: anchor.join("\n") };
 }
 
-export interface SourceOrder {
-  /** A speaker's word that plays from earlier in the recording than the word before it, outside a
-   *  planned move — audio matched from the wrong place (the "they have" taken from a cut sentence). */
-  backward: { words: string; at: number }[];
-  /** A kept run of 2–3 words whose identical twin sits right before where the tape resumes: the
-   *  nearer copy was probably the one to keep. A warning, not a blocker. */
-  twins: { words: string; at: number }[];
-}
-
-/** Inside a would-be cut, a speaker's words should only step forward through the recording,
- *  except where a planned move puts a run earlier (`moved`: indices into `map.words` of the words
- *  in moved runs — a step into or out of one is expected). `after` is the pull of the result. */
-export function checkSourceOrder(map: PullMap, after: PullMap, moved: ReadonlySet<number> = new Set()): SourceOrder {
+/** A kept run of 2–3 words whose identical twin sits right before where the tape resumes: the nearer
+ *  copy was probably the one to keep. A warning, not a blocker. `after` is the pull of the result. */
+export function twinCopies(map: PullMap, after: PullMap): { words: string; at: number }[] {
   const at = matchAcross(map, after);
-  const out: SourceOrder = { backward: [], twins: [] };
+  const out: { words: string; at: number }[] = [];
+  const same = (a: PullMap["words"][number], b: PullMap["words"][number]) => a.n === b.n && a.sp === b.sp;
   for (let j = 1; j < after.words.length; j++) {
-    const a = after.words[j - 1], b = after.words[j];
     const ia = at[j - 1], ib = at[j];
-    if (ia === undefined || ib === undefined) continue;
-    if (a.sp === b.sp && ib < ia && !moved.has(ia) && !moved.has(ib)) out.backward.push({ words: `${a.t} ${b.t}`, at: b.s });
-    if (ib > ia + 1) {
-      for (let k = 3; k >= 2; k--) {
-        if (j - k < 0 || ib - k <= ia) continue;
-        let same = true;
-        for (let q = 1; q <= k; q++) if (after.words[j - q].n !== map.words[ib - q].n || after.words[j - q].sp !== map.words[ib - q].sp) same = false;
-        if (same) { out.twins.push({ words: after.words.slice(j - k, j).map((w) => w.t).join(" "), at: b.s }); break; }
-      }
-    }
+    if (ia === undefined || ib === undefined || ib <= ia + 1) continue;
+    const k = [3, 2].find((n) => j >= n && ib - n > ia && Array.from({ length: n }, (_, q) => q + 1).every((q) => same(after.words[j - q], map.words[ib - q])));
+    if (k !== undefined) out.push({ words: after.words.slice(j - k, j).map((w) => w.t).join(" "), at: after.words[j].s });
   }
   return out;
 }

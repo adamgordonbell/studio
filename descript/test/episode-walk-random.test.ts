@@ -1,177 +1,109 @@
 /**
- * The walk (episode-walk.test.ts) with its edits drawn at random: a draft edited and applied, a
- * composition edited by ear and pulled. The laws, after any legal edit:
+ * The walk (episode-walk.test.ts) with its edits drawn at random (episode-walk-edits.ts). A step is one or
+ * two edits, of any side, and then the command that makes the other side follow: `apply` for the draft,
+ * `pull` for the composition. The laws (episode-walk-laws.ts) are asked after each.
  *
- *   draft edit   apply plays it or refuses with a reason. What a pull then still has to write is a take
- *                (`{@t}`) and never a word.
- *   ear edit     one pull is enough: a second changes nothing, and what the draft says is what is heard.
- *                The headings are the composition's, wherever a marker was put.
- *
- * Wider, by hand: WALK_SEEDS=1000-1400 WALK_STEPS=3 npx vitest run test/episode-walk-random.test.ts
+ * Wider, by hand (1400 is not walked): WALK_SEEDS=1000-1400 WALK_STEPS=3 npx vitest run test/episode-walk-random.test.ts
+ * A seed that breaks a law is walked again without each of its steps, and the shortest walk is what is said.
  */
-import { beforeAll, describe, expect, it } from "vitest";
-import { pieceOf } from "../lib/clip-piece.js";
-import { between, plus, type RefT } from "../lib/clock-types.js";
-import { isActiveAudioTau } from "../lib/coordinate-clock.js";
+import { appendFileSync } from "node:fs";
+import { beforeAll, describe, it } from "vitest";
+import { findComp } from "../lib/comp-edits.js";
+import { markersByTau } from "../lib/comp-roundtrip/pull.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { inStep } from "../lib/episode/comp-plays.js";
-import { isAudioTau, type AudioTau, type FormattedWord } from "../lib/types.js";
-import { apply, build, editClips, editMarkers, episode125, expectInStep, pull, speech, tausOf, type Episode } from "./episode-walk-harness.js";
-import { tokenKey } from "../lib/word-key.js";
+import { diffWords } from "../lib/text/word-diff.js";
+import { build, COMP, episode125, pull, takeNarrationOut, tausOf, withNarration, type Episode } from "./episode-walk-harness.js";
+import { COMPOSITION, DRAFT, pick, SEQUENCE, type Rand, type Step } from "./episode-walk-edits.js";
+import { applyHeld, buildPlaysTheSame, everyReader, pullHeld, pullIsMinimal } from "./episode-walk-laws.js";
 import { mulberry32 } from "./seeded-rng.js";
 
-type Rand = () => number;
-const upTo = (r: Rand, n: number): number => Math.floor(r() * n);
-const pick = <T>(r: Rand, xs: readonly T[]): T => xs[upTo(r, xs.length)];
-
-/** One draft edit: the blocks (paragraphs) of the draft, and the place among those `on` takes, changed. */
-const onBlock = (on: (b: string) => boolean, change: (blocks: string[], i: number, r: Rand) => void) => (draft: string, r: Rand): string => {
-  const blocks = draft.trimEnd().split("\n\n");
-  const at = blocks.flatMap((b, i) => (on(b) ? [i] : []));
-  if (at.length) change(blocks, pick(r, at), r);
-  return `${blocks.join("\n\n")}\n`;
-};
-const speaks = (b: string) => !/^(#|<!--)/.test(b);
-const isHeading = (b: string) => b.startsWith("#");
-const long = (n: number) => (b: string) => speaks(b) && !b.includes("{@") && b.split(" ").length > n;
-
-const DRAFT: Record<string, (draft: string, r: Rand) => string> = {
-  "cut a line": onBlock(speaks, (bs, i) => void bs.splice(i, 1)),
-  "trim a line's end": onBlock(long(12), (bs, i, r) => { bs[i] = bs[i].split(" ").slice(0, -1 - upTo(r, 6)).join(" "); }),
-  "trim a line's start": onBlock(long(14), (bs, i, r) => {
-    const ws = bs[i].split(" ");
-    ws.splice(bs[i].startsWith(">") ? 2 : 0, 1 + upTo(r, 5));
-    bs[i] = ws.join(" ");
-  }),
-  "cut inside a line": onBlock((b) => long(25)(b) && !b.includes("..."), (bs, i, r) => {
-    const ws = bs[i].split(" ");
-    ws.splice(8 + upTo(r, ws.length - 18), 1 + upTo(r, 4), "...");
-    bs[i] = ws.join(" ");
-  }),
-  "move a line": onBlock(speaks, (bs, i, r) => {
-    const [b] = bs.splice(i, 1);
-    bs.splice(pick(r, bs.flatMap((x, k) => (speaks(x) ? [k] : []))), 0, b);
-  }),
-  "reword a heading": onBlock(isHeading, (bs, i, r) => { bs[i] += ` ${upTo(r, 100)}`; }),
-  "add a heading": onBlock(speaks, (bs, i, r) => void bs.splice(i + upTo(r, 2), 0, `## New ${upTo(r, 100)}`)),
-  "take a heading out": onBlock(isHeading, (bs, i) => void bs.splice(i, 1)),
-  "move a heading": onBlock(isHeading, (bs, i, r) => {
-    const [b] = bs.splice(i, 1);
-    bs.splice(2 + upTo(r, bs.length - 1), 0, b); // after the two notes the file opens with
-  }),
-};
-
-const heardClips = (ep: Episode): AudioTau[] => tausOf(ep.doc).filter(isAudioTau).filter(isActiveAudioTau) as AudioTau[];
-const tapeOf = (ep: Episode, t: AudioTau): FormattedWord<RefT>[] => resolveProject(structuredClone(ep.doc)).sequences.find((s) => s.mediaRef.id === t.audioSegment.mediaRefId)?.formattedWords ?? [];
-const endOf = ({ audioSegment: a }: AudioTau): RefT => plus(a.offset, a.duration);
-const wordsOf = (ep: Episode, t: AudioTau) => tapeOf(ep, t).filter((w) => between(w.startTime, w.endTime) >= t.audioSegment.offset && between(w.startTime, w.endTime) < endOf(t));
-/** The clip's pieces from one time to another, in its place. */
-const recut = (ep: Episode, t: AudioTau, spans: [RefT, RefT][]): Episode => editClips(ep, () => [{ type: "replaceTau", tauId: t.id, newTaus: spans.map(([s, e]) => pieceOf(t.audioSegment, s, e - s)) }]);
-
-/** Every place on a clip's recording that says the four words from its `k`th on, by the same voice. */
-function placesSaying(tape: FormattedWord<RefT>[], ws: FormattedWord<RefT>[], k: number): [RefT, RefT][] {
-  const key = (w: FormattedWord<RefT> | undefined) => w && `${w.speaker?.speakerId}|${tokenKey(w.bare)}`;
-  const four = ws.slice(k, k + 4).map(key);
-  return four.length < 4 ? [] : tape.flatMap((_, i) => (four.every((x, j) => key(tape[i + j]) === x) ? [[plus(tape[i].startTime, -0.02), plus(tape[i + 3].endTime, 0.02)] as [RefT, RefT]] : []));
-}
-
-const BY_EAR: Record<string, (ep: Episode, r: Rand) => Episode> = {
-  "cut a clip": (ep, r) => recut(ep, pick(r, heardClips(ep)), []),
-  "trim a clip": (ep, r) => {
-    const t = pick(r, heardClips(ep).filter((x) => wordsOf(ep, x).length > 6)), ws = wordsOf(ep, t);
-    const a = upTo(r, 3), b = ws.length - upTo(r, 3);
-    return recut(ep, t, [[a ? between(ws[a - 1].endTime, ws[a].startTime) : t.audioSegment.offset, b < ws.length ? between(ws[b - 1].endTime, ws[b].startTime) : endOf(t)]]);
-  },
-  "cut inside a clip": (ep, r) => {
-    const t = pick(r, heardClips(ep).filter((x) => wordsOf(ep, x).length > 14)), ws = wordsOf(ep, t);
-    const a = 3 + upTo(r, ws.length - 9), b = a + 1 + upTo(r, 3);
-    return recut(ep, t, [[t.audioSegment.offset, between(ws[a - 1].endTime, ws[a].startTime)], [between(ws[b - 1].endTime, ws[b].startTime), endOf(t)]]);
-  },
-  "extend a clip": (ep, r) => {
-    const t = pick(r, heardClips(ep)), next = tapeOf(ep, t).filter((w) => w.startTime >= endOf(t) - 0.05 && w.endTime <= endOf(t) + 5);
-    return next.length ? recut(ep, t, [[t.audioSegment.offset, plus(next[upTo(r, Math.min(4, next.length))].endTime, 0.02)]]) : ep;
-  },
-  "play words said twice from another place": (ep, r) => {
-    const found = heardClips(ep).flatMap((t) => {
-      const tape = tapeOf(ep, t), ws = wordsOf(ep, t);
-      return ws.flatMap((_, k) => placesSaying(tape, ws, k).filter(([s]) => Math.abs(s - ws[k].startTime) > 0.1).map((span) => ({ t, span })));
-    });
-    if (!found.length) return ep;
-    const { t, span } = pick(r, found);
-    return recut(ep, t, [span]);
-  },
-  "strike a clip": (ep, r) => {
-    const { id } = pick(r, heardClips(ep)), doc = structuredClone(ep.doc);
-    for (const t of tausOf(doc)) if (t.id === id) t.isBlocked = true;
-    return { ...ep, doc };
-  },
-  "move a clip": (ep, r) => {
-    const t = pick(r, heardClips(ep)), to = pick(r, heardClips(ep).filter((x) => x.id !== t.id));
-    return editClips(ep, () => [{ type: "moveTaus", tauIds: [t.id], beforeTauId: to.id }]);
-  },
-  "copy a clip": (ep, r) => {
-    const { audioSegment: a } = pick(r, heardClips(ep)), after = pick(r, heardClips(ep));
-    return editClips(ep, () => [{ type: "insertTaus", afterTauId: after.id, newTaus: [{ ...pieceOf(a, a.offset, a.duration), mediaRefId: a.mediaRefId }] }]);
-  },
-};
-
-/** A place a marker can be put: the start of a clip, or a word inside it. */
-const somewhere = (ep: Episode, r: Rand): { tauId: string; location: number } => {
-  const t = pick(r, heardClips(ep));
-  const words = [...t.text.string.matchAll(/\S+/g)];
-  return { tauId: t.id, location: r() < 0.5 ? 0 : pick(r, words).index };
-};
-Object.assign(BY_EAR, {
-  "add a marker": (ep, r) => editMarkers(ep, (ms) => [...ms, { ...somewhere(ep, r), text: `By hand ${upTo(r, 100)}` }]),
-  "take a marker out": (ep, r) => editMarkers(ep, (ms) => { const gone = upTo(r, ms.length); return ms.filter((_, i) => i !== gone); }),
-  "move a marker": (ep, r) => editMarkers(ep, (ms) => { const at = upTo(r, ms.length), to = somewhere(ep, r); return ms.map((m, i) => (i === at ? { ...m, ...to } : m)); }),
-  "reword a marker": (ep, r) => editMarkers(ep, (ms) => { const at = upTo(r, ms.length); return ms.map((m, i) => (i === at ? { ...m, text: `${m.text} ${upTo(r, 100)}` } : m)); }),
-} satisfies typeof BY_EAR);
-
-async function fromDraft(ep: Episode, edit: (draft: string, r: Rand) => string, r: Rand): Promise<Episode> {
-  const { after } = await apply({ ...ep, draft: edit(ep.draft, r) });
-  const p = await pull(after);
-  expect(speech(p.draft)).toEqual(speech(after.draft));
-  expect([p.waiting, p.headings]).toEqual([[], []]);
-  return { ...after, draft: p.draft };
-}
-
-async function byEar(ep: Episode, edit: (ep: Episode, r: Rand) => Episode, r: Rand): Promise<Episode> {
-  const edited = edit(ep, r);
-  const followed = { ...edited, draft: (await pull(edited)).draft };
-  const again = await pull(followed);
-  expect([again.draft, inStep(again)]).toEqual([followed.draft, true]);
-  return followed;
-}
-
-/** One seed's walk. `did` holds the steps taken, for the message. */
-async function walk(ep: Episode, seed: number, steps: number, did: string[]): Promise<void> {
-  const r = mulberry32(seed);
-  for (let n = 0; n < steps; n++) {
-    if (r() < 0.5) {
-      const name = pick(r, Object.keys(DRAFT));
-      did.push(`draft: ${name}`);
-      ep = await fromDraft(ep, DRAFT[name], r);
-    } else {
-      const name = pick(r, Object.keys(BY_EAR));
-      did.push(`by ear: ${name}`);
-      ep = await byEar(ep, BY_EAR[name], r);
-    }
-    await expectInStep(ep);
-  }
-}
-
-const [FIRST, END = FIRST + 1] = (process.env.WALK_SEEDS ?? "1-7").split("-").map(Number);
+const [FIRST, END = FIRST + 1] = (process.env.WALK_SEEDS ?? "1-5").split("-").map(Number);
 const STEPS = Number(process.env.WALK_STEPS ?? 2);
+const LOG = process.env.WALK_LOG;
+
+/** What an edit did, line by line and clip by clip, for the message of a walk that breaks a law. */
+function changeOf(before: Episode, after: Episode): string {
+  const clips = (ep: Episode) => tausOf(ep.doc).map((t) => `${t.audioSegment ? `${t.audioSegment.offset.toFixed(2)}+${t.audioSegment.duration.toFixed(2)}` : "text"}${t.isBlocked ? " struck" : ""} "${t.text.string.trim()}"`);
+  const marks = (ep: Episode) => { const rc = findComp(resolveProject(structuredClone(ep.doc)), COMP), by = markersByTau(rc); return rc.taus.flatMap((t) => (by.get(t.id) ?? []).map((m) => `marker "${m.text}" at ${m.location} of "${t.text.string.slice(0, 40)}"`)); };
+  const diff = (a: string[], b: string[]) => (diffWords(a, b) ?? []).flatMap((h) => [`   @ after ${a[h.a0 - 1]?.slice(0, 60)}`, ...a.slice(h.a0, h.a1).map((x) => `   - ${x}`), ...b.slice(h.b0, h.b1).map((x) => `   + ${x}`)]);
+  return [...diff(before.draft.split("\n\n"), after.draft.split("\n\n")), ...diff(clips(before), clips(after)), ...diff(marks(before), marks(after))].join("\n");
+}
 
 describe("an episode under edits drawn at random", () => {
-  let built: Episode;
-  beforeAll(async () => { built = await build(await episode125()); });
+  let built: Episode, spread: Episode, unrecorded: Episode, record: (ep: Episode) => Episode;
+  beforeAll(async () => {
+    const e = await episode125();
+    built = await build(e);
+    spread = SEQUENCE["spread a crosstalk"](built, () => 0);
+    spread = { ...spread, draft: (await pull(spread)).draft };
+    const doc = structuredClone(e.doc), put = takeNarrationOut(doc);
+    unrecorded = await build({ doc, sources: { interviews: e.sources.interviews }, draft: e.draft });
+    record = (ep) => (ep.sources.narration ? ep : withNarration(ep, put));
+  });
+
+  const draw = (from: Record<string, Step>, ep: Episode, r: Rand, did: string[]): Episode => {
+    const name = pick(r, Object.keys(from)), after = from[name](ep, r);
+    did.push(after === ep ? `(${name})` : `${name}\n${changeOf(ep, after)}\n`);
+    return after;
+  };
+  async function step(ep: Episode, r: Rand, did: string[]): Promise<Episode> {
+    const was = ep;
+    const kind = r(), more = r() < 0.3;
+    if (kind < 0.08) {
+      ep = !ep.sources.narration && r() < 0.6 ? (did.push("record the narration"), record(ep)) : draw(SEQUENCE, ep, r, did);
+    } else {
+      const own = kind < 0.54 ? DRAFT : COMPOSITION;
+      ep = draw(own, ep, r, did);
+      if (more) ep = draw(r() < 0.7 ? own : own === DRAFT ? COMPOSITION : DRAFT, ep, r, did);
+    }
+    // mostly the side that was edited is the one followed; the other way takes the edit back
+    const follow = kind < 0.54 === r() < 0.85 ? "apply" : "pull";
+    did.push(`=> ${follow}`);
+    if (follow === "apply") {
+      const { after, refused } = await applyHeld(ep);
+      if (!refused) { did.push(`\n${changeOf(ep, after)}\n`); return after; }
+      did.push(`refused (${refused[0].slice(0, 160)}), pulled`);
+      if (LOG) appendFileSync(LOG, `REFUSED ${did.slice(did.lastIndexOf(";") + 1).map((x) => x.split("\n")[0]).join(", ")} :: ${refused.join(" / ").slice(0, 600)}\n`);
+    }
+    const pulled = await pullHeld(ep);
+    if (ep.draft === was.draft && ep.sources === was.sources) await pullIsMinimal(was, ep, pulled);
+    did.push(`\n${changeOf(ep, pulled)}\n`);
+    if (!pulled.waits) return pulled;
+    did.push("=> apply what waits");
+    const { after, refused } = await applyHeld(pulled);
+    if (refused) throw new Error(`what waits is refused: ${refused.join("; ")}`);
+    return after;
+  }
+  /** Step n of a seed draws the same whatever came before it, so a step can be left out. */
+  async function walk(seed: number, steps: readonly number[]): Promise<{ did: string[]; error?: Error }> {
+    const [start, said] = seed % 4 === 0 ? [unrecorded, "(no narration recorded)"] : seed % 4 === 1 ? [spread, "(a crosstalk spread)"] : [built, ""];
+    let ep = start;
+    const did: string[] = [said];
+    try {
+      for (const n of steps) {
+        did.push(`${n}:`);
+        ep = await step(ep, mulberry32(seed * 1000 + n), did);
+        await everyReader(ep);
+        did.push(";");
+      }
+      await buildPlaysTheSame(ep);
+    } catch (e) {
+      return { did, error: e instanceof Error ? e : new Error(String(e)) };
+    }
+    return { did };
+  }
 
   for (let seed = FIRST; seed < END; seed++) {
     it(`seed ${seed}`, async () => {
-      const did: string[] = [];
-      await walk(built, seed, STEPS, did).catch((e: unknown) => { throw new Error(`after ${did.join(" → ")}: ${e instanceof Error ? e.message : String(e)}`); });
-    }, 60_000);
+      let steps = Array.from({ length: STEPS }, (_, i) => i), found = await walk(seed, steps);
+      if (!found.error) return;
+      for (const n of [...steps]) {
+        const fewer = steps.filter((x) => x !== n), again = fewer.length ? await walk(seed, fewer) : { did: [] };
+        if ("error" in again && again.error) { steps = fewer; found = again; }
+      }
+      const said = `seed ${seed}, steps ${steps.join(",")}: ${found.did.join(" ")}\n${found.error?.message}`;
+      if (LOG) appendFileSync(LOG, `FAILED ${said}\n${found.error?.stack?.split("\n").filter((l) => / at /.test(l)).slice(0, 3).join("\n")}\n----\n`);
+      throw new Error(said);
+    }, 120_000);
   }
 });

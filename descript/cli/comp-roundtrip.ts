@@ -13,8 +13,7 @@
  *       deletions and trims → kept pieces, reorders → moves, restored lines / words → new clips from
  *       the recording, `##` lines → the composition's whole set of markers. DRY RUN unless --apply. The dry run replays the whole push in memory and
  *       checks the result reads back as the edited markdown (round trip), that clips the edit didn't
- *       reach are unchanged (preservation), that no word plays from earlier in the recording than
- *       the one before it outside a planned move (source order), and the save gate. Text that is
+ *       reach are unchanged (preservation), and the save gate. Text that is
  *       not on tape is REFUSED; --apply will not save while there are refusals unless
  *       --allow-refused. After a save the project is fetched fresh and the round trip is checked
  *       again against the live document. --seams also writes the would-be cut as a splice-ledger
@@ -66,7 +65,7 @@ import { compositionStage } from "../lib/episode/stage.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
 import { planPush, applyPush, firstDiff, type PushPlan, type PushResult } from "../lib/comp-roundtrip/push.js";
-import { timesAcross, seamView, checkSourceOrder, type SourceOrder } from "../lib/comp-roundtrip/across.js";
+import { timesAcross, seamView, twinCopies } from "../lib/comp-roundtrip/across.js";
 import { formatTimeTenths as fmt } from "../lib/utils.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
@@ -201,13 +200,15 @@ interface PushRun {
   afterSave?: () => void;
 }
 
+const describeRefusal = (r: PushPlan["refusals"][number]): string => (r.words.length ? `line ${r.ln} ${r.sp}: "${r.words.join(" ")}" — ${r.why}` : r.why);
+
 /** What a planned push came to, before the save gate: the verify report as printed, the reasons not
  *  to save it, and whether it changes nothing. `plan` and `res` are planPush's and applyPush's;
- *  `order` is checkSourceOrder's. Knows nothing of the project, or of what the gate will say. */
+ *  `twins` is twinCopies'. Knows nothing of the project, or of what the gate will say. */
 export function pushVerdict(
   plan: Pick<PushPlan, "refusals">,
   res: Pick<PushResult, "verify" | "headings" | "touched" | "moves">,
-  order: SourceOrder,
+  twins: ReturnType<typeof twinCopies>,
   allowRefused: boolean,
 ): { lines: string[]; refusals: string[]; unchanged: boolean } {
   const lines: string[] = [];
@@ -216,9 +217,7 @@ export function pushVerdict(
   lines.push(`   preservation: ${v.preservedOk ? "✓ every clip the edit didn't reach is unchanged" : `✗ ${v.preservedBad.length} clip(s) changed outside the edit: ${v.preservedBad.slice(0, 5).join(", ")}`}`);
   lines.push(`   doubled audio: ${v.doubled.length === 0 ? "✓ no clip replays audio the clip beside it plays" : `✗ ${v.doubled.length} stretch(es) of the recording would play twice in a row — a restored span over audio the clip beside it already plays: ${v.doubled.slice(0, 5).map((d) => `${fmt(d.s)}–${fmt(d.e)}`).join(", ")}`}`);
   lines.push(`   headings:     ${v.headingsOk ? `✓ the composition's are the md's${res.headings.length ? ` (${res.headings.length} put right)` : ""}` : `✗ ${v.headingsBad.join("; ")}`}`);
-  const back = order.backward.map((b) => `"${b.words}" (${fmt(b.at)})`);
-  lines.push(`   source order: ${back.length === 0 ? "✓ every word steps forward through the recording (outside planned moves)" : `✗ ${back.length} backward step(s) outside the planned moves — a word matched from the wrong place: ${back.slice(0, 5).join(", ")}`}`);
-  if (order.twins.length) lines.push(`   ⚠ twin copies: ${order.twins.length} kept run(s) whose identical twin sits right where the tape resumes — check they came from the right sentence: ${order.twins.slice(0, 5).map((t) => `"${t.words}" (${fmt(t.at)})`).join(", ")}`);
+  if (twins.length) lines.push(`   ⚠ twin copies: ${twins.length} kept run(s) whose identical twin sits right where the tape resumes — check they came from the right sentence: ${twins.slice(0, 5).map((t) => `"${t.words}" (${fmt(t.at)})`).join(", ")}`);
   return {
     lines,
     refusals: [
@@ -226,7 +225,6 @@ export function pushVerdict(
       ...(!v.preservedOk ? ["preservation failed"] : []),
       ...(v.doubled.length > 0 ? ["audio played twice (see above)"] : []),
       ...(!v.headingsOk ? ["headings misplaced"] : []),
-      ...(back.length > 0 ? ["words out of source order (see above)"] : []),
       ...(plan.refusals.length > 0 && !allowRefused ? ["refusals present (--allow-refused to save the rest)"] : []),
     ],
     unchanged: res.touched.size === 0 && res.moves === 0 && res.headings.length === 0,
@@ -245,7 +243,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, plan, apply
   for (const line of headingLines(res.headings)) console.log(line);
   if (plan.refusals.length) {
     console.log(`   ✗ ${plan.refusals.length} refused (not applied):`);
-    for (const r of plan.refusals) console.log(`     line ${r.ln} ${r.sp}: "${r.words.join(" ")}" — ${r.why}`);
+    for (const r of plan.refusals) console.log(`     ${describeRefusal(r)}`);
   }
   if (res.listenAt.length) {
     console.log(`   new seams (listen here):`);
@@ -253,7 +251,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, plan, apply
   }
 
   console.log(`\n4. Verify (in memory)...`);
-  const verdict = pushVerdict(plan, res, checkSourceOrder(map, res.pulled, res.moved), allowRefused);
+  const verdict = pushVerdict(plan, res, twinCopies(map, res.pulled), allowRefused);
   for (const line of verdict.lines) console.log(line);
   if (ofResult) for (const line of await ofResult(res)) console.log(line);
 

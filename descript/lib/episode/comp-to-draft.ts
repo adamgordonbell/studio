@@ -34,7 +34,8 @@
  * Pure: text and plain data in, text out. The caller reads the project.
  */
 
-import { diffWords } from "../text/word-diff.js";
+import { HESITATIONS } from "../filler-detect.js";
+import { diffLines } from "../text/word-diff.js";
 import { placeDraft, spliceLine, textOf, type LinePart, type Piece, type PlacedDraft } from "./sync-text.js";
 import { labelledLines, type LineReader } from "./sources.js";
 import { runsBack, tapeOf, wordsIn, type SeqWord, type Tape } from "./tape.js";
@@ -69,11 +70,12 @@ export interface DTok { tok: number; norm: string; piece: Piece; removed?: boole
 /**
  * A draft's words against the tape words a composition plays, in order. Compared as words (speaker
  * and word): which take of a repeated phrase a piece means is not guessed here, the composition
- * settles it, so every draft word outside a difference is given the played word it is.
+ * settles it, so every draft word outside a difference is given the played word it is. A piece that is
+ * played whole is paired whole: a cut next to it takes no word of it.
  */
 export function alignDraft(tape: Tape, placed: PlacedDraft, played: readonly number[]) {
   const said: DTok[] = placed.pieces.flatMap((piece) => piece.norms.map((norm): DTok => ({ tok: -1, norm, piece })));
-  const hunks = diffWords(said.map((d) => `${d.piece.spk}|${d.norm}`), played.map((t) => `${tape.toks[t].spk}|${tape.toks[t].norm}`)) ?? [];
+  const hunks = diffLines(said.map((d) => `${d.piece.spk}|${d.norm}`), played.map((t) => `${tape.toks[t].spk}|${tape.toks[t].norm}`), said.map((d) => (HESITATIONS.has(d.norm) ? undefined : d.piece)));
   let a = 0, b = 0;
   for (const h of [...hunks, { a0: said.length, a1: said.length, b0: played.length, b1: played.length }]) {
     for (; a < h.a0; a++, b++) said[a].tok = played[b];

@@ -9,7 +9,7 @@ import { pushVerdict } from "../cli/comp-roundtrip.js";
 import { buildComposition } from "../lib/build/build-composition-edits.js";
 import { locateSegments } from "../lib/build/build-composition.js";
 import { buildSegments, draftModel } from "../lib/build/draft-model.js";
-import { checkSourceOrder } from "../lib/comp-roundtrip/across.js";
+import { twinCopies } from "../lib/comp-roundtrip/across.js";
 import { planDraft, type DraftPlan } from "../lib/comp-roundtrip/apply-draft.js";
 import { pullBare } from "../lib/comp-roundtrip/pull-bare.js";
 import { markersByTau, pullComp } from "../lib/comp-roundtrip/pull.js";
@@ -144,15 +144,24 @@ export async function pull(ep: Episode): Promise<Pull> {
 
 export const planOf = (ep: Episode): Promise<DraftPlan> => planDraft(resolveProject(structuredClone(ep.doc)), ep.sources, COMP, ep.draft);
 
-/** `descript apply`: the composition made to follow the draft. Every check the command holds a push to. */
-export async function apply(ep: Episode): Promise<{ after: Episode; plan: DraftPlan; result: PushResult }> {
+export interface Applied { after: Episode; plan: DraftPlan; result: PushResult }
+
+/** `descript apply --restore`: the composition made to follow the draft, or why the command would not. */
+export async function tryApply(ep: Episode): Promise<Applied | { refused: string[] }> {
   const project = resolveProject(structuredClone(ep.doc));
   const plan = await planDraft(project, ep.sources, COMP, ep.draft);
+  if (plan.asPush.unplaced.length) return { refused: plan.asPush.unplaced.map((u) => `${u.words.join(" ")}: ${u.why}`) };
   const result = applyPush(project, plan.map, plan.plan);
-  const said = pushVerdict(plan.plan, result, checkSourceOrder(plan.map, result.pulled, result.moved), false);
-  expect(said.refusals, said.lines.join("\n")).toEqual([]);
-  expect(plan.asPush.unplaced).toEqual([]);
+  const said = pushVerdict(plan.plan, result, twinCopies(plan.map, result.pulled), false);
+  if (said.refusals.length) return { refused: [...said.refusals, ...said.lines.filter((l) => l.includes("✗")), ...plan.plan.refusals.map((r) => `${r.words.join(" ")}: ${r.why}`)] };
   return { after: { ...ep, doc: result.project.doc }, plan, result };
+}
+
+/** An apply that has to go through. */
+export async function apply(ep: Episode): Promise<Applied> {
+  const done = await tryApply(ep);
+  if ("refused" in done) throw new Error(`apply refused: ${done.refused.join("\n")}`);
+  return done;
 }
 
 /** Every clip of `before` but those named is in `after`, byte for byte and in the same order. */
@@ -169,10 +178,10 @@ export const speech = (md: string): string[] => draftModel(md).lines.flatMap((l)
 const noFillers = (ws: string[]) => ws.filter((w) => !HESITATIONS.has(w));
 
 /** A stand-in for the episode-format tool, for every step: each kept piece is, letter for letter, in its source. */
-export function expectCleanCut(ep: Episode): void {
+export function expectCleanCut(ep: Episode, apart: readonly number[] = []): void {
   const flat = (md: string) => draftModel(md).lines.map((l) => l.pieces.map((p) => p.text).join(" "));
   const tape = { quote: ep.sources.interviews.flatMap((s) => flat(s.transcript)), narration: ep.sources.narration ? [flat(ep.sources.narration.transcript).join(" ")] : undefined };
-  for (const l of draftModel(ep.draft).lines) {
+  for (const l of draftModel(ep.draft).lines.filter((x) => !apart.includes(x.first))) {
     const lines = tape[l.kind];
     if (lines) for (const p of l.pieces) expect(lines.some((t) => t.toLowerCase().includes(p.text.toLowerCase())), `line ${l.first} is no cut: ${p.text}`).toBe(true);
   }
@@ -222,7 +231,8 @@ export function pushTranscript(ep: Episode, source: Source, cleaned: string): Ep
   const seq = of(rolled);
   const ids = new Map([...rolled.voiceMap.byId].map(([id, name]) => [name.trim().toLowerCase(), id]));
   const lift = keepUnplayableEdits(liftCleanToSTT(seq.formattedWords, cleaned, { resolveSpeaker: (l) => ids.get(l.trim().toLowerCase()) }), seq);
-  expect(preflightGate(lift, {}).errors).toEqual([]);
+  const { errors } = preflightGate(lift, {});
+  if (errors.length) throw new Error(errors.join("\n"));
   const updates = distributeToTracks(lift, seq);
   const { doc } = applyEdits(rolled, [...updates.map((u) => setTrackWordsEdit(u.track, u.words)), ...rebuildsForTracks(rolled, new Set(updates.map((u) => u.trackMediaRefId)))]);
   return { ...ep, doc };

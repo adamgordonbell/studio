@@ -49,12 +49,13 @@ had touched it. The other direction is `descript pull`.
 | change in the md | compiled to |
 |---|---|
 | words / a line deleted | replaceTau: the kept pieces of each touched clip (cut point = gap midpoint) |
-| lines reordered | split at the line boundary (same piece mechanism), then `moveTaus` |
+| lines reordered | split at the line boundary (same piece mechanism), then `moveTaus` for the fewest clips that can move |
 | a line (or a ` ... ` piece) restored from the recording | a new clip for that source span, inserted after its predecessor |
 | a word in a line restored (auto-ops cut it) | searched in the source gap between its matched neighbours |
 | words added at a line's edge that the recording has right against its clip | that clip extended over them (no search) |
 | a heading added, deleted, reworded or moved | its marker the same (`lib/comp-roundtrip/headings.ts`). Only the marker: a new heading gets no card, and a deleted one leaves its card |
 | text that is not on tape | **refused** and reported — never guessed |
+| every line deleted | **refused**: a composition cannot be empty |
 
 Clips the diff doesn't reach are untouched: same id, span, gain, effects, blocked state. That is
 what keeps FST work in place.
@@ -102,15 +103,13 @@ Every cut a push makes is an audible seam, so a rework is judged before `--apply
   does the same offline for two pulls.
 - A join-scoring pass over `<dir>/draft.md` (an external skill; not in this repo) scores every pending join. Verdicts are keyed by the
   join's text, so they carry across rounds: only a round's new joins go pending.
-- The dry run also checks **source order** (`checkSourceOrder`, same file): inside the would-be cut
-  a speaker's words only step forward through the recording. A backward step blocks the push (a
-  word matched from the wrong place) unless it steps into or out of a run the plan moves; a kept
-  2–3-word run whose identical twin sits right before where the tape resumes ("they have. They
-  have") prints a ⚠ to check by ear.
+- The dry run also names **twin copies** (`twinCopies`, same file): a kept 2–3-word run whose
+  identical twin sits right before where the tape resumes ("they have. They have") prints a ⚠ to
+  check by ear.
 
 `lib/comp-roundtrip/across.ts` holds everything that compares two pulls — `matchAcross` (words by
 speaker + track time; a moment played twice, like a cold-open teaser, matched in order),
-`timesAcross` (`comp-times`), `seamView` and `checkSourceOrder`.
+`timesAcross` (`comp-times`), `seamView` and `twinCopies`.
 
 ## Undo
 

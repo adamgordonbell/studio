@@ -3,7 +3,7 @@
 // Path, query names, body and reply all come from the one route map the server also builds
 // against, so a field renamed on either side is a compile error here. Audio comes back as bytes
 // (apiBlob); the tile schedulers (/peaks, /spectro, the raw /audition pages) and the /events stream
-// fetch for themselves. /events payloads are read with sseData.
+// fetch for themselves. /events comes in through `listen`, which has a handler for every event there is.
 import type { ApiErrorBody, BinaryRoutes, BodyPath, RouteBody, RoutePath, RouteQuery, RouteResponse, Routes, SseEvent, SseEvents } from "../lib/fst/routes.js";
 import { u } from "./mount.js";
 
@@ -63,9 +63,9 @@ export function apiGet<P extends GetPath>(path: P, query?: RouteQuery<P>): Promi
   return call(apiUrl(path, query), { method: "GET" });
 }
 
-/** POST a JSON body. A non-2xx rejects with an ApiError. */
-export function apiPost<P extends BodyPath>(path: P, body: RouteBody<P>): Promise<RouteResponse<P>> {
-  return call(apiUrl(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+/** POST a JSON body. A non-2xx rejects with an ApiError; no answer within `giveUpMs`, with a TimeoutError. */
+export function apiPost<P extends BodyPath>(path: P, body: RouteBody<P>, giveUpMs?: number): Promise<RouteResponse<P>> {
+  return call(apiUrl(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: giveUpMs === undefined ? undefined : AbortSignal.timeout(giveUpMs) });
 }
 
 /** POST a route whose input is its query string. A non-2xx rejects with an ApiError. */
@@ -73,11 +73,21 @@ export function apiPostQuery<P extends QueryPostPath>(path: P, query?: RouteQuer
   return call(apiUrl(path, query), { method: "POST" });
 }
 
-/** One /events frame's payload, or {} if it would not parse. */
-export function sseData<E extends SseEvent>(_event: E, e: MessageEvent<string>): Partial<SseEvents[E]> {
-  try {
-    return JSON.parse(e.data) as SseEvents[E];
-  } catch {
-    return {};
-  }
+/** What the page does with each event of the stream. One the server gains and this lacks does not compile. */
+export type SseHandlers = { [E in SseEvent]: (data: SseEvents[E]) => void };
+
+/** Hand every frame of `es` to its handler; one that does not parse is said and passed over. */
+export function listen(es: Pick<EventSource, "addEventListener">, on: SseHandlers): void {
+  const hear = <E extends SseEvent>(event: E): void =>
+    es.addEventListener(event, (e: MessageEvent<string>) => {
+      let data: SseEvents[E];
+      try {
+        data = JSON.parse(e.data) as SseEvents[E];
+      } catch {
+        console.error(`[events] ${event}: not JSON`, e.data);
+        return;
+      }
+      on[event](data);
+    });
+  for (const event of Object.keys(on) as SseEvent[]) hear(event);
 }

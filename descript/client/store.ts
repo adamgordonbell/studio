@@ -10,7 +10,6 @@
  */
 
 import type { RefT } from "../lib/clock-types.js";
-import type { WriteName } from "../lib/fst/write-request.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { Play } from "./transport-tick.js";
@@ -24,33 +23,7 @@ import type { FindingRow, LintRow, QuestionSetSummary } from "../lib/fst/routes.
 import type { CompT, SeqT } from "./time.js";
 import { asComp, asSeq } from "./time.js";
 import type { TrackRefId } from "../lib/id-types.js";
-
-/** One in-flight optimistic edit (Chunk 2, migration-research/12 B1), and the stage it is at.
- *  The queue is single-entry: one of these, or null.
- *
- *    applyLocalEdit      → "hashing"  applied locally and rendered; the local hash is being computed
- *    finalizePendingHash → "posting"  hash known, write POST in flight
- *    confirmPending / rollbackPending → null  (confirmed, diverged, or dropped)
- *
- *  A stage change REPLACES the object, so "is my edit still the one in flight" is asked by
- *  `id` (isPending in apply.ts), never by object identity. Never persisted across reloads. */
-interface PendingBase {
-  /** this edit's identity for its own deferred steps (hash, POST, watchdog). */
-  id: number;
-  /** op-type key into `sync.optimistic` ("cut", …) — the fallback granularity. */
-  op: WriteName;
-  /** the edit record (spec/params) that was applied — for the divergence log, not replay. */
-  edit: unknown;
-  /** the confirmed head seq the edit was applied against; carried in the write POST as
-   *  `{baseSeq}` for the server's compare-and-set. */
-  baseSeq: number;
-  /** the confirmed doc plane to roll back to if this op is dropped (409 / head-moved). */
-  rollback: { raw: DescriptDocument | null; resolved: ResolvedProject | null; seq: number; hash: string };
-}
-export type PendingOp =
-  | (PendingBase & { stage: "hashing" })
-  /** `localHash`: SHA-1 of the locally-applied doc, compared against the server's returned hash. */
-  | (PendingBase & { stage: "posting"; localHash: string });
+import { start, type PageSync } from "../lib/fst/page-sync.js";
 
 /** The client-held document plane: the parsed doc, its resolved view, and the sync
  *  stamps (`seq`/`hash`) the SSE confirm path compares against. The derived view model
@@ -63,6 +36,10 @@ export interface DocSlice {
 }
 
 export interface SyncSlice {
+  /** where the page stands to the server's document: the documents, the writes not answered, the refetch
+   *  (lib/fst/page-sync.ts). Only client/page-sync.ts writes it. */
+  page: PageSync<ResolvedProject>;
+  /** edits are off: `healthFrozen`, or a page that has to be loaded again (edits-controller repaint) */
   frozen: boolean;
   serverSession: string | null;
   /** in-memory undo snapshot stack depth (server-reported) — diagnostic only; NOT the undo
@@ -75,23 +52,8 @@ export interface SyncSlice {
   editAvail: { undo: boolean; redo: boolean };
   /** sequence audio changed under us — peaks/audio caches want invalidating (A5). */
   audioStale: boolean;
-  /** the single in-flight optimistic edit awaiting hash-confirm, or null (B1). */
-  pending: PendingOp | null;
-  /** the two independent freeze causes behind `frozen` (the effective flag applyFreeze
-   *  derives): the Descript session can't persist / an SSE head-moved landed. */
+  /** the Descript session cannot save: writes are off, whatever `page` says */
   healthFrozen: boolean;
-  mergeFrozen: boolean;
-  /** autoRefresh coalescing: one pass in flight + one trailing rerun flag. */
-  refreshing: boolean;
-  refreshAgain: boolean;
-  /** the next reconcile must dump peak tiles (track-level edit / undo). */
-  pendingPeakInvalidate: boolean;
-  /** The SEQUENCE span a pending write changes, tagged with the op that set it, when that op
-   *  is length-preserving and its coordinates are sequence-clock (which is the clock the
-   *  waveform tiles are keyed on). Consumed only by an invalidate for the SAME op — a
-   *  leftover span can then never be applied to a different edit — and null everywhere else,
-   *  which means "all". See peaks.ts `invalidate`. */
-  pendingPeakSpan: { op: string; s0: number; s1: number } | null;
   /** The compensating batches ⌘Z / ⌘⇧Z would apply, as the server last advertised them, and
    *  the head they were computed against. Undo is `computeRevert(project, newestUndoable(log))`
    *  — a function the client CANNOT run (it reaches three node:fs subtrees, so esbuild refuses
@@ -105,12 +67,6 @@ export interface SyncSlice {
    *  absent/`false` → the Chunk 1 server round-trip. A tripwire mismatch flips an op to
    *  `false` for the rest of the session (the per-op fallback, B3). */
   optimistic: Record<string, boolean>;
-}
-
-export interface SessionSlice {
-  projectId: string | null;
-  comp: string | null;
-  allowWrite: boolean;
 }
 
 // ── Store consolidation ─────────────────────────────────────
@@ -375,7 +331,6 @@ export interface InteractionSlice {
 export interface ClientState {
   doc: DocSlice;
   sync: SyncSlice;
-  session: SessionSlice;
   view: ViewSlice;
   playback: PlaybackSlice;
   selection: SelectionSlice;
@@ -391,14 +346,12 @@ type Listener = { slices: ReadonlySet<Slice>; cb: (dirty: ReadonlySet<Slice>) =>
 function initialState(): ClientState {
   return {
     doc: { raw: null, resolved: null, seq: -1, hash: "" },
-    sync: { frozen: false, serverSession: null, editDepths: { undo: 0 }, editAvail: { undo: false, redo: false }, audioStale: false, pending: null,
-      healthFrozen: false, mergeFrozen: false, refreshing: false, refreshAgain: false, pendingPeakInvalidate: false, pendingPeakSpan: null,
+    sync: { page: start(""), frozen: false, serverSession: null, editDepths: { undo: 0 }, editAvail: { undo: false, redo: false }, audioStale: false, healthFrozen: false,
       undoPlan: null, redoPlan: null, planSeq: -1,
       // Per-op optimistic switch (B2). The spec's optimistic set: trim, cut, redact, restore,
       // delete-range(comp), silence-range(delete-range track), remove-taus, undo/redo with a plan.
       // Absent → round trip. A tripwire mismatch flips one to false for the session (B3).
       optimistic: { trim: true, cut: true, redact: true, restore: true, "delete-range": true, "silence-range": true, "remove-taus": true, undo: true, redo: true } },
-    session: { projectId: null, comp: null, allowWrite: false },
     view: { comp: "", thr: 5, pxps: 32, scrollX: 0, totalPx: 0, total: asComp(0), collapse: true, projName: "",
       srcNames: [], segs: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
     playback: { going: null, headC: asComp(0), winC0: null, winC1: null, loadingNext: false, follow: true, rate: 1,

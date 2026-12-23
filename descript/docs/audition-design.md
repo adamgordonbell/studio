@@ -61,7 +61,7 @@ range; the fold highlight renders from it. Do not keep two range concepts.
    Reaper's delete-time-selection foot-gun). Remove keeps acting on the lint row;
    delete-range keeps its own marquee gesture.
 3. **Post-edit re-arm** — after an edit applies and the refresh lands
-   (`awaitAppliedRefresh` in client/edits-controller.ts is the hook), re-arm around
+   (`roundTrip` in client/edits-controller.ts is the hook), re-arm around
    the SPLICE — a point, widened to splice ± 1.5s (the confirmation-listen window;
    the one place rolls exist) — so the first Space after Remove is the confirmation
    listen. The
@@ -106,7 +106,7 @@ With no armed range every key behaves exactly as today. The rest of the editor's
   fold.ts:237–244). Bounded play must thread through the SAME dispatch — no parallel
   keydown handler. Esc similarly has an existing binding to check.
 - **Post-edit ordering**: edit → optimistic apply → server confirm → refresh
-  (`awaitAppliedRefresh`) → re-arm. Re-arming earlier reads pre-edit comp times.
+  (`roundTrip`) → re-arm. Re-arming earlier reads pre-edit comp times.
   The audio windows are dropped as stale on edit (dropAudioWindows); first bounded
   play after re-arm will refetch — that's correct and existing behavior.
 - **Escalation was removed** (2026-07-18 model revision): replay is plain replay.

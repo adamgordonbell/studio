@@ -123,7 +123,7 @@ export async function createApp(o: AppOptions): Promise<App> {
   const tellForeign = async (): Promise<void> => {
     const s = pipeline.session;
     const what = await changed();
-    if (pipeline.session === s) tell("head-moved", { seq: s.seq, hash: s.hash(), source: "external", changed: what }); // else loaded again since
+    if (pipeline.session === s) tell("head-moved", { ...s.head(), source: "external", changed: what }); // else loaded again since
   };
   const life = lifecycle({ inflight: () => pipeline.inflight, quiet: () => pipeline.quiet(), idleMs: used.idleMs, tabs: pages.count, tell, exit: o.exit });
 

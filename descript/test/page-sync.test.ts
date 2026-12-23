@@ -6,7 +6,7 @@
  * A failure prints the shortest run of moves that still fails; keep that run below as a named case.
  */
 import { describe, expect, it } from "vitest";
-import { answered, lintIsCurrent, shown, start, step, whyNotNow, type Effect, type PageSync, type SyncEvent } from "../lib/fst/page-sync.js";
+import { answered, lintIsCurrent, planFor, shown, start, step, whyNotNow, type Effect, type PageSync, type SyncEvent } from "../lib/fst/page-sync.js";
 import type { HeadRef } from "../lib/fst/routes.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 
@@ -245,6 +245,12 @@ describe("in any order things can happen", () => {
     holds(1, ["edit", "edit", "edit", "ask", "request", "request", "answer", "answer", "event", "drop-stream", "reconnect", "refetch", "no-doc"], 1200);
   });
   it("two pages, a server that loses saves, answers that get lost, projects switched under them", () => holds(2, MOVES, 2000));
+});
+
+it("the server's plan for an undo is used on the head it was made for, with nothing out", () => {
+  const level: PageSync<Doc> = { at: "level", project: "p", asked: 1, base: { seq: 4, hash: "h", doc: "p:" }, asks: [] };
+  const { state: ahead } = step(level, { ev: "edit", write: { id: 1, op, touched: null, doc: "p:.w1" } });
+  expect([planFor(level, "plan", 4), planFor(level, "plan", 3), planFor(level, null, 4), planFor(ahead, "plan", 4)].map((a) => "plan" in a)).toEqual([true, false, false, false]);
 });
 
 describe("runs that once went wrong", () => {

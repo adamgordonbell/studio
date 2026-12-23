@@ -145,7 +145,7 @@ describe("FST write path", () => {
   });
 
   // A queued write is answered before it is worked out, so a refusal reaches the client only as
-  // /edit-state's `last`, which it matches to its own write (edits-controller awaitAppliedRefresh).
+  // /edit-state's `last`, which it matches to its own write (edits-controller roundTrip).
   test("a refused spread and a refused revert come back in `last` as that write's refusal", async ({ request }) => {
     const refusal = async (path: string, data: object, name: WriteName): Promise<void> => {
       const res = await request.post(path, { data });
@@ -385,7 +385,7 @@ describe("FST write path", () => {
     const data = { comp: COMP, track: { by: "name", name: "adam" }, s0: 5665, s1: 5665.4, clock: "seq" };
     const elsewhere = await request.post("/edit/redact", { data: { ...data, projectId: "a-second-project" } });
     expect(elsewhere.status()).toBe(409);
-    expect((await elsewhere.json()).error).toMatch(/made on another project than the one now open/);
+    expect(await elsewhere.json(), "and the number it gives is said to be the open project's").toMatchObject({ error: expect.stringMatching(/made on another project than the one now open/), projectId: "offline-fixture" });
     expect((await request.post("/undo", { data: { projectId: "a-second-project" } })).status()).toBe(409);
     await settled(request);
     expect(await hashOf(request)).toBe(before);

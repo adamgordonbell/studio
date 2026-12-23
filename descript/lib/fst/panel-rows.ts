@@ -77,7 +77,7 @@ function revertVerdicts(log: ActionEntry[], revertPlan: PanelInput["revertPlan"]
 
 /** The Problems panel: every finding of this composition (or of the whole document), each at the
  *  composition time it plays at where it has one; the log's resolved findings; the questions. */
-export function lintRows({ project, comp, compName, issues, absorbTiles, ignores, log, revertPlan, questions }: LintRowsInput): LintResponse {
+export function lintRows({ project, comp, compName, issues, absorbTiles, ignores, log, revertPlan, questions }: LintRowsInput): Omit<LintResponse, "head"> {
   const tauStart = new Map<string, number>();
   for (const s of deriveViewSegments(comp, { threshold: 5 })) if (s.type === "kept") tauStart.set(s.tauId, s.outStart);
   // Sequence-clock → comp-time mappers, shared by the global-row jump targets

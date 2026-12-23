@@ -44,7 +44,7 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     if (refused(common)) return x.sendError(400, common);
     const { comp, baseSeq, defer, projectId } = common;
     const s = pipeline.session;
-    if (projectId && projectId !== s.projectId) return x.sendError(409, { error: `this edit was made on another project than the one now open here ("${s.name}"): load the page again`, seq: s.seq, hash: s.hash() });
+    if (projectId && projectId !== s.projectId) return x.sendError(409, { error: `this edit was made on another project than the one now open here ("${s.name}"): load the page again`, ...s.head() });
     const place = s.at(comp);
     if (comp && place.view.scope && !place.view.comp(comp)) return x.sendError(404, { error: noSuchComp(place.view.project, comp) });
     const request = isUndo ? { kind: route === "/undo" ? ("undo" as const) : ("redo" as const) } : EDIT_READERS[route as EditBodyPath](body, place.view.project);
@@ -59,7 +59,7 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     if (baseSeq === undefined) return reply({ ok: true, queued: true, op, ticket });
     const done = await taken.applied;
     if (done.did) return reply({ ok: true, op: done.op, ticket, seq: done.seq, hash: must(done.hash, "document hash for a write that named its head"), undo: done.undo });
-    x.sendError(done.conflict ? 409 : 422, { error: done.error, seq: done.seq, hash: done.hash, ...(done.conflict ? { baseSeq } : {}) });
+    x.sendError(done.conflict ? 409 : 422, { error: done.error, projectId: s.projectId, seq: done.seq, hash: done.hash, ...(done.conflict ? { baseSeq } : {}) });
   };
 
   return {

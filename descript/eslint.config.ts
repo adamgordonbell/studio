@@ -3,7 +3,7 @@ import studio from "./eslint-rules";
 
 /** What a widget may import beside lib/: the leaf modules, never another widget, main or edits-controller. */
 const WIDGET_LEAVES = [
-  "store", "time", "registry", "dom", "util", "hint", "api", "mount", "keymap", "click-guard", "trim-drag",
+  "store", "time", "registry", "dom", "util", "hint", "api", "mount", "keymap", "page-sync", "click-guard", "trim-drag",
   "peaks", "paint", "layers", "lane-geometry", "marker-lane", "tile-painter", "label-painter",
   "fold-frame", "fold-paint", "source-frame", "source-paint", "marquee-drag", "transport-tick",
   "aud-policy", "preview-player", "preview-schedule", "reality-schedule", "reality-buffers", "reality-render",

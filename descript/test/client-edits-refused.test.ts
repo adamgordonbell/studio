@@ -1,8 +1,13 @@
-/** client-edits-refused.test.ts — a write the server turns down leaves the view where it was. */
+/** client-edits-refused.test.ts — the edit surface over the page's sync state (client/edits-controller.ts):
+ *  a write the server turns down leaves the view where it was, and writes go out in the order they were made. */
 import { beforeEach, expect, it, vi } from "vitest";
 import { createEditsController, type EditsDeps } from "../client/edits-controller.js";
 import { register, exec } from "../client/registry.js";
 import { store } from "../client/store.js";
+import { hashDocAsync } from "../lib/hash-doc.js";
+import { shown } from "../lib/fst/page-sync.js";
+import { tierEdit } from "./ui-edit-slice.js";
+import { COMP } from "./fst-commit-fuzz-util.js";
 import { asComp } from "../client/time.js";
 import { rowCommand } from "../lib/fst/row-command.js";
 import type { FindingRow } from "../lib/fst/routes.js";
@@ -12,23 +17,30 @@ import type { WriteName } from "../lib/fst/write-request.js";
 const hint = { textContent: "", style: { color: "" }, classList: { toggle: () => false } };
 const moved = vi.fn(), armed = vi.fn();
 const asked: string[] = [];
+/** the edit routes' answers, when a test holds them back */
+let hold: ((url: string) => Promise<Response>) | null = null;
+let warned = 0;
 let last: { op: WriteName; ok: boolean; error?: string };
 
 vi.stubGlobal("document", { querySelector: (q: string) => (q === "#hint" ? hint : null) });
 vi.stubGlobal("fetch", (url: string) => {
   asked.push(url);
-  return Promise.resolve(new Response(JSON.stringify(url === "/edit-state?write=w7" ? { last } : { queued: true, ticket: "w7" })));
+  if (hold && !url.startsWith("/edit-state")) return hold(url);
+  return Promise.resolve(new Response(JSON.stringify(url === "/edit-state?write=w7" ? { last, avail: {}, head: { projectId: "p", seq: 5, hash: "h" } } : { queued: true, ticket: "w7" })));
 });
 const nothing = (): void => {};
 const deps: EditsDeps = {
-  loadSegs: () => Promise.resolve(), loadDoc: () => Promise.resolve(), renderWarnings: nothing, EDIT: true,
+  fetchDoc: () => new Promise(nothing), redraw: () => Promise.resolve(), neverLoaded: nothing, block: nothing, renderWarnings: () => { warned++; }, EDIT: true,
   clearSel: nothing, draw: nothing, drawSrc: nothing, segAtBiasAfter: () => 0, ensureVisible: moved,
   dropAudioWindows: () => nothing, renderProbs: nothing, buildChips: nothing, pvRecheckHint: () => "",
 };
 register(createEditsController(deps).widget);
 register({ id: "fake", mount: nothing, commands: [{ id: "aud.arm", run: armed }] });
 
+const base = tierEdit();
 beforeEach(() => {
+  hold = null; warned = 0;
+  store.state.sync.page = { at: "level", project: "p", asked: 1, base: { seq: 5, hash: "h", doc: base }, asks: [] };
   moved.mockClear(); armed.mockClear(); failed.mockClear(); asked.length = 0;
   store.state.sync.optimistic = {};
   store.state.sync.editAvail = { undo: true, redo: false };
@@ -69,4 +81,51 @@ it("a batch asks how it went once, and says what it did or why not", async () =>
   exec("edit.trimSilence"); await settled();
   expect(hint.textContent).toBe("trim-silence refused: head moved");
   expect(asked.filter((a) => a.startsWith("/edit-state"))).toEqual(["/edit-state?write=w7"]);
+});
+
+/** Two seconds of the composition, deleted here at once. */
+const cut = (): void => {
+  store.state.sync.optimistic = { "delete-range": true };
+  store.state.view.comp = COMP;
+  store.state.selection.foldSel = { t0: asComp(10), t1: asComp(12) };
+  exec("edit.deleteSel");
+};
+/** What a page that has nothing out shows, and under which number. */
+const held = (): unknown[] => { const { page } = store.state.sync; return [page.at, page.at === "level" && page.base.seq]; };
+
+it("undo pressed right after an edit goes out after it, when that is answered; so does a second edit", async () => {
+  const answers: ((r: Response) => void)[] = [];
+  hold = () => new Promise((r) => answers.push(r));
+  last = { op: "undo", ok: true };
+  cut(); const first = shown(store.state.sync.page);
+  cut(); const second = shown(store.state.sync.page);
+  expect([first === base, second === first, asked]).toEqual([false, false, ["/edit/delete-range"]]);
+  exec("edit.undo");
+  const confirm = async (doc: typeof first, seq: number): Promise<void> => {
+    answers.shift()?.(new Response(JSON.stringify({ ok: true, op: "delete-range", ticket: "w", undo: 1, seq, hash: await hashDocAsync(doc!.doc) })));
+    await settled();
+  };
+  await confirm(first, 6);
+  expect(asked).toEqual(["/edit/delete-range", "/edit/delete-range"]);
+  await confirm(second, 7);
+  expect(asked).toEqual(["/edit/delete-range", "/edit/delete-range", "/undo"]);
+});
+
+it("an edit another tab got ahead of is taken back, with the alarm; one made while the server is at our own write is not sent", async () => {
+  hold = () => Promise.resolve(new Response(JSON.stringify({ error: "head moved", projectId: "p", seq: 6, hash: "x" }), { status: 409 }));
+  cut(); await settled();
+  expect([shown(store.state.sync.page) === base, warned]).toEqual([true, 1]);
+  asked.length = 0;
+  store.state.sync.page = { at: "level", project: "p", asked: 1, base: { seq: 5, hash: "h", doc: base }, asks: [{ id: -1, op: "merge", audio: false }] };
+  cut(); await settled();
+  expect([asked, warned, hint.textContent]).toEqual([[], 1, "delete-range not made: the server is still at the merge before it"]);
+});
+
+it("an edit the server makes the same is on the head at once", async () => {
+  let answer: (r: Response) => void = nothing;
+  hold = () => new Promise((r) => { answer = r; });
+  cut();
+  answer(new Response(JSON.stringify({ ok: true, op: "delete-range", ticket: "w", undo: 1, seq: 6, hash: await hashDocAsync(shown(store.state.sync.page)!.doc) })));
+  await settled();
+  expect(held()).toEqual(["level", 6]);
 });

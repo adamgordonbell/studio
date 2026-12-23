@@ -49,7 +49,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
 
   /** A load moved the head for every page. Merges to warn of mean that someone else has written to it. */
   const tellMoved = (s: Session, by: string | null): void =>
-    pages.broadcast("head-moved", { seq: s.seq, hash: s.hash(), source: s.warnings.length > 0 ? "external" : "tab", ...(by ? { by } : {}) });
+    pages.broadcast("head-moved", { ...s.head(), source: s.warnings.length > 0 ? "external" : "tab", ...(by ? { by } : {}) });
 
   return {
     "/": (x) => {
@@ -155,8 +155,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
       pages.send(res, "hello", {
         serverSession: self.session,
         engineVersion: self.engineVersion,
-        seq: s.seq,
-        hash: s.hash(),
+        ...s.head(),
         stackDepths: { undo: pipeline.undoDepth },
         avail: pipeline.avail(),
         health: o.health.now(),
@@ -172,6 +171,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
       if (x.query("/edit-state", "settled")) await pipeline.settled();
       else await (one ? one.applied : pipeline.applied());
       x.sendJson("/edit-state", {
+        head: pipeline.session.head(),
         undo: pipeline.undoDepth,
         avail: pipeline.avail(),
         last: ticket ? (one?.last ?? null) : pipeline.last,

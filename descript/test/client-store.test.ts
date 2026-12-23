@@ -13,7 +13,7 @@ const tick = () => Promise.resolve(); // one microtask boundary
 describe("store — microtask-coalesced notify", () => {
   it("collapses N updates in one turn into a single change with the dirty-slice union", async () => {
     const seen: ReadonlySet<Slice>[] = [];
-    const off = store.subscribe(["doc", "sync", "session"], (d) => seen.push(d));
+    const off = store.subscribe(["doc", "sync", "view"], (d) => seen.push(d));
 
     store.update("doc", (d) => (d.seq = 1));
     store.update("doc", (d) => (d.seq = 2));
@@ -22,7 +22,7 @@ describe("store — microtask-coalesced notify", () => {
     expect(seen).toHaveLength(0); // nothing fired synchronously
     await tick();
     expect(seen).toHaveLength(1); // one coalesced notify
-    expect([...seen[0]].sort()).toEqual(["doc", "sync"]); // union of dirtied slices, not session
+    expect([...seen[0]].sort()).toEqual(["doc", "sync"]); // union of dirtied slices, not view
     expect(store.state.doc.seq).toBe(2); // last writer wins on the field
 
     off();
@@ -30,27 +30,27 @@ describe("store — microtask-coalesced notify", () => {
 
   it("only wakes subscribers of a dirtied slice", async () => {
     const docCb = vi.fn();
-    const sessionCb = vi.fn();
+    const viewCb = vi.fn();
     const offDoc = store.subscribe(["doc"], docCb);
-    const offSession = store.subscribe(["session"], sessionCb);
+    const offView = store.subscribe(["view"], viewCb);
 
     store.update("doc", (d) => (d.hash = "abc"));
     await tick();
 
     expect(docCb).toHaveBeenCalledTimes(1);
-    expect(sessionCb).not.toHaveBeenCalled();
+    expect(viewCb).not.toHaveBeenCalled();
 
     offDoc();
-    offSession();
+    offView();
   });
 
   it("fires again on a later microtask (the schedule flag resets)", async () => {
     const cb = vi.fn();
-    const off = store.subscribe(["session"], cb);
+    const off = store.subscribe(["view"], cb);
 
-    store.update("session", (s) => (s.comp = "draft4"));
+    store.update("view", (s) => (s.comp = "draft4"));
     await tick();
-    store.update("session", (s) => (s.comp = "adam and don"));
+    store.update("view", (s) => (s.comp = "adam and don"));
     await tick();
 
     expect(cb).toHaveBeenCalledTimes(2);

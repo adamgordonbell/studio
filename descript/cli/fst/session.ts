@@ -20,7 +20,7 @@ import { resolveProject } from "../../lib/doc-helpers.js";
 import { readMergeAcks } from "../../lib/fst/merge-acks.js";
 import { ReplyCache } from "../../lib/fst/reply-cache.js";
 import { readResolved, rowsInScope, type ActionEntry } from "../../lib/fst/resolved.js";
-import type { BannerNote, ReturnGateBlock } from "../../lib/fst/routes.js";
+import type { BannerNote, HeadRef, ReturnGateBlock } from "../../lib/fst/routes.js";
 import { serializeDoc } from "../../lib/hash-doc.js";
 import { cname, pickCompByName, requireCompByName } from "../../lib/pick-comp.js";
 import { compositionScope, twinGroups } from "../../lib/sequence-twins.js";
@@ -153,6 +153,11 @@ export class Session {
 
   hash(): string {
     return (this.headHash ??= hashDoc(this.doc));
+  }
+
+  /** Which document it is, as the pages are told. */
+  head(): HeadRef {
+    return { projectId: this.projectId, seq: this.seq, hash: this.hash() };
   }
 
   /** What a request that names no composition is about: the one opened last. */

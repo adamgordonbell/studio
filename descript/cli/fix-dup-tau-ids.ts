@@ -43,7 +43,7 @@ import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
 
 // The live viewer's port (FST_PORT, default 8772) + the Playwright fixture server; --port N adds more.
-const PROBE_PORTS = [parseInt(process.env.FST_PORT ?? "", 10) || 8772, 8913];
+const PROBE_PORTS = [Number(process.env.FST_PORT) || 8772, 8913];
 
 function probeServer(port: number): Promise<boolean> {
   return new Promise((resolve) => {

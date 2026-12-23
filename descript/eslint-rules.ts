@@ -28,6 +28,10 @@ export default {
     // handed to the next server run looked durable and was not, and a redo stack was cleared from
     // under itself: redo is the newest live undo row, off the log.
     "undo-handoff": never("Identifier[name=/redoStacks|applyRedo|UndoHandoff|handoffFile|HANDOFF_DEPTH|deltaFromAbove/], Literal[value=/clear-redo|undo\\.json\\.gz/], TemplateElement[value.raw=/clear-redo|undo\\.json\\.gz/]", "No undo stack outlives the server, and there is no redo stack: History is the record that lasts (docs/edit-history-design.md)."),
+    "raw-number": never(
+      "CallExpression[callee.name=/^parse(Int|Float)$/], CallExpression[callee.object.name='Number'][callee.property.name=/^parse/], CallExpression[callee.name='Number'] MemberExpression[object.name=/^(options|opts|args|argv)$/], UnaryExpression[operator='+'] > MemberExpression[object.name=/^(options|opts|args|argv)$/]",
+      "A number someone typed is read with numFlag or readNumber (cli/flags.ts), a query's with x.number (cli/fst/reply.ts): both refuse what is not one. parseFloat reads \"3x\" as 3 and a typo as NaN, which passed as \"no limit\" and saved a whole build.",
+    ),
     "relint-all-rules": never("CallExpression[callee.name='runLintYielding'] > Identifier[name='allRules']", "The editor's live relint runs liveRules: some of the others roll the whole sequence up."),
   },
 };

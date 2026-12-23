@@ -65,7 +65,7 @@ export default tseslint.config(
   { files: SOURCE, rules: { "no-warning-comments": ["error", { terms: ["text-layer: undecided"], location: "anywhere" }] } },
   { files: ["cli/**/*.ts", "client/**/*.ts", "test/**/*.ts"], rules: { "studio/legacy-client": "error" } },
   { files: ["cli/fst-html.ts"], rules: { "max-lines": ["error", 399] } },   // the page's shell only: the page is client/
-  { files: ["cli/**/*.ts"], rules: { "studio/undo-handoff": "error", "studio/relint-all-rules": "error" } },
+  { files: ["cli/**/*.ts"], rules: { "studio/undo-handoff": "error", "studio/relint-all-rules": "error", "studio/raw-number": "error" } },
   // Audio concern: cannot import transport, text, build, or descript-api
   {
     files: ["lib/audio/**/*.ts"],

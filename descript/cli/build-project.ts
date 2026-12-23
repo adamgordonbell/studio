@@ -78,7 +78,7 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import type { BuildCompositionStats, DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { isQuote, type ScriptSegment } from "../lib/script.js";
-import { readAndPlan, resolveRefineOpts } from "./plan-build.js";
+import { quoteLimit, readAndPlan, resolveRefineOpts } from "./plan-build.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { NO_LIMIT, timeLimit, type TimeLimit } from "../lib/time-limit.js";
 
@@ -185,13 +185,15 @@ function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument)
 export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   const { positional, options } = commandFlags({ values: ["draft", "name", "sequence", "speakers", "limit", "source-audio", "report", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "cascade-debug", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
 
-  const speakerOverrides = orFlagExit(() => speakerPairs(options)); // e.g. "narrator:Host,host:Host,guest:Guest"
+  const { speakerOverrides, refine, limit } = orFlagExit(() => ({
+    speakerOverrides: speakerPairs(options), // e.g. "narrator:Host,host:Host,guest:Guest"
+    refine: resolveRefineOpts(options), // the loud-edge cut round-up, ON by default
+    limit: quoteLimit(options),
+  }));
   const dryRun = "dry-run" in options;
   const force = "force" in options;
   const replace = "replace" in options;
   const noLabel = "no-label" in options;
-  // Loud-edge cut round-up (refine-loud-cuts) — ON by default; see resolveRefineOpts.
-  const refine = resolveRefineOpts(options);
   // A relative --draft is read from where the command was typed (the wrapper has cd'd here);
   // one that only exists relative to this folder still works, as it always did.
   const typedFrom = options.draft && !path.isAbsolute(options.draft) ? path.resolve(process.env.STUDIO_CWD || process.cwd(), options.draft) : null;
@@ -252,8 +254,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
 
   // 3. The draft's lines, and the plan
   const whole = buildSegments(markdown);
-  const limit = options.limit ? parseInt(options.limit, 10) : 0;
-  const segments = limit ? upToQuote(whole, limit) : whole;
+  const segments = limit !== undefined ? upToQuote(whole, limit) : whole;
   if (segments.length < whole.length) console.log(`   --limit ${limit}: truncated to ${segments.length} segments`);
   if (!segments.some(isQuote)) {
     store.discard(projectId);

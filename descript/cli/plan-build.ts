@@ -17,6 +17,7 @@ import type { BuildCompositionStats, LocateResult, ResolvedProject } from "../li
 import type { ScriptSegment } from "../lib/script.js";
 import { stageTimes } from "../lib/build/stage-times.js";
 import { readEdgeSources } from "./edge-sources.js";
+import { numFlag } from "./flags.js";
 
 /**
  * Resolve the loud-edge cut round-up (refine-loud-cuts) options from CLI flags.
@@ -26,17 +27,20 @@ import { readEdgeSources } from "./edge-sources.js";
  * `--refine-gain` = target depth (dip this much quieter than the edge, default 10 =
  * NOTCH_GAIN); `--refine-reach-scale` couples reach to loudness (extra s per dB above
  * --refine-loud, default 0 = fixed). Extracted from the main flow so the default-on
- * behavior is unit-testable.
+ * behavior is unit-testable. Throws FlagError on a value that is not a number.
  */
 export function resolveRefineOpts(options: Record<string, string>): RefineLoudCuts | undefined {
   if ("no-refine-loud-cuts" in options) return undefined;
   return {
-    reach: options["refine-loud-cuts"] ? parseFloat(options["refine-loud-cuts"]) : NOTCH_REACH,
-    loudDb: options["refine-loud"] ? parseFloat(options["refine-loud"]) : NOTCH_LOUD_DB,
-    gainDb: options["refine-gain"] ? parseFloat(options["refine-gain"]) : NOTCH_GAIN_DB,
-    reachScale: options["refine-reach-scale"] ? parseFloat(options["refine-reach-scale"]) : 0,
+    reach: numFlag(options, "refine-loud-cuts", { min: 0 }) ?? NOTCH_REACH,
+    loudDb: numFlag(options, "refine-loud") ?? NOTCH_LOUD_DB,
+    gainDb: numFlag(options, "refine-gain", { min: 0 }) ?? NOTCH_GAIN_DB,
+    reachScale: numFlag(options, "refine-reach-scale", { min: 0 }) ?? 0,
   };
 }
+
+/** How many quotes `--limit` asks for; none without it. Throws FlagError: read as "no limit", a typo saved the whole draft. */
+export const quoteLimit = (options: { limit?: string }): number | undefined => numFlag(options, "limit", { int: true, min: 1 });
 
 /** What to read for a build: the loaded project, the parsed draft, and the flags that say how. */
 export interface GatherArgs {

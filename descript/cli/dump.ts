@@ -146,8 +146,8 @@ async function main(): Promise<void> {
       console.error(`  ${String(i + 1).padStart(2)}. ${(c.name || "Untitled").padEnd(30)} (${tauCount} taus)`);
     }
     const answer = await prompt("\nPick a composition (number): ");
-    const idx = parseInt(answer, 10) - 1;
-    if (isNaN(idx) || idx < 0 || idx >= withTaus.length) {
+    const idx = Number(answer) - 1;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= withTaus.length) {
       console.error("Invalid selection.");
       process.exit(1);
     }

@@ -80,7 +80,7 @@ export function probeVideo(filePath: string): VideoInfo {
   const audioStream = probe.streams?.find(
     (s: Record<string, unknown>) => s.codec_type === "audio",
   );
-  const duration = parseFloat(
+  const duration = Number(
     probe.format?.duration || videoStream?.duration || "0",
   );
 

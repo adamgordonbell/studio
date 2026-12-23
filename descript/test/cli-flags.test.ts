@@ -66,7 +66,7 @@ const PROJECT = "00000000-0000-4000-8000-000000000000";
 /** Every command that reads a number, a time or pairs from a flag, with each such flag typed wrong. */
 const BAD: [string, string[], Record<string, string>][] = [
   ["add-narration", ["p"], { limit: "two" }],
-  ["build-project", ["p", "--draft", "d.md"], { speakers: "host:Adam,guest" }],
+  ["build-project", ["p", "--draft", "d.md"], { speakers: "host:Adam,guest", limit: "abc", "refine-loud": "loud", "refine-gain": "x", "refine-reach-scale": "x", "refine-loud-cuts": "-1" }],
   ["carry-transcript", ["p", "--from", "x.json"], { "tolerance-ms": "abc" }],
   ["chapters", ["p"], { offset: "2s", duration: "long" }],
   ["clean-projects", [], { "": "many" }], // a plain word, under the rule of a --limit
@@ -75,6 +75,7 @@ const BAD: [string, string[], Record<string, string>][] = [
   ["edit-project", ["silence", "p"], { speed: "fast", "max-spread": "0", range: "5", pool: "x" }],
   ["export", ["p"], { timeout: "soon" }],
   ["export-wav", ["p"], { range: "9-3" }],
+  ["fst-serve", [], { port: "http" }],
   ["fix-dup-tau-ids", ["p"], { port: "http" }],
   ["list-projects", [], { limit: "ten" }],
   ["patch-word", ["p"], { at: "noon", donor: "2-1", mute: "1", gain: "-1", fade: "12ms" }],

@@ -55,6 +55,11 @@ describe("matchProjectSelector", () => {
     expect(matchProjectSelector([...projects, odd], "c0ffee").match).toBe(launch);
   });
 
+  it("an id prefix that is another project's whole name is ambiguous", () => {
+    const dated = p("deadbeef-0000-4c12-9e3b-eb378c17c927", "C0FFEE");
+    expect(matchProjectSelector([...projects, dated], "c0ffee")).toEqual({ match: undefined, candidates: [launch, dated] });
+  });
+
   it("the minimum selector length is 6", () => {
     expect(MIN_SELECTOR_LEN).toBe(6);
   });

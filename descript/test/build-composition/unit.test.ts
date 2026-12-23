@@ -960,6 +960,13 @@ describe("reconcileOverlaps", () => {
     expect(r.stats.droppedNested).toBe(1);
   });
 
+  it("a line that sticks out by less than a word of its own is nested, not cut to a sliver", () => {
+    const over = (speaker: string, lastWord: number) => reconcileOverlaps([I("adam", 10, 12, "Adam"), { ...I("b", 11, 12.05, speaker), saysAfter: (t) => t < lastWord }]).actions;
+    expect(over("Don", 11.9)).toEqual([{ kind: "drop", id: "b", reason: "cross-talk-nested" }]);
+    expect(over("Adam", 11.9)).toEqual([{ kind: "flag", idA: "adam", idB: "b", reason: "same-speaker-nested" }]);
+    expect(over("Don", 12.02)).toMatchObject([{ kind: "trim" }]);
+  });
+
   it("cross-talk partial → trims later's start to earlier's end", () => {
     const r = reconcileOverlaps([
       I("adam", 10.0, 12.0, "Adam"),

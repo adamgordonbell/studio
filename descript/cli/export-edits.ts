@@ -61,12 +61,12 @@ async function main(): Promise<void> {
   const projectId = parseProjectId(input);
   if (!projectId) {
     console.error(`Cannot parse project ID from: ${input}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   if (!outDir) {
     console.error("--out <dir> is required");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // 1. Auth

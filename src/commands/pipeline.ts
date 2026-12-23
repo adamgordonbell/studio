@@ -331,9 +331,8 @@ export function syncFromDescript(projectDir: string): void {
         timeout: 90_000,
       });
     } catch (err) {
-      const code = (err as { status?: number }).status;
-      // 2 and 3 already explained themselves; anything else (a crash, a timeout) gets a line here
-      if (code !== 2 && code !== 3)
+      // a code of its own (descript/cli/exit.ts) came with its reason; a timeout or a signal has none
+      if (typeof (err as { status?: number | null }).status !== "number")
         console.warn(`⚠ Descript sync failed (${(err as Error).message}); using the cut on disk`);
     }
   }

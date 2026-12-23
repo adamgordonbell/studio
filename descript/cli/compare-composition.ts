@@ -301,19 +301,19 @@ export async function main(): Promise<void> {
 
     if (!compName) {
       console.error("Error: --comp <name> required when using --project");
-      process.exit(1);
+      process.exit(EXIT.error);
     }
 
     const { markdown } = dumpComposition(backup.doc, compositionOrExit(backup.doc.compositions ?? [], compName).name ?? compName);
     rtMd = markdown;
   } else {
     console.error("Need either a round-trip file or --project + --comp");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const results = compareComposition(draftMd, rtMd);
   const issues = printResults(results);
-  process.exit(issues > 0 ? 1 : 0);
+  process.exit(issues > 0 ? EXIT.refused : EXIT.done);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

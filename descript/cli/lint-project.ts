@@ -69,7 +69,7 @@ import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
-import { runMain } from "./exit.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** The rules a `--rule a,b` names, each by its current name (a category of a rule means the rule);
  *  every rule without one. Any name that is not a rule: the unknown ones instead. */
@@ -123,14 +123,14 @@ export async function main(): Promise<void> {
     console.error("--fix works in one composition: name it with --composition where the project has several.");
     console.error("\nAvailable rules:");
     for (const r of allRules) console.error(`  ${r.name} — ${r.description}`);
-    process.exit(2);
+    process.exit(EXIT.error);
   }
 
   const selected = selectRules(allRules, options.rule);
   if ("unknown" in selected) {
     console.error(`Unknown rule: "${selected.unknown.join(", ")}"`);
     console.error("Available rules: " + allRules.map((r) => r.name).join(", "));
-    process.exit(2);
+    process.exit(EXIT.error);
   }
   const { rules, named, typed } = selected;
 
@@ -172,7 +172,7 @@ export async function main(): Promise<void> {
     const comp = options.composition ?? path.basename(options.draft, path.extname(options.draft));
     if (!fs.existsSync(options.draft)) {
       console.error(`\n--draft: no such file: ${options.draft}`);
-      process.exit(2);
+      process.exit(EXIT.error);
     }
     if (dryRun) paired.drafts = pairedWith(projectId, rawDoc.compositions.flatMap((c) => c.name ?? []), { name: comp, file: options.draft }, draftPathFor);
     else registerDraft(projectId, comp, options.draft);
@@ -184,13 +184,13 @@ export async function main(): Promise<void> {
   if (options.transcript) {
     if (!fs.existsSync(options.transcript)) {
       console.error(`\n--transcript: no such file: ${options.transcript}`);
-      process.exit(2);
+      process.exit(EXIT.error);
     }
     const seqs = resolveProject(rawDoc).sequences;
     const picked = transcriptSequence(seqs, options.sequence);
     if ("error" in picked) {
       console.error(`\n${picked.error}`);
-      process.exit(2);
+      process.exit(EXIT.error);
     }
     const { label } = picked;
     if (dryRun) paired.transcripts = pairedWith(projectId, seqs.map(sequenceLabel), { name: label, file: options.transcript }, transcriptPathFor);

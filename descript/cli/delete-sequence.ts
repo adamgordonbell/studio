@@ -60,7 +60,7 @@ async function main(): Promise<void> {
         console.error(`   Refused: the sequence "${found.sequence.label}" is still used by:`);
         for (const c of found.citers) console.error(`     ${c.kind} "${c.name || c.id}" (${c.id}) — ${c.clips} clip(s)${c.cardLayers > 0 ? `, ${c.cardLayers} card layer(s) showing one of its tracks` : ""}`);
         console.error(`   Delete those first (descript delete-composition), then run this again.`);
-        process.exit(1);
+        process.exit(EXIT.refused);
       }
       return found;
     },

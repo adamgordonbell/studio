@@ -27,7 +27,7 @@ import {
 import { diffDocuments, type DiffResult } from "../lib/doc-diff.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
-import { runMain } from "./exit.js";
+import { EXIT, runMain } from "./exit.js";
 
 const __dirname = path.dirname(new URL(import.meta.url).pathname);
 const DESCRIPT_DIR = path.resolve(__dirname, "..");
@@ -59,7 +59,7 @@ async function pickProject(jwt: string): Promise<string> {
 
   if (projects.length === 0) {
     console.error("No projects found.");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const maxNameLen = Math.min(50, Math.max(...projects.map((p) => (p.name || "Untitled").length)));
@@ -78,7 +78,7 @@ async function pickProject(jwt: string): Promise<string> {
 
   if (!Number.isInteger(idx) || idx < 0 || idx >= projects.length) {
     console.error("Invalid selection.");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const picked = projects[idx];
@@ -245,7 +245,7 @@ async function main(): Promise<void> {
     const projectId = await pickProject(jwt);
     const result = await roundtripProject(projectId, jwt);
     printResult(result);
-    process.exit(result.diff.pass ? 0 : 1);
+    process.exit(result.diff.pass ? EXIT.done : EXIT.refused);
   }
 
   if (input && !allMode && !fixturesMode) {
@@ -255,11 +255,11 @@ async function main(): Promise<void> {
     const projectId = parseProjectId(input);
     if (!projectId) {
       console.error(`Cannot parse project ID from: ${input}`);
-      process.exit(1);
+      process.exit(EXIT.error);
     }
     const result = await roundtripProject(projectId, jwt);
     printResult(result);
-    process.exit(result.diff.pass ? 0 : 1);
+    process.exit(result.diff.pass ? EXIT.done : EXIT.refused);
   }
 
   const results: RoundtripResult[] = [];
@@ -275,7 +275,7 @@ async function main(): Promise<void> {
 
     if (backups.length === 0) {
       console.log("No .debackup files found.");
-      process.exit(0);
+      process.exit(EXIT.done);
     }
 
     console.log(`Found ${backups.length} fixture(s)\n`);
@@ -332,7 +332,7 @@ async function main(): Promise<void> {
 
   printSummary(results);
   const anyFail = results.some((r) => r.error || !r.diff.pass);
-  process.exit(anyFail ? 1 : 0);
+  process.exit(anyFail ? EXIT.refused : EXIT.done);
 }
 
 runMain(main);

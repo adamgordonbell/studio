@@ -70,7 +70,7 @@ async function main(): Promise<void> {
     console.log(`Renamed. https://web.descript.com/${projectId}`);
   } else {
     console.error(`WARNING: read-back shows name "${after?.name}" — rename may not have applied.`);
-    process.exit(1);
+    process.exit(EXIT.partial);
   }
 }
 

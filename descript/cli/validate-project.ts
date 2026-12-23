@@ -76,9 +76,9 @@ async function main(): Promise<void> {
       const docFile = zip.file("document.json");
       if (docFile) {
         sourceDoc = JSON.parse(await docFile.async("string"));
-        process.exit(reportDocument(sourceDoc) ? 0 : 1);
+        process.exit(reportDocument(sourceDoc) ? EXIT.done : EXIT.refused);
       }
-      process.exit(0);
+      process.exit(EXIT.done);
     }
 
     commits = JSON.parse(await commitsFile.async("string")) as Commit[];
@@ -119,11 +119,11 @@ async function main(): Promise<void> {
       console.log(`${commits.length} commits on top of snapshot`);
     } else if (!sourceDoc) {
       console.log("ERROR: No snapshot or commits — project has no CRDT state and won't open.");
-      process.exit(1);
+      process.exit(EXIT.refused);
     }
   } else {
     console.error(`Not a valid .debackup file or project ID: ${input}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // --- Replay commits ---
@@ -203,7 +203,7 @@ async function main(): Promise<void> {
   );
   console.log(`${"=".repeat(50)}`);
 
-  process.exit(chainOk && docOk ? 0 : 1);
+  process.exit(chainOk && docOk ? EXIT.done : EXIT.refused);
 }
 
 function printResults(label: string, { errors, warnings, info }: { errors: string[]; warnings: string[]; info: string[] }): void {

@@ -297,7 +297,7 @@ async function applyDraft(rest: string[]): Promise<void> {
     for (const r of asPush.restores.slice(0, 12)) console.error(`   ${r.sp}: "${r.words.join(" ").slice(0, 110)}"`);
     if (asPush.restores.length > 12) console.error(`   … and ${asPush.restores.length - 12} more`);
     console.error(`If they were cut from the composition (by ear, in FST): \`descript pull\` first, so the draft knows, then make your draft edit again.\nIf you are bringing them back from the recording: pass --restore.`);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   // No --allow-refused here: a draft only partly applied leaves the two out of step again.

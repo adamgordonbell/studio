@@ -22,6 +22,7 @@ import { trimAudioCache } from "../../lib/audio-cache-dir.js";
 import { expandSourceFiles } from "../../lib/audio/resolve-energy.js";
 import { parseProjectId } from "../../lib/transport/transport.js";
 import { buildClient } from "../../scripts/build-client.js";
+import { EXIT } from "../exit.js";
 
 /** Loopback only: the server edits for whoever can reach it, and every interface includes the Wi-Fi the
  *  laptop joined. Access from elsewhere goes through a proxy or tunnel to 127.0.0.1. */
@@ -136,7 +137,7 @@ function offlineBackend(fixture: string, projectId = "offline-fixture"): LocalBa
       "   --offline: this fixture ships its own audio, so it needs its own audio cache.\n" +
         "   Re-run with STUDIO_AUDIO_CACHE=~/.cache/studio/descript/audio-offline (any dir but the live cache).",
     );
-    process.exit(2);
+    process.exit(EXIT.error);
   }
   console.log(`   OFFLINE: serving ${fixture} — no Descript calls; commits stay in memory`);
   return new LocalBackend(fixture, projectId);

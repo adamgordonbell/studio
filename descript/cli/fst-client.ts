@@ -11,6 +11,7 @@ import { cname, requireComposition, soleComposition } from "../lib/pick-comp.js"
 import type { DescriptDocument, SequenceScope } from "../lib/types.js";
 import type { Lbl, Level } from "../lib/edit-points.js";
 import type { EditPath, EditStateResponse, HeadRef, LastWrite } from "../lib/fst/routes.js";
+import { DEFAULT_FST_PORT } from "../lib/fst/port.js";
 import { Refused } from "../lib/refused.js";
 
 /** The editor server, asked for at each request. A test names its own: the default is the editor somebody
@@ -18,7 +19,7 @@ import { Refused } from "../lib/refused.js";
 export function baseUrl(): string {
   const { FST_URL, FST_PORT, VITEST } = process.env;
   if (VITEST && !FST_URL) throw new Error("a test asked the default editor server: set FST_URL to the test's own");
-  return (FST_URL ?? `http://127.0.0.1:${FST_PORT ?? "8772"}`).replace(/\/$/, "");
+  return (FST_URL ?? `http://127.0.0.1:${FST_PORT ?? DEFAULT_FST_PORT}`).replace(/\/$/, "");
 }
 
 export async function get<T>(path: string): Promise<T> {

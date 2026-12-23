@@ -276,7 +276,7 @@ export async function main(): Promise<void> {
   const [input] = positional;
   if (!input) {
     console.error("Usage: descript revert <project | episode> [--rows] [--run <id> | --since <id> | --row <id> | --op <type>] [--open] [--sequence <name>] [--apply]");
-    process.exit(2);
+    process.exit(EXIT.error);
   }
   // an episode (number, folder, data.toml) or a project
   for (const f of ["run", "since"] as const) orFlagExit(() => flagAs(options, f, runRef));

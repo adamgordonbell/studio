@@ -110,7 +110,7 @@ async function main() {
   if (problems.length) {
     for (const p of problems) console.error(`✗ ${p}`);
     store.discard(projectId);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
   for (const s of project.sequences) edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id } as Edit);
 

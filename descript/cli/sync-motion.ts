@@ -149,7 +149,7 @@ async function main(): Promise<void> {
   const yamlPath = path.join(absProjectDir, "project.yaml");
   if (!fs.existsSync(yamlPath)) {
     console.error(`No project.yaml found at ${yamlPath}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const config = parseProjectYaml(fs.readFileSync(yamlPath, "utf-8"));

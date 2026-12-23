@@ -130,7 +130,7 @@ async function main(): Promise<void> {
     console.error(
       "Usage: descript replace-media <project> <track> <new-file.wav|.mp4> [--current <local copy of the current media>] [--dry-run] [--tolerance-ms N] [--force]",
     );
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const currentFile = options.current;
   if (currentFile && !fs.existsSync(currentFile)) {
@@ -198,7 +198,7 @@ async function main(): Promise<void> {
       console.error(`\n   REFUSED: new file is not the same audio length.`);
       console.error(`   ${verdict.reason}`);
       console.error(`   No changes made.`);
-      process.exit(1);
+      process.exit(EXIT.refused);
     }
     console.log(`   OK (${verdict.rule}): ${verdict.reason}`);
   };

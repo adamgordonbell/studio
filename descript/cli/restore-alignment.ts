@@ -217,7 +217,7 @@ async function main(): Promise<void> {
   const clean = deep.errors.length === 0 && !driftOnDeliverable;
   console.log(`\nGATE: ${clean ? "PASS" : "FAIL"}`);
   if (dryRun) { store.discard(target.id); console.log("Dry-run — nothing saved."); return; }
-  if (!clean) { store.discard(target.id); console.error("Gate failed — discarded, nothing saved."); process.exit(1); }
+  if (!clean) { store.discard(target.id); console.error("Gate failed — discarded, nothing saved."); process.exit(EXIT.refused); }
   const before = loadedIn(store, target.id);
   const saved = await store.save(target.id, result); // no force → hard validateDocumentDeep gate
   afterSave({ projectId: target.id, project: result }, before, saved);

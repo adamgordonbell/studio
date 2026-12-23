@@ -6,7 +6,7 @@ import path from "node:path";
 import { getDescriptJWT, listProjects, api } from "../lib/descript-api.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { pushTo } from "../lib/maps.js";
-import { runMain } from "./exit.js";
+import { EXIT, runMain } from "./exit.js";
 
 interface ProjectEntry {
   name: string;
@@ -75,7 +75,7 @@ async function main() {
   } catch {
     console.error("Editor exited with error. Aborting.");
     fs.unlinkSync(tmpFile);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Parse result
@@ -100,7 +100,7 @@ async function main() {
 
   if (toDelete.length === 0) {
     console.log("Nothing to delete.");
-    process.exit(0);
+    process.exit(EXIT.done);
   }
 
   console.log(`\nKeeping ${keepCount.keep}, deleting ${keepCount.delete}:\n`);
@@ -119,7 +119,7 @@ async function main() {
 
   if (answer.trim() !== "yes") {
     console.log("Aborted.");
-    process.exit(0);
+    process.exit(EXIT.done);
   }
 
   for (const { id, name } of toDelete) {

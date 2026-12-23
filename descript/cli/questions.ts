@@ -53,6 +53,7 @@ import { parseTime } from "../lib/utils.js";
 import { currentRule, ruleAsked } from "../lib/lint/rule-names.js";
 import { numFlag, orFlagExit } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { runMain } from "./exit.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -242,10 +243,5 @@ function main(argv: string[]): void {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  try {
-    main(process.argv.slice(2));
-  } catch (e) {
-    console.error((e as Error).message);
-    process.exit(1);
-  }
+  runMain(async () => main(process.argv.slice(2)));
 }

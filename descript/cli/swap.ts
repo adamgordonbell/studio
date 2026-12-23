@@ -106,7 +106,7 @@ async function main(): Promise<void> {
   const violations = validateDraft(markdown);
   if (violations.length > 0) {
     console.error(formatDraftViolations(violations, options.draft));
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
   const warned = formatDraftWarnings(draftWarnings(markdown), options.draft);
   if (warned) console.warn(warned);
@@ -182,7 +182,7 @@ async function main(): Promise<void> {
         ? `\nRefused: only ${(plan.overlap * 100).toFixed(0)}% of the line's words are in the region found — the neighbouring lines are not where the plan puts them (comp built from another draft or flags?). --force to swap anyway.`
         : `\nRefused: only ${(plan.purity * 100).toFixed(0)}% of the region's words are this line's — it also holds another line (a neighbour whose take in the comp differs from the draft? swap that one first). --force to swap anyway.`,
     );
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   const result = applyEdits(project, plan.edits, { share: true });

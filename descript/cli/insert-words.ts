@@ -135,7 +135,7 @@ export async function main(): Promise<void> {
     for (const p of problems) console.error(`✗ ${p}`);
     console.error("Nothing placed: the plan is taken whole or not at all.");
     store.discard(projectId);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
   for (const line of placed) console.log(line);
   // each track copy keeps its own breaks: what it had before, or what the saved document holds

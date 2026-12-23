@@ -38,13 +38,14 @@ import { idsInUse, uniqueId } from "../lib/doc-ids.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { ALL_SCENES, documentScenes, sceneLabel } from "../lib/doc-scenes.js";
 import type { DescriptDocument, TauAnchor } from "../lib/types.js";
+import { DEFAULT_FST_PORT } from "../lib/fst/port.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { EXIT, runMain } from "./exit.js";
 
 // The live viewer's port (FST_PORT, default 8772) + the Playwright fixture server; --port N adds more.
-const PROBE_PORTS = [Number(process.env.FST_PORT) || 8772, 8913];
+const PROBE_PORTS = [Number(process.env.FST_PORT) || DEFAULT_FST_PORT, 8913];
 
 function probeServer(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -122,7 +123,7 @@ async function main(): Promise<void> {
               `gets server-MERGED over (the track-desync incident class). Stop the server first, or pass\n` +
               `--force if that port is serving a different project.`,
           );
-          process.exit(1);
+          process.exit(EXIT.refused);
         }
       }
     }
@@ -145,7 +146,7 @@ async function main(): Promise<void> {
 
   if (check) {
     console.log(`\n--check: duplicates present — run without --check to repair.`);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   // the doubled ids it cannot help finding in the project are what it is here to repair

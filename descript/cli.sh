@@ -84,7 +84,7 @@ case "$command" in
   edit-comp)
     # Composition clip edits from edits.json, each clip by its id: trim / remove / merge / cut / set. DRY RUN by
     # default — prints the plan and the save-gate result; --apply saves (live edit).
-    if [[ $# -lt 1 ]]; then echo "Usage: descript edit-comp <project> --comp <name> <edits.json> [--by-index] [--expect <comp.json>] [--apply]   ·   --list [--range a-b] to see the clips"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript edit-comp <project> --comp <name> <edits.json> [--by-index] [--expect <comp.json>] [--apply]   ·   --list [--range a-b] to see the clips"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/edit-comp.ts "$@"
     ;;
   comp-pull)
@@ -107,18 +107,18 @@ case "$command" in
   patch-word)
     # Mute a misspoken word in a composition and lay a donor take on its own audio layer there.
     # DRY RUN by default — prints the plan and the save-gate result; --apply saves (live edit).
-    if [[ $# -lt 1 ]]; then echo "Usage: descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word <w>] [--donor-ref <track>] [--apply]"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word <w>] [--donor-ref <track>] [--apply]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/patch-word.ts "$@"
     ;;
   add-narration)
     # Voice a composition's text-only narration with Descript's AI speaker (server-side overdub jobs); live edit through the save gate.
-    if [[ $# -lt 1 ]]; then echo "Usage: descript add-narration <project> --comp <name> [--voice <name|id>] [--model <tts model>] [--limit N] [--dry-run]"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript add-narration <project> --comp <name> [--voice <name|id>] [--model <tts model>] [--limit N] [--dry-run]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/add-narration.ts "$@"
     ;;
   beds)
     # Music beds: lay music WAVs under a composition's speech as pinned audio layers (plan.json, or --score score.md compiled to one).
     # DRY RUN by default — prints every layer and the save-gate result; --apply uploads + saves (live edit).
-    if [[ $# -lt 2 ]]; then echo "Usage: descript beds <project> --comp <name> (<plan.json> | --score <score.md>) [--apply]"; exit 1; fi
+    if [[ $# -lt 2 ]]; then echo "Usage: descript beds <project> --comp <name> (<plan.json> | --score <score.md>) [--apply]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/beds.ts "$@"
     ;;
   build)
@@ -126,17 +126,17 @@ case "$command" in
     ;;
   pin)
     # Set one draft line's {@t} take anchor (time or take<N>); writes only the draft file.
-    if [[ $# -lt 2 ]]; then echo "Usage: descript pin <draft.md> <line-no|fragment> <time | take<N> | --clear | --takes> [--project <p> --speakers …] [--dry-run]"; exit 1; fi
+    if [[ $# -lt 2 ]]; then echo "Usage: descript pin <draft.md> <line-no|fragment> <time | take<N> | --clear | --takes> [--project <p> --speakers …] [--dry-run]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/pin.ts "$@"
     ;;
   swap)
     # Re-match one draft line and replace just its clips in an existing comp. DRY RUN by default —
     # prints the plan and the save-gate result; --apply saves (live edit).
-    if [[ $# -lt 3 ]]; then echo "Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers \"…\" [--apply]"; exit 1; fi
+    if [[ $# -lt 3 ]]; then echo "Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers \"…\" [--apply]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/swap.ts "$@"
     ;;
   full-pipeline)
-    if [[ $# -lt 1 ]]; then echo "Usage: descript full-pipeline <draft> [project]"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript full-pipeline <draft> [project]"; exit 2; fi
     # a flag first would be taken for the draft, and lost to the edit below
     if [[ "$1" == -* ]]; then echo "full-pipeline: the draft comes first, then $1" >&2; exit 2; fi
     DRAFT="$1"; shift
@@ -246,18 +246,19 @@ case "$command" in
     ;;
   sync-edits)
     # the dir is resolved before the cd, so a relative path means the caller's cwd
-    dir="$(cd "${1:?usage: sync-edits <dir>}" && pwd)"; shift
+    if [[ $# -lt 1 ]]; then echo "Usage: descript sync-edits <dir>"; exit 2; fi
+    dir="$(cd "$1" && pwd)"; shift
     cd "$DESCRIPT_DIR" && npx tsx cli/sync-edits.ts "$dir" "$@"
     ;;
   export)
     # Render a composition via the OFFICIAL API's publish job (private share page + signed
     # download) and save the file. Needs DESCRIPT_API_TOKEN; --dry-run needs nothing.
-    if [[ $# -lt 1 ]]; then echo "Usage: descript export <project> [--comp <name>] [--audio] [--res 1080p] [--out <file>] [--dry-run]"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript export <project> [--comp <name>] [--audio] [--res 1080p] [--out <file>] [--dry-run]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/export.ts "$@"
     ;;
   export-wav)
     # The app's WAV export mixing, from the original uploads (docs/wav-export.md); read-only on the project.
-    if [[ $# -lt 1 ]]; then echo "Usage: descript export-wav <project> [--comp <name>] [--out <file.wav>] [--range <a>-<b>] [--source original|app-proxy]"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript export-wav <project> [--comp <name>] [--out <file.wav>] [--range <a>-<b>] [--source original|app-proxy]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/export-wav.ts "$@"
     ;;
   sync-motion)
@@ -311,29 +312,29 @@ case "$command" in
     cd "$DESCRIPT_DIR" && npx tsx cli/list-projects.ts "$@"
     ;;
   history)
-    if [[ $# -lt 1 ]]; then echo "Usage: descript history <project> [--composition <name>] [--json]"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript history <project> [--composition <name>] [--json]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/project-history.ts "$@"
     ;;
   dump)
     cd "$DESCRIPT_DIR" && npx tsx cli/dump.ts "$@"
     ;;
   markers)
-    if [[ $# -lt 1 ]]; then echo "Usage: descript markers <project> --comp <name> [--from headings.md | --set-from transcript.md] [--dry-run]"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript markers <project> --comp <name> [--from headings.md | --set-from transcript.md] [--dry-run]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/markers.ts "$@"
     ;;
   chapters)
     # Read-only: heading markers → chapters JSON / page TOC / ID3 chapters in an MP3.
-    if [[ $# -lt 1 ]]; then echo "Usage: descript chapters <project> --comp <name> [--format podcast|toc|ffmetadata] [--out file] [--offset s] [--mp3 file [--mp3-out file]] | --from chapters.json"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript chapters <project> --comp <name> [--format podcast|toc|ffmetadata] [--out file] [--offset s] [--mp3 file [--mp3-out file]] | --from chapters.json"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/chapters.ts "$@"
     ;;
   questions)
     # Questions on lint rows / track points, answered in FST's Problems panel (local state only).
-    if [[ $# -lt 2 ]]; then echo "Usage: descript questions list|add|answers|clear <project> [<set>] [--rows f.json|-] [--at track@t0[-t1][=text]] [--choices 'a|b'] [--single] [--title T] [--ask A] [--rule r] [--first N] [--json]"; exit 1; fi
+    if [[ $# -lt 2 ]]; then echo "Usage: descript questions list|add|answers|clear <project> [<set>] [--rows f.json|-] [--at track@t0[-t1][=text]] [--choices 'a|b'] [--single] [--title T] [--ask A] [--rule r] [--first N] [--json]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/questions.ts "$@"
     ;;
   seams)
     # Read-only: seams (kept-piece joins) in a composition with their source jumps.
-    if [[ $# -lt 1 ]]; then echo "Usage: descript seams <project> [--comp <name>] [--min 2s] [--max 10s] [--kind jump,source] [--from 1:00 --to 3:00] [--json] [--video export.mp4] [--force]"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript seams <project> [--comp <name>] [--min 2s] [--max 10s] [--kind jump,source] [--from 1:00 --to 3:00] [--json] [--video export.mp4] [--force]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/seams.ts "$@"
     ;;
   replace-sequence-transcript)
@@ -349,7 +350,7 @@ case "$command" in
     cd "$DESCRIPT_DIR" && npx tsx cli/compare-composition.ts "$@"
     ;;
   compare-live)
-    if [[ $# -lt 1 ]]; then echo "Usage: descript compare-live <draft> --project <id> --comp <name>"; exit 1; fi
+    if [[ $# -lt 1 ]]; then echo "Usage: descript compare-live <draft> --project <id> --comp <name>"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/compare-composition.ts "$@"
     ;;
   rename)
@@ -361,6 +362,6 @@ case "$command" in
   *)
     echo "Unknown descript command: $command" >&2
     echo "Run \`descript help\` for the command index." >&2
-    exit 1
+    exit 2
     ;;
 esac

@@ -20,7 +20,7 @@ import {
 import { diffDocuments } from "../lib/doc-diff.js";
 import type { ProjectInfo } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
-import { runMain } from "./exit.js";
+import { EXIT, runMain } from "./exit.js";
 
 async function main() {
   // a file of project ids, one per line
@@ -135,7 +135,7 @@ async function main() {
     console.log("\nFailures:");
     for (const f of failures) console.log(`  ${f}`);
   }
-  process.exit(failed + errored > 0 ? 1 : 0);
+  process.exit(failed + errored > 0 ? EXIT.refused : EXIT.done);
 }
 
 runMain(main);

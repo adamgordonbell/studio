@@ -96,7 +96,7 @@ function readDraft(draft: string, skip: boolean): string {
   const violations = validateDraft(markdown);
   if (violations.length > 0) {
     console.error(formatDraftViolations(violations, draft));
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
   const warned = formatDraftWarnings(draftWarnings(markdown), draft);
   if (warned) console.warn(warned);
@@ -231,7 +231,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   if (episode && retired && !("allow-retired" in options)) {
     console.error(`\n${episode.dataToml} lists this project as retired${retired.note ? ` (${retired.note})` : ""}.`);
     console.error(`The episode's current project is ${episode.projectId}. Build there, or pass --allow-retired to build here anyway.`);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   // 2. Load the project
@@ -404,7 +404,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const limit = timeLimit(MINUTES * 60_000, {
     stop: () => {
       console.error(`Fatal: build stopped after ${MINUTES} minutes, before the composition was saved: it is not in the project. Downloads and labels made so far are kept, so a second run is shorter.`);
-      process.exit(2);
+      process.exit(EXIT.error);
     },
     late: () => console.warn(`   Over ${MINUTES} minutes and still saving. The build is left to finish: stopped during a save, it could not say whether the project was written.`),
   });

@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS, GROUP_ORDER, findCommand, type Command } from "./commands.js";
+import { EXIT } from "./exit.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -81,7 +82,7 @@ function main(): void {
   if (!cmd) {
     console.error(`Unknown command: ${name}\n`);
     printIndex(name); // show substring near-matches
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   printDetail(cmd);
 }

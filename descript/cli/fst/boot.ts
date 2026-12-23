@@ -16,6 +16,7 @@ import type { LastOpen } from "./last-open.js";
 import type { ListedProject } from "./project-list.js";
 import type { Opened, OpenOn } from "./session.js";
 import { CompositionNameError } from "../../lib/pick-comp.js";
+import { EXIT } from "../exit.js";
 
 export type Load = (projectId: string, on?: OpenOn, localFiles?: string[]) => Promise<Opened>;
 
@@ -92,7 +93,7 @@ async function serveUntilLoaded(reason: string, attempt: () => Promise<Opened>, 
     res.writeHead(503, { "content-type": "text/html; charset=utf-8" });
     res.end(noProjectPage(latest));
   });
-  const bail = (): void => process.exit(0); // nothing was loaded, so nothing waits to be saved
+  const bail = (): void => process.exit(EXIT.done); // nothing was loaded, so nothing waits to be saved
   process.on("SIGINT", bail);
   process.on("SIGTERM", bail);
   await new Promise<void>((r) => server.listen(port, host, r));

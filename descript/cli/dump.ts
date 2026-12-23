@@ -46,7 +46,7 @@ import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { compositionOrExit, prompt, resolveProjectId } from "./shared.js";
 import { collectHighlights, dumpComposition, dumpTrack, renderHighlights } from "../lib/dump.js";
 import { commandFlags, orFlagExit, speakerPairs } from "./flags.js";
-import { runMain } from "./exit.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** The name of the composition a number typed at the list means; undefined when it is no number on it. */
 export function pickedName(listed: readonly { name?: string }[], answer: string): string | undefined {
@@ -86,7 +86,7 @@ async function main(): Promise<void> {
       "--alignment is not implemented yet (needs tau-playback-time accumulation).\n" +
         "For a heading TOC or chapters use: descript chapters <project> --comp <name> --format toc",
     );
-    process.exit(2);
+    process.exit(EXIT.error);
   }
   // Support: descript dump <project> <composition> (positional) or --comp <name>
   const input = positional[0] || null;
@@ -157,7 +157,7 @@ async function main(): Promise<void> {
     const picked = pickedName(withTaus, answer);
     if (picked === undefined) {
       console.error("Invalid selection.");
-      process.exit(1);
+      process.exit(EXIT.error);
     }
     compName = picked;
     console.error(`Selected: "${compName}"`);

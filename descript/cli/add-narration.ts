@@ -218,13 +218,13 @@ async function main(): Promise<void> {
   if (!dryRun && generated + reused === 0) {
     store.discard(projectId);
     console.error("Nothing to save.");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   if (!(await finishLiveEdit({ store, projectId, project, apply: !dryRun, step: 5, toSave: "run without --dry-run to generate and save" }))) return;
   const silent = textClips(rc.taus).narration.length;
   console.log(`\n--- add-narration complete --- ${generated} generated, ${reused} reused, ${failed} failed, ${silent} still silent`);
-  if (failed > 0) process.exit(2);
+  if (failed > 0) process.exit(EXIT.partial);
 }
 
 runMain(main);

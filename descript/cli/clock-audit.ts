@@ -25,6 +25,7 @@
 import ts from "typescript";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { EXIT } from "./exit.js";
 const BR: Record<string, string[]> = { TrackT: ["track"], SeqT: ["seq"], CompT: ["comp"], RefT: ["seq", "track"] };
 const MARK: Record<string, string[]> = { asTrack: ["track"], asSeq: ["seq"], asComp: ["comp"], asRef: ["seq", "track"] };
 const found: string[] = [];
@@ -102,4 +103,4 @@ const all = process.argv.includes("--all");
 for (const l of all ? lines : bad) console.log(l);
 const n = (k: string) => lines.filter((l) => l.startsWith(k + "\t")).length;
 console.log(`clock-audit: ${n("MIX")} mixed, ${n("REBRAND")} re-branded, ${n("NOOP")} no-op, ${n("UNIT")} mixed units · ${n("NARROW")} narrowed, ${n("BARE")} boundary markers`);
-if (bad.length > 0) process.exit(1);
+if (bad.length > 0) process.exit(EXIT.refused);

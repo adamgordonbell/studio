@@ -45,7 +45,7 @@ async function main(): Promise<void> {
 
   if (!fs.existsSync(backupPath)) {
     console.error(`File not found: ${backupPath}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Load the backup
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
   const docJson = await zip.file("document.json")?.async("string");
   if (!docJson) {
     console.error("No document.json in backup");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const doc = JSON.parse(docJson);
 
@@ -66,7 +66,7 @@ async function main(): Promise<void> {
 
   if (!projectId) {
     console.error("Cannot determine project ID from backup");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   console.log(`   Project: ${project.name || "(unnamed)"}`);
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
 
   if (trackRefs.length === 0) {
     console.log("   No downloadable track refs found");
-    process.exit(0);
+    process.exit(EXIT.done);
   }
 
   console.log(`\n2. Found ${trackRefs.length} track refs with alignment:`);

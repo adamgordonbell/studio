@@ -14,7 +14,7 @@ import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau
 import { resolvedAlignmentForTrack } from "./active-words.js";
 import { wordSliceIndex } from "./word-slice.js";
 import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-word.js";
-import { clip, isActiveAudioTau, outOf, playsInPlace, toSource, trackSegs, clockShift, outEnd, type TrackSeg } from "./coordinate-clock.js";
+import { clip, isActiveAudioTau, outOf, playsInPlace, toSource, trackSegs, clockShift, outEnd, type TrackSeg, AT_EDGE, playsInstant } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
 import { formattedWordsForTau, sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import { must } from "./maps.js";
@@ -203,7 +203,6 @@ export function remapToSequenceTime<T extends { startTime: TrackT; endTime: Trac
   if (words.length === 0) return [];
 
   const segs = trackSegs(taus);
-  const EPS = 0.001;
 
   // Identity: every clip plays at its own source time, at speed 1 — a co-timed track whose audio
   // was never moved (or was split, or cut with length-matching spacers). Return the words untouched.
@@ -214,25 +213,25 @@ export function remapToSequenceTime<T extends { startTime: TrackT; endTime: Trac
   // fixtures relied on: every real track starts at source 0.) Any spacer that doesn't match the
   // source gap, pure cut, reorder or speed change breaks identity the same way (the guest-displacement
   // bug was a pure cut left at source time).
-  if (playsInPlace(segs, EPS)) {
+  if (playsInPlace(segs, AT_EDGE)) {
     return words as unknown as Sequenced<T>[]; // the two clocks are one here
   }
   return words.flatMap((w): Sequenced<T>[] => {
     // Match word to the seg whose source range contains it.
     // Prefer exact start match (word at boundary belongs to the tau starting there,
     // not the one ending there).
-    const s = segs.find(s => w.startTime >= s.srcStart - EPS && w.startTime < s.srcEnd - EPS)
-      || segs.find(s => Math.abs(w.startTime - s.srcStart) < EPS);
+    const s = segs.find(s => playsInstant(s, w.startTime))
+      || segs.find(s => Math.abs(w.startTime - s.srcStart) < AT_EDGE);
     if (!s) {
       // A clip whose head trims into the word (it starts a few ms after the word does) still
       // plays it — formattedWordsForTrack keeps any word a clip overlaps. Place it at the
       // clip's start, as the app does; left at source time it lands wherever the track's shift
       // puts it (observed: "frustrating" 10 s early, inside a spacer).
-      const h = segs.find(s => w.startTime < s.srcStart && w.endTime > s.srcStart + EPS);
+      const h = segs.find(s => w.startTime < s.srcStart && w.endTime > s.srcStart + AT_EDGE);
       if (h) return [{ ...w, startTime: h.outStart, endTime: outOf(h, w.endTime) }];
-      const shift = shiftInSilence(segs, w, EPS);
+      const shift = shiftInSilence(segs, w, AT_EDGE);
       if (shift === null) return [];
-      return [Math.abs(shift) < EPS ? w as unknown as Sequenced<T> : { ...w, startTime: asSeq(w.startTime + shift), endTime: asSeq(w.endTime + shift) }];
+      return [Math.abs(shift) < AT_EDGE ? w as unknown as Sequenced<T> : { ...w, startTime: asSeq(w.startTime + shift), endTime: asSeq(w.endTime + shift) }];
     }
 
     if (playsInPlace([s], 0)) return [w as unknown as Sequenced<T>];

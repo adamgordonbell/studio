@@ -21,8 +21,6 @@
 import type { Tau, AudioTau, TrackTau } from "./types.js";
 import { earlier, later, playedLen, plus, type CompT, type PlayDur, type RecDur, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 
-const EPS = 0.001;
-
 /**
  * One play-instruction. Output `[outStart, outEnd(s))` plays `refId` over
  * `[srcStart, srcEnd)` of its recording, at `speed` (>1 = faster, shorter output).
@@ -229,7 +227,7 @@ function slots(taus: readonly Tau[], on: Container): Slot[] {
   });
 }
 
-const playing = (all: readonly Slot[]): Seg[] => all.flatMap((s) => (s.kind === "audio" ? [s.seg] : []));
+const playing = <Out extends number, Src extends number>(all: readonly Slot<Out, Src>[]): Seg<Out, Src>[] => all.flatMap((s) => (s.kind === "audio" ? [s.seg] : []));
 
 // The walk above does not know what holds the clips; the caller does, and says so by which of these
 // it calls. That is where a stored clip list first gets its clocks.
@@ -262,7 +260,18 @@ export const tauCompStarts = <C extends RefT>(taus: NotTrack<C>): CompT[] => com
 /** s — two instants this close are one instant: float noise from adding up a long timeline, and nothing
  *  else. What a listener could not tell apart, and how far a stored edge may be off and still be the
  *  same edge, are other questions, asked by name where they matter. */
-const NOISE = 1e-9;
+export const SAME = 1e-6;
+
+/** s — how far a word's stored time, or a time computed from one, may be off the edge of the clip that
+ *  was cut at it, and still be that edge. */
+export const AT_EDGE = 0.001;
+
+/**
+ * Whether `t` is in `[from, to)`. HALF-OPEN: an instant on a cut belongs to what starts there, so of
+ * two spans that meet exactly one holds it. `early` is how long before `from` already counts as there,
+ * and so how long before `to` belongs to the next one.
+ */
+export const holds = <T extends number>(from: T, to: NoInfer<T>, t: NoInfer<T>, early = SAME): boolean => t >= from - early && t < to - early;
 
 /**
  * RESTRICT, then slide to 0: what plays in `[a, b)` of the output, as pieces of a timeline that
@@ -271,7 +280,7 @@ const NOISE = 1e-9;
 export function clip<Out extends number, Src extends number>(segs: readonly Seg<Out, Src>[], a: NoInfer<Out>, b: NoInfer<Out>): Seg<number, Src>[] {
   return segs.flatMap((s) => {
     const lo = Math.max(a, s.outStart) as Out, hi = Math.min(b, outEnd(s)) as Out;
-    return hi - lo <= NOISE ? [] : [{ ...s, outStart: lo - a, srcStart: srcOf(s, lo), srcEnd: srcOf(s, hi) }];
+    return hi - lo <= SAME ? [] : [{ ...s, outStart: lo - a, srcStart: srcOf(s, lo), srcEnd: srcOf(s, hi) }];
   });
 }
 
@@ -285,52 +294,40 @@ export function compose<Out extends number, Mid extends number, Src extends numb
   );
 }
 
-/** The piece playing at an output time, by the rule `toSource` states; undefined inside a spacer/cut. */
+/**
+ * AT: the piece playing at an output time; undefined inside a spacer or a cut. Not `holds(…, AT_EDGE)`:
+ * a time just before an edge is given to the piece that ends there, and to the one that starts there
+ * only when nothing else plays. Giving it to the next one landed playback in the wrong clip, 0.9 s off.
+ */
 export function segAt<Out extends number, Src extends number>(segs: readonly Seg<Out, Src>[], t: NoInfer<Out>): Seg<Out, Src> | undefined {
-  return segs.find((s) => t >= s.outStart - EPS && t < outEnd(s)) ?? segs.find((s) => Math.abs(t - s.outStart) < EPS);
+  return segs.find((s) => t >= s.outStart - AT_EDGE && t < outEnd(s)) ?? segs.find((s) => Math.abs(t - s.outStart) < AT_EDGE);
 }
 
-/**
- * Point, down: an output time → where it plays from, or `null` inside a spacer/cut.
- * Half-open `[outStart, outEnd)` with an EPS start-fallback so a point exactly on a
- * boundary belongs to the seg starting there (mirrors `seqTimeToSourceTime` — note
- * NO EPS on the high end, which once landed playback ~0.9s early).
- */
+/** AT, as the instant of the recording heard there, or `null` inside a spacer/cut. */
 export function toSource<Out extends number, Src extends number>(segs: readonly Seg<Out, Src>[], t: NoInfer<Out>): { refId: string; t: Src } | null {
   const s = segAt(segs, t);
   return s ? { refId: s.refId, t: srcOf(s, t) } : null;
 }
 
-/**
- * Point, up: a source time in `refId` → the output time(s) it appears at. A clip
- * reused N times in the edit returns N values — the up direction is one-to-many.
- * Empty if that source instant was cut. Half-open `[srcStart, srcEnd)` with EPS
- * (mirrors `remapToSequenceTime`'s per-word match).
- */
+/** Whether a piece plays an instant of its recording. The instants asked about are words' starts, and a
+ *  clip is cut at one: a start a hair before the edge is the next clip's word. */
+export const playsInstant = <Src extends number>(s: Seg<number, Src>, srcT: NoInfer<Src>): boolean => holds(s.srcStart, s.srcEnd, srcT, AT_EDGE);
+
+/** PREIMAGE: every output time an instant of recording `refId` is heard at. None if it was cut; more than
+ *  one if the clip is used again. */
 export function toOutput<Out extends number, Src extends number>(segs: readonly Seg<Out, Src>[], refId: string, srcT: NoInfer<Src>): Out[] {
-  const res: Out[] = [];
-  for (const s of segs) {
-    if (s.refId !== refId) continue;
-    if (srcT >= s.srcStart - EPS && srcT < s.srcEnd - EPS) {
-      res.push(outOf(s, srcT));
-    }
-  }
-  return res;
+  return segs.flatMap((s) => (s.refId === refId && playsInstant(s, srcT) ? [outOf(s, srcT)] : []));
 }
 
 /**
- * Sequence-offset → composition-time mapper for ONE composition's taus. The comp taus cite
- * the combined-sequence ref, so a "sequence time" here is that ref's `audioSegment.offset`;
- * this resolves it to comp time by finding the covering tau and adding the index-aligned
- * `tauCompStarts` base (precomputed once). Three closures share that base:
- *  - `toComp`   — exact; `null` when the point lies in cut material (no comp tau covers it).
- *  - `toCompClamped` — falls back to the nearest kept-tau EDGE (flagged `outside: true`) so a
- *    point inside a cut still resolves to the closest comp position (the edge is where the
- *    listener wants to land anyway).
- *  - `stretchToComp` — where the part of a stretch that plays starts and ends, by sequence order
+ * A sequence's clock onto one composition's, for a composition that cites the sequence `seqRefId`
+ * (`undefined`: nothing maps).
+ *  - `toComp`: where a sequence instant first plays; `null` when the composition does not play it.
+ *  - `toCompClamped`: NEAREST. The same, and for an instant that does not play the nearest edge of what
+ *    does, flagged `outside: true`: the edge is where the listener wants to land anyway. A struck clip
+ *    is an edge too, the one point its audio was struck from.
+ *  - `stretchToComp`: IMAGE. Where the part of a stretch that plays starts and ends, by sequence order
  *    (`end` is before `start` in a composition that plays it out of order); `null` when none does.
- * `seqRefId` gates which taus count (the combined-sequence ref); `undefined` → nothing maps.
- * The single home for the two inline copies that lived in cli/fst-serve.ts (/lint, /history).
  */
 export function seqToCompMapper(
   taus: Tau[],
@@ -340,47 +337,35 @@ export function seqToCompMapper(
   toCompClamped: (seqT: SeqT) => { compTime: CompT; outside: boolean } | null;
   stretchToComp: (s0: SeqT, s1: SeqT) => { start: CompT; end: CompT } | null;
 } {
-  const starts = tauCompStarts(taus);
+  const all = compSlots(taus).filter((s) => s.tau.audioSegment?.mediaRefId !== undefined && s.tau.audioSegment.mediaRefId === seqRefId);
+  const segs = playing(all);
+  /** a stretch of the sequence, and where its two ends are on the composition */
+  const spans = all.flatMap((s) => {
+    if (s.kind === "audio") return [{ lo: s.seg.srcStart, hi: s.seg.srcEnd, start: s.seg.outStart, end: outEnd(s.seg) }];
+    const a = s.tau.audioSegment;
+    return s.kind === "struck" && a?.offset != null ? [{ lo: a.offset, hi: plus(a.offset, a.duration ?? 0), start: s.at, end: s.at }] : [];
+  });
   const toComp = (t: SeqT): CompT | null => {
-    for (let i = 0; i < taus.length; i++) {
-      const a = taus[i].audioSegment;
-      if (taus[i].isBlocked || !a?.mediaRefId || a.mediaRefId !== seqRefId || a.offset == null || a.duration == null) continue;
-      if (t >= a.offset && t < a.offset + a.duration) return clipOut(a, starts[i], t);
-    }
-    return null;
+    const s = segs.find((x) => holds(x.srcStart, x.srcEnd, t));
+    return s ? outOf(s, t) : null;
   };
-  const toCompClamped = (seqT: SeqT): { compTime: CompT; outside: boolean } | null => {
-    const exact = toComp(seqT);
+  const toCompClamped = (t: SeqT): { compTime: CompT; outside: boolean } | null => {
+    const exact = toComp(t);
     if (exact != null) return { compTime: exact, outside: false };
-    let best: { compTime: CompT; dist: number } | null = null;
-    for (let i = 0; i < taus.length; i++) {
-      const a = taus[i].audioSegment;
-      if (!a?.mediaRefId || a.mediaRefId !== seqRefId || a.offset == null || a.duration == null) continue;
-      const lo = a.offset, hi = plus(a.offset, a.duration);
-      // a struck clip is the one point of the timeline its audio was struck from
-      if (taus[i].isBlocked) {
-        const dist = Math.max(lo - seqT, seqT - hi, 0);
-        if (!best || dist < best.dist) best = { compTime: starts[i], dist };
-        continue;
-      }
-      const edgeSeq = seqT < lo ? lo : hi;
-      const dist = Math.abs(seqT - edgeSeq);
-      if (!best || dist < best.dist) best = { compTime: clipOut(a, starts[i], edgeSeq), dist };
-    }
-    return best ? { compTime: best.compTime, outside: true } : null;
+    const off = (s: { lo: RefT; hi: RefT }) => Math.max(s.lo - t, t - s.hi, 0);
+    const best = spans.reduce<(typeof spans)[number] | null>((b, s) => (b && off(b) <= off(s) ? b : s), null);
+    return best && { compTime: t < best.lo ? best.start : best.end, outside: true };
   };
   const stretchToComp = (s0: SeqT, s1: SeqT): { start: CompT; end: CompT } | null => {
-    let first: { seq: RefT; comp: CompT } | null = null;
-    let last: { seq: RefT; comp: CompT } | null = null;
-    for (let i = 0; i < taus.length; i++) {
-      const a = taus[i].audioSegment;
-      if (taus[i].isBlocked || !a?.mediaRefId || a.mediaRefId !== seqRefId || a.offset == null || a.duration == null) continue;
-      const lo = later<RefT>(a.offset, s0), hi = earlier<RefT>(plus(a.offset, a.duration), s1);
+    let first: { at: RefT; seg: CompSeg } | null = null;
+    let last: { at: RefT; seg: CompSeg } | null = null;
+    for (const seg of segs) {
+      const lo = later<RefT>(seg.srcStart, s0), hi = earlier<RefT>(seg.srcEnd, s1);
       if (hi <= lo) continue;
-      if (!first || lo < first.seq) first = { seq: lo, comp: clipOut(a, starts[i], lo) };
-      if (!last || hi > last.seq) last = { seq: hi, comp: clipOut(a, starts[i], hi) };
+      if (!first || lo < first.at) first = { at: lo, seg };
+      if (!last || hi > last.at) last = { at: hi, seg };
     }
-    return first && last ? { start: first.comp, end: last.comp } : null;
+    return first && last ? { start: outOf(first.seg, first.at), end: outOf(last.seg, last.at) } : null;
   };
   return { toComp, toCompClamped, stretchToComp };
 }

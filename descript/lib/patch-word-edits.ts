@@ -40,7 +40,7 @@ import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef
 import { isAudioTau } from "./types.js";
 import type { Edit, RecordingSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
-import { clipOut, clipSrc, compPlaces, compLength } from "./coordinate-clock.js";
+import { clipOut, clipSrc, compPlaces, compLength, holds } from "./coordinate-clock.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord } from "./text-layer.js";
@@ -167,7 +167,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
 
   // The clip under `at`, on the composition clock.
   const places = compPlaces(taus);
-  const index = places.findIndex((p) => spec.at >= p.start && spec.at < p.end);
+  const index = places.findIndex((p) => holds(p.start, p.end, spec.at));
   if (index < 0) throw new Error(`--at ${formatTimeHundredths(spec.at)} is past the end of "${comp}" (${formatTimeHundredths(places.at(-1)?.end ?? 0)})`);
   const { tau, start: compStart } = places[index];
   if (!isAudioTau(tau)) throw new Error(`--at ${formatTimeHundredths(spec.at)} falls in a silence spacer (#${index}), not a kept clip`);

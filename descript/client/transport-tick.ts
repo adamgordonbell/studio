@@ -4,6 +4,7 @@
 // after, and effects in the order they are to be done. widgets/transport.ts reads the clocks and
 // does the effects. Must not know: audio elements, the page, or how a window loads.
 
+import { holds } from "../lib/coordinate-clock.js";
 import { asComp, asSeq, type CompT, type SeqT } from "../lib/clock-types.js";
 import { atBound } from "./aud-policy.js";
 import type { PlayableSegment } from "../lib/fst/types.js";
@@ -65,7 +66,7 @@ export function nextComp(s: CompInputs, now: Clock): { state: CompState; effects
     // a bound at the composition's end can lose the race to `ended` by a float hair: still bounded
     else if (now.ended) stopAt(state.headC, s.stopAtC !== null);
   }
-  const at = s.segs.findIndex((g) => g.playable && state.headC >= g.outStart - 1e-6 && state.headC < g.outEnd);
+  const at = s.segs.findIndex((g) => g.playable && holds(g.outStart, g.outEnd, state.headC));
   if (at >= 0) state.sel = at;
   if (s.follow) {
     const { width, scrollX } = s.follow, x = s.follow.x(state.headC);

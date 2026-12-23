@@ -52,6 +52,10 @@ describe("source time to composition time", () => {
   it("is exact inside a clip, and in removed material the splice before it", () => {
     expect([11, 12.5, 14, 5].map((t) => srcToCompAt(clips, "a", asRef(t)))).toEqual([1, 2, 3, null]);
   });
+  it("a source time on a cut plays in the clip that starts there, after the silence between them", () => {
+    const parted = [{ ...kept(0, 5, 10), sourceId: "a" }, { ...kept(7, 12, 15), sourceId: "a" }];
+    expect([15, 15 - 1e-9, 14.9, 20].map((t) => srcToCompAt(parted, "a", asRef(t)))).toEqual([7, 7 - 1e-9, 4.9, 12]);
+  });
   it("inside a sped clip the composition runs slower than the source", () => {
     const sped = [{ ...kept(0, 8, 100), sourceId: "a", sourceEnd: asRef(112), speed: 1.5 }];
     expect([100, 106, 112].map((t) => srcToCompAt(sped, "a", asRef(t)))).toEqual([0, 4, 8]);

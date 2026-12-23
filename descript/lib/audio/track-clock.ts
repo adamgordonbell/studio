@@ -17,14 +17,12 @@
  * `trackMeta` name, matching `TrackEnergy.name`.
  */
 
-import { identitySeg, isActiveAudioTau, outEnd, outOf, segAt, srcOf, toSource, trackSlots, type TrackSeg } from "../coordinate-clock.js";
+import { identitySeg, isActiveAudioTau, outEnd, outOf, segAt, srcOf, toSource, trackSlots, type TrackSeg, AT_EDGE, SAME, holds, playsInstant } from "../coordinate-clock.js";
 import { trackMeta } from "./resolve-energy.js";
 import type { ResolvedProject, ResolvedTrack } from "../types.js";
 import { between, earlier, playedLen, later, plus, type CompT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
 import { twinGroups } from "../sequence-twins.js";
-
-const EPS = 0.001;
 
 /** One track's own clock: the pieces of its recording its scene plays, gain-0 ones left out. */
 export function trackClock(t: Pick<ResolvedTrack, "scene">): TrackSeg[] {
@@ -119,12 +117,8 @@ export function seqToTrack(segs: TrackSeg[], seqT: SeqT): TrackT | null {
  *  reused); null if that source instant is cut from the track's scene.
  *  */
 export function trackToSeq(segs: TrackSeg[], trackT: TrackT): SeqT | null {
-  for (const s of segs) {
-    if (trackT >= s.srcStart - EPS && trackT < s.srcEnd - EPS) {
-      return outOf(s, trackT);
-    }
-  }
-  return null;
+  const s = segs.find((x) => playsInstant(x, trackT));
+  return s ? outOf(s, trackT) : null;
 }
 
 /** Sequence-clock window [t0,t1] → the PLAYED portion of it on this track's raw
@@ -156,7 +150,7 @@ function windowInSeg(seg: TrackSeg, t0: SeqT, t1: SeqT): { s0: TrackT; s1: Track
  * crosstalk rule). Returns exactly what `seqWindowToSrc(segs, t0, t1)` returns. With segs in
  * output order — outStart and outEnd each non-decreasing, as a scene's clock is — the first seg
  * with `mid < outEnd` is the only one that can pass the first test (every later one starts at
- * or after it), and the first seg with `mid - outStart < EPS` the only one that can pass the
+ * or after it), and the first seg with `mid - outStart < AT_EDGE` the only one that can pass the
  * second; both are found by binary search and then checked with the same expressions. A clock
  * not in that order (or with a NaN) keeps the plain search.
  */
@@ -178,14 +172,14 @@ export function seqWindowToSrcIndex(segs: TrackSeg[]): (t0: SeqT, t1: SeqT) => {
       if (mid < ends[m]) hi = m;
       else lo = m + 1;
     }
-    if (lo < n && mid >= segs[lo].outStart - EPS && mid < outEnd(segs[lo])) return segs[lo];
-    lo = 0; hi = n; // first seg with mid - outStart < EPS
+    if (lo < n && mid >= segs[lo].outStart - AT_EDGE && mid < outEnd(segs[lo])) return segs[lo];
+    lo = 0; hi = n; // first seg with mid - outStart < AT_EDGE
     while (lo < hi) {
       const m = (lo + hi) >>> 1;
-      if (mid - starts[m] < EPS) hi = m;
+      if (mid - starts[m] < AT_EDGE) hi = m;
       else lo = m + 1;
     }
-    return lo < n && Math.abs(mid - segs[lo].outStart) < EPS ? segs[lo] : undefined;
+    return lo < n && Math.abs(mid - segs[lo].outStart) < AT_EDGE ? segs[lo] : undefined;
   };
   return (t0, t1) => {
     const mid = between(t0, t1);
@@ -203,7 +197,7 @@ export function srcSpanToSeq(
   s1: TrackT,
 ): { s0: SeqT; s1: SeqT } | null {
   for (const s of segs) {
-    if (s0 >= s.srcStart - EPS && s1 <= s.srcEnd + EPS) {
+    if (s0 >= s.srcStart - AT_EDGE && s1 <= s.srcEnd + AT_EDGE) {
       return {
         s0: outOf(s, s0),
         s1: earlier(outEnd(s), outOf(s, s1)),
@@ -226,9 +220,9 @@ export function seqSpanToTrack(segs: TrackSeg[], s0: SeqT, s1: SeqT): { t0: Trac
   let t1: TrackT | null = null;
   for (const s of segs) {
     const end = outEnd(s);
-    if (end <= s0 + 1e-9 || s.outStart >= s1 - 1e-9) {
+    if (end <= s0 + SAME || s.outStart >= s1 - SAME) {
       // a zero-length span exactly on a playing instant still maps
-      if (!(s1 - s0 < 1e-9 && s0 >= s.outStart - EPS && s0 < end - EPS)) continue;
+      if (!(s1 - s0 < SAME && holds(s.outStart, end, s0, AT_EDGE))) continue;
     }
     const a = srcOf(s, later(s0, s.outStart));
     const b = srcOf(s, earlier(s1, end));

@@ -252,6 +252,21 @@ describe("tricky speed cases", () => {
   });
 });
 
+// ─── who has an instant near a cut ────────────────────────────────────────────
+
+describe("half a millisecond before a cut", () => {
+  const segs = resolve([audio("R", 0, 10), audio("R", 50, 10)]); // cut at output 10
+  it("a time on the timeline is still the clip that ends there; a word's start is the next clip's", () => {
+    expect(toSource(segs, 9.9995)?.t).toBeCloseTo(9.9995, 9);
+    expect(toOutput(segs, "R", 9.9995), "the word is the next clip's, and that one starts elsewhere").toEqual([]);
+    expect(toOutput(segs, "R", 49.9995)[0]).toBeCloseTo(9.9995, 9);
+  });
+  it("but float noise is the cut itself, to a mapper", () => {
+    const { toComp } = seqToCompMapper([audio("SEQ", 0, 10), spacer(2), audio("SEQ", 10, 10)], "SEQ");
+    expect(toComp(asSeq(10 - 1e-9))).toBeCloseTo(12, 6);
+  });
+});
+
 // ─── outEnd ────────────────────────────────────────────────────────────────────
 
 describe("outEnd", () => {

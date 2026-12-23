@@ -16,7 +16,7 @@
  * docs/folded-source-timeline.md.
  */
 
-import { outOf, type CompSeg } from "../coordinate-clock.js";
+import { outOf, type CompSeg, SAME, holds } from "../coordinate-clock.js";
 import { plus, zero } from "../clock-types.js";
 import type { CompT, RefT } from "../clock-types.js";
 import type { KeptSegment, RemovedSegment, ViewSegment } from "./types.js";
@@ -76,11 +76,12 @@ export function layoutSegments(segs: readonly LayoutSeg[], opts: LayoutOptions):
   return { layout, totalPx: x };
 }
 
-/** Composition time to x. -1 when no playable segment holds `t` (0 is a real x). */
+/** Composition time to x. -1 when no playable segment holds `t` (0 is a real x). A time on a cut is drawn
+ *  where the clip before it ends, left of any cut material: closed at both ends, as an edge is drawn. */
 export function compToX({ segs, layout }: LaidOut, t: CompT): number {
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i], L = layout[i];
-    if (s.playable && t >= s.outStart - 1e-6 && t <= s.outEnd + 1e-6) {
+    if (s.playable && t >= s.outStart - SAME && t <= s.outEnd + SAME) {
       const sp = Math.max(1e-6, s.outEnd - s.outStart);
       return L.x + ((t - s.outStart) / sp) * L.w;
     }
@@ -138,8 +139,8 @@ export function xToCompHeld({ segs, layout }: LaidOut, px: number): CompT {
 /** The playable segment a finding at `t` is about. A finding at a cut sits exactly on the
  *  boundary and is about the audio after it, so `t` is nudged forward. -1 when none holds it. */
 export function segAtBiasAfter(segs: readonly LayoutSeg[], t: CompT): number {
-  const te = t + 0.005;
-  return segs.findIndex((s) => s.playable && te >= s.outStart && te < s.outEnd);
+  const te = plus(t, 0.005);
+  return segs.findIndex((s) => s.playable && holds(s.outStart, s.outEnd, te));
 }
 
 /** The segment to select when jumping to `t`: the one holding it, else the playable one that
@@ -184,8 +185,8 @@ export function srcToCompAt(segs: readonly SrcCompSeg[], ref: string | null | un
   let best: CompT | null = null, bestEnd = -1;
   for (const s of segs) {
     if (s.type !== "kept" || s.sourceId !== id) continue;
-    if (t >= s.sourceStart - 1e-6 && t <= s.sourceEnd + 1e-6) return outOf(pieceIn(s), t);
-    if (s.sourceEnd <= t && s.sourceEnd > bestEnd) { bestEnd = s.sourceEnd; best = s.outEnd; }
+    if (holds(s.sourceStart, s.sourceEnd, t)) return outOf(pieceIn(s), t);
+    if (s.sourceEnd <= t + SAME && s.sourceEnd > bestEnd) { bestEnd = s.sourceEnd; best = s.outEnd; }
   }
   return best;
 }

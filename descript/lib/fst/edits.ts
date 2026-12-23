@@ -28,7 +28,7 @@ import type { CompT, PlayDur, RecDur, RefT, SeqT, TrackT } from "../clock-types.
 import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
 import { asTrackName, trackById, trackSaid, type TrackName, type TrackTarget } from "../id-types.js";
-import { holdsSpan, renderedDuration, trackTauStarts, clipSrc, compPlaces, trackPlaces } from "../coordinate-clock.js";
+import { holdsSpan, renderedDuration, trackTauStarts, clipSrc, compPlaces, trackPlaces, holds } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
 import { playsSped, SPED_WHY } from "./sped-clips.js";
 import { pieceOf } from "../clip-piece.js";
@@ -593,12 +593,11 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
     throw new Error(`insert-silence: track not found (${trackSaid(spec.track)})`);
   }
   const taus = track.scene.timeline.superTau.taus;
-  const EPS = 1e-6;
 
   const places = trackPlaces(taus);
   for (const { tau, start: pos, end } of places) {
     const a = tau.audioSegment;
-    if (spec.atSeq >= pos - EPS && spec.atSeq < end - EPS) {
+    if (holds(pos, end, spec.atSeq)) {
       const spacer = spacerSpec(spec.duration);
       if (!a?.mediaRefId) {
         // already silence here — stretch the existing spacer

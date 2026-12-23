@@ -19,7 +19,7 @@ import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
 import type { SilenceTile } from "./absorb.js";
 import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactRangeEdits } from "./edits.js";
-import { rawForFinding } from "./finding-id.js";
+import { rawForFinding } from "./finding-stamp.js";
 import { ignoredIn, type IgnoreEntry } from "./ignores.js";
 import { newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, reversedIds, rowsInScope, type ActionEntry } from "./resolved.js";
 import { editorRevertPlanOf } from "./revert-memo.js";

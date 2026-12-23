@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { uiEdit } from "./exact-fixtures.js";
-import { rawForFinding } from "../lib/fst/finding-id.js";
+import { rawForFinding } from "../lib/fst/finding-stamp.js";
 import { plannedGapOf, type SilenceRowRef } from "../lib/fst/silence-row.js";
 import { buildWordTimingMap, planSilence, type SilenceItem } from "../lib/audio/silence-plan.js";
 

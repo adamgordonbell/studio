@@ -3,7 +3,8 @@
  * clock — a track-time span must not be converted as if it were a sequence time.
  */
 import { describe, it, expect } from "vitest";
-import { stampRaw, stampSeq, durableSpans, sameFinding } from "../lib/fst/finding-id";
+import { durableSpans, sameFinding } from "../lib/fst/finding-id";
+import { stampRaw, stampSeq } from "../lib/fst/finding-stamp";
 import { runOf, seqSpan, trackSpan, spanClockOfRule } from "../lib/lint/finding-span";
 import { asSeq, asTrack, type TrackT } from "../lib/clock-types";
 import type { TrackSeg } from "../lib/coordinate-clock";

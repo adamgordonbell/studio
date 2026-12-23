@@ -14,7 +14,7 @@ import type { TileLabel } from "../lib/labels.js";
 import { seqMappers } from "../lib/fst/seq-mappers.js";
 import { seqToCompMapper } from "../lib/coordinate-clock.js";
 import { attachSourceAnchors, type AppliedLane } from "../lib/fst/action-log.js";
-import { clocksOf } from "../lib/fst/finding-id.js";
+import { clocksOf } from "../lib/fst/finding-stamp.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { asSeq } from "../lib/clock-types";
 

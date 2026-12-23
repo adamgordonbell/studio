@@ -87,7 +87,7 @@ import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { computeResolveSliverEdits, type SliverKeep } from "../lib/resolve-slivers-edits.js";
 import { addIgnore, ignoredIn, readIgnores } from "../lib/fst/ignores.js";
-import { rawForFinding } from "../lib/fst/finding-id.js";
+import { rawForFinding } from "../lib/fst/finding-stamp.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { cname } from "../lib/pick-comp.js";
 import { ProjectStore } from "../lib/store/project-store.js";

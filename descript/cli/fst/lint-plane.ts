@@ -14,7 +14,7 @@ import { resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from 
 import { sceneClocks } from "../../lib/audio/track-clock.js";
 import { draftManifestFiles } from "../../lib/build/draft-registry.js";
 import type { SilenceTile } from "../../lib/fst/absorb.js";
-import { clocksOf, stampRaw, stampSeq } from "../../lib/fst/finding-id.js";
+import { clocksOf, stampRaw, stampSeq } from "../../lib/fst/finding-stamp.js";
 import { lintCacheKey, readLintCache, writeLintCache } from "../../lib/fst/lint-cache.js";
 import { PerHead, type Head } from "../../lib/fst/per-head.js";
 import { fileStamp } from "../../lib/fst/reply-cache.js";

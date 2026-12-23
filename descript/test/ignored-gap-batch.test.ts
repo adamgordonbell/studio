@@ -14,7 +14,7 @@ import path from "node:path";
 import { uiEdit } from "./exact-fixtures.js";
 import { asRef } from "../lib/clock-types.js";
 import { addIgnore, readIgnores, type IgnoreEntry } from "../lib/fst/ignores.js";
-import { rawForFinding } from "../lib/fst/finding-id.js";
+import { rawForFinding } from "../lib/fst/finding-stamp.js";
 import { buildWordTimingMap, planSilence, type SilenceItem } from "../lib/audio/silence-plan.js";
 import type { ResolvedProject } from "../lib/types.js";
 

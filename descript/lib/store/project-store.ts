@@ -15,7 +15,7 @@ import { editProjectInPlace, listProjects } from "../transport/projects.js";
 import { validateDocumentDeep } from "../transport/validate-project-lib.js";
 import { validateDrift } from "../validate-drift.js";
 import { lintForSave, type SaveLintOptions } from "../lint/index.js";
-import { resolveProject } from "../doc-helpers.js";
+import { leftOutLines, resolveProject } from "../doc-helpers.js";
 import { noteOpenedAs } from "../project-local-id.js";
 import type { ProjectInfo, ResolvedProject, DescriptDocument } from "../types.js";
 
@@ -68,6 +68,7 @@ export class ProjectStore {
     const cloned = opts?.share ? undefined : structuredClone(backup.doc);
     const project = resolveProject(backup.doc);
     const originalDoc = cloned ?? project.doc;
+    for (const line of leftOutLines(project)) console.warn(`   ⚠ ${line}`);
 
     this.snapshots.set(projectId, {
       originalDoc,

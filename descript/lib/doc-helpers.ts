@@ -39,6 +39,10 @@ export function sequenceLabel(s: ResolvedSequence): string {
   return s.mediaRef.name || (s.mediaRef as { displayName?: string }).displayName || s.transcript?.name || "";
 }
 
+/** What the resolved project leaves out of the document, one line each. */
+export const leftOutLines = (project: ResolvedProject): string[] =>
+  project.leftOut.map((x) => `${x.kind} "${x.name}" is left out: ${x.reason}`);
+
 /** The sequence with tracks a command names: by label, an exact match first, then the one
  *  whose label contains `name` (case ignored; two of them are an error); without a name, the first sequence with tracks. */
 export function sequenceWithTracks(project: ResolvedProject, name?: string): ResolvedSequence {

@@ -87,7 +87,10 @@ export function resolveTrack(project: ResolvedProject, target: TrackTarget): Res
     : (t: ResolvedTrack, i: number) => (trackSpeakerName(project, t) ?? `track${i}`) === target.name;
   const tracks = project.tracks.filter(is);
   if (tracks.length === 1) return tracks[0];
-  if (tracks.length === 0) return { reason: `track not found (${trackSaid(target)})` };
+  if (tracks.length === 0) {
+    const out = target.by === "mediaRef" ? project.leftOut.find((x) => x.recording?.id === target.id) : undefined;
+    return { reason: `track not found (${trackSaid(target)})${out ? `: ${out.reason}` : ""}` };
+  }
   return {
     reason: `${tracks.length} tracks are "${trackSaid(target)}" (scenes ${tracks.map((t) => t.scene.id.slice(0, 8)).join(", ")}): ` +
       (target.by === "name" ? "name it by its recording, or " : "") + "work within one sequence (--sequence <name>)",

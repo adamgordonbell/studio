@@ -50,7 +50,7 @@ import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId, transcriptSequence } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
+import { leftOutLines, resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
@@ -152,6 +152,7 @@ export async function main(): Promise<void> {
   const { doc: rawDoc, project: projectInfo } = read;
 
   console.log(`   Project: "${projectInfo.name}"`);
+  if (!opened) for (const line of leftOutLines(resolveProject(rawDoc))) console.log(`   ⚠ ${line}`); // else the load said it
 
   // Narrow to one composition, if asked. The unfiltered original stays available as rawDoc.
   let compId: string | undefined;

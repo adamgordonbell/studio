@@ -799,7 +799,25 @@ export interface ResolvedComposition {
 /** Words by media ref, each list worked out when first asked for: no walk over the values. */
 export type WordsByRef = Pick<ReadonlyMap<string, RefWords>, "get" | "has" | "keys" | "size">;
 
+/** A track or a sequence of the document that is not among the resolved ones, because its parts are not
+ *  all there. Never dropped without a word: a sequence rebuilt without one of its tracks has lost a
+ *  speaker (lib/store/sequence-alignment.ts refuses that). One left out by `scope` was asked for and
+ *  is not here. */
+export interface LeftOut {
+  kind: "track" | "sequence";
+  /** the track scene's id, or the sequence's combined media ref's */
+  id: string;
+  name: string;
+  reason: string;
+  /** the recording a track plays, when it says */
+  recording?: MediaRef;
+  /** nothing to say, for certain: no clip that plays a recording, or a word list with none in it (an
+   *  edit can take a track's last word). A recording with no list at all may have been heard or not. */
+  wordless: boolean;
+}
+
 export interface ResolvedProject {
+  leftOut: LeftOut[];                    // what the document has and the lists below do not, and why
   sequences: ResolvedSequence[];         // all sequences (combined refs); may be empty — within `scope` when there is one
   tracks: ResolvedTrack[];               // all tracks (also available via sequence.tracks) — within `scope` when there is one
   compositions: ResolvedComposition[];   // enriched compositions — within `scope` when there is one

@@ -18,7 +18,7 @@
  */
 
 import { plus, refAsSeq, type SeqT } from "../clock-types.js";
-import { storedSequenceAlignment } from "../doc-helpers.js";
+import { sequenceLabel, storedSequenceAlignment } from "../doc-helpers.js";
 import { recordingWords } from "../recording-words.js";
 import { plainOf } from "../plain.js";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord } from "../types.js";
@@ -196,6 +196,21 @@ function sameSlice(a: readonly FormattedWord[], b: readonly FormattedWord[]): bo
   return true;
 }
 
+/** Why the sequence cannot be written from its tracks: one it lists is not among them, and has words. */
+const trackMissing = (project: ResolvedProject, seq: ResolvedSequence): string | undefined => {
+  const heard = new Set(seq.tracks.flatMap((t) => t.alignment.map((w) => w.speaker?.speakerId)));
+  for (const id of seq.mediaRef.audio?.trackSceneIds ?? []) {
+    if (seq.tracks.some((t) => t.scene.id === id)) continue;
+    const x = project.leftOut.find((l) => l.kind === "track" && l.id === id);
+    if (!x) return `it lists a track ${id.slice(0, 8)} that is not in the project`;
+    if (x.wordless) continue;
+    // never transcribed, and nobody the sequence has words of is missing from the other tracks
+    if (x.recording && !x.recording.voiceover?.metadata?.alignment && seq.alignment.every((w) => !w.speaker?.speakerId || heard.has(w.speaker.speakerId))) continue;
+    return `track "${x.name}" cannot be read: ${x.reason}`;
+  }
+  return undefined;
+};
+
 /**
  * Re-derive the ENTIRE combined sequence from its per-track transcripts and
  * write all four parallel structures. This is a FULL rebuild, not a patch:
@@ -227,6 +242,8 @@ export function rebuildSequenceFromTracks(
   seq: ResolvedSequence,
   opts: { preserveCompText?: boolean; base?: PartialRebuildBase; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] } = {},
 ): SeqWord[] {
+  const missing = trackMissing(project, seq);
+  if (missing) throw new Error(`the words of sequence "${sequenceLabel(seq)}" cannot be written again, for one of its speakers would be lost: ${missing}`);
   const reads = trackReads(seq);
   const merged = rollUpTracks(reads);
   const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(reads), opts.spans, opts.storedTrailing) : merged;

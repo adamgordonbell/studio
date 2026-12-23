@@ -67,15 +67,13 @@ describe("computeAppliedLanes", () => {
     expect(lanes[0].bands).toHaveLength(1);
     expect(lanes[0].bands[0][0]).toBeCloseTo(10.12, 6);
     expect(lanes[0].bands[0][1]).toBeCloseTo(10.6, 6);
-    // interior excision splits the clip — no single moved edge, no beforeEdge
-    expect(lanes[0].beforeEdge).toBeUndefined();
     // the finding (span ≠ applied band) still claims the lane
     const sub = lanesForFinding(lanes, { rule: "tau-filler", s0: 10.24, s1: 10.6, seq: [10.24, 10.6] });
     expect(sub).toHaveLength(1);
     expect(sub[0].bands[0][0]).toBeCloseTo(10.12, 6);
   });
 
-  it("trim-in records the removed band + before-edge", () => {
+  it("trim-in records the removed band", () => {
     const p = fakeProject({ compTaus: [tau("c1", "seq-1", 0, 100)] });
     const edits = buildCompTrimEdit(p, { op: "trim", comp: "main", tauId: "c1", edge: "end", toSrcTime: asRef(95) });
     const lanes = computeAppliedLanes(p, edits);
@@ -83,10 +81,9 @@ describe("computeAppliedLanes", () => {
     expect(lanes[0].kind).toBe("cut");
     expect(lanes[0].bands[0][0]).toBeCloseTo(95, 6);
     expect(lanes[0].bands[0][1]).toBeCloseTo(100, 6);
-    expect(lanes[0].beforeEdge).toBeCloseTo(100, 6); // where the end edge sat before
   });
 
-  it("trim-out (extend / restore removed material) records the restored band + before-edge", () => {
+  it("trim-out (extend / restore removed material) records the restored band", () => {
     const p = fakeProject({ compTaus: [tau("c1", "seq-1", 0, 90)] });
     const edits = buildCompTrimEdit(p, { op: "trim", comp: "main", tauId: "c1", edge: "end", toSrcTime: asRef(96) });
     const lanes = computeAppliedLanes(p, edits);
@@ -94,7 +91,6 @@ describe("computeAppliedLanes", () => {
     expect(lanes[0].kind).toBe("restore");
     expect(lanes[0].bands[0][0]).toBeCloseTo(90, 6);
     expect(lanes[0].bands[0][1]).toBeCloseTo(96, 6);
-    expect(lanes[0].beforeEdge).toBeCloseTo(90, 6);
   });
 
   it("manual redact records a length-preserving silence lane with its span", () => {

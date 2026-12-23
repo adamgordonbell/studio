@@ -17,7 +17,7 @@
  * and the exact cases are kept as `it.fails`.
  */
 import { describe, it, expect } from "vitest";
-import { scenario } from "./stored-breaks-fixture.js";
+import { sliceStoredBreaks as scenario } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildStrikeMarkdown, computeApplyStrikesEdits } from "../lib/apply-strikes-edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";

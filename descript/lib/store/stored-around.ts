@@ -15,6 +15,7 @@ import type { SeqWord, TrackWord } from "../text-layer.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import type { AlignmentWord, DescriptDocument, ResolvedSequence, TrackTau } from "../types.js";
 import { entriesSpan, putBackEntries, type AlignmentSourceEntry } from "./alignment-source.js";
+import { anchorsOnWords } from "./anchors.js";
 import { clipsCiting, pairsWith, setClipText } from "./clip-text.js";
 import type { StoredAround } from "./types.js";
 
@@ -63,7 +64,8 @@ export function storedAroundFor(doc: DescriptDocument, seq: ResolvedSequence, tr
     if (t.text?.string !== undefined && holdsRecordedText(t) && a.offset < w1 && a.offset + a.duration > w0) comps.push({ tauId: t.id, offset: a.offset, duration: a.duration, text: t.text.string });
   }
   if (source.length === 0 && comps.length === 0) return undefined;
-  return { source, words, comps };
+  const anchors = anchorsOnWords(doc, seq.mediaRef.id, seq.formattedWords, removed.map((w) => outOf(slot.seg, w.startTime)));
+  return { source, words, comps, ...(anchors.length > 0 ? { anchors } : {}) };
 }
 
 /**

@@ -47,7 +47,7 @@ interface ActionCommon {
   id?: string;
   op: string; // the edit op (redact, spread:a→b, cut, trim, undo, …)
   at: string; // ISO datetime the action was recorded
-  /** The applied op's actual per-lane bands (+ before-edge for edge-moves), captured at
+  /** The applied op's actual per-lane bands, captured at
    *  write time from the pre-edit doc. Absent on entries recorded before slice 0 —
    *  those are unrevertible by construction. */
   applied?: AppliedLane[];
@@ -145,7 +145,30 @@ export function isResolvedEntry(e: ActionEntry): e is ResolvedEntry {
   return !("manual" in e && e.manual);
 }
 
-/** What every action row carries, whoever built it. `lanes`/`comp`/`spread` are dropped from
+/** How a row is reversed: the one route it takes, and what that route works from. */
+export type Reversal =
+  /** a spread: pull the silence its plan put in */
+  | { by: "spread"; plan: SpreadRecord }
+  /** the undo of a spread: put the plan's silence back */
+  | { by: "respread"; plan: SpreadRecord }
+  /** edits kept with the row, for a write whose bands say nothing (`ActionCommon.inverse`) */
+  | { by: "edits"; edits: Edit[] }
+  /** worked out from the bands it changed, against the document as it is */
+  | { by: "lanes"; lanes: AppliedLane[] }
+  | { by: "none"; reason: string };
+
+/** A reversal as its row holds it; the bands of one worked out from them are the row's `applied`. */
+function stored(r: Reversal): Pick<ActionCommon, "spread" | "spreadRedo" | "inverse" | "uninvertible"> {
+  switch (r.by) {
+    case "spread": return { spread: r.plan };
+    case "respread": return { spreadRedo: r.plan };
+    case "edits": return { inverse: r.edits };
+    case "none": return { uninvertible: r.reason };
+    case "lanes": return {};
+  }
+}
+
+/** What every action row carries, whoever built it. `lanes`/`comp` are dropped from
  *  the row when empty — an absent field means "this write had none", which is what the readers
  *  test for. */
 export interface ActionRowCore {
@@ -155,22 +178,17 @@ export interface ActionRowCore {
   lanes?: AppliedLane[];
   comp?: string;
   sequence?: string[];
-  spread?: SpreadRecord;
+  /** how it is reversed; left out, from its lanes */
+  by?: Reversal;
 }
 
 /** The finding a write cleared, when the row is attributed to one (the resolved diff). */
 export type FindingAttribution = FindingId & { message: string; said?: string };
 
-/** The fields ONLY a finding-less row may carry — the compensating batch for a zero-lane op,
- *  a declared hole, and the three reversal markers. Kept off the finding-attributed overload
- *  by construction: a resolved row describes a finding a FORWARD write cleared, so `reverts`,
- *  `via` and `spreadRedo` cannot apply to it, and the multi-band record truncation of blocker 1
- *  is exactly what happened when a reverting write was pushed through the finding path anyway.
- *  This used to be a comment at the call site; it is the signature now. */
-export interface ManualRowExtras {
-  inverse?: Edit[];
-  uninvertible?: string;
-  spreadRedo?: SpreadRecord;
+/** Which row it reversed, and by which key. Kept off the finding-attributed overload by construction: a
+ *  resolved row describes a finding a FORWARD write cleared, and a reverting write sent through the
+ *  finding path had its lanes cut down to the band of one finding. */
+export interface Reverting {
   reverts?: string;
   via?: "undo" | "redo";
 }
@@ -186,11 +204,11 @@ export interface ManualRowExtras {
  * reverting row may carry are a type, so the two shapes cannot drift apart again.
  */
 export function buildActionRow(core: ActionRowCore, attribution: FindingAttribution): ResolvedEntry;
-export function buildActionRow(core: ActionRowCore, attribution: null, extras?: ManualRowExtras): ManualEntry;
+export function buildActionRow(core: ActionRowCore, attribution: null, reverting?: Reverting): ManualEntry;
 export function buildActionRow(
   core: ActionRowCore,
   attribution: FindingAttribution | null,
-  extras: ManualRowExtras = {},
+  { reverts, via }: Reverting = {},
 ): ActionEntry {
   const common = {
     id: newActionId(),
@@ -199,17 +217,14 @@ export function buildActionRow(
     ...(core.lanes && core.lanes.length > 0 ? { applied: core.lanes } : {}),
     ...(core.comp ? { comp: core.comp } : {}),
     ...(core.sequence && core.sequence.length > 0 ? { sequence: core.sequence } : {}),
-    ...(core.spread ? { spread: core.spread } : {}),
+    ...(core.by && stored(core.by)),
   };
   if (attribution) return { ...attribution, ...common };
   return {
     manual: true,
     ...common,
-    ...(extras.inverse && extras.inverse.length > 0 ? { inverse: extras.inverse } : {}),
-    ...(extras.uninvertible ? { uninvertible: extras.uninvertible } : {}),
-    ...(extras.spreadRedo ? { spreadRedo: extras.spreadRedo } : {}),
-    ...(extras.reverts ? { reverts: extras.reverts } : {}),
-    ...(extras.via ? { via: extras.via } : {}),
+    ...(reverts ? { reverts } : {}),
+    ...(via ? { via } : {}),
   };
 }
 
@@ -398,13 +413,14 @@ export function liveActions(entries: ActionEntry[]): ActionEntry[] {
   //
   // A SPREAD is one edit however many findings it cleared, and its inverse is its recorded plan,
   // not its lanes (which differ per finding, or are absent): its rows are batched on the plan.
+  // So is a merge of clips, whose inverse is kept with each row.
   // Left unbatched, the second row survived its sibling's undo and every later ⌘Z refused on it
   // ("the spread's inserted silence is gone"), with every older edit stuck behind it.
   const sameEditKey = (e: ActionEntry): string =>
-    e.spread ? `${e.at} ${e.op} spread ${JSON.stringify(e.spread.spacerIds ?? [e.spread.pFirst, e.spread.d])}` : `${e.at} ${e.op} ${JSON.stringify(e.applied ?? [])}`;
+    e.spread ? `${e.at} ${e.op} spread ${JSON.stringify(e.spread.spacerIds ?? [e.spread.pFirst, e.spread.d])}` : `${e.at} ${e.op} ${JSON.stringify(e.inverse ?? e.applied ?? [])}`;
   const siblings = new Map<string, string[]>();
   for (const e of entries) {
-    if (!e.id || e.reverts || (!e.spread && (!e.applied || e.applied.length === 0))) continue; // reverters are never batched
+    if (!e.id || e.reverts || (!e.spread && !e.inverse && !e.applied?.length)) continue; // reverters are never batched
     if (!isResolvedEntry(e)) continue; // a manual write is one row by construction
     const k = sameEditKey(e);
     siblings.set(k, [...(siblings.get(k) ?? []), e.id]);
@@ -469,18 +485,6 @@ export function attributableLanes(entry: ActionEntry): AppliedLane[] | null {
 /** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
  *  A row with none edited the sequence or a track, which no rebuild replaces. */
 export const compsOf = (e: Pick<ActionEntry, "applied">): string[] => [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
-
-/** How a row is reversed: the one route it takes, and what that route works from. */
-export type Reversal =
-  /** a spread: pull the silence its plan put in */
-  | { by: "spread"; plan: SpreadRecord }
-  /** the undo of a spread: put the plan's silence back */
-  | { by: "respread"; plan: SpreadRecord }
-  /** edits kept with the row, for a write that moved no clip (`ActionCommon.inverse`) */
-  | { by: "edits"; edits: Edit[] }
-  /** worked out from the bands it changed, against the document as it is */
-  | { by: "lanes"; lanes: AppliedLane[] }
-  | { by: "none"; reason: string };
 
 /** Asked by what ⌘Z may offer (`invertible`) and by what carries it out (revert.ts `computeRevert`), so
  *  the two cannot answer differently. A spread's plan goes before its lanes: those describe the shift of

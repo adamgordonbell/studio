@@ -108,7 +108,7 @@ function build(L: Layout, clipMoments?: [number, number][]): ResolvedProject {
   };
   const aT = mkTrack("srcA", "sA", 0);
   const bT = mkTrack("srcB", "sB", L.lead);
-  const clip = (offset: number, duration: number): Tau => ({ id: `INT@${offset - L.shift}`, audioSegment: { mediaRefId: "INT", offset, duration } }) as unknown as Tau;
+  const clip = (offset: number, duration: number): Tau => ({ id: `INT@${offset - L.shift}`, text: { string: " ", attributes: [] }, audioSegment: { mediaRefId: "INT", offset, duration } }) as unknown as Tau;
   const clips = clipMoments
     ? clipMoments.map(([a, b]) => clip(a + L.shift, b - a))
     : [clip(CUT + L.shift, 7), clip(CUT + L.shift + 7, 7), clip(CUT + L.shift + 14, 7), clip(CUT + L.shift + 21, LEN - CUT - 21)];

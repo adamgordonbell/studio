@@ -2,13 +2,13 @@
  * Splitting a track clip whose text does not pair carves each piece from the clip's words
  * (carveMediaText's drift fallback). Only the piece that ends where the clip ended ends its
  * paragraph: a "\n" forced onto a mid-clip piece became a mid-sentence paragraph break, and
- * re-joining the pieces (rejoinRestoredEdits, texts end to end) kept it for good.
+ * re-joining the pieces (rejoinEdits, texts end to end) kept it for good.
  */
 import { describe, it, expect } from "vitest";
 import { backupDoc } from "./fixture-docs.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { applyEdits } from "../lib/store/apply-edits.js";
-import { rejoinRestoredEdits } from "../lib/fst/revert.js";
+import { begin } from "../lib/store/txn.js";
+import { rejoinEdits } from "../lib/fst/rejoin.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 import { asRef } from "../lib/clock-types.js";
 
@@ -36,21 +36,22 @@ describe("splitting a drifted clip, then re-joining it", () => {
     const ref = a.mediaRefId!;
     const end = a.offset + a.duration;
 
-    const whole = applyEdits(resolveProject(JSON.parse(JSON.stringify(p.doc))), [
+    const whole = begin(p).run([
       { type: "replaceTau", tauId: tau.id, newTaus: [{ mediaRefId: ref, offset: a.offset, duration: a.duration }] },
-    ], { rebuildLater: true });
+    ]).sketch;
     const unsplit = inSpan(whole, a.offset, end)[0].text.string;
 
-    const split = applyEdits(p, [{ type: "replaceTau", tauId: tau.id, newTaus: [
+    const cut = begin(p).run([{ type: "replaceTau", tauId: tau.id, newTaus: [
       { mediaRefId: ref, offset: a.offset, duration: splitAt - a.offset },
       { mediaRefId: ref, offset: asRef(splitAt), duration: end - splitAt },
-    ] }], { rebuildLater: true });
+    ] }]);
+    const split = cut.sketch;
     const pieces = inSpan(split, a.offset, end).map((t) => t.text.string);
     expect(pieces).toHaveLength(2);
     expect(pieces[0].endsWith("\n")).toBe(false);
     expect(pieces[1].endsWith("\n")).toBe(true);
 
-    const joined = applyEdits(split, rejoinRestoredEdits(split, [{ refId: ref, bands: [[asRef(a.offset), asRef(end)]] }]), { rebuildLater: true });
+    const joined = cut.run(rejoinEdits(split, [{ refId: ref, bands: [[asRef(a.offset), asRef(end)]] }])).sketch;
     const texts = inSpan(joined, a.offset, end).map((t) => t.text.string);
     expect(texts).toHaveLength(1);
     expect(texts[0]).toBe(unsplit);

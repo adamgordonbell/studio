@@ -69,7 +69,7 @@ export interface FixOp {
 }
 
 // undo-silence-collateral: one track silence on app-written fixtures (no full rebuild first), undone to the byte
-const EXACT_TESTS = ["test/revert-exact.test.ts", "test/undo-keeps-stored-breaks.test.ts", "test/editor-undo-exact.test.ts", "test/undo-silence-collateral.test.ts"];
+const EXACT_TESTS = ["test/undo-exact.test.ts", "test/undo-exact-episode.test.ts", "test/editor-undo-exact.test.ts", "test/undo-silence-collateral.test.ts"];
 
 /**
  * The table, in the order an automatic run applies its ops (the edit pipeline's order,
@@ -174,10 +174,10 @@ export const FIX_OPS: readonly FixOp[] = [
     rebuild: "partial",
     history: "rows",
     undoExact: "unproven",
-    proof: [...EXACT_TESTS, "test/undo-continuers-exact.test.ts"],
+    proof: EXACT_TESTS,
     auto: false,
     shiftsTime: false,
-    note: "a track silence through buildTrackRedactBatchEdits. Exact undo is now tested (EXACT_TESTS, and test/undo-continuers-exact.test.ts: a silenced word whose track text ends in a break the stored text lacks; redo; undo, redo, undo; the editor's undo). Left unproven, not auto, pending the live findings on what it does while applied",
+    note: "a track silence through buildTrackRedactBatchEdits. Exact undo is now tested (EXACT_TESTS; test/undo-exact-episode.test.ts: a silenced word whose track text ends in a break the stored text lacks; redo; undo, redo, undo; the editor's undo). Left unproven, not auto, pending the live findings on what it does while applied",
   },
   {
     name: "redact-bleeds",
@@ -186,7 +186,7 @@ export const FIX_OPS: readonly FixOp[] = [
     rebuild: "partial",
     history: "rows",
     undoExact: "unproven",
-    proof: [...EXACT_TESTS, "test/undo-continuers-exact.test.ts"],
+    proof: EXACT_TESTS,
     auto: false,
     shiftsTime: false,
     note: "the same track silence as silence-fillers: exact undo now tested, left unproven, not auto, pending the live findings on what it does while applied",

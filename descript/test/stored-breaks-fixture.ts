@@ -1,7 +1,7 @@
 /**
  * stored-breaks-fixture.ts — a project whose STORED sequence text is not what a full rebuild
  * would write, and a track silence whose undo's partial rebuild reaches that difference.
- * Shared by the undo exactness tests (undo-keeps-stored-breaks.test.ts and the ones after it).
+ * Shared by the undo exactness tests (undo-exact-episode.test.ts, undo-continuers-exact.test.ts and others).
  */
 import { freshProject } from "./fst-commit-fuzz-util.js";
 import { applyEdits } from "../lib/store/apply-edits.js";

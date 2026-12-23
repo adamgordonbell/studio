@@ -15,7 +15,7 @@ import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
 import { backup } from "./exact-fixtures.js";
-import { applyEdits } from "../lib/store/apply-edits.js";
+import { begin } from "../lib/store/txn.js";
 import { sequenceRollup, rollupTracksOf, rollupInputs, type EnergyLayout } from "../lib/resolve-formatted-words.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
@@ -74,8 +74,8 @@ async function measure(file: string, n: number) {
     return { at: w.startTime, key: key({ speaker: w.fw!.speaker, bare: w.fw!.bare, startTime: w.startTime }) };
   });
   // only the tracks the edits leave are measured, so the sequence is not re-rolled after them
-  // (rebuildLater): that rebuild of a whole episode took minutes under full-suite load
-  const q = applyEdits(p, silenceEdits(picks), { share: true, rebuildLater: true });
+  // (a sketch): that rebuild of a whole episode took minutes under full-suite load
+  const q = begin(p).run(silenceEdits(picks)).sketch;
   await tick();
   const after = rollupTracksOf(q.sequences[si]);
   const offGrid = q.sequences[si].tracks.flatMap((t) => t.scene.timeline.superTau.taus).filter((t) => {

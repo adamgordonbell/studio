@@ -67,11 +67,15 @@ export interface StoredTrailing {
  *   comps   each composition clip citing the sequence near the removed words: its text, which
  *           can carry the composition's own case and punctuation; it goes back where the clip
  *           still spans the same stretch and the text pairs with the words there again.
+ *   anchors each component of a composition (a heading, a card, a layer) that stood on one of the
+ *           removed words, and the middle of that word: the silence moves it to the nearest word left.
+ *           Absent on rows recorded before 2026-12-23.
  */
 export interface StoredAround {
   source: import("./alignment-source.js").AlignmentSourceEntry[];
   words: string;
   comps: { tauId: string; offset: RefT; duration: RecDur; text: string }[];
+  anchors?: { id: string; at: SeqT }[];
 }
 
 export interface TauSpec {
@@ -109,8 +113,8 @@ export interface TauSpec {
   /**
    * A clip as it once was, without its text (an undo's re-join, lib/fst/rejoin.ts): the new
    * tau takes every field of it (the mute flag, effects, speaker, the audio segment's other
-   * fields, the text's attributes) but its id, its text and its span, which come from this
-   * spec as usual. The fields above are ignored when it is given. `blank`: the text it had, when it
+   * fields, the text's attributes) but its text and its span, which come from this
+   * spec as usual; its id too, when no other clip has it. The fields above are ignored when it is given. `blank`: the text it had, when it
    * had no words; the new tau takes it when it has none either.
    */
   clip?: Omit<import("../types.js").Tau, "text"> & { attributes?: import("../types.js").Tau["text"]["attributes"]; blank?: string };
@@ -465,9 +469,18 @@ export type Edit =
       newTaus: TauSpec[];
     }
   | {
-      /** Re-anchor existing heading markers (by component id) to a tau + character location,
+      /** Put clips that were taken out of a composition back, before the clip they stood before
+       *  (null = the end): each spec holds the clip as it was (`clip`) and its text. The undo of a
+       *  cut that took a clip whole. */
+      type: "restoreTaus";
+      compositionId: string;
+      beforeTauId: string | null;
+      newTaus: (RecordingSpec & Required<Pick<TauSpec, "clip" | "text">>)[];
+    }
+  | {
+      /** Re-anchor existing heading markers, cards or layers (by component id) to a tau + character location,
        *  keeping every other field, then restore component order. Moves a section boundary
-       *  without touching audio (comp-push). */
+       *  without touching audio (comp-push), or gives back the one a cut moved off its word (an undo). */
       type: "setMarkerAnchors";
       compositionId: string;
       anchors: { markerId: string; tauId: string; location: number }[];

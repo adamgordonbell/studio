@@ -11,7 +11,7 @@ import { videoCardLayer } from "../../script-convert.js";
 import { refLookup } from "../../app-clips.js";
 import { clipIndex, findOrderViolations } from "../../component-order.js";
 import { cardVideoSourceProblem, videoSceneIndex } from "../../card-layers.js";
-import { restoreComponentOrder } from "../anchors.js";
+import { anchoredComponents, restoreComponentOrder } from "../anchors.js";
 import { makeMarker } from "../make.js";
 import type { Handler } from "../apply-context.js";
 
@@ -78,7 +78,7 @@ export const setMarkerAnchors: Handler<"setMarkerAnchors"> = (ctx, edit) => {
   const comp = (doc.compositions ?? []).find((c) => c.id === edit.compositionId);
   if (!comp) throw new Error(`setMarkerAnchors: composition ${edit.compositionId} not found`);
   const live = new Set((comp.timeline?.superTau?.taus ?? []).map((t) => t.id));
-  const markers = new Map((comp.timeline?.noAudioTrack?.components ?? []).filter(isMarkerComponent).map((m) => [m.id, m]));
+  const markers = new Map(anchoredComponents(comp.timeline).map((m) => [m.id, m]));
   for (const a of edit.anchors) {
     const m = markers.get(a.markerId);
     if (!m) throw new Error(`setMarkerAnchors: marker ${a.markerId} not in composition "${comp.name}"`);

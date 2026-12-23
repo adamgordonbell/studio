@@ -22,7 +22,7 @@
  */
 
 import type { ResolvedProject } from "../types.js";
-import { compsOf, liveActions, newActionId, rowsById, type ActionEntry } from "./resolved.js";
+import { compsOf, liveActions, newActionId, reversalOf, rowsById, type ActionEntry } from "./resolved.js";
 import { SEQUENCE_REWRITE_NOTES } from "./fix-ops.js";
 import { mainLine, type LogView } from "../commit-log.js";
 import { parseCommitNote } from "../commit-note.js";
@@ -141,7 +141,7 @@ export function selfCheckRun(project: ResolvedProject, log: ActionEntry[], runId
   if (opts.barrier) return { status: "skipped", why: `not exact past ${opts.barrier}` };
   const isWide = (e: ActionEntry): boolean => {
     const lanes = e.applied ?? [];
-    return lanes.length === 0 || !!e.inverse || !!e.spread || !!e.spreadRedo || lanes.some((l) => !l.comp);
+    return reversalOf(e).by !== "lanes" || lanes.some((l) => !l.comp);
   };
   if (still.some(isWide)) return { status: "skipped", why: `${NOT_WHOLLY} (${still.length} of ${rows.length} row(s) still applied, on the tracks or the sequence)` };
   const stillComps = new Set(still.flatMap(compsOf));

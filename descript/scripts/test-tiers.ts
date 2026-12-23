@@ -23,9 +23,11 @@ export const HEAVY_TESTS = [
 // `npm run test:exact`. Run them after touching the edit engine, undo/revert, the redact or
 // silence builders, or the sequence rebuild — the same trigger as test:heavy.
 export const EXACT_TESTS = [
+  // every kind of write undone and redone: small projects, then an episode (test/undo-harness.ts)
+  "test/undo-exact.test.ts",
+  "test/undo-exact-episode.test.ts",
   // every case on the slice of ui-edit, a few on the whole episode (EPISODES, test/ui-edit-slice.ts)
   "test/silence-off-grid-undo.test.ts",
-  "test/redo-many-bands.test.ts",
   "test/silence-preview.test.ts",
   "test/undo-self-check.test.ts",
   "test/revert-roundtrip.test.ts",
@@ -47,11 +49,9 @@ export const EXACT_TESTS = [
   "test/undo-strikes-exact.test.ts",
   "test/undo-self-check-partial.test.ts",
   "test/apply-edits-roundtrip.test.ts",
-  "test/revert-exact.test.ts",
   "test/undo-comp-cut-overlap.test.ts",
   "test/fst-redact-alignment-identity.test.ts",
   "test/fst-commit-handlers-equivalence.test.ts",
-  "test/undo-keeps-stored-breaks.test.ts",
   // a reusing relint against a full one after every step of an edit run (~60 s): run it after
   // touching a lint rule's inputs or its docReads declaration, too
   "test/lint-reuse.test.ts",

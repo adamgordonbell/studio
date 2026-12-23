@@ -37,7 +37,7 @@ export function manualEntriesForEdits(
   edits: Edit[],
   opts: { op: string; comp?: string },
 ): ManualEntry[] {
-  const { lanes, inverse, uninvertible } = recordOfWrite(opts.op, { pre: preProject, edits });
+  const { lanes, by } = recordOfWrite(opts.op, { pre: preProject, edits });
   const at = new Date().toISOString();
   if (lanes.length === 0) {
     const core = { op: opts.op, at, comp: opts.comp };
@@ -46,8 +46,16 @@ export function manualEntriesForEdits(
     // effects), so splitting them keeps the log reviewable after the fact and lets a
     // single unit be rolled back out of order — the whole point of recording a batch.
     // Collapsed into one row, `lint --fix` on 27 runs was a single all-or-nothing ↩.
-    if (inverse.length > 0) return inverse.map((inv) => buildActionRow(core, null, { inverse: [inv] }));
-    return uninvertible ? [buildActionRow(core, null, { uninvertible })] : [];
+    // What stood on a merged run's clip goes back with it (invertContiguousMerge).
+    if (by?.by === "edits") {
+      const units: Edit[][] = [];
+      for (const inv of by.edits) {
+        if (inv.type === "setMarkerAnchors" && units.length > 0) units[units.length - 1].push(inv);
+        else units.push([inv]);
+      }
+      return units.map((unit) => buildActionRow({ ...core, by: { by: "edits", edits: unit } }, null));
+    }
+    return by ? [buildActionRow({ ...core, by }, null)] : [];
   }
   // The rows below record the clip changes (and the sequence rebuild that follows a track
   // one). Anything else that rode in the same batch, such as a text or word fix, is not in

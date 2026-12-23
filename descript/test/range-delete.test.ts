@@ -15,9 +15,7 @@ import { asComp, asRef, asSeq } from "../lib/clock-types";
 import { describe, it, expect, beforeAll } from "vitest";
 import { buildCompRangeDeleteEdits, buildRemoveTausEdits, buildTrackRedactRangeEdits, buildTrackRedactEdit, buildAbsorbSliverEdits, MIN_TRIM_DUR } from "../lib/fst/edits";
 import { applyEdits } from "../lib/store/apply-edits";
-import { beginAnchorBatch } from "../lib/store/anchors";
 import { computeResolveSliverEdits } from "../lib/resolve-slivers-edits";
-import { serializeDoc } from "../lib/hash-doc";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
 import { trackLabel } from "../lib/labels";
@@ -375,80 +373,6 @@ describe("computeResolveSliverEdits", () => {
     const judged = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles, labelsFor: () => silent });
     expect(judged.stats).toMatchObject({ kept: 1, pauses: 1 });
     expect(judged.keeps).toEqual([]);
-  }, 120_000);
-
-  it("plans the same edits whether words are paired after every scrap or only where read", () => {
-    // The pass re-reads the project after each absorb. Pairing every word with its timing on
-    // each of those was most of five minutes on a long episode; deferring it must change nothing.
-    const staged = withSlivers(base, 4);
-    const tiles = allSilent(staged);
-    const lazy = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles });
-    const eager = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles, eagerWords: true });
-    expect(lazy.stats.absorbed).toBeGreaterThan(1);
-    expect(lazy.edits).toEqual(eager.edits);
-    expect(lazy.stats).toEqual(eager.stats);
-  }, 120_000);
-
-  it("plans the same edits and lands markers/cards the same with anchors saved once for the pass", () => {
-    // The per-scrap applies skip the anchor save/re-place (applyEdits anchorsLater) and the
-    // batch re-places once at the end. The risk is anchors, so put markers ON the slivers (the
-    // clips the pass removes) and on both neighbours, and compare with the old per-scrap
-    // anchor pass (the edit list) and with the one-call apply the callers save (the document).
-    let staged = withSlivers(base, 4);
-    const rc = staged.compositions.find((c) => c.composition.name === COMP_NAME)!;
-    const taus = rc.composition.timeline.superTau.taus;
-    const short = taus.flatMap((t, i) => ((t.audioSegment?.duration ?? 1) < 0.3 ? [i] : []));
-    expect(short.length).toBeGreaterThan(1);
-    const marked = [...new Set(short.flatMap((i) => [i - 1, i, i + 1]).filter((i) => i >= 0 && i < taus.length))];
-    staged = applyEdits(staged, [{ type: "setMarkers", compositionId: rc.composition.id, markers: marked.map((i) => ({ tauId: taus[i].id, text: `## m${i}` })) }]);
-    const tiles = allSilent(staged);
-
-    const once = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles, settle: true });
-    const each = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles, eagerAnchors: true });
-    expect(once.stats.absorbed).toBeGreaterThan(1);
-    expect(once.edits).toEqual(each.edits);
-    expect(once.stats).toEqual(each.stats);
-
-    const anchorsOf = (p: ResolvedProject) => {
-      const tl = p.compositions.find((c) => c.composition.name === COMP_NAME)!.composition.timeline;
-      return [...(tl.noAudioTrack?.components ?? []), ...(tl.cards?.components ?? [])].map((c) => [c.id, (c as { tauAnchor?: unknown }).tauAnchor, c.sortTiebreaker]);
-    };
-    const saved = applyEdits(staged, once.edits, { share: true }); // what the callers save
-    // non-vacuous: some marker sat on a clip the pass removed, so it had to move
-    const gone = new Set(once.edits.flatMap((e) => (e.type === "replaceTau" && e.newTaus.length === 0 ? [e.tauId] : [])));
-    expect(anchorsOf(staged).some(([, a]) => gone.has((a as { tauId: string }).tauId))).toBe(true);
-    expect(anchorsOf(saved).some(([, a]) => gone.has((a as { tauId: string }).tauId))).toBe(false);
-    // The pass's own document, anchors re-placed once, is byte-identical to the one-call apply.
-    expect(anchorsOf(once.project)).toEqual(anchorsOf(saved));
-    expect(serializeDoc(once.project.doc)).toBe(serializeDoc(saved.doc));
-    // (The old per-scrap re-place does not match it on this fixture: re-saving from each
-    // intermediate timeline walks a marker a few characters. That document was only ever
-    // planning scratch — callers save the one-call apply — so the edits never differed.)
-  }, 120_000);
-
-  it("an anchor batch over several applies equals the one-call apply; moved components refuse", () => {
-    // The generic form (applyEdits anchorsLater / anchorBatch), sliced as a looped fix would:
-    // drop clips one apply at a time, markers on them and around them, then close the batch.
-    let staged = withSlivers(base, 3);
-    const rc = staged.compositions.find((c) => c.composition.name === COMP_NAME)!;
-    const taus = rc.composition.timeline.superTau.taus;
-    const drop = taus.flatMap((t, i) => ((t.audioSegment?.duration ?? 1) < 0.3 ? [i] : []));
-    expect(drop.length).toBeGreaterThan(1);
-    const marked = [...new Set(drop.flatMap((i) => [i - 1, i, i + 1]))].filter((i) => i >= 0 && i < taus.length);
-    staged = applyEdits(staged, [{ type: "setMarkers", compositionId: rc.composition.id, markers: marked.map((i) => ({ tauId: taus[i].id, text: `## m${i}` })) }]);
-    const slices = drop.map((i) => buildRemoveTausEdits(staged, { op: "remove-taus", comp: COMP_NAME, tauIds: [taus[i].id] }));
-
-    const oneCall = applyEdits(staged, slices.flat(), { share: true });
-    const batch = beginAnchorBatch(staged);
-    let cur = staged;
-    for (const sl of slices) cur = applyEdits(cur, sl, { share: true, anchorsLater: true });
-    cur = applyEdits(cur, [], { share: true, anchorBatch: batch });
-    expect(serializeDoc(cur.doc)).toBe(serializeDoc(oneCall.doc));
-
-    // a slice that rewrites the markers breaks the batch's premise: the close refuses, never guesses
-    let bad = applyEdits(staged, slices[0], { share: true, anchorsLater: true });
-    bad = applyEdits(bad, [{ type: "setMarkers", compositionId: rc.composition.id, markers: [] }], { anchorsLater: true });
-    expect(() => applyEdits(bad, [], { share: true, anchorBatch: batch })).toThrow(/not the component that was saved/);
   }, 120_000);
 
   it("makes no offer at all when there is no labeling — never a silent clean run", () => {

@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { asTrack, asRef } from "../lib/clock-types.js";
+import { asTrack, asRef, plus } from "../lib/clock-types.js";
+import { pieceOf } from "../lib/clip-piece.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
-import type { ActionEntry } from "../lib/fst/resolved.js";
+import { newestUndoable, type ActionEntry } from "../lib/fst/resolved.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type WritePlan } from "../lib/fst/write-plan.js";
 import { rowsForWrite, type RecordedWrite } from "../lib/fst/write-record.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
@@ -136,6 +137,17 @@ describe("rowsForWrite", () => {
     const one = redacted();
     const a = issue(kept().sourceStart + 1, COMP, "um");
     expect(made(one.after, { kind: "undo" }, one.log, {}, { before: [a], after: [] }).rows).toMatchObject([{ op: "revert:redact", via: "undo" }]);
+  });
+
+  it("a merge that cleared findings is undone by one ⌘Z, whichever of its rows it takes", () => {
+    const clip = comp().taus.find((t) => (t.audioSegment?.duration ?? 0) > 3)!;
+    const { offset, duration } = clip.audioSegment!;
+    const split = applyEdits(uiEdit(), [{ type: "replaceTau", tauId: clip.id, newTaus: [pieceOf(clip.audioSegment!, offset, 1), pieceOf(clip.audioSegment!, plus(offset, 1), duration - 1)] }]);
+    const merge = made(split, { kind: "edit", edit: { op: "merge", comp: COMP, headTauId: clip.id } }, [], {}, { before: [issue(1, COMP, "um"), issue(2, COMP, "uh")], after: [] });
+    expect(merge.rows.map((r) => "rule" in r)).toEqual([true, true]);
+    const undo = made(merge.after, { kind: "undo" }, merge.log);
+    expect(undo.after.doc.compositions).toEqual(split.doc.compositions);
+    expect(newestUndoable(undo.log)).toBeUndefined();
   });
 
   it("over twins a row names the sequence it was made in", () => {

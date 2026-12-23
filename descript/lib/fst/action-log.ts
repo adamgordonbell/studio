@@ -3,9 +3,8 @@
  *
  * The resolved log records WHAT FINDING an edit cleared; revert (slice 3) needs WHAT THE
  * EDIT ACTUALLY DID — the applied per-lane bands (a cut's applied band differs from the
- * finding span when the two-signal seam upgrade shifted it) and, for edge-moves, the
- * before-edge. Neither is reconstructible from the doc later, so both are captured at
- * write time from the pre-edit doc.
+ * finding span when the two-signal seam upgrade shifted it). The doc no longer says so
+ * later, so they are captured at write time from the pre-edit doc.
  *
  * Capture derives from the exact `Edit[]` batch that applyEdits ran — the coverage
  * difference between each replaced tau's old audio interval and its newTaus — so it can
@@ -17,12 +16,13 @@ import { asRef, between, earlier, later, plus, refAsSeq, refAsTrack, type RefT, 
 import { spanClockOfRule } from "../lint/finding-span.js";
 import type { ResolvedProject, ResolvedTrack, Tau, TrackTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
-import { invertTrailings } from "../store/types.js";
+import { invertTrailings, isRecordingSpec } from "../store/types.js";
 import { storedTrailingFor } from "../store/partial-rebuild.js";
 import { storedAroundFor } from "../store/stored-around.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackClipWordsOrSlice } from "../resolve-formatted-words.js";
 import { MIN_TRIM_DUR } from "./edits.js";
+import { anchoredComponents, anchorsMovedOff } from "../store/anchors.js";
 import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
@@ -55,9 +55,6 @@ interface LaneBase<T extends RefT> {
   /** audioSegment.mediaRefId of the edited clip — the clock the bands live on. */
   refId: string;
   bands: Band<T>[];
-  /** Edge-moves only: where the moved edge sat before the edit. Absent when both edges moved or the
-   *  clip split. */
-  beforeEdge?: T;
 }
 
 /** Made on a composition's clip. */
@@ -69,6 +66,19 @@ interface OnComp {
    *  their fades) or cut (false)? Undo and redo write the same kind of edit. Absent where there was
    *  no fade, and on rows recorded before 2026-12-22, when every cut at an edge kept the fade. */
   trim?: boolean;
+}
+
+/** What else a cut changed in the composition. Absent on rows recorded before 2026-12-23. */
+interface AroundCut {
+  /** The components that sat on words it took (a heading, a card, a layer), and at which character
+   *  of the clip's text: they went to the nearest word left, which cannot say where they were. */
+  anchors?: { id: string; location: number }[];
+  /** The clip's text: the words that come back take their spelling and the breaks after them from it,
+   *  where the sequence's words, the only other copy, can have others. */
+  said?: string;
+  /** A clip taken whole: the clip it stood before (null = the end). Older rows' undo grows the clip
+   *  next to it over the span. */
+  before?: string | null;
 }
 
 /** Made on a track's clip. */
@@ -131,18 +141,20 @@ interface SilencedWords {
 type OfKind<K extends LaneKind, L> = K extends LaneKind ? L & { kind: K } : never;
 
 /** A composition's cut or strike. */
-export type CompCutLane = OfKind<"cut" | "mute", LaneBase<RefT> & OnComp & Anchored & SplitClip<RefT> & None<keyof SilencedWords>>;
-export type CompUnmuteLane = LaneBase<RefT> & OnComp & Anchored & None<keyof SplitClip<RefT> | keyof SilencedWords> & { kind: "unmute" };
-/** The rest a composition's clip can have had done to it; the log cannot take the silence back. */
-export type CompPlainLane = OfKind<"restore" | "silence", LaneBase<RefT> & OnComp & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords>>;
+export type CompCutLane = OfKind<"cut" | "mute", LaneBase<RefT> & OnComp & Anchored & SplitClip<RefT> & AroundCut & None<keyof SilencedWords>>;
+export type CompUnmuteLane = LaneBase<RefT> & OnComp & Anchored & None<keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut> & { kind: "unmute" };
+/** Audio given to a composition: by growing a clip (which is recorded, since 2026-12-23), or as one of its own. */
+export type CompRestoreLane = LaneBase<RefT> & OnComp & SplitClip<RefT> & Pick<AroundCut, "said"> & None<keyof Anchored | keyof SilencedWords | "anchors" | "before"> & { kind: "restore" };
+/** The log cannot take it back. */
+export type CompSilenceLane = LaneBase<RefT> & OnComp & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut> & { kind: "silence" };
 /** A redact. */
-export type TrackSilenceLane = LaneBase<TrackT> & OnTrack & SplitClip<TrackT> & SilencedWords & None<keyof Anchored> & { kind: "silence" };
+export type TrackSilenceLane = LaneBase<TrackT> & OnTrack & SplitClip<TrackT> & SilencedWords & None<keyof Anchored | keyof AroundCut> & { kind: "silence" };
 /** The rest a track's clip can have had done to it; the log cannot take the cut back. */
-export type TrackPlainLane = OfKind<"cut" | "restore" | "mute" | "unmute", LaneBase<TrackT> & OnTrack & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords>>;
+export type TrackPlainLane = OfKind<"cut" | "restore" | "mute" | "unmute", LaneBase<TrackT> & OnTrack & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut>>;
 
-/** What one applied `replaceTau` did to one lane, on that lane's source clock: a composition's clip or
+/** What one applied `replaceTau` (or `restoreTaus`) did to one lane, on that lane's source clock: a composition's clip or
  *  a track's (told apart by `track`), and what each kind of change needs to be taken back. */
-export type AppliedLane = CompCutLane | CompUnmuteLane | CompPlainLane | TrackSilenceLane | TrackPlainLane;
+export type AppliedLane = CompCutLane | CompUnmuteLane | CompRestoreLane | CompSilenceLane | TrackSilenceLane | TrackPlainLane;
 
 /** A composition clip as it stood before a cut, without its text: `AppliedLane.clip`. */
 export type RecordedClip = NonNullable<TauSpec["clip"]>;
@@ -218,8 +230,9 @@ function mergeBands<T extends RefT>(bands: Band<T>[]): Band<T>[] {
   return out.filter(([a, b]) => b - a >= MIN_BAND);
 }
 
-/** What replacing a clip with these pieces did to its audio, on the clip's clock; null for a spacer. */
-function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[]) {
+/** What replacing a clip with these pieces did to its audio, on the clip's clock; null for a spacer.
+ *  `intoGap`: the time it lost went to the silence beside it. */
+function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[], intoGap = false) {
   const a = tau.audioSegment;
   if (!a?.mediaRefId || a.offset == null || a.duration == null) return null;
   // Old tau is an audio clip: removed = old coverage − new same-ref coverage,
@@ -227,7 +240,7 @@ function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[]) {
   const old: Band<T> = [a.offset, plus(a.offset, a.duration)]; // a clip's span on its own clock
   // a piece of the same recording is on the clip's clock
   const sameRef = newTaus.flatMap((n) =>
-    n.mediaRefId === a.mediaRefId && n.offset != null && n.duration != null ? [{ blocked: n.isBlocked === true, span: [n.offset, plus(n.offset, n.duration)] as Band<T> }] : [],
+    n.mediaRefId === a.mediaRefId && n.offset != null && n.duration != null ? [{ blocked: (n.isBlocked ?? n.clip?.isBlocked) === true, span: [n.offset, plus(n.offset, n.duration)] as Band<T> }] : [],
   );
   // A BLOCKED piece still occupies its source coverage — it is muted, not removed — so it
   // counts as surviving audio here exactly like an audible one. Treating it as removed
@@ -235,7 +248,7 @@ function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[]) {
   const newAudio = sameRef
     .map((n) => n.span)
     .sort((x, y) => x[0] - y[0]);
-  const removed = subtractBands(old, newAudio);
+  const removed = significant(subtractBands(old, newAudio));
   const restored = newAudio.flatMap((n) => subtractBands(n, [old]));
 
   // Length-preserving + a gain:0 no-media spacer present → the removed material was
@@ -244,17 +257,7 @@ function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[]) {
   const oldLen = renderedDuration(a);
   const newLen = newTaus.reduce((s, n) => s + renderedDuration(n), 0);
   const lengthPreserved = Math.abs(newLen - oldLen) < MIN_BAND;
-  const silenced = hasSpacer && lengthPreserved;
-
-  // Pure single-edge move (trim in/out): one old interval, one new same-ref interval,
-  // exactly one differing edge — record where that edge was.
-  let beforeEdge: T | undefined;
-  if (newAudio.length === 1) {
-    const [nlo, nhi] = newAudio[0];
-    const loMoved = Math.abs(nlo - old[0]) > EPS;
-    const hiMoved = Math.abs(nhi - old[1]) > EPS;
-    if (loMoved !== hiMoved) beforeEdge = loMoved ? old[0] : old[1];
-  }
+  const silenced = (hasSpacer && lengthPreserved) || intoGap;
 
   // The FLAG diff, orthogonal to the geometry diff above. The old tau carries one
   // `isBlocked` for its whole span, so a flip is one-directional per edit: an audible tau
@@ -276,7 +279,8 @@ function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[]) {
   const muted = oldBlocked ? [] : flagged(true);
   const unmuted = oldBlocked ? flagged(false) : [];
 
-  return { refId: a.mediaRefId, removed: significant(removed), restored: significant(restored), muted, unmuted, silenced, beforeEdge, host: { offset: a.offset, duration: a.duration } };
+  // a clip taken whole is recorded however short it was
+  return { refId: a.mediaRefId, removed: newTaus.length === 0 ? [old] : removed, restored: significant(restored), muted, unmuted, silenced, heard: sameRef.filter((n) => !n.blocked).map((n) => n.span), host: { offset: a.offset, duration: a.duration } };
 }
 
 /** The words silencing these bands of a track's clip drops, and what the sequence stored about them. */
@@ -309,7 +313,22 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
   // to `invertContiguousMerge`, which is its real inverse.
   if (invertContiguousMerge(project, edits)) return [];
   const out: AppliedLane[] = [];
+  const taken = new Set(edits.flatMap((e) => (e.type === "replaceTau" && e.newTaus.length === 0 ? [e.tauId] : [])));
+  // A track whose silences grew by what its clips lost plays as long as before: nothing was cut out of it.
+  const grown = new Map<string, { all: number; gaps: number }>();
   for (const ed of edits) {
+    const at = ed.type === "replaceTau" ? clipAt(project, ed.tauId) : undefined;
+    if (ed.type !== "replaceTau" || !at || "reason" in at || at.addr.on !== "track") continue;
+    const by = ed.newTaus.reduce((s, n) => s + renderedDuration(n), 0) - renderedDuration(at.tau.audioSegment);
+    const sum = grown.get(at.addr.id) ?? { all: 0, gaps: 0 };
+    grown.set(at.addr.id, { all: sum.all + by, gaps: sum.gaps + (isSpacer(at.tau.audioSegment) ? by : 0) });
+  }
+  const keepsLength = new Set([...grown].flatMap(([id, by]) => (by.gaps > MIN_BAND && Math.abs(by.all) < MIN_BAND ? [id] : [])));
+  for (const ed of edits) {
+    if (ed.type === "restoreTaus") {
+      const comp = project.doc.compositions.find((c) => c.id === ed.compositionId)?.name;
+      for (const { mediaRefId: refId, offset, duration } of ed.newTaus) out.push({ refId, comp, kind: "restore", bands: [[offset, plus(offset, duration)]] });
+    }
     if (ed.type !== "replaceTau") continue;
     const clip = clipAt(project, ed.tauId);
     if ("reason" in clip) continue;
@@ -323,13 +342,13 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
     let audio: boolean;
     if (track && onTrack) {
       const lane = onTrack, tau = asTrackTau(clip.tau);
-      const c = clipChange(tau, newTaus);
+      const c = clipChange(tau, newTaus, keepsLength.has(addr.id));
       audio = c !== null;
       if (c) {
-        const { refId, removed, restored, muted, unmuted, beforeEdge, host } = c;
+        const { refId, removed, restored, muted, unmuted, host } = c;
         if (removed.length > 0)
-          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, beforeEdge, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed) } : { refId, ...lane, kind: "cut", bands: removed, beforeEdge });
-        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, beforeEdge });
+          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed) } : { refId, ...lane, kind: "cut", bands: removed });
+        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored });
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted });
         if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });
       }
@@ -341,12 +360,16 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       const c = clipChange(tau, newTaus);
       audio = c !== null;
       if (c) {
-        const { refId, removed, restored, muted, unmuted, beforeEdge, host } = c;
-        if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, beforeEdge } : { refId, ...lane, kind: "cut", bands: removed, beforeEdge, host, clip: recordClip(tau) });
-        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, beforeEdge });
+        const { refId, removed, restored, muted, unmuted, host } = c;
+        const timeline = project.doc.compositions.find((x) => x.id === addr.id)?.timeline;
+        const moved = timeline && removed.length + muted.length > 0 ? anchorsMovedOff(project, timeline, tau, c.heard) : [];
+        const around = moved.length > 0 ? { anchors: moved } : {};
+        const gone = newTaus.length === 0 && { before: clip.taus.slice(clip.index + 1).find((t) => !taken.has(t.id))?.id ?? null };
+        if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed } : { refId, ...lane, kind: "cut", bands: removed, host, clip: recordClip(tau), said: tau.text.string, ...around, ...gone });
+        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau), said: tau.text.string });
         // a strike mutes part of a composition clip and splits it there: the undo unmutes the
         // pieces and joins them into the clip as it was, as for a cut
-        if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted, host, clip: recordClip(tau) });
+        if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted, host, clip: recordClip(tau), said: tau.text.string, ...(removed.length > 0 ? {} : around) });
         if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });
       }
     }
@@ -420,8 +443,21 @@ export function computeInverseEdits(preProject: ResolvedProject, edits: Edit[]):
       out.push(invertSetSequenceWords(ed));
     }
   }
-  const merges = invertContiguousMerge(preProject, edits);
-  if (merges) out.push(...merges);
+  out.push(...(invertContiguousMerge(preProject, edits) ?? invertUnmerge(preProject, edits) ?? []));
+  return out;
+}
+
+/** The inverse of a merge's undo, which gives a clip back as the clips it was: their merge again. */
+function invertUnmerge(preProject: ResolvedProject, edits: Edit[]): Edit[] | null {
+  const out: Edit[] = [];
+  for (const e of edits) {
+    if (e.type === "setMarkerAnchors") continue; // the merge moves them itself
+    const was = e.type === "replaceTau" ? clipAt(preProject, e.tauId) : undefined;
+    if (e.type !== "replaceTau" || !was || "reason" in was || e.newTaus.length < 2) return null;
+    const run = e.newTaus.flatMap((n) => (n.clip && n.text !== undefined ? [n.clip] : []));
+    if (run.length < e.newTaus.length || !playsRun(tauToSpec(was.tau), run)) return null;
+    out.push(...run.slice(1).map((c): Edit => ({ type: "replaceTau", tauId: c.id, newTaus: [] })), { type: "replaceTau", tauId: run[0].id, newTaus: [tauToSpec(was.tau)] });
+  }
   return out;
 }
 
@@ -457,31 +493,29 @@ export function invertContiguousMerge(preProject: ResolvedProject, edits: Edit[]
       run.push(timeline[k]);
       consumed.add(timeline[k].id);
     }
-    if (run.length < 2) return null;                       // a head with no absorbed taus: not a merge
+    // no clip taken in, or taken away and not taken in (a delete that trims one clip and drops the next)
+    if (run.length < 2 || !playsRun(head.newTaus[0], run)) return null;
     out.push({ type: "replaceTau", tauId: head.tauId, newTaus: run.map(tauToSpec) });
+    // what stands on the first clip stands where it did, also after its last word
+    const comp = clip.addr.on === "comp" ? preProject.doc.compositions.find((c) => c.timeline.superTau.taus.some((t) => t.id === head.tauId)) : undefined;
+    const anchors = comp ? anchoredComponents(comp.timeline).flatMap(({ id, tauAnchor: { tauId, location } }) => (tauId === head.tauId ? [{ markerId: id, tauId, location }] : [])) : [];
+    if (comp && anchors.length > 0) out.push({ type: "setMarkerAnchors", compositionId: comp.id, anchors });
   }
   // every dropped tau must belong to exactly one run, else this batch is something else
   if (consumed.size !== drops.size) return null;
   return out;
 }
 
-/** A tau as the TauSpec that would recreate it — text explicit, so the restore does not
- *  depend on carveText re-deriving it (which it would do from the WRONG source: the
- *  post-merge tau). Clone-free primitives only; the log is durable and must not alias. */
-function tauToSpec(tau: Tau): TauSpec {
-  const a = tau.audioSegment;
-  return {
-    mediaRefId: a?.mediaRefId,
-    offset: a?.offset,
-    duration: a?.duration,
-    gain: a?.gain,
-    speed: a?.speed,
-    text: tau.text?.string ?? "",
-    isBlocked: tau.isBlocked,
-    suppressAutoMerge: a?.suppressAutoMerge,
-    ...(tau.defaultSpeaker?.speakerId ? { defaultSpeakerId: tau.defaultSpeaker.speakerId } : {}),
-  };
+/** Does this one piece play all the run played, from its first clip's start to its last one's end? */
+function playsRun(piece: TauSpec, run: readonly Pick<Tau, "audioSegment">[]): boolean {
+  if (!isRecordingSpec(piece) || !run.every((t) => t.audioSegment?.mediaRefId === piece.mediaRefId)) return false;
+  const [first, last] = [run[0].audioSegment, run[run.length - 1].audioSegment];
+  const slack = run.length * MIN_BAND; // what each seam may carry
+  return !!first && !!last && Math.abs(first.offset - piece.offset) < slack && Math.abs(last.offset + last.duration - piece.offset - piece.duration) < slack;
 }
+
+/** A clip as the spec that puts it back, whole. */
+const tauToSpec = (tau: Tau): TauSpec => ({ mediaRefId: tau.audioSegment?.mediaRefId, offset: tau.audioSegment?.offset, duration: tau.audioSegment?.duration, text: tau.text.string, clip: recordClip(tau) });
 
 /**
  * Why a batch has no inverse worth storing — the DECLARED hole, stamped on the row so a

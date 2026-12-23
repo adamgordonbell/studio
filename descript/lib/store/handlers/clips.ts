@@ -1,5 +1,6 @@
 /**
- * clips.ts — the edits that change a timeline's list of clips: replaceTau, moveTaus, insertTaus.
+ * clips.ts — the edits that change a timeline's list of clips: replaceTau, moveTaus, insertTaus,
+ * restoreTaus.
  *
  *   in      clips by id, and the spans that take their place
  *   out     the list with new clips in it, their text and highlights carved from the old one
@@ -15,9 +16,12 @@ import { renderedDuration } from "../../coordinate-clock.js";
 import { uniqueId } from "../../doc-ids.js";
 import { isSpacer } from "../../spacer.js";
 import { eachEffect } from "../../effects.js";
-import { carveAttributes, carveSource, carveText } from "../carve.js";
+import { carveAttributes, carveSource, carveText, rawAlignmentOf } from "../carve.js";
 import { warnOfOtherWords } from "../clip-text.js";
 import { makeTau } from "../make.js";
+import { plus } from "../../clock-types.js";
+import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
+import { wordsInSpan } from "../../word-slice.js";
 import type { Handler } from "../apply-context.js";
 import type { TauSpec } from "../types.js";
 
@@ -55,7 +59,12 @@ export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
     }
     const text = spec.text ?? carvedTexts[i];
     if (spec.text !== undefined) {
-      warnOfOtherWords(spec.text, from.refWords, spec.offset, spec.duration);
+      // a track clip has every word the recording has there, one that a silence took from the track's
+      // words too: undoing it gives the word back
+      const said = from.on === "track"
+        ? wordsInSpan(rawAlignmentOf(project, spec.mediaRefId), spec.offset, plus(spec.offset, spec.duration)).map((w) => w.word)
+        : sliceFormattedWords(from.refWords, spec.offset, spec.duration).map((w) => w.bare);
+      warnOfOtherWords(spec.text, said, spec.offset, spec.duration);
     }
 
     const tau = clipOf(spec, text, attributes[i], kept[i]);
@@ -67,7 +76,11 @@ export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
     // ids and the two docs hash-equal (the tripwire confirm, R4).
     //
     // Salted where a piece of an earlier split still has the id (lib/doc-ids.ts).
-    tau.id = i === 0 ? originalTau.id : ids.mint(originalTau.id + "|piece" + i);
+    // A clip as it once was is that one again.
+    const old = spec.clip && spec.clip.id !== originalTau.id && !ids.has(spec.clip.id) ? spec.clip.id : undefined;
+    if (old) ids.claim(old);
+    if (old && i === 0) ids.release(originalTau.id);
+    tau.id = old ?? (i === 0 ? originalTau.id : ids.mint(originalTau.id + "|piece" + i));
 
     return tau;
   });
@@ -208,6 +221,25 @@ export const insertTaus: Handler<"insertTaus"> = (ctx, edit) => {
   });
   giveRepeatedEffectsNewIds(doc, undefined, inserted);
   taus.splice(index + 1, 0, ...inserted);
+  invalidateAlignment(doc);
+  ctx.stale();
+};
+
+export const restoreTaus: Handler<"restoreTaus"> = (ctx, edit) => {
+  const { doc, ids } = ctx;
+  const comp = doc.compositions.find((c) => c.id === edit.compositionId);
+  if (!comp) throw new Error(`restoreTaus: composition ${edit.compositionId} not found`);
+  const { taus } = comp.timeline.superTau;
+  const index = edit.beforeTauId === null ? taus.length : taus.findIndex((t) => t.id === edit.beforeTauId);
+  if (index < 0) throw new Error(`restoreTaus: tau ${edit.beforeTauId} not in composition "${comp.name}"`);
+  const back = edit.newTaus.map((spec) => {
+    const tau = clipOf(spec, spec.text);
+    if (ids.has(spec.clip.id)) tau.id = ids.mint(`${spec.clip.id}|restored`);
+    else ids.claim((tau.id = spec.clip.id));
+    return tau;
+  });
+  giveRepeatedEffectsNewIds(doc, undefined, back);
+  taus.splice(index, 0, ...back);
   invalidateAlignment(doc);
   ctx.stale();
 };

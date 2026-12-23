@@ -11,6 +11,7 @@ import { DocIds } from "../doc-ids.js";
 import { resolveOwn } from "../resolve-project.js";
 import type { DescriptDocument, ResolvedProject, SequenceScope } from "../types.js";
 import type { PartialRebuildBase } from "./partial-rebuild.js";
+import type { SeqWord } from "../text-layer.js";
 import type { Edit } from "./types.js";
 
 export interface ApplyCtx {
@@ -26,8 +27,8 @@ export interface ApplyCtx {
   project(): ResolvedProject;
   /** Clips came, went or changed their words: the next `project()` resolves again. */
   stale(): void;
-  /** No edit follows this one. */
-  readonly last: boolean;
+  /** The sequence has these words now. */
+  rebuilt(sequenceMediaRefId: string, words: SeqWord[]): void;
   /** Does something after this edit write this sequence's words, and the texts that come from them? */
   willRebuild(sequenceMediaRefId: string): boolean;
   /** The sequence's words and its tracks' before the batch, where a rebuild may keep some. */
@@ -62,9 +63,8 @@ export function applyContext(
   start: ResolvedProject,
   edits: readonly Edit[],
   how: ResolveOpts,
-  /** every sequence is rebuilt after this batch, by its caller */
-  rebuildLater: boolean,
-  bases: ReadonlyMap<string, PartialRebuildBase | undefined>,
+  /** what each sequence's rebuild compares with; none for a part of a batch, whose rebuilds are its end's */
+  bases?: ReadonlyMap<string, PartialRebuildBase | undefined>,
 ): { ctx: ApplyCtx; at: (index: number) => void } {
   const { doc } = start;
   let project: ResolvedProject | undefined = start;
@@ -77,9 +77,14 @@ export function applyContext(
     ids: new DocIds(doc),
     project: () => (project ??= resolveCounted(doc, how)),
     stale: () => { project = undefined; },
-    get last() { return index === edits.length - 1; },
-    willRebuild: (id) => rebuildLater || (lastRebuild.get(id) ?? -1) > index,
-    rebuildBase: (id) => bases.get(id),
+    rebuilt(id, words) {
+      // After the last edit only the anchors read words, and only the ones just written: a
+      // re-resolve is a pass over the whole sequence that applyEdits makes again on its way out.
+      const was = index === edits.length - 1 ? project : undefined;
+      project = was && { ...was, sequenceWordsById: { ...was.sequenceWordsById, get: (ref) => (ref === id ? words : was.sequenceWordsById.get(ref)) } };
+    },
+    willRebuild: (id) => !bases || (lastRebuild.get(id) ?? -1) > index,
+    rebuildBase: (id) => bases?.get(id),
   };
   return { ctx, at: (i) => { index = i; } };
 }

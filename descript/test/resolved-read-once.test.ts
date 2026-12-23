@@ -14,7 +14,7 @@ beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "fst-log-")); });
 afterEach(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const row = (n: number): ActionEntry =>
-  buildActionRow({ op: "redact", at: `2026-01-01T00:00:${n}`, comp: "c" }, null, { inverse: [{ type: "deleteComposition", compositionName: `x${n}` }] });
+  buildActionRow({ op: "redact", at: `2026-01-01T00:00:${n}`, comp: "c", by: { by: "edits", edits: [{ type: "deleteComposition", compositionName: `x${n}` }] } }, null);
 const file = () => path.join(dir, "p.json");
 /** What a write asks of the log: undo's target, the row, what can be undone next, then the two lists. */
 const oneWrite = (n: number): void => {

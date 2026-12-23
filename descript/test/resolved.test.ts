@@ -8,13 +8,15 @@
  * this pins "one lint batch with duplicate identity findings records one entry".
  */
 
-import { asRef } from "../lib/clock-types";
+import { asRef, asSeq } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addResolved, buildActionRow, readResolved, removeActions, dedupeFindings, listedInComp, reversedIds, liveActions, newestUndoable, newestRedoable, editAvailability, staleHeadRefusal, reversalRefusal, REVERSED_IN_LOG, attributableLanes, type ResolvedEntry, type ActionEntry } from "../lib/fst/resolved.js";
+import { addResolved, buildActionRow, readResolved, removeActions, dedupeFindings, listedInComp, reversedIds, liveActions, newestUndoable, newestRedoable, editAvailability, staleHeadRefusal, reversalRefusal, REVERSED_IN_LOG, attributableLanes, reversalOf, type ResolvedEntry, type ActionEntry, type Reversal } from "../lib/fst/resolved.js";
 import type { Band } from "../lib/fst/action-log.js";
+import type { SpreadRecord } from "../lib/spread-edits.js";
+import type { Edit } from "../lib/store/types.js";
 import { ourText } from "./our-files.js";
 
 const entry = (over: Partial<ResolvedEntry> = {}): ResolvedEntry => ({
@@ -516,12 +518,17 @@ describe("buildActionRow — one builder, two shapes", () => {
   });
 
   it("drops empty fields rather than storing them — absent means 'this write had none'", () => {
-    const row = buildActionRow({ op: "apply-effects", at, lanes: [] }, null, { inverse: [], uninvertible: "recreate the composition" });
-    expect(row.applied).toBeUndefined();
-    expect(row.inverse).toBeUndefined();
-    expect(row.comp).toBeUndefined();
-    expect(row.spread).toBeUndefined();
-    expect(row.uninvertible).toBe("recreate the composition");
+    expect(Object.keys(buildActionRow({ op: "apply-effects", at, lanes: [] }, null)).sort()).toEqual(["at", "id", "manual", "op"]);
+  });
+
+  const plan = { first: "a", second: "b", pFirst: asSeq(2), pSecond: asSeq(1), d: 0.4 } as SpreadRecord;
+  const inverse: Edit[] = [{ type: "deleteComposition", compositionName: "c" }];
+  it.each<Reversal>([
+    { by: "spread", plan }, { by: "respread", plan }, { by: "edits", edits: inverse }, { by: "none", reason: "no" }, { by: "lanes", lanes: [lane] },
+  ])("a row is reversed the way it was recorded to be: $by", (by) => {
+    const lanes = by.by === "lanes" ? by.lanes : [];
+    expect(reversalOf(buildActionRow({ op: "x", at, lanes, by }, null))).toEqual(by);
+    expect(reversalOf(buildActionRow({ op: "x", at, lanes: [lane], by }, null))).toEqual(by); // whatever bands it changed
   });
 
   it("mints a distinct id per row while sharing the batch's timestamp", () => {

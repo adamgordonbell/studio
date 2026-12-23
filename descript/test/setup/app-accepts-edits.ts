@@ -5,9 +5,8 @@
  * `applyEdits` is watched (watch-applied-edits.ts). After each test, every document it returned goes through the port of
  * the app's validator (lib/app-validate.ts), and none may have a problem that the document it was
  * given did not have: the ui-edit fixture has compositions with no cards, which the app rejects to
- * begin with. A call that puts part of the work off (`rebuildLater`, `anchorsLater`) returns a
- * document that is not finished: it is not checked, and the call that finishes the work is held to
- * the document the first of them was given. The check is 40 to 80 ms a document.
+ * begin with. The sketch a batch is planned on (lib/store/txn.ts) is not finished and is not
+ * checked. The check is 40 to 80 ms a document.
  *
  * A document broken on purpose is made inside `expectAppRejects` (test/app-check.ts), which turns
  * the check round for that call alone.

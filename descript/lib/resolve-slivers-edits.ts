@@ -15,11 +15,8 @@
  * failure buildCompCutBatchEdits documents for multi-band strikes). The plan is re-taken on the
  * live document for the same reason. Deletes go last, by id, in one batch.
  *
- * ANCHORS ONCE, NOT PER SCRAP. Planning reads clips, never markers or cards, and the callers
- * apply the returned edit list to the original project in one ordinary call (which saves and
- * re-places anchors once). So the per-scrap applies are an anchor batch (applyEdits
- * `anchorsLater`): the save/re-place that was half of each scrap's cost is skipped. `settle`
- * closes the batch on the loop's own document, for a caller (or a test) that reads it.
+ * ONE BATCH. The scraps are parts of one batch (lib/store/txn.ts), each planned on the sketch the
+ * ones before it left; the callers apply the returned edit list to the project they gave.
  *
  * KEEPS ARE NOT EDITS. They come back as `keeps` (rule + source span) for the caller to record
  * as dismissals in the FST ignore store, so they leave the open list but stay reviewable. A
@@ -39,8 +36,7 @@ import type { Edit } from "./store/types.js";
 import type { SilenceTile } from "./fst/absorb.js";
 import { planSliver, type SliverAction } from "./fst/sliver-plan.js";
 import { buildAbsorbSliverEdits, buildRemoveTausEdits } from "./fst/edits.js";
-import { beginAnchorBatch } from "./store/anchors.js";
-import { applyEdits } from "./store/apply-edits.js";
+import { begin } from "./store/txn.js";
 import { compViews } from "./lint/comp-view.js";
 import { computeSlivers } from "./lint/rules/tau-suspect-sliver.js";
 import { pauseJudge, SLIVER_MAX } from "./pause-piece.js";
@@ -89,17 +85,8 @@ export function computeResolveSliverEdits(
     isIgnored?: (srcStart: number, srcEnd: number) => boolean;
     /** A track's word labels (null when it has none), for the rule's pause verdict. */
     labelsFor?: (name: TrackName) => TileLabel[] | null;
-    /** Test seam: pair every word with its timing after each scrap, as this pass used to.
-     *  The edit list must be the same either way (test/resolve-slivers-batch.test.ts). */
-    eagerWords?: boolean;
-    /** Test seam: save and re-place anchors on every scrap's apply, as this pass used to.
-     *  Same edit list either way (test/range-delete.test.ts). */
-    eagerAnchors?: boolean;
-    /** Re-place the anchors on the returned `project` (the loop's document): without it the
-     *  loop document's markers/cards are left where they were, fine for planning only. */
-    settle?: boolean;
   },
-): { edits: Edit[]; stats: ResolveSliversStats; keeps: SliverKeep[]; project: ResolvedProject } {
+): { edits: Edit[]; stats: ResolveSliversStats; keeps: SliverKeep[] } {
   const comps = project.compositions;
   const rc = opts.compositionName
     ? requireComposition(comps, opts.compositionName)
@@ -110,7 +97,7 @@ export function computeResolveSliverEdits(
     deleted: 0, secondsDeleted: 0, kept: 0, pauses: 0, listen: 0, sample: [],
   };
   const keeps: SliverKeep[] = [];
-  if (!rc) return { edits: [], stats, keeps, project };
+  if (!rc) return { edits: [], stats, keeps };
 
   // The rule is the single definition of "sliver" — re-deriving the geometry here would be a
   // second one, free to drift. Filter its findings to this composition.
@@ -131,30 +118,27 @@ export function computeResolveSliverEdits(
     return !(opts.isIgnored && d.srcStart != null && d.srcEnd != null && opts.isIgnored(d.srcStart, d.srcEnd));
   });
   stats.slivers = findings.length;
-  if (findings.length === 0) return { edits: [], stats, keeps, project };
+  if (findings.length === 0) return { edits: [], stats, keeps };
 
-  const all: Edit[] = [];
   const toDelete: string[] = [];
-  let cur = project;
-  const lazyWords = !opts.eagerWords;
-  const anchors = opts.eagerAnchors ? undefined : beginAnchorBatch(project);
+  let batch = begin(project);
   const note = (time: number | undefined, action: SliverAction, why: string) => {
     if (stats.sample.length < 12) stats.sample.push({ time: formatTime(time ?? 0), action, why });
   };
   for (const f of findings) {
     const d = f.data;
-    const live = cur.compositions.find((c) => c.composition.name === compositionName);
+    const live = batch.sketch.compositions.find((c) => c.composition.name === compositionName);
     if (!live) break;
     const plan = d.tauId ? planSliver(live.composition.timeline.superTau.taus, d.tauId, opts.tiles, d) : null;
     if (!plan) { stats.listen++; continue; }
     if (plan.action === "absorb" && plan.absorb) {
       const offer = plan.absorb;
       try {
-        const edits = buildAbsorbSliverEdits(cur, {
+        const next = batch.run(buildAbsorbSliverEdits(batch.sketch, {
           op: "absorb", comp: compositionName, sliverTauId: d.tauId, tauId: offer.tauId, edge: offer.edge, toSrcTime: offer.toSrcTime,
-        });
-        cur = applyEdits(cur, edits, { share: true, lazyWords, anchorsLater: !!anchors });
-        all.push(...edits);
+        }));
+        void next.sketch; // throws here, for this one, if it cannot be done
+        batch = next;
       } catch {
         // A neighbour an earlier absorb in this same pass already consumed, or a bound the
         // grown geometry no longer permits. Left for the ear rather than guessed at.
@@ -180,7 +164,6 @@ export function computeResolveSliverEdits(
       note(d.compTime, "listen", plan.why);
     }
   }
-  if (toDelete.length > 0) all.push(...buildRemoveTausEdits(cur, { op: "remove-taus", comp: compositionName, tauIds: toDelete }));
-  if (anchors && opts.settle && cur !== project) cur = applyEdits(cur, [], { share: true, lazyWords, anchorBatch: anchors });
-  return { edits: all, stats, keeps, project: cur };
+  const deletes = toDelete.length > 0 ? buildRemoveTausEdits(batch.sketch, { op: "remove-taus", comp: compositionName, tauIds: toDelete }) : [];
+  return { edits: [...batch.edits, ...deletes], stats, keeps };
 }

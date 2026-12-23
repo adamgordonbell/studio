@@ -37,26 +37,28 @@ const FIELD: Record<Keys<AppliedLane>, (x: unknown) => boolean> = {
   comp: isStr,
   track: isStr,
   bands: (x) => Array.isArray(x) && x.length > 0 && x.every(isPair),
-  beforeEdge: isNum,
   trim: (x) => typeof x === "boolean",
   src: (x) => isObj(x) && isStr(x.track) && listOf(isPair)(x.bands),
   host: isSpan,
   clip: isClip,
+  anchors: listOf((x) => isObj(x) && isStr(x.id) && isNum(x.location)),
+  said: isStr,
+  before: (x) => x === null || isStr(x),
   text: listOf(isStr),
   storedTrailing: listOf(isObj),
   storedAround: isObj,
 };
 
 /** The fields a lane has, but for the ones every lane has and the ones typed as never there. */
-type Holds<L> = { [P in keyof L]-?: P extends "refId" | "bands" | "kind" | "beforeEdge" ? never : [L[P]] extends [undefined] ? never : P }[keyof L];
+type Holds<L> = { [P in keyof L]-?: P extends "refId" | "bands" | "kind" ? never : [L[P]] extends [undefined] ? never : P }[keyof L];
 type OnA<Home extends "comp" | "track", K> = Home extends "track" ? Extract<AppliedLane, { track: string; kind: K }> : Exclude<Extract<AppliedLane, { kind: K }>, { track: string }>;
 /** What each kind of lane holds, by whose clip it was made on; checked against the types both ways. */
 const HOLDS: { [Home in "comp" | "track"]: { [K in LaneKind]: Record<Holds<OnA<Home, K>>, true> } } = {
   comp: {
-    cut: { comp: true, trim: true, src: true, host: true, clip: true },
-    mute: { comp: true, trim: true, src: true, host: true, clip: true },
+    cut: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true },
+    mute: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true },
     unmute: { comp: true, trim: true, src: true },
-    restore: { comp: true, trim: true },
+    restore: { comp: true, trim: true, host: true, clip: true, said: true },
     silence: { comp: true, trim: true },
   },
   track: {
@@ -79,7 +81,7 @@ function laneFault(l: unknown): string | null {
   for (const [f, v] of Object.entries(l)) {
     if (v === undefined || !has(FIELD, f)) continue;
     if (!FIELD[f](v)) return `a lane's ${f} cannot be read`;
-    if (f !== "refId" && f !== "bands" && f !== "kind" && f !== "beforeEdge" && !has(HOLDS[home][kind], f)) return `a ${home === "comp" ? "composition" : "track"}'s ${kind} has no ${f}`;
+    if (f !== "refId" && f !== "bands" && f !== "kind" && !has(HOLDS[home][kind], f)) return `a ${home === "comp" ? "composition" : "track"}'s ${kind} has no ${f}`;
   }
   return null;
 }

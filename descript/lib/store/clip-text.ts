@@ -123,7 +123,7 @@ export function buildSpecText(project: ResolvedProject, spec: RecordingSpec): st
   let text: string;
   if (spec.text) {
     text = spec.text;
-    warnOfOtherWords(text, words, spec.offset, spec.duration);
+    warnOfOtherWords(text, sliceFormattedWords(words, spec.offset, spec.duration).map((w) => w.bare), spec.offset, spec.duration);
   } else if (words.length > 0) {
     text = spanText(words, spec.offset, spec.duration);
   } else {
@@ -147,12 +147,11 @@ export function buildSpecText(project: ResolvedProject, spec: RecordingSpec): st
 }
 
 /**
- * Validate that provided text matches pre-computed formattedWords in the time range.
+ * Validate that a text given for a span has the words its media has there (`said`).
  * Warns but doesn't throw on mismatch.
  */
-export function warnOfOtherWords(text: string, words: readonly FormattedWord[], offset: RefT, duration: number): void {
-  const sliced = sliceFormattedWords(words as FormattedWord[], offset, duration);
-  const alignNorms = sliced.map((w) => normalizeWord(w.bare)).filter(Boolean);
+export function warnOfOtherWords(text: string, said: readonly string[], offset: RefT, duration: number): void {
+  const alignNorms = said.map(normalizeWord).filter(Boolean);
 
   // Extract text words and normalize
   const tokenRe = /\S+/g;

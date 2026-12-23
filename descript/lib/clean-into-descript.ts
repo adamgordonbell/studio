@@ -21,6 +21,8 @@
  * (speaker→track) and re-inserts DOMINATED words (on a track but never in combined) untouched,
  * preserving the one-way dedup.
  */
+import { plus } from "./clock-types.js";
+import type { SeqT, TrackT } from "./clock-types.js";
 import type { FormattedWord, ResolvedSequence, ResolvedTrack, TrackTau } from "./types.js";
 import { asTrackWords, type SeqWord, type TrackWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
@@ -598,8 +600,8 @@ export interface TrackUpdate {
 /** The words a track's clip edges cut through: the clip edge in sequence time, and the word's own
  *  start or end on the track's clock. */
 interface CutWords {
-  starts: { at: number; own: number }[];
-  ends: { at: number; own: number }[];
+  starts: { at: SeqT; own: TrackT }[];
+  ends: { at: SeqT; own: TrackT }[];
 }
 
 /** A stored sequence time names a clip edge within this (seqTimeToSourceTime's own tolerance). */
@@ -619,7 +621,7 @@ function cutWordsOf(taus: TrackTau[], trackWords: TrackWord[]): CutWords {
   return cuts;
 }
 
-const ownEdge = (edges: { at: number; own: number }[], t: number): number | undefined => edges.find((e) => Math.abs(e.at - t) < EDGE_EPS)?.own;
+const ownEdge = (edges: { at: SeqT; own: TrackT }[], t: SeqT): TrackT | undefined => edges.find((e) => Math.abs(e.at - t) < EDGE_EPS)?.own;
 
 /**
  * The sequence → track crossing (lib/text-layer.ts): one cleaned sequence word as a word of the
@@ -630,7 +632,7 @@ const ownEdge = (edges: { at: number; own: number }[], t: number): number | unde
  * start or end back (`cuts`). Otherwise a word ending where its clip does has no source time
  * there (a clip's range excludes its end): it ends as far after its start as it did in sequence
  * time; a word that starts before its clip does starts as far before its end. A word with neither
- * end in a clip has no track time at all: keepUnplayableEdits takes such an edit back first.
+ * end in a clip has no track time at all, and is null.
  *
  * Text: the break at a speaker change belongs to the combined text, not to the track — the
  * roll-up writes it again at every speaker change. Carried down, it would stay on the track as a
@@ -638,12 +640,15 @@ const ownEdge = (edges: { at: number; own: number }[], t: number): number | unde
  * next cleaned word goes to another track), a "\n" is replaced by the spacing the track itself
  * has after that word (a break the track really has stays). `trackWords` are that track's words.
  */
-export function seqWordToTrack(word: SeqWord, taus: TrackTau[], endsTurn: boolean, trackWords: TrackWord[], cuts: CutWords = cutWordsOf(taus, trackWords)): TrackWord {
+export function seqWordToTrack(word: SeqWord, taus: TrackTau[], endsTurn: boolean, trackWords: TrackWord[], cuts: CutWords = cutWordsOf(taus, trackWords)): TrackWord | null {
   const ss = seqTimeToSourceTime(word.startTime, taus);
   const se = seqTimeToSourceTime(word.endTime, taus);
   const length = word.endTime - word.startTime;
-  const start = ownEdge(cuts.starts, word.startTime) ?? ss ?? (se != null ? se - length : word.startTime);
-  const end = ownEdge(cuts.ends, word.endTime) ?? se ?? (ss != null ? ss + length : word.endTime);
+  const ownStart = ownEdge(cuts.starts, word.startTime), ownEnd = ownEdge(cuts.ends, word.endTime);
+  const from = ss ?? ownStart, to = se ?? ownEnd;
+  const start = ownStart ?? ss ?? (to != null ? plus(to, -length) : null);
+  const end = ownEnd ?? se ?? (from != null ? plus(from, length) : null);
+  if (start == null || end == null) return null;
   const out = asTrackWords([{ ...word, startTime: start, endTime: end }])[0];
   if (endsTurn && out.trailing.includes("\n")) {
     // the same word on the track: nearest in time (a corrected or re-timed word still sits within a second)
@@ -681,7 +686,7 @@ function playable(word: SeqWord, taus: TrackTau[], trackWords: TrackWord[], cuts
   // One end in a silence: most of the word must play in one clip where the sequence has it.
   if (starts !== ends && !segs.some((s) => wordsInSpan([word], s.outStart, outEnd(s)).length > 0)) return false;
   const own = seqWordToTrack(word, taus, false, trackWords, cuts);
-  return segs.some((s) => wordsInSpan([own], s.srcStart, s.srcEnd).length > 0);
+  return !!own && segs.some((s) => wordsInSpan([own], s.srcStart, s.srcEnd).length > 0);
 }
 
 /**
@@ -784,6 +789,9 @@ export function distributeToTracks(asLifted: LiftResult<SeqWord>, seq: ResolvedS
     const next = lift.lifted[li + 1];
     const endsTurn = !!next && !next.sources.some((sw) => routeOf(sw) === trackId);
     const word = seqWordToTrack(l.word, taus, endsTurn, trackById.get(trackId)!.formattedWords, cutsById.get(trackId));
+    // No clip plays it: the track has no time for it, and holds the word itself if it is on the recording.
+    // Only a word nobody edited gets here so (keepUnplayableEdits).
+    if (!word) continue;
     let arr = perTrack.get(trackId);
     if (!arr) {
       arr = [];

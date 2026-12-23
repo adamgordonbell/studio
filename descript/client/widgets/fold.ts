@@ -28,6 +28,7 @@ import { findingListen } from "../aud-policy.js";
 import * as layout from "../../lib/fst/layout.js";
 import { atTrimFloor, dragSource } from "../trim-drag.js";
 import { isSped, SPED_WHY } from "../../lib/fst/sped-clips.js";
+import { isSourced, keptAt } from "../../lib/fst/types.js";
 
 export interface FoldDeps {
   /** seek + play the comp transport at comp-time c (transport.startAt) — #fold click mid-play */
@@ -141,9 +142,10 @@ export function createFold(deps: FoldDeps): FoldWidget {
     draw();
     // source lane → focus + frame the matching source range (or zoom deep on a point)
     const s=V.segs[V.sel]; let srcT: number|null=null, srcEnd: number|null=null;
-    if(s&&s.sourceStart!=null){ const map=(ct: number)=>Math.max(s.sourceStart!,Math.min(s.sourceEnd!,s.sourceStart!+(ct-s.outStart!)));
-      srcT=(s.outStart!=null)?map(t):(s.sourceStart+s.sourceEnd!)/2;
-      if(end!==null&&s.outStart!=null) srcEnd=map(end); }
+    if(s?.type==="kept"){ const map=(ct: number)=>Math.max(s.sourceStart,Math.min(s.sourceEnd,s.sourceStart+(ct-s.outStart)));
+      srcT=map(t);
+      if(end!==null) srcEnd=map(end); }
+    else if(s&&isSourced(s)) srcT=(s.sourceStart+s.sourceEnd)/2;
     // Stay comp-locked: the unfocused source lane pans/zooms with the top lane
     // (playheads vertically aligned), so the site is framed WITHOUT taking srcFocus —
     // taking it here routed Space onto the bottom track after every lint-row click,
@@ -202,9 +204,9 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function winDragUp(){ window.removeEventListener("mousemove",winDragMove); window.removeEventListener("mouseup",winDragUp);
     const d=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!d)return;
     foldClicks.released();   // let go past the edge's limit, the pointer is over another clip
-    const s=V.segs[d.segIdx]; const orig=d.edge==="start"?s.sourceStart!:s.sourceEnd!;
+    const s=keptAt(V.segs,d.segIdx), orig=d.edge==="start"?s.sourceStart:s.sourceEnd;
     if(Math.abs(d.previewSrc-orig)<0.02){ draw(); return; }   // negligible move = no-op
-    if(atTrimFloor(s,d.edge,d.previewSrc)&&s.tauId){ exec("edit.removeClip",{tauId:s.tauId}); return; }
+    if(atTrimFloor(s,d.edge,d.previewSrc)){ exec("edit.removeClip",{tauId:s.tauId}); return; }
     // The trim COMMIT (optimistic/round-trip write) lives in edits-controller.ts — dispatch it
     // through the command table. orig rides along for the extended/trimmed message + direction.
     exec("edit.trim",{tauId:d.tauId,edge:d.edge,toSrcTime:d.previewSrc,orig:orig}); }
@@ -318,7 +320,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       const c=A("#fold") as HTMLCanvasElement;
       c.addEventListener("click",click);
       c.addEventListener("dblclick",(e)=>{ const on=frame&&segmentAt(frame,at(e).x), s=on&&frame!.view.segs[on.segIdx];
-        if(s&&s.sourceStart!==undefined&&s.sourceEnd!==undefined) audition(s.sourceStart,s.sourceEnd,s.sourceId); });
+        if(s&&isSourced(s)) audition(s.sourceStart,s.sourceEnd,s.sourceId); });
       c.addEventListener("mousemove",hover);
       c.addEventListener("mousedown",press);
     },

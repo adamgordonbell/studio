@@ -40,6 +40,7 @@ import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
 import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
 import { isWriteOf } from "../lib/fst/write-request.js";
+import { isSourced, type KeptSegment } from "../lib/fst/types.js";
 // GET /doc (whole doc + seq + hash, gzip auto-gunzipped), resolveProject, stash into the
 // store's doc plane. `?comp=` makes the server source that comp's standalone refs (A7/R1) so
 // /peaks//audio//audition work. Returns the payload (doc always filled) for callers that want
@@ -363,7 +364,8 @@ function loadSegs(quiet?: boolean){
   // source-panel focus/scroll. A redact is length-preserving and keeps the comp tau ids, so
   // we can re-find the same clip by tauId (else nearest sourceStart) instead of blanking the
   // source panel to "select a segment above" after every edit.
-  const keep = quiet ? {tauId:(V.sel>=0&&V.segs[V.sel])?V.segs[V.sel].tauId:null, srcStart:(V.sel>=0&&V.segs[V.sel])?V.segs[V.sel].sourceStart:null,
+  const was = V.segs[V.sel];
+  const keep = quiet ? {tauId:was?.type==="kept"?was.tauId:null, srcStart:was&&isSourced(was)?was.sourceStart:null,
     srcFocus:PB.srcFocus, srcHead:PB.srcHead, srcCenter:PB.srcCenter, srcPxps:PB.srcPxps} : null;
   // Data source: local derivation from the client-held doc (A2). `apply` takes the derived
   // view shape — the selection-survival block, cache handling, and DOM/relayout below.
@@ -402,8 +404,8 @@ function loadSegs(quiet?: boolean){
     SY.pendingPeakInvalidate=false; SY.pendingPeakSpan=null;
     transport.resetSrcPanel();   // pause + clear source-panel play/focus/window (media holder lives in widgets/transport.ts now)
     if(keep){ // restore selection + source focus across the edit refresh
-      let i=keep.tauId!=null?V.segs.findIndex(s=>s.tauId===keep.tauId):-1;
-      if(i<0 && keep.srcStart!=null){ let bd=1e9; for(let j=0;j<V.segs.length;j++){ const s=V.segs[j]; if(s.type!=="kept"||s.sourceStart==null)continue; const dd=Math.abs(s.sourceStart-keep.srcStart); if(dd<bd){bd=dd;i=j;} } }
+      let i=keep.tauId!=null?V.segs.findIndex(s=>s.type==="kept"&&s.tauId===keep.tauId):-1;
+      if(i<0 && keep.srcStart!=null){ let bd=1e9; for(let j=0;j<V.segs.length;j++){ const s=V.segs[j]; if(s.type!=="kept")continue; const dd=Math.abs(s.sourceStart-keep.srcStart); if(dd<bd){bd=dd;i=j;} } }
       if(i>=0){ V.sel=i; if(keep.srcFocus){ PB.srcFocus=true; PB.srcHead=keep.srcHead; PB.srcCenter=keep.srcCenter; PB.srcPxps=keep.srcPxps; A("#src").classList.add("focused"); } } }
     A("#hdr").textContent=V.projName+" \u00b7 "+d.comp;
     const kept=V.segs.filter(s=>s.type==="kept").length, cuts=V.segs.filter(s=>s.type==="visible-cut").length;
@@ -443,8 +445,8 @@ document.querySelectorAll<HTMLElement>(".thr").forEach(b=>b.onclick=()=>{V.thr=+
 A("#collapse").classList.toggle("on",V.collapse); A("#thrgrp").style.opacity=V.collapse?0.4:1; // reflect default-on
 A("#collapse").onclick=()=>{ V.collapse=!V.collapse; A("#collapse").classList.toggle("on",V.collapse);
   A("#thrgrp").style.opacity=V.collapse?0.4:1;
-  const anchor=PB.playing?PB.headC:(V.sel>=0&&V.segs[V.sel]&&V.segs[V.sel].outStart!==undefined?V.segs[V.sel].outStart:0);
-  relayout(); const W=A("#fold").clientWidth, px=compToX(anchor!); if(px>=0){ V.scrollX=px-W/2; clampScroll(); } draw();
+  const on=V.segs[V.sel], anchor=PB.playing?PB.headC:on?.playable?on.outStart:0;
+  relayout(); const W=A("#fold").clientWidth, px=compToX(anchor); if(px>=0){ V.scrollX=px-W/2; clampScroll(); } draw();
 };
 
 // ── playback ──
@@ -788,7 +790,7 @@ window.__fst=function(){ return {comp:V.comp, scrollX:V.scrollX, pxps:V.pxps, to
     finding:PB.audFinding?{rule:PB.audFinding.rule,speaker:PB.audFinding.speaker,
       srcStart:PB.audFinding.srcStart,srcEnd:PB.audFinding.srcEnd,
       text:PB.audFinding.text||PB.audFinding.message}:null},
-  segs:V.segs.map(function(s,i){ return {type:s.type,tauId:s.tauId,sourceStart:s.sourceStart,sourceEnd:s.sourceEnd,
+  segs:V.segs.map(function(s: { type: string } & Partial<Omit<KeptSegment,"type"|"playable">>,i){ return {type:s.type,tauId:s.tauId,sourceStart:s.sourceStart,sourceEnd:s.sourceEnd,
     outStart:s.outStart,outEnd:s.outEnd,x:V.layout[i]?V.layout[i].x:0,w:V.layout[i]?V.layout[i].w:0}; }) }; };
 // Preview-mixer debug hook (S4 smoke / manual A/B): find the Nth previewable redact row and
 // play variant `variant` (0=no-op, 1=redact this, 2=other). Returns a small descriptor. Writes
@@ -819,7 +821,7 @@ function applyHash(){ const h=new URLSearchParams(location.hash.replace(/^#/,"")
   const go=()=>{ showQ(); if(isNaN(ht)) return;
     exec("aud.disarm");   // a deep-link retarget is a manual seek — a stale armed range must not survive it
     for(let i=0;i<V.segs.length;i++){ const s=V.segs[i];
-      if(s.outStart!==undefined&&s.outEnd!==undefined&&ht>=s.outStart&&ht<s.outEnd){ V.sel=i; break; } }
+      if(s.playable&&ht>=s.outStart&&ht<s.outEnd){ V.sel=i; break; } }
     PB.headC=asComp(ht); relayout(); V.scrollX=Math.max(0,compToX(ht)-A("#fold").getBoundingClientRect().width/2);
     clampScroll(); draw(); drawSrc(); };
   const hasComp=(n: string)=>{ for(const o of pick.options){ if(o.value===n) return true; } return false; };

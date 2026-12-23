@@ -35,7 +35,8 @@
 // through client/api.ts, so request bodies and replies are typed by the route contract
 // (lib/fst/routes.ts); command args are typed by registry.ts CommandArgs.
 
-import { store, type SegLike } from "./store.js";
+import { store } from "./store.js";
+import type { KeptSegment, ViewSegment } from "../lib/fst/types.js";
 import { editPathNow, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, type CompRangeDeleteSpec, type FstEdit, type TrackRedactRangeSpec } from "../lib/fst/edits.js";
 import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
@@ -321,7 +322,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
         commitEdit({op:"redact",speaker:c.body.speaker,s0:asTrack(c.body.s0),s1:asTrack(c.body.s1),seqCoord:false},c.body,c.ok,tell); return;
       case "spread": case "merge": case "absorb": case "trim-silence": tellRoundTrip(c.write,c.body,c.ok,tell); } }
   /** What a planned write asked for once it is on the timeline. */
-  function landed(a: After, own: SegLike | null): unknown {
+  function landed(a: After, own: KeptSegment | null): unknown {
     switch(a.kind){
       case "none": return;
       case "listen": armResolveListen(a.c0,a.c1); return;
@@ -362,12 +363,12 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // `ref` (the lane's track mediaRef id, frozen at gesture time) is the stable identity;
     // speaker is the display/fallback name (lint rows still send only the voice name).
     commitEdit({op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:coord==="sequence"},params,ok); }
-  const clipNow=(id: string): SegLike | null => V.segs.find(x=>x.tauId===id&&x.type==="kept"&&x.sourceStart!=null&&x.sourceEnd!=null)||null;
+  const clipNow=(id: string): KeptSegment | null => V.segs.find((x): x is KeptSegment=>x.type==="kept"&&x.tauId===id)||null;
   // After a spread made to clear a cut, the cut's own clip gets its edge back (lib/fst/spread-follow.ts):
   // a second write, its own History row.
-  function followSpread(a: Extract<After, { kind: "follow-spread" }>, before: SegLike | null): unknown {
+  function followSpread(a: Extract<After, { kind: "follow-spread" }>, before: KeptSegment | null): unknown {
     const hear=function(){ if(a.listen) armResolveListen(a.listen.c0,a.listen.c1); };
-    const src=(s: SegLike)=>({sourceStart:s.sourceStart!,sourceEnd:s.sourceEnd!}), now=a.own&&clipNow(a.own.tauId);
+    const src=({sourceStart,sourceEnd}: KeptSegment)=>({sourceStart,sourceEnd}), now=a.own&&clipNow(a.own.tauId);
     const next=a.own&&before ? ownEdgeAfterSpread(a.own,src(before),now?src(now):null,a.d) : { fine:true as const };
     if("fine" in next){ hear(); return; }
     if("left" in next){ showHint("spread is in (+"+a.d.toFixed(2)+"s), but "+next.left,true); return; }
@@ -545,7 +546,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // before/after interval diff — kept comp intervals + refClips lane spans, mapped through
   // the shared splice rule) lives PURE in client/aud-rearm.ts (unit-tested there); this
   // wrapper only actuates: arm, keep in view, repaint.
-  function rearmChanged(before: SegLike[], beforeClips: Record<string,[number,number][][]>){
+  function rearmChanged(before: ViewSegment[], beforeClips: Record<string,[number,number][][]>){
     const span=rearmSpan(V.segs,V.refClips,before,beforeClips);
     if(!span) return;   // nothing mappable changed in this comp — keep whatever range is armed
     const [c0,c1]=span;
@@ -657,8 +658,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // when the segment carries no id (nothing else to go on), and still re-reads live
       // geometry either way, so no stale span is ever sent.
       { id:"edit.removeClip", run(arg){
-          const g=arg?.tauId?V.segs.find(s=>s.tauId===arg.tauId&&s.type==="kept"):V.segs[V.sel];
-          if(!g||g.outStart==null||g.outEnd==null||!(g.outEnd>g.outStart)){
+          const g=arg?.tauId?V.segs.find(s=>s.type==="kept"&&s.tauId===arg.tauId):V.segs[V.sel];
+          if(!g?.playable||!(g.outEnd>g.outStart)){
             showHint("that clip is no longer in the timeline",true); V.sel=-1; return; }
           V.sel=-1; V.pick=null;
           deleteRange(g.outStart,g.outEnd); } },

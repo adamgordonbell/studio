@@ -18,6 +18,7 @@ import { showHint } from "../hint.js";
 import { u } from "../mount.js";
 import type { HistoryRow, LintResponse } from "../../lib/fst/routes.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
+import type { KeptSegment } from "../../lib/fst/types.js";
 import { rowOffer, type RowActionSpec, type RowOffer } from "../../lib/fst/row-offer.js";
 import { clearedWith, onSpedClip, rowCommand } from "../../lib/fst/row-command.js";
 import { PANEL } from "../../lib/fst/row-policy.js";
@@ -59,8 +60,8 @@ import { historyRowModel, rowModel, tombstoneModel, type RowModel } from "../../
  */
 function liveCompTime(i: LintRowLike, end = false): number | null {
   if(!i.tauId) return null;
-  const s=store.state.view.segs.find(g=>g.tauId===i.tauId&&g.type==="kept");
-  if(!s||s.outStart==null||s.outEnd==null) return null;
+  const s=store.state.view.segs.find((g): g is KeptSegment=>g.type==="kept"&&g.tauId===i.tauId);
+  if(!s) return null;
   // The span on the CLIP clock only (rowClipSpan) — a track-time span is a different axis
   // from the clip's sourceStart and gets the clip-edge fallback below, by declared clock
   // rather than by happening to fall outside the clip.
@@ -70,9 +71,9 @@ function liveCompTime(i: LintRowLike, end = false): number | null {
   // different-clock value): fall back to the clip's edges, which are still correct.
   // A row about one EDGE of the clip (tau-cut-sound's cutEdge) is at that edge: a cut at the
   // clip's end is not at its start.
-  if(src==null||s.sourceStart==null||s.sourceEnd==null||src<s.sourceStart||src>s.sourceEnd)
+  if(src==null||src<s.sourceStart||src>s.sourceEnd)
     return (i.cutEdge ? i.cutEdge==="end" : end) ? s.outEnd : s.outStart;
-  return s.outStart+(src-s.sourceStart)/(s.speed??1);
+  return s.outStart+(src-s.sourceStart)/s.speed;
 }
 
 export interface ProblemsDeps {

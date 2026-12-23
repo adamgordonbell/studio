@@ -38,9 +38,10 @@ import { store } from "../store.js";
 import { asComp, asSeq } from "../time.js";
 import { type Widget, type Ctx, type AudArmArg } from "../registry.js";
 import { fmt, srcToCompAt } from "../util.js";
+import { isSourced, segRef } from "../../lib/fst/types.js";
 import { widenPoint, widenSpan, playFrom } from "../aud-policy.js";
 import { nextComp, nextSrc, scheduleClock, type Clock, type CompEffect } from "../transport-tick.js";
-import { realityWindow, mapWindowToRaw, type RealitySeg, type RealityWindow } from "../reality-schedule.js";
+import { realityWindow, mapWindowToRaw, type RealityWindow } from "../reality-schedule.js";
 import { pageWindowSlices, ensurePages } from "../reality-buffers.js";
 import { renderScheduleWav } from "../reality-render.js";
 import { buildPreviewSchedule } from "../preview-schedule.js";
@@ -183,7 +184,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
    *  startAt probe for whether the element path can render locally (defer bypass). */
   function deriveWindow(c: number): { rw: RealityWindow; c1: number } {
     const c1 = Math.min(V.total, c + WIN);
-    return { rw: mapWindowToRaw(realityWindow(V.segs as unknown as RealitySeg[], V.refTracks, c, c1), V.refScenes), c1 };
+    return { rw: mapWindowToRaw(realityWindow(V.segs, V.refTracks, c, c1), V.refScenes), c1 };
   }
   function tryClientWindow(c: number, gen: number): Promise<boolean> {
     if (PB.rate !== 1) return Promise.resolve(false); // element path time-stretches without pitch shift (C-rate-A: fed by a LOCAL render)
@@ -247,8 +248,8 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // source context — N stacked per-track waveforms (one per source mic), in speaker colours
   function updateStatus(){ const el=A("#status"); if(!el)return; const s=V.segs[V.sel];
     if(!s){ el.textContent="no selection · click a clip"; return; }
-    if(s.sourceStart!==undefined){ const q=s.text?(" · “"+s.text.slice(0,50)+(s.text.length>50?"…":"")+"”"):"";
-      el.textContent="sel "+fmt(s.sourceStart)+"–"+fmt(s.sourceEnd!)+" ("+(s.sourceEnd!-s.sourceStart).toFixed(2)+"s)"+q; }
+    if(isSourced(s)){ const q=s.type==="kept"&&s.text?(" · “"+s.text.slice(0,50)+(s.text.length>50?"…":"")+"”"):"";
+      el.textContent="sel "+fmt(s.sourceStart)+"–"+fmt(s.sourceEnd)+" ("+(s.sourceEnd-s.sourceStart).toFixed(2)+"s)"+q; }
     else el.textContent=s.type; }
 
   // The loaded audio windows (comp playback + source-panel play) are pre-edit renders —
@@ -415,7 +416,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     if(!PB.audRange){ togglePlay(); return; }
     playBand(playFrom([PB.audRange[0],PB.audRange[1]],PB.headC,PB.stoppedAtEnd)); }
   // ref = which source the s0/s1 window is in (selected segment's ref by default)
-  function curRef(){ return (V.sel>=0&&V.segs[V.sel])?V.segs[V.sel].sourceId:null; }
+  function curRef(){ return segRef(V.segs[V.sel]); }
   // `track` plays ONE source lane alone (the server's /audition?track=k): what one mic heard,
   // to tell a second voice from bleed. One at a time: a new audition stops the last.
   let auditionEl: HTMLAudioElement | null = null;
@@ -426,7 +427,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function focusSrc(t: number | null){ PB.srcPxps=PB.srcFocus?PB.srcPxps:V.pxps;
     if(IX.srcW1>IX.srcW0) PB.srcCenter=asSeq((IX.srcW0+IX.srcW1)/2);          // keep whatever is on screen (source-lane bounds are seq clock)
     if(t!=null) PB.srcHead=asSeq(Math.max(0,t));
-    else if(!(PB.srcHead>0)){ const s=V.segs[V.sel]; if(s&&s.sourceStart!==undefined) PB.srcHead=asSeq(s.sourceStart); }
+    else if(!(PB.srcHead>0)){ const s=V.segs[V.sel]; if(s&&isSourced(s)) PB.srcHead=asSeq(s.sourceStart); }
     PB.srcFocus=true; A("#src").classList.add("focused"); drawSrc();
   }
   function unfocusSrc(){ if(!PB.srcFocus)return; stopSrc(); PB.srcFocus=false; PR.probSrcRange=null; A("#src").classList.remove("focused"); drawSrc(); }

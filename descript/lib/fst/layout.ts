@@ -15,15 +15,16 @@
  * docs/folded-source-timeline.md.
  */
 
-/** The fields of a view segment the layout reads (derive ViewSegment / client SegLike). */
-export interface LayoutSeg {
-  type: string;
-  playable?: boolean;
-  sourceStart?: number;
-  sourceEnd?: number;
-  outStart?: number;
-  outEnd?: number;
-}
+import type { KeptSegment, RemovedSegment, ViewSegment } from "./types.js";
+
+type OutSpan = "outStart" | "outEnd";
+type SourceSpan = "sourceStart" | "sourceEnd";
+/** The fields of each kind of view segment the layout reads. */
+export type LayoutSeg =
+  | Pick<KeptSegment, "type" | "playable" | OutSpan | SourceSpan>
+  | Pick<Extract<ViewSegment, { type: "silence" }>, "type" | "playable" | OutSpan>
+  | Pick<RemovedSegment, "type" | "playable" | SourceSpan>
+  | Pick<Extract<ViewSegment, { type: "source-change" | "jump" }>, "type" | "playable">;
 
 export interface Slot {
   x: number;
@@ -51,9 +52,9 @@ const SKIP_MIN = 22;
 const SKIP_MAX = 150;
 
 export function segWidth(s: LayoutSeg, { pxps, collapse }: LayoutOptions): number {
-  if (s.type === "kept" || s.type === "silence") return (s.outEnd! - s.outStart!) * pxps;
+  if (s.type === "kept" || s.type === "silence") return (s.outEnd - s.outStart) * pxps;
   if (collapse) return 0;
-  if (s.type === "visible-cut") return (s.sourceEnd! - s.sourceStart!) * pxps;
+  if (s.type === "visible-cut") return (s.sourceEnd - s.sourceStart) * pxps;
   if (s.type === "collapsed-skip") return Math.max(SKIP_MIN, Math.min(SKIP_MAX, SKIP_SEC * pxps));
   return MARK_MIN;
 }
@@ -73,9 +74,9 @@ export function layoutSegments(segs: readonly LayoutSeg[], opts: LayoutOptions):
 export function compToX({ segs, layout }: LaidOut, t: number): number {
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i], L = layout[i];
-    if (s.playable && t >= s.outStart! - 1e-6 && t <= s.outEnd! + 1e-6) {
-      const sp = Math.max(1e-6, s.outEnd! - s.outStart!);
-      return L.x + ((t - s.outStart!) / sp) * L.w;
+    if (s.playable && t >= s.outStart - 1e-6 && t <= s.outEnd + 1e-6) {
+      const sp = Math.max(1e-6, s.outEnd - s.outStart);
+      return L.x + ((t - s.outStart) / sp) * L.w;
     }
   }
   return -1;
@@ -90,9 +91,9 @@ export function compToXClamped(v: LaidOut, t: number): number {
   for (let i = 0; i < v.segs.length; i++) {
     const s = v.segs[i], L = v.layout[i];
     if (!s.playable) continue;
-    const dS = Math.abs(s.outStart! - t);
+    const dS = Math.abs(s.outStart - t);
     if (dS < bestD) { bestD = dS; bestX = L.x; }
-    const dE = Math.abs(s.outEnd! - t);
+    const dE = Math.abs(s.outEnd - t);
     if (dE < bestD) { bestD = dE; bestX = L.x + L.w; }
   }
   return bestX;
@@ -103,14 +104,15 @@ export function segAtX(layout: readonly Slot[], px: number): number {
   return layout.findIndex((L) => px >= L.x && px < L.x + L.w);
 }
 
-const compInSlot = (s: LayoutSeg, L: Slot, px: number): number =>
-  s.outStart! + ((px - L.x) / Math.max(1, L.w)) * Math.max(1e-6, s.outEnd! - s.outStart!);
+const compInSlot = (s: { outStart: number; outEnd: number }, L: Slot, px: number): number =>
+  s.outStart + ((px - L.x) / Math.max(1, L.w)) * Math.max(1e-6, s.outEnd - s.outStart);
 
 /** x to composition time; null over removed material or past the ends. */
 export function xToComp({ segs, layout }: LaidOut, px: number): number | null {
   const i = segAtX(layout, px);
   if (i < 0) return null;
-  return segs[i].playable ? compInSlot(segs[i], layout[i], px) : (segs[i].outStart ?? null);
+  const s = segs[i];
+  return s.playable ? compInSlot(s, layout[i], px) : null;
 }
 
 /** x to composition time for a drag: every x maps, and moving right never goes back in time.
@@ -120,9 +122,9 @@ export function xToCompHeld({ segs, layout }: LaidOut, px: number): number {
   for (let i = 0; i < layout.length; i++) {
     const s = segs[i], L = layout[i];
     if (!s.playable) continue;
-    if (px < L.x) return last ?? s.outStart!;
+    if (px < L.x) return last ?? s.outStart;
     if (px <= L.x + L.w) return compInSlot(s, L, px);
-    last = s.outEnd!;
+    last = s.outEnd;
   }
   return last ?? 0;
 }
@@ -131,7 +133,7 @@ export function xToCompHeld({ segs, layout }: LaidOut, px: number): number {
  *  boundary and is about the audio after it, so `t` is nudged forward. -1 when none holds it. */
 export function segAtBiasAfter(segs: readonly LayoutSeg[], t: number): number {
   const te = t + 0.005;
-  return segs.findIndex((s) => s.playable && te >= s.outStart! && te < s.outEnd!);
+  return segs.findIndex((s) => s.playable && te >= s.outStart && te < s.outEnd);
 }
 
 /** The segment to select when jumping to `t`: the one holding it, else the playable one that
@@ -141,7 +143,7 @@ export function segForJump(segs: readonly LayoutSeg[], t: number): number {
   if (idx >= 0) return idx;
   let best = 1e18;
   segs.forEach((s, i) => {
-    const d = s.playable ? Math.abs(s.outStart! - t) : Infinity;
+    const d = s.playable ? Math.abs(s.outStart - t) : Infinity;
     if (d < best) { best = d; idx = i; }
   });
   return idx;
@@ -153,9 +155,8 @@ export function edgeX(layout: readonly Slot[], i: number, edge: "start" | "end")
   return edge === "start" ? L.x : L.x + L.w;
 }
 
-/** The source time drawn at x inside segment `i`, held to the segment. */
-export function srcAtX({ segs, layout }: LaidOut, i: number, px: number): number {
-  const s = segs[i], L = layout[i];
+/** The source time drawn at x inside the segment `s` in slot `L`, held to the segment. */
+export function srcAtX(s: { sourceStart: number; sourceEnd: number }, L: Slot, px: number): number {
   const f = Math.max(0, Math.min(1, (px - L.x) / Math.max(1, L.w)));
-  return s.sourceStart! + f * (s.sourceEnd! - s.sourceStart!);
+  return s.sourceStart + f * (s.sourceEnd - s.sourceStart);
 }

@@ -17,7 +17,7 @@
 // segments. Pure and DOM-free so the burst case unit-tests (test/client-seam.test.ts)
 // instead of resting on someone noticing the view drift.
 
-/** The fields of a derived segment this needs. Structurally satisfied by store.SegLike. */
+/** The fields of a derived segment this needs. A ViewSegment is one. */
 export interface SeamSeg {
   type: string;
   tauId?: string;

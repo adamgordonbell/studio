@@ -5,21 +5,20 @@
 import { describe, it, expect } from "vitest";
 import { DPR } from "../client/paint.js";
 import { OVERVIEW, RULER, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, xAt, type SourceInputs, type SourcePanel, type SourceTarget } from "../client/source-frame.js";
-import type { SegLike } from "../client/store.js";
+import type { ViewSegment } from "../lib/fst/types.js";
+import { keptSeg as clip } from "./view-segments.js";
 import { asSeq } from "../lib/clock-types.js";
 import type { TrackRefId } from "../lib/id-types.js";
 import type { SeqLabel } from "../lib/labels.js";
 import { layoutSegments } from "../lib/fst/layout.js";
 
-const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<SegLike> = {}): SegLike => ({
-  type: "kept", playable: true, tauId: `t${sourceStart}`, sourceId: "seq", sourceStart, sourceEnd, outStart, outEnd: outStart + (sourceEnd - sourceStart) / (o.speed ?? 1), ...o,
-});
+
 const SEGS = [clip(10, 20, 0), clip(20, 24, 10)];
 // adam: a removed band [12,14] and a spacer [16,18]; don: one unbroken span
 const LANES: [number, number][][] = [[[10, 12], [14, 16], [18, 40]], [[10, 40]]];
 type Over = Partial<Omit<SourceInputs, "view" | "play">> & { view?: Partial<SourceInputs["view"]>; play?: Partial<SourceInputs["play"]> };
 /** Focused on [10, 20] at 100 px/s, 1000 CSS px wide: a second is 200 canvas px. */
-const frameOf = (segs: SegLike[], { view, play, ...o }: Over = {}) => sourceFrame({
+const frameOf = (segs: ViewSegment[], { view, play, ...o }: Over = {}) => sourceFrame({
   view: {
     segs, layout: layoutSegments(segs, { pxps: 100, collapse: false }).layout, pxps: 100, scrollX: 0, sel: 0, srcNames: ["adam", "don"],
     refTracks: { seq: ["adam", "don"], voice: ["narrator"] }, refTrackIds: { seq: ["ra", "rd"] as TrackRefId[] }, refClips: { seq: LANES },
@@ -37,11 +36,11 @@ const hit = (f: SourcePanel, lane: number, t: number) => sourceHitAt(f, ...inLan
 const BAND = { lane: 0, gl: 12, gr: 14 };
 
 describe("a panel with no lanes to show", () => {
-  it.each([
+  it.each<[string, ViewSegment[], string]>([
     ["an empty composition", [], "nothingSelected"],
     ["a silence", [{ type: "silence", playable: true, outStart: 0, outEnd: 2, dur: 2 }], "silence"],
-    ["a marker", [{ type: "jump", playable: false }], "marker"],
-  ])("%s says why, and has nothing to hit", (_name, segs: SegLike[], why) => {
+    ["a marker", [{ type: "jump", sourceId: "seq", fromSourceTime: 20, toSourceTime: 10, playable: false }], "marker"],
+  ])("%s says why, and has nothing to hit", (_name, segs, why) => {
     const f = frameOf(segs);
     expect(f).toMatchObject({ kind: "notice", NT: 2, why: { kind: why } });
     for (const y of [5, RULER - 5, RULER + 100]) expect(sourceHitAt(f, 500, y)).toBeNull();

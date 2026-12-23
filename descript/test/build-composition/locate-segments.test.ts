@@ -509,4 +509,13 @@ describe("locateSegments: a composition with a struck clip", () => {
       `it is on the tape at 0:40.00, which was not searched: "draft1" has a struck clip of this recording, so only what the project's compositions play is`,
     );
   });
+
+  it("says so for each of two draft speakers on one voice, and leaves the project's words alone", async () => {
+    // "sam" is only quoted in short lines, so he goes by the voice name to the narrator's route
+    const segments = buildSegments("We started with one small server under my desk\n\n> Sam: then a bank called us");
+    const tape = recording(say("sam", 10, "we started with one small server under my desk"), say("sam", 40, "then a bank called us"));
+    const { stats } = await locateSegments(segments, [sequence(tape)], [], [lastDraft], VOICES);
+    expect(stats.report!.map((r) => r.unplaced?.kind)).toEqual([undefined, "filtered-out"]);
+    expect(tape).toHaveLength(14);
+  });
 });

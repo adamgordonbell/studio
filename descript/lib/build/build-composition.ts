@@ -90,40 +90,15 @@ export async function locateSegments(
 
   // ── Stage 1b: Filter alignment by retake-cleaned compositions ──
   const narrowed = new Map<SpeakerRoute, Narrowed>();
-  if (compositions && compositions.length > 0) {
-    for (const [speaker, route] of speakerMapping) {
-      const windows = getActiveWindows(route.mediaRefId, compositions);
-      if (windows) {
-        const by = struckIn(route.mediaRefId, compositions);
-        narrowed.set(route, { whole: route.alignment, by });
-        const before = route.alignment.length;
-        route.alignment = filterAlignmentByWindows(route.alignment, windows);
-        const after = route.alignment.length;
-        console.log(
-          `   [FILTER] "${speaker}" alignment filtered: ${before} → ${after} words (${windows.length} active windows: struck clips in ${by.map((n) => `"${n}"`).join(", ")})`,
-        );
-      }
-
-      // Build compositionText from non-blocked taus for V2 matching
-      const relevant = compositions.filter((c) => c.sourceRefs.has(route.mediaRefId));
-      if (relevant.length > 0) {
-        const nonBlockedTexts: string[] = [];
-        for (const rc of relevant) {
-          for (const tau of rc.taus) {
-            if (tau.audioSegment?.mediaRefId === route.mediaRefId && !tau.isBlocked) {
-              const text = tau.text.string?.trim();
-              if (text) nonBlockedTexts.push(text);
-            }
-          }
-        }
-        if (nonBlockedTexts.length > 0) {
-          route.compositionText = nonBlockedTexts.join(" ");
-          console.log(
-            `   [COMP-TEXT] "${speaker}" compositionText: ${route.compositionText.length} chars from ${nonBlockedTexts.length} taus`,
-          );
-        }
-      }
+  // Two speakers can share one route (a voice name): it stays one, so its words are worked out once.
+  const inCompositions = new Map<SpeakerRoute, SpeakerRoute>();
+  for (const [speaker, found] of speakerMapping) {
+    let route = inCompositions.get(found);
+    if (!route) {
+      route = routeInCompositions(speaker, found, compositions ?? [], narrowed);
+      inCompositions.set(found, route);
     }
+    speakerMapping.set(speaker, route);
   }
 
   const words = routeWords(speakerMapping.values(), opts?.oneSpeaker);
@@ -219,4 +194,31 @@ export async function locateSegments(
   if (traces?.length) printCascadeDebugSummary(traces, cascade);
 
   return { outcomes, speakerMapping, stats };
+}
+
+/** The route as the project's compositions leave it: only the words they play, once a retake was struck in
+ *  one of them, and their text. `narrowed` gets what was taken away. */
+function routeInCompositions(speaker: string, found: SpeakerRoute, compositions: readonly ResolvedComposition[], narrowed: Map<SpeakerRoute, Narrowed>): SpeakerRoute {
+  const all = [...compositions];
+  const windows = getActiveWindows(found.mediaRefId, all);
+  const alignment = windows ? filterAlignmentByWindows(found.alignment, windows) : found.alignment;
+
+  // Text of the non-blocked taus, for V2 matching
+  const texts = all
+    .filter((c) => c.sourceRefs.has(found.mediaRefId))
+    .flatMap((c) => c.taus)
+    .filter((tau) => tau.audioSegment?.mediaRefId === found.mediaRefId && !tau.isBlocked)
+    .flatMap((tau) => tau.text.string?.trim() || []);
+  const compositionText = texts.length > 0 ? texts.join(" ") : undefined;
+
+  const route: SpeakerRoute = { ...found, alignment, ...(compositionText !== undefined && { compositionText }) };
+  if (windows) {
+    const by = struckIn(found.mediaRefId, all);
+    narrowed.set(route, { whole: found.alignment, by });
+    console.log(
+      `   [FILTER] "${speaker}" alignment filtered: ${found.alignment.length} → ${alignment.length} words (${windows.length} active windows: struck clips in ${by.map((n) => `"${n}"`).join(", ")})`,
+    );
+  }
+  if (compositionText !== undefined) console.log(`   [COMP-TEXT] "${speaker}" compositionText: ${compositionText.length} chars from ${texts.length} taus`);
+  return route;
 }

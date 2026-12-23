@@ -16,6 +16,7 @@ import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import { renderedDuration } from "../../coordinate-clock.js";
 
 export type TauStrikePayload = {
@@ -33,7 +34,7 @@ export const tauStrikeRule = defineRule({
 
   check({ comps }) {
     const issues: Issue<"tau-strike">[] = [];
-    for (const { isCut, name: compName, recorded } of comps) {
+    for (const { id: compId, isCut, name: compName, recorded } of comps) {
       if (!isCut) continue;
 
       for (const { tau, a, start: compStart } of recorded) {
@@ -45,7 +46,7 @@ export const tauStrikeRule = defineRule({
           severity: "warn",
           at: atComp(compStart),
           message: `struck "${text}" (${dur.toFixed(2)}s muted) — review: keep struck or unblock`,
-          location: `composition "${compName}"`,
+          subject: compClip(tau.id, compId),
           fixable: false,
           data: {
             compName,

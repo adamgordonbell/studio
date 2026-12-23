@@ -35,6 +35,7 @@
  */
 
 import { defineRule, type Issue, type Repair } from "../types.js";
+import { compositionSubject } from "../subject.js";
 
 const FATAL_FLAG = "shorten_word_gaps";
 
@@ -48,14 +49,14 @@ export const compShortenGapsFlagRule = defineRule({
 
   check({ comps }) {
     const issues: Issue<"comp-shorten-gaps-flag">[] = [];
-    for (const { comp, name } of comps) {
+    for (const { comp } of comps) {
       const features = comp.features;
       if (!features || !features[FATAL_FLAG]) continue;
       issues.push({
         rule: "comp-shorten-gaps-flag",
         severity: "error",
         message: `features.${FATAL_FLAG} is set — next Shorten word gaps open crashes the editor on this comp`,
-        location: `composition "${name}"`,
+        subject: compositionSubject(comp.id),
         fixable: true,
         data: { compId: comp.id },
       });

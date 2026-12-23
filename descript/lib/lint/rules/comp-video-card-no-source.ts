@@ -20,6 +20,7 @@
  */
 
 import { defineRule, type Issue, type Repair } from "../types.js";
+import { compositionSubject } from "../subject.js";
 import type { CardBoundaryComponent, Composition, SequenceScene } from "../../types.js";
 import { cardVideoSourceProblem, videoSceneIndex } from "../../card-layers.js";
 import { defaultVideoScene } from "../../script-convert.js";
@@ -67,7 +68,7 @@ export const compVideoCardNoSourceRule = defineRule({
             `composition "${name}" card ${i} (${(card.id ?? "?").slice(0, 8)}): ${problem} — ` +
             `Descript shows this scene with no video` +
             (preferred ? "" : "; no video scene in the project to fix it with"),
-          location: `composition "${name}" cards[${i}]`,
+          subject: compositionSubject(comp.id, card.id),
           fixable: !!preferred,
           data: { compositionId: comp.id, cardId: card.id, sequenceSceneId: preferred },
         });

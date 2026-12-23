@@ -12,6 +12,7 @@ import type { Edit } from "../store/types.js";
 import type { LayerName, LintInputs } from "./inputs.js";
 import type { LiveRule } from "./rule-names.js";
 import type { FindingTime } from "./finding-time.js";
+import type { Subject } from "./subject.js";
 import type { RulePayloads } from "./payloads.js";
 
 export type Severity = "error" | "warn";
@@ -34,7 +35,7 @@ interface IssueCommon {
   at?: FindingTime;
   /** What was found, without its time: print a finding with `findingText`. */
   message: string;
-  location?: string;
+  subject: Subject;
   /** Its rule's repair (lint/repairs.ts) mends this one. */
   fixable: boolean;
 }

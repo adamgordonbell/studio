@@ -56,7 +56,7 @@ export const docDuplicateEffectIdRule = defineRule({
         message:
           `effect id ${id} appears ${paths.length}× — Descript rejects every edit in the whole project ` +
           `("DocumentInvalidError: Multiple effect objects with the same id"); at ${paths.join(" and ")}`,
-        location: `document (${paths.length} occurrences)`,
+        subject: { is: "id", id },
         fixable: true,
         data: { effectId: id, occurrences: paths.length },
       });

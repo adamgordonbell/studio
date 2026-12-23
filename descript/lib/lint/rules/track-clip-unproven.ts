@@ -45,7 +45,7 @@ export const trackClipUnprovenRule = defineRule({
         rule: "track-clip-unproven",
         severity: "warn",
         message: `${what} clip(s) on this track, the first at sequence ${formatTimeTenths(seqStart)}: how the app times one there is not known, so words and cuts after it may be misplaced here`,
-        location: `track "${scene.name ?? scene.id}"`,
+        subject: { is: "track", id: scene.id },
         fixable: false,
         data: { sceneId: scene.id, struck: struck.length, sped: sped.length, tauId: taus[first].id, seqStart },
       });

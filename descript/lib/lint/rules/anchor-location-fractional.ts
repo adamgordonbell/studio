@@ -21,6 +21,7 @@
 
 import { fractionalPlaces } from "../../load-heals.js";
 import { defineRule, type Issue } from "../types.js";
+import { compositionSubject } from "../subject.js";
 
 export interface AnchorLocationFractionalPayload {
   compId: string;
@@ -33,7 +34,7 @@ export const anchorLocationFractionalRule = defineRule({
 
   check({ comps }) {
     const issues: Issue<"anchor-location-fractional">[] = [];
-    for (const { comp, name: compName } of comps) {
+    for (const { comp } of comps) {
       const found = fractionalPlaces(comp); // the repair's own list: what it reports is what a load mends
       const count = found.length;
       if (count === 0) continue;
@@ -43,7 +44,7 @@ export const anchorLocationFractionalRule = defineRule({
         rule: "anchor-location-fractional",
         severity: "error",
         message: `${count} component(s) have non-integer tauAnchor.location (worst drift: ${worst.toFixed(3)})`,
-        location: `composition "${compName}"`,
+        subject: compositionSubject(comp.id),
         fixable: true,
         data: { compId: comp.id, count },
       });

@@ -48,6 +48,7 @@
 
 import { plus } from "../../clock-types.js";
 import { defineRule, type Issue, type Repair } from "../types.js";
+import { clipSubject } from "../subject.js";
 import { staged } from "../inputs.js";
 import type { AlignmentWord, MediaRef, ResolvedTrack, FormattedWord, TimedTau, TrackTau } from "../../types.js";
 import { isAudioTau } from "../../types.js";
@@ -58,11 +59,11 @@ import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
 import { wordSliceIndex, wordsInSpan } from "../../word-slice.js";
 import { formatTime } from "../../utils.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
-import { playsNoWords, scenesBelowCompositions, textIsChecked, type CheckedScene } from "../../checked-clips.js";
+import { playsNoWords, scenesBelowCompositions, textIsChecked, type CheckedLayer, type CheckedScene } from "../../checked-clips.js";
 import { getOrMake } from "../../maps.js";
 
 export interface TauTextDriftPayload {
-  layer: string;
+  layer: CheckedLayer["layer"];
   sceneId?: string;
   tauId?: string;
   mediaRefId: string;
@@ -75,7 +76,7 @@ export interface TauTextDriftPayload {
 }
 
 /** Drift rows for the scenes of the given layers, in order. */
-function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { layer: string; scenes: CheckedScene[] }[]): Issue<"tau-text-drift">[] {
+function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: CheckedLayer[]): Issue<"tau-text-drift">[] {
   const issues: Issue<"tau-text-drift">[] = [];
   const slices = new Map<string, (start: number, end: number) => AlignmentWord[]>();
   const slicesOf = (ref: MediaRef | undefined) =>
@@ -105,7 +106,7 @@ function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { laye
           rule: "tau-text-drift",
           severity: "error",
           message: `${layer} "${sceneLabel}" tau ${tau.id?.substring(0, 8) ?? "?"} @ ${formatTime(seg.offset)}: text[${tauWords.length}] "${tauPreview}" vs align[${alignWords.length}] "${alignPreview}"${blank ? " (blank clip over words — fixable)" : missing ? ` (${alignWords.length - tauWords.length} word(s) missing — fixable)` : ""}`,
-          location: `${layer}/${sceneLabel}`,
+          subject: clipSubject(tau.id, { is: layer === "sequenceScene" ? "track" : layer, id: scene.id ?? "" }),
           fixable: blank || missing,
           data,
         });

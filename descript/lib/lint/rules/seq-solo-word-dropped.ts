@@ -29,7 +29,6 @@
 
 import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import { sequenceLabel } from "../../doc-helpers.js";
 import { TimeIndex } from "../../time-index.js";
 import { playedWordsInSeqTime } from "../../store/partial-rebuild.js";
 import type { SeqT } from "../../clock-types.js";
@@ -92,7 +91,7 @@ export const seqSoloWordDroppedRule = defineRule({
             severity: "warn",
             at: atSeq(run[0].startTime),
             message: `${track}: “${text}” is on the track but the merge leaves it out of the text (expected: a word in the other speaker's turn); it plays wherever a clip covers it`,
-            location: `sequence "${sequenceLabel(seq)}"`,
+            subject: { is: "sequence", id: seq.mediaRef.id },
             fixable: false,
             data: { mediaRefId: seq.mediaRef.id, track, seqStart: run[0].startTime, seqEnd: run[run.length - 1].endTime, words: text, wordCount: run.length },
           });

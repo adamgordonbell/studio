@@ -57,13 +57,12 @@ export const seqAlignmentSourceSchemaRule = defineRule({
       const meta = ref.voiceover?.metadata;
       if (!meta) continue;
       const src = meta.alignmentSource as NativeEntry[] | undefined;
-      const loc = `combined ref ${ref.id.slice(0, 8)}`;
       const flag = (message: string) =>
         issues.push({
           rule: "seq-alignment-source-schema",
           severity: "error",
           message,
-          location: loc,
+          subject: { is: "sequence", id: asSeqRefId(ref.id) },
           fixable: true,
           data: { sequenceMediaRefId: asSeqRefId(ref.id) }, // a ref with trackSceneIds is a sequence's
         });

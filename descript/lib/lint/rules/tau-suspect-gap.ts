@@ -30,6 +30,7 @@
 import { clampedEnd } from "../../load-heals.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { AlignmentWord } from "../../types.js";
 import { playedLen, type CompT, type PlayDur, type RecDur, asRef } from "../../clock-types.js";
 import { renderedDuration, clipOut } from "../../coordinate-clock.js";
@@ -114,7 +115,7 @@ export const tauSuspectGapRule = defineRule({
       maxGap: number;
     }
 
-    for (const { name: compName, isCut, heard } of comps) {
+    for (const { id: compId, name: compName, isCut, heard } of comps) {
       if (!isCut) continue;
 
       const hits: Hit[] = [];
@@ -174,7 +175,7 @@ export const tauSuspectGapRule = defineRule({
           severity: "warn",
           at: atComp(p.compTime, p.compTimeEnd),
           message: `${p.maxGap.toFixed(2)}s gap — search ${search}`,
-          location: `composition "${compName}"`,
+          subject: compClip(p.tauId, compId),
           fixable: false,
           data: p,
         });

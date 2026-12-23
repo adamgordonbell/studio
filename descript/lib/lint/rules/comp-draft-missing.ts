@@ -25,6 +25,7 @@ import { wordKeys } from "../../word-key.js";
 import { asComp } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compositionSubject } from "../subject.js";
 import { isActiveAudioTau, playsFor } from "../../coordinate-clock.js";
 import { diffWords } from "../../text/word-diff.js";
 import { HESITATIONS } from "../../filler-detect.js";
@@ -63,7 +64,8 @@ export const compDraftMissingRule = defineRule({
 
   check({ comps, drafts }) {
     const issues: Issue<"comp-draft-missing">[] = [];
-    for (const { name: compName, taus, starts } of comps) {
+    for (const { id: compId, name: compName, taus, starts } of comps) {
+      const subject = compositionSubject(compId);
       const draft = drafts.forComp(compName);
       if (!draft) continue;
       // the composition's words, each with the clip it is in and its place in that clip
@@ -82,13 +84,12 @@ export const compDraftMissingRule = defineRule({
       });
       const want = compareWords(draft.lines.join(" "));
       const hunks = diffWords(want, words, Math.ceil(want.length * UNRELATED));
-      const location = `composition "${compName}"`;
       if (!hunks) {
         issues.push({
           rule: "comp-draft-missing",
           severity: "warn",
           message: `more than half of ${draft.path} is not in this composition — is it the draft this was built from?`,
-          location,
+          subject,
           fixable: false,
           data: { compName, compTime: 0, tauId: undefined, draftWords: "", wordCount: 0, draftBefore: "", draftAfter: "", compHas: undefined },
         });
@@ -126,7 +127,7 @@ export const compDraftMissingRule = defineRule({
             `the draft has “${shown}” here (${missing.length} word${missing.length === 1 ? "" : "s"}) and the composition does not — ` +
             `“…${draftBefore} [${shown}] ${draftAfter}…”` +
             (has.length ? ` (composition has “${has.slice(0, 8).join(" ")}”)` : ""),
-          location,
+          subject,
           fixable: false,
           data: { compName, compTime, tauId, draftWords, wordCount: missing.length, draftBefore, draftAfter, compHas: has.length ? has.join(" ") : undefined },
         });

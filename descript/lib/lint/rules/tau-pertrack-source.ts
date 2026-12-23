@@ -24,6 +24,7 @@
  */
 
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { Tau, MediaRef, SequenceScene } from "../../types.js";
 import { formatTimeMillis } from "../../utils.js";
 
@@ -69,7 +70,7 @@ export const tauPertrackSourceRule = defineRule({
     }
 
     // Walk every comp tau; flag if its mediaRefId is in the track set.
-    for (const { name: compName, taus, starts } of comps) {
+    for (const { id: compId, name: compName, taus, starts } of comps) {
       let tauIdx = 0;
       for (const tau of taus) {
         const start = starts[tauIdx++];
@@ -97,7 +98,7 @@ export const tauPertrackSourceRule = defineRule({
               `tau#${tauIdx} (${tau.id.substring(0, 8)}) @ seq ${formatTimeMillis(start)} ` +
               `→ track "${payload.sourceName}" @ src ${formatTimeMillis(payload.sourceOffset)} +${dur.toFixed(2)}s` +
               (snippet ? ` — "${snippet}"` : ""),
-            location: `composition "${compName}"`,
+            subject: compClip(tau.id, compId),
             fixable: false,
             data: payload,
           });

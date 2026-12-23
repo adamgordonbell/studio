@@ -36,10 +36,6 @@ export const alignmentWordOverlongRule = defineRule({
       const alignment = ref.voiceover?.metadata?.alignment;
       if (!alignment || alignment.length === 0) continue;
 
-      const isCombined = (ref.audio?.trackSceneIds?.length ?? 0) > 0;
-      const refLabel = ref.displayName || ref.name || ref.id.substring(0, 8);
-      const refKind = isCombined ? "combined" : "track";
-
       const long = [...alignment.entries()].filter(([, w]) => w.endTime - w.startTime > MAX_WORD_DURATION);
       const count = long.length;
       if (count === 0) continue;
@@ -51,7 +47,7 @@ export const alignmentWordOverlongRule = defineRule({
         rule: "alignment-word-overlong",
         severity: "warn",
         message: `${count} alignment word(s) with duration > ${MAX_WORD_DURATION}s (worst: ${worst.toFixed(1)}s)${kept ? `; ${kept === count ? "" : `${kept} `}kept as stored: shorter, a clip would lose or gain the word` : ""}`,
-        location: `${refKind} "${refLabel}" (${ref.id.substring(0, 8)})`,
+        subject: { is: "recording", id: ref.id },
         fixable: kept < count,
         data: { mediaRefId: ref.id, count, worst, kept },
       });

@@ -194,6 +194,8 @@ interface FindingFields extends RowCommon {
   turnSub?: TurnSub;
   /** The speaker who plays first in the turn direction — the spread the batch applies. */
   turnFirst?: string;
+  /** How many words the one under the other says there; 0 is a sound with none. */
+  runWords?: number;
   /** tau-contiguous-split: the run's HEAD tau — the merge button's whole payload.
    *  Intent only; the server re-derives the run's extent from the live document. */
   headTauId?: string;

@@ -26,6 +26,7 @@ import { asComp, asRef, asTrack, type RefT, earlier, later, type SeqT } from "..
 import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import { staged } from "../inputs.js";
 import type { TrackName } from "../../id-types.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "../../filler-detect.js";
@@ -101,7 +102,7 @@ export const tauFillerRule = defineRule({
         rule: "tau-filler",
         severity: "warn",
         message: `filler detection skipped — truncated labeling on ${truncated.join(", ")}; ${RELABEL_HINT}`,
-        location: ".labels/",
+        subject: { is: "document" },
         fixable: false,
       });
     }
@@ -137,7 +138,7 @@ export const tauFillerRule = defineRule({
       mapped.push({ h, run, cut0, cut1 });
     }
 
-    for (const { isCut, name: compName, heard } of comps) {
+    for (const { id: compId, isCut, name: compName, heard } of comps) {
       if (!isCut) continue;
 
       type Found = {
@@ -215,7 +216,7 @@ export const tauFillerRule = defineRule({
           severity: "warn",
           at: atComp(asComp(f.ct0)),
           message: `filler "${f.text}" (${f.name}, edge ${f.sdb.toFixed(0)}/${f.edb.toFixed(0)}dB) — ${f.cat}${f.other ? ", under the other speaker (silence only)" : ""}, cut ${(f.ctWordEnd - f.ct0).toFixed(2)}s${f.ct1 - f.ctWordEnd > 0.005 ? ` +${(f.ct1 - f.ctWordEnd).toFixed(2)}s tail` : ""}${f.conf === "low" ? ` \u26a0 low-conf: ${f.confWhy}` : f.conf === "rescued" ? ` \u2691 rescued: ${f.confWhy}` : ""}`,
-          location: `composition "${compName}"`,
+          subject: compClip(f.tauId, compId),
           fixable: false,
           data: {
             compName,

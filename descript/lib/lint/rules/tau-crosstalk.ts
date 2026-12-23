@@ -45,6 +45,7 @@ import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { asComp, earlier, later, plus, type RecDur, type TrackT, asSeq } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compositionSubject } from "../subject.js";
 import { staged, type LintInputs } from "../inputs.js";
 import type { HeardClip } from "../comp-view.js";
 import type { MuteSpan, SpreadOffer } from "../../offer.js";
@@ -650,7 +651,7 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
         severity: "warn",
         at: atComp(asComp(f.ct0)),
         message: `crosstalk [${turnLabel(f)}] — ${(f.ct1 - f.ct0).toFixed(2)}s both voiced; ${f.interTr.name} ${f.runWords}w${f.text ? ` "${f.text}"` : ""} under ${f.holderName}${f.turnSub === "finishing-speaker" ? ` (${f.interTr.name} finishing, ${f.holderName} came in early)` : ""}`,
-        location: `composition "${compName}"`,
+        subject: compositionSubject(comp.id),
         fixable: false,
         data: {
           compName,
@@ -679,7 +680,7 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
         severity: "warn",
         at: atComp(asComp(f.ct0)),
         message: `continuer [${turnLabel(f)}] — ${label} (${f.interTr.name}, ${f.runWords}w) under ${f.holderName} · ${f.db.toFixed(0)}dB`,
-        location: `composition "${compName}"`,
+        subject: compositionSubject(comp.id),
         fixable: false,
         data: {
           compName,

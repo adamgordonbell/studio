@@ -57,6 +57,7 @@ import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
 import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly, type LintResult, type LintSupplied, type Rule } from "../lib/lint/index.js";
 import { currentRule } from "../lib/lint/rule-names.js";
 import { repairOf } from "../lib/lint/repairs.js";
+import { subjectLabel } from "../lib/lint/subject.js";
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { stampRun } from "../lib/fst/run-check.js";
@@ -90,13 +91,13 @@ export const narrowTo = (doc: DescriptDocument, compositionId: string | undefine
   compositionId === undefined ? doc : { ...doc, compositions: doc.compositions.filter((c) => c.id === compositionId) };
 
 /** A run's findings rule by rule, then the summary, as printed. Knows nothing of --fix. */
-export function lintReportLines(result: Pick<LintResult, "issuesByRule" | "total" | "fixable" | "skipped">, rules: Rule[]): string[] {
+export function lintReportLines(result: Pick<LintResult, "issuesByRule" | "total" | "fixable" | "skipped">, rules: Rule[], doc: Parameters<typeof subjectLabel>[1]): string[] {
   const out: string[] = [];
   for (const rule of rules) {
     const issues = result.issuesByRule.get(rule.name) ?? [];
     if (issues.length === 0) continue;
     out.push(`\n[${rule.name}] ${issues.length} issue(s):`);
-    for (const issue of issues) out.push(`  ${issue.severity.toUpperCase()}${issue.location ? ` @ ${issue.location}` : ""}${issue.fixable ? " (fixable)" : ""}`, `    ${findingText(issue)}`);
+    for (const issue of issues) out.push(`  ${issue.severity.toUpperCase()} @ ${subjectLabel(issue.subject, doc)}${issue.fixable ? " (fixable)" : ""}`, `    ${findingText(issue)}`);
   }
   out.push(`\n--- Summary ---`, `Total issues: ${result.total}  (${result.fixable} fixable)`);
   // A rule that could not look is not a clean rule: say which, and what it was missing.
@@ -230,7 +231,7 @@ export async function main(): Promise<void> {
   const full = runLint(doc, rules, { whole: rawDoc, mix: audio, tracks, projectId, ...paired });
   const result = typed ? onlyAsked(full, typed) : full;
 
-  for (const line of lintReportLines(result, rules)) console.log(line);
+  for (const line of lintReportLines(result, rules, rawDoc)) console.log(line);
 
   if (result.total === 0) return;
 
@@ -274,7 +275,7 @@ export async function main(): Promise<void> {
     console.log(`\n5. Re-check of the repaired document (doc-only rules): ${after.total} issue(s), ${before} before`);
     for (const rule of rules) {
       const issues = after.issuesByRule.get(rule.name) ?? [];
-      for (const issue of issues) console.log(`   [${rule.name}] ${issue.location ?? ""} ${findingText(issue)}`);
+      for (const issue of issues) console.log(`   [${rule.name}] ${subjectLabel(issue.subject, updated.doc)}: ${findingText(issue)}`);
     }
   }
 

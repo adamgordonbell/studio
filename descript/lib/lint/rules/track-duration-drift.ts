@@ -22,6 +22,7 @@
  */
 
 import { defineRule, type Issue } from "../types.js";
+import { clipSubject } from "../subject.js";
 
 export interface TrackDurationDriftPayload {
   tauId: string;
@@ -55,7 +56,7 @@ export const trackDurationDriftRule = defineRule({
           rule: "track-duration-drift",
           severity: "warn",
           message: `track scene "${scene.name ?? scene.id}" clip ${i}: duration ${d} is a hair under ${nearest} — the app's roll-up gives it one energy sample too few, and the rest of the track runs 0.1 s ahead there`,
-          location: `track scene "${scene.name ?? scene.id}"[${i}]`,
+          subject: clipSubject(taus[i].id, { is: "track", id: scene.id }),
           fixable: false,
           data: { tauId: taus[i].id, duration: d, nearest },
         });

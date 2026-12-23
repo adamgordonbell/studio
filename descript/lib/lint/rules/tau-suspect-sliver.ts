@@ -51,7 +51,7 @@
  * lane has its own edge drag), but removing one renames nothing while
  * `combinedRef…alignmentSource` cites scene tau ids by hand, and the comp-form
  * delete path does not apply there. Same reasoning as tau-contiguous-split's
- * `sequenceOnly` split; here the rule simply does not look at scenes rather than
+ * track-scene findings; here the rule simply does not look at scenes rather than
  * reporting findings nobody can act on.
  */
 
@@ -60,11 +60,11 @@ import { asSeq, type PlayDur } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { CompView } from "../comp-view.js";
 import type { Tau } from "../../types.js";
 import { pauseJudge, SLIVER_MAX, type PauseJudge } from "../../pause-piece.js";
 import { isBlank } from "../../text-of-clip.js";
-import { formatTime } from "../../utils.js";
 
 /**
  * True when this tau's span holds no transcript text.
@@ -108,7 +108,7 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
     }
     return j;
   };
-  for (const { name, taus, recorded } of comps) {
+  for (const { id, name, taus, recorded } of comps) {
     // Muted clips too: this is about what a trim left in the list, not about what is heard. Not a
     // struck one, which takes no time, so there is nothing to remove or grow over. Text with no
     // recording is a script clip, not trim residue.
@@ -133,7 +133,7 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
         severity: "warn",
         at: atComp(start),
         message,
-        location: `composition "${name}" @ ${formatTime(start)}`,
+        subject: compClip(tau.id, id),
         // Never auto-fixable: removal shortens the composition.
         fixable: false,
         data: {

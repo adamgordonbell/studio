@@ -26,6 +26,7 @@
  */
 
 import { defineRule, type Issue, type Repair } from "../types.js";
+import { compositionSubject } from "../subject.js";
 import { refLookup } from "../../app-clips.js";
 import { ORDERED_TRACKS, clipIndex, findOrderViolations, type OrderedTrack } from "../../component-order.js";
 
@@ -42,7 +43,7 @@ export const compComponentsUnorderedRule = defineRule({
   check({ doc, comps }) {
     const issues: Issue<"comp-components-unordered">[] = [];
     const refOf = refLookup(doc);
-    for (const { comp, name } of comps) {
+    for (const { comp } of comps) {
       const clips = clipIndex(comp, refOf);
       for (const track of ORDERED_TRACKS) {
         const components = comp.timeline?.[track]?.components ?? [];
@@ -52,7 +53,7 @@ export const compComponentsUnorderedRule = defineRule({
             rule: "comp-components-unordered",
             severity: "error",
             message: `${track}[${v.index - 1}→${v.index}] unordered: prev(tau ${prev.idx}, loc ${prev.loc}, off ${prev.off}, tb ${prev.tb}) vs cur(tau ${cur.idx}, loc ${cur.loc}, off ${cur.off}, tb ${cur.tb}) "${v.label}" — Descript will reject the document`,
-            location: `composition "${name}"`,
+            subject: compositionSubject(comp.id, track),
             fixable: true,
             data: { compositionId: comp.id, track },
           });

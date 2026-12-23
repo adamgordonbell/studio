@@ -67,6 +67,7 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { HeardClip } from "../comp-view.js";
 import { isClosable, SAME_EDGE_S, seamBeside } from "../../close-seam.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOutOffer } from "../../offer.js";
@@ -604,7 +605,7 @@ export const tauCutSoundRule = defineRule({
             severity: "warn",
             at: atComp(compTime),
             message: `${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${closable.gap.toFixed(2)} s)` : ""}`,
-            location: `composition "${compName}"`,
+            subject: compClip(tau.id, comp.id),
             fixable: false, // suspicion: a person approves the move
             data: {
               compName,

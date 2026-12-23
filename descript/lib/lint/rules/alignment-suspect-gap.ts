@@ -82,8 +82,6 @@ export const alignmentSuspectGapRule = defineRule({
       }
       if (trackRefs.length === 0) continue;
 
-      const combinedLabel = combined.displayName || combined.name || combined.id.substring(0, 8);
-
       for (let i = 0; i < combinedAlign.length - 1; i++) {
         const gapStart = asSeq(combinedAlign[i].endTime); // a combined ref's alignment is on the sequence clock
         const gapEnd = asSeq(combinedAlign[i + 1].startTime);
@@ -109,7 +107,7 @@ export const alignmentSuspectGapRule = defineRule({
           severity: "warn",
           at: atSeq(gapStart, gapEnd),
           message: `combined-seq has a ${gap.toFixed(0)}s gap; per-track has speech (${summary})`,
-          location: `combined "${combinedLabel}" (${combined.id.substring(0, 8)})`,
+          subject: { is: "sequence", id: asSeqRefId(combined.id) },
           fixable: false, // suspicion — may be an intentional mute; never auto-fix
           // gapStart/gapEnd are sequence-clock (the combined alignment IS the sequence
           // clock). Also expose them as seqStart/seqEnd — the field the FST lint

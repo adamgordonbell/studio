@@ -39,7 +39,7 @@ export const docDuplicateCardLayerIdRule = defineRule({
         message:
           `card layer id ${id} appears ${paths.length}× — Descript rejects the whole project ` +
           `("DocumentInvalidError: Multiple cardLayer objects with the same id"); at ${paths.join(" and ")}`,
-        location: `document (${paths.length} occurrences)`,
+        subject: { is: "id", id },
         fixable: true,
         data: { layerId: id, occurrences: paths.length },
       });

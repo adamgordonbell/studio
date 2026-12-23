@@ -10,6 +10,7 @@ import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { placeAt } from "../lib/place.js";
 import { historyRows, lintRows, type LintRowsInput } from "../lib/fst/panel-rows.js";
 import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
+import { clipSubject, compositionSubject } from "../lib/lint/subject.js";
 import type { Issue } from "../lib/lint/types.js";
 import { cname } from "../lib/pick-comp.js";
 import { COMP, loadDoc } from "./fst-commit-fuzz-util.js";
@@ -26,7 +27,7 @@ const inClip = (dt: number) => clip.sourceStart + dt;
 const crosstalk = (dt: number, data: object = {}, more: object = {}): Issue => {
   const [srcStart, srcEnd] = [inClip(dt), inClip(dt + 0.3)];
   return {
-    rule: "tau-crosstalk", severity: "warn", message: `crosstalk at ${dt}`, fixable: false,
+    rule: "tau-crosstalk", severity: "warn", message: `crosstalk at ${dt}`, fixable: false, subject: compositionSubject(comp.composition.id),
     data: { compName: COMP, compTime: clip.outStart + dt, speaker: "both", spanClock: "seq", srcStart, srcEnd, raw: placeAt(clocks, asSeq(srcStart), asSeq(srcEnd)), ...data },
     ...more,
   } as unknown as Issue;
@@ -45,23 +46,32 @@ const messages = (r: { issues: { said?: string }[] }) => r.issues.map((i) => i.s
 describe("the Problems panel's rows", () => {
   it("shows this comp's findings by comp time, then the document's; another comp's are left out", () => {
     const late = crosstalk(2);
-    const other = crosstalk(1, { compName: "ui-edit-fixture-orig" });
-    const doc = crosstalk(0, { compName: undefined, compTime: undefined }, { message: "about the document" });
+    const other = crosstalk(1, {}, { subject: compositionSubject("another") });
+    const doc = crosstalk(0, { compTime: undefined }, { subject: { is: "document" }, message: "about the document" });
     expect(messages(lintRows(input({ issues: [doc, late, other, crosstalk(0.5)] })))).toEqual(["crosstalk at 0.5", "crosstalk at 2", "about the document"]);
   });
 
   it("an error on a clip outside the comp is the document's; a warning there is not shown", () => {
-    const outside = { compName: undefined, compTime: undefined, tauId: "a-track-clip" };
-    const r = lintRows(input({ issues: [crosstalk(0, outside, { severity: "error", message: "bad" }), crosstalk(1, outside)] }));
+    const outside = { compTime: undefined, tauId: "a-track-clip" };
+    const subject = clipSubject("a-track-clip", { is: "track", id: "scene" });
+    const r = lintRows(input({ issues: [crosstalk(0, outside, { severity: "error", message: "bad", subject }), crosstalk(1, outside, { subject })] }));
     expect(r.issues.map((i) => [i.said, i.scope])).toEqual([["bad", "global"]]);
   });
 
   it("a row about the sequence is placed where it plays in the comp", () => {
-    const i = { rule: "track-sync", severity: "warn", message: "drift", fixable: false, at: { clock: "seq", t: inClip(1) }, data: { seqStart: inClip(1), seqEnd: inClip(2) } } as unknown as Issue;
+    const i = { rule: "track-sync", severity: "warn", message: "drift", fixable: false, subject: { is: "document" }, at: { clock: "seq", t: inClip(1) }, data: { seqStart: inClip(1), seqEnd: inClip(2) } } as unknown as Issue;
     const [row] = lintRows(input({ issues: [i] })).issues;
     expect(row.compTime).toBeCloseTo(clip.outStart + 1, 6);
     expect(row.compTimeEnd).toBeCloseTo(clip.outStart + 2, 6);
     expect(row.at?.clock).toBe("comp");
+  });
+
+  it("a row about one sequence is placed by that sequence's clips, whatever its payload names", () => {
+    // the clip plays from a second sequence, whose clock says other times than the first's
+    const own = project.sequences[0].mediaRef.id;
+    const at = (subject: object) => lintRows(input({ issues: [{ rule: "seq-solo-word-dropped", severity: "warn", message: "word", fixable: false, subject, at: { clock: "seq", t: inClip(1) }, data: { seqStart: inClip(1) } } as unknown as Issue] })).issues[0].compTime;
+    expect(at({ is: "sequence", id: own })).toBeCloseTo(clip.outStart + 1, 6);
+    expect(at({ is: "sequence", id: "a sequence this comp does not play" })).toBeNull();
   });
 
   it("an ignored finding is marked, not dropped, and not counted", () => {

@@ -33,6 +33,7 @@ import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { asComp, asSeq, plus, type RefT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { MoveEdgeOffer } from "../../offer.js";
 import { meanDb } from "../../energy-db.js";
 import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH, clearsNotch, type NotchParams } from "../../notch-gate.js";
@@ -178,7 +179,7 @@ export const tauSuspectSeamRule = defineRule({
           severity: "warn",
           at: atComp(asComp(f.compTime)),
           message: `no-breath seam on ${f.speaker} — ${f.gap.toFixed(2)}s removed, ${f.aEndDb.toFixed(0)}dB→${f.bStartDb.toFixed(0)}dB, ${notchStr}`,
-          location: `composition "${compName}"`,
+          subject: compClip(f.aId, comp.id),
           fixable: false, // suspicion — editorial; never auto-fix
           data: {
             compName,

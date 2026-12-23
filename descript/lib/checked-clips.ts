@@ -15,8 +15,14 @@ export interface CheckedScene {
   timeline?: { superTau?: { taus?: Tau[] } };
 }
 
+/** One of the document's scene lists, by the layer name a finding gives it. */
+export interface CheckedLayer {
+  layer: "composition" | "transcript" | "sequenceScene" | "pin" | "restorable";
+  scenes: CheckedScene[];
+}
+
 /** The document's scene lists the app checks that play no composition, by the layer name a finding gives them. */
-export const scenesBelowCompositions = (doc: DescriptDocument): { layer: string; scenes: CheckedScene[] }[] => [
+export const scenesBelowCompositions = (doc: DescriptDocument): CheckedLayer[] => [
   { layer: "transcript", scenes: (doc.transcripts ?? []) as CheckedScene[] },
   { layer: "sequenceScene", scenes: (doc.sequenceScenes ?? []) as CheckedScene[] },
   { layer: "pin", scenes: (doc.pinScenes ?? []) as CheckedScene[] },

@@ -307,7 +307,7 @@ describe("merge batch → one row per run", () => {
     const issues = computeContiguousSplits(doc);
     expect(issues).toHaveLength(2); // one comp run + one track-scene run
 
-    const seqOnly = issues.filter((i) => (i.data as { sequenceOnly?: boolean }).sequenceOnly);
+    const seqOnly = issues.filter((i) => i.subject.is === "clip" && i.subject.of.is === "track");
     expect(seqOnly).toHaveLength(1);
     expect(seqOnly[0].fixable).toBe(false); // never merged, so never a row
 

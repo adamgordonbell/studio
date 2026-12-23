@@ -150,7 +150,7 @@ export const seqStoredVsRebuiltRule = defineRule({
   check({ project }) {
     const issues: Issue<"seq-stored-vs-rebuilt">[] = [];
     for (const seq of project.sequences) {
-      const location = `sequence ${seq.mediaRef.id.slice(0, 8)}`;
+      const subject = { is: "sequence", id: seq.mediaRef.id } as const;
       const stored = seq.alignment ?? [];
       let faults: MergeFaults | null;
       try {
@@ -160,7 +160,7 @@ export const seqStoredVsRebuiltRule = defineRule({
           rule: "seq-stored-vs-rebuilt",
           severity: "warn",
           message: `could not re-derive sequence from tracks: ${(e as Error).message}`,
-          location,
+          subject,
           fixable: false,
         });
         continue;
@@ -181,7 +181,7 @@ export const seqStoredVsRebuiltRule = defineRule({
           `stored alignment (${stored.length} words) is not a valid merge of its tracks: ` +
           `${lost.length} track word(s) missing with no other speaker over them, ${invented.length} word(s) no track plays ` +
           `(our full re-merge: ${rebuiltCount}); ${sample}`,
-        location,
+        subject,
         fixable: bad,
         data: {
           sequenceMediaRefId: seq.mediaRef.id,

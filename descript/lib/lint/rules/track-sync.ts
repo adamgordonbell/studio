@@ -50,6 +50,7 @@
  */
 
 import { atSeq } from "../finding-time.js";
+import type { SeqRefId, TrackName } from "../../id-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { TrackSeg } from "../../coordinate-clock.js";
 import { outEnd } from "../../coordinate-clock.js";
@@ -171,22 +172,24 @@ export const trackSyncRule = defineRule({
     // sequence keeps the old pair-with-everything behaviour; single-sequence projects pair
     // exactly as before.
     const namesByRef = trackNamesByRef(project);
-    const groups = project.sequences.map((sq) => namesByRef.get(sq.mediaRef.id) ?? new Set<string>());
-    const shareSequence = (A: string, B: string) => {
-      const inA = groups.filter((g) => g.has(A));
-      if (inA.length === 0 || !groups.some((g) => g.has(B))) return true;
-      return inA.some((g) => g.has(B));
+    const groups = project.sequences.map(({ mediaRef: { id } }) => ({ id, names: namesByRef.get(id) ?? new Set<TrackName>() }));
+    // the sequence both are in; null: they are in different ones; undefined: one of them is in none
+    const sequenceWith = (A: TrackName, B: TrackName): SeqRefId | null | undefined => {
+      const inA = groups.filter((g) => g.names.has(A));
+      if (inA.length === 0 || !groups.some((g) => g.names.has(B))) return undefined;
+      return inA.find((g) => g.names.has(B))?.id ?? null;
     };
     for (const [i, [A, segsA]] of played.entries()) {
       for (const [B, segsB] of played.slice(i + 1)) {
-        if (!shareSequence(A, B)) continue;
+        const sequence = sequenceWith(A, B);
+        if (sequence === null) continue;
         for (const sp of syncSpans(segsA, segsB)) {
           issues.push({
             rule: "track-sync",
             severity: "error",
             at: atSeq(sp.s0, sp.s1),
             message: `tracks "${A}" and "${B}" out of sync — relative offset up to ${Math.abs(sp.maxRel).toFixed(2)}s (${A} ${sgn(sp.offA)}, ${B} ${sgn(sp.offB)})`,
-            location: `sequence tracks ${A}+${B}`,
+            subject: sequence ? { is: "sequence", id: sequence } : { is: "document" },
             fixable: false,
             data: {
               trackA: A,

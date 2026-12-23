@@ -53,7 +53,7 @@ export const tauIdUniqueRule = defineRule({
           rule: "tau-id-unique",
           severity: "error",
           message: `tau id ${id.slice(0, 8)} duplicated: ${firstAt} and ${label}[${i}] — edits targeting it land on the wrong copy; repair with fix-dup-tau-ids before editing near either`,
-          location: `${label}[${i}]`,
+          subject: { is: "id", id },
           fixable: false,
           data: { tauId: id, first: firstAt, second: `${label}[${i}]` },
         });

@@ -54,7 +54,7 @@ export const seqTranscriptDriftRule = defineRule({
       const label = sequenceLabel(seq);
       const file = transcripts.forSequence(label);
       if (!file) continue;
-      const location = `sequence "${label}"`;
+      const subject = { is: "sequence", id: seq.mediaRef.id } as const;
       // the sequence's words as `speaker:word`, each with its time
       const have: string[] = [];
       const at: SeqT[] = [];
@@ -75,7 +75,7 @@ export const seqTranscriptDriftRule = defineRule({
           rule: "seq-transcript-drift",
           severity: "warn",
           message: `${file.path} and this sequence differ in more than half their words — is it this sequence's transcript?`,
-          location,
+          subject,
           fixable: false,
           data: { mediaRefId: seq.mediaRef.id, seqStart: asSeq(0), transcriptWords: "", sequenceWords: "", wordCount: 0 },
         });
@@ -98,7 +98,7 @@ export const seqTranscriptDriftRule = defineRule({
           severity: "warn",
           at: atSeq(seqStart),
           message: `${who}: ${what}`,
-          location,
+          subject,
           fixable: false,
           data: {
             mediaRefId: seq.mediaRef.id,

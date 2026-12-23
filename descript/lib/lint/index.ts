@@ -3,9 +3,8 @@
  */
 
 import { findingText } from "./finding-time.js";
-import { must } from "../maps.js";
 import { notBefore, type ProblemId } from "../no-new.js";
-import type { RulePayloads } from "./payloads.js";
+import { subjectKey, type Subject } from "./subject.js";
 import type { Rule, Issue } from "./types.js";
 import { ruleAsked, type LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
@@ -133,20 +132,11 @@ export const saveGateNoNewRules: Rule<"tau-text-drift">[] = [tauTextDriftRule];
 
 type GateRule = "doc-duplicate-effect-id" | "doc-duplicate-card-layer-id" | "doc-duplicate-scene-id" | "tau-id-unique" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
 
-/** What each rule of the gate found, by id (lib/no-new.ts), and `app`: the key the app's own check has
- *  for the same problem (lib/app-validate.ts), so that it is said once. */
-const GATE_ID: { [R in GateRule]: (d: RulePayloads[R]) => ProblemId & { app?: string } } = {
-  "doc-duplicate-effect-id": (d) => ({ key: d.effectId, count: d.occurrences, app: `shared id:${d.effectId}` }),
-  "doc-duplicate-card-layer-id": (d) => ({ key: d.layerId, count: d.occurrences, app: `shared id:${d.layerId}` }),
-  "doc-duplicate-scene-id": (d) => ({ key: d.id, app: `shared id:${d.id}` }),
-  "tau-id-unique": (d) => ({ key: d.tauId, app: `shared id:${d.tauId}` }),
-  "comp-components-unordered": (d) => ({ key: `${d.compositionId}:${d.track}` }),
-  "comp-video-card-no-source": (d) => ({ key: `${d.compositionId}:${d.cardId}` }),
-  "tau-text-drift": (d) => ({ key: `${d.sceneId ?? d.layer}:${d.tauId ?? ""}`, app: `text:${d.tauId}` }),
-};
-function gateId<R extends GateRule>(issue: Issue<R>): ProblemId & { app?: string } {
-  const id = GATE_ID[issue.rule](must(issue.data, `payload on a ${issue.rule} finding`));
-  return { ...id, key: `${issue.rule}:${id.key}` };
+/** What a finding of the gate is of, by id (lib/no-new.ts), and `app`: the key the app's own check has for
+ *  the same problem (lib/app-validate.ts), so that it is said once. */
+function gateId({ rule, subject, data }: { rule: GateRule; subject: Subject; data?: object }): ProblemId & { app?: string } {
+  const app = subject.is === "id" ? `shared id:${subject.id}` : rule === "tau-text-drift" && subject.is === "clip" ? `text:${subject.id}` : undefined;
+  return { key: `${rule}:${subjectKey(subject)}`, ...(data && "occurrences" in data && typeof data.occurrences === "number" ? { count: data.occurrences } : {}), app };
 }
 
 /** What the app would reject the document for (lib/app-validate.ts), but for what the rules have

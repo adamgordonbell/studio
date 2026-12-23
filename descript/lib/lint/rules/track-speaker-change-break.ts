@@ -63,7 +63,6 @@ import { resolvedAlignmentForTrack } from "../../active-words.js";
 import { wordSliceIndex } from "../../word-slice.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
-import { sequenceLabel } from "../../doc-helpers.js";
 import type { SeqT, TrackT } from "../../clock-types.js";
 import { formatTimeTenths } from "../../utils.js";
 
@@ -230,7 +229,7 @@ export const trackSpeakerChangeBreakRule = defineRule({
           `track "${name}": ${s.flagged.length} of its ${s.innerBreaks} paragraph breaks sit where the other speaker comes in — ` +
           `the roll-up writes those itself, and on the track each becomes a mid-sentence break if the other speaker's word is cut (${eg})` +
           (s.unfixable ? `; not auto-fixed: ${s.unfixable}` : ""),
-        location: `sequence "${sequenceLabel(s.sequence)}" track "${name}"`,
+        subject: { is: "track", id: s.track.scene.id, sequence: s.sequence.mediaRef.id },
         fixable: !s.unfixable,
         data: {
           sequenceMediaRefId: s.sequence.mediaRef.id,

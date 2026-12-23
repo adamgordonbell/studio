@@ -34,7 +34,6 @@
  */
 import { defineRule, type Issue } from "../types.js";
 import { sequenceBreakChanges, describeBreakCauses, describeWordPicks, type BreakKind, type WordPickDiff } from "../../sequence-breaks.js";
-import { sequenceLabel } from "../../doc-helpers.js";
 import { formatTimeTenths } from "../../utils.js";
 import type { SeqRefId } from "../../id-types.js";
 
@@ -78,7 +77,7 @@ export const seqBreaksNotOursRule = defineRule({
         rule: "seq-breaks-not-ours",
         severity: "warn",
         message: `${head}. Of ${compared} separators compared, a reset would make ${kinds}; word picks it leaves alone. First: ${eg}${changes.length > SHOW ? ", …" : ""}`,
-        location: `sequence "${sequenceLabel(seq)}"`,
+        subject: { is: "sequence", id: seq.mediaRef.id },
         fixable: false,
         data: { sequenceMediaRefId: seq.mediaRef.id as SeqRefId, byKind, at: changes.slice(0, SHOW).map((c) => c.seqStart), appSigned: causes.appSigned, words },
       });

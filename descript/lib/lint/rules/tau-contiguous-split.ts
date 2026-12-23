@@ -46,6 +46,7 @@
 
 import { atComp, atSeq } from "../finding-time.js";
 import { defineRule, type Issue, type Repair } from "../types.js";
+import { clipSubject, type SceneSubject } from "../subject.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import { audioTauAt } from "../../types.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../../merge-contiguous-edits.js";
@@ -60,6 +61,7 @@ interface Container {
    *  and `other` is hidden). Without it every composition's findings — including
    *  a stale `pre-edit-…` comp's — render as doc-global and show on every view. */
   compName?: string;
+  scene: SceneSubject;
   timeline: Timeline | undefined;
   taus: Tau[];
   /** Where each clip starts. In a composition that IS comp time. In a track scene it's the
@@ -74,22 +76,22 @@ interface Container {
  *  invariant is identical on both. They differ in CLOCK, though — see check(). */
 function containers(doc: DescriptDocument, comps: readonly CompView[]): Container[] {
   const out: Container[] = [];
-  for (const { comp, name, taus, starts } of comps) {
-    out.push({ label: `composition "${name}"`, compName: name, timeline: comp.timeline, taus, starts });
+  for (const { id, comp, name, taus, starts } of comps) {
+    out.push({ label: `composition "${name}"`, scene: { is: "composition", id }, compName: name, timeline: comp.timeline, taus, starts });
   }
   for (const scene of doc.sequenceScenes ?? []) {
     const taus = scene.timeline?.superTau?.taus ?? [];
     const ref = taus.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
-    out.push({ label: `track scene ${(scene.id ?? ref ?? "?").slice(0, 8)}`, timeline: scene.timeline, taus, starts: trackTauStarts(taus) });
+    out.push({ label: `track scene ${(scene.id ?? ref ?? "?").slice(0, 8)}`, scene: { is: "track", id: scene.id }, timeline: scene.timeline, taus, starts: trackTauStarts(taus) });
   }
   return out;
 }
 
 /** Where a contiguous-split finding is: comp time in a composition, sequence time in a
- *  track scene (sequence-only, kept out of the FST panel). */
+ *  track scene (kept out of the FST panel). */
 type ContiguousWhere =
-  | { compName: string; compTime: CompT; seqStart?: never; sequenceOnly?: never }
-  | { seqStart: SeqT; sequenceOnly: true; compName?: never; compTime?: never };
+  | { compName: string; compTime: CompT; seqStart?: never }
+  | { seqStart: SeqT; compName?: never; compTime?: never };
 
 /** A mergeable run, or a blocked seam (reported, never merged). */
 export type TauContiguousSplitPayload = ContiguousWhere &
@@ -118,7 +120,7 @@ export type TauContiguousSplitPayload = ContiguousWhere &
 
 export function computeContiguousSplits(doc: DescriptDocument, comps: readonly CompView[] = compViews(doc)): Issue<"tau-contiguous-split">[] {
   const issues: Issue<"tau-contiguous-split">[] = [];
-  for (const { label, compName, timeline, taus, starts } of containers(doc, comps)) {
+  for (const { label, scene, compName, timeline, taus, starts } of containers(doc, comps)) {
     if (taus.length < 2) continue;
     const anchored = anchoredTauIds(timeline);
     const cards = anchoredTauIds(timeline, ["cards"]);
@@ -136,10 +138,10 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
         severity: "warn",
         at: compName ? atComp(asComp(at)) : atSeq(asSeq(at)),
         message: `${n} clips play as one in ${label} — ${n - 1} redundant split${n > 2 ? "s" : ""}; merge into 1${run.blockedAfter ? ` (run ends: ${run.blockedAfter})` : ""}`,
-        location: `${label}[${run.headIndex}…${run.headIndex + n - 1}]`,
+        subject: clipSubject(run.tauIds[0], scene),
         fixable: compName !== undefined,
         data: {
-          ...(compName ? { compName, compTime: asComp(at) } : { seqStart: asSeq(at), sequenceOnly: true }),
+          ...(compName ? { compName, compTime: asComp(at) } : { seqStart: asSeq(at) }),
           headTauId: run.tauIds[0],
           tauIds: run.tauIds,
           tauCount: n,
@@ -171,16 +173,16 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
         severity: "warn",
         at: compName ? atComp(asComp(at)) : atSeq(asSeq(at)),
         message: `contiguous seam in ${label} — taus ${a.id.slice(0, 8)}/${b.id.slice(0, 8)} play through, but can't merge (${blocker})`,
-        location: `${label}[${seam.index}]`,
+        subject: clipSubject(b.id, scene),
         fixable: false,   // a blocked seam is reported, never merged
         data: {
           // Report under the key that matches the CLOCK this container measures in.
           // A composition's cumulative start is comp time; a track scene's is sequence
           // time, which the panel maps through seqToCompClamped to get a jump target.
           // Filing a sequence time as `compTime` would jump to the wrong place.
-          // Track-scene findings are SEQUENCE-level: `sequenceOnly` keeps them out of the
-          // FST problems panel (fst-serve drops them) while the CLI census still reports
-          // them. Two independent reasons, and they agree:
+          // Track-scene findings are kept out of the FST problems panel by their subject
+          // (lint/subject.ts scopeIn) while the CLI census still reports them. Two independent
+          // reasons, and they agree:
           //   1. Unviewable. The fold renders the COMPOSITION, so a track-scene tau
           //      boundary isn't drawn anywhere — and 5 of one episode's 12 map outside the comp
           //      entirely, where the jump target is a clamped "nearest point", not the seam.
@@ -188,8 +190,7 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
           //      (store/alignment-source.ts), so merging one invalidates them — that
           //      wants a rebuildSequenceAlignment, and a wrong alignmentSource crashes the
           //      Descript editor. Composition merges touch none of it.
-          // Revisit when a sequence view exists; then this flag is the only thing to delete.
-          ...(compName ? { compName, compTime: asComp(at) } : { seqStart: asSeq(at), sequenceOnly: true }),
+          ...(compName ? { compName, compTime: asComp(at) } : { seqStart: asSeq(at) }),
           firstTauId: a.id,
           secondTauId: b.id,
           mediaRefId: sa.mediaRefId,

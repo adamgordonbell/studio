@@ -46,7 +46,7 @@ export const seqTextUnpairableRule = defineRule({
           `combined transcript text (${textLen} chars) does not pair with the stored alignment ` +
           `(${(seq.alignment ?? []).length} words); sequence words are being rolled up from the tracks instead. ` +
           `dump --sequence will refuse until this is repaired.`,
-        location: `sequence ${seq.mediaRef.id.slice(0, 8)}`,
+        subject: { is: "sequence", id: seq.mediaRef.id },
         fixable: false,
       });
     }

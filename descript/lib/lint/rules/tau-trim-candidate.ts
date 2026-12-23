@@ -24,6 +24,7 @@ import { asSeq, playedLen } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 
 export type TauTrimCandidatePayload = {
   compName: string;
@@ -45,7 +46,7 @@ export const tauTrimCandidateRule = defineRule({
     );
     if (files.length === 0) return issues;
 
-    for (const { isCut, name: compName, heard } of comps) {
+    for (const { id: compId, isCut, name: compName, heard } of comps) {
       if (!isCut) continue;
 
       for (const file of files) {
@@ -61,7 +62,7 @@ export const tauTrimCandidateRule = defineRule({
             severity: "warn",
             at: atComp(compTime),
             message: `trim candidate "${cand.text}" (${playedLen(cand.srcEnd - cand.srcStart, clip.a.speed).toFixed(2)}s) — optional editorial cut`,
-            location: `composition "${compName}"`,
+            subject: compClip(clip.tau.id, compId),
             fixable: false,
             data: {
               compName,

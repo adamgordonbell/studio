@@ -45,6 +45,7 @@
 import { clampedEnd, MAX_WORD_DURATION } from "../../load-heals.js";
 import { QUIET_DB } from "../../energy-db.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { Tau, AlignmentWord } from "../../types.js";
 import { seqToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
@@ -144,10 +145,10 @@ export const tauOverhangRule = defineRule({
     };
 
     // Two passes: gather the corruption candidates from the RAW alignment, then gate them.
-    type Candidate = { compName: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
+    type Candidate = { compId: string; compName: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
     const candidates: Candidate[] = [];
     const lookups = new Map<string, ReturnType<typeof lastWordUnder>>();
-    for (const { name: compName, heard } of comps) {
+    for (const { id: compId, name: compName, heard } of comps) {
       for (const { tau, a: seg } of heard) {
         const ref = refById.get(seg.mediaRefId);
         const alignment = ref?.voiceover?.metadata?.alignment;
@@ -169,11 +170,11 @@ export const tauOverhangRule = defineRule({
         const sane = clampedEnd(last) + TAIL_PAD;
         const overshoot = end - sane;
         if (overshoot <= SLACK) continue;
-        candidates.push({ compName, tau, seg, refId: seg.mediaRefId, end, sane });
+        candidates.push({ compId, compName, tau, seg, refId: seg.mediaRefId, end, sane });
       }
     }
 
-    for (const { compName, tau, seg, refId, end, sane } of candidates) {
+    for (const { compId, compName, tau, seg, refId, end, sane } of candidates) {
       {
         // Per-track gate: flag only when muting one track won't fix it — i.e.
         // the KEPT speaker (loudest track in the tail just before the overshoot)
@@ -213,7 +214,7 @@ export const tauOverhangRule = defineRule({
           rule: "tau-overhang",
           severity: "warn",
           message: `tau ${tau.id.substring(0, 8)} plays ${renderedDuration(seg).toFixed(1)}s but text ends at ${sane.toFixed(2)}s of its recording — shrink to ${playedLen(newDuration, seg.speed).toFixed(2)}s ("${snippet}")${energyNote}`,
-          location: `composition "${compName}"`,
+          subject: compClip(tau.id, compId),
           fixable: false, // remediate upstream, not via --fix
           data: payload,
         });

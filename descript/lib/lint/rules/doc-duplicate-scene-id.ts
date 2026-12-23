@@ -56,7 +56,7 @@ export const docDuplicateSceneIdRule = defineRule({
         rule: "doc-duplicate-scene-id",
         severity: "error",
         message: `id ${id.slice(0, 8)} used by both ${first} and ${label} — references to it resolve to whichever comes first`,
-        location: label,
+        subject: { is: "id", id },
         fixable: false,
         data: { id, first, second: label },
       });

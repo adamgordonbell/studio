@@ -27,6 +27,7 @@ import { checkTiming, describeTiming } from "../lib/fst/timing-check.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 type Spec = Parameters<typeof buildTrackRedactBatchEdits>[1][number];
 
@@ -44,7 +45,7 @@ function randomSpans(p: ResolvedProject, rnd: () => number, n: number): Spec[] {
     if (!audio.length) continue;
     const a = audio[Math.floor(rnd() * audio.length)].audioSegment!;
     const s0 = a.offset + 0.05 + rnd() * (a.duration - 1.2);
-    out.push({ trackMediaRefId: t.mediaRef.id, s0, s1: s0 + 0.05 + rnd() * 0.9 } as Spec);
+    out.push({ track: trackById(t.mediaRef.id), s0, s1: s0 + 0.05 + rnd() * 0.9 } as Spec);
   }
   return out;
 }
@@ -115,7 +116,7 @@ describe("track silences off the grid: laid where asked, undone exactly", () => 
     for (let seed = 101; seed <= 104; seed++) {
       const [sp] = randomSpans(p0, mulberry32(seed), 1);
       if (!sp) continue;
-      const edits = buildFstEdits(p0, { op: "redact", clock: "track", trackMediaRefId: sp.trackMediaRefId, s0: sp.s0, s1: sp.s1 } as Parameters<typeof buildFstEdits>[1]);
+      const edits = buildFstEdits(p0, { op: "redact", clock: "track", track: sp.track, s0: sp.s0, s1: sp.s1 } as Parameters<typeof buildFstEdits>[1]);
       const pc = pieces(p0, edits);
       expect(pc.worst, "pieces sum to the clip they replace").toBeLessThan(1e-9);
       expect(pc.off).toBeGreaterThan(0);

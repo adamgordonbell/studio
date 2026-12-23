@@ -17,7 +17,7 @@ import type { RuleName } from "../lint/rule-names.js";
 import type { Edit } from "../store/types.js";
 import type { DescriptDocument, SequenceScope } from "../types.js";
 import type { SeqLabel } from "../labels.js";
-import type { TrackRefId } from "../id-types.js";
+import type { TrackTarget } from "../id-types.js";
 import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOffer, SpreadOutOffer } from "../offer.js";
 import type { AbsorbOffer } from "./absorb.js";
@@ -390,23 +390,16 @@ export interface AbsorbBody extends CompEdit {
   toSrcTime: number;
 }
 
-/** A track named by voice (`speaker`, alias `track`) or by its mediaRef id (`ref`, alias
- *  `trackMediaRefId`). */
-export interface TrackTarget {
-  speaker?: string;
-  track?: string;
-  ref?: TrackRefId;
-  trackMediaRefId?: TrackRefId;
-}
-
-export interface RedactBody extends EditCommon, TrackTarget {
+export interface RedactBody extends EditCommon {
+  track: TrackTarget;
   /** which clock s0 and s1 are on: that speaker's own track, or the sequence */
   clock: "track" | "seq";
   s0: number;
   s1: number;
 }
 
-export interface RestoreBody extends EditCommon, TrackTarget {
+export interface RestoreBody extends EditCommon {
+  track: TrackTarget;
   /** sequence time */
   s0: number;
   s1: number;
@@ -440,8 +433,7 @@ export interface DeleteRangeCompBody extends CompEdit {
 /** Silence a sequence-time range on one lane (a source-lane selection). */
 export interface DeleteRangeTrackBody extends EditCommon {
   kind: "track";
-  speaker?: string;
-  ref?: TrackRefId;
+  track: TrackTarget;
   s0: number;
   s1: number;
 }

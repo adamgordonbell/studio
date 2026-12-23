@@ -24,6 +24,7 @@ import { withInsertedWords } from "../cli/insert-words.js";
 import { repairTrackTimings } from "../cli/repair-timings.js";
 import { asSeq, asTrack } from "../lib/clock-types.js";
 import type { AlignmentWord, ResolvedProject, ResolvedTrack } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const key = (w: AlignmentWord) => `${w.word}|${w.startTime}|${w.endTime}`;
 /** The recording's words no clip of the track plays. */
@@ -89,7 +90,7 @@ function silenceThree(p0: ResolvedProject) {
   const id = t.mediaRef.id;
   const stored = (p: ResolvedProject) => trackOf(p, id).alignment.filter((w) => w.startTime >= run[0].startTime && w.endTime <= run[2].endTime).map((w) => w.word);
   const played = (p: ResolvedProject) => trackOf(p, id).formattedWords.filter((w) => w.startTime >= run[0].startTime && w.endTime <= run[2].endTime).map((w) => w.bare);
-  const redacted = applyFstEdit(p0, { op: "redact", clock: "track", trackMediaRefId: id, s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
+  const redacted = applyFstEdit(p0, { op: "redact", clock: "track", track: trackById(id), s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
   expect(played(redacted)).toEqual([]);
   const restore = (p: ResolvedProject): ResolvedProject => {
     const slots = resolveAll(trackOf(p, id).scene.timeline.superTau.taus);
@@ -98,7 +99,7 @@ function silenceThree(p0: ResolvedProject) {
     const prev = slots[k - 1], next = slots[k + 1];
     if (prev.kind !== "audio" || next.kind !== "audio") throw new Error("no silence");
     const s0 = prev.seg.outStart + (prev.seg.srcEnd - prev.seg.srcStart) / prev.seg.speed;
-    return applyFstEdit(p, { op: "restore", trackMediaRefId: id, s0: asSeq(s0), s1: asSeq(next.seg.outStart) });
+    return applyFstEdit(p, { op: "restore", track: trackById(id), s0: asSeq(s0), s1: asSeq(next.seg.outStart) });
   };
   return { id, words: run.map((w) => w.bare), run, stored, played, redacted, restore };
 }

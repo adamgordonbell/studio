@@ -17,6 +17,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import type { ResolvedProject, DescriptDocument } from "../lib/types.js";
 import type { FstEdit } from "../lib/fst/edits.js";
+import { trackById } from "../lib/id-types.js";
 
 export const COMP = "ui-edit-fixture";
 const FIXTURE_GZ = join(__dirname, "fixtures/ui-edit/document.json.gz");
@@ -154,7 +155,7 @@ export function randomFstEdit(
   const words = tr.formattedWords.filter((w) => w.endTime - w.startTime > 0.1);
   if (!words.length) return null;
   const w = pick(rng, words);
-  return { op: "redact", clock: "track", trackMediaRefId: tr.mediaRef.id, s0: asTrack(w.startTime), s1: asTrack(w.endTime) };
+  return { op: "redact", clock: "track", track: trackById(tr.mediaRef.id), s0: asTrack(w.startTime), s1: asTrack(w.endTime) };
 }
 
 /** A fresh resolved project off the fixture (independent doc each call). */

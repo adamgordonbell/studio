@@ -34,7 +34,7 @@ import type {
   MediaRef,
   ResolvedProject,
 } from "../lib/types.js";
-import { asTrackRefId } from "../lib/id-types";
+import { asTrackRefId, trackById } from "../lib/id-types";
 
 // ─── seg builders (fst-derive.test.ts style) ─────────────────────────────────
 
@@ -424,7 +424,7 @@ describe("realityWindow — post-applyEdits re-derivation", () => {
     expect(before[0].dur).toBeCloseTo(8, 9);
 
     // redact seq/source [4,6) on the track — comp length must NOT change (spacer holds it)
-    const redacted = applyFstEdit(project, { op: "redact", clock: "track", trackMediaRefId: asTrackRefId("track-1"), s0: asTrack(4), s1: asTrack(6) });
+    const redacted = applyFstEdit(project, { op: "redact", clock: "track", track: trackById(asTrackRefId("track-1")), s0: asTrack(4), s1: asTrack(6) });
     const holed = mapLaneToRaw(winSlice, laneScene(redacted));
     expect(holed).toHaveLength(2);
     // the silenced span is structurally absent; neighbours' raw offsets unchanged
@@ -442,7 +442,7 @@ describe("realityWindow — post-applyEdits re-derivation", () => {
 
     // restore the same span — the mapping is whole again (possibly as split-but-
     // contiguous parts; assert coverage and continuity, not part count)
-    const restored = applyFstEdit(redacted, { op: "restore", trackMediaRefId: asTrackRefId("track-1"), s0: asSeq(4), s1: asSeq(6) });
+    const restored = applyFstEdit(redacted, { op: "restore", track: trackById(asTrackRefId("track-1")), s0: asSeq(4), s1: asSeq(6) });
     const whole = mapLaneToRaw(winSlice, laneScene(restored));
     expect(whole.length).toBeGreaterThan(0);
     expect(whole[0].srcOffset).toBeCloseTo(1, 9);

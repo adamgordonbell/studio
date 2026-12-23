@@ -34,6 +34,9 @@ export const SLOW: Record<string, string> = {
   // in the exactness tier (vitest.config.ts): the default-tier times on record are of a branch that ran them there
   "test/editor-undo-exact.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
   "test/silence-off-grid-undo.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
+  "test/redo-many-bands.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
+  "test/revert-roundtrip.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
+  "test/silence-preview.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
   // sliced already
   "test/sequence-scope.test.ts": "crosstalk and bleeds on real audio over twin sequences. Cheap: built energy in place of the fixture's audio",
   "test/add-sequence.test.ts": "sliced; three lint runs of whole projects. Cheap: compare one lint before with one after, once",

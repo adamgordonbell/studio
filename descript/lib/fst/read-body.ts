@@ -10,7 +10,7 @@
  */
 
 import { asComp, asRef, asSeq, asTrack, type Clocked } from "../clock-types.js";
-import { asTrackName, asTrackRefId, type TrackRefId } from "../id-types.js";
+import { asTrackName, asTrackRefId, trackById, trackByName, type TrackTarget } from "../id-types.js";
 import { isRuleName, type RuleName } from "../lint/rule-names.js";
 import { pickCompByName } from "../pick-comp.js";
 import type { ResolvedProject } from "../types.js";
@@ -156,21 +156,24 @@ const readAbsorb = (b: Raw<AbsorbBody>): WriteRequest | Refusal => {
   return { kind: "edit", edit: { op: "absorb", comp, sliverTauId, tauId, edge, toSrcTime: asRef(toSrcTime) } }; // the row's absorb offer, sent back
 };
 
-/** A redact/restore target: the voice name (`speaker`, alias `track`) and/or the track's
- *  mediaRef id (`ref`, alias `trackMediaRefId`), and the span, on the clock the route reads it on. */
+/** The track a body names. A name typed or sent in any case is the track's (`TrackName` is lowercased). */
+const readTrack = (v: unknown): TrackTarget | undefined => {
+  const t = typeof v === "object" && v !== null ? (v as Raw<TrackTarget>) : {};
+  const [id, name] = [nonEmpty(t.id), nonEmpty(t.name)];
+  if (t.by === "mediaRef") return id ? trackById(asTrackRefId(id)) : undefined;
+  return t.by === "name" && name ? trackByName(asTrackName(name.toLowerCase())) : undefined;
+};
+/** A track and the span on it, on the clock the route reads it on. */
 interface TrackSpan<T extends Clocked> {
-  speaker?: string;
-  trackMediaRefId?: TrackRefId;
+  track: TrackTarget;
   s0: T;
   s1: T;
 }
 const readTrackSpan = <T extends Clocked>(b: Raw<RedactBody> & Raw<RestoreBody>, op: "redact" | "restore", on: (t: number) => T): TrackSpan<T> | Refusal => {
   const at = span(b.s0, b.s1, on);
-  const speaker = str(b.speaker) ?? str(b.track);
-  const refId = str(b.ref) ?? str(b.trackMediaRefId);
-  const trackMediaRefId = refId == null ? undefined : asTrackRefId(refId);
-  if (!at || (!speaker && !trackMediaRefId)) return { error: `${op} needs {speaker|ref, s0, s1}` };
-  return { speaker, trackMediaRefId, s0: at[0], s1: at[1] };
+  const track = readTrack(b.track);
+  if (!at || !track) return { error: `${op} needs {track, s0, s1}, its track by name or mediaRef` };
+  return { track, s0: at[0], s1: at[1] };
 };
 /** /edit/redact: silence one track over [s0,s1] (the bleeding-word span). The source-panel cut-line
  *  drag sends sequence time, the lint mute row the track's own (RedactSpec says what each does). */
@@ -236,12 +239,10 @@ const readDeleteRange = (b: Raw<DeleteRangeBody>): WriteRequest | Refusal => {
   const kind = oneOf(b.kind, "comp", "track");
   if (!kind) return { error: "delete-range needs its kind: comp|track" };
   if (kind === "track") {
-    const speaker = str(b.speaker);
-    const ref = str(b.ref);
-    if (!speaker && !ref) return { error: "delete-range (track) needs {speaker|ref}" };
+    const track = readTrack(b.track);
     const at = span(b.s0, b.s1, asSeq); // a lane selection: sequence time
-    if (!at || !(at[1] > at[0])) return { error: "delete-range (track) needs {speaker|ref, s0, s1} (sequence time)" };
-    return { kind: "silence-range", range: { speaker, trackMediaRefId: ref == null ? undefined : asTrackRefId(ref), s0: at[0], s1: at[1] } };
+    if (!track || !at || !(at[1] > at[0])) return { error: "delete-range (track) needs {track, s0, s1} (sequence time)" };
+    return { kind: "silence-range", range: { track, s0: at[0], s1: at[1] } };
   }
   const comp = nonEmpty(b.comp);
   const at = span(b.t0, b.t1, asComp); // a fold selection: composition time

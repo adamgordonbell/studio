@@ -14,6 +14,8 @@ import { readResolved } from "../lib/fst/resolved.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
 import type { Issue } from "../lib/lint/types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
+import { asSeq } from "../lib/clock-types.js";
 import { CUT as COMP, FIXTURES } from "./edit-table-fixtures.js";
 
 const start = FIXTURES.plain();
@@ -24,7 +26,7 @@ const newSession = (projectId = "p", doc = start) =>
     opening: { name: COMP, project: resolveProject(doc) },
   });
 const opened = (session: Session) => ({ session, headRef: `${session.projectId}-0`, serverIndex: 0 });
-const mute = (s0: number): WriteRequest => ({ kind: "edit", edit: { op: "redact", clock: "seq", speaker: "Host", s0, s1: s0 + 0.4 } as never });
+const mute = (s0: number): WriteRequest => ({ kind: "edit", edit: { op: "redact", clock: "seq", track: trackByName(asTrackName("host")), s0: asSeq(s0), s1: asSeq(s0 + 0.4) } });
 const soon = () => new Promise((r) => setTimeout(r, 5));
 
 interface Save {
@@ -179,7 +181,7 @@ describe("an edit and its save", () => {
 describe("what became of a write, by its ticket", () => {
   it("each of two writes reads its own outcome, whichever came last", async () => {
     const { p, save, write } = setup();
-    const refused = write({ kind: "edit", edit: { op: "redact", clock: "seq", speaker: "nobody", s0: 1, s1: 2 } as never });
+    const refused = write({ kind: "edit", edit: { op: "redact", clock: "seq", track: trackByName(asTrackName("nobody")), s0: asSeq(1), s1: asSeq(2) } });
     const made = write(mute(1));
     await made.applied;
     expect(p.outcomeOf(refused.ticket)?.last).toMatchObject({ ok: false });

@@ -37,7 +37,7 @@ export function editsSpedClip(r: WriteRequest, edits: readonly Edit[], project: 
 /** The stretch of a sequence that a write to one of its tracks changes the sound of; null for any other write. */
 function trackStretch(r: WriteRequest, project: ResolvedProject): { seqRef: string; s0: SeqT; s1: SeqT } | null {
   const spec = r.kind === "silence-range" ? r.range : r.kind === "edit" && (r.edit.op === "redact" || r.edit.op === "restore") ? r.edit : null;
-  const track = spec && resolveTrack(project, spec);
+  const track = spec && resolveTrack(project, spec.track);
   const seqRef = track && project.sequences.find((s) => s.tracks.some((t) => t.scene === track.scene))?.mediaRef.id;
   if (!spec || !track || !seqRef) return null;
   if ("op" in spec && spec.op === "redact" && spec.clock === "track") {

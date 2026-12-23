@@ -16,6 +16,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { previewTrackSilence, trackSilenceEdits, type TrackSilenceGesture } from "../lib/fst/silence-preview.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { TrackRefId } from "../lib/id-types.js";
+import { trackById } from "../lib/id-types.js";
 
 /** Every gain:0 spacer on a track, as [start, end] in scene (sequence) time. */
 function spacers(p: ResolvedProject, ref: string): [number, number][] {
@@ -83,7 +84,7 @@ describe("the lane's silence preview is the range the edit applies", () => {
         const len = 0.15 + rng() * 1.2;
         const s0 = op === "redact" ? c.s : c.s + rng() * (c.e - c.s - len);
         const s1 = Math.min(c.e, s0 + len);
-        const g: TrackSilenceGesture = { op, trackMediaRefId: ref, s0, s1 };
+        const g: TrackSilenceGesture = { op, track: trackById(ref), s0, s1 };
         const pv = previewTrackSilence(p, g);
         if (!pv) continue; // the edit refuses too, so the lane draws the plain gesture
         const after = applyEdits(p, trackSilenceEdits(p, g), { share: true });
@@ -106,7 +107,7 @@ describe("the lane's silence preview is the range the edit applies", () => {
     const p = uiEdit();
     const ref = p.tracks[0].mediaRef.id as TrackRefId;
     const c = audioClips(p, ref)[0];
-    const g: TrackSilenceGesture = { op: "silence-range", trackMediaRefId: ref, s0: c.e - 1.003, s1: c.e - 0.01 };
+    const g: TrackSilenceGesture = { op: "silence-range", track: trackById(ref), s0: c.e - 1.003, s1: c.e - 0.01 };
     const pv = previewTrackSilence(p, g)!;
     expect(pv).toHaveLength(1);
     expect(pv[0].s0).toBeCloseTo(g.s0, 9);
@@ -120,6 +121,6 @@ describe("the lane's silence preview is the range the edit applies", () => {
   it("an edit that would refuse previews nothing", () => {
     const p = uiEdit();
     const ref = p.tracks[0].mediaRef.id as TrackRefId;
-    expect(previewTrackSilence(p, { op: "silence-range", trackMediaRefId: ref, s0: 5, s1: 5 })).toBeNull();
+    expect(previewTrackSilence(p, { op: "silence-range", track: trackById(ref), s0: 5, s1: 5 })).toBeNull();
   });
 });

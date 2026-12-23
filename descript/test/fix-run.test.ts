@@ -13,6 +13,7 @@ import { chainLinks, chainWorse, followFiles, type ChainFiles } from "../lib/epi
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const clean = (errors = 0): CheckState => ({ links: [{ link: "sequence = transcript", verdict: "ok", failing: 0, detail: "" }], lint: { total: 0, errors } });
 
@@ -112,7 +113,7 @@ describe("the chain check in memory", () => {
     const cw = p0.compositions[0].formattedWords[40];
     const t = p0.tracks.find((tr) => tr.formattedWords.some((w) => w.bare === cw.bare && Math.abs(w.startTime - cw.startTime) < 0.05)) ?? p0.tracks[0];
     const w = t.formattedWords.find((x) => x.bare === cw.bare && Math.abs(x.startTime - cw.startTime) < 0.05) ?? t.formattedWords[40];
-    const p1 = silence(p0, "redact-bleeds", [{ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime } as Spec]).project;
+    const p1 = silence(p0, "redact-bleeds", [{ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime } as Spec]).project;
     await tick();
     const stale = chainLinks(p1.doc, files);
     await tick();

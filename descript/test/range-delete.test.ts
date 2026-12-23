@@ -21,6 +21,7 @@ import { serializeDoc } from "../lib/hash-doc";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
 import { trackLabel } from "../lib/labels";
+import { asTrackName, trackById, trackByName } from "../lib/id-types";
 import { backupWithComp } from "./fixture-docs";
 
 const COMP_NAME = "test-range-comp";
@@ -133,22 +134,22 @@ describe("buildTrackRedactRangeEdits", () => {
     const len0 = sceneLen(base);
 
     // carve an existing silence at [10, 11]
-    const withHole = applyEdits(base, buildTrackRedactEdit(base, { op: "redact", clock: "seq", trackMediaRefId: trackId, s0: asSeq(10), s1: asSeq(11) }));
+    const withHole = applyEdits(base, buildTrackRedactEdit(base, { op: "redact", clock: "seq", track: trackById(trackId), s0: asSeq(10), s1: asSeq(11) }));
     expect(sceneLen(withHole)).toBeCloseTo(len0, 3);
 
     // marquee [9.5, 11.5] — crosses the hole; only the audio on both sides gets spans
-    const { edits, silenced } = buildTrackRedactRangeEdits(withHole, { trackMediaRefId: trackId, s0: asSeq(9.5), s1: asSeq(11.5) });
+    const { edits, silenced } = buildTrackRedactRangeEdits(withHole, { track: trackById(trackId), s0: asSeq(9.5), s1: asSeq(11.5) });
     expect(silenced).toBeCloseTo(1.0, 2); // 0.5s each side; the hole itself is already silent
     const after = applyEdits(withHole, edits);
     expect(sceneLen(after)).toBeCloseTo(len0, 3); // redact is length-preserving
     assertNoDrift(after);
 
     // the whole [9.5, 11.5] is now one silent stretch: a re-run finds no audio to silence
-    expect(() => buildTrackRedactRangeEdits(after, { trackMediaRefId: trackId, s0: asSeq(9.6), s1: asSeq(11.4) })).toThrow(/overlaps no audio/);
+    expect(() => buildTrackRedactRangeEdits(after, { track: trackById(trackId), s0: asSeq(9.6), s1: asSeq(11.4) })).toThrow(/overlaps no audio/);
   }, 60_000);
 
   it("throws on an unknown track", () => {
-    expect(() => buildTrackRedactRangeEdits(base, { speaker: "nobody", s0: asSeq(0), s1: asSeq(1) })).toThrow(/track not found/);
+    expect(() => buildTrackRedactRangeEdits(base, { track: trackByName(asTrackName("nobody")), s0: asSeq(0), s1: asSeq(1) })).toThrow(/track not found/);
   });
 });
 

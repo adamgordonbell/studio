@@ -30,6 +30,7 @@ import { sceneClocks } from "../lib/audio/track-clock.js";
 import { computeSpreadEdits, findSpreadSpacers } from "../lib/spread-edits.js";
 import type { ManualEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
 
 const R = (n: number | undefined): number => Math.round((n ?? 0) * 1e6) / 1e6;
 const EPS = 1e-6;
@@ -310,7 +311,7 @@ describe("remaining edit endpoints", () => {
     const redacted = apply(p0, buildFstEdits(p0, e)); // restore needs a spacer to act on
     const before = observable(redacted);
 
-    const spec: FstEdit = { op: "restore", trackMediaRefId: e.trackMediaRefId, s0: asSeq(e.s0), s1: asSeq((e.s0 + e.s1) / 2) }; // the fixture has no spacers, so the redact's track span is also its sequence span
+    const spec: FstEdit = { op: "restore", track: e.track, s0: asSeq(e.s0), s1: asSeq((e.s0 + e.s1) / 2) }; // the fixture has no spacers, so the redact's track span is also its sequence span
     const edits = buildFstEdits(redacted, spec);
     const lanes = computeAppliedLanes(redacted, edits);
     const p1 = apply(redacted, edits);
@@ -441,7 +442,7 @@ describe("remaining edit endpoints", () => {
     resetUuid();
     const p0 = uiEdit();
     const before = observable(p0);
-    const edits = buildTrackRedactRangeEdits(p0, { speaker: "adam", s0: asSeq(100.0), s1: asSeq(101.0) }).edits;
+    const edits = buildTrackRedactRangeEdits(p0, { track: trackByName(asTrackName("adam")), s0: asSeq(100.0), s1: asSeq(101.0) }).edits;
     const lanes = computeAppliedLanes(p0, edits);
     const p1 = apply(p0, edits);
     expect(observable(p1)).not.toEqual(before);

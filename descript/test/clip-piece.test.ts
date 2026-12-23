@@ -32,6 +32,7 @@ import { spreadEditsFromPlan } from "../lib/spread-edits.js";
 import { speedEditsToStoreEdits } from "../lib/audio/speed-silence-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { Effect, ResolvedProject, Tau } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const COMP = tierStoredBreaks().p0.compositions[0].composition.name!;
 const compTaus = (p: ResolvedProject): Tau[] => p.compositions[0].taus;
@@ -284,7 +285,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     const p0 = resolveProject(doc);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
     const s0 = tauCompStarts(track.scene.timeline.superTau.taus)[i + 1];
-    const p1 = applyEdits(p0, buildTrackRestoreEdit(p0, { op: "restore", trackMediaRefId: track.mediaRef.id, s0: asSeq(s0), s1: asSeq(s0 + 0.2) }));
+    const p1 = applyEdits(p0, buildTrackRestoreEdit(p0, { op: "restore", track: trackById(track.mediaRef.id), s0: asSeq(s0), s1: asSeq(s0 + 0.2) }));
     const grown = p1.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus[i].audioSegment!;
     expect(grown.duration).toBeGreaterThan(taus[i].audioSegment!.duration);
     expect(grown.effects).toEqual([FX]);

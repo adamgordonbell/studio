@@ -27,6 +27,7 @@ import { findDuplicateEffectIds } from "../lib/effects.js";
 import { buildMergeContiguousEdits } from "../lib/lint/rules/tau-contiguous-split.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { AudioSegment, Effect, ResolvedProject, Tau } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const volume = (lo: number) => ({ id: "0f0f0f0f-0000-4000-8000-000000000004", type: "volume", keyframes: [{ offset: lo + 2, value: 1 }, { offset: lo + 3, value: 0.5 }], isDisabled: false }) as unknown as Effect;
 const compTaus = (p: ResolvedProject): Tau[] => p.compositions.find((c) => c.composition.name === COMP)!.composition.timeline.superTau.taus;
@@ -130,7 +131,7 @@ describe("a track clip with all of it, silenced inside", () => {
     const p0 = applyEdits(resolveProject(doc), []);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
     const lo = tau.audioSegment!.offset;
-    const { edits } = buildTrackRedactBatchEdits(p0, [{ trackMediaRefId: track.mediaRef.id, s0: asTrack(lo + 2), s1: asTrack(lo + 3) }]);
+    const { edits } = buildTrackRedactBatchEdits(p0, [{ track: trackById(track.mediaRef.id), s0: asTrack(lo + 2), s1: asTrack(lo + 3) }]);
     return { p0, p1: applyEdits(p0, edits), id: tau.id, sceneId: track.scene.id, rows: manualEntriesForEdits(p0, edits, { op: "redact" }) };
   };
   const tausOf = (p: ResolvedProject, sceneId: string) => p.tracks.find((t) => t.scene.id === sceneId)!.scene.timeline.superTau.taus;
@@ -160,7 +161,7 @@ describe("a track clip with a volume curve, silenced in two places", () => {
     const p0 = applyEdits(resolveProject(doc), []);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
     const silence = (p: ResolvedProject, s0: number, s1: number) => {
-      const { edits } = buildTrackRedactBatchEdits(p, [{ trackMediaRefId: track.mediaRef.id, s0: asTrack(lo + s0), s1: asTrack(lo + s1) }]);
+      const { edits } = buildTrackRedactBatchEdits(p, [{ track: trackById(track.mediaRef.id), s0: asTrack(lo + s0), s1: asTrack(lo + s1) }]);
       return { p: applyEdits(p, edits), rows: manualEntriesForEdits(p, edits, { op: "redact" }) };
     };
     const a = silence(p0, 2, 3);

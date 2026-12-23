@@ -101,7 +101,7 @@ describe("FST over sequence twins", () => {
     const raw0 = await peaks(request, `ref=${newRef}&track=0&raw=1`);
 
     // silence adam's "Yeah" (the fixture's first cut-sound row) on the twin's track
-    const r = await request.post("/edit/redact", { data: { clock: "track", speaker: "adam", s0: 5725.294, s1: 5725.393, comp: TWIN } });
+    const r = await request.post("/edit/redact", { data: { clock: "track", track: { by: "name", name: "adam" }, s0: 5725.294, s1: 5725.393, comp: TWIN } });
     expect(r.ok(), await r.text()).toBeTruthy();
     expect((await editState(request)).avail?.undo).toBe(true);
 

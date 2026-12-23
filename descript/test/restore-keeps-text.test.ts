@@ -15,6 +15,7 @@ import { buildFstEdits } from "../lib/fst/edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
+import { trackById } from "../lib/id-types";
 
 const load = (): Promise<ResolvedProject> => backup("120/120-full.debackup");
 const drift = (p: ResolvedProject): string[] => {
@@ -40,8 +41,8 @@ describe("track silence → restore", () => {
     const before = words(p);
     expect(drift(p)).toEqual([]);
 
-    p = applyEdits(p, buildFstEdits(p, { op: "redact", clock: "seq", trackMediaRefId: ref, s0: asSeq(s0), s1: asSeq(s1) }));
-    p = applyEdits(p, buildFstEdits(p, { op: "restore", trackMediaRefId: ref, s0: asSeq(s0), s1: asSeq(s1) }));
+    p = applyEdits(p, buildFstEdits(p, { op: "redact", clock: "seq", track: trackById(ref), s0: asSeq(s0), s1: asSeq(s1) }));
+    p = applyEdits(p, buildFstEdits(p, { op: "restore", track: trackById(ref), s0: asSeq(s0), s1: asSeq(s1) }));
 
     expect(drift(p)).toEqual([]);
     expect(words(p)).toEqual(before);

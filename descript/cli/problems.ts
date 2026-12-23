@@ -542,7 +542,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
       return;
     }
     case "redact":
-      await muteSpan({ speaker: cmd.body.speaker, s0: cmd.body.s0, s1: cmd.body.s1, comp, clock: "track" });
+      await muteSpan({ speaker: cmd.body.track.name, s0: cmd.body.s0, s1: cmd.body.s1, comp, clock: "track" });
       return;
     case "spread": {
       const { first, second, s0, s1 } = cmd.body;

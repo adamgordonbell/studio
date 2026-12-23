@@ -5,6 +5,7 @@ import { planWrite, type PlanInputs } from "../lib/fst/write-plan.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
 import { clipsOf, CUT, FIXTURES } from "./edit-table-fixtures.js";
 
 const at = (doc: DescriptDocument): PlanInputs => ({ projectId: "p", project: resolveProject(doc), comp: CUT, log: () => [], ignores: () => [], labelsFor: () => null });
@@ -18,7 +19,7 @@ const why = (r: WriteRequest, doc: DescriptDocument, more: Partial<PlanInputs> =
   }
 };
 const edit = (e: object): WriteRequest => ({ kind: "edit", edit: e as never });
-const mute = (s0: number, clock: "seq" | "track" = "seq") => edit({ op: "redact", clock, speaker: "Host", s0, s1: s0 + 1 });
+const mute = (s0: number, clock: "seq" | "track" = "seq") => edit({ op: "redact", clock, track: trackByName(asTrackName("host")), s0, s1: s0 + 1 });
 
 /** the composition's second clip (sequence 5 to 10 s) at double speed */
 const spedCut = (): DescriptDocument => {
@@ -34,7 +35,7 @@ const spedTrack = (): DescriptDocument => {
 };
 
 it("a silence inside a sped clip of a track is refused: it would move every later word", () => {
-  for (const r of [mute(1), mute(1, "track"), { kind: "silence-range", range: { speaker: "Host", s0: 1, s1: 2 } } as unknown as WriteRequest])
+  for (const r of [mute(1), mute(1, "track"), { kind: "silence-range", range: { track: trackByName(asTrackName("host")), s0: 1, s1: 2 } } as unknown as WriteRequest])
     expect([why(r, spedTrack()), why(r, FIXTURES.plain())]).toEqual([SPED_WHY, null]);
 });
 

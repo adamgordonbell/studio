@@ -45,7 +45,7 @@ async function resolvedRow(request: Api, op: string): Promise<LintIssue | undefi
 async function redactFirstLoudCut(request: Api): Promise<void> {
   const r = (await openRows(request)).find((i) => i.rule === "tau-cut-sound");
   expect(r, "a cut-sound row").toBeTruthy();
-  const res = await request.post("/edit/redact", { data: { clock: "track", speaker: r!.speaker, s0: r!.srcStart, s1: r!.srcEnd } });
+  const res = await request.post("/edit/redact", { data: { clock: "track", track: { by: "name", name: r!.speaker }, s0: r!.srcStart, s1: r!.srcEnd } });
   expect(res.ok(), await res.text()).toBeTruthy();
 }
 
@@ -163,9 +163,9 @@ describe("FST write path", () => {
   test("a redact with a null time is refused with the reason, and the document stays as it was", async ({ request }) => {
     const head = async () => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;
     const before = await head();
-    const res = await request.post("/edit/redact", { data: { comp: COMP, clock: "track", speaker: "adam", s0: null, s1: 600 } });
+    const res = await request.post("/edit/redact", { data: { comp: COMP, clock: "track", track: { by: "name", name: "adam" }, s0: null, s1: 600 } });
     expect(res.status()).toBe(400);
-    expect(await res.json()).toEqual({ error: "redact needs {speaker|ref, s0, s1}" });
+    expect(await res.json()).toEqual({ error: "redact needs {track, s0, s1}, its track by name or mediaRef" });
     await request.get("/edit-state?settled=1", { timeout: SETTLE });
     expect(await head()).toBe(before);
   });
@@ -174,7 +174,7 @@ describe("FST write path", () => {
   // (lib/fst/write-chain.ts, test/write-chain.test.ts).
   test("an edit made while a reload waits is still in the document afterwards", async ({ request }) => {
     const hash = async () => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;
-    const mute = (s0: number) => request.post("/edit/redact", { data: { comp: COMP, speaker: "adam", s0, s1: s0 + 0.5, clock: "seq" } });
+    const mute = (s0: number) => request.post("/edit/redact", { data: { comp: COMP, track: { by: "name", name: "adam" }, s0, s1: s0 + 0.5, clock: "seq" } });
     await request.post("/test/inject", { data: { persistDelayMs: 1500 } });
     await mute(5665);
     await request.get("/edit-state", { timeout: SETTLE });
@@ -190,7 +190,7 @@ describe("FST write path", () => {
 
   // The save check (cli/fst-save-check.ts). `saved()` reloads, so it reads what the backend holds.
   const mute = (request: Api, s0: number) =>
-    request.post("/edit/redact", { data: { comp: COMP, speaker: "adam", s0, s1: s0 + 0.4, clock: "seq" }, timeout: SETTLE });
+    request.post("/edit/redact", { data: { comp: COMP, track: { by: "name", name: "adam" }, s0, s1: s0 + 0.4, clock: "seq" }, timeout: SETTLE });
   const hashOf = async (request: Api) => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;
   const settled = async (request: Api) =>
     (await (await request.get("/edit-state?settled=1", { timeout: SETTLE })).json()) as { last: LastWrite; undo: number; health: { ok: boolean; reason?: string; why?: string } };
@@ -375,14 +375,14 @@ describe("FST write path", () => {
     const cut = (await openRows(request)).find((i) => i.rule === "tau-cut-sound")!;
     await request.post("/reload"); // drops the findings: the next list has to work them out
     const listed = request.get(`/lint?comp=${COMP}`);
-    await request.post("/edit/redact", { data: { clock: "track", speaker: cut.speaker, s0: cut.srcStart, s1: cut.srcEnd } });
+    await request.post("/edit/redact", { data: { clock: "track", track: { by: "name", name: cut.speaker }, s0: cut.srcStart, s1: cut.srcEnd } });
     const { issues } = (await (await listed).json()) as LintResponse;
     expect(issues.filter((i) => i.rule === "tau-cut-sound" && !i.resolved)).toHaveLength(1);
   });
 
   test("an edit that names another project than the open one is refused, and nothing is changed", async ({ request }) => {
     const before = await hashOf(request);
-    const data = { comp: COMP, speaker: "adam", s0: 5665, s1: 5665.4, clock: "seq" };
+    const data = { comp: COMP, track: { by: "name", name: "adam" }, s0: 5665, s1: 5665.4, clock: "seq" };
     const elsewhere = await request.post("/edit/redact", { data: { ...data, projectId: "a-second-project" } });
     expect(elsewhere.status()).toBe(409);
     expect((await elsewhere.json()).error).toMatch(/made on another project than the one now open/);
@@ -395,8 +395,8 @@ describe("FST write path", () => {
 
   test("each of two edits reads its own outcome by its ticket, though the other came after it", async ({ request }) => {
     const post = async (data: object) => ((await (await request.post("/edit/redact", { data: { comp: COMP, clock: "seq", ...data } })).json()) as { ticket: string }).ticket;
-    const refused = await post({ speaker: "nobody", s0: 1, s1: 2 });
-    const made = await post({ speaker: "adam", s0: 5665, s1: 5665.4 });
+    const refused = await post({ track: { by: "name", name: "nobody" }, s0: 1, s1: 2 });
+    const made = await post({ track: { by: "name", name: "adam" }, s0: 5665, s1: 5665.4 });
     const last = async (ticket: string) => ((await (await request.get(`/edit-state?settled=1&write=${ticket}`)).json()) as { last: LastWrite }).last;
     expect(await last(refused)).toMatchObject({ ok: false });
     expect(await last(made)).toMatchObject({ ok: true, did: true });

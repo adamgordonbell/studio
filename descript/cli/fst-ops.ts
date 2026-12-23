@@ -45,6 +45,7 @@ import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
 import { compClips, compToEdit, trackLabels, trackLevel, trackNames, write, UNKNOWN, type Clip } from "./fst-client.js";
 import { WRITES, type WriteBody } from "../lib/fst/write-path.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import type { LastWrite } from "../lib/fst/routes.js";
 import { formatTimeHundredths, parseTime } from "../lib/utils.js";
@@ -120,7 +121,7 @@ export async function muteSpan(o: { speaker: string; s0: number; s1: number; com
   if (!(o.s1 > o.s0)) throw new Error("mute: the span must be longer than 0");
   const names = await trackNames();
   if (!names.includes(o.speaker)) throw new Error(`mute: --speaker must be one of ${names.join(", ")}`);
-  await make("redact", { speaker: o.speaker, s0: o.s0, s1: o.s1, clock: o.clock, comp: o.comp }, "mute");
+  await make("redact", { track: trackByName(asTrackName(o.speaker)), s0: o.s0, s1: o.s1, clock: o.clock, comp: o.comp }, "mute");
   console.log(`muted ${o.speaker} for ${(o.s1 - o.s0).toFixed(2)} s (${o.clock === "track" ? "track" : "seq"} ${formatTimeHundredths(o.s0)}–${formatTimeHundredths(o.s1)})`);
   console.log("  if that silenced words the sequence's text has, `descript sync <episode>` carries the change into the transcript and drafts");
 }

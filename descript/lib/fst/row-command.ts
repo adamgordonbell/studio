@@ -18,6 +18,7 @@ import type { AbsorbOffer } from "./absorb.js";
 import type { RawSpans } from "./finding-id.js";
 import type { RowActionSpec } from "./row-offer.js";
 import type { RowPolicy } from "./row-policy.js";
+import { trackByName, type TrackTarget } from "../id-types.js";
 import type { AbsorbBody, CutBody, DeleteRangeCompBody, IgnoreBody, MergeBody, RedactBody, SpreadBody, TrimBody, TrimSilenceBody } from "./routes.js";
 import { runOf } from "../lint/finding-span.js";
 import { CLOSE_SEAM_MAX_S, movedFrom, type MoveEdgeOffer, type SpreadOutOffer } from "../offer.js";
@@ -75,7 +76,7 @@ interface RowBodies {
   trim: Extract<TrimBody, { toSrcTime: number }>;
   cut: CutBody;
   /** a span on that speaker's own track, never sequence time */
-  redact: RedactBody & { speaker: string; clock: "track" };
+  redact: RedactBody & { clock: "track"; track: Extract<TrackTarget, { by: "name" }> };
   spread: SpreadBody;
   merge: MergeBody;
   absorb: AbsorbBody;
@@ -191,7 +192,7 @@ export function rowCommand(r: CommandRow, action: RowActionSpec, clips: readonly
       const { speaker, s0, s1 } = action.mute;
       return {
         write: "redact",
-        body: { comp, clock: "track", speaker, s0, s1 },
+        body: { comp, clock: "track", track: trackByName(speaker), s0, s1 },
         busy: `redacting ${speaker}…`,
         ok: `redacted ${speaker}${r.rule === "tau-cut-sound" ? " over the cut" : ` ${formatTimeHundredths(s0)}–${formatTimeHundredths(s1)}`}`,
         after: listen(r),
@@ -202,7 +203,7 @@ export function rowCommand(r: CommandRow, action: RowActionSpec, clips: readonly
       if (!t) return refuse("no-span", "this row has no span on a speaker's own track");
       return {
         write: "redact",
-        body: { comp, clock: "track", speaker: t.speaker, s0: t.t0, s1: t.t1 },
+        body: { comp, clock: "track", track: trackByName(t.speaker), s0: t.t0, s1: t.t1 },
         busy: `silencing ${t.speaker}…`,
         ok: `silenced “${r.text || "filler"}” (space kept)`,
         after: listen(r),

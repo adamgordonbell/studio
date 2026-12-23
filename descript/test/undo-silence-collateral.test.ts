@@ -28,6 +28,7 @@ import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { formattedWordsForTrack, remapToSequenceTime } from "../lib/resolve-formatted-words.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
 import type { TrackRefId } from "../lib/id-types.js";
+import { trackById } from "../lib/id-types.js";
 
 async function load(name: string): Promise<ResolvedProject> {
   if (name === "ui-edit") return freshProject();
@@ -89,7 +90,7 @@ describe.each(FIXTURES)("one track silence on %s, no full rebuild first", { time
     const p0 = applyEdits(await load(name), []); // any apply settles the composition's card boundary
     const before = docJson(p0.doc);
     const { seq, w } = pickWord(p0);
-    const { edits, skipped } = buildTrackRedactBatchEdits(p0, [{ trackMediaRefId: w.ref, s0: w.s0, s1: w.s1 }]);
+    const { edits, skipped } = buildTrackRedactBatchEdits(p0, [{ track: trackById(w.ref), s0: w.s0, s1: w.s1 }]);
     expect(skipped).toEqual([]);
     const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });
     const p1 = applyEdits(p0, edits, { share: true });

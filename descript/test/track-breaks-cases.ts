@@ -59,6 +59,7 @@ import { stampRun, selfCheckRun } from "../lib/fst/run-check.js";
 import { checkTiming, describeTiming } from "../lib/fst/timing-check.js";
 import { allRules, runLint, planFixRuns } from "../lib/lint/index.js";
 import { trackSpeakerChangeBreakRule, scanSpeakerChangeBreaks } from "../lib/lint/rules/track-speaker-change-break.js";
+import { trackById } from "../lib/id-types.js";
 
 export type Energy = { map: Map<string, { rms: Float64Array; hz: number }> };
 
@@ -174,7 +175,7 @@ export function trackBreakSuite(name: string, load: () => Promise<ResolvedProjec
     it("the redact batch builder (silence-fillers, redact-bleeds), and its undo", async () => {
       const { p1 } = await start();
       const specs = p1.tracks.flatMap((t) =>
-        t.formattedWords.filter((_, i) => i % 120 === 9).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })),
+        t.formattedWords.filter((_, i) => i % 120 === 9).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime })),
       );
       await andUndo(p1, buildTrackRedactBatchEdits(p1, specs).edits, "silence-fillers");
     }, 120_000);
@@ -224,13 +225,13 @@ function silenceSpecs(p0: ResolvedProject, hit: boolean) {
   if (hit) {
     const b = scan.flagged[1];
     const w = t.formattedWords.find((x) => x.startTime === b.start && x.bare === b.bare)!;
-    return [{ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime }];
+    return [{ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime }];
   }
   const far = (s: number) => scans.every((x) => x.flagged.every((b) => Math.abs(b.start - s) > 5));
   return t.formattedWords
     .filter((w, i) => i % 400 === 7 && far(w.startTime))
     .slice(0, 4)
-    .map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime }));
+    .map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime }));
 }
 
 /** The strip and a later track silence (on the fixture `start` loads and strips). */

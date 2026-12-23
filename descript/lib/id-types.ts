@@ -36,6 +36,14 @@ export const asTrackRefId = (s: string): TrackRefId => s as TrackRefId;
 /** Claim a string is a sequence's media ref id (a ref found to carry trackSceneIds). */
 export const asSeqRefId = (s: string): SeqRefId => s as SeqRefId;
 
+/** The one track an edit or a request is for. Never a name off the screen: a lane's label falls back to
+ *  its recording's file name, which names no track. */
+export type TrackTarget = { by: "mediaRef"; id: TrackRefId } | { by: "name"; name: TrackName };
+export const trackById = (id: TrackRefId): TrackTarget => ({ by: "mediaRef", id });
+export const trackByName = (name: TrackName): Extract<TrackTarget, { by: "name" }> => ({ by: "name", name });
+/** As a message says it. */
+export const trackSaid = (t: TrackTarget): string => (t.by === "name" ? t.name : t.id);
+
 export type SpeakerKey = string & { readonly [idBrand]: "speaker-key" };
 
 /** Claim a string is a draft speaker's key: lowercased already, or "narrator". */

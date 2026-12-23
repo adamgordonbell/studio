@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { asRef } from "../lib/clock-types.js";
+import { asTrack, asRef } from "../lib/clock-types.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type WritePlan } from "../lib/fst/write-plan.js";
@@ -12,13 +12,14 @@ import type { WriteRequest } from "../lib/fst/write-request.js";
 import type { Issue } from "../lib/lint/types.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
 import { tierEdit as uiEdit } from "./ui-edit-slice.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
 
 process.env.FST_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "fst-plan-"));
 
 const AT = "2026-01-01T00:00:00.000Z";
-const redact: WriteRequest = { kind: "edit", edit: { op: "redact", clock: "track", speaker: "adam", s0: 5665, s1: 5665.4 } as never };
+const redact: WriteRequest = { kind: "edit", edit: { op: "redact", clock: "track", track: trackByName(asTrackName("adam")), s0: asTrack(5665), s1: asTrack(5665.4) } };
 const inputs = (project: ResolvedProject, log: ActionEntry[] = [], more: Partial<PlanInputs> = {}): PlanInputs => ({
   projectId: "p",
   project,

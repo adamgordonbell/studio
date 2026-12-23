@@ -24,7 +24,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import type { ResolvedProject } from "../lib/types.js";
-import type { TrackRefId } from "../lib/id-types.js";
+import { trackById } from "../lib/id-types.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 
 const text = (ws: { formatted: string; trailing: string }[]) => ws.map((w) => w.formatted + w.trailing).join("");
@@ -48,7 +48,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
     // word-edge silences, several per track, edges a little off the words
     const rnd = mulberry32(4242);
     const specs = p0.tracks.flatMap((t) =>
-      t.formattedWords.filter((_, i) => i % 97 === 3).slice(0, 8).map((w) => ({ trackMediaRefId: t.mediaRef.id as TrackRefId, s0: w.startTime - 0.01 * rnd(), s1: w.endTime + 0.01 * rnd() })),
+      t.formattedWords.filter((_, i) => i % 97 === 3).slice(0, 8).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime - 0.01 * rnd(), s1: w.endTime + 0.01 * rnd() })),
     );
     const { edits } = buildTrackRedactBatchEdits(p0, specs);
     const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });
@@ -92,7 +92,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
       // seed 1 lays a cut whose read-back start and end were each a few ulps off before the fix
       const rnd = mulberry32(seed * 31);
       const specs = p0.tracks.flatMap((t) =>
-        t.formattedWords.filter((_, i) => i % (60 + seed) === seed % 7).slice(0, 8).map((w) => ({ trackMediaRefId: t.mediaRef.id as TrackRefId, s0: w.startTime - 0.02 * rnd(), s1: w.endTime + 0.02 * rnd() })),
+        t.formattedWords.filter((_, i) => i % (60 + seed) === seed % 7).slice(0, 8).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime - 0.02 * rnd(), s1: w.endTime + 0.02 * rnd() })),
       );
       const { edits } = buildTrackRedactBatchEdits(p0, specs);
       const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });

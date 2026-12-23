@@ -24,6 +24,7 @@ import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
 import { runRule } from "../lib/lint/index.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const compTaus = (p: ResolvedProject): Tau[] => p.compositions.flatMap((c) => c.composition.timeline.superTau.taus);
 const textOf = (p: ResolvedProject, id: string) => compTaus(p).find((t) => t.id === id)!.text.string;
@@ -84,7 +85,7 @@ function redact(): Edit[] {
   for (const w of p0.sequences[0].formattedWords.filter((x) => x.startTime > a.offset + 1 && x.endTime < a.offset + a.duration - 1 && x.endTime - x.startTime > 0.2)) {
     const track = p0.sequences[0].tracks.find((t) => t.formattedWords.some((x) => x.speaker?.speakerId === w.speaker?.speakerId))!;
     try {
-      return buildTrackRedactEdit(p0, { op: "redact", clock: "seq", trackMediaRefId: track.mediaRef.id, s0: asSeq(w.startTime), s1: asSeq(w.endTime) });
+      return buildTrackRedactEdit(p0, { op: "redact", clock: "seq", track: trackById(track.mediaRef.id), s0: asSeq(w.startTime), s1: asSeq(w.endTime) });
     } catch { /* the word crosses a silence on this track: the next one */ }
   }
   throw new Error("no word to redact");

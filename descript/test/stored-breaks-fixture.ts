@@ -9,6 +9,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { FormattedWord, ResolvedProject } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 /** Where the partial rebuild's span around a silenced word starts at the latest: the word's
  *  start less the splice pad (`SPLICE_PAD`, lib/store/partial-rebuild.ts); it only grows. */
@@ -43,7 +44,7 @@ function scenario(raw: ResolvedProject = freshProject()) {
       const k = seqWords.findIndex((s) => s.bare === w.bare && Math.abs(s.startTime - w.startTime) < 1e-3);
       const sp = (f: FormattedWord | undefined) => f?.speaker?.speakerId;
       if (k < 0 || seqWords[k].trailing !== " " || seqWords[k + 1]?.bare !== mid.bare || sp(seqWords[k + 1]) !== sp(seqWords[k])) continue;
-      const spec = { trackMediaRefId: track.mediaRef.id, s0: x.startTime, s1: x.endTime } as Parameters<typeof buildTrackRedactBatchEdits>[1][number];
+      const spec = { track: trackById(track.mediaRef.id), s0: x.startTime, s1: x.endTime } as Parameters<typeof buildTrackRedactBatchEdits>[1][number];
       if (!buildTrackRedactBatchEdits(p, [spec]).edits.some((e) => e.type === "replaceTau" && e.tauId === tau.id)) continue;
 
       const doc = structuredClone(p.doc);

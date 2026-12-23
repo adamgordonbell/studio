@@ -254,7 +254,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     // make the edit through the API — this test is about the Done view's button
     const r = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues.find((i: LintIssue) => i.rule === "tau-cut-sound" && i.redact);
     const [m] = r.mutes!;
-    expect((await request.post("/edit/redact", { data: { clock: "track", speaker: m.speaker, s0: m.s0, s1: m.s1 } })).ok()).toBeTruthy();
+    expect((await request.post("/edit/redact", { data: { clock: "track", track: { by: "name", name: m.speaker }, s0: m.s0, s1: m.s1 } })).ok()).toBeTruthy();
     // one redact can resolve more than one finding, each its own entry — any of them is "this redact"
     const resolved = async (): Promise<LintIssue[]> =>
       ((await (await request.get(`/lint?comp=${COMP}`)).json()).issues as LintIssue[]).filter((i) => i.resolved && i.resolvedOp === "redact" && i.entryId);
@@ -273,7 +273,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
   test("History view: the table swaps to the action feed, newest first; To do brings the lint rows back", async ({ page, request }) => {
     const r = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues.find((i: LintIssue) => i.rule === "tau-cut-sound" && i.redact);
     const [m] = r.mutes!;
-    expect((await request.post("/edit/redact", { data: { clock: "track", speaker: m.speaker, s0: m.s0, s1: m.s1 } })).ok()).toBeTruthy();
+    expect((await request.post("/edit/redact", { data: { clock: "track", track: { by: "name", name: m.speaker }, s0: m.s0, s1: m.s1 } })).ok()).toBeTruthy();
     await expect.poll(async () => page.locator("#historyChip").count(), { timeout: SETTLE }).toBeGreaterThan(0);
     await page.locator("#historyChip").click();
     await expect(page.locator("#probbody tr").first()).toContainText(/redact/, { timeout: SETTLE });

@@ -30,6 +30,7 @@ import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
 import { resolveTrackEnergy } from "../lib/audio/resolve-energy.js";
 import type { ResolvedProject, DescriptDocument } from "../lib/types.js";
+import { asTrackName, trackById, trackByName } from "../lib/id-types.js";
 import { tierEdit } from "./ui-edit-slice.js";
 import * as INV from "./fst-edit-invariants.js";
 
@@ -213,7 +214,7 @@ describe("FST track-redact — structural invariants (no audio)", () => {
     const spec: RedactSpec = {
       op: "redact",
       clock: "track",
-      trackMediaRefId: tr0.mediaRef.id,
+      track: trackById(tr0.mediaRef.id),
       s0: asTrack(word!.startTime),
       s1: asTrack(word!.endTime),
     };
@@ -243,7 +244,7 @@ describe.skipIf(!hasAudio)("UC1 — silence the other speaker's word at a cut: i
   for (const m of mutes) {
     it(`mute ${m.speaker} @${m.compTime?.toFixed(0)}s → row clears, no new issues, no drift`, () => {
       const [mu] = m.mutes!;
-      const spec: RedactSpec = { op: "redact", clock: "track", speaker: mu.speaker, s0: asTrack(mu.s0), s1: asTrack(mu.s1) };
+      const spec: RedactSpec = { op: "redact", clock: "track", track: trackByName(asTrackName(mu.speaker)), s0: asTrack(mu.s0), s1: asTrack(mu.s1) };
       const after = lintRows(applyFstEdit(base, spec));
       ck(INV.issueCleared(after, m));
       ck(INV.noTextDrift(after));

@@ -36,7 +36,7 @@ import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
 import type { ResolvedProject, Tau } from "./types.js";
 import type { Edit } from "./store/types.js";
-import type { TrackName } from "./id-types.js";
+import { trackByName, trackSaid, type TrackName } from "./id-types.js";
 import contract from "../labels-contract.json";
 
 /** Pure hesitations — the pool predicate's lexicon. Subset of filler-detect's
@@ -345,9 +345,9 @@ export function computeSilenceFillerEdits(
   const { comp, selected, trusted, kept, covered } = planFillerPass(project, options, true);
   const { edits, skipped: skippedRaw } = buildTrackRedactBatchEdits(
     project,
-    covered.map((h) => ({ speaker: h.name, s0: h.trackCut.t0, s1: h.trackCut.t1 })),
+    covered.map((h) => ({ track: trackByName(h.name), s0: h.trackCut.t0, s1: h.trackCut.t1 })),
   );
-  const missOf = (h: (typeof covered)[number]) => skippedRaw.find((x) => x.spec.speaker === h.name && x.spec.s0 === h.trackCut.t0 && x.spec.s1 === h.trackCut.t1);
+  const missOf = (h: (typeof covered)[number]) => skippedRaw.find((x) => trackSaid(x.spec.track) === h.name && x.spec.s0 === h.trackCut.t0 && x.spec.s1 === h.trackCut.t1);
   const bySpeaker: SilenceFillersStats["bySpeaker"] = {};
   const skipped: SilenceFillersStats["skipped"] = [];
   const done: typeof covered = [];

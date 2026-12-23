@@ -42,7 +42,7 @@ import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import { invalidate as peaksInvalidate, type InvalidationLevel } from "./peaks.js";
 import { fmt } from "./util.js";
-import { asComp, asRef, asTrack, type SeqT } from "./time.js";
+import { asComp, asRef, asTrack } from "./time.js";
 import { rearmSpan } from "./aud-rearm.js";
 import { seamCompForCut } from "../lib/fst/cut-seam.js";
 import { deleteCommand, ignoreBody, trimCommand, type After, type RowCommand } from "../lib/fst/row-command.js";
@@ -50,14 +50,15 @@ import { dropAction, undoPlanFor } from "../lib/fst/optimistic.js";
 import { ownEdgeAfterSpread } from "../lib/fst/spread-follow.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
-import { exec, type IgnoreArg, type RemovePoolArg, type RevertArg, type Widget } from "./registry.js";
+import { exec, type IgnoreArg, type RedactTrackArg, type RemovePoolArg, type RestoreTrackArg, type RevertArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { EditAvail, EditConfirmed, EditPath, EditQueued, EditReply, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
 import { showHint } from "./hint.js";
 import { changesAudio } from "./edit-effects.js";
 import { apiGet, apiPost, ApiError } from "./api.js";
-import type { TrackRefId } from "../lib/id-types.js";
+import { trackById } from "../lib/id-types.js";
+import { NO_TRACK } from "./source-frame.js";
 
 export interface EditsDeps {
   /** re-derive the current comp view (quiet = post-edit, place-preserving) — main.ts, stays there */
@@ -317,7 +318,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       case "delete-range": commitEdit({op:"delete-range",...c.body,t0:asComp(c.body.t0),t1:asComp(c.body.t1)},c.body,c.ok,tell); return;
       case "redact":   // that speaker's track time, a different axis from the waveform tiles': all of them drop
         SY.pendingPeakSpan=null;
-        commitEdit({op:"redact",clock:"track",speaker:c.body.speaker,s0:asTrack(c.body.s0),s1:asTrack(c.body.s1)},c.body,c.ok,tell); return;
+        commitEdit({op:"redact",clock:"track",track:c.body.track,s0:asTrack(c.body.s0),s1:asTrack(c.body.s1)},c.body,c.ok,tell); return;
       case "spread": case "merge": case "absorb": case "trim-silence": tellRoundTrip(c.write,c.body,c.ok,tell); } }
   /** What a planned write asked for once it is on the timeline. */
   function landed(a: After, own: SegLike | null): unknown {
@@ -334,30 +335,28 @@ export function createEditsController(deps: EditsDeps): EditsController {
   function doDeleteSel(){ if(!SEL.foldSel)return; const {t0,t1}=SEL.foldSel; deleteRange(t0,t1); }
   function deleteRange(t0: number, t1: number){ clearSel(); run(deleteCommand(t0,t1,V.comp)); }
   function doSilenceSel(){ if(!SEL.laneSel)return; const d=SEL.laneSel; clearSel();
-    // Use the speaker FROZEN at marquee creation (SEL.laneSel.name), NOT the source frame's names[d.lane]
+    // The track FROZEN at marquee creation (SEL.laneSel.trackRef), NOT the source frame's lane d.lane
     // re-resolved here — a #fold reseat repaints the source panel with a different lane set, so
     // commit-time resolution can silence the wrong track (see store.ts SelectionSlice.laneSel).
     const sp=d.name;
+    if(!d.trackRef){ showHint(NO_TRACK,true); return; }
+    const track=trackById(d.trackRef);
     showHint("silencing "+sp+"…");
-    // d.trackRef (the lane's track mediaRef id, frozen at marquee creation) is the stable
-    // identity; sp is the display/fallback name.
-    const params={kind:"track" as const,comp:V.comp,speaker:sp,ref:d.trackRef??undefined,s0:d.s0,s1:d.s1};
+    const params={kind:"track" as const,comp:V.comp,track,s0:d.s0,s1:d.s1};
     const okMsg="silenced "+sp+" "+fmt(d.s0)+"–"+fmt(d.s1)+" ("+(d.s1-d.s0).toFixed(2)+"s)";
     // Optimistic (B1): track-form delete-range (silence-range) is track-level — it silences a
     // sequence span on one lane, changing the sequence audio → the waveform refreshes on confirm.
-    commitEdit({op:"silence-range",trackMediaRefId:params.ref,speaker:sp,s0:d.s0,s1:d.s1},params,okMsg); }
+    commitEdit({op:"silence-range",track,s0:d.s0,s1:d.s1},params,okMsg); }
   // silence ONE track over [s0,s1], sequence time: the source-panel cut-line drag. A row's mute is `run`'s.
-  function redactTrack(speaker: string, s0: SeqT, s1: SeqT, okMsg?: string, ref?: TrackRefId){ showHint("redacting "+speaker+"…");
-    const params={clock:"seq" as const,comp:V.comp,speaker:speaker,ref:ref,s0:s0,s1:s1};
+  function redactTrack({label,track,s0,s1,okMsg}: RedactTrackArg){ showHint("redacting "+label+"…");
+    const params={clock:"seq" as const,comp:V.comp,track,s0:s0,s1:s1};
     // Length-preserving AND already on the sequence clock → the waveform only has to drop the
     // tiles over [s0,s1] instead of the whole canvas.
     SY.pendingPeakSpan = {op:"redact",s0:s0,s1:s1};
-    const ok=okMsg||("redacted "+speaker);
+    const ok=okMsg||("redacted "+label);
     // Optimistic (B1): redact is track-level — it splits the track scene with a gain:0 spacer,
     // changing the sequence audio → the waveform refreshes on confirm.
-    // `ref` (the lane's track mediaRef id, frozen at gesture time) is the stable identity;
-    // speaker is the display/fallback name (lint rows still send only the voice name).
-    commitEdit({op:"redact",clock:"seq",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1},params,ok); }
+    commitEdit({op:"redact",clock:"seq",track,s0:s0,s1:s1},params,ok); }
   const clipNow=(id: string): SegLike | null => V.segs.find(x=>x.tauId===id&&x.type==="kept"&&x.sourceStart!=null&&x.sourceEnd!=null)||null;
   // After a spread made to clear a cut, the cut's own clip gets its edge back (lib/fst/spread-follow.ts):
   // a second write, its own History row.
@@ -380,13 +379,13 @@ export function createEditsController(deps: EditsDeps): EditsController {
     exec("aud.arm",{c0:a,c1:b,source:"splice",widen:true});
     ensureVisible(a); draw(); drawSrc(); }
   // inverse of redact — bring back [s0,s1] (sequence time) of a silenced span on ONE track.
-  function restoreTrack(speaker: string, s0: SeqT, s1: SeqT, okMsg?: string, ref?: TrackRefId){ showHint("restoring "+speaker+"…");
+  function restoreTrack({label,track,s0,s1,okMsg}: RestoreTrackArg){ showHint("restoring "+label+"…");
     SY.pendingPeakSpan = {op:"restore",s0:s0,s1:s1};   // length-preserving, sequence clock — see redactTrack
-    const params={comp:V.comp,speaker:speaker,ref:ref,s0:s0,s1:s1};
-    const ok=okMsg||("restored "+speaker);
+    const params={comp:V.comp,track,s0:s0,s1:s1};
+    const ok=okMsg||("restored "+label);
     // Optimistic (B1): restore is track-level — the inverse of redact (a gain:0 spacer shrinks,
     // the neighbouring audio grows back), changing the sequence audio → waveform refreshes on confirm.
-    commitEdit({op:"restore",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1},params,ok); }
+    commitEdit({op:"restore",track,s0:s0,s1:s1},params,ok); }
   // After a filler cut, reseat the view at the SPLICE: everything left of the cut keeps its
   // comp time, so the seam sits exactly at the cut's pre-edit comp position. Park the playhead
   // there and select the clip just before it — the comp-locked source lane then frames the
@@ -598,9 +597,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // edit.row — a Problems row's action, already planned (widgets/problems.ts act).
       { id:"edit.row", run(arg){ run(arg.cmd,arg.failed); } },
       // edit.redactTrack — the source-panel cut-line drag (sequence/x-axis time).
-      { id:"edit.redactTrack", run(arg){ redactTrack(arg.speaker,arg.s0,arg.s1,arg.okMsg,arg.ref); } },
+      { id:"edit.redactTrack", run(arg){ redactTrack(arg); } },
       // edit.restoreTrack — the inverse: the source-lane edge-drag INTO a removed band brings audio back.
-      { id:"edit.restoreTrack", run(arg){ restoreTrack(arg.speaker,arg.s0,arg.s1,arg.okMsg,arg.ref); } },
+      { id:"edit.restoreTrack", run(arg){ restoreTrack(arg); } },
       // Batch remove. Ids only — one History row, one undo. It used to be excluded from the
       // optimistic path on the reasoning that "a many-clip transform belongs to the
       // authoritative apply"; the eligibility harness (test/fst-optimistic-cases.ts) puts

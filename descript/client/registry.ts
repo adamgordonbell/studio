@@ -24,7 +24,7 @@
 
 import type { SeqT } from "./time.js";
 import type { LintRowLike, FindingRowLike } from "./store.js";
-import type { TrackRefId } from "../lib/id-types.js";
+import type { TrackTarget } from "../lib/id-types.js";
 import type { RowCommand } from "../lib/fst/row-command.js";
 import type { FillerPool, PoolBand } from "../lib/remove-fillers-edits.js";
 
@@ -33,11 +33,11 @@ import type { FillerPool, PoolBand } from "../lib/remove-fillers-edits.js";
 // exec() callers pass and its registration handler consumes.
 /** edit.trim — the fold trim-drag commit (widgets/fold.ts winDragUp). */
 export interface TrimArg { tauId: string; edge: "start" | "end"; toSrcTime: number; orig: number; }
-/** edit.redactTrack — a per-track silence from a drag on the source panel (sequence time). A finding's
+/** edit.redactTrack — a per-track silence from a drag on the source panel (sequence time); `label` is the lane's, to say. A finding's
  *  mute is an edit.row. */
-export interface RedactTrackArg { speaker: string; ref?: TrackRefId; s0: SeqT; s1: SeqT; okMsg?: string; }
+export interface RedactTrackArg { label: string; track: TrackTarget; s0: SeqT; s1: SeqT; okMsg?: string; }
 /** edit.restoreTrack — the inverse: bring a silenced span back (no coord — always sequence time). */
-export interface RestoreTrackArg { speaker: string; ref?: TrackRefId; s0: SeqT; s1: SeqT; okMsg?: string; }
+export interface RestoreTrackArg { label: string; track: TrackTarget; s0: SeqT; s1: SeqT; okMsg?: string; }
 /** edit.row — make the write one Problems row's action planned (lib/fst/row-command.ts). The panel
  *  plans it, because a refusal must leave the row where it is; `failed` runs when the edit did not
  *  happen after all (refused, rolled back, never answered), so the row can come back. */

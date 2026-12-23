@@ -19,6 +19,7 @@ import { computeRevert } from "../lib/fst/revert.js";
 import { asSeq, asTrack } from "../lib/clock-types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const clips = trackClips;
 const seqText = (p: ResolvedProject) => p.sequences.map((s) => s.formattedWords.map((w) => w.formatted + w.trailing).join(""));
@@ -80,7 +81,7 @@ function dragInClip(p: ResolvedProject, ti: number, k: number, from = 0.3, to = 
   }
   const c = long[k];
   expect(c).toBeDefined();
-  return { trackMediaRefId: track.mediaRef.id, s0: asSeq(c.s + (c.e - c.s) * from), s1: asSeq(c.s + (c.e - c.s) * to) };
+  return { track: trackById(track.mediaRef.id), s0: asSeq(c.s + (c.e - c.s) * from), s1: asSeq(c.s + (c.e - c.s) * to) };
 }
 
 /** A redact (the editor's one-clip redact, in recording time) whose start lands INSIDE a word:
@@ -102,7 +103,7 @@ function straddlingRedact(p: ResolvedProject, breakAfter: boolean) {
         if (!(g > w.startTime + 0.005 && g < (w.startTime + w.endTime) / 2 - 0.005 && ws[i - 1].endTime < g)) continue;
         if (ws[i].trailing !== " " || ws[i + 1].trailing !== " " || last.trailing.includes("\n") !== breakAfter) continue;
         if (ws[i + 3].startTime <= last.endTime) continue;
-        return { trackMediaRefId: track.mediaRef.id, s0: g, s1: last.endTime, first: w, last, clipText: tau.text.string };
+        return { track: trackById(track.mediaRef.id), s0: g, s1: last.endTime, first: w, last, clipText: tau.text.string };
       }
     }
   }
@@ -207,7 +208,7 @@ describe("the editor's undo of a track silence is exact", () => {
     const log: ActionEntry[] = [];
     const r = straddlingRedact(p0, false);
     expect(r.clipText).toContain(`${r.first.formatted} `); // the cut point is mid-sentence
-    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", clock: "track", trackMediaRefId: r.trackMediaRefId as never, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
+    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", clock: "track", track: r.track, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
     // the straddling word is the silence's: the row records it, as the split carved it out
     const lane = log[0].applied!.find((l) => l.kind === "silence")!;
     expect(lane.text![0].startsWith(`${r.first.formatted} `)).toBe(true);
@@ -220,7 +221,7 @@ describe("the editor's undo of a track silence is exact", () => {
     const p0 = start();
     const log: ActionEntry[] = [];
     const r = straddlingRedact(p0, false);
-    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", clock: "track", trackMediaRefId: r.trackMediaRefId as never, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
+    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", clock: "track", track: r.track, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
     const lane = log[0].applied!.find((l) => l.kind === "silence")!;
     lane.text = [lane.text![0].slice(`${r.first.formatted} `.length)];
     const p2 = step(p1, log, "undo");
@@ -237,7 +238,7 @@ describe("the editor's undo of a track silence is exact", () => {
     const log: ActionEntry[] = [];
     const r = straddlingRedact(p0, true);
     expect(r.clipText).toContain(`${r.last.formatted}\n`);
-    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", clock: "track", trackMediaRefId: r.trackMediaRefId as never, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
+    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", clock: "track", track: r.track, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
     const p2 = step(p1, log, "undo");
     expect(clips(p2)).toStrictEqual(clips(p0));
   }, 120_000);
@@ -262,7 +263,7 @@ describe("a silence narrower than half a word, inside it, then undone", () => {
     const log: ActionEntry[] = [];
     const s0 = w.startTime + 0.3 * len;
     const s1 = w.startTime + 0.7 * len;
-    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", clock: "track", trackMediaRefId: track.mediaRef.id as never, s0: asTrack(s0), s1: asTrack(s1) }), "redact");
+    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", clock: "track", track: trackById(track.mediaRef.id), s0: asTrack(s0), s1: asTrack(s1) }), "redact");
     expect(drift(p1)).toBe(drift(p0));
     const p2 = step(p1, log, "undo");
     expect(clips(p2).map((c) => c.map((x) => x.slice(0, 6)))).toStrictEqual(clips(p0).map((c) => c.map((x) => x.slice(0, 6))));

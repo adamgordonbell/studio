@@ -36,7 +36,7 @@ import { spacerSpec } from "../spacer.js";
 import { fadesGivenBack, keptByPieces, pieceOf } from "../clip-piece.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
 import { sequencesWithTrack } from "../track-sequences.js";
-import type { TrackName } from "../id-types.js";
+import { trackById, type TrackName } from "../id-types.js";
 
 export type RevertPlan = { ok: true; edits: Edit[] } | { ok: false; reason: string };
 
@@ -690,7 +690,7 @@ function revertRestoreLane(
   }
   const batch = buildTrackRedactBatchEdits(
     project,
-    bands.map(([s0, s1]) => ({ trackMediaRefId: track.mediaRef.id, s0, s1 })),
+    bands.map(([s0, s1]) => ({ track: trackById(track.mediaRef.id), s0, s1 })),
   );
   if (batch.skipped.length > 0) {
     return { reason: `can't re-silence this span (${batch.skipped[0].reason}) — use undo` };

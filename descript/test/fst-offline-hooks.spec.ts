@@ -14,7 +14,8 @@
 
 import type { Page } from "@playwright/test";
 import { test, expect, inject } from "./fst-offline-server.js";
-import { COMP, SETTLE, getLintRows, freeFillers } from "./fst-e2e-helpers.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
+import { COMP, SETTLE, getLintRows, freeFillers, postBody } from "./fst-e2e-helpers.js";
 
 type FstWin = Window & typeof globalThis & { __fst(): { segs: unknown[] } };
 
@@ -82,11 +83,10 @@ test.describe("FST under backend failures (offline injection)", () => {
     const t0 = Date.now();
     // The second POST queues behind the first edit's apply + relint (not its save) — seconds,
     // more on a busy machine, so the request gets the settle budget, not the 20s default.
-    expect((await request.post("/edit/redact", { data: { clock: "track", track: { by: "name", name: bleed.speaker }, s0: bleed.srcStart, s1: bleed.srcEnd }, timeout: SETTLE })).ok()).toBeTruthy();
-    expect((await request.post("/edit/cut", {
-      data: { comp: COMP, tauId: filler.tauId, refId: filler.refId, s0: filler.seqStart ?? filler.srcStart, s1: filler.seqEnd ?? filler.srcEnd },
-      timeout: SETTLE,
-    })).ok()).toBeTruthy();
+    expect((await postBody(request, "/edit/redact", { clock: "track", track: trackByName(asTrackName(bleed.speaker!)), s0: bleed.srcStart!, s1: bleed.srcEnd! }, { timeout: SETTLE })).ok()).toBeTruthy();
+    expect((await postBody(request, "/edit/cut",
+      { comp: COMP, tauId: filler.tauId, refId: filler.refId, s0: filler.seqStart ?? filler.srcStart!, s1: filler.seqEnd ?? filler.srcEnd! },
+      { timeout: SETTLE })).ok()).toBeTruthy();
     // both applied in memory without waiting for the saves (relint lands on its own clock, so poll)
     await expect.poll(async () => { const l = await getLintRows(request); return [l.filter(loudCut).length, freeFillers(l).length]; },
       { timeout: SETTLE }).toEqual([1, 2]);

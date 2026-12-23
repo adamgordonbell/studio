@@ -16,6 +16,7 @@ import { fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
 import { showHint } from "../hint.js";
 import { u } from "../mount.js";
+import { apiPost } from "../api.js";
 import type { HistoryRow, LintResponse } from "../../lib/fst/routes.js";
 import { rowOfDismissal } from "../../lib/fst/row-state.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
@@ -152,8 +153,8 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
    *  without waiting for the next /lint, and the set's tally with it. */
   function saveAnswer(q: RowQuestion, choices: string[], note: string): Promise<void>{
     const was=qAnswered(q);
-    return fetch(u("/marks/feedback"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:q.set,id:q.id,choices,note})})
-      .then(r=>r.json()).then(j=>{ if(!j.ok) throw new Error(j.error||"not saved");
+    return apiPost("/marks/feedback",{set:q.set,id:q.id,choices,note})
+      .then(()=>{
         q.answer=choices.slice(); q.answerNote=note||undefined;
         const sum=PR.questionSets.find(x=>x.set===q.set); if(sum) sum.answered+=(qAnswered(q)?1:0)-(was?1:0); }); }
   /** the answer after pressing choice `c`: a checkbox toggles, a radio picks (or clears) */
@@ -189,8 +190,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   /** Clear (archive) a whole question set — two presses, like Remove all. */
   const clearPress=twoPress(()=>buildChips());
   function clearSet(set: string){
-    fetch(u("/marks/clear"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set})}).then(r=>r.json()).then(j=>{
-      if(!j.ok) throw new Error(j.error||"not cleared");
+    apiPost("/marks/clear",{set}).then(()=>{
       PR.qOnly=false; PR.qSet=""; PR.qOpen=false; loadLint(); }).catch(markFailed);
   }
   // ── triage model (docs/fst-triage-design.md): View · Tier · Type ──────────────

@@ -8,8 +8,9 @@
  */
 
 import type { Page } from "@playwright/test";
+import { trackById, type TrackRefId } from "../lib/id-types.js";
 import { test, expect } from "./fst-offline-server.js";
-import { SETTLE, editState } from "./fst-e2e-helpers.js";
+import { SETTLE, editState, nextBody, postBody, sentBody } from "./fst-e2e-helpers.js";
 
 type Gap = { gl: number; gr: number };
 type Edge = { cut: number; pos: number; gapDir: number };
@@ -17,7 +18,7 @@ type FstWin = Window & typeof globalThis & {
   __fst(): { scrollX: number; segs: { type: string; x: number; w: number }[] };
   __src(): { w0: number; w1: number; rect: { left: number; top: number; width: number }; lanes: { NT: number; ref: string; cssH: number; rulerCss: number; taus: [number, number][][] } | null };
   __srcFocusAt(t: number, px?: number): unknown;
-  __state(): { view: { gapKinds: Record<string, string[][]> }; interaction: { srcEdge: Edge | null; hoverSrcEdge: Edge | null } };
+  __state(): { view: { gapKinds: Record<string, string[][]>; refTracks: Record<string, string[]>; refTrackIds: Record<string, TrackRefId[]> }; interaction: { srcEdge: Edge | null; hoverSrcEdge: Edge | null } };
 };
 
 const PXPS = 60;
@@ -25,10 +26,10 @@ const src = "#src";
 
 /** The spacer the spread put on lane 0 (adam), and the last removed band before it. */
 const gaps = (page: Page) => page.evaluate(() => {
-  const l = (window as FstWin).__src().lanes!, kinds = (window as FstWin).__state().view.gapKinds[l.ref][0];
+  const l = (window as FstWin).__src().lanes!, view = (window as FstWin).__state().view, kinds = view.gapKinds[l.ref][0];
   const all = kinds.map((kind, i) => ({ kind, gl: l.taus[0][i][1], gr: l.taus[0][i + 1][0] })).filter((g) => g.gr - g.gl > 1);
   const at = all.findIndex((g) => g.kind === "insert");
-  return { removed: all.slice(0, at).filter((g) => g.kind === "redact").pop()!, spacer: all[at] };
+  return { removed: all.slice(0, at).filter((g) => g.kind === "redact").pop()!, spacer: all[at], adam: view.refTrackIds[l.ref][view.refTracks[l.ref].indexOf("adam")] };
 });
 
 /** Lane 0 on screen: a time's x, the lane's middle y, and where a band's ✕ is drawn. */
@@ -63,7 +64,7 @@ const tint = (d: number[]) => {
 
 test.beforeEach(async ({ page, request }) => {
   // the fixture's crosstalk, adam first: 4.3 s of spacer on each lane
-  expect((await request.post("/edit/spread", { data: { first: "adam", second: "don", s0: 5722.16, s1: 5722.34 } })).ok()).toBeTruthy();
+  expect((await postBody(request, "/edit/spread", { first: "adam", second: "don", s0: 5722.16, s1: 5722.34 })).ok()).toBeTruthy();
   expect((await editState(request)).last).toMatchObject({ ok: true });
   await page.goto("/");
   await page.waitForFunction(() => typeof (window as FstWin).__fst === "function" && (window as FstWin).__fst().segs.length > 0);
@@ -95,14 +96,14 @@ test("hovering a removed band reveals what is under it and offers ✕; a spacer 
 });
 
 test("✕ on a removed band brings the whole of it back", async ({ page }) => {
-  const { removed } = await gaps(page), l = await lane(page);
+  const { removed, adam } = await gaps(page), l = await lane(page);
   await page.mouse.move(l.x((removed.gl + removed.gr) / 2), l.y);
-  const sent = page.waitForRequest((r) => r.url().includes("/edit/restore"));
+  const sent = nextBody(page, "/edit/restore");
   await page.mouse.move(l.del(removed).x, l.del(removed).y, { steps: 3 });
   await page.mouse.down();
   await page.mouse.up();
-  const body = (await sent).postDataJSON() as { speaker: string; s0: number; s1: number };
-  expect(body.speaker).toBe("adam");
+  const body = await sent;
+  expect(body.track).toEqual(trackById(adam));
   expect(body.s0).toBeCloseTo(removed.gl, 3);
   expect(body.s1).toBeCloseTo(removed.gr, 3);
   await expect.poll(async () => { const g = (await gaps(page)).removed; return !g || g.gr < removed.gl; }, { timeout: SETTLE }).toBe(true);
@@ -125,9 +126,7 @@ test("a cut line dragged into the audio previews a silence and commits a redact"
   expect(d.seen.orange, "orange hatch").toBeGreaterThan(d.seen.blue);
   const sent = page.waitForRequest((r) => r.url().includes("/edit/"));
   await d.release();
-  const r = await sent;
-  expect(r.url()).toContain("/edit/redact");
-  const body = r.postDataJSON() as { s0: number; s1: number; track: { by: string }; clock: string };
+  const body = sentBody(await sent, "/edit/redact");
   expect(body).toMatchObject({ track: { by: "mediaRef" }, clock: "seq" });
   expect(body.s0).toBeCloseTo(removed.gl - 0.6, 1);
   expect(body.s1).toBeCloseTo(removed.gl, 3);
@@ -141,9 +140,7 @@ test("a cut line dragged into a removed band previews the audio coming back and 
   expect(d.seen.blue, "blue hatch").toBeGreaterThan(d.seen.orange);
   const sent = page.waitForRequest((r) => r.url().includes("/edit/"));
   await d.release();
-  const r = await sent;
-  expect(r.url()).toContain("/edit/restore");
-  const body = r.postDataJSON() as { s0: number; s1: number };
+  const body = sentBody(await sent, "/edit/restore");
   expect(body.s0).toBeCloseTo(removed.gr - 0.8, 1);
   expect(body.s1).toBeCloseTo(removed.gr, 3);
   await expect.poll(async () => (await gaps(page)).removed.gr, { timeout: SETTLE }).toBeLessThan(removed.gr - 0.7);

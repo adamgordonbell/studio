@@ -215,6 +215,30 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", caughtErrors: "none" }],
     },
   },
+  // A request body has one type (lib/fst/routes.ts), which the server reads it by. What builds a body by
+  // hand, or reads one back through a cast, is not told when that type changes.
+  {
+    files: ["client/**/*.ts"],
+    ignores: ["client/api.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "CallExpression[callee.name='fetch'] Property[key.name='body']",
+        message: "Post through apiPost (client/api.ts), whose body is the route's type.",
+      }],
+    },
+  },
+  {
+    files: ["test/**/*.spec.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "CallExpression[callee.property.name=/^postData/]",
+        message: "Read a request's body with nextBody or sentBody (test/fst-e2e-helpers.ts), which give it the route's type.",
+      }, {
+        selector: "CallExpression[callee.property.name='post'][arguments.0.value=/^\\/(edit|undo|redo|ignore|unignore|marks)/]",
+        message: "Post with postBody (test/fst-e2e-helpers.ts), whose body is the route's type.",
+      }],
+    },
+  },
   // Nobody imports main.ts — it is the boot entry (esbuild's single entryPoint) — and only main.ts
   // imports a widget or edits-controller. Applies to every client file except main.ts itself. (The widgets/util/edits blocks below RESTATE this pattern:
   // no-restricted-imports does not merge across flat-config blocks — the last matching block wins,

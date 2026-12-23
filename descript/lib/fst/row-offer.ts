@@ -4,7 +4,7 @@
  * The panel draws a button per action, in this order, and the keys read the same description, so a
  * key and a button can't disagree:
  *
- *   f       the row's main action, its first button
+ *   f       the row's main action, its first button; on a sliver whose plan is to keep it, dismiss
  *   m       its silence, where it has one (a filler)
  *   x or i  dismiss: ignore the finding, on every rule
  *
@@ -47,8 +47,9 @@ export type RowAction = {
 export interface RowOffer {
   /** the row's edits, best first */
   actions: RowAction[];
-  /** what `f` does: the first action, or null when the row is a choice between speakers */
-  main: RowAction | null;
+  /** what `f` does: the first action, `dismiss` on a finding judged harmless, or null when the row is a
+   *  choice between speakers */
+  main: RowAction | { kind: "dismiss"; label: string } | null;
   /** what `x` and `i` do; null when the row can't be dismissed (no span to know it by again, already
    *  resolved, or a question) */
   dismiss: "ignore" | "unignore" | null;
@@ -238,10 +239,13 @@ export function rowOffer(i: LintRow, editable: boolean, policy: RowPolicy): RowO
   const own = editable && !i.ignored && !i.resolved ? [...(EDITS[i.rule]?.(i, policy) ?? []), ...moveEdge(i)] : [];
   const actions = ordered(i.rule, own, policy);
   const choice = CHOICE.has(i.rule) || actions.filter((a) => a.kind === "mute").length > 1;
+  const dismiss = i.srcStart == null || i.srcEnd == null || i.resolved ? null : i.ignored ? "unignore" : "ignore";
+  if (policy.keptSliver === "dismiss" && i.rule === "tau-suspect-sliver" && i.sliverAction === "keep" && dismiss === "ignore")
+    return { actions, main: { kind: "dismiss", label: "Ignore: harmless silence" }, dismiss };
   return {
     actions,
     main: !choice ? (actions[0] ?? null) : policy.speakerChoice === "ask" ? null : picked(i, actions),
-    dismiss: i.srcStart == null || i.srcEnd == null || i.resolved ? null : i.ignored ? "unignore" : "ignore",
+    dismiss,
   };
 }
 

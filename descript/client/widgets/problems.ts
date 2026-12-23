@@ -511,7 +511,8 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       // The Ignore button and the pool-chip fire button exec edit.ignore / edit.removePool
       // (edits-controller) directly — no problems.* alias hop.
       // f / m / x on the ARMED finding (playback.audFinding, never the panel cursor).
-      { id:"problems.actArmed", run(){ const i=armedRow(), a=i&&offerOf(i).main; if(a) act(i,a); } },
+      { id:"problems.actArmed", run(){ const i=armedRow(), a=i&&offerOf(i).main; if(!a) return;
+          if(a.kind==="dismiss") exec("problems.dismissArmed"); else act(i,a); } },
       { id:"problems.silenceArmed", run(){ const i=armedRow(), a=i&&offerOf(i).actions.find(a=>a.kind==="silence-filler"); if(a) act(i,a); } },
       // ignoring moves on to the next finding (the next Space listens); un-ignoring stays put
       { id:"problems.dismissArmed", run(){ const i=armedRow(), d=i&&offerOf(i).dismiss; if(!d||i.mark) return;

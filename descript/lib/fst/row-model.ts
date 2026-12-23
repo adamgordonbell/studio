@@ -93,7 +93,7 @@ export function rowModel(i: LintRow, offer: RowOffer, p: RowPage): RowModel {
     buttons: offer.actions.map((a) => ({ label: a.label, title: a.title + (a === offer.main ? " · key f" : ""), action: a })),
     // a question row is answered, not ignored
     dismiss: !offer.dismiss || i.mark ? null
-      : offer.dismiss === "ignore" ? { label: "Ignore", on: true, title: "dismiss this finding permanently (it survives re-lints; find it under Done) · key x" }
+      : offer.dismiss === "ignore" ? { label: "Ignore", on: true, title: "dismiss this finding permanently (it survives re-lints; find it under Done) · key x" + (offer.main?.kind === "dismiss" ? " or f" : "") }
       : { label: "Unignore", on: false, title: "bring this finding back into the problems list" },
   };
 }

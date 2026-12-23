@@ -32,6 +32,9 @@ export interface RowPolicy {
    *  "beside": what plays right beside it, and only if that is the same recording — the lint rule's
    *  own reading, and what `descript edge --to seam` holds a close to (lib/close-seam.ts). */
   seamNeighbour: "nearest-same-recording" | "next-clip" | "beside";
+  /** A silent sliver its plan keeps (lib/fst/sliver-plan.ts: harmless, and removing it would tighten the pause).
+   *  "dismiss": the key does what "Resolve slivers" does with it. "remove": it deletes the clip. */
+  keptSliver: "dismiss" | "remove";
   /** What an ignore remembers of a row with no words of its own. */
   ignoreText: "text-or-message" | "text";
 }
@@ -45,6 +48,7 @@ export const PANEL: RowPolicy & { afterSpread: "own-clip" } = {
   fillerUnderSpeech: "silence-only",
   spedClip: "refuse",
   seamNeighbour: "beside",
+  keptSliver: "dismiss",
   ignoreText: "text-or-message",
 };
 

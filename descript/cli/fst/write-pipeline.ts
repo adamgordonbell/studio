@@ -27,7 +27,7 @@ import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/
 import { applyEdits } from "../../lib/store/apply-edits.js";
 import type { Edit } from "../../lib/store/types.js";
 import type { DescriptDocument } from "../../lib/types.js";
-import { dropOldest, mustGet } from "../../lib/maps.js";
+import { dropOldest } from "../../lib/maps.js";
 
 /** What the pipeline asks of the lint (cli/fst/lint-plane.ts). */
 export type Findings = Pick<LintPlane, "issues" | "cached" | "mix" | "tiles">;
@@ -294,7 +294,7 @@ export class WritePipeline {
     let made: Pick<Made, "write" | "rev" | "before"> = {};
     let did = false;
     if (w.baseSeq !== undefined && w.baseSeq !== s.seq) {
-      mustGet(this.outcomes, at.ticket, "outcome of the write").last = { ok: false, op, error: MOVED };
+      this.noteOutcome(at.ticket, { ok: false, op, error: MOVED });
       return { op, view, outcome: { did: false, conflict: true, error: MOVED, seq: s.seq, hash: hash() } };
     }
     try {
@@ -481,6 +481,11 @@ export class WritePipeline {
 
   private report(ticket: string, last: LastWrite): void {
     this.latest = last;
+    this.noteOutcome(ticket, last);
+  }
+
+  /** Nothing is noted of a write too long ago to be kept (KEPT_OUTCOMES), or forgotten: its caller is answered all the same. */
+  private noteOutcome(ticket: string, last: LastWrite): void {
     const o = this.outcomes.get(ticket);
     if (o) o.last = last;
   }

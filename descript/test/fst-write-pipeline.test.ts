@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SaveFailed, type Cursor, type Saved, type Saver, type ToSave } from "../cli/fst/saver.js";
 import { headNumbers, Session } from "../cli/fst/session.js";
 import { WritePipeline, type Findings, type Outcome, type WriteOrder } from "../cli/fst/write-pipeline.js";
@@ -90,6 +90,16 @@ beforeEach(() => {
 });
 
 describe("an edit and its save", () => {
+  it("answers a write whose turn finds the head moved, though its outcome was dropped while it waited", async () => {
+    const { session, write } = setup();
+    const quiet = vi.spyOn(console, "log").mockImplementation(() => {}); // a line each
+    const waiting = Array.from({ length: 502 }, () => write(mute(1), { baseSeq: session.seq })); // 500 are kept
+    const second = await Promise.race([waiting[1].applied, new Promise((r) => setTimeout(r, 1000, "no answer"))]);
+    expect(second).toMatchObject({ did: false, conflict: true, error: "head moved" });
+    await Promise.all(waiting.map((w) => w.applied));
+    quiet.mockRestore();
+  });
+
   it("is applied and answered before it is saved, and saved from where the backend was left", async () => {
     const { p, session, save, write } = setup();
     const { doc } = session;

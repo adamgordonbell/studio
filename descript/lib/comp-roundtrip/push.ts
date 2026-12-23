@@ -30,7 +30,7 @@ import { pieceOf } from "../clip-piece.js";
 import { tokenKey } from "../word-key.js";
 import { MIN_TRIM_DUR } from "../fst/edits.js";
 import { findComp } from "../comp-edits.js";
-import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
+import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../merge-contiguous-edits.js";
 import { refWordsFor, speakerOf, compWordStream, pullComp, tauWords, wordLocations, type PullMap } from "./pull.js";
 
 // ─── Parse ────────────────────────────────────────────────────────────────────

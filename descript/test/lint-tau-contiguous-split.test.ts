@@ -10,7 +10,8 @@
 
 import { asRef } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { computeContiguousSplits, buildMergeContiguousEdits } from "../lib/lint/rules/tau-contiguous-split";
+import { computeContiguousSplits } from "../lib/lint/rules/tau-contiguous-split";
+import { buildMergeContiguousEdits } from "../lib/merge-contiguous-edits";
 import { invertContiguousMerge } from "../lib/fst/action-log";
 import { applyEdits } from "../lib/store/apply-edits";
 import { resolveProject } from "../lib/doc-helpers";

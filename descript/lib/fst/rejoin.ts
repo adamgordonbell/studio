@@ -15,7 +15,7 @@
  * editor's ⌘Z / ⌘⇧Z / ↩ (`computeEditorRevert`, lib/fst/editor-revert.ts).
  */
 
-import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
+import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../merge-contiguous-edits.js";
 import { wordsInSpan } from "../word-slice.js";
 import type { AlignmentWord, Effect, ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";

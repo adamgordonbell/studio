@@ -5,10 +5,8 @@
  * single source of truth every consumer reads — the FST viewer, the lints, build — so they agree
  * by construction.
  *
- * Each entry tiles the timeline: kind ∈ word | silence | noise, in SOURCE time. WORD entries
- * also carry EDGE FREEDOM (tile.py v5): startKind/endKind = the neighbour tile's kind
- * (silence/noise/clip ⇒ that side is FREE, a real pause; word ⇒ EMBEDDED) and startDb/endDb
- * = the floor-margin at each boundary (dB above the noise floor; ~0 = dips to the floor).
+ * What one says is a `Tiling` (lib/tiling.ts): word, silence or noise at every instant, in SOURCE time.
+ * `readTrackLabels` is the one loader, and `labelsToDecide` the one rule on what may be done with it.
  */
 
 import type { SeqT, TrackT } from "./clock-types.js";
@@ -22,56 +20,28 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { isCoverageShort as isShort } from "./label-coverage.js";
 import { getOrMake } from "./maps.js";
+import { KINDS, Tiling, type Tile, type OtherTile, type WordFacts, type WordTile } from "./tiling.js";
 
-/** One tile of a track labeling. Full format doc (incl. the tile-fields vs
- *  sidecar-diagnostics distinction): docs/labels-format.md. */
-export interface TileLabel {
-  kind: string; // word | silence | noise (open vocab)
-  w: string; // word text (word kind only; "" otherwise)
-  /** TRACK time — the labeller reads one speaker's file; these never move with edits. */
-  start: TrackT;
-  end: TrackT;
-  // edge freedom — word entries only
-  startKind?: string; // neighbour-tile kind before this word: silence|noise|clip = free, word = embedded
-  endKind?: string;
-  startDb?: number; // floor-margin at the start boundary (dB above noise floor; ~0 = free)
-  endDb?: number;
-  // label-time STT agreement (tile-v9, python/tile.py _stt_ok): does the input
-  // Descript mark structure corroborate this word tile 1-to-1 (duration, exactly
-  // one overlapping mark, same text, IoU)? The single-word case of
-  // filler-detect's wordConfidence, precomputed. Absent on pre-v9 labels.
-  sttOk?: boolean;
-  sttWhy?: string; // the failed check, when sttOk === false
-  // voice-imprint verification — filler-lexicon words only (python/imprint_fill.py):
-  // DTW match distance against the episode's own free+high-conf exemplars of the
-  // same word (lower = more like a real freestanding instance), and whether it
-  // clears the word's strict zero-false-accept threshold (imprintCal in the file).
-  imprint?: number;
-  imprintOk?: boolean;
-  // wide-dip seam refinement (same pass): the true silence dip near each boundary
-  // when a wider search (±120ms, bounded by neighbour words) beats the raw ±20ms
-  // edge margin — position (centre of the quietest 20ms window) + dB above floor.
-  // Consumers act on these ONLY two-signal style (imprintOk must also hold).
-  startR?: TrackT;
-  startDbR?: number;
-  endR?: TrackT;
-  endDbR?: number;
+/** One tile of a track's labeling. TRACK time: the labeller reads one speaker's file, and these never
+ *  move with edits. */
+export type TileLabel = Tile<TrackT>;
+/** A tile where the sequence plays it (label-lift.ts): a type of its own, so one cannot be handed to
+ *  code that expects the other. */
+export type SeqLabel = Tile<SeqT>;
+
+/** A hand-written tile whose times are track times (fixtures). */
+export function trackLabel(l: { kind: string; w?: string; start: number; end: number; startR?: number; endR?: number } & WordFacts): TileLabel {
+  return { w: "", ...l } as TileLabel;
 }
 
-/** A hand-written label whose times are track times (fixtures, review marks). */
-export function trackLabel(l: Omit<TileLabel, "start" | "end" | "startR" | "endR"> & { start: number; end: number; startR?: number; endR?: number }): TileLabel {
-  return l as TileLabel;
+/** A review mark (lib/fst/marks.ts), drawn on the lane it was put on. Not a tile: marks cover nothing,
+ *  may overlap, and are for a person to look at, so no rule or edit is ever handed one. */
+export interface MarkLabel<C extends TrackT | SeqT> {
+  kind: `mark:${string}`;
+  w: string;
+  start: C;
+  end: C;
 }
-
-/** A label lifted onto the SEQUENCE clock (label-lift.ts) — same fields, different clock, so
- *  its own type: a lifted label cannot be handed to code that expects a track-time one, or
- *  the reverse. `startR`/`endR` are left off: they are track times and are not lifted. */
-export type SeqLabel = Omit<TileLabel, "start" | "end" | "startR" | "endR"> & { start: SeqT; end: SeqT };
-
-/** A label on the clock of the media ref it is filed under — what a composition tau citing
- *  that ref measures its `offset` in: sequence time under a combined sequence ref, track time
- *  under a track ref (duplicate-audio compositions). */
-export type RefLabel = SeqLabel | TileLabel;
 
 /** Root of the labeling store. Each project's labels live in their own folder under it
  *  (`labelsDirFor`), keyed by project id: track files were once named by speaker slug alone
@@ -336,7 +306,6 @@ export function trackNamed(project: ResolvedProject, name: string): { t: Resolve
   return found;
 }
 
-const labelCache = new Map<string, { stamp: string; labels: TileLabel[] | null }>();
 const fileStamp = (f: string): string => {
   try {
     const st = fs.statSync(f);
@@ -346,52 +315,119 @@ const fileStamp = (f: string): string => {
   }
 };
 
-/** A labeling file's array, cached by the file's mtime+size — a batch reads the same file once
- *  per row otherwise, and a re-tile is seen on the next read. Plain JSON, or gzipped (`.gz`: a
- *  COMMITTED fixture ships its labels compressed, ~10MB raw, ~1MB gzipped). */
-export function readLabelFile(file: string | null): TileLabel[] | null {
-  if (!file) return null;
-  const stamp = fileStamp(file);
-  const hit = labelCache.get(file);
-  if (hit && hit.stamp === stamp) return hit.labels;
-  let labels: TileLabel[] | null = null;
-  try {
-    const raw = fs.readFileSync(file);
-    labels = ((JSON.parse((file.endsWith(".gz") ? zlib.gunzipSync(raw) : raw).toString("utf8")) as { labels?: TileLabel[] }).labels as TileLabel[]) ?? null;
-  } catch {
-    labels = null; // unreadable — as if there were none: run `just descript label <project>`
-  }
-  labelCache.set(file, { stamp, labels });
-  return labels;
+/** What a labeling file says of how it was made. A file from before it said so has none of it. */
+export interface LabelOrigin {
+  /** tile.py's ALGO_VERSION, and the version of labels-contract.json it read */
+  tiler?: string;
+  contract?: string;
+  /** the voice-imprint pass's version, when it has run */
+  imprint?: string;
+  /** the word list it was tiled from (`TrackLabelKey.words`) */
+  words?: string;
+}
+/** A labeling file as read: its labels, or in `refused` the reason it is not one, naming the file. */
+export type LabelRead = { origin: LabelOrigin } & ({ tiling: Tiling<TrackT>; refused: null } | { tiling: null; refused: string });
+
+const EDGE_KINDS: readonly unknown[] = [...KINDS, "clip", undefined];
+/** One tile of a file, or an error saying what is wrong with it. */
+function tileOf(raw: unknown, k: number): TileLabel {
+  const t = raw as Partial<Record<keyof WordTile<TrackT>, unknown>> | null;
+  const bad = (what: string) => new Error(`tile ${k} ${what}: ${JSON.stringify(raw)?.slice(0, 120)}`);
+  if (!t || !(KINDS as readonly unknown[]).includes(t.kind)) throw bad(`is not one of ${KINDS.join(", ")}`);
+  if (!Number.isFinite(t.start) || !Number.isFinite(t.end)) throw bad("has no start or end");
+  if (t.kind !== "word") return { kind: t.kind, w: "", start: t.start, end: t.end } as OtherTile<TrackT>;
+  if (typeof t.w !== "string") throw bad("is a word with no text");
+  if (!EDGE_KINDS.includes(t.startKind) || !EDGE_KINDS.includes(t.endKind)) throw bad("has an edge of no known kind");
+  return t as WordTile<TrackT>;
 }
 
-/** A track's labeling array (or null if it has none yet). */
+const readCache = new Map<string, { stamp: string; read: LabelRead }>();
+/** A labeling file, checked, and kept by its mtime+size — a batch reads the same file once per row
+ *  otherwise, and a re-tile is seen on the next read. Plain JSON, or gzipped (`.gz`: a COMMITTED
+ *  fixture ships its labels compressed, ~10MB raw, ~1MB gzipped). */
+export function readLabelFile(file: string): LabelRead {
+  const stamp = fileStamp(file);
+  const hit = readCache.get(file);
+  if (hit && hit.stamp === stamp) return hit.read;
+  let read: LabelRead;
+  const origin: LabelOrigin = {};
+  try {
+    const raw = fs.readFileSync(file);
+    const j = JSON.parse((file.endsWith(".gz") ? zlib.gunzipSync(raw) : raw).toString("utf8")) as { labels?: unknown; tiler?: string; contract?: string; imprintVersion?: string; wordsHash?: string } | null;
+    if (!Array.isArray(j?.labels) || !j.labels.length) throw new Error("it holds no labels");
+    Object.assign(origin, { tiler: j.tiler, contract: j.contract, imprint: j.imprintVersion, words: j.wordsHash });
+    read = { origin, tiling: Tiling.of(j.labels.map(tileOf)), refused: null };
+  } catch (e) {
+    read = { origin, tiling: null, refused: `${file} is not a labeling: ${(e as Error).message}` };
+  }
+  readCache.set(file, { stamp, read });
+  return read;
+}
+
+/** A track's labeling. */
+export type Labeling = LabelRead & {
+  file: string;
+  /** `fresh`: from this track's words as they are now. `stale`: from this recording cut by other words, so
+   *  what it says of the sound holds and which words the track keeps may not. `unknown-origin`: the file
+   *  does not say what made it. (Read on demand: it hashes the track's words.) */
+  readonly state: "fresh" | "stale" | "unknown-origin";
+  /** how much of the recording it reaches; null when the recording's length is not known */
+  coverage: LabelCoverage | null;
+};
+
+/** THE loader: a track's labeling, or null if it has none yet. What may be done with it: `labelsToDecide`. */
 export function readTrackLabels(
   project: ResolvedProject,
   t: ResolvedProject["tracks"][number],
   meta: { name: string; words: readonly { w: string; t: number; e: number }[] },
   dir: string,
-): TileLabel[] | null {
-  // Fast path, the same answer `trackLabelFile` gives without hashing the track's words (which
-  // pairs them — what a spread batch, re-resolving lazily after every row, avoids): when this
-  // recording has one keyed file and no old name-keyed one, or no keyed file at all, there is
-  // nothing to choose between. Only a choice (twins whose words differ, an edit not yet re-tiled
-  // beside the newer file) needs the key.
+): Labeling | null {
+  const file = fileFor(project, t, meta, dir);
+  if (!file) return null;
+  const read = readLabelFile(file);
+  return {
+    ...read,
+    file,
+    coverage: labelCoverage(read.tiling, t.mediaRef.audio?.duration),
+    get state() {
+      const { origin } = read, found = trackLabelFile(project, t, meta, dir);
+      const unsaid = found.legacy && found.sidecar !== null && legacyWordsHash(found.sidecar) === null;
+      if ((origin.words && origin.words !== found.key.words) || (found.state === "stale" && !unsaid)) return "stale";
+      return origin.tiler && origin.words ? "fresh" : "unknown-origin";
+    },
+  };
+}
+
+/**
+ * THE rule on what a labeling is good for. An edit, a finding or a price is worked out from one that
+ * covers its recording; one that is cut short, or is no labeling, is only shown, because past its end it
+ * reads as a track with nothing on it. `why` says so, for the reader. A stale one, or one of unknown
+ * origin, is used: its tiles still measure this recording, and `STALE_LABELS` is what to tell the reader of a stale one.
+ */
+export function labelsToDecide(l: Labeling | null): { tiling: Tiling<TrackT> | null; why: string | null } {
+  const why = l && (l.refused ?? (l.coverage?.short ? l.coverage.message : null));
+  return { tiling: why ? null : (l?.tiling ?? null), why };
+}
+export const STALE_LABELS = "made from older words — `just descript label` refreshes it";
+
+/** The file a track's labels are read from: `trackLabelFile`'s answer, without hashing the track's words
+ *  (which pairs them — what a spread batch, re-resolving lazily after every row, avoids) when there is
+ *  nothing to choose between: this recording has one keyed file and no old name-keyed one, or no keyed file
+ *  at all. Only a choice (twins whose words differ, an edit not yet re-tiled beside the newer file) needs
+ *  the key. */
+function fileFor(project: ResolvedProject, t: ResolvedProject["tracks"][number], meta: { name: string; words: readonly { w: string; t: number; e: number }[] }, dir: string): string | null {
   const rec = recKey(recordingOf(t.mediaRef));
   const mine = keyedLabelFiles(dir).filter((f) => f.rec === rec);
   const legacyStem = path.join(dir, `${labelSlug(meta.name)}.labels.json`);
   const legacyFile = exists(legacyStem) ? legacyStem : exists(legacyStem + ".gz") ? legacyStem + ".gz" : null;
-  if (mine.length === 1 && !legacyFile) return readLabelFile(mine[0].file);
-  if (mine.length === 0) {
-    if (!legacyFile || !legacyBelongsTo(project, dir, { slug: labelSlug(meta.name), rec })) return null;
-    return readLabelFile(legacyFile);
-  }
-  return readLabelFile(trackLabelFile(project, t, meta, dir).file);
+  if (mine.length === 1 && !legacyFile) return mine[0].file;
+  if (mine.length === 0) return legacyFile && legacyBelongsTo(project, dir, { slug: labelSlug(meta.name), rec }) ? legacyFile : null;
+  return trackLabelFile(project, t, meta, dir).file;
 }
 
 /** A track's labeling by `trackMeta` name, for callers that hold only the name (the lint layer,
  *  FST's label routes): the unique track of that name in `project` (see `trackNamed`). */
-export function readTrackLabelsByName(project: ResolvedProject, name: TrackName | string, dir: string): TileLabel[] | null {
+export function readTrackLabelsByName(project: ResolvedProject, name: TrackName | string, dir: string): Labeling | null {
   const tr = trackNamed(project, name);
   return tr ? readTrackLabels(project, tr.t, tr.meta, dir) : null;
 }
@@ -438,9 +474,9 @@ function hms(t: number): string {
  *  (no labels, or no known track duration — an unknown duration must not be read as 0
  *  and reported as a 100% shortfall). Pure; every consumer asks the same way so they
  *  can't disagree about what "truncated" means. */
-export function labelCoverage(labels: TileLabel[] | null, duration: number | undefined | null): LabelCoverage | null {
-  if (!labels || labels.length === 0 || !duration || !(duration > 0)) return null;
-  const coveredTo = labels[labels.length - 1].end;
+export function labelCoverage(labels: Tiling<TrackT> | null, duration: number | undefined | null): LabelCoverage | null {
+  if (!labels?.tiles.length || !duration || !(duration > 0)) return null;
+  const coveredTo = labels.end;
   return {
     coveredTo,
     duration,

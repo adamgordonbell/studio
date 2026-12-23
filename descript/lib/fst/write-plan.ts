@@ -10,17 +10,16 @@
 import { planSilence, buildWordTimingMap } from "../audio/silence-plan.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import type { TrackName } from "../id-types.js";
-import type { TileLabel } from "../labels.js";
+import type { Labeling } from "../labels.js";
 import { pickCompByName } from "../pick-comp.js";
 import { computeRemoveFillerEdits } from "../remove-fillers-edits.js";
 import { computeResolveSliverEdits } from "../resolve-slivers-edits.js";
 import { computeSpreadEdits, type SpreadPlan } from "../spread-edits.js";
 import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
-import type { SilenceTile } from "./absorb.js";
+import type { LabelsByRef } from "../label-lift.js";
 import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactRangeEdits } from "./edits.js";
-import { rawForFinding } from "./finding-stamp.js";
-import { ignoredIn, type IgnoreEntry } from "./ignores.js";
+import { dismissalsOf, ignoredIn, type IgnoreEntry } from "./ignores.js";
 import { newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, reversedIds, rowsInScope, type ActionEntry } from "./resolved.js";
 import { editorRevertPlanOf } from "./revert-memo.js";
 import type { LastWrite } from "./routes.js";
@@ -32,7 +31,7 @@ import { opLabel, type OpLabel, type WriteRequest } from "./write-request.js";
 /** What takes a while to work out and only some writes read. */
 export interface SlowInputs {
   /** where each ref is silent, by its labels */
-  tiles?: Record<string, SilenceTile[]>;
+  tiles?: LabelsByRef;
   mix?: EnergyMap | null;
 }
 
@@ -44,7 +43,7 @@ export interface PlanInputs extends SlowInputs {
   /** the project's whole action log */
   log: () => ActionEntry[];
   ignores: () => IgnoreEntry[];
-  labelsFor: (track: TrackName) => TileLabel[] | null;
+  labelsFor: (track: TrackName) => Labeling | null;
 }
 
 /** What the write did, in numbers, for the reader (`LastWrite`). */
@@ -150,7 +149,7 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
       return sweep(
         edits,
         { slivers: { absorbed, deleted, kept, listen } },
-        keeps.map((k) => ({ ...k, raw: rawForFinding(project, k.rule, k.s0, k.s1), comp: r.comp })),
+        dismissalsOf(project, keeps, r.comp),
       );
     }
     case "trim-silence": {

@@ -12,7 +12,8 @@ import { describe, it, expect } from "vitest";
 import { pauseJudge } from "../lib/pause-piece.js";
 import { computeSlivers } from "../lib/lint/rules/tau-suspect-sliver.js";
 import { compViews } from "../lib/lint/comp-view.js";
-import { trackLabel, type TileLabel } from "../lib/labels.js";
+import type { Labeling } from "../lib/labels.js";
+import { labelingOf, tilingTo, type Written } from "./tiling-fixture.js";
 import { asTrackName, type TrackName } from "../lib/id-types.js";
 import type { TrackSeg } from "../lib/coordinate-clock.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
@@ -48,17 +49,7 @@ function project(adamWords: W[], donWords: W[], seqWords: [string, number, numbe
 const clocks = new Map<TrackName, TrackSeg[]>([[asTrackName("adam"), ID], [asTrackName("don"), ID]]);
 
 /** A labeling that tiles the whole track: the given tiles, silence everywhere else. */
-function labels(...tiles: [string, number, number, string?][]): TileLabel[] {
-  const out: TileLabel[] = [];
-  let at = 0;
-  for (const [kind, start, end, w] of [...tiles].sort((x, y) => x[1] - y[1])) {
-    if (start > at) out.push(trackLabel({ kind: "silence", w: "", start: at, end: start }));
-    out.push(trackLabel({ kind, w: w ?? "", start, end }));
-    at = end;
-  }
-  out.push(trackLabel({ kind: "silence", w: "", start: at, end: LEN }));
-  return out;
-}
+const labels = (...tiles: Written[]): Labeling => labelingOf(tilingTo(LEN, ...tiles), LEN);
 
 let n = 0;
 const clip = (offset: number, duration: number, text: string): Tau =>
@@ -72,7 +63,7 @@ const DON: W[] = [["I", 20, 20.3], ["mean", 20.4, 21]];
 const adamLabels = () => labels(["word", 10, 10.4, "I"], ["word", 10.5, 11, "know"]);
 const donLabels = () => labels(["word", 20, 20.3, "I"], ["word", 20.4, 21, "mean"]);
 
-function judgeWith(p: ResolvedProject, byName: Record<string, TileLabel[] | null>) {
+function judgeWith(p: ResolvedProject, byName: Record<string, Labeling | null>) {
   return pauseJudge(p, clocks, (name) => byName[name] ?? null);
 }
 
@@ -117,7 +108,7 @@ describe("pauseJudge", () => {
   it("no verdict without labels for every track, or with labels short of the recording", () => {
     const p = project(ADAM, DON, SEQ_WORDS);
     expect(judgeWith(p, { adam: adamLabels() }).judge(comp(), 1)).toBeUndefined();
-    const short = adamLabels().filter((l) => l.end <= 30);
+    const short = labelingOf(tilingTo(30, ["word", 10, 10.4, "I"]), LEN);
     expect(judgeWith(p, { adam: short, don: donLabels() }).judge(comp(), 1)).toBeUndefined();
   });
 

@@ -16,9 +16,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getDescriptJWT, fetchDocument, parseProjectId, jwtTimeRemaining } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
+import { editsFileName, keptSeconds } from "../lib/extract-edits.js";
 import { compositionOrExit } from "./shared.js";
-import { assetGuidOf, compositionSource } from "../lib/composition-source.js";
+import { assetGuidOf, compositionCuts, cutFile, notCarried } from "../lib/composition-source.js";
 import { commandFlags } from "./flags.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -90,58 +90,27 @@ async function main(): Promise<void> {
   const durationSec = composition.duration.toFixed(1);
   console.log(`   Found: "${composition.composition.name}" (${tauCount} taus, ${durationSec}s)`);
 
-  // 5. What it was cut from: a sequence's tracks, or a single recording
-  console.log("\n5. Finding its source...");
-  const source = compositionSource(composition, resolved.sequences);
-  console.log(
-    `   ${source.kind === "sequence" ? "Sequence" : "Recording"}: "${source.label}" with ${source.tracks.length} track(s)`,
-  );
-
-  // 6. Extract keeps
-  console.log("\n6. Extracting keep ranges...");
-  const keeps = extractKeepsFromComposition(composition);
-  const totalKeepMs = keeps.reduce((sum, k) => sum + (k.sourceEndMs - k.sourceStartMs), 0);
-  console.log(`   ${keeps.length} keeps totaling ${(totalKeepMs / 1000).toFixed(1)}s`);
-
-  if (keeps.length > 0) {
-    console.log(
-      `   First keep: ${keeps[0].sourceStartMs.toFixed(0)}-${keeps[0].sourceEndMs.toFixed(0)}ms ` +
-        `(source offset ${(keeps[0].sourceStartMs / 1000).toFixed(1)}s)`,
-    );
+  // 5. What it plays, source by source: a sequence's tracks, or a recording cut directly
+  console.log("\n5. Finding its sources...");
+  const plays = compositionCuts(composition, resolved.sequences);
+  for (const cut of plays.cuts) {
+    console.log(`   ${cut.kind === "sequence" ? "Sequence" : "Recording"}: "${cut.label}" with ${cut.tracks.length} track(s), ${cut.keeps.length} keeps totaling ${keptSeconds(cut.keeps).toFixed(1)}s`);
   }
 
-  // 7. Write output files
-  console.log(`\n7. Writing output to ${outDir}/...`);
+  // 6. Write output files: one .edits.msm per track
+  console.log(`\n6. Writing output to ${outDir}/...`);
   fs.mkdirSync(outDir, { recursive: true });
-
   const syncedAt = new Date().toISOString();
-
-  // Write one .edits.msm per track
   const trackInfo: { name: string; file: string; assetGuid: string }[] = [];
-  for (const track of source.tracks) {
-    const sceneName = track.name;
-    const safeFileName = sceneName.replace(/[^a-zA-Z0-9._-]/g, "-");
-    const editsFileName = `${safeFileName}.edits.msm`;
-    const editsPath = path.join(outDir, editsFileName);
-
-    // Add track-specific description
-    const trackEditsContent = formatEditsFile(keeps, {
-      description: `${safeFileName}.edits.msm — ordered keep ranges from source recording`,
-      compositionName: composition.composition.name ?? compositionName,
-      syncedAt,
-    });
-
-    fs.writeFileSync(editsPath, trackEditsContent);
-    console.log(`   Wrote ${editsFileName}`);
-
-    const assetGuid = assetGuidOf(track.mediaRef) ?? "unknown";
-
-    trackInfo.push({
-      name: sceneName,
-      file: `${safeFileName}.mp4`,
-      assetGuid,
-    });
+  for (const cut of plays.cuts) {
+    for (const track of cut.tracks) {
+      const file = editsFileName(track.name);
+      fs.writeFileSync(path.join(outDir, file), cutFile(cut, plays, { compositionName: composition.composition.name ?? compositionName, syncedAt }, file));
+      console.log(`   Wrote ${file}`);
+      trackInfo.push({ name: track.name, file: file.replace(/\.edits\.msm$/, ".mp4"), assetGuid: assetGuidOf(track.mediaRef) ?? "unknown" });
+    }
   }
+  for (const line of notCarried(plays, new Set(plays.cuts))) console.warn(`   ⚠ ${line}`);
 
   // Write project.yaml
   const yamlContent = formatProjectYaml({
@@ -160,8 +129,7 @@ async function main(): Promise<void> {
   console.log("\n--- Export complete ---");
   console.log(`Project: ${project.name}`);
   console.log(`Composition: ${composition.composition.name}`);
-  console.log(`Keeps: ${keeps.length} (${(totalKeepMs / 1000).toFixed(1)}s)`);
-  console.log(`Tracks: ${source.tracks.length}`);
+  console.log(`Sources: ${plays.cuts.length}, tracks: ${trackInfo.length}`);
   console.log(`Output: ${outDir}/`);
 }
 

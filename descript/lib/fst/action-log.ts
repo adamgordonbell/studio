@@ -26,7 +26,9 @@ import { anchoredComponents, anchorsMovedOff, type StoodAt } from "../store/anch
 import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
-import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
+import { sequencesOf } from "../audio/sequence-of.js";
+import type { OneTimeline } from "../place.js";
+import { seqToTrack } from "../audio/track-clock.js";
 import { asTrackTau, outOf, playsInstant, renderedDuration, segAt, srcOf, trackPlaces, trackSlots, type TrackSeg } from "../coordinate-clock.js";
 import type { TrackWord } from "../text-layer.js";
 import { isSpacer } from "../spacer.js";
@@ -649,7 +651,7 @@ const INSETS = [2e-3, 1e-2, 0];
 
 /** Where the end of a span is on the track's clock, by the piece that plays at it or just inside it
  *  (`inward`: which way that is, 1 or -1), its line carried back to the end itself. */
-export function endOnTrack(segs: TrackSeg[], t: SeqT, inward: number): TrackT | null {
+export function endOnTrack(segs: readonly TrackSeg[], t: SeqT, inward: number): TrackT | null {
   const seg = INSETS.map((by) => segAt(segs, plus(t, inward * by))).find((s) => s !== undefined);
   return seg ? srcOf(seg, t) : null;
 }
@@ -663,7 +665,7 @@ export function endInSequence(segs: TrackSeg[], t: TrackT, inward: number): SeqT
  *  midpoint, and every band mapped onto its raw-source clock. Null unless one track maps
  *  all of them (a band spanning a speaker turn, or unmappable edge — falls back to the
  *  sequence-coordinate locator). */
-function sourceAnchor(clocks: Map<TrackName, TrackSeg[]>, bands: Band[]): { track: TrackName; bands: TrackBand[] } | null {
+function sourceAnchor(clocks: OneTimeline<SeqT>, bands: Band[]): { track: TrackName; bands: TrackBand[] } | null {
   if (bands.length === 0) return null;
   // `bands` are comp-cut bands: spans on the cut clips' ref clock, the sequence.
   const mid0 = refAsSeq(between(bands[0][0], bands[0][1]));
@@ -695,21 +697,13 @@ function sourceAnchor(clocks: Map<TrackName, TrackSeg[]>, bands: Band[]): { trac
  * See `Anchored`.
  */
 export function attachSourceAnchors(project: ResolvedProject, lanes: AppliedLane[]): void {
-  // EVERY sequence's combined ref, each anchored only onto its own tracks: a comp playing
-  // from two sequences has cut lanes on both clocks, and the narration
-  // track's source at an interview lane's seconds is unrelated audio. (Was: sequences[0]
-  // only, so a cut on the second sequence got no anchor and drifted under a later spread.)
-  const seqRefIds = new Set<string>(project.sequences.map((sq) => sq.mediaRef.id));
-  if (seqRefIds.size === 0) return;
-  let clocks: Map<TrackName, TrackSeg[]> | null = null;
-  let namesByRef: Map<string, Set<TrackName>> | null = null;
+  // Each lane on its own sequence's tracks: a composition can cut two, and the narration's recording at an
+  // interview lane's seconds is unrelated audio.
+  const sequences = sequencesOf(project);
   for (const lane of lanes) {
-    if (lane.track !== undefined || lane.kind === "restore" || lane.kind === "silence" || !seqRefIds.has(lane.refId)) continue;
-    if (!clocks) clocks = sceneClocks(project);
-    if (!namesByRef) namesByRef = trackNamesByRef(project);
-    const names = namesByRef.get(lane.refId);
-    const own = names ? new Map([...clocks].filter(([name]) => names.has(name))) : clocks;
-    const src = sourceAnchor(own, lane.bands);
+    const on = sequences.asSequence(lane.refId);
+    if (lane.track !== undefined || lane.kind === "restore" || lane.kind === "silence" || !on) continue;
+    const src = sourceAnchor(sequences.clocks(on), lane.bands);
     if (src) lane.src = src;
   }
 }

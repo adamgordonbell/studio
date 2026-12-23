@@ -35,7 +35,9 @@
 import { SAME_EDGE_S } from "../close-seam.js";
 import type { Tau } from "../types.js";
 import { renderedDuration } from "../coordinate-clock.js";
-import { absorbOfferFor, isSilentSpan, type AbsorbOffer, type SilenceTile } from "./absorb.js";
+import { plus } from "../clock-types.js";
+import type { LabelsByRef } from "../label-lift.js";
+import { absorbOfferFor, silentOn, type AbsorbOffer } from "./absorb.js";
 import { SLIVER_MAX } from "../pause-piece.js";
 
 export type SliverAction = "absorb" | "delete" | "keep" | "listen";
@@ -56,14 +58,14 @@ export const DELETE_MAX = 0.05;
 export function planSliver(
   taus: readonly Tau[],
   sliverTauId: string,
-  tiles: Readonly<Record<string, readonly SilenceTile[]>>,
+  tiles: LabelsByRef,
   /** the finding's pause verdict (`pause` / `pauseWhy` on its data), when it has one */
   pause?: { pause?: boolean; pauseWhy?: string },
 ): SliverPlan | null {
   const idx = taus.findIndex((t) => t.id === sliverTauId);
   const seg = idx >= 0 ? taus[idx].audioSegment : undefined;
   if (!seg?.mediaRefId || seg.duration == null) return null;
-  const s0 = seg.offset, s1 = seg.offset + seg.duration;
+  const s0 = seg.offset, s1 = plus(seg.offset, seg.duration);
   const rendered = renderedDuration(seg);
   const notPause = pause?.pause === false ? `not a clean pause (${pause.pauseWhy ?? "fails the pause tests"})` : null;
   if (rendered >= SLIVER_MAX) return { action: "listen", why: `${rendered.toFixed(2)}s with no words, ${notPause ?? "not a clean pause"} — needs an ear` };
@@ -78,8 +80,8 @@ export function planSliver(
     return Math.abs(side === "prev" ? s0 - (a.offset + a.duration) : a.offset - s1) <= SAME_EDGE_S;
   };
   const orphan = !meets(idx - 1, "prev") && !meets(idx + 1, "next");
-  const labelled = (tiles[seg.mediaRefId] ?? []).length > 0;
-  const silent = isSilentSpan(tiles[seg.mediaRefId] ?? [], s0, s1);
+  const labelled = seg.mediaRefId in tiles;
+  const silent = silentOn(tiles, seg.mediaRefId, s0, s1);
   const ms = `${Math.round(rendered * 1000)}ms`;
 
   if (orphan && rendered < DELETE_MAX) return { action: "delete", why: `${ms} trim stub, continues neither neighbour${labelled && !silent ? " — carries a chip of cut audio" : ""}` };

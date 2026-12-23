@@ -36,6 +36,8 @@ flowchart TD
 - **Models used:** Silero VAD (a small neural voice detector, runs locally, free) in
   `tile.py`, and Claude Sonnet only for the opt-in phrase-grouping pass. The filler check is
   plain sound matching against the episode's own examples, with no trained model.
+- **Reading them:** every reader goes through one loader, which refuses a file that is not a labeling and says
+  whether it is fresh, stale or of unknown origin ([labels-format.md](labels-format.md#reading-one)).
 - **Not in the pipeline:** `python/groq_transcribe.py` (Whisper via Groq) and
   `python/align.py` (forced alignment) are experiment and eval tools. Nothing in the label
   step calls them.
@@ -53,6 +55,6 @@ flowchart TD
   per chunk, and the chunks are cut at gaps in the word list, so today they can't be reused
   across word lists. Computing them once per recording and caching them by recording would let
   a twin (or any re-tile after an edit) skip the VAD pass, but changes VAD context at chunk
-  edges, so it needs an `ALGO_VERSION` bump and a golden re-check (item p-am5kb). The tiler's
+  edges, so it needs an `ALGO_VERSION` bump and a golden re-check. The tiler's
   own cache (`python/.cache/tile`) is keyed by audio path + words, so an identical re-tile is
   already free.

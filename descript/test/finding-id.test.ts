@@ -7,18 +7,18 @@
  * track clock doesn't shift, so identities mapped onto it survive the edit.
  */
 
-import { asSeq, asRef } from "../lib/clock-types";
+import { asSeq, asRef, type SeqT } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { trackSlots, type TrackSeg } from "../lib/coordinate-clock.js";
 import { sameFinding, type FindingId } from "../lib/fst/finding-id.js";
-import { placeAt, MATCH_EPS } from "../lib/place.js";
+import { asOneTimeline, placeAt, MATCH_EPS, type OneTimeline } from "../lib/place.js";
 import { addIgnore, isIgnored, readIgnores } from "../lib/fst/ignores.js";
 import { addResolved, readResolved } from "../lib/fst/resolved.js";
 import type { TrackTau } from "../lib/types.js";
-import { asTrackName, type TrackName } from "../lib/id-types";
+import { asTrackName } from "../lib/id-types";
 
 const audio = (offset: number, duration: number, gain?: number): TrackTau =>
   ({
@@ -38,20 +38,20 @@ const segsOf = (taus: TrackTau[]): TrackSeg[] => {
 };
 
 // before any edit: both tracks are identity layouts
-const IDENTITY = new Map([
+const IDENTITY = asOneTimeline(new Map([
   [asTrackName("adam"), segsOf([audio(0, 100)])],
   [asTrackName("don"), segsOf([audio(0, 100)])],
-]);
+]));
 // after a spread at seq 50 (+2s inserted on both track scenes): material from raw 50
 // onward now plays 2s later — every downstream sequence instant shifted by +2
-const SPREAD = new Map([
+const SPREAD = asOneTimeline(new Map([
   [asTrackName("adam"), segsOf([audio(0, 50), spacer(2), audio(50, 50)])],
   [asTrackName("don"), segsOf([audio(0, 50), spacer(2), audio(50, 50)])],
-]);
+]));
 
 describe("placeAt", () => {
   it("is undefined when no track plays the span (fully redacted)", () => {
-    const MUTED = new Map([[asTrackName("adam"), segsOf([audio(0, 60), audio(60, 2, 0), audio(62, 38)])]]);
+    const MUTED = asOneTimeline(new Map([[asTrackName("adam"), segsOf([audio(0, 60), audio(60, 2, 0), audio(62, 38)])]]));
     expect(placeAt(MUTED, asSeq(60.5), asSeq(61.5))).toBeUndefined();
   });
 });
@@ -59,10 +59,10 @@ describe("placeAt", () => {
 describe("placeAt — a span whose ends sit in a spread's inserted silence", () => {
   // a tight turn at an earlier spread: each track has its spacer at one end of the span
   const turn = (lead: number) =>
-    new Map([
+    asOneTimeline(new Map([
       [asTrackName("adam"), segsOf([...(lead ? [spacer(lead)] : []), audio(0, 50), spacer(2), audio(50, 50)])],
       [asTrackName("don"), segsOf([...(lead ? [spacer(lead)] : []), audio(0, 49), spacer(2), audio(49, 51)])],
-    ]);
+    ]));
   it("takes each track's played part of the span", () => {
     const raw = placeAt(turn(0), asSeq(49.5), asSeq(51.5))!;
     expect(raw[asTrackName("adam")][0]).toBeCloseTo(49.5, 2);
@@ -71,14 +71,14 @@ describe("placeAt — a span whose ends sit in a spread's inserted silence", () 
     expect(raw[asTrackName("don")][1]).toBeCloseTo(49.5, 2);
   });
   it("so the finding is still the same one after a spread upstream moves it", () => {
-    const f = (s0: number, clocks: Map<TrackName, TrackSeg[]>) => ({ rule: "tau-tight-seam" as const, speaker: "both", s0, s1: s0 + 2, raw: placeAt(clocks, asSeq(s0), asSeq(s0 + 2)) });
+    const f = (s0: number, clocks: OneTimeline<SeqT>) => ({ rule: "tau-tight-seam" as const, speaker: "both", s0, s1: s0 + 2, raw: placeAt(clocks, asSeq(s0), asSeq(s0 + 2)) });
     expect(sameFinding(f(49.5, turn(0)), f(52.5, turn(3)))).toBe(true);
     expect(sameFinding(f(49.5, turn(0)), f(49.5, turn(3)))).toBe(false); // the same numbers, other audio
   });
 });
 
 describe("sameFinding", () => {
-  const f = (s0: number, s1: number, clocks: Map<TrackName, TrackSeg[]>) => ({
+  const f = (s0: number, s1: number, clocks: OneTimeline<SeqT>) => ({
     rule: "tau-crosstalk" as const,
     speaker: "both",
     s0,

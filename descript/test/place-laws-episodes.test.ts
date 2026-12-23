@@ -6,23 +6,23 @@
 import { describe, expect, it } from "vitest";
 import { episode } from "./exact-fixtures.js";
 import { rowId } from "../cli/problem-rows.js";
-import { compClocks, sceneClocks } from "../lib/audio/track-clock.js";
+import { sequencesOf } from "../lib/audio/sequence-of.js";
+import { compClocks } from "../lib/audio/track-clock.js";
 import { asSeq, plus, type SeqT } from "../lib/clock-types.js";
-import { compSegs, outEnd, srcOf, type TrackSeg } from "../lib/coordinate-clock.js";
+import { compSegs, outEnd, srcOf } from "../lib/coordinate-clock.js";
 import { probeOfRow, sameFinding, stamped } from "../lib/fst/finding-id.js";
 import { stampRaw } from "../lib/fst/finding-stamp.js";
 import type { FindingRow } from "../lib/fst/routes.js";
-import type { TrackName } from "../lib/id-types.js";
 import { runLint } from "../lib/lint/index.js";
-import { goTo, heard, MATCH_EPS, placeAt, placeEntries, type Clocks, type Place } from "../lib/place.js";
+import { asOneTimeline, goTo, heard, MATCH_EPS, placeAt, placeEntries, type OneTimeline, type Place } from "../lib/place.js";
 import type { ResolvedProject } from "../lib/types.js";
 
 /** The clocks as they are after `by` seconds of silence are put into every track at `at`. */
-const spreadClocks = (clocks: Map<TrackName, TrackSeg[]>, at: SeqT, by: number): Map<TrackName, TrackSeg[]> =>
-  new Map([...clocks].map(([name, segs]) => [name, segs.flatMap((s) => {
+const spreadClocks = (clocks: OneTimeline<SeqT>, at: SeqT, by: number): OneTimeline<SeqT> =>
+  asOneTimeline(new Map([...clocks].map(([name, segs]) => [name, segs.flatMap((s) => {
     if (s.outStart >= at) return [{ ...s, outStart: plus(s.outStart, by) }];
     return outEnd(s) <= at ? [s] : [{ ...s, srcEnd: srcOf(s, at) }, { ...s, outStart: plus(at, by), srcStart: srcOf(s, at) }];
-  })]));
+  })])));
 
 /** A stretch in the middle of each clip that plays a sequence, on the sequence's clock. */
 const stretches = (p: ResolvedProject): { comp: ResolvedProject["compositions"][number]; seq: string; s0: SeqT; s1: SeqT; at: number }[] =>
@@ -38,14 +38,11 @@ const strayed = (place: Place, back: Place | undefined): string[] =>
 
 describe.each(["ui-edit", "112", "116", "120-full"])("episode %s", (name) => {
   it("a stretch of any clip is heard at that clip, and what is played there is that stretch", async () => {
-    const p = await episode(name), all = sceneClocks(p), wrong: string[] = [];
+    const p = await episode(name), sequences = sequencesOf(p), wrong: string[] = [];
     const on = new Map(p.compositions.map((c) => [c, compClocks(p, c)]));
     let placed = 0;
     for (const { comp, seq, s0, s1, at } of stretches(p)) {
-      // the tracks of the sequence this clip plays: a second sequence plays other tape at the same seconds
-      const tracks = new Set(p.sequences.find((q) => q.mediaRef.id === seq)?.tracks.map((t) => p.tracks.indexOf(t)));
-      const mine: Clocks<SeqT> = new Map([...all].filter((_, i) => tracks.has(i)));
-      const place = placeAt(mine, s0, s1), clocks = on.get(comp);
+      const place = placeAt(sequences.clocks(sequences.of({ mediaRefId: seq })), s0, s1), clocks = on.get(comp);
       if (!place || !clocks) continue; // nobody is on a microphone there
       placed++;
       const spans = heard(clocks, place);
@@ -60,13 +57,14 @@ describe.each(["ui-edit", "112", "116", "120-full"])("episode %s", (name) => {
   });
 
   it("each of the lint's findings is itself after a spread upstream of it, and goes to one spot", async () => {
-    const p = await episode(name), clocks = sceneClocks(p), issues = [...runLint(p.doc, undefined, { project: p }).issuesByRule.values()].flat();
+    const p = await episode(name), sequences = sequencesOf(p), issues = [...runLint(p.doc, undefined, { project: p }).issuesByRule.values()].flat();
     const wrong: string[] = [];
     let n = 0;
     for (const i of issues) {
       const d = stamped(i);
       if (d.spanClock !== "seq" || d.srcStart == null || d.srcEnd == null) continue;
-      const rowOn = (on: Map<TrackName, TrackSeg[]>, by: number): FindingRow => {
+      const clocks = sequences.clocks(sequences.of(d));
+      const rowOn = (on: OneTimeline<SeqT>, by: number): FindingRow => {
         const data = { ...d, srcStart: plus(asSeq(d.srcStart ?? 0), by), srcEnd: plus(asSeq(d.srcEnd ?? 0), by) };
         stampRaw(data, on);
         return { ...data, rule: i.rule, message: i.message } as unknown as FindingRow;

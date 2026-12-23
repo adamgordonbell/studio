@@ -16,19 +16,20 @@ silero VAD only — no re-transcription, no forced alignment. Shipped as
 hash-cached). It scores **0 gross / 0 severe** vs the golden below. Algorithm
 detail lives in the `tile_full` docstring; this doc is about the *test rig* around it.
 
-**Naming, as wired into FST.** Each per-track file is a **labeling** — its open-vocab
-spans are **labels**, each with a `kind` (`word | silence | noise`; the labeler may add
-or rename kinds and the viewer follows). The output key is `labels`; the cached
+**Naming, as wired into FST.** Each per-track file is a **labeling** — its
+spans are **labels**, each with a `kind`: `word`, `silence` or `noise`, and nothing else (a file with
+another kind is refused). The review marks FST draws on a lane (`mark:<status>`) are not labels: they
+come apart from them in the `/labels` reply, as `marks`. The output key is `labels`; the cached
 per-track files live at `descript/.labels/<projectId>/<slug>.<rec>-<words>.labels.json` (from
 `descript label`, see [labels-pipeline.md](labels-pipeline.md)). FST serves them at **`/labels?track=N`** (one track) and
 **`/labels?combined=1`** (the rolled-up combined labeling, below), with **`/vocab`**
-returning the distinct kinds the viewer builds its layer toggles from.
+returning the distinct kinds, marks among them, the viewer builds its layer toggles from.
 
 **The combined labeling (cross-track rollup).** `/labels?combined=1` lifts every
-track's labeling into the shared frame (the coordinate clock) and folds them into one
-via `combineLabelings` (`cli/fst/read-routes.ts`): per instant, the highest-priority kind —
-`word` (anyone speaking, the **union**) > `noise` > `silence` (only where **every**
-track is quiet, the **intersection**). This is the cross-track silence intersection the
+track's labeling into the shared frame (`Tiling.lift`, on the coordinate clock) and folds them into one
+with `Tiling.combine` (`lib/tiling.ts`): per instant, the highest-priority kind —
+`word` (anyone speaking, the **union**) > `noise` > `unlabelled` (a track plays there and has no
+labels) > `silence` (only where **every** track is quiet, the **intersection**). This is the cross-track silence intersection the
 edge-freedom roadmap below called for, now realized for the viewer's fold lane.
 
 ## The golden test set
@@ -97,9 +98,11 @@ sharply: free edges median **0.0 dB**, embedded median **30.3 dB**.
 **Design as built (not a fixed enum).** Rather than a frozen 3-way label, freedom is
 the continuous floor-margin (`startDb`/`endDb`) plus the categorical neighbour kind,
 so each consumer thresholds its own bar (cut placement and stop-word removal want
-different ones). Cross-track: a word is free *in the mix* only where the **other
+different ones). The two do not always agree: on 7–20% of edges the neighbour says free and the level
+does not, or the reverse. `freeEdge` (`lib/edge-freedom.ts`) takes which one is meant; FST's drawing goes
+by neighbour, `detectFillers` by level. Cross-track: a word is free *in the mix* only where the **other
 speaker is also silent** — the interval **intersection** of the two tracks' silences,
-built as `combineLabelings` / `/labels?combined=1` (see "What the labeling is" above)
+built as `Tiling.combine` / `/labels?combined=1` (see "What the labeling is" above)
 and applied in `detectFillers`' cross-track check. No new RMS walk; interval math on
 labels.
 

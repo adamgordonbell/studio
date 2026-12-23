@@ -17,12 +17,12 @@
 import type { RefT } from "../clock-types.js";
 import path from "node:path";
 import { fstStateDir, objectsUnder, readStateFile, updateStateFile } from "./state-dir.js";
-import { probeOfRow, sameFinding, type FindingProbe } from "./finding-id.js";
-import { placeAt, type Place } from "../place.js";
+import { sameFinding, type FindingProbe } from "./finding-id.js";
+import { placeOf, probeOf, type Spanned } from "./finding-stamp.js";
+import type { Place } from "../place.js";
 import type { RuleName } from "../lint/rule-names.js";
-import { spanClockOfRule } from "../lint/finding-span.js";
-import { sceneClocks } from "../audio/track-clock.js";
-import { asSeq } from "../clock-types.js";
+import { sequencesOf } from "../audio/sequence-of.js";
+import type { SliverKeep } from "../resolve-slivers-edits.js";
 import type { ResolvedProject } from "../types.js";
 
 export interface IgnoreEntry {
@@ -87,15 +87,18 @@ export function isIgnored(
 }
 
 /** "Did the editor ignore this one?" for a batch step that plans `rule`'s findings itself (the
- *  silence trim, the sliver resolve) from bare spans. It gives each span its place on the tracks
+ *  silence trim, the sliver resolve) from bare spans. Each is placed on the tracks of its sequence
  *  as `project` stands, as /lint does its rows, so a batch skips exactly the rows the panel
  *  shows as ignored. */
-export function ignoredIn(project: ResolvedProject, rule: RuleName, list: IgnoreEntry[]): (s0: number, s1: number, run?: [number, number]) => boolean {
+export function ignoredIn(project: ResolvedProject, rule: RuleName, list: IgnoreEntry[]): (f: Spanned) => boolean {
   if (list.length === 0) return () => false;
-  const clocks = spanClockOfRule(rule) === "seq" ? sceneClocks(project) : undefined;
-  return (s0, s1, run) => {
-    const raw = clocks && placeAt(clocks, asSeq(s0), asSeq(s1));
-    const probe = probeOfRow({ rule, srcStart: s0, srcEnd: s1, runStart: run?.[0], runEnd: run?.[1], raw });
-    return probe !== null && isIgnored(list, probe);
-  };
+  const sequences = sequencesOf(project);
+  return (f) => isIgnored(list, probeOf(sequences, rule, f));
+}
+
+/** The dismissals to store for the slivers a resolve judged harmless: the entries /ignore would write.
+ *  `project`: the document their spans are read in. */
+export function dismissalsOf(project: ResolvedProject, keeps: readonly SliverKeep[], comp: string | undefined): IgnoreEntry[] {
+  const sequences = sequencesOf(project);
+  return keeps.map(({ refId, ...k }) => ({ ...k, raw: placeOf(sequences, k.rule, { refId, srcStart: k.s0, srcEnd: k.s1 }), comp }));
 }

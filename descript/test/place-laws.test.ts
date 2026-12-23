@@ -12,19 +12,20 @@ import { describe, expect, it } from "vitest";
 import { CUT, FIXTURES, GUEST, HOST, LENGTH, SEQ, clipsOf, silenceInPlace, type FixtureName } from "./edit-table-fixtures.js";
 import { mulberry32 } from "./seeded-rng.js";
 import { rowId } from "../cli/problem-rows.js";
-import { compClocks, sceneClocks } from "../lib/audio/track-clock.js";
+import { sequencesOf } from "../lib/audio/sequence-of.js";
+import { compClocks } from "../lib/audio/track-clock.js";
 import { asComp, asRef, asSeq, asTrack, plus, type CompT, type SeqT } from "../lib/clock-types.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { probeOfRow, sameFinding } from "../lib/fst/finding-id.js";
-import { rawForFinding } from "../lib/fst/finding-stamp.js";
+import { placeOf } from "../lib/fst/finding-stamp.js";
 import { buildFstEdits } from "../lib/fst/edits.js";
 import { historyRows } from "../lib/fst/panel-rows.js";
 import { rowNow } from "../lib/fst/row-cursor.js";
 import { probKey } from "../lib/fst/row-list.js";
 import type { FindingRow } from "../lib/fst/routes.js";
-import { asTrackName, trackByName, type TrackName } from "../lib/id-types.js";
+import { asSeqRefId, asTrackName, trackByName, type TrackName } from "../lib/id-types.js";
 import { must } from "../lib/maps.js";
-import { goTo, heard, placeAt, placeEntries, samePlace, type Clocks, type Place } from "../lib/place.js";
+import { goTo, heard, placeAt, placeEntries, samePlace, type OneTimeline, type Place } from "../lib/place.js";
 import { isSpacer, spacerSpec } from "../lib/spacer.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
@@ -139,13 +140,13 @@ describe("a place on a timeline", () => {
     const doc = FIXTURES[pick(["plain", "trackRef", "struck"] as const)]();
     if (rng() < 0.5) spread(doc, some(1, 19), 1);
     const p = load(doc);
-    const check = <Out extends SeqT | CompT>(clocks: Clocks<Out>): void => {
+    const check = <Out extends SeqT | CompT>(clocks: OneTimeline<Out>): void => {
       const place = somePlace(), [[name, [a, b]]] = placeEntries(place);
       const on = heard(clocks, place), back = on.map((s) => placeAt(clocks, s.start, s.end)?.[name]);
       for (const at of back) expect(at && at[0] >= a - 1e-6 && at[1] <= b + 1e-6, `${JSON.stringify(place)} came back ${JSON.stringify(back)}`).toBe(true);
       if (on.length === 1 && on[0].end - on[0].start > b - a - 1e-6) expect(samePlace({ [name]: must(back[0], "back") }, place)).toBe(true);
     };
-    check(sceneClocks(p));
+    check(sequencesOf(p).clocks(asSeqRefId(SEQ)));
     check(compClocks(p, compOf(p)));
   });
 
@@ -231,7 +232,7 @@ describe("a finding's row", () => {
 
   /** A row about the mix from `s0` to `s1`, as `/lint` sends it. */
   const row = (p: ResolvedProject, s0: number, s1: number, more: object = {}): FindingRow =>
-    ({ rule: "tau-suspect-seam", message: "seam", speaker: "both", spanClock: "seq", srcStart: s0, srcEnd: s1, compTime: asComp(s0), raw: rawForFinding(p, "tau-suspect-seam", s0, s1), ...more }) as FindingRow;
+    ({ rule: "tau-suspect-seam", message: "seam", speaker: "both", spanClock: "seq", srcStart: s0, srcEnd: s1, compTime: asComp(s0), raw: placeOf(sequencesOf(p), "tau-suspect-seam", { srcStart: s0, srcEnd: s1 }), ...more }) as FindingRow;
 
   always("is the same row after a spread upstream: to the cursor, the hidden set, a dismissal, and `descript problems`", () => {
     const doc = FIXTURES.plain(), before = load(structuredClone(doc)), at = some(6, 18), len = some(0.2, 0.5), by = some(0.5, 2);

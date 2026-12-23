@@ -19,6 +19,7 @@ import { pinnedSceneIds, unplayedPinScenes } from "../pinned-scenes.js";
 import { trackClipWords } from "../resolve-formatted-words.js";
 import { wordsInSpan } from "../word-slice.js";
 import { trackOfScene, type TimelineAddr } from "../address.js";
+import { isBlank } from "../text-of-clip.js";
 import type { CompWord, TrackWord } from "../text-layer.js";
 
 // ─── Source-time re-anchoring (batch) ────────────────────────────────────────
@@ -107,6 +108,9 @@ function anchorClipWords(project: ResolvedProject, addr: TimelineAddr, tau: Tau,
   const ref = trackOfScene(project, addr.id)?.formattedWords;
   return ref && trackClipWords(asTrackTau(heard), ref);
 }
+
+/** After the last word of a clip; one with none has a single place. */
+const endOf = ({ text }: Tau): number => (isBlank(text?.string ?? "") ? 0 : text.string.length);
 
 const lengthOf = (w: FormattedWord): number => w.formatted.length + w.trailing.length;
 
@@ -446,7 +450,7 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
         placed = true;
       } else if (!placed && n.prev !== undefined) {
         anchor.tauId = taus[n.prev].id;
-        anchor.location = taus[n.prev].text?.string?.length ?? 0;
+        anchor.location = endOf(taus[n.prev]);
         placed = true;
       }
       if (!placed) placed = placeBySourceTime(project, s.addr, taus, anchor, s);

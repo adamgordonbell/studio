@@ -127,4 +127,5 @@ describe("the places a wide sweep of seeds found", () => {
     history(halvesOf("trackRef"), "trackRef 2436", 2);
     history(halvesOf("twins"), "twins 4232", 4);
   });
+  it("a card on a clip with no words left has one place in it", () => history(on("struck"), "struck 5351", 4));
 });

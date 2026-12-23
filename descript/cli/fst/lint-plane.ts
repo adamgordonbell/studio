@@ -11,9 +11,11 @@ import type { Labels } from "./labels.js";
 import type { View } from "./session.js";
 import type { AudioFetcher, EnergyMap } from "../../lib/audio/audio-energy.js";
 import { resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../../lib/audio/resolve-energy.js";
+import { sequencesOf } from "../../lib/audio/sequence-of.js";
 import { sceneClocks } from "../../lib/audio/track-clock.js";
 import { draftManifestFiles } from "../../lib/build/draft-registry.js";
-import { clocksOf, stampRaw, stampSeq } from "../../lib/fst/finding-stamp.js";
+import { stamped as fieldsOf } from "../../lib/fst/finding-id.js";
+import { stampRaw, stampSeq } from "../../lib/fst/finding-stamp.js";
 import { lintCacheKey, readLintCache, writeLintCache } from "../../lib/fst/lint-cache.js";
 import { PerHead, type Head } from "../../lib/fst/per-head.js";
 import { fileStamp } from "../../lib/fst/reply-cache.js";
@@ -182,9 +184,9 @@ export function lintPlane(o: {
  *  dismissals and the History diff go by them, and an edit later moves the clocks (lib/fst/finding-id.ts). */
 function stamped(byRule: ReadonlyMap<string, Issue[]>, project: ResolvedProject): Issue[] {
   const all = [...byRule.values()].flat();
-  const clocks = sceneClocks(project), on = clocksOf(project);
+  const clocks = sceneClocks(project), sequences = sequencesOf(project);
   for (const i of all) {
-    stampRaw(i.data, on(i.data));
+    stampRaw(i.data, sequences.clocks(sequences.of(fieldsOf(i))));
     stampSeq(i.data, clocks);
   }
   return all;

@@ -86,8 +86,7 @@ import { readTrackLabels, labelsDirFor, labelsToDecide, RELABEL_HINT, STALE_LABE
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { computeResolveSliverEdits, type SliverKeep } from "../lib/resolve-slivers-edits.js";
-import { addIgnore, ignoredIn, readIgnores } from "../lib/fst/ignores.js";
-import { rawForFinding } from "../lib/fst/finding-stamp.js";
+import { addIgnore, dismissalsOf, ignoredIn, readIgnores } from "../lib/fst/ignores.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits, workCounters, resetWorkCounters } from "../lib/store/apply-edits.js";
@@ -640,7 +639,7 @@ export async function main(): Promise<void> {
   // raw-clock spans against the loaded doc, within the chosen sequence (over two sequences of the same
   // recordings a track name is two tracks, and reading clocks on the whole project refuses).
   const judgedIn = !dryRun && keeps.length > 0 ? scopedProject(loadedProject, scope) : null;
-  const dismissed = judgedIn ? keeps.map((k) => ({ ...k, raw: rawForFinding(judgedIn, k.rule, k.s0, k.s1), comp: namedOptions.compositionName })) : [];
+  const dismissed = judgedIn ? dismissalsOf(judgedIn, keeps, namedOptions.compositionName) : [];
   const recordDismissed = (): void => {
     for (const k of dismissed) addIgnore(projectId, k);
     if (dismissed.length > 0) console.log(`   Dismissed ${dismissed.length} harmless sliver(s) in FST.`);

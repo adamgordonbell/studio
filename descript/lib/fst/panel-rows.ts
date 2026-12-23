@@ -9,7 +9,7 @@
 
 import { compClocks, sceneClocks } from "../audio/track-clock.js";
 import { asComp, asRef, asSeq, later, playedLen, plus, refAsSeq, refAsTrack, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
-import type { TrackName } from "../id-types.js";
+import type { SeqRefId, TrackName } from "../id-types.js";
 import type { Stretch } from "../coordinate-clock.js";
 import { goTo, heard, type Clocks, type Place } from "../place.js";
 import { atComp, findingText, placedIn } from "../lint/finding-time.js";
@@ -29,7 +29,7 @@ import { isAnswered, isPointMark, rowQuestion, type MarkSet, type PointMark, typ
 import { isResolvedEntry, listedInComp, resolvedText, reversedIds, REVERSED_IN_LOG, type ActionEntry } from "./resolved.js";
 import type { RevertPlan } from "./revert.js";
 import type { FindingRow, HistoryRow, LintResponse, LintRow, PanelMarkRow, QuestionSetSummary } from "./routes.js";
-import { seqMappers } from "./seq-mappers.js";
+import { seqMappers, type SeqMappers } from "./seq-mappers.js";
 import { planSliver } from "./sliver-plan.js";
 import { findingTier } from "./tier.js";
 
@@ -80,11 +80,11 @@ function revertVerdicts(log: ActionEntry[], revertPlan: PanelInput["revertPlan"]
 /** Where a recorded finding (a log row, a dismissal) is heard in the composition now. One recorded before
  *  places were has only the sequence time of that day, read on its speaker's sequence. One whose place is
  *  known never falls back on that time: after a cut round it, it is not in the composition. */
-function recordedOn(clocks: Clocks<CompT>, sm: ReturnType<typeof seqMappers>): (f: FindingId) => Stretch<CompT> | null {
+function recordedOn(clocks: Clocks<CompT>, sm: SeqMappers): (f: FindingId) => Stretch<CompT> | null {
   return (f) => {
     const place = durableSpans(f);
     if (place) return goTo(clocks, place);
-    const was = recordedSeqSpan(f), { toComp } = sm.forTrack(f.speaker);
+    const was = recordedSeqSpan(f), { toComp } = sm.on({ speaker: f.speaker });
     const start = was && toComp(was[0]);
     return was && start !== null ? { start, end: later(start, toComp(was[1]) ?? start) } : null;
   };
@@ -101,28 +101,12 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
   // the point lies in cut material); `seqToCompClamped` falls back to the
   // nearest kept-tau edge so a span fully inside a cut still jumps to the
   // closest comp position, flagged outside.
-  // A comp can play from several sequences, each on its own clock (e.g. an
-  // interview plus a solo narration). A sequence-clock row maps through ITS sequence's clips
-  // only — never sequences[0] by default (lib/fst/seq-mappers.ts). Single-sequence:
-  // every lookup lands on sequences[0], so nothing changes.
+  // A comp can play from several sequences, each on its own clock: a row maps through the clips
+  // of the one it is on.
   const sm = seqMappers(project, comp.taus);
-  /** The sequence a sequence-clock row lives on: its own combined ref (alignment-
-   *  suspect-gap), else the sequence of the track it names (track-sync trackA,
-   *  tau-tight-seam interloper), else sequences[0] (the old default). */
-  const rowSeqRef = (d: { mediaRefId?: string; trackA?: string; interloper?: string }) =>
-    sm.seqRefFor({ ref: d.mediaRefId, track: d.trackA ?? d.interloper });
-  const mapperFor = sm.forRef;
-  /** Comp taus a sequence's seam can be heard through: clips whose ref maps to that
-   *  sequence's tracks (an unknown ref is kept, as before). */
-  const tausOnSeq = (seqRef: string | undefined) => {
-    const names = seqRef ? sm.namesByRef.get(seqRef) : undefined;
-    if (!names) return comp.taus;
-    return comp.taus.filter((t) => {
-      const r = t.audioSegment?.mediaRefId;
-      const rn = r ? sm.namesByRef.get(r) : undefined;
-      return !rn || [...rn].some((n) => names.has(n));
-    });
-  };
+  /** The clips a sequence's seam can be heard through: those that play it or one of its tracks. */
+  const tausOnSeq = (seq: SeqRefId | null) =>
+    comp.taus.filter((t) => t.audioSegment?.mediaRefId !== undefined && sm.sequences.of({ mediaRefId: t.audioSegment.mediaRefId }) === seq);
   // A Problems-panel row (lib/fst/routes.ts LintRow); its raw-clock identity `raw` matches
   // ignores and the resolved log, and leaves with a tau-silence or a tau-crosstalk row only.
   type Row = FindingRow;
@@ -141,7 +125,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // as recorded, is cut cleanly, or isn't in this comp is not something to listen for.
     // The CLI lint still reports them all — that's where spread-tight-seam pads them.
     if (i.rule === "tau-tight-seam" && typeof d.seqTime === "number" && typeof d.seam === "number") {
-      const where = tightSeamInComp(tausOnSeq(rowSeqRef(d)), d.seqTime, d.seam);
+      const where = tightSeamInComp(tausOnSeq(sm.sequences.of(d)), d.seqTime, d.seam);
       if (where !== "grabs" && where !== "near-cut") continue;
     }
     // A finding about the SEQUENCE's track scenes, not this composition. The fold
@@ -170,7 +154,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // rule never sees a comp). Map it into this comp, and the row's time with it, so
     // the message, the time column and the jump all name the same spot.
     if (i.rule === "tau-tight-seam" && typeof d.seqTime === "number") {
-      const { toCompClamped } = mapperFor(rowSeqRef(d));
+      const { toCompClamped } = sm.on(d);
       const m = toCompClamped(d.seqTime);
       const me = typeof d.seam === "number" ? toCompClamped(plus(d.seqTime, Math.max(0, d.seam))) : null;
       compTime = m ? m.compTime : null;
@@ -182,7 +166,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // message says the composition's time. A stretch is placed where any of it plays. One
     // that is not in this comp keeps its sequence time and jumps to the nearest point.
     if (compTime == null && scope === "global" && typeof d.seqStart === "number") {
-      const { stretchToComp, toCompClamped } = mapperFor(rowSeqRef(d));
+      const { stretchToComp, toCompClamped } = sm.on(d);
       const s0 = asSeq(d.seqStart);
       const placed = typeof d.seqEnd === "number" ? stretchToComp(s0, asSeq(d.seqEnd)) : null;
       const m = placed ? { compTime: placed.start, outside: false } : toCompClamped(s0);
@@ -387,9 +371,6 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
 /** The History list: every action-log entry (lint-driven and manual) and every ignore, newest
  *  first, provenance per row. */
 export function historyRows({ project, comp, compName, log, ignores, revertPlan }: PanelInput): HistoryRow[] {
-  // One mapper per sequence (lib/fst/seq-mappers.ts): a comp playing from two
-  // sequences must map a time through the clips of the sequence it was
-  // taken on, never sequences[0] by default.
   const sm = seqMappers(project, comp.taus);
   const clocks = compClocks(project, comp), whereNow = recordedOn(clocks, sm);
   const placeJump = (track: TrackName, [t0, t1]: [TrackT, TrackT]): CompT | null => goTo(clocks, { [track]: [t0, t1] })?.start ?? null;
@@ -399,7 +380,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
   const spreadJump = (e: { spread?: SpreadRecord }): CompT | null => {
     if (!e.spread) return null;
     const p = spreadSeqPos(project, e.spread);
-    return p == null ? null : (sm.forTrack(e.spread.first).toComp(p) ?? null);
+    return p == null ? null : (sm.on({ speaker: e.spread.first }).toComp(p) ?? null);
   };
   const rows: HistoryRow[] = [];
   const verdict = revertVerdicts(log, revertPlan);
@@ -428,8 +409,8 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
         const sb = l.src?.bands[0];
         compTime = l.src && sb
           ? placeJump(l.src.track, sb)
-          : sm.asSeqRef(l.refId)
-            ? (sm.forRef(l.refId).toComp(refAsSeq(b[0])) ?? sm.forRef(l.refId).toComp(plus(refAsSeq(b[0]), -0.25)))
+          : sm.sequences.asSequence(l.refId)
+            ? (sm.on(l).toComp(refAsSeq(b[0])) ?? sm.on(l).toComp(plus(refAsSeq(b[0]), -0.25)))
             : l.track
               ? placeJump(l.track, [refAsTrack(b[0]), refAsTrack(b[1])]) // a track lane's bands are on its own clock
               : null;

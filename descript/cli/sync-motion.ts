@@ -16,8 +16,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getDescriptJWT, fetchDocument, jwtTimeRemaining } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
-import { compositionSource, findCompositionByIdOrName } from "../lib/composition-source.js";
+import { keptSeconds } from "../lib/extract-edits.js";
+import { compositionCuts, cutFile, findCompositionByIdOrName, notCarried, recordedTrack, type SourceCut } from "../lib/composition-source.js";
 import { commandFlags } from "./flags.js";
 
 interface TrackConfig {
@@ -166,25 +166,26 @@ async function main(): Promise<void> {
   // 3. Resolve and extract keeps
   const resolved = resolveProject(doc);
   const composition = findCompositionByIdOrName(resolved.compositions, { name: compositionName });
-  compositionSource(composition, resolved.sequences); // validate it has a usable source
-  const keeps = extractKeepsFromComposition(composition);
-  const totalKeepMs = keeps.reduce((sum, k) => sum + (k.sourceEndMs - k.sourceStartMs), 0);
-  console.log(`Extracted ${keeps.length} keeps (${(totalKeepMs / 1000).toFixed(1)}s)`);
+  const plays = compositionCuts(composition, resolved.sequences);
+  for (const cut of plays.cuts) console.log(`Extracted ${cut.keeps.length} keeps of "${cut.label}" (${keptSeconds(cut.keeps).toFixed(1)}s)`);
 
   // 4. Compare and update edits files
   const syncedAt = new Date().toISOString();
   let anyChanged = false;
 
+  const written = new Set<SourceCut>();
   for (const track of tracks) {
+    const cut = recordedTrack(plays.cuts, track)?.cut;
+    if (!cut) {
+      console.warn(`  ⚠ ${track.name}: "${compositionName}" no longer plays it; keeping its cut on disk`);
+      continue;
+    }
+    written.add(cut);
     // Find the edits file for this track
     const editsFileName = `${track.name}.edits.msm`;
     const editsPath = path.join(absProjectDir, editsFileName);
 
-    const newContent = formatEditsFile(keeps, {
-      description: `${editsFileName} — ordered keep ranges from source recording`,
-      compositionName,
-      syncedAt,
-    });
+    const newContent = cutFile(cut, plays, { compositionName, syncedAt }, editsFileName);
 
     if (fs.existsSync(editsPath)) {
       const oldContent = fs.readFileSync(editsPath, "utf-8");
@@ -199,10 +200,12 @@ async function main(): Promise<void> {
       }
     } else {
       fs.writeFileSync(editsPath, newContent);
-      console.log(`  + ${editsFileName}: created (${keeps.length} keeps)`);
+      console.log(`  + ${editsFileName}: created (${cut.keeps.length} keeps)`);
       anyChanged = true;
     }
   }
+
+  for (const line of notCarried(plays, written)) console.warn(`  ⚠ ${line}`);
 
   // 5. Re-derive composition transcript if edits changed
   const outDir = path.join(absProjectDir, "out");

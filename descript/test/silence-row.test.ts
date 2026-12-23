@@ -4,7 +4,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { uiEdit } from "./exact-fixtures.js";
-import { rawForFinding } from "../lib/fst/finding-stamp.js";
+import { sequencesOf } from "../lib/audio/sequence-of.js";
+import { placeOf } from "../lib/fst/finding-stamp.js";
 import { plannedGapOf, type SilenceRowRef } from "../lib/fst/silence-row.js";
 import { buildWordTimingMap, planSilence, type SilenceItem } from "../lib/audio/silence-plan.js";
 
@@ -19,7 +20,7 @@ function plan() {
   const items = planSilence(p.compositions[0].taus, new Map([[p.sequences[0].mediaRef.id, { rms, hz: HZ }]]), buildWordTimingMap(p)).items.filter((it) => it.run);
   expect(items.length).toBeGreaterThan(1);
   /** the row a lint of this document lists for the gap */
-  const row = (it: SilenceItem): SilenceRowRef => ({ s0: it.srcStart, s1: it.srcEnd, run: it.run, raw: rawForFinding(p, "tau-silence", it.srcStart, it.srcEnd) });
+  const row = (it: SilenceItem): SilenceRowRef => ({ s0: it.srcStart, s1: it.srcEnd, run: it.run, raw: placeOf(sequencesOf(p), "tau-silence", it) });
   return { p, items, row };
 }
 /** The row as a lint `seconds` of upstream spread ago listed it. */

@@ -9,9 +9,9 @@
  * microphones recorded. The tracks are named as `sceneClocks` names them. A recording's own id would not
  * do: that is what the stored rows hold, and what the ignores are matched by.
  *
- * CLOCKS say what a timeline plays of each track. `sceneClocks(project)` are a sequence's,
- * `compClocks(project, comp)` a composition's (lib/audio/track-clock.ts); every function here takes
- * either. The laws are in test/place-laws.test.ts, the facts in docs/places-and-addresses.md.
+ * CLOCKS say what a timeline plays of each track: `sequencesOf(project).clocks(sequence)` a sequence's
+ * (lib/audio/sequence-of.ts), `compClocks(project, comp)` a composition's (lib/audio/track-clock.ts). Every
+ * function here takes either. The laws are in test/place-laws.test.ts, the facts in docs/places-and-addresses.md.
  */
 import { between, earlier, later, plus, type CompT, type SeqT, type TrackT } from "./clock-types.js";
 import { joined, nearestPlayed, outEnd, srcOf, toOutputSpans, type Seg, type Stretch } from "./coordinate-clock.js";
@@ -21,6 +21,13 @@ import type { TrackName } from "./id-types.js";
 export type Place = Record<TrackName, [TrackT, TrackT]>;
 /** What a timeline plays of each track, by track name. */
 export type Clocks<Out extends SeqT | CompT> = ReadonlyMap<TrackName, readonly Seg<Out, TrackT>[]>;
+declare const oneTimeline: unique symbol;
+/** The clocks of ONE timeline: a sequence with no other's tracks, or a composition. `sceneClocks` is every
+ *  sequence's at once. A place can be looked up there, since it names its tracks; a time cannot, since at
+ *  the same seconds each sequence plays other tape. */
+export type OneTimeline<Out extends SeqT | CompT> = Clocks<Out> & { readonly [oneTimeline]: true };
+/** Claim clocks are one timeline's. */
+export const asOneTimeline = <Out extends SeqT | CompT>(clocks: Clocks<Out>): OneTimeline<Out> => clocks as OneTimeline<Out>;
 
 /** A place's tracks and stretches (`Object.entries` would widen the names to strings). */
 export const placeEntries = (p: Place): [TrackName, [TrackT, TrackT]][] => Object.entries(p) as [TrackName, [TrackT, TrackT]][];
@@ -38,11 +45,10 @@ export const near = (a: number, b: number): boolean => Math.abs(a - b) <= MATCH_
 export const shared = (a: Place | undefined, b: Place | undefined): [Place[TrackName], Place[TrackName]][] =>
   a && b ? placeEntries(a).flatMap(([name, at]): [Place[TrackName], Place[TrackName]][] => (b[name] ? [[at, b[name]]] : [])) : [];
 
-/** Whether two places are one: the same stretch of any track both know. Undefined when they share none,
- *  which says nothing either way. */
+/** Whether two places are one: the same stretch of any track both know. Two that share no track are not
+ *  (the interview and the narration, at the same seconds). Undefined when either is not known. */
 export function samePlace(a: Place | undefined, b: Place | undefined): boolean | undefined {
-  const on = shared(a, b);
-  return on.length > 0 ? on.some(([p, q]) => near(p[0], q[0]) && near(p[1], q[1])) : undefined;
+  return a && b ? shared(a, b).some(([p, q]) => near(p[0], q[0]) && near(p[1], q[1])) : undefined;
 }
 
 /** s — an end is looked up this far inside the stretch: it can sit exactly on a clip's edge, and the
@@ -53,7 +59,7 @@ const INSIDE = 0.002;
  *  to the last. An end inside a silence is drawn in to what plays next to it (a spread puts its silence
  *  right at a tight turn, and a finding there with no place has only a time that the next spread moves).
  *  Undefined when no track plays in it. */
-export function placeAt<Out extends SeqT | CompT>(clocks: Clocks<Out>, t0: Out, t1: Out): Place | undefined {
+export function placeAt<Out extends SeqT | CompT>(clocks: OneTimeline<Out>, t0: Out, t1: Out): Place | undefined {
   const mid = between(t0, t1);
   const lo = earlier(plus(t0, INSIDE), mid), hi = later(plus(t1, -INSIDE), mid);
   const out: Place = {};
@@ -85,7 +91,7 @@ const NEARBY = 3;
  *  silenced or cut, the edge of what is left next to it. Null when nothing near it plays. */
 export function goTo<Out extends SeqT | CompT>(clocks: Clocks<Out>, place: Place | undefined): Stretch<Out> | null {
   if (!place) return null;
-  // track by track, as recorded: a row stored before a finding knew its sequence (`stampRaw`) can name a
+  // track by track, as recorded: a row stored before a finding knew its sequence can name a
   // track of another one, whose tape at those seconds has nothing to do with it
   for (const [name, at] of placeEntries(place)) {
     const [first] = heard(clocks, { [name]: at });

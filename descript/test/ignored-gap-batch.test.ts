@@ -14,7 +14,8 @@ import path from "node:path";
 import { uiEdit } from "./exact-fixtures.js";
 import { asRef } from "../lib/clock-types.js";
 import { addIgnore, readIgnores, type IgnoreEntry } from "../lib/fst/ignores.js";
-import { rawForFinding } from "../lib/fst/finding-stamp.js";
+import { sequencesOf } from "../lib/audio/sequence-of.js";
+import { placeOf } from "../lib/fst/finding-stamp.js";
 import { buildWordTimingMap, planSilence, type SilenceItem } from "../lib/audio/silence-plan.js";
 import type { ResolvedProject } from "../lib/types.js";
 
@@ -44,7 +45,7 @@ const storedFor = (p: ResolvedProject, it: SilenceItem, shift: number): IgnoreEn
   s0: asRef(it.srcStart + shift),
   s1: asRef(it.srcEnd + shift),
   ...(it.run ? { run: [asRef(it.run[0] + shift), asRef(it.run[1] + shift)] as IgnoreEntry["run"] } : {}),
-  raw: rawForFinding(p, "tau-silence", it.srcStart, it.srcEnd),
+  raw: placeOf(sequencesOf(p), "tau-silence", it),
 });
 
 let dir: string;
@@ -95,14 +96,14 @@ describe("edit silence and the ignore store", () => {
     const { p, items } = plan();
     const [here, ignored] = items;
     // the ignored gap's place on the tracks, under the sequence times `here` has today
-    addIgnore(PID, { ...storedFor(p, here, 0), run: undefined, raw: rawForFinding(p, "tau-silence", ignored.srcStart, ignored.srcEnd) });
+    addIgnore(PID, { ...storedFor(p, here, 0), run: undefined, raw: placeOf(sequencesOf(p), "tau-silence", ignored) });
     expect(await playsAfterSilence(p, here)).toBe(false);
   });
 
   it("still trims it when the word gap has the same old numbers too", async () => {
     const { p, items } = plan();
     const [here, ignored] = items;
-    addIgnore(PID, { ...storedFor(p, here, 0), raw: rawForFinding(p, "tau-silence", ignored.srcStart, ignored.srcEnd) });
+    addIgnore(PID, { ...storedFor(p, here, 0), raw: placeOf(sequencesOf(p), "tau-silence", ignored) });
     expect(await playsAfterSilence(p, here)).toBe(false);
   });
 });

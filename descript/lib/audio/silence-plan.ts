@@ -44,6 +44,8 @@ export interface SilenceItem {
   /** What the cut does to the clip it lands in (the first clip, if it straddles a seam). */
   kind: SilenceKind;
   tauId: string;
+  /** That clip's media ref: what `srcStart`, `srcEnd` and `run` are times on. */
+  refId: string;
   /** Removed span on the clip's ref clock — the legacy identity (s0/s1). */
   srcStart: number;
   srcEnd: number;
@@ -79,7 +81,7 @@ export interface SilencePlanOptions {
   frontPad?: number;
   backPad?: number;
   /** A dismissed region is listed (ignored: true) but left out of the batch. */
-  isIgnored?: (s0: number, s1: number, run?: [number, number]) => boolean;
+  isIgnored?: (gap: Pick<SilenceItem, "refId" | "srcStart" | "srcEnd" | "run">) => boolean;
 }
 
 /** Per-mediaRefId word timings, from the resolved project's formattedWords. Composition
@@ -182,14 +184,16 @@ export function planSilence(
     // a no-op edit, not a gap worth a row.
     if (spans.length === 0) continue;
     const [srcStart, srcEnd] = spans.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
-    const run = wordGapAround(words, tau.audioSegment.mediaRefId, srcStart, srcEnd);
+    const refId = tau.audioSegment.mediaRefId;
+    const run = wordGapAround(words, refId, srcStart, srcEnd);
     const saved = te.reduce((s, e) => s + savedBy(e, audioTauAt(taus, e.tauIndex)), 0);
     if (!(saved > 0.001)) continue;
-    const ignored = !!isIgnored?.(srcStart, srcEnd, run);
+    const ignored = !!isIgnored?.({ refId, srcStart, srcEnd, run });
     items.push({
       region,
       kind: first.type,
       tauId: tau.id,
+      refId,
       srcStart,
       srcEnd,
       run,

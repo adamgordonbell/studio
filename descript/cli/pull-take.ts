@@ -10,14 +10,14 @@
  * The first track is the take's recording (name: head unless given); any others (a screen recording, a second
  * camera) need a name. Writes, under <root>/media/<script>/:
  *   <name>.mp4            each track's recording as Descript has it; kept if already there
- *   <Track>.edits.msm     the composition's keep ranges, one file per track
+ *   <Track>.edits.msm     what the composition plays of the track's own source (interview, narration, overdub), one file per track
  *   project.yaml          the Descript link (compile follows the composition from then on) and a take: record
  *                         naming the first recording as the source; an existing take: is kept
  * In <root>/studio.yaml, a `recordings:` line per track: the first `camera`, the others `screen` (a line already
  * there is kept). And <root>/<script>.md gets `VIDEO <name> <script>/<name> edits=<script>/<Track>.edits.msm` per track (an
  * existing VIDEO line of that name only has its edits= set). --alias main=head gives the script's existing
  * VIDEO main the same cut as head: for a video built from that recording (the background made from the camera).
- * Descript's transcript comes too: <name>.words.json beside the first recording (the word timings compile needs,
+ * Descript's transcript comes too: <name>.words.json beside the first recording of each source (the word timings compile needs,
  * so there is no Whisper pass), and, when the script has no words of its own yet, the cut's words under its
  * VIDEO lines, a sentence a line. Nothing is graded or enhanced: `studio audio`, `studio status`.
  *
@@ -29,10 +29,10 @@ import path from "node:path";
 import { getDescriptJWT, fetchDocument, parseProjectId } from "../lib/descript-api.js";
 import { isHeard } from "../lib/heard.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
+import { editsFileName, keptSeconds } from "../lib/extract-edits.js";
 import { formatProjectYaml } from "./export-edits.js";
 import { compositionOrExit } from "./shared.js";
-import { compositionSource } from "../lib/composition-source.js";
+import { compositionCuts, cutFile, notCarried, recordedTrack, type SourceCut } from "../lib/composition-source.js";
 import { downloadTracks, type TrackFilter } from "../lib/download-tracks.js";
 import { DESCRIPT_CACHE_DIR } from "../lib/audio-cache-dir.js";
 import {
@@ -78,42 +78,37 @@ async function main(): Promise<void> {
   const { doc, project } = await fetchDocument(jwt, projectId, { readOnly: true });
   const resolved = resolveProject(doc);
   const composition = compositionOrExit(resolved.compositions, compositionName);
-  const source = compositionSource(composition, resolved.sequences);
-  console.log(
-    `  "${composition.composition.name}" (${composition.duration.toFixed(1)} s), cut from ` +
-      `${source.tracks.map((t) => `"${t.name}"`).join(", ")}`,
-  );
+  const plays = compositionCuts(composition, resolved.sequences);
+  const sourceTracks = plays.cuts.flatMap((c) => c.tracks);
+  const trackNames = sourceTracks.map((t) => `"${t.name}"`).join(", ");
+  console.log(`  "${composition.composition.name}" (${composition.duration.toFixed(1)} s), cut from ${trackNames}`);
   for (const w of wanted.tracks)
-    if (!source.tracks.some((t) => t.name === w.track))
-      throw new Error(
-        `no track "${w.track}" in that composition (${source.tracks.map((t) => `"${t.name}"`).join(", ")})`,
-      );
+    if (!sourceTracks.some((t) => t.name === w.track)) throw new Error(`no track "${w.track}" in that composition (${trackNames})`);
 
   const trackFilter: TrackFilter = new Map(wanted.tracks.map((w) => [w.track, `${w.name}.mp4`]));
-  const { tracks } = await downloadTracks({ jwt, projectId, tracks: source.tracks, trackFilter, outDir: takeDir });
+  const { tracks } = await downloadTracks({ jwt, projectId, tracks: sourceTracks, trackFilter, outDir: takeDir });
   // The download cache keeps a copy of every video it fetches and nothing ever trims it (trimAudioCache only
   // looks in audio/). The project has the recordings now, so drop the cache's: a later pull that finds the
   // project's file missing downloads it again.
   for (const t of tracks) fs.rmSync(path.join(DESCRIPT_CACHE_DIR, `${t.assetGuid}.video`), { force: true });
 
-  const keeps = extractKeepsFromComposition(composition);
-  const kept = keeps.reduce((sum, k) => sum + (k.sourceEndMs - k.sourceStartMs), 0);
   const syncedAt = new Date().toISOString();
-  const videos: { name: string; file: string; edits: string }[] = [];
+  const videos: { name: string; file: string; edits: string; cut: SourceCut }[] = [];
   for (const w of wanted.tracks) {
     const t = must(tracks.find((d) => d.descriptName === w.track), `download of track "${w.track}"`);
-    const editsFile = `${t.descriptName.replace(/[^a-zA-Z0-9._-]/g, "-")}.edits.msm`;
-    fs.writeFileSync(
-      path.join(takeDir, editsFile),
-      formatEditsFile(keeps, {
-        description: `${editsFile} — ordered keep ranges from source recording`,
-        compositionName: composition.composition.name ?? compositionName,
-        syncedAt,
-      }),
-    );
-    console.log(`  ${keeps.length} keeps, ${(kept / 1000).toFixed(1)} s → media/${script}/${editsFile}`);
-    videos.push({ name: w.name, file: t.localFile, edits: `${script}/${editsFile}` });
+    const { cut } = must(recordedTrack(plays.cuts, { name: w.track }), `cut of track "${w.track}"`);
+    const editsFile = editsFileName(t.descriptName);
+    fs.writeFileSync(path.join(takeDir, editsFile), cutFile(cut, plays, { compositionName: composition.composition.name ?? compositionName, syncedAt }, editsFile));
+    console.log(`  ${cut.keeps.length} keeps, ${keptSeconds(cut.keeps).toFixed(1)} s → media/${script}/${editsFile}`);
+    videos.push({ name: w.name, file: t.localFile, edits: `${script}/${editsFile}`, cut });
   }
+  const pulled = new Set(videos.map((v) => v.cut));
+  for (const line of notCarried(plays, pulled)) console.warn(`  ⚠ ${line}`);
+  if (pulled.size > 1)
+    console.warn(
+      `  ⚠ These are ${pulled.size} separate cuts. Studio compile times a script on its first VIDEO's cut alone, so it does not play them as one yet; ` +
+        "`# at` in each .edits.msm says when Descript plays each piece",
+    );
 
   const yamlPath = path.join(takeDir, "project.yaml");
   const descriptBlock = formatProjectYaml({
@@ -130,36 +125,30 @@ async function main(): Promise<void> {
   // Word timings: Descript has already transcribed the recording (and the user may have corrected it there), so
   // compile gets them from <name>.words.json beside the recording and no Whisper pass is needed.
   // A multitrack sequence's words are resolved per ref; a recording cut directly carries its own on the media.
-  const sourceWords: TimedWord[] | undefined = [...composition.sourceRefs]
-    .map(([id, ref]) => {
-      const seq = resolved.sequenceWordsById.get(id);
-      if (seq?.length) return seq;
-      return ref.voiceover?.metadata?.alignment?.map((w) => ({
-        formatted: w.word,
-        startTime: w.startTime,
-        endTime: w.endTime,
-      }));
-    })
-    .find((w) => w?.length);
-  const wordsPath = path.join(takeDir, `${videos[0].name}.words.json`);
-  if (!sourceWords) console.warn("  ⚠ Descript has no transcript for this recording: nothing written for word timings");
-  else {
-    const hash = fileHash(path.join(takeDir, videos[0].file));
+  // One words file per source: beside the first of its recordings pulled.
+  for (const cut of pulled) {
+    const video = must(videos.find((v) => v.cut === cut), `recording of "${cut.label}"`);
+    const own = resolved.sequenceWordsById.get(cut.refId);
+    const sourceWords: TimedWord[] | undefined = own?.length
+      ? own
+      : composition.sourceRefs.get(cut.refId)?.voiceover?.metadata?.alignment?.map((w) => ({ formatted: w.word, startTime: w.startTime, endTime: w.endTime }));
+    if (!sourceWords?.length) {
+      console.warn(`  ⚠ Descript has no transcript for "${cut.label}": nothing written for word timings`);
+      continue;
+    }
+    const wordsPath = path.join(takeDir, `${video.name}.words.json`);
+    const hash = fileHash(path.join(takeDir, video.file));
     const data = wordTimings(sourceWords);
     const action = wordsFileAction(fs.existsSync(wordsPath) ? fs.readFileSync(wordsPath, "utf-8") : null, hash, data);
-    if (action === "keep")
+    if (action === "keep") {
       console.log(`  media/${script}/${path.basename(wordsPath)} kept (Descript's words for this recording)`);
-    else {
-      const body = data.map((w) => `    ${JSON.stringify(w)}`).join(",\n");
-      fs.writeFileSync(
-        wordsPath,
-        `{\n  "video": ${JSON.stringify(videos[0].file)},\n  "hash": "${hash}",\n  "data": [\n${body}\n  ]\n}\n`,
-      );
-      console.log(
-        `  ${data.length} words → media/${script}/${path.basename(wordsPath)}` +
-          (action === "replace" ? " (replaced: the cut is made on Descript's words)" : ""),
-      );
+      continue;
     }
+    const body = data.map((w) => `    ${JSON.stringify(w)}`).join(",\n");
+    fs.writeFileSync(wordsPath, `{\n  "video": ${JSON.stringify(video.file)},\n  "hash": "${hash}",\n  "data": [\n${body}\n  ]\n}\n`);
+    console.log(
+      `  ${data.length} words → media/${script}/${path.basename(wordsPath)}` + (action === "replace" ? " (replaced: the cut is made on Descript's words)" : ""),
+    );
   }
 
   const scriptPath = path.join(root, `${script}.md`);

@@ -24,12 +24,16 @@ import { parse as parseYaml } from "yaml";
 import { getDescriptJWT, fetchDocument, fetchLiveHead } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { formatTimeTenths } from "../lib/utils.js";
-import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
+import { editsFileName } from "../lib/extract-edits.js";
 import {
   assetGuidOf,
-  compositionSource,
+  compositionCuts,
+  cutFile,
   findCompositionByIdOrName,
-  type CompositionSource,
+  notCarried,
+  recordedTrack,
+  type CompositionCuts,
+  type SourceCut,
 } from "../lib/composition-source.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
@@ -46,7 +50,8 @@ interface ProjectYaml {
   };
 }
 
-/** The keep ranges of an .edits.msm, without its comments (which carry a sync timestamp). */
+/** The keep lines of an .edits.msm, without its comment lines (which carry a sync timestamp). When a keep plays
+ *  (`# at`, on its own line) is part of the cut: an edit to one source moves the others. */
 export function keepLines(text: string): string[] {
   return text
     .split("\n")
@@ -58,7 +63,7 @@ export function keepLines(text: string): string[] {
 export function describeChange(before: string[], after: string[]): string {
   const total = (ls: string[]): number =>
     ls.reduce((s, l) => {
-      const [a, b] = l.split("-").map(Number);
+      const [a, b] = l.split("#")[0].split("-").map(Number);
       return s + (b - a);
     }, 0);
   return `${before.length} → ${after.length} kept pieces, ${formatTimeTenths(total(before) / 1000)} → ${formatTimeTenths(total(after) / 1000)}`;
@@ -89,7 +94,7 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
   try {
     jwt = getDescriptJWT();
     const missing = (meta.tracks ?? []).some(
-      (t) => !fs.existsSync(path.join(dir, `${t.name.replace(/[^a-zA-Z0-9._-]/g, "-")}.edits.msm`)),
+      (t) => !fs.existsSync(path.join(dir, editsFileName(t.name))),
     );
     if (!force && !missing && meta.syncedHead) {
       const { headRef } = await fetchLiveHead(jwt, meta.projectId);
@@ -105,7 +110,7 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
     return 2;
   }
 
-  let composition, source: CompositionSource, headRef: string | undefined;
+  let composition, plays: CompositionCuts, headRef: string | undefined;
   // The fetch narrates every step; a compile wants one line, so hold its log unless --verbose.
   const log = console.log;
   if (!verbose) console.log = () => undefined;
@@ -118,7 +123,7 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
       id: meta.compositionId,
       name: meta.compositionName,
     });
-    source = compositionSource(composition, resolved.sequences);
+    plays = compositionCuts(composition, resolved.sequences);
   } catch (err) {
     console.warn(
       `⚠ Descript: couldn't check "${meta.compositionName}" (${(err as Error).message}); using the cut on disk`,
@@ -128,39 +133,44 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
     console.log = log;
   }
 
+  // Only the tracks this project took (project.yaml), not every track the composition plays.
+  const known = meta.tracks ?? [];
+  const taken = known.length
+    ? known.map((t) => ({ name: t.name, guid: t.assetGuid as string | undefined, on: recordedTrack(plays.cuts, t) }))
+    : plays.cuts.flatMap((cut) => cut.tracks.map((track) => ({ name: track.name, guid: undefined, on: { cut, track } })));
+
   // Media replaced in Descript (re-recorded, re-uploaded): new cuts would land on the old file.
-  const known = new Map((meta.tracks ?? []).map((t) => [t.name, t.assetGuid]));
-  const replaced = source.tracks
-    .map((tr) => ({ name: tr.name, guid: assetGuidOf(tr.mediaRef) }))
-    .filter((t) => known.has(t.name) && t.guid && known.get(t.name) !== t.guid)
-    .map((t) => t.name);
+  const replaced = taken.filter((t) => {
+    const now = t.on && assetGuidOf(t.on.track.mediaRef);
+    return t.guid && now && now !== t.guid;
+  });
   if (replaced.length > 0) {
     console.warn(
-      `⚠ Descript: the media for ${replaced.join(", ")} changed in "${meta.compositionName}". ` +
+      `⚠ Descript: the media for ${replaced.map((t) => t.name).join(", ")} changed in "${meta.compositionName}". ` +
         `Run studio pull again to download it; keeping the cut on disk.`,
     );
     return 3;
   }
 
-  const keeps = extractKeepsFromComposition(composition);
   const syncedAt = new Date().toISOString();
   const changed: string[] = [];
-  // Only the tracks this project took (project.yaml), not every track in Descript's sequence.
-  const used = source.tracks.filter((tr) => known.size === 0 || known.has(tr.name));
-  for (const tr of used) {
-    const safe = tr.name.replace(/[^a-zA-Z0-9._-]/g, "-");
-    const editsPath = path.join(dir, `${safe}.edits.msm`);
-    const next = formatEditsFile(keeps, {
-      description: `${safe}.edits.msm — ordered keep ranges from source recording`,
-      compositionName: composition.composition.name ?? meta.compositionName,
-      syncedAt,
-    });
+  const written = new Set<SourceCut>();
+  for (const { name, on } of taken) {
+    if (!on) {
+      console.warn(`⚠ Descript: "${meta.compositionName}" no longer plays ${name}; keeping its cut on disk`);
+      continue;
+    }
+    written.add(on.cut);
+    const file = editsFileName(name);
+    const editsPath = path.join(dir, file);
+    const next = cutFile(on.cut, plays, { compositionName: composition.composition.name ?? meta.compositionName, syncedAt }, file);
     const before = fs.existsSync(editsPath) ? keepLines(fs.readFileSync(editsPath, "utf-8")) : [];
     const after = keepLines(next);
     if (before.join("\n") === after.join("\n")) continue;
     fs.writeFileSync(editsPath, next);
-    changed.push(`${safe}.edits.msm (${describeChange(before, after)})`);
+    changed.push(`${file} (${describeChange(before, after)})`);
   }
+  for (const line of notCarried(plays, written)) console.warn(`⚠ Descript: ${line}`);
   console.log(
     changed.length
       ? `Descript: "${meta.compositionName}" changed, synced ${changed.join("; ")}`

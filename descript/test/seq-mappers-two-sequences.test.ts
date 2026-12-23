@@ -14,7 +14,7 @@ import { tilingTo } from "./tiling-fixture.js";
 import { seqMappers } from "../lib/fst/seq-mappers.js";
 import { seqToCompMapper } from "../lib/coordinate-clock.js";
 import { attachSourceAnchors, type AppliedLane } from "../lib/fst/action-log.js";
-import { clocksOf } from "../lib/fst/finding-stamp.js";
+import { sequencesOf } from "../lib/audio/sequence-of.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { asSeq } from "../lib/clock-types";
 
@@ -31,13 +31,14 @@ const nT = mkTrack("srcN", "sN");
 const voiceMap = { byId: new Map([["sA", "adam"], ["sG", "gwyn"], ["sN", "adam narration"]]) };
 const TWO = {
   tracks: [aT, gT, nT],
+  compositions: [],
   sequences: [
     { mediaRef: { id: "INT" }, tracks: [aT, gT] },
     { mediaRef: { id: "NAR" }, tracks: [nT] },
   ],
   voiceMap,
 } as unknown as ResolvedProject;
-const ONE = { tracks: [aT, gT], sequences: [{ mediaRef: { id: "INT" }, tracks: [aT, gT] }], voiceMap } as unknown as ResolvedProject;
+const ONE = { tracks: [aT, gT], compositions: [], sequences: [{ mediaRef: { id: "INT" }, tracks: [aT, gT] }], voiceMap } as unknown as ResolvedProject;
 
 const clip = (ref: string, offset: number, duration: number): Tau =>
   ({ id: `${ref}@${offset}`, audioSegment: { mediaRefId: ref, offset, duration } }) as unknown as Tau;
@@ -47,10 +48,11 @@ const TAUS = [clip("NAR", 10, 10), clip("INT", 10, 10)];
 describe("seqMappers", () => {
   it("maps a time through the clips of the sequence the row names", () => {
     const sm = seqMappers(TWO, TAUS);
-    expect(sm.forTrack("gwyn").toComp(asSeq(15))).toBe(15); // interview time → the INT clip
-    expect(sm.forTrack("adam narration").toComp(asSeq(15))).toBe(5); // narration time → the NAR clip
-    expect(sm.forHint({ ref: "NAR" }).toComp(asSeq(15))).toBe(5);
-    expect(sm.forHint({ track: "both" }).toComp(asSeq(15))).toBe(15); // names no track → sequences[0] (old default)
+    expect(sm.on({ speaker: "gwyn" }).toComp(asSeq(15))).toBe(15); // interview time → the INT clip
+    expect(sm.on({ speaker: "adam narration" }).toComp(asSeq(15))).toBe(5); // narration time → the NAR clip
+    expect(sm.on({ mediaRefId: "NAR" }).toComp(asSeq(15))).toBe(5);
+    expect(sm.on({ sequenceMediaRefId: "NAR" }).toComp(asSeq(15))).toBe(5); // was mapped through the first sequence
+    expect(sm.on({ speaker: "both" }).toCompClamped(asSeq(15)), "it does not say which").toBeNull();
   });
 
   it("single sequence: every lookup is the old sequences[0] mapper", () => {
@@ -58,7 +60,7 @@ describe("seqMappers", () => {
     const sm = seqMappers(ONE, taus);
     const old = seqToCompMapper(taus, "INT");
     for (const t of [9, 12, 19.9, 42, 50]) {
-      for (const m of [sm.forTrack("adam"), sm.forTrack("gwyn"), sm.forTrack(undefined), sm.forHint({ ref: "INT" }), sm.forHint({})]) {
+      for (const m of [sm.on({ speaker: "adam" }), sm.on({ speaker: "gwyn" }), sm.on({ speaker: "both" }), sm.on({ mediaRefId: "INT" }), sm.on({})]) {
         expect(m.toComp(asSeq(t))).toBe(old.toComp(asSeq(t)));
         expect(m.toCompClamped(asSeq(t))).toEqual(old.toCompClamped(asSeq(t)));
       }
@@ -66,14 +68,25 @@ describe("seqMappers", () => {
   });
 });
 
-describe("a finding's place", () => {
-  it("is on the tracks of the sequence its clip plays, not on another's at the same seconds", () => {
-    const p = { ...TWO, compositions: [{ composition: { name: "c" }, taus: TAUS }] } as unknown as ResolvedProject;
-    const on = clocksOf(p), tracks = (d: object) => [...on(d).keys()];
-    expect(tracks({ compName: "c", compTime: 5 })).toEqual(["adam narration"]);
-    expect(tracks({ compName: "c", compTime: 10 }), "a cut is what starts there").toEqual(["adam", "gwyn"]);
-    expect(tracks({ tauId: "INT@10" })).toEqual(["adam", "gwyn"]);
-    expect(tracks({}), "it names nothing").toEqual(["adam", "gwyn", "adam narration"]);
+describe("the sequence a time is on", () => {
+  const overdub = clip("OVER", 10, 10);
+  const p = { ...TWO, compositions: [{ composition: { name: "c" }, taus: [...TAUS, overdub] }] } as unknown as ResolvedProject;
+  const on = sequencesOf(p);
+  it("is told by the ref, the clip, the composition's time or the track beside it", () => {
+    for (const nar of [{ mediaRefId: "NAR" }, { refId: "srcN" }, { tauId: "NAR@10" }, { tauId: "st-srcN" }, { compName: "c", compTime: 5 }, { speaker: "adam narration" }, { speaker: "both", interloper: "adam narration" }]) expect(on.of(nar), JSON.stringify(nar)).toBe("NAR");
+    expect(on.of({ compName: "c", compTime: 10 }), "a cut is what starts there").toBe("INT");
+    expect(on.of({ tauId: "INT@10", speaker: "adam narration" }), "the clip before the name").toBe("INT");
+  });
+  it("is none for an overdub's own file, and where nothing beside it says", () => {
+    for (const none of [{}, { speaker: "both" }, { tauId: "gone" }, { tauId: overdub.id }, { mediaRefId: "OVER", speaker: "adam" }, { compName: "c", compTime: 25 }]) expect(on.of(none), JSON.stringify(none)).toBeNull();
+    expect(on.clocks(null).size).toBe(0);
+  });
+  it("is the only one a project has, unless the media is no sequence's", () => {
+    const one = sequencesOf({ ...ONE, compositions: [{ composition: { name: "c" }, taus: [overdub] }] } as unknown as ResolvedProject);
+    expect([one.of({}), one.of({ speaker: "both" }), one.of({ tauId: overdub.id })]).toEqual(["INT", "INT", null]);
+  });
+  it("has its own tracks' clocks and no other's", () => {
+    expect([on.of({ mediaRefId: "INT" }), on.of({ mediaRefId: "NAR" })].map((s) => [...on.clocks(s).keys()])).toEqual([["adam", "gwyn"], ["adam narration"]]);
   });
 });
 

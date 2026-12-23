@@ -14,6 +14,11 @@ describe("sync-edits helpers", () => {
     expect(describeChange(["0-59960"], ["0-599960"])).toBe("1 → 1 kept pieces, 1:00.0 → 10:00.0");
   });
 
+  it("reads a keep that says when it plays: its move is a change, its length is the range's", () => {
+    expect(keepLines("# edits: keeps\n0-1000 # at 5000\n")).toEqual(["0-1000 # at 5000"]);
+    expect(describeChange(["0-1000 # at 5000"], ["0-1000 # at 7000"])).toBe("1 → 1 kept pieces, 0:01.0 → 0:01.0");
+  });
+
   it("records the synced head in project.yaml, replacing an old one and leaving the rest", () => {
     const yaml = 'descript:\n  projectId: abc\n  compositionName: "long 2"\n';
     const once = setSyncedHead(yaml, "ref1");

@@ -9,87 +9,23 @@
  *   recheck      after a change: is the row still there, and what rows sit near the spot now
  */
 
-import type { CompT, SeqT, TrackT } from "./clock-types.js";
-import type { TrackName } from "./id-types.js";
-import type { RawSpans } from "./fst/finding-id.js";
+import type { CompT } from "./clock-types.js";
 import { defaultSpread } from "./fst/row-offer.js";
+import type { FindingRow } from "./fst/routes.js";
 import type { CutFix, RowPolicy } from "./fst/row-policy.js";
 import { onSpedClip } from "./fst/row-command.js";
 import { SPED_WHY, type ClipLike } from "./fst/sped-clips.js";
-import { rowKey, type FindingTime } from "./lint/finding-time.js";
+import { rowKey } from "./lint/finding-time.js";
 import { currentRule } from "./lint/rule-names.js";
-import { movesIn, type MoveEdgeOffer, type SpreadOffer, type SpreadOutOffer } from "./offer.js";
+import { movesIn } from "./offer.js";
 
-/** A span on a speaker's own track (`seq` its sequence twin). */
-export interface Span {
-  speaker: TrackName;
-  s0: TrackT;
-  s1: TrackT;
-  seq?: [SeqT, SeqT];
-}
-/** One Problems row as `/lint` serves it (the fields the command line reads). */
-export interface Row {
-  rule: string;
-  severity?: string;
-  /** the row as one line, time first */
-  message: string;
-  /** the same without the time; absent on a resolved row recorded before the two were kept apart */
-  said?: string;
-  /** the time, with its clock */
-  at?: FindingTime;
-  tier?: string;
-  ignored?: boolean;
-  resolved?: boolean;
-  compTime?: CompT | null;
-  compTimeEnd?: CompT | null;
-  srcStart?: number;
-  srcEnd?: number;
-  spanClock?: string;
-  speaker?: string;
-  text?: string;
-  /** tau-filler: someone else is talking over it */
-  otherTalking?: boolean;
-  mutes?: Span[];
-  spreads?: SpreadOffer[];
-  turn?: string;
-  turnSub?: string;
-  turnFirst?: string;
-  overlap?: number;
-  gap?: number;
-  // cuts through a sound (tau-cut-sound): the span is on the sliced speaker's own track, `spanSeq` the same in sequence time
-  spanSeq?: [SeqT, SeqT];
-  tauId?: string;
-  redact?: boolean;
-  cutDb?: number;
-  /** tau-cut-sound: which edge of its clip the cut is */
-  cutEdge?: "start" | "end";
-  seamGap?: number;
-  seamEdge?: "start" | "end";
-  /** tau-cut-sound: why the rule offered no move / spread / mute */
-  refused?: { move?: string[]; spread?: string; mute?: string };
-  // tau-silence: the whole quiet run and what trimming it saves; tau-filler: the cut span on the clip's clock
-  runStart?: number;
-  runEnd?: number;
-  /** its place on the tracks' own recordings: tau-silence (sent back with a trim), tau-crosstalk */
-  raw?: RawSpans;
-  savedS?: number;
-  durationS?: number;
-  seqStart?: number;
-  seqEnd?: number;
-  refId?: string;
-  /** tau-filler: its removal tier; tau-crosstalk: "crosstalk" or "continuer" */
-  category?: string;
-  /** a ready-made trim that fixes the row (out to the breath / the dip) */
-  moveEdge?: MoveEdgeOffer;
-  /** tau-cut-sound: the spread that takes the other speaker's sound out of the cut */
-  spreadOut?: SpreadOutOffer;
-}
-export type IdRow = Row & { id: string };
+/** One Problems row under the id the command line gives it. */
+export type IdRow = FindingRow & { id: string };
 
 type Suggestion = { flag: string; why: string };
 /** Each fix of a cut as the option `resolve` takes, when the row carries it. Any rule may offer an
  *  edge move. */
-const CUT_FIX: Record<CutFix, (r: Row) => Suggestion | undefined> = {
+const CUT_FIX: Record<CutFix, (r: FindingRow) => Suggestion | undefined> = {
   "spread-out": (r) => r.spreadOut && { flag: spreadFlag(r.spreadOut.first), why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` },
   "move-edge": (r) => r.moveEdge && { flag: "--move-edge", why: `${r.moveEdge.why} (${movesIn(r.moveEdge) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s)` },
   mute: (r) => (r.rule === "tau-cut-sound" && r.redact && r.mutes?.[0] ? { flag: muteFlag(r.mutes[0].speaker), why: `their sound at the cut is silenced on their own track (${(r.mutes[0].s1 - r.mutes[0].s0).toFixed(2)} s); no spread fits` } : undefined),
@@ -97,7 +33,7 @@ const CUT_FIX: Record<CutFix, (r: Row) => Suggestion | undefined> = {
 };
 
 /** The option the row itself points at, as the flag `resolve` takes; undefined = listen and judge. */
-export function suggest(r: Row, policy: RowPolicy): Suggestion | undefined {
+export function suggest(r: FindingRow, policy: RowPolicy): Suggestion | undefined {
   if (policy.speakerChoice === "ask" && r.rule === "tau-cut-sound" && (r.mutes?.length ?? 0) > 1) return undefined;
   for (const fix of policy.cutFixOrder) {
     const s = CUT_FIX[fix](r);
@@ -109,7 +45,7 @@ export function suggest(r: Row, policy: RowPolicy): Suggestion | undefined {
 }
 
 /** Why a row has no suggestion: what to pick, where the row itself can't. */
-export function whyNone(r: Row, policy: RowPolicy): string {
+export function whyNone(r: FindingRow, policy: RowPolicy): string {
   const ask = policy.speakerChoice === "ask";
   const way = ask ? defaultSpread(r) : null;
   if (way) return `no automatic fix (it used to spread this one): which speaker gives way is yours to hear; use ${spreadFlag(way.first)} (${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"}, +${way.d.toFixed(1)} s) or the other way`;
@@ -152,7 +88,7 @@ export function planFix(rows: readonly IdRow[], policy: RowPolicy, clips: readon
 }
 
 /** The clip edge a row is about: its ready-made move's, else the cut's. */
-export function rowEdge(r: Row): { tauId: string; edge: "start" | "end" } | undefined {
+export function rowEdge(r: FindingRow): { tauId: string; edge: "start" | "end" } | undefined {
   if (r.moveEdge) return { tauId: r.moveEdge.tauId, edge: r.moveEdge.edge };
   const edge = r.cutEdge ?? r.seamEdge;
   return r.tauId && edge ? { tauId: r.tauId, edge } : undefined;
@@ -173,7 +109,7 @@ export interface Seen {
   last?: number;
 }
 /** The record of a row seen now, carrying forward when it was first seen and last seen open. */
-export const seenOf = (r: Row, prev: Seen | undefined, now: number): Seen => ({
+export const seenOf = (r: FindingRow, prev: Seen | undefined, now: number): Seen => ({
   compTime: r.compTime ?? null,
   ...rowEdge(r),
   rule: r.rule,
@@ -201,7 +137,8 @@ export const saidOf = (r: { said?: string; message: string }): string => r.said 
  *  there (a move too small to clear it gives the row a new id), not a fix. */
 export const SAME_SPOT_S = 0.3;
 /** A row with a place in the composition. */
-interface PlacedRow extends IdRow { compTime: CompT }
+type PlacedRow = Placed<IdRow>;
+type Placed<R> = R extends unknown ? Omit<R, "compTime"> & { compTime: CompT } : never;
 const isPlaced = (r: IdRow): r is PlacedRow => r.compTime != null;
 
 /** The open row, if any, that is `r`'s problem still at its spot after a change. */

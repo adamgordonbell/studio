@@ -14,15 +14,14 @@ import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { asSeq, type SeqT } from "../clock-types.js";
 import { renderedDuration } from "../coordinate-clock.js";
-import type { TrackRefId } from "../id-types.js";
+import type { TrackTarget } from "../id-types.js";
 import { buildFstEdits, buildTrackRedactRangeEdits } from "./edits.js";
 
 /** The two track silence gestures: the lane marquee (`silence-range`, may cross clips) and the
  *  cut-line drag (`redact`, one clip, sequence coordinates). */
 export interface TrackSilenceGesture {
   op: "silence-range" | "redact";
-  trackMediaRefId?: TrackRefId;
-  speaker?: string;
+  track: TrackTarget;
   /** sequence time */
   s0: number;
   s1: number;
@@ -32,9 +31,9 @@ export interface TrackSilenceGesture {
  *  preview, both make. Throws what the builder throws. */
 export function trackSilenceEdits(project: ResolvedProject, g: TrackSilenceGesture): Edit[] {
   if (g.op === "silence-range") {
-    return buildTrackRedactRangeEdits(project, { trackMediaRefId: g.trackMediaRefId, speaker: g.speaker, s0: asSeq(g.s0), s1: asSeq(g.s1) }).edits;
+    return buildTrackRedactRangeEdits(project, { track: g.track, s0: asSeq(g.s0), s1: asSeq(g.s1) }).edits;
   }
-  return buildFstEdits(project, { op: "redact", trackMediaRefId: g.trackMediaRefId, speaker: g.speaker, s0: asSeq(g.s0), s1: asSeq(g.s1), seqCoord: true });
+  return buildFstEdits(project, { op: "redact", clock: "seq", track: g.track, s0: asSeq(g.s0), s1: asSeq(g.s1) });
 }
 
 export interface SilencedSpan {

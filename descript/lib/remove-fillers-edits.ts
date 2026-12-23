@@ -37,7 +37,7 @@ import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
 import type { ResolvedProject, Tau, AudioTau } from "./types.js";
 import type { Edit } from "./store/types.js";
-import type { TrackName } from "./id-types.js";
+import { trackByName, trackSaid, type TrackName } from "./id-types.js";
 import contract from "../labels-contract.json";
 
 /** Pure hesitations — the pool predicate's lexicon. Subset of filler-detect's
@@ -92,6 +92,8 @@ export interface RemoveFillersStats {
  *                safety the per-tier review used to.
  *  Non-auto pools refuse to run without projectId (no ignore list = no review). */
 export type FillerPool = "auto" | "seam-safe" | "word-safe" | "near-word" | "default";
+/** One confidence band of a pool, or the bands the pool takes by itself (never low). */
+export type PoolBand = NonNullable<RemoveFillersOptions["conf"]> | "pool";
 
 /** The pool predicate — MUST stay equal to the FST chips' classification
  *  (fst-html isAutoFiller / isSeamSafe / isWordSafe), or review and apply drift. */
@@ -340,9 +342,9 @@ export function computeSilenceFillerEdits(
   const { comp, selected, trusted, kept, covered } = planFillerPass(project, options, true);
   const { edits, skipped: skippedRaw } = buildTrackRedactBatchEdits(
     project,
-    covered.map((h) => ({ speaker: h.name, s0: h.trackCut.t0, s1: h.trackCut.t1 })),
+    covered.map((h) => ({ track: trackByName(h.name), s0: h.trackCut.t0, s1: h.trackCut.t1 })),
   );
-  const missOf = (h: (typeof covered)[number]) => skippedRaw.find((x) => x.spec.speaker === h.name && x.spec.s0 === h.trackCut.t0 && x.spec.s1 === h.trackCut.t1);
+  const missOf = (h: (typeof covered)[number]) => skippedRaw.find((x) => trackSaid(x.spec.track) === h.name && x.spec.s0 === h.trackCut.t0 && x.spec.s1 === h.trackCut.t1);
   const bySpeaker: SilenceFillersStats["bySpeaker"] = {};
   const skipped: SilenceFillersStats["skipped"] = [];
   const done: typeof covered = [];

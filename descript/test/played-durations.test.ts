@@ -88,7 +88,7 @@ describe("a length the user reads is what is heard", () => {
     const doc = at(FIXTURES.plain(), 1, 2), p = resolveProject(doc);
     const log = [{ id: "e", at: "", op: "cut", manual: true, applied: [{ refId: "seq", comp: "cut", kind: "cut", bands: [[6, 7]], clip: { audioSegment: { speed: 2 } } }] }] as unknown as ActionEntry[];
     const [row] = historyRows({ project: p, comp: p.compositions[0], compName: "cut", log, ignores: [], revertPlan: () => ({ ok: false, reason: "" }) });
-    expect([row.seconds, row.message]).toEqual([0.5, "cut — cut 0.50s"]);
+    expect(row).toMatchObject({ seconds: 0.5, message: "cut — cut 0.50s" });
   });
   it("in a clip that plays past its text", () => {
     const taus = [0, 20, 40, 60].map((t) => makeTau({ text: "so", offset: asRef(t), duration: t === 60 ? 30 : 1, mediaRefId: "r", ...(t === 60 ? { speed: 2 } : {}) }));

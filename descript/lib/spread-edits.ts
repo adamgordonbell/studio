@@ -56,7 +56,7 @@ import { localProjectId } from "./project-local-id.js";
 import type { ResolvedProject } from "./types.js";
 import { clipsCiting } from "./store/clip-text.js";
 import type { Edit } from "./store/types.js";
-import type { SeqRefId, TrackName, TrackRefId } from "./id-types.js";
+import { trackById, type SeqRefId, type TrackName, type TrackRefId } from "./id-types.js";
 import { trackTauStarts, type TrackSeg } from "./coordinate-clock.js";
 import { isSpacer, spacerSpec } from "./spacer.js";
 import { candidates, maxEndTo, startsBefore } from "./span-index.js";
@@ -504,8 +504,8 @@ export function spreadEditsFromPlan(project: ResolvedProject, plan: SpreadPlan):
 
   const edits: Edit[] = [
     // scene inserts — the ripple at the track level is by construction
-    buildTrackInsertSilenceEdit(project, { trackMediaRefId: secondRef, atSeq: plan.pSecond, duration: plan.d }),
-    buildTrackInsertSilenceEdit(project, { trackMediaRefId: firstRef, atSeq: plan.pFirst, duration: plan.d }),
+    buildTrackInsertSilenceEdit(project, { track: trackById(secondRef), atSeq: plan.pSecond, duration: plan.d }),
+    buildTrackInsertSilenceEdit(project, { track: trackById(firstRef), atSeq: plan.pFirst, duration: plan.d }),
   ];
 
   const stretch = stretchCompReferencesEdits(project, seqIds, plan.pFirst, plan.d);
@@ -679,9 +679,9 @@ function revertByPosition(project: ResolvedProject, rec: SpreadRecord): { edits:
   const refs = spreadTrackRefs(project, rec.first, rec.second);
   if (!refs) return { reason: `spread revert: track for ${rec.first} or ${rec.second} no longer in the project — use undo` };
 
-  const second = buildTrackRemoveSilenceEdit(project, { trackMediaRefId: refs.secondRef, atSeq: rec.pSecond, duration: rec.d });
+  const second = buildTrackRemoveSilenceEdit(project, { track: trackById(refs.secondRef), atSeq: rec.pSecond, duration: rec.d });
   if ("reason" in second) return second;
-  const first = buildTrackRemoveSilenceEdit(project, { trackMediaRefId: refs.firstRef, atSeq: rec.pFirst, duration: rec.d });
+  const first = buildTrackRemoveSilenceEdit(project, { track: trackById(refs.firstRef), atSeq: rec.pFirst, duration: rec.d });
   if ("reason" in first) return first;
 
   const seqs = project.sequences.filter(

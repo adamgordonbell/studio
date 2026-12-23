@@ -16,6 +16,7 @@ import { uiEdit, shared } from "./exact-fixtures.js";
 import { applyFstEdit, MIN_TRIM_DUR } from "../lib/fst/edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const trackTaus = (p: ResolvedProject, refId: string): Tau[] =>
   p.tracks.find((t) => t.mediaRef.id === refId)!.scene.timeline.superTau.taus;
@@ -40,7 +41,7 @@ describe("FST restore (the reverse of redact)", () => {
     const idx = taus0.findIndex((t) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 4);
     const a0 = taus0[idx].audioSegment!;
     const len0 = outLen(taus0);
-    const p1 = applyFstEdit(p0, { op: "redact", trackMediaRefId: refId, s0: asTrack(a0.offset! + 1.0), s1: asTrack(a0.offset! + 2.0) });
+    const p1 = applyFstEdit(p0, { op: "redact", clock: "track", track: trackById(refId), s0: asTrack(a0.offset! + 1.0), s1: asTrack(a0.offset! + 2.0) });
     const taus1 = trackTaus(p1, refId);
     const sIdx = taus1.findIndex(isSpacer);
     return { p1, refId, taus1, sIdx, len0, speed: a0.speed ?? 1 };
@@ -58,7 +59,7 @@ describe("FST restore (the reverse of redact)", () => {
     const seqStart = seqStartOf(taus1, sIdx);
     const prevDur0 = taus1[sIdx - 1].audioSegment!.duration!;
     const x = 0.4;
-    const p2 = applyFstEdit(p1, { op: "restore", trackMediaRefId: refId, s0: asSeq(seqStart), s1: asSeq(seqStart + x) });
+    const p2 = applyFstEdit(p1, { op: "restore", track: trackById(refId), s0: asSeq(seqStart), s1: asSeq(seqStart + x) });
     const taus2 = trackTaus(p2, refId);
     expect(outLen(taus2), "restore is length-preserving").toBeCloseTo(len0, 4);
     const s2 = taus2.findIndex(isSpacer);
@@ -70,7 +71,7 @@ describe("FST restore (the reverse of redact)", () => {
     const { p1, refId, taus1, sIdx, len0, speed } = setup();
     const seqStart = seqStartOf(taus1, sIdx);
     const audioSrc0 = taus1.reduce((s, t) => s + (t.audioSegment?.mediaRefId ? t.audioSegment.duration ?? 0 : 0), 0);
-    const p2 = applyFstEdit(p1, { op: "restore", trackMediaRefId: refId, s0: asSeq(seqStart), s1: asSeq(seqStart + 1.0) });
+    const p2 = applyFstEdit(p1, { op: "restore", track: trackById(refId), s0: asSeq(seqStart), s1: asSeq(seqStart + 1.0) });
     const taus2 = trackTaus(p2, refId);
     expect(outLen(taus2), "still length-preserving").toBeCloseTo(len0, 4);
     expect(taus2.some(isSpacer) ? taus2.find(isSpacer)!.audioSegment!.duration : 0, "spacer is gone (or zero)").toBeLessThan(0.02);
@@ -89,7 +90,7 @@ describe("FST restore (the reverse of redact)", () => {
     const prevDur0 = taus1[sIdx - 1].audioSegment!.duration!;
     const remainder = 0.009; // < MIN_TRIM_DUR — the ~9ms sliver
     const x = spacerDur - remainder; // 0.991s: a wider gap, dragged almost fully closed
-    const p2 = applyFstEdit(p1, { op: "restore", trackMediaRefId: refId, s0: asSeq(seqStart), s1: asSeq(seqStart + x) });
+    const p2 = applyFstEdit(p1, { op: "restore", track: trackById(refId), s0: asSeq(seqStart), s1: asSeq(seqStart + x) });
     const taus2 = trackTaus(p2, refId);
     // the core invariant the bug broke: output length is unchanged (was short by ~9ms)
     expect(outLen(taus2), "near-full restore is length-preserving").toBeCloseTo(len0, 4);
@@ -106,7 +107,7 @@ describe("FST restore (the reverse of redact)", () => {
     const nextDur0 = taus1[sIdx + 1].audioSegment!.duration!;
     const nextOff0 = taus1[sIdx + 1].audioSegment!.offset!;
     const x = 0.3;
-    const p2 = applyFstEdit(p1, { op: "restore", trackMediaRefId: refId, s0: asSeq(spacerEnd - x), s1: asSeq(spacerEnd) });
+    const p2 = applyFstEdit(p1, { op: "restore", track: trackById(refId), s0: asSeq(spacerEnd - x), s1: asSeq(spacerEnd) });
     const taus2 = trackTaus(p2, refId);
     expect(outLen(taus2)).toBeCloseTo(len0, 4);
     const s2 = taus2.findIndex(isSpacer);
@@ -135,7 +136,7 @@ describe("FST restore across a RUN of adjacent spacers", () => {
     // them and the spacers end up adjacent — exactly how the ep123 run was built.
     let p = p0 as ResolvedProject;
     for (const [c0, c1] of [[1.0, 1.5], [1.51, 1.8], [1.81, 2.2]]) {
-      p = applyFstEdit(p, { op: "redact", trackMediaRefId: refId, s0: asTrack(a0.offset! + c0), s1: asTrack(a0.offset! + c1) });
+      p = applyFstEdit(p, { op: "redact", clock: "track", track: trackById(refId), s0: asTrack(a0.offset! + c0), s1: asTrack(a0.offset! + c1) });
     }
     return { p, refId, len0, speed: a0.speed ?? 1 };
   }
@@ -162,7 +163,7 @@ describe("FST restore across a RUN of adjacent spacers", () => {
     expect(isSpacer(t2[from + 1]) && isSpacer(t2[from + 2]), "a real run of three").toBe(true);
 
     const seqStart = seqStartOf(t2, from);
-    const p3 = applyFstEdit(p2, { op: "restore", trackMediaRefId: refId, s0: asSeq(seqStart), s1: asSeq(seqStart + total) });
+    const p3 = applyFstEdit(p2, { op: "restore", track: trackById(refId), s0: asSeq(seqStart), s1: asSeq(seqStart + total) });
     const t3 = trackTaus(p3, refId);
     expect(outLen(t3), "full restore across the run is length-preserving").toBeCloseTo(len0, 4);
     expect(t3.some(isSpacer) ? t3.find(isSpacer)!.audioSegment!.duration : 0, "run is gone").toBeLessThan(MIN_TRIM_DUR);
@@ -179,7 +180,7 @@ describe("FST restore across a RUN of adjacent spacers", () => {
     const seqStart = seqStartOf(t2, from);
     const x = total * 0.5; // crosses the first two members' internal boundary
 
-    const p3 = applyFstEdit(p2, { op: "restore", trackMediaRefId: refId, s0: asSeq(seqStart), s1: asSeq(seqStart + x) });
+    const p3 = applyFstEdit(p2, { op: "restore", track: trackById(refId), s0: asSeq(seqStart), s1: asSeq(seqStart + x) });
     const t3 = trackTaus(p3, refId);
     expect(outLen(t3), "length-preserving").toBeCloseTo(len0, 4);
     const spacers = t3.filter(isSpacer);

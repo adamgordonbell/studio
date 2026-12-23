@@ -17,7 +17,7 @@ import type { RuleName } from "../lint/rule-names.js";
 import type { Edit } from "../store/types.js";
 import type { DescriptDocument, SequenceScope } from "../types.js";
 import type { SeqLabel } from "../labels.js";
-import type { TrackRefId } from "../id-types.js";
+import type { TrackTarget } from "../id-types.js";
 import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOffer, SpreadOutOffer } from "../offer.js";
 import type { AbsorbOffer } from "./absorb.js";
@@ -26,10 +26,13 @@ import type { FindingTime } from "../lint/finding-time.js";
 import type { SliverAction } from "./sliver-plan.js";
 import type { Tier } from "./tier.js";
 import type { MarkRow, RowQuestion } from "./marks.js";
+import type { FindingSpan, NoSpan, SeqSpan } from "../lint/finding-span.js";
+import type { None } from "../none.js";
 import type { Turn, TurnSub } from "../turn-direction.js";
 import type { SilenceKind } from "../audio/silence-plan.js";
 import type { SpreadPlan } from "../spread-edits.js";
 import type { OpLabel } from "./write-request.js";
+import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
 
 // ── shared pieces ─────────────────────────────────────────────
 
@@ -114,7 +117,7 @@ export interface StaleInfo {
 interface RowCommon {
   severity?: string;
   /** the row as one line: its time (`at`), then what it says (`said`) */
-  message?: string;
+  message: string;
   /** `message` without the time. Absent on a row that has none (a review mark) and on a resolved
    *  row recorded before the two were kept apart: there the text is the message as it was. */
   said?: string;
@@ -126,20 +129,29 @@ interface RowCommon {
   text?: string;
   compTime?: CompT | null;
   compTimeEnd?: CompT | null;
-  /** the finding's span — on the clock `spanClock` names, so never read without it */
-  srcStart?: RefT | null;
-  srcEnd?: RefT | null;
-  /** which clock srcStart/srcEnd are on: one speaker's track, or the clip's ref (sequence) clock */
-  spanClock?: "track" | "seq" | null;
   /** fix | check | info — stamped by the server from lib/fst/tier.ts (absent on resolved rows) */
   tier?: Tier;
   /** questions asked about this row (lib/fst/marks.ts; only on /lint?marks=1) */
   questions?: RowQuestion[];
 }
 
-/** A lint finding's row. Only a finding can be ignored, resolved or reverted, and only it
- *  carries its rule's fields. */
-export interface FindingRow extends RowCommon {
+/** Whether a logged row's edit can be taken back, and why not. */
+export interface RevertOffer { ok: boolean; reason?: string }
+
+type Resolution = { resolvedOp: string; resolvedAt: string; entryId: string; revert: RevertOffer };
+/** What became of a finding: it is open; an edit cleared it (the log's row, which can be reverted by its
+ *  `entryId`); or it was dismissed. Never two of them. */
+export type RowState =
+  | ({ resolved?: false; ignored?: false } & None<keyof Resolution | "ignoredAt">)
+  | ({ resolved: true; ignored?: false; ignoredAt?: undefined } & Resolution)
+  | ({ resolved?: false; ignored: true; /** absent on a dismissal from before it was kept */ ignoredAt?: string } & None<keyof Resolution>);
+
+/** A lint finding's row: what the panel and `descript problems` both read. Its span, where it has one,
+ *  is a pair on the clock it names. */
+export type FindingRow = FindingFields & (FindingSpan | NoSpan) & RowState;
+
+/** Only a finding can be ignored, resolved or reverted, and only it carries its rule's fields. */
+interface FindingFields extends RowCommon {
   rule: RuleName;
   mark?: undefined;
   /** tau-filler: its removal tier; tau-crosstalk: "crosstalk" or "continuer" */
@@ -155,13 +167,6 @@ export interface FindingRow extends RowCommon {
   refId?: string;
   runStart?: RefT | null;
   runEnd?: RefT | null;
-  ignored?: boolean;
-  ignoredAt?: string;
-  resolved?: boolean;
-  resolvedOp?: string;
-  resolvedAt?: string;
-  entryId?: string;
-  revert?: { ok: boolean; reason?: string };
   conf?: string;
   confWhy?: string;
   /** tau-cut-sound: a mute of the other speaker's sound is on offer (in `mutes`) */
@@ -230,10 +235,10 @@ export interface FindingRow extends RowCommon {
 /** A question item with no finding row to sit on (lib/fst/marks.ts), riding the panel as a row
  *  of its own at its track point. `mark` is that question (also in `questions`, which is what
  *  the panel renders). It has a place and nothing else of a finding's. */
-export type PanelMarkRow = RowCommon & {
+export type PanelMarkRow = RowCommon & SeqSpan & {
   rule: `mark-${string}`;
   mark: RowQuestion;
-} & { [K in Exclude<keyof FindingRow, keyof RowCommon | "rule" | "mark">]?: undefined };
+} & { [K in Exclude<keyof FindingRow, keyof RowCommon | keyof SeqSpan | "rule" | "mark">]?: undefined };
 
 /** One question set's tally for the panel's question chip. `placed` = items that have a row in
  *  this comp (the rest are not in it, or their finding is gone and they have no track point). */
@@ -261,22 +266,27 @@ export interface LintResponse {
 
 // ── /history ──────────────────────────────────────────────────
 
-export interface HistoryRow {
+/** The finding a log entry or a dismissal is about, by what tells it from another. Its span is on the
+ *  clock its rule files on (lint/finding-span.ts `spanClockOfRule`). */
+export interface RecordedFinding {
+  rule: RuleName;
+  speaker?: string;
+  s0: number;
+  s1: number;
+  run?: [number, number];
+}
+/** One thing done, and which record says so: an edit that cleared a finding, an edit that cleared none,
+ *  a dismissal. */
+export type HistoryRow = {
   at: string;
   op: string;
-  /** provenance: which store + which entry shape */
-  kind: "resolve" | "manual" | "ignore";
   message: string;
-  rule?: RuleName;
-  speaker?: string;
   compTime: CompT | null;
-  entryId?: string;
-  revert?: { ok: boolean; reason?: string };
-  s0?: number;
-  s1?: number;
-  run?: [number, number];
-  seconds?: number;
-}
+} & (
+  | ({ kind: "resolve"; entryId: string; revert: RevertOffer } & RecordedFinding)
+  | { kind: "manual"; entryId: string; revert: RevertOffer; seconds: number }
+  | ({ kind: "ignore"; entryId?: undefined; revert?: undefined } & RecordedFinding)
+);
 
 // ── project load / status ─────────────────────────────────────
 
@@ -354,14 +364,14 @@ export interface CompEdit extends EditCommon {
   comp: string;
 }
 
-export interface TrimBody extends CompEdit {
+/** One clip edge moved, to a time on exactly one clock. */
+export type TrimBody = CompEdit & {
   tauId: string;
   edge: "start" | "end";
-  /** the new edge on the clip's own ref clock */
-  toSrcTime?: number;
-  /** or the new edge in composition time, mapped through the clip */
-  toCompTime?: number;
-}
+} & (
+    | { /** on the clip's own ref clock */ toSrcTime: number; toCompTime?: never }
+    | { /** in composition time, mapped through the clip */ toCompTime: number; toSrcTime?: never }
+  );
 
 export interface CutBody extends CompEdit {
   /** a hint: the server re-resolves the clip by span at apply time */
@@ -377,8 +387,7 @@ export interface MergeBody extends CompEdit {
   headTauId: string;
 }
 
-/** `comp` as for `CompEdit`: the page adds it on the way out (client/edits-controller.ts `postJSON`). */
-export interface RemoveTausBody extends EditCommon {
+export interface RemoveTausBody extends CompEdit {
   tauIds: string[];
 }
 
@@ -390,35 +399,25 @@ export interface AbsorbBody extends CompEdit {
   toSrcTime: number;
 }
 
-/** A track named by voice (`speaker`, alias `track`) or by its mediaRef id (`ref`, alias
- *  `trackMediaRefId`). */
-export interface TrackTarget {
-  speaker?: string;
-  track?: string;
-  ref?: TrackRefId;
-  trackMediaRefId?: TrackRefId;
-}
-
-export interface RedactBody extends EditCommon, TrackTarget {
-  /** track time on that speaker's track, or sequence time with coord:"sequence" (another coord is a 400) */
+export interface RedactBody extends EditCommon {
+  track: TrackTarget;
+  /** which clock s0 and s1 are on: that speaker's own track, or the sequence */
+  clock: "track" | "seq";
   s0: number;
   s1: number;
-  coord?: "sequence";
 }
 
-export interface RestoreBody extends EditCommon, TrackTarget {
+export interface RestoreBody extends EditCommon {
+  track: TrackTarget;
   /** sequence time */
   s0: number;
   s1: number;
 }
 
 export interface RemovePoolBody extends CompEdit {
-  /** default | auto | seam-safe | word-safe | near-word (lib/remove-fillers-edits FillerPool);
-   *  anything else is a 400 */
-  pool: string;
-  /** high | rescued | low restricts the batch to one band; left out, every band `pool` takes; anything
-   *  else is a 400 */
-  conf?: string;
+  pool: FillerPool;
+  /** one confidence band, or "pool": the bands `pool` takes by itself */
+  conf: PoolBand;
 }
 
 export interface SpreadBody extends EditCommon {
@@ -435,14 +434,15 @@ export interface SpreadBody extends EditCommon {
 
 /** Delete a composition-time range (a fold selection). */
 export interface DeleteRangeCompBody extends CompEdit {
+  kind: "comp";
   t0: number;
   t1: number;
 }
 
 /** Silence a sequence-time range on one lane (a source-lane selection). */
 export interface DeleteRangeTrackBody extends EditCommon {
-  speaker?: string;
-  ref?: TrackRefId;
+  kind: "track";
+  track: TrackTarget;
   s0: number;
   s1: number;
 }
@@ -454,15 +454,19 @@ export interface RevertBody extends EditCommon {
   id: string;
 }
 
-/** `comp` as for `CompEdit`: the page adds it on the way out (client/edits-controller.ts `postJSON`). */
-export interface TrimSilenceBody extends EditCommon {
-  /** one planned gap by its row identity; without s0/s1, every un-dismissed gap */
-  s0?: number;
-  s1?: number;
-  run?: [number, number];
-  /** the row's `raw`: which gap it is after an edit has moved the times above */
-  raw?: RawSpans;
-}
+/** Which planned gaps of a composition a trim-silence takes: every un-dismissed one, or one by the
+ *  identity of its row. */
+export type SilenceScope =
+  | { scope: "all" }
+  | {
+      scope: "span";
+      s0: number;
+      s1: number;
+      run?: [number, number];
+      /** the row's `raw`: which gap it is after an edit has moved the times above */
+      raw?: RawSpans;
+    };
+export type TrimSilenceBody = CompEdit & SilenceScope;
 
 /** A round-trip write is answered at enqueue. */
 export interface EditQueued {
@@ -593,7 +597,7 @@ export interface Routes {
   "/edit/spread": Write<SpreadBody>;
   "/edit/delete-range": Write<DeleteRangeBody>;
   "/edit/revert": Write<RevertBody>;
-  "/edit/resolve-slivers": Write<EditCommon>;
+  "/edit/resolve-slivers": Write<CompEdit>;
   "/edit/trim-silence": Write<TrimSilenceBody>;
   "/undo": Write<UndoBody>;
   "/redo": Write<UndoBody>;

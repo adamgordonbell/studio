@@ -12,7 +12,7 @@
 
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
-import { COMP, SETTLE, type LintIssue } from "./fst-e2e-helpers.js";
+import { COMP, SETTLE, postBody, type LintIssue } from "./fst-e2e-helpers.js";
 
 /** A raw /lint row with the fields the cut request needs (as in fst-server-api.test.ts). */
 type Raw = LintIssue & { srcEnd?: number; seqStart?: number; seqEnd?: number; tauId?: string; refId?: string };
@@ -106,7 +106,7 @@ test.describe("FST doc cache (IndexedDB, validated by the server's head hash)", 
       const lint = (await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json()) as { issues: Raw[] };
       const r = lint.issues.find((i) => !i.resolved && i.rule === "tau-filler" && i.category === "free")!;
       expect(r, "a free filler row").toBeTruthy();
-      const res = await request.post("/edit/cut", { data: { comp: COMP, tauId: r.tauId, refId: r.refId, s0: r.seqStart ?? r.srcStart, s1: r.seqEnd ?? r.srcEnd } });
+      const res = await postBody(request, "/edit/cut", { comp: COMP, tauId: r.tauId, refId: r.refId, s0: r.seqStart ?? r.srcStart!, s1: r.seqEnd ?? r.srcEnd! });
       expect(res.ok(), await res.text()).toBeTruthy();
       await expect.poll(() => serverHash(request), { timeout: SETTLE }).not.toBe(before);
       const second = await openTab(ctx);

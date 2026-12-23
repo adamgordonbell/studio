@@ -12,6 +12,7 @@ import { asTrack } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
+import { trackById } from "../lib/id-types.js";
 
 const words = (s: string) => s.split(/\s+/).filter(Boolean);
 const trackOf = (p: ResolvedProject, id: string) => p.tracks.find((t) => t.mediaRef.id === id)!;
@@ -31,7 +32,7 @@ describe("restore-alignment", () => {
     const start = tierStoredBreaks().p0;
     const t0 = start.sequences[0].tracks[0];
     const run = t0.formattedWords.slice(300, 303);
-    const p = applyFstEdit(start, { op: "redact", trackMediaRefId: t0.mediaRef.id, s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
+    const p = applyFstEdit(start, { op: "redact", clock: "track", track: trackById(t0.mediaRef.id), s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
     const id = t0.mediaRef.id;
     const struck = trackOf(p, id).scene.timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId && words(t.text.string).length > 3)!;
     const before = new Set(validateDrift(p));

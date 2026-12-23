@@ -1,3 +1,4 @@
+import { asTrackName, trackByName } from "../lib/id-types";
 /**
  * What the command line is told of its own writes (cli/fst-client.ts), by the editor's real server in this
  * process: a write is done when it is saved, whatever was written after it or by whom.
@@ -20,7 +21,7 @@ afterAll(() => {
   app.close();
 });
 
-const mute = (s0: number, speaker = "Host") => make("redact", { speaker, s0, s1: s0 + 0.2, coord: "sequence", comp: COMP }, "mute");
+const mute = (s0: number, speaker = "Host") => make("redact", { track: trackByName(asTrackName(speaker)), s0, s1: s0 + 0.2, clock: "seq", comp: COMP }, "mute");
 
 it("a batch says which of its rows is not saved, though the next one is", async () => {
   await app.inject({ failPersists: 1, persistDelayMs: 150 });

@@ -10,6 +10,8 @@ import { buildFstEdits, type FstEdit } from "../lib/fst/edits.js";
 import { deltaPlaces, refusalText, sortBatch } from "../lib/fst/save-batch.js";
 import { diff } from "../lib/transport/fst-differ.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { asTrackName, trackByName } from "../lib/id-types.js";
+import { asSeq } from "../lib/clock-types.js";
 import { CheckUnavailable, SaveCheck, startWorker, type CheckReply, type CheckRequest, type CheckWorker, type StartWorker } from "../cli/fst-save-check.js";
 import { checker } from "../cli/fst-save-checker.js";
 import { tierEdit } from "./ui-edit-slice.js";
@@ -64,7 +66,7 @@ describe("SaveCheck", () => {
   it("in a real thread: passes an edit, names the clip whose text is wrong, and passes the next good document", async () => {
     const c = await checkOn(startWorker);
     expect(c.down).toBeNull();
-    const edit: FstEdit = { op: "redact", speaker: "adam", s0: 5665, s1: 5665.4, seqCoord: true } as FstEdit;
+    const edit: FstEdit = { op: "redact", clock: "seq", track: trackByName(asTrackName("adam")), s0: asSeq(5665), s1: asSeq(5665.4) };
     const edited = applyEdits(project, buildFstEdits(project, edit), { share: true }).doc;
     const ok = await c.check(edited);
     expect(ok.problems).toEqual([]);

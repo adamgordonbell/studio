@@ -17,7 +17,7 @@ const CLOCK_EDGES = [
   "cli/fst/read-routes.ts", "cli/fst/review-routes.ts", "cli/insert-words.ts", "cli/questions.ts", "lib/fst/read-body.ts",
   "lib/audio/resolve-energy.ts", "lib/music-beds.ts",
   // a finding's or a row's span, whose clock is a tag beside it (lib/lint/finding-span.ts)
-  "lib/fst/{action-log,finding-id,ignores,panel-rows,row-span,silence-preview,silence-row,write-record}.ts",
+  "lib/lint/finding-span.ts", "lib/fst/{action-log,finding-id,ignores,panel-rows,row-span,row-state,silence-preview,silence-row,write-record}.ts",
   // measured in the sound: a frame of a level, a rendered buffer, an edge found in it
   "cli/edge-sources.ts", "lib/audio/{speed-silence,trim-silence}.ts", "lib/build/place-edges.ts", "lib/filler-detect.ts",
   "lib/remove-continuers.ts", "lib/remove-continuers-edits.ts", "lib/spread-edits.ts",
@@ -233,6 +233,30 @@ export default tseslint.config(
       // dead expressions. Off for client only, for that verbatim style.
       "@typescript-eslint/no-unused-expressions": "off",
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", caughtErrors: "none" }],
+    },
+  },
+  // A request body has one type (lib/fst/routes.ts), which the server reads it by. What builds a body by
+  // hand, or reads one back through a cast, is not told when that type changes.
+  {
+    files: ["client/**/*.ts"],
+    ignores: ["client/api.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "CallExpression[callee.name='fetch'] Property[key.name='body']",
+        message: "Post through apiPost (client/api.ts), whose body is the route's type.",
+      }],
+    },
+  },
+  {
+    files: ["test/**/*.spec.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "CallExpression[callee.property.name=/^postData/]",
+        message: "Read a request's body with nextBody or sentBody (test/fst-e2e-helpers.ts), which give it the route's type.",
+      }, {
+        selector: "CallExpression[callee.property.name='post'][arguments.0.value=/^\\/(edit|undo|redo|ignore|unignore|marks)/]",
+        message: "Post with postBody (test/fst-e2e-helpers.ts), whose body is the route's type.",
+      }],
     },
   },
   // Nobody imports main.ts — it is the boot entry (esbuild's single entryPoint) — and only main.ts

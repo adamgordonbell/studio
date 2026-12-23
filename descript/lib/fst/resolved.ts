@@ -30,7 +30,8 @@ import type { CompT, RefT } from "../clock-types.js";
 import { atComp, findingText } from "../lint/finding-time.js";
 import path from "node:path";
 import crypto from "node:crypto";
-import { fstStateDir, objectsUnder, readStateFile, stampOfState, writeStateFile } from "./state-dir.js";
+import { actionLogText, parseActionLog, type ActionLog } from "./parse-action-log.js";
+import { fstStateDir, readStateFile, stampOfState, writeStateFile } from "./state-dir.js";
 import { sameFinding, type FindingId, type RawSpans } from "./finding-id.js";
 import { lanesOfFinding, type AppliedLane } from "./action-log.js";
 import type { Edit } from "../store/types.js";
@@ -242,30 +243,32 @@ export function newActionId(): string {
 /** The log last read or written, good for as long as the file on disk is that one. A write asks for
  *  the log three or four times (its target, its row, what can be undone next, the two lists) and a
  *  long project's takes tens of milliseconds to parse. One log: one project is open at a time. */
-let known: { file: string; stamp: string; list: readonly ActionEntry[] } | null = null;
+let known: { file: string; stamp: string; log: Readonly<ActionLog> } | null = null;
+
+function readLog(projectId: string, dir: string): Readonly<ActionLog> {
+  const file = fileFor(projectId, dir);
+  const stamp = stampOfState(file); // before the read: a file replaced in between is read again next time
+  if (stamp && known?.file === file && known.stamp === stamp) return known.log;
+  const log = readStateFile(file, parseActionLog, "undo history from before this point is unavailable (undo, redo, History, resolved rows).") ?? { rows: [], skipped: [] };
+  if (log.skipped.length)
+    console.warn(`[log-skip] ${file}: ${log.skipped.length} row(s) could not be read and cannot be undone; they are kept in the file. First: ${log.skipped[0].why}`);
+  known = stamp ? { file, stamp, log } : null;
+  return log;
+}
 
 /** Read a project's action log ([] if none yet; a corrupt file is set aside, see
  *  readStateFile), oldest first. The array is the caller's own; its rows are shared and not to be
  *  changed: a row is written once. */
 export function readResolved(projectId: string, dir: string = resolvedDir()): ActionEntry[] {
-  const file = fileFor(projectId, dir);
-  const stamp = stampOfState(file); // before the read: a file replaced in between is read again next time
-  if (stamp && known?.file === file && known.stamp === stamp) return [...known.list];
-  const list =
-    readStateFile(
-      file,
-      (json) => objectsUnder<ActionEntry>(json, "resolved"),
-      "undo history from before this point is unavailable (undo, redo, History, resolved rows).",
-    ) ?? [];
-  known = stamp ? { file, stamp, list } : null;
-  return [...list];
+  return [...readLog(projectId, dir).rows];
 }
 
-/** The log is rewritten whole on every append, so the write is atomic: state-dir.ts writeStateFile. */
-function writeAll(projectId: string, list: ActionEntry[], dir: string): void {
+/** The log is rewritten whole on every append, so the write is atomic: state-dir.ts writeStateFile.
+ *  The rows that could not be read go back with it. */
+function writeAll(projectId: string, rows: ActionEntry[], dir: string): void {
   const file = fileFor(projectId, dir);
-  const stamp = writeStateFile(file, JSON.stringify({ resolved: list }, null, 2) + "\n");
-  known = { file, stamp, list: [...list] };
+  const log = { rows: [...rows], skipped: readLog(projectId, dir).skipped };
+  known = { file, stamp: writeStateFile(file, actionLogText(log)), log };
 }
 
 /** How many times a read-modify-write re-reads after noticing the file moved under it. */
@@ -499,15 +502,38 @@ export function attributableLanes(entry: ActionEntry): AppliedLane[] | null {
   return out.length > 0 ? out : null;
 }
 
-/** Does this row carry enough to compute an inverse from? Lanes for the tau-moving ops, a
- *  stored `inverse` for the ops that move no taus. A row with neither is a hole — it says
- *  something happened without saying what — and offering it to ⌘Z would only produce a
- *  guaranteed refusal. `uninvertible` rows are holes too, but DECLARED ones: still not
- *  offered, and `computeRevert` names the reason if the ↩ button is reached another way. */
-const invertible = (e: ActionEntry): boolean =>
-  // a spread row's inverse is its recorded plan (computeRevert routes it before the lanes), so
-  // it never depends on whether the composition-shift lanes happen to sit near the finding
-  Boolean(e.id && (e.spread || e.spreadRedo || (attributableLanes(e)?.length ?? 0) > 0 || (e.inverse && e.inverse.length > 0)));
+/** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
+ *  A row with none edited the sequence or a track, which no rebuild replaces. */
+export const compsOf = (e: Pick<ActionEntry, "applied">): string[] => [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
+
+/** How a row is reversed: the one route it takes, and what that route works from. */
+export type Reversal =
+  /** a spread: pull the silence its plan put in */
+  | { by: "spread"; plan: SpreadRecord }
+  /** the undo of a spread: put the plan's silence back */
+  | { by: "respread"; plan: SpreadRecord }
+  /** edits kept with the row, for a write that moved no clip (`ActionCommon.inverse`) */
+  | { by: "edits"; edits: Edit[] }
+  /** worked out from the bands it changed, against the document as it is */
+  | { by: "lanes"; lanes: AppliedLane[] }
+  | { by: "none"; reason: string };
+
+/** Asked by what ⌘Z may offer (`invertible`) and by what carries it out (revert.ts `computeRevert`), so
+ *  the two cannot answer differently. A spread's plan goes before its lanes: those describe the shift of
+ *  the composition's clips its silence caused (dozens of cut and restore pairs), so inverting them cuts
+ *  the composition instead. */
+export function reversalOf(e: ActionEntry): Reversal {
+  if (e.spread) return { by: "spread", plan: e.spread };
+  if (e.spreadRedo) return { by: "respread", plan: e.spreadRedo };
+  if (e.uninvertible) return { by: "none", reason: e.uninvertible };
+  if (e.inverse?.length) return { by: "edits", edits: e.inverse };
+  const lanes = attributableLanes(e);
+  return lanes?.length ? { by: "lanes", lanes } : { by: "none", reason: "recorded before revert support (no applied data) — use undo" };
+}
+
+/** Can ⌘Z offer this row? One that says something happened without saying what is a hole, and offering
+ *  it would only produce a guaranteed refusal; the ↩ button shows the reason instead. */
+const invertible = (e: ActionEntry): boolean => Boolean(e.id) && reversalOf(e).by !== "none";
 
 /** The row ⌘Z should reverse: the newest live row that undo did not itself create.
  *

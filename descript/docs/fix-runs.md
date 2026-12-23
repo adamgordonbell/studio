@@ -90,7 +90,7 @@ just descript revert <project|episode> --op redact-bleeds            # dry run: 
 just descript revert <project|episode> --op redact-bleeds --apply
 ```
 
-This takes every run of that op that still has rows in effect, newest first, labelled with the number the list and `--run N` use, through the same engine and refusals as `--run N`:
+This takes every run of that op that still has rows in effect, newest first, labelled with the run id the list prints, through the same engine and refusals as `--run <id>`:
 
 - a composition rebuilt since;
 - a composition built on top since (allowed with `--built-on-ok`);

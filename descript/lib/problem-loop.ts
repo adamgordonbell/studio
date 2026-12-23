@@ -194,13 +194,23 @@ export function stillThere(rule: string, at: CompT | null, all: readonly IdRow[]
 /** s — rows this close (composition time) to a rechecked spot are listed with it. */
 export const NEAR_S = 3;
 
+/** What became of a row's problem after a change. `at` is where its spot plays now. */
+export function stateOf(id: string, at: CompT | null, all: readonly IdRow[], rule?: string): { state: "fixed" | "not fixed" | "ignored"; now?: IdRow } {
+  const me = all.find((r) => r.id === id);
+  if (me?.ignored) return { state: "ignored" };
+  if (me && !me.resolved) return { state: "not fixed", now: me };
+  const was = me?.rule ?? rule;
+  const same = was ? stillThere(was, at, all, id) : undefined;
+  return same ? { state: "not fixed", now: same } : { state: "fixed" };
+}
+
 /** After a change: the row's state and the open rows around its spot (`known` = ids seen before,
  *  so a row the change made is marked new). `at` is where the spot plays now. */
 export function recheck(id: string, at: CompT | null, all: readonly IdRow[], known: ReadonlySet<string>, rule?: string): string[] {
   const me = all.find((r) => r.id === id);
   const out: string[] = [];
-  const was = me?.rule ?? rule;
-  const same = (!me || me.resolved) && was ? stillThere(was, at, all, id) : undefined;
+  const { now } = stateOf(id, at, all, rule);
+  const same = now && now !== me && isPlaced(now) ? now : undefined;
   const moved = (r: PlacedRow, digits: number) => { const d = r.compTime - (at ?? 0); return (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(digits); };
   if (same) out.push(`NOT fixed: ${same.id} is the same problem at this spot now (the change moved it ${moved(same, 2)} s): ${saidOf(same)}`);
   else if (!me) out.push(`fixed: no row at this edge now (${id} is gone from the lint)`);

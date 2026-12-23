@@ -36,13 +36,14 @@ describe("descript problems", () => {
     expect(await COMMANDS.start("problems", ["list", "--tier", "urgent"], fst.env())).toMatchObject({ code: 2, stderr: expect.stringMatching(/--tier is one of/) as string });
   }, 60_000);
 
-  it("several rows: 1 when none was done, 0 when one was; another client's refusal is not theirs; a server that has forgotten says so", async () => {
+  it("several rows: 1 when none was done, 3 when only some were or nobody can say, 0 when all were; another client's refusal is not theirs; a server that has forgotten says so", async () => {
     const [a, b] = ids((await problems(["list"])).out);
     expect([a, b].every(Boolean)).toBe(true);
     const trim = ["resolve", a, b, "--trim", "--comp", "c"];
     expect(await problems(trim, { ok: false, op: "trim-silence", error: "head moved" })).toMatchObject({ code: 1, sent: ["/edit/trim-silence", "/edit/trim-silence"], out: expect.stringMatching(/NOT done: trim-silence refused: head moved/) as string });
     expect((await problems(trim)).code).toBe(0);
-    expect(await problems(trim, null)).toMatchObject({ code: 0, out: expect.stringMatching(/no longer says how it went/) as string });
+    expect((await problems(["resolve", a, "zzzzz", "--trim", "--comp", "c"])).code).toBe(3);
+    expect(await problems(trim, null)).toMatchObject({ code: 3, out: expect.stringMatching(/no longer says how it went/) as string });
     expect((await problems(["resolve", "zzzzz", "yyyyy", "--trim", "--comp", "c"])).code).toBe(1);
   });
 });

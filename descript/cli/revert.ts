@@ -4,9 +4,12 @@
  *
  *   descript revert <project | episode>                    # list the recorded runs, newest first (read-only)
  *   descript revert <project | episode> --rows [--run N]   # list single rows (of run N)
- *   descript revert <project | episode> --run N [--apply]  # undo everything run N did
+ *   descript revert <project | episode> --run <id>[,<id>] [--apply]  # undo everything a run did (every write prints its id)
+ *   descript revert <project | episode> --since <id> [--apply]  # undo that run and every run after it still applied
  *   descript revert <project | episode> --row <id> [--apply]   # undo one row (id prefix is enough)
  *   descript revert <project | episode> --op <type> [--apply]  # undo every run of one fix type still applied, newest first
+ *     [--open]          through the running editor server, on the project it has open: an undo saved
+ *                       past it leaves its page on a document that is no longer Descript's
  *     [--built-on-ok]   undo a sequence-level fix even though a composition was built after it
  *     [--past-rebuild]  undo a run although the sequence text was rewritten since (not exact)
  *                       (both: although the commit log cannot say)
@@ -23,7 +26,8 @@
  * A RUN is what one command did for one fix type: the rows that share a run id (`run` on the
  * row, lib/fst/run-check.ts); for rows recorded before runs had ids, neighbouring rows of the
  * same operation within a few seconds of each other (a silence pass is several hundred rows).
- * The list numbers runs from 1, newest first. `--op <type>` takes every run of that type that
+ * The list prints each run's id, which stays; and numbers them from 1, newest first, so any later edit
+ * moves the number (`--run N` still takes it). `--op <type>` takes every run of that type that
  * still has rows in effect, newest first: undo by type.
  *
  * DRY RUN unless --apply. The dry run computes every row's undo, applies them in memory, and
@@ -69,7 +73,12 @@
  * the return gate stops it (nothing written). docs/fix-runs.md has the table.
  */
 
-import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
+import { commandFlags, flagAs, GATE_FLAGS, orFlagExit } from "./flags.js";
+import { acting, RECEIPT_FLAGS, type ReceiptFlags } from "./acting.js";
+import { EXIT, runMain } from "./exit.js";
+import { compToEdit, get, readingProject } from "./fst-client.js";
+import { make } from "./fst-ops.js";
+import { Refused } from "../lib/refused.js";
 import { resolveProjectId } from "./shared.js";
 import { compsOf, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
@@ -118,11 +127,20 @@ export function runsToUndo(forward: ActionEntry[], live: Set<string | undefined>
     .reverse();
 }
 
-/** A run's number in the list (`runsOf(forward).reverse()`, newest first, from 1): the one
- *  `--run N` takes and every message uses. Found by the run's first row, so a run built by
- *  another `runsOf` call (runsToUndo) gets the same number. */
-export function runNumber(listed: Run[], r: Run): number {
-  return listed.findIndex((x) => x.rows[0] === r.rows[0]) + 1;
+/** What a run is called: its run id, or its first row's where the rows have none. */
+export const runId = (r: Run): string => r.id ?? r.rows[0].id ?? "";
+/** A run's id as it is printed: the start of it, enough to type back. */
+export const runName = (id: string): string => id.slice(0, 8);
+
+/** `--run`, `--since`: ids, or places in the list, by commas. */
+function runRef(typed: string): void {
+  if (!/^[\w-]+(,[\w-]+)*$/.test(typed)) throw new Error("wants a run's id, as every write and the list print it");
+}
+
+/** The one run an id, or the start of one, names. */
+function runNamed(runs: Run[], typed: string): Run | { error: string } {
+  const hits = typed ? runs.filter((r) => runId(r).startsWith(typed)) : [];
+  return hits.length === 1 ? hits[0] : { error: hits.length ? `"${typed}" is the start of ${hits.length} runs' ids: give more of it` : `No run ${typed}: \`descript revert <project>\` lists them` };
 }
 
 /** The self-check of every run an undo touched (`done`, against `log` with the undo's rows in
@@ -137,17 +155,17 @@ export function selfChecks(project: ResolvedProject, log: ActionEntry[], done: {
 /** What to undo: a run, or the one row asked for; newest first. */
 export interface Unit { label: string; run?: Run; rows: ActionEntry[] }
 
-/** The units one of `--row`, `--op` or `--run` chooses, out of `forward` (the log without its
+/** The units one of `--row`, `--op`, `--since` or `--run` chooses, out of `forward` (the log without its
  *  reverting rows, oldest first) and `live` (ids still in effect). `error`: the choice is no row
  *  or run. `nothing`: a type with nothing left to undo. Rows already undone are still chosen: the
  *  undo refuses them one by one. Knows nothing of the project, the commit log or the gate. */
 export function unitsToUndo(
   forward: ActionEntry[],
   live: Set<string | undefined>,
-  choice: { row?: string; op?: string; run?: number },
+  choice: { row?: string; op?: string; run?: string; since?: string },
 ): { units: Unit[] } | { error: string } | { nothing: string } {
   const runs = runsOf(forward).reverse();
-  const runUnit = (r: Run): Unit => ({ label: `run ${runNumber(runs, r)} (${when(r.from)})`, run: r, rows: r.rows });
+  const runUnit = (r: Run): Unit => ({ label: `run ${runName(runId(r))} (${when(r.from)})`, run: r, rows: r.rows });
   const { row } = choice;
   if (row) {
     const chosen = forward.filter((e): e is ActionEntry & { id: string } => !!e.id?.startsWith(row));
@@ -160,8 +178,28 @@ export function unitsToUndo(
     const ops = [...new Set(forward.map((e) => e.op))];
     return { nothing: `Nothing of type "${choice.op}" is still applied${ops.length ? ` (types in the log: ${ops.join(", ")})` : ""}.` };
   }
-  const run = choice.run === undefined ? undefined : runs[choice.run - 1];
-  return run ? { units: [runUnit(run)] } : { error: `No run ${choice.run}: the log has ${runs.length}` };
+  const applied = (r: Run) => r.rows.filter((e) => e.id && live.has(e.id));
+  if (choice.since) {
+    const from = runNamed(runs, choice.since);
+    if ("error" in from) return from;
+    // what was undone already is not asked for again
+    const units = runs.slice(0, runs.indexOf(from) + 1).flatMap((r) => (applied(r).length ? [{ ...runUnit(r), rows: applied(r) }] : []));
+    return units.length ? { units } : { nothing: `Nothing since run ${choice.since} is still applied.` };
+  }
+  const named: Run[] = [];
+  for (const typed of (choice.run ?? "").split(",")) {
+    // a run id is never this short
+    if (/^\d{1,5}$/.test(typed)) {
+      const r = runs[Number(typed) - 1];
+      if (!r) return { error: `No run ${typed}: the log has ${runs.length}` };
+      named.push(r);
+      continue;
+    }
+    const r = runNamed(runs, typed);
+    if ("error" in r) return r;
+    named.push(r);
+  }
+  return { units: runs.filter((r) => named.includes(r)).map(runUnit) };
 }
 
 /** The recorded runs, newest first and numbered as `--run` takes them, one line each. */
@@ -169,7 +207,7 @@ export const runLines = (runs: Run[], live: Set<string | undefined>): string[] =
   runs.map((r, i) => {
     const undone = r.rows.filter((e) => e.id && !live.has(e.id)).length;
     const comps = [...new Set(r.rows.flatMap(compsOf))];
-    return `run ${String(i + 1).padStart(3)}  ${when(r.from)}  ${r.op.padEnd(22)} ${String(r.rows.length).padStart(4)} row(s)  ${comps.join(",") || "sequence"}${undone ? `  (${undone === r.rows.length ? "undone" : `${undone} undone`})` : ""}`;
+    return `run ${String(i + 1).padStart(3)}  ${runName(runId(r)).padEnd(8)}  ${when(r.from)}  ${r.op.padEnd(22)} ${String(r.rows.length).padStart(4)} row(s)  ${comps.join(",") || "sequence"}${undone ? `  (${undone === r.rows.length ? "undone" : `${undone} undone`})` : ""}`;
   });
 
 /** Single rows, one line each. */
@@ -178,19 +216,59 @@ export const rowLines = (rows: ActionEntry[], live: Set<string | undefined>): st
 
 const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
-async function main() {
-  const { positional, options } = commandFlags({ values: ["run", "row", "op", "sequence"], booleans: ["apply", "rows", "built-on-ok", "past-rebuild", "force-inexact", "no-sync", "no-batch", ...GATE_FLAGS] });
+type OpenFlags = { row?: string; op?: string; run?: string; since?: string; apply?: string } & ReceiptFlags;
+
+/** `--open`: the undo the editor's History makes, row by row, newest first, each planned by the server
+ *  on the document as the one before it left it. */
+async function revertOpen(projectRef: string, options: OpenFlags): Promise<void> {
+  const { projectId = "" } = await get<{ projectId?: string }>("/status");
+  if (projectRef.length < 6 || !projectId.startsWith(projectRef)) throw new Refused(`the editor has project ${projectId} open, not ${projectRef}: open it there, or leave out --open`);
+  readingProject(projectId);
+  const log = readResolved(projectId);
+  const live = new Set(liveActions(log).map((e) => e.id));
+  const chosen = unitsToUndo(log.filter((e) => !e.reverts), live, options);
+  if ("error" in chosen) throw new Refused(chosen.error);
+  if ("nothing" in chosen) return void console.log(chosen.nothing);
+  const rows = chosen.units.flatMap((u) => [...u.rows].reverse());
+  if (!("apply" in options)) {
+    for (const line of rowLines(rows, live)) console.log(line);
+    return void console.log(`\n(nothing undone: pass --apply to undo ${rows.length === 1 ? "this row" : `these ${rows.length} rows`})`);
+  }
+  await acting(await compToEdit(rows.find((e) => e.comp)?.comp), options, async () => {
+    let done = 0;
+    for (const e of rows) {
+      try {
+        await make("revert", { id: e.id ?? "" }, `the undo of ${e.op}`);
+        console.log(`undone: ${rowLines([e], live)[0]}`);
+        done++;
+      } catch (err) {
+        if (!(err instanceof Refused)) throw err;
+        console.log(`NOT undone: ${rowLines([e], live)[0]}: ${err.message}`);
+      }
+    }
+    return { done, not: rows.length - done, noUndo: "an undo is taken back in the editor (redo, or its row in History)" };
+  });
+}
+
+const refuseChoice = (why: string): never => {
+  console.error(why);
+  process.exit(EXIT.error);
+};
+
+export async function main(): Promise<void> {
+  const { positional, options } = commandFlags({ values: ["run", "since", "row", "op", "sequence", ...RECEIPT_FLAGS.values], booleans: ["apply", "rows", "open", "json", "built-on-ok", "past-rebuild", "force-inexact", "no-sync", "no-batch", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const [input] = positional;
   if (!input) {
-    console.error("Usage: descript revert <project | episode> [--rows] [--run N | --row <id> | --op <type>] [--sequence <name>] [--apply]");
+    console.error("Usage: descript revert <project | episode> [--rows] [--run <id> | --since <id> | --row <id> | --op <type>] [--open] [--sequence <name>] [--apply]");
     process.exit(2);
   }
-  const runNo = orFlagExit(() => numFlag(options, "run", { min: 1, int: true }));
   // an episode (number, folder, data.toml) or a project
+  for (const f of ["run", "since"] as const) orFlagExit(() => flagAs(options, f, runRef));
   const projectRef = openEpisodeIfNamed(input)?.projectId ?? input;
+  if ("open" in options) return revertOpen(projectRef, options);
   const { jwt, projectId } = await resolveProjectId(projectRef);
-  const listing = !options.row && !options.op && (!options.run || "rows" in options);
+  const listing = !options.row && !options.op && !options.since && (!options.run || "rows" in options);
   // the episode whose files follow the undo, asked before anything is written
   const dataToml = listing || "no-sync" in options ? null : dataTomlOfProject(projectId);
 
@@ -201,16 +279,13 @@ async function main() {
   // forward rows only: a reverting row is undone by redoing in FST, not from here
   const forward = listed.filter((e) => !e.reverts);
   const runs = runsOf(forward).reverse();
-  if (runNo !== undefined && runNo > runs.length) {
-    console.error(`No run ${runNo}: the log has ${runs.length} (descript revert ${input} lists them)`);
-    process.exit(2);
-  }
-
   if (listing) { // reads the log on this machine and nothing else
     if ("rows" in options) {
-      const rows = runNo ? runs[runNo - 1].rows : forward.slice(-60);
+      const one = options.run === undefined ? undefined : unitsToUndo(forward, liveBefore, { run: options.run });
+      if (one && !("units" in one)) return void refuseChoice("error" in one ? one.error : one.nothing);
+      const rows = one ? one.units.flatMap((u) => u.rows) : forward.slice(-60);
       for (const line of rowLines(rows, liveBefore)) console.log(line);
-      if (!runNo && forward.length > 60) console.log(`… the newest 60 of ${forward.length}; --run N --rows lists one run`);
+      if (!one && forward.length > 60) console.log(`… the newest 60 of ${forward.length}; --run <id> --rows lists one run`);
     } else {
       if (runs.length === 0) console.log(`No recorded edits for this project on this machine (${projectId}).`);
       for (const line of runLines(runs, liveBefore)) console.log(line);
@@ -218,11 +293,8 @@ async function main() {
     return;
   }
 
-  const chosen = unitsToUndo(forward, liveBefore, { row: options.row, op: options.op, run: runNo });
-  if ("error" in chosen) {
-    console.error(chosen.error);
-    process.exit(2);
-  }
+  const chosen = unitsToUndo(forward, liveBefore, { row: options.row, op: options.op, run: options.run, since: options.since });
+  if ("error" in chosen) return refuseChoice(chosen.error);
   if ("nothing" in chosen) {
     console.log(chosen.nothing);
     return;
@@ -305,8 +377,5 @@ async function main() {
 }
 
 if (process.argv[1]?.endsWith("revert.ts")) {
-  main().catch((e) => {
-    console.error((e as Error).message);
-    process.exit(2);
-  });
+  runMain(main);
 }

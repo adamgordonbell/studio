@@ -16,7 +16,7 @@ import type { LintPlane } from "./lint-plane.js";
 import type { Place, Session, View } from "./session.js";
 import { availOf } from "../../lib/fst/avail.js";
 import { addIgnore, readIgnores, type IgnoreEntry } from "../../lib/fst/ignores.js";
-import { addResolved, readResolved, removeActions, staleHeadRefusal, type ActionEntry } from "../../lib/fst/resolved.js";
+import { addResolved, newActionId, readResolved, removeActions, staleHeadRefusal, type ActionEntry } from "../../lib/fst/resolved.js";
 import type { RefusedReply } from "../../lib/fst/refusal.js";
 import type { EditAvail, LastWrite } from "../../lib/fst/routes.js";
 import { describeSelfCheck, selfCheckRun } from "../../lib/fst/run-check.js";
@@ -370,7 +370,16 @@ export class WritePipeline {
           console.error(`[relint] ${op}:`, err);
         }
       }
-      if (write && !rev.lost) this.record(view, rev, rowsForWrite(write, before && after ? { before, after } : undefined), write.reversed);
+      if (write && !rev.lost) {
+        const rows = rowsForWrite(write, before && after ? { before, after } : undefined);
+        // One write can leave several rows. They are one run: neighbours in time are not, and an undo of
+        // "the last run" took back the edit before it too.
+        const run = write.reversed || rows.length === 0 ? undefined : newActionId();
+        if (run) for (const r of rows) r.runStamp = { id: run };
+        this.record(view, rev, rows, write.reversed);
+        const last = this.outcomes.get(rev.ticket)?.last;
+        if (run && last?.ok) last.run = run;
+      }
     } catch (err) {
       // The document changed and the log does not know: the one failure here nothing can make good.
       console.error(`[record-failed] ${op}: document changed but NO History row was written —`, err);

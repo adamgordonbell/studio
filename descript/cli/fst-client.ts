@@ -10,7 +10,8 @@ import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { cname, requireComposition, soleComposition } from "../lib/pick-comp.js";
 import type { DescriptDocument, SequenceScope } from "../lib/types.js";
 import type { Lbl, Level } from "../lib/edit-points.js";
-import type { EditPath, EditQueued, EditStateResponse, LastWrite } from "../lib/fst/routes.js";
+import type { EditPath, EditStateResponse, HeadRef, LastWrite } from "../lib/fst/routes.js";
+import { Refused } from "../lib/refused.js";
 
 export const BASE = (process.env.FST_URL ?? `http://127.0.0.1:${process.env.FST_PORT ?? "8772"}`).replace(/\/$/, "");
 
@@ -37,20 +38,65 @@ export async function post<T>(path: string, body: unknown): Promise<T> {
   if (batch && path.startsWith("/edit/") && body && typeof body === "object") body = { ...body, defer: true };
   const r = await fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const text = await r.text();
+  // the server's no: it wrote nothing, and would say so again
+  if (r.status >= 400 && r.status < 500) throw new Refused(saidNo(text) ?? `${path}: ${r.status} ${text.slice(0, 400)}`);
   if (!r.ok) throw new Error(`${path}: ${r.status} ${text.slice(0, 400)}`);
   return (text ? JSON.parse(text) : {}) as T;
 }
+const saidNo = (text: string): string | undefined => {
+  try {
+    return (JSON.parse(text) as { error?: string }).error;
+  } catch {
+    return undefined;
+  }
+};
+
+// ── which project, and which head ──
+
+/** The project this command has read. Every write names it, so one made after somebody opened another
+ *  project in the editor is refused there. */
+let project: string | undefined;
+export function readingProject(id: string | undefined): void {
+  if (!id) return;
+  if (project !== undefined && project !== id) throw new Refused(`the editor has opened another project since this command began (${id}, it was ${project}): nothing more was done`);
+  project = id;
+}
+export const projectRead = (): string | undefined => project;
+
+/** A head as a receipt prints it, and `--if-head` takes it. */
+export const headName = (h: { seq: number; hash: string }): string => `${h.seq}:${h.hash.slice(0, 8)}`;
+/** The head the next write is to be made on, and no other; it is asked of that write alone. */
+let onHead: number | undefined;
+/** `--if-head <seq>:<hash>`: refuse the command's first write when the project is not where a receipt left it. */
+export function onlyIfHead(typed: string, head: HeadRef): void {
+  const now = headName(head);
+  if (typed !== now) throw new Refused(`--if-head ${typed}: the project is at ${now}. Nothing was written; look again`);
+  onHead = head.seq;
+}
+export const editState = async (): Promise<EditStateResponse> => {
+  const s = await get<EditStateResponse>("/edit-state?settled=1");
+  readingProject((s.head as HeadRef | undefined)?.projectId);
+  return s;
+};
+
+/** The writes made since the last `takeTickets`, by the names the server gave them. */
+const tickets: string[] = [];
+export const takeTickets = (): string[] => tickets.splice(0);
 
 /** Post one edit and wait for it: applied, and outside a batch saved and relinted. What became of this
  *  one, whatever others were made after it; null when the server no longer knows (it has restarted). */
 export async function write(path: EditPath, body: object): Promise<LastWrite | null> {
-  const { ticket } = await post<EditQueued>(path, body);
+  if (!project) throw new Error("a write before its project was read"); // compToEdit and compClips read it
+  const baseSeq = onHead;
+  onHead = undefined;
+  const { ticket } = await post<{ ticket: string }>(path, { ...body, projectId: project, ...(baseSeq === undefined ? {} : { baseSeq }) });
+  tickets.push(ticket);
   const last = await outcome(ticket, !batch);
   if (last?.ok !== false) batch?.at(-1)?.push(ticket);
   forgetClips();
   return last;
 }
-const outcome = async (ticket: string, saved: boolean): Promise<LastWrite | null> =>
+export const outcome = async (ticket: string, saved: boolean): Promise<LastWrite | null> =>
   (await get<EditStateResponse>(`/edit-state?${saved ? "settled=1&" : ""}write=${encodeURIComponent(ticket)}`)).last;
 
 /** How one row of a batch went. `refused`: why it was not made, or not all of it. `lost`: why what was
@@ -96,7 +142,8 @@ export const forgetClips = (): void => {
 };
 export async function compClips(comp: string): Promise<{ comp: string; clips: Clip[]; project: Project }> {
   if (clipsMemo?.typed === comp) return clipsMemo;
-  const d = await get<{ doc: DescriptDocument; scope?: SequenceScope }>(`/doc?comp=${encodeURIComponent(comp)}`);
+  const d = await get<{ doc: DescriptDocument; projectId?: string; scope?: SequenceScope }>(`/doc?comp=${encodeURIComponent(comp)}`);
+  readingProject(d.projectId);
   const project = resolveProject(d.doc, d.scope ? { scope: d.scope } : undefined);
   const c = requireComposition(project.compositions, comp);
   clipsMemo = { typed: comp, comp: cname(c), clips: loadCompSegments(c).filter((x): x is Clip => x.kind === "audio"), project };
@@ -106,7 +153,8 @@ export async function compClips(comp: string): Promise<{ comp: string; clips: Cl
  *  (never the one the server has open). */
 export async function compToEdit(typed: string | undefined): Promise<string> {
   if (typed) return (await compClips(typed)).comp;
-  const { doc } = await get<{ doc: DescriptDocument }>("/doc");
+  const { doc, projectId } = await get<{ doc: DescriptDocument; projectId?: string }>("/doc");
+  readingProject(projectId);
   return soleComposition(doc.compositions).name ?? "?";
 }
 export async function clipAround(comp: string, tauId: string): Promise<{ me: Clip; prev?: Clip; next?: Clip; n: number; of: number; project: Project } | undefined> {

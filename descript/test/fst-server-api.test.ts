@@ -13,8 +13,10 @@ import { writeGeneratedFixture } from "./ui-edit-bleed.js";
 import { tierDoc } from "./ui-edit-slice.js";
 import * as INV from "./fst-edit-invariants.js";
 import { formatTime } from "../lib/utils.js";
+import { readResolved } from "../lib/fst/resolved.js";
+import { runsOf } from "../cli/revert.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
-import type { FindingRow, LastWrite, LintResponse } from "../lib/fst/routes.js";
+import type { EditStateResponse, FindingRow, LastWrite, LintResponse } from "../lib/fst/routes.js";
 import { COMP, PROJECT, SETTLE, getLintRows, editState, redactOthers, freeFillers, type Api, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
 
 let app: TestApp;
@@ -432,4 +434,37 @@ describe("FST write path", () => {
     expect(await undo()).toBe(200);
     await settled(request);
   });
+});
+
+describe("an edit that names the head it was asked for on", () => {
+  const stateOf = async (request: Api) => (await (await request.get("/edit-state?settled=1", { timeout: SETTLE })).json()) as EditStateResponse;
+  const made = async (request: Api) => {
+    const { head, avail } = await stateOf(request);
+    const { entries } = (await (await request.get(`/history?comp=${COMP}`)).json()) as { entries: HistEntry[] };
+    return { hash: head.hash, undo: avail.undoPlan, ops: entries.map((e) => e.op) };
+  };
+  const redact = (request: Api, more: object = {}) => request.post("/edit/redact", { data: { clock: "seq", track: { by: "name", name: "adam" }, s0: 5665, s1: 5665.5, comp: COMP, ...more } });
+  test("is the same edit, with the same undo and rows: only the reply waits, and a head that has moved is refused", async ({ request }) => {
+    expect(await (await redact(request)).json()).toMatchObject({ queued: true });
+    const plain = await made(request);
+    await app.reset();
+    const { head } = await stateOf(request);
+    const reply = (await (await redact(request, { baseSeq: head.seq })).json()) as { queued?: boolean };
+    expect(reply).toMatchObject({ seq: head.seq + 1, hash: plain.hash, ticket: expect.any(String) as string });
+    expect(reply.queued).toBeUndefined();
+    expect(await made(request)).toEqual(plain);
+    const late = await redact(request, { baseSeq: head.seq });
+    expect([late.status(), await late.json()]).toMatchObject([409, { error: "head moved", seq: head.seq + 1 }]);
+    expect((await made(request)).hash).toBe(plain.hash);
+  });
+});
+
+test("two edits made one after the other are two runs in History, each named in its reply", async ({ request }) => {
+  const run = async (s0: number) => {
+    const { ticket } = (await (await request.post("/edit/redact", { data: { clock: "seq", track: { by: "name", name: "adam" }, s0, s1: s0 + 0.5, comp: COMP } })).json()) as { ticket: string };
+    return ((await (await request.get(`/edit-state?settled=1&write=${ticket}`, { timeout: SETTLE })).json()) as EditStateResponse).last?.run;
+  };
+  const [a, b] = [await run(5665), await run(5670)];
+  expect(runsOf(readResolved(PROJECT)).map((r) => r.id)).toEqual([a, b]);
+  expect(a).toBeTruthy();
 });

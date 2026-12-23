@@ -102,10 +102,10 @@ interface ActionCommon {
    *  stored in the log instead of beside it: undo walks back over rows it did not create, redo
    *  walks forward over rows it did. One mechanism, one extra field, no second stack. */
   via?: "undo" | "redo";
-  /** The run this row belongs to: every row one command applied for one fix type shares the
-   *  id, and the first carries the document's text fingerprint from before the run, which the
-   *  undo self-check compares against (run-check.ts). Absent on rows recorded before it and
-   *  on rows written by the editor (each edit there is its own row). */
+  /** The run this row belongs to: every row one command applied for one fix type, or one write of
+   *  the editor's, shares the id. A command's first row also carries the document's text fingerprint
+   *  from before the run, which the undo self-check compares against (run-check.ts). Absent on rows
+   *  recorded before it, on the editor's from before 2026-12-23, and on an undo's. */
   runStamp?: RunStamp;
 }
 

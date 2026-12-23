@@ -25,21 +25,25 @@ const chosen = (c: Parameters<typeof unitsToUndo>[2]) => {
 };
 
 it.each<[string, Parameters<typeof unitsToUndo>[2], unknown]>([
-  ["a run, numbered newest first, with its undone rows", { run: 3 }, [["run 3 (2026-12-01 10:01)", ["aa1", "aa2"]]]],
-  ["a type: every run still in effect, newest first", { op: "silence" }, [["run 1 (2026-12-01 10:03)", ["cc1"]], ["run 3 (2026-12-01 10:01)", ["aa1", "aa2"]]]],
+  ["a run, numbered newest first, with its undone rows", { run: "3" }, [["run r1 (2026-12-01 10:01)", ["aa1", "aa2"]]]],
+  ["a type: every run still in effect, newest first", { op: "silence" }, [["run r3 (2026-12-01 10:03)", ["cc1"]], ["run r1 (2026-12-01 10:01)", ["aa1", "aa2"]]]],
   ["one row by the start of its id", { row: "bb" }, [["row bb1", ["bb1"]]]],
   ["an id that means two rows", { row: "aa" }, { error: '"aa" matches 2 rows: give more of the id' }],
   ["an id that means none", { row: "zz" }, { error: "No row with id zz" }],
-  ["a run past the last", { run: 9 }, { error: "No run 9: the log has 3" }],
+  ["a run by its id, or several, newest first", { run: "r1,r3" }, [["run r3 (2026-12-01 10:03)", ["cc1"]], ["run r1 (2026-12-01 10:01)", ["aa1", "aa2"]]]],
+  ["an id that means no run", { run: "zz" }, { error: "No run zz: `descript revert <project>` lists them" }],
+  ["the start of several runs' ids", { run: "r" }, { error: '"r" is the start of 3 runs\' ids: give more of it' }],
+  ["back to a run: it and what came after, without what is undone already", { since: "r1" }, [["run r3 (2026-12-01 10:03)", ["cc1"]], ["run r2 (2026-12-01 10:02)", ["bb1"]], ["run r1 (2026-12-01 10:01)", ["aa1"]]]],
+  ["a run past the last", { run: "9" }, { error: "No run 9: the log has 3" }],
   ["a type with nothing left", { op: "merge" }, { nothing: 'Nothing of type "merge" is still applied (types in the log: silence, redact).' }],
 ])("unitsToUndo: %s", (_, choice, want) => expect(chosen(choice)).toEqual(want));
 
 it("lists runs and rows with what is undone", () => {
   const runs = runsOf(LOG).reverse();
   expect(runLines(runs, live)).toEqual([
-    "run   1  2026-12-01 10:03  silence                   1 row(s)  sequence",
-    "run   2  2026-12-01 10:02  redact                    1 row(s)  sequence",
-    "run   3  2026-12-01 10:01  silence                   2 row(s)  sequence  (1 undone)",
+    "run   1  r3        2026-12-01 10:03  silence                   1 row(s)  sequence",
+    "run   2  r2        2026-12-01 10:02  redact                    1 row(s)  sequence",
+    "run   3  r1        2026-12-01 10:01  silence                   2 row(s)  sequence  (1 undone)",
   ]);
   expect(runLines(runs, new Set())[0]).toMatch(/\(undone\)$/);
   expect(rowLines(LOG.slice(0, 2), live)).toEqual(["aa1         2026-12-01 10:01  silence                sequence", "aa2         2026-12-01 10:01  silence                sequence  (undone)"]);

@@ -15,6 +15,9 @@ import { afterAll, beforeAll, vi } from "vitest";
 type Replies = Record<string, object>;
 export interface Ran { sent: { route: string; body: unknown }[]; code: number; out: string }
 
+/** What the server says of itself in every answer to these, whatever else a test has it say. */
+const ALWAYS: Replies = { "/edit-state": { head: { projectId: "p1", seq: 0, hash: "0".repeat(40) } }, "/doc": { projectId: "p1" } };
+
 /** Call once at the top of a test file. */
 export function standIn(commands: { load(name: string): Promise<unknown> }) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "fst-stand-in-"));
@@ -28,7 +31,8 @@ export function standIn(commands: { load(name: string): Promise<unknown> }) {
       const write = searchParams.get("write");
       if (req.method === "POST") sent.push({ route, body: body ? JSON.parse(body) as unknown : null });
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify((write && replies[`${route}?write=${write}`]) || (replies[route] ?? { projectId: "p1" })));
+      const said = (write ? replies[`${route}?write=${write}`] : undefined) ?? replies[route];
+      res.end(JSON.stringify(said || ALWAYS[route] ? { ...ALWAYS[route], ...said } : { projectId: "p1" }));
     });
   });
   const env = { FST_URL: "", HOME: home };
@@ -51,6 +55,7 @@ export function standIn(commands: { load(name: string): Promise<unknown> }) {
     answer: (r: Replies) => void (replies = r),
     async run(name: string, args: string[], r: Replies = replies): Promise<Ran> {
       const { BASE } = await import("../cli/fst-client.js");
+      const { exitOf } = await import("../cli/exit.js");
       if (!env.FST_URL || BASE !== env.FST_URL) throw new Error(`the command would write to ${BASE}, not to the stand-in`);
       replies = r;
       sent = [];
@@ -66,7 +71,7 @@ export function standIn(commands: { load(name: string): Promise<unknown> }) {
         const { main } = (await commands.load(name)) as { main: () => Promise<void> };
         const code = await main().then(() => Number(process.exitCode ?? 0), (e: Error & { code?: number }) => {
           if (e.message !== "ended") printed.push(e.message);
-          return e.message === "ended" ? e.code! : 2;
+          return e.message === "ended" ? e.code! : exitOf(e);
         });
         return { sent, code, out: printed.join("\n") };
       } finally {

@@ -88,6 +88,8 @@ export interface LastWrite {
   undo?: number;
   redo?: number;
   error?: string;
+  /** its History rows' run id (`runStamp`), once they are written: what `descript revert --run` takes */
+  run?: string;
   /** the error in full, when `error` is the short of it */
   why?: string;
   /** remove-pool outcome: hits applied + output seconds removed. A spread's `seconds` is the
@@ -318,6 +320,8 @@ export interface StatusResponse {
   bootedAt: number;
   uptimeMs: number;
   projectId: string;
+  /** the open project's name */
+  project?: string;
   allowWrite: boolean;
   inflightWrites: number;
   restarting: boolean;

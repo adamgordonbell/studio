@@ -119,6 +119,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
         bootedAt: self.bootedAt,
         uptimeMs: Date.now() - self.bootedAt,
         projectId: pipeline.session.projectId,
+        project: pipeline.session.name,
         allowWrite: o.allowWrite,
         inflightWrites: pipeline.inflight,
         restarting: life.restarting(),

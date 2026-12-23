@@ -2,7 +2,7 @@
  * fix-run-report.test.ts — what `descript fix-run` and `descript revert` say, and what they
  * count as worse, from the first live trial: refused ops shown as refused with the reason, the
  * lint-fix refusal true to the table row, regression rules that must not rise, a sync or pull
- * that would refuse counted as worse, the exit code, one run numbering everywhere.
+ * that would refuse counted as worse, the exit code.
  */
 import { describe, it, expect } from "vitest";
 import { checkWorse, fixRunExitCode, fixRunTable, planFixRun, runFixes, FIX_RUN_EXIT, type CheckState, type FixRunStep } from "../lib/fst/fix-run.js";
@@ -10,10 +10,8 @@ import { REGRESSION_RULES } from "../lib/fst/fix-ops.js";
 import { followFilesChecked, chainLinks, type ChainFiles } from "../lib/episode/chain-check.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
-import { runNumber, runsOf, runsToUndo } from "../cli/revert.js";
 import { silence, tick, type Spec } from "./fix-run-helpers.js";
 import { sliceRolledUp as start } from "./ui-edit-slice.js";
-import type { ActionEntry } from "../lib/fst/resolved.js";
 import { trackById } from "../lib/id-types.js";
 
 const state = (o: Partial<CheckState["lint"]> = {}, follow?: string[]): CheckState => ({
@@ -106,15 +104,4 @@ describe("the simulated follow refuses where the real sync would", () => {
     expect(ok.refused).toEqual([]);
     expect(chainLinks(p1.doc, ok.files).map((l) => l.verdict)).toEqual(["ok", "ok"]);
   }, 180_000);
-});
-
-describe("run numbering", () => {
-  it("--op labels a run with the number the list and --run give it", () => {
-    const row = (op: string, at: string, id: string): ActionEntry => ({ id, op, at, applied: [], runStamp: { id: `run-${id}` } }) as unknown as ActionEntry;
-    const rows = [row("redact-bleeds", "2026-12-01T10:00:00Z", "a"), row("remove-continuers", "2026-12-01T10:05:00Z", "b"), row("redact-bleeds", "2026-12-01T10:09:00Z", "c")];
-    const listed = runsOf(rows).reverse();
-    const byType = runsToUndo(rows, new Set(rows.map((r) => r.id)), "redact-bleeds");
-    // newest first, numbered from 1 as the list numbers them (it used to say "run 0")
-    expect(byType.map((r) => runNumber(listed, r))).toEqual([1, 3]);
-  });
 });

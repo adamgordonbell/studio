@@ -30,6 +30,8 @@ just descript clone <project>    ·    just descript backup <project>          #
 
 **Saving.** Dry run is opt-in: most commands save unless given `--dry-run`. The ones listed above with `[--apply]` are the other way round. Flags are strict, so a mistyped `--dry-run` stops the command instead of saving: an unknown flag exits 2 with the nearest name. `--comp`/`--composition` and `--seq`/`--sequence` are the same flag on every command. A command that writes in one composition refuses when none is named and the project has several; that includes `lint --fix`, `edit merge-contiguous` and `edit redact-bleeds`.
 
+**The receipt.** `edge`, `mute`, `cut`, `spread`, `problems resolve|fix` and `revert --open` end by printing one (`lib/receipt.ts`): the head before and after, the run id, what is heard differently (each clip by its id), the Problems rows fixed, not fixed and new, what is owed to the episode's files, and the command that undoes it. `--json` prints it as one value on stdout. The edit is refused when the editor has since loaded another project; `--if-head <head>` (a receipt's `after`) also refuses when anything was written since.
+
 **Exit codes.** `lint` and `validate` exit 1 on an error (`lint` warnings alone exit 0), a dry run exits 1 when the save would be refused (not because there is something to change), and a usage error exits 2.
 
 `build` places lines without an LLM; `--llm-match` turns on the paid tier for lines that paraphrase the tape ([docs/match-pipeline.md](docs/match-pipeline.md)).
@@ -105,7 +107,7 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 - **Treat `.debackup` files as inspection-only, never a trusted stand-in for live state.** A backup can be stale/partial and carries artifacts of how it was made (e.g. a full-sequence composition stored as a single passthrough tau, which the crosstalk lint's `isCutComp` guard skips — this misled a first analysis pass). Confirm findings against a live (cloned or freshly-created) project.
 
 - **Investigate the live project read-only** (`validate`, `lint`), not a backup. Try an uncertain fix on a clone, have the owner check it, then apply to the real project and delete the clone.
-- **Live `edit`: one op per save**, each compared with its own standalone dry run; a gap means stop. Undo = `descript revert <project>`: it lists the recorded runs, and `--run N --apply` takes one back and leaves later work in place. The `descript/backups/<ts>_<project>_pre-save.debackup` written before a save through the store is the fallback, for an edit `revert` can't take back.
+- **Live `edit`: one op per save**, each compared with its own standalone dry run; a gap means stop. Undo = `descript revert <project>`: it lists the recorded runs, and `--run <id> --apply` takes one back and leaves later work in place (`--since <id>`: that run and every later one). Add `--open` while the editor has the project loaded, so its page follows. The `descript/backups/<ts>_<project>_pre-save.debackup` written before a save through the store is the fallback, for an edit `revert` can't take back.
 
 ## Tests
 

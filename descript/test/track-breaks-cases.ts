@@ -74,7 +74,7 @@ const doc = (p: ResolvedProject) => JSON.stringify({ ...p.doc, validity: p.doc.v
 function strip(p0: ResolvedProject): { p1: ResolvedProject; rows: ActionEntry[] } {
   const runs = planFixRuns(runLint(p0.doc, [trackSpeakerChangeBreakRule]), p0, allRules, new Set([RULE]));
   expect(runs.map((r) => r.op)).toEqual([`lint:${RULE}`]);
-  const p1 = applyEdits(p0, runs[0].edits);
+  const p1 = applyEdits(p0, runs[0].edits, { share: true });
   expect(flagged(p1)).toBe(0);
   const rows = stampRun(manualEntriesForEdits(p0, runs[0].edits, { op: runs[0].op }), p0);
   expect(rows.length).toBe(runs[0].edits.length);
@@ -164,7 +164,7 @@ export function trackBreakSuite(name: string, load: () => Promise<ResolvedProjec
         const p2 = applyEdits(p1, [
           ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.track, u.words)),
           { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
-        ]);
+        ], { share: true });
         expect(flagged(p2)).toBe(0);
         putBack++;
       }

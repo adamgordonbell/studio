@@ -1,5 +1,5 @@
 /**
- * slow-tests.ts — the default-tier test files allowed past a rule of the test budget
+ * slow-tests.ts — the test files allowed past a rule of the test budget
  * (scripts/test-budget.ts), each with why.
  */
 
@@ -15,7 +15,6 @@ export const SLOW: Record<string, string> = {
   "test/build-composition/golden-build.test.ts": "one whole-episode build against a stored result, the shortest of three (the others are in the exactness tier). Cheap: a made draft of a few lines",
   "test/build-composition/cascade-no-llm.test.ts": "places a whole episode\'s quotes, then tries each near-verbatim rule alone on a third of them. Cheap: the first 30 minutes of the draft, the episode in the exactness tier",
   "test/build-composition/verbatim.test.ts": "places a whole episode's draft. Cheap: a few lines of it here, the episode in the exactness tier",
-  "test/track-speaker-change-break.test.ts": "sliced; the fix taken off a whole roll-up, compared word by word. Cheap: a small built document",
   "test/clean-into-descript/real-episodes.test.ts": "real transcripts of several episodes. Cheap: one episode here, the rest in the exactness tier",
   "test/restore-keeps-text.test.ts": "a silence and its restore on the whole 120 episode. Cheap: the slice",
   "test/rollup-version.test.ts": "one roll-up of the whole ui-edit episode, app-written text. Cheap: move that test to the exactness tier",
@@ -39,9 +38,13 @@ export const SLOW: Record<string, string> = {
   "test/clean-keeps-silenced-words.test.ts": "sliced; six transcript write-backs. Cheap: a small built document",
   "test/return-gate.test.ts": "sliced; a full comparison with the roll-up per case. Cheap: a small built document",
   "test/timing-check.test.ts": "sliced; a silence and a check per case. Cheap: a small built document",
-  // not run by default (vitest.config.ts EXACT_TESTS): their times come from a run that asked for them
-  "test/redo-many-bands.test.ts": "in the exactness tier: redo of many cuts, whole documents compared",
-  "test/revert-roundtrip.test.ts": "in the exactness tier: every kind of revert, whole documents compared",
+};
+
+/** The same for the exactness tier (`npm run test:budget -- exact`). */
+export const SLOW_EXACT: Record<string, string> = {
+  "test/lint-reuse.test.ts": "a full lint and a reusing one of a whole episode after each of 18 steps: comparing the two is the test",
+  "test/reset-sequence-words.test.ts": "counts pinned on three whole episodes, each undone both ways",
+  "test/track-breaks-116.test.ts": "the longest episode, cleaned and with clip-final breaks: nothing smaller has the shape",
 };
 
 /** Run every time, because their inputs cannot be known (scripts/test-inputs.ts). A test that reads

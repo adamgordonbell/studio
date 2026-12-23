@@ -116,12 +116,12 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 | After touching the edit engine, the share path or resolve reuse | also `npm run test:heavy` |
 
 - `test:changed` follows imports, so it cannot see everything (a fixture, a JSON file: it says so). It never replaces the full run.
-- What each tier holds is in `vitest.config.ts`. The exactness and roundtrip tests (`test:exact`) and the save gate's guard the document: don't loosen them to save time.
-- Some default-tier files run on a slice of the ui-edit episode and on all of it under `RUN_EXACT` (`SLICED_TESTS`, `test/ui-edit-slice.ts`). A new test that needs no whole episode goes there (`tierEdit()`).
+- What each tier holds is in `scripts/test-tiers.ts`. The exactness and roundtrip tests (`test:exact`) and the save gate's guard the document: don't loosen them to save time.
+- Some default-tier files run on a slice of the ui-edit episode and on all of it under `RUN_EXACT` (`SLICED_TESTS` in `scripts/test-tiers.ts`, `test/ui-edit-slice.ts`). A new test that needs no whole episode goes there (`tierEdit()`). `describe.each(EPISODES)` runs every case on the slice and only the ones length matters to on the whole episode (`on.sliceOnly` for the rest).
 - A fixture several tests use is loaded once (`backup()` / `uiEdit()` in `test/exact-fixtures.ts`), never in each test, and never changed: `structuredClone` first.
-- In the default tier test files share a worker's modules, but a file that mocks a module or patches a global runs alone. `vitest.config.ts` tells them apart by reading them; a file that leaves a global changed fails and says so.
+- In the default and the exactness tier test files share a worker's modules, but a file that mocks a module or patches a global runs alone. `vitest.config.ts` tells them apart by reading them; a file that leaves a global changed fails and says so.
 - To know what is slow, read the history before measuring: `npm run test:slow` (every run adds to `.test-times/`).
-- **Time budget:** a default-tier test file gets 5 s and one test 3 s (`npm run test:budget`; the commit hook checks the staged ones against their recorded times). A file over it needs a line in `scripts/slow-tests.ts`: why, and what would make it cheap.
+- **Time budget:** a default-tier test file gets 5 s and one test 3 s; an exactness file 30 s and a test 15 s (`npm run test:budget`, `-- exact`; the commit hook checks the staged ones against their recorded times). A file over it needs a line in `scripts/slow-tests.ts`: why, and what would make it cheap.
 - **Kept passes:** `npm run test:cached` (`-- exact`, `-- browser`; `test:changed -- --cached`) leaves out each test file that already passed on the same inputs in any worktree: its own code and all it imports, the fixtures it or its helpers name, the runner's options for it, the packages it uses, the tier. Use it for the once-per-batch runs and after a merge or rebase.
   - Before it runs it says what changed and what that costs. A line starting `!!` names an input of nearly every test: if that change was not meant, undo it and run again. `-- --why <test file>` answers for one file. The commit hook prints such a line for a staged file.
   - A comment in the config, a file moved in or out of a tier, a worker count, a script or an unused package in `package.json`, and what only `import type` names leave the passes good.
@@ -139,7 +139,7 @@ Take the first of these that can hold the guarantee:
 1. No test: a type, or a record every member of a union must have an entry in, so the compiler refuses the mistake; or, for "this must not be written here", a lint rule (`eslint-rules.ts`).
 2. A pure function on a small built fixture (`test/edit-table-fixtures.ts`): milliseconds a case. If the logic sits inside a command or a handler, move it out into a function first.
 3. The slice of a real episode (`tierEdit()`, `test/ui-edit-slice.ts`).
-4. A whole episode: only in the exactness tier.
+4. A whole episode: only in the exactness tier, one case for each thing an episode has and the slice has not.
 5. A whole command, or a browser: only to show that the parts are wired together, one test per distinct wiring. Never one import of a command's file per case: the cases go to the function it calls, as rows of data.
 
 ## Key rules

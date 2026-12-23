@@ -22,7 +22,8 @@
 import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect, vi } from "vitest";
 import { tick } from "./tick.js";
-import { storedBreaks as scenario, comps, trackClips, editorUndo, cliUndo } from "./exact-fixtures.js";
+import { EPISODES } from "./ui-edit-slice.js";
+import { comps, trackClips, editorUndo, cliUndo } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -54,116 +55,119 @@ function energyFor(p: ResolvedProject, breaths: [number, number][] = []) {
   return new Map([[seq.mediaRef.id, { rms, hz: HZ }]]);
 }
 
-/** Breaths endingsUnlikeSequence put in its first halves' closing pauses (sequence clock). */
-const BREATHS: [number, number][] = [];
+describe.each(EPISODES)("on %s", (_, on) => {
+  /** Breaths endingsUnlikeSequence put in its first halves' closing pauses (sequence clock). */
+  const BREATHS: [number, number][] = [];
 
-const clipCount = (p: ResolvedProject) => p.compositions[0].taus.length;
+  const clipCount = (p: ResolvedProject) => p.compositions[0].taus.length;
 
-/**
- * The fixture with clip endings unlike the sequence's. Each clip of the first composition that
- * holds a pause of over a second between two words is split in two at the second word, the
- * first half's text ending in a line break where the sequence has a space: the shape of an app
- * clip that ends in a pause, followed by a clip that starts on its first word. A breath (sound,
- * no word) sits 0.25–0.35 s before each split, so the trim stops short of it and leaves the
- * first half's tail as a piece with no words.
- */
-function endingsUnlikeSequence(): ResolvedProject {
-  const { p0 } = scenario();
-  const comp = p0.compositions[0];
-  const seq = p0.sequences[0].formattedWords;
-  const edits: Parameters<typeof applyEdits>[1] = [];
-  const firstHalves: string[] = [];
-  for (const t of comp.composition.timeline.superTau.taus) {
-    const a = t.audioSegment;
-    if (!a?.mediaRefId) continue;
-    const ws = seq.filter((w) => w.startTime >= a.offset && w.endTime <= a.offset + a.duration);
-    const k = ws.findIndex((w, i) => i > 0 && i < ws.length - 1 && w.startTime - ws[i - 1].endTime > 1.0 && ws[i - 1].trailing === " ");
-    if (k < 0) continue;
-    const at = ws[k].startTime - 0.01;
-    BREATHS.push([at - 0.35, at - 0.25]);
-    edits.push({
-      type: "replaceTau",
-      tauId: t.id,
-      newTaus: [
-        { mediaRefId: a.mediaRefId, offset: a.offset, duration: at - a.offset, speed: a.speed ?? 1, gain: a.gain ?? 1, suppressAutoMerge: true },
-        { mediaRefId: a.mediaRefId, offset: asRef(at), duration: a.offset + a.duration - at, speed: a.speed ?? 1, gain: a.gain ?? 1, suppressAutoMerge: true },
-      ],
+  /**
+   * The fixture with clip endings unlike the sequence's. Each clip of the first composition that
+   * holds a pause of over a second between two words is split in two at the second word, the
+   * first half's text ending in a line break where the sequence has a space: the shape of an app
+   * clip that ends in a pause, followed by a clip that starts on its first word. A breath (sound,
+   * no word) sits 0.25–0.35 s before each split, so the trim stops short of it and leaves the
+   * first half's tail as a piece with no words.
+   */
+  function endingsUnlikeSequence(): ResolvedProject {
+    const { p0 } = on.storedBreaks();
+    const comp = p0.compositions[0];
+    const seq = p0.sequences[0].formattedWords;
+    const edits: Parameters<typeof applyEdits>[1] = [];
+    const firstHalves: string[] = [];
+    for (const t of comp.composition.timeline.superTau.taus) {
+      const a = t.audioSegment;
+      if (!a?.mediaRefId) continue;
+      const ws = seq.filter((w) => w.startTime >= a.offset && w.endTime <= a.offset + a.duration);
+      const k = ws.findIndex((w, i) => i > 0 && i < ws.length - 1 && w.startTime - ws[i - 1].endTime > 1.0 && ws[i - 1].trailing === " ");
+      if (k < 0) continue;
+      const at = ws[k].startTime - 0.01;
+      BREATHS.push([at - 0.35, at - 0.25]);
+      edits.push({
+        type: "replaceTau",
+        tauId: t.id,
+        newTaus: [
+          { mediaRefId: a.mediaRefId, offset: a.offset, duration: at - a.offset, speed: a.speed ?? 1, gain: a.gain ?? 1, suppressAutoMerge: true },
+          { mediaRefId: a.mediaRefId, offset: asRef(at), duration: a.offset + a.duration - at, speed: a.speed ?? 1, gain: a.gain ?? 1, suppressAutoMerge: true },
+        ],
+      });
+      firstHalves.push(t.id);
+    }
+    expect(firstHalves.length).toBeGreaterThan(1);
+    const split = applyEdits(p0, edits, { share: true });
+    const doc = structuredClone(split.doc);
+    const name = comp.composition.name;
+    const taus = doc.compositions!.find((c) => c.name === name)!.timeline!.superTau!.taus!;
+    for (const id of firstHalves) {
+      const t = taus.find((x) => x.id === id)!;
+      expect(t.text.string).toMatch(/ $/);
+      t.text.string = t.text.string.replace(/ $/, "\n");
+    }
+    return resolveProject(doc);
+  }
+
+  type Measured = { p0: ResolvedProject; p1: ResolvedProject; cli: ResolvedProject; editor: ResolvedProject; rows: ManualEntry[] };
+  const measured = new Map<string, Measured>();
+  async function applyAndUndo(fixture: () => ResolvedProject): Promise<Measured> {
+    const hit = measured.get(fixture.name);
+    if (hit) return hit;
+    const p0 = fixture();
+    ENERGY = energyFor(p0, fixture === endingsUnlikeSequence ? BREATHS : []);
+    const name = p0.compositions[0].composition.name!;
+    const rows: ManualEntry[] = [];
+    const { project: p1, passes } = await trimSilenceToFixpoint(p0, {
+      plan: (p) => computeTrimSilenceEdits(p, { compositionName: name, fetchAudio: async () => "" }),
+      apply: (p, edits) => applyEdits(p, edits, { share: true }),
+      onPass: (pre, edits) => rows.push(...manualEntriesForEdits(pre, edits, { op: "silence", comp: name })),
     });
-    firstHalves.push(t.id);
-  }
-  expect(firstHalves.length).toBeGreaterThan(1);
-  const split = applyEdits(p0, edits, { share: true });
-  const doc = structuredClone(split.doc);
-  const name = comp.composition.name;
-  const taus = doc.compositions!.find((c) => c.name === name)!.timeline!.superTau!.taus!;
-  for (const id of firstHalves) {
-    const t = taus.find((x) => x.id === id)!;
-    expect(t.text.string).toMatch(/ $/);
-    t.text.string = t.text.string.replace(/ $/, "\n");
-  }
-  return resolveProject(doc);
-}
+    expect(passes).toBeGreaterThan(0);
+    expect(comps(p1)).not.toEqual(comps(p0));
+    await tick();
 
-type Measured = { p0: ResolvedProject; p1: ResolvedProject; cli: ResolvedProject; editor: ResolvedProject; rows: ManualEntry[] };
-const measured = new Map<string, Measured>();
-async function applyAndUndo(fixture: () => ResolvedProject): Promise<Measured> {
-  const hit = measured.get(fixture.name);
-  if (hit) return hit;
-  const p0 = fixture();
-  ENERGY = energyFor(p0, fixture === endingsUnlikeSequence ? BREATHS : []);
-  const name = p0.compositions[0].composition.name!;
-  const rows: ManualEntry[] = [];
-  const { project: p1, passes } = await trimSilenceToFixpoint(p0, {
-    plan: (p) => computeTrimSilenceEdits(p, { compositionName: name, fetchAudio: async () => "" }),
-    apply: (p, edits) => applyEdits(p, edits, { share: true }),
-    onPass: (pre, edits) => rows.push(...manualEntriesForEdits(pre, edits, { op: "silence", comp: name })),
+    const r = cliUndo(p1, rows);
+    const editor = await editorUndo(p1, rows);
+    const old = rows.map((x) => ({ ...x, applied: x.applied?.map(({ clip: _c, ...l }) => l) }));
+    const flush = undoRows(p1, old, { live: new Set(rows.map((x) => x.id)), log: old }).project;
+    // what the undo alone would leave (rows recorded without the clip): the trimmed clips in pieces
+    expect(clipCount(flush)).toBeGreaterThan(clipCount(p0));
+    const m = { p0, p1, cli: r.project, editor, rows };
+    measured.set(fixture.name, m);
+    return m;
+  }
+
+  const plain = (): ResolvedProject => on.storedBreaks().p0;
+
+  /** The clips the trim left a piece with no words in (text "\n"), on the fabricated fixture. */
+  const wordlessPieces = (p: ResolvedProject) => p.compositions[0].composition.timeline.superTau.taus.filter((t) => t.audioSegment?.mediaRefId && t.text.string === "\n").length;
+
+  // the whole episode takes the second, which has everything the first has and the two endings besides
+  for (const [label, fixture] of ([["the fixture", plain], ["clip endings unlike the sequence's", endingsUnlikeSequence]] as const).slice(on.whole ? 1 : 0)) describe(`composition silence trim then undo: ${label}`, () => {
+    it("while applied, no track word moves", async () => {
+      const { p0, p1, rows } = await applyAndUndo(fixture);
+      const t = checkTiming(p0, p1, { rows });
+      expect(t.violations, describeTiming(t)).toEqual([]);
+    }, 180_000);
+
+    it("the tracks and the sequence text are untouched, the composition text comes back", async () => {
+      const { p0, cli } = await applyAndUndo(fixture);
+      expect(trackClips(cli)).toStrictEqual(trackClips(p0));
+      expect(seqText(cli)).toBe(seqText(p0));
+      expect(cli.compositions.map((c) => words(c.formattedWords))).toStrictEqual(p0.compositions.map((c) => words(c.formattedWords)));
+    }, 180_000);
+
+    it("the command line's undo: every composition exactly as it was", async () => {
+      const { p0, cli } = await applyAndUndo(fixture);
+      expect(comps(cli)).toStrictEqual(comps(p0));
+    }, 180_000);
+
+    it("the editor's undo: the same", async () => {
+      const { p0, editor } = await applyAndUndo(fixture);
+      expect(comps(editor)).toStrictEqual(comps(p0));
+    }, 180_000);
   });
-  expect(passes).toBeGreaterThan(0);
-  expect(comps(p1)).not.toEqual(comps(p0));
-  await tick();
 
-  const r = cliUndo(p1, rows);
-  const editor = await editorUndo(p1, rows);
-  const old = rows.map((x) => ({ ...x, applied: x.applied?.map(({ clip: _c, ...l }) => l) }));
-  const flush = undoRows(p1, old, { live: new Set(rows.map((x) => x.id)), log: old }).project;
-  // what the undo alone would leave (rows recorded without the clip): the trimmed clips in pieces
-  expect(clipCount(flush)).toBeGreaterThan(clipCount(p0));
-  const m = { p0, p1, cli: r.project, editor, rows };
-  measured.set(fixture.name, m);
-  return m;
-}
-
-const plain = (): ResolvedProject => scenario().p0;
-
-/** The clips the trim left a piece with no words in (text "\n"), on the fabricated fixture. */
-const wordlessPieces = (p: ResolvedProject) => p.compositions[0].composition.timeline.superTau.taus.filter((t) => t.audioSegment?.mediaRefId && t.text.string === "\n").length;
-
-for (const [label, fixture] of [["the fixture", plain], ["clip endings unlike the sequence's", endingsUnlikeSequence]] as const) describe(`composition silence trim then undo: ${label}`, () => {
-  it("while applied, no track word moves", async () => {
-    const { p0, p1, rows } = await applyAndUndo(fixture);
-    const t = checkTiming(p0, p1, { rows });
-    expect(t.violations, describeTiming(t)).toEqual([]);
-  }, 180_000);
-
-  it("the tracks and the sequence text are untouched, the composition text comes back", async () => {
-    const { p0, cli } = await applyAndUndo(fixture);
-    expect(trackClips(cli)).toStrictEqual(trackClips(p0));
-    expect(seqText(cli)).toBe(seqText(p0));
-    expect(cli.compositions.map((c) => words(c.formattedWords))).toStrictEqual(p0.compositions.map((c) => words(c.formattedWords)));
-  }, 180_000);
-
-  it("the command line's undo: every composition exactly as it was", async () => {
-    const { p0, cli } = await applyAndUndo(fixture);
-    expect(comps(cli)).toStrictEqual(comps(p0));
-  }, 180_000);
-
-  it("the editor's undo: the same", async () => {
-    const { p0, editor } = await applyAndUndo(fixture);
-    expect(comps(editor)).toStrictEqual(comps(p0));
+  it("the fabricated fixture has what the plain one lacks: clips whose text ends unlike the sequence, trimmed to a piece with no words", async () => {
+    const { p0, p1 } = await applyAndUndo(endingsUnlikeSequence);
+    expect(wordlessPieces(p1)).toBeGreaterThan(wordlessPieces(p0));
   }, 180_000);
 });
-
-it("the fabricated fixture has what the plain one lacks: clips whose text ends unlike the sequence, trimmed to a piece with no words", async () => {
-  const { p0, p1 } = await applyAndUndo(endingsUnlikeSequence);
-  expect(wordlessPieces(p1)).toBeGreaterThan(wordlessPieces(p0));
-}, 180_000);

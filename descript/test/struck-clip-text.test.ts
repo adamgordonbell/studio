@@ -9,8 +9,8 @@
  * word reset. The rebuild and the breaks reset used to skip it, and un-striking gave drift.
  */
 import { describe, it, expect } from "vitest";
-import { tierEdit } from "./ui-edit-slice.js";
-import { shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
+import { sliceEdit, WHOLE } from "./ui-edit-slice.js";
+import { shared, comps, cliUndo, editorUndo, uiEdit } from "./exact-fixtures.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
@@ -29,7 +29,7 @@ const compTaus = (p: ResolvedProject): Tau[] => p.compositions.flatMap((c) => c.
 const textOf = (p: ResolvedProject, id: string) => compTaus(p).find((t) => t.id === id)!.text.string;
 const bare = (s: string) => s.split(/\s+/).filter(Boolean);
 
-const start = () => shared("struck:start", () => applyEdits(tierEdit(), []), (p) => [p.doc]);
+const start = (whole = false) => shared(`struck:start:${whole}`, () => applyEdits(whole ? uiEdit() : sliceEdit(), []), (p) => [p.doc]);
 
 /** The project with one composition clip's flag and text set. */
 function withClip(p: ResolvedProject, id: string, isBlocked: boolean, text?: string): ResolvedProject {
@@ -55,8 +55,7 @@ function gate(loaded: ResolvedProject, edited: ResolvedProject, id: string): str
 
 /** The first composition clip whose text `edits` changes when it is not struck: by its words, or
  *  (`words: false`) by its separators only. */
-function clipChangedBy(edits: Edit[], words = true): string {
-  const p0 = start();
+function clipChangedBy(edits: Edit[], words = true, p0 = start()): string {
   const p1 = applyEdits(p0, edits);
   const hit = compTaus(p0).find((t) => {
     if (!t.audioSegment?.mediaRefId || t.isBlocked) return false;
@@ -68,17 +67,16 @@ function clipChangedBy(edits: Edit[], words = true): string {
 }
 
 /** Strike the clip, run the operation, un-strike it. */
-function strikeRunUnstrike(edits: Edit[], id: string) {
-  const struck = withClip(start(), id, true);
+function strikeRunUnstrike(edits: Edit[], id: string, p0 = start()) {
+  const struck = withClip(p0, id, true);
   const after = applyEdits(struck, edits);
   return { struck, after, unstruck: withClip(after, id, false) };
 }
 
-const rebuild = () => computeAdoptRollupEdits(start()).edits;
+const rebuild = (p0 = start()) => computeAdoptRollupEdits(p0).edits;
 
 /** One word of a track silenced under a composition clip: the everyday edit that rebuilds. */
-function redact(): Edit[] {
-  const p0 = start();
+function redact(p0 = start()): Edit[] {
   const cited = compTaus(p0).filter((t) => t.audioSegment?.mediaRefId === p0.sequences[0].mediaRef.id && !t.isBlocked);
   const a = cited.sort((x, y) => y.audioSegment!.duration - x.audioSegment!.duration)[0].audioSegment!;
   for (const w of p0.sequences[0].formattedWords.filter((x) => x.startTime > a.offset + 1 && x.endTime < a.offset + a.duration - 1 && x.endTime - x.startTime > 0.2)) {
@@ -90,21 +88,23 @@ function redact(): Edit[] {
   throw new Error("no word to redact");
 }
 
-describe.each([["full rebuild", rebuild], ["track redact", redact]] as const)("%s over a struck clip", (name, edits) => {
+// on the slice, and in the exact tier on the whole episode too
+describe.each([["full rebuild", false], ["track redact", false], ...(WHOLE ? [["full rebuild", true], ["track redact", true]] as const : [])] as const)("%s over a struck clip (whole episode: %o)", (name, whole) => {
+  const edits = name === "full rebuild" ? rebuild : redact;
   const run = () =>
     shared(
-      `struck:${name}`,
+      `struck:${name}:${whole}`,
       () => {
-        const e = edits();
-        const id = clipChangedBy(e);
-        return { id, edits: e, ...strikeRunUnstrike(e, id) };
+        const e = edits(start(whole));
+        const id = clipChangedBy(e, true, start(whole));
+        return { id, edits: e, ...strikeRunUnstrike(e, id, start(whole)) };
       },
       (r) => [r.struck.doc, r.after.doc, r.unstruck.doc],
     );
 
   it("writes the struck clip the text it would have live, and leaves it struck", () => {
     const { id, struck, after, edits } = run();
-    expect(textOf(after, id)).toBe(textOf(applyEdits(start(), edits), id));
+    expect(textOf(after, id)).toBe(textOf(applyEdits(start(whole), edits), id));
     expect(textOf(after, id)).not.toBe(textOf(struck, id));
     expect(compTaus(after).find((t) => t.id === id)!.isBlocked).toBe(true);
   });

@@ -28,6 +28,7 @@ import type {
 } from "./types.js";
 import { isMarkerComponent } from "./types.js";
 import { isAudioTau } from "./types.js";
+import { pushTo } from "./maps.js";
 import type { RefWords } from "./text-layer.js";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -63,12 +64,14 @@ export interface MappedSegment {
  * @param opts.skipBlocked — if true, omit taus where isBlocked is set
  * @param opts.chronological — if true, split overlapping taus and sort by
  *   source-recording time. Default false (preserve composition tau-array order).
+ * @param opts.narrationRef — the narration's sequence (its mediaRef): its clips are written as
+ *   narration, with no speaker
  */
 export function toMappedSegments(
   comp: ResolvedComposition,
   sequences: ResolvedSequence[],
   voiceMap: ResolvedVoiceMap,
-  opts?: { skipBlocked?: boolean; chronological?: boolean },
+  opts?: { skipBlocked?: boolean; chronological?: boolean; narrationRef?: string },
 ): MappedSegment[] {
   const chronological = opts?.chronological ?? false;
   const taus = comp.taus;
@@ -108,11 +111,11 @@ export function toMappedSegments(
   }
 
   // Find markers (heading labels) on noAudioTrack
-  const markers = new Map<string, string>(); // tauId → marker text
+  const markers = new Map<string, string[]>(); // tauId → its markers' texts, in order
   const markerComponents = comp.composition.timeline?.noAudioTrack?.components || [];
   for (const mc of markerComponents) {
     if (isMarkerComponent(mc) && mc.text && mc.tauAnchor?.tauId) {
-      markers.set(mc.tauAnchor.tauId, mc.text);
+      pushTo(markers, mc.tauAnchor.tauId, mc.text);
     }
   }
 
@@ -130,15 +133,23 @@ export function toMappedSegments(
   }
 
   const slices: Slice[] = [];
+  /** headings of clips that are left out: they stand before the next clip that is not */
+  const waiting: string[] = [];
+  const headingsAt = (tau: Tau): boolean => {
+    const own = [...waiting.splice(0), ...(markers.get(tau.id) ?? [])];
+    if (own.length) markers.set(tau.id, own);
+    return own.length > 0;
+  };
 
   for (let ti = 0; ti < taus.length; ti++) {
     const tau = taus[ti];
-    if (opts?.skipBlocked && tau.isBlocked) continue;
-
     const text = (tau.text?.string ?? "").trim();
-    if (!text) continue;
+    if (!text || (opts?.skipBlocked && tau.isBlocked)) {
+      waiting.push(...(markers.get(tau.id) ?? []));
+      continue;
+    }
 
-    const hasHeading = markers.has(tau.id);
+    const hasHeading = headingsAt(tau);
 
     if (!isAudioTau(tau)) {
       slices.push({ tau, text, isNarration: true, time: tau.audioSegment?.offset ?? ti, hasHeading });
@@ -154,7 +165,7 @@ export function toMappedSegments(
     const tauFW = compClipWordsOrStandIn(tau, refWords);
 
     const seqName = refToSeqName.get(mediaRefId);
-    const isNarration = seqName === "Microphone" || (!seqName && !!tau.isScriptClip);
+    const isNarration = mediaRefId === opts?.narrationRef || seqName === "Microphone" || (!seqName && !!tau.isScriptClip);
 
     // A single composition tau can span words from MORE THAN ONE speaker when it
     // references a combined multi-voice sequence — e.g. a project created from two
@@ -239,14 +250,14 @@ export function toMappedSegments(
 
   // Convert slices to MappedSegments
   const result: MappedSegment[] = [];
+  const headingSegment = (markerText: string): MappedSegment => {
+    const [, hashes = "#", text = markerText] = /^(#{1,6})\s+(.*)/.exec(markerText) ?? [];
+    return { segment: { type: "heading", level: hashes.length, text }, tau: null };
+  };
 
   for (const slice of slices) {
-    const markerText = slice.hasHeading ? markers.get(slice.tau.id) : undefined;
-    if (markerText !== undefined) {
-      const headingMatch = markerText.match(/^(#{1,6})\s+(.*)/);
-      const level = headingMatch ? headingMatch[1].length : 1;
-      const hText = headingMatch ? headingMatch[2] : markerText;
-      result.push({ segment: { type: "heading", level, text: hText }, tau: null });
+    for (const markerText of slice.hasHeading ? (markers.get(slice.tau.id) ?? []) : []) {
+      result.push(headingSegment(markerText));
     }
 
     if (slice.isNarration) {
@@ -255,6 +266,7 @@ export function toMappedSegments(
       result.push({ segment: { type: "speech", speaker: slice.speaker, text: slice.text }, tau: slice.tau });
     }
   }
+  result.push(...waiting.map(headingSegment));
 
   return result;
 }
@@ -275,9 +287,9 @@ export function toScript(
   comp: ResolvedComposition,
   sequences: ResolvedSequence[],
   voiceMap: ResolvedVoiceMap,
-  opts: { stripSingleSpeaker?: boolean } = {},
+  opts: { stripSingleSpeaker?: boolean; narrationRef?: string; skipBlocked?: boolean } = {},
 ): Script {
-  const mapped = toMappedSegments(comp, sequences, voiceMap);
+  const mapped = toMappedSegments(comp, sequences, voiceMap, opts);
   const segments = mapped.map((m) => m.segment);
 
   if (opts.stripSingleSpeaker) {

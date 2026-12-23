@@ -17,7 +17,7 @@ import { uniqueId } from "../../doc-ids.js";
 import { isSpacer } from "../../spacer.js";
 import { eachEffect } from "../../effects.js";
 import { carveAttributes, carveSource, carveText, rawAlignmentOf } from "../carve.js";
-import { warnOfOtherWords } from "../clip-text.js";
+import { buildSpecText, mediaWords, warnOfOtherWords } from "../clip-text.js";
 import { bringBack, pinStartCard } from "../anchors.js";
 import { makeTau } from "../make.js";
 import { plus } from "../../clock-types.js";
@@ -209,8 +209,8 @@ export const moveTaus: Handler<"moveTaus"> = (ctx, edit) => {
   ctx.stale();
 };
 
-/** New composition clips after an anchor tau. The anchor is the carving context only (its ref's
- *  words); it is not modified. */
+/** New composition clips after an anchor tau. The anchor is a place, and the carving context of a
+ *  clip of its own recording; it is not modified. A clip of another recording has that one's words. */
 export const insertTaus: Handler<"insertTaus"> = (ctx, edit) => {
   const { doc, ids } = ctx;
   const project = ctx.project();
@@ -219,8 +219,10 @@ export const insertTaus: Handler<"insertTaus"> = (ctx, edit) => {
   const carved = carveText(carveSource(project, addr, anchor), anchor, edit.newTaus);
   const inserted = edit.newTaus.map((spec, i) => {
     if (!hasSpan(spec)) throw new Error("insertTaus: offset and duration are required");
-    if (spec.mediaRefId && spec.mediaRefId !== anchor.audioSegment?.mediaRefId) throw new Error("insertTaus: a new clip must play from the anchor's media");
-    const tau = clipOf(spec, spec.text ?? carved[i]);
+    const { mediaRefId } = spec;
+    const elsewhere = mediaRefId && mediaRefId !== anchor.audioSegment?.mediaRefId;
+    if (elsewhere && !mediaWords(project, mediaRefId).length) throw new Error(`insertTaus: recording ${mediaRefId} has no words`);
+    const tau = clipOf(spec, spec.text ?? (elsewhere ? buildSpecText(project, { ...spec, mediaRefId }) : carved[i]));
     tau.id = ids.mint(anchor.id + "|insert" + i);
     return tau;
   });

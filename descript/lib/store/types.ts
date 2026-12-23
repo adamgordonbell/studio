@@ -465,7 +465,8 @@ export type Edit =
     }
   | {
       /** Insert new composition clips right after `afterTauId`, leaving that tau untouched. Text
-       *  is carved from the source alignment for each spec's own span (as replaceTau does); ids
+       *  is carved from the source alignment for each spec's own span (as replaceTau does), or is
+       *  the words of the recording it names when that is not the anchor's; ids
        *  are deterministic off the anchor. Restores audio a cut removed (comp-push). */
       type: "insertTaus";
       afterTauId: string;

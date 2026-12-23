@@ -54,3 +54,6 @@ export function playsOf(project: ResolvedProject, taus: readonly Tau[], tape: Ta
   }
   return out;
 }
+
+/** The tape words a composition plays, in order, without the clips apart from it. */
+export const tapePlayed = (project: ResolvedProject, taus: readonly Tau[], tape: Tape): number[] => playsOf(project, taus, tape).flatMap((p) => (isApart(p) ? [] : p.toks));

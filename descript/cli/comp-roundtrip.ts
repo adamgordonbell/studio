@@ -4,7 +4,8 @@
  *   descript comp-pull <project> --comp <name> --out <dir|file.md>
  *       Write <file>.md (the comp as `> Speaker:` lines + `## heading` markers) and <file>.map.json
  *       (every word's clip + source time), plus <file>.timed.md (each line with its comp start time,
- *       for finding ear notes). Read-only.
+ *       for finding ear notes). When an episode's data.toml names the project and its narration
+ *       sequence, narration is written bare, as the draft has it. Read-only.
  *
  *   descript comp-push <project> --comp <name> <edited.md> [--map <file.map.json>] [--apply] [--allow-refused]
  *       [--seams <dir> [--seams-base <original.map.json>]]
@@ -37,7 +38,9 @@
  *       composition (lib/episode/stage.ts), where `build --replace` would throw away the work
  *       done on it. Fillers the draft keeps and the composition has cut stay cut. Words the
  *       draft has that the composition does not play are only brought back with --restore
- *       (otherwise they may be a cut made by ear that the draft has not pulled yet). DRY RUN
+ *       (otherwise they may be a cut made by ear that the draft has not pulled yet). A bare
+ *       paragraph none of whose words play is new narration: it goes in from the narration's own
+ *       recording, on the take a build would use or its {@t} names, with no flag. DRY RUN
  *       unless --apply, with the same in-memory replay and checks as comp-push.
  *
  * The map defaults to <edited>.map.json, then base.map.json beside the edited file. A map is
@@ -53,9 +56,11 @@ import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
 import { pullComp, compWordStream, type PullMap } from "../lib/comp-roundtrip/pull.js";
-import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
-import { DEFAULT_FILLERS } from "../lib/filler-detect.js";
-import { episodeComposition, openEpisode } from "./open-episode.js";
+import { planDraft, type DraftPlan } from "../lib/comp-roundtrip/apply-draft.js";
+import { pullBare } from "../lib/comp-roundtrip/pull-bare.js";
+import { sourceTexts } from "../lib/episode/comp-plays.js";
+import { episodeComposition, openEpisode, sourcesOfProject } from "./open-episode.js";
+import { pullNotes } from "./check-rows.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { planPush, applyPush, firstDiff, type PushPlan, type PushResult } from "../lib/comp-roundtrip/push.js";
@@ -102,7 +107,9 @@ async function pull(rest: string[]): Promise<void> {
   const { project, projectInfo } = await store.load(projectId);
   const rc = compositionOrExit(project.compositions, options.comp, projectInfo.name);
   const comp = cname(rc);
-  const r = pullComp(project, comp);
+  const sources = sourcesOfProject(projectId);
+  const own = pullComp(project, comp);
+  const r = sources ? await pullBare(project, own, sources) : own;
   store.discard(projectId);
   const { out, mapPath, timedPath } = pullPaths(options.out, existsSync(options.out) && statSync(options.out).isDirectory());
   mkdirSync(dirname(out), { recursive: true });
@@ -143,7 +150,7 @@ async function push(rest: string[]): Promise<void> {
     recordedComp(p, map.comp, "the map");
     console.log(`   Project: "${name}" · composition "${map.comp}"`);
   });
-  await planVerifySave({ jwt, projectId, store, project, map, md, apply, allowRefused, seams: options.seams, seamsBase: options["seams-base"], op: "comp-push" });
+  await planVerifySave({ jwt, projectId, store, project, map, plan: planPush(project, map, md), apply, allowRefused, seams: options.seams, seamsBase: options["seams-base"], op: "comp-push" });
 }
 
 /** The project an edit goes to, once `check` has passed it: it throws or exits when the edit names the
@@ -159,7 +166,7 @@ interface PushRun {
   store: ProjectStore;
   project: ResolvedProject;
   map: PullMap;
-  md: string;
+  plan: PushPlan;
   apply: boolean;
   allowRefused: boolean;
   seams?: string;
@@ -203,14 +210,15 @@ export function pushVerdict(
 }
 
 /** The push itself, shared by `comp-push` (an edited pull + its map) and `apply` (the episode's
- *  own draft, map pulled in memory): plan, replay in memory, verify, gate, and save on --apply.
+ *  own draft, map pulled in memory): replay in memory, verify, gate, and save on --apply.
  *  Returns whether anything was saved. */
-async function planVerifySave({ jwt, projectId, store, project, map, md, apply, allowRefused, seams, seamsBase, op, afterSave }: PushRun): Promise<boolean> {
+async function planVerifySave({ jwt, projectId, store, project, map, plan, apply, allowRefused, seams, seamsBase, op, afterSave }: PushRun): Promise<boolean> {
   console.log(`\n3. Planning...`);
-  const plan = planPush(project, map, md);
   const res = applyPush(project, map, plan, { share: true });
   console.log(`   ${plan.deleted} word(s) deleted · ${plan.restored.length} restored span(s) · ${res.moves} move(s) · ${res.touched.size} clip(s) re-cut · ${res.removed.length} removed · ${res.created.length} created`);
   for (const r of plan.restored) console.log(`   restore ${r.adjacent ? "edge   " : r.inGap ? "in-line" : "line   "} ${r.sp}: "${r.words.join(" ")}" (source ${fmt(r.s)}–${fmt(r.e)})`);
+  for (const h of plan.renames) console.log(`   heading "${h.from}" → "${h.text}"`);
+  if (plan.dropTexts.length) console.log(`   ${plan.dropTexts.length} text clip(s) replaced by their recording`);
   for (const h of plan.headingChanges) console.log(`   ⚠ ${h}`);
   if (plan.refusals.length) {
     console.log(`   ✗ ${plan.refusals.length} refused (not applied):`);
@@ -279,17 +287,41 @@ async function applyDraft(rest: string[]): Promise<void> {
   const stage = compositionStage(log, pair.name);
   if (stage.state === "rebuildable") console.log(`   note: "${pair.name}" is still draft-led; \`descript build --replace\` would rebuild it whole (and then rerun: ${stage.rerun.join(", ") || "nothing"}). Applying in place keeps it as it is and freezes it.`);
 
-  const pulled = pullComp(project, pair.name);
-  const map = pulled.map;
-  const asPush = draftAsPush(readFileSync(pair.draft, "utf8"), pulled.markdown, DEFAULT_FILLERS);
+  let planned: DraftPlan;
+  try {
+    planned = await planDraft(project, sourceTexts(ptr) ?? ptr.sources, pair.name, readFileSync(pair.draft, "utf8"));
+  } catch (e) {
+    store.discard(projectId);
+    throw e;
+  }
+  const { map, asPush, plan } = planned;
+  if (planned.pull) for (const n of pullNotes(planned.pull)) console.log(n);
+  if (planned.inStep) {
+    store.discard(projectId);
+    console.log(`\nIn step already: "${pair.name}" plays what ${rel(pair.draft)} says. Nothing to change.`);
+    return;
+  }
   console.log(`   ${asPush.differences} place(s) where the draft differs from what the composition plays`);
   if (asPush.unknownSpeakers.length) console.log(`   ⚠ speaker(s) the composition has no words from: ${asPush.unknownSpeakers.join(", ")} (their lines are matched as written)`);
   if (asPush.fillersLeft) console.log(`   ${asPush.fillersLeft} place(s) where the draft keeps fillers the composition has cut: left cut`);
 
+  const said = (l: { line: number; words: string[] }) => `line ${l.line}: "${l.words.join(" ").slice(0, 110)}"`;
+  for (const a of asPush.added) console.log(`   + new narration, ${said(a)} (take at ${fmt(a.at)})`);
+  for (const a of asPush.retakes) console.log(`   another take for ${said(a)} (at ${fmt(a.at)}, as its {@t} says)`);
+  for (const l of planned.otherTake) console.log(`   line ${l} plays another take than its words alone would get: left as it is. \`descript pull\` writes the {@t} that says so.`);
+  if (asPush.unplaced.length) {
+    store.discard(projectId);
+    console.error(`\n${asPush.unplaced.length} narration paragraph(s) with no one take on the narration's tape:`);
+    for (const u of asPush.unplaced) console.error(`   ${said(u)}\n      ${u.why}`);
+    console.error(`Nothing written. Fix the words, or end the line in the {@t} of the take you want.`);
+    process.exit(EXIT.refused);
+  }
+
   // Words the draft has and the composition does not play mean one of two things, and only
   // the editor knows which: a line brought back on purpose, or a cut made by ear in the
   // composition that the draft has not been told about yet. Applying the second kind puts
-  // the cut words back. So it is asked for by name.
+  // the cut words back. So it is asked for by name. A whole narration paragraph the composition has
+  // none of is not one of these (above): that is how narration recorded late arrives.
   if (asPush.restores.length && !("restore" in options)) {
     store.discard(projectId);
     console.error(`\nThe draft has ${asPush.restores.length} stretch(es) the composition does not play:`);
@@ -301,7 +333,7 @@ async function applyDraft(rest: string[]): Promise<void> {
 
   // No --allow-refused here: a draft only partly applied leaves the two out of step again.
   await planVerifySave({
-    jwt, projectId, store, project, map, md: asPush.markdown, apply, allowRefused: false, seams: options.seams, op: "apply",
+    jwt, projectId, store, project, map, plan, apply, allowRefused: false, seams: options.seams, op: "apply",
     afterSave: () => console.log(`\nThe composition now plays the draft. \`descript check\` confirms it; a pass like redact-bleeds or silence may be worth running again on the new seams.`),
   });
 }

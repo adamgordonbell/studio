@@ -4,7 +4,23 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveProject } from "../lib/doc-helpers.js";
+import { expect } from "vitest";
+import { pushVerdict } from "../cli/comp-roundtrip.js";
+import { buildComposition } from "../lib/build/build-composition-edits.js";
+import { locateSegments } from "../lib/build/build-composition.js";
+import { buildSegments, draftModel } from "../lib/build/draft-model.js";
+import { checkSourceOrder } from "../lib/comp-roundtrip/across.js";
+import { planDraft, type DraftPlan } from "../lib/comp-roundtrip/apply-draft.js";
+import { pullBare } from "../lib/comp-roundtrip/pull-bare.js";
+import { pullComp } from "../lib/comp-roundtrip/pull.js";
+import { applyPush, planPush, type PushResult } from "../lib/comp-roundtrip/push.js";
+import { isActiveAudioTau } from "../lib/coordinate-clock.js";
+import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
+import { dumpComposition } from "../lib/dump.js";
+import { chainLinks } from "../lib/episode/chain-check.js";
+import { pullComposition, type Pull } from "../lib/episode/comp-plays.js";
+import { HESITATIONS } from "../lib/filler-detect.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
 import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import type { Source, Sources } from "../lib/episode/sources.js";
 import type { DescriptDocument, ResolvedSequence, Tau } from "../lib/types.js";
@@ -61,3 +77,121 @@ export function retime(doc: DescriptDocument, seq: ResolvedSequence, sentence: s
   if (!tau?.audioSegment) throw new Error(`no clip says: ${sentence}`);
   Object.assign(tau.audioSegment, { offset: s0 - 0.02, duration: s1 - s0 + 0.04 });
 }
+
+const NARRATION = /^narration$|^narration_enhanced|^Adam narration$/i;
+
+/** The document before the narration was recorded: its sequence, recording, track and voice taken out.
+ *  `put` gives them back, as adding the sequence in Descript would. */
+export function takeNarrationOut(doc: DescriptDocument): (doc: DescriptDocument) => void {
+  const out = <T extends object>(list: T[], name: (x: T) => string | undefined): T[] => {
+    const gone = list.filter((x) => NARRATION.test(name(x) ?? ""));
+    for (const x of gone) list.splice(list.indexOf(x), 1);
+    return gone;
+  };
+  const named = (x: { name?: string }) => x.name;
+  const refs = out(doc.mediaLibrary.mediaRefs, (r) => r.displayName);
+  const transcripts = out(doc.transcripts, named);
+  const scenes = out(doc.sequenceScenes ?? [], named);
+  const voices = out(doc.voices ?? [], named);
+  if (refs.length !== 2 || transcripts.length !== 2 || scenes.length !== 1 || voices.length !== 1) throw new Error("the narration is not where it was in the fixture");
+  return (to) => {
+    to.mediaLibrary.mediaRefs.push(...structuredClone(refs));
+    to.transcripts.push(...structuredClone(transcripts));
+    (to.sequenceScenes ??= []).push(...structuredClone(scenes));
+    (to.voices ??= []).push(...structuredClone(voices));
+  };
+}
+
+const VOICES = new Map([["adam", "Adam"], ["gwyn", "Gwyn"], ["narrator", "Adam narration"]]);
+
+/** `descript build --replace`, offline: the speakers given, no model asked, edges from the words. */
+export async function build(ep: Episode): Promise<Episode> {
+  const project = resolveProject(structuredClone(ep.doc));
+  // the composition being replaced is no evidence of which takes were struck
+  const old = project.doc.compositions.filter((c) => c.name === COMP);
+  const base = old.length ? applyEdits(project, old.map((c) => ({ type: "deleteComposition" as const, compositionId: c.id }))) : project;
+  const segments = buildSegments(ep.draft);
+  const located = await quiet(() => locateSegments(segments, base.sequences, base.tracks, base.compositions, base.voiceMap, new Map([...VOICES].filter(([, v]) => base.voiceMap.voices.some((x) => x.name === v)))));
+  const { edit } = await quiet(() => buildComposition(segments, located, base, COMP));
+  return { ...ep, doc: applyEdits(base, [edit]).doc };
+}
+
+async function quiet<T>(run: () => T | Promise<T>): Promise<T> {
+  const { log, warn } = console;
+  console.log = console.warn = () => {};
+  try {
+    return await run();
+  } finally {
+    Object.assign(console, { log, warn });
+  }
+}
+
+export const tausOf = (doc: DescriptDocument): Tau[] => doc.compositions.find((c) => c.name === COMP)?.timeline.superTau.taus ?? [];
+
+/** `descript pull`: the draft made to follow the composition. */
+export async function pull(ep: Episode): Promise<Pull> {
+  return pullComposition(structuredClone(ep.doc), ep.sources, COMP, ep.draft);
+}
+
+export const planOf = (ep: Episode): Promise<DraftPlan> => planDraft(resolveProject(structuredClone(ep.doc)), ep.sources, COMP, ep.draft);
+
+/** `descript apply`: the composition made to follow the draft. Every check the command holds a push to. */
+export async function apply(ep: Episode): Promise<{ after: Episode; plan: DraftPlan; result: PushResult }> {
+  const project = resolveProject(structuredClone(ep.doc));
+  const plan = await planDraft(project, ep.sources, COMP, ep.draft);
+  const result = applyPush(project, plan.map, plan.plan);
+  const said = pushVerdict(plan.plan, result, checkSourceOrder(plan.map, result.pulled, result.moved), false);
+  expect(said.refusals, said.lines.join("\n")).toEqual([]);
+  expect(plan.asPush.unplaced).toEqual([]);
+  return { after: { ...ep, doc: result.project.doc }, plan, result };
+}
+
+/** Every clip of `before` but those named is in `after`, byte for byte and in the same order. */
+export function expectOthersSame(before: DescriptDocument, after: DescriptDocument, touched: ReadonlySet<string> = new Set()): void {
+  const kept = tausOf(before).filter((t) => !touched.has(t.id));
+  const ids = new Set(kept.map((t) => t.id));
+  expect(tausOf(after).filter((t) => ids.has(t.id)).map((t) => JSON.stringify(t))).toEqual(kept.map((t) => JSON.stringify(t)));
+}
+
+/** The words that are heard, off the clips themselves. */
+export const heard = (doc: DescriptDocument): string[] => tausOf(doc).filter(isActiveAudioTau).flatMap((t) => wordKeys(t.text.string));
+
+const speech = (md: string): string[] => draftModel(md).lines.flatMap((l) => l.pieces.flatMap((p) => p.words.map((w) => w.norm)));
+const noFillers = (ws: string[]) => ws.filter((w) => !HESITATIONS.has(w));
+
+/** A stand-in for the episode-format tool, for every step: each kept piece is, letter for letter, in its source. */
+export function expectCleanCut(ep: Episode): void {
+  const flat = (md: string) => draftModel(md).lines.map((l) => l.pieces.map((p) => p.text).join(" "));
+  const tape = { quote: ep.sources.interviews.flatMap((s) => flat(s.transcript)), narration: ep.sources.narration ? [flat(ep.sources.narration.transcript).join(" ")] : undefined };
+  for (const l of draftModel(ep.draft).lines) {
+    const lines = tape[l.kind];
+    if (lines) for (const p of l.pieces) expect(lines.some((t) => t.toLowerCase().includes(p.text.toLowerCase())), `line ${l.first} is no cut: ${p.text}`).toBe(true);
+  }
+}
+
+/** What must hold after every step: check passes, every reader gives what is heard, headings are all there. */
+export async function expectInStep(ep: Episode): Promise<void> {
+  const links = await chainLinks(structuredClone(ep.doc), { sources: ep.sources, comps: [{ name: COMP, draft: ep.draft }] });
+  expect(links.filter((l) => l.verdict !== "ok")).toEqual([]);
+  expectCleanCut(ep);
+  const p = await pull(ep);
+  expect(p.draft).toBe(ep.draft);
+  expect((await planOf(ep)).inStep, "apply has something to do").toBe(true);
+  // the readers
+  const project = resolveProject(structuredClone(ep.doc));
+  const said = heard(ep.doc);
+  const text = tausOf(ep.doc).filter((t) => !isActiveAudioTau(t) && !t.isBlocked).flatMap((t) => wordKeys(t.text?.string ?? ""));
+  expect(p.apart.filter((a) => a.why === "text").flatMap((a) => wordKeys(a.text))).toEqual(text);
+  if (!text.length) expect(noFillers(speech(ep.draft))).toEqual(noFillers(said));
+  const narration = ep.sources.narration && project.sequences.find((s) => sequenceLabel(s) === ep.sources.narration?.sequence);
+  const pulled = await pullBare(project, pullComp(project, COMP), ep.sources);
+  expect(speech(pulled.markdown)).toEqual(said);
+  // comp-push reads it back as no edit at all
+  const back = applyPush(project, pulled.map, planPush(project, pulled.map, pulled.markdown));
+  expect([back.touched.size, back.moves, back.markerMoves]).toEqual([0, 0, 0]);
+  const dumped = dumpComposition(structuredClone(ep.doc), COMP, narration ? { narrationRef: narration.mediaRef.id } : {}).markdown;
+  expect(speech(dumped).length).toBe(said.length + text.length);
+  for (const md of [pulled.markdown, dumped]) expect(headings(md)).toEqual(headings(ep.draft));
+}
+
+export const headings = (md: string): string[] => draftModel(md).segments.flatMap((s) => (s.type === "heading" ? [s.text] : []));

@@ -16,6 +16,7 @@ import { draftModel, type DraftModelLine } from "../build/draft-model.js";
 import { TODAY_CASCADE } from "../build/match-cascade.js";
 import { placeLines } from "../build/place-lines.js";
 import { routeWords } from "../build/route-words.js";
+import { whyUnplaced } from "../build/unplaced.js";
 import { NARRATOR } from "../script.js";
 import { asSpeakerId, matchEnd, type AlignmentWord, type SpeakerRoute } from "../types.js";
 import { alignDraft } from "./comp-to-draft.js";
@@ -40,9 +41,15 @@ function narrationRoute(tape: Tape, source: TapeSource): SpeakerRoute | null {
   return { sequenceName: seq.transcript.name ?? "narration", mediaRefId: seq.mediaRef.id, alignment: seq.alignment as AlignmentWord<RefT>[], chunks: [], confidence: 1, ...(voice ? { speakerId: asSpeakerId(voice) } : {}) };
 }
 
-/** The take each narration piece of a draft means. A piece the matcher cannot place is not in it. */
-export async function meantTakes(tape: Tape, draft: string, read: LineReader): Promise<Map<string, Take>> {
-  const out = new Map<string, Take>();
+/** What the narration pieces of a draft (`pieceKey`) mean. */
+export interface Meant {
+  takes: Map<string, Take>;
+  /** a piece the matcher cannot place, and why, in the build's words */
+  why: Map<string, string>;
+}
+
+export async function meantTakes(tape: Tape, draft: string, read: LineReader): Promise<Meant> {
+  const out: Meant = { takes: new Map(), why: new Map() };
   const source = tape.sources.find((s) => s.role === "narration");
   const route = source && narrationRoute(tape, source);
   if (!source || !route) return out;
@@ -53,9 +60,10 @@ export async function meantTakes(tape: Tape, draft: string, read: LineReader): P
   for (const l of lines) {
     l.pieces.forEach((p, k) => {
       const o = outcomes.get(model.segments[p.seg]);
+      if (o?.kind === "unplaced") out.why.set(pieceKey(l.first - 1, k), whyUnplaced(o.why));
       if (o?.kind !== "placed") return;
       const toks = wordsIn(tape, source, o.match.startTime, matchEnd(o.match));
-      if (toks.length) out.set(pieceKey(l.first - 1, k), [toks[0], toks[toks.length - 1]]);
+      if (toks.length) out.takes.set(pieceKey(l.first - 1, k), [toks[0], toks[toks.length - 1]]);
     });
   }
   return out;
@@ -88,7 +96,7 @@ export async function takeDiffs(tape: Tape, draft: string, played: readonly numb
   });
   const source = tape.sources.find((s) => s.role === "narration");
   if (!source) return [];
-  const means = await meantTakes(tape, draft, read);
+  const { takes: means } = await meantTakes(tape, draft, read);
   return [...placed.perLine.values()].flatMap(({ model: line, pieces }) =>
     pieces.flatMap((piece, k): TakeDiff[] => {
       const { plays, word } = of.get(piece) ?? { plays: [], word: [] };

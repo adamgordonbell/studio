@@ -38,6 +38,7 @@ import { asTrack, type TrackT } from "./clock-types.js";
 import { spansAsPlayedOn } from "./audio/track-clock.js";
 import type { Seg } from "./coordinate-clock.js";
 import type { TrackName } from "./id-types.js";
+import { candidates, valueRange } from "./span-index.js";
 import contract from "../labels-contract.json";
 
 // Fillers / discourse markers worth trimming when free-standing (hesitations +
@@ -154,7 +155,8 @@ export function wordConfidence(
     return { conf: "low", confWhy: `tile ${(runEnd - runStart).toFixed(2)}s — too short to be spoken` };
   }
   if (stt) {
-    const ov = stt.filter((w) => Math.min(w.end, runEnd) - Math.max(w.start, runStart) > CONF_STT_MIN_OVERLAP);
+    const [from, to] = candidates(stt, "start-end", (w) => w.start, (w) => w.end, runStart, runEnd);
+    const ov = stt.slice(from, to).filter((w) => Math.min(w.end, runEnd) - Math.max(w.start, runStart) > CONF_STT_MIN_OVERLAP);
     if (ov.length !== tokens.length) {
       return { conf: "low", confWhy: `spans ${ov.length} STT word${ov.length === 1 ? "" : "s"} (tile says ${tokens.length})` };
     }
@@ -182,12 +184,15 @@ function otherWordSpans(tracks: TrackLabeling[], selfIdx: number): { s: number; 
 /** True if any other-track word overlaps [t0,t1] (the other speaker is talking
  *  somewhere in it), so cutting that stretch would take their audio with it. */
 function otherVoicedIn(spans: { s: number; e: number }[], t0: number, t1: number): boolean {
-  for (const sp of spans) {
-    if (sp.s > t1) break; // sorted by start — nothing later can overlap
-    if (sp.e > t0) return true;
+  // from the first word that can end after t0, not from the recording's start
+  for (let i = candidates(spans, "s-e", spanStart, spanEnd, t0, t1)[0]; i < spans.length; i++) {
+    if (spans[i].s > t1) break; // sorted by start — nothing later can overlap
+    if (spans[i].e > t0) return true;
   }
   return false;
 }
+const spanStart = (sp: { s: number }) => sp.s;
+const spanEnd = (sp: { e: number }) => sp.e;
 
 /** FillerOpts.othersOn for a project with scene clocks: every other speaker's words, moved
  *  onto each track's own clock through the sequence (track-clock.ts spansAsPlayedOn). */
@@ -215,7 +220,7 @@ export function othersAsPlayed(tracks: TrackLabeling[], clocks: Map<TrackName, S
 /** First other-track word onset at/after `t` (Infinity if none) — the cross-track
  *  bound on a word's tail. */
 function otherNextOnset(spans: { s: number; e: number }[], t: number): number {
-  for (const sp of spans) if (sp.s >= t) return sp.s;
+  for (let i = valueRange(spans, "s", spanStart, t, Infinity)[0]; i < spans.length; i++) if (spans[i].s >= t) return spans[i].s;
   return Infinity;
 }
 

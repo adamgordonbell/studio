@@ -18,7 +18,8 @@
 
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
-import { findDuplicateCardLayerIds } from "../../card-layers.js";
+import { eachCardLayer } from "../../card-layers.js";
+import { duplicateIds } from "../inputs.js";
 
 export interface DocDuplicateCardLayerIdPayload {
   layerId: string;
@@ -31,9 +32,9 @@ export const docDuplicateCardLayerIdRule = defineRule({
     "Two card layers share one id — Descript rejects the whole document at load (DocumentInvalidError: Multiple cardLayer objects with the same id) and every edit in the project fails. Usually a composition copy; fix remints the duplicates.",
   class: "assertion",
 
-  check({ doc }) {
+  check(inp) {
     const issues: Issue<"doc-duplicate-card-layer-id">[] = [];
-    for (const { id, paths } of findDuplicateCardLayerIds(doc)) {
+    for (const { id, paths } of duplicateIds(inp, "doc-duplicate-card-layer-id:below-compositions", eachCardLayer)) {
       issues.push({
         rule: "doc-duplicate-card-layer-id",
         severity: "error",

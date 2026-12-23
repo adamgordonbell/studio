@@ -36,6 +36,10 @@
  * values can differ in the last decimal; the comparison is on the word
  * sequence, not on times.
  *
+ * Cost: the words are compared first, and the roll-up is made only for a sequence that is about to be
+ * reported (`mergeFaults`). All it can do is excuse a missing word, so while too few are missing to
+ * report and none is invented, its answer changes nothing. It writes to no document.
+ *
  * Fix: a partial rebuildSequenceAlignment seeded with a span around each missing or
  * invented word — re-merges only those spots and refreshes the comp text over them.
  * NOT a full re-merge: on a sequence last rolled up by our older merge, a full re-merge
@@ -46,23 +50,93 @@
 
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
-import { trackWordsInSeqTime } from "../../store/partial-rebuild.js";
-import { rebuildSequenceFromTracks } from "../../store/sequence-alignment.js";
+import { playedWordsInSeqTime } from "../../store/partial-rebuild.js";
 import { trackReads } from "../../store/track-reads.js";
-import { resolveProject } from "../../doc-helpers.js";
+import { rollUpTracks } from "../../resolve-formatted-words.js";
 import { formatTimeTenths } from "../../utils.js";
-import type { DescriptDocument, FormattedWord } from "../../types.js";
+import type { AlignmentWord, FormattedWord } from "../../types.js";
 import type { SeqRefId } from "../../id-types.js";
 
 /** How many diverging words to name in the message. */
 const SAMPLE = 3;
 /** Padding around each missing/invented word for the repair splice (seconds). */
 const REPAIR_PAD = 0.5;
+/** Two words are the same when they have the same text and start within this (seconds): stored and
+ *  track timings differ in the last decimals, more where the app re-aligned. */
+const SAME_S = 0.3;
+/** Another speaker's stored word this close to a missing one dominated it (seconds). */
+const NEAR_S = 0.3;
+/** The share of the track words that may be missing or invented before it is an error. */
+const TOLERATED = 0.005;
 
 export interface SeqStoredVsRebuiltPayload {
   sequenceMediaRefId: SeqRefId;
   /** Padded spans of the missing and unsupported words (sequence clock). */
   spans: [number, number][];
+}
+
+interface Placed<W> { w: W; text: string; start: number }
+
+const norm = (x: string | undefined) => (x ?? "").toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
+
+/** Words by the second they start in; `around(t)` is every word of that second and the two beside it. */
+function bySecond<W extends { startTime: number }>(words: readonly W[], textOf: (w: W) => string | undefined) {
+  const seconds = new Map<number, Placed<W>[]>();
+  for (const w of words) {
+    const k = Math.floor(w.startTime);
+    const placed = { w, text: norm(textOf(w)), start: w.startTime };
+    const at = seconds.get(k);
+    if (at) at.push(placed);
+    else seconds.set(k, [placed]);
+  }
+  const some = (t: number, test: (x: Placed<W>) => boolean): boolean => {
+    const k = Math.floor(t);
+    return [k - 1, k, k + 1].some((s) => seconds.get(s)?.some(test));
+  };
+  return {
+    has: (text: string, t: number) => some(t, (x) => Math.abs(x.start - t) < SAME_S && x.text === text),
+    some,
+  };
+}
+
+/** What makes a stored alignment no valid merge of its tracks, or null when it is one. */
+export interface MergeFaults {
+  /** track words missing with no other speaker over them */
+  lost: FormattedWord[];
+  /** stored words no track plays */
+  invented: AlignmentWord[];
+  /** how many words our own merge keeps */
+  rebuiltCount: number;
+  /** too many of them to be an older merge's choices */
+  bad: boolean;
+}
+
+/**
+ * Compare a sequence's `stored` words with its `tracks`' words (both on the sequence clock).
+ * `rollUp` is our own merge of those tracks, asked for only when its answer can matter: a word it
+ * drops too was dominated by energy (the other mic louder, with or without a transcribed word),
+ * which any valid merge may do. So the words missing without it are at least the ones missing with it.
+ */
+export function mergeFaults(tracks: readonly (readonly FormattedWord[])[], stored: readonly AlignmentWord[], rollUp: () => readonly FormattedWord[]): MergeFaults | null {
+  const played = tracks.flat();
+  const tolerated = TOLERATED * played.length;
+  const playedAt = bySecond(played, (w) => w.bare);
+  const invented = stored.filter((w) => !playedAt.has(norm(w.word), w.startTime));
+  const storedAt = bySecond(stored, (w) => w.word);
+  const missing = played.filter((w) => {
+    if (storedAt.has(norm(w.bare), w.startTime)) return false;
+    const sp = w.speaker?.speakerId;
+    return !storedAt.some(w.startTime, ({ w: x }) => x.speaker?.speakerId !== sp && x.startTime < w.endTime + NEAR_S && x.endTime > w.startTime - NEAR_S);
+  });
+  // A handful of missing words and nothing invented is the app's own roll-up: it drops a
+  // few words the tracks still have (observed 2026-10-23: 36 solo words — "We have not
+  // seen" lost "We"). The audio plays them; only the script is a word short. Not a problem.
+  if (invented.length === 0 && missing.length <= tolerated) return null;
+  const rebuilt = rollUp();
+  const rebuiltAt = bySecond(rebuilt, (w) => w.bare);
+  const lost = missing.filter((w) => rebuiltAt.has(norm(w.bare), w.startTime));
+  const bad = lost.length + invented.length > tolerated;
+  return invented.length === 0 && !bad ? null : { lost, invented, rebuiltCount: rebuilt.length, bad };
 }
 
 export const seqStoredVsRebuiltRule = defineRule({
@@ -73,73 +147,26 @@ export const seqStoredVsRebuiltRule = defineRule({
   docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   needs: ["project"],
-  check(inp) {
-    const { doc } = inp;
+  check({ project }) {
     const issues: Issue<"seq-stored-vs-rebuilt">[] = [];
-
-    // The rebuild mutates the document it is handed, so it runs against a
-    // throwaway copy — a lint check must never alter what it is inspecting.
-    let scratch: DescriptDocument;
-    try {
-      scratch = structuredClone(doc);
-    } catch {
-      return issues; // non-cloneable doc (proxied draft) — nothing safe to do
-    }
-
-    const stored = inp.project; // read AFTER the scratch clone above: resolving clamps doc in place
-    const rebuiltProject = resolveProject(scratch);
-
-    for (const seq of stored.sequences) {
-      const twin = rebuiltProject.sequences.find((s) => s.mediaRef.id === seq.mediaRef.id);
-      if (!twin) continue;
-
-      let rebuilt: FormattedWord[];
-      let tracks: FormattedWord[][];
+    for (const seq of project.sequences) {
+      const location = `sequence ${seq.mediaRef.id.slice(0, 8)}`;
+      const stored = seq.alignment ?? [];
+      let faults: MergeFaults | null;
       try {
-        tracks = trackWordsInSeqTime(trackReads(twin));
-        rebuilt = rebuildSequenceFromTracks(rebuiltProject, twin);
+        faults = mergeFaults(playedWordsInSeqTime(seq), stored, () => rollUpTracks(trackReads(seq)));
       } catch (e) {
         issues.push({
           rule: "seq-stored-vs-rebuilt",
           severity: "warn",
           message: `could not re-derive sequence from tracks: ${(e as Error).message}`,
-          location: `sequence ${seq.mediaRef.id.slice(0, 8)}`,
+          location,
           fixable: false,
         });
         continue;
       }
-      const stored = seq.alignment ?? [];
-      // Same word: same text within T s (stored and track timings differ in the last decimals,
-      // more where the app re-aligned). Dominated: another speaker's stored word within NEAR s.
-      const T = 0.3, NEAR = 0.3;
-      const bucket = <W extends { startTime: number }>(ws: W[]) => {
-        const m = new Map<number, W[]>();
-        for (const w of ws) { const k = Math.floor(w.startTime); (m.get(k) ?? m.set(k, []).get(k)!).push(w); }
-        return m;
-      };
-      const around = <W extends { startTime: number }>(m: Map<number, W[]>, t: number) => [...(m.get(Math.floor(t) - 1) ?? []), ...(m.get(Math.floor(t)) ?? []), ...(m.get(Math.floor(t) + 1) ?? [])];
-      const trackAll = bucket(tracks.flat());
-      const storedB = bucket(stored);
-      const norm = (x: string | undefined) => (x ?? "").toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
-      const sameTime = (a: { startTime: number }, b: { startTime: number }) => Math.abs(a.startTime - b.startTime) < T;
-      const invented = stored.filter((w) => !around(trackAll, w.startTime).some((x) => sameTime(x, w) && norm(x.bare) === norm(w.word)));
-      // A track word our own merge also drops was dominated by energy (the other mic louder,
-      // with or without a transcribed word) — any valid merge may drop it.
-      const rebuiltB = bucket(rebuilt);
-      const lost: FormattedWord[] = [];
-      for (const w of tracks.flat()) {
-        if (!around(rebuiltB, w.startTime).some((x) => sameTime(x, w) && norm(x.bare) === norm(w.bare))) continue;
-        const near = around(storedB, w.startTime);
-        if (near.some((x) => sameTime(x, w) && norm(x.word) === norm(w.bare))) continue;
-        const sp = w.speaker?.speakerId;
-        const dominated = near.some((x) => x.speaker?.speakerId !== sp && x.startTime < w.endTime + NEAR && x.endTime > w.startTime - NEAR);
-        if (!dominated) lost.push(w);
-      }
-      const bad = lost.length + invented.length > 0.005 * tracks.flat().length;
-      // A handful of missing words and nothing invented is the app's own roll-up: it drops a
-      // few words the tracks still have (observed 2026-10-23: 36 solo words — "We have not
-      // seen" lost "We"). The audio plays them; only the script is a word short. Not a problem.
-      if (invented.length === 0 && !bad) continue;
+      if (!faults) continue;
+      const { lost, invented, rebuiltCount, bad } = faults;
       const sample = [
         ...lost.slice(0, SAMPLE).map((w) => `missing "${w.bare}" @seq ${formatTimeTenths(w.startTime)}`),
         ...invented.slice(0, SAMPLE).map((w) => `unsupported "${w.word}" @seq ${formatTimeTenths(w.startTime)}`),
@@ -153,8 +180,8 @@ export const seqStoredVsRebuiltRule = defineRule({
         message:
           `stored alignment (${stored.length} words) is not a valid merge of its tracks: ` +
           `${lost.length} track word(s) missing with no other speaker over them, ${invented.length} word(s) no track plays ` +
-          `(our full re-merge: ${rebuilt.length}); ${sample}`,
-        location: `sequence ${seq.mediaRef.id.slice(0, 8)}`,
+          `(our full re-merge: ${rebuiltCount}); ${sample}`,
+        location,
         fixable: bad,
         data: {
           sequenceMediaRefId: seq.mediaRef.id,

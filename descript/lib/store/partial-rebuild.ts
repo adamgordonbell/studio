@@ -35,6 +35,12 @@ export function trackWordsInSeqTime(tracks: readonly TrackReads[]): TrackWord<Se
   return tracks.map(({ taus, alignment }) => remapToSequenceTime(formattedWordsForTrack(taus, alignment), taus));
 }
 
+/** The same words for a sequence no edit is changing, taken from its tracks' words as resolved
+ *  instead of being paired again. */
+export function playedWordsInSeqTime(seq: ResolvedSequence): TrackWord<SeqT>[][] {
+  return seq.tracks.map((t) => remapToSequenceTime(t.formattedWords, t.scene.timeline.superTau.taus));
+}
+
 /** Taken before the batch changes anything. */
 export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | undefined {
   if (!seq.formattedWords?.length) return undefined;

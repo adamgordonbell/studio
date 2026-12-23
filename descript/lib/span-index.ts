@@ -31,7 +31,11 @@ function indexOf<T>(xs: readonly T[], key: string, start: (x: T) => number, end:
   let byKey = memo.get(xs);
   if (!byKey) memo.set(xs, (byKey = new Map()));
   let idx = byKey.get(key);
-  if (idx) return idx;
+  if (!idx) byKey.set(key, (idx = makeIndex(xs, start, end)));
+  return idx;
+}
+
+function makeIndex<T>(xs: readonly T[], start: (x: T) => number, end: (x: T) => number): Index {
   const n = xs.length;
   const maxEnd = new Float64Array(n);
   let ok = true;
@@ -50,9 +54,7 @@ function indexOf<T>(xs: readonly T[], key: string, start: (x: T) => number, end:
     if (e > m) m = e;
     maxEnd[i] = m;
   }
-  idx = { ok, proper: ok && proper, maxEnd };
-  byKey.set(key, idx);
-  return idx;
+  return { ok, proper: ok && proper, maxEnd };
 }
 
 /**
@@ -70,9 +72,20 @@ export function candidates<T>(
    *  span's MIDPOINT against (lo, hi) needs that for the range to hold every hit) */
   needProper = false,
 ): [number, number] {
-  const n = xs.length;
   const idx = indexOf(xs, key, start, end);
-  if (!idx.ok || (needProper && !idx.proper)) return [0, n];
+  return needProper && !idx.proper ? [0, xs.length] : rangeIn(xs, idx, start, lo, hi);
+}
+
+/** `candidates` for a list that may be changed in place later (a document's own words): the index
+ *  is the caller's to hold and to drop, not remembered with the list. */
+export function spanLookup<T>(xs: readonly T[], start: (x: T) => number, end: (x: T) => number): (lo: number, hi: number) => [number, number] {
+  const idx = makeIndex(xs, start, end);
+  return (lo, hi) => rangeIn(xs, idx, start, lo, hi);
+}
+
+function rangeIn<T>(xs: readonly T[], idx: Index, start: (x: T) => number, lo: number, hi: number): [number, number] {
+  const n = xs.length;
+  if (!idx.ok) return [0, n];
   // first i with maxEnd[i] > lo
   let a = 0;
   let b = n;

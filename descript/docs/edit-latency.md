@@ -150,12 +150,15 @@ of the WHOLE of that input — there is no span-scoped or partial rerun:
 - `"sequences"`: the document without its compositions (sequences, tracks, transcripts, media refs).
   A composition edit can't change these rows. seq-stored-vs-rebuilt, tau-tight-seam,
   seq-solo-word-dropped, track-sync, seq-alignment-source-schema, seq-text-unpairable,
-  track-duration-drift, alignment-word-overlong, alignment-suspect-gap.
+  track-duration-drift, alignment-word-overlong, alignment-suspect-gap. The document's `validity`,
+  which the first edit after a load clears, is not in the hash, and a rule's document type does not
+  have it.
 - `"per-composition"`: that, plus each composition on its own; the rule is run on a view holding
   only the compositions whose hash changed. tau-silence, tau-cut-sound, tau-suspect-seam,
-  tau-crosstalk.
-- No declaration: rerun every time (the default). tau-filler and tau-text-drift keep their
-  composition-free part in a `staged` step keyed like a "sequences" rule.
+  tau-suspect-gap, tau-crosstalk.
+- No declaration: rerun every time (the default). tau-filler, tau-text-drift and the two
+  duplicate-id rules keep their composition-free part in a `staged` step keyed like a "sequences"
+  rule; so does tau-crosstalk its scan of which track is heard when.
 
 Everything else a rule reads — scope, track and mix envelopes, label files, draft/transcript
 pairing — is in a context key; a change to any of it is a miss. The last four results per rule
@@ -178,9 +181,13 @@ step of a 14-edit chain):
 | undo back to a head linted in the last four relints (either kind) | 8.8 s | ~0.75 s |
 | track redact / redact batch / spread | 8.8 s | ~4.1 s (no reuse: the sequences changed) |
 
-Track edits gain only the exact speedups: what remains there is tau-crosstalk's scan of the
-whole-sequence composition (~1.2 s) and seq-stored-vs-rebuilt (~1.1 s: a clone and an unscoped
-resolve of the document, then a rebuild per sequence). Hashing the keys is ~150 ms per relint.
-Tests: `test/lint-reuse.test.ts` (exact tier: a seeded edit run on the ui-edit fixture, reuse vs
+Track edits gain only the exact speedups. Hashing the keys is ~100-150 ms per relint.
+
+**The rules themselves (2026-12-22).** What a relint cannot keep should cost its own part of the
+document. seq-stored-vs-rebuilt compares the words and makes a roll-up only for a sequence it is
+about to report (it used to clone, resolve and rebuild the whole document); a clip's words are found by
+index, not by walking the recording; and the editor hands the lint its head already resolved.
+
+Tests: `test/lint-reuse-small.test.ts` (twenty-second documents), `test/lint-reuse.test.ts` (exact tier: a seeded edit run on the ui-edit fixture, reuse vs
 full after every step; declarations; label/audio changes drop what was kept) and the `/status`
 check in `test/fst-server-api.test.ts`.

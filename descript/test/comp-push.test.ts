@@ -17,7 +17,7 @@ type Args = Parameters<typeof pushVerdict>;
 const good: Args[1]["verify"] = { streamEqual: true, firstDiff: 0, ctxGot: "", ctxWant: "", preservedOk: true, preservedBad: [], headingsOk: true, headingsBad: [], doubled: [] };
 const refusal = { ln: 1, sp: "Don", words: ["x"], why: "not on tape" } as unknown as Args[0]["refusals"][number];
 const verdict = (verify: Partial<typeof good>, o: { order?: Partial<Args[2]>; refusals?: Args[0]["refusals"]; allow?: boolean; moves?: number; touched?: string[] } = {}) =>
-  pushVerdict({ refusals: o.refusals ?? [] }, { verify: { ...good, ...verify }, markerMoves: 0, moves: o.moves ?? 0, touched: new Set(o.touched) }, { backward: [], twins: [], ...o.order }, o.allow ?? false);
+  pushVerdict({ refusals: o.refusals ?? [] }, { verify: { ...good, ...verify }, headings: [], moves: o.moves ?? 0, touched: new Set(o.touched) }, { backward: [], twins: [], ...o.order }, o.allow ?? false);
 
 it.each<[string, ReturnType<typeof verdict>, string[], RegExp]>([
   ["all well", verdict({}), [], /round trip: {3}✓/],

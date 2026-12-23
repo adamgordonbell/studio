@@ -195,8 +195,8 @@ export async function followFilesChecked(
     if (!held.has(c.name)) continue;
     try {
       const pulled = await pullComposition(structuredClone(after), sources, c.name, c.draft);
-      if (pulled.changes.length === 0) continue;
-      const v = legal?.(pulled.draft, sources, saidApart(pulled));
+      if (pulled.draft === c.draft) continue;
+      const v = legal?.(pulled.draft, sources, pulled.saidInDraft);
       if (v && !v.ok) refused.push(`pull "${c.name}": the pulled draft would not be a clean cut (${v.line})`);
       else out[out.length - 1] = { name: c.name, draft: pulled.draft };
     } catch (e) {

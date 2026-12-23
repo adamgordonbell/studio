@@ -14,7 +14,7 @@ import { pullNotes } from "../cli/check-rows.js";
 import { readTextClip, textClipText } from "../lib/build/line-outcome.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { wordKeys } from "../lib/word-key.js";
-import { episode125, retime } from "./episode-walk-harness.js";
+import { episode125, headings, retime } from "./episode-walk-harness.js";
 
 describe("who says a line", () => {
   const two: Sources = { interviews: interviewOnly("").interviews, narration: { role: "narration", transcript: "" } };
@@ -89,7 +89,7 @@ describe("what a composition plays", () => {
 });
 
 describe("a pull into a draft with no lines of the tape", () => {
-  it.each([["an empty file", ""], ["a file of notes only", "<!-- notes -->\n\n## A heading\n"]])("%s: the whole composition is written, and then it is in step", async (_, start) => {
+  it.each([["an empty file", ""], ["a file of notes only", "<!-- notes -->\n"]])("%s: the whole composition is written, and then it is in step", async (_, start) => {
     const { doc, sources, draft } = await episode125();
     const p = await pullComposition(structuredClone(doc), sources, "draft6", start);
     expect(inStep(p)).toBe(false);
@@ -97,6 +97,7 @@ describe("a pull into a draft with no lines of the tape", () => {
     // the words the built draft says, in its order, whatever the line breaks
     const said = (d: string) => draftModel(d).lines.flatMap((l) => l.pieces.flatMap((x) => x.words.map((w) => w.norm)));
     expect(said(p.draft)).toEqual(said(draft));
+    expect(headings(p.draft)).toEqual(headings(draft));
     const again = await pullComposition(doc, sources, "draft6", p.draft);
     expect([again.draft === p.draft, inStep(again)]).toEqual([true, true]);
   });

@@ -184,6 +184,7 @@ async function writePlayedWords(dataToml: string, name: string, doc: DescriptDoc
   if (fs.readFileSync(pair.draft, "utf8") !== built) return console.log("   draft: edited while it was built, so left as it is");
   const pulled = await pullComposition(doc, sources, name, built);
   if (!pulled.changes.length) return;
+  if (pulled.headings.some((h) => h.kind === "not in composition")) return console.log("   draft: left as it is: it has headings the build does not");
   const lost = takesWords(pulled);
   if (lost.length) return console.log(`   draft: left as it is: ${lost.length} line(s) say words the build does not play (line ${lost.map((c) => c.line).join(", ")})`);
   fs.writeFileSync(pair.draft, pulled.draft);

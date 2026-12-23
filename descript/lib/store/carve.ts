@@ -107,8 +107,10 @@ export function carveText(from: CarveSource, originalTau: Tau, specs: TauSpec[])
   // A piece that plays other media than the clip did, a silence's included, is no piece of its words.
   const carved = carveMediaText(from, originalTau, specs);
   const clipRef = originalTau.audioSegment?.mediaRefId;
-  return specs.map(({ mediaRefId, offset, duration }, i) =>
-    !mediaRefId ? "\n" : mediaRefId === clipRef ? carved[i] : spanText(from.wordsOf(mediaRefId), offset ?? asRef(0), duration ?? 0, "\n"));
+  // Its words are every word of its recording, so they are not worked out for a spec that says its text: an
+  // undo's always does.
+  return specs.map(({ mediaRefId, offset, duration, text }, i) =>
+    !mediaRefId ? "\n" : mediaRefId === clipRef ? carved[i] : text ?? spanText(from.wordsOf(mediaRefId), offset ?? asRef(0), duration ?? 0, "\n"));
 }
 
 /**

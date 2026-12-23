@@ -9,6 +9,7 @@
  */
 import type { ResolvedTrack } from "./types.js";
 import type { Edit } from "./store/types.js";
+import { plainOf } from "./plain.js";
 import { asTrackWords, rawStandIns, type TrackWord } from "./text-layer.js";
 import { formattedWordsForTrack } from "./resolve-formatted-words.js";
 
@@ -29,9 +30,10 @@ const inOrder = (words: TrackWord[]): TrackWord[] =>
  */
 export function unplayedWords(track: RecordingOf): TrackWord[] {
   const played = new Set(track.formattedWords.map(key));
-  const left = asTrackWords(rawStandIns(track.alignment)).filter((w) => !played.has(key(w)));
+  const alignment = plainOf(track.alignment); // not through a draft's proxies: every word is read
+  const left = asTrackWords(rawStandIns(alignment)).filter((w) => !played.has(key(w)));
   if (left.length === 0) return [];
-  const own = new Map(formattedWordsForTrack(track.transcript?.timeline?.superTau?.taus ?? [], track.alignment).map((w) => [key(w), w]));
+  const own = new Map(formattedWordsForTrack(plainOf(track.transcript?.timeline?.superTau?.taus ?? []), alignment).map((w) => [key(w), w]));
   return left.map((w) => own.get(key(w)) ?? w);
 }
 

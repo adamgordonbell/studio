@@ -45,7 +45,7 @@ describe("parseActionLog", () => {
     ["a clip's blank that is no text", lane({ clip: { ...CLIP, blank: 1 } }), /clip cannot be read/],
     ["a clip's blank with words in it", lane({ clip: { ...CLIP, blank: "um" } }), /clip cannot be read/],
     ["a composition's anchor on a track's silence", lane({ src: { track: "adam", bands: [[1, 2]] } }), /track's silence has no src/],
-    ["a clip to join on a composition's restore", lane({ track: undefined, comp: "main", kind: "restore", host: { offset: 0, duration: 1 } }), /composition's restore has no host/],
+    ["a clip to join on a composition's unmute", lane({ track: undefined, comp: "main", kind: "unmute", host: { offset: 0, duration: 1 } }), /composition's unmute has no host/],
     ["a lane of both", lane({ comp: "main" }), /track's silence has no comp/],
     ["a kind there is not", lane({ kind: "splice" }), /no such kind/],
     ["a band with no end", lane({ bands: [[1, null]] }), /bands cannot be read/],
@@ -117,8 +117,8 @@ function illegal(): void {
   const a: AppliedLane = { ...on, comp: "main", track, kind: "restore" };
   // @ts-expect-error only a composition's cut has an anchor
   const b: AppliedLane = { ...on, track, kind: "silence", src };
-  // @ts-expect-error a restore split no clip
-  const c: AppliedLane = { ...on, comp: "main", kind: "restore", host };
+  // @ts-expect-error a silence given back on a track split no clip
+  const c: AppliedLane = { ...on, track, kind: "restore", host };
   // @ts-expect-error only a track's silence has words to put back
   const d: AppliedLane = { ...on, comp: "main", kind: "cut", text: ["um"] };
   // @ts-expect-error a track's clip is not trimmed with fades

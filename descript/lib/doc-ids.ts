@@ -102,6 +102,10 @@ export class DocIds {
     this.taken.add(id);
     return id;
   };
+  /** An object that was gone is back, by the id it had. */
+  claim(id: string): void {
+    this.taken.add(id);
+  }
   /** The object with this id is gone. */
   release(id: string): void {
     this.ids?.delete(id);

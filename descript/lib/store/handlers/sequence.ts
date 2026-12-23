@@ -37,12 +37,10 @@ export const rebuildSequenceAlignment: Handler<"rebuildSequenceAlignment"> = (ct
   }
 
   workCounters.transcriptRebuilds++;
-  rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, base: edit.full ? undefined : ctx.rebuildBase(edit.sequenceMediaRefId), spans: edit.spans, storedTrailing: edit.storedTrailing, storedAround: edit.storedAround });
+  const words = rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, base: edit.full ? undefined : ctx.rebuildBase(edit.sequenceMediaRefId), spans: edit.spans, storedTrailing: edit.storedTrailing, storedAround: edit.storedAround });
 
   invalidateAlignment(ctx.doc);
-  // After the last edit nothing reads the words but the anchors, and a re-resolve is a pass over
-  // the whole sequence that applyEdits makes again on its way out.
-  if (!ctx.last) ctx.stale();
+  ctx.rebuilt(seq.mediaRef.id, words);
 };
 
 /** Stretch the sequence's length metadata after a length-changing scene edit

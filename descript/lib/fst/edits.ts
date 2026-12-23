@@ -440,38 +440,42 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   // the whole clip silenced: the silence is as long as the clip was, to the bit
   if (newTaus.length === 1) spacer.duration = a.duration;
 
-  const edits: Edit[] = [{ type: "replaceTau", tauId: tau.id, newTaus }];
-
-  // GROW AN ABUTTING SPACER RATHER THAN ADDING ANOTHER. When this redact reaches an edge of
-  // its tau (no audio sliver left over there) and the tau next door is already a gain:0
-  // spacer, the two would sit side by side as separate taus — indistinguishable to the eye,
-  // to the ear, and in the rendered output, but a run the document has to carry forever. The
-  // runs accumulate: one episode had a 0.156 + 0.030 + 0.280 triple from three separate redacts of
-  // effectively the same silence. Fold instead — the neighbour's length moves into this
-  // spacer and the neighbour is dropped. Both replaceTaus target distinct taus and are built
-  // against the same pre-edit state, so they compose in the one batch/one undo.
-  const idx = taus.indexOf(tau);
-  const renderedOf = (t?: TrackTau): number => {
-    const s = t?.audioSegment;
-    return s && !s.mediaRefId ? renderedDuration(s) : 0;
-  };
-  if (newTaus[0] === spacer) {
-    const prevDur = renderedOf(taus[idx - 1]);
-    if (prevDur > 0) {
-      spacer.duration = (spacer.duration ?? 0) + prevDur;
-      edits.push({ type: "replaceTau", tauId: taus[idx - 1].id, newTaus: [] });
-    }
-  }
-  if (newTaus[newTaus.length - 1] === spacer) {
-    const nextDur = renderedOf(taus[idx + 1]);
-    if (nextDur > 0) {
-      spacer.duration = (spacer.duration ?? 0) + nextDur;
-      edits.push({ type: "replaceTau", tauId: taus[idx + 1].id, newTaus: [] });
-    }
-  }
+  const edits = intoGaps(taus, new Map([[tau, newTaus]]));
   // Rebuild every sequence this track belongs to so the combined alignment + comp
   // text drop the silenced words consistently (no tau-text-drift).
   edits.push(...rebuildsForTracks(project, new Set([track.mediaRef.id])));
+  return edits;
+}
+
+/**
+ * The edits that give these clips of a track their pieces, where a silence that reaches the clip's edge
+ * goes INTO the silence next to it: that one grows, and the clip keeps its id and loses the piece. Two
+ * silences side by side look and sound like one, and the document would carry the run for ever (one
+ * episode had 0.156 + 0.030 + 0.280 from three redacts of the same pause).
+ */
+function intoGaps(taus: readonly TrackTau[], pieces: ReadonlyMap<TrackTau, TauSpec[]>): Edit[] {
+  const gaps = new Map<TrackTau, number>(); // the silences that change, by their new length
+  const lengthOf = (gap: TrackTau) => gaps.get(gap) ?? renderedDuration(gap.audioSegment);
+  const edits: Edit[] = [];
+  let before: TrackTau | undefined; // the silence the clip being looked at comes right after
+  taus.forEach((tau, i) => {
+    const specs = [...(pieces.get(tau) ?? [])];
+    if (specs.length === 0) {
+      if (isSpacer(tau.audioSegment) && before && gaps.has(before) && taus[i - 1] !== before) {
+        // the whole clip between two silences went: they are one
+        gaps.set(before, lengthOf(before) + lengthOf(tau));
+        gaps.set(tau, 0);
+      } else before = isSpacer(tau.audioSegment) ? tau : undefined;
+      return;
+    }
+    const whole = specs.length === 1;
+    if (before && isSpacer(specs[0])) gaps.set(before, lengthOf(before) + (specs.shift()?.duration ?? 0));
+    const next = taus[i + 1], last = specs.at(-1);
+    if (next && last && isSpacer(next.audioSegment) && isSpacer(last)) gaps.set(next, lengthOf(next) + (specs.pop()?.duration ?? 0));
+    edits.push({ type: "replaceTau", tauId: tau.id, newTaus: specs });
+    if (!whole || specs.length > 0) before = undefined;
+  });
+  for (const [gap, duration] of gaps) edits.push({ type: "replaceTau", tauId: gap.id, newTaus: duration > 0 ? [spacerSpec(duration)] : [] });
   return edits;
 }
 
@@ -686,7 +690,7 @@ export function buildTrackRedactBatchEdits(
 ): { edits: Edit[]; applied: number; skipped: { spec: (typeof specs)[number]; reason: string }[] } {
   const skipped: { spec: (typeof specs)[number]; reason: string }[] = [];
   // spans grouped by track, then by the covering audio tau
-  const byTau = new Map<string, { tau: AudioTau<TrackTau>; trackId: string; spans: { s0: TrackT; s1: TrackT }[] }>();
+  const byTau = new Map<string, { tau: AudioTau<TrackTau>; taus: TrackTau[]; spans: { s0: TrackT; s1: TrackT }[] }>();
   const touchedTracks = new Set<string>();
   for (const spec of specs) {
     const track = resolveTrack(project, spec.track);
@@ -708,14 +712,14 @@ export function buildTrackRedactBatchEdits(
       skipped.push({ spec, reason: "span too small" });
       continue;
     }
-    const entry = byTau.get(tau.id) ?? { tau, trackId: track.mediaRef.id, spans: [] };
+    const entry = byTau.get(tau.id) ?? { tau, taus, spans: [] };
     entry.spans.push({ s0: spec.s0, s1: spec.s1 });
     byTau.set(tau.id, entry);
     touchedTracks.add(track.mediaRef.id);
   }
 
-  const edits: Edit[] = [];
-  for (const { tau, spans } of byTau.values()) {
+  const pieces = new Map<TrackTau[], Map<TrackTau, TauSpec[]>>();
+  for (const { tau, taus, spans } of byTau.values()) {
     const a = tau.audioSegment;
     const lo = a.offset;
     const hi = plus(a.offset, a.duration);
@@ -739,8 +743,9 @@ export function buildTrackRedactBatchEdits(
       if (!last.mediaRefId) last.duration = (last.duration ?? 0) + (hi - cursor);
       else newTaus.push(spacerSpec(hi - cursor));
     }
-    edits.push({ type: "replaceTau", tauId: tau.id, newTaus });
+    pieces.set(taus, (pieces.get(taus) ?? new Map<TrackTau, TauSpec[]>()).set(tau, newTaus));
   }
+  const edits = [...pieces].flatMap(([taus, of]) => intoGaps(taus, of));
 
   // ONE rebuild per sequence containing any touched track — the whole point of the batch.
   edits.push(...rebuildsForTracks(project, touchedTracks));

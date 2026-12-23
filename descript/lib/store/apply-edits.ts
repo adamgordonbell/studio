@@ -13,7 +13,7 @@
 import { produce, setAutoFreeze } from "immer";
 import { inheritOpenedAs } from "../project-local-id.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
-import { reanchorSourceAnchors, saveNewAnchors, saveSourceAnchors } from "./anchors.js";
+import { aimAtWords, reanchorSourceAnchors, saveNewAnchors, saveSourceAnchors } from "./anchors.js";
 import { applyContext, resolveCounted, workCounters, type Handler, type ResolveOpts } from "./apply-context.js";
 import { finishBatch } from "./finish.js";
 import * as clips from "./handlers/clips.js";
@@ -49,6 +49,7 @@ const HANDLERS: { readonly [T in Edit["type"]]: Entry<T> } = {
   replaceTau: { run: clips.replaceTau, anchors: "moves" },
   moveTaus: { run: clips.moveTaus, anchors: "moves" },
   insertTaus: { run: clips.insertTaus },
+  restoreTaus: { run: clips.restoreTaus },
   addComposition: { run: compositions.addComposition, anchors: "adds" },
   copyComposition: { run: compositions.copyComposition, anchors: "adds" },
   deleteComposition: { run: compositions.deleteComposition },
@@ -106,6 +107,7 @@ function runBatch(doc: DescriptDocument, edits: Edit[], how: ResolveOpts): void 
     }
     if (anchors === "adds") unsaved = true;
     run(ctx, edit);
+    if (edit.type === "rebuildSequenceAlignment") aimAtWords(saved, edit.sequenceMediaRefId, (edit.storedAround ?? []).flatMap((r) => r.anchors ?? []));
     // a marker given a place is held to that one from here on, not to the one it had
     if (edit.type === "setMarkerAnchors") {
       const given = new Set<unknown>(edit.anchors.map((a) => a.markerId));

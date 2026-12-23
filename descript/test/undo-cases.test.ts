@@ -1,0 +1,78 @@
+/**
+ * undo-cases.test.ts — the writes test/undo-exact.test.ts found an undo (or a redo) wrong on, by name
+ * and at their smallest. Each says what a user saw. The law is that file's: the bytes come back.
+ */
+import { describe, expect, it } from "vitest";
+import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types.js";
+import { pieceOf } from "../lib/clip-piece.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
+import type { ActionEntry } from "../lib/fst/resolved.js";
+import { rowsForWrite } from "../lib/fst/write-record.js";
+import { asTrackRefId, trackById } from "../lib/id-types.js";
+import { anchoredComponents } from "../lib/store/anchors.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import type { Edit } from "../lib/store/types.js";
+import type { ResolvedProject } from "../lib/types.js";
+import { FIXTURES, type FixtureName } from "./edit-table-fixtures.js";
+import { must } from "../lib/maps.js";
+import { bytesButGaps, halved, parting, press, settled } from "./undo-harness.js";
+
+const HOST = trackById(asTrackRefId("rec-host")), GUEST = trackById(asTrackRefId("rec-guest"));
+const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f]()));
+const op = (e: object) => (p: ResolvedProject): Edit[] => buildFstEdits(p, e as FstEdit);
+const silence = (track: typeof HOST, s0: number, s1: number) => op({ op: "redact", clock: "track", track, s0: asTrack(s0), s1: asTrack(s1) });
+const cut = (s0: number, s1: number) => op({ op: "cut", comp: "cut", tauId: "cut-1", refId: "seq", s0: asRef(s0), s1: asRef(s1) });
+const deleted = (t0: number, t1: number) => (p: ResolvedProject) => buildCompRangeDeleteEdits(p, { comp: "cut", t0: asComp(t0), t1: asComp(t1) });
+const clips = (p: ResolvedProject) => p.compositions[0].composition.timeline.superTau.taus;
+const strike = (id: string, from: number, to: number) => (p: ResolvedProject): Edit[] => {
+  const t = must(clips(p).find((x) => x.id === id), "clip"), a = must(t.audioSegment, "audio"), end = a.offset + a.duration;
+  const piece = (x: number, y: number, isBlocked: boolean) => pieceOf(a, asRef(x), y - x, { ...t, isBlocked });
+  return [{ type: "replaceTau", tauId: id, newTaus: [piece(a.offset, from, false), piece(from, to, true), piece(to, end, false)] }];
+};
+
+/** The writes one on another, taken back and done again, the document as it was at each step. */
+function backAndOn(p: ResolvedProject, ...writes: ((p: ResolvedProject) => Edit[])[]) {
+  const at = [p], log: ActionEntry[] = [];
+  for (const make of writes) {
+    const pre = at[at.length - 1], edits = make(pre), after = applyEdits(pre, edits);
+    expect(edits.length).toBeGreaterThan(0);
+    log.push(...rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre, edits, after }));
+    at.push(after);
+  }
+  let q = at[at.length - 1];
+  const same = (i: number, key: "undo" | "redo") => expect(parting(bytesButGaps(at[i]), bytesButGaps((q = press(q, log, key)))), `${key} to ${i}`).toBeNull();
+  for (let i = writes.length - 1; i >= 0; i--) same(i, "undo");
+  for (let i = 1; i <= writes.length; i++) same(i, "redo");
+  return at;
+}
+
+describe("a heading, a card or a layer", () => {
+  const places = (p: ResolvedProject) => anchoredComponents(p.compositions[0].composition.timeline).map((c) => [c.id, c.tauAnchor.tauId, c.tauAnchor.location]);
+  it("stays on its word when another word of its clip is silenced (it went to the clip's first word)", () => {
+    const p = on("cards");
+    expect(places(p)).toContainEqual(["cut-early", "cut-1", 6]);
+    expect(places(applyEdits(p, silence(HOST, 3.2, 3.8)(p)))).toContainEqual(["cut-early", "cut-1", 6]);
+  });
+  it("goes back to its word when the undo brings that word back (it stayed on the next one)", () => void backAndOn(on("cards"), cut(1.1, 1.9)));
+});
+
+describe("a composition's clip", () => {
+  it("deleted whole, comes back as itself (the clip beside it grew over its time)", () => {
+    const [p, after] = backAndOn(on("plain"), op({ op: "remove-taus", comp: "cut", tauIds: ["cut-2"] }));
+    expect([clips(p).length, clips(after).length]).toEqual([4, 3]);
+  });
+  it("deleted whole as the one beside it is trimmed: a delete, not a merge", () =>
+    void backAndOn(on("plain"), (p) => buildCompCutBatchEdits(p, "cut", [{ s0: asRef(16.4), s1: asRef(16.8) }]).edits, deleted(12.8, 17)));
+  it("struck, undone, is struck again by a redo (it was refused: part of a larger clip)", () => void backAndOn(on("plain"), strike("cut-2", 6.2, 6.8)));
+  it("trimmed outward and back has the flags it had", () => void backAndOn(on("plain"), op({ op: "trim", comp: "cut", tauId: "cut-3", edge: "end", toSrcTime: asRef(13.6) })));
+  it("merged, unmerged, is merged again by a redo (there was nothing to redo)", () => void backAndOn(settled(halved(on("plain"))), op({ op: "merge", comp: "cut", headTauId: "cut-1" })));
+});
+
+describe("a silence", () => {
+  it("that touches one made before is taken back alone (it was refused)", () => void backAndOn(on("plain"), silence(GUEST, 5.2, 5.8), silence(GUEST, 5.8, 6.8)));
+  it("laid over an earlier one from both sides gives both sides back (one was lost, and the track grew)", () =>
+    void backAndOn(on("plain"), silence(GUEST, 5.2, 5.9), (p) => buildTrackRedactRangeEdits(p, { track: GUEST, s0: asSeq(4.1), s1: asSeq(7.4) }).edits));
+  it("on two tracks at once is done again as it was", () =>
+    void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
+});

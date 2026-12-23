@@ -11,14 +11,15 @@ import { asTrackTau } from "../coordinate-clock.js";
 import type { CardBoundaryComponent, DescriptDocument, FormattedWord, ResolvedProject, Tau, Timeline, TrackComponent } from "../types.js";
 import { isAudioTau } from "../types.js";
 import { refLookup, type RefOf } from "../app-clips.js";
-import { earlier, later, plus, type RefT } from "../clock-types.js";
+import { between, earlier, later, plus, refAsSeq, type RefT, type SeqT } from "../clock-types.js";
 import { compClipWords } from "../comp-words.js";
 import { ANCHOR_TRACK_NAMES, ORDERED_TRACKS, clipIndex, sortTrackComponents, type OrderedScene, type OrderedTrack } from "../component-order.js";
 import { ALL_SCENES, documentScenes } from "../doc-scenes.js";
 import { pinnedSceneIds, unplayedPinScenes } from "../pinned-scenes.js";
 import { trackClipWords } from "../resolve-formatted-words.js";
+import { wordsInSpan } from "../word-slice.js";
 import { trackOfScene, type TimelineAddr } from "../address.js";
-import type { CompWord, TrackWord } from "../text-layer.js";
+import type { CompWord, RefWords, TrackWord } from "../text-layer.js";
 
 // ─── Source-time re-anchoring (batch) ────────────────────────────────────────
 //
@@ -68,9 +69,10 @@ export interface SavedSourceAnchor {
   materialBefore: number;
   /** Its index on `trackName` when saved. */
   componentIndex: number;
-  /** Set on a component the batch itself added: its clip as it was then. While the clip is still
-   *  that, the component stays exactly where the edit put it. */
-  addedOn?: { text: string; offset?: number; duration?: number };
+  /** Its clip as it was then. While the clip is still that, the component stays exactly where it is:
+   *  finding its place again can put it elsewhere (a caret inside a word, or after a last word the
+   *  clip's end cuts into). Not for one the batch aims at a word. */
+  clip?: { text: string; offset?: number; duration?: number };
 }
 
 /** All timelines that can carry marker/card anchors: every composition plus
@@ -111,6 +113,67 @@ function locationToSourceTime(words: FormattedWord<RefT>[], location: number): R
     cursor += len;
   }
   return words[words.length - 1].endTime;
+}
+
+/** The components of a timeline that sit on a clip. */
+export const anchoredComponents = (timeline: Timeline): { id: string; tauAnchor: { tauId: string; location: number } }[] =>
+  ANCHOR_TRACK_NAMES.flatMap((name) => (timeline?.[name]?.components ?? []) as { id: string; tauAnchor?: { tauId: string; location: number } }[])
+    .filter((c): c is ReturnType<typeof anchoredComponents>[number] => c.tauAnchor !== undefined);
+
+/** The components on a composition's clip, each with the word its caret is in (the last word, past the
+ *  end), and whether the caret stands inside it. Nothing for a clip whose text does not pair. */
+function carets(timeline: Timeline, tau: Tau, words: readonly FormattedWord<RefT>[]): { id: string; location: number; word?: FormattedWord<RefT>; inside: boolean }[] {
+  return anchoredComponents(timeline).filter((c) => c.tauAnchor.tauId === tau.id).map(({ id, tauAnchor: { location } }) => {
+    let from = 0;
+    for (const word of words) {
+      const to = from + word.formatted.length + word.trailing.length;
+      if (location < to) return { id, location, word, inside: location > from };
+      from = to;
+    }
+    return { id, location, word: words.at(-1), inside: false };
+  });
+}
+
+/** The components of the compositions that stand on a word of the sequence starting at one of these
+ *  times, and the middle of that word. */
+export function anchorsOnWords(doc: DescriptDocument, seqRefId: string, seqWords: RefWords, starts: readonly SeqT[]): { id: string; at: SeqT }[] {
+  return doc.compositions.flatMap(({ timeline }) => {
+    const on = new Set(anchoredComponents(timeline).map((c) => c.tauAnchor.tauId));
+    return timeline.superTau.taus
+      .filter((t) => on.has(t.id) && isAudioTau(t) && t.audioSegment.mediaRefId === seqRefId && starts.some((s) => s < t.audioSegment.offset + t.audioSegment.duration && s >= t.audioSegment.offset - 1))
+      .flatMap((t) => carets(timeline, t, compClipWords(t, seqWords) ?? []))
+      .flatMap(({ id, word }) => (word && starts.some((s) => Math.abs(s - word.startTime) < 1e-3) ? [{ id, at: refAsSeq(between(word.startTime, word.endTime)) }] : []));
+  });
+}
+
+/** Have the batch put these components on the words at these times of the sequence, not on the ones
+ *  they were on when it began; not one that was moved to another clip since. */
+export function aimAtWords(saved: readonly SavedSourceAnchor[], seqRefId: string, aims: readonly { id: string; at: SeqT }[]): void {
+  for (const { id, at } of aims) {
+    const s = saved.find((x) => x.component.id === id && x.addr.on === "comp");
+    const a = s?.timeline.superTau.taus.find((t) => t.id === s.originalTauId)?.audioSegment;
+    if (!s || a?.mediaRefId !== seqRefId || at < a.offset - 1e-3 || at >= a.offset + a.duration) continue;
+    s.mediaRefId = seqRefId;
+    s.sourceTime = later(at, a.offset);
+    s.clip = undefined;
+  }
+}
+
+/**
+ * The components on a composition's clip that cutting it into these pieces moves off their place: the
+ * piece that plays the start of their word does not hold the word, or the caret stood inside one
+ * (`reanchorSourceAnchors` puts it at a word's start). `pieces`: those that play, for a struck clip's
+ * words are not looked up.
+ */
+export function anchorsMovedOff(project: ResolvedProject, timeline: Timeline, tau: Tau, pieces: readonly (readonly [RefT, RefT])[]): { id: string; location: number }[] {
+  if (!anchoredComponents(timeline).some((x) => x.tauAnchor.tauId === tau.id)) return [];
+  const ref = isAudioTau(tau) ? project.sequenceWordsById.get(tau.audioSegment.mediaRefId) : undefined;
+  return carets(timeline, tau, (ref && compClipWords(tau, ref)) ?? []).filter(({ word: w, inside }) => {
+    if (pieces.length === 0 || inside) return true;
+    if (!w || !isAudioTau(tau)) return false;
+    const at = later(w.startTime, tau.audioSegment.offset);
+    return !pieces.some(([lo, hi]) => lo <= at && at < hi && wordsInSpan([{ word: w.bare, startTime: w.startTime, endTime: w.endTime }], lo, hi).length > 0);
+  }).map(({ id, location }) => ({ id, location }));
 }
 
 /** Inverse: char offset in a tau's rendered text of the word covering (or, when
@@ -200,6 +263,7 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
           sourceTime,
           materialBefore,
           componentIndex,
+          clip: clipNow(info.tau),
         });
       }
     }
@@ -208,15 +272,13 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
   return saved;
 }
 
-const clipNow = (t: Tau): NonNullable<SavedSourceAnchor["addedOn"]> => ({ text: t.text?.string ?? "", offset: t.audioSegment?.offset, duration: t.audioSegment?.duration });
+const clipNow = (t: Tau): NonNullable<SavedSourceAnchor["clip"]> => ({ text: t.text?.string ?? "", offset: t.audioSegment?.offset, duration: t.audioSegment?.duration });
 
 /** The anchors of components that are not among `saved`: those the batch has added since. */
 export function saveNewAnchors(project: ResolvedProject, saved: readonly SavedSourceAnchor[]): SavedSourceAnchor[] {
   const key = (s: SavedSourceAnchor) => `${s.addr.id} ${s.trackName} ${s.component.id as string}`;
   const had = new Set(saved.map(key));
-  return saveSourceAnchors(project)
-    .filter((s) => !had.has(key(s)))
-    .map((s) => ({ ...s, addedOn: clipNow(s.timeline.superTau.taus[s.oldIndex]) }));
+  return saveSourceAnchors(project).filter((s) => !had.has(key(s)));
 }
 
 /** Place one anchor by source-time onto the tau (same mediaRef) whose source
@@ -359,16 +421,16 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
     let newIndex = indexes.get(s.timeline);
     if (!newIndex) indexes.set(s.timeline, (newIndex = new Map(taus.map((t, i) => [t.id, i]))));
     const original: Tau | undefined = taus[newIndex.get(s.originalTauId) ?? -1];
-    if (s.addedOn && original) {
+    // The first card is the composition's start, not a place on its clip: the next clip takes it.
+    const isStart = s.trackName === "cards" && s.componentIndex === 0;
+    if (s.clip && original && !isStart) {
       const { text, offset, duration } = clipNow(original);
-      if (text === s.addedOn.text && offset === s.addedOn.offset && duration === s.addedOn.duration) continue;
+      if (text === s.clip.text && offset === s.clip.offset && duration === s.clip.duration) continue;
     }
 
     let placed = false;
     if (s.mediaRefId !== undefined && s.sourceTime !== undefined) {
-      // A clip that still holds the word keeps the component, wherever the clip was moved to. The
-      // first card is the composition's start, not a place on its clip: the next clip takes it.
-      const isStart = s.trackName === "cards" && s.componentIndex === 0;
+      // A clip that still holds the word keeps the component, wherever the clip was moved to.
       if (original && !isStart) placed = placeBySourceTime(project, s.addr, [original], anchor, s.mediaRefId, s.sourceTime, s.originalTauId, true);
       if (placed) {
         reanchored++;

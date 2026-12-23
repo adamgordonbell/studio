@@ -209,6 +209,15 @@ const TABLE: { [T in EditType]: Row } = {
     "splits a clip, then its first piece": { edits: (p) => [2, 1].map((at) => ({ type: "replaceTau", tauId: clip(p, 1).id, newTaus: [specOf(clip(p, 1), 0, at), specOf(clip(p, 1), at, at === 2 ? 3 : 1)] })) },
     "silences a track word, rebuilt": { edits: (p) => [silence(p, HOST, 2, 3), rebuild(p)] },
   } },
+  restoreTaus: { ids: "fixed", batches: {
+    "puts a clip back before another, and one at the end": { edits: (p) => {
+      const back = (n: number) => { const t = clip(p, n), { text, ...rest } = structuredClone(t); return { ...specOf(t), text: text.string, clip: rest }; };
+      return [
+        { type: "replaceTau", tauId: clip(p, 2).id, newTaus: [] }, { type: "replaceTau", tauId: clip(p, 4).id, newTaus: [] },
+        { type: "restoreTaus", compositionId: CUT, beforeTauId: clip(p, 3).id, newTaus: [back(2)] }, { type: "restoreTaus", compositionId: CUT, beforeTauId: null, newTaus: [back(4)] },
+      ];
+    } },
+  } },
   insertTaus: { ids: "fixed", batches: {
     "puts a struck clip with a fade after the first": { edits: (p) => [{ type: "insertTaus", afterTauId: clip(p, 1).id, newTaus: [{ ...specOf(clip(p, 1), 13, 2), isBlocked: true, channels: "audio", audioFades: { fadeInDuration: 0.1 } }] }] },
     "puts two clips after the first": { edits: (p) => [{ type: "insertTaus", afterTauId: clip(p, 1).id, newTaus: [specOf(clip(p, 1), 1, 2), specOf(clip(p, 1), 13, 2)] }] },

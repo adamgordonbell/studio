@@ -30,7 +30,7 @@ import type { Edit } from "../store/types.js";
 import { begin, type Txn } from "../store/txn.js";
 import { computeRevert } from "./revert.js";
 import { attributableLanes, liveActions, reversalOf, type ActionEntry } from "./resolved.js";
-import { cutsAClip, joinsOf, recordedHosts, type RejoinOptions } from "./rejoin.js";
+import { changesAClip, joinsOf, recordedHosts, type RejoinOptions } from "./rejoin.js";
 
 export type EditorRevertPlan =
   | {
@@ -48,6 +48,9 @@ export type EditorRevertPlan =
 function pinnedTauIds(log: ActionEntry[]): Set<string> {
   const ids = new Set<string>();
   for (const e of liveActions(log)) {
+    // An undo's own row does not count: its redo comes after the redo of everything undone since,
+    // which makes the pieces again.
+    if (e.via === "undo") continue;
     const r = reversalOf(e);
     if (r.by === "edits") for (const ed of r.edits) if (ed.type === "replaceTau") ids.add(ed.tauId);
     if (r.by === "spread" || r.by === "respread") for (const id of Object.values(r.plan.spacerIds ?? {})) ids.add(id);
@@ -59,7 +62,7 @@ function pinnedTauIds(log: ActionEntry[]): Set<string> {
  *  that a row still in effect once `undoing` are gone names by id. */
 export function joinOptions(log: ActionEntry[], undoing: readonly ActionEntry[]): RejoinOptions {
   const gone = new Set(undoing.map((e) => e.id ?? e));
-  return { hosts: recordedHosts(log.flatMap((e) => e.applied ?? [])), pinned: pinnedTauIds(log.filter((e) => !gone.has(e.id ?? e))) };
+  return { hosts: recordedHosts(log.filter((e) => !e.reverts).flatMap((e) => e.applied ?? [])), pinned: pinnedTauIds(log.filter((e) => !gone.has(e.id ?? e))) };
 }
 
 /**
@@ -73,7 +76,7 @@ export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry
   if (!plan.ok) return plan;
   const plain: EditorRevertPlan = { ok: true, edits: plan.edits, laneEdits: plan.edits };
   const lanes = attributableLanes(entry) ?? [];
-  if (!lanes.some(cutsAClip)) return plain;
+  if (!lanes.some(changesAClip)) return plain;
   let undo: Txn;
   try {
     undo = begin(project).run(plan.edits);

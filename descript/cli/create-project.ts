@@ -13,15 +13,16 @@
  *   tsx cli/create-project.ts <name> <video1.mp4> [video2.mp4 ...]
  */
 
-import type { TrackT } from "../lib/clock-types.js";
+import { asTrack, type TrackT } from "../lib/clock-types.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { makeTrack, resolveProject } from "../lib/doc-helpers.js";
+import { makeTrack, resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { sourceTranscriptText } from "../lib/resolve-formatted-words.js";
+import { BLANK } from "../lib/text-of-clip.js";
 import { addSequence } from "../lib/add-sequence.js";
 import { energiesForFile } from "../lib/audio/audio-energy.js";
 import { seedAudioSlot } from "../lib/audio-cache-dir.js";
@@ -45,6 +46,7 @@ import type { AssetUploadResult } from "../lib/descript-api.js";
 import { fetchDocument } from "../lib/transport/fetch.js";
 import type {
   ProjectInfo,
+  VoiceoverMetadata,
   DescriptDocument,
 } from "../lib/types.js";
 import { saveFindings, writePreSaveBackup } from "../lib/store/project-store.js";
@@ -294,6 +296,48 @@ export async function waitForPipeline(
   }
 }
 
+/** One file of a run and everything made for it. What is known of a file is kept on it, never in lists
+ *  side by side: a file that got no words left one such list shorter, and every file after it took the
+ *  next one's text. */
+interface Recording {
+  video: VideoInfo;
+  upload: AssetUploadResult;
+  mediaRefId: string;
+  receiptId: string;
+}
+
+/** What a finished transcription says of one recording: its words, and its text (empty when nobody speaks). */
+export function heardIn(result: PipelineResult, voiceId: string | undefined): { alignment: { word: string; startTime: TrackT; endTime: TrackT; speaker?: { speakerId: string; confidence: number } }[]; text: string } {
+  // Columnar format: first row is header, rest are data
+  const [header, ...rows] = result.alignment ?? [];
+  if (!header) return { alignment: [], text: "" };
+  const [word, start, end] = ["word", "startTime", "endTime"].map((c) => header.indexOf(c));
+  if (word < 0 || start < 0 || end < 0) throw new Error("its words have no word/startTime/endTime columns");
+  const speaker = voiceId ? { speakerId: voiceId, confidence: 1 } : undefined;
+  return {
+    alignment: rows.map((row) => ({ word: row[word] as string, startTime: asTrack(row[start] as number), endTime: asTrack(row[end] as number), ...(speaker ? { speaker } : {}) })),
+    text: result.formatted_text ?? "",
+  };
+}
+
+/** What the project this run makes holds by now. */
+export type Holds = "nothing" | "files" | "sequence";
+
+/** What to do with that project when a step fails. The uploads are the hours of a run, and once the
+ *  project lists them they can be worked on without it, so only one that lists none is deleted. */
+export const AFTER_FAILURE: Record<Holds, { remove: boolean; say: (url: string, id: string) => string[] }> = {
+  nothing: { remove: true, say: () => [] },
+  files: {
+    remove: false,
+    say: (url, id) => [
+      `The project is kept, with the files uploaded: ${url}`,
+      "Their transcripts arrive in it as Descript finishes them. To go on, open it in Descript and make a sequence of the files there.",
+      `Not wanted: descript delete ${id}`,
+    ],
+  },
+  sequence: { remove: false, say: (url) => [`The project is made, its sequence and composition in it: ${url}`] },
+};
+
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 export async function main(): Promise<void> {
@@ -361,15 +405,17 @@ export async function main(): Promise<void> {
   console.log(`   Created: ${projectId} — "${project.name}"`);
   }
 
+  let holds: Holds = "nothing";
+  const url = `https://web.descript.com/${projectId}`;
   try {
     // 4. Upload assets (if any)
-    const uploadResults: AssetUploadResult[] = [];
+    const recordings: Recording[] = [];
     if (videos.length > 0) {
       console.log("\n4. Uploading video assets...");
       for (const video of videos) {
         jwt = ensureFreshJwt(jwt);
         const result = await uploadAsset(jwt, projectId, video);
-        uploadResults.push(result);
+        recordings.push({ video, upload: result, mediaRefId: crypto.randomUUID(), receiptId: crypto.randomUUID() });
         // The file just uploaded IS this asset: link it where a download would go, so the
         // tiler, the build and the lints read it in place and never pull it back down.
         if (/^(wav|flac|m4a|mp3|aiff?)$/i.test(video.ext)) seedAudioSlot(result.assetGuid, video.path);
@@ -414,9 +460,7 @@ export async function main(): Promise<void> {
     }
 
     // 6. Add media refs via incremental edit (if files were uploaded)
-    const mediaRefIds: string[] = [];
-    const receiptIds: string[] = [];
-    if (uploadResults.length > 0) {
+    if (recordings.length > 0) {
       console.log("\n6. Adding media refs...");
 
       let headRef: string = intoHead.ref;
@@ -427,12 +471,7 @@ export async function main(): Promise<void> {
       const editedDoc = JSON.parse(JSON.stringify(doc));
 
       const voiceColors = ["lime", "grape", "sky", "amber", "rose", "teal"];
-      for (let i = 0; i < videos.length; i++) {
-        const video = videos[i];
-        const upload = uploadResults[i];
-        const mediaRefId = crypto.randomUUID();
-        mediaRefIds.push(mediaRefId);
-
+      for (const [i, { video, upload, mediaRefId }] of recordings.entries()) {
         // Create voice for this track
         const voiceId = crypto.randomUUID();
         const baseName = video.filename.replace(/\.[^.]+$/, "");
@@ -474,6 +513,7 @@ export async function main(): Promise<void> {
 
       jwt = ensureFreshJwt(jwt);
       gateStep("media refs", originalDoc, editedDoc, !!intoProjectId);
+      holds = "files"; // before it is sent: a reply that is lost does not say the commit was
       const editResult = await editProjectInPlace(jwt, {
         projectId,
         originalDoc,
@@ -490,12 +530,7 @@ export async function main(): Promise<void> {
       const phase2Original = JSON.parse(JSON.stringify(editedDoc));
       const phase2Edited = JSON.parse(JSON.stringify(editedDoc));
 
-      for (let i = 0; i < videos.length; i++) {
-        const video = videos[i];
-        const upload = uploadResults[i];
-        const mediaRefId = mediaRefIds[i];
-        const receiptId = crypto.randomUUID();
-        receiptIds.push(receiptId);
+      for (const { video, upload, mediaRefId, receiptId } of recordings) {
         const baseName = video.filename.replace(/\.[^.]+$/, "");
 
         // REST API call 1: Pre-authorize transcript receipt
@@ -572,12 +607,13 @@ export async function main(): Promise<void> {
     }
 
     // 8. Wait for transcription and capture alignment data
-    if (receiptIds.length > 0) {
+    if (recordings.length > 0) {
       console.log("\n8. Waiting for transcription...");
 
       const deadline = Date.now() + timeoutMin * 60_000;
-      const pipelineResults: PipelineResult[] = [];
-      for (const receiptId of receiptIds) {
+      const transcribed: { recording: Recording; result: PipelineResult }[] = [];
+      for (const recording of recordings) {
+        const { receiptId } = recording;
         const short = receiptId.substring(0, 8);
         const result = await waitForPipeline(
           async () => {
@@ -587,7 +623,7 @@ export async function main(): Promise<void> {
           { name: `Pipeline ${short}`, deadline, onWait: (state) => process.stdout.write(`\r   Pipeline ${short}: ${state}...`) },
         );
         console.log(`   Pipeline ${short}: completed (alignment: ${result.alignment?.length || 0} rows)`);
-        pipelineResults.push(result);
+        transcribed.push({ recording, result });
       }
 
       // 9. Create sequence with alignment data
@@ -604,91 +640,45 @@ export async function main(): Promise<void> {
       const seqMediaRefs = (seqEdited.mediaLibrary as { mediaRefs: Array<Record<string, unknown>> }).mediaRefs;
       const seqVoices = seqEdited.voices as Array<{ id: string; name: string }>;
 
-      // Build speaker name for combined sequence
-      // Labels for THIS run's tracks only (with --into the project already has other voices)
-      const speakerLabels = mediaRefIds.map((id) => {
-        const ref = seqMediaRefs.find((r) => r.id === id) as { audio?: { defaultVoiceId?: string } } | undefined;
-        return seqVoices.find((v) => v.id === ref?.audio?.defaultVoiceId)?.name ?? "track";
-      });
-      const combinedName = intoProjectId ? projectName : speakerLabels.join(" and ");
+      // Each recording's words go into its ref, and its text, paired with them, into its transcript
+      // (created empty in step 7: Descript's validity check refuses an empty text over real words).
+      const tracks = transcribed.map(({ recording: { video, mediaRefId }, result }) => {
+        const sourceRef = seqMediaRefs.find((r) => r.id === mediaRefId) as { audio?: { defaultVoiceId?: string }; voiceover?: { metadata?: VoiceoverMetadata } } | undefined;
+        if (!sourceRef) throw new Error(`Source ref ${mediaRefId} not found in fetched document`);
+        const voiceId = sourceRef.audio?.defaultVoiceId;
+        // the voice this run gave the file (with --into the project already has others)
+        const name = seqVoices.find((v) => v.id === voiceId)?.name ?? video.filename.replace(/\.[^.]+$/, "");
 
-      // Parse alignment data from pipeline results and inject into source mediaRefs
-      const formattedTexts: string[] = [];
-      for (let i = 0; i < mediaRefIds.length; i++) {
-        const sourceRef = seqMediaRefs.find((r) => r.id === mediaRefIds[i]) as Record<string, unknown>;
-        const pipelineResult = pipelineResults[i];
-        if (!sourceRef || !pipelineResult?.alignment?.length) continue;
-
-        // Columnar format: first row is header, rest are data
-        const rows = pipelineResult.alignment;
-        const header = rows[0] as string[];
-        const wordIdx = header.indexOf("word");
-        const startIdx = header.indexOf("startTime");
-        const endIdx = header.indexOf("endTime");
-
-        if (wordIdx === -1 || startIdx === -1 || endIdx === -1) {
-          console.log(`   WARN: Pipeline ${i} alignment has no word/startTime/endTime columns`);
-          continue;
+        let heard: ReturnType<typeof heardIn>;
+        try {
+          heard = heardIn(result, voiceId);
+        } catch (e) {
+          throw new Error(`the transcription of ${video.filename} cannot be read: ${(e as Error).message}`);
         }
-
-        // Find voice ID for speaker assignment
-        const audio = sourceRef.audio as { defaultVoiceId?: string };
-        const voiceId = audio?.defaultVoiceId;
-
-        const alignment = [];
-        for (let ri = 1; ri < rows.length; ri++) {
-          const row = rows[ri];
-          alignment.push({
-            word: row[wordIdx] as string,
-            startTime: row[startIdx] as number,
-            endTime: row[endIdx] as number,
-            speaker: voiceId ? { speakerId: voiceId, confidence: 1 } : undefined,
-          });
+        const metadata = sourceRef.voiceover?.metadata;
+        if (heard.alignment.length > 0 && metadata) {
+          storeWords(metadata, { alignment: heard.alignment });
+          metadata.recognitionChunkBoundaries = result.chunk_boundaries || [];
         }
+        const { text: paired, drifted, err } = sourceTranscriptText(heard.text, heard.alignment);
+        const text = paired || BLANK;
+        if (drifted) console.warn(`[create-project] ${name}: text/alignment mismatch, raw words stand in: ${(err as Error)?.message}`);
+        console.log(`   ${name}: ${heard.alignment.length ? `${heard.alignment.length} alignment words` : "no words heard in it"}`);
 
-        // Write alignment into the source mediaRef's voiceover.metadata
-        const voiceover = sourceRef.voiceover as { metadata?: Record<string, unknown> };
-        if (voiceover?.metadata) {
-          voiceover.metadata.alignment = alignment;
-          voiceover.metadata.recognitionChunkBoundaries = pipelineResult.chunk_boundaries || [];
-        }
-
-        formattedTexts.push(pipelineResult.formatted_text || "");
-        console.log(`   ${speakerLabels[i]}: ${alignment.length} alignment words`);
-      }
-
-      // The track texts: each recording's words, paired with its alignment.
-      const trackTexts: string[] = [];
-      for (let i = 0; i < mediaRefIds.length; i++) {
-        const sourceRef = seqMediaRefs.find((r) => r.id === mediaRefIds[i]);
-        if (!sourceRef) throw new Error(`Source ref ${mediaRefIds[i]} not found in fetched document`);
-
-        // Build formatted text by pairing pipeline text with alignment
-        const voiceover = sourceRef.voiceover as { metadata?: { alignment?: Array<{ word: string; startTime: TrackT; endTime: TrackT; speaker?: { speakerId: string } }> } } | undefined;
-        const alignment = voiceover?.metadata?.alignment || [];
-        const { text: transcriptText, drifted, err } = sourceTranscriptText(formattedTexts[i] || "", alignment);
-        if (drifted) console.warn(`[create-project] Track ${i} text/alignment mismatch, raw words stand in: ${(err as Error)?.message}`);
-
-        // Fill in the per-source transcript tau text (created empty in step 7).
-        // Without this, Descript's validity check fails: empty text vs real alignment.
         const sourceTranscript = (seqEdited.transcripts as Array<{ transcriptVoiceoverRefId?: string; timeline: { superTau: { taus: Array<{ text: { string: string } }> } } }>)
-          .find((t) => t.transcriptVoiceoverRefId === mediaRefIds[i]);
-        if (sourceTranscript?.timeline?.superTau?.taus?.[0]) {
-          sourceTranscript.timeline.superTau.taus[0].text.string = transcriptText;
-        }
-        trackTexts.push(transcriptText);
-      }
+          .find((t) => t.transcriptVoiceoverRefId === mediaRefId);
+        const clip = sourceTranscript?.timeline?.superTau?.taus?.[0];
+        if (clip) clip.text.string = text;
+        return { mediaRefId, name, text };
+      });
+      const combinedName = intoProjectId ? projectName : tracks.map((t) => t.name).join(" and ");
 
       // The sequence (one whole-file track per recording, the combined ref + transcript rolled
       // up from them by rebuildSequenceFromTracks) and its full-sequence composition: the same
       // code `descript add-sequence` runs (lib/add-sequence.ts).
       const added = addSequence(resolveProject(seqEdited as unknown as DescriptDocument), {
         name: combinedName,
-        tracks: mediaRefIds.map((mediaRefId, i) => ({
-          mediaRefId,
-          name: speakerLabels[i] || videos[i].filename.replace(/\.[^.]+$/, ""),
-          text: trackTexts[i],
-        })),
+        tracks,
         duration: Math.max(...videos.map((v) => v.duration)),
         mintId: () => crypto.randomUUID(),
       });
@@ -718,12 +708,16 @@ export async function main(): Promise<void> {
       });
       console.log("   Sequence committed");
     }
+    holds = "sequence";
 
-    // 10. Mark as viewed
-    jwt = ensureFreshJwt(jwt);
-    await api<void>("POST", `/users/me/projects/${projectId}/view`, {}, jwt);
+    // 10. Mark as viewed: it only puts the project among the recent ones, so a failure is a note
+    try {
+      jwt = ensureFreshJwt(jwt);
+      await api<void>("POST", `/users/me/projects/${projectId}/view`, {}, jwt);
+    } catch (e) {
+      console.warn(`   (not marked as viewed: ${(e as Error).message})`);
+    }
 
-    const url = `https://web.descript.com/${projectId}`;
     console.log(intoProjectId ? "\n--- Media added (own sequence + composition) ---" : "\n--- Project created ---");
     console.log(`${intoProjectId ? "Composition" : "Name"}: ${projectName}`);
     console.log(`ID: ${projectId}`);
@@ -734,6 +728,9 @@ export async function main(): Promise<void> {
       console.log("   --into: steps already committed stay in the project; the backup above is the project before any of them");
       throw err;
     }
+    const { remove, say } = AFTER_FAILURE[holds];
+    for (const line of say(url, projectId)) console.log(`   ${line}`);
+    if (!remove) throw err;
     console.log("   Cleaning up project...");
     try {
       await api<void>("DELETE", `/projects/${projectId}`, null, jwt);

@@ -34,6 +34,14 @@ describe("spliceRebuild — re-merge only where the tracks changed", () => {
     expect(out.map((x) => x.bare)).toEqual(["like", "so", "bleed", "ok"]);
   });
 
+  it("a time a hair off, as an edit that splits a clip leaves every one after it, is no change", () => {
+    // on the half millisecond, the last decimal decides which way it rounds
+    const at = (hair: number) => T([w("yeah", 1.0005 + hair, 1.4005 + hair, "a"), w("so", 5, 5.3, "a")]);
+    const half = S([w("like", 1.1, 1.5, "d", "\n"), ...stored.slice(1)]);
+    const out = spliceRebuild({ stored: half, tracks: [at(1e-9), donBefore] }, freshAfter, [at(-1e-9), donBefore]);
+    expect(out.map((x) => x.bare)).toEqual(["like", "so", "bleed", "ok"]);
+  });
+
   it("an edit inside an overlap cluster re-merges the whole cluster", () => {
     // a formatting fix on Adam's "yeah": the 1.0–1.5 cluster is decided by the fresh merge
     const adamAfter = T([{ ...adam[0], formatted: "Yeah." }, adam[1]]);

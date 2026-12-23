@@ -25,7 +25,8 @@
  *
  * A second lossless case: a track-scene clip that is only MISSING words — every word of its
  * text is still in the alignment, in order (`missing`). The fix inserts the absent words in
- * raw spelling and leaves every existing token, punctuation and paragraph break as it was.
+ * raw spelling and leaves every existing token, punctuation and paragraph break as it was
+ * (`fillIn`, lib/text-of-clip.ts).
  * That is the shape a source-lane restore left before 71de05b (observed 2026-10-29: "I want"
  * lost at a seam): the grown clip kept its old text over the brought-back words.
  *
@@ -51,7 +52,8 @@ import { staged } from "../inputs.js";
 import type { AlignmentWord, MediaRef, ResolvedTrack, FormattedWord, TimedTau, TrackTau } from "../../types.js";
 import { isAudioTau } from "../../types.js";
 import type { Edit } from "../../store/types.js";
-import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
+import { fillIn, reword } from "../../text-of-clip.js";
+import { extractWords, normalizeWord, pairTextWithAlignment } from "../../text/formatted-word.js";
 import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
 import { wordSliceIndex, wordsInSpan } from "../../word-slice.js";
 import { formatTime } from "../../utils.js";
@@ -72,54 +74,6 @@ export interface TauTextDriftPayload {
   missing?: boolean;
 }
 
-/** `sub` appears in `full` in order (not necessarily contiguous). */
-function isSubsequence(sub: string[], full: string[]): boolean {
-  let j = 0;
-  for (const w of full) if (j < sub.length && sub[j] === w) j++;
-  return j === sub.length;
-}
-
-/** The clip's text with the alignment words it is missing inserted, raw spelling, where they
- *  fall. Existing tokens keep their exact text and following whitespace (paragraph breaks
- *  included); tokens that normalize to nothing (a lone dash) ride along unconsumed. */
-function insertMissingWords(text: string, slice: AlignmentWord[]): string {
-  const tokens = [...text.matchAll(/(\S+)(\s*)/g)].map((m) => ({ tok: m[1], sep: m[2], norm: driftNormalize(m[1]) }));
-  let out = "", j = 0;
-  const flushEmpty = () => { while (j < tokens.length && !tokens[j].norm) { out += tokens[j].tok + tokens[j].sep; j++; } };
-  for (const aw of slice) {
-    const norm = driftNormalize(aw.word);
-    if (!norm) continue;
-    flushEmpty();
-    if (j < tokens.length && tokens[j].norm === norm) { out += tokens[j].tok + tokens[j].sep; j++; }
-    else out += aw.word + " ";
-  }
-  flushEmpty();
-  for (; j < tokens.length; j++) out += tokens[j].tok + tokens[j].sep;   // none expected: the check proved a subsequence
-  out = out.replace(/[ \t]+$/, "");
-  return /\n$/.test(text) && !out.endsWith("\n") ? out + "\n" : out;
-}
-
-const driftNormalize = (word: string): string => {
-  let w = word
-    .replace(/’/g, "'")
-    .replace(/[^\w']/g, "")
-    .toLowerCase();
-  while (w.startsWith("'") || w.startsWith('"')) w = w.slice(1);
-  while (w.endsWith("'") || w.endsWith('"')) w = w.slice(0, -1);
-  return w;
-};
-
-function tokenizeNormalized(text: string): string[] {
-  const out: string[] = [];
-  const re = /\S+/g;
-  let m;
-  while ((m = re.exec(text)) !== null) {
-    const w = driftNormalize(m[0]);
-    if (w) out.push(w);
-  }
-  return out;
-}
-
 /** Drift rows for the scenes of the given layers, in order. */
 function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { layer: string; scenes: CheckedScene[] }[]): Issue<"tau-text-drift">[] {
   const issues: Issue<"tau-text-drift">[] = [];
@@ -136,8 +90,8 @@ function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { laye
         if (!textIsChecked(tau, ref)) continue;
         const seg = tau.audioSegment;
         const slice = playsNoWords(tau) ? [] : slicesOf(ref)(seg.offset, plus(seg.offset, seg.duration));
-        const alignWords = slice.map((aw) => driftNormalize(aw.word)).filter(Boolean);
-        const tauWords = tokenizeNormalized(tau.text?.string ?? "");
+        const alignWords = slice.map((aw) => normalizeWord(aw.word)).filter(Boolean);
+        const tauWords = extractWords(tau.text?.string ?? "");
 
         if (alignWords.length === 0 && tauWords.length === 0) continue;
         if (tauWords.length === alignWords.length && tauWords.every((w, i) => w === alignWords[i])) continue;
@@ -145,7 +99,7 @@ function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { laye
         const tauPreview = tauWords.slice(0, 5).join(" ") + (tauWords.length > 5 ? "…" : "");
         const alignPreview = alignWords.slice(0, 5).join(" ") + (alignWords.length > 5 ? "…" : "");
         const blank = layer === "sequenceScene" && tauWords.length === 0;
-        const missing = !blank && (layer === "sequenceScene" || layer === "transcript") && tauWords.length < alignWords.length && isSubsequence(tauWords, alignWords);
+        const missing = !blank && (layer === "sequenceScene" || layer === "transcript") && tauWords.length < alignWords.length && fillIn(tau.text?.string ?? "", slice) !== undefined;
         const data: TauTextDriftPayload = { layer, sceneId: scene.id, tauId: tau.id, mediaRefId: seg.mediaRefId, offset: seg.offset, duration: seg.duration, ...(blank ? { blank } : {}), ...(missing ? { missing } : {}) };
         issues.push({
           rule: "tau-text-drift",
@@ -189,7 +143,8 @@ export const tauTextDriftRule = defineRule({
         const tau = tr?.timeline?.superTau?.taus?.find((t) => t.id === p.tauId);
         const align = project.mediaRefById.get(p.mediaRefId)?.voiceover?.metadata?.alignment;
         if (!tau || !align) continue;
-        edits.push({ type: "setTranscriptTauText", tauId: tau.id, text: insertMissingWords(tau.text?.string ?? "", wordsInSpan(align, p.offset, p.offset + p.duration)) });
+        const filled = fillIn(tau.text?.string ?? "", wordsInSpan(align, p.offset, p.offset + p.duration));
+        if (filled !== undefined) edits.push({ type: "setTranscriptTauText", tauId: tau.id, text: filled });
         continue;
       }
       const track = project.tracks.find((t) => t.scene.id === p.sceneId);
@@ -197,7 +152,7 @@ export const tauTextDriftRule = defineRule({
       if (!track || !tau || !isAudioTau(tau)) continue;
       const seg = tau.audioSegment;
       const text = p.blank ? blankClipText(track, tau)
-        : insertMissingWords(tau.text?.string ?? "", wordsInSpan(project.mediaRefById.get(seg.mediaRefId)?.voiceover?.metadata?.alignment ?? [], seg.offset, plus(seg.offset, seg.duration)));
+        : fillIn(tau.text?.string ?? "", wordsInSpan(project.mediaRefById.get(seg.mediaRefId)?.voiceover?.metadata?.alignment ?? [], seg.offset, plus(seg.offset, seg.duration)));
       if (!text) continue;
       edits.push({
         type: "replaceTau",
@@ -237,5 +192,5 @@ function blankClipText(track: ResolvedTrack, tau: TimedTau<TrackTau>): string | 
     ? pairTextWithAlignment(held.map((w) => w.word).join(" "), held)
     : sliceFormattedWords(words ?? track.formattedWords, seg.offset, seg.duration);
   if (slice.length === 0) return null;
-  return renderFormattedWords(slice).replace(/\s+$/, "") + "\n";
+  return reword(tau.text.string, slice);
 }

@@ -8,6 +8,7 @@
  *   owns    the fingerprint that decides it
  *   not     how words are merged, or the spacing after a word (`storedTrailingFor`)
  */
+import { storeWords } from "../doc-helpers.js";
 import { earlier, later, refAsSeq, type SeqT } from "../clock-types.js";
 import { holdsRecordedText, outEnd, outOf, trackSlots } from "../coordinate-clock.js";
 import type { SeqWord, TrackWord } from "../text-layer.js";
@@ -78,7 +79,7 @@ export function restoreStoredAround(doc: DescriptDocument, seq: ResolvedSequence
     const now = metadata.alignmentSource as AlignmentSourceEntry[] | undefined;
     if (rec.source.length > 0 && now?.length) {
       if (sequenceWordsPrint(metadata.alignment ?? [], ...entriesSpan(rec.source)) === rec.words) {
-        metadata.alignmentSource = putBackEntries(now, rec.source);
+        storeWords(metadata, { alignmentSource: putBackEntries(now, rec.source) });
       }
     }
     for (const c of rec.comps) {

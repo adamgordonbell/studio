@@ -12,8 +12,7 @@ import { compositionOrExit, projectAndComposition, resolveProjectId } from "./sh
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { ProjectStore } from "../lib/store/project-store.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
@@ -32,22 +31,21 @@ async function main(): Promise<void> {
 
   // 1-2. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(projectInput);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: false, force: force });
 
   // 3. Fetch project
   console.log("\n2. Fetching project...");
-  const store = new ProjectStore(jwt);
-  const { project, projectInfo } = await store.load(projectId, { force, share: true });
-
-  // 4. Compute edits and apply
-  const { edits, stats } = computeCopyCompositionEdits(project, cname(compositionOrExit(project.compositions, compositionName)), newName);
-  // Everything that tells compositions apart goes by name (the episode's data.toml, the
-  // stage, build --replace): two with one name cannot be told apart, so one is never made.
-  if (project.compositions.some((c) => c.composition.name === stats.newComposition)) {
-    store.discard(projectId);
-    throw new Error(`A composition named "${stats.newComposition}" already exists: pick another --name.`);
-  }
+  const { store, project, projectInfo, target: { edits, stats } } = await openLive(jwt, projectId, {
+    apply: true, force, share: true,
+    resolve: (p) => {
+      const copy = computeCopyCompositionEdits(p, cname(compositionOrExit(p.compositions, compositionName)), newName);
+      // Everything that tells compositions apart goes by name (the episode's data.toml, the
+      // stage, build --replace): two with one name cannot be told apart, so one is never made.
+      if (p.compositions.some((c) => c.composition.name === copy.stats.newComposition)) {
+        throw new Error(`A composition named "${copy.stats.newComposition}" already exists: pick another --name.`);
+      }
+      return copy;
+    },
+  });
 
   console.log(`\n3. Copying composition...`);
   console.log(`   Source: "${stats.sourceComposition}"`);
@@ -55,7 +53,7 @@ async function main(): Promise<void> {
 
   const updated = applyEdits(project, edits, { share: true });
 
-  // 5. Save via ProjectStore
+  // 4. Save via ProjectStore
   console.log(`\n4. Saving...`);
   await store.save(projectId, updated, { force, note: { ops: ["copy-composition"] } });
 

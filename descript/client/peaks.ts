@@ -231,9 +231,12 @@ interface FetchJob {
   ok: (p: unknown) => void;
   /** Spectro tiles come back as raw bytes; everything else is JSON. */
   binary?: boolean;
+  gone: AbortController;
 }
 
-const peakInflight: Record<string, number> = {};
+/** The jobs asked for and not yet in, queued or under way, by tile key. An edit takes out those it
+ *  touches (`forget`): what such a one brings can be the audio from before the edit. */
+const wanted = new Map<string, FetchJob>();
 const FETCH_MAX = 6;
 let fetchQ: FetchJob[] = [];
 let fetchActive = 0;
@@ -245,15 +248,15 @@ function pumpFetch(): void {
     const job = fetchQ.shift();
     if (!job) break;
     fetchActive++;
-    void fetch(u(job.url))
+    void fetch(u(job.url), { signal: job.gone.signal })
       .then((r): Promise<unknown> | null =>
         r.ok ? (job.binary ? r.arrayBuffer().then((b) => new Uint8Array(b)) : r.json()) : null)
       .then((p) => {
-        if (p) job.ok(p);
+        if (p && wanted.get(job.key) === job) job.ok(p);
       })
       .catch(() => {})
       .then(() => {
-        delete peakInflight[job.key];
+        if (wanted.get(job.key) === job) wanted.delete(job.key);
         fetchActive--;
         pumpFetch();
       });
@@ -270,21 +273,27 @@ function peakCacheHas(key: string): boolean {
 export function enqueueFetch(
   url: string, key: string, ok: (p: unknown) => void, binary = false,
 ): void {
-  if (peakCacheHas(key) || peakInflight[key]) return;
-  peakInflight[key] = 1;
-  fetchQ.push({ url, key, ok, binary });
+  if (peakCacheHas(key) || wanted.has(key)) return;
+  const job = { url, key, ok, binary, gone: new AbortController() };
+  wanted.set(key, job);
+  fetchQ.push(job);
   pumpFetch();
 }
 
 /** Drop queued-but-not-started jobs — their n went stale on a relayout. */
 export function clearFetchQueue(): void {
-  for (const j of fetchQ) delete peakInflight[j.key];
+  for (const j of fetchQ) wanted.delete(j.key);
   fetchQ = [];
 }
 
-/** Forget the in-flight key set so those windows can be re-requested after a relayout. */
-export function resetInflight(): void {
-  for (const k in peakInflight) delete peakInflight[k];
+/** Drop the jobs whose tiles an edit made old, under way or not: they are asked for again. */
+function forget(stale: (key: string) => boolean): void {
+  for (const [key, job] of wanted) {
+    if (!stale(key)) continue;
+    wanted.delete(key);
+    job.gone.abort();
+  }
+  fetchQ = fetchQ.filter((j) => wanted.get(j.key) === j);
 }
 
 /** How much of the tile cache an edit's op type invalidates: everything, or just the tiles
@@ -327,7 +336,7 @@ export function invalidate(level: InvalidationLevel): void {
     drop(peakCache);
     drop(blendCache);
     drop(spectroCache);
-    resetInflight();
+    forget(stale);
     clearFetchQueue();
     return;
   }
@@ -336,6 +345,5 @@ export function invalidate(level: InvalidationLevel): void {
   for (const k in spectroCache) delete spectroCache[k];
   lru.clear();
   lruWeight = 0;
-  resetInflight();
-  clearFetchQueue();
+  forget(() => true);
 }

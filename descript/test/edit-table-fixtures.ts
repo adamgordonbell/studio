@@ -8,7 +8,7 @@
  * seconds, so a recording's clock and the sequence's agree until an edit moves something.
  */
 import { asTrack, type RefT, type TrackT } from "../lib/clock-types.js";
-import { makeTau } from "../lib/doc-helpers.js";
+import { makeTau, storeWords } from "../lib/doc-helpers.js";
 import { videoCardLayer } from "../lib/script-convert.js";
 import type { AlignmentWord, CardBoundaryComponent, Composition, DescriptDocument, MarkerComponent, MediaRef, PinComponent, PinScene, SequenceScene, Tau, Timeline, TrackComponent, Transcript, TrackTau } from "../lib/types.js";
 
@@ -252,7 +252,7 @@ export function silenceInPlace(doc: DescriptDocument, sceneId: string, from: num
     if (!r.audio?.trackSceneIds?.includes(sceneId)) continue;
     const meta = r.voiceover!.metadata!;
     const gone = meta.alignment!.filter((w) => w.startTime >= from && w.endTime <= to);
-    meta.alignment = meta.alignment!.filter((w) => !gone.includes(w));
+    storeWords(meta, { alignment: meta.alignment!.filter((w) => !gone.includes(w)) });
     const said = SAID.filter((s) => !gone.some((g) => g.startTime === s.start));
     for (const scene of [...doc.compositions, ...doc.transcripts, ...(doc.pinScenes ?? [])]) {
       for (const t of scene.timeline.superTau.taus) {

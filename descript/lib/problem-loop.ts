@@ -22,14 +22,60 @@ import { movesIn } from "./offer.js";
 /** One Problems row under the id the command line gives it. */
 export type IdRow = FindingRow & { id: string };
 
-type Suggestion = { flag: string; why: string };
+/** The finding a row's id is of: the part before the clip. */
+const findingOf = (id: string): string => id.split("-")[0];
+
+/** The findings that need more than their own name to tell their rows apart: on several rows now, or in
+ *  `seen`, the ids given before (it stays apart when one row is the last one left). */
+export function severalRows(rows: readonly FindingRow[], finding: (r: FindingRow) => string, seen: readonly string[] = []): Set<string> {
+  const ids = rows.map(finding);
+  return new Set([...ids.filter((id, i) => ids.indexOf(id) !== i), ...seen.filter((id) => id.includes("-")).map(findingOf)]);
+}
+
+/**
+ * The ids of a list's rows, `finding(r)` naming the finding. A stretch of tape that a composition plays
+ * twice is one finding on two rows (`several`), told apart by the clip each is heard in: numbered, the
+ * third became the second as soon as the first was resolved, and `resolve a a-2` changed the wrong one.
+ */
+export function withIds(rows: readonly FindingRow[], finding: (r: FindingRow) => string, several: ReadonlySet<string>, clipOf: (r: FindingRow) => string | undefined): IdRow[] {
+  const taken = new Set<string>();
+  return rows.map((r) => {
+    const id = finding(r);
+    const own = several.has(id) ? `${id}-${letters(`${clipOf(r) ?? ""}|${r.rule === "tau-crosstalk" ? (r.mutes ?? []).map((m) => m.speaker).sort().join() : ""}`)}` : id;
+    let free = own;
+    for (let n = 2; taken.has(free); n++) free = `${own}-${n}`; // the same finding in the same clip, listed twice
+    taken.add(free);
+    return { ...r, id: free };
+  });
+}
+/** Three letters out of a text. */
+const letters = (text: string): string => {
+  let h = 0;
+  for (const c of text) h = (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) >>> 0;
+  return Array.from({ length: 3 }, (_, k) => String.fromCharCode(97 + (Math.floor(h / 26 ** k) % 26))).join("");
+};
+/** Why no row has this id. */
+export function noRow(id: string, rows: readonly IdRow[]): string {
+  const its = rows.filter((r) => findingOf(r.id) === id).map((r) => r.id);
+  return its.length ? `${id} is ${its.length === 1 ? "a row" : `${its.length} rows`} by now, one for each clip that plays it: ${its.join(", ")}` : `no row ${id}`;
+}
+
+/** The pauses inside a stretch the transcript has no words for: each has a row of its own, and trimming
+ *  that is the fix. */
+export const pausesIn = (r: FindingRow, all: readonly IdRow[]): IdRow[] =>
+  r.rule !== "tau-suspect-gap" || r.compTime == null ? []
+    : all.filter((x) => x.rule === "tau-silence" && !x.resolved && !x.ignored && x.compTime != null && x.compTime < (r.compTimeEnd ?? r.compTime ?? 0) && (x.compTimeEnd ?? x.compTime) > (r.compTime ?? 0));
+
+/** An option of `problems resolve`: as it reads it, and as it is typed. */
+type Choice = { option: Record<string, string>; flag: string };
+type Suggestion = Choice & { why: string };
 /** Each fix of a cut as the option `resolve` takes, when the row carries it. Any rule may offer an
  *  edge move. */
 const CUT_FIX: Record<CutFix, (r: FindingRow) => Suggestion | undefined> = {
-  "spread-out": (r) => r.spreadOut && { flag: spreadFlag(r.spreadOut.first), why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` },
-  "move-edge": (r) => r.moveEdge && { flag: "--move-edge", why: `${r.moveEdge.why} (${movesIn(r.moveEdge) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s)` },
-  mute: (r) => (r.rule === "tau-cut-sound" && r.redact && r.mutes?.[0] ? { flag: muteFlag(r.mutes[0].speaker), why: `their sound at the cut is silenced on their own track (${(r.mutes[0].s1 - r.mutes[0].s0).toFixed(2)} s); no spread fits` } : undefined),
-  "close-seam": (r) => (r.rule === "tau-cut-sound" && r.seamGap != null ? { flag: "--close-seam", why: `the ${r.seamGap.toFixed(2)} s between the clips plays again and the cut is gone` } : undefined),
+  "spread-out": (r) => r.spreadOut && { ...spreadChoice(r.spreadOut.first), why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` },
+  "move-edge": (r) => r.moveEdge && { ...choice("move-edge"), why: `${r.moveEdge.why} (${movesIn(r.moveEdge) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s)` },
+  mute: (r) => (r.rule === "tau-cut-sound" && r.redact && r.mutes?.[0] ? { ...choice("mute", r.mutes[0].speaker), why: `their sound at the cut is silenced on their own track (${(r.mutes[0].s1 - r.mutes[0].s0).toFixed(2)} s); no spread fits` } : undefined),
+  "close-seam": (r) => (r.rule === "tau-cut-sound" && r.seamGap != null ? { ...choice("close-seam"), why: `the ${r.seamGap.toFixed(2)} s between the clips plays again and the cut is gone` } : undefined),
 };
 
 /** The option the row itself points at, as the flag `resolve` takes; undefined = listen and judge. */
@@ -41,7 +87,7 @@ export function suggest(r: FindingRow, policy: RowPolicy): Suggestion | undefine
   }
   const spread = policy.speakerChoice === "apply" ? defaultSpread(r) : null;
   if (!spread) return undefined;
-  return { flag: spreadFlag(spread.first), why: `${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"} (+${spread.d.toFixed(1)} s)` };
+  return { ...spreadChoice(spread.first), why: `${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"} (+${spread.d.toFixed(1)} s)` };
 }
 
 /** Why a row has no suggestion: what to pick, where the row itself can't. */
@@ -54,18 +100,16 @@ export function whyNone(r: FindingRow, policy: RowPolicy): string {
 }
 
 /** A flag and its value as typed at a shell: a speaker's name can have a space in it. */
-const flag = (name: string, value: string): string => `--${name} ${/^[\w.-]+$/.test(value) ? value : `"${value}"`}`;
-export const spreadFlag = (first: string): string => flag("spread", `${first}-first`);
-export const muteFlag = (speaker: string): string => flag("mute", speaker);
-/** A suggestion's flag as the options `resolve` takes. */
-export function flagOptions(typed: string): Record<string, string> {
-  const [, name, value = ""] = /^--(\S+)(?:\s+(.*))?$/.exec(typed) ?? [];
-  if (!name) throw new Error(`not a flag: ${typed}`);
-  return { [name]: value.replace(/^"(.*)"$/, "$1") };
-}
+const choice = (name: string, value = ""): Choice => ({
+  option: { [name]: value },
+  flag: `--${name}${value === "" ? "" : ` ${/^[\w.-]+$/.test(value) ? value : `"${value}"`}`}`,
+});
+const spreadChoice = (first: string): Choice => choice("spread", `${first}-first`);
+export const spreadFlag = (first: string): string => spreadChoice(first).flag;
+export const muteFlag = (speaker: string): string => choice("mute", speaker).flag;
 
 export interface FixPlan {
-  apply: { id: string; flag: string; why: string }[];
+  apply: ({ id: string } & Suggestion)[];
   skip: { id: string; why: string }[];
   /** how many of `skip` have a spread to pick that `fix` used to apply by itself */
   picks: number;
@@ -78,7 +122,7 @@ export function planFix(rows: readonly IdRow[], policy: RowPolicy, clips: readon
     if (r.resolved || r.ignored) continue;
     const s = suggest(r, policy);
     if (s && policy.spedClip === "refuse" && onSpedClip(r, clips)) plan.skip.push({ id: r.id, why: SPED_WHY });
-    else if (s) plan.apply.push({ id: r.id, flag: s.flag, why: s.why });
+    else if (s) plan.apply.push({ id: r.id, ...s });
     else {
       plan.skip.push({ id: r.id, why: whyNone(r, policy) });
       if (policy.speakerChoice === "ask" && defaultSpread(r)) plan.picks++;

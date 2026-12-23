@@ -14,7 +14,7 @@ import { twinGroups } from "../lib/sequence-twins.js";
 import { deriveView, type DerivedView } from "./derive.js";
 import { store } from "./store.js";
 import { asComp, asSeq } from "./time.js";
-import { clearFetchQueue, resetInflight, invalidate as peaksInvalidate } from "./peaks.js";
+import { clearFetchQueue, invalidate as peaksInvalidate } from "./peaks.js";
 import { register, exec, type Widget, type Ctx } from "./registry.js";
 // isRedact/probKey are passed into the preview's deps: a widget never imports another widget.
 import { createProblems } from "./widgets/problems.js";
@@ -38,7 +38,7 @@ import { showHint } from "./hint.js";
 import { FINDING_KEYS, findingCommand, type FindingKey, type FindingState } from "./finding-keys.js";
 import { changesAudio } from "./edit-effects.js";
 import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
-import { apiGet, apiPostQuery, apiUrl, ApiError, listen, PAGE_ID, type SseHandlers } from "./api.js";
+import { apiGet, apiPost, apiPostQuery, apiUrl, ApiError, listen, PAGE_ID, type SseHandlers } from "./api.js";
 import type { ResolvedProject, DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
 import { isSourced, type KeptSegment } from "../lib/fst/types.js";
@@ -172,8 +172,7 @@ function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, n
     +(warns.length?"<div><button id=\"ackmerges\">\u2713 verified \u2014 dismiss</button></div>":"");
   el.classList.add("on");
   const b=A("#ackmerges");
-  if(b) b.onclick=async()=>{ const r=await fetch(apiUrl("/ack-merges"),{method:"POST"}).catch(()=>null);
-    if(r?.ok) renderWarnings([],notices); else showHint("not dismissed: "+(r?"the server refused it ("+r.status+")":"no answer from the server"),true); };
+  if(b) b.onclick=()=>apiPost("/ack-merges",{projectId:SY.page.project}).then(()=>renderWarnings([],notices),(e: unknown)=>showHint("not dismissed: "+(e instanceof Error?e.message:String(e)),true));
 }
 renderWarnings(WARNINGS,NOTICES);
 // The return gate (lib/episode/return-gate.ts) stopped this project on load: the stored sequence
@@ -400,7 +399,7 @@ function loadSegs(quiet=false, touched: Touched=null){
     // restore) and undo/redo change sequence audio → those flag a real clear.
     if(!quiet){ peaksInvalidate("all"); }
     else if(touched){ peaksInvalidate(touched); }
-    else { resetInflight(); clearFetchQueue(); }   // keep tiles; abandon stale in-flight/queued jobs
+    else { clearFetchQueue(); }   // the audio is what it was: tiles stay, and those on their way are good
     transport.resetSrcPanel();   // pause + clear source-panel play/focus/window (media holder lives in widgets/transport.ts now)
     if(keep){ // restore selection + source focus across the edit refresh
       let i=keep.tauId!=null?V.segs.findIndex(s=>s.type==="kept"&&s.tauId===keep.tauId):-1;
@@ -592,6 +591,7 @@ const edits = createEditsController({
   clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
   dropAudioWindows,
   renderProbs: () => problems.renderProbs(),
+  rowChanged: () => problems.rowChanged(),
   buildChips: () => problems.buildChips(),
   pvRecheckHint: (op) => preview.pvRecheckHint(op),
 });

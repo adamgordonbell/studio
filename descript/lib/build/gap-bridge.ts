@@ -21,7 +21,7 @@ import { asConfidence, asSpeakerAlignment, matchEnd, passagesOf } from "../types
 import { isQuote, type ScriptSegment } from "../script.js";
 import { formatTime } from "../utils.js";
 import { matchText } from "./draft-model.js";
-import { matchOf, placedAt, routeOf, type LineOutcome } from "./line-outcome.js";
+import { matchOf, placedAt, routeOf, type Outcomes } from "./line-outcome.js";
 import { NEXT_LINE_FUZZY_THRESHOLD, passageToTimestamps } from "./match-quote.js";
 import { compactRuns } from "./near-verbatim.js";
 
@@ -84,9 +84,10 @@ export function bridgeDominatedFragment(
  */
 export function bridgeFragments(
   lines: readonly ScriptSegment[],
-  outcomes: Map<ScriptSegment, LineOutcome>,
+  from: Outcomes,
   rawBySpeaker: ReadonlyMap<SpeakerId, readonly AlignmentWord<RefT>[]>,
-): void {
+): Outcomes {
+  const outcomes = new Map(from);
   for (let i = 1; i < lines.length - 1; i++) {
     const seg = lines[i];
     const outcome = outcomes.get(seg);
@@ -115,4 +116,5 @@ export function bridgeFragments(
       `"${seg.text.substring(0, 60)}" (dominated fragment ${frag}, gap kept)`,
     );
   }
+  return outcomes;
 }

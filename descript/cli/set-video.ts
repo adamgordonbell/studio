@@ -33,14 +33,13 @@
 
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { fillVideoCardLayers, pickVideoScene } from "../lib/script-convert.js";
 import { commandFlags, GATE_FLAGS, flagAs, numFlag, orFlagExit, readNumber } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 
 interface VideoDims { width: number; height: number; framerateNumerator: number; framerateDenominator: number }
 
@@ -119,11 +118,12 @@ export async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force: false });
-  const store = new ProjectStore(jwt);
   console.log(`\n1. Fetching project${dryRun ? " (read-only)" : ""}...`);
-  const { project, projectInfo } = await store.load(projectId);
+  const { store, project, projectInfo } = await openLive(jwt, projectId, {
+    apply: !dryRun,
+    // the camera --scene names, which the stamping looks up again
+    resolve: (p) => (dims ? pickVideoScene(p.doc, options.scene) : undefined),
+  });
   console.log(`   Project: "${projectInfo.name}"`);
 
   console.log(`\n2. ${dims ? `Stamping video ${dims.width}x${dims.height} @ ${dims.framerateNumerator}/${dims.framerateDenominator}` : "Stripping video"}...`);

@@ -23,6 +23,7 @@
  * comp's problems panel).
  */
 
+import { AT_EDGE } from "./coordinate-clock.js";
 import type { TrackT } from "./clock-types.js";
 import { tauCutSoundRule } from "./lint/rules/tau-cut-sound.js";
 import { runRule } from "./lint/inputs.js";
@@ -86,7 +87,6 @@ export function selectBleedTargets(
   let mute = 0;
   let listenFirst = 0;
   let ignored = 0;
-  const seen = new Set<string>();
   const targets: BleedSpec[] = [];
   for (const { data: d } of issuesOf(issues, "tau-cut-sound")) {
     const m = d.redact ? d.mutes?.[0] : undefined;
@@ -100,9 +100,7 @@ export function selectBleedTargets(
       ignored++;
       continue;
     }
-    const key = `${m.speaker}:${m.s0.toFixed(3)}:${m.s1.toFixed(3)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (targets.some((t) => t.speaker === m.speaker && Math.abs(t.s0 - m.s0) <= AT_EDGE && Math.abs(t.s1 - m.s1) <= AT_EDGE)) continue; // the same sound at a cut of two compositions
     targets.push({
       speaker: m.speaker,
       s0: m.s0,

@@ -12,7 +12,7 @@ import path from "node:path";
 import JSZip from "jszip";
 import { api, assertSparseGraph } from "../lib/descript-api.js";
 import { applyDelta } from "../lib/validate-project-lib.js";
-import { resolveProject } from "../lib/doc-helpers.js";
+import { leftOutLines, resolveProject } from "../lib/doc-helpers.js";
 import { compLength } from "../lib/coordinate-clock.js";
 import { minutesAndSeconds } from "../lib/utils.js";
 import type {
@@ -152,6 +152,8 @@ async function main(): Promise<void> {
       }
     }
   }
+
+  for (const line of leftOutLines(resolved)) console.log(`  ⚠ ${line}`);
 
   // Standalone media files (not part of a sequence)
   if (resolved.standaloneMedia.length > 0) {

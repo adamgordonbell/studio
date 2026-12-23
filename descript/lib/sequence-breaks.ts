@@ -23,7 +23,7 @@ import type { SeqT } from "./clock-types.js";
 import type { SeqRefId } from "./id-types.js";
 import { sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf, ROLLUP_VERSION } from "./resolve-formatted-words.js";
-import { storedWordKey } from "./store/partial-rebuild.js";
+import { sameWordAt, storedWordKey, WordMap, wordSet, type WordAt } from "./store/stored-word.js";
 import { compClipWords } from "./comp-words.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import type { CompWord } from "./text-layer.js";
@@ -65,16 +65,15 @@ export function sequenceBreakChanges(seq: ResolvedSequence, span?: [SeqT, SeqT])
   const clips: string[] = [];
   const ours = sequenceRollup(rollupTracksOf(seq), clips);
   const inSpan = (t: number) => !span || (t >= span[0] && t < span[1]);
-  const oursAfter = new Map<string, { next: string; trailing: string; clip: string; nextClip: string }>();
-  for (let j = 0; j + 1 < ours.length; j++) oursAfter.set(storedWordKey(ours[j]), { next: storedWordKey(ours[j + 1]), trailing: ours[j].trailing, clip: clips[j], nextClip: clips[j + 1] });
+  const oursAfter = new WordMap<{ next: WordAt; trailing: string; clip: string; nextClip: string }>();
+  for (let j = 0; j + 1 < ours.length; j++) oursAfter.set(ours[j], { next: ours[j + 1], trailing: ours[j].trailing, clip: clips[j], nextClip: clips[j + 1] });
   const changes: BreakChange[] = [];
   let compared = 0;
   for (let i = 0; i + 1 < stored.length; i++) {
     const w = stored[i];
     if (!inSpan(w.startTime)) continue;
-    const at = storedWordKey(w), next = storedWordKey(stored[i + 1]);
-    const o = oursAfter.get(at);
-    if (!o || o.next !== next) continue;
+    const o = oursAfter.get(w);
+    if (!o || !sameWordAt(o.next, stored[i + 1])) continue;
     compared++;
     if (o.trailing === w.trailing) continue;
     const track = (c: string) => c.split(":")[0];
@@ -82,12 +81,12 @@ export function sequenceBreakChanges(seq: ResolvedSequence, span?: [SeqT, SeqT])
       o.clip !== o.nextClip && track(o.clip) === track(o.nextClip) && w.trailing.includes("\n") && !o.trailing.includes("\n") ? "clip change on one track"
         : o.clip === o.nextClip && o.trailing.includes("\n") && !w.trailing.includes("\n") ? "interrupted run"
           : "other";
-    changes.push({ at, next, from: w.trailing, to: o.trailing, kind: breakKind(w.trailing, o.trailing), cause, seqStart: w.startTime });
+    changes.push({ at: storedWordKey(w), next: storedWordKey(stored[i + 1]), from: w.trailing, to: o.trailing, kind: breakKind(w.trailing, o.trailing), cause, seqStart: w.startTime });
   }
   // word picks
-  const sKeys = new Set(stored.map(storedWordKey)), oKeys = new Set(ours.map(storedWordKey));
-  const onlyS = stored.filter((x) => inSpan(x.startTime) && !oKeys.has(storedWordKey(x))).map((x) => x.startTime);
-  const onlyO = ours.filter((x) => inSpan(x.startTime) && !sKeys.has(storedWordKey(x))).map((x) => x.startTime);
+  const theirs = wordSet(stored), mine = wordSet(ours);
+  const onlyS = stored.filter((x) => inSpan(x.startTime) && !mine.has(x)).map((x) => x.startTime);
+  const onlyO = ours.filter((x) => inSpan(x.startTime) && !theirs.has(x)).map((x) => x.startTime);
   const times = [...onlyS, ...onlyO].sort((a, b) => a - b);
   const places = times.filter((t, k) => k === 0 || t - times[k - 1] > 1).length;
   return { changes, compared, words: { onlyStored: onlyS.length, onlyOurs: onlyO.length, places } };
@@ -126,7 +125,12 @@ function compClips(project: ResolvedProject, seq: ResolvedSequence): { compId: s
   return out;
 }
 
-const pairKey = (at: string, next: string) => `${at}→${next}`;
+/** The break an edit makes between two words side by side, if it names them. */
+function breaksOf(breaks: readonly SequenceBreak[]): (at: WordAt, next: WordAt) => SequenceBreak | undefined {
+  const after = new WordMap<SequenceBreak[]>();
+  for (const b of breaks) after.set(b.at, [...(after.get(b.at) ?? []), b]);
+  return (at, next) => after.get(at)?.find((b) => sameWordAt(b.next, next));
+}
 
 /** Does a composition's own separator at a pair take a forward change from → to? The
  *  composition's text need not match the stored text byte for byte (a clip's text may hold
@@ -150,7 +154,7 @@ export function applySetSequenceBreaks(
 ): void {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
   if (!seq) throw new Error(`setSequenceBreaks: sequence ${edit.sequenceMediaRefId} not found`);
-  const want = new Map(edit.breaks.map((b) => [pairKey(b.at, b.next), b]));
+  const want = breaksOf(edit.breaks);
 
   // the stored text: one combined transcript clip holding every word, rendered
   const tau = seq.transcript.timeline?.superTau?.taus?.find((t) => t.audioSegment?.mediaRefId === seq.mediaRef.id);
@@ -160,18 +164,17 @@ export function applySetSequenceBreaks(
   }
   // every separator named must be there, holding `from`: one that is not (the words or the
   // text changed since) is refused, by the words, and nothing is written
-  const seen = new Set<string>();
+  const seen = new Set<SequenceBreak>();
   const failed: string[] = [];
   for (let i = 0; i + 1 < stored.length; i++) {
-    const k = pairKey(storedWordKey(stored[i]), storedWordKey(stored[i + 1]));
-    const b = want.get(k);
+    const b = want(stored[i], stored[i + 1]);
     if (!b) continue;
-    seen.add(k);
+    seen.add(b);
     if (stored[i].trailing === b.from) stored[i].trailing = b.to;
     else failed.push(`after "${stored[i].formatted}" at ${stored[i].startTime.toFixed(3)}s: ${JSON.stringify(stored[i].trailing)}, not ${JSON.stringify(b.from)}`);
   }
   for (const b of edit.breaks) {
-    if (!seen.has(pairKey(b.at, b.next))) failed.push(`after ${b.at.split("|")[0]} at ${b.at.split("|")[1]}s: no longer followed by ${b.next.split("|")[0]}`);
+    if (!seen.has(b)) failed.push(`after ${b.at.split("|")[0]} at ${b.at.split("|")[1]}s: no longer followed by ${b.next.split("|")[0]}`);
   }
   if (failed.length) throw new Error(`setSequenceBreaks: not reset, the stored text changed since: ${failed.join("; ")}`);
   // composition clips first: they pair against the stored words as they were
@@ -179,7 +182,7 @@ export function applySetSequenceBreaks(
     let changed = false;
     const words = c.words.map((w) => ({ ...w }));
     for (let i = 0; i + 1 < words.length; i++) {
-      const b = want.get(pairKey(storedWordKey(words[i]), storedWordKey(words[i + 1])));
+      const b = want(words[i], words[i + 1]);
       if (!b) continue;
       const to = compSeparator(b, c.compId, c.taus[c.i].id, words[i].trailing);
       if (to === undefined) continue;
@@ -197,27 +200,29 @@ export function applySetSequenceBreaks(
 export function invertSetSequenceBreaks(project: ResolvedProject, edit: { sequenceMediaRefId: SeqRefId; breaks: SequenceBreak[] }): SequenceBreak[] {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
   if (!seq) return [];
-  const want = new Map(edit.breaks.map((b) => [pairKey(b.at, b.next), b]));
-  // pair → composition → its clips there: the separator each has, and whether the edit changes it
-  const was = new Map<string, Map<string, { clip: string; own: string; changed: boolean }[]>>();
+  const want = breaksOf(edit.breaks);
+  // the break → composition → its clips there: the separator each has, and whether the edit changes it
+  const was = new Map<SequenceBreak, Map<string, { clip: string; own: string; changed: boolean }[]>>();
   for (const c of compClips(project, seq)) {
     for (let i = 0; i + 1 < c.words.length; i++) {
-      const k = pairKey(storedWordKey(c.words[i]), storedWordKey(c.words[i + 1]));
-      const b = want.get(k);
+      const b = want(c.words[i], c.words[i + 1]);
       if (!b) continue;
       const own = c.words[i].trailing;
-      const comps = getOrMake(was, k, () => new Map());
+      const comps = getOrMake(was, b, () => new Map());
       const clip = c.taus[c.i].id;
       pushTo(comps, c.compId, { clip, own, changed: compSeparator(b, c.compId, clip, own) !== undefined });
     }
   }
-  const stored = new Map<string, string>();
-  for (let i = 0; i + 1 < seq.formattedWords.length; i++) stored.set(pairKey(storedWordKey(seq.formattedWords[i]), storedWordKey(seq.formattedWords[i + 1])), seq.formattedWords[i].trailing);
+  const holds = new Set<SequenceBreak>(); // the breaks whose pair is there, with the separator they change
+  seq.formattedWords.forEach((w, i, all) => {
+    const b = i + 1 < all.length ? want(w, all[i + 1]) : undefined;
+    if (b?.from === w.trailing) holds.add(b);
+  });
   return edit.breaks
-    .filter((b) => stored.get(pairKey(b.at, b.next)) === b.from)
+    .filter((b) => holds.has(b))
     .map((b) => {
       const comps: Record<string, string> = {}, clips: Record<string, string> = {};
-      for (const [compId, at] of was.get(pairKey(b.at, b.next)) ?? []) {
+      for (const [compId, at] of was.get(b) ?? []) {
         const changed = at.find((x) => x.changed);
         if (!changed) continue;
         comps[compId] = changed.own;

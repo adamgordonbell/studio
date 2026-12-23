@@ -17,7 +17,7 @@
 
 import { describe, it, expect } from "vitest";
 import { join } from "path";
-import { computeSpreadEdits, computeSpreadRevertEdits, findSpreadSpacers, phraseEdgeAnchor, minimalShift, PHRASE_GAP, TURN_GAP } from "../lib/spread-edits";
+import { spreadEditsFromPlan, computeSpreadEdits, computeSpreadRevertEdits, findSpreadSpacers, phraseEdgeAnchor, minimalShift, PHRASE_GAP, TURN_GAP } from "../lib/spread-edits";
 import type { Edit, TauSpec } from "../lib/store/types";
 import { STRETCH_EPS } from "../lib/store/apply-edits";
 import { applyEdits } from "../lib/store/apply-edits";
@@ -26,6 +26,8 @@ import { trackMeta } from "../lib/audio/resolve-energy";
 import { trackSlots } from "../lib/coordinate-clock";
 import type { ResolvedProject, Tau } from "../lib/types";
 import { asTrack as T, asSeq, asRef } from "../lib/clock-types";
+import { resolveProject } from "../lib/doc-helpers";
+import { FIXTURES } from "./edit-table-fixtures";
 import { backupWithComp } from "./fixture-docs";
 
 /** ORACLE: the pre-2026-10-23 spread form, one replaceTau per touched clip. It is what the
@@ -418,4 +420,14 @@ describe("spread: stretchCompReferences (one edit) ≡ per-clip replaceTaus", ()
       else expect(canon(a)).toBe(canon(b.seg));
     }
   });
+});
+
+it("a spread between two of three speakers is refused: the third would no longer be in step", () => {
+  const project = resolveProject(FIXTURES.plain());
+  const [first, second] = [...project.voiceMap.byId.values()];
+  const plan = { first, second, pFirst: asSeq(5), pSecond: asSeq(4.5), d: 1 };
+  expect(spreadEditsFromPlan(project, plan)).toHaveProperty("edits");
+  const [seq] = project.sequences;
+  seq.tracks.push({ ...seq.tracks[0], scene: { ...seq.tracks[0].scene, id: "third", name: "producer" } });
+  expect(spreadEditsFromPlan(project, plan)).toEqual({ reason: expect.stringContaining('"producer" would no longer be in step') });
 });

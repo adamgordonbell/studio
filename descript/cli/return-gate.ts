@@ -1,6 +1,7 @@
 /**
  * cli/return-gate.ts — the return gate (lib/episode/return-gate.ts) for command-line commands
- * that apply changes to a project. Called before the command loads the project to edit it:
+ * that apply changes to a project. Asked by `openLive` (cli/open-live.ts) and nothing else, once what
+ * the command line names is found in the project:
  *
  *   proceed / notice   prints the notice (if any) and returns
  *   reset              saves the reset (words then breaks) as its own commit with History
@@ -15,13 +16,14 @@
 
 import fs from "node:fs";
 
-import { ProjectStore } from "../lib/store/project-store.js";
+import type { ProjectStore } from "../lib/store/project-store.js";
 import { recordHistory } from "./live-edit.js";
 import { returnLogState, type ReturnLogState } from "../lib/episode/rollup-version.js";
-import { needsComparison, returnGateOn, returnGateNoteOps, returnGateRows, type GateVerdict } from "../lib/episode/return-gate.js";
+import { needsComparison, returnGateOn, returnGateNoteOps, returnGateRows } from "../lib/episode/return-gate.js";
 import { chainLinks, type ChainFiles } from "../lib/episode/chain-check.js";
 import { dataTomlForProject, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { NO_LIMIT, type TimeLimit } from "../lib/time-limit.js";
+import type { Opened } from "./open-live.js";
 
 /** Exit code of a command the gate stopped. */
 export const RETURN_GATE_EXIT = 4;
@@ -68,40 +70,38 @@ export function gateStep(r: Pick<ReturnType<typeof returnGateOn>, "verdict" | "r
 }
 
 /**
- * Run the gate for `projectId` before a command applies changes to it. Returns the verdict
- * when the command may go on; exits the process when it may not. `dryRun` reports a reset
- * without writing it. `saving` runs the save (lib/time-limit.ts), for a command with a time limit.
+ * Run the gate on an opened project before a command applies changes to it. Returns when the command
+ * may go on, `reset` when a reset was saved: the project given is then the old one. Exits the process
+ * when it may not. `dryRun` reports a reset without writing it. `saving` runs the save (lib/time-limit.ts), for a command with a time limit.
  */
 export async function returnGateBeforeEdit(
-  jwt: string,
-  projectId: string,
+  { store, projectId, project: loaded }: Pick<Opened<unknown>, "store" | "projectId" | "project">,
   opts: { skip?: boolean; full?: boolean; dryRun?: boolean; force?: boolean; saving?: TimeLimit["saving"] } = gateFlags(),
-): Promise<GateVerdict | null> {
+): Promise<{ reset: boolean }> {
   if (opts.skip) {
     console.log("Return gate: skipped (--no-return-gate).");
-    return null;
+    return { reset: false };
   }
-  const store = new ProjectStore(jwt);
   const log = await readReturnLog(store, projectId);
-  // the cheap path decides before any download
-  if (!needsComparison(log, opts)) return { action: "proceed", proceed: true, message: "" };
+  if (!needsComparison(log, opts)) return { reset: false };
 
-  const { project: loaded } = await store.load(projectId, { share: true, force: opts.force });
   const r = returnGateOn(loaded, log, opts);
   const step = gateStep(r, !!opts.dryRun);
   for (const line of step.warn) console.error(line);
   for (const line of step.say) console.log(line);
   if (step.act !== "reset" || !r.reset) {
-    store.discard(projectId);
-    if (step.act === "stop") process.exit(RETURN_GATE_EXIT);
-    return r.verdict;
+    if (step.act === "stop") {
+      store.discard(projectId);
+      process.exit(RETURN_GATE_EXIT);
+    }
+    return { reset: false };
   }
   const { project, steps } = r.reset;
   await (opts.saving ?? NO_LIMIT.saving)(() => store.save(projectId, project, { force: opts.force, note: { ops: returnGateNoteOps(steps) } }));
   console.log(`   Return gate: reset saved (${steps.map((s) => s.op).join(", ")}).`);
   recordHistory(projectId, [{ what: "the reset", rows: () => returnGateRows(steps) }]);
   printChainAfterReset(projectId, project.doc);
-  return r.verdict;
+  return { reset: true };
 }
 
 /** After an automatic reset: the composition text may have followed the sequence's, so say

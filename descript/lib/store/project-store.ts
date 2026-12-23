@@ -5,6 +5,8 @@
  * on load and diffs on save. All transport imports are from lib/, not cli/.
  */
 
+import { freeze } from "immer";
+import { notBefore } from "../no-new.js";
 import { fetchCommitLog, fetchStageLog, type CommitLog } from "../transport/history.js";
 import type { CommitNote } from "../commit-note.js";
 import { createBackup, packageBackup } from "../transport/fetch.js";
@@ -15,7 +17,7 @@ import { editProjectInPlace, listProjects } from "../transport/projects.js";
 import { validateDocumentDeep } from "../transport/validate-project-lib.js";
 import { validateDrift } from "../validate-drift.js";
 import { lintForSave, type SaveLintOptions } from "../lint/index.js";
-import { resolveProject } from "../doc-helpers.js";
+import { leftOutLines, resolveProject } from "../doc-helpers.js";
 import { noteOpenedAs } from "../project-local-id.js";
 import type { ProjectInfo, ResolvedProject, DescriptDocument } from "../types.js";
 
@@ -43,34 +45,31 @@ export class ProjectStore {
   /** Load a project's full state. Snapshots for later diffing in save().
    *  Pass `force: true` to downgrade load validation errors to warnings.
    *
-   *  `share: true` enables the structural-sharing fast commit:
-   *  the snapshot's `originalDoc` IS the loaded doc (no `structuredClone`), so when the caller
-   *  edits via `applyEdits(.., { share: true })` the produced doc shares unchanged subtrees with
-   *  it and `save()`'s `jsondiffpatch.diff` short-circuits the unchanged ~99%. CONTRACT: in share
-   *  mode the caller MUST use the share path and must never mutate `project.doc` in place — immer
-   *  produces fresh docs and never touches the base, so the snapshot stays a pristine pre-edit
-   *  diff base. (Only callers whose edits use immer-safe handlers may opt in; copyComposition is
-   *  not immer-safe, so copy-composition must NOT pass share.) `originalDoc` is the *repaired*
-   *  base the edit actually starts from (`resolveProject` returns one); a healthy doc needs no
-   *  repair, so the committed delta is byte-identical to the clone path's. */
-  /** `readAt`: the head an earlier read of the project had, for edits worked out from that one. Throws when
-   *  somebody has saved since. */
-  async load(projectId: string, opts?: { force?: boolean; share?: boolean; readAt?: string }): Promise<{ project: ResolvedProject; projectInfo: ProjectInfo }> {
+   *  Without `share` the snapshot is a clone, and a command may write `project.doc` in place.
+   *
+   *  `share: true` is the fast commit: the snapshot IS the loaded document, frozen, so an edit made
+   *  with `applyEdits(.., { share: true })` shares every unchanged part with it and `save()`'s diff
+   *  passes over them. A write in place would change both sides of that diff and be saved nowhere,
+   *  without a word: frozen, it throws where it is made. What is shared is the *repaired* document the
+   *  edit starts from (`resolveProject` returns one); a healthy one needs no repair, so the delta is
+   *  the clone's, byte for byte.
+   *
+   *  `stored` is the document as Descript has it, before any repair (what `lint` judges). It is the
+   *  snapshot: read it, never write it. Under `share` a repair may have changed it. */
+  async load(projectId: string, opts?: { force?: boolean; share?: boolean }): Promise<{ project: ResolvedProject; projectInfo: ProjectInfo; stored: DescriptDocument }> {
     if (this.snapshots.has(projectId)) {
       throw new Error(`Project ${projectId} already loaded — call save() or discard() first`);
     }
 
     const backup = await createBackup(this.jwt, projectId, { force: opts?.force });
-    if (opts?.readAt && backup.headRef !== opts.readAt) {
-      throw new Error("The project was edited after it was read, so what was planned may not fit it any more. Nothing is saved: run the command again.");
-    }
 
     noteOpenedAs(backup.doc, projectId);
     // Snapshot base. Clone path: the doc as stored, cloned, since a command may write project.doc in
     // place. Share path: the repaired doc the caller edits, so that the two share references.
     const cloned = opts?.share ? undefined : structuredClone(backup.doc);
     const project = resolveProject(backup.doc);
-    const originalDoc = cloned ?? project.doc;
+    const originalDoc = cloned ?? freeze(project.doc, true);
+    for (const line of leftOutLines(project)) console.warn(`   ⚠ ${line}`);
 
     this.snapshots.set(projectId, {
       originalDoc,
@@ -79,7 +78,7 @@ export class ProjectStore {
       serverIndex: backup.serverIndex,
     });
 
-    return { project, projectInfo: backup.project };
+    return { project, projectInfo: backup.project, stored: originalDoc };
   }
 
   /** The save gate, without the save: every error `save()` would refuse on for this edited
@@ -176,11 +175,6 @@ export class ProjectStore {
   }
 }
 
-/** A structural error's identity from one version of a document to the next. A drifted clip is the
- *  same drifted clip when its words change, as every other drift check here has it (scene + tau):
- *  the message quotes the words, so a corrected transcript would read as new drift. */
-const structuralKey = (error: string): string => error.replace(/(: text\/alignment drift) .*$/s, "$1");
-
 /**
  * The save gate: why `edited` must not be written over `original`, one line each; empty when it may.
  *
@@ -193,9 +187,8 @@ const structuralKey = (error: string): string => error.replace(/(: text\/alignme
  *                          references.
  */
 export function saveFindings(original: DescriptDocument, edited: DescriptDocument, opts?: SaveLintOptions): string[] {
-  const before = new Set(validateDocumentDeep(original).errors.map(structuralKey));
-  const fresh = validateDocumentDeep(edited).errors.filter((e) => !before.has(structuralKey(e)));
-  return [...fresh, ...lintForSave(edited, original, opts)];
+  const fresh = notBefore(validateDocumentDeep(edited).problems, validateDocumentDeep(original).problems, (p) => p);
+  return [...fresh.map((p) => p.message), ...lintForSave(edited, original, opts)];
 }
 
 /** backups/<ts>_<name>_pre-save.debackup — the loaded (pre-edit) document as a restorable backup. */

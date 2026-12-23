@@ -41,6 +41,7 @@ type Lexicon = ReadonlySet<string>;
 export function probKey(i: LintRow): string {
   const on = i.raw && namedBy(i.raw);
   const [where, s0, s1] = on ? [`${on[0]}:`, ...on[1]] : ["", i.srcStart, i.srcEnd];
+  // eslint-disable-next-line studio/rounded-key -- not asked if two lints found one thing: rowNow is
   return s0 != null && s1 != null ? `${i.rule}|${identitySpeaker(i)}|${where}${s0.toFixed(3)}|${s1.toFixed(3)}` : rowKey(i);
 }
 

@@ -9,7 +9,7 @@ import { tierStoredBreaks } from "./ui-edit-slice.js";
 import { backupWords, restoreWords } from "../cli/restore-alignment.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
 import { asTrack } from "../lib/clock-types.js";
-import { resolveProject } from "../lib/doc-helpers.js";
+import { resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
 import { trackById } from "../lib/id-types.js";
@@ -21,7 +21,7 @@ const trackOf = (p: ResolvedProject, id: string) => p.tracks.find((t) => t.media
 function decimated(p: ResolvedProject, id: string): DescriptDocument {
   const doc = structuredClone(p.doc);
   const meta = doc.mediaLibrary.mediaRefs.find((r) => r.id === id)!.voiceover!.metadata!;
-  meta.alignment = meta.alignment!.filter((_, i) => i % 2 === 0);
+  storeWords(meta, { alignment: meta.alignment!.filter((_, i) => i % 2 === 0) });
   const blank = (taus: Tau[]) => { for (const t of taus) if (t.audioSegment?.mediaRefId === id) t.text.string = " "; };
   for (const s of [...doc.sequenceScenes!, ...doc.transcripts!]) blank(s.timeline?.superTau?.taus ?? []);
   return doc;

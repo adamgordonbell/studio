@@ -30,9 +30,8 @@ import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown } from "../lib/markers.js";
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 import { formatTime } from "../lib/utils.js";
 
 /** Published headings are Title Case and capped by the TOC preprocessor. */
@@ -79,15 +78,33 @@ export async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(positional[0]);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts). Not for a
-  // listing: the gate can save a reset, and a listing writes nothing
-  if (writes) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
-  const store = new ProjectStore(jwt);
-  const { project, projectInfo } = await store.load(projectId, { force, share: true });
-
-  // the composition typed, by its own name from here on. None typed: listing takes the first (and
-  // says so), a rewrite only the project's only one
-  const compName = cname(typed || writes || project.compositions.length === 0 ? compositionOrExit(project.compositions, typed, projectInfo.name) : project.compositions[0]);
+  const { store, project, projectInfo, target: { compName, markers } } = await openLive(jwt, projectId, {
+    apply: !dryRun, force, share: true,
+    gate: writes, // the gate can save a reset, and a listing writes nothing
+    resolve: (p, info) => {
+      // the composition typed, by its own name from here on. None typed: listing takes the first (and
+      // says so), a rewrite only the project's only one
+      const name = cname(typed || writes || p.compositions.length === 0 ? compositionOrExit(p.compositions, typed, info.name) : p.compositions[0]);
+      const now = listMarkers(p, name);
+      if (setFromPath) return { compName: name, markers: now };
+      if (now.length === 0) {
+        console.error(`No markers in composition "${name}" of "${info.name}"`);
+        process.exit(2);
+      }
+      if (fromPath && headings.length !== now.length) {
+        // Positional pairing is the only sane mapping (the new text shares no words with the
+        // old by design), so a count mismatch cannot be reconciled here — off by one and every
+        // subsequent chapter gets the wrong title. Fail loudly instead.
+        console.error(
+          `Count mismatch: ${headings.length} heading(s) in ${fromPath} vs ${now.length} marker(s) in the composition.\n` +
+            `Markers are positions the edit pipeline preserved; headings added or merged since then have no marker to land on.\n` +
+            `Fix the file to one heading per marker (list them with --comp ${name} and no --from).`,
+        );
+        process.exit(1);
+      }
+      return { compName: name, markers: now };
+    },
+  });
 
   const ending = { apply: !dryRun, forcePastGate: force, toSave: "run without --dry-run to save" };
 
@@ -112,12 +129,6 @@ export async function main(): Promise<void> {
     return;
   }
 
-  const markers = listMarkers(project, compName);
-  if (markers.length === 0) {
-    console.error(`No markers in composition "${compName}" of "${projectInfo.name}"`);
-    process.exit(2);
-  }
-
   if (!fromPath) {
     console.log(`\n"${projectInfo.name}" — ${markers.length} marker(s) in "${compName}"${typed || project.compositions.length === 1 ? "" : ` (the first of ${project.compositions.length} compositions: --comp names another)`}\n`);
     for (const m of markers) {
@@ -129,17 +140,6 @@ export async function main(): Promise<void> {
   }
 
   // ── relabel ───────────────────────────────────────────────────────────────
-  if (headings.length !== markers.length) {
-    // Positional pairing is the only sane mapping (the new text shares no words with the
-    // old by design), so a count mismatch cannot be reconciled here — off by one and every
-    // subsequent chapter gets the wrong title. Fail loudly instead.
-    console.error(
-      `Count mismatch: ${headings.length} heading(s) in ${fromPath} vs ${markers.length} marker(s) in the composition.\n` +
-        `Markers are positions the edit pipeline preserved; headings added or merged since then have no marker to land on.\n` +
-        `Fix the file to one heading per marker (list them with --comp ${compName} and no --from).`,
-    );
-    process.exit(1);
-  }
   // Stored bare — see the note in computeSetMarkersEdits. Hashes would render literally
   // in Descript's marker UI and would be the only markers in the project carrying them.
   const texts = markers.map((m, i) => ({ id: m.id, text: headings[i] }));

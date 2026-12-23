@@ -15,7 +15,7 @@ vi.mock("../lib/audio/audio-length.js", async (orig) => ({
   ...(await orig<typeof import("../lib/audio/audio-length.js")>()),
   probeAudioLength: (p: string) => ({ path: p, sampleRate: 48000, bitDepth: 24, sampleCount: 48000, durationSec: 1, channels: 1, codec: "pcm" }),
 }));
-vi.mock("../cli/return-gate.js", () => ({ gateFlags: () => ({}), returnGateBeforeEdit: async () => null }));
+vi.mock("../cli/return-gate.js", () => ({ gateFlags: () => ({}), returnGateBeforeEdit: async () => ({ reset: false }) }));
 vi.mock("../cli/shared.js", async (orig) => ({
   ...(await orig<typeof import("../cli/shared.js")>()),
   resolveProjectId: async () => ({ jwt: "", projectId: "p" }),

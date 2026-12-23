@@ -236,6 +236,10 @@ export class Session {
 
 const keyOf = (scope: SequenceScope | undefined): string => JSON.stringify(scope?.sequenceRefIds ?? null);
 
+/** What is said to a page that shows another project than the open one; null when it shows this one. */
+export const elsewhere = (s: Session, projectId: string | undefined, what: string): (HeadRef & { error: string }) | null =>
+  projectId && projectId !== s.projectId ? { error: `${what} was made on another project than the one now open here ("${s.name}"): load the page again`, ...s.head() } : null;
+
 /** Numbers a project's heads for as long as the server runs, across loads. */
 export function headNumbers(): (projectId: string) => () => number {
   const last = new Map<string, number>();

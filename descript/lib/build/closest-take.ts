@@ -43,7 +43,7 @@ import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, MatchResult, SpeakerRoute } from "../types.js";
 import { asConfidence, matchEnd } from "../types.js";
 import { isQuote, type ScriptSegment } from "../script.js";
-import { matchOf as placedMatch, placedAt, routeOf, type LineOutcome } from "./line-outcome.js";
+import { matchOf as placedMatch, placedAt, routeOf, type Outcomes } from "./line-outcome.js";
 import type { RouteWords } from "./route-words.js";
 import { matchText } from "./draft-model.js";
 import { hasInternalGap, keysOf, normalizeWord, type GapOccupancy } from "./match-quote.js";
@@ -303,9 +303,9 @@ export function chooseClosestTakes(
  */
 export function moveToClosestTakes(
   lines: readonly ScriptSegment[],
-  outcomes: Map<ScriptSegment, LineOutcome>,
+  outcomes: Outcomes,
   words: RouteWords,
-): ClosestWarning[] {
+): { outcomes: Outcomes; warnings: ClosestWarning[] } {
   /** `ask` of the line's own route, when it is a quote with one. */
   const ofRoute = <T>(ask: (route: SpeakerRoute) => T) => (seg: ScriptSegment): T | undefined => {
     const route = isQuote(seg) ? routeOf(outcomes.get(seg)) : undefined;
@@ -318,14 +318,15 @@ export function moveToClosestTakes(
     gapOccupied: ofRoute(words.occupied),
     otherSpeakerOccupied: ofRoute(words.occupiedByOthers),
   });
+  const moved = new Map(outcomes);
   for (const mv of moves) {
     console.log(
       `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker}: "${mv.seg.text.substring(0, 60)}" ` +
         `(closest take to the line's other pieces; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
     );
     const at = outcomes.get(mv.seg);
-    if (at?.kind === "placed") outcomes.set(mv.seg, placedAt(mv.to, at.path, at.route));
+    if (at?.kind === "placed") moved.set(mv.seg, placedAt(mv.to, at.path, at.route));
   }
   for (const w of warnings) console.log(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker}: ${w.message}`);
-  return warnings;
+  return { outcomes: moved, warnings };
 }

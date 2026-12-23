@@ -40,6 +40,7 @@ import {
   tileKey,
   zoomBucket,
 } from "../peaks.js";
+import { loadJson, loadSound } from "./load.js";
 import { context2d } from "../dom.js";
 import { fmt } from "../util.js";
 import { u } from "../mount.js";
@@ -253,7 +254,7 @@ const el = <T extends HTMLElement>(id: string): T => document.getElementById(id)
 // ── boot ────────────────────────────────────────────────────────────────────
 
 async function boot(): Promise<void> {
-  manifest = (await (await fetch(u(`/chain/${EP}/manifest`))).json()) as Manifest;
+  manifest = await loadJson<Manifest>(u(`/chain/${EP}/manifest`));
   duration = Math.max(0, ...manifest.stages.flatMap((s) => s.lanes.map((l) => l.duration)));
   setView(0, Math.min(duration, INITIAL_SPAN_S));
   renderLanes();
@@ -811,27 +812,28 @@ function drawOverview(): void {
 /** De-click ramp at the start and end of a play session. */
 const RAMP_S = 0.008;
 
-/** Fetch and decode one window of a lane. Null if it isn't playable. */
+/** What went wrong, across the top until the next play. "": nothing. */
+function trouble(text: string): void {
+  const box = el("trouble");
+  box.hidden = text === "";
+  box.textContent = text && `\u26a0 ${text}`;
+}
+const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Fetch and decode one window of a lane; throws with the reason when it cannot be played. */
 async function fetchWindow(
+  on: AudioContext,
   lane: { stage: string; speaker: string },
   s0: number,
   s1: number,
-): Promise<AudioBuffer | null> {
+): Promise<AudioBuffer> {
   const q = new URLSearchParams({
     stage: lane.stage,
     speaker: lane.speaker,
     s0: String(s0),
     s1: String(s1),
   });
-  try {
-    const res = await fetch(u(`/chain/${EP}/audio?${q}`));
-    // The route answers JSON on error (missing file, bad window) with a 200, so
-    // content-type is the discriminator, not res.ok.
-    if (!res.ok || (res.headers.get("content-type") ?? "").includes("json")) return null;
-    return ctx && await ctx.decodeAudioData(await res.arrayBuffer());
-  } catch {
-    return null;
-  }
+  return on.decodeAudioData(await loadSound(u(`/chain/${EP}/audio?${q}`)));
 }
 
 /** Where the playhead is right now, from the audio clock. */
@@ -856,9 +858,22 @@ async function pump(seq: number): Promise<void> {
     const s0 = schedSrc;
     const s1 = Math.min(duration, s0 + WINDOW_S);
     if (s1 <= s0) break;
-    const buf = await fetchWindow(lane, s0, s1);
+    if (!ctx) return;
+    let buf: AudioBuffer;
+    try {
+      buf = await fetchWindow(ctx, lane, s0, s1);
+    } catch (e) {
+      // What is loaded plays out; past it there would be silence with the playhead still moving.
+      while (playing && playSeq === seq && currentSrc() < s0) await new Promise((r) => setTimeout(r, 50));
+      if (!playing || playSeq !== seq) return;
+      stop();
+      playhead = s0;
+      paintTime();
+      trouble(`${lane.stage}/${lane.speaker} stopped at ${fmt(s0)}: ${why(e)}`);
+      return;
+    }
     if (!playing || playSeq !== seq) return; // superseded mid-fetch — drop it
-    if (!buf || !ctx || !master) break;
+    if (!master) return;
 
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -881,12 +896,13 @@ async function pump(seq: number): Promise<void> {
 }
 
 async function play(): Promise<void> {
+  const seq = ++playSeq; // before the wait: of two presses at once, only the last one plays
   teardown();
+  trouble("");
   ctx = ctx ?? new AudioContext();
   await ctx.resume();
-  if (!audibleLane()) return;
+  if (playSeq !== seq || !audibleLane()) return;
 
-  const seq = ++playSeq;
   playing = true;
   following = true; // a fresh play re-arms follow; scrubbing turns it back off
   anchorSrc = playhead;
@@ -1147,4 +1163,4 @@ window.addEventListener("resize", () => {
   resizeTimer = window.setTimeout(() => redraw(), 150);
 });
 
-void boot();
+void boot().catch((e: unknown) => trouble(`episode ${EP}’s audio chain could not be shown: ${why(e)}`));

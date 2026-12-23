@@ -31,7 +31,7 @@ import { batchOffer, chipModel, panelRows, placeOf, probKey, questionsOf, rowTie
 import { twoPress } from "../../lib/fst/two-press.js";
 import { reanchor, rowNow, stepTarget } from "../../lib/fst/row-cursor.js";
 import { lintIsCurrent } from "../../lib/fst/page-sync.js";
-import { historyFailed, lintFailed, lintReplies, type Asked, type Shown } from "../../lib/fst/lint-reply.js";
+import { afterRowChange, historyFailed, lintFailed, lintReplies, type Asked, type Shown } from "../../lib/fst/lint-reply.js";
 import { historyRowModel, rowModel, tombstoneModel, type RowModel } from "../../lib/fst/row-model.js";
 
 /**
@@ -98,6 +98,7 @@ export interface ProblemsDeps {
 export interface ProblemsWidget {
   widget: Widget;
   loadLint: () => void;
+  rowChanged: () => void;
   renderProbs: () => void;
   buildChips: () => void;
   /** What the armed finding lets you do (null = nothing armed): the keys panel lights and names
@@ -157,10 +158,11 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
    *  without waiting for the next /lint, and the set's tally with it. */
   function saveAnswer(q: RowQuestion, choices: string[], note: string): Promise<void>{
     const was=qAnswered(q);
-    return apiPost("/marks/feedback",{set:q.set,id:q.id,choices,note})
+    return apiPost("/marks/feedback",{set:q.set,id:q.id,choices,note,projectId:projectId()})
       .then(()=>{
         q.answer=choices.slice(); q.answerNote=note||undefined;
-        const sum=PR.questionSets.find(x=>x.set===q.set); if(sum) sum.answered+=(qAnswered(q)?1:0)-(was?1:0); }); }
+        const sum=PR.questionSets.find(x=>x.set===q.set); if(sum) sum.answered+=(qAnswered(q)?1:0)-(was?1:0);
+        rowChanged(); }); }
   /** the answer after pressing choice `c`: a checkbox toggles, a radio picks (or clears) */
   function pressed(q: RowQuestion, c: string): string[] {
     if(!q.multi) return q.answer.includes(c)?[]:[c];
@@ -194,7 +196,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   /** Clear (archive) a whole question set — two presses, like Remove all. */
   const clearPress=twoPress(()=>buildChips());
   function clearSet(set: string){
-    apiPost("/marks/clear",{set}).then(()=>{
+    apiPost("/marks/clear",{set,projectId:projectId()}).then(()=>{
       PR.qOnly=false; PR.qSet=""; PR.qOpen=false; loadLint(); }).catch(markFailed);
   }
   // ── triage model (docs/fst-triage-design.md): View · Tier · Type ──────────────
@@ -233,6 +235,11 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       if(what==="clear"){ PR.rows=[]; PR.ignored=0; buildChips(); renderProbs(); }
       else paintLintError();
     });
+  }
+  /** A row was changed here and the server has it: a /lint answer from before that must not undo it. */
+  function rowChanged(){
+    const now=afterRowChange(asks,shown);
+    if(now){ shown=now; loadLint(); }
   }
   /** The ⚠ badge beside the title and the dimmed table, while the last /lint load failed. */
   function paintLintError(){
@@ -529,5 +536,5 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   /** The row the digit keys answer: the armed finding, else the panel cursor. */
   function questionRow(): LintRowLike | null { const i=armedRow(); if(i&&rowQs(i).length) return i;
     const c=PROBNAV[PR.probIdx]?.i; return c&&rowQs(c).length?c:null; }
-  return { widget, loadLint, renderProbs, buildChips, armedOffer: ()=>{ const i=armedRow(); return i&&offerOf(i); }, hasQuestion: ()=>questionRow()!==null };
+  return { widget, loadLint, rowChanged, renderProbs, buildChips, armedOffer: ()=>{ const i=armedRow(); return i&&offerOf(i); }, hasQuestion: ()=>questionRow()!==null };
 }

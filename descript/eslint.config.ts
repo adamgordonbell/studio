@@ -14,7 +14,7 @@ const SOURCE = ["lib/**/*.ts", "cli/**/*.ts", "client/**/*.ts"];
 const CLOCK_EDGES = [
   "lib/clock-types.ts",
   // read from outside: a request, a flag, a stored or a computed file
-  "cli/fst/read-routes.ts", "cli/fst/review-routes.ts", "cli/insert-words.ts", "cli/questions.ts", "lib/fst/read-body.ts",
+  "cli/create-project.ts", "cli/fst/read-routes.ts", "cli/fst/review-routes.ts", "cli/insert-words.ts", "cli/questions.ts", "lib/fst/read-body.ts",
   "lib/audio/resolve-energy.ts", "lib/music-beds.ts",
   // a finding's or a row's span, whose clock is a tag beside it (lib/lint/finding-span.ts)
   "lib/lint/finding-span.ts", "lib/fst/{action-log,finding-id,finding-stamp,ignores,panel-rows,row-span,row-state,silence-preview,silence-row,write-record}.ts",
@@ -99,6 +99,9 @@ export default tseslint.config(
   { files: ["cli/fst-html.ts"], rules: { "max-lines": ["error", 399] } },   // the page's shell only: the page is client/
   { files: ["cli/**/*.ts"], rules: { "studio/undo-handoff": "error", "studio/relint-all-rules": "error", "studio/raw-number": "error" } },
   { files: ["cli/*.ts"], ignores: ["cli/typed-path.ts"], rules: { "studio/typed-path": "error" } },
+  { files: ["cli/**/*.ts"], rules: { "studio/names-before-gate": "error" } },
+  { files: ["cli/**/*.ts"], ignores: ["cli/open-live.ts", "cli/return-gate.ts"], rules: { "studio/gate-by-open-live": "error" } },
+  { files: SOURCE, rules: { "studio/rounded-key": "error" } },
   { files: ["test/**/*.ts"], rules: { "studio/skip-says-why": "error" } },
   // Audio concern: cannot import transport, text, build, or descript-api
   {
@@ -198,27 +201,19 @@ export default tseslint.config(
       }],
     },
   },
-  // Sequence alignment writes: only sequence-alignment.ts, create-project.ts, and
-  // restore-alignment.ts may write voiceover.metadata.alignment directly.
-  // restore-alignment deliberately restores a track's raw SOURCE alignment from a
-  // backup (its whole purpose), then rebuilds sequences and gates on
-  // validateDocumentDeep before save. The clamp in lib/load-heals.ts mutates endTimes in place
-  // (preserves word count) so it does not match this selector. See
-  // lib/store/sequence-alignment.ts for the invariant. validity-and-drift.md for
-  // full rationale.
+  // Who may write a media's word list (`storeWords`; the fields are readonly in lib/types.ts, so an
+  // assignment through any name does not compile). docs/validity-and-drift.md has why.
   {
-    files: ["lib/**/*.ts", "cli/**/*.ts"],
+    files: SOURCE,
     ignores: [
-      "lib/store/sequence-alignment.ts",
-      "cli/create-project.ts",
-      "cli/restore-alignment.ts",
+      "lib/store/sequence-alignment.ts",      // a sequence's words, rolled up
+      "lib/store/stored-around.ts",           // an undo: the runs a rebuild cannot make again
+      "lib/sequence-words.ts",                // an undo: stored words put back exactly
+      "lib/store/handlers/track-text.ts",     // the track edit
+      "cli/create-project.ts",                // a new recording's transcription
+      "cli/restore-alignment.ts",             // a recording's words from a backup
     ],
-    rules: {
-      "no-restricted-syntax": ["error", {
-        selector: "AssignmentExpression[left.property.name='alignment'][left.object.property.name='metadata']",
-        message: "Direct writes to `metadata.alignment` break the four-structure invariant. Use writeSequenceAlignment / rebuildSequenceFromTracks from lib/store/sequence-alignment.ts. See descript/docs/validity-and-drift.md.",
-      }],
-    },
+    rules: { "studio/store-words": "error" },
   },
   // ── FST web client (client/) — mechanical enforcement of the module-split architecture ──────
   // (module-split ground rules). The command registry is the one cross-feature

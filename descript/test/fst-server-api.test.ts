@@ -15,7 +15,7 @@ import * as INV from "./fst-edit-invariants.js";
 import { formatTime } from "../lib/utils.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
 import type { FindingRow, LastWrite, LintResponse } from "../lib/fst/routes.js";
-import { COMP, SETTLE, getLintRows, editState, redactOthers, freeFillers, type Api, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
+import { COMP, PROJECT, SETTLE, getLintRows, editState, redactOthers, freeFillers, type Api, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
 
 let app: TestApp;
 beforeAll(async () => {
@@ -160,6 +160,10 @@ describe("FST write path", () => {
     await refusal("/edit/revert", { id: "no-such-row" }, "revert");
   });
 
+  test("a track that is no number is refused, not answered with every track's sound", async ({ request }) => {
+    for (const route of ["peaks", "audition"]) expect((await request.get(`/${route}?comp=${COMP}&track=abc&s0=0&s1=1`)).status(), route).toBe(400);
+  });
+
   // What a browser sends for a time it worked out as NaN is null (lib/fst/read-body.ts).
   test("a redact with a null time is refused with the reason, and the document stays as it was", async ({ request }) => {
     const head = async () => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;
@@ -256,7 +260,7 @@ describe("FST write path", () => {
       expect(await history(), "the saved edit's row alone").toHaveLength(1);
     } finally {
       await inject(request, { persistDelayMs: 0 });
-      await load("offline-fixture");
+      await load(PROJECT);
     }
   });
 
@@ -305,7 +309,7 @@ describe("FST write path", () => {
     await request.post("/edit/spread", { data: { comp: COMP, first: "adam", second: "don", s0: over.srcStart, s1: over.srcEnd } });
     expect((await editState(request)).last).toMatchObject({ ok: true });
     const now = (await openRows(request)).find((i) => i.rule === "tau-silence" && i.srcStart! > later.srcStart! + 0.1)!;
-    expect((await request.post("/ignore", { data: { rule: later.rule, s0: later.srcStart, s1: later.srcEnd, speaker: later.speaker, raw: later.raw, comp: COMP } })).ok()).toBeTruthy();
+    expect((await request.post("/ignore", { data: { rule: later.rule, s0: later.srcStart, s1: later.srcEnd, speaker: later.speaker, raw: later.raw, comp: COMP, projectId: PROJECT } })).ok()).toBeTruthy();
     const listed = (await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json()) as LintResponse;
     const ignored = listed.issues.filter((i) => i.rule === "tau-silence" && i.ignored);
     expect(ignored.map((i) => i.srcStart)).toEqual([now.srcStart]);
@@ -355,7 +359,7 @@ describe("FST write path", () => {
       (await (await request.get(`/doc?comp=${COMP}` + (have ? `&have=${have}` : ""))).json()) as Doc;
     const full = await get();
     expect(full.doc, "no have: the doc").toBeTruthy();
-    expect(full.projectId).toBe("offline-fixture");
+    expect(full.projectId).toBe(PROJECT);
     const same = await get(full.hash);
     expect(same.doc, "have = head: no doc").toBeUndefined();
     expect([same.seq, same.hash]).toEqual([full.seq, full.hash]);
@@ -382,11 +386,15 @@ describe("FST write path", () => {
     const data = { comp: COMP, track: { by: "name", name: "adam" }, s0: 5665, s1: 5665.4, clock: "seq" };
     const elsewhere = await request.post("/edit/redact", { data: { ...data, projectId: "a-second-project" } });
     expect(elsewhere.status()).toBe(409);
-    expect(await elsewhere.json(), "and the number it gives is said to be the open project's").toMatchObject({ error: expect.stringMatching(/made on another project than the one now open/), projectId: "offline-fixture" });
+    expect(await elsewhere.json(), "and the number it gives is said to be the open project's").toMatchObject({ error: expect.stringMatching(/made on another project than the one now open/), projectId: PROJECT });
     expect((await request.post("/undo", { data: { projectId: "a-second-project" } })).status()).toBe(409);
+    for (const [path, body] of [["/ignore", { rule: "tau-filler", s0: 1, s1: 2 }], ["/ack-merges", {}], ["/marks/clear", { set: "s" }]] as const) {
+      expect((await request.post(path, { data: { ...body, projectId: "a-second-project" } })).status(), path).toBe(409);
+      expect((await request.post(path, { data: body })).status(), path).toBe(400);
+    }
     await settled(request);
     expect(await hashOf(request)).toBe(before);
-    expect((await request.post("/edit/redact", { data: { ...data, projectId: "offline-fixture" } })).ok()).toBeTruthy();
+    expect((await request.post("/edit/redact", { data: { ...data, projectId: PROJECT } })).ok()).toBeTruthy();
     expect((await settled(request)).last).toMatchObject({ ok: true, did: true });
   });
 

@@ -17,10 +17,9 @@ import { compositionOrExit, projectAndComposition, resolveProjectId } from "./sh
 import { cname } from "../lib/pick-comp.js";
 import { layersOnlyOn } from "../lib/pinned-scenes.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 
 /** What deleting `target` removes, one line each. */
 function removed(doc: DescriptDocument, { composition, taus }: ResolvedComposition): string[] {
@@ -55,19 +54,14 @@ async function main(): Promise<void> {
   const { jwt, projectId } = await resolveProjectId(projectInput);
 
   console.log("\n2. Fetching project...");
-  const store = new ProjectStore(jwt);
-  const load = async () => {
-    // share: true — deleteComposition is immer-safe. Fast commit.
-    const loaded = await store.load(projectId, { force, share: true });
-    return { ...loaded, target: compositionOrExit(loaded.project.compositions, compositionName) };
-  };
-  let { project, projectInfo, target } = await load();
-  const deleted = cname(target);
-  const unconfirmed = deleted !== compositionName && !("yes" in options);
-
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  const verdict = await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: dryRun || unconfirmed, force });
-  if (verdict?.action === "reset") ({ project, projectInfo, target } = await load());
+  const { store, project, projectInfo, target: { target, deleted, unconfirmed } } = await openLive(jwt, projectId, {
+    force, share: true, // deleteComposition is immer-safe. Fast commit.
+    resolve: (p) => {
+      const found = compositionOrExit(p.compositions, compositionName);
+      return { target: found, deleted: cname(found), unconfirmed: cname(found) !== compositionName && !("yes" in options) };
+    },
+    apply: (t) => !dryRun && !t.unconfirmed,
+  });
 
   console.log(`\n3. Deleting composition "${deleted}" from "${projectInfo.name}". What goes:`);
   for (const line of removed(project.doc, target)) console.log(`   ${line}`);

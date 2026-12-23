@@ -16,7 +16,7 @@
 
 import type { RefT } from "../clock-types.js";
 import path from "node:path";
-import { fstStateDir, objectsUnder, readStateFile, writeStateFile } from "./state-dir.js";
+import { fstStateDir, objectsUnder, readStateFile, updateStateFile } from "./state-dir.js";
 import { probeOfRow, sameFinding, type FindingProbe } from "./finding-id.js";
 import { placeAt, type Place } from "../place.js";
 import type { RuleName } from "../lint/rule-names.js";
@@ -58,15 +58,13 @@ export function readIgnores(projectId: string, dir: string = ignoresDir()): Igno
   return readStateFile(fileFor(projectId, dir), (json) => objectsUnder<IgnoreEntry>(json, "ignores"), "findings ignored before now show as open again.") ?? [];
 }
 
+const change = (projectId: string, dir: string, to: (list: IgnoreEntry[]) => IgnoreEntry[] | undefined): IgnoreEntry[] =>
+  updateStateFile(fileFor(projectId, dir), { read: () => readIgnores(projectId, dir), text: (ignores) => JSON.stringify({ ignores }, null, 2) + "\n" }, to).now;
+
 /** Append an ignore (idempotent — a matching entry is not duplicated) and persist.
  *  Returns the updated list. */
 export function addIgnore(projectId: string, entry: IgnoreEntry, dir: string = ignoresDir()): IgnoreEntry[] {
-  const list = readIgnores(projectId, dir);
-  if (!isIgnored(list, entry)) {
-    list.push({ ...entry, at: entry.at ?? new Date().toISOString() }); // full ISO — History sorts within the day
-    writeStateFile(fileFor(projectId, dir), JSON.stringify({ ignores: list }, null, 2) + "\n");
-  }
-  return list;
+  return change(projectId, dir, (list) => (isIgnored(list, entry) ? undefined : [...list, { ...entry, at: entry.at ?? new Date().toISOString() }])); // full ISO: History sorts within the day
 }
 
 /** Remove the entry matching the finding (rule + speaker + span) and persist.
@@ -76,9 +74,7 @@ export function removeIgnore(
   f: { rule: RuleName; speaker?: string; s0: number; s1: number; run?: [number, number]; raw?: Place },
   dir: string = ignoresDir(),
 ): IgnoreEntry[] {
-  const list = readIgnores(projectId, dir).filter((e) => !isIgnored([e], f));
-  writeStateFile(fileFor(projectId, dir), JSON.stringify({ ignores: list }, null, 2) + "\n");
-  return list;
+  return change(projectId, dir, (list) => list.filter((e) => !isIgnored([e], f)));
 }
 
 /** True if the finding matches a recorded ignore — plain span or any shared

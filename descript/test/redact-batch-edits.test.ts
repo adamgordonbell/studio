@@ -28,6 +28,7 @@ function fakeProject(taus: Tau[]): ResolvedProject {
     formattedWords: [{ speaker: { speakerId: "sp1" } }],
   };
   return {
+    leftOut: [],
     tracks: [track],
     sequences: [{ mediaRef: { id: "seq-1" }, tracks: [track] }],
     voiceMap: { byId: new Map([["sp1", "adam"]]) },

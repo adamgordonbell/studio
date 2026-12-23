@@ -10,8 +10,9 @@
  * The app reads the entries raw: one with an unknown or an empty id crashes the editor.
  */
 import { asSeq, between, earlier, later, plus, type SeqT } from "../clock-types.js";
-import { outEnd, trackSlots } from "../coordinate-clock.js";
+import { AT_EDGE, outEnd, trackSlots } from "../coordinate-clock.js";
 import { remapToSequenceTime } from "../resolve-formatted-words.js";
+import { TimeIndex } from "../time-index.js";
 import { plainOf } from "../plain.js";
 import type { AlignmentWord } from "../types.js";
 import type { TrackReads } from "./track-reads.js";
@@ -151,11 +152,10 @@ function buildEntries(
 ): AlignmentSourceEntry[] {
   // Per-track word lookup: when its track plays it, and the word → track. A word
   // it does not find goes by its speaker, below.
-  const key = (w: { word: string; startTime: SeqT }): string => `${w.startTime.toFixed(3)}:${w.word}`;
-  const wordOwner = new Map<string, number>();
+  const wordOwner = new TimeIndex<number>(AT_EDGE);
   const trackBySpeaker = new Map<string, number>();
   tracks.forEach(({ alignment, taus }, ti) => {
-    for (const w of remapToSequenceTime(alignment, taus)) wordOwner.set(key(w), ti);
+    for (const w of remapToSequenceTime(alignment, taus)) wordOwner.add(w.word, w.startTime, ti);
     for (const w of alignment) {
       const sp = w.speaker?.speakerId;
       if (sp && !trackBySpeaker.has(sp)) trackBySpeaker.set(sp, ti);
@@ -185,7 +185,7 @@ function buildEntries(
   const runs: Run[] = [];
   for (const w of words) {
     const ti =
-      wordOwner.get(key(w)) ??
+      wordOwner.near(w.word, w.startTime).at(-1) ??
       (w.speaker?.speakerId ? trackBySpeaker.get(w.speaker.speakerId) : undefined);
     let sceneId: string | undefined;
     let tauId: string | undefined;

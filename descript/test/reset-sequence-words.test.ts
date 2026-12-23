@@ -20,7 +20,7 @@ import { computeResetBreakEdits } from "../lib/sequence-breaks.js";
 import { sequenceRollup, rollupTracksOf } from "../lib/resolve-formatted-words.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../lib/text/resolve-formatted-words.js";
-import { storedWordKey } from "../lib/store/partial-rebuild.js";
+import { sameWordAt, storedWordKey } from "../lib/store/stored-word.js";
 import { compClipWords } from "../lib/comp-words.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
@@ -52,8 +52,8 @@ function undoBoth(p: ResolvedProject, rows: ReturnType<typeof manualEntriesForEd
  *  re-rendered, stretches with nothing stored (ours only) and with a clip edge inside. */
 const PINNED: Record<string, { stretches: number; onlyStored: number; onlyOurs: number; comps: number; emptyFrom: number; edgeInside: number }> = {
   "ui-edit": { stretches: 87, onlyStored: 0, onlyOurs: 100, comps: 4, emptyFrom: 87, edgeInside: 0 },
-  "112": { stretches: 34, onlyStored: 49, onlyOurs: 68, comps: 30, emptyFrom: 7, edgeInside: 5 },
-  "116": { stretches: 23, onlyStored: 39, onlyOurs: 47, comps: 21, emptyFrom: 4, edgeInside: 0 },
+  "112": { stretches: 33, onlyStored: 47, onlyOurs: 66, comps: 30, emptyFrom: 7, edgeInside: 5 },
+  "116": { stretches: 22, onlyStored: 38, onlyOurs: 46, comps: 21, emptyFrom: 4, edgeInside: 0 },
 };
 
 // whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
@@ -98,8 +98,9 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     const { p0, p1, stats, edits } = await get();
     expect(stats.stretches).toBeGreaterThan(0);
     const s0 = seqOf(p0), s1 = seqOf(p1), o = ours(s0);
-    // the words are now ours, key for key
-    expect(s1.formattedWords.map(storedWordKey)).toEqual(o.map(storedWordKey));
+    // the words are now ours, one for one
+    expect(s1.formattedWords).toHaveLength(o.length);
+    expect(s1.formattedWords.filter((w, i) => !sameWordAt(w, o[i]))).toEqual([]);
     // a stored word kept is kept exactly: its alignment entry, formatting and separator
     const a0 = s0.mediaRef.voiceover!.metadata!.alignment!, a1 = s1.mediaRef.voiceover!.metadata!.alignment!;
     const touched = new Set(edits[0].stretches.flatMap((st) => st.from.map((e) => storedWordKey({ bare: e.align.word, startTime: e.align.startTime, endTime: e.align.endTime }))));

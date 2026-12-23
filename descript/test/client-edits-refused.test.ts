@@ -32,7 +32,7 @@ const nothing = (): void => {};
 const deps: EditsDeps = {
   fetchDoc: () => new Promise(nothing), redraw: () => Promise.resolve(), neverLoaded: nothing, block: nothing, renderWarnings: () => { warned++; }, EDIT: true,
   clearSel: nothing, draw: nothing, drawSrc: nothing, segAtBiasAfter: () => 0, ensureVisible: moved,
-  dropAudioWindows: () => nothing, renderProbs: nothing, buildChips: nothing, pvRecheckHint: () => "",
+  dropAudioWindows: () => nothing, renderProbs: nothing, rowChanged: nothing, buildChips: nothing, pvRecheckHint: () => "",
 };
 register(createEditsController(deps).widget);
 register({ id: "fake", mount: nothing, commands: [{ id: "aud.arm", run: armed }] });

@@ -8,8 +8,9 @@
 
 import type { SpeakerKey } from "../id-types.js";
 import { speakerKey, type ScriptSegment } from "../script.js";
-import { asAudioTime, passagesOf, withFirstPassage } from "../types.js";
-import type { LineOutcome, Placed } from "./line-outcome.js";
+import { asAudioTime, passagesOf, withFirstPassage, type SpeakerRoute } from "../types.js";
+import { wordsInSpan } from "../word-slice.js";
+import type { Outcomes, Placed } from "./line-outcome.js";
 
 export interface OverlapInterval {
   id: string;
@@ -23,6 +24,8 @@ export interface OverlapInterval {
    * pair, overlaps more than REPLAY_DISTANCE apart are treated as intentional
    * replays (a draft callback re-using earlier audio) and left alone. */
   order?: number;
+  /** Is any word of the line still said from this time on? Without it, a line that ends later has some. */
+  saysAfter?: (time: number) => boolean;
   /** One passage of a line that plays several: the line's id, and which of them this is. */
   passage?: { line: string; at: number };
 }
@@ -117,7 +120,9 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
       }
 
       const sameSpeaker = a.speaker === b.speaker;
-      const aContainsB = a.endTime >= b.endTime; // sorted ⇒ a.start <= b.start
+      // sorted ⇒ a.start <= b.start. What sticks out without a word in it is no line: cut to that, it would
+      // be a clip of a few hundredths of a second.
+      const aContainsB = a.endTime >= b.endTime || b.saysAfter?.(a.endTime) === false;
 
       if (aContainsB) {
         if (b.passage) {
@@ -145,11 +150,15 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
   return { actions, stats };
 }
 
+/** The route's words that are its speaker's: a combined sequence's alignment has everyone's. */
+const ownWords = ({ alignment, speakerId }: SpeakerRoute) => (speakerId ? alignment.filter((w) => w.speaker?.speakerId === speakerId) : alignment);
+
 /**
- * Run the rules over every placed line and change the outcomes to match: a dropped line keeps what
+ * Run the rules over every placed line and return the outcomes they make: a dropped line keeps what
  * it was, a trimmed one gets a later start, a flagged one is marked. Prints what it did.
  */
-export function resolveOverlaps(outcomes: Map<ScriptSegment, LineOutcome>): OverlapReconcileResult["stats"] {
+export function resolveOverlaps(before: Outcomes): { outcomes: Outcomes; stats: OverlapReconcileResult["stats"] } {
+  const outcomes = new Map(before); // read as it fills: a line can be trimmed and flagged
   const placed: { seg: ScriptSegment; at: Placed }[] = [];
   for (const [seg, at] of outcomes) if (at.kind === "placed") placed.push({ seg, at });
   const { actions, stats } = reconcileOverlaps(
@@ -163,6 +172,7 @@ export function resolveOverlaps(outcomes: Map<ScriptSegment, LineOutcome>): Over
         speaker: speakerKey(seg),
         recording: at.route.mediaRefId,
         order,
+        saysAfter: (time: number) => wordsInSpan(ownWords(at.route), asAudioTime(time), endTime).length > 0,
         ...(passages.length > 1 && { passage: { line, at: k } }),
       }));
     }),
@@ -203,5 +213,5 @@ export function resolveOverlaps(outcomes: Map<ScriptSegment, LineOutcome>): Over
     );
     for (const line of [...flags, ...drops]) console.log(line);
   }
-  return stats;
+  return { outcomes, stats };
 }

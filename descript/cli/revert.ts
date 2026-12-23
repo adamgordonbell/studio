@@ -71,7 +71,6 @@
 
 import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { compsOf, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
@@ -82,7 +81,7 @@ import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 import type { ResolvedProject } from "../lib/types.js";
 
 // rows of one command are written together, after its save; two commands are a save apart
@@ -230,13 +229,19 @@ async function main() {
   }
   const { units } = chosen;
 
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
+  // Sequence twins (lib/sequence-twins.ts): the undo is computed within the one sequence the rows
+  // were made on — --sequence, else the composition every chosen row names; neither refuses.
+  const rowComps = [...new Set(units.flatMap((u) => u.rows.flatMap(compsOf)))];
+  const { store, project: loaded, projectInfo, target: scope } = await openLive(jwt, projectId, {
+    apply,
+    resolve: (p) => {
+      // (a composition the rows name that is no longer there says nothing about the sequence)
+      const rowComp = rowComps.length === 1 ? selectComposition(p.compositions, rowComps[0]) : undefined;
+      return resolveSequenceScope(p, { sequence: options.sequence, composition: rowComp?.status === "found" ? cname(rowComp.comp) : undefined });
+    },
+  });
   const all = readResolved(projectId); // with the rows of a reset the gate has just saved
   const live = new Set(liveActions(all).map((e) => e.id));
-
-  const store = new ProjectStore(jwt);
-  const { project: loaded, projectInfo } = await store.load(projectId);
   console.log(`Project: "${projectInfo.name}"`);
 
   // what the project's own log says happened since each row (lib/fst/revert-since.ts)
@@ -245,18 +250,6 @@ async function main() {
   // asked now, of the document as loaded: which drafts say what their compositions play
   const inStep = dataToml ? compositionsInStep(dataToml, loaded.doc) : [];
 
-  // Sequence twins (lib/sequence-twins.ts): the undo is computed within the one sequence the rows
-  // were made on — --sequence, else the composition every chosen row names; neither refuses.
-  const rowComps = [...new Set(units.flatMap((u) => u.rows.flatMap(compsOf)))];
-  // (a composition the rows name that is no longer there says nothing about the sequence)
-  const rowComp = rowComps.length === 1 ? selectComposition(loaded.compositions, rowComps[0]) : undefined;
-  let scope;
-  try {
-    scope = resolveSequenceScope(loaded, { sequence: options.sequence, composition: rowComp?.status === "found" ? cname(rowComp.comp) : undefined });
-  } catch (e) {
-    store.discard(projectId);
-    throw e;
-  }
   if (scope) console.log(`Sequence: ${describeScope(loaded, scope)} (sequences over the same recordings left out)`);
   let project = scopedProject(loaded, scope);
   let log = all;

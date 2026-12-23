@@ -78,7 +78,8 @@ export async function pickProject(jwt: string, say: (line: string) => void = con
 export const MIN_SELECTOR_LEN = 6;
 
 /**
- * Match a short project selector against the project list: a unique id prefix wins, then an
+ * Match a short project selector against the project list: a unique id prefix wins (but over a
+ * project with exactly that name, which is ambiguous), then an
  * exact (case-insensitive) name, then a unique case-insensitive name substring. `match` is set
  * only when exactly one project qualifies; `candidates` carries whatever the last stage found
  * so the caller can list them (empty = nothing matched, 2+ = ambiguous). Pure; no network.
@@ -89,8 +90,12 @@ export function matchProjectSelector(
 ): { match?: ProjectInfo; candidates: ProjectInfo[] } {
   const q = selector.toLowerCase();
   const byPrefix = projects.filter((p) => p.id.toLowerCase().startsWith(q));
-  if (byPrefix.length > 0) return { match: byPrefix.length === 1 ? byPrefix[0] : undefined, candidates: byPrefix };
   const exact = projects.filter((p) => (p.name ?? "").toLowerCase() === q);
+  if (byPrefix.length > 0) {
+    // a name of letters and digits can start another project's id: both are what was typed
+    const meant = [...new Set([...byPrefix, ...exact])];
+    return { match: meant.length === 1 ? meant[0] : undefined, candidates: meant };
+  }
   if (exact.length === 1) return { match: exact[0], candidates: exact };
   const hits = exact.length > 1 ? exact : projects.filter((p) => (p.name ?? "").toLowerCase().includes(q));
   return { match: hits.length === 1 ? hits[0] : undefined, candidates: hits };

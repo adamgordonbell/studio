@@ -1,7 +1,7 @@
 /**
- * `create-project --into` (and `add-media`, the same code) and `fix-dup-tau-ids`, run whole with
- * the transport replaced: both sent their edits to an existing project with no save gate, and
- * nothing kept of what they changed.
+ * `create-project`, `create-project --into` (and `add-media`, the same code) and `fix-dup-tau-ids`, run
+ * whole with the transport replaced. Into an existing project they sent their edits with no save gate
+ * and kept nothing of what they changed; a new one was deleted with its uploads for any late failure.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -11,18 +11,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const t = vi.hoisted(() => ({ commit: vi.fn(), fetched: vi.fn(), backup: vi.fn(), created: vi.fn() }));
+const t = vi.hoisted(() => ({ commit: vi.fn(), fetched: vi.fn(), backup: vi.fn(), created: vi.fn(), api: vi.fn(), blank: vi.fn() }));
 vi.mock("../lib/descript-api.js", async (orig) => ({
   ...(await orig<typeof import("../lib/descript-api.js")>()),
   getDescriptJWT: () => "", jwtTimeRemaining: () => 99, ensureFreshJwt: (j: string) => j, getDriveId: async () => "drive",
   uploadAsset: async () => ({ assetGuid: "asset", artifactGuid: "artifact" }),
-  postCommitsInBatches: async () => undefined,
+  postCommitsInBatches: t.blank,
   editProjectInPlace: t.commit,
-  api: async (method: string, url: string) => {
-    if (method === "GET") return { state: "completed", alignment: [["word", "startTime", "endTime"], ["hello", 0.1, 0.4], ["there", 0.5, 0.9]], formatted_text: "Hello there" };
-    if (url === "/projects") return { id: "new", name: "x" };
-    return {};
-  },
+  api: t.api,
 }));
 vi.mock("../lib/transport/projects.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/projects.js")>()), editProjectInPlace: t.commit }));
 vi.mock("../lib/transport/fetch.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/fetch.js")>()), fetchDocument: t.fetched, createBackup: t.created }));
@@ -39,6 +35,7 @@ const argv = process.argv;
 let printed: string[];
 let head: DescriptDocument;
 const out = () => printed.join("\n");
+const hello = { state: "completed", alignment: [["word", "startTime", "endTime"], ["hello", 0.1, 0.4], ["there", 0.5, 0.9]], formatted_text: "Hello, there" };
 
 beforeEach(() => {
   printed = [];
@@ -47,6 +44,8 @@ beforeEach(() => {
   t.commit.mockReset().mockImplementation(async (_: string, e: { editedDoc: DescriptDocument }) => { head = structuredClone(e.editedDoc); return { newHeadRef: "h", newServerIndex: 1 }; });
   t.fetched.mockReset().mockImplementation(async () => ({ doc: structuredClone(head), project: { id: "p", name: "fixture" }, headRef: "h", serverIndex: 1 }));
   t.created.mockReset().mockImplementation(async () => ({ doc: structuredClone(head), project: { id: "p", name: "fixture" }, headRef: "h", serverIndex: 1 }));
+  t.api.mockReset().mockImplementation(async (method: string, url: string) => (method === "GET" ? hello : url === "/projects" ? { id: "new", name: "x" } : {}));
+  t.blank.mockReset();
   t.backup.mockReset().mockResolvedValue("a-file.debackup");
 });
 afterEach(() => {
@@ -62,6 +61,53 @@ describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("create-project 
     const { main } = await import("../cli/create-project.js");
     await main();
   };
+
+  /** `create`: a new project from two files, each one's transcription as given */
+  const createFrom = async (...heard: object[]) => {
+    const files = heard.map((_, i) => path.join(path.dirname(wav), `file${i}.wav`));
+    for (const f of files) if (!fs.existsSync(f)) execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=440:d=2", f]);
+    const answers = [...heard], others = t.api.getMockImplementation()!;
+    t.api.mockImplementation(async (method: string, url: string) => (method === "GET" ? answers.shift() : others(method, url)));
+    t.commit.mockImplementation(async (_: string, e: { editedDoc: DescriptDocument }) => { head = structuredClone(e.editedDoc); return { newHeadRef: "h", newServerIndex: 1 }; });
+    process.argv = ["node", "x", "New", ...files];
+    const { main } = await import("../cli/create-project.js");
+    await main();
+  };
+  const deleted = () => t.api.mock.calls.some(([method]) => method === "DELETE");
+
+  it("a file with nobody in it leaves the next file's words with that file", async () => {
+    await createFrom({ state: "completed", alignment: [] }, hello);
+    const own = (name: string) => {
+      const ref = head.mediaLibrary.mediaRefs.find((r) => r.displayName === name)!;
+      return [ref.voiceover?.metadata?.alignment?.map((w) => w.word), head.transcripts.find((x) => x.transcriptVoiceoverRefId === ref.id)!.timeline.superTau.taus[0].text.string];
+    };
+    expect(own("file1.wav")).toEqual([["hello", "there"], "Hello, there"]);
+    expect(own("file0.wav")).toEqual([undefined, " "]);
+    expect(appWouldReject(head)).toEqual([]);
+  }, 60_000);
+
+  it("keeps the uploaded files when their transcription fails, and says where they are", async () => {
+    await expect(createFrom(hello, { state: "failed", error: "busy" })).rejects.toThrow(/failed: "busy"/);
+    expect(deleted()).toBe(false);
+    expect(out()).toMatch(/The project is kept, with the files uploaded: https:/);
+  }, 60_000);
+
+  it("a finished project stays when it cannot be marked as viewed", async () => {
+    const others = t.api.getMockImplementation()!;
+    t.api.mockImplementation(async (method: string, url: string) => {
+      if (url.endsWith("/view")) throw new Error("503");
+      return others(method, url);
+    });
+    await createFrom(hello, hello);
+    expect(deleted()).toBe(false);
+    expect(out()).toMatch(/not marked as viewed: 503[\s\S]*Project created/);
+  }, 60_000);
+
+  it("deletes a new project that lists no file yet", async () => {
+    t.blank.mockRejectedValue(new Error("502"));
+    await expect(createFrom(hello)).rejects.toThrow("502");
+    expect(deleted()).toBe(true);
+  }, 60_000);
 
   it("backs the project up, then commits the three steps, each one the gate passes", async () => {
     // a problem the project already had stops none of them

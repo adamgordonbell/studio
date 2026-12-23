@@ -10,7 +10,7 @@
 import { plus } from "../../clock-types.js";
 import type { Tau, FormattedWord, AlignmentWord } from "../../types.js";
 import { trackWordsToRaw } from "../../text-layer.js";
-import { invalidateAlignment } from "../../doc-helpers.js";
+import { invalidateAlignment, storeWords } from "../../doc-helpers.js";
 import { resolvedAlignmentForTrack } from "../../active-words.js";
 import { wordSliceIndex } from "../../word-slice.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
@@ -22,7 +22,7 @@ import type { Handler } from "../apply-context.js";
  * FULL-FIDELITY track replace (T4 of clean-into-descript.md). Replace a whole track
  * from timed `FormattedWord[]` — NOT count-locked. Sets the canonical alignment
  * wholesale, then re-renders each scene tau + the standalone Transcript from the words
- * whose `startTime` falls in that tau's audio span. Because words place by TIME (not
+ * at least half inside that tau's audio span (lib/word-slice.ts). Because words place by TIME (not
  * position), word count can change freely: merges (N→1), splits (1→N), and paragraph
  * breaks (the `\n` carried in `trailing`) all land correctly. Pair with a trailing
  * rebuildSequenceAlignment to roll up.
@@ -52,7 +52,7 @@ export const setTrackWords: Handler<"setTrackWords"> = (ctx, edit) => {
   // only moves a break.
   const stored = new Map<string, AlignmentWord>();
   for (const a of meta.alignment ?? []) stored.set(`${a.word}|${a.startTime}|${a.endTime}`, a);
-  meta.alignment = trackWordsToRaw(words).map(({ attrs: _a, tag: _t, extra: _e, ...w }) => {
+  const alignment = trackWordsToRaw(words).map(({ attrs: _a, tag: _t, extra: _e, ...w }) => {
     // the flags come from the stored word only: a word the edit moved is not that word any more
     const old = stored.get(`${w.word}|${w.startTime}|${w.endTime}`);
     return {
@@ -62,6 +62,7 @@ export const setTrackWords: Handler<"setTrackWords"> = (ctx, edit) => {
       ...(old?.extra !== undefined ? { extra: old.extra } : {}),
     };
   });
+  storeWords(meta, { alignment });
 
   // 2) Re-render every SequenceScene reading this ref + 3) each standalone Transcript for it,
   //    by time-assignment. (Sibling sequences still need their combined rolled up — the caller

@@ -5,6 +5,7 @@
  * lint's rules and report (lint-command.test.ts), names (pick-comp.test.ts, choose-sequence.test.ts).
  * All on the slice; the exact tier runs one command that writes on the whole episode besides.
  */
+import { freeze } from "immer";
 import { asRef } from "../lib/clock-types.js";
 import type { RefT } from "../lib/clock-types.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -15,12 +16,13 @@ import { fileURLToPath } from "node:url";
 
 const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), preexisting: vi.fn(), save: vi.fn(), discard: vi.fn(), commitLog: vi.fn() }));
 const fetched = vi.hoisted(() => vi.fn());
+const returnGate = vi.hoisted(() => vi.fn());
 vi.mock("../lib/store/project-store.js", () => ({ ProjectStore: function ProjectStore() { return store; } }));
 // `lint` fetches the document itself; nothing here may reach the network
 vi.mock("../lib/transport/fetch.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/fetch.js")>()), createBackup: fetched }));
 vi.stubEnv("FST_CHAIN_DIR", ""); // no real episode's data.toml is read
 vi.stubGlobal("fetch", async () => { throw new Error("no network in this test"); });
-vi.mock("../cli/return-gate.js", () => ({ gateFlags: () => ({}), returnGateBeforeEdit: async () => null }));
+vi.mock("../cli/return-gate.js", () => ({ gateFlags: () => ({}), returnGateBeforeEdit: returnGate }));
 vi.mock("../cli/shared.js", async (orig) => ({
   ...(await orig<typeof import("../cli/shared.js")>()),
   resolveProjectId: async () => ({ jwt: "", projectId: "p" }),
@@ -48,6 +50,7 @@ beforeEach(() => {
     throw new Error("ended");
   }) as never);
   for (const f of [...Object.values(store), fetched]) f.mockReset();
+  returnGate.mockReset().mockResolvedValue({ reset: false });
   onFixture(sliceEdit());
 });
 /** The stand-in store holds `fixture`, with a marker in its first composition. */
@@ -55,7 +58,10 @@ function onFixture(fixture: Project) {
   const project = applyEdits(fixture, []);
   const comp = project.doc.compositions.find((c) => c.name === COMP)!;
   comp.timeline.noAudioTrack = { components: [{ type: "markerComponent", id: "m1", text: "Old", tauAnchor: { tauId: comp.timeline.superTau.taus[0].id, location: 0 } }] } as never;
-  store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
+  store.load.mockImplementation((_id: string, o?: { share?: boolean }) => {
+    if (o?.share) freeze(project.doc, true); // as the store does
+    return Promise.resolve({ project, projectInfo: { name: "fixture" }, stored: fixture.doc });
+  });
   store.preexisting.mockReturnValue([]);
   fetched.mockResolvedValue({ doc: fixture.doc, project: { name: "fixture" } });
 }
@@ -138,7 +144,7 @@ async function twoCompositions() {
   const { doc } = (await store.load()).project as ReturnType<typeof sliceEdit>;
   store.load.mockClear();
   const project = applyEdits(resolveProject({ ...doc, compositions: doc.compositions.filter((c) => c.name === COMP) }), [{ type: "copyComposition", sourceCompositionName: COMP, newName: "Other cut" }]);
-  store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
+  store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" }, stored: structuredClone(project.doc) });
   fetched.mockResolvedValue({ doc: structuredClone(project.doc), project: { name: "fixture" } });
 }
 
@@ -159,7 +165,7 @@ async function splitClips(...names: string[]): Promise<Project> {
     const piece = (from: RefT, to: RefT) => ({ mediaRefId: mediaRefId!, offset: from, duration: to - from, gain, speed, suppressAutoMerge: true });
     project = applyEdits(project, [{ type: "replaceTau", tauId: tau.id, newTaus: [piece(offset, at), piece(at, asRef(offset + duration))] }]);
   }
-  store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
+  store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" }, stored: structuredClone(project.doc) });
   fetched.mockResolvedValue({ doc: structuredClone(project.doc), project: { name: "fixture" } });
   store.gate.mockReturnValue([]);
   return project;
@@ -177,6 +183,7 @@ it.each<[string, string, string[]]>([
   await run(file, args);
   expect(exits[0]).toBe(2);
   expect(out()).toMatch(new RegExp(`--comp is required: "fixture" has 2 compositions:\\n  ${COMP}\\n  Other cut`));
+  expect(returnGate).not.toHaveBeenCalled(); // it can save a reset (cli/open-live.ts)
   expect(store.save).not.toHaveBeenCalled();
 }, 90_000);
 
@@ -225,7 +232,7 @@ it("lint --fix --rule of a document's own repair takes the whole project: the tw
   const effect = { id: "twin", type: "com.superpowered.limiter", keyframes: [], isDisabled: false };
   const doc = structuredClone(project.doc);
   for (const c of doc.compositions) c.timeline.superTau.taus.find((t) => t.audioSegment)!.audioSegment!.effects = [structuredClone(effect)] as never;
-  store.load.mockResolvedValue({ project: resolveProject(structuredClone(doc)), projectInfo: { name: "fixture" } });
+  store.load.mockResolvedValue({ project: resolveProject(structuredClone(doc)), projectInfo: { name: "fixture" }, stored: doc });
   fetched.mockResolvedValue({ doc, project: { name: "fixture" } });
   store.gate.mockReturnValue([]);
   await run("lint-project", ["p", "--fix", "--rule", "doc-duplicate-effect-id", "--dry-run"]);

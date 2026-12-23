@@ -48,7 +48,6 @@ import { readFileSync } from "node:fs";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import {
@@ -63,7 +62,7 @@ import {
   findComp,
 } from "../lib/comp-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 
 const USAGE =
   "Usage: descript edit-comp <project> --comp <name> <edits.json> [--expect <comp.json>] [--apply] [--force]\n" +
@@ -93,17 +92,19 @@ async function main(): Promise<void> {
   const range = parseRange(options.range);
 
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: force });
-  const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   // share: true — every step goes through applyEdits' immer path (replaceTau), so the diff on save
   // is the structural-sharing fast path (see ProjectStore.load).
-  const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
+  const { store, project: loaded, projectInfo, target: { rc, comp, plan } } = await openLive(jwt, projectId, {
+    apply, force, share: true,
+    gate: !!editsPath, // a listing writes nothing, so nor may the gate
+    resolve: (project, { name }) => {
+      const found = compositionOrExit(project.compositions, options.comp, name);
+      return { rc: found, comp: cname(found), plan: planCompEdits(project, cname(found), specs) };
+    },
+  });
   console.log(`   Project: "${projectInfo.name}"`);
 
-  const rc = compositionOrExit(loaded.compositions, options.comp, projectInfo.name);
-  const comp = cname(rc);
   console.log(`   Composition: "${comp}" (${audioTaus(rc).length} audio taus)`);
 
   if (list) {
@@ -117,7 +118,6 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n3. Planning ${specs.length} edit(s)...`);
-  const plan = planCompEdits(loaded, comp, specs);
   const result = applyCompEditPlan(loaded, plan, { share: true });
   for (const line of describeCompEdits(plan, result)) console.log(`   ${line}`);
 

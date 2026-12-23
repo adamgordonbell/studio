@@ -5,7 +5,6 @@
 
 import { asRef, type PlayDur, type RecDur, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import type { SeqRefId, TrackRefId } from "./id-types.js";
-import type { ScriptSegment } from "./script.js";
 import type { CompWord, RawWord, RefWords, TrackWord, SeqWord } from "./text-layer.js";
 import type { MatchPath } from "./build/match-quote.js";
 
@@ -88,9 +87,11 @@ export interface FormattedWord<C extends number = number> {
 
 export interface VoiceoverMetadata {
   voRefMetadataVersion?: number;
-  alignment?: AlignmentWord[];
+  /** Written by `storeWords` (lib/doc-helpers.ts) only: the text of every clip that plays the media,
+   *  and a sequence's rolled-up words, say the same as this list. */
+  readonly alignment?: AlignmentWord[];
   recognitionChunkBoundaries?: unknown[];
-  alignmentSource?: unknown[];
+  readonly alignmentSource?: unknown[];
   assetJson?: { url: string };
 }
 
@@ -799,7 +800,25 @@ export interface ResolvedComposition {
 /** Words by media ref, each list worked out when first asked for: no walk over the values. */
 export type WordsByRef = Pick<ReadonlyMap<string, RefWords>, "get" | "has" | "keys" | "size">;
 
+/** A track or a sequence of the document that is not among the resolved ones, because its parts are not
+ *  all there. Never dropped without a word: a sequence rebuilt without one of its tracks has lost a
+ *  speaker (lib/store/sequence-alignment.ts refuses that). One left out by `scope` was asked for and
+ *  is not here. */
+export interface LeftOut {
+  kind: "track" | "sequence";
+  /** the track scene's id, or the sequence's combined media ref's */
+  id: string;
+  name: string;
+  reason: string;
+  /** the recording a track plays, when it says */
+  recording?: MediaRef;
+  /** nothing to say, for certain: no clip that plays a recording, or a word list with none in it (an
+   *  edit can take a track's last word). A recording with no list at all may have been heard or not. */
+  wordless: boolean;
+}
+
 export interface ResolvedProject {
+  leftOut: LeftOut[];                    // what the document has and the lists below do not, and why
   sequences: ResolvedSequence[];         // all sequences (combined refs); may be empty — within `scope` when there is one
   tracks: ResolvedTrack[];               // all tracks (also available via sequence.tracks) — within `scope` when there is one
   compositions: ResolvedComposition[];   // enriched compositions — within `scope` when there is one
@@ -878,7 +897,7 @@ export function withFirstPassage(m: MatchResult, change: Partial<Passage>): Matc
 /** Result of locating all draft segments against recording sources. */
 export interface LocateResult {
   /** What became of each speech segment, keyed by segment identity (same order as input). */
-  outcomes: Map<ScriptSegment, import("./build/line-outcome.js").LineOutcome>;
+  outcomes: import("./build/line-outcome.js").Outcomes;
   /** Speaker → source routing discovered during matching. */
   speakerMapping: Map<string, SpeakerRoute>;
   /** Aggregate stats. */

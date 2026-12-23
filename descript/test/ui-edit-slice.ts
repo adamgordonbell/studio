@@ -21,7 +21,7 @@ import type { SeqT } from "../lib/clock-types.js";
 import { formattedWordsForTrack, sequenceWordsFromStored } from "../lib/resolve-formatted-words.js";
 import { renderFormattedWords, type FormattedWord } from "../lib/text/formatted-word.js";
 import type { RawWord } from "../lib/text-layer.js";
-import { resolveProject } from "../lib/doc-helpers.js";
+import { resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { loadDoc } from "./fst-commit-fuzz-util.js";
 import { rolledUp, storedBreaks, uiEdit } from "./exact-fixtures.js";
 import { kept, project } from "./shared-docs.js";
@@ -77,7 +77,7 @@ export function sliceOf(input: DescriptDocument, wanted = WANTED): DescriptDocum
   }
   for (const r of doc.mediaLibrary.mediaRefs) {
     const m = r.voiceover?.metadata;
-    if (m?.alignment) m.alignment = m.alignment.filter(keep);
+    if (m?.alignment) storeWords(m, { alignment: m.alignment.filter(keep) });
   }
   return doc;
 }

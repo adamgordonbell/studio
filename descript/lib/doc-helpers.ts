@@ -5,7 +5,7 @@
  */
 
 // No node:* import: the FST client bundles this module. See migration-research/12 A0.
-import type { AlignmentWord, DescriptDocument, MediaRef, ResolvedProject, ResolvedSequence } from "./types.js";
+import type { AlignmentWord, DescriptDocument, MediaRef, ResolvedProject, ResolvedSequence, VoiceoverMetadata } from "./types.js";
 
 import type { SeqT } from "./clock-types.js";
 import type { SeqRefId } from "./id-types.js";
@@ -26,6 +26,15 @@ export function invalidateAlignment(doc: DescriptDocument): void {
   }
 }
 
+/**
+ * Write a media's word list, or (a sequence's) which track each stretch of it came from. The clips'
+ * text and the sequence's words have to say the same, so who may call this is a list
+ * (eslint.config.ts `studio/store-words`), and the fields cannot be assigned past it.
+ */
+export function storeWords(metadata: VoiceoverMetadata, to: Pick<VoiceoverMetadata, "alignment" | "alignmentSource">): void {
+  Object.assign(metadata, to);
+}
+
 /** The words stored on a sequence's combined ref, which are on the sequence's clock. */
 export const storedSequenceAlignment = (ref: MediaRef & { id: SeqRefId }): AlignmentWord<SeqT>[] =>
   (ref.voiceover?.metadata?.alignment ?? []) as AlignmentWord<SeqT>[];
@@ -38,6 +47,10 @@ export const storedSequenceAlignment = (ref: MediaRef & { id: SeqRefId }): Align
 export function sequenceLabel(s: ResolvedSequence): string {
   return s.mediaRef.name || (s.mediaRef as { displayName?: string }).displayName || s.transcript?.name || "";
 }
+
+/** What the resolved project leaves out of the document, one line each. */
+export const leftOutLines = (project: ResolvedProject): string[] =>
+  project.leftOut.map((x) => `${x.kind} "${x.name}" is left out: ${x.reason}`);
 
 /** The sequence with tracks a command names: by label, an exact match first, then the one
  *  whose label contains `name` (case ignored; two of them are an error); without a name, the first sequence with tracks. */

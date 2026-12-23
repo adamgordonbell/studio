@@ -31,7 +31,7 @@ import { atComp, findingText } from "../lint/finding-time.js";
 import path from "node:path";
 import crypto from "node:crypto";
 import { actionLogText, parseActionLog, type ActionLog } from "./parse-action-log.js";
-import { fstStateDir, readStateFile, stampOfState, writeStateFile } from "./state-dir.js";
+import { fstStateDir, readStateFile, stampOfState, updateStateFile } from "./state-dir.js";
 import { sameFinding, type FindingId } from "./finding-id.js";
 import type { Place } from "../place.js";
 import { lanesOfFinding, type AppliedLane } from "./action-log.js";
@@ -264,50 +264,13 @@ export function readResolved(projectId: string, dir: string = resolvedDir()): Ac
   return [...readLog(projectId, dir).rows];
 }
 
-/** The log is rewritten whole on every append, so the write is atomic: state-dir.ts writeStateFile.
- *  The rows that could not be read go back with it. */
-function writeAll(projectId: string, rows: ActionEntry[], dir: string): void {
-  const file = fileFor(projectId, dir);
-  const log = { rows: [...rows], skipped: readLog(projectId, dir).skipped };
-  known = { file, stamp: writeStateFile(file, actionLogText(log)), log };
-}
-
-/** How many times a read-modify-write re-reads after noticing the file moved under it. */
-const RMW_RETRIES = 3;
-
-/**
- * Read-modify-write the log, retrying when the file changed between the read and the write.
- *
- * CROSS-PROCESS HAZARD, documented rather than solved. `addResolved` is called from two
- * processes — fst-serve and `just descript edit …` (cli/edit-project.ts:668) — against the same
- * JSON file, with no lock. Each call reads the whole file, appends, and writes the whole file
- * back, so two overlapping writers can lose the loser's rows wholesale. Nothing serializes them
- * today; the plan's *CLI writes — already done* section states there is no single-writer
- * requirement, which is true of the DOCUMENT and not of this file.
- *
- * What is done here is proportionate, not a fix: the write is atomic (above), and the modify is
- * re-run against a fresh read whenever the stamp moved, which narrows the lost-update window
- * from "the whole read-modify-write" to "between the final stat and the rename". A genuinely
- * safe version is an O_APPEND record-per-line log or an advisory lock, and that is what phase 4's
- * log convergence should build — one log with `queued → committed | dead` has to pick a write
- * discipline anyway, and picking append-only there retires this function.
- */
+/** Change the log's rows, the rows that could not be read going back with them. The editor's server and
+ *  `descript edit` both write it: no other process can between the read and the write (updateStateFile). */
 function mutate(projectId: string, dir: string, fn: (list: ActionEntry[]) => ActionEntry[]): ActionEntry[] {
-  for (let attempt = 0; ; attempt++) {
-    const before = stampOfState(fileFor(projectId, dir));
-    const next = fn(readResolved(projectId, dir));
-    if (stampOfState(fileFor(projectId, dir)) === before) {
-      writeAll(projectId, next, dir);
-      return next;
-    }
-    if (attempt >= RMW_RETRIES) {
-      // Losing rows silently is the failure this whole file exists to avoid — say so, then
-      // write, because the alternative (refuse) drops THIS write's rows for certain.
-      console.log(`[log-race] ${projectId}: action log kept changing under a read-modify-write (${RMW_RETRIES} retries) — writing anyway, rows may have been lost`);
-      writeAll(projectId, next, dir);
-      return next;
-    }
-  }
+  const file = fileFor(projectId, dir);
+  const { now, stamp } = updateStateFile<Readonly<ActionLog>>(file, { read: () => readLog(projectId, dir), text: actionLogText }, (log) => ({ rows: fn([...log.rows]), skipped: log.skipped }));
+  if (stamp) known = { file, stamp, log: now };
+  return [...now.rows];
 }
 
 /** Drop entries whose finding-identity (sameFinding) already appeared earlier in the list —

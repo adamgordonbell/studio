@@ -30,13 +30,12 @@ import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
 import { api, ensureFreshJwt, ApiError, downloadMediaArtifact } from "../lib/descript-api.js";
 import { textClips, ensureAiVoice, findExistingOverdub, generatedAudio, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
 import type { Tau } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 
 const USAGE = "Usage: descript add-narration <project> --comp <name> [--voice <name|id>] [--model <tts model>] [--limit N] [--dry-run]";
 
@@ -134,15 +133,18 @@ async function main(): Promise<void> {
   const limit = orFlagExit(() => numFlag(options, "limit", { min: 1, int: true })) ?? Infinity;
 
   const { jwt: jwt0, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt0, projectId, { ...gateFlags(), dryRun, force: false });
   let jwt = jwt0;
   const fresh = () => (jwt = ensureFreshJwt(jwt));
-  const store = new ProjectStore(jwt);
   console.log(dryRun ? "\n2. Fetching project (dry run — read-only)..." : "\n2. Fetching project...");
-  const { project, projectInfo } = await store.load(projectId);
+  const { store, project, projectInfo, target: { rc, voice } } = await openLive(jwt, projectId, {
+    apply: !dryRun,
+    resolve: async (p, { name }) => {
+      const found = compositionOrExit(p.compositions, options.comp, name);
+      const some = textClips(found.taus).narration.length > 0;
+      return { rc: found, voice: some ? await pickVoice(fresh(), options.voice, p.doc.voices as { name: string; backendVoiceId?: string }[]) : undefined };
+    },
+  });
   console.log(`   Project: "${projectInfo.name}"`);
-  const rc = compositionOrExit(project.compositions, options.comp, projectInfo.name);
   const compName = cname(rc);
   const doc = project.doc;
 
@@ -153,14 +155,13 @@ async function main(): Promise<void> {
     console.log(`   Any that is narration: take the bracket out of its text and run this again.`);
     for (const t of labelled) console.log(`     ${JSON.stringify(t.text.string.trim().slice(0, 80))}`);
   }
-  if (targets.length === 0) {
+  if (!voice) {
     store.discard(projectId);
     console.log("   Nothing to voice.");
     return;
   }
 
   console.log("\n3. Voice...");
-  const voice = await pickVoice(jwt, options.voice, doc.voices as { name: string; backendVoiceId?: string }[]);
   console.log(`   ${voice.name} (${voice.backendVoiceId})${options.model ? `, model ${options.model}` : ""}`);
 
   const todo = targets.slice(0, limit);

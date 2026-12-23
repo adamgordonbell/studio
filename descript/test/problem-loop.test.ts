@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types.js";
 import { asTrackName } from "../lib/id-types.js";
 import { CLI } from "../lib/fst/row-policy.js";
-import { planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, knownOf, stillThere, type IdRow } from "../lib/problem-loop.js";
+import { noRow, planFix, rowEdge, severalRows, withIds, recheck, seenOf, knownBefore, knownOf, stillThere, type IdRow } from "../lib/problem-loop.js";
 
 const row = (id: string, compTime: number, extra: Partial<IdRow> = {}): IdRow =>
   ({ id, rule: "tau-cut-sound", message: `${id} message`, compTime: asComp(compTime), ...extra }) as IdRow;
@@ -30,10 +30,27 @@ describe("planFix", () => {
     ]);
     expect(p.skip.map((s) => s.id)).toEqual(["e"]);
   });
-  it("a flag reads back as resolve's options", () => {
-    expect(flagOptions("--mute don")).toEqual({ mute: "don" });
-    expect(flagOptions("--move-edge")).toEqual({ "move-edge": "" });
-    expect(flagOptions("--spread adam-first")).toEqual({ spread: "adam-first" });
+  it("carries each option as resolve reads it", () => {
+    const mutes = (speaker: string) => [{ speaker: asTrackName(speaker), s0: asTrack(1), s1: asTrack(1.4) }];
+    const { apply } = planFix([row("a", 10, { moveEdge: move }), row("b", 20, { redact: true, mutes: mutes("Host narration") })], CLI, []);
+    expect(apply.map((x) => [x.flag, x.option])).toEqual([["--move-edge", { "move-edge": "" }], ['--mute "Host narration"', { mute: "Host narration" }]]);
+  });
+});
+
+describe("the ids of a finding heard more than once", () => {
+  const heard = (...clips: string[]) => clips.map((tauId, i) => row("", 10 * (i + 1), { tauId }));
+  const ids = (rows: IdRow[], seen: string[] = []) => withIds(rows, () => "abcde", severalRows(rows, () => "abcde", seen), (r) => r.tauId).map((r) => r.id);
+  it("each keeps its own when another is resolved, down to the last", () => {
+    const [a, b, c] = ids(heard("t1", "t2", "t3"));
+    expect(new Set([a, b, c]).size).toBe(3);
+    expect(ids(heard("t2", "t3"), [a, b, c])).toEqual([b, c]);
+    expect(ids(heard("t3"), [a, b, c])).toEqual([c]);
+  });
+  it("one that is heard once is called by the finding alone, which names none of several", () => {
+    expect(ids(heard("t1"))).toEqual(["abcde"]);
+    const rows = heard("t1", "t2").map((r, i) => ({ ...r, id: ids(heard("t1", "t2"))[i] }));
+    expect(noRow("abcde", rows)).toMatch(/^abcde is 2 rows by now, one for each clip that plays it: abcde-/);
+    expect(noRow("fffff", rows)).toBe("no row fffff");
   });
 });
 

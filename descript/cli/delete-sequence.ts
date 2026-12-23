@@ -21,7 +21,7 @@
  * (`ProjectStore.gate`: structural validation + the save lints); exit 1 when any of them fails,
  * in either mode. --apply saves one commit through ProjectStore (pre-save backup in
  * descript/backups/, note `studio: delete-sequence`). --force loads a document that fails
- * structural validation; it does NOT force the save. The return gate runs first, as for every
+ * structural validation; it does NOT force the save. The return gate runs before the edit, as for every
  * command that applies changes (--no-return-gate skips it).
  *
  * Not touched: local state keyed by the project (.labels/, .fst-resolved/) — labels are per
@@ -30,10 +30,9 @@
 
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { deleteSequence, planDeleteSequence } from "../lib/delete-sequence.js";
-import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { finishLiveEdit, orRefuse } from "./live-edit.js";
+import { openLive } from "./open-live.js";
 import { formatTimeTenths } from "../lib/utils.js";
 
 const USAGE = "Usage: descript delete-sequence <project> <sequence name> [--apply] [--force]";
@@ -50,33 +49,26 @@ async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force });
-  const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   // share: the commit then records only the removals (lib/delete-sequence.ts, deleteSequence).
-  const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
+  const { store, project: loaded, projectInfo, target: plan } = await openLive(jwt, projectId, {
+    apply, force, share: true,
+    resolve: (p) => {
+      const found = orRefuse(() => planDeleteSequence(p, name));
+      if (found.citers.length > 0) {
+        console.error(`   Refused: the sequence "${found.sequence.label}" is still used by:`);
+        for (const c of found.citers) console.error(`     ${c.kind} "${c.name || c.id}" (${c.id}) — ${c.clips} clip(s)${c.cardLayers > 0 ? `, ${c.cardLayers} card layer(s) showing one of its tracks` : ""}`);
+        console.error(`   Delete those first (descript delete-composition), then run this again.`);
+        process.exit(1);
+      }
+      return found;
+    },
+  });
   console.log(`   Project: "${projectInfo.name}" (${loaded.sequences.length} sequence(s), ${loaded.compositions.length} composition(s))`);
 
   console.log(`\n3. Planning...`);
-  let plan;
-  try {
-    plan = planDeleteSequence(loaded, name);
-  } catch (e) {
-    store.discard(projectId);
-    console.error(`   Refused: ${(e as Error).message}`);
-    process.exit(1);
-  }
   const label = (id: string) => `"${loaded.doc.mediaLibrary.mediaRefs.find((r) => r.id === id)?.displayName ?? id.slice(0, 8)}"`;
   console.log(`   Sequence: "${plan.sequence.label}" (${plan.sequence.refId}), ${formatTimeTenths(plan.sequence.duration)}`);
-
-  if (plan.citers.length > 0) {
-    store.discard(projectId);
-    console.error(`   Refused: the sequence is still used by:`);
-    for (const c of plan.citers) console.error(`     ${c.kind} "${c.name || c.id}" (${c.id}) — ${c.clips} clip(s)${c.cardLayers > 0 ? `, ${c.cardLayers} card layer(s) showing one of its tracks` : ""}`);
-    console.error(`   Delete those first (descript delete-composition), then run this again.`);
-    process.exit(1);
-  }
 
   console.log(`\n   GOES:`);
   console.log(`     combined media ref ${plan.ref.id} — ${plan.ref.alignmentWords} alignment words, ${plan.ref.alignmentSourceRuns} alignmentSource runs`);
@@ -90,14 +82,7 @@ async function main(): Promise<void> {
   }
   console.log(`     every other sequence, composition, voice and folder`);
 
-  let result;
-  try {
-    result = deleteSequence(loaded, plan, { share: true });
-  } catch (e) {
-    store.discard(projectId);
-    console.error(`   Refused: ${(e as Error).message}`);
-    process.exit(1);
-  }
+  const result = orRefuse(() => deleteSequence(loaded, plan, { share: true }));
   const twins = (gs: string[][]) => (gs.length === 0 ? "none" : gs.map((g) => g.map(label).join(" + ")).join("; "));
   console.log(`\n   Twin sequences: before ${twins(plan.twinsBefore)} → after ${twins(result.twinsAfter)}`);
   console.log(`   Self-check: other objects changed: ${result.changed.length === 0 ? "none" : result.changed.join(", ")}`);

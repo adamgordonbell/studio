@@ -409,7 +409,8 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
 
   const spreadOffers = (spanTracks: TrackEnergy[], ref: CitedRef, s0: number, s1: number) => {
     const spreads: SpreadOffer[] = [];
-    if (ref.kind === "sequence" && spanTracks.length === 2) {
+    // a spread moves two tracks: any other would be left behind (spreadTracks refuses it)
+    if (ref.kind === "sequence" && tracks.filter((tr) => ref.mayRead(tr.name)).length === 2) {
       const names = spanTracks.map((tr) => tr.name);
       for (const [first, second] of [names, [...names].reverse()]) {
         try {
@@ -478,30 +479,24 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
     return { doubled: n >= 2 && n * 2 >= run.length, n };
   };
 
-  type Span = { s: number; e: number; clip: HeardClip; ref: CitedRef; tracks: TrackEnergy[] };
+  type Span = { s: number; e: number; clip: HeardClip; ref: CitedRef; tracks: [TrackEnergy, TrackEnergy] };
 
-  for (const comp of comps) {
-    const compName = comp.name;
-    // A sequence's own full-length composition is where crosstalk is looked for before any draft
-    // exists. Scan it, uncut as it is.
-    if (!comp.isCut && !comp.isWholeSequence((refId) => cited(refId).kind === "sequence")) continue;
-
-    // ── Detection: RMS both-voiced spans (UNCHANGED) ──
+  /** Where two tracks are both voiced in what a composition plays, in the order it plays them. */
+  const overlapsOf = (comp: (typeof comps)[number], one: TrackEnergy, two: TrackEnergy): Span[] => {
     const spans: Span[] = [];
     for (const clip of comp.heard) {
       const { a } = clip;
       const ref = cited(a.mediaRefId);
-      const clipTracks = tracks.filter((tr) => ref.mayRead(tr.name));
-      if (clipTracks.length < 2) continue; // a solo sequence (narration) can't talk over itself
-      const voiced = clipTracks.map((tr) => voicedAtStep(tr, ref));
+      if (!ref.mayRead(one.name) || !ref.mayRead(two.name)) continue; // a solo sequence (narration) can't talk over itself
+      const oneOn = voicedAtStep(one, ref), twoOn = voicedAtStep(two, ref);
       let cur: Span | null = null;
       const end = a.offset + a.duration;
       const k1 = Math.floor(end / STEP + 1e-6);
       for (let k = Math.ceil(a.offset / STEP - 1e-6); k <= k1; k++) {
         const t = k * STEP;
-        if (voiced.every((on) => on(k))) {
+        if (oneOn(k) && twoOn(k)) {
           if (cur) cur.e = t;
-          else cur = { s: t, e: t, clip, ref, tracks: clipTracks };
+          else cur = { s: t, e: t, clip, ref, tracks: [one, two] };
         } else if (cur && t - cur.e > HOLE + 1e-6) {
           spans.push(cur);
           cur = null;
@@ -522,6 +517,20 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
       p.e = q.e;
       spans.splice(i, 1);
     }
+    return spans;
+  };
+
+  for (const comp of comps) {
+    const compName = comp.name;
+    // A sequence's own full-length composition is where crosstalk is looked for before any draft
+    // exists. Scan it, uncut as it is.
+    if (!comp.isCut && !comp.isWholeSequence((refId) => cited(refId).kind === "sequence")) continue;
+
+    // ── Detection: RMS both-voiced spans, for each two of the tracks a clip plays ──
+    // A third track has no say in whether two people talk over each other, and may not even play
+    // there; three at once are three overlaps, each with its own two words to choose from.
+    const spans: Span[] = [];
+    for (const [i, one] of tracks.entries()) for (const two of tracks.slice(i + 1)) spans.push(...overlapsOf(comp, one, two));
 
     // ── Classification: turn-based crosstalk vs continuer, per span ──
     type Found = {

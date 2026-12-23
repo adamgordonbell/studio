@@ -174,7 +174,7 @@ describe("delete-composition", () => {
       if (exits.length === 1) throw new Error("ended");
     }) as never);
     for (const f of [...Object.values(store), returnGate]) f.mockReset();
-    returnGate.mockResolvedValue(null);
+    returnGate.mockResolvedValue({ reset: false });
     store.load.mockResolvedValue({ project: pinned(), projectInfo: { name: "fixture" } });
     store.preexisting.mockReturnValue([]);
     store.gate.mockReturnValue([]);
@@ -194,7 +194,7 @@ describe("delete-composition", () => {
   it("--dry-run lists what goes, layers included, and saves nothing", async () => {
     await run(COMP, "--dry-run");
     expect(out()).toMatch(/clip\(s\)[\s\S]*1 pinned layer\(s\)[\s\S]*"inner layer" \(inner\), played by nothing else[\s\S]*dry run: nothing saved/);
-    expect(returnGate).toHaveBeenCalledWith("", "p", expect.objectContaining({ dryRun: true }));
+    expect(returnGate).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p" }), expect.objectContaining({ dryRun: true }));
     expect(store.save).not.toHaveBeenCalled();
     expect(exits).toEqual([]);
   });
@@ -202,7 +202,7 @@ describe("delete-composition", () => {
   it.each([["a part of the name", "fixture-orig", `${COMP}-orig`], ["another case", COMP.toUpperCase(), COMP]])("%s deletes nothing without --yes", async (_, typed, name) => {
     await run(typed);
     expect(out()).toContain(`"${typed}" is not the exact name: it matched "${name}"`);
-    expect(returnGate).toHaveBeenCalledWith("", "p", expect.objectContaining({ dryRun: true })); // writes no reset either
+    expect(returnGate).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p" }), expect.objectContaining({ dryRun: true })); // writes no reset either
     expect(store.save).not.toHaveBeenCalled();
     expect(exits[0]).toBe(1);
   });

@@ -6,15 +6,6 @@ import type { RecDur, RefT, SeqT, TrackT } from "../clock-types.js";
 import type { SeqRefId, TrackRefId } from "../id-types.js";
 import type { TrackWord } from "../text-layer.js";
 
-/**
- * One word of a sequence's STORED combined text and what followed it there, as a track silence
- * found it (lib/fst/action-log.ts records them on the lane). `at` and `next` name the word and
- * the word after it by `bare|start|end`, in sequence seconds to the millisecond. The stored text
- * need not be what a merge of the tracks writes (a word's track text can end in a paragraph
- * break the stored text lacks), and a word the silence removed comes back through the undo's
- * merge with the track's trailing: the undo's rebuild gives each such word, when it sits beside
- * the same next word again, THIS trailing instead.
- */
 /** One separator of the stored sequence text, set by `setSequenceBreaks`: the trailing after the
  *  stored word `at` (storedWordKey) whose next word is `next`, `from` → `to`. Composition text
  *  citing the pair changes with it (lib/sequence-breaks.ts): without `comps`, where its own
@@ -49,6 +40,15 @@ export interface SequenceWordStretch {
   to: StoredSequenceWord[];
 }
 
+/**
+ * One word of a sequence's STORED combined text and what followed it there, as a track silence
+ * found it (lib/fst/action-log.ts records them on the lane). `at` and `next` name the word and
+ * the word after it by `bare|start|end`, in sequence seconds to the millisecond. The stored text
+ * need not be what a merge of the tracks writes (a word's track text can end in a paragraph
+ * break the stored text lacks), and a word the silence removed comes back through the undo's
+ * merge with the track's trailing: the undo's rebuild gives each such word, when it sits beside
+ * the same next word again, THIS trailing instead.
+ */
 export interface StoredTrailing {
   at: string;
   next?: string;
@@ -253,7 +253,7 @@ export type Edit =
       // with the clean-import path). Replaces the whole
       // track from timed `FormattedWord[]`: it sets `mediaRef…voiceover.metadata.alignment`
       // wholesale (bare/start/end/speaker), then re-renders every scene tau + the standalone
-      // Transcript from the words whose `startTime` falls in the tau's audio span (formatted +
+      // Transcript from the words at least half inside the tau's audio span (formatted +
       // trailing). Count-FREE and time-placed, so it carries corrections, merges (N→1), splits
       // (1→N) and paragraph breaks (the `\n` lives in `trailing`) in one pass. Pair with a
       // trailing rebuildSequenceAlignment to roll up into the combined sequence + compositions.

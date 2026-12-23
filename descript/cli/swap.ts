@@ -31,7 +31,6 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS, numFlag, orFlagExit, speakerPairs } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { routeWords } from "../lib/build/route-words.js";
 import { buildSegments } from "../lib/build/draft-model.js";
@@ -51,7 +50,7 @@ import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import { ensureLabels, labelsNeedPython } from "./ensure-labels.js";
 import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { openLive } from "./open-live.js";
 
 const USAGE =
   'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--skip-narration] [--llm-match] [--no-label] [--apply] [--force]';
@@ -115,22 +114,24 @@ async function main(): Promise<void> {
   console.log(`   anchor: ${line.anchor === undefined ? "none" : `{@${formatAnchor(line.anchor)}} (${formatTime(line.anchor)})`}`);
 
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: force });
-  const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
-  const { project, projectInfo } = await store.load(projectId, { force, share: true });
+  const { store, project, projectInfo, target: { rc, comp, scope } } = await openLive(jwt, projectId, {
+    apply, force, share: true,
+    resolve: (p) => {
+      const found = compositionOrExit(p.compositions, compName);
+      const name = found.composition.name ?? compName;
+      // Over sequence twins (lib/sequence-twins.ts) the build plans within the sequence this
+      // composition plays; refused when that can't be told. No twins: the project as loaded.
+      return { rc: found, comp: name, scope: resolveSequenceScope(p, { composition: name }) };
+    },
+  });
   console.log(`   Project: "${projectInfo.name}"`);
-  const rc = compositionOrExit(project.compositions, compName);
-  const comp = rc.composition.name ?? compName;
 
   // The build's plan for the whole draft (same matcher, same edges), nothing saved.
   const oneSpeaker = "one-speaker" in options;
-  // Over sequence twins (lib/sequence-twins.ts) the build plans within the sequence this
-  // composition plays; refused when that can't be told. No twins: the project as loaded.
   const { plan: { located, clips } } = await readAndPlan(
     {
-      project: scopedProject(project, resolveSequenceScope(project, { composition: comp })),
+      project: scopedProject(project, scope),
       projectId,
       jwt,
       segments,

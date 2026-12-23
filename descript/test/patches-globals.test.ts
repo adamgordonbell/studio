@@ -24,6 +24,7 @@ it.each([
   'process.argv = ["node", "x"];',
   "console.log = () => {};",
   "globalThis.fetch = f;",
+  'glob("a/*"); vi.mock("../lib/a.js"); glob("b/**/x");',
   'Object.defineProperty(globalThis, "crypto", { value });',
 ])("alone: %s", (line) => {
   expect(patchesGlobals(file("a.test.ts", line))).toBe(true);

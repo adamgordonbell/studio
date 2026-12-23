@@ -26,7 +26,7 @@
  * several. The dry run prints the plan and THE SAVE GATE (`ProjectStore.gate`), the code that
  * decides whether `save` commits; exit 1 when the gate fails, in either mode. --force loads a
  * document that fails structural validation; it does NOT force the save. The return gate runs
- * first, as for every command that applies changes (--no-return-gate skips it).
+ * before the edit, as for every command that applies changes (--no-return-gate skips it).
  *
  * The commit note is `studio: add-sequence`. It carries no `rollup-<n>`: that word says the
  * project's whole sequence text was rebuilt under rule n (lib/episode/rollup-version.ts), and
@@ -38,12 +38,11 @@ import crypto from "node:crypto";
 
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
-import { ProjectStore } from "../lib/store/project-store.js";
 import { addSequence, planAddSequenceFrom } from "../lib/add-sequence.js";
 import { sequenceLabel } from "../lib/doc-helpers.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
-import { finishLiveEdit } from "./live-edit.js";
-import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { finishLiveEdit, orRefuse } from "./live-edit.js";
+import { openLive } from "./open-live.js";
 import { formatTimeTenths } from "../lib/utils.js";
 
 const USAGE = "Usage: descript add-sequence <project> <new sequence name> --from <existing sequence> [--apply] [--force]";
@@ -53,29 +52,22 @@ async function main(): Promise<void> {
   const apply = "apply" in options;
   const force = "force" in options;
   const [input, name] = positional;
-  if (!input || !name || !options.from) {
+  const { from } = options;
+  if (!input || !name || !from) {
     console.error(USAGE);
     process.exit(1);
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force });
-  const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
-  const { project: loaded, projectInfo } = await store.load(projectId, { force });
+  const { store, project: loaded, projectInfo, target: plan } = await openLive(jwt, projectId, {
+    apply, force,
+    resolve: (p) => orRefuse(() => planAddSequenceFrom(p, { name, from })),
+  });
   console.log(`   Project: "${projectInfo.name}" (${loaded.sequences.length} sequence(s), ${loaded.compositions.length} composition(s))`);
 
   console.log(`\n3. Planning...`);
-  let plan, added;
-  try {
-    plan = planAddSequenceFrom(loaded, { name, from: options.from });
-    added = addSequence(loaded, { ...plan.spec, mintId: () => crypto.randomUUID() }, { stripSpeakerChangeBreaks: true });
-  } catch (e) {
-    store.discard(projectId);
-    console.error(`   Refused: ${(e as Error).message}`);
-    process.exit(1);
-  }
+  const added = orRefuse(() => addSequence(loaded, { ...plan.spec, mintId: () => crypto.randomUUID() }, { stripSpeakerChangeBreaks: true }));
   const seq = added.sequence;
   console.log(`   New sequence: "${plan.spec.name}" from "${sequenceLabel(plan.from)}" — ${plan.tracks.length} track(s), ${formatTimeTenths(seq.mediaRef.audio?.duration ?? 0)}`);
   plan.tracks.forEach((t, i) => {

@@ -467,7 +467,13 @@ export function smithWatermanFuzzy(
 
   // Same temporal-contiguity rule as findExactSubstring: a fuzzy match that
   // stitches words across a real-time gap is not a placeable utterance.
-  if (hasInternalGap(alignment, startWordIdx, endWordIdx, gapOccupied)) return null;
+  // The line may be said whole elsewhere, scoring a little less: taken when it is as good as verbatim.
+  if (hasInternalGap(alignment, startWordIdx, endWordIdx, gapOccupied)) {
+    const elsewhere = [alignment.slice(0, startWordIdx), alignment.slice(endWordIdx + 1)]
+      .map((words) => smithWatermanFuzzy(passage, words, gapOccupied))
+      .filter((r) => r !== null && r.confidence >= NEXT_LINE_FUZZY_THRESHOLD);
+    return elsewhere.reduce((best, r) => (best && r && best.confidence >= r.confidence ? best : r), null);
+  }
 
   return {
     startTime: alignment[startWordIdx].startTime,

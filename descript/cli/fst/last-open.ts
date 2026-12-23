@@ -6,7 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fstStateDir, writeStateFile } from "../../lib/fst/state-dir.js";
+import { fstStateDir, updateStateFile } from "../../lib/fst/state-dir.js";
 
 export interface LastOpen {
   projectId?: string;
@@ -25,8 +25,7 @@ export function readLastOpen(): LastOpen {
 
 export function rememberOpen(projectId: string, comp: string): void {
   try {
-    const { comps } = readLastOpen();
-    writeStateFile(file(), JSON.stringify({ projectId, comps: { ...comps, [projectId]: comp } }, null, 2));
+    updateStateFile(file(), { read: readLastOpen, text: (last) => JSON.stringify(last, null, 2) }, ({ comps }) => ({ projectId, comps: { ...comps, [projectId]: comp } }));
   } catch {
     /* the next run opens something else */
   }

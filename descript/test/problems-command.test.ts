@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { opFromArgs } from "../cli/fst-ops.js";
-import { flagOptions, muteFlag, spreadFlag } from "../lib/problem-loop.js";
+import { clipsOf, compOf, FIXTURES } from "./edit-table-fixtures.js";
 import { standIn } from "./fst-stand-in.js";
 import { ourCommands } from "./our-files.js";
 
@@ -47,15 +47,27 @@ describe("descript problems", () => {
   });
 });
 
+describe("a stretch of tape the composition plays more than once", () => {
+  /** the same cut sound in three clips, and a server that drops the row once its clip's edge has moved */
+  it("each row asked for is the one resolved, whatever went before it", async () => {
+    const doc = FIXTURES.plain();
+    const [t1, t2, t3] = clipsOf(doc).map((t) => t.id);
+    const comp = compOf(doc).name ?? "";
+    const at = (tauId: string, compTime: number) => ({ ...silence(1), rule: "tau-cut-sound", tauId, compTime, raw: { adam: [1, 2] }, moveEdge: { tauId, edge: "end", toSrcTime: 9, by: 0.1, why: "out" } });
+    const list = (...rows: object[]) => ({ ...replies(), "/doc": { doc }, "/edit/trim": { ok: true, queued: true, ticket: "w1" }, "/lint": { comp, issues: rows } });
+    const printed = (out: string) => [...out.matchAll(/^ {2}(\S+) /gm)].map((m) => m[1]);
+    const [a, b, c] = printed((await fst.run("problems", ["list"], list(at(t1, 1), at(t2, 6), at(t3, 11)))).out);
+    expect(new Set([a, b, c]).size).toBe(3);
+    const r = await fst.run("problems", ["resolve", b, "--move-edge", "--comp", comp], list(at(t2, 6), at(t3, 11))); // `a` was resolved in between
+    expect(r.sent.map((s) => s.body)).toEqual([expect.objectContaining({ comp, tauId: t2 })]);
+    expect((await fst.run("problems", ["resolve", a, "--move-edge", "--comp", comp], list(at(t2, 6), at(t3, 11)))).sent).toEqual([]);
+  });
+});
+
 describe("flags", () => {
   it("a span that is not a number is refused, not sent as one", () => {
     expect(() => opFromArgs("mute", { at: "12", span: "abc", speaker: "adam" })).toThrow('--span is a number of seconds, not "abc"');
     expect(() => opFromArgs("spread", { at: "12", first: "adam", span: "" })).toThrow(/--span/);
     expect(opFromArgs("spread", { at: "12", first: "adam", span: "1.5" })).toMatchObject({ args: { span: 1.5 } });
-  });
-  it("a speaker's name with a space survives the suggestion `fix` applies", () => {
-    expect(spreadFlag("Host narration")).toBe('--spread "Host narration-first"');
-    expect([flagOptions(spreadFlag("Host narration")), flagOptions(muteFlag("Host narration")), flagOptions(muteFlag("adam")), flagOptions("--move-edge")])
-      .toEqual([{ spread: "Host narration-first" }, { mute: "Host narration" }, { mute: "adam" }, { "move-edge": "" }]);
   });
 });

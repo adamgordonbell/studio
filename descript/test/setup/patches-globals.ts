@@ -29,7 +29,9 @@ const PATCHES = new RegExp(
   ].join("|"),
 );
 
-const code = (file: string): string => fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+/** A file's text without its comments. A string is stepped over whole: a glob in one ("cli/*") opens no comment. */
+const code = (file: string): string =>
+  fs.readFileSync(file, "utf8").replace(/(["'])(?:\\.|(?!\1)[^\\\n])*\1|\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, (found, quote) => (quote ? found : ""));
 
 /** The files under test/ that this one imports. */
 function helpers(file: string, text: string): string[] {

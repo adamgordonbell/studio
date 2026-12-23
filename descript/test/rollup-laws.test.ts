@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { mergeFaults } from "../lib/lint/rules/seq-stored-vs-rebuilt.js";
-import { spliceRebuild, storedWordKey, trackWordsInSeqTime } from "../lib/store/partial-rebuild.js";
+import { spliceRebuild, trackWordsInSeqTime } from "../lib/store/partial-rebuild.js";
+import { storedWordKey } from "../lib/store/stored-word.js";
 import { asSeqWords, type SeqWord } from "../lib/text-layer.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { wordsToAlignment } from "../lib/text/resolve-formatted-words.js";

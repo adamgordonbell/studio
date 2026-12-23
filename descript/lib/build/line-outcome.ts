@@ -1,7 +1,8 @@
 /**
  * line-outcome.ts — what became of each draft line: one value per line, and everything read off it.
  *
- * `locateSegments` gives every speech segment exactly one `LineOutcome`; each pass replaces it. The
+ * `locateSegments` gives every speech segment exactly one `LineOutcome`; each pass takes them all and
+ * returns them with some replaced (`Outcomes` cannot be written to). The
  * build report, the counts and what the emitters write are all derived from it, so they can't
  * disagree about a line.
  */
@@ -33,6 +34,9 @@ export type LineOutcome =
   | { kind: "unplaced"; why: Unplaced; route?: SpeakerRoute }
   /** Placed inside another speaker's turn, which already plays it. */
   | { kind: "dropped-nested"; was: Placed };
+
+/** Every speech line's outcome, in draft order. */
+export type Outcomes = ReadonlyMap<ScriptSegment, LineOutcome>;
 
 export const placedAt = (match: MatchResult, path: MatchPath, route: SpeakerRoute): Placed => ({ kind: "placed", found: match, path, match, route });
 
@@ -115,7 +119,7 @@ export const HIGH_CONFIDENCE = 0.55;
 type Tally = Pick<BuildCompositionStats, "matched" | "lowConfidence" | "missed" | "narrationMatched" | "narrationMissed" | "matchPaths">;
 
 /** The build's counts. A dropped line counts as matched: it was, and its audio plays. */
-export function tally(outcomes: ReadonlyMap<ScriptSegment, LineOutcome>): Tally {
+export function tally(outcomes: Outcomes): Tally {
   const n: Tally = { matched: 0, lowConfidence: 0, missed: 0, narrationMatched: 0, narrationMissed: 0, matchPaths: newMatchPathCounters() };
   for (const [seg, o] of outcomes) {
     if (o.kind === "script") {

@@ -8,7 +8,7 @@
 // Must not know: the canvas, mouse events, the store, or what a gesture commits. The window is
 // sequence time; cut lines and spans on it are that as plain numbers.
 
-import { srcOf } from "../lib/coordinate-clock.js";
+import { AT_EDGE, srcOf } from "../lib/coordinate-clock.js";
 import { between, earlier, later, plus, asSeq, refAsSeq } from "../lib/clock-types.js";
 import type { CompT, RefT, SeqT } from "../lib/clock-types.js";
 import { laneGaps, LANE_GAP_MIN_S, type GapKind, type LaneGap } from "../lib/fst/lane-gaps.js";
@@ -76,15 +76,13 @@ export function focusedWindow(center: SeqT, pxps: number, width: number): Win {
   return { w0, w1: plus(w0, span) };
 }
 
-/** The times in the window, sorted, one per millisecond. */
+/** The times in the window, sorted, those within a millisecond of each other as one. */
 function cutLines(times: Iterable<number>, { w0, w1 }: Win): number[] {
-  const byMs = new Map<string, number>();
-  for (const t of times) {
-    if (t < w0 || t > w1) continue;
-    const key = t.toFixed(3);
-    if (!byMs.has(key)) byMs.set(key, t);
+  const out: number[] = [];
+  for (const t of [...times].sort((a, b) => a - b)) {
+    if (t >= w0 && t <= w1 && !(t - (out.at(-1) ?? -Infinity) <= AT_EDGE)) out.push(t);
   }
-  return [...byMs.values()].sort((a, b) => a - b);
+  return out;
 }
 
 /** Every edge of the composition's clips on recording `ref`. */

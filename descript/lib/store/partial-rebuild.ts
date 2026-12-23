@@ -20,7 +20,9 @@ import { formattedWordsForTrack, ourSeparator, remapToSequenceTime, rollUpTracks
 import type { SeqWord, TrackWord } from "../text-layer.js";
 import type { FormattedWord, ResolvedSequence, TrackTau } from "../types.js";
 import { trackReads, type TrackReads } from "./track-reads.js";
+import { sameWordAt, storedWordKey, WordMap, wordSet } from "./stored-word.js";
 import type { StoredTrailing } from "./types.js";
+import { pushTo } from "../maps.js";
 
 /** The state a partial rebuild diffs against: snapshotted before the batch runs. */
 export interface PartialRebuildBase {
@@ -57,9 +59,6 @@ export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | 
   return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(reads), rollUp: () => rollUpTracks(before) };
 }
 
-/** A word's name in a StoredTrailing: `bare|start|end`, sequence seconds to the millisecond. */
-export const storedWordKey = (w: { bare: string; startTime: number; endTime: number }) => `${w.bare}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
-
 /**
  * What the stored combined text has after the words a track silence is about to remove, and
  * after the stored word just before each run of them: enough to put that text back exactly
@@ -70,10 +69,10 @@ export const storedWordKey = (w: { bare: string; startTime: number; endTime: num
 export function storedTrailingFor(seq: ResolvedSequence, taus: TrackTau[], removed: TrackWord[]): StoredTrailing[] {
   const stored = seq.formattedWords ?? [];
   if (stored.length === 0 || removed.length === 0) return [];
-  const gone = new Set(remapToSequenceTime(removed, taus).map(storedWordKey));
+  const gone = wordSet(remapToSequenceTime(removed, taus));
   const keep = new Set<number>();
   stored.forEach((w, i) => {
-    if (!gone.has(storedWordKey(w))) return;
+    if (!gone.has(w)) return;
     keep.add(i);
     if (i > 0) keep.add(i - 1);
   });
@@ -171,8 +170,8 @@ export function growSplicedSpans(spans: [number, number][], all: readonly { star
 }
 
 type Same = (x: FormattedWord, y: FormattedWord) => boolean;
-/** The same word at the same place: stored times can differ from a merge's in the last decimals. */
-const sameWord: Same = (x, y) => Math.abs(x.startTime - y.startTime) < 1e-3 && Math.abs(x.endTime - y.endTime) < 1e-3 && x.bare === y.bare && x.speaker?.speakerId === y.speaker?.speakerId;
+/** The same speaker's same word at the same place: stored times can differ from a merge's in the last decimals. */
+const sameWord: Same = (x, y) => sameWordAt(x, y) && x.speaker?.speakerId === y.speaker?.speakerId;
 const sameText: Same = (x, y) => x.startTime === y.startTime && x.endTime === y.endTime && x.bare === y.bare && x.formatted === y.formatted && x.trailing === y.trailing;
 
 /** Two lists of words in time order, walked side by side: the words of each that have no equal
@@ -193,23 +192,15 @@ function unpaired(a: readonly FormattedWord[], b: readonly FormattedWord[], same
   return { onlyA, onlyB };
 }
 
-/** The last index in `words` of a word with the same `id`, which holds its spelling and its start to
- *  the millisecond: ids are made only for words spelt the same that start there. */
-function lastIndexById(words: readonly FormattedWord[], id: (w: FormattedWord) => string): (w: FormattedWord) => number | undefined {
+/** The last index in `words` of the same word. */
+function lastIndexOf(words: readonly FormattedWord[]): (w: FormattedWord) => number | undefined {
   let spelt: Map<string, number[]> | undefined;
   return (w) => {
     if (!spelt) {
       spelt = new Map();
-      for (const [i, x] of words.entries()) {
-        const at = spelt.get(x.bare);
-        if (at) at.push(i); else spelt.set(x.bare, [i]);
-      }
+      for (let i = words.length - 1; i >= 0; i--) pushTo(spelt, words[i].bare, i);
     }
-    const want = id(w);
-    const at = spelt.get(w.bare) ?? [];
-    // the times first: an id is dear to make, and after a spread every word is looked up
-    for (let k = at.length - 1; k >= 0; k--) if (!(Math.abs(words[at[k]].startTime - w.startTime) > 0.002) && id(words[at[k]]) === want) return at[k];
-    return undefined;
+    return (spelt.get(w.bare) ?? []).find((i) => sameWord(words[i], w));
   };
 }
 
@@ -261,13 +252,11 @@ function changedPicks(base: PartialRebuildBase, fresh: SeqWord[], spans: [number
  * whether or not a merge would write it.
  */
 export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after: TrackWord<SeqT>[][], seed: [number, number][] = [], pins: StoredTrailing[] = []): SeqWord[] {
-  // formatted + trailing too: a punctuation or paragraph-break correction on a track must flow up
-  const key = (w: FormattedWord) => `${w.bare}|${w.formatted}|${w.trailing}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
   // `seed`: spans to re-merge though no track word changed there (a repair at known spots).
   let spans: [number, number][] = seed.map(([a, b]) => [a, b]);
   // the track words the batch changed (added, removed, or re-spelt/re-spaced), by position: what
   // follows them may be new
-  const touched = new Set<string>();
+  const touched = new WordMap<true>();
   const n = Math.max(base.tracks.length, after.length);
   for (let i = 0; i < n; i++) {
     const b = base.tracks[i] ?? [], a = after[i] ?? [];
@@ -275,14 +264,16 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
     if (onlyA.length === 0 && onlyB.length === 0) continue;
     // a word with no twin beside it can still have one further off: only words of its spelling can be it
     const bares = new Set([...onlyA, ...onlyB].map((w) => w.bare));
-    const keysOf = (ws: readonly FormattedWord[]) => new Set(ws.filter((w) => bares.has(w.bare)).map(key));
-    const kb = keysOf(b), ka = keysOf(a);
+    const placed = (ws: readonly FormattedWord[]) => new WordMap(ws.filter((w) => bares.has(w.bare)).map((w) => [w, w] as const));
+    const wasAt = placed(b), isAt = placed(a);
+    // formatted + trailing too: a punctuation or paragraph-break correction on a track must flow up
+    const alike = (x: FormattedWord, y: FormattedWord | undefined) => x.formatted === y?.formatted && x.trailing === y.trailing;
     // a track's last word has no spacing of its own (it is ""), so becoming the last, or no longer
     // being it, does not space a word anew
     const lasts = [a, b].flatMap((ws) => ws.slice(-1));
-    for (const w of [...onlyA.filter((x) => !kb.has(key(x))), ...onlyB.filter((x) => !ka.has(key(x)))]) {
+    for (const w of [...onlyA.filter((x) => !alike(x, wasAt.get(x))), ...onlyB.filter((x) => !alike(x, isAt.get(x)))]) {
       spans.push([w.startTime - SPLICE_PAD, w.endTime + SPLICE_PAD]);
-      if (!lasts.some((l) => sameWord(l, w))) touched.add(storedWordKey(w));
+      if (!lasts.some((l) => sameWord(l, w))) touched.set(w, true);
     }
   }
   // No word changed is not nothing changed: a silence over a noise, or a gain, moves the energy the
@@ -297,21 +288,20 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
   const picked = [...base.stored.filter((w) => !inSpan(w)), ...fresh.filter(inSpan)].sort((x, y) => x.startTime - y.startTime);
 
   const storedNext = new Map<FormattedWord, FormattedWord | undefined>(base.stored.map((w, i) => [w, base.stored[i + 1]]));
-  const wordId = (w: FormattedWord) => `${w.speaker?.speakerId ?? ""}|${storedWordKey(w)}`;
-  const freshAt = lastIndexById(fresh, wordId);
-  const storedAt = lastIndexById(base.stored, wordId);
-  const pinAt = new Map(pins.map((p) => [p.at, p]));
+  const freshAt = lastIndexOf(fresh);
+  const storedAt = lastIndexOf(base.stored);
+  const pinAt = new WordMap(pins.map((p) => [p.at, p] as const));
   /** The separator `text` has between the two words, if it has them side by side. */
   const between = (text: readonly FormattedWord[], i: number | undefined, next: FormattedWord): string | undefined =>
-    i !== undefined && i + 1 < text.length && wordId(text[i + 1]) === wordId(next) ? text[i].trailing : undefined;
+    i !== undefined && i + 1 < text.length && sameWord(text[i + 1], next) ? text[i].trailing : undefined;
   const ownSpacing = (w: FormattedWord): string =>
     after.flatMap((t) => t.filter((x) => sameWord(x, w))).at(0)?.trailing ?? " ";
   const separator = (w: FormattedWord, next: FormattedWord | undefined): string => {
     if (!next) return "";
-    const pin = pins.length > 0 ? pinAt.get(storedWordKey(w)) : undefined;
-    if (pin && pin.next === storedWordKey(next)) return pin.trailing;
-    if (storedNext.get(w) === next) return w.trailing; // most words: no id is made for them
-    return (touched.has(storedWordKey(w)) ? undefined : between(base.stored, storedAt(w), next))
+    const pin = pins.length > 0 ? pinAt.get(w) : undefined;
+    if (pin?.next !== undefined && sameWordAt(pin.next, next)) return pin.trailing;
+    if (storedNext.get(w) === next) return w.trailing; // most words
+    return (touched.has(w) ? undefined : between(base.stored, storedAt(w), next))
       ?? between(fresh, freshAt(w), next)
       ?? ourSeparator({ ...w, trailing: ownSpacing(w) }, next);
   };

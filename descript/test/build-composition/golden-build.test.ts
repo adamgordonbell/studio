@@ -7,7 +7,7 @@
  * precision) and the assembly check.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { WHOLE } from "../ui-edit-slice.js";
@@ -48,7 +48,7 @@ describe("a whole build of a fixture episode", () => {
     it.runIf(WHOLE || ep === "116-tape")(`${ep}: the stored lines and clips [needs the exact tier]`, async () => {
       const got = await build(ep);
       const file = join(DIR, `${ep}.txt`);
-      if (process.env.UPDATE_GOLDEN || !existsSync(file)) {
+      if (process.env.UPDATE_GOLDEN) { // never of itself: a file renamed or deleted would be written anew, and pass
         mkdirSync(DIR, { recursive: true });
         writeFileSync(file, got);
       }

@@ -30,7 +30,8 @@ export const rebuildSequenceAlignment: Handler<"rebuildSequenceAlignment"> = (ct
   const project = ctx.project();
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
   if (!seq) {
-    throw new Error(`rebuildSequenceAlignment: sequence ${edit.sequenceMediaRefId} not found`);
+    const out = project.leftOut.find((x) => x.id === edit.sequenceMediaRefId);
+    throw new Error(`rebuildSequenceAlignment: sequence ${edit.sequenceMediaRefId} not found${out ? `: ${out.reason}` : ""}`);
   }
   if (seq.tracks.length === 0) {
     throw new Error(`rebuildSequenceAlignment: sequence has no tracks`);

@@ -51,6 +51,16 @@ export interface LiveEdit {
 
 const heading = (step: number | undefined, text: string) => `\n${step === undefined ? "" : `${step}. `}${text}`;
 
+/** What `plan` makes, or its reason why not, printed, and exit 1. */
+export function orRefuse<T>(plan: () => T): T {
+  try {
+    return plan();
+  } catch (e) {
+    console.error(`   Refused: ${(e as Error).message}`);
+    process.exit(1);
+  }
+}
+
 /** What the save gate and the command's own refusals come to. */
 export interface Verdict {
   /** the gate's findings and the refusals, as printed */

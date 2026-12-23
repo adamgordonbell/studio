@@ -18,7 +18,7 @@
  */
 
 import { plus, refAsSeq, type SeqT } from "../clock-types.js";
-import { storedSequenceAlignment } from "../doc-helpers.js";
+import { sequenceLabel, storedSequenceAlignment, storeWords } from "../doc-helpers.js";
 import { recordingWords } from "../recording-words.js";
 import { plainOf } from "../plain.js";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord } from "../types.js";
@@ -137,7 +137,7 @@ export function writeSequenceAlignment(
   // so the committed VALUE is byte-identical to the fresh array (every
   // equivalence test still holds).
   const newAlignment: AlignmentWord<SeqT>[] = wordsToAlignment(merged);
-  metadata.alignment = reconcilePreservingEnds(prevAlignment, newAlignment, wordsEq);
+  storeWords(metadata, { alignment: reconcilePreservingEnds(prevAlignment, newAlignment, wordsEq) });
 
   // (2) alignmentSource — contiguous {offset, duration, sceneId, tauId}
   // intervals partitioning combined time by owning track tau. Descript's
@@ -152,7 +152,7 @@ export function writeSequenceAlignment(
   // they were (alignment-source.ts). The app builds its entries from every step of its merge,
   // placeholders included, so its runs are finer than ours, and rebuilding all of them on every
   // edit rewrote hundreds of entries nowhere near it.
-  metadata.alignmentSource = alignmentSourceFor(tracks, { entries: prevSource, words: prevAlignment }, storedSequenceAlignment(seq.mediaRef), seq.mediaRef.audio?.duration);
+  storeWords(metadata, { alignmentSource: alignmentSourceFor(tracks, { entries: prevSource, words: prevAlignment }, storedSequenceAlignment(seq.mediaRef), seq.mediaRef.audio?.duration) });
 
   // (3) Combined transcript text — rendered from the same merged source: all of it on the one clip
   // there nearly always is, and of several, on each the words of its own span.
@@ -196,6 +196,21 @@ function sameSlice(a: readonly FormattedWord[], b: readonly FormattedWord[]): bo
   return true;
 }
 
+/** Why the sequence cannot be written from its tracks: one it lists is not among them, and has words. */
+const trackMissing = (project: ResolvedProject, seq: ResolvedSequence): string | undefined => {
+  const heard = new Set(seq.tracks.flatMap((t) => t.alignment.map((w) => w.speaker?.speakerId)));
+  for (const id of seq.mediaRef.audio?.trackSceneIds ?? []) {
+    if (seq.tracks.some((t) => t.scene.id === id)) continue;
+    const x = project.leftOut.find((l) => l.kind === "track" && l.id === id);
+    if (!x) return `it lists a track ${id.slice(0, 8)} that is not in the project`;
+    if (x.wordless) continue;
+    // never transcribed, and nobody the sequence has words of is missing from the other tracks
+    if (x.recording && !x.recording.voiceover?.metadata?.alignment && seq.alignment.every((w) => !w.speaker?.speakerId || heard.has(w.speaker.speakerId))) continue;
+    return `track "${x.name}" cannot be read: ${x.reason}`;
+  }
+  return undefined;
+};
+
 /**
  * Re-derive the ENTIRE combined sequence from its per-track transcripts and
  * write all four parallel structures. This is a FULL rebuild, not a patch:
@@ -227,6 +242,8 @@ export function rebuildSequenceFromTracks(
   seq: ResolvedSequence,
   opts: { preserveCompText?: boolean; base?: PartialRebuildBase; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] } = {},
 ): SeqWord[] {
+  const missing = trackMissing(project, seq);
+  if (missing) throw new Error(`the words of sequence "${sequenceLabel(seq)}" cannot be written again, for one of its speakers would be lost: ${missing}`);
   const reads = trackReads(seq);
   const merged = rollUpTracks(reads);
   const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(reads), opts.spans, opts.storedTrailing) : merged;

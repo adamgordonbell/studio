@@ -173,6 +173,7 @@ export async function createApp(o: AppOptions): Promise<App> {
     },
   );
 
+  const timers: NodeJS.Timeout[] = [];
   return {
     handle: (req, res) => {
       const { pathname } = new URL(req.url ?? "/", "http://localhost");
@@ -186,7 +187,7 @@ export async function createApp(o: AppOptions): Promise<App> {
     picker,
     used,
     start: () => {
-      const every = (ms: number, run: () => void): void => void setInterval(run, ms).unref();
+      const every = (ms: number, run: () => void): void => void timers.push(setInterval(run, ms).unref());
       every(HEALTH_MS, () => {
         if (used.idle()) return; // each look decrypts the app's cookies
         health.check();
@@ -195,7 +196,10 @@ export async function createApp(o: AppOptions): Promise<App> {
       every(HEAD_POLL_MS, () => void watch.poll());
       every(PING_MS, pages.ping);
     },
-    close: () => check.drop("the server is closing"),
+    close: () => {
+      for (const t of timers.splice(0)) clearInterval(t);
+      check.drop("the server is closing");
+    },
   };
 }
 

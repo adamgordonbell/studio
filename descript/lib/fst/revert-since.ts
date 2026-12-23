@@ -11,12 +11,8 @@
 import { mainLine, PARTIAL_LOG, type LogView } from "../commit-log.js";
 import { parseCommitNote } from "../commit-note.js";
 import type { StageCommit } from "../episode/stage.js";
-import type { ActionEntry } from "./resolved.js";
+import { compsOf, type ActionEntry } from "./resolved.js";
 import { rewritesSince } from "./run-check.js";
-
-/** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
- *  A row with none edited the sequence or a track, which no rebuild replaces. */
-export const compsOf = (e: Pick<ActionEntry, "applied">): string[] => [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
 
 export interface SinceFlags {
   /** --built-on-ok */

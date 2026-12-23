@@ -496,15 +496,38 @@ export function attributableLanes(entry: ActionEntry): AppliedLane[] | null {
   return out.length > 0 ? out : null;
 }
 
-/** Does this row carry enough to compute an inverse from? Lanes for the tau-moving ops, a
- *  stored `inverse` for the ops that move no taus. A row with neither is a hole — it says
- *  something happened without saying what — and offering it to ⌘Z would only produce a
- *  guaranteed refusal. `uninvertible` rows are holes too, but DECLARED ones: still not
- *  offered, and `computeRevert` names the reason if the ↩ button is reached another way. */
-const invertible = (e: ActionEntry): boolean =>
-  // a spread row's inverse is its recorded plan (computeRevert routes it before the lanes), so
-  // it never depends on whether the composition-shift lanes happen to sit near the finding
-  Boolean(e.id && (e.spread || e.spreadRedo || (attributableLanes(e)?.length ?? 0) > 0 || (e.inverse && e.inverse.length > 0)));
+/** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
+ *  A row with none edited the sequence or a track, which no rebuild replaces. */
+export const compsOf = (e: Pick<ActionEntry, "applied">): string[] => [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
+
+/** How a row is reversed: the one route it takes, and what that route works from. */
+export type Reversal =
+  /** a spread: pull the silence its plan put in */
+  | { by: "spread"; plan: SpreadRecord }
+  /** the undo of a spread: put the plan's silence back */
+  | { by: "respread"; plan: SpreadRecord }
+  /** edits kept with the row, for a write that moved no clip (`ActionCommon.inverse`) */
+  | { by: "edits"; edits: Edit[] }
+  /** worked out from the bands it changed, against the document as it is */
+  | { by: "lanes"; lanes: AppliedLane[] }
+  | { by: "none"; reason: string };
+
+/** Asked by what ⌘Z may offer (`invertible`) and by what carries it out (revert.ts `computeRevert`), so
+ *  the two cannot answer differently. A spread's plan goes before its lanes: those describe the shift of
+ *  the composition's clips its silence caused (dozens of cut and restore pairs), so inverting them cuts
+ *  the composition instead. */
+export function reversalOf(e: ActionEntry): Reversal {
+  if (e.spread) return { by: "spread", plan: e.spread };
+  if (e.spreadRedo) return { by: "respread", plan: e.spreadRedo };
+  if (e.uninvertible) return { by: "none", reason: e.uninvertible };
+  if (e.inverse?.length) return { by: "edits", edits: e.inverse };
+  const lanes = attributableLanes(e);
+  return lanes?.length ? { by: "lanes", lanes } : { by: "none", reason: "recorded before revert support (no applied data) — use undo" };
+}
+
+/** Can ⌘Z offer this row? One that says something happened without saying what is a hole, and offering
+ *  it would only produce a guaranteed refusal; the ↩ button shows the reason instead. */
+const invertible = (e: ActionEntry): boolean => Boolean(e.id) && reversalOf(e).by !== "none";
 
 /** The row ⌘Z should reverse: the newest live row that undo did not itself create.
  *

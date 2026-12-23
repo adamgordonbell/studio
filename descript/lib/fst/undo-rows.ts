@@ -109,7 +109,7 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
         // undone newest first, so an older row's record (nearer the original text) wins
         for (const e of rebuilds) owed.set(e.sequenceMediaRefId, withStoredTrailing(owed.get(e.sequenceMediaRefId), e));
         project = applyEdits(pre, rest, { rebuildLater: true });
-        for (const lane of row.applied ?? []) if (lane.kind === "silence" && lane.track) restoredBands.push({ refId: lane.refId, bands: lane.bands, host: lane.host, clip: lane.clip });
+        for (const lane of row.applied ?? []) if (lane.kind === "silence" && lane.track !== undefined) restoredBands.push({ refId: lane.refId, bands: lane.bands, host: lane.host, clip: lane.clip });
       } else {
         project = applyEdits(settle(pre), plan.edits, { share: true });
       }

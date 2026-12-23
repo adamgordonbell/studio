@@ -72,11 +72,11 @@
 import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
+import { compsOf, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { cname, selectComposition } from "../lib/pick-comp.js";
-import { compsOf, revertGuards } from "../lib/fst/revert-since.js";
+import { revertGuards } from "../lib/fst/revert-since.js";
 import { describeSelfCheck, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
 import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";

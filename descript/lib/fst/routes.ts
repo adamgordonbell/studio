@@ -27,6 +27,7 @@ import type { SliverAction } from "./sliver-plan.js";
 import type { Tier } from "./tier.js";
 import type { MarkRow, RowQuestion } from "./marks.js";
 import type { FindingSpan, NoSpan, SeqSpan } from "../lint/finding-span.js";
+import type { None } from "../none.js";
 import type { Turn, TurnSub } from "../lint/rules/tau-crosstalk.js";
 import type { SilenceKind } from "../audio/silence-plan.js";
 import type { SpreadPlan } from "../spread-edits.js";
@@ -137,7 +138,6 @@ interface RowCommon {
 /** Whether a logged row's edit can be taken back, and why not. */
 export interface RevertOffer { ok: boolean; reason?: string }
 
-type None<K extends string> = { [P in K]?: undefined };
 type Resolution = { resolvedOp: string; resolvedAt: string; entryId: string; revert: RevertOffer };
 /** What became of a finding: it is open; an edit cleared it (the log's row, which can be reverted by its
  *  `entryId`); or it was dismissed. Never two of them. */

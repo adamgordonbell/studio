@@ -42,7 +42,7 @@
 import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, MatchResult, SpeakerRoute } from "../types.js";
 import { asConfidence, matchEnd } from "../types.js";
-import { isQuote, type ScriptSegment } from "../script.js";
+import { NARRATOR, speakerKey, type ScriptSegment } from "../script.js";
 import { matchOf as placedMatch, placedAt, routeOf, type Outcomes } from "./line-outcome.js";
 import type { RouteWords } from "./route-words.js";
 import { matchText } from "./draft-model.js";
@@ -127,9 +127,8 @@ const preview = (seg: ScriptSegment) => {
 
 /**
  * The lines (runs of segments joined by `continuesAsParagraph`, i.e. the pieces of one
- * ellipsis-split draft line) whose pieces should move to the closest takes. Quotes only (a
- * narration line keeps its retake rule). Left to right, so a line's window starts after the
- * previous line's chosen takes.
+ * ellipsis-split draft line) whose pieces should move to the closest takes. Left to right, so a
+ * line's window starts after the previous line's chosen takes.
  */
 export function chooseClosestTakes(
   segments: readonly ScriptSegment[],
@@ -156,8 +155,8 @@ export function chooseClosestTakes(
     const start = s;
     s = e + 1;
     if (line.length < 2) continue;
-    const speaker = line[0].speaker?.toLowerCase();
-    if (!speaker || line.some((p) => p.type !== "speech" || p.speaker?.toLowerCase() !== speaker)) continue;
+    const speaker = speakerKey(line[0]);
+    if (line.some((p) => p.type !== "speech" || speakerKey(p) !== speaker)) continue;
     const placed = line.flatMap((p) => {
       const m = matchOf(p);
       return m ? [{ p, m }] : [];
@@ -297,19 +296,16 @@ export function chooseClosestTakes(
   return { moves, warnings };
 }
 
-/**
- * Re-choose the takes of every split line among the build's outcomes. A narration line is not
- * re-chosen, but its match still bounds the window of the lines around it.
- */
+/** Re-choose the takes of every split line among the build's outcomes. */
 export function moveToClosestTakes(
   lines: readonly ScriptSegment[],
   outcomes: Outcomes,
   words: RouteWords,
   say: (line: string) => void = console.log,
 ): { outcomes: Outcomes; warnings: ClosestWarning[] } {
-  /** `ask` of the line's own route, when it is a quote with one. */
+  /** `ask` of the line's own route, when it has one. */
   const ofRoute = <T>(ask: (route: SpeakerRoute) => T) => (seg: ScriptSegment): T | undefined => {
-    const route = isQuote(seg) ? routeOf(outcomes.get(seg)) : undefined;
+    const route = routeOf(outcomes.get(seg));
     return route && ask(route);
   };
   const { moves, warnings } = chooseClosestTakes(lines, {
@@ -322,12 +318,12 @@ export function moveToClosestTakes(
   const moved = new Map(outcomes);
   for (const mv of moves) {
     say(
-      `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker}: "${mv.seg.text.substring(0, 60)}" ` +
+      `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker ?? NARRATOR}: "${mv.seg.text.substring(0, 60)}" ` +
         `(closest take to the line's other pieces; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
     );
     const at = outcomes.get(mv.seg);
     if (at?.kind === "placed") moved.set(mv.seg, placedAt(mv.to, at.path, at.route));
   }
-  for (const w of warnings) say(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker}: ${w.message}`);
+  for (const w of warnings) say(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker ?? NARRATOR}: ${w.message}`);
   return { outcomes: moved, warnings };
 }

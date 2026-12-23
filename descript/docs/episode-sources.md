@@ -64,23 +64,23 @@ Only markers follow. `build` also starts a card at each heading; `apply` neither
 
 A line's words can be on the tape more than once: a narration is full of retakes, and people say a thing twice. A line means what `build` would do with it (`lib/build/place-lines.ts` and `settle-lines.ts`, asked by `lib/episode/takes.ts`): there is no second rule, and it is the same for an interview line and a narration line.
 
-- On from the same speaker's last line, within a minute of tape, the first place that says the words.
-- Otherwise the only place that says them. **If there are two, the line means neither**, unless one is right beside the lines around it. The build leaves it as text.
+- Words said in one place mean that place.
+- **Words said in several places mean the one closest on the tape to the lines around it.** How far a place is: the seconds between it and the line before it, or between it and the line after it, whichever is less. A line that was said right after the one before it, or right before the one after it, is no distance at all, so a "Yeah." between two lines needs nothing. The lines around are the nearest ones in the same recording, whoever speaks; a line of another recording says nothing.
 - A line ending in `{@<source seconds>}` means the place nearest that time.
-- ` ... ` inside a line leaves out what is between. The pieces of an interview line are taken from the places closest together.
+- ` ... ` inside a line leaves out what is between. The pieces of a line are taken from the places closest together. A `{@t}` names the first piece, and the later ones follow on.
 
-Two things in the build's rule go by the kind of line. Narration said again right after means the later one, because a retake replaces what is before it; an interview line means the first. And a heading forgets where the interview's last lines were, but not the narration's, which is one recording read in order.
+Two answers are weak, and are said:
 
-So the first line of a draft needs a `{@t}` if its words are on the tape twice, and so does a line out of the recording's order.
+- **No place is within a minute of a line around it.** The line means none of them. The build leaves it as text and `apply` refuses it, each with the times.
+- **The line is said again at once** (three words or more, the next take within 6 s), as a script read aloud is, and the lines around do not say which take: the line before runs into the first and the last runs into the line after, or neither line is within 6 s. The closest take plays. `build`, `check` and `apply` name the line and its takes, and `descript pins <episode>` writes a `{@t}` on each such line naming the last take.
+
+`descript pins` reads the draft and the tape and changes only the draft. It lists each line it pins, with the takes. A `{@t}` with no take near it, because the line was recorded again, is chosen anew by the same rule, and said. A second run writes nothing. For the other take, `descript pin <draft> <line> <time>`.
 
 **Out of a composition** (`pull`, and `comp-pull` when the episode has a narration), a line that would mean another place than the clip plays, or either of two, gets a `{@t}`. No other line does, and a `{@t}` that is right stays as it is written. If one piece of a line plays from two places, it is cut there with ` ... `, or made two lines when the second is from earlier on the tape. A line the build would find nowhere, because the tape breaks off inside it (words cut out of it, or a long silence), is cut there with ` ... ` too.
 
 **A pull writes only what changed.** A line whose clips are as they were stays as it is written, comma for comma: a line that is played whole is paired whole (`diffLines` in `lib/text/word-diff.ts`), so a cut beside it takes no word of it.
 
-**Into a composition** (`apply`), the edits are of the clips the draft's change is about, and no other. A line worded anew has its clips cut; a new line has a clip put in where it goes; and when lines are in another order, the fewest clips are moved that can be. (Words brought back that run on from a clip beside them on the tape become one clip with it, though it may be another line's. What is heard is the same.) A draft with no line to play is refused, for a composition cannot be empty. A line whose `{@t}` names another place than its clip plays is moved there. A new line with a `{@t}` goes in at that place. A new line without one:
-
-- narration goes in where it means, and is refused with both times when it could be either of two.
-- an interview line goes in beside its neighbours when the recording has it there, else at the place nearest the line before it. If its words alone do not mean that place, `apply` says that `pull` will write a `{@t}`.
+**Into a composition** (`apply`), the edits are of the clips the draft's change is about, and no other. A line worded anew has its clips cut; a new line has a clip put in where it goes; and when lines are in another order, the fewest clips are moved that can be. (Words brought back that run on from a clip beside them on the tape become one clip with it, though it may be another line's. What is heard is the same.) A draft with no line to play is refused, for a composition cannot be empty. A line whose `{@t}` names another place than its clip plays is moved there. A new line, of any source, goes in at the place it means, and is refused with the times when it means none.
 
 ## Narration recorded after the cut is finished
 
@@ -92,6 +92,7 @@ descript add-media <project> "Narration" --speakers "Adam narration" narration.w
 descript dump  <project> --sequence Narration --output narration.md   # written bare; `sync` keeps it after this
 descript pull  <episode>            # BEFORE writing: a pull takes out lines the composition does not play yet
 # now write the bare paragraphs into the draft
+descript pins  <episode>            # a {@t} on each that is said again at once: the last take
 descript apply <episode>            # dry run: names each new line and its take
 descript apply <episode> --apply
 descript check <episode>
@@ -128,7 +129,7 @@ It makes a project from the source project's recordings, spreads it, dumps and c
 | `cut-narration`, `add-narration` | the first and last narration paragraphs taken out, and put back |
 | `headings` | the first heading reworded, one added, one taken out |
 | `pick-take` | a paragraph the narration says more than once: `apply` refuses it and offers the takes, and the last one is pinned |
-| `pin-interview` | an interview line that is said more than once: `pull` writes its `{@t}`, which is then changed to another place |
+| `pin-interview` | an interview line that is said more than once, not near the lines around it: `apply` refuses it and names the places; it is pinned to one, then to another |
 | `reorder` | the first interview line moved to the end |
 
 All but the last must move no clip. `reorder` only tells how many moves it took. `pick-take` and `pin-interview` are skipped, with the reason, when the recordings have nothing said twice that would do. All the stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`.

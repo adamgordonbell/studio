@@ -40,6 +40,8 @@ Today's cascade (Step 0 only fires on anchored lines):
    │   embedding pre-filter + Claude Sonnet (bundled)                      │
    └───────────────────────────────────────────────────────────────────────┘
    ↓
+Step A2 — a line in several places → the one closest to the lines around it
+   ↓
 Step B — reconcileOverlaps (post-pass)
    cross-talk nested  → drop inner
    cross-talk partial → trim later's start
@@ -94,8 +96,6 @@ Scope `anchoredWindow` slices the speaker's words to `[anchor − 120s, anchor +
 
 **On a line split by ` ... ` the pin names the first piece**, and the later pieces follow on from it: each is the first place after the piece before it. A later piece that has to come from another take is made a line of its own, with its own pin.
 
-An anchored narration line keeps the take Step 0 chose, and so do its later pieces: the narration retake preference (`preferImmediateRetake`, "a line said twice back-to-back means the second one") still trims a restart inside the match but never hops to a later take.
-
 `descript pin <draft> <line> <time|take<N>>` writes the anchor without hand-editing (takes = the places Step 0 chooses from, over the whole recording, in time order); `descript swap <project> <comp> --draft <draft> <line>` then re-runs the build's plan and replaces only that line's clips in an existing comp (`lib/build/swap-line.ts`).
 
 The intended writer is a take picker: transcript → choose takes → a verbatim draft whose lines carry `{@t}`. Evidence (`test/build-composition/verbatim.test.ts`): verbatim drafts already place lines with distinct wordings on the right take without anchors (different wordings disambiguate themselves); anchors are what gets the word-identical lines right.
@@ -124,7 +124,7 @@ The Strategy intentionally does NOT pass `query.preferredTime` to `passageToTime
 
 **Fires when**: well-structured drafts where draft order roughly tracks audio order. Empirically catches 40–65% of all matches.
 
-**Doesn't fire**: first quote in a section (no `priorEnd`), paraphrased text, reordered/callback scripts, large gaps between consecutive draft segments.
+**Doesn't fire**: the first line of a recording (no `priorEnd`; a heading resets nothing), paraphrased text, reordered/callback scripts, large gaps between consecutive draft segments.
 
 ### Tier 2: text-search Steps
 
@@ -158,6 +158,18 @@ The pre-filter and LLM stay bundled because the LLM's narrowed transcript is *bu
 
 LLM cache is content-addressable SQLite, keyed on `(prompt, model, input)`. Hit/miss is operational telemetry only — counted via `flushLLMCacheStats()` and printed by the build after matching (`LLM cache: N/M hits`, with `--llm-match` only). Not part of `MatchPath`.
 
+## Step A2: a line in several places (`lib/build/near-lines.ts`)
+
+The cascade reads a line with what is before it only. When every line has been through it, a line whose words are on the tape in several places, with no `{@t}`, is put at **the place closest to the lines around it**. The rule is in [episode-sources.md](episode-sources.md), "Which place a line means"; it is the same for every line of every source. A place is asked for its seconds from the end of the line before to its start, and from its end to the start of the line after; the less of the two counts. Over `NEXT_LINE_WINDOW_SECONDS` from both, the line keeps what the cascade made of it.
+
+- **What stands still**: a line in one place, a pinned one, and the pieces of a ` ... ` line (the closest-takes pass puts those). The others are placed closest first, each then standing still for the rest, so a row of short lines follows on.
+- **Not word for word**: such a line is chosen only between places within a minute of its neighbours, when there are two or more.
+- **Runs last** in `settleLines`, after the anchor rescue, the gap bridge (which knows words the sequence dropped) and the closest takes. It logs `[NEAR]` for each line it moves. `lib/episode/takes.ts` asks the same passes, so `pull`, `apply` and `pins` agree with the build.
+
+Measured on 13,287 sentences cut out of four interviews with holes between them, where the true place is known: of the 1,439 of one or two words, 1,393 are right, 38 wrong and 8 not placed. By the cascade alone it is 1,269, 121 and 49. Choosing past a minute added 4 right and 2 wrong.
+
+A run of retakes is where this answer is weak. `lib/build/repeats.ts` lists those lines (`LocateResult.repeats`), and the build prints them at its end.
+
 ## `MatchPath` enum
 
 The cascade tags each match with a `MatchPath`:
@@ -169,6 +181,7 @@ The cascade tags each match with a `MatchPath`:
 | `unique-substring` | Tier 2a hit |
 | `extra-words`, `whole-recording`, `glued-words` | near-verbatim hits, one place only |
 | `llm` | Tier 2c+d hit (cache-transparent — same tag for hit and miss) |
+| `anchor-rescue` | placed or moved by the lines around it (rescue, Step A2) |
 | `skip-narration` | `--skip-narration` mode → script clip, no matching attempted |
 | `no-mapping` | speaker has no route → text-only clip |
 
@@ -281,7 +294,8 @@ LLM cache: 253/253 hits          (--llm-match only)
 | The words a route's lines are searched in, and who talks in a gap (`routeWords`, `routeAlignment`) | `lib/build/route-words.ts` |
 | The walk down the draft (`placeLines`), its confidence cutoffs | `lib/build/place-lines.ts` |
 | Asking the LLM tier ahead (`prewarmPassages`) | `lib/build/llm-prewarm.ts` |
-| Anchor rescue; gap bridge | `lib/build/rescue-fragment.ts`; `lib/build/gap-bridge.ts`; run in order, with the closest takes, by `lib/build/settle-lines.ts` |
+| A line in several places: the closest to its neighbours; which of those are said again at once | `lib/build/near-lines.ts`; `lib/build/repeats.ts` |
+| Anchor rescue; gap bridge | `lib/build/rescue-fragment.ts`; `lib/build/gap-bridge.ts`; run in order, with the closest takes and `near-lines.ts`, by `lib/build/settle-lines.ts` |
 | Counterfactual debug (`locateOneWithTrace`) + `--cascade-debug` summary | `lib/build/match-cascade.ts`, `lib/build/cascade-debug.ts` |
 | Tier helpers (`passageToTimestamps`, `findUniqueSubstringMatch`) | `lib/build/match-quote.ts` |
 | The LLM tier (`findPassagesByLlm`), its cache + `flushLLMCacheStats` | `lib/build/llm-match.ts` |
@@ -308,7 +322,7 @@ LLM cache: 253/253 hits          (--llm-match only)
 ## Tuning knobs
 
 - **`ANCHOR_WINDOW_SECONDS` (120s)** — Step 0's reach either side of a `{@t}` anchor. Width barely matters because Step 0 takes the nearest occurrence; it only has to cover the take plus some anchor slop.
-- **`NEXT_LINE_WINDOW_SECONDS` (60s)** — how far past `priorEnd` the Tier 0 scope looks. 60s on one long interview's draft captured 95% of theoretical max localized matches; further widening has diminishing returns.
+- **`NEXT_LINE_WINDOW_SECONDS` (60s)** — how far past `priorEnd` the Tier 0 scope looks, and how far from its neighbours a line in several places may be put. 60s on one long interview's draft captured 95% of theoretical max localized matches; further widening has diminishing returns.
 - **`NEXT_LINE_FUZZY_THRESHOLD` (0.95)** — Tier 0's `acceptIf` cutoff. `1.0` = verbatim only. Window-from-priorEnd makes the old "backward-wrap" wrong-occurrence mode impossible, so 0.95 is safe; lower thresholds risk fuzzy locking onto unrelated repeated phrasings inside the window.
 - **`MIN_ELLIPSIS_PIECE_WORDS` (3)** — at parse time, any piece in an ellipsis-split group with fewer words gets surfaced via `[ELLIPSIS-WARN]`. Short pieces (e.g. `"Yeah"` in `"Yeah ... so the burger thing"`) anchor independently in the priorEnd window and may pick the wrong occurrence. After matching, each line of two or more matched pieces re-chooses its takes together (`[CLOSEST]`, `lib/build/closest-take.ts`): candidates are every verbatim occurrence of each piece's words by its speaker inside the line's window (after the previous line's match, before the next one's, within 60 s of the line's own matches); a Viterbi pass picks one per piece in draft order minimising Σ√gap between consecutive pieces, plus 2 for a gap another speaker talks in — concave, so a piece goes to the take said in one run with its neighbour rather than splitting a jump; ties → earliest. The cascade still decides how a piece matches at all: a `{@t}`-pinned, fuzzy (< 1.0) or LLM-matched piece is a fixed point. A line needs an anchor (fixed, unique in the window, or ≥ 4 words); one without ("But ... the"), or with a piece of > 40 occurrences, keeps its per-piece matches and is reported.
 - **`EXTRA_WORDS_SHARE` (0.2) / `PLACE_MIN_WORDS` (4)** — extra tape words `extra-words` allows, as a share of the line, and the shortest line a near-verbatim rule places away from the line before it.

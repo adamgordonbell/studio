@@ -6,6 +6,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { legalCut } from "../lib/episode/legal-cut.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { pinRepeats } from "../lib/episode/pin-repeats.js";
+import { readTape } from "../lib/episode/tape.js";
 import { apply, build, episode125, expectInStep, expectOthersSame, planOf, pull, takeNarrationOut, tausOf, type Episode } from "./episode-walk-harness.js";
 
 const FRONT = "When she started, they did stand up and chat, just a couple sentences typed into Teams"; // said once, at 2359
@@ -55,8 +57,11 @@ describe("narration recorded after the cut was finished by hand", () => {
     await expectInStep(withTape);
   });
 
-  it("two bare paragraphs: their clips go in, the last take of the one said twice, and every other clip is untouched", async () => {
-    const ep = paragraphs(withTape, FRONT, END);
+  it("two bare paragraphs, one of them said twice: `descript pins` names its last take, their clips go in, and every other clip is untouched", async () => {
+    const bare = paragraphs(withTape, FRONT, END);
+    const { draft, pins } = await pinRepeats(readTape(resolveProject(structuredClone(bare.doc)), bare.sources), bare.draft);
+    expect(pins).toMatchObject([{ text: END, takes: [{ start: expect.closeTo(2397.6, 0) }, { start: expect.closeTo(2402.7, 0) }] }]);
+    const ep = { ...bare, draft };
     const { after, plan } = await apply(ep);
     expect(plan.asPush.added.map((a) => a.words.join(" "))).toEqual([FRONT, END]);
     expect(plan.asPush.restores).toEqual([]); // so nothing asks for --restore
@@ -77,6 +82,13 @@ describe("narration recorded after the cut was finished by hand", () => {
     expect(at).toBeGreaterThan(2396);
     expect(at).toBeLessThan(2401);
     expectOthersSame(ep.doc, after.doc);
+    await expectInStep(after);
+  });
+
+  it("with no {@t} it is the take closest to the line before, and the plan names both takes", async () => {
+    const { after, plan } = await apply(paragraphs(withTape, FRONT, END));
+    expect(plan.saidAgain).toMatchObject([{ text: END, takes: [{}, {}] }]);
+    expect(narration(after)[1].audioSegment!.offset).toBeCloseTo(2397.4, 0);
     await expectInStep(after);
   });
 

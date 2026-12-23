@@ -1,6 +1,6 @@
 # 116: 186 segments
-sha log 996d3fb70ad9ddb9
-sha stats 065fa7833924990f
+sha log 8b8ddddfd01d9c58
+sha stats 08507c7a864553ad
 
 ## lines
 kept | glued-words | 9.600 | 12.450 | - | narrator | Hello, this is CoRecursive, and I'm Adam
@@ -102,7 +102,7 @@ miss | not-found | - | - | - | Matt | But it was a relatively simple single-li
 kept | unique-substring | 2392.105 | 2393.565 | - | Adam | Do you, do you remember what color it wa
 kept | unique-substring | 2393.805 | 2403.135 | - | Matt | I don't remember what color it was. No, 
 kept | next-line | 2403.135 | 2411.355 | - | Matt | But it was definitely one of those, you 
-kept | unique-substring | 2420.145 | 2442.075 | - | Matt | So, and the irony was, um, that a very s
+kept | next-line | 2420.145 | 2442.075 | - | Matt | So, and the irony was, um, that a very s
 kept | next-line | 2442.315 | 2459.955 | - | Matt | If you booted it through the normal scre
 kept | next-line | 2459.955 | 2490.225 | - | Matt | And then it was only on cold boots with 
 kept | next-line | 2490.855 | 2504.055 | - | Matt | They, they put it, they actually, for th
@@ -116,9 +116,9 @@ kept | next-line | 2629.935 | 2640.495 | - | Matt | I think we were kind of rele
 kept | next-line | 2640.495 | 2665.425 | - | Matt | But, uh, that was a fun Yeah. Time of be
 kept | next-line | 2665.875 | 2683.995 | - | Matt | But that wasn't my game. It was a game I
 kept | next-line | 2684.265 | 2700.945 | - | Matt | You know, there was a load of stuff arou
-kept | next-line | 2702.145 | 2705.085 | - | Adam | And you did it too, right? That, like, t
+kept | unique-substring | 2702.145 | 2705.085 | - | Adam | And you did it too, right? That, like, t
 kept | next-line | 2705.535 | 2706.165 | - | Matt | It worked out.
-kept | anchor-rescue | 878.430 | 880.620 | - | narrator | The next project, after red dog, was som
+kept | anchor-rescue | 881.280 | 884.100 | - | narrator | The next project, after red dog, was som
 kept | unique-substring | 2890.710 | 2908.860 | - | Matt | We pro prototyped to sort of, um, real t
 kept | next-line | 2909.010 | 2930.160 | - | Matt | So, it was really sweet and it was lovel
 kept | unique-substring | 2868.120 | 2880.510 | - | Matt | Uh, so we were lucky. We got one of the 
@@ -177,7 +177,7 @@ miss | not-found | - | - | - | narrator | So lets call this Matt Godbolt's rule:
 miss | not-found | - | - | - | narrator | Thank you to Godbolt for sharing the jou
 
 ## clips: labels
-sha edits 95d5c95cb5a2c21f
+sha edits 2269699e5c18013a
 sha assembly 76199cf1f65518ec
 markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 1 | 1 9.566 14.267
@@ -255,7 +255,7 @@ markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 116 | text Consoles couldn’t upgrade. You
 117+118 | 0 2587.395 2617.805
 119+120+121+122+123+124 | 0 2629.935 2707.285
-126 | 1 878.412 881.252
+126 | 1 881.222 886.100
 127+128 | 0 2890.710 2930.160
 129 | 0 2868.070 2880.510
 130 | 0 2930.160 2940.480
@@ -295,7 +295,7 @@ markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 185 | text Thank you to Godbolt for shari
 
 ## clips: level
-sha edits de82d5c4a014966d
+sha edits ea92580f3fe49b87
 sha assembly b1d509f9595b865b
 markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 1 | 1 9.600 12.460
@@ -373,7 +373,7 @@ markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 116 | text Consoles couldn’t upgrade. You
 117+118 | 0 2587.400 2616.500
 119+120+121+122+123+124 | 0 2629.935 2706.170
-126 | 1 878.430 880.620
+126 | 1 881.250 884.140
 127+128 | 0 2890.710 2930.160
 129 | 0 2868.100 2880.510
 130 | 0 2930.190 2940.480
@@ -413,7 +413,7 @@ markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
 185 | text Thank you to Godbolt for shari
 
 ## clips: words
-sha edits bb0c98078b2eb7fa
+sha edits a0b81e9c878fd883
 sha assembly 7b4ec438ade94b95
 markers 0 6 16 30 49 56 75 89 99 105 115 138 157 168
 1 | 1 9.480 14.160
@@ -531,7 +531,7 @@ markers 0 6 16 30 49 56 75 89 99 105 115 138 157 168
 122 | 0 2684.145 2702.025
 123 | 0 2702.025 2705.085
 124 | 0 2705.475 2708.775
-126 | 1 878.310 881.160
+126 | 1 881.160 887.310
 127 | 0 2890.710 2908.890
 128 | 0 2908.890 2930.160
 129 | 0 2868.000 2880.510

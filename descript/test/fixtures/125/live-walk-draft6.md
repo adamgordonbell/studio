@@ -52,7 +52,7 @@ Turns out flow is the feeling that she's been missing this whole time. She's bee
 
 > Gwyn: And I worked through all this, and I'm just-- I'm doing quite well, and I started noticing something, which is that kind of working rapidly and producing a lot is addictive.
 
-Then Kevin's list runs out, and so she makes up projects of her own. Kevin sees that too
+Then Kevin's list runs out, and so she makes up projects of her own. Kevin sees that too {@1410.21}
 
 > Gwyn: he said to me, "You know," he said, "So what we've been doing," he said, "I've been calling it, uh, informal coaching."
 
@@ -106,7 +106,7 @@ She got that job while waiting tables in Los Alamos, New Mexico. One afternoon a
 
 > Gwyn: It turns out that's the linear particle accelerator facility.
 
-So she took the job as a student sysadmin, and looking back, it stands out as something very special.
+So she took the job as a student sysadmin, and looking back, it stands out as something very special. {@1512.23}
 
 > Gwyn: it wasn't the work. Like, the work was good, the work was fun, the work was enjoyable.
 
@@ -170,7 +170,7 @@ She wanted work that she could believe in, right? She wanted to work with physic
 
 > Gwyn: That was what I remember is just standing there and just like, "Oh my gosh." Like, like if you told me it was an earthquake, I would have believed you, you know?
 
-Then the dust settles and everyone walks back inside
+Then the dust settles and everyone walks back inside {@1774.54}
 
 > Gwyn: You and I, most of our career is spent working on these very abstract systems. They don't have physical, tangible reality to them. It's data flow and manipulation, right?
 
@@ -310,7 +310,7 @@ Standup gets them talking for a few minutes every morning. The rest of the day, 
 
 All of that fixes how the team talks, but it doesn't fix what the team works on. So Jeff makes one more move to give them a chance. He hires the team a product owner, Tina. When she starts, she sits down with each engineer alone and asks them the same thing: "What do you want from me? How can I help?"
 
-Gwendolyn gets her up to speed. She tells her about the poster, about cadence,
+Gwendolyn gets her up to speed. She tells her about the poster, about cadence, {@2461.54}
 
 About her ideas on teams and the importance of finishing things, and she also tells her what she doesn't want
 
@@ -330,7 +330,7 @@ About her ideas on teams and the importance of finishing things, and she also te
 
 Making it back means getting useful things finished. And people have always come in from the warehouse, from the factory floor with work they needed done, and none of it could ever wait. The team would say yes, and then priorities would change, and sometimes things wouldn't get wrapped up.
 
-That's how the team earned its reputation
+That's how the team earned its reputation {@2536.28}
 
 What's new is now they have Tina
 
@@ -428,7 +428,7 @@ With a solid motor, you can't test it. It only burns once
 
 > Gwyn: And I started reaching out to those folks, and I started reading some textbooks on manufacturing to kind of get an idea of the lingo, and I started meeting up with, with somebody who genuinely like, like I look back and I'm just like, "What a, what an influence in my career." She was a director of manufacturing there, Nancy.
 
-Nancy came from Woodward, an aerospace manufacturer
+Nancy came from Woodward, an aerospace manufacturer {@2807.1}
 
 > Gwyn: Um, she had seen that, that I, I really cared about my software team that I supported. We had had a night where we were upgrading our, um, enterprise resource, what is it? I f- planning, enterprise resource planning software, uh, across a couple of versions. And whereas I could have left at 5:00 p.m., I sat there with the, the, the, the gentleman who was actually performing the upgrade, and I told him, "I'm not leaving before you do.
 

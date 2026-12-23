@@ -364,13 +364,11 @@ describe("locateSegments: after a match of several passages", () => {
     expect(lines).toEqual([[[10, 12], [30, 32]], [[34, 36]]]);
   });
 
-  it("the rescue pass looks after the last passage", async () => {
-    // the heading resets the next-line window and "yeah" is said twice, so only the rescue places it
-    const { lines, report } = await locate(
+  it("a line said in two places is the one after the last passage, across a heading", async () => {
+    const { lines } = await locate(
       `> Sam: ${FIRST}\n\n## Next\n\n> Sam: yeah`,
       recording(twoPassages(), say("sam", 14, "yeah"), say("sam", 34, "yeah")),
     );
-    expect(report[1].path).toBe("anchor-rescue");
     expect(lines[1]).toEqual([[34, 34.4]]);
   });
 

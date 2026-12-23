@@ -54,7 +54,7 @@ function draftClips(
       continue;
     }
     if (outcome?.kind !== "placed") {
-      if (!isTextClip(seg, outcome)) continue;
+      if (!isTextClip(outcome)) continue;
       add({ kind: "text", text: textClipText(seg.text, isQuote(seg) ? seg.speaker : undefined) + "\n", speakerId: narratorId, lines: [seg], headings: [] });
       continue;
     }

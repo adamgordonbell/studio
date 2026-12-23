@@ -16,6 +16,7 @@ import { pickSequence } from "../episode/sequence-markdown.js";
 import { allSources, draftReader, type Sources } from "../episode/sources.js";
 import { whyUnplaced } from "../build/unplaced.js";
 import { pieceKey, takeDiffs } from "../episode/takes.js";
+import { unpinnedRepeats, type RepeatPin } from "../episode/pin-repeats.js";
 import { readTape } from "../episode/tape.js";
 import { draftAsPush, type DraftAsPush, type MeantPlaces } from "./from-draft.js";
 import { planPush, type PushPlan } from "./push.js";
@@ -28,6 +29,8 @@ export interface DraftPlan {
   map: PullMap;
   asPush: DraftAsPush;
   plan: PushPlan;
+  /** lines that go in and are said again on the tape, with no `{@t}` and nothing around them that says which take */
+  saidAgain: RepeatPin[];
   /** what a pull says of the two; undefined when the transcripts are not the sequences' text */
   pull?: Pull;
 }
@@ -59,6 +62,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
       ...(map.narrator ? { narrator: map.narrator.voice } : {}),
       at: new Map([...means].map(([k, [a]]) => [k, tape.toks[a].t0])),
       why: new Map([...why].map(([k, u]) => [k, whyUnplaced(u)])),
+      tied: new Set([...why].flatMap(([k, u]) => (u.kind === "ambiguous" ? [k] : []))),
       retake: new Set(diffs.filter((d) => d.line.anchor && d.means).map((d) => pieceKey(d.line.first - 1, d.k))),
     };
   }
@@ -76,7 +80,8 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   const plan = planPush(project, map, done ? pulled.markdown : asPush.markdown, { dropTexts });
   // by the draft, not by the pull's words: a heading may stand before a line that is text in the composition, or a patch
   if (texts && pull) plan.headings = (after) => headingSides(after, texts, comp, draft);
-  return { inStep: done, map, asPush, plan, ...(pull ? { pull } : {}) };
+  const saidAgain = texts && asPush.placed.length ? (await unpinnedRepeats(readTape(resolveProject(structuredClone(project.doc)), texts), draft)).filter((r) => asPush.placed.includes(r.line)) : [];
+  return { inStep: done, map, asPush, plan, saidAgain, ...(pull ? { pull } : {}) };
 }
 
 const findTaus = (project: ResolvedProject, comp: string) => project.compositions.find((c) => (c.composition.name ?? "") === comp)?.taus ?? [];

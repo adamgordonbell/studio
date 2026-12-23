@@ -58,6 +58,7 @@ import { cname } from "../lib/pick-comp.js";
 import { pullComp, compWordStream, type PullMap } from "../lib/comp-roundtrip/pull.js";
 import { planDraft, type DraftPlan } from "../lib/comp-roundtrip/apply-draft.js";
 import { pullBare } from "../lib/comp-roundtrip/pull-bare.js";
+import { takeTimes } from "../lib/build/repeats.js";
 import { inStep, pullComposition, sourceTexts, type Pull } from "../lib/episode/comp-plays.js";
 import { episodeComposition, openEpisode, sourcesOfProject } from "./open-episode.js";
 import { pullNotes } from "./check-rows.js";
@@ -331,6 +332,7 @@ async function applyDraft(rest: string[]): Promise<void> {
 
   for (const a of asPush.added) console.log(`   + new narration, ${saidOn(a)} (take at ${fmt(a.at)})`);
   for (const a of asPush.retakes) console.log(`   another take for ${saidOn(a)} (at ${fmt(a.at)}, as its {@t} says)`);
+  for (const r of planned.saidAgain) console.log(`   ⚠ line ${r.line} is said again (at ${takeTimes(r.takes)}) with no {@t}: the closest take goes in. \`descript pins ${ptr.episodeDir}\` pins it to the last`);
   if (asPush.unplaced.length) {
     store.discard(projectId);
     for (const line of unplacedLines(asPush.unplaced)) console.error(line);

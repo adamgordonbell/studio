@@ -9,7 +9,7 @@
 import type { RefT } from "../clock-types.js";
 import { splitHyphens, wordKey } from "../word-key.js";
 import type { AlignmentWord, AudioTime, MatchResult, SpeakerAlignment } from "../types.js";
-import { asConfidence, passagesOf, withFirstPassage } from "../types.js";
+import { asConfidence } from "../types.js";
 
 /**
  * Textual adjacency in a speaker-filtered corpus is NOT temporal adjacency:
@@ -505,76 +505,3 @@ export function passageToTimestamps(
 export const NEXT_LINE_WINDOW_SECONDS = 60;
 /** Least confidence that step takes: verbatim, or as near as speech-to-text noise and contractions leave it. */
 export const NEXT_LINE_FUZZY_THRESHOLD = 0.95;
-
-/**
- * Immediate-retake preference for recorded narration. A narrator who says a line, then says the
- * same words again right away, means the second one ("last complete take wins"). The exact tier's
- * time-proximity disambiguation picks the copy nearest the previous clip — i.e. the FIRST of a
- * back-to-back pair — so after matching, hop forward while the same normalized words start again
- * within `windowSec` of the current copy's end. Single-passage matches only; returns the input
- * unchanged when there is no immediate retake. Also trims a restart inside the match (see below).
- * `hop: false` keeps the trim but never moves to a later take — for a `{@t}`-anchored line, whose
- * anchor already says which take it is (`descript pin`).
- * `line` is the draft's own text: one that says its opening twice is not a restart.
- */
-export function preferImmediateRetake(
-  match: MatchResult,
-  alignment: AlignmentWord<RefT>[],
-  windowSec = 6,
-  opts?: { hop?: boolean; line?: string },
-): MatchResult {
-  if (passagesOf(match).length > 1) return match;
-  const norm = keysOf(alignment);
-  const idx = alignment.findIndex((w) => w.startTime >= match.startTime - 0.02);
-  if (idx < 0) return match;
-  let end = idx;
-  while (end < alignment.length && alignment[end].endTime <= match.endTime + 0.02) end++;
-  // Restart INSIDE the match ("then she wants to change standup — currently the team don't — then
-  // she wants to change standup, typing in…"): the fuzzy tier spans both, and assembly plays the
-  // abandoned start. If the match's opening words recur within `windowSec` inside the span, start there.
-  const P = 4;
-  if (end - idx > 2 * P) {
-    const head = norm.slice(idx, idx + P).join(" ");
-    let restart = idx;
-    for (let j = idx + P; j + P <= end && alignment[j].startTime - alignment[idx].startTime <= windowSec * 2; j++) {
-      if (norm.slice(j, j + P).join(" ") === head) restart = j;
-    }
-    const said = ` ${passageWords(opts?.line ?? "").join(" ")} `;
-    const meant = said.split(` ${head} `).length > 2;
-    if (restart !== idx && !meant) {
-      const startTime = alignment[restart].startTime;
-      return withFirstPassage(match, { startTime });
-    }
-  }
-  const n = end - idx;
-  if (n < 3 || opts?.hop === false) return match;
-  // Compare with word breaks removed: the transcriber splits words differently across takes
-  // ("stand up" in one, "standup" in the next).
-  const key = norm.slice(idx, end).join("");
-  /** End index (exclusive) of a run starting at j whose joined words equal `key`, else -1. */
-  const runAt = (j: number): number => {
-    let acc = "";
-    for (let k = j; k < alignment.length; k++) {
-      acc += norm[k];
-      if (acc === key) return k + 1;
-      if (acc.length >= key.length || !key.startsWith(acc)) return -1;
-    }
-    return -1;
-  };
-  let cur = { start: idx, end };
-  for (;;) {
-    const curEndTime = alignment[cur.end - 1].endTime;
-    let next = -1;
-    let nextEnd = -1;
-    for (let j = cur.end; j < alignment.length && alignment[j].startTime - curEndTime <= windowSec; j++) {
-      const e = runAt(j);
-      if (e > 0) { next = j; nextEnd = e; break; }
-    }
-    if (next < 0) break;
-    cur = { start: next, end: nextEnd };
-  }
-  if (cur.start === idx) return match;
-  const startTime = alignment[cur.start].startTime;
-  const endTime = alignment[cur.end - 1].endTime;
-  return withFirstPassage(match, { startTime, endTime });
-}

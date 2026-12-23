@@ -18,7 +18,7 @@
 import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, MatchResult, SpeakerId } from "../types.js";
 import { asConfidence, asSpeakerAlignment, matchEnd, passagesOf } from "../types.js";
-import { isQuote, type ScriptSegment } from "../script.js";
+import type { ScriptSegment } from "../script.js";
 import { formatTime } from "../utils.js";
 import { matchText } from "./draft-model.js";
 import { matchOf, placedAt, routeOf, type Outcomes } from "./line-outcome.js";
@@ -79,7 +79,7 @@ export function bridgeDominatedFragment(
 }
 
 /**
- * Try the bridge on every quote still unplaced between two placed neighbours of its recording.
+ * Try the bridge on every line still unplaced between two placed neighbours of its recording.
  * `rawBySpeaker` is `rawWordsBySpeaker`: the tracks' own words, the dropped ones included.
  */
 export function bridgeFragments(
@@ -92,7 +92,7 @@ export function bridgeFragments(
   for (let i = 1; i < lines.length - 1; i++) {
     const seg = lines[i];
     const outcome = outcomes.get(seg);
-    if (outcome?.kind !== "unplaced" || !isQuote(seg)) continue;
+    if (outcome?.kind !== "unplaced") continue;
     const { route } = outcome;
     if (!route?.speakerId) continue;
     const [prevAt, nextAt] = [outcomes.get(lines[i - 1]), outcomes.get(lines[i + 1])];

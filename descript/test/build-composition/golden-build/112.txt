@@ -1,6 +1,6 @@
 # 112: 286 segments
-sha log bcfa3f33b1aa75cf
-sha stats 11c7d4e236fcca22
+sha log 185e02f4e8dfd635
+sha stats d6d7347e3e694225
 
 ## lines
 miss | ambiguous | - | - | - | narrator | Hi, this is CoRecursive, and I’m Adam Go
@@ -9,7 +9,7 @@ miss | not-found | - | - | - | narrator | I remember my first job out of school.
 miss | not-found | - | - | - | narrator | But the real challenge was the people—cu
 miss | not-found | - | - | - | narrator | I could handle the technical stuff, no p
 miss | not-found | - | - | - | narrator | This episode is about that—what it’s lik
-miss | ambiguous | - | - | - | narrator | Our guest is someone who’s lived this jo
+kept | anchor-rescue | 2187.405 | 2189.775 | - | narrator | Our guest is someone who’s lived this jo
 miss | not-found | - | - | - | John | I went and found a building... close it,
 miss | joined | - | - | - | narrator | That's John Walker. I've seen him solve 
 miss | not-found | - | - | - | narrator | John and I worked together about ten yea
@@ -266,8 +266,8 @@ miss | not-found | - | - | - | narrator | If you want to support the show and he
 miss | ambiguous | - | - | - | narrator | Until next time, thank you so much for l
 
 ## clips: labels
-sha edits 8bd5dbc9a3b8d7db
-sha assembly e7237fdb15c29a84
+sha edits aada027e84ee0766
+sha assembly 9a88866c83ad2dcc
 markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168 175 195 198 206
 1 | text Hi, this is CoRecursive, and I
 2 | text Have you ever felt like you ju
@@ -275,7 +275,7 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 4 | text But the real challenge was the
 5 | text I could handle the technical s
 6 | text This episode is about that—wha
-7 | text Our guest is someone who’s liv
+7 | 1 2187.405 2191.775
 8 | text [John] I went and found a buil
 9 | text That's John Walker. I've seen
 10 | text John and I worked together abo
@@ -484,8 +484,8 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 285 | text Until next time, thank you so
 
 ## clips: level
-sha edits 86ff8ffdd1fe9f68
-sha assembly 8f5075c8f192af0d
+sha edits dab98a9603682ae1
+sha assembly aa665768e1f9c090
 markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168 175 195 198 206
 1 | text Hi, this is CoRecursive, and I
 2 | text Have you ever felt like you ju
@@ -493,7 +493,7 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 4 | text But the real challenge was the
 5 | text I could handle the technical s
 6 | text This episode is about that—wha
-7 | text Our guest is someone who’s liv
+7 | 1 2187.405 2189.780
 8 | text [John] I went and found a buil
 9 | text That's John Walker. I've seen
 10 | text John and I worked together abo
@@ -702,8 +702,8 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 285 | text Until next time, thank you so
 
 ## clips: words
-sha edits d0e85d40ac625ada
-sha assembly 9559c5bf5f58799a
+sha edits e825c20a0f9315ad
+sha assembly 79f1c96365afac30
 markers 0 13 31 38 47 54 61 76 100 113 121 128 137 148 155 159 167 176 188 193 203 212 236 242 254
 1 | text Hi, this is CoRecursive, and I
 2 | text Have you ever felt like you ju
@@ -711,7 +711,7 @@ markers 0 13 31 38 47 54 61 76 100 113 121 128 137 148 155 159 167 176 188 193 2
 4 | text But the real challenge was the
 5 | text I could handle the technical s
 6 | text This episode is about that—wha
-7 | text Our guest is someone who’s liv
+7 | 1 2187.405 2192.685
 8 | text [John] I went and found a buil
 9 | text That's John Walker. I've seen
 10 | text John and I worked together abo

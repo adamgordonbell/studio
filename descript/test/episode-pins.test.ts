@@ -125,15 +125,17 @@ describe("an interview line whose words are said twice", () => {
     await expectPinsBuild(after);
   });
 
-  it("a new line with no pin goes in at the place nearest the line before it, and a pull then says which", async () => {
-    const ep = withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words}`);
+  it("a new line with no pin goes in at the place closest to the lines around it, and a pull has nothing to pin", async () => {
+    const ep = withLine(start, "> Gwyn: he said to me", `> Gwyn: ${FAR.words}`); // 1200: 26 s before the one, 51 minutes before the other
     const { after, plan } = await apply(ep);
     expect(plan.asPush.restores).toHaveLength(1); // asked about: it may be a cut made by ear
     expect(playedFrom(after, FAR.words)).toBeCloseTo(FAR.at[0], 0);
-    const pulled = await followed(after);
-    expect(pulled.draft).toBe(ep.draft.replace(`> Gwyn: ${FAR.words}`, `> Gwyn: ${FAR.words} {@${FAR.at[0]}}`));
-    await expectInStep(pulled);
-    await expectPinsBuild(pulled);
+    await expectInStep(after); // the pull is the draft as it is
+  });
+
+  it("a new line with no pin that is within a minute of neither place is refused, with both times", async () => {
+    const { asPush } = await planOf(withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words}`));
+    expect(asPush.unplaced).toMatchObject([{ words: FAR.words.split(" "), why: expect.stringMatching(/more than one place \(.*, .*\)/) }]);
   });
 
   it("a new line with a pin goes in there, and is asked about like any other interview line", async () => {

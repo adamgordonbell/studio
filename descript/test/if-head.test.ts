@@ -41,8 +41,8 @@ describe("--if-head", () => {
     elsewhere(2);
     const some = await undo("--apply", "--if-head", now);
     expect(some.code).toBe(EXIT.partial);
-    const { notDone = [], runs } = receiptIn(some);
-    expect(runs).toHaveLength(1);
+    const { notDone = [], heard } = receiptIn(some);
+    expect(heard).toHaveLength(1);
     expect(notDone.length).toBeGreaterThan(1);
     expect(notDone.filter((l) => !l.includes("head moved"))).toEqual([]);
 

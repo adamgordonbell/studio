@@ -1,3 +1,4 @@
+import { tilingTo } from "./tiling-fixture.js";
 import { describe, it, expect } from "vitest";
 import { trackLabel } from "../lib/labels";
 import { tailEnd, TAIL_LEAD_IN, TAIL_MAX, type TileLabel } from "../lib/labels.js";
@@ -16,7 +17,7 @@ const word = (w: string, start: number, end: number, db = 0): TileLabel => track
   endDb: db,
 });
 const sil = (start: number, end: number): TileLabel => trackLabel({ kind: "silence", w: "", start, end });
-const track = (name: string, labels: TileLabel[]): TrackLabeling => ({ speakerId: name, name: asTrackName(name), labels });
+const track = (name: string, labels: TileLabel[]): TrackLabeling => ({ speakerId: name, name: asTrackName(name), tiling: tilingTo(0, ...labels) });
 
 describe("tailEnd — the word-tail bound", () => {
   it("reaches the next own onset minus the lead-in", () => {

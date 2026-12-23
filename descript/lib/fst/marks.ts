@@ -38,7 +38,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fstStateDir, readStateFile, updateStateFile, withStateLock } from "./state-dir.js";
 import { formatTimeTenths } from "../utils.js";
-import type { TileLabel } from "../labels.js";
+import type { MarkLabel } from "../labels.js";
 import type { TrackName } from "../id-types.js";
 import { Place } from "../place.js";
 
@@ -144,7 +144,7 @@ export const DEFAULT_VERDICTS = ["good", "bad", "unsure"];
 const SET_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 
 export const marksDir = (projectId: string): string => path.join(fstStateDir("marks"), projectId);
-export const markKind = (set: string): string => `mark:${set}`;
+export const markKind = (set: string): MarkLabel<TrackT>["kind"] => `mark:${set}`;
 
 export function listMarkSets(projectId: string): MarkSet[] {
   const dir = marksDir(projectId);
@@ -245,11 +245,9 @@ export function setFeedback(
   }).now;
 }
 
-/** A track's marks as raw-clock labels of kind `mark:<set>`, for the label lanes. A point
- *  gets a small visible width. Kept apart from the real labels: callers append these for
- *  DISPLAY only — lint and the edit ops must never see them. */
-export function markLabels(projectId: string, track: TrackName): TileLabel[] {
-  const out: TileLabel[] = [];
+/** A track's marks on its own clock, for the label lanes. A point gets a small visible width. */
+export function markLabels(projectId: string, track: TrackName): MarkLabel<TrackT>[] {
+  const out: MarkLabel<TrackT>[] = [];
   for (const s of listMarkSets(projectId)) {
     for (const m of s.marks) {
       if (!isPointMark(m) || m.track !== track) continue;

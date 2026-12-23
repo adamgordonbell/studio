@@ -14,14 +14,14 @@ import { resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from 
 import { sequencesOf } from "../../lib/audio/sequence-of.js";
 import { sceneClocks } from "../../lib/audio/track-clock.js";
 import { draftManifestFiles } from "../../lib/build/draft-registry.js";
-import type { SilenceTile } from "../../lib/fst/absorb.js";
 import { stamped as fieldsOf } from "../../lib/fst/finding-id.js";
 import { stampRaw, stampSeq } from "../../lib/fst/finding-stamp.js";
 import { lintCacheKey, readLintCache, writeLintCache } from "../../lib/fst/lint-cache.js";
 import { PerHead, type Head } from "../../lib/fst/per-head.js";
 import { fileStamp } from "../../lib/fst/reply-cache.js";
 import type { StatusResponse } from "../../lib/fst/routes.js";
-import { silenceTilesByRef } from "../../lib/label-lift.js";
+import { labelsToDecide } from "../../lib/labels.js";
+import { silenceTilesByRef, type LabelsByRef } from "../../lib/label-lift.js";
 import { LintReuse, liveRules, runLintYielding } from "../../lib/lint/index.js";
 import type { Issue } from "../../lib/lint/types.js";
 import type { DescriptDocument, ResolvedProject } from "../../lib/types.js";
@@ -41,7 +41,7 @@ export interface LintPlane {
   tracks(view: View): Promise<TrackEnergy[]>;
   /** Where each ref is silent by the labels: on a combined ref, where every track is. Empty without labels:
    *  a plan then goes by the clips alone. */
-  tiles(view: View): Promise<Record<string, SilenceTile[]>>;
+  tiles(view: View): Promise<LabelsByRef>;
   /** Of the relints that kept earlier findings, how many a full one agreed with. */
   readonly check: StatusResponse["lintCheck"];
 }
@@ -171,7 +171,7 @@ export function lintPlane(o: {
       try {
         const energies = await tracks(view);
         const { project, session } = view;
-        return silenceTilesByRef(project, energies.map((track) => ({ track, labels: o.labels.of(project, session.projectId, track.name) ?? [] })));
+        return silenceTilesByRef(project, energies.map((track) => ({ track, tiling: labelsToDecide(o.labels.of(project, session.projectId, track.name)).tiling })));
       } catch (err) {
         console.warn(`   slivers: labeling unavailable — ${(err as Error).message}`);
         return {};

@@ -6,7 +6,8 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 import { binRange, blendColour, parseHex, peakWithin, SPECTRO_LUT, tilePieces, tileUrl } from "../client/tile-math.js";
 import { invalidate, putTile, tileKey, tileSec } from "../client/peaks.js";
 import { createTilePainter } from "../client/tile-painter.js";
-import { edgeFree } from "../client/label-painter.js";
+import { freeEdge } from "../lib/edge-freedom.js";
+import type { EdgeKind } from "../lib/tiling.js";
 import { labelColour } from "../client/layers.js";
 import type { PeakBin } from "../lib/audio/buffer-math.js";
 
@@ -118,7 +119,12 @@ describe("colours", () => {
 });
 
 describe("a free word edge", () => {
-  it("is judged by what it borders, and by level only when that is unknown", () => {
-    expect([edgeFree("silence", 40), edgeFree("word", 0), edgeFree(undefined, 6), edgeFree(undefined, 7), edgeFree()]).toEqual([true, false, true, false, false]);
+  it("by neighbour: what it borders, and its level only when that is unknown", () => {
+    const free = (kind?: EdgeKind, db?: number) => freeEdge("neighbour", { kind, db }, 6);
+    expect([free("silence", 40), free("word", 0), free(undefined, 6), free(undefined, 7), free()]).toEqual([true, false, true, false, false]);
+  });
+  it("by level: the sound at it, whatever it borders", () => {
+    const free = (kind?: EdgeKind, db?: number) => freeEdge("level", { kind, db }, 10);
+    expect([free("silence", 40), free("word", 0), free("silence", 10), free("silence")]).toEqual([false, true, false, false]);
   });
 });

@@ -23,7 +23,7 @@ import { tick } from "./tick.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { trackLabel } from "../lib/labels.js";
+import { tilesTo } from "./tiling-fixture.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { computeRemoveFillerEdits } from "../lib/remove-fillers-edits.js";
 import { shared, comps, trackClips, cliUndo, editorUndo } from "./exact-fixtures.js";
@@ -160,14 +160,16 @@ describe("on the slice", () => {
       tmpDirs.push(dir);
       p0.tracks.forEach((t, i) => {
         const meta = trackMeta(p0, t, i)!;
-        const labels = t.formattedWords.map((w) =>
-          trackLabel({ kind: "word", w: w.bare, start: w.startTime, end: w.endTime, startKind: "silence", endKind: "silence", startDb: 0, endDb: 0, sttOk: true }),
-        );
+        // (one that starts inside the word before it starts where that ends)
+        let at = 0;
+        const labels = t.formattedWords.flatMap((w) => {
+          const start = Math.max(at, w.startTime);
+          at = Math.max(at, w.endTime);
+          return at > start ? [{ kind: "word", w: w.bare, start, end: at, startKind: "silence", endKind: "silence", startDb: 0, endDb: 0, sttOk: true } as const] : [];
+        });
         // a closing silence to the end of the recording, so the labeling covers it all
         const end = Math.max(...t.scene.timeline.superTau.taus.map((x) => (x.audioSegment?.mediaRefId ? x.audioSegment.offset + x.audioSegment.duration : 0)));
-        const last = labels[labels.length - 1].end;
-        labels.push(trackLabel({ kind: "silence", w: "", start: last, end: end + 1 }));
-        fs.writeFileSync(path.join(dir, `${meta.name}.labels.json`), JSON.stringify({ labels }));
+        fs.writeFileSync(path.join(dir, `${meta.name}.labels.json`), JSON.stringify({ labels: tilesTo(end + 1, ...labels) }));
       });
       const { edits } = computeRemoveFillerEdits(p0, { compositionName: name, labelsDir: dir });
       expect(edits.length).toBeGreaterThan(1);

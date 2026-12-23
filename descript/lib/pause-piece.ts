@@ -30,11 +30,11 @@
 
 import { SAME_EDGE_S } from "./close-seam.js";
 import type { ResolvedProject, Tau } from "./types.js";
-import type { TileLabel } from "./labels.js";
-import { labelCoverage } from "./labels.js";
+import { labelsToDecide, type Labeling } from "./labels.js";
+import { isSilence, type Tiling } from "./tiling.js";
 import type { TrackName } from "./id-types.js";
 import type { TrackSeg } from "./coordinate-clock.js";
-import { refAsSeq, plus } from "./clock-types.js";
+import { refAsSeq, refAsTrack, plus, type TrackT } from "./clock-types.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { seqSpanToTrack } from "./audio/track-clock.js";
 
@@ -48,18 +48,15 @@ export type PauseVerdict = { pause: true } | { pause: false; why: string };
 /** A word must reach this far into the clip to count: alignment edges are not exact, and a
  *  word that merely touches the edge is the neighbour's. */
 const WORD_EPS = 0.01;
-/** Label-edge tolerance for "covered by silence" (as absorb's isSilentSpan). */
-const EPS = 1e-3;
 
 interface TrackInfo {
   name: TrackName;
   speakerId: string;
-  labels: TileLabel[] | null | undefined;
+  tiling: Tiling<TrackT> | null;
   words: { t: number; e: number; w: string }[];
 }
 
-/** First index whose `end` is past `t` (labels and words are sorted by start, non-overlapping
- *  for labels; for words the scan below goes on from there). */
+/** First index whose `end` is past `t` (words are sorted by start; the scan below goes on from there). */
 function firstEndingAfter<T>(xs: readonly T[], t: number, end: (x: T) => number): number {
   let lo = 0;
   let hi = xs.length;
@@ -71,20 +68,6 @@ function firstEndingAfter<T>(xs: readonly T[], t: number, end: (x: T) => number)
   return lo;
 }
 
-/** The first tile in [t0,t1] that is not silence (nor, with `noiseOk`, noise), or a hole in
- *  the labeling; null when the whole span is covered. */
-function notSilence(labels: readonly TileLabel[], t0: number, t1: number, noiseOk: boolean): string | null {
-  let at = t0;
-  for (let k = firstEndingAfter(labels, t0 + EPS, (l) => l.end); k < labels.length; k++) {
-    const l = labels[k];
-    if (l.start > at + EPS) return "no label";
-    if (l.kind !== "silence" && !(noiseOk && l.kind === "noise")) return l.kind === "word" ? `the word "${l.w}"` : l.kind;
-    at = l.end;
-    if (at >= t1 - EPS) return null;
-  }
-  return "no label";
-}
-
 export interface PauseJudge {
   /** The verdict for the clip at `idx`, or undefined when it cannot be judged. */
   judge(taus: readonly Tau[], idx: number): PauseVerdict | undefined;
@@ -94,7 +77,7 @@ export interface PauseJudge {
  * A judge for one project. `labelsFor` reads a track's labeling (null when it has none);
  * `clocks` are the tracks' scene clocks (sequence time ↔ track time).
  */
-export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, TrackSeg[]>, labelsFor: (name: TrackName) => TileLabel[] | null): PauseJudge {
+export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, TrackSeg[]>, labelsFor: (name: TrackName) => Labeling | null): PauseJudge {
   // Each track by name, once; its labels read on first use.
   const tracks = new Map<string, TrackInfo>(); // track mediaRef id → info
   const byRef = new Map<string, TrackInfo[]>(); // sequence or track ref → the tracks it plays
@@ -102,17 +85,13 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
   project.tracks.forEach((t, idx) => {
     const meta = trackMeta(project, t, idx);
     if (!meta) return;
-    let labels: TileLabel[] | null | undefined;
+    let tiling: Tiling<TrackT> | null | undefined;
     const info: TrackInfo = {
       name: meta.name,
       speakerId: meta.speakerId,
-      get labels() {
-        if (labels === undefined) {
-          const l = labelsFor(meta.name);
-          // labels short of the recording describe only part of it: no verdict
-          labels = !l || l.length === 0 || labelCoverage(l, t.mediaRef.audio?.duration)?.short ? null : l;
-        }
-        return labels;
+      get tiling() {
+        if (tiling === undefined) tiling = labelsToDecide(labelsFor(meta.name)).tiling;
+        return tiling;
       },
       get words() {
         return meta.words;
@@ -136,11 +115,11 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
       if (!seg || !ref || seg.duration == null) return undefined;
       const s0 = seg.offset;
       const s1 = plus(seg.offset, seg.duration);
-      const infos: { tr: TrackInfo; labels: TileLabel[] }[] = [];
+      const infos: { tr: TrackInfo; tiling: Tiling<TrackT> }[] = [];
       for (const tr of byRef.get(ref) ?? []) {
-        const { labels } = tr;
-        if (!labels) return undefined;
-        infos.push({ tr, labels });
+        const { tiling } = tr;
+        if (!tiling) return undefined;
+        infos.push({ tr, tiling });
       }
       if (infos.length === 0) return undefined;
       const onSeq = seqRefs.has(ref);
@@ -160,10 +139,10 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
       if (next && !(next.mediaRefId === ref && s1 <= next.offset + SAME_EDGE_S))
         return { pause: false, why: "its source does not run on into the clip after" };
 
-      for (const { tr, labels } of infos) {
+      for (const { tr, tiling } of infos) {
         // the span on this track's own clock; a clip citing the track directly is already there
-        let t0 = s0;
-        let t1 = s1;
+        let t0 = refAsTrack(s0);
+        let t1 = refAsTrack(s1);
         if (onSeq) {
           const clock = clocks.get(tr.name);
           if (!clock) return undefined;
@@ -173,8 +152,8 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
           t1 = span.t1;
         }
         // 2. silence on every track
-        const what = notSilence(labels, t0, t1, true);
-        if (what) return { pause: false, why: `${what} on ${tr.name}'s track` };
+        const what = tiling.breaks(t0, t1, (l) => isSilence(l) || l.kind === "noise");
+        if (what) return { pause: false, why: `${what === "outside" ? "no label" : what.kind === "word" ? `the word "${what.w}"` : what.kind} on ${tr.name}'s track` };
         // 3. no word on the track, cut or kept
         const ws = tr.words;
         const k = firstEndingAfter(ws, t0 + WORD_EPS, (w) => w.e);

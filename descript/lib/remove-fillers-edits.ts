@@ -27,7 +27,7 @@ import { findComposition } from "./audio/audio-energy.js";
 import { isHeard, type HeardTau } from "./heard.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock } from "./audio/track-clock.js";
-import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT } from "./labels.js";
+import { readTrackLabels, labelsToDecide, labelsDirFor, RELABEL_HINT } from "./labels.js";
 import { localProjectId } from "./project-local-id.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "./filler-detect.js";
 import { holdsSpan } from "./coordinate-clock.js";
@@ -175,25 +175,21 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
   // track's own STT words for the boundary-confidence cross-check.
   const labelings: TrackLabeling[] = [];
   const stt = new Map<TrackName, SttWord[]>();
-  const truncated: string[] = [];
+  const unusable: string[] = [];
   project.tracks.forEach((t, idx) => {
     const meta = trackMeta(project, t, idx);
     if (!meta) return;
-    const labels = readTrackLabels(project, t, meta, options.labelsDir ?? labelsDirFor(localProjectId(project.doc)));
-    if (!labels) return;
-    const cov = labelCoverage(labels, t.mediaRef.audio?.duration);
-    if (cov?.short) {
-      truncated.push(`${meta.name} (${cov.message})`);
-      return;
-    }
-    labelings.push({ speakerId: meta.speakerId, name: meta.name, labels });
+    const { tiling, why } = labelsToDecide(readTrackLabels(project, t, meta, options.labelsDir ?? labelsDirFor(localProjectId(project.doc))));
+    if (why) unusable.push(`${meta.name} (${why})`);
+    if (!tiling) return;
+    labelings.push({ speakerId: meta.speakerId, name: meta.name, tiling });
     stt.set(meta.name, t.formattedWords.map((w) => ({ text: w.bare, start: w.startTime, end: w.endTime })));
   });
   // Cutting from a truncated labeling silently limits the pass to the covered head and
   // reports a clean run — this one APPLIES edits, so refuse outright rather than half-do
   // it. Unlike the lint, there is no useful partial answer here.
-  if (truncated.length > 0) {
-    throw new Error(`Truncated labeling on ${truncated.join(", ")} — ${RELABEL_HINT} before removing fillers`);
+  if (unusable.length > 0) {
+    throw new Error(`No use of the labels of ${unusable.join(", ")} — ${RELABEL_HINT} before removing fillers`);
   }
   if (labelings.length === 0) {
     throw new Error(`No track labelings found — run \`just descript label <project>\` first (.labels/)`);

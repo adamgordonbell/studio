@@ -17,7 +17,7 @@ import path from "node:path";
 import { spectroFromArray } from "../../lib/audio/spectro.js";
 import { compClocks } from "../../lib/audio/track-clock.js";
 import { blendPeaksFromArrays, encodeWav16, PEAKS_CACHE_SR as SR, peaksFromArray, readMixWindow, type PeakMode } from "../../lib/audio/wav-peaks.js";
-import { asRef, type RefT } from "../../lib/clock-types.js";
+import { asRef, type RefT, type SeqT } from "../../lib/clock-types.js";
 import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
 import { ignoresDir, type IgnoreEntry } from "../../lib/fst/ignores.js";
 import { isPointMark, listMarkSets, markKind, markLabels, marksDir, readFeedback, readMarkSet, renderMarksHtml, type MarkRow } from "../../lib/fst/marks.js";
@@ -27,7 +27,9 @@ import { resolvedDir } from "../../lib/fst/resolved.js";
 import { revertPlanOf } from "../../lib/fst/revert-memo.js";
 import type { LintResponse, RouteResponse } from "../../lib/fst/routes.js";
 import { goTo, heard, type Place as TapePlace } from "../../lib/place.js";
-import { combineLabelings, labelsToSequence } from "../../lib/label-lift.js";
+import type { TrackName } from "../../lib/id-types.js";
+import { labelsToSequence, marksToSequence, type LabeledTrack } from "../../lib/label-lift.js";
+import { Tiling } from "../../lib/tiling.js";
 import { cname, CompositionNameError, requireComposition } from "../../lib/pick-comp.js";
 import type { ResolvedComposition, ResolvedProject } from "../../lib/types.js";
 
@@ -154,7 +156,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     const { view } = s.at(x.query("/vocab", "comp"));
     const kinds = new Map<string, boolean>();
     for (const tr of await lint.tracks(view)) {
-      for (const l of labels.of(view.project, s.projectId, tr.name) ?? []) kinds.set(l.kind, (kinds.get(l.kind) ?? false) || l.w !== "");
+      for (const l of labels.of(view.project, s.projectId, tr.name)?.tiling?.tiles ?? []) kinds.set(l.kind, (kinds.get(l.kind) ?? false) || l.w !== "");
     }
     for (const set of listMarkSets(s.projectId)) kinds.set(markKind(set.set), true); // review marks ride the same lanes
     x.sendJson("/vocab", { kinds: [...kinds].map(([kind, hasText]) => ({ kind, hasText })) });
@@ -176,19 +178,19 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     const speakerOf = (t: ResolvedProject["tracks"][number]) => t.formattedWords.find((w) => w.speaker)?.speaker?.speakerId;
     const lanes = ref ? own.filter((t) => s.pcmByTrack.has(t.mediaRef.id)).map((t) => energies.find((e) => e.speakerId === speakerOf(t))) : energies;
     const shown = <L extends { start: number; end: number }>(all: L[]) => all.filter((l) => l.end >= s0 && l.start <= s1);
+    const tilingOf = (name: TrackName) => labels.of(project, s.projectId, name)?.tiling;
+    const tilesShown = (t: Tiling<SeqT>) => shown(t.tiles.filter((l) => l.kind !== "unlabelled"));
+    const marksShown = (t: LabeledTrack & { name: TrackName }) => shown(marksToSequence(project, t, markLabels(s.projectId, t.name)));
     if (x.query("/labels", "combined") === "1") {
       const tracks = lanes.filter((t) => t !== undefined);
-      const lifted = tracks.map((t) => labelsToSequence(project, t, labels.of(project, s.projectId, t.name) ?? []));
-      const reviewed = tracks.flatMap((t) => labelsToSequence(project, t, markLabels(s.projectId, t.name))); // shown only: no part of the roll-up
-      const list = shown([...combineLabelings(lifted), ...reviewed]);
-      return x.sendJson("/labels", { combined: true, count: list.length, labels: list });
+      const list = tilesShown(Tiling.combine(tracks.map((t) => labelsToSequence(project, t, tilingOf(t.name) ?? Tiling.none()))));
+      return x.sendJson("/labels", { combined: true, count: list.length, labels: list, marks: tracks.flatMap(marksShown) });
     }
     const track = x.number("/labels", "track", 0, "index");
     const lane = lanes[track];
-    const said = lane && labels.of(project, s.projectId, lane.name);
-    if (!said) return x.sendJson("/labels", { track, name: lane?.name ?? null, labels: [] });
-    const list = shown(labelsToSequence(project, lane, [...said, ...markLabels(s.projectId, lane.name)]));
-    x.sendJson("/labels", { track, name: lane.name, count: list.length, labels: list });
+    const tiling = lane && tilingOf(lane.name);
+    const list = tiling ? tilesShown(labelsToSequence(project, lane, tiling)) : [];
+    x.sendJson("/labels", { track, name: lane?.name ?? null, count: list.length, labels: list, marks: lane ? marksShown(lane) : [] });
   };
 
   // ── audio: a window on the clock of the ref it names ──

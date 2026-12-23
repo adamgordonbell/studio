@@ -82,7 +82,7 @@ import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { ensureLabels } from "./ensure-labels.js";
 import { localProjectId } from "../lib/project-local-id.js";
-import { readTrackLabels, labelsDirFor } from "../lib/labels.js";
+import { readTrackLabels, labelsDirFor, labelsToDecide, RELABEL_HINT, STALE_LABELS } from "../lib/labels.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { computeResolveSliverEdits, type SliverKeep } from "../lib/resolve-slivers-edits.js";
@@ -461,15 +461,16 @@ export const OPERATIONS: OperationMap = {
       const tracks = project.tracks
         .map((t, i) => {
           const meta = trackMeta(project, t, i);
-          return meta ? { track: { name: meta.name, speakerId: meta.speakerId }, labels: readTrackLabels(project, t, meta, labelsDirFor(localProjectId(project.doc))) ?? [] } : null;
+          return meta ? { track: { name: meta.name, speakerId: meta.speakerId }, labels: readTrackLabels(project, t, meta, labelsDirFor(localProjectId(project.doc))) } : null;
         })
         .filter((x): x is NonNullable<typeof x> => x !== null);
       // Say it out loud rather than reporting a clean run off no data.
-      const unlabelled = tracks.filter((t) => t.labels.length === 0).map((t) => t.track.name);
-      if (unlabelled.length > 0) {
-        console.log(`   ⚠ no labeling for ${unlabelled.join(", ")} — absorb makes no offers without it; run \`just descript label <project>\``);
+      for (const { track, labels } of tracks) {
+        const { tiling, why } = labelsToDecide(labels);
+        if (!tiling) console.log(`   ⚠ no labels to go by for ${track.name}${why ? ` (${why})` : ""} — nothing is absorbed where that track plays; ${RELABEL_HINT}`);
+        else if (labels?.state === "stale") console.log(`   ⚠ ${track.name}'s labeling is stale: ${STALE_LABELS}`);
       }
-      const tiles = silenceTilesByRef(project, tracks);
+      const tiles = silenceTilesByRef(project, tracks.map(({ track, labels }) => ({ track, tiling: labelsToDecide(labels).tiling })));
       const ignores = readIgnores(ctx.projectId);
       const labelsByName = new Map<string, (typeof tracks)[number]["labels"]>(tracks.map((t) => [t.track.name, t.labels]));
       const { edits, stats, keeps } = computeResolveSliverEdits(project, {

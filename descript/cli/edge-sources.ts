@@ -14,10 +14,10 @@ import { fetchTrackEnergy, trackMeta } from "../lib/audio/resolve-energy.js";
 import { localProjectId } from "../lib/project-local-id.js";
 import { readTrackLabels, labelsDirFor } from "../lib/labels.js";
 import { trackClock, seqToTrack, trackToSeq, DIRECT_CLOCK } from "../lib/audio/track-clock.js";
-import { asSeq, asTrack, later, type SeqT } from "../lib/clock-types.js";
+import { asSeq, type SeqT, type TrackT } from "../lib/clock-types.js";
 import { outEnd, trackSlots, playsInPlace, type TrackSeg } from "../lib/coordinate-clock.js";
 import type { Tau, ResolvedProject, ResolvedTrack } from "../lib/types.js";
-import type { TileLabel } from "../lib/labels.js";
+import { Tiling } from "../lib/tiling.js";
 import { readNumber } from "./flags.js";
 
 /**
@@ -98,29 +98,29 @@ function hasShiftedTrack(project: ResolvedProject): boolean {
 }
 
 /** A track's tiles on the sequence clock (`clock`): its words, each with the silence or noise after
- *  it, and its noise. A tile the scene does not play is left out. */
-export function edgeTiles(labels: readonly TileLabel[], clock: Parameters<typeof trackToSeq>[0]): { words: LabelAnchor[]; noise: { s: SeqT; e: SeqT }[] } {
-  const onSequence = (tiles: readonly TileLabel[]) =>
-    tiles
+ *  it, and its noise. A tile the scene plays only part of is left out (`Tiling.lift` would keep the part):
+ *  its edge is a cut, not the word's own, and is nothing to place another edge by. */
+export function edgeTiles(labels: Tiling<TrackT>, clock: Parameters<typeof trackToSeq>[0]): { words: LabelAnchor[]; noise: { s: SeqT; e: SeqT }[] } {
+  const onSequence = (spans: readonly { start: TrackT; end: TrackT }[]) =>
+    spans
       .map((l) => ({ s: trackToSeq(clock, l.start), e: trackToSeq(clock, l.end) }))
       .filter((w): w is { s: SeqT; e: SeqT } => w.s != null && w.e != null && w.e > w.s)
       .sort((a, b) => a.s - b.s);
   // The tiling is complete (word | silence | noise), so the run after a word
   // extends exactly to the next word's onset — that span is the word's `tail`
   // (the trailing silence a content-cut end carries; see carryTrailingSilence).
-  const timelineEnd = labels.reduce((m, l) => later(m, l.end), asTrack(0));
-  const words = onSequence(labels.filter((l) => l.kind === "word")).map((w, i, arr): LabelAnchor => {
-    const tail = i + 1 < arr.length ? arr[i + 1].s : (trackToSeq(clock, timelineEnd) ?? w.e);
+  const words = onSequence(labels.words).map((w, i, arr): LabelAnchor => {
+    const tail = i + 1 < arr.length ? arr[i + 1].s : (trackToSeq(clock, labels.end) ?? w.e);
     return tail > w.e ? { ...w, tail } : w;
   });
-  return { words, noise: onSequence(labels.filter((l) => l.kind !== "word" && l.kind !== "silence")) };
+  return { words, noise: onSequence(labels.runs("noise")) };
 }
 
 /** What was read of one track, on its own clock. */
 export interface TrackRead {
   speakerId: string;
   level?: { rms: Float64Array; threshold: number };
-  tiles?: readonly TileLabel[];
+  tiling?: Tiling<TrackT> | null;
 }
 
 /** The tracks heard when a clip plays `refId`: a sequence's, or for a clip that cites a recording
@@ -146,7 +146,7 @@ export function layRecordings(
         if (!r) return [];
         const clock = shifted && !direct ? trackClock(t) : undefined;
         const level = r.level && { rms: rmsToSequenceClock(r.level.rms, HIGH_RES_HZ, clock), hz: HIGH_RES_HZ, threshold: r.level.threshold };
-        const { words, noise } = edgeTiles(r.tiles ?? [], clock ?? DIRECT_CLOCK);
+        const { words, noise } = edgeTiles(r.tiling ?? Tiling.none(), clock ?? DIRECT_CLOCK);
         return [{ speakerId: r.speakerId, level, words: words.length ? words : undefined, noise: noise.length ? noise : undefined }];
       });
       return [refId, recordingSound(laid, mixes.get(refId))];
@@ -180,10 +180,10 @@ export async function readEdgeSources(
     if (!meta) continue;
     const level = (await fetchTrackEnergy(project, idx, fetcher)) ?? undefined;
     if (level) console.log(`   [snap] per-track ${meta.name}`);
-    const tiles = opts.noLabel ? undefined : (readTrackLabels(project, t, meta, labelsDir) ?? undefined);
-    read.set(t, { speakerId: meta.speakerId, level, tiles });
+    const tiling = opts.noLabel ? undefined : readTrackLabels(project, t, meta, labelsDir)?.tiling;
+    read.set(t, { speakerId: meta.speakerId, level, tiling });
   }
-  const labeled = [...read.values()].filter((r) => r.tiles?.some((l) => l.kind === "word")).length;
+  const labeled = [...read.values()].filter((r) => r.tiling?.words.length).length;
   if (labeled) console.log(`\n   [label] cut placement from labeling anchors for ${labeled} track(s)`);
   return layRecordings(project, refIds, read, mixes);
 }

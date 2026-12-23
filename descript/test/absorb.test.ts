@@ -8,63 +8,24 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { absorbOfferFor, isSilentSpan, type SilenceTile } from "../lib/fst/absorb.js";
+import { absorbOfferFor } from "../lib/fst/absorb.js";
+import type { RefT } from "../lib/clock-types.js";
+import { tilingTo, type Written } from "./tiling-fixture.js";
 import type { Tau } from "../lib/types.js";
 
-const tile = (kind: string, start: number, end: number): SilenceTile => ({ kind, start, end });
+const tile = (kind: string, start: number, end: number): Written => [kind, start, end];
+const said = (...tiles: Written[]) => tilingTo<RefT>(0, ...tiles);
 
 /** A comp audio clip on `ref`, source [offset, offset+duration). */
 const clip = (id: string, ref: string, offset: number, duration: number, speed = 1): Tau =>
   ({ id, audioSegment: { mediaRefId: ref, offset, duration, speed } }) as unknown as Tau;
 
-describe("isSilentSpan", () => {
-  const tiles = [tile("word", 0, 1), tile("silence", 1, 2), tile("silence", 2, 3), tile("word", 3, 4)];
-
-  it("accepts a span inside one silence tile", () => {
-    expect(isSilentSpan(tiles, 1.2, 1.8)).toBe(true);
-  });
-
-  it("accepts a span spanning adjacent silence tiles", () => {
-    expect(isSilentSpan(tiles, 1.5, 2.5)).toBe(true);
-  });
-
-  it("rejects a span touching a word", () => {
-    expect(isSilentSpan(tiles, 2.5, 3.5)).toBe(false);
-    expect(isSilentSpan(tiles, 0.5, 1.5)).toBe(false);
-  });
-
-  it("rejects noise — labelled non-silence is not room tone", () => {
-    expect(isSilentSpan([tile("silence", 0, 1), tile("noise", 1, 2)], 0.5, 1.5)).toBe(false);
-  });
-
-  it("refuses a HOLE in the labeling rather than reading it as silence", () => {
-    // Absence of evidence, not evidence of silence — the same refusal spread makes on a
-    // label hole. Treating a gap as silent is how an unlabelled region becomes an edit.
-    const holed = [tile("silence", 0, 1), tile("silence", 2, 3)];
-    expect(isSilentSpan(holed, 0.5, 2.5)).toBe(false);
-  });
-
-  it("refuses a span the labeling does not reach at all", () => {
-    expect(isSilentSpan([tile("silence", 0, 1)], 5, 5.2)).toBe(false);
-    expect(isSilentSpan([], 0, 0.2)).toBe(false);
-  });
-
-  it("rejects an empty or inverted span", () => {
-    expect(isSilentSpan(tiles, 1.5, 1.5)).toBe(false);
-    expect(isSilentSpan(tiles, 1.8, 1.2)).toBe(false);
-  });
-
-  it("tolerates float drift at the tile seam", () => {
-    expect(isSilentSpan([tile("silence", 1, 2.0000001), tile("silence", 2, 3)], 1.5, 2.5)).toBe(true);
-  });
-});
-
 describe("absorbOfferFor", () => {
   // adam clip [0,10) · sliver [10,10.2) · don clip [40,45); adam is silent 10–12.
   const taus = [clip("A", "adam", 0, 10), clip("S", "adam", 10, 0.2), clip("B", "don", 40, 5)];
   const silentEverywhere = {
-    adam: [tile("word", 0, 10), tile("silence", 10, 12)],
-    don: [tile("silence", 38, 40), tile("word", 40, 45)],
+    adam: said(tile("word", 0, 10), tile("silence", 10, 12)),
+    don: said(tile("silence", 38, 40), tile("word", 40, 45)),
   };
 
   it("never grows a struck clip, nor a clip across one: no time would come back", () => {
@@ -80,7 +41,7 @@ describe("absorbOfferFor", () => {
 
   it("refuses when the sliver itself is not silence", () => {
     // A breath or a plosive tail — replacing it with tone is an edit, not a no-op.
-    const noisy = { ...silentEverywhere, adam: [tile("word", 0, 10), tile("noise", 10, 10.2), tile("silence", 10.2, 12)] };
+    const noisy = { ...silentEverywhere, adam: said(tile("word", 0, 10), tile("noise", 10, 10.2), tile("silence", 10.2, 12)) };
     expect(absorbOfferFor(taus, "S", noisy)).toBeNull();
   });
 
@@ -88,22 +49,22 @@ describe("absorbOfferFor", () => {
     // Both gates read the SAME span here — prev grows [10, 10.2), which is also the sliver's
     // own span — so a word there fails on both counts. That coincidence is the common case:
     // the sliver sits exactly where its neighbour would extend.
-    const speaksAtEdge = { ...silentEverywhere, adam: [tile("word", 0, 10), tile("word", 10, 12)] };
+    const speaksAtEdge = { ...silentEverywhere, adam: said(tile("word", 0, 10), tile("word", 10, 12)) };
     expect(absorbOfferFor(taus, "S", speaksAtEdge)).toBeNull();
   });
 
   it("still offers when speech resumes just AFTER the span that gets absorbed", () => {
     // The gate is the grow span, not the whole neighbourhood — tone up to 10.2 then a word is
     // fine, because nothing past 10.2 is being brought in.
-    const resumes = { ...silentEverywhere, adam: [tile("word", 0, 10), tile("silence", 10, 10.2), tile("word", 10.2, 12)] };
+    const resumes = { ...silentEverywhere, adam: said(tile("word", 0, 10), tile("silence", 10, 10.2), tile("word", 10.2, 12)) };
     expect(absorbOfferFor(taus, "S", resumes)).toEqual({ tauId: "A", edge: "end", toSrcTime: 10.2, side: "prev", gainS: 0.2 });
   });
 
   it("falls back to the NEXT clip's start edge when the previous one cannot grow", () => {
     // adam's tone runs out immediately after the sliver, but don has 2s of tone before it.
     const onlyNext = {
-      adam: [tile("word", 0, 10), tile("silence", 10, 10.2), tile("word", 10.2, 12)],
-      don: [tile("silence", 38, 40), tile("word", 40, 45)],
+      adam: said(tile("word", 0, 10), tile("silence", 10, 10.2), tile("word", 10.2, 12)),
+      don: said(tile("silence", 38, 40), tile("word", 40, 45)),
     };
     // prev's grow span is [10,10.2) — silent, so prev still wins here. Remove prev entirely
     // to force the fallback.
@@ -116,8 +77,8 @@ describe("absorbOfferFor", () => {
     // don is silent where the sliver sits, adam is not. A single merged silence map would
     // wrongly clear this; per-ref maps refuse it.
     const crossed = {
-      adam: [tile("word", 0, 12)],
-      don: [tile("silence", 0, 50)],
+      adam: said(tile("word", 0, 12)),
+      don: said(tile("silence", 0, 50)),
     };
     expect(absorbOfferFor(taus, "S", crossed)).toBeNull();
   });
@@ -143,7 +104,7 @@ describe("absorbOfferFor", () => {
 
   it("does not run a next-clip edge past zero", () => {
     const atZero = [clip("S", "adam", 0, 0.2), clip("B", "don", 0.05, 5)];
-    const tiles = { adam: [tile("silence", 0, 1)], don: [tile("silence", 0, 1)] };
+    const tiles = { adam: said(tile("silence", 0, 1)), don: said(tile("silence", 0, 1)) };
     expect(absorbOfferFor(atZero, "S", tiles)).toBeNull();
   });
 });

@@ -15,6 +15,7 @@
  * the sequence have not drifted apart. A change to it should be a decision, not a side effect.
  */
 
+import { tilesTo, type Written } from "./tiling-fixture.js";
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -165,11 +166,11 @@ describe("the rules that read word labels", () => {
   // has cut. ii's first is heard at 17.
   const um = (start: number) => ({ kind: "word", w: "um", start, end: start + 0.3, startKind: "silence", endKind: "silence", startDb: 0, endDb: 0, sttOk: true });
   const end = { kind: "word", w: "end", start: LEN - 1, end: LEN };
-  const LABELS: Record<string, unknown[]> = { hh: [um(12), end], ii: [um(12), um(30.3), end], nn: [um(12), end] };
+  const LABELS: Record<string, Written[]> = { hh: [um(12), end], ii: [um(12), um(30.3), end], nn: [um(12), end] };
   let labelsDir: string;
   beforeAll(() => {
     labelsDir = fs.mkdtempSync(path.join(os.tmpdir(), "clip-ref-kinds-"));
-    for (const [name, labels] of Object.entries(LABELS)) fs.writeFileSync(path.join(labelsDir, `${name}.labels.json`), JSON.stringify({ labels }));
+    for (const [name, labels] of Object.entries(LABELS)) fs.writeFileSync(path.join(labelsDir, `${name}.labels.json`), JSON.stringify({ labels: tilesTo(LEN, ...labels) }));
   });
   const four = (ref: string) => [clip(ref, 10, 14), clip(ref, 14, 20), clip(ref, 28, 33), clip(ref, 33, 35)];
 

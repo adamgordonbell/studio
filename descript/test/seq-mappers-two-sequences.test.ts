@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from "vitest";
 import type { ResolvedProject, Tau } from "../lib/types.js";
-import type { TileLabel } from "../lib/labels.js";
+import { tilingTo } from "./tiling-fixture.js";
 import { seqMappers } from "../lib/fst/seq-mappers.js";
 import { seqToCompMapper } from "../lib/coordinate-clock.js";
 import { attachSourceAnchors, type AppliedLane } from "../lib/fst/action-log.js";
@@ -108,25 +108,24 @@ describe("attachSourceAnchors", () => {
 });
 
 describe("silenceTilesByRef", () => {
-  const L = (kind: string, start: number, end: number): TileLabel => ({ kind, start, end, w: kind === "word" ? "w" : "" }) as TileLabel;
   // adam silent 0–50, gwyn talks 20–30; narrator talks 0–50 (on HIS clock).
   const labels = {
-    adam: [L("silence", 0, 50)],
-    gwyn: [L("silence", 0, 20), L("word", 20, 30), L("silence", 30, 50)],
-    "adam narration": [L("word", 0, 50)],
+    adam: tilingTo(50),
+    gwyn: tilingTo(50, ["word", 20, 30]),
+    "adam narration": tilingTo(50, ["word", 0, 50]),
   };
-  const lt = (name: keyof typeof labels, speakerId: string) => ({ track: { name, speakerId }, labels: labels[name] });
+  const lt = (name: keyof typeof labels, speakerId: string) => ({ track: { name, speakerId }, tiling: labels[name] });
 
   it("one map per sequence, each from its own tracks", () => {
     const out = silenceTilesByRef(TWO, [lt("adam", "sA"), lt("gwyn", "sG"), lt("adam narration", "sN")]);
     // INT: silent where both interview tracks are — the narrator's speech must not leak in.
-    expect(out.INT.filter((l) => l.kind === "silence").map((l) => [l.start, l.end])).toEqual([[0, 20], [30, 50]]);
-    expect(out.NAR.map((l) => l.kind)).toEqual(["word"]);
+    expect(out.INT.runs("silence").map((l) => [l.start, l.end])).toEqual([[0, 20], [30, 50]]);
+    expect(out.NAR.tiles.map((l) => l.kind)).toEqual(["word", "unlabelled"]); // his track runs on past his labels
   });
 
   it("single sequence: the one combined map, as before", () => {
     const out = silenceTilesByRef(ONE, [lt("adam", "sA"), lt("gwyn", "sG")]);
     expect(Object.keys(out).sort()).toEqual(["INT", "srcA", "srcG"]);
-    expect(out.INT.filter((l) => l.kind === "silence").map((l) => [l.start, l.end])).toEqual([[0, 20], [30, 50]]);
+    expect(out.INT.runs("silence").map((l) => [l.start, l.end])).toEqual([[0, 20], [30, 50]]);
   });
 });

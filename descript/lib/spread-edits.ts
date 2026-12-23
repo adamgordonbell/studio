@@ -51,7 +51,7 @@ import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock, seqSpanToTrack } from "./audio/track-clock.js";
 import { TRACK_GRID } from "./track-grid.js";
 import { buildTrackInsertSilenceEdit, buildTrackRemoveSilenceEdit, MIN_TRIM_DUR } from "./fst/edits.js";
-import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT, type TileLabel } from "./labels.js";
+import { readTrackLabels, labelsToDecide, labelsDirFor, RELABEL_HINT } from "./labels.js";
 import { localProjectId } from "./project-local-id.js";
 import type { ResolvedProject, ResolvedSequence, ResolvedTrack, TrackTau } from "./types.js";
 import { clipAt, resolveTrack, type Refusal } from "./address.js";
@@ -133,19 +133,15 @@ function speakerCtx(project: ResolvedProject, clocks: Map<TrackName, TrackSeg[]>
   for (const [idx, t] of project.tracks.entries()) {
     const meta = trackMeta(project, t, idx);
     if (!meta || meta.name !== name.toLowerCase()) continue;
-    const labels: TileLabel[] | null = readTrackLabels(project, t, meta, labelsDir ?? labelsDirFor(localProjectId(project.doc)));
+    const { tiling, why } = labelsToDecide(readTrackLabels(project, t, meta, labelsDir ?? labelsDirFor(localProjectId(project.doc))));
     // A TRUNCATED labeling is worse than none: the formattedWords fallback below still
     // knows where the words are, but a short label file reads as real data that happens
     // to be empty past its end — every anchor out there falls into phraseEdgeAnchor's
     // label-hole path and guesses. Refuse rather than price against a lie.
-    const cov = labelCoverage(labels, t.mediaRef.audio?.duration);
-    if (cov?.short) {
-      throw new Error(`spread: "${meta.name}" labeling is truncated — ${cov.message}; ${RELABEL_HINT}`);
-    }
-    const words = labels
-      ? labels.filter((l) => l.kind === "word").map((l) => ({ t: l.start, e: l.end }))
-      : meta.words.map((w) => ({ t: w.t, e: w.e }));
-    const noise = labels ? labels.filter((l) => l.kind === "noise").map((l) => ({ t: l.start, e: l.end })) : [];
+    if (why) throw new Error(`spread: no use of "${meta.name}"'s labels — ${why}; ${RELABEL_HINT}`);
+    const span = (l: { start: TrackT; end: TrackT }) => ({ t: l.start, e: l.end });
+    const words = tiling ? tiling.words.map(span) : meta.words.map((w) => ({ t: w.t, e: w.e }));
+    const noise = tiling ? tiling.runs("noise").map(span) : [];
     return { name: meta.name, words, noise, segs: requireClock(clocks, meta.name, "spread"), trackRefId: t.mediaRef.id };
   }
   throw new Error(`spread: no track for speaker "${name}"`);

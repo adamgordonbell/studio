@@ -5,9 +5,9 @@ import { layRecordings, type TrackRead } from "../../cli/edge-sources.js";
 import type { RecordingSound } from "../../lib/build/edge-inputs.js";
 import { placeEdges } from "../../lib/build/place-edges.js";
 import { recordingSound } from "../../lib/build/recording-sound.js";
-import { asTrack } from "../../lib/clock-types.js";
-import type { TileLabel } from "../../lib/labels.js";
+import type { TrackT } from "../../lib/clock-types.js";
 import type { ResolvedProject, ResolvedTrack } from "../../lib/types.js";
+import { tilingTo, type Written } from "../tiling-fixture.js";
 import { audioClip } from "./clip-fixture.js";
 
 vi.spyOn(console, "log").mockImplementation(() => {});
@@ -16,10 +16,8 @@ vi.spyOn(console, "log").mockImplementation(() => {});
 function track(speakerId: string, words: [from: number, to: number][], shift = 0): { t: ResolvedTrack; read: TrackRead } {
   const spacer = shift ? [{ id: "gap", audioSegment: { offset: 0, duration: shift } }] : [];
   const t = { mediaRef: { id: `rec-${speakerId}` }, scene: { timeline: { superTau: { taus: [...spacer, { id: "a", audioSegment: { mediaRefId: "r", offset: 0, duration: 100 } }] } } } } as unknown as ResolvedTrack;
-  const tile = (kind: TileLabel["kind"], a: number, b: number) => ({ kind, w: "", start: asTrack(a), end: asTrack(b) }) as TileLabel;
-  const edges = [0, ...words.flat(), 100];
-  const tiles = edges.slice(1).map((to, i) => tile(i % 2 ? "word" : "silence", edges[i], to));
-  return { t, read: { speakerId, tiles } };
+  const tiling = tilingTo<TrackT>(100, ...words.map(([a, b]): Written => ["word", a, b]));
+  return { t, read: { speakerId, tiling } };
 }
 
 function lay(recordings: Record<string, ReturnType<typeof track>[]>): Map<string, RecordingSound> {

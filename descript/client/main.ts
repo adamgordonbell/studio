@@ -161,9 +161,11 @@ V.comp=DEFAULT; V.projName=PROJECT; V.srcNames=BOOT.srcNames;
 // the owner can verify away, it's stale data — the button would only hide a still-true
 // message. The dismiss renders whenever there are merge warnings, and acks only those.
 let shownWarnings: Pick<BannerNote,"message">[] = [];
+/** The notices of the project shown: a call that has none to give leaves them. */
+let shownNotices: BannerNote[] = [];
 function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, notes?: BannerNote[] | null){ const el=A("#mergewarn"); if(!el)return;
-  const warns=list||[], notices=notes!==undefined?(notes||[]):NOTICES;
-  shownWarnings=warns;
+  const warns=list||[], notices=notes!==undefined?(notes||[]):shownNotices;
+  shownWarnings=warns; shownNotices=notices;
   if(!warns.length && !notices.length){ el.classList.remove("on"); el.innerHTML=""; return; }
   const row=(w: Pick<BannerNote,"message">)=>"<div><span class=\"wglyph\">\u26a0</span>"+escapeHtml(w.message)+"</div>";
   el.innerHTML=warns.map(row).join("")+notices.map(row).join("")

@@ -59,6 +59,7 @@ import { stampRun, selfCheckRun } from "../lib/fst/run-check.js";
 import { checkTiming, describeTiming } from "../lib/fst/timing-check.js";
 import { allRules, runLint, planFixRuns } from "../lib/lint/index.js";
 import { trackSpeakerChangeBreakRule, scanSpeakerChangeBreaks } from "../lib/lint/rules/track-speaker-change-break.js";
+import { trackById } from "../lib/id-types.js";
 
 export type Energy = { map: Map<string, { rms: Float64Array; hz: number }> };
 
@@ -74,7 +75,7 @@ const doc = (p: ResolvedProject) => JSON.stringify({ ...p.doc, validity: p.doc.v
 function strip(p0: ResolvedProject): { p1: ResolvedProject; rows: ActionEntry[] } {
   const runs = planFixRuns(runLint(p0.doc, [trackSpeakerChangeBreakRule]), p0, allRules, new Set([RULE]));
   expect(runs.map((r) => r.op)).toEqual([`lint:${RULE}`]);
-  const p1 = applyEdits(p0, runs[0].edits);
+  const p1 = applyEdits(p0, runs[0].edits, { share: true });
   expect(flagged(p1)).toBe(0);
   const rows = stampRun(manualEntriesForEdits(p0, runs[0].edits, { op: runs[0].op }), p0);
   expect(rows.length).toBe(runs[0].edits.length);
@@ -164,7 +165,7 @@ export function trackBreakSuite(name: string, load: () => Promise<ResolvedProjec
         const p2 = applyEdits(p1, [
           ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.track, u.words)),
           { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
-        ]);
+        ], { share: true });
         expect(flagged(p2)).toBe(0);
         putBack++;
       }
@@ -174,7 +175,7 @@ export function trackBreakSuite(name: string, load: () => Promise<ResolvedProjec
     it("the redact batch builder (silence-fillers, redact-bleeds), and its undo", async () => {
       const { p1 } = await start();
       const specs = p1.tracks.flatMap((t) =>
-        t.formattedWords.filter((_, i) => i % 120 === 9).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })),
+        t.formattedWords.filter((_, i) => i % 120 === 9).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime })),
       );
       await andUndo(p1, buildTrackRedactBatchEdits(p1, specs).edits, "silence-fillers");
     }, 120_000);
@@ -224,13 +225,13 @@ function silenceSpecs(p0: ResolvedProject, hit: boolean) {
   if (hit) {
     const b = scan.flagged[1];
     const w = t.formattedWords.find((x) => x.startTime === b.start && x.bare === b.bare)!;
-    return [{ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime }];
+    return [{ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime }];
   }
   const far = (s: number) => scans.every((x) => x.flagged.every((b) => Math.abs(b.start - s) > 5));
   return t.formattedWords
     .filter((w, i) => i % 400 === 7 && far(w.startTime))
     .slice(0, 4)
-    .map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime }));
+    .map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime }));
 }
 
 /** The strip and a later track silence (on the fixture `start` loads and strips). */

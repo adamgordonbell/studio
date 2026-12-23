@@ -147,8 +147,6 @@ function filler(i: FindingRow, policy: RowPolicy): RowAction[] {
   if (
     !(i.category === "free" || near) ||
     i.spanClock !== "track" ||
-    i.srcStart == null ||
-    i.srcEnd == null ||
     !i.speaker
   )
     return [];

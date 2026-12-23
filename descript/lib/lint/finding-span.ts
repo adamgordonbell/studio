@@ -17,7 +17,7 @@
  * `spanClock` — so the reader does not have to know the rule.
  */
 
-import type { SeqT, TrackT } from "../clock-types.js";
+import { asSeq, asTrack, type SeqT, type TrackT } from "../clock-types.js";
 import { currentRule, type LiveRule, type RuleName } from "./rule-names.js";
 
 export type SpanClock = "track" | "seq";
@@ -50,6 +50,12 @@ export const seqSpan = (s0: SeqT, s1: SeqT): SeqSpan => ({ srcStart: s0, srcEnd:
 /** The same, for spans a rule holds as optional (no span → no fields). */
 export const trackSpanOpt = (t0: TrackT | undefined, t1: TrackT | undefined): TrackSpan | NoSpan =>
   t0 != null && t1 != null ? trackSpan(t0, t1) : {};
+
+/** A span read back as plain numbers, on the clock it says, or, from a record that says none, on its rule's. */
+export function spanAs(rule: RuleName, s0: number | null | undefined, s1: number | null | undefined, clock: SpanClock = spanClockOfRule(rule)): FindingSpan | NoSpan {
+  if (s0 == null || s1 == null) return {};
+  return clock === "track" ? trackSpan(asTrack(s0), asTrack(s1)) : seqSpan(asSeq(s0), asSeq(s1));
+}
 
 /** A row's word run (`runStart`/`runEnd`: the words of a filler, the word gap around a silence)
  *  as the pair an identity carries (lib/fst/finding-id.ts `run`); undefined unless it has both ends. */

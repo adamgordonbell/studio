@@ -22,23 +22,22 @@
 // error (silent shadowing of one command by another) — fail loud, not quiet. exec() of an UNKNOWN
 // id stays a warn + no-op: a missing command must never take down a live keydown handler.
 
-import type { SeqT, TrackT } from "./time.js";
+import type { SeqT } from "./time.js";
 import type { LintRowLike, FindingRowLike } from "./store.js";
-import type { TrackRefId } from "../lib/id-types.js";
+import type { TrackTarget } from "../lib/id-types.js";
 import type { RowCommand } from "../lib/fst/row-command.js";
+import type { FillerPool, PoolBand } from "../lib/remove-fillers-edits.js";
 
 // ── command arg shapes ────────────────────────────────────────────────
 // Small interfaces near the contract (kept here, not scattered) — each is exactly what its
 // exec() callers pass and its registration handler consumes.
 /** edit.trim — the fold trim-drag commit (widgets/fold.ts winDragUp). */
 export interface TrimArg { tauId: string; edge: "start" | "end"; toSrcTime: number; orig: number; }
-/** edit.redactTrack — a per-track silence; coord:"sequence" for the source-panel cut-line drag. */
-export type RedactTrackArg = { speaker: string; ref?: TrackRefId; okMsg?: string } & (
-  | { coord: "sequence"; s0: SeqT; s1: SeqT } // a drag on the source panel: sequence time
-  | { coord?: undefined; s0: TrackT; s1: TrackT } // a finding's offer: that speaker's track time
-);
+/** edit.redactTrack — a per-track silence from a drag on the source panel (sequence time); `label` is the lane's, to say. A finding's
+ *  mute is an edit.row. */
+export interface RedactTrackArg { label: string; track: TrackTarget; s0: SeqT; s1: SeqT; okMsg?: string; }
 /** edit.restoreTrack — the inverse: bring a silenced span back (no coord — always sequence time). */
-export interface RestoreTrackArg { speaker: string; ref?: TrackRefId; s0: SeqT; s1: SeqT; okMsg?: string; }
+export interface RestoreTrackArg { label: string; track: TrackTarget; s0: SeqT; s1: SeqT; okMsg?: string; }
 /** edit.row — make the write one Problems row's action planned (lib/fst/row-command.ts). The panel
  *  plans it, because a refusal must leave the row where it is; `failed` runs when the edit did not
  *  happen after all (refused, rolled back, never answered), so the row can come back. */
@@ -53,9 +52,9 @@ export interface RemoveClipArg { tauId?: string; }
 export interface RemoveSliverAllArg { tauIds: string[]; }
 /** edit.ignore — persist/retract a dismissal for one finding row. */
 export interface IgnoreArg { i: FindingRowLike; on: boolean; /** once the server has it */ done?: () => void; }
-/** edit.removePool — batch-apply a pool chip's visible rows as one commit. conf rides the active
- *  confidence filter: a tier string, or null when the filter is "all" (falsy → no conf on the POST). */
-export interface RemovePoolArg { pool: string; n: number; conf?: string | null; }
+/** edit.removePool — batch-apply a pool chip's visible rows as one commit. `conf`: the one
+ *  confidence band on the list, or "pool" for the bands the pool takes. */
+export interface RemovePoolArg { pool: FillerPool; n: number; conf: PoolBand; }
 /** edit.revert — ↩ unresolve one action-log entry (id = the server's revert handle; op for the msg). */
 export interface RevertArg { id?: string; op?: string; /** it was refused, or never got there */ failed?: () => void; }
 /** fold.showRange — zoom+center the fold lane on a comp-time [t,tEnd] range (the old jumpToProblem).

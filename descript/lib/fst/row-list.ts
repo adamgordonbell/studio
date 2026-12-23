@@ -11,7 +11,7 @@
  * or the button cuts rows the list never showed. test/row-list.test.ts holds the two together.
  */
 
-import type { FillerPool } from "../remove-fillers-edits.js";
+import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
 import type { LintRow } from "./routes.js";
 import type { RowQuestion } from "./marks.js";
 import type { Tier } from "./tier.js";
@@ -178,7 +178,7 @@ export type BatchWrite =
   | { kind: "resolve-slivers" }
   | { kind: "trim-silence" }
   | { kind: "remove-slivers"; tauIds: string[] }
-  | { kind: "remove-pool"; pool: FillerPool; n: number; conf: "low" | null };
+  | { kind: "remove-pool"; pool: FillerPool; n: number; conf: PoolBand };
 export interface BatchOffer {
   /** which batch, and over how many rows: a press armed on one is not a press on another */
   key: string;
@@ -242,7 +242,7 @@ export function batchOffer(shown: readonly LintRow[], rows: readonly LintRow[], 
   if (!pool) return null;
   // Low-confidence rows sit a tier down, so a list of nothing else is the supervised low batch: listen,
   // Ignore the keepers, Remove all the rest. Otherwise low stays, here and on the server.
-  const conf = shown.length > 0 && shown.every((i) => rowConf(i) === "low") ? "low" : null;
+  const conf = shown.length > 0 && shown.every((i) => rowConf(i) === "low") ? "low" : "pool";
   const taken = (i: LintRow): boolean => poolOf(i, words) === pool && (rowConf(i) === "low") === (conf === "low");
   const all = open.filter(taken), here = shown.filter(taken);
   if (!all.length) return { key: "clear", label: "pool clear", confirm: "", title: "nothing batchable in this view", write: null };
@@ -250,10 +250,10 @@ export function batchOffer(shown: readonly LintRow[], rows: readonly LintRow[], 
   const low = shown.length - here.length - under;
   const n = all.length;
   return {
-    key: `${f.typeSel}:${conf ?? "all"}:${n}`,
+    key: `${f.typeSel}:${conf}:${n}`,
     label:
       `Remove all ${n} (${all.reduce((s, i) => s + (i.srcStart != null && i.srcEnd != null ? i.srcEnd - i.srcStart : 0), 0).toFixed(1)}s)` +
-      (conf ? " · low only" : "") + unseen(n, here.length) + (low > 0 ? ` · ${low} low-conf stay` : "") + (under > 0 ? ` · ${under} under the other speaker stay` : ""),
+      (conf === "low" ? " · low only" : "") + unseen(n, here.length) + (low > 0 ? ` · ${low} low-conf stay` : "") + (under > 0 ? ` · ${under} under the other speaker stay` : ""),
     confirm: `really remove ${n}?`,
     title: `every open “${chipLabel(f.typeSel)}” filler in this composition, as ONE commit (one undo) — Ignore rows first to keep them`,
     write: { kind: "remove-pool", pool, n, conf },

@@ -34,9 +34,10 @@ export const storedBreaks = (): ReturnType<typeof scenario> => kept("stored-brea
 /** A backup under test/fixtures, resolved (`"116/116.debackup"`). */
 export const backup = (rel: string): Promise<ResolvedProject> => keptAsync(rel, () => backupProject(rel), project);
 
-/** ui-edit or a backup by its episode name ("112" → 112/112.debackup, "120-full" → 120/120-full.debackup). */
+/** ui-edit or a backup by its name, which starts with its folder's ("112/112.debackup"). No episode
+ *  is named here: a fixture's name in a shared helper makes every test that imports it depend on it. */
 export const episode = (name: string): Promise<ResolvedProject> =>
-  name === "ui-edit" ? Promise.resolve(uiEdit()) : backup(name === "120-full" ? "120/120-full.debackup" : `${name}/${name}.debackup`);
+  name === "ui-edit" ? Promise.resolve(uiEdit()) : backup(`${name.split("-")[0]}/${name}.debackup`);
 
 // ─── comparisons ────────────────────────────────────────────────────────────
 

@@ -90,7 +90,7 @@ describe("a row without a span, found again", () => {
   const seq = atSeq(asSeq(5717), asSeq(6420));
   const r = (comp: number, over: Partial<IdRow> = {}): IdRow => {
     const at = atComp(asComp(comp), undefined, seq);
-    return { id: `i${comp}`, rule: "track-sync", message: findingText({ at, message: said }), said, at, compTime: at.t, ...over };
+    return { id: `i${comp}`, rule: "track-sync", message: findingText({ at, message: said }), said, at, compTime: at.t, ...over } as IdRow;
   };
   it("is the same row after an edit upstream moved it in the composition", () => {
     expect(rowKey(r(35))).toBe(rowKey(r(37)));

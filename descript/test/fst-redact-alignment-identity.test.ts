@@ -27,6 +27,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits } from "../lib/fst/edits.js";
 import type { AlignmentWord, DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
+import { trackById } from "../lib/id-types.js";
 import { loadDoc, installUuidMock, resetUuid } from "./fst-commit-fuzz-util.js";
 import { shared } from "./exact-fixtures.js";
 
@@ -54,7 +55,7 @@ function redactEdits(doc: DescriptDocument): { edits: Edit[]; seqRefId: string }
   const w = tr.formattedWords
     .filter((x) => x.endTime - x.startTime > 0.15)
     .sort((a, b) => b.endTime - b.startTime - (a.endTime - a.startTime))[0];
-  return { edits: buildFstEdits(p, { op: "redact", trackMediaRefId: tr.mediaRef.id, s0: asTrack(w.startTime), s1: asTrack(w.endTime) }), seqRefId: p.sequences[0].mediaRef.id };
+  return { edits: buildFstEdits(p, { op: "redact", clock: "track", track: trackById(tr.mediaRef.id), s0: asTrack(w.startTime), s1: asTrack(w.endTime) }), seqRefId: p.sequences[0].mediaRef.id };
 }
 
 describe("redact alignment write — identity preserved, value unchanged", () => {

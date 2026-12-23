@@ -13,7 +13,7 @@
 
 import { coverageSlack } from "../lib/label-coverage.js";
 import type { SeqLabel } from "../lib/labels.js";
-import type { TrackRefId } from "../lib/id-types.js";
+import { trackById, type TrackRefId } from "../lib/id-types.js";
 import { dragIntoGap, LANE_GAP_MIN_S, type GapKind, type LaneGap } from "../lib/fst/lane-gaps.js";
 import { compToX, type LaidOut } from "../lib/fst/layout.js";
 import type { TrackSilenceGesture } from "../lib/fst/silence-preview.js";
@@ -174,6 +174,8 @@ export function laneSet(v: Pick<SourceView, "segs" | "sel" | "srcNames" | "refTr
   return { ref, names, trackIds: (ref && v.refTrackIds[ref]) || [], NT: Math.max(1, names.length) };
 }
 
+/** Said where a gesture on such a lane is let go: there is no track to edit. */
+export const NO_TRACK = "this lane is not a track of the sequence: nothing to edit on it";
 const laneName = (names: readonly string[], lane: number): string => names[lane] || "track " + lane;
 /** The microphone a lane stands for now. Whatever acts on it later keeps this: another selected
  *  clip can put another recording's microphones on the lanes. */
@@ -275,7 +277,7 @@ function edgeDrag(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">
   const d = inp.edge;
   if (!inp.edit || !d || d.lane >= p.lanes.NT) return null;
   const s0 = Math.min(d.cut, d.pos), s1 = Math.max(d.cut, d.pos), restores = dragIntoGap(d), name = laneName(p.lanes.names, d.lane);
-  const cut = restores ? null : inp.silence({ op: "redact", trackMediaRefId: p.lanes.trackIds[d.lane], speaker: p.lanes.names[d.lane], s0, s1 });
+  const cut = restores || !p.lanes.trackIds[d.lane] ? null : inp.silence({ op: "redact", track: trackById(p.lanes.trackIds[d.lane]), s0, s1 });
   const c0 = cut ? Math.min(...cut.map((x) => x.s0)) : s0, c1 = cut ? Math.max(...cut.map((x) => x.s1)) : s1;
   const secs = cut ? cut.reduce((t, x) => t + x.s1 - x.s0, 0) : s1 - s0;
   return {
@@ -288,9 +290,9 @@ function edgeDrag(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">
 function laneSelection(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">): SourcePanel["selection"] {
   const sel = inp.selection, { w0, w1 } = p.win;
   if (!inp.edit || !sel || sel.lane >= p.lanes.NT || sel.s1 <= w0 || sel.s0 >= w1) return null;
-  const { s0, s1, ...track } = sel, { lane, name, trackRef } = track;
+  const { s0, s1, ...track } = sel, { lane, trackRef } = track;
   const onScreen = (a: number, b: number): Span => [xAt(p, Math.max(w0, a)), xAt(p, Math.min(w1, b))];
-  const silences = inp.silence({ op: "silence-range", trackMediaRefId: trackRef ?? undefined, speaker: name, s0, s1 })?.map((x) => ({ s0: x.s0, s1: x.s1 })) ?? null;
+  const silences = (trackRef && inp.silence({ op: "silence-range", track: trackById(trackRef), s0, s1 })?.map((x) => ({ s0: x.s0, s1: x.s1 }))) || null;
   const [x0, x1] = onScreen(s0, s1);
   return { track, lane, s0, s1, x0, x1, text: (s1 - s0).toFixed(2) + "s selected", silences, cuts: (silences ?? []).map((x) => onScreen(x.s0, x.s1)) };
 }

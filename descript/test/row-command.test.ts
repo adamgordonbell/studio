@@ -3,11 +3,15 @@
  * the body, the words, what to look at afterwards, and every refusal.
  */
 import { describe, it, expect } from "vitest";
-import { clearedWith, ignoreBody, rowCommand, type CommandRow, type RowCommand } from "../lib/fst/row-command.js";
+import { clearedWith, ignoreBody, rowCommand, type RowCommand } from "../lib/fst/row-command.js";
+import type { FindingRow } from "../lib/fst/routes.js";
 import type { RowActionSpec } from "../lib/fst/row-offer.js";
 import { CLI, PANEL, type RowPolicy } from "../lib/fst/row-policy.js";
 import type { ClipLike } from "../lib/fst/sped-clips.js";
-import { asRef, asSeq, asTrack } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types.js";
+import { seqSpan, trackSpan } from "../lib/lint/finding-span.js";
+import type { RuleName } from "../lib/lint/rule-names.js";
+import { asTrackName } from "../lib/id-types.js";
 
 /** Three clips of one recording, 0.3 s removed at each seam: comp 0–10, 10–20, 20–30. */
 const clip = (tauId: string, src: number, out: number, more: Partial<ClipLike> = {}): ClipLike =>
@@ -15,25 +19,27 @@ const clip = (tauId: string, src: number, out: number, more: Partial<ClipLike> =
 const CLIPS = [clip("a", 0, 0), clip("b", 10.3, 10), clip("c", 20.6, 20)];
 const COMP = "draft";
 
-const row = (rule: string, more: Partial<CommandRow> = {}): CommandRow => ({ rule, speaker: "adam", tauId: "b", compTime: 12, compTimeEnd: 13, srcStart: 12.3, srcEnd: 13.3, spanClock: "seq", ...more });
-const cmd = (r: CommandRow, a: RowActionSpec, clips = CLIPS, policy: RowPolicy = PANEL): RowCommand => {
+const row = (rule: RuleName, more: Partial<FindingRow> = {}): FindingRow =>
+  ({ rule, message: "m", speaker: "adam", tauId: "b", compTime: asComp(12), compTimeEnd: asComp(13), ...seqSpan(asSeq(12.3), asSeq(13.3)), ...more }) as FindingRow;
+const cmd = (r: FindingRow, a: RowActionSpec, clips = CLIPS, policy: RowPolicy = PANEL): RowCommand => {
   const c = rowCommand(r, a, clips, COMP, policy);
   if ("refused" in c) throw new Error(`refused: ${c.why}`);
   return c;
 };
-const refused = (r: CommandRow, a: RowActionSpec, clips = CLIPS, policy: RowPolicy = PANEL): string => {
+const refused = (r: FindingRow, a: RowActionSpec, clips = CLIPS, policy: RowPolicy = PANEL): string => {
   const c = rowCommand(r, a, clips, COMP, policy);
   return "refused" in c ? c.refused : `wrote ${c.write}`;
 };
 
-const mute = { speaker: "don", s0: asTrack(100), s1: asTrack(101) };
+const [DON, ADAM] = [asTrackName("don"), asTrackName("adam")];
+const mute = { speaker: DON, s0: asTrack(100), s1: asTrack(101) };
 const spread = { first: "adam", second: "don", d: 0.4 };
-const filler = row("tau-filler", { text: "um", spanClock: "track", srcStart: 50, srcEnd: 50.4, seqStart: 12.3, seqEnd: 12.7, refId: "seq" });
+const filler = row("tau-filler", { text: "um", ...trackSpan(asTrack(50), asTrack(50.4)), seqStart: asSeq(12.3), seqEnd: asSeq(12.7), refId: "seq" });
 const seam = (edge: "start" | "end") => row("tau-cut-sound", { seamEdge: edge });
 
 /** One row per action, and the write it makes; a new action does not compile until it has one. */
-const WRITES: { [K in RowActionSpec["kind"]]: [CommandRow, Extract<RowActionSpec, { kind: K }> | { kind: K }, Partial<RowCommand>] } = {
-  mute: [row("tau-crosstalk"), { kind: "mute", mute }, { write: "redact", body: { comp: COMP, speaker: "don", s0: 100, s1: 101 }, ok: "redacted don 1:40.00–1:41.00", after: { kind: "listen", c0: 12, c1: 13 } }],
+const WRITES: { [K in RowActionSpec["kind"]]: [FindingRow, Extract<RowActionSpec, { kind: K }> | { kind: K }, Partial<RowCommand>] } = {
+  mute: [row("tau-crosstalk"), { kind: "mute", mute }, { write: "redact", body: { comp: COMP, clock: "track", track: { by: "name", name: DON }, s0: 100, s1: 101 }, ok: "redacted don 1:40.00–1:41.00", after: { kind: "listen", c0: 12, c1: 13 } }],
   spread: [row("tau-tight-seam", { overlap: 0.2, gap: 0.1 }), { kind: "spread", spread }, { write: "spread", body: { comp: COMP, first: "adam", second: "don", s0: 12.3, s1: 13.3, overlap: 0.2, gap: 0.1 }, after: { kind: "follow-spread", second: "don", d: 0.4, own: null, listen: { c0: 12, c1: 13.4 } } }],
   "spread-out": [
     row("tau-cut-sound", { cutEdge: "end", compTimeEnd: null, spreadOut: { ...spread, s0: asSeq(20), s1: asSeq(21), overlap: 0.3 } }),
@@ -52,10 +58,10 @@ const WRITES: { [K in RowActionSpec["kind"]]: [CommandRow, Extract<RowActionSpec
     { kind: "absorb" },
     { write: "absorb", body: { comp: COMP, sliverTauId: "b", tauId: "a", edge: "end", toSrcTime: 10.1 }, ok: "absorbed into the previous clip — comp length unchanged" },
   ],
-  "remove-sliver": [row("tau-suspect-sliver", { compTime: 99 }), { kind: "remove-sliver" }, { write: "delete-range", body: { comp: COMP, t0: 10, t1: 20 }, after: { kind: "reseat", t: 10 } }],
-  "trim-silence": [row("tau-silence", { runStart: 12, runEnd: 14, savedS: 0.8 }), { kind: "trim-silence" }, { write: "trim-silence", body: { comp: COMP, s0: 12.3, s1: 13.3, run: [12, 14], raw: undefined }, ok: "silence trimmed (−0.80s)" }],
+  "remove-sliver": [row("tau-suspect-sliver", { compTime: asComp(99) }), { kind: "remove-sliver" }, { write: "delete-range", body: { kind: "comp", comp: COMP, t0: 10, t1: 20 }, after: { kind: "reseat", t: 10 } }],
+  "trim-silence": [row("tau-silence", { runStart: asSeq(12), runEnd: asSeq(14), savedS: 0.8 }), { kind: "trim-silence" }, { write: "trim-silence", body: { comp: COMP, scope: "span", s0: 12.3, s1: 13.3, run: [12, 14], raw: undefined }, ok: "silence trimmed (−0.80s)" }],
   "remove-filler": [filler, { kind: "remove-filler" }, { write: "cut", body: { comp: COMP, tauId: "b", refId: "seq", s0: 12.3, s1: 12.7 }, ok: "removed “um”", after: { kind: "splice", s0: 12.3, s1: 12.7, sourceId: "seq" } }],
-  "silence-filler": [filler, { kind: "silence-filler" }, { write: "redact", body: { comp: COMP, speaker: "adam", s0: 50, s1: 50.4 }, ok: "silenced “um” (space kept)", after: { kind: "listen", c0: 12, c1: 13 } }],
+  "silence-filler": [filler, { kind: "silence-filler" }, { write: "redact", body: { comp: COMP, clock: "track", track: { by: "name", name: ADAM }, s0: 50, s1: 50.4 }, ok: "silenced “um” (space kept)", after: { kind: "listen", c0: 12, c1: 13 } }],
 };
 
 describe("rowCommand", () => {
@@ -82,7 +88,7 @@ describe("rowCommand", () => {
   });
 
   it("a row without what the action needs refuses", () => {
-    const bare: CommandRow = { rule: "tau-filler" };
+    const bare: FindingRow = { rule: "tau-filler", message: "m" };
     const why: Partial<Record<RowActionSpec["kind"], string>> = {
       "spread-out": "no-offer", "close-seam": "no-offer", "move-edge": "no-offer", merge: "no-clip-id", absorb: "no-offer",
       "remove-sliver": "no-clip-id", "trim-silence": "no-span", "remove-filler": "no-span", "silence-filler": "no-span",
@@ -113,7 +119,7 @@ describe("clearedWith", () => {
 
 describe("ignoreBody", () => {
   it("sends the row's own span and word run; a row with no span has nothing to be known by", () => {
-    expect(ignoreBody({ ...filler, rule: "tau-filler", runStart: 49.9, runEnd: 50.3 }, PANEL)).toEqual({ rule: "tau-filler", speaker: "adam", s0: 50, s1: 50.4, run: [49.9, 50.3], text: "um" });
-    expect(ignoreBody({ rule: "track-sync" }, PANEL)).toMatchObject({ refused: "no-span" });
+    expect(ignoreBody({ ...filler, rule: "tau-filler", runStart: asTrack(49.9), runEnd: asTrack(50.3) }, PANEL)).toEqual({ rule: "tau-filler", speaker: "adam", s0: 50, s1: 50.4, run: [49.9, 50.3], text: "um" });
+    expect(ignoreBody({ rule: "track-sync", message: "m" }, PANEL)).toMatchObject({ refused: "no-span" });
   });
 });

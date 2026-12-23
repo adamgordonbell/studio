@@ -12,9 +12,10 @@
  * words, with their speaker changes, overlaps, silenced words, and stored text that differs from
  * our roll-up.
  *
- * `ui-edit-slice.test.ts` holds it to that. Which tests use it: `SLICED_TESTS` in vitest.config.ts;
- * under RUN_EXACT the same files run on the whole episode (`tierDoc`).
+ * `ui-edit-slice.test.ts` holds it to that. Which tests use it: `SLICED_TESTS` in scripts/test-tiers.ts;
+ * under RUN_EXACT the same files run on the whole episode (`tierDoc`), or on both (`EPISODES`).
  */
+import { it } from "vitest";
 import { asTrackTau } from "../lib/coordinate-clock.js";
 import type { SeqT } from "../lib/clock-types.js";
 import { formattedWordsForTrack, sequenceWordsFromStored } from "../lib/resolve-formatted-words.js";
@@ -53,7 +54,8 @@ export function keptStretches(doc: DescriptDocument, wanted = WANTED): [number, 
   return wanted.map(([a, b]): [number, number] => [a === 0 ? 0 : settle(a), settle(b)]);
 }
 
-/** `input` with only the words of the kept stretches. Pure: the input is not changed. */
+/** `input` with only the words of the kept stretches. Pure: the input is not changed. Where two
+ *  stretches meet at a speaker change the sequence text has no break; `sliceRolledUp` has them. */
 export function sliceOf(input: DescriptDocument, wanted = WANTED): DescriptDocument {
   const kept = keptStretches(input, wanted);
   const keep = (w: { startTime: number }): boolean => kept.some(([a, b]) => w.startTime >= a && w.startTime < b);
@@ -87,9 +89,28 @@ export const WHOLE = !!process.env.RUN_EXACT;
  *  time, as `loadDoc`. */
 export const tierDoc = (): DescriptDocument => (WHOLE ? loadDoc() : sliceOf(loadDoc()));
 
-/** `tierDoc` resolved, once per worker (read-only, like everything from exact-fixtures.ts). */
-export const tierEdit = (): ResolvedProject => (WHOLE ? uiEdit() : kept("slice", () => resolveProject(tierDoc()), project));
+/** The slice, resolved, once per worker (read-only, like everything from exact-fixtures.ts), in every
+ *  tier: for cases about one clip or one op, which the exact tier runs again only for its check
+ *  that the app accepts each edit. */
+export const sliceEdit = (): ResolvedProject => kept("slice", () => resolveProject(sliceOf(loadDoc())), project);
 /** … as the roll-up reads it (exact-fixtures' `rolledUp`). */
-export const tierRolledUp = (): ResolvedProject => (WHOLE ? rolledUp() : kept("slice:rolled-up", () => fullRebuild(tierEdit()), project));
+export const sliceRolledUp = (): ResolvedProject => kept("slice:rolled-up", () => fullRebuild(sliceEdit()), project);
 /** … with a stored text that lacks a track's break (exact-fixtures' `storedBreaks`). */
-export const tierStoredBreaks = (): ReturnType<typeof scenario> => (WHOLE ? storedBreaks() : kept("slice:stored-breaks", () => scenario(tierEdit()), (s) => project(s.p0)));
+export const sliceStoredBreaks = (): ReturnType<typeof scenario> => kept("slice:stored-breaks", () => scenario(sliceEdit()), (s) => project(s.p0));
+
+/** `tierDoc` resolved, once per worker. */
+export const tierEdit = (): ResolvedProject => (WHOLE ? uiEdit() : sliceEdit());
+export const tierRolledUp = (): ResolvedProject => (WHOLE ? rolledUp() : sliceRolledUp());
+export const tierStoredBreaks = (): ReturnType<typeof scenario> => (WHOLE ? storedBreaks() : sliceStoredBreaks());
+
+/**
+ * For a file whose cases are mostly about one clip or one op: `describe.each(EPISODES)("… on %s", (_, on) => …)` runs
+ * every case on the slice and, in the exact tier, on the whole episode too, all but those that are
+ * `on.sliceOnly`, whose claim an episode's length adds nothing to.
+ * A sweep takes fewer turns when `on.whole`.
+ */
+interface Episode { whole: boolean; sliceOnly: typeof it; edit: () => ResolvedProject; rolledUp: () => ResolvedProject; storedBreaks: () => ReturnType<typeof scenario>; freshDoc: () => DescriptDocument }
+export const EPISODES: [string, Episode][] = [
+  ["the slice", { whole: false, sliceOnly: it, edit: sliceEdit, rolledUp: sliceRolledUp, storedBreaks: sliceStoredBreaks, freshDoc: () => structuredClone(sliceEdit().doc) }],
+  ...(WHOLE ? [["the whole episode", { whole: true, sliceOnly: it.skip as typeof it, edit: uiEdit, rolledUp, storedBreaks, freshDoc: loadDoc }] as [string, Episode]] : []),
+];

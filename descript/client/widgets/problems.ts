@@ -10,13 +10,14 @@
 // Everything outside the panel goes through exec() (../registry.js): edits, the fold, the A/B preview.
 
 import { store } from "../store.js";
-import { rowClipSpan, type LintRowLike, type FindingRowLike } from "../store.js";
+import { rowClipSpan, type LintRowLike } from "../store.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
 import { fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
 import { showHint } from "../hint.js";
 import { u } from "../mount.js";
 import type { HistoryRow, LintResponse } from "../../lib/fst/routes.js";
+import { rowOfDismissal } from "../../lib/fst/row-state.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
 import type { KeptSegment } from "../../lib/fst/types.js";
 import { rowOffer, type RowActionSpec, type RowOffer } from "../../lib/fst/row-offer.js";
@@ -427,7 +428,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
         const tr=renderRow(historyRowModel(e,{edit:EDIT,recorded:fmtWhen(e.at)}),{
           revert:()=>revert(tr,e,e.op),
           // the list behind this view still has it ignored: ask again once it isn't
-          ignore:on=>{ queueRow(tr); exec("edit.ignore",{i:{rule:e.rule,speaker:e.speaker,srcStart:e.s0,srcEnd:e.s1,runStart:e.run?.[0],runEnd:e.run?.[1],text:e.message} as FindingRowLike,on,done:loadLint}); },
+          ...(e.kind==="ignore"?{ ignore:(on: boolean)=>{ queueRow(tr); exec("edit.ignore",{i:rowOfDismissal(e),on,done:loadLint}); } }:{}),
         });
         const t=e.compTime; if(t!=null) tr.onclick=()=>exec("fold.showRange",{t});
         body.appendChild(tr);

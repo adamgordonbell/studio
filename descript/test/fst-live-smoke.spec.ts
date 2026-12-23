@@ -87,7 +87,7 @@ test.describe.serial("FST live smoke — real Descript", () => {
     expect(
       (
         await request.post("/edit/redact", {
-          data: { speaker: b.speaker, s0: b.srcStart, s1: b.srcEnd },
+          data: { clock: "track", track: { by: "name", name: b.speaker }, s0: b.srcStart, s1: b.srcEnd },
           timeout: SETTLE,
         })
       ).ok(),

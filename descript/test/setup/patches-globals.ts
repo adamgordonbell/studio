@@ -26,7 +26,6 @@ const PATCHES = new RegExp(
     String.raw`\bprocess\.chdir\(`,
     String.raw`\b(globalThis|console|Math|Date)\.\w+${SET}`,
     String.raw`\bObject\.defineProperty\(\s*globalThis\b`,
-    String.raw`(?<!function )\binstallUuidMock\(`,
   ].join("|"),
 );
 

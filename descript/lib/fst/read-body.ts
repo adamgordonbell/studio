@@ -10,7 +10,7 @@
  */
 
 import { asComp, asRef, asSeq, asTrack, type Clocked } from "../clock-types.js";
-import { asTrackName, asTrackRefId, type TrackRefId } from "../id-types.js";
+import { asTrackName, asTrackRefId, trackById, trackByName, type TrackTarget } from "../id-types.js";
 import { isRuleName, type RuleName } from "../lint/rule-names.js";
 import { pickCompByName } from "../pick-comp.js";
 import type { ResolvedProject } from "../types.js";
@@ -19,8 +19,8 @@ import type { RawSpans } from "./finding-id.js";
 import type {
   AbsorbBody,
   CutBody,
-  DeleteRangeCompBody,
-  DeleteRangeTrackBody,
+  CompEdit,
+  DeleteRangeBody,
   EditCommon,
   EditPath,
   IgnoreBody,
@@ -40,7 +40,7 @@ import type {
 import type { WriteRequest } from "./write-request.js";
 
 /** A request body as received: the contract's field names, values not yet checked. */
-type Raw<T> = { [K in keyof T]?: unknown };
+type Raw<T> = { [K in T extends unknown ? keyof T : never]?: unknown };
 export type Refusal = { error: string };
 export const refused = <T extends object>(r: T | Refusal): r is Refusal => "error" in r;
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -85,7 +85,8 @@ export const readEditCommon = (b: Raw<EditCommon>): EditCommon | Refusal => {
 };
 
 // The write routes' readers: body → the WriteRequest it asks for. Nothing that decides what is edited has a
-// default: the edge, the composition, the clock and the band are refused when they are not one there is.
+// default: the edge, the composition, the clock, the band and the scope are refused when they are missing or
+// not one there is.
 
 /** /edit/trim. The UI sends the new edge in the clip's ref coordinate (toSrcTime); a
  *  composition-time (toCompTime) is accepted too, mapped through the targeted segment. */
@@ -95,6 +96,7 @@ const readTrim = (b: Raw<TrimBody>, project: ResolvedProject): WriteRequest | Re
   const edge = oneOf(b.edge, "start", "end");
   const toCompTime = finite(b.toCompTime);
   let toSrcTime = finite(b.toSrcTime);
+  if (b.toSrcTime !== undefined && b.toCompTime !== undefined) return { error: "trim needs one of toSrcTime and toCompTime, not both" };
   if (toSrcTime === undefined && toCompTime !== undefined && comp) {
     const rc = pickCompByName(project.compositions, comp);
     const seg = rc && deriveViewSegments(rc, { threshold: 5 }).find((s) => s.type === "kept" && s.tauId === tauId);
@@ -154,34 +156,36 @@ const readAbsorb = (b: Raw<AbsorbBody>): WriteRequest | Refusal => {
   return { kind: "edit", edit: { op: "absorb", comp, sliverTauId, tauId, edge, toSrcTime: asRef(toSrcTime) } }; // the row's absorb offer, sent back
 };
 
-/** A redact/restore target: the voice name (`speaker`, alias `track`) and/or the track's
- *  mediaRef id (`ref`, alias `trackMediaRefId`), and the span, on the clock the route reads it on. */
+/** The track a body names. A name typed or sent in any case is the track's (`TrackName` is lowercased). */
+const readTrack = (v: unknown): TrackTarget | undefined => {
+  const t = typeof v === "object" && v !== null ? (v as Raw<TrackTarget>) : {};
+  const [id, name] = [nonEmpty(t.id), nonEmpty(t.name)];
+  if (t.by === "mediaRef") return id ? trackById(asTrackRefId(id)) : undefined;
+  return t.by === "name" && name ? trackByName(asTrackName(name.toLowerCase())) : undefined;
+};
+/** A track and the span on it, on the clock the route reads it on. */
 interface TrackSpan<T extends Clocked> {
-  speaker?: string;
-  trackMediaRefId?: TrackRefId;
+  track: TrackTarget;
   s0: T;
   s1: T;
 }
 const readTrackSpan = <T extends Clocked>(b: Raw<RedactBody> & Raw<RestoreBody>, op: "redact" | "restore", on: (t: number) => T): TrackSpan<T> | Refusal => {
   const at = span(b.s0, b.s1, on);
-  const speaker = str(b.speaker) ?? str(b.track);
-  const refId = str(b.ref) ?? str(b.trackMediaRefId);
-  const trackMediaRefId = refId == null ? undefined : asTrackRefId(refId);
-  if (!at || (!speaker && !trackMediaRefId)) return { error: `${op} needs {speaker|ref, s0, s1}` };
-  return { speaker, trackMediaRefId, s0: at[0], s1: at[1] };
+  const track = readTrack(b.track);
+  if (!at || !track) return { error: `${op} needs {track, s0, s1}, its track by name or mediaRef` };
+  return { track, s0: at[0], s1: at[1] };
 };
 /** /edit/redact: silence one track over [s0,s1] (the bleeding-word span). The source-panel cut-line
- *  drag sends SEQUENCE time (coord:"sequence"); the lint mute row sends source time (no coord).
- *  seqCoord makes the builder resolve the tau by sequence position — correct across
- *  spacers/offsets. */
+ *  drag sends sequence time, the lint mute row the track's own (RedactSpec says what each does). */
 const readRedact = (b: Raw<RedactBody>): WriteRequest | Refusal => {
-  if (b.coord !== undefined && b.coord !== "sequence") return { error: 'redact needs coord to be "sequence", or left out for track time' };
-  if (b.coord === "sequence") {
+  const clock = oneOf(b.clock, "track", "seq");
+  if (!clock) return { error: "redact needs its clock: track|seq" };
+  if (clock === "seq") {
     const t = readTrackSpan(b, "redact", asSeq);
-    return refused(t) ? t : { kind: "edit", edit: { op: "redact", ...t, seqCoord: true } };
+    return refused(t) ? t : { kind: "edit", edit: { op: "redact", clock, ...t } };
   }
   const t = readTrackSpan(b, "redact", asTrack);
-  return refused(t) ? t : { kind: "edit", edit: { op: "redact", ...t, seqCoord: false } };
+  return refused(t) ? t : { kind: "edit", edit: { op: "redact", clock, ...t } };
 };
 /** /edit/restore: inverse of redact — bring back part of a silenced span (SEQUENCE time always:
  *  it's only ever the source-panel removed-band drag). */
@@ -198,8 +202,8 @@ const readRemovePool = (b: Raw<RemovePoolBody>): WriteRequest | Refusal => {
   // conf chip is active, so the cut matches the rows on screen exactly.
   // "low" is the supervised opt-in: the owner reviewed the low band and
   // Ignored the keepers; without it low-conf hits never batch-cut.
-  const conf = oneOf(b.conf, "high", "rescued", "low");
-  if (b.conf !== undefined && !conf) return { error: "remove-pool needs conf to be high, rescued or low when given" };
+  const conf = oneOf(b.conf, "high", "rescued", "low", "pool");
+  if (!conf) return { error: "remove-pool needs conf: high|rescued|low, or pool for the bands the pool takes" };
   const comp = nonEmpty(b.comp);
   if (!comp) return { error: "remove-pool needs {comp}" };
   return { kind: "remove-pool", comp, pool, conf };
@@ -230,16 +234,16 @@ const readSpread = (b: Raw<SpreadBody>): WriteRequest | Refusal => {
   };
 };
 
-/** /edit/delete-range: a speaker or ref makes it the track form, else the comp form. */
-const readDeleteRange = (b: Raw<DeleteRangeCompBody> & Raw<DeleteRangeTrackBody>): WriteRequest | Refusal => {
-  const speaker = str(b.speaker);
-  const ref = str(b.ref);
-  if (speaker || ref) {
+/** /edit/delete-range: clips of a composition, or the sound of one track; `kind` says which. */
+const readDeleteRange = (b: Raw<DeleteRangeBody>): WriteRequest | Refusal => {
+  const kind = oneOf(b.kind, "comp", "track");
+  if (!kind) return { error: "delete-range needs its kind: comp|track" };
+  if (kind === "track") {
+    const track = readTrack(b.track);
     const at = span(b.s0, b.s1, asSeq); // a lane selection: sequence time
-    if (!at || !(at[1] > at[0])) return { error: "delete-range (track) needs {speaker|ref, s0, s1} (sequence time)" };
-    return { kind: "silence-range", range: { speaker, trackMediaRefId: ref == null ? undefined : asTrackRefId(ref), s0: at[0], s1: at[1] } };
+    if (!track || !at || !(at[1] > at[0])) return { error: "delete-range (track) needs {track, s0, s1} (sequence time)" };
+    return { kind: "silence-range", range: { track, s0: at[0], s1: at[1] } };
   }
-  if (b.speaker !== undefined || b.ref !== undefined) return { error: "delete-range needs its speaker or ref to name a track when given" };
   const comp = nonEmpty(b.comp);
   const at = span(b.t0, b.t1, asComp); // a fold selection: composition time
   if (!comp || !at || !(at[1] > at[0])) return { error: "delete-range (comp) needs {comp, t0, t1} (composition time)" };
@@ -251,15 +255,16 @@ const readRevert = (b: Raw<RevertBody>): WriteRequest | Refusal => {
   return id ? { kind: "revert", id } : { error: "revert needs {id} (an action-log entry id)" };
 };
 
-/** /edit/trim-silence: one row's gap, or every gap of the comp when the body names no row. A row
- *  whose times are missing is refused: read as "no row", it would trim them all. */
+/** /edit/trim-silence: one row's gap, or every gap of the comp; the body says which. */
 const readTrimSilence = (b: Raw<TrimSilenceBody>): WriteRequest | Refusal => {
   const comp = nonEmpty(b.comp);
   if (!comp) return { error: "trim-silence needs {comp}" };
-  if (b.s0 === undefined && b.s1 === undefined && b.run === undefined && b.raw === undefined) return { kind: "trim-silence", comp };
+  const scope = oneOf(b.scope, "all", "span");
+  if (!scope) return { error: "trim-silence needs its scope: all|span" };
+  if (scope === "all") return { kind: "trim-silence", comp, gaps: { scope } };
   const [s0, s1] = [finite(b.s0), finite(b.s1)];
-  if (s0 === undefined || s1 === undefined) return { error: "trim-silence needs {s0, s1} for one row, or neither for every gap" };
-  return { kind: "trim-silence", comp, s0, s1, run: numPair(b.run), raw: rawSpansIn(b.raw) };
+  if (s0 === undefined || s1 === undefined) return { error: "trim-silence (span) needs {s0, s1}" };
+  return { kind: "trim-silence", comp, gaps: { scope, s0, s1, run: numPair(b.run), raw: rawSpansIn(b.raw) } };
 };
 
 /** The write routes that carry an edit in their body. */
@@ -280,7 +285,7 @@ export const EDIT_READERS: Record<
   "/edit/spread": readSpread,
   "/edit/delete-range": readDeleteRange,
   "/edit/revert": readRevert,
-  "/edit/resolve-slivers": (b: Raw<EditCommon>) => {
+  "/edit/resolve-slivers": (b: Raw<CompEdit>) => {
     const comp = nonEmpty(b.comp);
     return comp ? { kind: "resolve-slivers", comp } : { error: "resolve-slivers needs {comp}" };
   },

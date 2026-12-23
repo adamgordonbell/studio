@@ -52,11 +52,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFlags, type Options } from "./flags.js";
-import { asComp, type CompT } from "../lib/clock-types.js";
+import { asComp, asSeq, type CompT } from "../lib/clock-types.js";
+import { seqSpan, type SeqSpan } from "../lib/lint/finding-span.js";
+import type { FindingRow, LintResponse } from "../lib/fst/routes.js";
 import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
 import { startLabel } from "../lib/lint/finding-time.js";
 import { rawEntries } from "../lib/fst/finding-id.js";
-import { identitySpeaker, isRuleName, ruleAsked, RULE_NAMES, storedCategory, type RuleName } from "../lib/lint/rule-names.js";
+import { identitySpeaker, isRuleName, ruleAsked, RULE_NAMES, storedCategory } from "../lib/lint/rule-names.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import { ignoreBody, onSpedClip, rowCommand } from "../lib/fst/row-command.js";
 import type { RowActionSpec } from "../lib/fst/row-offer.js";
@@ -66,10 +68,10 @@ import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
-import { make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
+import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, wordsOf, type Lbl } from "../lib/edit-points.js";
 import { movesIn } from "../lib/offer.js";
-import { suggest, planFix, whyNone, flagOptions, muteFlag, spreadFlag, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
+import { suggest, planFix, whyNone, flagOptions, muteFlag, spreadFlag, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type IdRow, type Seen } from "../lib/problem-loop.js";
 import { mustGet } from "../lib/maps.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
@@ -89,7 +91,7 @@ const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rul
 
 /** Where the row sits on its own track when it says so (that does not move when an earlier
  *  spread lengthens the sequence), else its span on the rule's clock. */
-function rowId(r: Row): string {
+function rowId(r: FindingRow): string {
   // an overlap is its span on the recordings: who talks over whom, and so whose mute is the longer,
   // changes with an edit beside it
   const on = r.rule === "tau-crosstalk" && r.raw ? rawEntries(r.raw).sort(([a], [b]) => (a < b ? -1 : 1))[0] : undefined;
@@ -107,12 +109,12 @@ function rowId(r: Row): string {
 async function rows(comp: string | undefined, opts: { rule?: string; tier?: string; all?: boolean }): Promise<{ comp: string; rows: IdRow[]; every: IdRow[] }> {
   const q = comp ? `?comp=${encodeURIComponent(comp)}` : "";
   await get("/edit-state?settled=1"); // a write still relinting: wait for its rows
-  const d = await get<{ comp: string; issues: Row[] }>(`/lint${q}`);
+  const d = await get<LintResponse>(`/lint${q}`);
   const asked = opts.rule ? ruleOf(opts.rule) : undefined;
   // Ids are numbered over EVERY row before any filter: the same stretch of tape played twice in
   // a composition is two rows with one identity, the later ones get -2, -3. Numbered after the
   // filter, an id named a different row under `--tier fix` than in the full list.
-  const every = d.issues.map((r) => ({ ...r, id: rowId(r) })).sort((a, b) => (a.compTime ?? a.srcStart ?? 0) - (b.compTime ?? b.srcStart ?? 0));
+  const every: IdRow[] = d.issues.filter((r): r is FindingRow => !r.mark).map((r) => ({ ...r, id: rowId(r) })).sort((a, b) => (a.compTime ?? a.srcStart ?? 0) - (b.compTime ?? b.srcStart ?? 0));
   const seen = new Map<string, number>();
   for (const r of every) {
     const n = (seen.get(r.id) ?? 0) + 1;
@@ -152,7 +154,7 @@ function remember(comp: string, list: IdRow[]): void {
   }
 }
 
-const at = (r: Row) => (r.at ? startLabel(r.at) : r.compTime != null ? formatTime(r.compTime) : r.srcStart != null ? `seq ${formatTime(r.srcStart)}` : "—");
+const at = (r: FindingRow) => (r.at ? startLabel(r.at) : r.compTime != null ? formatTime(r.compTime) : r.srcStart != null ? `seq ${formatTime(r.srcStart)}` : "—");
 
 function printList(comp: string, list: IdRow[]): void {
   console.log(`${list.length} row(s) in "${comp}"`);
@@ -281,7 +283,7 @@ async function showCut(r: IdRow, comp: string, pad: number): Promise<void> {
     const jump = edge === "start" ? me.sourceStart - other.sourceEnd : other.sourceStart - me.sourceEnd;
     console.log(`  across the cut the sequence ${Math.abs(jump) < 0.005 ? "is continuous (a split, nothing removed)" : jump > 0 ? `skips ${jump.toFixed(2)} s` : `jumps back ${(-jump).toFixed(2)} s`}`);
   }
-  await show({ ...r, srcStart: r.spanSeq[0], srcEnd: r.spanSeq[1], spanClock: "seq" }, comp, pad, { t, edge, me, prev, next });
+  await show({ ...r, ...seqSpan(...r.spanSeq) }, comp, pad, { t, edge, me, prev, next });
 }
 
 /** One option: what it does, then the command that does it. */
@@ -303,20 +305,23 @@ function tileLine(labels: Label[], t: number, reach: number): string {
   return out.join(" · ").replace(/ · ✂ · /g, " ✂ ");
 }
 
-async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<void> {
+/** A stretch of the sequence someone asked to see: no finding, only a place. */
+type Spot = { id: string; rule: "spot"; message: string } & SeqSpan & { [K in Exclude<keyof FindingRow, "rule" | "message" | keyof SeqSpan>]?: undefined };
+
+async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Promise<void> {
   if (r.rule === "tau-cut-sound" && !face) return showCut(r, comp, pad);
-  if (r.spanClock !== "seq" && r.spanSeq) r = { ...r, srcStart: r.spanSeq[0], srcEnd: r.spanSeq[1], spanClock: "seq" }; // a span on a track's own clock, with its sequence twin
+  if (r.spanClock !== "seq" && r.spanSeq) r = { ...r, ...seqSpan(...r.spanSeq) }; // a span on a track's own clock, with its sequence twin
   let inClip: Awaited<ReturnType<typeof clipAround>>;
   if (r.spanClock !== "seq" && r.tauId && r.compTime != null) {
     // a stretch of composition time inside one clip (a suspect gap): the same stretch of the sequence
     inClip = await clipAround(comp, r.tauId);
     if (inClip) {
       const { me } = inClip;
-      const q = (ct: number) => me.sourceStart + (ct - me.outStart) * me.speed;
-      r = { ...r, srcStart: q(r.compTime), srcEnd: q(r.compTimeEnd ?? r.compTime + 1), spanClock: "seq" };
+      const q = (ct: number) => asSeq(me.sourceStart + (ct - me.outStart) * me.speed);
+      r = { ...r, ...seqSpan(q(r.compTime), q(r.compTimeEnd ?? r.compTime + 1)) };
     }
   }
-  if (r.srcStart == null || r.srcEnd == null || r.spanClock !== "seq") {
+  if (r.spanClock !== "seq") {
     console.log(`${r.id} · ${at(r)} · ${short(r)} · ${saidOf(r)}`);
     console.log("(no two-track view for this kind of row yet)");
     return;
@@ -520,12 +525,11 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
     // the row's clip edge, anywhere: the generic edge move with the row's clip
     const e = rowEdge(r);
     if (!e) throw new Error("this row names no clip edge: use `descript edge --comp <name> --at <comp time> --edge start|end --to …`");
-    if ("before" in options && "after" in options) throw new Error("--before or --after, not both");
-    await moveEdge({ comp, ...e, ...(options["edge-to-word"] ? { toWord: options["edge-to-word"], side: "before" in options ? "before" : "after" in options ? "after" : undefined, speaker: options.speaker } : { to: options["edge-to"] }) });
+    await moveEdge({ comp, ...e, ...edgeToOf(options["edge-to"], options["edge-to-word"], options) });
     return;
   }
   if ("ignore" in options) {
-    const body = ignoreBody(r as IdRow & { rule: RuleName }, CLI); // a rule it doesn't know, the server refuses
+    const body = ignoreBody(r, CLI);
     if ("refused" in body) throw new Error(body.why);
     const rep = await post<{ ignored: number }>("/ignore", { ...body, comp });
     console.log(`ignored ${r.id} (${rep.ignored} ignored in all)`);
@@ -548,7 +552,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
       return;
     }
     case "redact":
-      await muteSpan({ speaker: cmd.body.speaker, s0: cmd.body.s0, s1: cmd.body.s1, comp, clock: "track" });
+      await muteSpan({ speaker: cmd.body.track.name, s0: cmd.body.s0, s1: cmd.body.s1, comp, clock: "track" });
       return;
     case "spread": {
       const { first, second, s0, s1 } = cmd.body;
@@ -576,11 +580,11 @@ async function timeline(comp: string): Promise<ClipLike[]> {
   return loadCompSegments(requireComposition(cc.project.compositions, cc.comp)).map((s) => (s.kind === "audio" ? { ...s, type: "kept" } : { type: "silence", outStart: s.outStart, outEnd: s.outEnd }));
 }
 /** The filler silenced on its speaker's own track, everyone else playing on. */
-const silenceHint = (r: Row): string =>
+const silenceHint = (r: FindingRow): string =>
   r.speaker && r.seqStart != null && r.seqEnd != null ? `silence it instead: \`descript mute --at ${r.seqStart.toFixed(2)} --span ${(r.seqEnd - r.seqStart).toFixed(2)} --speaker "${r.speaker}"\`` : "silence it in the editor instead (key m)";
 
 /** The row's action the flags name, or an error that says why this row hasn't got it. */
-function askedAction(r: Row, options: Options<typeof FLAGS>): RowActionSpec {
+function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSpec {
   if ("move-edge" in options) return { kind: "move-edge" };
   if ("trim" in options) {
     if (r.rule !== "tau-silence") throw new Error("--trim is for a silence row");
@@ -637,7 +641,7 @@ export async function main(): Promise<void> {
     // any spot, row or not: the same two-track view around a sequence time (as every typed time: seconds, m:ss or h:mm:ss)
     const t = parseTime(options.at);
     const span = options.span != null ? secondsOf("span", options.span) : 2;
-    const here: IdRow = { id: "at", rule: "spot", message: `sequence ${options.at}, ${span} s`, srcStart: t, srcEnd: t + span, spanClock: "seq", compTime: null };
+    const here: Spot = { id: "at", rule: "spot", message: `sequence ${options.at}, ${span} s`, ...seqSpan(asSeq(t), asSeq(t + span)) };
     await show(here, comp ?? "(sequence)", options.pad != null ? secondsOf("pad", options.pad) : 1.5);
     return;
   }
@@ -657,7 +661,7 @@ export async function main(): Promise<void> {
     // end. Spreads go last to first, so one never shifts a span still to come; a row within a
     // few seconds of the spread just applied is held back (its span may have moved).
     const picked = positional.map((id) => open.rows.find((x) => x.id === id));
-    const has = (r: Row) => ("move-edge" in options ? !!r.moveEdge : !!r.spreadOut);
+    const has = (r: FindingRow) => ("move-edge" in options ? !!r.moveEdge : !!r.spreadOut);
     const batchable = "move-edge" in options || (!!options.spread && picked.some((r) => r?.spreadOut));
     if (batchable) {
       const todo = picked.filter((r): r is IdRow => !!r && has(r));

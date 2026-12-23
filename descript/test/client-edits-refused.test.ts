@@ -4,7 +4,8 @@ import { createEditsController, type EditsDeps } from "../client/edits-controlle
 import { register, exec } from "../client/registry.js";
 import { store } from "../client/store.js";
 import { asComp } from "../client/time.js";
-import { rowCommand, type CommandRow } from "../lib/fst/row-command.js";
+import { rowCommand } from "../lib/fst/row-command.js";
+import type { FindingRow } from "../lib/fst/routes.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 
@@ -37,7 +38,7 @@ const settled = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
 /** A merge row's action as the panel sends it; `failed` puts the row back on the list. */
 const failed = vi.fn();
 function merge(): void {
-  const cmd = rowCommand({ rule: "tau-contiguous-split", message: "m", headTauId: "t1", compTime: 40 } as unknown as CommandRow, { kind: "merge" }, [], "c", PANEL);
+  const cmd = rowCommand({ rule: "tau-contiguous-split", message: "m", headTauId: "t1", compTime: asComp(40) } satisfies FindingRow, { kind: "merge" }, [], "c", PANEL);
   if ("refused" in cmd) throw new Error(cmd.why);
   exec("edit.row", { cmd, failed });
 }

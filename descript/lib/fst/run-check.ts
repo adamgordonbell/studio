@@ -22,7 +22,7 @@
  */
 
 import type { ResolvedProject } from "../types.js";
-import { liveActions, newActionId, rowsById, type ActionEntry } from "./resolved.js";
+import { compsOf, liveActions, newActionId, rowsById, type ActionEntry } from "./resolved.js";
 import { SEQUENCE_REWRITE_NOTES } from "./fix-ops.js";
 import { mainLine, type LogView } from "../commit-log.js";
 import { parseCommitNote } from "../commit-note.js";
@@ -144,7 +144,6 @@ export function selfCheckRun(project: ResolvedProject, log: ActionEntry[], runId
     return lanes.length === 0 || !!e.inverse || !!e.spread || !!e.spreadRedo || lanes.some((l) => !l.comp);
   };
   if (still.some(isWide)) return { status: "skipped", why: `${NOT_WHOLLY} (${still.length} of ${rows.length} row(s) still applied, on the tracks or the sequence)` };
-  const compsOf = (e: ActionEntry): string[] => (e.applied ?? []).flatMap((l) => l.comp ?? []);
   const stillComps = new Set(still.flatMap(compsOf));
   const partial = still.length ? `${NOT_WHOLLY} (${still.length} of ${rows.length} row(s) still applied${stillComps.size ? `, on ${[...stillComps].map((c) => `"${c}"`).join(", ")}` : ""}): only the layers it gave back wholly are compared` : undefined;
   // Later work still in effect: forward rows after the run's first row that nothing undid,

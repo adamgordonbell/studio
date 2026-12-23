@@ -1,10 +1,11 @@
 /** When a test file is over the time budget (scripts/test-budget.ts), from recorded runs alone. */
 import { describe, expect, it } from "vitest";
-import { budgetMs, FILE_MS, over, overBudget, TEST_MS } from "../scripts/test-budget.js";
+import { BUDGET, budgetMs, over, overBudget } from "../scripts/test-budget.js";
 import { SLOW } from "../scripts/slow-tests.js";
 import type { Run } from "../scripts/test-times-record.js";
 
 const FILE = "test/some.test.ts";
+const { file: FILE_MS, test: TEST_MS } = BUDGET.default;
 const run = (ms: number, load: [number, number] | null, tests: Record<string, number> = {}): Run & { here?: boolean } =>
   ({ at: "2026-01-01T00:00:00.000Z", head: "x", load, wallMs: ms, whole: true, tests: 1, failed: 0, files: { [FILE]: { ms, n: 1, tests } } });
 const QUIET: [number, number] = [3, 5], BUSY: [number, number] = [5, 90];
@@ -29,6 +30,10 @@ describe("over the budget", () => {
     expect(over([run(FILE_MS, QUIET, { "a > slow": TEST_MS + 1 })], FILE)).toMatch(/^"a > slow" .* a test$/);
     expect(over([run(FILE_MS, QUIET, { "a > fine": TEST_MS })], FILE)).toBeNull();
     expect(over([run(60_000, BUSY)], FILE)).toBeNull();
+  });
+  it("by the wider limits of the exactness tier, for a file of it", () => {
+    expect(over([run(FILE_MS + 1, QUIET)], FILE, BUDGET.exact)).toBeNull();
+    expect(over([run(BUDGET.exact.file + 1, QUIET)], FILE, BUDGET.exact)).toMatch(/a file$/);
   });
   it("unless the list says why", () => {
     const excused = Object.keys(SLOW)[0];

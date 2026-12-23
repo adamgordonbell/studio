@@ -9,6 +9,7 @@
  *      (both consume the same UUID sequence when reset between runs).
  */
 
+import { vi } from "vitest";
 import { asRef, asTrack } from "../lib/clock-types";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -17,6 +18,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import type { ResolvedProject, DescriptDocument } from "../lib/types.js";
 import type { FstEdit } from "../lib/fst/edits.js";
+import { trackById } from "../lib/id-types.js";
 
 export const COMP = "ui-edit-fixture";
 const FIXTURE_GZ = join(__dirname, "fixtures/ui-edit/document.json.gz");
@@ -41,15 +43,12 @@ const pick = <T>(rng: () => number, xs: T[]): T => xs[Math.floor(rng() * xs.leng
 
 // ─── deterministic UUIDs (so OLD and NEW paths agree on generated IDs) ───────────
 let uuidCounter = 0;
-let installed = false;
+/** A spy, so the file's end puts the real one back (test/setup/globals-as-found.ts). */
 export function installUuidMock(): void {
-  if (installed) return;
-  installed = true;
   // apply-edits.ts and doc-helpers.ts both call `globalThis.crypto.randomUUID()` (the Web
   // Crypto global, per the browser-clean crypto shim, migration-research/12 A0) — patch that
   // one instance and it covers every makeTau/randomUUID in the edit path.
-  (globalThis.crypto as unknown as { randomUUID: () => string }).randomUUID = () =>
-    `00000000-0000-4000-8000-${String(uuidCounter++).padStart(12, "0")}`;
+  vi.spyOn(globalThis.crypto, "randomUUID").mockImplementation(() => `00000000-0000-4000-8000-${String(uuidCounter++).padStart(12, "0")}`);
 }
 export function resetUuid(): void {
   uuidCounter = 0;
@@ -154,7 +153,7 @@ export function randomFstEdit(
   const words = tr.formattedWords.filter((w) => w.endTime - w.startTime > 0.1);
   if (!words.length) return null;
   const w = pick(rng, words);
-  return { op: "redact", trackMediaRefId: tr.mediaRef.id, s0: asTrack(w.startTime), s1: asTrack(w.endTime) };
+  return { op: "redact", clock: "track", track: trackById(tr.mediaRef.id), s0: asTrack(w.startTime), s1: asTrack(w.endTime) };
 }
 
 /** A fresh resolved project off the fixture (independent doc each call). */

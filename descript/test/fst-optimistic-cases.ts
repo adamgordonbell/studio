@@ -29,7 +29,8 @@
  *
  * So the real precondition is the same one the FST ops had to meet: the SHARE path (immer,
  * used by the optimistic apply) must produce a doc byte-identical to the clone path, and must
- * not mutate the base. That is what this asserts, per op, over the real fixture.
+ * not mutate the base. That is what this asserts, per op, over the real fixture: every random edit on
+ * the slice, and two of each on the whole episode (the exact tier).
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
@@ -37,8 +38,9 @@ import { tick } from "./tick.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits } from "../lib/fst/edits.js";
 import { hashDocAsync } from "../lib/hash-doc.js";
-import { mulberry32, randomFstEdit, freshProject, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
-import { uiEdit } from "./exact-fixtures.js";
+import { mulberry32, randomFstEdit, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
+import { EPISODES } from "./ui-edit-slice.js";
+import { resolveProject } from "../lib/doc-helpers.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { FstEdit } from "../lib/fst/edits.js";
@@ -58,16 +60,17 @@ beforeAll(() => installUuidMock());
 type OptimisticOp = "remove-taus";
 
 export function optimisticOpSuite(op: OptimisticOp): void {
-  describe("optimistic-eligible ops — share path === clone path", () => {
+  describe.each(EPISODES)("optimistic-eligible ops on %s — share path === clone path", (_, on) => {
+    const turns = on.whole ? 2 : Infinity; // each on another random edit
     // The base each iteration edits is the fixture loaded once for the file (`uiEdit`): the base
     // is never changed (that is one of the claims). A document that must be independent of it
     // (the server's copy) is loaded fresh. 60s: several whole-document applies per iteration.
     it(`${op}: share doc is byte-identical to clone doc, base untouched`, { timeout: 60_000 }, async () => {
       const rng = mulberry32(0xC0FFEE + op.length);
       let ran = 0;
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 12 && ran < turns; i++) {
         await tick();
-        const project = uiEdit();
+        const project = on.edit();
         const e = randomFstEdit(project, rng, op) as FstEdit | null;
         if (!e) continue;
         const edits = buildFstEdits(project, e);
@@ -91,9 +94,9 @@ export function optimisticOpSuite(op: OptimisticOp): void {
       // and the two hashes must match or the op is dropped to round-trip for the session.
       const rng = mulberry32(0xBEEF + op.length);
       let ran = 0;
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 8 && ran < turns; i++) {
         await tick();
-        const a = uiEdit();
+        const a = on.edit();
         const e = randomFstEdit(a, rng, op) as FstEdit | null;
         if (!e) continue;
         const edits = buildFstEdits(a, e);
@@ -101,7 +104,7 @@ export function optimisticOpSuite(op: OptimisticOp): void {
         ran++;
 
         // Two INDEPENDENT documents (as client and server hold), same edit, built separately.
-        const b = freshProject();
+        const b = resolveProject(on.freshDoc());
         const editsB = buildFstEdits(b, e);
         resetUuid();
         const docA = applyEdits(a, edits, { share: true }).doc;
@@ -130,15 +133,16 @@ export function optimisticOpSuite(op: OptimisticOp): void {
  * latch ⌘Z to the round-trip for the session.
  */
 export function optimisticUndoSuite(op: "trim" | "cut" | "redact"): void {
-  describe("undo — the shipped revert plan applies identically on both paths", () => {
+  describe.each(EPISODES)("undo on %s — the shipped revert plan applies identically on both paths", (_, on) => {
+    const turns = on.whole ? 2 : Infinity; // each on another random edit
     // 150s: the redact's plan applies the revert once more in memory to find the clips to join
     it(`revert of ${op}: share doc is byte-identical to clone doc, base untouched`, { timeout: 150_000 }, async () => {
       const rng = mulberry32(0x5EED + op.length);
       let ran = 0;
       let joined = 0;
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 8 && ran < turns; i++) {
         await tick();
-        const p0 = uiEdit();
+        const p0 = on.edit();
         const e = randomFstEdit(p0, rng, op) as FstEdit | null;
         if (!e) continue;
         const fwd = buildFstEdits(p0, e);
@@ -161,7 +165,7 @@ export function optimisticUndoSuite(op: "trim" | "cut" | "redact"): void {
         resetUuid();
         const share = applyEdits(applied, plan.edits, { share: true }).doc;
         const serverSide = (() => {
-          const q0 = freshProject();
+          const q0 = resolveProject(on.freshDoc());
           resetUuid();
           return applyEdits(q0, buildFstEdits(q0, e));
         })();

@@ -29,7 +29,7 @@ import {
   type ManualEntry,
 } from "../lib/fst/resolved.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
-import { asTrackName } from "../lib/id-types";
+import { asTrackName, trackByName } from "../lib/id-types";
 
 function tau(id: string, mediaRefId: string | undefined, offset: number, duration: number, gain = 1): Tau {
   return { id, text: { string: "x\n", attributes: [] }, audioSegment: { mediaRefId, offset, duration, gain } } as unknown as Tau;
@@ -98,7 +98,7 @@ describe("computeAppliedLanes", () => {
 
   it("manual redact records a length-preserving silence lane with its span", () => {
     const p = fakeProject({ trackTaus: [tau("t1", "A", 0, 100)] });
-    const edits = buildTrackRedactEdit(p, { op: "redact", speaker: "adam", s0: asTrack(40), s1: asTrack(41.5) });
+    const edits = buildTrackRedactEdit(p, { op: "redact", clock: "track", track: trackByName(asTrackName("adam")), s0: asTrack(40), s1: asTrack(41.5) });
     const lanes = computeAppliedLanes(p, edits);
     expect(lanes).toHaveLength(1);
     expect(lanes[0].track).toBe("adam");
@@ -210,7 +210,7 @@ describe("action-log store (manual rows + removeActions)", () => {
 // A finding's span is only ever held against a lane's bands on the lane's own clock. Here the
 // speakers are 185 s apart (ep122 after its spreads): don's track 1000 s plays at sequence 1185 s.
 describe("lanesForFinding — each lane on its own clock", () => {
-  const trackLane = { refId: "srcDon", track: asTrackName("don"), kind: "silence" as const, bands: [[1000, 1000.4], [1185, 1185.4]] as Band[] };
+  const trackLane = { refId: "srcDon", track: asTrackName("don"), kind: "silence" as const, bands: [[1000, 1000.4], [1185, 1185.4]] as TrackBand[] };
   const compLane = { refId: "seq-1", comp: "main", kind: "cut" as const, bands: [[1000, 1000.4], [1185, 1185.4]] as Band[], src: { track: asTrackName("don"), bands: [[815, 815.4], [1000, 1000.4]] as TrackBand[] } };
   // a crosstalk finding at sequence 1185–1185.4, which is don's track 1000–1000.4
   const f = { rule: "tau-crosstalk" as const, speaker: "both", s0: 1185, s1: 1185.4, raw: { don: [1000, 1000.4] as [number, number] } };

@@ -115,18 +115,18 @@ describe("clipSpeaker", () => {
 
 describe("the generic edit commands' flags", () => {
   it("edge: --at in composition time, --to or --to-word with a side", () => {
-    expect(opFromArgs("edge", { comp: "c", at: "1:02.5", edge: "end", to: "+0.2" }).args).toMatchObject({ comp: "c", at: 62.5, edge: "end", to: "+0.2" });
+    expect(opFromArgs("edge", { comp: "c", at: "1:02.5", edge: "end", to: "+0.2" }).args).toMatchObject({ at: 62.5, edge: "end", to: "+0.2" });
     expect(opFromArgs("edge", { comp: "c", at: "62", "to-word": "so he", before: "true" }).args).toMatchObject({ toWord: "so he", side: "before" });
     expect(() => opFromArgs("edge", { comp: "c", at: "62" })).toThrow(/--to/);
     expect(() => opFromArgs("edge", { comp: "c", at: "62", to: "1", edge: "middle" })).toThrow(/start or end/);
     expect(() => opFromArgs("edge", { at: "62", to: "1" })).toThrow(/--comp/);
   });
   it("mute: a span from --at, on one speaker", () => {
-    expect(opFromArgs("mute", { at: "1:00", span: "0.5", speaker: "don" }).args).toMatchObject({ speaker: "don", s0: 60, s1: 60.5 });
+    expect(opFromArgs("mute", { at: "1:00", span: "0.5", speaker: "don" }).args).toMatchObject({ clock: "seq", speaker: "don", s0: 60, s1: 60.5 });
     expect(() => opFromArgs("mute", { at: "1:00", speaker: "don" })).toThrow(/--span/);
   });
   it("cut: composition times; spread: --first, --span defaults to 1", () => {
-    expect(opFromArgs("cut", { comp: "c", from: "1:00", to: "1:02" }).args).toEqual({ comp: "c", t0: 60, t1: 62 });
+    expect(opFromArgs("cut", { comp: "c", from: "1:00", to: "1:02" }).args).toEqual({ t0: 60, t1: 62 });
     expect(opFromArgs("spread", { at: "10", first: "adam" }).args).toMatchObject({ at: 10, first: "adam", span: 1 });
     expect(() => opFromArgs("listen", {})).toThrow(/unknown verb/);
   });

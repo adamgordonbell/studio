@@ -17,6 +17,7 @@ import { cliUndo, rolledUp, seqText, storedSeq, trackClips } from "./exact-fixtu
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
+import { trackById } from "../lib/id-types.js";
 
 describe("silence then undo leaves the tracks and the sequence text exactly as they were", () => {
   it("clip count, ids, offsets, durations (to the bit), clip text and sequence text all return", () => {
@@ -25,7 +26,7 @@ describe("silence then undo leaves the tracks and the sequence text exactly as t
     const p0 = rolledUp();
     // a word from every third clip-ish stretch of each track, so many clips are split and re-joined
     const specs = p0.tracks.flatMap((t) =>
-      t.formattedWords.filter((_, i) => i % 150 === 4).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })),
+      t.formattedWords.filter((_, i) => i % 150 === 4).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime })),
     ) as Parameters<typeof buildTrackRedactBatchEdits>[1];
     const { edits } = buildTrackRedactBatchEdits(p0, specs);
     expect(edits.length).toBeGreaterThan(0);

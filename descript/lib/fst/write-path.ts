@@ -5,7 +5,7 @@
  *
  * Shared by the editor (client/edits-controller.ts) and `descript problems`. Pure.
  */
-import type { EditCommon, EditPath, LastWrite, RouteBody } from "./routes.js";
+import type { DeleteRangeCompBody, DeleteRangeTrackBody, EditCommon, EditPath, LastWrite, RouteBody } from "./routes.js";
 import { isWriteOf, type WriteName } from "./write-request.js";
 
 export const WRITES = {
@@ -14,7 +14,7 @@ export const WRITES = {
   redact: { path: "/edit/redact", fail: "redact failed" },
   restore: { path: "/edit/restore", fail: "restore failed" },
   "delete-range": { path: "/edit/delete-range", fail: "delete failed" },
-  "silence-range": { path: "/edit/delete-range", fail: "silence failed" }, // the route's track form
+  "silence-range": { path: "/edit/delete-range", fail: "silence failed" },
   "remove-taus": { path: "/edit/remove-taus", fail: "batch remove failed" },
   merge: { path: "/edit/merge", fail: "merge failed" },
   absorb: { path: "/edit/absorb", fail: "absorb failed" },
@@ -27,7 +27,8 @@ export const WRITES = {
   redo: { path: "/redo", fail: "redo failed" },
 } as const satisfies Record<WriteName, { path: EditPath; fail: string }>;
 
-export type WriteBody<O extends WriteName> = RouteBody<(typeof WRITES)[O]["path"]> & EditCommon;
+/** What a write posts. Two writes share /edit/delete-range, each with its own form of the body. */
+export type WriteBody<O extends WriteName> = (O extends "delete-range" ? DeleteRangeCompBody : O extends "silence-range" ? DeleteRangeTrackBody : RouteBody<(typeof WRITES)[O]["path"]>) & EditCommon;
 
 /** What `/edit-state` says became of the write just posted. `last` is the last write of ANYONE: the
  *  other of the editor and the command line may have written since, and its refusal is not this one's.

@@ -2,7 +2,7 @@
  *  `must`, the same promise for a value that is in no map. */
 
 /** The value at `key`, made and kept when there is none yet. */
-export function getOrMake<K, V>(map: Map<K, V>, key: K, make: () => V): V {
+export function getOrMake<K, V>(map: { get(key: K): V | undefined; set(key: K, value: V): unknown }, key: K, make: () => V): V {
   const had = map.get(key);
   if (had !== undefined) return had;
   const made = make();

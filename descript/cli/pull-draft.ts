@@ -14,7 +14,7 @@
  * Direction matters: this makes the DRAFT follow the COMPOSITION. If you edited the draft and
  * have not built yet, running this undoes those edits. Use --dry-run to see what it would do.
  *
- * A narration line whose clip plays another take than the line would get from a build ends in a
+ * A line whose clip plays another place on the tape than the line would get from a build ends in a
  * `{@t}` that says which (lib/episode/takes.ts). A clip that plays no named sequence (an AI
  * voice's patch, a recording added by hand) is listed with its words, never written in.
  *
@@ -97,10 +97,6 @@ async function main() {
     console.log(`  line ${c.line}`);
     console.log(`    - ${clip(c.before)}`);
     for (const l of c.after) console.log(`    + ${clip(l)}`);
-  }
-  if (r.ambiguous.length) {
-    console.log(`  ${r.ambiguous.length} new piece(s) whose words occur more than once:`);
-    for (const n of r.ambiguous) console.log(`    line ${n.line} ${JSON.stringify(clip(n.piece, 70))} — ${n.note}`);
   }
   for (const n of notes) console.log(n);
   // Which side moved? A composition nothing has touched since its build (lib/episode/stage.ts)

@@ -1,0 +1,169 @@
+/**
+ * A line means one place on the tape, whichever recording it is cut from: the interview's side of it
+ * (the narration's is in episode-sources and episode-apply-narration). Gwyn says each of these twice.
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import { compositionRow, pullNotes } from "../cli/check-rows.js";
+import { draftModel } from "../lib/build/draft-model.js";
+import { pieceOf } from "../lib/clip-piece.js";
+import { asRef } from "../lib/clock-types.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { alignDraft } from "../lib/episode/comp-to-draft.js";
+import { inStep } from "../lib/episode/comp-plays.js";
+import { tapePlayed } from "../lib/episode/plays.js";
+import { draftReader } from "../lib/episode/sources.js";
+import { placeDraft } from "../lib/episode/sync-text.js";
+import { readTape } from "../lib/episode/tape.js";
+import { apply, build, clipSaying, episode125, expectInStep, expectOthersSame, planOf, editClips, pull, retime, saidAt, tausOf, type Episode } from "./episode-walk-harness.js";
+
+const NEAR = { words: "the very first time I talked to him", at: [1209.5, 1212.85] }; // twice in four seconds
+const FAR = { words: "and I was like,", at: [1226.13, 4265.64] };
+const KEVIN = "> Gwyn: Uh, his name was Kevin"; // plays 841
+const EACH_WEEK = "> Gwyn: So each week he starts"; // plays 888
+
+/** The draft with a line put in after the block that starts with `after`. */
+const withLine = (ep: Episode, after: string, line: string): Episode => {
+  const blocks = ep.draft.split("\n\n");
+  const i = blocks.findIndex((b) => b.startsWith(after));
+  if (i < 0) throw new Error(`no line: ${after}`);
+  blocks.splice(i + 1, 0, line);
+  return { ...ep, draft: blocks.join("\n\n") };
+};
+const playedFrom = (ep: Episode, words: string): number => clipSaying(ep.doc, words).audioSegment?.offset ?? NaN;
+const dragged = (ep: Episode, words: string, to: number): Episode => {
+  const doc = structuredClone(ep.doc);
+  retime(doc, resolveProject(structuredClone(doc)).sequences[0], words, to);
+  return { ...ep, doc };
+};
+const followed = async (ep: Episode): Promise<Episode> => ({ ...ep, draft: (await pull(ep)).draft });
+
+/** Where each pinned line's first word plays in the composition, tape seconds. */
+function pinnedAt(ep: Episode): [string, number][] {
+  const project = resolveProject(structuredClone(ep.doc));
+  const tape = readTape(project, ep.sources);
+  const placed = placeDraft(tape, ep.draft, draftReader(ep.sources));
+  const { said } = alignDraft(tape, placed, tapePlayed(project, tausOf(ep.doc), tape));
+  return [...placed.perLine.values()].filter((l) => l.model.anchor).map((l) => {
+    const tok = said.find((d) => d.piece === l.pieces[0])?.tok ?? -1;
+    return [l.pieces[0].text, tape.toks[tok]?.t0 ?? NaN];
+  });
+}
+/** A build of the draft plays every pinned line from where the composition does. */
+const expectPinsBuild = async (ep: Episode): Promise<void> => expect(pinnedAt(await build(ep))).toEqual(pinnedAt(ep));
+
+describe("an interview line whose words are said twice", () => {
+  let start: Episode;
+  beforeAll(async () => { start = await build(await episode125()); });
+
+  /** An interview clip saying `words`, put in after `after` and in step, played from `at`. */
+  const playing = async (words: string, at: number, after = KEVIN) => {
+    const { after: ep } = await apply(withLine(start, after, `> Gwyn: ${words} {@${at}}`));
+    expect(playedFrom(ep, words)).toBeCloseTo(at, 0);
+    await expectInStep(ep);
+    return ep;
+  };
+
+  it.each([NEAR, FAR])("$words: a clip dragged from one place to the other fails check; the pull changes its pin and nothing else, and a build plays it there", async ({ words, at: [one, other] }) => {
+    const ep = await playing(words, one);
+    const moved = dragged(ep, words, other);
+    const p = await pull(moved);
+    expect(p.pins).toEqual([{ line: p.changes[0].line, at: expect.closeTo(other, 1), after: p.changes[0].after }]);
+    expect(p.changes).toHaveLength(1);
+    const row = compositionRow({ comp: "draft6", draft: "draft6.md", inProject: ["draft6"], missing: [], fix: "", pull: p });
+    expect([row.verdict, row.lines.join("\n")]).toEqual(["fail", expect.stringContaining(`{@${other}}`)]);
+    expect(p.draft.replace(/ \{@[\d.]+\}/g, "")).toBe(ep.draft.replace(/ \{@[\d.]+\}/g, ""));
+    const after = { ...moved, draft: p.draft };
+    await expectInStep(after);
+    await expectPinsBuild(after);
+  });
+
+  it("a clip that came in with no pin gets one; a line said once never does", async () => {
+    const ep = await playing(FAR.words, FAR.at[1]);
+    const bare = { ...ep, draft: ep.draft.replace(` {@${FAR.at[1]}}`, "") };
+    const p = await pull(bare);
+    expect(inStep(p)).toBe(false);
+    expect(p.draft).toBe(ep.draft);
+    const quotes = draftModel(p.draft).lines.filter((l) => l.kind === "quote");
+    expect(quotes.filter((l) => l.anchor)).toHaveLength(1);
+    expect(quotes.length).toBeGreaterThan(15);
+  });
+
+  it("a pin that is right stays as it was written, however loose", async () => {
+    const ep = await playing(FAR.words, FAR.at[1]);
+    await expectInStep({ ...ep, draft: ep.draft.replace(`{@${FAR.at[1]}}`, "{@1:11:00}") });
+  });
+
+  it("the place the line means by itself needs no pin: on from the speaker's last line, the first", async () => {
+    const [first, second] = NEAR.at;
+    const before = "> Gwyn: he said to me"; // plays up to 1200
+    const ep = await playing(NEAR.words, first, '> Gwyn: He said, "Because I');
+    expect(ep.draft).toContain(before);
+    const bare = { ...ep, draft: ep.draft.replace(` {@${first}}`, "") };
+    await expectInStep(bare);
+    expect((await followed(dragged(bare, NEAR.words, second))).draft).toContain(`${NEAR.words} {@${second}}`);
+  });
+
+  it("a pin changed in the draft: apply moves that clip there and touches no other", async () => {
+    const [one, other] = FAR.at;
+    const ep = await playing(FAR.words, one);
+    const edited = { ...ep, draft: ep.draft.replace(`{@${one}}`, `{@${other}}`) };
+    expect(inStep(await pull(edited))).toBe(false);
+    const { after, plan } = await apply(edited);
+    expect(plan.asPush.retakes).toMatchObject([{ words: FAR.words.split(" "), at: expect.closeTo(other, 1) }]);
+    expect(plan.asPush.restores).toEqual([]);
+    expect(playedFrom(after, FAR.words)).toBeCloseTo(other, 0);
+    expectOthersSame(ep.doc, after.doc, new Set([clipSaying(ep.doc, FAR.words).id]));
+    await expectInStep(after);
+    await expectPinsBuild(after);
+  });
+
+  it("a new line with no pin goes in at the place nearest the line before it, and a pull then says which", async () => {
+    const ep = withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words}`);
+    const { after, plan } = await apply(ep);
+    expect(plan.asPush.restores).toHaveLength(1); // asked about: it may be a cut made by ear
+    expect(playedFrom(after, FAR.words)).toBeCloseTo(FAR.at[0], 0);
+    const pulled = await followed(after);
+    expect(pulled.draft).toBe(ep.draft.replace(`> Gwyn: ${FAR.words}`, `> Gwyn: ${FAR.words} {@${FAR.at[0]}}`));
+    await expectInStep(pulled);
+    await expectPinsBuild(pulled);
+  });
+
+  it("a new line with a pin goes in there, and is asked about like any other interview line", async () => {
+    const { asPush } = await planOf(withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words} {@${FAR.at[1]}}`));
+    expect(asPush).toMatchObject({ added: [], unplaced: [], restores: [{ sp: "Gwyn", words: FAR.words.split(" ") }] });
+    expect(asPush.markdown).toContain(`> Gwyn: ${FAR.words} {@4265.6`);
+  });
+
+  it("a new line whose pin is near neither place is refused, with both times", async () => {
+    const { asPush } = await planOf(withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words} {@3000}`));
+    expect(asPush.unplaced).toMatchObject([{ words: FAR.words.split(" "), why: expect.stringMatching(/more than one place \(.*, .*\)/) }]);
+  });
+
+  it.each([["on to the later", 0, 1], ["back to the earlier", 1, 0]])("a line whose clip was cut in two, %s of the places its end is said: two lines under its label, the second pinned", async (_, one, other) => {
+    const words = "I woke up, I worked all day"; // at 1022 and, right after, at 1024
+    const seq = resolveProject(structuredClone(start.doc)).sequences[0];
+    const at = [1022, 1024.2];
+    const ep = await playing(words, at[one]);
+    const [head, headEnd] = saidAt(seq, "I woke up", at[one]);
+    const [tail, tailEnd] = saidAt(seq, "I worked all day", at[other] + 0.6);
+    const cut = editClips(ep, () => {
+      const { id, audioSegment: a } = clipSaying(ep.doc, words);
+      if (!a) throw new Error("no audio");
+      return [{ type: "replaceTau", tauId: id, newTaus: [[head, headEnd], [tail, tailEnd]].map(([s, e]) => pieceOf(a, asRef(s - 0.02), e - s + 0.04)) }];
+    });
+    const after = await followed(cut);
+    expect(after.draft).toMatch(/\n\n> Gwyn: I woke up,(?: \{@[\d.]+\})?\n\n> Gwyn: I worked all day \{@[\d.]+\}\n\n/);
+    await expectInStep(after);
+    await expectPinsBuild(after);
+  });
+
+  it("the same in an episode with no narration named", async () => {
+    const [one, other] = FAR.at;
+    const ep = await playing(FAR.words, one);
+    const only = { ...dragged(ep, FAR.words, other), sources: { interviews: ep.sources.interviews } };
+    const p = await pull(only);
+    expect(p.draft).toBe(ep.draft.replace(`{@${one}}`, `{@${other}}`));
+    expect(inStep(await pull({ ...only, draft: p.draft }))).toBe(true);
+    expect(pullNotes(p).join("\n")).not.toMatch(/no \{@t\}/);
+  });
+});

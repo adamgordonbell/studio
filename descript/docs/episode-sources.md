@@ -37,7 +37,7 @@ narration = true
 A draft and a composition are in step when all three hold:
 
 - **Words.** The composition plays the words the draft keeps, in the draft's order. Only a hesitation ("um", "uh") may be in the draft and not be played.
-- **Takes.** Each narration line plays the take the line means (below).
+- **Places.** Each line plays the place on the tape the line means (below), whichever source it is cut from.
 - **Nothing waits.** No narration that is on tape is still a text clip.
 
 `check` fails when it does not hold, `pull` changes nothing when it does, and `apply` plans nothing when it does and the headings agree too.
@@ -47,18 +47,25 @@ Said, but no part of the relation:
 - **Clips of no source**: an AI voice's patch, a stray recording, a clip that plays a raw file and not its sequence. `check`, `pull` and `apply` list each with its words. None is written into a draft, and `apply` never moves or removes one. A draft line that such a clip is heard saying stays, and is not asked for on a transcript.
 - **Headings** that are worded or placed otherwise. A pull does not write headings. `apply` moves and rewords the composition's markers; it does not add or delete one.
 
-## Which take a line means
+## Which place a line means
 
-The narration is full of retakes. A line means what `build` would do with it (`lib/build/place-lines.ts`, asked by `lib/episode/takes.ts`): there is no second rule.
+A line's words can be on the tape more than once: a narration is full of retakes, and people say a thing twice. A line means what `build` would do with it (`lib/build/place-lines.ts` and `settle-lines.ts`, asked by `lib/episode/takes.ts`): there is no second rule, and it is the same for an interview line and a narration line.
 
-- On from the last narration line, within a minute of tape, the first place that says the words. If they are said again right after, the later one.
-- Otherwise the only place that says them. **If there are two, the line means neither.** The build leaves it as text, and `apply` refuses it with both times.
-- A line ending in `{@<source seconds>}` means the take nearest that time.
-- ` ... ` inside a line leaves out what is between.
+- On from the same speaker's last line, within a minute of tape, the first place that says the words.
+- Otherwise the only place that says them. **If there are two, the line means neither**, unless one is right beside the lines around it. The build leaves it as text.
+- A line ending in `{@<source seconds>}` means the place nearest that time.
+- ` ... ` inside a line leaves out what is between. The pieces of an interview line are taken from the places closest together.
 
-So the first narration line of a draft needs a `{@t}` if it was recorded twice, and so does a line recorded out of the draft's order if it was recorded twice.
+Two things in the build's rule go by the kind of line. Narration said again right after means the later one, because a retake replaces what is before it; an interview line means the first. And a heading forgets where the interview's last lines were, but not the narration's, which is one recording read in order.
 
-When text comes out of a composition (`pull`, `comp-pull`), a line that would mean another take than the clip plays, or none, gets a `{@t}`. No other line does.
+So the first line of a draft needs a `{@t}` if its words are on the tape twice, and so does a line out of the recording's order.
+
+**Out of a composition** (`pull`, and `comp-pull` when the episode has a narration), a line that would mean another place than the clip plays, or either of two, gets a `{@t}`. No other line does, and a `{@t}` that is right stays as it is written. If one piece of a line plays from two places, it is cut there with ` ... `, or made two lines when the second is from earlier on the tape.
+
+**Into a composition** (`apply`), a line whose `{@t}` names another place than its clip plays is moved there. A new line with a `{@t}` goes in at that place. A new line without one:
+
+- narration goes in where it means, and is refused with both times when it could be either of two.
+- an interview line goes in beside its neighbours when the recording has it there, else at the place nearest the line before it. If its words alone do not mean that place, `apply` says that `pull` will write a `{@t}`.
 
 ## Narration recorded after the cut is finished
 
@@ -84,8 +91,9 @@ descript check <episode>
 | a clip moved with the heading on it | the words move in the draft; the heading does not, and is listed. `apply` puts it back over its old section, or move it in the draft |
 | an interview clip copied to another place, or words from elsewhere put inside a line | they join the line before them with ` ... `, which has to run forward on the tape. `pull` refuses to write it and says so. (A clip moved, in either source, and a narration clip copied, are written.) |
 | a clip extended over a gap into the next sentence, with retakes near | the line gets a `{@t}`, but no `{@t}` can name what it plays. `check` fails, and it and `pull` say which line |
-| a narration line moved in the draft to where its words mean two takes | `apply` keeps the take it plays and says that `pull` will write a `{@t}` |
-| an interview clip dragged to another take of the very same words | not noticed: the relation asks for takes of the narration only |
+| a line moved in the draft to where its words mean two places | `apply` keeps the place it plays and says that `pull` will write a `{@t}` |
+| a line with words cut out of it and no ` ... ` there, so many that the build finds it nowhere | not noticed: it has no place to differ from, and no `{@t}` gives it one. A build leaves it as text. Write ` ... ` at the cuts |
+| a clip of someone who talks in two of the episode's interviews, dragged to another place with the same words | not noticed: a build looks for them in one of the two only, so what the line means is not asked |
 | a new heading in the draft | not added: `apply` says so. Add it in Descript, or rebuild |
 
 ## Walking it for real

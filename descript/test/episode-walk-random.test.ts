@@ -17,6 +17,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { inStep } from "../lib/episode/comp-plays.js";
 import { isAudioTau, type AudioTau, type FormattedWord } from "../lib/types.js";
 import { apply, build, editClips, episode125, expectInStep, pull, speech, tausOf, type Episode } from "./episode-walk-harness.js";
+import { tokenKey } from "../lib/word-key.js";
 import { mulberry32 } from "./seeded-rng.js";
 
 type Rand = () => number;
@@ -60,6 +61,13 @@ const wordsOf = (ep: Episode, t: AudioTau) => tapeOf(ep, t).filter((w) => betwee
 /** The clip's pieces from one time to another, in its place. */
 const recut = (ep: Episode, t: AudioTau, spans: [RefT, RefT][]): Episode => editClips(ep, () => [{ type: "replaceTau", tauId: t.id, newTaus: spans.map(([s, e]) => pieceOf(t.audioSegment, s, e - s)) }]);
 
+/** Every place on a clip's recording that says the four words from its `k`th on, by the same voice. */
+function placesSaying(tape: FormattedWord<RefT>[], ws: FormattedWord<RefT>[], k: number): [RefT, RefT][] {
+  const key = (w: FormattedWord<RefT> | undefined) => w && `${w.speaker?.speakerId}|${tokenKey(w.bare)}`;
+  const four = ws.slice(k, k + 4).map(key);
+  return four.length < 4 ? [] : tape.flatMap((_, i) => (four.every((x, j) => key(tape[i + j]) === x) ? [[plus(tape[i].startTime, -0.02), plus(tape[i + 3].endTime, 0.02)] as [RefT, RefT]] : []));
+}
+
 const BY_EAR: Record<string, (ep: Episode, r: Rand) => Episode> = {
   "cut a clip": (ep, r) => recut(ep, pick(r, heardClips(ep)), []),
   "trim a clip": (ep, r) => {
@@ -75,6 +83,15 @@ const BY_EAR: Record<string, (ep: Episode, r: Rand) => Episode> = {
   "extend a clip": (ep, r) => {
     const t = pick(r, heardClips(ep)), next = tapeOf(ep, t).filter((w) => w.startTime >= endOf(t) - 0.05 && w.endTime <= endOf(t) + 5);
     return next.length ? recut(ep, t, [[t.audioSegment.offset, plus(next[upTo(r, Math.min(4, next.length))].endTime, 0.02)]]) : ep;
+  },
+  "play words said twice from another place": (ep, r) => {
+    const found = heardClips(ep).flatMap((t) => {
+      const tape = tapeOf(ep, t), ws = wordsOf(ep, t);
+      return ws.flatMap((_, k) => placesSaying(tape, ws, k).filter(([s]) => Math.abs(s - ws[k].startTime) > 0.1).map((span) => ({ t, span })));
+    });
+    if (!found.length) return ep;
+    const { t, span } = pick(r, found);
+    return recut(ep, t, [span]);
   },
   "strike a clip": (ep, r) => {
     const { id } = pick(r, heardClips(ep)), doc = structuredClone(ep.doc);

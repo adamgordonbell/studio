@@ -17,7 +17,8 @@
  *                                                transcript, else become a piece of their own
  *                                                (a new line when the speaker differs)
  *
- * New text is copied from the transcript, so the result is a legal cut by construction.
+ * New text is copied from the transcript, so the result is a legal cut by construction. Which place on
+ * the tape a line means, when its words are said twice, is not this file's to say: takes.ts pins it.
  * Lines the differences do not touch stay byte for byte, as do headings, comments, and a bare
  * paragraph when the narration has no recording yet.
  * A line they touch is rewritten in place (sync-text's `spliceLine`): its label, leading `...`,
@@ -38,9 +39,7 @@ import { placeDraft, spliceLine, textOf, type LinePart, type Piece, type PlacedD
 import { labelledLines, type LineReader } from "./sources.js";
 import { tapeOf, wordsIn, type SeqWord, type Tape } from "./tape.js";
 import { wordKeys } from "../word-key.js";
-import { formatTimeTenths } from "../utils.js";
 import { mustGet, pushTo } from "../maps.js";
-import { NARRATOR } from "../script.js";
 
 export type { SeqWord };
 /** What one clip plays: a stretch of the sequence clock. In composition order. */
@@ -55,11 +54,6 @@ export interface PullChange {
   before: string;
   after: string[];
 }
-export interface PullNote {
-  line: number;
-  piece: string;
-  note: string;
-}
 export interface PullResult {
   draft: string;
   /** places where the composition and the draft differ (fillers-only ones included) */
@@ -67,9 +61,6 @@ export interface PullResult {
   changes: PullChange[];
   /** differences left alone: only fillers missing from the composition */
   fillersLeft: number;
-  /** new pieces whose words occur more than once in the transcript: the build places them by
-   *  their neighbours, and a `{@t}` (given in the note) pins one that lands on the wrong take */
-  ambiguous: PullNote[];
 }
 
 /** One word a draft says. `tok` is the tape word it is, known once it is matched to a played word. */
@@ -102,7 +93,7 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
  *  says which of its lines are tape. */
 export function patchDraft(tr: Tape, draft: string, played: readonly number[], read: LineReader, fillers: ReadonlySet<string> = new Set()): PullResult {
   const placed = placeDraft(tr, draft, read);
-  const result: PullResult = { draft, differences: 0, changes: [], fillersLeft: 0, ambiguous: [] };
+  const result: PullResult = { draft, differences: 0, changes: [], fillersLeft: 0 };
   const { said, hunks } = alignDraft(tr, placed, played);
   const lineOf = new Map<number, DTok[]>();
   for (const d of said) pushTo(lineOf, d.piece.line, d);
@@ -153,19 +144,9 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
   }
   if (!hunks.length || result.fillersLeft === hunks.length) return result;
 
-  const occurrences = (toks: number[]) => {
-    const key = toks.map((t) => tr.toks[t].norm).join(" ");
-    let n = 0;
-    for (let i = 0; i + toks.length <= tr.toks.length; i++) {
-      if (tr.toks[i].norm !== tr.toks[toks[0]].norm || tr.toks[i].spk !== tr.toks[toks[0]].spk) continue;
-      if (tr.toks.slice(i, i + toks.length).map((t) => t.norm).join(" ") === key) n++;
-    }
-    return n;
-  };
-
   // Words as lines: runs of adjacent transcript words on one transcript line, a line per speaker.
-  // `own`: the draft line they are for, whose label its speaker keeps. `line`: 0-based, for the notes.
-  const linesFrom = (now: readonly { tok: number; from?: Piece }[], line: number, own?: { spk: string | undefined; label: string }) => {
+  // `own`: the draft line they are for, whose label its speaker keeps.
+  const linesFrom = (now: readonly { tok: number; from?: Piece }[], own?: { spk: string | undefined; label: string }) => {
     // two of the draft's own pieces stay two
     const runs: { toks: number[]; fresh: boolean; whole?: Piece; from: Set<number> }[] = [];
     for (const [i, w] of now.entries()) {
@@ -195,10 +176,6 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
       const back = cur && r.toks[0] < cur.end && !(untouched && cur.kept);
       if (cur && cur.spk === a.spk && !back) Object.assign(cur, { end, kept: !!untouched }).parts.push(part);
       else made.push({ spk: a.spk, label, parts: [part], end, kept: !!untouched });
-      // (a narration's take is not left to a note: takes.ts pins it)
-      if (r.fresh && !untouched && a.spk !== NARRATOR && occurrences(r.toks) > 1) {
-        result.ambiguous.push({ line: line + 1, piece: text, note: `these words occur more than once; if the build takes the wrong one, put it on its own line ending {@${formatTimeTenths(a.t0)}}` });
-      }
     }
     return made;
   };
@@ -209,7 +186,7 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
   if (!lineOf.size) {
     const kept = draft.trimEnd();
     const at = kept ? kept.split("\n").length + 1 : 0;
-    const text = linesFrom(before.map((tok) => ({ tok })), at).map(written);
+    const text = linesFrom(before.map((tok) => ({ tok }))).map(written);
     result.changes.push({ line: at + 1, before: "", after: text });
     result.draft = [...(kept ? [kept] : []), ...text].join("\n\n") + "\n";
     return result;
@@ -228,7 +205,7 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
       if (!d.removed) now.push({ tok: d.tok, from: d.piece });
       for (const tok of d.after ?? []) now.push({ tok });
     }
-    const made = linesFrom(now, line, { spk: info.pieces[0]?.spk, label: info.label });
+    const made = linesFrom(now, { spk: info.pieces[0]?.spk, label: info.label });
     const text = made.map((m, i) =>
       i === 0 ? spliceLine(placed, line, m.parts, m.spk === info.pieces[0].spk ? undefined : m.label) : written(m),
     );

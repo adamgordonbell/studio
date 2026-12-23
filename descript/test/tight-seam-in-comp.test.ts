@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { tightSeamInComp } from "../lib/lint/rules/tau-tight-seam";
+import { tightSeamInComp } from "../lib/tight-seam-in-comp";
 
 const clip = (offset: number, end: number) => ({ audioSegment: { mediaRefId: "seq", offset, duration: end - offset } });
 

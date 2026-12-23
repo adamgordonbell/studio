@@ -19,6 +19,11 @@
 export const LOUD_DB = -40;
 /** dB — a track at or under this is quiet: an edge may land here. */
 export const QUIET_DB = -45;
+/** dB — where no spot within reach is quiet (QUIET_DB) and no dip goes under the track's floor, an
+ *  edge may go to the local minimum of the level when that is at least this far under the peak of
+ *  the word at the cut: deep enough that the cut sits in the trough between sounds, not on one
+ *  (an edit that is 15 dB down from the word body reads as a gap to the ear). */
+export const DIP_DB = 15;
 
 /** Amplitude (linear RMS, ~0..1) → dBFS. The +1e-12 floors digital silence at
  *  ~-240 dB instead of -Infinity, so a fully silent window has a finite level. */

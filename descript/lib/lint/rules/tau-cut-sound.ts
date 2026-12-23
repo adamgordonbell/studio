@@ -70,7 +70,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { HeardClip } from "../comp-view.js";
 import { isClosable, SAME_EDGE_S, seamBeside } from "../../close-seam.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOutOffer } from "../../offer.js";
-import { dbFromAmp, LOUD_DB, QUIET_DB, sampleAt } from "../../energy-db.js";
+import { dbFromAmp, DIP_DB, LOUD_DB, QUIET_DB, sampleAt } from "../../energy-db.js";
 import { seqToTrack, trackToSeq, requireClock } from "../../audio/track-clock.js";
 import { citedRefs } from "../../audio/cited-ref.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
@@ -102,11 +102,6 @@ export const SHAVE_MAX = GRAZE + ON_TILE;
 /** …and less than this share of the word: a third leaves its loud middle untouched (the old
  *  tau-energy-cut's "loud third"), so a short word ("a", "it") is never shaved to a sliver. */
 export const SHAVE_FRAC = 1 / 3;
-/** dB — where no spot within reach is quiet (QUIET_DB) and no dip goes under the track's floor, the
- *  edge may go to the local minimum of the level when that is at least this far under the peak of
- *  the word at the cut: deep enough that the cut sits in the trough between sounds, not on one
- *  (an edit that is 15 dB down from the word body reads as a gap to the ear). */
-export const DIP_DB = 15;
 /** s — a trough is the lowest level this far either side of it: a valley between two sounds, not
  *  the first point of a word's decay that crosses DIP_DB. */
 const TROUGH_W = 0.05;

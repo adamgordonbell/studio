@@ -54,7 +54,8 @@ import type { DescriptDocument, ResolvedProject, SequenceScope } from "./types.j
 import type { TrackEnergy } from "./audio/resolve-energy.js";
 import type { SpreadOffer } from "./offer.js";
 import { issuesOf, runLint } from "./lint/index.js";
-import { tauCrosstalkRule, turnDirection, type Turn, type TurnSub } from "./lint/rules/tau-crosstalk.js";
+import { tauCrosstalkRule } from "./lint/rules/tau-crosstalk.js";
+import { turnDirection, type Turn, type TurnSub } from "./turn-direction.js";
 import { computeSpreadEdits, findSpreadSpacers } from "./spread-edits.js";
 import { applyEdits } from "./store/apply-edits.js";
 import { partialRebuildBase } from "./store/partial-rebuild.js";

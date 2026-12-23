@@ -52,6 +52,7 @@ import { LOUD_DB, meanDb, meanAmp } from "../../energy-db.js";
 import { trackToSeq, requireSeqSpanToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import { spreadPlanner } from "../../spread-edits.js";
+import type { Turn, TurnSub } from "../../turn-direction.js";
 
 // Scan granularity: the energy envelope's own resolution (HIGH_RES_HZ = 100), so there is
 // nothing between two sample points to miss. The points sit on an ABSOLUTE grid (multiples
@@ -117,14 +118,6 @@ const ECHO_SLACK = 4;
 /** Holder voiced for less than this fraction of the interloper's extension ⇒ the holder gave way. */
 const GIVE_WAY_FRAC = 0.4;
 
-export type Turn = "floor-switch" | "yield" | "interjection";
-/** Floor-switch subtypes. takeover: the interloper takes the floor and the holder gives
- *  way. both-continue: both keep talking (contested). finishing-speaker: the "interloper"
- *  had the floor and is finishing while the other came in early — the rule's
- *  holder/interloper labels read BACKWARDS for these (the incoming speaker has more
- *  word-mass in the window). */
-export type TurnSub = "takeover" | "both-continue" | "finishing-speaker";
-
 export interface TurnFeatures {
   /** s0 minus the start of the interloper's utterance run (s). */
   lead: number;
@@ -163,14 +156,6 @@ export function classifyTurn(f: TurnFeatures): { turn: Turn; sub?: TurnSub } {
 export type OverlapCategory = "crosstalk" | "continuer";
 export function turnRowClass(turn: Turn): OverlapCategory {
   return turn === "interjection" ? "continuer" : "crosstalk";
-}
-
-/** The spread direction the turn implies: the speaker who holds / finishes the floor
- *  plays first, the one coming in moves after. For takeover, both-continue and yield
- *  that's first = holder, second = interloper; for finishing-speaker the rule's
- *  "interloper" is the outgoing speaker, so it reverses (the early starter waits). */
-export function turnDirection(sub: TurnSub | undefined, holder: string, interloper: string): { first: string; second: string } {
-  return sub === "finishing-speaker" ? { first: interloper, second: holder } : { first: holder, second: interloper };
 }
 
 /** Count a track's words overlapping [s0,s1] (source time) that clear the bleed

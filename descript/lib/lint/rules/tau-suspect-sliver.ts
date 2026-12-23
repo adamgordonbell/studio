@@ -63,13 +63,8 @@ import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { CompView } from "../comp-view.js";
 import type { Tau } from "../../types.js";
-import { pauseJudge, type PauseJudge } from "../../pause-piece.js";
+import { pauseJudge, SLIVER_MAX, type PauseJudge } from "../../pause-piece.js";
 import { formatTime } from "../../utils.js";
-
-/** Longest a wordless clip can be and still read as trim residue rather than a
- *  held beat. What resolve-slivers will absorb or delete stops here too
- *  (lib/fst/sliver-plan.ts): a longer wordless clip needs an ear. */
-export const SLIVER_MAX = 0.5;
 
 /**
  * True when this tau's span holds no transcript text.

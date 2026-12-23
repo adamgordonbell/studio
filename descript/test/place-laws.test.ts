@@ -205,7 +205,8 @@ describe("a finding's row", () => {
     const was = row(before, at, at + len), now = row(load(doc), at + by, at + by + len), other = row(load(doc), at, at + len);
     expect(rowNow([other, now], was)).toBe(now);
     expect([rowId(now), rowId(other) === rowId(was)]).toEqual([rowId(was), false]);
-    expect(sameFinding(must(probeOfRow({ ...now, raw: now.raw }), "now"), must(probeOfRow({ ...was, raw: was.raw }), "was"))).toBe(true);
+    const [n, w, o] = [now, was, other].map((r) => must(probeOfRow({ ...r, raw: r.raw }), "a finding"));
+    expect([sameFinding(n, w), sameFinding(o, w)]).toEqual([true, false]);
     expect([probKey(now), probKey(other) === probKey(was)]).toEqual([probKey(was), false]);
   });
 

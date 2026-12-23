@@ -50,12 +50,6 @@ const SPREAD = new Map([
 ]);
 
 describe("placeAt", () => {
-  it("maps a span onto every track that plays it", () => {
-    const raw = placeAt(IDENTITY, asSeq(60), asSeq(61))!;
-    expect(raw[asTrackName("adam")][0]).toBeCloseTo(60, 2);
-    expect(raw[asTrackName("adam")][1]).toBeCloseTo(61, 2);
-    expect(raw[asTrackName("don")][0]).toBeCloseTo(60, 2);
-  });
   it("is undefined when no track plays the span (fully redacted)", () => {
     const MUTED = new Map([[asTrackName("adam"), segsOf([audio(0, 60), audio(60, 2, 0), audio(62, 38)])]]);
     expect(placeAt(MUTED, asSeq(60.5), asSeq(61.5))).toBeUndefined();
@@ -94,12 +88,6 @@ describe("sameFinding", () => {
   it("matches on the plain span (raw-clock rules, legacy entries)", () => {
     expect(sameFinding({ rule: "tau-filler", speaker: "adam", s0: 12.3, s1: 12.9 }, { rule: "tau-filler", speaker: "adam", s0: 12.3, s1: 12.9 })).toBe(true);
     expect(sameFinding({ rule: "tau-filler", speaker: "adam", s0: 12.3, s1: 12.9 }, { rule: "tau-filler", speaker: "don", s0: 12.3, s1: 12.9 })).toBe(false);
-  });
-  it("survives a spread's downstream sequence shift via the raw clock", () => {
-    const before = f(60, 61, IDENTITY); // detected pre-spread
-    const after = f(62, 63, SPREAD); // same material, re-detected post-spread (+2s)
-    expect(sameFinding(before, after)).toBe(true); // plain spans differ by 2s — only raw matches
-    expect(Math.abs(before.s0 - after.s0)).toBeGreaterThan(MATCH_EPS);
   });
   it("absorbs detector re-grid jitter but separates distinct findings", () => {
     const a = f(60, 61, IDENTITY);

@@ -88,6 +88,20 @@ describe("what a composition plays", () => {
   });
 });
 
+describe("a pull into a draft with no lines of the tape", () => {
+  it.each([["an empty file", ""], ["a file of notes only", "<!-- notes -->\n\n## A heading\n"]])("%s: the whole composition is written, and then it is in step", async (_, start) => {
+    const { doc, sources, draft } = await episode125();
+    const p = await pullComposition(structuredClone(doc), sources, "draft6", start);
+    expect(inStep(p)).toBe(false);
+    expect(p.draft.startsWith(start.trimEnd())).toBe(true);
+    // the words the built draft says, in its order, whatever the line breaks
+    const said = (d: string) => draftModel(d).lines.flatMap((l) => l.pieces.flatMap((x) => x.words.map((w) => w.norm)));
+    expect(said(p.draft)).toEqual(said(draft));
+    const again = await pullComposition(doc, sources, "draft6", p.draft);
+    expect([again.draft === p.draft, inStep(again)]).toEqual([true, true]);
+  });
+});
+
 describe("an interview line the build left as text", () => {
   it.each([["Adam", "some words"], [undefined, "a bare line"], [undefined, "[laughs]no space, so no name"]])("its clip's text reads back: %s / %s", (speaker, text) => {
     expect(readTextClip(textClipText(text, speaker))).toEqual({ ...(speaker ? { speaker } : {}), text });

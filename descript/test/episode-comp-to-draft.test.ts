@@ -42,6 +42,22 @@ describe("compToDraft", () => {
     expect(r.draft).toBe(DRAFT);
   });
 
+  it("an empty draft: every clip is written, a line a speaker, and a pull of that changes nothing", () => {
+    const r = pull("", CLIPS);
+    expect(r.draft).toBe(md(...DRAFT.trim().split("\n\n").filter((l) => l.startsWith(">"))));
+    expect(r.changes).toHaveLength(1);
+    expect(pull(r.draft, CLIPS).changes).toEqual([]);
+  });
+
+  it("an empty draft, one speaker's clips out of recording order: lines of their own, not one joined by ' ... '", () => {
+    const clips = [at("the second thing we did was throw"), at("So the first thing we did was,")];
+    const r = pull("", clips);
+    expect(r.draft).toBe(md("> adam: the second thing we did was throw", "> adam: So the first thing we did was,"));
+    expect(pull(r.draft, clips).changes).toEqual([]);
+    // in order they are one line
+    expect(pull("", [...clips].reverse()).draft).toBe(md("> adam: So the first thing we did was, ... the second thing we did was throw"));
+  });
+
   it("a clip trimmed at its end: the words leave the end of the line", () => {
     const r = pull(DRAFT, [CLIPS[0], at("That sounds different from what people do today,"), CLIPS[2]]);
     expect(r.draft).toBe(DRAFT.replace("do today, honestly.", "do today,"));

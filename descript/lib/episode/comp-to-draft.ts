@@ -163,6 +163,58 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
     return n;
   };
 
+  // Words as lines: runs of adjacent transcript words on one transcript line, a line per speaker.
+  // `own`: the draft line they are for, whose label its speaker keeps. `line`: 0-based, for the notes.
+  const linesFrom = (now: readonly { tok: number; from?: Piece }[], line: number, own?: { spk: string | undefined; label: string }) => {
+    // two of the draft's own pieces stay two
+    const runs: { toks: number[]; fresh: boolean; whole?: Piece; from: Set<number> }[] = [];
+    for (const [i, w] of now.entries()) {
+      const p = now[i - 1];
+      const joins = p && w.tok === p.tok + 1 && tr.toks[w.tok].turn === tr.toks[p.tok].turn && !(p.from && w.from && p.from !== w.from);
+      if (joins) {
+        const r = runs[runs.length - 1];
+        r.toks.push(w.tok);
+        r.fresh ||= !w.from;
+        if (r.whole !== w.from) r.whole = undefined;
+        if (w.from) r.from.add(w.from.k);
+      } else runs.push({ toks: [w.tok], fresh: !w.from, whole: w.from, from: new Set(w.from ? [w.from.k] : []) });
+    }
+    // `end`: the last tape word of the line so far, and whether the draft had that run as it is
+    const made: { spk: string; label: string; parts: LinePart[]; end: number; kept: boolean }[] = [];
+    for (const r of runs) {
+      const a = tr.toks[r.toks[0]];
+      // a piece nothing touched keeps its own bytes
+      const untouched = r.whole && !r.fresh && r.toks.length === r.whole.norms.length ? r.whole : undefined;
+      const text = untouched ? untouched.text : textOf(tr, r.toks[0], r.toks[r.toks.length - 1]);
+      const part: LinePart = { text, from: [...r.from], ...(untouched ? { whole: untouched.k } : {}) };
+      const label = own && a.spk === own.spk ? own.label : mustGet(tr.labels, a.line, "label");
+      const cur = made[made.length - 1];
+      const end = r.toks[r.toks.length - 1];
+      // a run from earlier in the recording than the one before it is a line of its own: joined by
+      // ` ... ` it would be a reorder packed into one line, which is no legal cut
+      const back = cur && r.toks[0] < cur.end && !(untouched && cur.kept);
+      if (cur && cur.spk === a.spk && !back) Object.assign(cur, { end, kept: !!untouched }).parts.push(part);
+      else made.push({ spk: a.spk, label, parts: [part], end, kept: !!untouched });
+      // (a narration's take is not left to a note: takes.ts pins it)
+      if (r.fresh && !untouched && a.spk !== NARRATOR && occurrences(r.toks) > 1) {
+        result.ambiguous.push({ line: line + 1, piece: text, note: `these words occur more than once; if the build takes the wrong one, put it on its own line ending {@${formatTimeTenths(a.t0)}}` });
+      }
+    }
+    return made;
+  };
+  const written = (m: { label: string; parts: LinePart[] }) => `${m.label}${m.parts.map((x) => x.text).join(" ... ")}`;
+
+  // A draft with no line of the tape's has no line for the words to join: they are written after
+  // what it has, each run a line of its own. So a pull into an empty file writes the whole draft.
+  if (!lineOf.size) {
+    const kept = draft.trimEnd();
+    const at = kept ? kept.split("\n").length + 1 : 0;
+    const text = linesFrom(before.map((tok) => ({ tok })), at).map(written);
+    result.changes.push({ line: at + 1, before: "", after: text });
+    result.draft = [...(kept ? [kept] : []), ...text].join("\n\n") + "\n";
+    return result;
+  }
+
   const out = [...placed.lines];
   const firstLine = Math.min(...lineOf.keys());
   for (const [line, toks] of [...lineOf.entries()].sort((x, y) => y[0] - x[0])) {
@@ -176,37 +228,9 @@ export function patchDraft(tr: Tape, draft: string, played: readonly number[], r
       if (!d.removed) now.push({ tok: d.tok, from: d.piece });
       for (const tok of d.after ?? []) now.push({ tok });
     }
-    // runs of adjacent transcript words on one transcript line; two of the draft's own pieces stay two
-    const runs: { toks: number[]; fresh: boolean; whole?: Piece; from: Set<number> }[] = [];
-    for (const [i, w] of now.entries()) {
-      const p = now[i - 1];
-      const joins = p && w.tok === p.tok + 1 && tr.toks[w.tok].turn === tr.toks[p.tok].turn && !(p.from && w.from && p.from !== w.from);
-      if (joins) {
-        const r = runs[runs.length - 1];
-        r.toks.push(w.tok);
-        r.fresh ||= !w.from;
-        if (r.whole !== w.from) r.whole = undefined;
-        if (w.from) r.from.add(w.from.k);
-      } else runs.push({ toks: [w.tok], fresh: !w.from, whole: w.from, from: new Set(w.from ? [w.from.k] : []) });
-    }
-    const made: { spk: string; label: string; parts: LinePart[] }[] = [];
-    for (const r of runs) {
-      const a = tr.toks[r.toks[0]];
-      // a piece nothing touched keeps its own bytes
-      const untouched = r.whole && !r.fresh && r.toks.length === r.whole.norms.length ? r.whole : undefined;
-      const text = untouched ? untouched.text : textOf(tr, r.toks[0], r.toks[r.toks.length - 1]);
-      const part: LinePart = { text, from: [...r.from], ...(untouched ? { whole: untouched.k } : {}) };
-      const label = a.spk === info.pieces[0]?.spk ? info.label : mustGet(tr.labels, a.line, "label");
-      const cur = made[made.length - 1];
-      if (cur && cur.spk === a.spk) cur.parts.push(part);
-      else made.push({ spk: a.spk, label, parts: [part] });
-      // (a narration's take is not left to a note: takes.ts pins it)
-      if (r.fresh && !untouched && a.spk !== NARRATOR && occurrences(r.toks) > 1) {
-        result.ambiguous.push({ line: line + 1, piece: text, note: `these words occur more than once; if the build takes the wrong one, put it on its own line ending {@${formatTimeTenths(a.t0)}}` });
-      }
-    }
+    const made = linesFrom(now, line, { spk: info.pieces[0]?.spk, label: info.label });
     const text = made.map((m, i) =>
-      i === 0 ? spliceLine(placed, line, m.parts, m.spk === info.pieces[0].spk ? undefined : m.label) : `${m.label}${m.parts.map((x) => x.text).join(" ... ")}`,
+      i === 0 ? spliceLine(placed, line, m.parts, m.spk === info.pieces[0].spk ? undefined : m.label) : written(m),
     );
     const { first, last } = info.model;
     const n = last - first + 1;

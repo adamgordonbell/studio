@@ -215,7 +215,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     if(atTrimFloor(s,d.edge,d.previewSrc)){ exec("edit.removeClip",{tauId:s.tauId}); return; }
     // The trim COMMIT (optimistic/round-trip write) lives in edits-controller.ts — dispatch it
     // through the command table. orig rides along for the extended/trimmed message + direction.
-    exec("edit.trim",{tauId:d.tauId,edge:d.edge,toSrcTime:d.previewSrc,orig:orig}); }
+    exec("edit.trim",{tauId:d.tauId,edge:d.edge,toSrcTime:d.previewSrc,orig,speed:s.speed}); }
 
   // ── audition gutter (docs/audition-design.md Part 1, slice 4) — the thin ruler strip at
   // the top of the fold lane arms the audition range BY HAND: drag = new range, grab an

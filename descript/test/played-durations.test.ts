@@ -7,6 +7,7 @@ import { compositionSummaries } from "../cli/import-with-commits.js";
 import { clipsOf as appClips, componentTime, refLookup, type RawScene } from "../lib/app-clips.js";
 import { asComp, asRef, asTrack } from "../lib/clock-types.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
+import { trimCommand } from "../lib/fst/row-command";
 import { extractRemovedSpans } from "../lib/fst/removed-spans.js";
 import { computeRevert } from "../lib/fst/revert.js";
 import { historyRows } from "../lib/fst/panel-rows.js";
@@ -90,6 +91,9 @@ describe("a length the user reads is what is heard", () => {
     const log = [{ id: "e", at: "", op: "cut", manual: true, applied: [{ refId: "seq", comp: "cut", kind: "cut", bands: [[6, 7]], clip: { audioSegment: { speed: 2 } } }] }] as unknown as ActionEntry[];
     const [row] = historyRows({ project: p, comp: p.compositions[0], compName: "cut", log, ignores: [], revertPlan: () => ({ ok: false, reason: "" }) });
     expect(row).toMatchObject({ seconds: 0.5, message: "cut — cut 0.50s" });
+  });
+  it("on the status line, of an edge pulled out of a sped clip", () => {
+    expect(trimCommand({ tauId: "a", edge: "end", toSrcTime: 12, orig: 10, speed: 2 }, "cut").ok).toBe("extended clip end (+1.00s)");
   });
   it("in a clip that plays past its text", () => {
     const taus = [0, 20, 40, 60].map((t) => makeTau({ text: "so", offset: asRef(t), duration: t === 60 ? 30 : 1, mediaRefId: "r", ...(t === 60 ? { speed: 2 } : {}) }));

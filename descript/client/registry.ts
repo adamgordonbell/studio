@@ -33,7 +33,7 @@ import type { FillerPool, PoolBand } from "../lib/remove-fillers-edits.js";
 // Small interfaces near the contract (kept here, not scattered) — each is exactly what its
 // exec() callers pass and its registration handler consumes.
 /** edit.trim — the fold trim-drag commit (widgets/fold.ts winDragUp). */
-export interface TrimArg { tauId: string; edge: "start" | "end"; toSrcTime: number; orig: number; }
+export interface TrimArg { tauId: string; edge: "start" | "end"; toSrcTime: number; orig: number; speed: number | undefined; }
 /** edit.redactTrack — a per-track silence from a drag on the source panel (sequence time); `label` is the lane's, to say. A finding's
  *  mute is an edit.row. */
 export interface RedactTrackArg { label: string; track: TrackTarget; s0: SeqT; s1: SeqT; okMsg?: string; }

@@ -21,6 +21,7 @@ import type { AbsorbBody, CutBody, DeleteRangeCompBody, FindingRow, IgnoreBody, 
 import { runOf } from "../lint/finding-span.js";
 import { CLOSE_SEAM_MAX_S, movedFrom } from "../offer.js";
 import { formatTimeHundredths } from "../utils.js";
+import { playedLen } from "../clock-types.js";
 
 type Edge = "start" | "end";
 
@@ -93,16 +94,17 @@ const listen = (r: LintRow): After => {
 const kept = (clips: readonly ClipLike[], id: string | undefined): number =>
   id ? clips.findIndex((c) => c.type === "kept" && c.tauId === id) : -1;
 
-/** One clip edge moved from `orig`: the trim, and what the status line says. A drag on the timeline
+/** One clip edge moved from `orig`: the trim, and what the status line says, in seconds as heard (`speed`
+ *  is the clip's). A drag on the timeline
  *  makes the same write (the `edit.trim` command). */
-export function trimCommand(t: { tauId: string; edge: Edge; toSrcTime: number; orig: number }, comp: string): Extract<RowCommand, { write: "trim" }> {
-  const { tauId, edge, toSrcTime, orig } = t;
+export function trimCommand(t: { tauId: string; edge: Edge; toSrcTime: number; orig: number; speed: number | undefined }, comp: string): Extract<RowCommand, { write: "trim" }> {
+  const { tauId, edge, toSrcTime, orig, speed } = t;
   const out = edge === "end" ? toSrcTime > orig : toSrcTime < orig;
   return {
     write: "trim",
     body: { comp, tauId, edge, toSrcTime },
     busy: `${out ? "extending" : "trimming"} ${edge}…`,
-    ok: out ? `extended clip ${edge} (+${secs(Math.abs(toSrcTime - orig))})` : `trimmed clip ${edge}`,
+    ok: out ? `extended clip ${edge} (+${secs(playedLen(Math.abs(toSrcTime - orig), speed))})` : `trimmed clip ${edge}`,
     after: NONE,
   };
 }
@@ -145,7 +147,7 @@ function closeSeam(r: LintRow, clips: readonly ClipLike[], comp: string, policy:
   if (gap <= 0.001) return { refused: "already-closed", why: "that seam is already closed", done: true };
   // The lint decided which rows get the offer; the seam may have grown since.
   if (gap > CLOSE_SEAM_MAX_S) return refuse("too-wide", `that seam is ${secs(gap)} now — wider than a close; move the edge by hand`);
-  return trimCommand({ tauId: r.tauId, edge, toSrcTime: to, orig }, comp);
+  return trimCommand({ tauId: r.tauId, edge, toSrcTime: to, orig, speed: me.speed }, comp);
 }
 
 /** The row is on a clip that plays at another speed: the clip it names, else the one under its time. */
@@ -210,8 +212,9 @@ export function rowCommand(r: LintRow, action: RowActionSpec, clips: readonly Cl
     case "move-edge": {
       const m = r.moveEdge;
       if (!m) return refuse("no-offer", "this row has no edge move on offer");
-      if (kept(clips, m.tauId) < 0) return GONE;
-      return trimCommand({ tauId: m.tauId, edge: m.edge, toSrcTime: m.toSrcTime, orig: movedFrom(m) }, comp);
+      const at = kept(clips, m.tauId);
+      if (at < 0) return GONE;
+      return trimCommand({ tauId: m.tauId, edge: m.edge, toSrcTime: m.toSrcTime, orig: movedFrom(m), speed: clips[at].speed }, comp);
     }
     case "close-seam":
       return closeSeam(r, clips, comp, policy);

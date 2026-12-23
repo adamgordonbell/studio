@@ -596,7 +596,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     },
     commands: [
       // edit.trim — the trim COMMIT (fold's winDragUp dispatches it). arg = {tauId,edge,
-      // toSrcTime,orig} (TrimArg); the direction and the words come from trimCommand.
+      // toSrcTime,orig,speed} (TrimArg); the direction and the words come from trimCommand.
       { id:"edit.trim", run(arg){ run(trimCommand(arg,V.comp)); } },
       // edit.row — a Problems row's action, already planned (widgets/problems.ts act).
       { id:"edit.row", run(arg){ run(arg.cmd,arg.failed); } },

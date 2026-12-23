@@ -134,8 +134,8 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
    *  Without it, a hit lands on ANY clip covering its time — wrong once a comp plays from two
    *  sequences (e.g. interview fillers cut narration clips at the same seconds). */
   refsFor?: (h: H) => Set<string> | undefined,
-): { byTau: Map<string, { s0: RefT; s1: RefT }[]>; covered: (H & { s0: RefT; s1: RefT })[] } {
-  const byTau = new Map<string, { s0: RefT; s1: RefT }[]>();
+): { byTau: Map<AudioTau, { s0: RefT; s1: RefT }[]>; covered: (H & { s0: RefT; s1: RefT })[] } {
+  const byTau = new Map<AudioTau, { s0: RefT; s1: RefT }[]>();
   const covered: (H & { s0: RefT; s1: RefT })[] = [];
   for (const h of hits) {
     if (h.cutEnd - h.cutStart < MIN_TRIM_DUR) continue;
@@ -144,9 +144,9 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
     if (!tau) continue;
     const a = tau.audioSegment;
     const span = { s0: h.cutStart, s1: earlier(h.cutEnd, asRef(a.offset + a.duration)) };
-    const spans = byTau.get(tau.id) ?? [];
+    const spans = byTau.get(tau) ?? [];
     spans.push(span);
-    byTau.set(tau.id, spans);
+    byTau.set(tau, spans);
     covered.push({ ...h, ...span });
   }
   return { byTau, covered };
@@ -274,13 +274,12 @@ export function computeRemoveFillerEdits(
 
   const edits: Edit[] = [];
   let timeSaved = 0;
-  for (const [tauId, spans] of byTau) {
-    const tau = taus.find((t) => t.id === tauId)!;
-    const a = tau.audioSegment!;
+  for (const [tau, spans] of byTau) {
+    const a = tau.audioSegment;
     const newTaus = keptPiecesAfterCuts(tau, spans);
     const keptDur = newTaus.reduce((s, p) => s + (p.duration ?? 0), 0);
     timeSaved += ((a.duration ?? 0) - keptDur) / (a.speed || 1);
-    edits.push({ type: "replaceTau", tauId, newTaus });
+    edits.push({ type: "replaceTau", tauId: tau.id, newTaus });
   }
 
   const bySpeaker: RemoveFillersStats["bySpeaker"] = {};

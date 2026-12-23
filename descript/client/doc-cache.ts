@@ -109,7 +109,7 @@ export async function writeCachedDoc(projectId: string, hash: string, doc: Descr
     // Already there (another tab wrote it): touch only. `rewrite` = this tab just found the bytes
     // under a matching head unreadable, so the head can't be trusted to mean they are there.
     if (have && have.v === FORMAT && have.hash === hash && !opts.rewrite) {
-      await touch(d, have);
+      await touch(d, projectId);
       return false;
     }
     if (!stillCurrent()) return false;
@@ -125,19 +125,20 @@ export async function writeCachedDoc(projectId: string, hash: string, doc: Descr
   } catch { return false; }
 }
 
-/** Mark a project's entry as just used (the LRU clock for eviction). */
-async function touch(d: IDBDatabase, h: HeadRec): Promise<void> {
-  const tx = d.transaction("heads", "readwrite");
-  tx.objectStore("heads").put({ ...h, at: Date.now() });
+/** Mark a project's entry as just used (the LRU clock for eviction). Read and written in one
+ *  transaction: another tab's write between the two would get its head replaced by the old one,
+ *  over the new bytes, and the next tab would find the copy unreadable and download it all. */
+async function touch(d: IDBDatabase, projectId: string): Promise<void> {
+  const tx = d.transaction("heads", "readwrite"), heads = tx.objectStore("heads");
+  const got = heads.get(projectId) as IDBRequest<HeadRec | undefined>;
+  got.onsuccess = () => { if (got.result) heads.put({ ...got.result, at: Date.now() }); };
   await txDone(tx);
 }
 
 export async function touchCachedDoc(projectId: string): Promise<void> {
   try {
     const d = await db();
-    if (!d) return;
-    const h = await reqP(d.transaction("heads", "readonly").objectStore("heads").get(projectId) as IDBRequest<HeadRec | undefined>);
-    if (h) await touch(d, h);
+    if (d) await touch(d, projectId);
   } catch { /* best effort */ }
 }
 

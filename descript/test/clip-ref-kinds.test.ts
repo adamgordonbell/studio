@@ -93,9 +93,9 @@ describe("tau-crosstalk", () => {
   // hh speaks at 11–13 and 21–23. ii speaks at source 11–13 (heard at 16–18, alone) and
   // 16–18 (heard at 21–23, over hh). nn speaks at 11–13.
   const tracks = ["hh", "ii", "nn"].map((n) => energy(n, SAID[n].map(([a, b]): Loud => [a, b, 0.3]), wordsOf(n)));
-  const rows = (ref: string) => {
+  const rows = (ref: string, on = tracks) => {
     const doc = docOf([clip(ref, 8, 14), clip(ref, 14, 20), clip(ref, 20, 24), clip(ref, 24, 28)]);
-    return runRule(tauCrosstalkRule, doc, { tracks }).map((i) => ({
+    return runRule(tauCrosstalkRule, doc, { tracks: on }).map((i) => ({
       at: Math.round(i.data.srcStart),
       mutes: i.data.mutes.map((m) => `${m.speaker} ${Math.round(m.s0)}-${Math.round(m.s1)}`),
       spreads: i.data.spreads.map((s) => `${s.first}>${s.second}`),
@@ -109,7 +109,10 @@ describe("tau-crosstalk", () => {
     expect(rows(OWN)).toEqual([{ at: 11, mutes: ["hh 11-13", "ii 11-13"], spreads: [] }]);
   });
   it("unknown ref: every track of the project, at the clip's own seconds", () => {
-    expect(rows(UNKNOWN)).toEqual([{ at: 11, mutes: ["hh 11-13", "ii 11-13", "nn 11-13"], spreads: [] }]);
+    expect(rows(UNKNOWN).map((r) => r.mutes)).toEqual([["hh 11-13", "ii 11-13"], ["hh 11-13", "nn 11-13"], ["ii 11-13", "nn 11-13"]]);
+  });
+  it("two of three people talking over each other is an overlap, the third silent", () => {
+    expect(rows(UNKNOWN, [tracks[0], tracks[1], energy("nn", [])])).toEqual([{ at: 11, mutes: ["hh 11-13", "ii 11-13"], spreads: [] }]);
   });
 });
 

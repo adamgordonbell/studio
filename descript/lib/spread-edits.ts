@@ -479,7 +479,10 @@ function spreadTracks(project: ResolvedProject, first: string, second: string): 
   if ("reason" in a) return a;
   if ("reason" in b) return b;
   const seqs = project.sequences.filter((s) => s.tracks.includes(a) && s.tracks.includes(b));
-  return seqs.length > 0 ? { a, b, seqs } : { reason: `no sequence contains both ${first} and ${second}` };
+  if (seqs.length === 0) return { reason: `no sequence contains both ${first} and ${second}` };
+  // The two silences are the only ones put in: a third speaker would stay, and be early from there on.
+  const third = seqs.flatMap((s) => s.tracks).find((t) => t !== a && t !== b);
+  return third ? { reason: `the sequence has more than two tracks, and "${third.scene.name}" would no longer be in step` } : { a, b, seqs };
 }
 const speakerTrack = (project: ResolvedProject, name: string) => resolveTrack(project, trackByName(asTrackName(name.toLowerCase())));
 

@@ -12,11 +12,15 @@ import { CUT, LENGTH, NARRATION, SEQ, clipsOf, narrated } from "./edit-table-fix
 import { mulberry32 } from "./seeded-rng.js";
 import { sequencesOf, type TimeHint } from "../lib/audio/sequence-of.js";
 import { compClocks } from "../lib/audio/track-clock.js";
-import { asRef, asSeq, type SeqT } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq, plus, type SeqT } from "../lib/clock-types.js";
 import { compSegs } from "../lib/coordinate-clock.js";
-import { makeTau, resolveProject } from "../lib/doc-helpers.js";
-import { sameFinding } from "../lib/fst/finding-id.js";
-import { placeOf, probeOf } from "../lib/fst/finding-stamp.js";
+import { makeTau, resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
+import { asSeqRefId } from "../lib/id-types.js";
+import { atComp, atSeq, findingText, rowKey, type FindingTime } from "../lib/lint/finding-time.js";
+import { compClip, compositionSubject, type Subject } from "../lib/lint/subject.js";
+import type { Issue } from "../lib/lint/types.js";
+import { sameFinding, stamped } from "../lib/fst/finding-id.js";
+import { placeOf, probeOf, stampFindings } from "../lib/fst/finding-stamp.js";
 import { dismissalsOf, ignoredIn } from "../lib/fst/ignores.js";
 import { historyRows } from "../lib/fst/panel-rows.js";
 import { plannedGapOf } from "../lib/fst/silence-row.js";
@@ -57,7 +61,7 @@ const findings = (p: ResolvedProject, comp = p.compositions[0]): { ref: string; 
     const len = s.srcEnd - s.srcStart;
     if (len < 0.3 || !p.sequences.some((q) => q.mediaRef.id === s.refId)) return [];
     const at = s.outStart + (len * 0.3) / s.speed;
-    return [{ ref: s.refId, hint: { compName: comp.composition.name, compTime: at }, srcStart: asSeq(s.srcStart + len * 0.3), srcEnd: asSeq(s.srcStart + len * 0.7), at, until: at + (len * 0.4) / s.speed }];
+    return [{ ref: s.refId, hint: { compositionId: comp.composition.id, compTime: at }, srcStart: asSeq(s.srcStart + len * 0.3), srcEnd: asSeq(s.srcStart + len * 0.7), at, until: at + (len * 0.4) / s.speed }];
   });
 const always = (law: string, check: () => void, times = 60): void =>
   it(law, () => {
@@ -68,7 +72,7 @@ describe("a time on one of two sequences", () => {
   always("has a place on that sequence's tracks and no other's, by whichever hint", () => {
     const p = some(), on = sequencesOf(p);
     for (const { ref, hint, ...span } of findings(p)) {
-      for (const h of [hint, { mediaRefId: ref }, { speaker: TRACKS[ref][0] }]) {
+      for (const h of [hint, { refId: ref }, { speaker: TRACKS[ref][0] }]) {
         const names = Object.keys(placeOf(on, RULE, { ...h, ...span }) ?? {});
         expect(names.filter((n) => !TRACKS[ref].includes(n)), JSON.stringify(h)).toEqual([]);
       }
@@ -87,7 +91,7 @@ describe("a time on one of two sequences", () => {
     const p = some(), on = sequencesOf(p), srcStart = 4 + rng() * 10, srcEnd = srcStart + 0.3;
     const run: [number, number] = [srcStart - 0.1, srcEnd + 0.1];
     for (const words of [{}, { run }]) {
-      const [a, b] = [SEQ, NARRATION].map((mediaRefId) => probeOf(on, "tau-silence", { mediaRefId, srcStart, srcEnd, ...words }));
+      const [a, b] = [SEQ, NARRATION].map((refId) => probeOf(on, "tau-silence", { refId, srcStart, srcEnd, ...words }));
       expect([sameFinding(a, b), sameFinding(b, a), sameFinding(a, a), sameFinding(b, b)]).toEqual([false, false, true, true]);
       expect(sameFinding({ ...a, rule: "tau-suspect-gap" }, { ...a, rule: "tau-suspect-gap" })).toBe(true);
     }
@@ -118,8 +122,23 @@ describe("the interview and the narration, at the same seconds", () => {
     expect(compSegs(comp.taus).filter((s) => play !== null && play >= s.outStart && play < s.outStart + 5).map((s) => s.refId)).toEqual([NARRATION]);
   });
 
+  it("a finding is stamped on the sequence it is about, and says which one its time is on", () => {
+    const at = (subject: Subject, at: FindingTime): Issue => ({ rule: "tau-suspect-seam", severity: "warn", message: "m", fixable: false, subject, at, data: { srcStart: 6, srcEnd: 6.5, spanClock: "seq" } }) as unknown as Issue;
+    const comp = p.compositions[0], plays = (ref: string) => compSegs(comp.taus).find((s) => s.refId === ref)!, clip = (ref: string) => comp.taus.find((t) => t.audioSegment?.mediaRefId === ref)!.id;
+    for (const [ref, name] of [[SEQ, "host"], [NARRATION, "narrator"]] as const) {
+      const all = [at({ is: "sequence", id: asSeqRefId(ref) }, atSeq(asSeq(6))), at(compClip(clip(ref), comp.composition.id), atComp(asComp(0))), at(compositionSubject(comp.composition.id), atComp(plus(plays(ref).outStart, 0.1)))];
+      stampFindings(all, p);
+      for (const i of all) expect(Object.keys(stamped(i).raw ?? {}), JSON.stringify(i.subject)).toContain(name);
+      for (const i of all) expect(Object.keys(stamped(i).raw ?? {}).every((n) => TRACKS[ref].includes(n))).toBe(true);
+      const label = sequenceLabel(p.sequences.find((q) => q.mediaRef.id === ref)!);
+      expect(label).not.toBe("");
+      expect(findingText(all[0])).toBe(`seq 0:06 in "${label}": m`);
+      expect(rowKey({ rule: "tau-suspect-seam", message: "", said: "m", at: all[0].at }), "a row remembered before is still found").toBe("tau-suspect-seam|0:06: m");
+    }
+  });
+
   it("an overdub's time has no place on anybody's track", () => {
-    expect(placeOf(sequencesOf(p), RULE, { mediaRefId: "music", srcStart: 1, srcEnd: 2 })).toBeUndefined();
+    expect(placeOf(sequencesOf(p), RULE, { refId: "music", srcStart: 1, srcEnd: 2 })).toBeUndefined();
   });
 });
 

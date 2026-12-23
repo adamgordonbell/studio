@@ -1,5 +1,5 @@
 /**
- * Rule: seq-transcript-drift (assertion; needs the sequence's transcript file)
+ * Rule: seq-transcript-drift (needs the sequence's transcript file)
  *
  * The pipeline's first invariant: a sequence's combined text and the project's transcript.md
  * say the same thing, turn for turn. The transcript is dumped from the sequence, cleaned, and
@@ -26,7 +26,6 @@ import { compareWords } from "./comp-draft-missing.js";
 
 export interface SeqTranscriptDriftPayload {
   /** the sequence's combined ref */
-  mediaRefId: string;
   /** where in the sequence, on its own clock */
   seqStart: SeqT;
   /** what the transcript file has here that the sequence does not ("" = nothing) */
@@ -46,7 +45,6 @@ export const seqTranscriptDriftRule = defineRule({
   name: "seq-transcript-drift",
   description:
     "A sequence's combined text and its transcript file differ — the two are meant to match turn for turn. One row per place, either direction; spelling-only differences are not reported. Needs the transcript recorded for the sequence (`descript lint --transcript`).",
-  class: "assertion",
   needs: ["project", "transcripts"],
 
   check({ project, transcripts }) {
@@ -55,7 +53,7 @@ export const seqTranscriptDriftRule = defineRule({
       const label = sequenceLabel(seq);
       const file = transcripts.forSequence(label);
       if (!file) continue;
-      const location = `sequence "${label}"`;
+      const subject = { is: "sequence", id: seq.mediaRef.id } as const;
       // the sequence's words as `speaker:word`, each with its time
       const have: string[] = [];
       const at: SeqT[] = [];
@@ -76,9 +74,9 @@ export const seqTranscriptDriftRule = defineRule({
           rule: "seq-transcript-drift",
           severity: "warn",
           message: `${file.path} and this sequence differ in more than half their words — is it this sequence's transcript?`,
-          location,
+          subject,
           fixable: false,
-          data: { mediaRefId: seq.mediaRef.id, seqStart: asSeq(0), transcriptWords: "", sequenceWords: "", wordCount: 0 },
+          data: { seqStart: asSeq(0), transcriptWords: "", sequenceWords: "", wordCount: 0 },
         });
         continue;
       }
@@ -99,10 +97,10 @@ export const seqTranscriptDriftRule = defineRule({
           severity: "warn",
           at: atSeq(seqStart),
           message: `${who}: ${what}`,
-          location,
+          subject,
+          which: [inFile, inSeq].map((ws) => ws.join(" ")).join(" → "),
           fixable: false,
           data: {
-            mediaRefId: seq.mediaRef.id,
             seqStart,
             transcriptWords: inFile.map(bare).join(" "),
             sequenceWords: inSeq.map(bare).join(" "),

@@ -1,5 +1,5 @@
 /**
- * Rule: tau-tight-seam (suspicion; needs per-track audio)
+ * Rule: tau-tight-seam (needs per-track audio)
  *
  * The GRAZE / no-clean-seam turn. Works at the PHRASE level: each speaker's loud words
  * are coalesced into phrases (contiguous runs bounded by >= PHRASE_GAP of silence — the
@@ -33,6 +33,7 @@ import { CONTINUER_MIN_REPORT } from "./tau-crosstalk.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { plus, asSeq, type SeqT } from "../../clock-types.js";
 import { atSeq } from "../finding-time.js";
+import type { SeqRefId } from "../../id-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
 import type { SpreadOffer } from "../../offer.js";
@@ -103,8 +104,11 @@ export function computeTightSeams({ tracks, project, clocks }: LintInputs<"track
   // single pass. More (e.g. interview host+guest, plus a solo narration sequence on its
   // own clock): one pass per sequence that has exactly two tracks; a solo sequence has no
   // turns, and comparing its phrases with the interview's at the same seconds is noise.
-  if (tracks.length === 2) return seamsAmong(tracks, clocks, planner, seamMax, target, maxMinorD);
   const namesByRef = trackNamesByRef(project);
+  if (tracks.length === 2) {
+    const on = project.sequences.find((sq) => tracks.every((tr) => namesByRef.get(sq.mediaRef.id)?.has(tr.name)));
+    return seamsAmong(tracks, on?.mediaRef.id, clocks, planner, seamMax, target, maxMinorD);
+  }
   const issues: Issue<"tau-tight-seam">[] = [];
   const seen = new Set<string>();
   for (const sq of project.sequences) {
@@ -114,13 +118,14 @@ export function computeTightSeams({ tracks, project, clocks }: LintInputs<"track
     const key = group.map((tr) => tr.name).join("\0");
     if (group.length !== 2 || seen.has(key)) continue;
     seen.add(key);
-    issues.push(...seamsAmong(group, clocks, planner, seamMax, target, maxMinorD));
+    issues.push(...seamsAmong(group, sq.mediaRef.id, clocks, planner, seamMax, target, maxMinorD));
   }
   return issues;
 }
 
 function seamsAmong(
   tracks: TrackEnergy[],
+  sequence: SeqRefId | undefined,
   clocks: ReturnType<typeof sceneClocks>,
   planner: ReturnType<typeof spreadPlanner>,
   seamMax: number,
@@ -245,7 +250,7 @@ function seamsAmong(
       severity: "warn",
       at: atSeq(asSeq(A.s1)),
       message: `tight seam — ${A.tr.name} …"${A.lastW}" → ${B.tr.name} "${B.firstW}"… (${kind})${note}`,
-      location: `sequence tracks ${A.tr.name}+${B.tr.name}`,
+      subject: sequence ? { is: "sequence", id: sequence } : { is: "document" },
       fixable: false,
       data: {
         ...seqSpan(s0, s1), // what SpreadSpec.s0/s1 expect
@@ -275,7 +280,6 @@ export const tauTightSeamRule = defineRule({
   name: "tau-tight-seam",
   description:
     "Flags speaker turns whose sequence-clock seam is too tight for a clean cut (the -0.1 to 0.05s collision band) — the outgoing voice hasn't cleared before the incoming one starts. Resolved by a minor de-overlap spread that opens the seam to 0.15s. Suspicion; per-track audio; never auto-fixed by lint --fix (editorial).",
-  class: "suspicion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
   needs: ["tracks", "project", "clocks"],
   check: (inp) => computeTightSeams(inp),

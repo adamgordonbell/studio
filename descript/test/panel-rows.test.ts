@@ -4,19 +4,23 @@
  */
 import { describe, it, expect } from "vitest";
 import { sequencesOf } from "../lib/audio/sequence-of.js";
-import { asRef, asSeq } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { placeAt } from "../lib/place.js";
 import { historyRows, lintRows, type LintRowsInput } from "../lib/fst/panel-rows.js";
+import { probKey } from "../lib/fst/row-list.js";
 import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
+import { rowKey } from "../lib/lint/finding-time.js";
+import { knownOf, recheck, seenOf, type IdRow, type Seen } from "../lib/problem-loop.js";
+import { clipSubject, compositionSubject } from "../lib/lint/subject.js";
 import type { Issue } from "../lib/lint/types.js";
 import { cname } from "../lib/pick-comp.js";
 import { COMP, loadDoc } from "./fst-commit-fuzz-util.js";
 
 const project = resolveProject(loadDoc());
 const comp = project.compositions.find((c) => cname(c) === COMP)!;
-const clocks = sequencesOf(project).clocks(sequencesOf(project).of({ compName: COMP, compTime: 0 }));
+const clocks = sequencesOf(project).clocks(sequencesOf(project).of({ compositionId: comp.composition.id, compTime: 0 }));
 const kept = deriveViewSegments(comp, { threshold: 5 }).filter((s) => s.type === "kept");
 /** A clip long enough to hold the findings below, and a sequence time inside it. */
 const clip = kept.find((s) => s.sourceEnd - s.sourceStart > 3)!;
@@ -26,8 +30,8 @@ const inClip = (dt: number) => clip.sourceStart + dt;
 const crosstalk = (dt: number, data: object = {}, more: object = {}): Issue => {
   const [srcStart, srcEnd] = [inClip(dt), inClip(dt + 0.3)];
   return {
-    rule: "tau-crosstalk", severity: "warn", message: `crosstalk at ${dt}`, fixable: false,
-    data: { compName: COMP, compTime: clip.outStart + dt, speaker: "both", spanClock: "seq", srcStart, srcEnd, raw: placeAt(clocks, asSeq(srcStart), asSeq(srcEnd)), ...data },
+    rule: "tau-crosstalk", severity: "warn", message: `crosstalk at ${dt}`, fixable: false, subject: compositionSubject(comp.composition.id),
+    data: { compTime: clip.outStart + dt, speaker: "both", spanClock: "seq", srcStart, srcEnd, raw: placeAt(clocks, asSeq(srcStart), asSeq(srcEnd)), ...data },
     ...more,
   } as unknown as Issue;
 };
@@ -45,23 +49,45 @@ const messages = (r: { issues: { said?: string }[] }) => r.issues.map((i) => i.s
 describe("the Problems panel's rows", () => {
   it("shows this comp's findings by comp time, then the document's; another comp's are left out", () => {
     const late = crosstalk(2);
-    const other = crosstalk(1, { compName: "ui-edit-fixture-orig" });
-    const doc = crosstalk(0, { compName: undefined, compTime: undefined }, { message: "about the document" });
+    const other = crosstalk(1, {}, { subject: compositionSubject("another") });
+    const doc = crosstalk(0, { compTime: undefined }, { subject: { is: "document" }, message: "about the document" });
     expect(messages(lintRows(input({ issues: [doc, late, other, crosstalk(0.5)] })))).toEqual(["crosstalk at 0.5", "crosstalk at 2", "about the document"]);
   });
 
   it("an error on a clip outside the comp is the document's; a warning there is not shown", () => {
-    const outside = { compName: undefined, compTime: undefined, tauId: "a-track-clip" };
-    const r = lintRows(input({ issues: [crosstalk(0, outside, { severity: "error", message: "bad" }), crosstalk(1, outside)] }));
+    const outside = { compTime: undefined, tauId: "a-track-clip" };
+    const subject = clipSubject("a-track-clip", { is: "track", id: "scene" });
+    const r = lintRows(input({ issues: [crosstalk(0, outside, { severity: "error", message: "bad", subject }), crosstalk(1, outside, { subject })] }));
     expect(r.issues.map((i) => [i.said, i.scope])).toEqual([["bad", "global"]]);
   });
 
   it("a row about the sequence is placed where it plays in the comp", () => {
-    const i = { rule: "track-sync", severity: "warn", message: "drift", fixable: false, at: { clock: "seq", t: inClip(1) }, data: { seqStart: inClip(1), seqEnd: inClip(2) } } as unknown as Issue;
+    const i = { rule: "track-sync", severity: "warn", message: "drift", fixable: false, subject: { is: "document" }, at: { clock: "seq", t: inClip(1) }, data: { seqStart: inClip(1), seqEnd: inClip(2) } } as unknown as Issue;
     const [row] = lintRows(input({ issues: [i] })).issues;
     expect(row.compTime).toBeCloseTo(clip.outStart + 1, 6);
     expect(row.compTimeEnd).toBeCloseTo(clip.outStart + 2, 6);
     expect(row.at?.clock).toBe("comp");
+  });
+
+  it("a row about one sequence is placed by that sequence's clips, whatever its payload names", () => {
+    const own = project.sequences[0].mediaRef.id;
+    const at = (subject: object) => lintRows(input({ issues: [{ rule: "seq-solo-word-dropped", severity: "warn", message: "word", fixable: false, subject, at: { clock: "seq", t: inClip(1) }, data: { seqStart: inClip(1) } } as unknown as Issue] })).issues[0].compTime;
+    expect(at({ is: "sequence", id: own })).toBeCloseTo(clip.outStart + 1, 6);
+    expect(at({ is: "sequence", id: "a sequence this comp does not play" })).toBeNull();
+  });
+
+  it("a row without a span is known by what it is about, not by its sentence or its time in the comp", () => {
+    const row = (more: object) => {
+      const i = { rule: "comp-draft-missing", severity: "warn", message: "3 words", fixable: false, subject: compositionSubject(comp.composition.id), which: "a [b] c", at: { clock: "comp", t: 4 }, data: { compTime: 4 }, ...more } as unknown as Issue;
+      return { ...lintRows(input({ issues: [i] })).issues[0], id: "x" } as IdRow;
+    };
+    const was = row({});
+    expect(probKey(row({ message: "4 words", at: { clock: "comp", t: 9 } }))).toBe(probKey(was));
+    expect(probKey(row({ which: "c [d] e" }))).not.toBe(probKey(was));
+    // what `problems` remembered of it, in the form of before too
+    const old: Seen = { compTime: null, rule: was.rule, message: was.said!, key: rowKey(was) };
+    for (const seen of [old, seenOf(was, undefined, 1)]) expect(recheck("a", asComp(4), [{ ...was, compTime: asComp(4) }], knownOf([["gone", seen]])).join("\n")).not.toMatch(/NEW/);
+    expect(recheck("a", asComp(4), [{ ...row({ message: "4 words" }), compTime: asComp(4) }], knownOf([["gone", seenOf(was, undefined, 1)]])).join("\n")).not.toMatch(/NEW/);
   });
 
   it("an ignored finding is marked, not dropped, and not counted", () => {

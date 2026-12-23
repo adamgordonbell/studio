@@ -33,6 +33,7 @@ import type { ResolvedProject, DescriptDocument } from "../lib/types.js";
 import { asTrackName, trackById, trackByName } from "../lib/id-types.js";
 import { tierEdit } from "./ui-edit-slice.js";
 import * as INV from "./fst-edit-invariants.js";
+import { compositionOf } from "../lib/lint/subject.js";
 
 const COMP = "ui-edit-fixture";
 const FIXTURE_GZ = join(__dirname, "fixtures/ui-edit/document.json.gz");
@@ -78,7 +79,6 @@ function lintRows(project: ResolvedProject): INV.LintRow[] {
   for (const arr of res.issuesByRule.values()) {
     for (const i of arr) {
       const d = (i.data ?? {}) as {
-        compName?: string;
         compTime?: number;
         srcStart?: number;
         category?: string;
@@ -87,7 +87,7 @@ function lintRows(project: ResolvedProject): INV.LintRow[] {
         text?: string;
         mutes?: { speaker: string; s0: number; s1: number }[];
       };
-      if (d.compName !== COMP) continue;
+      if (compositionOf(i.subject) !== project.compositions.find((c) => c.composition.name === COMP)!.composition.id) continue;
       rows.push({
         rule: i.rule,
         category: d.category,
@@ -275,10 +275,10 @@ describe.skipIf(!hasAudio)(
           labelsDir: FIXTURE_LABELS,
         }).issuesByRule.get("tau-filler") ?? [];
       const d = raw
-        .map((i) => i.data as { compName?: string; category?: string; srcStart?: number; srcEnd?: number })
+        .filter((i) => compositionOf(i.subject) === project.compositions.find((c) => c.composition.name === COMP)!.composition.id)
+        .map((i) => i.data as { category?: string; srcStart?: number; srcEnd?: number })
         .find(
           (x) =>
-            x.compName === COMP &&
             x.category === "free" &&
             x.srcStart != null &&
             Math.abs(x.srcStart - srcStart) < 0.05,

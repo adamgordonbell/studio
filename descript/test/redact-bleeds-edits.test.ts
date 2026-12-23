@@ -12,25 +12,26 @@ import { selectBleedTargets } from "../lib/redact-bleeds-edits.js";
 import type { IgnoreEntry } from "../lib/fst/ignores.js";
 import { trackSpan } from "../lib/lint/finding-span.js";
 import { asTrack, asRef } from "../lib/clock-types.js";
+import { compClip } from "../lib/lint/subject.js";
 import type { RuleName } from "../lib/lint/rule-names.js";
 
 // Partial payloads on purpose (a row of another rule, a redact flag with no mute), so not IssueData.
-function issue(data: Record<string, unknown>, rule: RuleName = "tau-cut-sound") {
-  return { rule, data } as never;
+function issue(data: Record<string, unknown>, comp = "draft", rule: RuleName = "tau-cut-sound") {
+  return { rule, data, subject: compClip("clip", comp) } as never;
 }
 /** A cut through the other speaker's word at `at` on their track, with a mute of [s0,s1]. */
-const bleed = (speaker: string, s0: number, s1: number, compName = "draft", compTime = 10, at = (s0 + s1) / 2, category = "other-word") =>
-  issue({ compName, compTime, speaker, category, redact: true, mutes: [{ speaker, s0, s1 }], ...trackSpan(asTrack(at - 0.02), asTrack(at + 0.02)) });
+const bleed = (speaker: string, s0: number, s1: number, comp = "draft", compTime = 10, at = (s0 + s1) / 2, category = "other-word") =>
+  issue({ compTime, speaker, category, redact: true, mutes: [{ speaker, s0, s1 }], ...trackSpan(asTrack(at - 0.02), asTrack(at + 0.02)) }, comp);
 /** The clip's own word sliced: no mute. */
 const ownCut = (speaker: string, at: number) =>
-  issue({ compName: "draft", compTime: 20, speaker, category: "own-off-tile", ...trackSpan(asTrack(at - 0.02), asTrack(at + 0.02)) });
+  issue({ compTime: 20, speaker, category: "own-off-tile", ...trackSpan(asTrack(at - 0.02), asTrack(at + 0.02)) });
 
 describe("selectBleedTargets", () => {
   it("takes the rows with a mute on offer only; the clip's own sound is never a target", () => {
     const r = selectBleedTargets([bleed("don", 100.0, 100.4), ownCut("adam", 50.2)], []);
     expect(r.mute).toBe(1);
     expect(r.listenFirst).toBe(1);
-    expect(r.targets).toEqual([{ speaker: "don", s0: 100.0, s1: 100.4, what: "word", compName: "draft", compTime: 10 }]);
+    expect(r.targets).toEqual([{ speaker: "don", s0: 100.0, s1: 100.4, what: "word", compTime: 10 }]);
   });
 
   it("a breath or noise of theirs is a target too, and says so", () => {
@@ -59,12 +60,12 @@ describe("selectBleedTargets", () => {
 
   it("comp scoping filters targets but same-word bleeds in other comps don't leak in", () => {
     const r = selectBleedTargets([bleed("don", 100.0, 100.4, "draft"), bleed("don", 300.0, 300.5, "other-comp")], [], "draft");
-    expect(r.targets.map((t) => t.compName)).toEqual(["draft"]);
+    expect(r.targets.map((t) => t.s0)).toEqual([100]);
   });
 
   it("other rules, and a redact flag with no mute, are ignored", () => {
     const r = selectBleedTargets(
-      [issue({ redact: true, mutes: [{ speaker: "x", s0: 1, s1: 2 }], ...trackSpan(asTrack(1), asTrack(2)), speaker: "x" }, "tau-filler"), issue({ redact: true, speaker: "don" })],
+      [issue({ redact: true, mutes: [{ speaker: "x", s0: 1, s1: 2 }], ...trackSpan(asTrack(1), asTrack(2)), speaker: "x" }, "draft", "tau-filler"), issue({ redact: true, speaker: "don" })],
       [],
     );
     expect(r.targets).toHaveLength(0);

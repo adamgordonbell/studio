@@ -1,5 +1,5 @@
 /**
- * Rule: comp-video-card-no-source (assertion)
+ * Rule: comp-video-card-no-source
  *
  * Every card of a VIDEO composition (`isVideo`) must have at least one visible layer whose
  * `sourceSceneId` is the composition itself and whose `sequenceSceneId` names a track scene
@@ -19,8 +19,8 @@
  * default video scene). Not fixable when the project has no video scene at all.
  */
 
-import { defineRule, type Issue } from "../types.js";
-import type { Edit } from "../../store/types.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
+import { compositionSubject } from "../subject.js";
 import type { CardBoundaryComponent, Composition, SequenceScene } from "../../types.js";
 import { cardVideoSourceProblem, videoSceneIndex } from "../../card-layers.js";
 import { defaultVideoScene } from "../../script-convert.js";
@@ -47,7 +47,6 @@ export const compVideoCardNoSourceRule = defineRule({
   name: "comp-video-card-no-source",
   description:
     "Every card of a video composition needs a visible layer sourced from the composition and showing a scene with video — otherwise Descript renders the scene with no picture. Fix re-points a copied layer or adds a full-frame one.",
-  class: "assertion",
 
   check({ doc, comps }) {
     const issues: Issue<"comp-video-card-no-source">[] = [];
@@ -69,7 +68,7 @@ export const compVideoCardNoSourceRule = defineRule({
             `composition "${name}" card ${i} (${(card.id ?? "?").slice(0, 8)}): ${problem} — ` +
             `Descript shows this scene with no video` +
             (preferred ? "" : "; no video scene in the project to fix it with"),
-          location: `composition "${name}" cards[${i}]`,
+          subject: compositionSubject(comp.id, card.id),
           fixable: !!preferred,
           data: { compositionId: comp.id, cardId: card.id, sequenceSceneId: preferred },
         });
@@ -77,14 +76,10 @@ export const compVideoCardNoSourceRule = defineRule({
     }
     return issues;
   },
-
-  fix(_project, issues) {
-    const edits: Edit[] = [];
-    for (const issue of issues) {
-      const { compositionId, cardId, sequenceSceneId } = issue.data;
-      if (!issue.fixable || !sequenceSceneId) continue; // fixable is set exactly when there is a scene
-      edits.push({ type: "setVideoCardSource", compositionId, cardId, sequenceSceneId });
-    }
-    return edits;
-  },
 });
+
+export const compVideoCardNoSourceRepair: Repair<"comp-video-card-no-source"> = {
+  on: "composition",
+  edits: (_project, issues) =>
+    issues.flatMap(({ data: { compositionId, cardId, sequenceSceneId } }) => (sequenceSceneId ? [{ type: "setVideoCardSource" as const, compositionId, cardId, sequenceSceneId }] : [])),
+};

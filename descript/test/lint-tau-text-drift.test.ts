@@ -180,7 +180,7 @@ describe("tau-text-drift rule", () => {
 import crypto from "node:crypto";
 import { resolveProject, makeTau } from "../lib/doc-helpers";
 import { applyEdits } from "../lib/store/apply-edits";
-import { collectFixEdits, runLint } from "../lib/lint/index";
+import { repairEdits } from "../lib/lint/repairs";
 import type { AlignmentWord, MediaRef, SequenceScene, Transcript } from "../lib/types";
 import { runRule } from "../lib/lint/inputs";
 
@@ -223,7 +223,7 @@ describe("tau-text-drift fix — blank track clip over spoken words", () => {
 
   it("writes the Transcript's formatted words back and the drift clears", () => {
     const project = fixtureProject({ transcriptText: "Hello, world. Foo bar.\n" });
-    const edits = collectFixEdits(runLint(project.doc, [tauTextDriftRule]), project, [tauTextDriftRule]);
+    const edits = repairEdits(tauTextDriftRule, project, runRule(tauTextDriftRule, project.doc));
     expect(edits.map((e) => e.type)).toEqual(["replaceTau", "rebuildSequenceAlignment"]);
     const fixed = applyEdits(project, edits);
     const taus = fixed.tracks[0].scene.timeline.superTau.taus;
@@ -234,7 +234,7 @@ describe("tau-text-drift fix — blank track clip over spoken words", () => {
 
   it("falls back to the raw alignment spelling when the Transcript drifted too", () => {
     const project = fixtureProject({ transcriptText: "Hello there world foo bar\n" });
-    const edits = collectFixEdits(runLint(project.doc, [tauTextDriftRule]), project, [tauTextDriftRule]);
+    const edits = repairEdits(tauTextDriftRule, project, runRule(tauTextDriftRule, project.doc));
     const fixed = applyEdits(project, edits);
     expect(fixed.tracks[0].scene.timeline.superTau.taus[1].text.string).toBe("foo bar\n");
     expect(runRule(tauTextDriftRule, fixed.doc).filter((i) => (i.data as { layer: string }).layer === "sequenceScene")).toEqual([]);
@@ -250,7 +250,7 @@ describe("tau-text-drift fix — track clip missing words", () => {
     const missing = issues.find((i) => (i.data as { tauId: string }).tauId === "tau-b");
     expect(missing?.fixable).toBe(true);
     expect(missing?.message).toContain("1 word(s) missing");
-    const fixed = applyEdits(project, collectFixEdits(runLint(project.doc, [tauTextDriftRule]), project, [tauTextDriftRule]));
+    const fixed = applyEdits(project, repairEdits(tauTextDriftRule, project, runRule(tauTextDriftRule, project.doc)));
     expect(fixed.tracks[0].scene.timeline.superTau.taus[1].text.string).toBe("foo Bar!\n");
     expect(runRule(tauTextDriftRule, fixed.doc).filter((i) => (i.data as { layer: string }).layer === "sequenceScene")).toEqual([]);
   });
@@ -269,7 +269,7 @@ describe("tau-text-drift fix — standalone Transcript missing words", () => {
     const project = fixtureProject({ transcriptText: "Hello, world. bar.\n", secondTauText: "Foo bar.\n" });
     const issue = runRule(tauTextDriftRule, project.doc).find((i) => (i.data as { layer: string }).layer === "transcript");
     expect(issue?.fixable).toBe(true);
-    const edits = collectFixEdits(runLint(project.doc, [tauTextDriftRule]), project, [tauTextDriftRule]);
+    const edits = repairEdits(tauTextDriftRule, project, runRule(tauTextDriftRule, project.doc));
     expect(edits.map((e) => e.type)).toEqual(["setTranscriptTauText"]);
     const fixed = applyEdits(project, edits);
     const tr = (fixed.doc.transcripts ?? []).find((t) => t.transcriptVoiceoverRefId === "track-1")!;

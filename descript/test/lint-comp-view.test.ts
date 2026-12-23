@@ -7,8 +7,8 @@ import { runRule } from "../lib/lint/index.js";
 import type { Rule } from "../lib/lint/index.js";
 import { tauSuspectGapRule } from "../lib/lint/rules/tau-suspect-gap.js";
 import { tauPertrackSourceRule } from "../lib/lint/rules/tau-pertrack-source.js";
-import { tauIdUniqueRule } from "../lib/lint/rules/tau-id-unique.js";
 import { tauStrikeRule } from "../lib/lint/rules/tau-strike.js";
+import { compositionOf } from "../lib/lint/subject.js";
 import { compViews } from "../lib/lint/comp-view.js";
 import type { DescriptDocument } from "../lib/types.js";
 
@@ -42,11 +42,11 @@ const DOC = {
 } as unknown as DescriptDocument;
 
 describe("a composition as the rules read it", () => {
-  it("every rule files a finding in an unnamed composition under the same name", () => {
-    for (const rule of [tauStrikeRule, tauSuspectGapRule, tauPertrackSourceRule, tauIdUniqueRule] as Rule[]) {
+  it("every rule files a finding in a composition under its id", () => {
+    for (const rule of [tauStrikeRule, tauSuspectGapRule, tauPertrackSourceRule] as Rule[]) {
       const rows = runRule(rule, DOC);
       expect(rows.length, rule.name).toBeGreaterThan(0);
-      for (const r of rows) expect(r.location, rule.name).toMatch(/^composition "\?"/);
+      for (const r of rows) expect(compositionOf(r.subject), rule.name).toBe("c");
     }
   });
 

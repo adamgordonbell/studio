@@ -16,6 +16,8 @@ type SeqMapper = ReturnType<typeof seqToCompMapper>;
 
 export interface SeqMappers {
   sequences: Sequences;
+  /** The mapper of a sequence; null maps nowhere. */
+  in(sequence: SeqRefId | null): SeqMapper;
   /** The mapper of the sequence a time is on. */
   on(hint: TimeHint): SeqMapper;
 }
@@ -23,13 +25,10 @@ export interface SeqMappers {
 export function seqMappers(project: ResolvedProject, taus: Tau[]): SeqMappers {
   const sequences = sequencesOf(project);
   const made = new Map<SeqRefId | null, SeqMapper>();
-  return {
-    sequences,
-    on: (hint) => {
-      const seq = sequences.of(hint);
-      let m = made.get(seq);
-      if (!m) made.set(seq, (m = seqToCompMapper(taus, seq ?? undefined)));
-      return m;
-    },
+  const within = (seq: SeqRefId | null): SeqMapper => {
+    let m = made.get(seq);
+    if (!m) made.set(seq, (m = seqToCompMapper(taus, seq ?? undefined)));
+    return m;
   };
+  return { sequences, in: within, on: (hint) => within(sequences.of(hint)) };
 }

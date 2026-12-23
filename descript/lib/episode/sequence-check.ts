@@ -14,6 +14,7 @@ import type { DescriptDocument, ResolvedProject, ResolvedSequence, SequenceScope
 import type { Issue } from "../lint/types.js";
 import { resolveProject, sequenceLabel } from "../doc-helpers.js";
 import { allRules, runLint } from "../lint/index.js";
+import { sequenceOf } from "../lint/subject.js";
 import { twinGroups } from "../sequence-twins.js";
 import { pickSequence } from "./sequence-markdown.js";
 
@@ -37,7 +38,7 @@ export function sequenceTranscriptDrift(
   const rule = allRules.filter((r) => r.name === "seq-transcript-drift");
   const result = runLint(doc, rule, { projectId, transcripts: { [label]: transcriptPath }, ...(scope ? { scope } : {}) });
   const issues = (result.issuesByRule.get("seq-transcript-drift") ?? []).filter(
-    (i) => (i.data as { mediaRefId?: string } | undefined)?.mediaRefId === seq.mediaRef.id,
+    (i) => sequenceOf(i.subject) === seq.mediaRef.id,
   );
   const skipped = result.skipped.get("seq-transcript-drift");
   return { label, issues, ...(skipped ? { skipped: [...skipped] } : {}) };

@@ -20,6 +20,7 @@ import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { compareWithRollup } from "../lib/episode/return-gate.js";
 import { allRules, runLint } from "../lib/lint/index.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { sequenceOf } from "../lib/lint/subject.js";
 
 const COMP = "ui-edit-fixture";
 describe.each(EPISODES)("on %s", (_, on) => {
@@ -89,7 +90,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
     on.sliceOnly("the trap it avoids: a file registered for both labels made the first twin's rows count", () => {
       const rule = allRules.filter((r) => r.name === "seq-transcript-drift");
       const all = runLint(doc, rule, { transcripts: { [TWIN]: transcript, [oldLabel]: transcript } }).issuesByRule.get("seq-transcript-drift") ?? [];
-      expect(all.some((i) => (i.data as { mediaRefId: string }).mediaRefId === oldRef)).toBe(true);
+      expect(all.some((i) => sequenceOf(i.subject) === oldRef)).toBe(true);
     });
 
     on.sliceOnly("no name over twins refuses, listing both; no twins takes the multi-track sequence", () => {

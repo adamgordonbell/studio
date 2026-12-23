@@ -10,6 +10,7 @@ import { newestUndoable, type ActionEntry } from "../lib/fst/resolved.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type WritePlan } from "../lib/fst/write-plan.js";
 import { rowsForWrite, type RecordedWrite } from "../lib/fst/write-record.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
+import { compositionSubject } from "../lib/lint/subject.js";
 import type { Issue } from "../lib/lint/types.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -108,7 +109,7 @@ describe("planWrite", () => {
 
 describe("rowsForWrite", () => {
   const issue = (at: number, compName: string, text: string): Issue =>
-    ({ rule: "tau-filler", severity: "warning", message: text, data: { compName, speaker: "adam", srcStart: asRef(at), srcEnd: asRef(at + 0.2), text } }) as unknown as Issue;
+    ({ rule: "tau-filler", severity: "warning", message: text, subject: compositionSubject(compName === COMP ? comp().composition.id : compName), data: { compName, speaker: "adam", srcStart: asRef(at), srcEnd: asRef(at + 0.2), text } }) as unknown as Issue;
   const kept = () => deriveViewSegments(comp(), { threshold: 5 }).find((s) => s.type === "kept" && s.sourceEnd - s.sourceStart > 3)! as { sourceStart: number; sourceEnd: number };
 
   it("a write that resolved findings is a row for each, in its own composition; one still there elsewhere is another", () => {

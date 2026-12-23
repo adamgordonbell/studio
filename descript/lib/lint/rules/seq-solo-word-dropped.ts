@@ -1,5 +1,5 @@
 /**
- * Rule: seq-solo-word-dropped (assertion, info tier)
+ * Rule: seq-solo-word-dropped (info tier)
  *
  * A word that is on a speaker's track, is not in the sequence's combined text, and has no word from
  * another speaker over it.
@@ -29,14 +29,12 @@
 
 import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import { sequenceLabel } from "../../doc-helpers.js";
 import { TimeIndex } from "../../time-index.js";
 import { playedWordsInSeqTime } from "../../store/partial-rebuild.js";
 import type { SeqT } from "../../clock-types.js";
 
 export interface SeqSoloWordDroppedPayload {
   /** the sequence's combined ref */
-  mediaRefId: string;
   /** the track the words are on */
   track: string;
   /** where, on the sequence clock */
@@ -61,7 +59,6 @@ export const seqSoloWordDroppedRule = defineRule({
   name: "seq-solo-word-dropped",
   description:
     "A word is on a track but the merge leaves it out of the sequence text, though nobody talked over it: expected (the other speaker held the floor; docs/app-rollup.md). It still plays wherever a clip covers it.",
-  class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
   needs: ["project"],
 
@@ -93,9 +90,10 @@ export const seqSoloWordDroppedRule = defineRule({
             severity: "warn",
             at: atSeq(run[0].startTime),
             message: `${track}: “${text}” is on the track but the merge leaves it out of the text (expected: a word in the other speaker's turn); it plays wherever a clip covers it`,
-            location: `sequence "${sequenceLabel(seq)}"`,
+            subject: { is: "sequence", id: seq.mediaRef.id },
+            which: `${track}: ${text}`,
             fixable: false,
-            data: { mediaRefId: seq.mediaRef.id, track, seqStart: run[0].startTime, seqEnd: run[run.length - 1].endTime, words: text, wordCount: run.length },
+            data: { track, seqStart: run[0].startTime, seqEnd: run[run.length - 1].endTime, words: text, wordCount: run.length },
           });
           run = [];
         };

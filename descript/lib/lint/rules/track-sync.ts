@@ -1,5 +1,5 @@
 /**
- * Rule: track-sync (assertion; pure tau math, no audio)
+ * Rule: track-sync (pure tau math, no audio)
  *
  * INVARIANT: the tracks of a combined sequence are CO-TIMED. At any sequence
  * instant both tracks map to the same real moment, so a pair's relative
@@ -14,8 +14,8 @@
  *
  * Cheap by construction — the offset comes from each track's scene clock
  * (sceneClocks / trackSlots, the same tau math playback uses), NO audio decode —
- * so it runs in every lint pass and at fst-serve load. ERROR severity, assertion
- * class: a sustained >0.25s relative offset is a deterministic defect, not a
+ * so it runs in every lint pass and at fst-serve load. ERROR severity:
+ * a sustained >0.25s relative offset is a deterministic defect, not a
  * listen-first suspicion. Never auto-fixed — the repair is upstream (re-sync in
  * Descript).
  *
@@ -50,6 +50,7 @@
  */
 
 import { atSeq } from "../finding-time.js";
+import type { SeqRefId, TrackName } from "../../id-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { TrackSeg } from "../../coordinate-clock.js";
 import { outEnd } from "../../coordinate-clock.js";
@@ -159,9 +160,7 @@ export const trackSyncRule = defineRule({
   name: "track-sync",
   description:
     "Tracks of a combined sequence must stay co-timed. Flags each stretch where a pair's relative seq→source offset exceeds 0.25s for 60s or more in total (brief blips from spreads, even several within a minute of each other, stay silent) — a desync (e.g. a stale app branch server-merged over the sequence). Pure tau math, no audio; ERROR.",
-  class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
-  autoFix: false, // the fix is upstream (re-sync the tracks in Descript) — never auto-fix
 
   needs: ["project", "clocks"],
   check({ project, clocks }) {
@@ -173,22 +172,25 @@ export const trackSyncRule = defineRule({
     // sequence keeps the old pair-with-everything behaviour; single-sequence projects pair
     // exactly as before.
     const namesByRef = trackNamesByRef(project);
-    const groups = project.sequences.map((sq) => namesByRef.get(sq.mediaRef.id) ?? new Set<string>());
-    const shareSequence = (A: string, B: string) => {
-      const inA = groups.filter((g) => g.has(A));
-      if (inA.length === 0 || !groups.some((g) => g.has(B))) return true;
-      return inA.some((g) => g.has(B));
+    const groups = project.sequences.map(({ mediaRef: { id } }) => ({ id, names: namesByRef.get(id) ?? new Set<TrackName>() }));
+    // the sequence both are in; null: they are in different ones; undefined: one of them is in none
+    const sequenceWith = (A: TrackName, B: TrackName): SeqRefId | null | undefined => {
+      const inA = groups.filter((g) => g.names.has(A));
+      if (inA.length === 0 || !groups.some((g) => g.names.has(B))) return undefined;
+      return inA.find((g) => g.names.has(B))?.id ?? null;
     };
     for (const [i, [A, segsA]] of played.entries()) {
       for (const [B, segsB] of played.slice(i + 1)) {
-        if (!shareSequence(A, B)) continue;
+        const sequence = sequenceWith(A, B);
+        if (sequence === null) continue;
         for (const sp of syncSpans(segsA, segsB)) {
           issues.push({
             rule: "track-sync",
             severity: "error",
             at: atSeq(sp.s0, sp.s1),
             message: `tracks "${A}" and "${B}" out of sync — relative offset up to ${Math.abs(sp.maxRel).toFixed(2)}s (${A} ${sgn(sp.offA)}, ${B} ${sgn(sp.offB)})`,
-            location: `sequence tracks ${A}+${B}`,
+            subject: sequence ? { is: "sequence", id: sequence } : { is: "document" },
+            which: `${A}+${B}`,
             fixable: false,
             data: {
               trackA: A,

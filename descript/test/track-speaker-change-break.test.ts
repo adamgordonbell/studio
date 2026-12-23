@@ -12,6 +12,7 @@
  *       transcript;
  *   (d) do nothing the second time.
  */
+import { repairEdits } from "../lib/lint/repairs.js";
 import { describe, it, expect } from "vitest";
 import { backup } from "./exact-fixtures.js";
 import { tierEdit, tierRolledUp, WHOLE } from "./ui-edit-slice.js";
@@ -20,10 +21,10 @@ import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { trackSpeakerChangeBreakRule, scanSpeakerChangeBreaks, unbreak } from "../lib/lint/rules/track-speaker-change-break.js";
-import { allRules, liveRules, runLint, collectFixEdits } from "../lib/lint/index.js";
+import { allRules, liveRules, runLint, planFixRuns } from "../lib/lint/index.js";
 
 const check = (p: ResolvedProject) => trackSpeakerChangeBreakRule.check({ doc: p.doc, project: p } as Parameters<typeof trackSpeakerChangeBreakRule.check>[0]);
-const fixOf = (p: ResolvedProject) => trackSpeakerChangeBreakRule.fix!(p, check(p));
+const fixOf = (p: ResolvedProject) => repairEdits(trackSpeakerChangeBreakRule, p, check(p));
 const multi = (p: ResolvedProject) => p.sequences.filter((s) => s.tracks.length >= 2);
 const fullRebuild = (p: ResolvedProject) =>
   applyEdits(p, multi(p).map((s): Edit => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id, full: true })));
@@ -140,10 +141,9 @@ describe("track-speaker-change-break", () => {
     const p0 = tierEdit();
     const result = runLint(p0.doc, [trackSpeakerChangeBreakRule]);
     expect((result.issuesByRule.get("track-speaker-change-break") ?? []).length).toBeGreaterThan(0); // still reported
-    const plain = collectFixEdits(result, p0, allRules);
+    const plain = planFixRuns(result, p0);
     expect(plain).toEqual([]);
-    expect(JSON.stringify(applyEdits(p0, plain).tracks.map((t) => t.formattedWords))).toBe(JSON.stringify(p0.tracks.map((t) => t.formattedWords)));
-    const named = collectFixEdits(result, p0, allRules, new Set(["track-speaker-change-break"] as const));
+    const named = planFixRuns(result, p0, allRules, new Set(["track-speaker-change-break"] as const)).flatMap((r) => r.edits);
     expect(named.length).toBe(2);
     expect(named.every((e) => e.type === "setTrackTrailings")).toBe(true);
   }, 120_000);

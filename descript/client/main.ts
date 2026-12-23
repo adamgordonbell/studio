@@ -173,7 +173,8 @@ function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, n
     +(warns.length?"<div><button id=\"ackmerges\">\u2713 verified \u2014 dismiss</button></div>":"");
   el.classList.add("on");
   const b=A("#ackmerges");
-  if(b) b.onclick=async()=>{ await fetch(apiUrl("/ack-merges"),{method:"POST"}); renderWarnings([],notices); };
+  if(b) b.onclick=async()=>{ const r=await fetch(apiUrl("/ack-merges"),{method:"POST"}).catch(()=>null);
+    if(r?.ok) renderWarnings([],notices); else showHint("not dismissed: "+(r?"the server refused it ("+r.status+")":"no answer from the server"),true); };
 }
 renderWarnings(WARNINGS,NOTICES);
 // The return gate (lib/episode/return-gate.ts) stopped this project on load: the stored sequence

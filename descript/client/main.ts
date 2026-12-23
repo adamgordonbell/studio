@@ -38,7 +38,7 @@ import { showHint } from "./hint.js";
 import { FINDING_KEYS, findingCommand, type FindingKey, type FindingState } from "./finding-keys.js";
 import { changesAudio } from "./edit-effects.js";
 import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
-import { apiGet, apiPostQuery, apiUrl, ApiError, listen, PAGE_ID, type SseHandlers } from "./api.js";
+import { apiGet, apiPost, apiPostQuery, apiUrl, ApiError, listen, PAGE_ID, type SseHandlers } from "./api.js";
 import type { ResolvedProject, DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
 import { isSourced, type KeptSegment } from "../lib/fst/types.js";
@@ -172,8 +172,7 @@ function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, n
     +(warns.length?"<div><button id=\"ackmerges\">\u2713 verified \u2014 dismiss</button></div>":"");
   el.classList.add("on");
   const b=A("#ackmerges");
-  if(b) b.onclick=async()=>{ const r=await fetch(apiUrl("/ack-merges"),{method:"POST"}).catch(()=>null);
-    if(r?.ok) renderWarnings([],notices); else showHint("not dismissed: "+(r?"the server refused it ("+r.status+")":"no answer from the server"),true); };
+  if(b) b.onclick=()=>apiPost("/ack-merges",{projectId:SY.page.project}).then(()=>renderWarnings([],notices),(e: unknown)=>showHint("not dismissed: "+(e instanceof Error?e.message:String(e)),true));
 }
 renderWarnings(WARNINGS,NOTICES);
 // The return gate (lib/episode/return-gate.ts) stopped this project on load: the stored sequence

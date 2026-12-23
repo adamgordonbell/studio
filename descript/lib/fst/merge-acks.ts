@@ -10,7 +10,7 @@
  */
 
 import path from "node:path";
-import { fstStateDir, readStateFile, writeStateFile } from "./state-dir.js";
+import { fstStateDir, readStateFile, updateStateFile } from "./state-dir.js";
 
 /** The acks folder (FST_STATE_DIR-aware; see state-dir.ts). */
 export const acksDir = (): string => fstStateDir("acks");
@@ -32,8 +32,6 @@ export function readMergeAcks(projectId: string, dir: string = acksDir()): Set<s
 
 /** Add merge-commit ids to a project's acknowledged set and persist. */
 export function addMergeAcks(projectId: string, ids: string[], dir: string = acksDir()): Set<string> {
-  const acked = readMergeAcks(projectId, dir);
-  for (const id of ids) acked.add(id);
-  writeStateFile(fileFor(projectId, dir), JSON.stringify({ acked: [...acked].sort() }, null, 1));
-  return acked;
+  const how = { read: () => readMergeAcks(projectId, dir), text: (acked: Set<string>) => JSON.stringify({ acked: [...acked].sort() }, null, 1) };
+  return updateStateFile(fileFor(projectId, dir), how, (acked) => new Set([...acked, ...ids])).now;
 }

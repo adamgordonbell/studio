@@ -1,7 +1,8 @@
 /**
  * state-write.test.ts — a write of FST's review state that dies half way leaves the file as it
- * was (lib/fst/state-dir.ts writeStateFile), and a file that is corrupt all the same is set aside,
- * not overwritten by the next write (readStateFile).
+ * was (lib/fst/state-dir.ts updateStateFile), and a file that is corrupt all the same is set aside,
+ * not overwritten by the next write (readStateFile). Two processes that write at once each keep what the
+ * other wrote (updateStateFile).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
@@ -11,6 +12,8 @@ import { asRef } from "../lib/clock-types.js";
 import { addIgnore, readIgnores, removeIgnore, type IgnoreEntry } from "../lib/fst/ignores.js";
 import { addMergeAcks, readMergeAcks } from "../lib/fst/merge-acks.js";
 import { addResolved, readResolved, type ManualEntry } from "../lib/fst/resolved.js";
+import { updateStateFile } from "../lib/fst/state-dir.js";
+import { ourCommands } from "./our-files.js";
 import { readFeedback, readMarkSet, setFeedback, writeMarkSet, type MarkSet } from "../lib/fst/marks.js";
 
 let dir: string;
@@ -115,5 +118,37 @@ describe("a corrupt state file", () => {
     expect(count()).toBe(0);
     expect(warn).not.toHaveBeenCalled();
     expect(fs.existsSync(at(kind))).toBe(false);
+  });
+});
+
+describe("two processes at once", () => {
+  it("the editor's server and a command each keep what the other wrote", async () => {
+    const writer = ourCommands("test/state-writer.ts");
+    const TIMES = 100;
+    const done = await Promise.all(["server", "command"].map((who) => writer.start("state-writer", [who, String(TIMES)], { ...process.env, FST_STATE_DIR: dir })));
+    expect(done.map((d) => d.stderr)).toEqual(["", ""]);
+    expect([readIgnores("p").length, readMergeAcks("p").size, readResolved("p").length]).toEqual([2 * TIMES, 2 * TIMES, 2 * TIMES]);
+    expect(filesIn("ignores")).toEqual(["p.json"]); // no lock left behind
+  }, 30_000);
+
+  const lock = () => {
+    fs.mkdirSync(path.join(dir, "acks"), { recursive: true });
+    return path.join(dir, "acks", "p.json.lock");
+  };
+  it("a lock whose process is gone is taken over", () => {
+    fs.writeFileSync(lock(), "999999999");
+    addMergeAcks("p", ["a"]);
+    expect(filesIn("acks")).toEqual(["p.json"]);
+  });
+  it("so is one older than any change takes, whoever has its number now", () => {
+    fs.writeFileSync(lock(), String(process.ppid));
+    fs.utimesSync(lock(), 1, 1);
+    addMergeAcks("p", ["a"]);
+    expect([...readMergeAcks("p")]).toEqual(["a"]);
+  });
+  it("a change that fails lets go of the lock, and one inside another is refused, not waited for", () => {
+    const target = path.join(dir, "acks", "p.json"), how = { read: () => 0, text: String };
+    expect(() => updateStateFile(target, how, () => updateStateFile(target, how, () => 1).now)).toThrow(/cannot start another/);
+    expect(updateStateFile(target, how, () => 1).now).toBe(1);
   });
 });

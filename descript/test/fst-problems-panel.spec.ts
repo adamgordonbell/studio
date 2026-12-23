@@ -8,7 +8,7 @@
 
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
-import { SETTLE, nextBody, postBody, sentBody } from "./fst-e2e-helpers.js";
+import { PROJECT, SETTLE, nextBody, postBody, sentBody } from "./fst-e2e-helpers.js";
 import type { RouteBody } from "../lib/fst/routes.js";
 
 type FstWin = Window & typeof globalThis & { __fst(): { segs: unknown[] } };
@@ -52,7 +52,7 @@ test.describe("a /lint that fails", () => {
     await expect(page.locator(ROWS)).toHaveCount(before);
     await expect(page.locator("#probbody")).toHaveCSS("opacity", "0.45");
 
-    expect((await postBody(request, "/marks/clear", { set: "broken" })).ok()).toBeTruthy();
+    expect((await postBody(request, "/marks/clear", { set: "broken", projectId: PROJECT })).ok()).toBeTruthy();
     await reload(page);
     await expect(badge).toHaveCount(0);
     await expect(page.locator("#probbody")).toHaveCSS("opacity", "1");

@@ -21,7 +21,7 @@
 import type { Page, APIRequestContext } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
 import * as INV from "./fst-edit-invariants.js";
-import { COMP, SETTLE, getLintRows, editState, nextBody, postBody, redactOthers, freeFillers, type LintIssue } from "./fst-e2e-helpers.js";
+import { COMP, PROJECT, SETTLE, getLintRows, editState, nextBody, postBody, redactOthers, freeFillers, type LintIssue } from "./fst-e2e-helpers.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveView } from "../client/derive.js";
@@ -931,7 +931,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     // cleanup: unignore through the API with the finding's own key, so the fixture's row
     // set is unchanged for the rest of the suite (ignores persist server-side)
     const f = a0.finding!;
-    const un = await postBody(request, "/unignore", { rule: f.rule, speaker: f.speaker, s0: f.srcStart, s1: f.srcEnd, text: f.text });
+    const un = await postBody(request, "/unignore", { rule: f.rule, speaker: f.speaker, s0: f.srcStart, s1: f.srcEnd, text: f.text, projectId: PROJECT });
     expect(un.ok()).toBeTruthy();
   });
 

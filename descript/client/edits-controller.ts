@@ -158,10 +158,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
 
   // What this page posts names the comp being worked on, always: a composition's edit is made in it,
   // and the action log scopes each History row to it (a track's edit works in none of its own).
-  type PagePath = EditPath | "/ignore" | "/unignore";
-  type PageBody<P extends PagePath> = RouteBody<P> & (P extends `/edit/${string}` | "/ignore" ? { comp: string } : object);
+  type PageBody<P extends EditPath> = RouteBody<P> & (P extends `/edit/${string}` ? { comp: string } : object);
   type PageWrite<O extends WriteName> = WriteBody<O> & PageBody<(typeof WRITES)[O]["path"]>;
-  const post=<P extends PagePath>(path: P, body: PageBody<P>, giveUpMs?: number): Promise<RouteResponse<P>> => apiPost(path,{...body,projectId:SY.page.project},giveUpMs);
+  const post=<P extends EditPath>(path: P, body: PageBody<P>, giveUpMs?: number): Promise<RouteResponse<P>> => apiPost(path,{...body,projectId:SY.page.project},giveUpMs);
   // An edit made here: a body with baseSeq is answered after apply, with the new head. Anything else is a
   // server that did not take the write as optimistic.
   function postEdit<P extends EditPath>(path: P, body: PageBody<P>): Promise<EditConfirmed> {
@@ -438,7 +437,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // stays in LINT with its ignored flag flipped — it moves between the live chips and the
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
   function doIgnore({i,on,done}: IgnoreArg){ const body=ignoreBody(i,PANEL); if("refused" in body){ showHint(body.why,true); return; }
-    post(on?"/ignore":"/unignore",{...body,comp:V.comp})
+    apiPost(on?"/ignore":"/unignore",{...body,comp:V.comp,projectId:SY.page.project})
       .then(function(){ setIgnored(i,on); PR.ignored+=on?1:-1;
         showHint(on?"ignored — it is under Done":"unignored — back in the list"); buildChips(); renderProbs(); done?.(); })
       .catch(function(err){ showHint("ignore failed: "+err.message,true); }); }

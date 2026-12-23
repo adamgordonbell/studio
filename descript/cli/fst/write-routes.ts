@@ -8,6 +8,7 @@
 import type { HealthWatch } from "./health.js";
 import { noSuchComp } from "./read-routes.js";
 import type { Exchange, RouteTable } from "./router.js";
+import { elsewhere } from "./session.js";
 import type { WritePipeline } from "./write-pipeline.js";
 import { EDIT_READERS, readEditCommon, refused, type EditBodyPath } from "../../lib/fst/read-body.js";
 import type { EditPath, EditReply } from "../../lib/fst/routes.js";
@@ -44,7 +45,8 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     if (refused(common)) return x.sendError(400, common);
     const { comp, baseSeq, defer, projectId } = common;
     const s = pipeline.session;
-    if (projectId && projectId !== s.projectId) return x.sendError(409, { error: `this edit was made on another project than the one now open here ("${s.name}"): load the page again`, ...s.head() });
+    const other = elsewhere(s, projectId, "this edit");
+    if (other) return x.sendError(409, other);
     const place = s.at(comp);
     if (comp && place.view.scope && !place.view.comp(comp)) return x.sendError(404, { error: noSuchComp(place.view.project, comp) });
     const request = isUndo ? { kind: route === "/undo" ? ("undo" as const) : ("redo" as const) } : EDIT_READERS[route as EditBodyPath](body, place.view.project);

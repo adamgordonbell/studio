@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readStateFile, updateStateFile } from "../fst/state-dir.js";
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", ".draft-manifests");
 const fileFor = (projectId: string, dir: string) => path.join(dir, `${projectId}.json`);
@@ -21,12 +22,8 @@ export function draftManifestFiles(projectId: string, dir: string = DIR): string
 }
 
 export function readDraftManifest(projectId: string, dir: string = DIR): Record<string, string> {
-  try {
-    const m: unknown = JSON.parse(fs.readFileSync(fileFor(projectId, dir), "utf8"));
-    return m && typeof m === "object" ? (m as Record<string, string>) : {};
-  } catch {
-    return {}; // none yet, or unreadable
-  }
+  const pairs = (m: unknown) => (m && typeof m === "object" ? (m as Record<string, string>) : undefined);
+  return readStateFile(fileFor(projectId, dir), pairs, "no composition is held to its draft until it is built or linted with --draft again.") ?? {};
 }
 
 /** The draft a composition was built from, or null when none is recorded or the file is gone. */
@@ -37,10 +34,7 @@ export function draftPathFor(projectId: string, compName: string, dir: string = 
 
 export function registerDraft(projectId: string, compName: string, draftPath: string, dir: string = DIR): void {
   if (!projectId) throw new Error("registerDraft: no project id");
-  fs.mkdirSync(dir, { recursive: true });
-  const m = readDraftManifest(projectId, dir);
-  m[compName] = path.resolve(draftPath);
-  fs.writeFileSync(fileFor(projectId, dir), JSON.stringify(m, null, 2));
+  updateStateFile(fileFor(projectId, dir), { read: () => readDraftManifest(projectId, dir), text: (m) => JSON.stringify(m, null, 2) }, (m) => ({ ...m, [compName]: path.resolve(draftPath) }));
 }
 
 /** The recorded pairings of `names` with one more, for a run that records nothing (a dry run).

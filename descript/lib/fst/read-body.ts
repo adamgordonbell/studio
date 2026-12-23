@@ -30,6 +30,7 @@ import type {
   MarkClearBody,
   MarkFeedbackBody,
   MergeBody,
+  OnProject,
   RedactBody,
   RemovePoolBody,
   RemoveTausBody,
@@ -294,6 +295,12 @@ export const EDIT_READERS: Record<
   "/edit/trim-silence": readTrimSilence,
 };
 export const isEditPath = (p: string): p is EditPath => p === "/undo" || p === "/redo" || Object.hasOwn(EDIT_READERS, p);
+
+/** Whose review files a body is about. */
+export const readOnProject = (b: Raw<OnProject>): OnProject | Refusal => {
+  const projectId = nonEmpty(b.projectId);
+  return projectId ? { projectId } : { error: "this needs the projectId it is about" };
+};
 
 /** /ignore, /unignore. `rule` must be a lint rule (a review mark's `mark-<set>` is refused). */
 export const readIgnore = (b: Raw<IgnoreBody>): { rule: RuleName; s0: number; s1: number; speaker?: string; run?: [number, number]; raw?: Place; text?: string; comp?: string } | Refusal => {

@@ -35,6 +35,8 @@ export function sentBody<P extends BodyPath>(r: Request, path: P): RouteBody<P> 
 export const nextBody = <P extends BodyPath>(page: Page, path: P): Promise<RouteBody<P>> => page.waitForRequest((r) => goesTo(r, path)).then((r) => sentBody(r, path));
 
 export const COMP = "ui-edit-fixture";
+/** The offline server's project, by id. */
+export const PROJECT = "offline-fixture";
 // An edit's relint + in-memory persist settle in seconds offline; give polls generous room.
 export const SETTLE = 90_000;
 

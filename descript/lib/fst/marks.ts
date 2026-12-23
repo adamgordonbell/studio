@@ -36,7 +36,7 @@
 import { plus, type TrackT } from "../clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fstStateDir, writeStateFile } from "./state-dir.js";
+import { fstStateDir, readStateFile, updateStateFile, withStateLock } from "./state-dir.js";
 import { formatTimeTenths } from "../utils.js";
 import type { TileLabel } from "../labels.js";
 import type { TrackName } from "../id-types.js";
@@ -184,8 +184,7 @@ export function writeMarkSet(projectId: string, ms: MarkSet): string {
     ids.add(m.id);
   }
   const p = setPath(projectId, ms.set);
-  writeStateFile(p, JSON.stringify({ ...ms, set: undefined }, null, 2) + "\n"); // the name is the file's
-
+  updateStateFile(p, { read: () => ms, text: (now) => JSON.stringify({ ...now, set: undefined }, null, 2) + "\n" }, () => ms); // the name is the file's
   return p;
 }
 
@@ -196,25 +195,27 @@ export function archiveSet(projectId: string, set: string, now = new Date()): st
   const dir = path.join(marksDir(projectId), "archive");
   fs.mkdirSync(dir, { recursive: true });
   const ts = now.toISOString().replace(/[:.]/g, "-");
-  const out: string[] = [];
-  for (const [from, to] of [
-    [setPath(projectId, set), `${set}.${ts}.json`],
-    [feedbackPath(projectId, set), `${set}.${ts}.feedback.json`],
-  ]) {
-    if (!fs.existsSync(from)) continue;
-    const dest = path.join(dir, to);
-    fs.renameSync(from, dest);
-    out.push(dest);
-  }
-  return out;
+  return withStateLock(feedbackPath(projectId, set), () => {
+    const out: string[] = [];
+    for (const [from, to] of [
+      [setPath(projectId, set), `${set}.${ts}.json`],
+      [feedbackPath(projectId, set), `${set}.${ts}.feedback.json`],
+    ]) {
+      if (!fs.existsSync(from)) continue;
+      const dest = path.join(dir, to);
+      fs.renameSync(from, dest);
+      out.push(dest);
+    }
+    return out;
+  });
 }
 
 const feedbackPath = (projectId: string, set: string) => path.join(marksDir(projectId), `${set}.feedback.json`);
 
 export function readFeedback(projectId: string, set: string): Record<string, MarkFeedback> {
   if (!SET_RE.test(set)) return {};
-  const p = feedbackPath(projectId, set);
-  return fs.existsSync(p) ? (JSON.parse(fs.readFileSync(p, "utf8")) as Record<string, MarkFeedback>) : {};
+  const answers = (json: unknown) => (json && typeof json === "object" && !Array.isArray(json) ? (json as Record<string, MarkFeedback>) : undefined);
+  return readStateFile(feedbackPath(projectId, set), answers, `the answers to "${set}" given before now show as not given.`) ?? {};
 }
 
 /** Record (or with no choice and no note, clear) the reviewer's answer for one item. `choices`
@@ -237,11 +238,11 @@ export function setFeedback(
   if (bad.length) throw new Error(`marks: "${id}" does not offer ${bad.map((c) => `"${c}"`).join(", ")}`);
   if (!q.multi && picked.length > 1) throw new Error(`marks: "${id}" takes one answer`);
   picked.sort((a, b) => q.choices.indexOf(a) - q.choices.indexOf(b));
-  const all = readFeedback(projectId, set);
-  if (!picked.length && !fb.note) delete all[id];
-  else all[id] = { choices: picked, note: fb.note || undefined, at: new Date().toISOString() };
-  writeStateFile(feedbackPath(projectId, set), JSON.stringify(all, null, 2) + "\n");
-  return all;
+  const how = { read: () => readFeedback(projectId, set), text: (all: Record<string, MarkFeedback>) => JSON.stringify(all, null, 2) + "\n" };
+  return updateStateFile(feedbackPath(projectId, set), how, ({ [id]: _was, ...others }) => {
+    if (!fs.existsSync(setPath(projectId, set))) throw new Error(`marks: set "${set}" has been cleared`); // by another process since, its answers with it
+    return !picked.length && !fb.note ? others : { ...others, [id]: { choices: picked, note: fb.note || undefined, at: new Date().toISOString() } };
+  }).now;
 }
 
 /** A track's marks as raw-clock labels of kind `mark:<set>`, for the label lanes. A point

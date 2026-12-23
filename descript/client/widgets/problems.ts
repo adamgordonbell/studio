@@ -157,7 +157,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
    *  without waiting for the next /lint, and the set's tally with it. */
   function saveAnswer(q: RowQuestion, choices: string[], note: string): Promise<void>{
     const was=qAnswered(q);
-    return apiPost("/marks/feedback",{set:q.set,id:q.id,choices,note})
+    return apiPost("/marks/feedback",{set:q.set,id:q.id,choices,note,projectId:projectId()})
       .then(()=>{
         q.answer=choices.slice(); q.answerNote=note||undefined;
         const sum=PR.questionSets.find(x=>x.set===q.set); if(sum) sum.answered+=(qAnswered(q)?1:0)-(was?1:0); }); }
@@ -194,7 +194,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   /** Clear (archive) a whole question set — two presses, like Remove all. */
   const clearPress=twoPress(()=>buildChips());
   function clearSet(set: string){
-    apiPost("/marks/clear",{set}).then(()=>{
+    apiPost("/marks/clear",{set,projectId:projectId()}).then(()=>{
       PR.qOnly=false; PR.qSet=""; PR.qOpen=false; loadLint(); }).catch(markFailed);
   }
   // ── triage model (docs/fst-triage-design.md): View · Tier · Type ──────────────

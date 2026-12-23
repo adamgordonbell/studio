@@ -496,6 +496,12 @@ type Write<B> = { method: "POST"; body: B; response: EditReply };
 
 // ── review state ──────────────────────────────────────────────
 
+/** Every body that writes a project's review files says whose finding or question it answers: the server
+ *  has one project open, and a page can still show the one before it. Refused (409) when they differ. */
+export interface OnProject {
+  projectId: string;
+}
+
 export interface IgnoreBody {
   /** a lint rule; anything that is not one is a 400 (so a review mark cannot be ignored) */
   rule: RuleName;
@@ -570,17 +576,17 @@ export interface Routes {
   };
   "/lint": { method: "GET"; query: { comp?: string; marks?: "1" }; response: LintResponse };
   "/history": { method: "GET"; query: { comp?: string }; response: { comp: string; entries: HistoryRow[] } };
-  "/ack-merges": { method: "POST"; response: { ok: true } };
-  "/ignore": { method: "POST"; body: IgnoreBody; response: { ok: true; ignored: number } };
-  "/unignore": { method: "POST"; body: IgnoreBody; response: { ok: true; ignored: number } };
+  "/ack-merges": { method: "POST"; body: OnProject; response: { ok: true } };
+  "/ignore": { method: "POST"; body: IgnoreBody & OnProject; response: { ok: true; ignored: number } };
+  "/unignore": { method: "POST"; body: IgnoreBody & OnProject; response: { ok: true; ignored: number } };
   "/marks.json": {
     method: "GET";
     query: { comp?: string; set?: string };
     response: { project: string; comp: string; set: string | null; rows: MarkRow[] };
   };
-  "/marks/feedback": { method: "POST"; body: MarkFeedbackBody; response: { ok: true; answered: number } };
+  "/marks/feedback": { method: "POST"; body: MarkFeedbackBody & OnProject; response: { ok: true; answered: number } };
   /** clear a question set: it and its answers move to archive/ (local state, not a doc write) */
-  "/marks/clear": { method: "POST"; body: MarkClearBody; response: { ok: true; archived: string[] } };
+  "/marks/clear": { method: "POST"; body: MarkClearBody & OnProject; response: { ok: true; archived: string[] } };
   "/vocab": { method: "GET"; query: { comp?: string }; response: { kinds: { kind: string; hasText: boolean }[] } };
   "/labels": {
     method: "GET";

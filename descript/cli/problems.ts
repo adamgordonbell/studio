@@ -69,6 +69,7 @@ import { edgesAfterSpread, ownEdgeAfterSpread, plainWord, type EdgeTrim, type Tr
 import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
+import { updateStateFile } from "../lib/fst/state-dir.js";
 import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, wordsOf, type Lbl } from "../lib/edit-points.js";
@@ -137,14 +138,13 @@ function loadSeen(): SeenStore {
 /** the ids seen before this run, per comp (rows a change made are the ones not in it) */
 let known: SeenStore | undefined;
 function remember(comp: string, list: IdRow[]): void {
-  const store = loadSeen();
-  known ??= structuredClone(store);
-  const m = (store[comp] ??= {});
+  known ??= loadSeen();
   const now = Date.now();
-  for (const r of list) m[r.id] = seenOf(r, m[r.id], now);
   try {
-    fs.mkdirSync(path.dirname(seenFile()), { recursive: true });
-    fs.writeFileSync(seenFile(), JSON.stringify(store));
+    updateStateFile(seenFile(), { read: loadSeen, text: (store) => JSON.stringify(store) }, (store) => {
+      const m = store[comp] ?? {};
+      return { ...store, [comp]: { ...m, ...Object.fromEntries(list.map((r) => [r.id, seenOf(r, m[r.id], now)])) } };
+    });
   } catch {
     /* a cache: losing it only loses the recheck of a row that is gone */
   }
@@ -527,7 +527,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
   if ("ignore" in options) {
     const body = ignoreBody(r, CLI);
     if ("refused" in body) throw new Error(body.why);
-    const rep = await post<{ ignored: number }>("/ignore", { ...body, comp });
+    const rep = await post<{ ignored: number }>("/ignore", { ...body, comp, projectId: PROJECT });
     console.log(`ignored ${r.id} (${rep.ignored} ignored in all)`);
     return;
   }

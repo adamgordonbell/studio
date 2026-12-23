@@ -48,9 +48,10 @@ import { defineRule, type Issue } from "../types.js";
 import type { Tau, AlignmentWord } from "../../types.js";
 import { seqToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
-import type { Seg } from "../../coordinate-clock.js";
+import type { TrackSeg } from "../../coordinate-clock.js";
 import { asSeq } from "../../clock-types.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
+import { spanLookup } from "../../span-index.js";
 
 const SLACK = 0.5;     // tolerated overshoot before flagging
 const TAIL_PAD = 0.05; // tiny buffer kept after the last word's clamped endTime
@@ -65,17 +66,21 @@ export interface TauOverhangPayload {
   textSnippet: string;
 }
 
-function findLastWordInRange(
-  alignment: AlignmentWord[],
-  offset: number,
-  end: number,
-): AlignmentWord | null {
-  let last: AlignmentWord | null = null;
-  for (const w of alignment) {
-    if (w.startTime >= offset && w.startTime < end) last = w;
-    else if (w.startTime >= end) break;
-  }
-  return last;
+/** The last word of one recording that starts in a span, by index. */
+function lastWordUnder(alignment: AlignmentWord[]): (offset: number, end: number) => AlignmentWord | null {
+  const startOf = (w: AlignmentWord) => w.startTime;
+  const range = spanLookup(alignment, startOf, startOf);
+  return (offset, end) => {
+    let last: AlignmentWord | null = null;
+    // a second early: the range leaves out a word that starts exactly where it begins
+    const [from, to] = range(offset - 1, end);
+    for (let i = from; i < to; i++) {
+      const w = alignment[i];
+      if (w.startTime >= offset && w.startTime < end) last = w;
+      else if (w.startTime >= end) break;
+    }
+    return last;
+  };
 }
 
 export const tauOverhangRule = defineRule({
@@ -100,7 +105,7 @@ export const tauOverhangRule = defineRule({
     // it must not run before the raw-duration reads below.
     let lazy: ReturnType<typeof citedRefs> | undefined;
     const cited = (refId: string): CitedRef => (lazy ??= citedRefs(inp.project, inp.clocks, "tau-overhang"))(refId);
-    const rmsAt = (tr: TrackEnergy, t: number, segs: Seg[]): number => {
+    const rmsAt = (tr: TrackEnergy, t: number, segs: TrackSeg[]): number => {
       const st = seqToTrack(segs, asSeq(t));
       if (st == null) return 0;
       const i = Math.round(st * tr.hz);
@@ -108,7 +113,7 @@ export const tauOverhangRule = defineRule({
     };
     // peak = "is anything loud here"; mean = "how voiced is this stretch"
     // (picks the kept speaker).
-    const trackPeakDb = (tr: TrackEnergy, t0: number, t1: number, segs: Seg[]): number => {
+    const trackPeakDb = (tr: TrackEnergy, t0: number, t1: number, segs: TrackSeg[]): number => {
       let mx = 0;
       for (let t = t0; t <= t1; t += 1 / tr.hz) {
         const v = rmsAt(tr, t, segs);
@@ -116,7 +121,7 @@ export const tauOverhangRule = defineRule({
       }
       return 20 * Math.log10(mx + 1e-12);
     };
-    const trackMeanDb = (tr: TrackEnergy, t0: number, t1: number, segs: Seg[]): number => {
+    const trackMeanDb = (tr: TrackEnergy, t0: number, t1: number, segs: TrackSeg[]): number => {
       let s = 0, n = 0;
       for (let t = t0; t <= t1; t += 1 / tr.hz) {
         const v = rmsAt(tr, t, segs);
@@ -145,6 +150,7 @@ export const tauOverhangRule = defineRule({
     // which would destroy later candidates' raw-duration signal.
     type Candidate = { compName: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
     const candidates: Candidate[] = [];
+    const lookups = new Map<string, ReturnType<typeof lastWordUnder>>();
     for (const { name: compName, taus } of comps) {
       for (const tau of taus) {
         const seg = tau.audioSegment;
@@ -155,7 +161,9 @@ export const tauOverhangRule = defineRule({
         if (!alignment || alignment.length === 0) continue;
 
         const end = seg.offset + seg.duration;
-        const last = findLastWordInRange(alignment, seg.offset, end);
+        let lastWordIn = lookups.get(seg.mediaRefId);
+        if (!lastWordIn) lookups.set(seg.mediaRefId, (lastWordIn = lastWordUnder(alignment)));
+        const last = lastWordIn(seg.offset, end);
         if (!last) continue;
 
         // Only the corruption lineage: the last matched word is itself malformed

@@ -10,8 +10,8 @@ import { sliceFormattedWords } from "../lib/text/resolve-formatted-words.js";
 import { wordsInSpan, wordSliceIndex } from "../lib/word-slice.js";
 import { growSplicedSpans, growSplicedSpansScan } from "../lib/store/partial-rebuild.js";
 import { seqWindowToSrc, seqWindowToSrcIndex } from "../lib/audio/track-clock.js";
-import { asSeq } from "../lib/clock-types.js";
-import type { Seg } from "../lib/coordinate-clock.js";
+import { asSeq, asTrack, type RefT, asRef } from "../lib/clock-types.js";
+import type { TrackSeg } from "../lib/coordinate-clock.js";
 import type { AlignmentWord, FormattedWord, Tau } from "../lib/types.js";
 
 function rng(seed: number): () => number {
@@ -26,8 +26,8 @@ function rng(seed: number): () => number {
 }
 
 /** Times on a coarse grid (ties and exact edge hits are common) plus the odd wild value. */
-function words(r: () => number, n: number, opts: { sorted: boolean; weird: boolean }): AlignmentWord[] {
-  const out: AlignmentWord[] = [];
+function words(r: () => number, n: number, opts: { sorted: boolean; weird: boolean }): AlignmentWord<RefT>[] {
+  const out: AlignmentWord<RefT>[] = [];
   let t = 0;
   for (let i = 0; i < n; i++) {
     const start = opts.sorted ? (t += Math.round(r() * 4) / 4) : Math.round(r() * 40) / 4;
@@ -35,13 +35,13 @@ function words(r: () => number, n: number, opts: { sorted: boolean; weird: boole
     let s = start;
     if (opts.weird && r() < 0.03) s = [NaN, Infinity, -Infinity][Math.floor(r() * 3)];
     if (opts.weird && r() < 0.03) end = [NaN, Infinity, -Infinity][Math.floor(r() * 3)];
-    out.push({ word: `w${i}`, startTime: s, endTime: end } as AlignmentWord);
+    out.push({ word: `w${i}`, startTime: asRef(s), endTime: asRef(end) } as AlignmentWord<RefT>);
   }
   return out;
 }
 
 /** The pre-index resolvedAlignmentForTrack: every word against every clip. */
-function scanTrack(taus: Tau[], alignment: AlignmentWord[]): AlignmentWord[] {
+function scanTrack(taus: Tau[], alignment: AlignmentWord<RefT>[]): AlignmentWord<RefT>[] {
   const audio = taus.filter((t) => t.audioSegment?.mediaRefId && !t.isBlocked && !t.isScriptClip);
   if (audio.length === 0) return [];
   return alignment.filter((w) => {
@@ -82,14 +82,14 @@ describe("wordSliceIndex", () => {
       for (let q = 0; q < 40; q++) {
         const a = Math.round(r() * 44 - 2) / 4;
         const b = a + Math.round(r() * 20 - 2) / 4;
-        expect(at(a, b), `seed ${seed} [${a}, ${b}]`).toEqual(wordsInSpan(ws, a, b));
+        expect(at(asRef(a), asRef(b)), `seed ${seed} [${a}, ${b}]`).toEqual(wordsInSpan(ws, asRef(a), asRef(b)));
       }
     }
   });
 
   it("hands back the list's own word objects", () => {
     const ws = words(rng(7), 20, { sorted: true, weird: false });
-    const got = wordSliceIndex(ws)(1, 6);
+    const got = wordSliceIndex(ws)(asRef(1), asRef(6));
     expect(got.length).toBeGreaterThan(0);
     for (const w of got) expect(ws).toContain(w);
   });
@@ -142,7 +142,7 @@ describe("seqWindowToSrcIndex", () => {
   it("returns exactly what seqWindowToSrc returns, on ordered and unordered clocks", () => {
     for (let seed = 1; seed <= 300; seed++) {
       const r = rng(seed * 17);
-      const segs: Seg[] = [];
+      const segs: TrackSeg[] = [];
       let out = 0;
       const n = Math.floor(r() * 12);
       for (let i = 0; i < n; i++) {
@@ -150,7 +150,7 @@ describe("seqWindowToSrcIndex", () => {
         const speed = r() < 0.2 ? 1.25 : 1;
         const src = Math.round(r() * 80) / 4;
         out += r() < 0.3 ? 0.0005 : 0; // starts a hair apart (inside EPS)
-        segs.push({ outStart: out, refId: "m", srcStart: src, srcEnd: src + len * speed, speed });
+        segs.push({ outStart: asSeq(out), refId: "m", srcStart: asTrack(src), srcEnd: asTrack(src + len * speed), speed });
         out += r() < 0.15 ? -0.5 : len; // an occasional overlap breaks the order
       }
       const at = seqWindowToSrcIndex(segs);

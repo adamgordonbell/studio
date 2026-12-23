@@ -96,7 +96,7 @@ it("the source panel: a pause while loading stays paused, and a refusal is not p
   PB.srcFocus = true;
   transport.srcStartAt(30); await settled();
   asked.at(-1)!.answer(wav()); await settled();
-  expect([asked.at(-1)!.url, PB.srcPlaying]).toEqual(["/audition?s0=28&s1=88", true]);
+  expect([asked.at(-1)!.url, PB.srcPlaying]).toEqual(["/audition?comp=ep&s0=28&s1=88", true]);
   const el = FakeAudio.made.find((a) => a.playing)!;
   el.currentTime = 59.9; frame();
   exec("play.toggle");

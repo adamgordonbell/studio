@@ -113,7 +113,7 @@ export function lintPlane(o: {
     const tracks = await v.tracks.of(head);
     const t2 = Date.now();
     const supplied = { mix, tracks, labelsDir, projectId, scope: project.scope };
-    const result = await runLintYielding(doc, liveRules, supplied, { reuse: v.reuse });
+    const result = await runLintYielding(doc, liveRules, { ...supplied, project }, { reuse: v.reuse });
     logLint(result, { energy: t1 - t0, tracks: t2 - t1, rules: Date.now() - t2 });
     // what a full lint has to agree with, taken before the stamps below go into the same objects
     const reused = result.reuse && result.reuse.rules + result.reuse.comps > 0 ? JSON.stringify([...result.issuesByRule]) : null;
@@ -127,7 +127,8 @@ export function lintPlane(o: {
   }
 
   /** The safety net under reuse: the same document linted again from scratch when the server is quiet. When
-   *  it differs, a rule's `docReads` (or a `staged` part) is wrong: the full result is shown, what was kept is
+   *  it differs, a rule's `docReads` (or a `staged` part) is wrong, or the head's project is not what
+   *  its document resolves to (this run resolves it again): the full result is shown, what was kept is
    *  dropped, and the log and /status say so. An edit meanwhile ends it; the next relint gets its own. */
   async function recheck(view: View, v: Values, { doc, project }: At, served: string, supplied: Parameters<typeof runLintYielding>[2], cacheKey: string | null): Promise<void> {
     const moved = () => view.session.doc !== doc;

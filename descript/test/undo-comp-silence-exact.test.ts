@@ -19,6 +19,7 @@
  * "I know.\n") or a second break from the wordless piece: 99 of 202 rejoined clips on a live
  * trial.
  */
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect, vi } from "vitest";
 import { tick } from "./tick.js";
 import { EPISODES } from "./ui-edit-slice.js";
@@ -87,7 +88,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
         tauId: t.id,
         newTaus: [
           { mediaRefId: a.mediaRefId, offset: a.offset, duration: at - a.offset, speed: a.speed ?? 1, gain: a.gain ?? 1, suppressAutoMerge: true },
-          { mediaRefId: a.mediaRefId, offset: at, duration: a.offset + a.duration - at, speed: a.speed ?? 1, gain: a.gain ?? 1, suppressAutoMerge: true },
+          { mediaRefId: a.mediaRefId, offset: asRef(at), duration: a.offset + a.duration - at, speed: a.speed ?? 1, gain: a.gain ?? 1, suppressAutoMerge: true },
         ],
       });
       firstHalves.push(t.id);

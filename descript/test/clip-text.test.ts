@@ -1,4 +1,5 @@
 /** Every text the store writes for a span is the words the app finds there, by the app's own slice and pairing. */
+import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { textProblem } from "../lib/app-clips.js";
 import { PLAYING_SCENES, documentScenes } from "../lib/doc-scenes.js";
@@ -24,14 +25,14 @@ describe.each(Object.entries(FIXTURES))("%s", (_, make) => {
   it("a piece of a clip, inside it or past its ends", () => {
     let pieces = 0;
     for (const kind of [...PLAYING_SCENES, "track"] as const) {
-      for (const { taus } of documentScenes(project.doc, [kind])) {
+      for (const { scene, taus } of documentScenes(project.doc, [kind])) {
         for (const tau of taus) {
           if (!holdsRecordedText(tau)) continue;
           const { mediaRefId, offset, duration } = tau.audioSegment;
-          const from = carveSource(project, kind === "track" ? "track" : "comp", tau);
+          const from = carveSource(project, kind === "track" ? { trackScene: scene.id } : "comp", tau);
           for (let i = 0; i < 20; i++) {
             const start = Math.max(0, offset - 1 + next() * duration), length = 0.05 + next() * duration;
-            const [text] = carveText(from, tau, [{ mediaRefId, offset: start, duration: length }]);
+            const [text] = carveText(from, tau, [{ mediaRefId, offset: asRef(start), duration: length }]);
             expect(textProblem(text, alignmentOf(mediaRefId!), start, length), `${kind} ${tau.id} ${start}+${length}`).toBeUndefined();
             pieces++;
           }
@@ -46,7 +47,7 @@ describe.each(Object.entries(FIXTURES))("%s", (_, make) => {
       if (!ref.voiceover?.metadata?.alignment?.length) continue;
       for (let i = 0; i < 40; i++) {
         const start = next() * (ref.audio?.duration ?? 10), length = 0.05 + next() * 8;
-        const text = spanText(mediaWords(project, id), start, length, " ");
+        const text = spanText(mediaWords(project, id), asRef(start), length, " ");
         expect(textProblem(text, alignmentOf(id), start, length), `${id} ${start}+${length}`).toBeUndefined();
       }
     }

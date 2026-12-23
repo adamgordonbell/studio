@@ -26,6 +26,7 @@ import { renderedDuration } from "../coordinate-clock.js";
 import { computeAdaptiveThreshold, computeLocalThreshold, type EnergyMap } from "./audio-energy.js";
 import { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
 import { planEdits, type WordTimingMap } from "./trim-silence.js";
+import { candidates, maxEndTo, valueRange } from "../span-index.js";
 import { trimEditsToStoreEdits } from "./trim-silence-edits.js";
 
 // --- Constants (shared with trim-silence.ts / compute-trim-edits.ts) ---
@@ -131,16 +132,25 @@ function removedSpans(edit: TauEdit, tau: Tau): [number, number][] {
   return out;
 }
 
+const startOf = (w: { startTime: number }) => w.startTime;
+const endOf = (w: { endTime: number }) => w.endTime;
+
 /** The aligned word gap around [s0,s1] on the ref's clock: last word ending at or before
  *  s0 → first word starting at or after s1. Undefined when either side has no word. */
-function wordGapAround(words: WordTimingMap, refId: string, s0: number, s1: number): [number, number] | undefined {
+export function wordGapAround(words: WordTimingMap, refId: string, s0: number, s1: number): [number, number] | undefined {
   const ws = words.get(refId);
   if (!ws) return undefined;
-  let lastEnd = -Infinity;
+  // Of the words, only these few can end around s0; every one before them ended by then, the last
+  // of those at the running maximum. (A list out of order is read whole: lib/span-index.ts.)
+  const s0Late = s0 + 0.001, s1Early = s1 - 0.001;
+  const maxEnd = maxEndTo(ws, "start-end", startOf, endOf);
+  const [from, to] = maxEnd ? candidates(ws, "start-end", startOf, endOf, s0Late, s0Late + 0.001, true) : [0, ws.length];
+  let lastEnd = maxEnd && from > 0 ? maxEnd[from - 1] : -Infinity;
+  for (let i = from; i < to; i++) if (ws[i].endTime <= s0Late && ws[i].endTime > lastEnd) lastEnd = ws[i].endTime;
   let nextStart = Infinity;
-  for (const w of ws) {
-    if (w.endTime <= s0 + 0.001 && w.endTime > lastEnd) lastEnd = w.endTime;
-    if (w.startTime >= s1 - 0.001 && w.startTime < nextStart) nextStart = w.startTime;
+  for (let i = maxEnd ? valueRange(ws, "start", startOf, s1Early, Infinity)[0] : 0; i < ws.length; i++) {
+    if (ws[i].startTime >= s1Early && ws[i].startTime < nextStart) nextStart = ws[i].startTime;
+    if (maxEnd && nextStart < Infinity) break;
   }
   return lastEnd > -Infinity && nextStart < Infinity ? [lastEnd, nextStart] : undefined;
 }

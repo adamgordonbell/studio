@@ -19,11 +19,11 @@
 import { describe, it, expect } from "vitest";
 import { shared, comps, cliUndo, editorUndo, storedBreaks } from "./exact-fixtures.js";
 import { sliceStoredBreaks, WHOLE } from "./ui-edit-slice.js";
-import { asComp, asRef, asSeq } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq, plus } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { findDuplicateEffectIds } from "../lib/effects.js";
-import { tauCompStarts } from "../lib/coordinate-clock.js";
+import { tauCompStarts, trackTauStarts } from "../lib/coordinate-clock.js";
 import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackRestoreEdit } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
@@ -72,7 +72,7 @@ const OPS: { name: string; pieces: number; edits: (c: Clip) => Edit[]; cutsEdge?
   { name: "trim in", pieces: 1, edits: ({ p0, id, hi }) => buildCompTrimEdit(p0, { op: "trim", comp: COMP, tauId: id, edge: "end", toSrcTime: asRef(hi - 1) }) },
   { name: "trim out", pieces: 1, edits: ({ p0, id, lo }) => buildCompTrimEdit(p0, { op: "trim", comp: COMP, tauId: id, edge: "start", toSrcTime: asRef(lo - 0.4) }) },
   { name: "cut", pieces: 2, edits: ({ p0, id, lo }) => buildFillerCutEdit(p0, { op: "cut", comp: COMP, tauId: id, s0: asRef(lo + 1), s1: asRef(lo + 1.5) }) },
-  { name: "batch cut", pieces: 3, edits: ({ p0, tau, lo }) => buildCompCutBatchEdits(p0, COMP, [{ s0: lo + 1, s1: lo + 1.5 }, { s0: lo + 2, s1: lo + 2.5 }], tau.audioSegment!.mediaRefId).edits },
+  { name: "batch cut", pieces: 3, edits: ({ p0, tau, lo }) => buildCompCutBatchEdits(p0, COMP, [{ s0: asRef(lo + 1), s1: asRef(lo + 1.5) }, { s0: asRef(lo + 2), s1: asRef(lo + 2.5) }], tau.audioSegment!.mediaRefId).edits },
   {
     name: "range delete",
     pieces: 2,
@@ -123,13 +123,13 @@ describe("a piece of a muted clip is muted", () => {
 
   it("silence speed-up", () => {
     const c = muted();
-    const segments = [{ offset: c.lo, duration: 1, speed: 1 }, { offset: c.lo + 1, duration: 1, speed: 3 }];
+    const segments = [{ offset: asRef(c.lo), duration: 1, speed: 1 }, { offset: asRef(c.lo + 1), duration: 1, speed: 3 }];
     expect(piecesAfter(c, speedEditsToStoreEdits([{ tauIndex: c.index, segments }], compTaus(c.p0))).map((t) => t.isBlocked)).toEqual([true, true]);
   });
 
   it("edit-comp set", () => {
     const c = muted();
-    const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[c.lo, c.lo + 1], [c.lo + 2, c.lo + 3]] }]);
+    const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[asRef(c.lo), asRef(c.lo + 1)], [asRef(c.lo + 2), asRef(c.lo + 3)]] }]);
     expect(compTaus(applyCompEditPlan(c.p0, plan).project).slice(c.index, c.index + 2).map((t) => t.isBlocked)).toEqual([true, true]);
   });
 
@@ -227,7 +227,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
 
   it("edit-comp set", () => {
     const c = withEffect();
-    const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[c.lo, c.lo + 1], [c.lo + 2, c.lo + 3]] }]);
+    const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[asRef(c.lo), asRef(c.lo + 1)], [asRef(c.lo + 2), asRef(c.lo + 3)]] }]);
     expectCropped(c, compTaus(applyCompEditPlan(c.p0, plan).project).slice(c.index, c.index + 2));
   });
 
@@ -286,7 +286,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     taus[i].audioSegment!.effects = [FX];
     const p0 = resolveProject(doc);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
-    const s0 = tauCompStarts(track.scene.timeline.superTau.taus)[i + 1];
+    const s0 = trackTauStarts(track.scene.timeline.superTau.taus)[i + 1];
     const p1 = applyEdits(p0, buildTrackRestoreEdit(p0, { op: "restore", trackMediaRefId: track.mediaRef.id, s0: asSeq(s0), s1: asSeq(s0 + 0.2) }));
     const grown = p1.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus[i].audioSegment!;
     expect(grown.duration).toBeGreaterThan(taus[i].audioSegment!.duration);
@@ -308,7 +308,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     taus[i].audioSegment!.effects = [fx(taus[i].audioSegment!)];
     const p0 = resolveProject(doc);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
-    const atSeq = asSeq(tauCompStarts(track.scene.timeline.superTau.taus)[i] + at(taus[i].audioSegment!.duration));
+    const atSeq = plus(trackTauStarts(track.scene.timeline.superTau.taus)[i], at(taus[i].audioSegment!.duration));
     const [second, first] = [track, p0.tracks.find((t) => t !== track)!].map((t) => trackMeta(p0, t, p0.tracks.indexOf(t))!.name);
     const spread = spreadEditsFromPlan(p0, { first, second, pFirst: atSeq, pSecond: atSeq, d: 0.5 });
     if ("reason" in spread) throw new Error(spread.reason);

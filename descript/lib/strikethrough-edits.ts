@@ -15,6 +15,7 @@ import { extractWords, normalizeWord } from "./text/formatted-word.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import type { FormattedWord } from "./types.js";
+import type { RefT } from "./clock-types.js";
 
 /**
  * Diff struck-through Script segments against original mapped segments.
@@ -36,7 +37,7 @@ export interface StrikeSkip {
 export function diffStrikethrough(
   mapped: { segment: { type: string; text: string; speaker?: string }; tau: import("./types.js").Tau | null }[],
   editedSegments: { type: string; text: string; speaker?: string }[],
-  sequenceWordsById: Pick<ReadonlyMap<string, FormattedWord[]>, "get">,
+  sequenceWordsById: Pick<ReadonlyMap<string, FormattedWord<RefT>[]>, "get">,
   skips?: StrikeSkip[],
 ): Edit[] {
   const speechMapped = mapped.filter(

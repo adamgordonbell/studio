@@ -12,7 +12,7 @@
  * test/fixtures/music-layer/app-made-layer.slim.json.
  */
 // No node:* import: the FST client bundles this module.
-import { asRef } from "../clock-types.js";
+import { zero, type RefT } from "../clock-types.js";
 import { uuid } from "../doc-ids.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
 import type { CardBoundaryComponent, Composition, Effect, FormattedWord, MarkerComponent, PinComponent, PinScene, Tau, Timeline, TrackComponent } from "../types.js";
@@ -20,10 +20,11 @@ import type { CardBoundaryComponent, Composition, Effect, FormattedWord, MarkerC
 /** Gives the id of the part a tag names; `DocIds.fresh` ignores the tag. */
 export type Mint = (tag: string) => string;
 
-export interface MakeTauOpts {
+export interface MakeTauOpts<C extends RefT = RefT> {
   text: string;
   mediaRefId?: string;
-  offset?: number;
+  /** On the clock of what it plays, which the clip then carries. */
+  offset?: C;
   duration: number;
   gain?: number;
   speed?: number;
@@ -33,8 +34,8 @@ export interface MakeTauOpts {
 }
 
 /** A clip that plays a span of a recording or a sequence (or silence, without `mediaRefId`). */
-export function makeTau(opts: MakeTauOpts): Tau {
-  const tau: Tau = {
+export function makeTau<C extends RefT = RefT>(opts: MakeTauOpts<C>): Tau<C> {
+  const tau: Tau<C> = {
     id: uuid(),
     text: { string: opts.text, attributes: [] },
     ignoreAlignment: false,
@@ -43,7 +44,7 @@ export function makeTau(opts: MakeTauOpts): Tau {
   };
 
   tau.audioSegment = {
-    offset: asRef(opts.offset ?? 0), // a clip's offset is on its own clip clock
+    offset: opts.offset ?? zero<C>(),
     duration: opts.duration,
     gain: opts.gain ?? 1,
     speed: opts.speed ?? 1,
@@ -57,7 +58,7 @@ export function makeTau(opts: MakeTauOpts): Tau {
 
 /** The clip that plays `words`: its text, offset and duration are theirs. */
 export function formattedWordsToTau(
-  words: FormattedWord[],
+  words: FormattedWord<RefT>[],
   mediaRefId: string,
   opts?: { blocked?: boolean; suppressAutoMerge?: boolean },
 ): Tau {

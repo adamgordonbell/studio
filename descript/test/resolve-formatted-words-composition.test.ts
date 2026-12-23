@@ -1,3 +1,4 @@
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { sliceFormattedWords } from "../lib/text/resolve-formatted-words";
 import { formattedWordsForComposition } from "../lib/comp-words.js";
@@ -32,7 +33,7 @@ function audioTau(
   duration: number,
   mediaRefId = "seq1",
 ): Tau {
-  return makeTau({ text, mediaRefId, offset, duration });
+  return makeTau({ text, mediaRefId, offset: asRef(offset), duration });
 }
 
 function spacerTau(duration: number): Tau {
@@ -73,7 +74,7 @@ describe("sliceFormattedWords", () => {
   });
 
   it("returns empty for empty input", () => {
-    expect(sliceFormattedWords([], 0, 10)).toEqual([]);
+    expect(sliceFormattedWords([] as FormattedWord[], 0, 10)).toEqual([]);
   });
 });
 

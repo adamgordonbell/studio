@@ -44,7 +44,7 @@ import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { asComp, earlier, later, plus, type TrackT, asSeq } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { LintInputs } from "../inputs.js";
+import { staged, type LintInputs } from "../inputs.js";
 import type { MuteSpan, SpreadOffer } from "../../offer.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import { LOUD_DB, meanDb, meanAmp } from "../../energy-db.js";
@@ -354,6 +354,22 @@ export type TauCrosstalkPayload = {
   spreads: SpreadOffer[];
 } & SeqSpan;
 
+/** A yes or no per whole step from 0, worked out when first asked for. */
+class StepMemo {
+  /** 0 not asked, 1 no, 2 yes */
+  private said = new Uint8Array(1 << 12);
+
+  at(k: number, ask: () => boolean): boolean {
+    if (k < 0) return ask();
+    if (k >= this.said.length) {
+      const longer = new Uint8Array(Math.max(k + 1, this.said.length * 2));
+      longer.set(this.said);
+      this.said = longer;
+    }
+    return (this.said[k] ||= ask() ? 2 : 1) === 2;
+  }
+}
+
 function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-crosstalk">[] {
   const { comps, tracks } = inp;
   const out: Issue<"tau-crosstalk">[] = [];
@@ -380,6 +396,19 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
       const w = windowOn(asSeq(t - WIN), asSeq(t + WIN));
       return w != null && meanDb(tr, w.s0, w.s1) > LOUD_DB;
     };
+  };
+
+  // The scan's own points, each asked once per track and clock. What a track plays at a moment is
+  // the audio and the scenes, not a composition: one composition's clips take it from another's
+  // that play the same stretch, and a relint after a composition edit from the last (`staged`).
+  const steps = staged(inp, "tau-crosstalk:voiced-steps", () => new Map<string, StepMemo>());
+  const voicedAtStep = (tr: TrackEnergy, ref: CitedRef) => {
+    const on = voicedOn(tr, ref);
+    const key = `${ref.kind === "sequence" ? "scene" : "own"} clock|${tracks.indexOf(tr)}|${tr.name}`;
+    let memo = steps.get(key);
+    if (!memo) steps.set(key, (memo = new StepMemo()));
+    const m = memo;
+    return (k: number): boolean => m.at(k, () => on(k * STEP));
   };
 
   // Per-speaker redact span on the track's OWN source clock; widening semantics
@@ -477,13 +506,13 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
       const ref = cited(a.mediaRefId);
       const clipTracks = tracks.filter((tr) => ref.mayRead(tr.name));
       if (clipTracks.length < 2) return; // a solo sequence (narration) can't talk over itself
-      const voiced = clipTracks.map((tr) => voicedOn(tr, ref));
+      const voiced = clipTracks.map((tr) => voicedAtStep(tr, ref));
       let cur: Span | null = null;
       const end = a.offset + a.duration;
       const k1 = Math.floor(end / STEP + 1e-6);
       for (let k = Math.ceil(a.offset / STEP - 1e-6); k <= k1; k++) {
         const t = k * STEP;
-        if (voiced.every((on) => on(t))) {
+        if (voiced.every((on) => on(k))) {
           if (cur) cur.e = t;
           else cur = { s: t, e: t, tau: i, ref, tracks: clipTracks };
         } else if (cur && t - cur.e > HOLE + 1e-6) {

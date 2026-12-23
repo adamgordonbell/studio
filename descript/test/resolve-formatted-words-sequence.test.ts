@@ -1,8 +1,9 @@
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
 import { formattedWordsForTrack, remapToSequenceTime } from "../lib/resolve-formatted-words";
 import { makeTau } from "../lib/doc-helpers";
-import type { AlignmentWord, Tau } from "../lib/types";
+import type { AlignmentWord, TrackTau } from "../lib/types";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -13,16 +14,16 @@ function word(w: string, start: number, end: number, speaker?: string): Alignmen
   };
 }
 
-function audioTau(text: string, mediaRefId: string, offset: number, duration: number): Tau {
-  return makeTau({ text, mediaRefId, offset, duration });
+function audioTau(text: string, mediaRefId: string, offset: number, duration: number): TrackTau {
+  return makeTau({ text, mediaRefId, offset: asTrack(offset), duration });
 }
 
-function spacerTau(duration: number): Tau {
+function spacerTau(duration: number): TrackTau {
   return makeTau({ text: "\n", duration, gain: 0, suppressAutoMerge: true });
 }
 
 /** Compute per-track formattedWords from taus + alignment (convenience). */
-function trackFW(taus: Tau[], alignment: AlignmentWord[]): import("../lib/text-layer.js").TrackWord[] {
+function trackFW(taus: TrackTau[], alignment: AlignmentWord[]): import("../lib/text-layer.js").TrackWord[] {
   return formattedWordsForTrack(taus, asRawWords(alignment));
 }
 
@@ -45,7 +46,7 @@ describe("remapToSequenceTime", () => {
   });
 
   it("speed=2 compresses time within tau", () => {
-    const tau = makeTau({ text: "Hello world.", mediaRefId: "refA", offset: 0, duration: 4 });
+    const tau = makeTau({ text: "Hello world.", mediaRefId: "refA", offset: asTrack(0), duration: 4 });
     tau.audioSegment!.speed = 2;
     const taus = [tau];
     const fw = trackFW(taus, [word("hello", 0, 2, "A"), word("world", 2, 4, "A")]);

@@ -8,6 +8,7 @@
  * is given.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, LocateResult } from "../types.js";
 import { isTextClip } from "./line-outcome.js";
 import { pickVideoScene } from "../script-convert.js";
@@ -39,7 +40,7 @@ function draftClips(
 
   const intents = new Map<string, AssemblyIntent>();
   /** The word lists already in `intents`: every line of a route brings the same one, the whole recording. */
-  const indexed = new Set<readonly AlignmentWord[]>();
+  const indexed = new Set<readonly AlignmentWord<RefT>[]>();
   const intentFor = (refId: string): AssemblyIntent => {
     let it = intents.get(refId);
     if (!it) intents.set(refId, (it = { words: new Map(), intended: new Set() }));

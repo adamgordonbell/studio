@@ -2,6 +2,7 @@
  * lint-tau-suspect-gap.test.ts — a clip that plays long past its last word is still reported once
  * the bad word that caused it has been repaired by a save (tau-overhang sees it only until then).
  */
+import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { runRule } from "../lib/lint/index.js";
@@ -14,14 +15,14 @@ const word = (w: string, startTime: number, endTime: number) => ({ word: w, star
 
 /** Four ordinary clips, then one whose words are `words` and which plays 100 to 100 + `length`. */
 function docWith(words: ReturnType<typeof word>[], length: number): DescriptDocument {
-  const plain = [0, 20, 40, 60].map((t) => ({ clip: makeTau({ text: "hello there", offset: t, duration: 2, mediaRefId: REF }), words: [word("hello", t, t + 1), word("there", t + 1, t + 2)] }));
+  const plain = [0, 20, 40, 60].map((t) => ({ clip: makeTau({ text: "hello there", offset: asRef(t), duration: 2, mediaRefId: REF }), words: [word("hello", t, t + 1), word("there", t + 1, t + 2)] }));
   return {
     documentVersion: "134.0.0",
     projectId: "p",
     mediaLibrary: { mediaRefs: [{ id: REF, audio: { duration: 300 }, voiceover: { metadata: { alignment: [...plain.flatMap((p) => p.words), ...words] } } }] },
     sequenceScenes: [],
     transcripts: [],
-    compositions: [{ id: "c", name: "draft", timeline: { id: "tl", superTau: { id: "st", taus: [...plain.map((p) => p.clip), makeTau({ text: "so yeah", offset: 100, duration: length, mediaRefId: REF })] } } }],
+    compositions: [{ id: "c", name: "draft", timeline: { id: "tl", superTau: { id: "st", taus: [...plain.map((p) => p.clip), makeTau({ text: "so yeah", offset: asRef(100), duration: length, mediaRefId: REF })] } } }],
   } as unknown as DescriptDocument;
 }
 

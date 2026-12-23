@@ -23,10 +23,13 @@ export interface ClipLike {
 export const SPED_WHY =
   "sped clip — not editable here: it plays at another speed, and this editor's gestures assume normal speed. Edit it in Descript.";
 
+const otherSpeed = (speed: number | undefined): boolean => speed != null && Math.abs(speed - 1) > 1e-6;
+
 /** The clip plays at a speed other than 1. */
-export function isSped(s: ClipLike): boolean {
-  return s.type === "kept" && s.speed != null && Math.abs(s.speed - 1) > 1e-6;
-}
+export const isSped = (s: ClipLike): boolean => s.type === "kept" && otherSpeed(s.speed);
+
+/** The same of a clip as the document has it. */
+export const playsSped = (a: { mediaRefId?: string; speed?: number } | undefined): boolean => !!a?.mediaRefId && otherSpeed(a.speed);
 
 /** Where the sped clips sit on the composition's clock. */
 export function spedInComp(segs: readonly ClipLike[]): [number, number][] {

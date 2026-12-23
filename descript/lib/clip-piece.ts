@@ -14,6 +14,8 @@
  * Type-only imports keep this safe for the browser bundle.
  */
 
+import { plus } from "./clock-types.js";
+import type { RefT } from "./clock-types.js";
 import type { TauSpec } from "./store/types.js";
 import type { AudioSegment, Tau } from "./types.js";
 import { effectsOfPiece } from "./clip-effects.js";
@@ -23,7 +25,7 @@ import { effectsOfPiece } from "./clip-effects.js";
  *  clip must be passed; a track clip need not be, since only composition clips are ever muted.
  *  The span may reach past the clip, as when a trim is dragged outward. suppressAutoMerge keeps
  *  Descript from folding the piece into the clips beside it. */
-export const pieceOf = (a: { mediaRefId?: string; speed?: number; gain?: number }, offset: number, duration: number, clip: { isBlocked?: boolean } = {}): TauSpec => ({
+export const pieceOf = (a: { mediaRefId?: string; speed?: number; gain?: number }, offset: RefT, duration: number, clip: { isBlocked?: boolean } = {}): TauSpec => ({
   mediaRefId: a.mediaRefId,
   offset,
   duration,
@@ -63,16 +65,16 @@ export type KeptFields = Pick<TauSpec, "effects" | "channels" | "ignoreAlignment
  * start and the fade-out on the one that holds its end, none on a cut side. When no piece holds an
  * edge, it was cut off and its fade is gone, unless `trim`: the edge was moved, and the outermost
  * piece has it (a silence that took the edge's place has not). `specs` is everything the clip is replaced by, silences
- * included; one that plays another recording keeps nothing, and one that plays none of the
- * clip's own span has no effects of it. The effects have the clip's ids on every piece: applyEdits
+ * included; one that plays another recording, or none of the clip's own span (another take of the
+ * line), is no piece of it and keeps none of the three. The effects have the clip's ids on every piece: applyEdits
  * leaves them on the first and gives the others new ones.
  */
 export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">, specs: TauSpec[], trim = false): KeptFields[] {
   const a = clip.audioSegment;
   const isPiece = (s: TauSpec) => !!a?.mediaRefId && s.mediaRefId === a.mediaRefId && s.offset !== undefined && s.duration !== undefined;
   if (!a || !specs.some(isPiece)) return specs.map(() => ({}));
-  const lo = a.offset, hi = a.offset + a.duration;
-  const holds = (s: TauSpec, t: number) => isPiece(s) && s.offset! <= t + EDGE && s.offset! + s.duration! >= t - EDGE;
+  const lo = a.offset, hi = plus(a.offset, a.duration);
+  const holds = (s: TauSpec, t: RefT) => isPiece(s) && s.offset! <= t + EDGE && s.offset! + s.duration! >= t - EDGE;
   // the first piece to start at the clip's start or run over it, the last to end at its end or run over it
   const starts = specs.findIndex((s) => holds(s, lo) && s.offset! + s.duration! > lo + EDGE);
   const ends = specs.map((s) => holds(s, hi) && s.offset! < hi - EDGE).lastIndexOf(true);
@@ -85,8 +87,8 @@ export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">
     const plays = s.offset! < a.offset + a.duration && s.offset! + s.duration! > a.offset;
     return {
       ...(a.effects?.length && plays ? { effects: effectsOfPiece(a, s.offset!, s.duration!) } : {}),
-      ...(a.channels ? { channels: a.channels } : {}),
-      ...(clip.ignoreAlignment ? { ignoreAlignment: true } : {}),
+      ...(a.channels && plays ? { channels: a.channels } : {}),
+      ...(clip.ignoreAlignment && plays ? { ignoreAlignment: true } : {}),
       ...(audioFades ? { audioFades } : {}),
       ...(videoFades ? { videoFades } : {}),
     };

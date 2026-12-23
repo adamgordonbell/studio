@@ -165,6 +165,21 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(before.filter((f) => !after.includes(f))).toEqual([path.basename(stale.file!)]);
     });
 
+    on.sliceOnly("a file another version of the tiler made is used, and named", async () => {
+      const dir = tmp();
+      const p = scoped(plain, origRef);
+      const label = (o = {}) => ensureLabels(p, { fetcher, labelsDir: dir, quiet: true, ...o });
+      expect((await label()).oldTiler).toEqual([]);
+      expect((await label()).oldTiler).toEqual([]);
+      const index = path.join(dir, "index.json");
+      fs.writeFileSync(index, fs.readFileSync(index, "utf8").replace(/"tiler": "[^"]+"/, '"tiler": "tile-v0"'));
+      tiled.length = 0;
+      expect([(await label()).oldTiler.length, tiled.length]).toEqual([1, 0]);
+      fs.rmSync(index); // written before the version was
+      expect([(await label()).oldTiler.length, tiled.length]).toEqual([2, 0]);
+      expect((await label({ force: true })).oldTiler).toEqual([]);
+    });
+
     on.sliceOnly("twins whose words are the same share one file, tiled once", async () => {
       // the twin's adam scene cut exactly as the original's
       const d = structuredClone(twins);

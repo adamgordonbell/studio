@@ -12,6 +12,7 @@
  * reminted card component ids and the effects inside the layers, but not the layer ids.
  */
 
+import { duplicatesIn, idPlaces } from "./duplicate-ids.js";
 import type { CardBoundaryComponent, Composition, DescriptDocument, SequenceScene } from "./types.js";
 
 export interface CardLayerLike {
@@ -30,12 +31,15 @@ export function eachCardLayer(
   visit: (layer: CardLayerLike, path: string) => void,
 ): void {
   if (!node || typeof node !== "object") return;
+  // Only what can hold a layer is gone into: most of a document's values are a word's times and text.
   if (Array.isArray(node)) {
-    node.forEach((v, i) => eachCardLayer(v, `${path}[${i}]`, visit));
+    node.forEach((v, i) => { if (v && typeof v === "object") eachCardLayer(v, `${path}[${i}]`, visit); });
     return;
   }
-  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-    const components = k === "cards" && v && typeof v === "object" ? (v as { components?: unknown }).components : undefined;
+  for (const k of Object.keys(node)) {
+    const v = (node as Record<string, unknown>)[k];
+    if (!v || typeof v !== "object") continue;
+    const components = k === "cards" ? (v as { components?: unknown }).components : undefined;
     if (Array.isArray(components)) {
       components.forEach((c, ci) => {
         const layers = (c as { layers?: unknown } | null)?.layers;
@@ -87,15 +91,6 @@ export function cardVideoSourceProblem(
 }
 
 /** Card-layer ids appearing more than once in `doc`, with every path that carries them. */
-export function findDuplicateCardLayerIds(doc: unknown): { id: string; paths: string[] }[] {
-  const seen = new Map<string, string[]>();
-  eachCardLayer(doc, "doc", (layer, path) => {
-    if (!layer.id) return;
-    const at = seen.get(layer.id);
-    if (at) at.push(path);
-    else seen.set(layer.id, [path]);
-  });
-  return [...seen.entries()]
-    .filter(([, paths]) => paths.length > 1)
-    .map(([id, paths]) => ({ id, paths }));
+export function findDuplicateCardLayerIds(doc: object): { id: string; paths: string[] }[] {
+  return duplicatesIn(doc, idPlaces(doc, eachCardLayer));
 }

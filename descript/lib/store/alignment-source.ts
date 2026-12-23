@@ -9,32 +9,36 @@
  *
  * The app reads the entries raw: one with an unknown or an empty id crashes the editor.
  */
-import { outEnd, resolveAll, type Slot } from "../coordinate-clock.js";
+import { asSeq, between, earlier, later, plus, type SeqT } from "../clock-types.js";
+import { outEnd, trackSlots } from "../coordinate-clock.js";
 import { plainOf } from "../plain.js";
 import type { AlignmentWord } from "../types.js";
 import type { TrackReads } from "./track-reads.js";
 
 export interface AlignmentSourceEntry {
-  offset: number;    // combined-media seconds, contiguous partition from 0
+  offset: SeqT;      // combined-media seconds, contiguous partition from 0
   duration: number;
   sceneId: string;   // owning SequenceScene id
   tauId: string;     // owning audio tau id within that scene
 }
 
+/** Past the end of any sequence. */
+const END = asSeq(Infinity);
+
 /** The entries for `words`: the stored ones, rebuilt only around the words that changed. */
 export function alignmentSourceFor(
   tracks: readonly TrackReads[],
-  stored: { entries: unknown[] | undefined; words: readonly AlignmentWord[] },
-  words: readonly AlignmentWord[],
+  stored: { entries: unknown[] | undefined; words: readonly AlignmentWord<SeqT>[] },
+  words: readonly AlignmentWord<SeqT>[],
   mediaDuration: number = words.length ? words[words.length - 1].endTime : 0,
 ): AlignmentSourceEntry[] {
   // read plain: the stored entries are searched once per word, and through a draft every step of a
   // search is a proxy trap
-  return spliceEntries(tracks, plainOf(stored.entries), stored.words, words, buildEntries(tracks, words, mediaDuration));
+  return spliceEntries(tracks, plainOf(stored.entries), stored.words, words, buildEntries(tracks, words, plus(asSeq(0), mediaDuration)));
 }
 
 /** The span of a run of alignmentSource entries. */
-export const entriesSpan = (es: readonly AlignmentSourceEntry[]): [number, number] => [es[0].offset, es[es.length - 1].offset + es[es.length - 1].duration];
+export const entriesSpan = (es: readonly AlignmentSourceEntry[]): [SeqT, SeqT] => [es[0].offset, plus(es[es.length - 1].offset, es[es.length - 1].duration)];
 
 /** `now` with the stretch `recorded` covers given back to the entries recorded there. */
 export function putBackEntries(now: readonly AlignmentSourceEntry[], recorded: readonly AlignmentSourceEntry[]): AlignmentSourceEntry[] {
@@ -62,15 +66,15 @@ export function putBackEntries(now: readonly AlignmentSourceEntry[], recorded: r
 function spliceEntries(
   tracks: readonly TrackReads[],
   prev: unknown[] | undefined,
-  prevWords: readonly AlignmentWord[],
-  nextWords: readonly AlignmentWord[],
+  prevWords: readonly AlignmentWord<SeqT>[],
+  nextWords: readonly AlignmentWord<SeqT>[],
   fresh: AlignmentSourceEntry[],
 ): AlignmentSourceEntry[] {
   if (!prev?.length || fresh.length === 0) return fresh;
   // where each clip of the sequence plays now, in sequence time
-  const spans = new Map<string, [number, number]>();
+  const spans = new Map<string, [SeqT, SeqT]>();
   for (const { sceneId, taus } of tracks) {
-    for (const slot of resolveAll(taus)) {
+    for (const slot of trackSlots(taus)) {
       if (slot.kind === "audio") spans.set(`${sceneId}|${slot.tau.id}`, [slot.seg.outStart, outEnd(slot.seg)]);
     }
   }
@@ -80,7 +84,7 @@ function spliceEntries(
     if (typeof e?.offset !== "number" || typeof e.duration !== "number" || !e.sceneId || !e.tauId || Math.abs(e.offset - at) > 1e-6) return fresh;
     at = e.offset + e.duration;
   }
-  const entryAt = (t: number): number => {
+  const entryAt = (t: SeqT): number => {
     let lo = 0, hi = old.length - 1;
     while (lo < hi) {
       const m = (lo + hi + 1) >> 1;
@@ -88,7 +92,7 @@ function spliceEntries(
     }
     return lo;
   };
-  const wk = (w: AlignmentWord) => `${w.word}|${w.startTime}|${w.endTime}|${w.speaker?.speakerId ?? ""}`;
+  const wk = (w: AlignmentWord<SeqT>) => `${w.word}|${w.startTime}|${w.endTime}|${w.speaker?.speakerId ?? ""}`;
   // A word object in both lists neither came nor went: writeSequenceAlignment keeps the stored
   // objects away from a change. Only the rest are compared by key, against the words that start
   // when one of them does (the key holds the start).
@@ -96,17 +100,17 @@ function spliceEntries(
   const came = nextWords.filter((w) => !was.has(w));
   const went = prevWords.filter((w) => !is.has(w));
   const starts = new Set([...came, ...went].map((w) => w.startTime));
-  const keysOf = (ws: readonly AlignmentWord[]) => new Set(ws.filter((w) => starts.has(w.startTime)).map(wk));
+  const keysOf = (ws: readonly AlignmentWord<SeqT>[]) => new Set(ws.filter((w) => starts.has(w.startTime)).map(wk));
   const prevKeys = keysOf(prevWords);
   const nextKeys = keysOf(nextWords);
   const replace = new Array<boolean>(old.length).fill(false);
-  const touch = (a: number, b: number) => { for (let i = entryAt(a); i <= entryAt(b); i++) replace[i] = true; };
+  const touch = (a: SeqT, b: SeqT) => { for (let i = entryAt(a); i <= entryAt(b); i++) replace[i] = true; };
   // a word that came or went
   for (const w of came) if (!prevKeys.has(wk(w))) touch(w.startTime, w.endTime);
   for (const w of went) if (!nextKeys.has(wk(w))) touch(w.startTime, w.endTime);
   // a word whose stored entry names a clip that no longer plays it (the silence split it off)
   for (const w of nextWords) {
-    const m = (w.startTime + w.endTime) / 2;
+    const m = between(w.startTime, w.endTime);
     const e = old[entryAt(m)];
     const sp = spans.get(`${e.sceneId}|${e.tauId}`);
     if (!sp || m < sp[0] - 1e-6 || m > sp[1] + 1e-6) touch(w.startTime, w.endTime);
@@ -120,9 +124,9 @@ function spliceEntries(
     let j = i;
     while (j + 1 < old.length && replace[j + 1]) j++;
     // the last entry's region runs on to the end of the fresh partition
-    const lo = old[i].offset, hi = j === old.length - 1 ? Infinity : old[j].offset + old[j].duration;
+    const lo = old[i].offset, hi = j === old.length - 1 ? END : plus(old[j].offset, old[j].duration);
     for (const e of fresh) {
-      const a = Math.max(lo, e.offset), b = Math.min(hi, e.offset + e.duration);
+      const a = later(lo, e.offset), b = earlier(hi, plus(e.offset, e.duration));
       if (b > a) out.push({ ...e, offset: a, duration: b - a });
     }
     i = j + 1;
@@ -141,8 +145,8 @@ function spliceEntries(
  */
 function buildEntries(
   tracks: readonly TrackReads[],
-  words: readonly AlignmentWord[],
-  mediaDuration: number,
+  words: readonly AlignmentWord<SeqT>[],
+  mediaDuration: SeqT,
 ): AlignmentSourceEntry[] {
   // Per-track word lookup: word → start time → track. Track-source time equals
   // combined time in our layouts (scene taus tile combined time identically);
@@ -160,14 +164,13 @@ function buildEntries(
   });
 
   // Per-scene audio-tau tiling in combined time: [start, end, tauId].
-  // resolveAll owns the cumulative math (spacers advance time, speed divides,
+  // trackSlots owns the cumulative math (spacers advance time, speed divides,
   // blocked/script taus are gaps).
   const sceneTilings = tracks.map(({ taus }) =>
-    resolveAll(taus)
-      .filter((s): s is Extract<Slot, { kind: "audio" }> => s.kind === "audio")
-      .map((s) => ({ start: s.seg.outStart, end: outEnd(s.seg), tauId: s.tau.id })),
+    trackSlots(taus)
+      .flatMap((s) => (s.kind === "audio" ? [{ start: s.seg.outStart, end: outEnd(s.seg), tauId: s.tau.id }] : [])),
   );
-  const tauAt = (ti: number, time: number): string | undefined => {
+  const tauAt = (ti: number, time: SeqT): string | undefined => {
     const spans = sceneTilings[ti];
     let best: { d: number; tauId: string } | undefined;
     for (const s of spans) {
@@ -179,7 +182,7 @@ function buildEntries(
   };
 
   // Runs of consecutive words with the same owner (sceneId, tauId).
-  interface Run { sceneId: string; tauId: string; firstStart: number; lastEnd: number }
+  interface Run { sceneId: string; tauId: string; firstStart: SeqT; lastEnd: SeqT }
   const runs: Run[] = [];
   for (const w of words) {
     const ti =
@@ -189,17 +192,17 @@ function buildEntries(
     let tauId: string | undefined;
     if (ti !== undefined) {
       sceneId = tracks[ti].sceneId;
-      tauId = tauAt(ti, (w.startTime + w.endTime) / 2);
+      tauId = tauAt(ti, between(w.startTime, w.endTime));
     }
     if (!sceneId || !tauId) {
       // Unresolvable word — inherit the previous run rather than emit empties.
       if (runs.length === 0) continue;
-      runs[runs.length - 1].lastEnd = Math.max(runs[runs.length - 1].lastEnd, w.endTime);
+      runs[runs.length - 1].lastEnd = later(runs[runs.length - 1].lastEnd, w.endTime);
       continue;
     }
     const prev = runs[runs.length - 1];
     if (prev && prev.sceneId === sceneId && prev.tauId === tauId) {
-      prev.lastEnd = Math.max(prev.lastEnd, w.endTime);
+      prev.lastEnd = later(prev.lastEnd, w.endTime);
     } else {
       runs.push({ sceneId, tauId, firstStart: w.startTime, lastEnd: w.endTime });
     }
@@ -208,11 +211,11 @@ function buildEntries(
 
   // Boundaries at midpoints between adjacent runs, clamped monotonic.
   const entries: AlignmentSourceEntry[] = [];
-  let boundary = 0;
+  let boundary = asSeq(0);
   for (let i = 0; i < runs.length; i++) {
     const start = boundary;
     const next = runs[i + 1];
-    let end = next ? (runs[i].lastEnd + next.firstStart) / 2 : mediaDuration;
+    let end = next ? between(runs[i].lastEnd, next.firstStart) : mediaDuration;
     if (end < start) end = start;
     boundary = end;
     if (end > start) entries.push({ offset: start, duration: end - start, sceneId: runs[i].sceneId, tauId: runs[i].tauId });

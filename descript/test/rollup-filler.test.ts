@@ -7,6 +7,7 @@
  * On the ui-edit fixture, whose sequence text the Descript app re-rolled (it carries no energy,
  * so only the merge's rules decide), our roll-up then gives back the stored words but one.
  */
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { asRawWords } from "../lib/text-layer.js";
@@ -16,7 +17,7 @@ import type { DescriptDocument } from "../lib/types.js";
 
 describe("the Filler flag", () => {
   // at the clips' start, so no placeholder comes before them to take a step of its own
-  const taus = (text: string) => [makeTau({ text, mediaRefId: "rec", offset: 0, duration: 3 })];
+  const taus = (text: string) => [makeTau({ text, mediaRefId: "rec", offset: asTrack(0), duration: 3 })];
   const a = asRawWords([{ word: "like", startTime: 0, endTime: 0.5, speaker: { speakerId: "a" }, attrs: FILLER_ATTR }]);
   const b = asRawWords([{ word: "so", startTime: 0.05, endTime: 0.4, speaker: { speakerId: "b" } }]);
 

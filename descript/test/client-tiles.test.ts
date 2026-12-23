@@ -12,11 +12,12 @@ import type { PeakBin } from "../lib/audio/buffer-math.js";
 
 describe("tile requests", () => {
   it("each kind reads its own route, on its own clock", () => {
-    expect(tileUrl("p", "seq", "", 0, 1, "p")).toBe("/peaks?s0=512&s1=1024&n=512&ref=seq");
-    expect(tileUrl("b", "seq", "", 0, 0, "r")).toBe("/blendpeaks?s0=0&s1=512&n=512&ref=seq&mode=rms");
-    expect(tileUrl("s", "seq", "1", 9, 3, "p")).toBe("/peaks?s0=3&s1=4&n=512&track=1&ref=seq");
-    expect(tileUrl("sr", "", "0", 9, 0, "p")).toBe("/peaks?s0=0&s1=1&n=512&track=0&raw=1");
-    expect(tileUrl("S", "seq", "0", 9, 0, 64)).toBe("/spectro?s0=0&s1=1&n=512&bands=64&track=0&ref=seq");
+    expect(tileUrl("p", "seq", "", 0, 1, "p", "")).toBe("/peaks?s0=512&s1=1024&n=512&ref=seq");
+    expect(tileUrl("b", "seq", "", 0, 0, "r", "")).toBe("/blendpeaks?s0=0&s1=512&n=512&ref=seq&mode=rms");
+    expect(tileUrl("s", "seq", "1", 9, 3, "p", "")).toBe("/peaks?s0=3&s1=4&n=512&track=1&ref=seq");
+    expect(tileUrl("sr", "", "0", 9, 0, "p", "")).toBe("/peaks?s0=0&s1=1&n=512&track=0&raw=1");
+    expect(tileUrl("S", "seq", "0", 9, 0, 64, "")).toBe("/spectro?s0=0&s1=1&n=512&bands=64&track=0&ref=seq");
+    expect(tileUrl("p", "", "", 0, 0, "p", "cut & run")).toBe("/peaks?s0=0&s1=512&n=512&comp=cut%20%26%20run");
   });
 });
 

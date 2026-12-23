@@ -15,7 +15,7 @@ import { PLAYING_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js"
 import { plainOf } from "./plain.js";
 import { wordSliceIndex } from "./word-slice.js";
 
-type Timed = { startTime: number; endTime: number };
+type Timed<T extends number = number> = { startTime: T; endTime: T };
 
 /** Maximum allowed duration for a single alignment word. Real STT words are
  *  well under 1s; anything larger is corrupt data (typically the recognizer
@@ -28,12 +28,12 @@ export const clampedEnd = (w: Timed): number => Math.min(w.endTime, w.startTime 
 
 /** The words that end too late, by index, with where each should end: at most MAX_WORD_DURATION
  *  after it starts, and not after the next word starts. */
-export function lateEnds(alignment: readonly Timed[]): Map<number, number> {
-  const ends = new Map<number, number>();
+export function lateEnds<T extends number>(alignment: readonly Timed<T>[]): Map<number, T> {
+  const ends = new Map<number, T>();
   for (let i = 0; i < alignment.length; i++) {
     const w = alignment[i];
     // subtracted, not compared with clampedEnd: a word already cut must not be cut again by rounding
-    let end = w.endTime - w.startTime > MAX_WORD_DURATION ? w.startTime + MAX_WORD_DURATION : w.endTime;
+    let end = w.endTime - w.startTime > MAX_WORD_DURATION ? ((w.startTime + MAX_WORD_DURATION) as T) : w.endTime;
     if (i + 1 < alignment.length && end > alignment[i + 1].startTime) end = alignment[i + 1].startTime;
     if (end !== w.endTime) ends.set(i, end);
   }

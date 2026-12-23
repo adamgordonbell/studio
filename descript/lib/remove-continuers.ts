@@ -8,7 +8,7 @@
  * Detection functions are used by remove-continuers-edits.ts (store path).
  */
 
-import { asTrack } from "./clock-types.js";
+import { asTrack, later, type TrackT } from "./clock-types.js";
 import type { Continuer } from "./types.js";
 import { TAKEOVER_EXT, FINISHING_LEAD, turnReach, clearsGuard } from "./lint/rules/tau-crosstalk.js";
 import { trackSnapThreshold } from "./audio/resolve-energy.js";
@@ -18,14 +18,14 @@ import { trackSnapThreshold } from "./audio/resolve-energy.js";
 const UTTERANCE_GAP = 1.0; // seconds gap between words = new utterance
 
 export interface TrackWord {
-  startTime: number;
-  endTime: number;
+  startTime: TrackT;
+  endTime: TrackT;
   text: string;
 }
 
 export interface Utterance {
-  startTime: number;
-  endTime: number;
+  startTime: TrackT;
+  endTime: TrackT;
   words: TrackWord[];
 }
 
@@ -44,7 +44,7 @@ export function groupIntoUtterances(words: TrackWord[], gap: number = UTTERANCE_
       utterances.push(current);
       current = { startTime: w.startTime, endTime: w.endTime, words: [w] };
     } else {
-      current.endTime = Math.max(current.endTime, w.endTime);
+      current.endTime = later(current.endTime, w.endTime);
       current.words.push(w);
     }
   }
@@ -180,7 +180,7 @@ const FLOAT_MIN_PAD_SAMPLES = 3;        // minimum padding (~30ms at 100hz)
  * extends each edge outward into the attack/decay tail — keeps going
  * while energy stays above FLOAT_ENERGY_TAIL, with a minimum pad.
  */
-export function findEnergyBursts(energy: { rms: Float64Array; hz: number }): { startTime: number; endTime: number }[] {
+export function findEnergyBursts(energy: { rms: Float64Array; hz: number }): { startTime: TrackT; endTime: TrackT }[] {
   if (!energy) return [];
   const { rms, hz } = energy;
 
@@ -246,8 +246,8 @@ export function findEnergyBursts(energy: { rms: Float64Array; hz: number }): { s
   return merged
     .filter(b => b.peak >= FLOAT_ENERGY_PEAK_MIN)
     .map(b => ({
-      startTime: b.startSample / hz,
-      endTime: b.endSample / hz,
+      startTime: asTrack(b.startSample / hz),
+      endTime: asTrack(b.endSample / hz),
     }))
     .filter(b => {
       const dur = b.endTime - b.startTime;
@@ -268,7 +268,7 @@ export function findEnergyBursts(energy: { rms: Float64Array; hz: number }): { s
  * with clearsGuard). Cutting either shape chops a word off a real turn. Pure — exported
  * for tests.
  */
-export function isTurnBurst(words: TrackWord[], burst: { startTime: number; endTime: number }): boolean {
+export function isTurnBurst(words: TrackWord[], burst: { startTime: TrackT; endTime: TrackT }): boolean {
   const ws = words.map((w) => ({ t: w.startTime, e: w.endTime }));
   const { start, end } = turnReach(ws, burst.startTime, burst.endTime);
   return end - burst.endTime >= TAKEOVER_EXT || burst.startTime - start >= FINISHING_LEAD;
@@ -310,7 +310,7 @@ export function detectContinuers(
     const bursts = findEnergyBursts(energy);
     // turn shape reads only words that pass the lint's bleed guard (this track's noise floor)
     const floor = { ...energy, threshold: trackSnapThreshold(energy.rms) };
-    const turnWords = track.words.filter((w) => clearsGuard(floor, asTrack(w.startTime), asTrack(w.endTime))); // a track's own words: track time
+    const turnWords = track.words.filter((w) => clearsGuard(floor, w.startTime, w.endTime));
 
     for (const burst of bursts) {
       const midpoint = (burst.startTime + burst.endTime) / 2;

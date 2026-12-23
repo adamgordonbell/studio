@@ -12,6 +12,8 @@
  * No real LLM/embedding calls — strategies are mocked.
  */
 
+import { asRef } from "../../lib/clock-types.js";
+import type { RefT } from "../../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import {
   locateOne,
@@ -33,11 +35,11 @@ import type { AlignmentWord, MatchResult, SpeakerId } from "../../lib/types";
 
 // ─── Test helpers ───────────────────────────────────────────────────────────
 
-function word(w: string, start: number, end: number, speakerId?: string): AlignmentWord {
+function word(w: string, start: number, end: number, speakerId?: string): AlignmentWord<RefT> {
   return {
     word: w,
-    startTime: start,
-    endTime: end,
+    startTime: asRef(start),
+    endTime: asRef(end),
     speaker: speakerId ? { speakerId } : undefined,
   };
 }
@@ -55,7 +57,7 @@ function mockStrategy(name: string, results: MatchResult[]): Strategy & { calls:
   const stub = {
     name,
     calls: 0,
-    async match(_q: MatchQuery, _slice: AlignmentWord[]) {
+    async match(_q: MatchQuery, _slice: AlignmentWord<RefT>[]) {
       stub.calls++;
       return results.length > 0
         ? ({ kind: "matched", results } as const)
@@ -112,7 +114,7 @@ describe("forwardFromPriorEnd", () => {
     const sid = asSpeakerId("alice");
     const ctx = ctxWith({
       alignment: asSpeakerAlignment([word("from-default", 0, 1, "default")]),
-      alignmentBySpeaker: new Map<SpeakerId, AlignmentWord[]>([
+      alignmentBySpeaker: new Map<SpeakerId, AlignmentWord<RefT>[]>([
         [sid, [word("alice-word", 5, 6, "alice")]],
       ]),
       priorEnd: t(0),
@@ -129,7 +131,7 @@ describe("speakerFiltered", () => {
     const aliceWords = [word("alice-1", 0, 1, "alice"), word("alice-2", 1, 2, "alice")];
     const ctx = ctxWith({
       alignment: asSpeakerAlignment(fallback),
-      alignmentBySpeaker: new Map<SpeakerId, AlignmentWord[]>([[sid, aliceWords]]),
+      alignmentBySpeaker: new Map<SpeakerId, AlignmentWord<RefT>[]>([[sid, aliceWords]]),
     });
     const slice = speakerFiltered.slice(ctx, { ...baseQuery, speakerId: sid });
     expect(slice!.map((w) => w.word)).toEqual(["alice-1", "alice-2"]);
@@ -172,7 +174,7 @@ describe("locateOne", () => {
   };
   const emptyScope = {
     name: "empty",
-    slice: () => [] as AlignmentWord[],
+    slice: () => [] as AlignmentWord<RefT>[],
   };
 
   it("returns matched with the responsible step's path", async () => {
@@ -262,7 +264,7 @@ describe("locateOne", () => {
 
   it("strategies receive the slice the scope produced", async () => {
     const customSlice = [word("hello", 1, 2), word("world", 2, 3)];
-    let received: AlignmentWord[] | null = null;
+    let received: AlignmentWord<RefT>[] | null = null;
     const inspect: Strategy = {
       name: "inspect",
       async match(_q, slice) {
@@ -336,7 +338,7 @@ describe("buildAlignmentBySpeaker", () => {
   it("groups alignment words by speakerId", () => {
     const alice = asSpeakerId("alice");
     const bob = asSpeakerId("bob");
-    const sharedAlignment: AlignmentWord[] = [
+    const sharedAlignment: AlignmentWord<RefT>[] = [
       word("a1", 0, 1, "alice"),
       word("b1", 1, 2, "bob"),
       word("a2", 2, 3, "alice"),

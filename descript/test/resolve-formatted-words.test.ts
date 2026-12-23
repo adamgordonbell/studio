@@ -1,8 +1,9 @@
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
 import { formattedWordsForTrack } from "../lib/resolve-formatted-words";
 import { makeTau } from "../lib/doc-helpers";
-import type { AlignmentWord, Tau } from "../lib/types";
+import type { AlignmentWord, TrackTau } from "../lib/types";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -10,11 +11,11 @@ function word(w: string, start: number, end: number): AlignmentWord {
   return { word: w, startTime: start, endTime: end };
 }
 
-function audioTau(text: string, offset: number, duration: number): Tau {
-  return makeTau({ text, mediaRefId: "ref-1", offset, duration });
+function audioTau(text: string, offset: number, duration: number): TrackTau {
+  return makeTau({ text, mediaRefId: "ref-1", offset: asTrack(offset), duration });
 }
 
-function spacerTau(duration: number): Tau {
+function spacerTau(duration: number): TrackTau {
   return makeTau({ text: "\n", duration, gain: 0, suppressAutoMerge: true });
 }
 

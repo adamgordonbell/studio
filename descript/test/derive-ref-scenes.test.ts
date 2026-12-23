@@ -11,7 +11,7 @@
  * Scaffold mirrors reality-schedule.test.ts's in-memory doc (never the live fixture).
  */
 
-import { asRef, asTrack } from "../lib/clock-types";
+import { asTrack } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { deriveView } from "../client/derive.js";
@@ -34,7 +34,7 @@ function word(w: string, start: number, end: number): AlignmentWord {
 
 function makeComp(name: string, taus: { id?: string; text: string; mediaRefId: string; offset: number; duration: number }[]): Composition {
   const builtTaus = taus.map((t) =>
-    Object.assign(makeTau({ text: t.text, mediaRefId: t.mediaRefId, offset: t.offset, duration: t.duration }), t.id ? { id: t.id } : {}),
+    Object.assign(makeTau({ text: t.text, mediaRefId: t.mediaRefId, offset: asTrack(t.offset), duration: t.duration }), t.id ? { id: t.id } : {}),
   );
   return {
     id: crypto.randomUUID(),
@@ -65,7 +65,7 @@ function makeScene(sceneId: string, mediaRefId: string, taus: { text: string; of
       id: crypto.randomUUID(),
       superTau: {
         id: crypto.randomUUID(),
-        taus: taus.map((t) => makeTau({ text: t.text, mediaRefId, offset: t.offset, duration: t.duration })),
+        taus: taus.map((t) => makeTau({ text: t.text, mediaRefId, offset: asTrack(t.offset), duration: t.duration })),
       },
     },
   };
@@ -79,7 +79,7 @@ function makeTranscript(mediaRefId: string, text: string): Transcript {
     transcriptVoiceoverRefId: mediaRefId,
     timeline: {
       id: crypto.randomUUID(),
-      superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] },
+      superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] },
     },
   };
 }
@@ -143,7 +143,7 @@ describe("deriveView refScenes — per-lane scene substrate", () => {
   it("a comp-level cut leaves the lane scenes UNCHANGED (raw pages + mapping both hold)", () => {
     const p = freshProject();
     const before = deriveView(p, p.compositions[0], { threshold: 5 }).refScenes["combined-1"];
-    const after = applyFstEdit(p, { op: "cut", comp: "c", s0: asRef(4), s1: asRef(6) });
+    const after = applyFstEdit(p, { op: "cut", comp: "c", s0: asTrack(4), s1: asTrack(6) });
     const scenes = deriveView(after, after.compositions[0], { threshold: 5 }).refScenes["combined-1"];
     expect(scenes).toEqual(before);
   });

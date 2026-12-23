@@ -161,9 +161,11 @@ V.comp=DEFAULT; V.projName=PROJECT; V.srcNames=BOOT.srcNames;
 // the owner can verify away, it's stale data — the button would only hide a still-true
 // message. The dismiss renders whenever there are merge warnings, and acks only those.
 let shownWarnings: Pick<BannerNote,"message">[] = [];
+/** The notices of the project shown: a call that has none to give leaves them. */
+let shownNotices: BannerNote[] = [];
 function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, notes?: BannerNote[] | null){ const el=A("#mergewarn"); if(!el)return;
-  const warns=list||[], notices=notes!==undefined?(notes||[]):NOTICES;
-  shownWarnings=warns;
+  const warns=list||[], notices=notes!==undefined?(notes||[]):shownNotices;
+  shownWarnings=warns; shownNotices=notices;
   if(!warns.length && !notices.length){ el.classList.remove("on"); el.innerHTML=""; return; }
   const row=(w: Pick<BannerNote,"message">)=>"<div><span class=\"wglyph\">\u26a0</span>"+escapeHtml(w.message)+"</div>";
   el.innerHTML=warns.map(row).join("")+notices.map(row).join("")
@@ -295,7 +297,7 @@ function saveLayers(){ try{ localStorage.setItem("fstLayers",JSON.stringify(PF.l
 // VOCAB retired into PF.vocab (store.state.prefs; initialState seeds []); [{kind,hasText}] from /vocab
 // Fetch the vocab once: seed layerOn for any new (lane,kind) key (default OFF, like the
 // old bound layers), preserving persisted values, then rebuild the sidebar + redraw.
-apiGet("/vocab").then(d=>{ PF.vocab=d.kinds||[];
+apiGet("/vocab",{comp:V.comp}).then(d=>{ PF.vocab=d.kinds||[];
   let sv: Record<string,unknown>={}; try{ sv=JSON.parse(localStorage.getItem("fstLayers")||"{}"); }catch(e){}
   for(const lane of ["fold","src"]) for(const L of PF.vocab){ const k=labelKey(lane,L.kind);
     if(!(k in PF.layerOn)) PF.layerOn[k]=(k in sv)?!!sv[k]:L.kind.startsWith("mark:"); }   // review marks default ON — they exist to be seen
@@ -763,8 +765,9 @@ A("#relintBtn").onclick=async ()=>{ const b=A("#relintBtn"); b.disabled=true; b.
   // The old 30x400ms restart-retry loop is gone: EventSource auto-reconnect + the hello
   // nonce now handle a dev-server bounce (the stale-tab reload).
   SY.selfHeadMoves++;   // /reload also echoes head-moved back to us — swallow our own
-  try{ await fetch(apiUrl("/reload"),{method:"POST"}); }catch(e){ SY.selfHeadMoves=Math.max(0,SY.selfHeadMoves-1); }   // POST: state-swapping refetch (server tolerates GET only for the legacy page)
-  exec("aud.disarm"); loadDoc().then(()=>loadSegs()).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
+  let failed="";
+  try{ await apiPostQuery("/reload"); }catch(e){ SY.selfHeadMoves=Math.max(0,SY.selfHeadMoves-1); failed="\u26a0 refresh failed: "+(e instanceof Error?e.message:String(e)); }   // refused or unreachable: no head-moved comes back
+  exec("aud.disarm"); loadDoc().then(()=>loadSegs()).then(()=>{ if(failed) A("#hdr").textContent=failed; }).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
   b.disabled=false; b.textContent="↻ refresh"; };
 document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ if(!th.dataset.sort)return;
   th.onclick=()=>{ const key=th.dataset.sort!; if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.buildChips(); problems.renderProbs(); }; });   // the chips too: Done says how it is sorted

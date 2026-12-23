@@ -1,4 +1,5 @@
 /** `descript comp-push` / `comp-pull` (cli/comp-roundtrip.ts): the verdict, the pull's file names, and what is refused before anything can be saved. */
+import { asRef } from "../lib/clock-types.js";
 import { afterEach, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -22,7 +23,7 @@ it.each<[string, ReturnType<typeof verdict>, string[], RegExp]>([
   ["all well", verdict({}), [], /round trip: {3}✓/],
   ["reads back wrong", verdict({ streamEqual: false, firstDiff: 7, ctxGot: "a", ctxWant: "b" }), ["round trip failed"], /✗ diverges at word 7\n {5}got: {2}a\n {5}want: b/],
   ["a clip outside the edit changed", verdict({ preservedOk: false, preservedBad: ["t1"] }), ["preservation failed"], /✗ 1 clip\(s\) changed outside the edit: t1/],
-  ["audio twice", verdict({ doubled: [{ ref: "r", s: 1, e: 2 }] }), ["audio played twice (see above)"], /✗ 1 stretch/],
+  ["audio twice", verdict({ doubled: [{ ref: "r", s: asRef(1), e: asRef(2) }] }), ["audio played twice (see above)"], /✗ 1 stretch/],
   ["a heading out of place", verdict({ headingsOk: false, headingsBad: ["Intro"] }), ["headings misplaced"], /✗ Intro/],
   ["a backward step", verdict({}, { order: { backward: [{ words: "a b", at: 1 }] } }), ["words out of source order (see above)"], /✗ 1 backward/],
   ["a twin is only a warning", verdict({}, { order: { twins: [{ words: "a b", at: 1 }] } }), [], /⚠ twin copies: 1/],

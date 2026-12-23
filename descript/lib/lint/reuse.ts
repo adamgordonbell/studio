@@ -12,7 +12,8 @@
  *              (each track's and each mix entry's envelope, by content), the label files the
  *              rules and the spread planner read (size + mtime of each), the draft/transcript
  *              overrides. A different context drops every entry.
- *   base     — the document without its compositions, by content.
+ *   base     — the document without its compositions, by content. Nor its `validity`, which no rule
+ *              can read (lint/inputs.ts LintDocument) and the first edit after a load clears.
  *   comp     — each composition, by content.
  *
  *   "sequences"        rule → reused while context + base are unchanged.
@@ -178,11 +179,14 @@ export class LintReuse {
 
 const sha1 = (s: string | Buffer): string => crypto.createHash("sha1").update(s).digest("hex");
 
+/** The parts of the document the base hash leaves out. */
+const NOT_IN_BASE: ReadonlySet<string> = new Set<keyof DescriptDocument>(["compositions", "validity"]);
+
 /** The document without its compositions, by content. */
 export function docBaseHash(doc: DescriptDocument): string {
   const h = crypto.createHash("sha1");
   for (const k of Object.keys(doc).sort()) {
-    if (k === "compositions") continue;
+    if (NOT_IN_BASE.has(k)) continue;
     h.update(`${k}\0${JSON.stringify((doc as unknown as Record<string, unknown>)[k]) ?? "u"}\0`);
   }
   return h.digest("hex");

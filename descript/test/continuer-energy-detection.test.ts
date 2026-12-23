@@ -1,3 +1,5 @@
+import { identitySeg } from "../lib/coordinate-clock.js";
+import { asSeq, asTrack, plus } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -9,7 +11,7 @@ import {
   type TrackAlignment,
 } from "../lib/remove-continuers.js";
 import { rmsAsPlayedOn } from "../lib/audio/track-clock.js";
-import type { Seg } from "../lib/coordinate-clock.js";
+import type { TrackSeg } from "../lib/coordinate-clock.js";
 
 /**
  * Energy-based continuer detection using a 3-minute clip from ep120 (30:00-33:00).
@@ -39,7 +41,7 @@ function buildTrackAlignments(): TrackAlignment[] {
   return [kate, adam].map((clip) => ({
     mediaRefId: clip.mediaRefId,
     speakerId: clip.speakerId,
-    words: clip.words.map(w => ({ startTime: w.startTime, endTime: w.endTime, text: w.word })),
+    words: clip.words.map(w => ({ startTime: asTrack(w.startTime), endTime: asTrack(w.endTime), text: w.word })),
   }));
 }
 
@@ -141,11 +143,11 @@ describe("continuer detection across offset tracks", () => {
   moved.set(kRms, SHIFT * hz);
   shiftedEnergies.set(kate.mediaRefId, { rms: moved, hz });
   const shiftedAlignments = trackAlignments.map((t) =>
-    t.mediaRefId === kate.mediaRefId ? { ...t, words: t.words.map((w) => ({ ...w, startTime: w.startTime + SHIFT, endTime: w.endTime + SHIFT })) } : t,
+    t.mediaRefId === kate.mediaRefId ? { ...t, words: t.words.map((w) => ({ ...w, startTime: plus(w.startTime, SHIFT), endTime: plus(w.endTime, SHIFT) })) } : t,
   );
-  const clocks = new Map<string, Seg[]>([
-    [kate.mediaRefId, [{ outStart: 0, refId: kate.mediaRefId, srcStart: SHIFT, srcEnd: SHIFT + len(kate.mediaRefId), speed: 1 }]],
-    [adam.mediaRefId, [{ outStart: 0, refId: adam.mediaRefId, srcStart: 0, srcEnd: len(adam.mediaRefId), speed: 1 }]],
+  const clocks = new Map<string, TrackSeg[]>([
+    [kate.mediaRefId, [{ outStart: asSeq(0), refId: kate.mediaRefId, srcStart: asTrack(SHIFT), srcEnd: asTrack(SHIFT + len(kate.mediaRefId)), speed: 1 }]],
+    [adam.mediaRefId, [identitySeg(adam.mediaRefId, len(adam.mediaRefId))]],
   ]);
   const energiesOn = (refId: string) =>
     new Map([...shiftedEnergies].map(([id, e]) => [id, id === refId ? e : { rms: rmsAsPlayedOn(clocks.get(id)!, clocks.get(refId)!, e.rms, e.hz, shiftedEnergies.get(refId)!.rms.length), hz: e.hz }]));

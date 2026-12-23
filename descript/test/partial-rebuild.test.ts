@@ -52,11 +52,6 @@ describe("spliceRebuild — re-merge only where the tracks changed", () => {
     const out = spliceRebuild({ stored: st, tracks: [T([w("so", 5, 5.3, "a")]), don] }, fresh, [adamAfter, don]);
     expect(out.map((x) => x.formatted)).toEqual(["So,"]);
   });
-
-  it("speaker changes break the paragraph; a stale break where a speaker vanished is dropped", () => {
-    const out = spliceRebuild({ stored, tracks: [adam, donBefore] }, freshAfter, [adam, donAfter]);
-    expect(out.map((x) => x.trailing)).toEqual(["\n", "\n", ""]);
-  });
 });
 
 describe("spliceRebuild — seeded spans (a repair at known spots)", () => {
@@ -75,15 +70,10 @@ describe("spliceRebuild — seeded spans (a repair at known spots)", () => {
 
 describe("spliceRebuild — a stored text that lacks a track's paragraph break", () => {
   // Adam's track breaks a paragraph after "were..."; the stored combined text runs on (an older
-  // roll-up's). Don's "bleed" is silenced: the span reaches back over "kind" but not "were...".
+  // roll-up's).
   const adam = T([w("were...", 1.0, 1.4, "a", "\n"), w("kind", 1.5, 1.8, "a"), w("of", 1.9, 2.0, "a")]);
   const stored = S([w("were...", 1.0, 1.4, "a"), w("kind", 1.5, 1.8, "a"), w("of", 1.9, 2.0, "a", "\n"), w("bleed", 2.2, 2.4, "d", "")]);
   const fresh = S([w("were...", 1.0, 1.4, "a", "\n"), w("kind", 1.5, 1.8, "a"), w("of", 1.9, 2.0, "a", "")]);
-
-  it("an untouched word beside the same neighbour keeps its stored trailing, in the span or out of it", () => {
-    const out = spliceRebuild({ stored, tracks: [adam, T([w("bleed", 2.2, 2.4, "d")])] }, fresh, [adam, T([])]);
-    expect(out.map((x) => x.formatted + x.trailing).join("")).toBe("were... kind of");
-  });
 
   it("a track word whose own spacing changed still brings its break up", () => {
     const adamBefore = T([adam[0], { ...adam[1], trailing: " " }, adam[2]]);

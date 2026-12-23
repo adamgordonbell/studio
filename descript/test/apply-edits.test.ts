@@ -370,10 +370,10 @@ describe("applyEdits", () => {
       expect(taus).toHaveLength(3);
       expect(taus[0].text.string).toBe("hello world\n");
       expect(taus[0].audioSegment?.mediaRefId).toBe("combined-1");
-      // Spacer: no mediaRefId, gain 0, text is "\n"
+      // Spacer: no mediaRefId, gain 0, text is " "
       expect(taus[1].audioSegment?.mediaRefId).toBeUndefined();
       expect(taus[1].audioSegment?.gain).toBe(0);
-      expect(taus[1].text.string).toBe("\n");
+      expect(taus[1].text.string).toBe(" ");
       // Third tau
       expect(taus[2].text.string).toBe("foo\n");
       expect(taus[2].audioSegment?.mediaRefId).toBe("combined-1");
@@ -405,7 +405,7 @@ describe("applyEdits", () => {
       ]);
       const taus = result.compositions[0].taus;
       expect(taus[0].audioSegment?.mediaRefId).toBeUndefined();
-      expect(taus[0].text.string).toBe("\n"); // was "hello world " — the words at source [0, 2)
+      expect(taus[0].text.string).toBe(" "); // was "hello world " — the words at source [0, 2)
       expect(taus[1].text.string).toBe("foo\n");
     });
   });
@@ -574,7 +574,7 @@ describe("applyEdits", () => {
       const texts = result.tracks[0].scene.timeline.superTau.taus.map((t) => t.text.string);
       // The piece that ends mid-clip ends with a space, not a paragraph break: only the piece
       // that ends where the clip ended ends its paragraph (test/split-drifted-clip-rejoin.test.ts).
-      expect(texts).toEqual(["hello world ", "\n", "foo bar\n"]);
+      expect(texts).toEqual(["hello world ", " ", "foo bar\n"]);
       // And the pieces now pair, so the track's words are back.
       expect(result.tracks[0].formattedWords.map((w) => w.bare)).toEqual(["hello", "world", "foo", "bar"]);
     });

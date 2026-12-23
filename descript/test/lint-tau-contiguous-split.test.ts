@@ -193,7 +193,7 @@ describe("buildMergeContiguousEdits", () => {
     // Text is supplied, NOT omitted: applyEdits' carveText would redistribute only the
     // FIRST tau's text across the widened span (this produced 25 text-drift findings on
     // a clone that had zero). The run's texts concatenated are the merged clip's text.
-    expect((edits[0] as { newTaus: { text?: string }[] }).newTaus[0].text).toBe("ab");
+    expect((edits[0] as { newTaus: { text?: string }[] }).newTaus[0].text).toBe("a b");
     expect(edits[1]).toMatchObject({ type: "replaceTau", tauId: "b", newTaus: [] });
   });
 
@@ -209,7 +209,7 @@ describe("buildMergeContiguousEdits", () => {
     expect(new Set(targets).size).toBe(3); // every edit hits a distinct tau
     expect(targets.filter((t) => t === "b")).toHaveLength(1);
     // the whole run's text, in order — not just the head tau's
-    expect((edits[0] as { newTaus: { text?: string }[] }).newTaus[0].text).toBe("abc");
+    expect((edits[0] as { newTaus: { text?: string }[] }).newTaus[0].text).toBe("a b c");
   });
 
   it("spans first-offset to last-end so sub-ms residue can't accumulate along a run", () => {

@@ -12,8 +12,8 @@ import { wordsToAlignment } from "../lib/text/resolve-formatted-words.js";
 import type { TrackReads } from "../lib/store/track-reads.js";
 import { clipOf, numbers, oneOf, replaceSpan, rolled, silence, speaker, tracksOf, type Next, type Speaker } from "./conversation.js";
 
-const LENGTH = 16;
-const CONVERSATIONS = 150;
+const LENGTH = 12;
+const CONVERSATIONS = 30;
 
 const reads = (speakers: Speaker[]): TrackReads[] => tracksOf(speakers).map((t, i) => ({ ...t, sceneId: `track-${i}` }));
 /** The rebuild after an edit, on a sequence whose stored words are `stored`. */

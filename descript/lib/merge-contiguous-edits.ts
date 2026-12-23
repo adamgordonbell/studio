@@ -24,6 +24,7 @@ import type { Edit } from "./store/types.js";
 import { fadeAtSeam, joinChanges, joinedFades } from "./clip-piece.js";
 import { seamBeside } from "./close-seam.js";
 import { requireComposition } from "./pick-comp.js";
+import { joinTexts } from "./text-of-clip.js";
 
 /** Gap (s) at or under which two same-source taus are playing continuously.
  *  A lossless-merge threshold, NOT a bridging one, and it must stay there: a 20ms residual gap
@@ -165,8 +166,8 @@ export function contiguousRuns(taus: Tau[], anchored: Set<string>): ContiguousSc
  * calls `carveText`, which distributes the ORIGINAL tau's text across the new specs.
  * Widening tau A to cover A+B therefore carved only A's words (sometimes none) into the
  * longer span, leaving 25 tau-text-drift findings on a clone that had zero. So the run's
- * tau texts are concatenated verbatim: they were adjacent in the transcript, and their
- * concatenation is exactly the text of the clip they jointly describe. Supplying `text`
+ * tau texts are joined (`joinTexts`): they were adjacent in the transcript, and end to end they
+ * are exactly the text of the clip they jointly describe. Supplying `text`
  * also engages applyEdits' `warnOfOtherWords` against the span's words — a real check that
  * the merged text and the merged geometry agree.
  *
@@ -201,7 +202,7 @@ export function buildMergeContiguousEdits(
         mediaRefId: sa.mediaRefId,
         offset: sa.offset,
         duration: sz.offset + sz.duration - sa.offset,
-        text: taus.slice(run.headIndex, end).map((t) => t.text?.string ?? "").join(""),
+        text: joinTexts(taus.slice(run.headIndex, end).map((t) => t.text.string)),
         gain: sa.gain,
         speed: sa.speed,
         isBlocked: first.isBlocked,

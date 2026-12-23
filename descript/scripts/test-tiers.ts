@@ -75,6 +75,7 @@ export const SLICED_TESTS = [
   "test/add-sequence.test.ts",
   "test/clip-piece-fields.test.ts",
   "test/clip-piece.test.ts",
+  "test/clip-text-laws.test.ts", // whole: every clip of episode 112
   "test/delete-sequence.test.ts",
   "test/fix-run-report.test.ts",
   "test/fix-run.test.ts",

@@ -134,7 +134,7 @@ def _label(text: str) -> str:
     return m.group(0).rstrip().rstrip(":").strip().lower() if m else ""
 
 
-def out_of_place(cand, src_texts, src_lower):
+def out_of_place(cand, src_texts, src_lower, pinned=frozenset()):
     """Pieces that are in the transcript but not where the draft has them.
 
     cand: [(lineno, speaker, [pieces])] in draft order. A piece found exactly
@@ -143,6 +143,11 @@ def out_of_place(cand, src_texts, src_lower):
     within NEAR_WORDS words after the anchor before it or before the anchor
     after it, on a line of its own speaker. An anchor is reported only when its
     one place is another speaker's line.
+
+    pinned: the numbers of the lines that end in a `{@t}`. The pin names the
+    place such a line means, wherever its neighbours are, so its pieces are not
+    asked to be near them. (The transcript file has no times: whether the pin
+    is a place the words are said is the build's and `descript check`'s to say.)
 
     Returns [(lineno, piece, reason)]."""
     # word index of the start of each transcript line, for distances in words
@@ -175,6 +180,8 @@ def out_of_place(cand, src_texts, src_lower):
         if anchor[k] is not None:
             if not same(anchor[k][0]):
                 reports.append((lineno, p, f"the transcript has it as {speakers[anchor[k][0]]}"))
+            continue
+        if lineno in pinned:
             continue
         width = len(p.split())
         before = next((anchor[j][1] + len(flat[j][2].split()) for j in range(k - 1, -1, -1) if anchor[j]), None)
@@ -271,7 +278,8 @@ def run(file: Optional[str] = None, anchor: Optional[str] = None, quiet: bool = 
                 else:
                     cur_li, cur_off = pos[0], pos[1] + len(p)
 
-    misplaced = out_of_place(cand, src_texts, src_lower)
+    pinned = frozenset(lineno for lineno, text, _, _ in tape if split_anchor(text)[1])
+    misplaced = out_of_place(cand, src_texts, src_lower, pinned)
 
     rel = os.path.relpath(candidate)
     anc = os.path.relpath(anchor)

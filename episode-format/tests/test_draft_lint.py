@@ -443,6 +443,18 @@ def test_a_short_piece_found_only_elsewhere_is_out_of_place(tmp_path, capsys):
     assert "1 piece(s) out of place" in out and "'different'" in out
 
 
+def test_a_pinned_line_may_stand_away_from_where_its_words_are_said(tmp_path, capsys):
+    # "see you then" is said twice, both far from the lines around it; the pin says which is meant
+    def lint(line):
+        draft = episode(tmp_path, (
+            "> sam: And then the second thing we did was throw every one of those rules away.\n\n"
+            f"{line}\n\n"
+            "> lee: You threw the whole thing out after all of that work?\n"), CROSSTALK + "\n> sam: " + "pad " * 80 + "see you then. And see you then.\n")
+        return run(capsys, "lint", draft, "--check", "legal")[1]
+    assert "1 piece(s) out of place" in lint("> sam: see you then")
+    assert "out of place" not in lint("> sam: see you then {@812.4}")
+
+
 def test_a_short_piece_at_its_spot_under_the_other_speaker_is_out_of_place(tmp_path, capsys):
     draft = episode(tmp_path, (
         "> sam: So the first thing we did was write every rule down by hand, all of them.\n\n"

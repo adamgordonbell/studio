@@ -240,12 +240,11 @@ Operations return `Edit[]` describing what should change. `applyEdits()` uses th
 
 When a `replaceTau` edit splits a tau into pieces, `applyEdits()` calls `carveText` to preserve text:
 
-1. Look up `formattedWords` for the tau's container (track or composition)
-2. Slice to the original tau's time range
-3. For each new piece, slice again to that piece's offset/duration
-4. Render back to text via `renderFormattedWords`
+1. Pair the tau's text with the words of what it plays, so each word has a time
+2. For each new piece, take the words in the piece's own span
+3. Write each as the tau had it, or as what it plays has it where the piece reaches past the tau
 
-The words are pre-paired with timing, so slicing by time automatically produces correct text with formatting intact.
+What a cut keeps, separators and all: [text-and-rollup-laws.md](text-and-rollup-laws.md).
 
 ### Track edits and the rebuild
 

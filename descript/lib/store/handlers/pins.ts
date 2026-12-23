@@ -14,6 +14,8 @@ import { clipIndex, findOrderViolations } from "../../component-order.js";
 import { deterministicId } from "../../doc-ids.js";
 import { restoreComponentOrder } from "../anchors.js";
 import { mediaWords, spanText } from "../clip-text.js";
+import { renderFormattedWords } from "../../text/formatted-word.js";
+import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
 import { makePin, makePinScene, makeTrack } from "../make.js";
 import type { Handler } from "../apply-context.js";
 import type { Edit } from "../types.js";
@@ -67,7 +69,7 @@ export const addAudioPin: Handler<"addAudioPin"> = (ctx, edit) => {
 
   // Text = the alignment slice for the span, rendered like any tau text; a span with no words
   // gets the app's single-space default (3566/39203 SPACE), which pairs with an empty slice.
-  const text = spanText(mediaWords(project, edit.mediaRefId), edit.offset, edit.duration, " ");
+  const text = spanText(mediaWords(project, edit.mediaRefId), edit.offset, edit.duration);
 
   const fade = edit.fade ?? 0;
   const tau: Tau = {
@@ -179,7 +181,8 @@ export const addMusicLayer: Handler<"addMusicLayer"> = (ctx, edit) => {
     throw new Error(`${L}: this layer already exists (same anchor, nudge, media and span) — applied once already?`);
   }
 
-  const text = spanText(mediaWords(project, edit.mediaRefId), edit.offset, edit.duration, "");
+  // a music clip's text in the app is "" (test/fixtures/music-layer), not the blank of a spoken one
+  const text = renderFormattedWords(sliceFormattedWords(mediaWords(project, edit.mediaRefId), edit.offset, edit.duration));
 
   const effects: unknown[] = [];
   if (edit.keyframes?.length) {

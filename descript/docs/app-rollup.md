@@ -156,7 +156,8 @@ by a deliberate full rebuild:
 
 Its commit note is `studio: rollup-<n>`, now `rollup-3` (`lib/commit-note.ts`). That note is an undo barrier
 (`SEQUENCE_REWRITE_NOTES`): History rows from before it cannot be undone exactly. A partial rebuild
-(any track edit of ours) re-merges its spans under the current rule whatever the project was adopted under.
+(any track edit of ours) re-merges its spans under the current rule whatever the project was adopted under, and every place
+where the edit changed the merge's choice ([text-and-rollup-laws.md](text-and-rollup-laws.md)).
 If the stored text already is what the current rule writes there is nothing to commit, so no note.
 
 `rollupState` (`lib/episode/rollup-version.ts`) reads the log back:

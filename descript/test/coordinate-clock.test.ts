@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { resolve, resolveAll, clip, toSource, toOutput, outEnd, seqToCompMapper, type TrackSeg } from "../lib/coordinate-clock";
+import { resolve, resolveAll, clip, toSource, toOutput, outEnd, seqToCompMapper, srcOf, trackSegs, type TrackSeg } from "../lib/coordinate-clock";
 import { makeTau } from "../lib/doc-helpers";
-import type { Tau } from "../lib/types";
+import { remapToSequenceTime } from "../lib/resolve-formatted-words";
+import type { Tau, TrackTau } from "../lib/types";
 import { asSeq, asRef, asTrack } from "../lib/clock-types";
+import { numbers, oneOf, type Next } from "./conversation";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -171,15 +173,48 @@ describe("toOutput", () => {
   });
 });
 
-// ─── round-trip ────────────────────────────────────────────────────────────────
+// ─── the laws of re-timing (docs/text-and-rollup-laws.md) ─────────────────────
 
-describe("round-trip toSource ∘ toOutput", () => {
-  it("a non-gap output time maps down and back to itself (incl. speed + spacers)", () => {
-    const segs = resolve([audio("R", 0, 4, 2), spacer(1), audio("A", 10, 3)]);
-    for (const t of [0, 1, 1.9, 3, 4.5]) {
-      const src = toSource(segs, t);
-      if (src === null) continue; // gap
-      expect(toOutput(segs, src.refId, src.t)).toContain(t);
+describe("re-timing, over made-up timelines", () => {
+  /** Clips of two recordings and silences, some sped, some struck; `once`: a track, each stretch of
+   *  its one recording played at most once and in order. */
+  const timeline = (next: Next, once = false): Tau[] => {
+    let at = 0;
+    return Array.from({ length: 1 + Math.floor(next() * 6) }, () => {
+      const duration = 0.2 + next() * 4, kind = next(), offset = once ? at : next() * 20;
+      if (kind < 0.25) return spacer(duration);
+      at += duration + (next() < 0.5 ? 0 : next());
+      return kind < 0.35 ? blocked("R", offset, duration) : audio(once || next() < 0.5 ? "R" : "A", offset, duration, oneOf(next, [1, 1, 1.5, 2, 3, 0.5]));
+    });
+  };
+  const seeds = Array.from({ length: 300 }, (_, i) => i);
+
+  it("a time that plays maps down to its recording and back to itself; a window of the timeline maps as the whole", () => {
+    for (const seed of seeds) {
+      const next = numbers(seed), segs = resolve(timeline(next));
+      const lo = next() * 5, hi = lo + next() * 10, windowed = clip(segs, lo, hi);
+      for (const s of segs) {
+        const t = s.outStart + next() * (outEnd(s) - s.outStart) * 0.99, src = toSource(segs, t)!;
+        expect(Math.min(...toOutput(segs, src.refId, src.t).map((o) => Math.abs(o - t))), `seed ${seed} at ${t}`).toBeLessThan(1e-9);
+        if (t < lo + 0.01 || t > hi - 0.01) continue;
+        const inside = toSource(windowed, t - lo)!;
+        expect([inside.refId, Math.abs(inside.t - src.t) < 1e-9], `seed ${seed} at ${t}`).toEqual([src.refId, true]);
+      }
+    }
+  });
+
+  it("a track's words keep their number and their order, each lasts as long as its clip's speed makes it, and maps back", () => {
+    for (const seed of seeds) {
+      const next = numbers(seed), taus = timeline(next, true) as TrackTau[], segs = trackSegs(taus);
+      const words = segs.flatMap((s) => [0.1, 0.4, 0.7].map((f) => ({ startTime: asTrack(s.srcStart + f * (s.srcEnd - s.srcStart)), endTime: asTrack(s.srcStart + (f + 0.2) * (s.srcEnd - s.srcStart)), seg: s })));
+      const placed = remapToSequenceTime(words, taus);
+      expect(placed.length).toBe(words.length);
+      for (const [i, w] of placed.entries()) {
+        const was = words[i], s = was.seg;
+        expect(i === 0 || placed[i - 1].endTime <= w.startTime + 1e-9, `seed ${seed} word ${i}`).toBe(true);
+        expect(w.endTime - w.startTime, `seed ${seed} word ${i}`).toBeCloseTo((was.endTime - was.startTime) / s.speed, 2);
+        expect(Math.abs(srcOf(s, w.startTime) - was.startTime), `seed ${seed} word ${i}`).toBeLessThan(0.004); // a clip within 1 ms of its place counts as in place
+      }
     }
   });
 });
@@ -193,23 +228,6 @@ describe("tricky speed cases", () => {
     const segs = resolve([audio("R", 100, 10, 2)]);
     expect(toSource(segs, 4)).toEqual({ refId: "R", t: 108 });
     expect(clip(segs, 1, 3)).toEqual([seg(0, "R", 102, 106, 2)]); // buggy would be 101..103
-  });
-
-  it("fractional speed round-trips within float tolerance (not exact)", () => {
-    const segs = resolve([audio("R", 0, 10, 1.5)]); // outEnd = 10/1.5 = 6.666…
-    // exact where it happens to land cleanly:
-    expect(toSource(segs, 3)).toEqual({ refId: "R", t: 4.5 });
-    // and where multiply-then-divide doesn't: source 1 → output 0.666… → back to ~1
-    const [out] = toOutput(segs, "R", 1);
-    expect(toSource(segs, out)!.t).toBeCloseTo(1, 9);
-  });
-
-  it("clip then toSource agrees with toSource on the original (re-base + scale together)", () => {
-    const segs = resolve([audio("R", 0, 4, 2), spacer(1), audio("A", 10, 6, 3)]);
-    const windowed = clip(segs, 1, 4); // re-based to 0
-    for (const t of [1.5, 2.5 /* gap */, 3.5]) {
-      expect(toSource(windowed, t - 1)).toEqual(toSource(segs, t));
-    }
   });
 
   it("speed < 1 stretches: output is LONGER than source", () => {

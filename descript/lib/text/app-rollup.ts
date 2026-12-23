@@ -122,7 +122,9 @@ function skipCovered<W extends RollWord>(ptr: number[], tracks: RollTrack<W>[], 
   });
 }
 
-/** Ae: the next index (strictly after the pointer) whose word passes `test`, cached while still ahead. */
+/** Ae: the next index (strictly after the pointer) whose word passes `test`, cached until the
+ *  pointer is past it. On it, the word the pointer is at is still its own next one: the app's, and why an edit can
+ *  change a pick after a long pause (docs/text-and-rollup-laws.md). */
 function nextMatching<W extends RollWord>(ptr: number[], next: number[], tracks: RollTrack<W>[], test: (w: W) => boolean): void {
   for (let i = 0; i < tracks.length; i++) {
     if (next[i] >= ptr[i]) continue;

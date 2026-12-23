@@ -218,7 +218,7 @@ type ClipPiece = RecordingSpec | SpacerSpec;
  * Open `duration` seconds of silence in the composition right before `word` (an anchor point):
  * one `replaceTau` splitting the clip into [before] [spacer] [after] — patch-word's three-piece
  * split, with the middle piece a `spacerSpec`. Every piece omits `text`: applyEdits carves each media
- * piece's words for its own span and gives the spacer "\n" (no media, no words). A word at (within a frame of) the clip's start gives [spacer] [clip].
+ * piece's words for its own span and gives the spacer a blank (no media, no words). A word at (within a frame of) the clip's start gives [spacer] [clip].
  * Composition only; the sequence is untouched.
  */
 export function insertSpacerAtWord(rc: ResolvedComposition, word: AnchorPoint, duration: number): { edits: Edit[]; pieces: ClipPiece[]; splitAt: number } {

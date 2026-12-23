@@ -6,7 +6,7 @@
 > - "Tier 2b is 'substring first-occurrence on whole alignment.' If it's underperforming, delete that cell." → **deleted**, 0 wins on every corpus.
 > - "Tier 1 is 'sandwich on combined alignment.'… delete sandwich." → **deleted**, 0 unique wins on every corpus, every win subsumed by another Step.
 >
-> The cascade is now 3 Steps. Iteration policy is still sequential-with-fallthrough; the "real" architectural moves (galloping, anchor-first, Viterbi) remain unbuilt.
+> The LLM tier is now off unless asked for, and there are Steps this page does not know ([match-pipeline.md](match-pipeline.md)). Iteration policy is still sequential-with-fallthrough; the "real" architectural moves (galloping, anchor-first, Viterbi) remain unbuilt.
 
 ## The conflation
 
@@ -58,7 +58,7 @@ In what order do we visit segments and apply (strategy, scope) combos?
 
 The iteration policy maintains state — what's already matched, what hints to feed forward — and decides which (strategy, scope) to try at each step.
 
-## Today's tiers as cells in this matrix
+## The tiers this was written about, as cells in this matrix
 
 | Tier | Strategy | Scope | Iteration role |
 |---|---|---|---|

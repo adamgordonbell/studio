@@ -22,7 +22,7 @@ Editing it is the post-freeze draft.
 ## From the episode's own draft: `descript apply`
 
 When an episode's `data.toml` pairs the composition with a draft (`descript check` holds the
-two word for word), there is no need for a second markdown and a map file:
+two word for word, fillers apart), there is no need for a second markdown and a map file:
 
 ```
 edit the draft
@@ -31,7 +31,9 @@ descript apply <episode> --apply                           (saves one commit)
 ```
 
 `apply` pulls the composition in memory, writes the draft's differences onto that pull
-(`lib/comp-roundtrip/from-draft.ts`), and runs the same push. An unchanged draft plans nothing.
+(`lib/comp-roundtrip/from-draft.ts`), and runs the same push. An unchanged draft of a
+composition that plays one recording plans nothing. Where it plays several (narration), read
+the dry run first: the plan can delete the clips of the others.
 Fillers the draft keeps and the composition has cut stay cut. Afterwards the composition is
 frozen (`lib/episode/stage.ts`), which it already was if anything but a build and its passes
 had touched it. The other direction is `descript pull`.

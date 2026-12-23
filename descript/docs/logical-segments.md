@@ -80,7 +80,7 @@ just descript build <project> --segments   # same, as a build pre-step
 Or directly on an existing labels file (no project resolution needed):
 
 ```bash
-python3 python/segment_fill.py .labels/<projectId>/host.labels.json
+python3 python/segment_fill.py .labels/<projectId>/<slug>.<rec>-<words>.labels.json
 ```
 
 ### Caching / freshness (mirrors the tiler)

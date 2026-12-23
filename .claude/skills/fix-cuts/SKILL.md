@@ -42,6 +42,7 @@ and is undone there. Pass `--comp <name>` every time. Touch no row outside that 
 | part overlapping speakers | `descript spread --comp <c> --at <seq time> --first <speaker> [--span 1]` |
 | a row's own offer | `descript problems resolve <id> --move-edge\|--mute <s>\|--close-seam\|--spread <s>-first\|--ignore --comp <c>` |
 | a row's edge, anywhere | `descript problems resolve <id> --edge-to <…> \| --edge-to-word "<w>" --comp <c>` |
+| find a place, or read a stretch | `descript plays --comp <c> --quote "<words>"` \| `--from <t> --to <t>` |
 | put back words not next to any clip | edit the draft, then `descript apply --restore` |
 
 Composition times are what `list` shows. Sequence times are what `show`'s timeline and word tiles show.

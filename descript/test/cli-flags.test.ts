@@ -80,6 +80,7 @@ const BAD: [string, string[], Record<string, string>][] = [
   ["list-projects", [], { limit: "ten" }],
   ["patch-word", ["p"], { at: "noon", donor: "2-1", mute: "1", gain: "-1", fade: "12ms" }],
   ["pin", ["d.md", "1", "--takes"], { speakers: "host:Adam,guest" }],
+  ["plays", [], { from: "noon", to: "1:75" }],
   ["project-history", ["p"], { replay: "last" }],
   ["prune-audio", [], { days: "abc", "max-gb": "abc" }],
   ["prune-cache", [], { days: "-1" }],

@@ -132,16 +132,20 @@ function everyFuzzyPlace(text: string, words: readonly AlignmentWord<RefT>[], ga
   return [r, ...rest.filter((ws) => ws.length < words.length).flatMap((ws) => everyFuzzyPlace(text, ws, gapOccupied))];
 }
 
+/** Every place the words say the line word for word, in one go. */
+export function exactPlaces(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
+  return wordRuns(text.split(/\s+/).map(normalizeWord), keysOf(words))
+    .filter(([first, last]) => !hasInternalGap(words, first, last, gapOccupied))
+    .map(([first, last]) => placeOf(words, first, last, 1));
+}
+
 /**
  * Every place the words say the line, however a free step of the cascade would accept it, in time
  * order. Where two readings overlap the closer one stands: word for word, then other word breaks,
  * then a misheard word, then extra words.
  */
 export function allPlaces(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
-  const exact = wordRuns(text.split(/\s+/).map(normalizeWord), keysOf(words))
-    .filter(([first, last]) => !hasInternalGap(words, first, last, gapOccupied))
-    .map(([first, last]) => placeOf(words, first, last, 1));
-  const out = [...exact];
+  const out = exactPlaces(text, words, gapOccupied);
   for (const search of [compactRuns, everyFuzzyPlace, extraWordPlaces]) {
     for (const m of search(text, words, gapOccupied)) if (!out.some((o) => m.startTime < o.endTime && m.endTime > o.startTime)) out.push(m);
   }

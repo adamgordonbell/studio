@@ -13,6 +13,7 @@ just descript help [<cmd>]                                  # every command, gro
 just descript info <project>                                # orient: media, tracks, compositions
 just descript build <project> --draft <path> [--scene <camera>]   # composition from a draft (live edit)
 just descript pin <draft.md> <line-no|fragment> <time|take<N>|--clear> [--project <p> --speakers …]   # set one line's {@t} take anchor (--takes lists them); edits only the draft
+just descript pins <episode> [--dry-run]                    # a {@t} naming the last take on each draft line said again at once (retakes); edits only the drafts
 just descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers … [--apply]   # re-match one line, replace just its clips in an existing comp; DRY RUN + gate
 just descript edit <op> <project> [...]                     # live ops: silence, remove-continuers, remove-fillers, redact-bleeds, apply-strikes (apply-effects = legacy); an op on a composition needs --comp <name> where there are several
 just descript lint <project> [--comp <name>] [--fix]        # report on the whole project, or one composition; --fix needs --comp where there are several (but for a --rule that repairs the document or the sequence)

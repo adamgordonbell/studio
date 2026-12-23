@@ -3,6 +3,7 @@
  * against a stand-in store, once per wiring. What it decides is tested as plain functions: the save
  * verdict (live-edit.test.ts), the flags (cli-flags.test.ts), `edit`'s plan (edit-plan.test.ts),
  * lint's rules and report (lint-command.test.ts), names (pick-comp.test.ts, choose-sequence.test.ts).
+ * All on the slice; the exact tier runs one command that writes on the whole episode besides.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fs from "node:fs";
@@ -26,7 +27,8 @@ vi.mock("../cli/shared.js", async (orig) => ({
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
-import { tierEdit } from "./ui-edit-slice.js";
+import { sliceEdit, WHOLE } from "./ui-edit-slice.js";
+import { uiEdit } from "./exact-fixtures.js";
 import { ourCommands } from "./our-files.js";
 
 const argv = process.argv;
@@ -44,13 +46,17 @@ beforeEach(() => {
     throw new Error("ended");
   }) as never);
   for (const f of [...Object.values(store), fetched]) f.mockReset();
-  const project = applyEdits(tierEdit(), []);
+  onFixture(sliceEdit());
+});
+/** The stand-in store holds `fixture`, with a marker in its first composition. */
+function onFixture(fixture: Project) {
+  const project = applyEdits(fixture, []);
   const comp = project.doc.compositions.find((c) => c.name === COMP)!;
   comp.timeline.noAudioTrack = { components: [{ type: "markerComponent", id: "m1", text: "Old", tauAnchor: { tauId: comp.timeline.superTau.taus[0].id, location: 0 } }] } as never;
   store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
   store.preexisting.mockReturnValue([]);
-  fetched.mockResolvedValue({ doc: tierEdit().doc, project: { name: "fixture" } });
-});
+  fetched.mockResolvedValue({ doc: fixture.doc, project: { name: "fixture" } });
+}
 afterEach(() => {
   process.argv = argv;
   vi.restoreAllMocks();
@@ -127,14 +133,14 @@ it("build --dry-run is refused where the save would be, with the plan printed", 
 
 /** The fixture with a second composition, so an unnamed one is a guess. */
 async function twoCompositions() {
-  const { doc } = (await store.load()).project as ReturnType<typeof tierEdit>;
+  const { doc } = (await store.load()).project as ReturnType<typeof sliceEdit>;
   store.load.mockClear();
   const project = applyEdits(resolveProject({ ...doc, compositions: doc.compositions.filter((c) => c.name === COMP) }), [{ type: "copyComposition", sourceCompositionName: COMP, newName: "Other cut" }]);
   store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
   fetched.mockResolvedValue({ doc: structuredClone(project.doc), project: { name: "fixture" } });
 }
 
-type Project = ReturnType<typeof tierEdit>;
+type Project = ReturnType<typeof sliceEdit>;
 const clips = (p: Project, name: string) => p.compositions.find((c) => c.composition.name === name)!.taus;
 
 /** The loaded project, only the compositions `names` in it, each with its longest clip stored as two. */
@@ -192,7 +198,8 @@ it.each(MERGES)("%s --comp X changes X and no other composition", async (_, file
   expect(after.doc.compositions.find((c) => c.name === COMP)).toEqual(before.doc.compositions.find((c) => c.name === COMP));
 }, 90_000);
 
-it.each(MERGES)("%s with one composition uses it and says which", async (_, file, args) => {
+it.each([...MERGES.map((m) => [...m, false] as const), ...(WHOLE ? [[...MERGES[0], true] as const] : [])])("%s with one composition uses it and says which", async (_, file, args, whole) => {
+  if (whole) onFixture(uiEdit());
   const before = await splitClips(COMP);
   await run(file, args);
   expect(out()).toContain(`Composition: "${COMP}"`);

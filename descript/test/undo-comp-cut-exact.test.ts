@@ -25,7 +25,8 @@ import path from "node:path";
 import { trackLabel } from "../lib/labels.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { computeRemoveFillerEdits } from "../lib/remove-fillers-edits.js";
-import { storedBreaks as scenario, shared, comps, trackClips, cliUndo, editorUndo } from "./exact-fixtures.js";
+import { shared, comps, trackClips, cliUndo, editorUndo } from "./exact-fixtures.js";
+import { EPISODES } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { buildCompCutBatchEdits } from "../lib/fst/edits.js";
@@ -63,149 +64,151 @@ function fillerLikeCuts(p: ResolvedProject) {
   return { name, spans, cutClips: [...perClip.keys()] };
 }
 
-/** The fixture with per-clip fields on the clips the cuts will split: a gain on one, an effect
- *  on another, and a marker anchored inside a third, after its cuts. Made once for the file. */
-const withClipFields = () => shared("with-clip-fields", makeWithClipFields, (p) => [p.doc]);
-function makeWithClipFields() {
-  const { p0: base } = scenario();
-  const { cutClips } = fillerLikeCuts(base);
-  expect(cutClips.length).toBeGreaterThan(3);
-  const doc = structuredClone(base.doc);
-  const comp = doc.compositions!.find((c) => c.name === base.compositions[0].composition.name)!;
-  const tau = (id: string) => comp.timeline.superTau.taus.find((t) => t.id === id)!;
-  tau(cutClips[0]).audioSegment!.gain = 0.8;
-  const effect = structuredClone(doc.sequenceScenes![0].effects![0]);
-  effect.id = EFFECT_ID;
-  tau(cutClips[1]).audioSegment!.effects = [effect];
-  const marked = tau(cutClips[2]);
-  const track = (comp.timeline as unknown as Record<string, { components: unknown[] }>).noAudioTrack;
-  track.components.push({
-    type: "markerComponent",
-    id: "0f0f0f0f-0000-4000-8000-000000000002",
-    text: "## A heading",
-    tauAnchor: { tauId: marked.id, location: marked.audioSegment!.duration * 0.9 },
-    offsetFromBaseTime: 0,
-    offsetFromAnchor: 0,
-    sortTiebreaker: 0.002,
-    isBlocked: false,
-    baseType: "trackComponent",
-    shortName: "component",
-  });
-  return resolveProject(doc);
-}
-
-type Measured = { p0: ResolvedProject; p1: ResolvedProject; cli: ResolvedProject; editor: ResolvedProject; cutPieces: number; rows: ActionEntry[] };
-let measured: Measured | null = null;
-/** Measured once, shared by the cases. */
-async function applyAndUndo(): Promise<Measured> {
-  if (measured) return measured;
-  await tick();
-  const p0 = withClipFields();
-  const { name, spans } = fillerLikeCuts(p0);
-  const { edits } = buildCompCutBatchEdits(p0, name, spans);
-  expect(edits.length).toBeGreaterThan(3);
-  const rows = manualEntriesForEdits(p0, edits, { op: "remove-fillers", comp: name });
-  expect(rows.flatMap((r) => r.applied ?? []).every((l) => l.kind !== "cut" || (l.host && l.clip))).toBe(true);
-  const p1 = applyEdits(p0, edits, { share: true });
-  expect(compTexts(p1)).not.toEqual(compTexts(p0));
-  // the effect stays on the cut clip's first piece only, and the marker now sits on a piece
-  const anchors = (p: ResolvedProject) => JSON.stringify(p.compositions[0].composition.timeline.noAudioTrack?.components.map((c) => c.tauAnchor));
-  expect(JSON.stringify(p1.compositions[0].composition).split(EFFECT_ID)).toHaveLength(2);
-  expect(anchors(p1)).not.toBe(anchors(p0));
-  await tick();
-
-  // the command line's undo
-  const r = cliUndo(p1, rows);
-
-  // the editor's: one row at a time, newest first, the plan applied whole
-  const editor = await editorUndo(p1, rows);
-  // what the undo alone leaves, before the join (old rows, recorded without the clip)
-  const old = rows.map((x) => ({ ...x, applied: x.applied?.map(({ clip: _c, ...l }) => l) }));
-  const flush = undoRows(p1, old, { live: new Set(rows.map((x) => x.id)), log: old }).project;
-  measured = { p0, p1, cli: r.project, editor, cutPieces: flush.compositions[0].taus.length, rows };
-  return measured;
-}
-
-describe("remove-fillers (a composition cut) then undo", () => {
-  it("while applied, no track word moves: the cut is the composition's, the tracks are untouched", async () => {
-    const { p0, p1, rows } = await applyAndUndo();
-    const t = checkTiming(p0, p1, { rows });
-    expect(t.violations, describeTiming(t)).toEqual([]);
-  }, 120_000);
-
-  it("the words, the composition text, the sequence text and the tracks come back", async () => {
-    const { p0, cli } = await applyAndUndo();
-    expect(compTexts(cli)).toStrictEqual(compTexts(p0));
-    expect(seqText(cli)).toBe(seqText(p0));
-    expect(trackClips(cli)).toStrictEqual(trackClips(p0));
-  }, 120_000);
-
-  it("the command line's undo: every composition exactly as it was (clips with ids, durations to the bit, text, gain, effects; the marker)", async () => {
-    const { p0, cli } = await applyAndUndo();
-    expect(comps(cli)).toStrictEqual(comps(p0));
-  }, 120_000);
-
-  it("the editor's undo: the same", async () => {
-    const { p0, editor } = await applyAndUndo();
-    expect(comps(editor)).toStrictEqual(comps(p0));
-    expect(seqText(editor)).toBe(seqText(p0));
-  }, 120_000);
-
-  it("a row recorded without the clip is left as the undo leaves it: flush pieces, not a guess", async () => {
-    const { p0, cutPieces } = await applyAndUndo();
-    expect(cutPieces).toBeGreaterThan(p0.compositions[0].taus.length);
-  }, 120_000);
-
-  it("a piece another live row names by id (a merge's stored inverse) keeps its clip split; the rest join", async () => {
-    const { p0, p1, rows } = await applyAndUndo();
-    const before = new Set(p0.compositions[0].taus.map((t) => t.id));
-    const piece = p1.compositions[0].taus.find((t) => !before.has(t.id))!;
-    const merge = buildActionRow({ op: "merge-contiguous", at: new Date().toISOString(), lanes: [] }, null, {
-      inverse: [{ type: "replaceTau", tauId: piece.id, newTaus: [] }],
+describe.each(EPISODES)("on %s", (_, on) => {
+  /** The fixture with per-clip fields on the clips the cuts will split: a gain on one, an effect
+   *  on another, and a marker anchored inside a third, after its cuts. Made once for the file. */
+  const withClipFields = () => shared(`with-clip-fields:${on.whole}`, makeWithClipFields, (p) => [p.doc]);
+  function makeWithClipFields() {
+    const { p0: base } = on.storedBreaks();
+    const { cutClips } = fillerLikeCuts(base);
+    expect(cutClips.length).toBeGreaterThan(3);
+    const doc = structuredClone(base.doc);
+    const comp = doc.compositions!.find((c) => c.name === base.compositions[0].composition.name)!;
+    const tau = (id: string) => comp.timeline.superTau.taus.find((t) => t.id === id)!;
+    tau(cutClips[0]).audioSegment!.gain = 0.8;
+    const effect = structuredClone(doc.sequenceScenes![0].effects![0]);
+    effect.id = EFFECT_ID;
+    tau(cutClips[1]).audioSegment!.effects = [effect];
+    const marked = tau(cutClips[2]);
+    const track = (comp.timeline as unknown as Record<string, { components: unknown[] }>).noAudioTrack;
+    track.components.push({
+      type: "markerComponent",
+      id: "0f0f0f0f-0000-4000-8000-000000000002",
+      text: "## A heading",
+      tauAnchor: { tauId: marked.id, location: marked.audioSegment!.duration * 0.9 },
+      offsetFromBaseTime: 0,
+      offsetFromAnchor: 0,
+      sortTiebreaker: 0.002,
+      isBlocked: false,
+      baseType: "trackComponent",
+      shortName: "component",
     });
-    const log = [...rows, merge];
-    const r = undoRows(p1, rows, { live: new Set(log.map((x) => x.id)), log });
-    const ids = r.project.compositions[0].taus.map((t) => t.id);
-    expect(ids).toContain(piece.id);
-    // one clip left in pieces (its restored span a clip of its own too), every other clip whole
-    const n = p0.compositions[0].taus.length;
-    expect(ids.length).toBeGreaterThan(n);
-    expect(ids.length).toBeLessThanOrEqual(n + 4);
-    expect(ids.filter((id) => before.has(id)).length).toBe(n);
-  }, 120_000);
+    return resolveProject(doc);
+  }
 
-  it("through the op's own builder (computeRemoveFillerEdits, labels in a temp dir): both undos give every composition back exactly", async () => {
-    const p0 = withClipFields();
-    const name = p0.compositions[0].composition.name!;
-    // labels: every word of every track, quiet on both edges, on the track's own clock
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "undo-comp-cut-"));
-    tmpDirs.push(dir);
-    p0.tracks.forEach((t, i) => {
-      const meta = trackMeta(p0, t, i)!;
-      const labels = t.formattedWords.map((w) =>
-        trackLabel({ kind: "word", w: w.bare, start: w.startTime, end: w.endTime, startKind: "silence", endKind: "silence", startDb: 0, endDb: 0, sttOk: true }),
-      );
-      // a closing silence to the end of the recording, so the labeling covers it all
-      const end = Math.max(...t.scene.timeline.superTau.taus.map((x) => (x.audioSegment?.mediaRefId ? x.audioSegment.offset + x.audioSegment.duration : 0)));
-      const last = labels[labels.length - 1].end;
-      labels.push(trackLabel({ kind: "silence", w: "", start: last, end: end + 1 }));
-      fs.writeFileSync(path.join(dir, `${meta.name}.labels.json`), JSON.stringify({ labels }));
-    });
-    const { edits } = computeRemoveFillerEdits(p0, { compositionName: name, labelsDir: dir });
-    expect(edits.length).toBeGreaterThan(1);
-    const rows = manualEntriesForEdits(p0, edits, { op: "remove-fillers", comp: name });
-    const p1 = applyEdits(p0, edits, { share: true });
-    expect(comps(p1)).not.toEqual(comps(p0));
-    const t = checkTiming(p0, p1, { rows });
-    expect(t.violations, describeTiming(t)).toEqual([]);
+  type Measured = { p0: ResolvedProject; p1: ResolvedProject; cli: ResolvedProject; editor: ResolvedProject; cutPieces: number; rows: ActionEntry[] };
+  let measured: Measured | null = null;
+  /** Measured once, shared by the cases. */
+  async function applyAndUndo(): Promise<Measured> {
+    if (measured) return measured;
     await tick();
-    const r = cliUndo(p1, rows);
-    expect(comps(r.project)).toStrictEqual(comps(p0));
-    expect(seqText(r.project)).toBe(seqText(p0));
-    expect(trackClips(r.project)).toStrictEqual(trackClips(p0));
-    expect(comps(await editorUndo(p1, rows))).toStrictEqual(comps(p0));
-  }, 120_000);
-});
+    const p0 = withClipFields();
+    const { name, spans } = fillerLikeCuts(p0);
+    const { edits } = buildCompCutBatchEdits(p0, name, spans);
+    expect(edits.length).toBeGreaterThan(3);
+    const rows = manualEntriesForEdits(p0, edits, { op: "remove-fillers", comp: name });
+    expect(rows.flatMap((r) => r.applied ?? []).every((l) => l.kind !== "cut" || (l.host && l.clip))).toBe(true);
+    const p1 = applyEdits(p0, edits, { share: true });
+    expect(compTexts(p1)).not.toEqual(compTexts(p0));
+    // the effect stays on the cut clip's first piece only, and the marker now sits on a piece
+    const anchors = (p: ResolvedProject) => JSON.stringify(p.compositions[0].composition.timeline.noAudioTrack?.components.map((c) => c.tauAnchor));
+    expect(JSON.stringify(p1.compositions[0].composition).split(EFFECT_ID)).toHaveLength(2);
+    expect(anchors(p1)).not.toBe(anchors(p0));
+    await tick();
 
-const tmpDirs: string[] = [];
-afterAll(() => tmpDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+    // the command line's undo
+    const r = cliUndo(p1, rows);
+
+    // the editor's: one row at a time, newest first, the plan applied whole
+    const editor = await editorUndo(p1, rows);
+    // what the undo alone leaves, before the join (old rows, recorded without the clip)
+    const old = rows.map((x) => ({ ...x, applied: x.applied?.map(({ clip: _c, ...l }) => l) }));
+    const flush = undoRows(p1, old, { live: new Set(rows.map((x) => x.id)), log: old }).project;
+    measured = { p0, p1, cli: r.project, editor, cutPieces: flush.compositions[0].taus.length, rows };
+    return measured;
+  }
+
+  describe("remove-fillers (a composition cut) then undo", () => {
+    it("while applied, no track word moves: the cut is the composition's, the tracks are untouched", async () => {
+      const { p0, p1, rows } = await applyAndUndo();
+      const t = checkTiming(p0, p1, { rows });
+      expect(t.violations, describeTiming(t)).toEqual([]);
+    }, 120_000);
+
+    it("the words, the composition text, the sequence text and the tracks come back", async () => {
+      const { p0, cli } = await applyAndUndo();
+      expect(compTexts(cli)).toStrictEqual(compTexts(p0));
+      expect(seqText(cli)).toBe(seqText(p0));
+      expect(trackClips(cli)).toStrictEqual(trackClips(p0));
+    }, 120_000);
+
+    it("the command line's undo: every composition exactly as it was (clips with ids, durations to the bit, text, gain, effects; the marker)", async () => {
+      const { p0, cli } = await applyAndUndo();
+      expect(comps(cli)).toStrictEqual(comps(p0));
+    }, 120_000);
+
+    it("the editor's undo: the same", async () => {
+      const { p0, editor } = await applyAndUndo();
+      expect(comps(editor)).toStrictEqual(comps(p0));
+      expect(seqText(editor)).toBe(seqText(p0));
+    }, 120_000);
+
+    it("a row recorded without the clip is left as the undo leaves it: flush pieces, not a guess", async () => {
+      const { p0, cutPieces } = await applyAndUndo();
+      expect(cutPieces).toBeGreaterThan(p0.compositions[0].taus.length);
+    }, 120_000);
+
+    on.sliceOnly("a piece another live row names by id (a merge's stored inverse) keeps its clip split; the rest join", async () => {
+      const { p0, p1, rows } = await applyAndUndo();
+      const before = new Set(p0.compositions[0].taus.map((t) => t.id));
+      const piece = p1.compositions[0].taus.find((t) => !before.has(t.id))!;
+      const merge = buildActionRow({ op: "merge-contiguous", at: new Date().toISOString(), lanes: [] }, null, {
+        inverse: [{ type: "replaceTau", tauId: piece.id, newTaus: [] }],
+      });
+      const log = [...rows, merge];
+      const r = undoRows(p1, rows, { live: new Set(log.map((x) => x.id)), log });
+      const ids = r.project.compositions[0].taus.map((t) => t.id);
+      expect(ids).toContain(piece.id);
+      // one clip left in pieces (its restored span a clip of its own too), every other clip whole
+      const n = p0.compositions[0].taus.length;
+      expect(ids.length).toBeGreaterThan(n);
+      expect(ids.length).toBeLessThanOrEqual(n + 4);
+      expect(ids.filter((id) => before.has(id)).length).toBe(n);
+    }, 120_000);
+
+    on.sliceOnly("through the op's own builder (computeRemoveFillerEdits, labels in a temp dir): both undos give every composition back exactly", async () => {
+      const p0 = withClipFields();
+      const name = p0.compositions[0].composition.name!;
+      // labels: every word of every track, quiet on both edges, on the track's own clock
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "undo-comp-cut-"));
+      tmpDirs.push(dir);
+      p0.tracks.forEach((t, i) => {
+        const meta = trackMeta(p0, t, i)!;
+        const labels = t.formattedWords.map((w) =>
+          trackLabel({ kind: "word", w: w.bare, start: w.startTime, end: w.endTime, startKind: "silence", endKind: "silence", startDb: 0, endDb: 0, sttOk: true }),
+        );
+        // a closing silence to the end of the recording, so the labeling covers it all
+        const end = Math.max(...t.scene.timeline.superTau.taus.map((x) => (x.audioSegment?.mediaRefId ? x.audioSegment.offset + x.audioSegment.duration : 0)));
+        const last = labels[labels.length - 1].end;
+        labels.push(trackLabel({ kind: "silence", w: "", start: last, end: end + 1 }));
+        fs.writeFileSync(path.join(dir, `${meta.name}.labels.json`), JSON.stringify({ labels }));
+      });
+      const { edits } = computeRemoveFillerEdits(p0, { compositionName: name, labelsDir: dir });
+      expect(edits.length).toBeGreaterThan(1);
+      const rows = manualEntriesForEdits(p0, edits, { op: "remove-fillers", comp: name });
+      const p1 = applyEdits(p0, edits, { share: true });
+      expect(comps(p1)).not.toEqual(comps(p0));
+      const t = checkTiming(p0, p1, { rows });
+      expect(t.violations, describeTiming(t)).toEqual([]);
+      await tick();
+      const r = cliUndo(p1, rows);
+      expect(comps(r.project)).toStrictEqual(comps(p0));
+      expect(seqText(r.project)).toBe(seqText(p0));
+      expect(trackClips(r.project)).toStrictEqual(trackClips(p0));
+      expect(comps(await editorUndo(p1, rows))).toStrictEqual(comps(p0));
+    }, 120_000);
+  });
+
+  const tmpDirs: string[] = [];
+  afterAll(() => tmpDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+});

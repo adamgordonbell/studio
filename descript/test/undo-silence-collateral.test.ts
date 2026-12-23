@@ -18,8 +18,7 @@
  * `alignmentSource` entries far from the edit, and drop the restored word's flags.
  */
 import { describe, it, expect } from "vitest";
-import { backupProject } from "./fixture-docs.js";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { episode } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -28,11 +27,6 @@ import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { formattedWordsForTrack, remapToSequenceTime } from "../lib/resolve-formatted-words.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
 import type { TrackRefId } from "../lib/id-types.js";
-
-async function load(name: string): Promise<ResolvedProject> {
-  if (name === "ui-edit") return freshProject();
-  return backupProject(name === "120-full" ? "120/120-full.debackup" : `${name}/${name}.debackup`);
-}
 
 /** The document as JSON, without `validity` (see the header). */
 const docJson = (d: DescriptDocument) => JSON.stringify({ ...d, validity: undefined });
@@ -86,7 +80,7 @@ const FIXTURES = ["112", "116", "ui-edit", "120-full"];
 describe.each(FIXTURES)("one track silence on %s, no full rebuild first", { timeout: 90_000 }, (name) => {
   let run: Awaited<ReturnType<typeof setup>> | undefined;
   async function setup() {
-    const p0 = applyEdits(await load(name), []); // any apply settles the composition's card boundary
+    const p0 = applyEdits(await episode(name), []); // any apply settles the composition's card boundary
     const before = docJson(p0.doc);
     const { seq, w } = pickWord(p0);
     const { edits, skipped } = buildTrackRedactBatchEdits(p0, [{ trackMediaRefId: w.ref, s0: w.s0, s1: w.s1 }]);

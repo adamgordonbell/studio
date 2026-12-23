@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { clips, seqText, silence, specs, tick, type Spec } from "./fix-run-helpers.js";
-import { tierRolledUp as start } from "./ui-edit-slice.js";
+import { sliceRolledUp as start, tierRolledUp } from "./ui-edit-slice.js"; // one case takes the whole episode in the exact tier
 import { textPrints } from "../lib/fst/run-check.js";
 import { checkWorse, planFixRun, runFixes, type Checker, type CheckState } from "../lib/fst/fix-run.js";
 import { chainLinks, chainWorse, followFiles, type ChainFiles } from "../lib/episode/chain-check.js";
@@ -42,7 +42,7 @@ describe("planFixRun: what may run, in what order", () => {
 
 describe("a fix run whose second fix type makes the check worse", () => {
   it("undoes the second at once, the self-check passes, the document is the one after the first", async () => {
-    const p0 = start();
+    const p0 = tierRolledUp();
     // the fixes: continuers on track 0, bleeds on track 1
     const plan: Record<string, Spec[]> = { "remove-continuers": specs(p0, 0, 7, 500), "redact-bleeds": specs(p0, 1, 11, 500) };
     // the check: a link that fails once the second fix's first word is gone from the sequence

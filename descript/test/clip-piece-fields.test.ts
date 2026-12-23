@@ -9,11 +9,11 @@
  *     recording's clock, not from the clip's start, so a trim moves none of them.
  *
  * And undoing any of it gives the clip back exactly. The ops on a composition clip, one by one:
- * test/clip-piece.test.ts.
+ * test/clip-piece.test.ts. As there, the exact tier runs one case more, on the whole episode.
  */
 import { describe, it, expect } from "vitest";
-import { cliUndo, editorUndo, shared } from "./exact-fixtures.js";
-import { tierEdit, tierStoredBreaks } from "./ui-edit-slice.js";
+import { cliUndo, editorUndo, shared, storedBreaks } from "./exact-fixtures.js";
+import { sliceEdit, sliceStoredBreaks, WHOLE } from "./ui-edit-slice.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
 import { asRef, asTrack } from "../lib/clock-types.js";
 import { keptByPieces } from "../lib/clip-piece.js";
@@ -36,7 +36,7 @@ const clip = () =>
   shared(
     "clip-fields",
     () => {
-      const doc = structuredClone(tierEdit().doc);
+      const doc = structuredClone(sliceEdit().doc);
       const taus = doc.compositions!.find((c) => c.name === COMP)!.timeline.superTau.taus;
       const tau = taus.filter((t) => t.audioSegment?.mediaRefId).sort((x, y) => y.audioSegment!.duration - x.audioSegment!.duration)[0];
       tau.ignoreAlignment = true;
@@ -122,7 +122,7 @@ describe("which piece has which fade", () => {
 describe("a track clip with all of it, silenced inside", () => {
   /** A track clip carrying the fields, a second of it silenced. */
   const scene = () => {
-    const doc = structuredClone(tierStoredBreaks().p0.doc);
+    const doc = structuredClone(sliceStoredBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const tau = taus.find((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 6)!;
     tau.ignoreAlignment = true;
@@ -150,8 +150,8 @@ describe("a track clip with all of it, silenced inside", () => {
 });
 
 describe("a track clip with a volume curve, silenced in two places", () => {
-  const scene = () => {
-    const doc = structuredClone(tierStoredBreaks().p0.doc);
+  const scene = (episode = sliceStoredBreaks) => {
+    const doc = structuredClone(episode().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const tau = taus.find((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 10)!;
     const lo = tau.audioSegment!.offset;
@@ -176,8 +176,8 @@ describe("a track clip with a volume curve, silenced in two places", () => {
     expect(findDuplicateEffectIds(p2.doc)).toEqual([]);
   });
 
-  it.each(["newest first", "oldest first", "both at once"])("undone %s, both ways: the clip as it was", async (order) => {
-    const { p0, p2, a, b, tausOf } = scene();
+  it.each([["newest first", ""], ["oldest first", ""], ["both at once", ""], ...(WHOLE ? [["oldest first", "on the whole episode"]] : [])])("undone %s, both ways: the clip as it was %s", async (order, whole) => {
+    const { p0, p2, a, b, tausOf } = scene(whole ? storedBreaks : sliceStoredBreaks);
     const log = [...a, ...b];
     const batches = order === "newest first" ? [b, a] : order === "oldest first" ? [a, b] : [log];
     let cli = p2, editor = p2;

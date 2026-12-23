@@ -146,7 +146,7 @@ describe("a composition that plays the same words twice, with different separato
     list.push({ ...structuredClone(list[i]), id: "c0c0c0c0-0000-4000-8000-000000000001", text: { ...list[i].text, string: was.slice(0, at) + own + was.slice(at + gap.length) } });
     const p0 = applyEdits(resolveProject(doc), []);
     const { edits } = computeResetBreakEdits(p0);
-    return { p0, before: JSON.stringify(p0.doc), rows: manualEntriesForEdits(p0, edits, { op: "reset-sequence-breaks" }), p1: applyEdits(p0, edits), texts: [taus(m.p0)[i].text.string, list.at(-1)!.text.string] };
+    return { p0, before: JSON.stringify(p0.doc), rows: manualEntriesForEdits(p0, edits, { op: "reset-sequence-breaks" }), p1: applyEdits(p0, edits, { share: true }), texts: [taus(m.p0)[i].text.string, list.at(-1)!.text.string] };
   }
 
   it.each([{ own: " " }, { own: " \n" }])("undo and redo are exact with $own on the second", ({ own }) => {
@@ -157,10 +157,10 @@ describe("a composition that plays the same words twice, with different separato
     expect(JSON.stringify(cli.project.doc)).toBe(t.before);
     const plan = computeEditorRevert(t.p1, t.rows[0], t.rows);
     if (!plan.ok) throw new Error(plan.reason);
-    const back = applyEdits(t.p1, plan.edits);
+    const back = applyEdits(t.p1, plan.edits, { share: true });
     expect(JSON.stringify(back.doc)).toBe(t.before);
     // and the undo undone
     const redo = manualEntriesForEdits(t.p1, plan.edits, { op: "reset-sequence-breaks" });
-    expect(JSON.stringify(applyEdits(back, redo[0].inverse!).doc)).toBe(after);
+    expect(JSON.stringify(applyEdits(back, redo[0].inverse!, { share: true }).doc)).toBe(after);
   });
 });

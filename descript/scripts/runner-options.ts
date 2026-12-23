@@ -37,6 +37,9 @@ const text = (o: unknown, root: string): string => JSON.stringify(o, (_k, v: unk
   return v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v;
 }) ?? "";
 
+/** `**` and `*` of a glob; node's own matcher still prints a warning. */
+const globOf = (g: string): RegExp => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/|\*/g, (m) => (m === "*" ? "[^/]*" : "(?:.*/)?"))}$`);
+
 interface VitestTest extends Options { include?: string[]; exclude?: string[]; pool?: string; poolOptions?: Record<string, Options>; setupFiles?: string[]; projects?: { test?: VitestTest }[] }
 export interface VitestConfig { plugins?: unknown[]; test?: VitestTest }
 
@@ -44,7 +47,7 @@ export interface VitestConfig { plugins?: unknown[]; test?: VitestTest }
 export function vitestRunner(root: string, config: VitestConfig, code: string[] = []): Runner {
   const { plugins = [], test = {}, ...rest } = config;
   const kept = (plugins.flat() as ({ name?: string } | false)[]).filter((p) => !!p).filter((p) => !NOT_RESULT_PLUGINS.has(p.name ?? ""));
-  const matches = (f: string, globs: string[] = []) => globs.some((g) => path.matchesGlob(f, g.replace(/^\.\//, "")));
+  const matches = (f: string, globs: string[] = []) => globs.some((g) => g === f || globOf(g).test(f));
   return {
     packages: ["vitest"],
     of(file) {

@@ -40,7 +40,7 @@ import { draftLines, findDraftLine, lineSegments, findTakes, formatAnchor } from
 import { matchText } from "../lib/build/draft-model.js";
 import { matchOf } from "../lib/build/line-outcome.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
-import { readAndPlan, parseSpeakersOpt, resolveRefineOpts } from "./plan-build.js";
+import { readAndPlan, resolveRefineOpts } from "./plan-build.js";
 import { speakerKey } from "../lib/script.js";
 import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
@@ -89,10 +89,10 @@ async function main(): Promise<void> {
   const apply = "apply" in options;
   const force = "force" in options;
   const noLabel = "no-label" in options;
-  // the build's reader (resolveRefineOpts) takes these as they come
-  orFlagExit(() => {
-    speakerPairs(options);
+  const speakerOverrides = orFlagExit(() => {
+    // the build's reader (resolveRefineOpts) takes these as they come
     for (const name of ["refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"] as const) numFlag(options, name);
+    return speakerPairs(options);
   });
   if (!input || !compName || !sel || !options.draft) {
     console.error(USAGE);
@@ -134,7 +134,7 @@ async function main(): Promise<void> {
       projectId,
       jwt,
       segments,
-      speakerOverrides: parseSpeakersOpt(options.speakers),
+      speakerOverrides,
       locate: { oneSpeaker, llmMatch: "llm-match" in options },
       sourceAudio: options["source-audio"],
       noLabel,

@@ -59,7 +59,7 @@ import { describeScope, resolveSequenceScope, scopedProject } from "../lib/seque
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, GATE_FLAGS, orFlagExit, speakerPairs } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { registerDraft } from "../lib/build/draft-registry.js";
 import { loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio, type EpisodePointers } from "../lib/episode/pointers.js";
@@ -78,7 +78,7 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import type { BuildCompositionStats, DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { isQuote, type ScriptSegment } from "../lib/script.js";
-import { parseSpeakersOpt, readAndPlan, resolveRefineOpts } from "./plan-build.js";
+import { readAndPlan, resolveRefineOpts } from "./plan-build.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { NO_LIMIT, timeLimit, type TimeLimit } from "../lib/time-limit.js";
 
@@ -185,6 +185,7 @@ function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument)
 export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   const { positional, options } = commandFlags({ values: ["draft", "name", "sequence", "speakers", "limit", "source-audio", "report", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "cascade-debug", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
 
+  const speakerOverrides = orFlagExit(() => speakerPairs(options)); // e.g. "narrator:Host,host:Host,guest:Guest"
   const dryRun = "dry-run" in options;
   const force = "force" in options;
   const replace = "replace" in options;
@@ -266,7 +267,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
       projectId,
       jwt,
       segments,
-      speakerOverrides: parseSpeakersOpt(options.speakers), // e.g. "narrator:Host,host:Host,guest:Guest"
+      speakerOverrides,
       locate: { skipNarration: "skip-narration" in options, cascadeDebug: "cascade-debug" in options, oneSpeaker: "one-speaker" in options, llmMatch: "llm-match" in options },
       // The files this project was made from: named here, else the episode's standing pointer.
       sourceAudio: sourceAudio ?? (episode?.projectId === projectId ? episode.sourceAudio : undefined),

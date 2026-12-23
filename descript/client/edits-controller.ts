@@ -431,21 +431,21 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // checked editPathNow(opType). opType keys sync.optimistic + the
   // peak-invalidation decision; editRecord is logged on divergence; okMsg is the success status.
   function optimisticEdit<O extends WriteName>(opType: O, buildEdits: EditBuilder, editRecord: unknown, params: WriteBody<O>, okMsg: string, tell: Outcome = {}){
-    let edited: ResolvedProject, id: number;
-    try{ ({edited,id}=applyLocalEdit(opType,buildEdits,editRecord)); }
+    let edited: ResolvedProject, id: number, baseSeq: number;
+    try{ ({edited,id,baseSeq}=applyLocalEdit(opType,buildEdits,editRecord)); }
     catch(err){ // the client builder rejected it — fall back to the round-trip (the server may differ)
       __optimisticStats.fallback=(__optimisticStats.fallback||0)+1;
       console.log("[optimistic] "+opType+" builder-fallback: "+((err as Error)?.message||String(err)));
       tellRoundTrip(opType,params,okMsg,tell); return; }
     __optimisticStats.applied++;
     // `id` guards every deferred step below: each asks isPending(id) before acting
-    const baseSeq=store.state.sync.pending!.baseSeq;
+
     // 0 ms render from the locally-applied doc. Peak tiles are KEPT here (SY.pendingPeakInvalidate
     // stays false): comp-level ops (trim/cut/delete-range) never touch source audio; track-level
     // ops (redact/restore/silence-range) refresh the waveform on the confirm, once the server has
     // applied — invalidating now would only refetch the pre-apply peaks (A5/R5).
     void loadSegs(true);
-    if(tell.after) setTimeout(function(){ tell.after!(null); },0);   // once that re-derive has run
+    const { after }=tell; if(after) setTimeout(function(){ after(null); },0);   // once that re-derive has run
     // Watchdog: a hung write POST (half-dead connection — fetch neither resolves nor rejects)
     // used to leave sync.pending set FOREVER: the FIFO stayed occupied (every later op silently
     // round-tripped) and the applied-poke swallow ate refreshes. Bound it: after 12s with no

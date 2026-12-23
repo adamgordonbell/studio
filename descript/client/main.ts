@@ -227,9 +227,9 @@ function renderStale(d: StaleBanner | null | undefined){ let el=A("#stalewarn");
 /** "A new client build is ready" — the client-side twin of the server-stale banner, shown
  *  instead of reloading a tab someone is working in. Its own element so it can't clobber (or
  *  be clobbered by) the server-stale banner; both can be up at once and mean different things. */
-function renderClientStale(go: () => void){ let el=A("#clientstale");
-  if(el) return;   // already offered — one banner, and the newest bundle is what a reload gets anyway
-  el=document.createElement("div"); el.id="clientstale";
+function renderClientStale(go: () => void){
+  if(A("#clientstale")) return;   // already offered — one banner, and the newest bundle is what a reload gets anyway
+  const el=document.createElement("div"); el.id="clientstale";
   el.style.cssText="flex:0 0 auto;padding:9px 14px;background:#16202b;border-bottom:1px solid #2f5d7a;border-left:4px solid #4ea3d8;color:#cfe6f5;font-size:12px";
   const mw=A("#mergewarn"); if(mw&&mw.parentNode) mw.parentNode.insertBefore(el,mw); else document.body.insertBefore(el,document.body.firstChild);
   el.innerHTML="<div><span style=\"font-weight:700;margin-right:7px\">⟳</span>a newer FST client is available"
@@ -237,7 +237,7 @@ function renderClientStale(go: () => void){ let el=A("#clientstale");
     +" <button id=\"clientgo\" style=\"margin-left:8px\">reload now</button>"
     +" <button id=\"clientlater\" style=\"margin-left:6px\">later</button></div>";
   const b=A("#clientgo"); if(b) b.onclick=()=>{ (b as HTMLButtonElement).disabled=true; b.textContent="reloading…"; go(); };
-  const l=A("#clientlater"); if(l) l.onclick=()=>{ el!.remove(); };
+  const l=A("#clientlater"); if(l) l.onclick=()=>{ el.remove(); };
 }
 // ── interaction heartbeat ────────────────────────────────────────────────────
 // Rendering is client-side, so a human READING or LISTENING makes no requests —
@@ -420,7 +420,7 @@ function loadSegs(quiet?: boolean){
   // Synchronous local derive off store.doc.resolved — no network. Kept Promise-returning so
   // callers (applyHash, picker, autoRefresh, threshold buttons) are untouched (A2).
   const rp=store.state.doc.resolved, rc=rp?pickCompByName(rp.compositions,V.comp):null;
-  const d=rc?deriveView(rp!,rc,{threshold:V.thr}):{comp:V.comp,total:0,segments:[],words:[],srcWords:[],srcWordsByRef:{},refTracks:{},refTrackIds:{},refClips:{},srcRef:null,refScenes:{},removedSpans:{},gapKinds:{}};
+  const d=rp&&rc?deriveView(rp,rc,{threshold:V.thr}):{comp:V.comp,total:0,segments:[],words:[],srcWords:[],srcWordsByRef:{},refTracks:{},refTrackIds:{},refClips:{},srcRef:null,refScenes:{},removedSpans:{},gapKinds:{}};
   return Promise.resolve().then(()=>apply(d)).catch(e=>{ clearBusy(); A("#hdr").textContent="derive failed: "+e; });
 }
 
@@ -439,7 +439,7 @@ const EDIT=ALLOWWRITE;
 // (the footer ? shortcuts popover is gone — the rail's keys tab is the keyboard surface;
 // feature-detect keeps the bundle booting against an old server's chrome that still has it)
 { const hb=A("#helpBtn"); if(hb) hb.onclick=(e: Event)=>{ e.stopPropagation(); A("#helpPop")?.classList.toggle("on"); }; }
-document.querySelectorAll<HTMLElement>(".thr").forEach(b=>b.onclick=()=>{V.thr=+b.dataset.t!;document.querySelectorAll(".thr").forEach(x=>x.classList.toggle("on",x===b));void loadSegs();});
+document.querySelectorAll<HTMLElement>(".thr").forEach(b=>b.onclick=()=>{V.thr=Number(b.dataset.t);document.querySelectorAll(".thr").forEach(x=>x.classList.toggle("on",x===b));void loadSegs();});
 
 
 A("#collapse").classList.toggle("on",V.collapse); A("#thrgrp").style.opacity=V.collapse?0.4:1; // reflect default-on
@@ -697,7 +697,7 @@ const KEYMAP: KeyBinding[] = [
     run:()=>exec("sel.deleteOrSilence") },
   // ⌫ with no marquee removes the CLICKED clip (V.pick) — never the one playback is on.
   { key:"⌫", hint:"remove the clicked clip", when:()=>!!V.pick, match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!V.pick, not:typesText, prevent:true,
-    run:()=>{ const tid=V.pick!; V.pick=null; exec("edit.removeClip",{tauId:tid}); } },
+    run:()=>{ const tauId=V.pick; V.pick=null; if(tauId) exec("edit.removeClip",{tauId}); } },
   // The three Escape rows ARE the documented precedence: marquee → source focus → audition
   // disarm. One Esc peels one layer; row order here is that rule.
   { key:"esc", hint:"clear the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>e.code==="Escape"&&!!(SEL.foldSel||SEL.laneSel), run:()=>exec("sel.clear") },
@@ -768,8 +768,8 @@ A("#relintBtn").onclick=async ()=>{ const b=A("#relintBtn"); b.disabled=true; b.
   try{ await fetch(apiUrl("/reload"),{method:"POST"}); }catch(e){ SY.selfHeadMoves=Math.max(0,SY.selfHeadMoves-1); }   // POST: state-swapping refetch (server tolerates GET only for the legacy page)
   exec("aud.disarm"); loadDoc().then(()=>loadSegs()).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
   b.disabled=false; b.textContent="↻ refresh"; };
-document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ if(!th.dataset.sort)return;
-  th.onclick=()=>{ const key=th.dataset.sort!; if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.buildChips(); problems.renderProbs(); }; });   // the chips too: Done says how it is sorted
+document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ const key=th.dataset.sort; if(!key)return;
+  th.onclick=()=>{ if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.buildChips(); problems.renderProbs(); }; });   // the chips too: Done says how it is sorted
 // #undoBtn/#redoBtn wiring + the boot edit-badge/depths moved into the edits controller's mount.
 
 window.addEventListener("resize",()=>{relayout();drawSrc();placeLaneResizers();});

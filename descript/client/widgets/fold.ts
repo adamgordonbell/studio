@@ -22,7 +22,7 @@ import { DPR, WORD_MIN_PXPS } from "../paint.js";
 import { foldFrame, foldHitAt, overviewPx, segmentAt, timeHeldAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
 import { paintFold } from "../fold-paint.js";
 import { SEL_MIN, type Marquee } from "../marquee-drag.js";
-import { A, pointIn } from "../dom.js";
+import { A, context2d, pointIn } from "../dom.js";
 import { foldClicks } from "../click-guard.js";
 import { findingListen } from "../aud-policy.js";
 import * as layout from "../../lib/fst/layout.js";
@@ -113,7 +113,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // the buttons have no cursor, so the center is the stable point. Same relayout→re-anchor
     // →clamp→draw order as the wheel handler; drawSrc keeps the follow-top source lane in step.
     const W=A("#fold").clientWidth; const centerPx=V.scrollX+W/2; const f=z/V.pxps;
-    V.pxps=z; document.querySelectorAll<HTMLElement>(".zoom").forEach(x=>x.classList.toggle("on",+x.dataset.z! === z));
+    V.pxps=z; document.querySelectorAll<HTMLElement>(".zoom").forEach(x=>x.classList.toggle("on",Number(x.dataset.z) === z));
     relayout(); V.scrollX=centerPx*f-W/2; clampScroll(); draw(); drawSrc();
   }
   // footer readout: top-lane and source-lane horizontal zoom (source locks to top unless focused)
@@ -185,7 +185,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   /** The last frame drawn: what the pointer handlers ask what is under them. */
   let frame: FoldFrame | null = null;
   function draw(){
-    const c=A("#fold") as HTMLCanvasElement; if(!c.width) return; const ctx=c.getContext("2d")!;
+    const c=A("#fold") as HTMLCanvasElement; if(!c.width) return; const ctx=context2d(c);
     frame=foldFrame({ view:V, size:{w:c.width,h:c.height}, drag:IX.drag, hoverEdge:IX.hoverEdge, head:PB.headC,
       band:PB.audRange&&{range:PB.audRange,core:PB.audCoreC,loop:PB.audLoop}, markers:PR.markers, cursor:PR.probIdx,
       selection:SEL.foldSel, layers:PF.layerOn, edit:EDIT,
@@ -270,7 +270,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       case "flag": e.preventDefault(); e.stopPropagation(); foldClicks.pressed(); exec("problems.jump",hit.nav); return;
       case "markerLane": return;
       case "overview": { e.preventDefault(); e.stopPropagation(); foldClicks.pressed(); overviewScroll(hit.px);
-        const mv=(ev: MouseEvent)=>overviewScroll(overviewPx(frame!,at(ev).x));
+        const mv=(ev: MouseEvent)=>{ if(frame) overviewScroll(overviewPx(frame,at(ev).x)); };
         const up=()=>{ window.removeEventListener("mousemove",mv); window.removeEventListener("mouseup",up); };
         follow(mv,up); return; }
       // The gutter arms listening, never an edit, so it works read-only and while frozen.
@@ -311,7 +311,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // drawSrc arrives via the sanctioned Ctx handle; startAt/audition/unfocusSrc via deps.
     mount(ctx: Ctx){
       drawSrc = ctx.drawSrc;   // capture the sanctioned source-lane repaint handle
-      document.querySelectorAll<HTMLElement>(".zoom").forEach(b=>b.onclick=()=>setZoom(+b.dataset.z!));
+      document.querySelectorAll<HTMLElement>(".zoom").forEach(b=>b.onclick=()=>setZoom(Number(b.dataset.z)));
       A("#fold").addEventListener("wheel",(e: WheelEvent)=>{ e.preventDefault();
         if(e.shiftKey||e.ctrlKey||e.metaKey){
           const rect=A("#fold").getBoundingClientRect(); const cssX=e.clientX-rect.left; const contentPx=V.scrollX+cssX;
@@ -322,7 +322,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       },{passive:false});
       const c=A("#fold") as HTMLCanvasElement;
       c.addEventListener("click",click);
-      c.addEventListener("dblclick",(e)=>{ const on=frame&&segmentAt(frame,at(e).x), s=on&&frame!.view.segs[on.segIdx];
+      c.addEventListener("dblclick",(e)=>{ if(!frame) return; const on=segmentAt(frame,at(e).x), s=on&&frame.view.segs[on.segIdx];
         if(s&&isSourced(s)) audition(s.sourceStart,s.sourceEnd,s.sourceId); });
       c.addEventListener("mousemove",hover);
       c.addEventListener("mousedown",press);

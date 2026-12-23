@@ -45,7 +45,7 @@ export function editPathNow(opType: WriteName): ReturnType<typeof editPath> {
  *  to "posting" before the write goes out. `seq` is NOT advanced: it stays `baseSeq` until the
  *  server confirms. Throws if the builder/engine rejects the edit (caller falls back to the
  *  round-trip path). */
-export function applyLocalEdit(opType: WriteName, buildEdits: EditBuilder, editRecord: unknown): { edited: ResolvedProject; id: number } {
+export function applyLocalEdit(opType: WriteName, buildEdits: EditBuilder, editRecord: unknown): { edited: ResolvedProject; id: number; baseSeq: number } {
   const base = store.state.doc;
   const rollback = { raw: base.raw, resolved: base.resolved, seq: base.seq, hash: base.hash };
   // Mirror the server's applyFstEdit / applyBatchEdits pipeline EXACTLY (fst-serve): build with
@@ -71,7 +71,7 @@ export function applyLocalEdit(opType: WriteName, buildEdits: EditBuilder, editR
   store.update("sync", (s) => {
     s.pending = { stage: "hashing", id, op: opType, edit: editRecord, baseSeq: rollback.seq, rollback };
   });
-  return { edited, id };
+  return { edited, id, baseSeq: rollback.seq };
 }
 
 let nextPendingId = 1;

@@ -22,7 +22,7 @@ import type { Marquee } from "../marquee-drag.js";
 import { laneSet, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, trackOf, type SourceFrame, type SourceTarget } from "../source-frame.js";
 import { paintSource } from "../source-paint.js";
 import { srcClicks } from "../click-guard.js";
-import { A, pointIn } from "../dom.js";
+import { A, context2d, pointIn } from "../dom.js";
 import { previewTrackSilence, type TrackSilenceGesture } from "../../lib/fst/silence-preview.js";
 import { SPED_WHY } from "../../lib/fst/sped-clips.js";
 import { isSourced } from "../../lib/fst/types.js";
@@ -83,7 +83,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
 
   function drawSrc(){
     updateStatus();
-    const c=A("#src") as HTMLCanvasElement, ctx=c.getContext("2d")!, {ref,names,NT}=laneSet(V);
+    const c=A("#src") as HTMLCanvasElement, ctx=context2d(c), {ref,names,NT}=laneSet(V);
     const showLabels=PF.vocab.some((l)=>PF.layerOn[labelKey("src",l.kind)]), clip=V.segs[V.sel];
     const wantLabels=(showLabels||PF.layerOn.s_free)&&!!clip&&isSourced(clip)&&names.length>0;
     frame=sourceFrame({ view:V, width:c.clientWidth, laneH:Math.max(60,PF.srcLaneH||150), play:PB,   // the side resize strip sets PF.srcLaneH

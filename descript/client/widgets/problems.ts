@@ -283,9 +283,9 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
           sc.dataset.qset=x.set; sc.innerHTML=esc(x.title)+'<span class="cct">'+x.answered+"/"+x.items+"</span>"; sc.title=(x.ask||x.title)+(on?" — click for every set":" — only this set");
           sc.onclick=()=>{ PR.qSet=on?"":x.set; buildChips(); renderProbs(); }; wrap.appendChild(sc); }
         const target=PR.qSet||(sets.length===1?sets[0].set:"");
-        if(target){ const armed=clearPress.isArmed(target); const t=sets.find(x=>x.set===target)!;
+        if(target){ const armed=clearPress.isArmed(target); const title=sets.find(x=>x.set===target)?.title??target;
           const cc=document.createElement("span"); cc.id="qClearChip"; cc.className="chip"+(armed?" onchip":"");
-          cc.textContent=armed?"✕ really clear “"+t.title+"”?":"✕ clear set";
+          cc.textContent=armed?"✕ really clear “"+title+"”?":"✕ clear set";
           cc.title="done with these questions: archive the set and its answers (archive/ beside it — nothing is lost, the agent can still read them) and show the rows as they were";
           cc.onclick=()=>clearPress.press(target,()=>clearSet(target)); wrap.appendChild(cc); }
       }
@@ -429,14 +429,15 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
           // the list behind this view still has it ignored: ask again once it isn't
           ignore:on=>{ queueRow(tr); exec("edit.ignore",{i:{rule:e.rule,speaker:e.speaker,srcStart:e.s0,srcEnd:e.s1,runStart:e.run?.[0],runEnd:e.run?.[1],text:e.message} as FindingRowLike,on,done:loadLint}); },
         });
-        if(e.compTime!=null) tr.onclick=()=>exec("fold.showRange",{t:e.compTime!});
+        const t=e.compTime; if(t!=null) tr.onclick=()=>exec("fold.showRange",{t});
         body.appendChild(tr);
       }
     }).catch((err: unknown)=>{ if(!stale()) say(historyFailed(null,err instanceof Error?err.message:String(err))); });
   }
   // copy a one-line JSON fixture locator for a problem row → feeds scripts/snap-gen-fixtures.ts
   function copyLocator(i: LintRowLike){
-    const loc={project:projectId(), speaker:i.speaker||"", s0:+(+i.srcStart!).toFixed(3), s1:+(+i.srcEnd!).toFixed(3), text:i.text||""};
+    const ms=(t: number|null|undefined)=>t==null?null:Number(t.toFixed(3));
+    const loc={project:projectId(), speaker:i.speaker||"", s0:ms(i.srcStart), s1:ms(i.srcEnd), text:i.text||""};
     const str=JSON.stringify(loc);
     const done=()=>{ const h=A("#hint"); if(h){ h.style.color="#7fd6a0"; h.textContent="copied locator · "+str; setTimeout(()=>{ h.textContent=""; h.style.color=""; },3000); } };
     if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(str).then(done).catch(()=>window.prompt("fixture locator",str));

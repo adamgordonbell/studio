@@ -40,6 +40,7 @@ import {
   tileKey,
   zoomBucket,
 } from "../peaks.js";
+import { context2d } from "../dom.js";
 import { fmt } from "../util.js";
 import { u } from "../mount.js";
 import { readTime } from "../../lib/utils.js";
@@ -143,6 +144,8 @@ const EP = (window as unknown as { __CHAIN_EP: string }).__CHAIN_EP;
 // ── state ───────────────────────────────────────────────────────────────────
 
 let manifest: Manifest | null = null;
+/** The chain's stages; none until its manifest has loaded. */
+const stages = (): Manifest["stages"] => manifest?.stages ?? [];
 let duration = 0;
 let playhead = 0;
 let view0 = 0;
@@ -266,7 +269,7 @@ function renderLanes(): void {
   const host = el("lanes");
   host.innerHTML = "";
   let n = 0;
-  for (const st of manifest!.stages) {
+  for (const st of stages()) {
     const box = document.createElement("div");
     box.className = "stage";
 
@@ -397,7 +400,7 @@ function setSolo(key: string | null): void {
 
 /** Every playable lane, in stack order. */
 function liveLanes(): Array<{ stage: string; speaker: string }> {
-  return manifest!.stages.flatMap((s) =>
+  return stages().flatMap((s) =>
     s.lanes.filter((l) => !l.missing).map((l) => ({ stage: s.stage, speaker: l.speaker })),
   );
 }
@@ -680,7 +683,7 @@ function paintSpectro(
 }
 
 function paint(cv: LaneCanvas): void {
-  const g = cv.getContext("2d")!;
+  const g = context2d(cv);
   const W = cv.width;
   const H = cv.height;
   const top = WORD_STRIP * devicePixelRatio;
@@ -793,7 +796,7 @@ function drawOverview(): void {
   const w = cv.clientWidth || 800;
   cv.width = w * devicePixelRatio;
   cv.height = 24 * devicePixelRatio;
-  const g = cv.getContext("2d")!;
+  const g = context2d(cv);
   g.clearRect(0, 0, cv.width, cv.height);
   if (!duration) return;
   g.fillStyle = cssVar("--wordbg");
@@ -826,7 +829,7 @@ async function fetchWindow(
     // The route answers JSON on error (missing file, bad window) with a 200, so
     // content-type is the discriminator, not res.ok.
     if (!res.ok || (res.headers.get("content-type") ?? "").includes("json")) return null;
-    return await ctx!.decodeAudioData(await res.arrayBuffer());
+    return ctx && await ctx.decodeAudioData(await res.arrayBuffer());
   } catch {
     return null;
   }
@@ -1089,8 +1092,9 @@ document.addEventListener("keydown", (e) => {
       break;
   }
   const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= 9 && rows[n - 1]?.dataset.key) {
-    setSolo(rows[n - 1].dataset.key!);
+  const key = n >= 1 && n <= 9 ? rows[n - 1]?.dataset.key : undefined;
+  if (key) {
+    setSolo(key);
     void play();
   }
 });

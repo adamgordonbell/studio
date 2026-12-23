@@ -18,6 +18,13 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped on purpose, see above
 export const A = (q: string): any => document.querySelector(q);
 
+/** A canvas's 2D context. The browser gives none only to a canvas already used for another kind. */
+export function context2d(c: HTMLCanvasElement): CanvasRenderingContext2D {
+  const ctx = c.getContext("2d");
+  if (!ctx) throw new Error(`no 2D context for canvas #${c.id}`);
+  return ctx;
+}
+
 /** The pointer in canvas px. */
 export function pointIn(c: HTMLCanvasElement, e: MouseEvent): { x: number; y: number } {
   const r = c.getBoundingClientRect();

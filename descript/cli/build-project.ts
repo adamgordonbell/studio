@@ -373,9 +373,10 @@ export function printStats(stats: BuildCompositionStats): void {
   console.log(`Headings: ${stats.headingCount} markers`);
 
   if (noAudio > 0) {
-    const pct = ((noAudio / stats.totalQuotes) * 100).toFixed(1);
+    const lines = stats.totalQuotes + stats.narrationCount - deferred;
+    const pct = ((noAudio / lines) * 100).toFixed(1);
     console.log(
-      `\n⚠️  ${noAudio}/${stats.totalQuotes} lines (${pct}%) got NO audio. "matched" above is pre-reconcile — don't read it as success.`,
+      `\n⚠️  ${noAudio}/${lines} lines (${pct}%) got NO audio. "matched" above is pre-reconcile — don't read it as success.`,
     );
     console.log(`    Inspect: descript info <project>  ·  grep "[MISS]" / "[SCRIPT]" / "[RECONCILE]" in the log above.`);
   } else {

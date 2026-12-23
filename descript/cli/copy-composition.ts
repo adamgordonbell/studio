@@ -3,13 +3,12 @@
  * copy-composition.ts — Copy a composition within a live Descript project.
  *
  * Usage:
- *   descript copy-composition <project-id-or-url> <composition-name> [--name "new name"]
+ *   descript copy-composition <project> <composition-name> [--name "new name"]
  *   descript copy-composition <composition-name>                      # interactive picker
  */
 
-import { parseProjectId } from "../lib/descript-api.js";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
-import { compositionOrExit, resolveProjectId } from "./shared.js";
+import { compositionOrExit, projectAndComposition, resolveProjectId } from "./shared.js";
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -24,29 +23,12 @@ async function main(): Promise<void> {
   const newName = options.name;
 
   if (positional.length === 0) {
-    console.error("Usage: descript copy-composition <project-id-or-url> <composition-name> [--name \"new name\"]");
+    console.error("Usage: descript copy-composition <project> <composition-name> [--name \"new name\"]");
     console.error("       descript copy-composition <composition-name>  (interactive project picker)");
     process.exit(1);
   }
 
-  // Resolve project ID and composition name from positional args
-  let projectInput: string | null;
-  let compositionName: string;
-
-  if (positional.length >= 2) {
-    const parsed = parseProjectId(positional[0]);
-    if (parsed) {
-      projectInput = positional[0];
-      compositionName = positional[1];
-    } else {
-      // Both positional args might be composition name — use picker
-      compositionName = positional.join(" ");
-      projectInput = null;
-    }
-  } else {
-    compositionName = positional[0];
-    projectInput = null;
-  }
+  const { projectInput, compositionName } = projectAndComposition(positional);
 
   // 1-2. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(projectInput);

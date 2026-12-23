@@ -66,20 +66,21 @@ export function spreadBatchStats(res: SpreadCrosstalkResult, withTurn: boolean):
       .slice()
       .sort((a, b) => a.s0 - b.s0)
       .filter((_, i, a) => i % Math.max(1, Math.ceil(a.length / 15)) === 0)
-      .map((r) => {
-        const done = r.applied!;
+      .flatMap((r) => {
+        const done = r.applied;
+        if (!done) return [];
         // the other direction's priced cost — the offer NOT applied (after an apply-time
         // fallback that is offers[0], not the last one)
         const alt = r.offers.find((o) => o.first !== done.first || o.second !== done.second);
-        return {
+        return [{
           time: formatTimeTenths(r.s0),
           dir: `${done.first}→${done.second}`,
           d: done.d,
           alt: alt?.d,
           text: withTurn ? `[${r.turnSub ?? r.turn ?? "?"}] ${r.text.slice(0, 40)}` : r.text.slice(0, 40),
-        };
+        }];
       }),
-    fallbacks: res.applied.filter((r) => r.fallback).map((r) => brief(r, r.fallback!)),
+    fallbacks: res.applied.flatMap((r) => (r.fallback ? [brief(r, r.fallback)] : [])),
   };
 }
 

@@ -37,7 +37,7 @@ import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { openEpisode } from "./open-episode.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
-import { syncText, type SyncResult } from "../lib/episode/sync-text.js";
+import { syncText } from "../lib/episode/sync-text.js";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { legalCutFiles } from "../lib/episode/legal-cut.js";
 
@@ -110,7 +110,7 @@ async function main() {
     }
   }
 
-  const results = new Map<string, SyncResult>(drafts.map((d) => [d.draft, syncText(oldTranscript, seqMd, fs.readFileSync(d.draft, "utf8"))]));
+  const synced = drafts.map((d) => ({ d, r: syncText(oldTranscript, seqMd, fs.readFileSync(d.draft, "utf8")) }));
 
   console.log(`\n${rel(transcriptPath)}: ${first.differences} place(s) where the sequence's words differ, ${first.breaks} paragraph break(s) added or removed, ${first.transcriptChanges.length} stretch(es) of lines swapped`);
   for (const c of first.transcriptChanges) {
@@ -118,8 +118,7 @@ async function main() {
     for (const l of c.before) console.log(`    - ${clip(l)}`);
     for (const l of c.after) console.log(`    + ${clip(l)}`);
   }
-  for (const d of drafts) {
-    const r = results.get(d.draft)!;
+  for (const { d, r } of synced) {
     console.log(`\n${rel(d.draft)} ("${d.name}"): ${r.draftChanges.length} line(s) re-cut`);
     for (const c of r.draftChanges) {
       console.log(`  line ${c.line}`);
@@ -145,16 +144,15 @@ async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "descript-sync-"));
   const tmpTranscript = path.join(tmp, "transcript.md");
   fs.writeFileSync(tmpTranscript, first.transcript);
-  const verdicts = new Map<string, { ok: boolean; line: string }>();
-  drafts.forEach((d, i) => {
+  const judged = synced.map(({ d, r }, i) => {
     const f = path.join(tmp, `draft-${i}.md`);
-    fs.writeFileSync(f, results.get(d.draft)!.draft!);
-    verdicts.set(d.draft, legal(f, tmpTranscript));
+    fs.writeFileSync(f, r.draft);
+    return { d, r, verdict: legal(f, tmpTranscript) };
   });
   fs.rmSync(tmp, { recursive: true, force: true });
-  const broken = drafts.filter((d) => !verdicts.get(d.draft)!.ok);
+  const broken = judged.filter((j) => !j.verdict.ok);
   const v = syncVerdict(
-    { differences: first.differences + first.breaks, left, broken: broken.map((d) => ({ draft: rel(d.draft), line: verdicts.get(d.draft)!.line })) },
+    { differences: first.differences + first.breaks, left, broken: broken.map(({ d, verdict }) => ({ draft: rel(d.draft), line: verdict.line })) },
     { dryRun, force },
   );
   for (const line of v.refusals) console.error(`\n${line}`);
@@ -163,15 +161,11 @@ async function main() {
 
   fs.writeFileSync(transcriptPath, first.transcript);
   writeSequenceSyncMarker(transcriptPath, first.transcript, { project: projectId, projectName: info.name, op: "sync" });
-  for (const d of drafts) {
-    const r = results.get(d.draft)!;
-    if (r.draftChanges.length) fs.writeFileSync(d.draft, r.draft!);
-  }
+  for (const { d, r } of synced) if (r.draftChanges.length) fs.writeFileSync(d.draft, r.draft);
   console.log(`\nWritten. ${rel(transcriptPath)} against the sequence: ${left === 0 ? "word for word and break for break" : `${left} difference(s) LEFT (a bug: report it)`}`);
-  for (const d of drafts) {
-    console.log(`${rel(d.draft)}: ${verdicts.get(d.draft)!.line.split(" — ")[0]}`);
-    const changed = results.get(d.draft)!.draftChanges.length > 0;
-    if (changed) console.log(`  its composition is still the old cut until the change is applied to it`);
+  for (const { d, r, verdict } of judged) {
+    console.log(`${rel(d.draft)}: ${verdict.line.split(" — ")[0]}`);
+    if (r.draftChanges.length > 0) console.log(`  its composition is still the old cut until the change is applied to it`);
   }
   process.exit(v.exit);
 }

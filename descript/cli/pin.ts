@@ -88,15 +88,17 @@ async function main(): Promise<void> {
     const { speaker, takes, struckIn } = await lineTakes(project, segs, parseSpeakersOpt(options.speakers), "one-speaker" in options);
     console.log(`   ${takes.length} take(s) of the first piece in ${speaker}'s alignment:`);
     if (struckIn.length) console.log(`   (only what the project's compositions play was searched: struck clips in ${struckIn.map((c) => `"${c}"`).join(", ")})`);
-    const at = line.anchor === undefined ? -1 : takes.findIndex((k) => line.anchor! >= k.start - 1 && line.anchor! <= k.end + 1);
+    const { anchor } = line;
+    const at = anchor === undefined ? -1 : takes.findIndex((k) => anchor >= k.start - 1 && anchor <= k.end + 1);
     showTakes(takes, at >= 0 ? at : undefined);
-    if (listOnly) return;
-    if (n! < 1 || n! > takes.length) throw new Error(`take${n}: the line has ${takes.length} take(s)`);
-    t = takes[n! - 1].start;
+    if (listOnly || n === null) return;
+    if (n < 1 || n > takes.length) throw new Error(`take${n}: the line has ${takes.length} take(s)`);
+    const take = takes[n - 1];
+    t = take.start;
     // Step 0 takes the nearest EXACT occurrence; fuzzy takes go to the best-scoring one in ±120 s.
     // Say so when the anchor would not land on the take asked for.
-    const others = takes.filter((k, i) => i !== n! - 1 && Math.abs(k.start - t!) <= 120);
-    if (takes[n! - 1].confidence < 1 && others.some((k) => k.confidence > takes[n! - 1].confidence)) {
+    const others = takes.filter((k) => k !== take && Math.abs(k.start - take.start) <= 120);
+    if (take.confidence < 1 && others.some((k) => k.confidence > take.confidence)) {
       console.log(`   ⚠ take${n} is a fuzzy match and a better-scoring take sits within 120 s — Step 0 may pick that one; check the build/swap dry run`);
     }
   } else {

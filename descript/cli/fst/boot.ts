@@ -33,10 +33,10 @@ export interface FirstProject {
  *  argument is a seed, not a fresh choice. A composition name that the project does not have throws. */
 export async function firstThatLoads(o: FirstProject & { load: Load; list: () => Promise<ListedProject[]> }): Promise<Opened> {
   const { asked, last } = o;
-  const other = last.projectId !== undefined && last.projectId !== asked;
+  const other = last.projectId !== undefined && last.projectId !== asked ? last.projectId : undefined;
   const wanted: { id: string; on: OpenOn; files: string[]; why: string }[] = [
-    ...(other ? [{ id: last.projectId!, on: { remembered: last.comps?.[last.projectId!] }, files: [], why: "remembered" }] : []),
-    { id: asked, on: { typed: o.comp, ...(other ? {} : { remembered: last.comps?.[asked] }) }, files: o.localFiles, why: other ? "arg fallback" : "arg" },
+    ...(other !== undefined ? [{ id: other, on: { remembered: last.comps?.[other] }, files: [], why: "remembered" }] : []),
+    { id: asked, on: { typed: o.comp, ...(other !== undefined ? {} : { remembered: last.comps?.[asked] }) }, files: o.localFiles, why: other !== undefined ? "arg fallback" : "arg" },
   ].filter((c) => c.id !== "");
   let failed: Error | null = null;
   for (const { id, on, files, why } of wanted) {

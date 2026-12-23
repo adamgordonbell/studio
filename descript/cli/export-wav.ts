@@ -46,6 +46,7 @@ import { buildMixTimeline, type MixTimeline } from "../lib/mixdown.js";
 import { renderMix, totalFrames, wavHeader, SAMPLE_RATE, placeClip, type MediaSource } from "../lib/audio/mixdown-render.js";
 import { FragmentMedia, OriginalMedia, prepareOriginal, type SegmentFiles } from "../lib/audio/mixdown-media.js";
 import { downloadMediaArtifact, ensureFreshJwt, fetchAudioPlaylist, MtsSegments } from "../lib/descript-api.js";
+import { mustGet } from "../lib/maps.js";
 
 const USAGE = "Usage: descript export-wav <project> [--comp <name>] [--out <file.wav>] [--range <a>-<b>] [--source original|app-proxy] [--force]";
 const SOURCES = ["original", "app-proxy"] as const;
@@ -78,7 +79,7 @@ export function neededFragments(tl: MixTimeline, providers: Map<string, SegmentF
       const a = Math.max(p.S, f0);
       const b = Math.min(p.S + p.L, f1);
       if (b <= a) continue;
-      const prov = providers.get(c.assetGuid)!;
+      const prov = mustGet(providers, c.assetGuid, "audio playlist");
       const m0 = p.M + (a - p.S);
       const m1 = p.M + (b - p.S);
       const set = need.get(c.assetGuid) ?? new Set<number>();
@@ -138,7 +139,7 @@ async function main(): Promise<void> {
     await Promise.all(
       Array.from({ length: 8 }, async () => {
         for (let j = queue.shift(); j; j = queue.shift()) {
-          await providers.get(j[0])!.file(j[1]);
+          await mustGet(providers, j[0], "audio playlist").file(j[1]);
           if (++done % 50 === 0 || done === jobs.length) console.log(`   ${done}/${jobs.length} fragments`);
         }
       }),

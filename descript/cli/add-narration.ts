@@ -57,10 +57,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function pickVoice(jwt: string, want: string | undefined, docVoices: { name: string; backendVoiceId?: string }[]): Promise<{ name: string; backendVoiceId: string }> {
   // 1. a voice already in the document (the UI's "Add AI speaker to project")
-  const inDoc = docVoices.filter((v) => v.backendVoiceId);
-  if (!want && inDoc.length === 1) return { name: inDoc[0].name, backendVoiceId: inDoc[0].backendVoiceId! };
+  const inDoc = docVoices.flatMap(({ name, backendVoiceId }) => (backendVoiceId ? [{ name, backendVoiceId }] : []));
+  if (!want && inDoc.length === 1) return inDoc[0];
   const byDoc = want && inDoc.find((v) => v.name.toLowerCase() === want.toLowerCase() || v.backendVoiceId === want);
-  if (byDoc) return { name: byDoc.name, backendVoiceId: byDoc.backendVoiceId! };
+  if (byDoc) return byDoc;
   // 2. the account's voices (stock + clones), by name or id
   const all = await api<AccountVoice[]>("GET", "/users/me/voices", null, jwt);
   const name = want ?? "Narrator";
@@ -182,7 +182,7 @@ async function main(): Promise<void> {
           const words = (reuse.voiceover?.metadata?.alignment ?? []) as unknown as GeneratedWord[];
           attachOverdub(doc, tau, {
             job: { taskId: "reused", requestedText: tau.text.string.trim(), backendVoiceId: voice.backendVoiceId },
-            asset: { assetGuid: reuse.assetGuid!, artifactGuid: "", size: 0, md5: "", duration: reuse.audio!.duration, sampleRate: 44100, channelCount: 1, words },
+            asset: { assetGuid: reuse.assetGuid, artifactGuid: "", size: 0, md5: "", duration: reuse.audio.duration, sampleRate: 44100, channelCount: 1, words },
             speakerId,
             mintId: () => crypto.randomUUID(),
             reuse,

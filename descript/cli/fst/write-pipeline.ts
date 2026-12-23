@@ -27,7 +27,7 @@ import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/
 import { applyEdits } from "../../lib/store/apply-edits.js";
 import type { Edit } from "../../lib/store/types.js";
 import type { DescriptDocument } from "../../lib/types.js";
-import { dropOldest } from "../../lib/maps.js";
+import { dropOldest, mustGet } from "../../lib/maps.js";
 
 /** What the pipeline asks of the lint (cli/fst/lint-plane.ts). */
 export type Findings = Pick<LintPlane, "issues" | "cached" | "mix" | "tiles">;
@@ -228,7 +228,7 @@ export class WritePipeline {
     const rev = this.queueSave(view, op, "");
     try {
       addResolved(view.session.projectId, rows);
-      rev.rows = rows.map((r) => r.id!);
+      rev.rows = rows.flatMap((r) => r.id ?? []);
     } catch (err) {
       console.error(`[record-failed] ${op}: applied, but NO History row was written —`, err);
     }
@@ -287,7 +287,7 @@ export class WritePipeline {
     let made: Pick<Made, "write" | "rev" | "before"> = {};
     let did = false;
     if (w.baseSeq !== undefined && w.baseSeq !== s.seq) {
-      this.outcomes.get(at.ticket)!.last = { ok: false, op, error: MOVED };
+      mustGet(this.outcomes, at.ticket, "outcome of the write").last = { ok: false, op, error: MOVED };
       return { op, view, outcome: { did: false, conflict: true, error: MOVED, seq: s.seq, hash: hash() } };
     }
     try {
@@ -380,7 +380,7 @@ export class WritePipeline {
 
   private record(view: View, rev: Revision, rows: ActionEntry[], reversed: ActionEntry | undefined): void {
     const log = addResolved(view.session.projectId, rows);
-    rev.rows = rows.map((r) => r.id!);
+    rev.rows = rows.flatMap((r) => r.id ?? []);
     // An undo that leaves a whole command-line run undone: is the text back as it was (lib/fst/run-check.ts)?
     const runId = reversed && log.find((e) => e.id === reversed.id)?.runStamp?.id;
     if (!runId) return;

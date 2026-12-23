@@ -164,7 +164,8 @@ export function landBetween(labels: readonly Lbl[], a: Lbl | undefined, b: Lbl |
 }
 
 type WordLbl = Lbl & { w: string };
-const wordsOf = (labels: readonly Lbl[]): WordLbl[] => labels.filter((l): l is WordLbl => l.kind === "word" && !!l.w).sort((x, y) => x.start - y.start);
+/** The words of a track's labels that have their text, in time order. */
+export const wordsOf = (labels: readonly Lbl[]): WordLbl[] => labels.filter((l): l is WordLbl => l.kind === "word" && !!l.w).sort((x, y) => x.start - y.start);
 
 /** `--to-word "<words>" [--before|--after]`: the occurrence of these words (consecutive, on this
  *  track) nearest the edge at x, within WORD_REACH, and where the edge then lands. `after`

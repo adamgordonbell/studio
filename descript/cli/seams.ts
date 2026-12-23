@@ -193,14 +193,14 @@ async function main(): Promise<void> {
     const line = `export ${fmtCompTime(check.exportS * 1000)} vs composition ${fmtCompTime(check.compS * 1000)} (Δ ${check.deltaS >= 0 ? "+" : "−"}${Math.abs(check.deltaS).toFixed(3)}s${frames})`;
     if (!check.ok) {
       console.error(`✗ duration mismatch: ${line} — export is stale; visual scores skipped`);
-    } else if (!probe.hasVideo) {
+    } else if (!probe.hasVideo || probe.fps === null) {
       console.error(`✓ duration matches: ${line}; audio-only export, visual scores skipped`);
     } else {
       console.error(`✓ duration matches: ${line}`);
       const scores = await visualScores(
         video,
         rows.map((r) => r.compMs),
-        probe.fps!,
+        probe.fps,
         {
           onProgress: (d, t) => {
             if (d === t || d % 25 === 0) console.error(`   scored ${d}/${t} seams`);

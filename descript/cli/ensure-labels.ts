@@ -78,8 +78,8 @@ function trackLabelState(project: ResolvedProject, dir: string, meta: Meta, t: T
   const found = trackLabelFile(project, t, meta, dir);
   const { key } = found;
   const current = found.state === "current" && found.file !== null && !found.file.endsWith(".gz");
-  const out = current ? found.file! : path.join(dir, `${key.stem}.labels.json`);
-  const tx = current ? found.sidecar! : path.join(dir, `${key.stem}.transcript.json`);
+  const out = (current ? found.file : null) ?? path.join(dir, `${key.stem}.labels.json`);
+  const tx = (current ? found.sidecar : null) ?? path.join(dir, `${key.stem}.transcript.json`);
   const words = labelWordList(meta.words);
   const txJson = JSON.stringify({ track: meta.name, words }, null, 2);
   const covered = labelCoverage(current ? readLabelFile(out) : null, t.mediaRef.audio?.duration);

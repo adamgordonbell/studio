@@ -1,4 +1,5 @@
-/** maps.ts — what a Map is asked for besides get and set, each as one call that gives back a value. */
+/** maps.ts — what a Map is asked for besides get and set, each as one call that gives back a value; and
+ *  `must`, the same promise for a value that is in no map. */
 
 /** The value at `key`, made and kept when there is none yet. */
 export function getOrMake<K, V>(map: Map<K, V>, key: K, make: () => V): V {
@@ -18,6 +19,12 @@ export function pushTo<K, V>(map: Map<K, V[]>, key: K, ...values: V[]): void {
 export function mustGet<K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V {
   const v = map.get(key);
   if (v === undefined) throw new Error(`no ${what} for ${String(key)}`);
+  return v;
+}
+
+/** `v`, which the caller knows is there though its type cannot say so; `what` names it when it is not. */
+export function must<T>(v: T, what: string): NonNullable<T> {
+  if (v === undefined || v === null) throw new Error(`no ${what}`);
   return v;
 }
 

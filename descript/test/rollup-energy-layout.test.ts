@@ -138,8 +138,9 @@ describe("the roll-up's word clock against remapToSequenceTime (one clock, not y
   // A blocked track clip: the roll-up gives it no time (the app's input builder skips it,
   // `if (s.isBlocked) continue`), while coordinate-clock's resolveAll — and so
   // remapToSequenceTime, trackWordsInSeqTime, the lints and the partial rebuild's spans — let it
-  // take its length. Which one the app plays is not established: a blocked COMPOSITION clip
-  // keeps its time (patch-word relies on it), a blocked track clip has not been observed.
+  // take its length. In a composition the app plays a blocked clip for no time (export got
+  // shorter by its length, lib/patch-word-edits.ts; `rendered` in lib/app-clips.ts), which is
+  // the roll-up's answer. A blocked track clip has not been observed.
   // No fixture has a blocked track clip.
   it.fails("a blocked clip before the word: both clocks put the word at the same time", () => {
     const blocked = clip(0, 4);

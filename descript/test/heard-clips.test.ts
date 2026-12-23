@@ -16,8 +16,11 @@ import { isHeard } from "../lib/heard.js";
 import { runRule, type Rule } from "../lib/lint/index.js";
 import type { LintSources } from "../lib/lint/inputs.js";
 import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
+import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
+import { tauSuspectGapRule } from "../lib/lint/rules/tau-suspect-gap.js";
+import { tauTrimCandidateRule } from "../lib/lint/rules/tau-trim-candidate.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
-import { clipsOf, FIXTURES, LENGTH } from "./edit-table-fixtures.js";
+import { clipsOf, FIXTURES, LENGTH, SEQ } from "./edit-table-fixtures.js";
 
 const HZ = 100;
 type Span = [number, number];
@@ -34,6 +37,7 @@ function tracks(doc: DescriptDocument, host: Span[], guest: Span[]): TrackEnergy
   const p = resolveProject(structuredClone(doc));
   return p.tracks.map((t, i) => ({ ...trackMeta(p, t, i)!, rms: level(i === 0 ? host : guest), hz: HZ, threshold: 0.01 }));
 }
+const words = (doc: DescriptDocument) => doc.mediaLibrary.mediaRefs.find((r) => r.id === SEQ)!.voiceover!.metadata!.alignment!;
 
 const silence = (tau: Tau, how: How) => {
   if (how === "struck") tau.isBlocked = true;
@@ -70,11 +74,33 @@ function findings({ rule, clip = 0, defect, sources }: Case, how: How): number {
 
 const CASES: Case[] = [
   { rule: tauFillerRule as Rule, sources: (doc) => ({ tracks: tracks(doc, [[1.2, 1.8]], []), labelsDir: labels }) },
+  // the words at 1, 2 and 3 s are gone, and the audio plays on
+  { rule: tauSuspectGapRule as Rule, defect: (doc) => void words(doc).splice(1, 3) },
+  // the clip's last word runs on to 9 s
+  { rule: tauOverhangRule as Rule, defect: (doc) => void (words(doc).splice(2, 3), (words(doc)[1].endTime = 9)) },
+  { rule: tauTrimCandidateRule as Rule, sources: () => ({ labelsDir: labels }) },
 ];
 
 describe("a defect in a clip nobody hears is not a finding", () => {
   it.each(CASES.map((c) => [c.rule.name, c] as const))("%s", (_name, c) => {
     expect({ plays: findings(c, "plays"), struck: findings(c, "struck"), muted: findings(c, "muted") }).toEqual({ plays: 1, struck: 0, muted: 0 });
+  });
+});
+
+// The app leaves a struck clip out, time and all, so what is either side of it plays back to back.
+describe("a strike is a cut", () => {
+  /** `plain` with one clip struck; the second and third run on from the one before. */
+  const strike = (clip: number): DescriptDocument => {
+    const doc = FIXTURES.plain();
+    clipsOf(doc)[clip].isBlocked = true;
+    return doc;
+  };
+
+  it("tau-trim-candidate: found in the clip that plays it, not in a struck copy before it", () => {
+    const doc = strike(0);
+    const copy = { ...structuredClone(clipsOf(doc)[0]), id: "again", isBlocked: false };
+    clipsOf(doc).push(copy);
+    expect(runRule(tauTrimCandidateRule, doc, { labelsDir: labels }).map((r) => r.data.compTime)).toEqual([expect.closeTo(18 + 1.5, 6)]);
   });
 });
 

@@ -151,11 +151,8 @@ export const tauOverhangRule = defineRule({
     type Candidate = { compName: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
     const candidates: Candidate[] = [];
     const lookups = new Map<string, ReturnType<typeof lastWordUnder>>();
-    for (const { name: compName, taus } of comps) {
-      for (const tau of taus) {
-        const seg = tau.audioSegment;
-        if (!seg?.mediaRefId || seg.duration <= 0) continue;
-
+    for (const { name: compName, heard } of comps) {
+      for (const { tau, a: seg } of heard) {
         const ref = refById.get(seg.mediaRefId);
         const alignment = ref?.voiceover?.metadata?.alignment;
         if (!alignment || alignment.length === 0) continue;

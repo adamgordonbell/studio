@@ -128,18 +128,14 @@ export const tauSuspectGapRule = defineRule({
       maxGap: number;
     }
 
-    for (const { name: compName, taus, starts } of comps) {
+    for (const { name: compName, taus, heard } of comps) {
       if (looksLikeSeedComp(taus)) continue;
 
       const hits: Hit[] = [];
-      let idx = 0;
 
-      for (const tau of taus) {
-        const seq = starts[idx]; // this tau's comp start (silence + speed correct)
-        idx++;
-        const seg = tau.audioSegment;
-        const dur = seg?.duration ?? 0;
-        if (!seg?.mediaRefId || dur <= 0 || dur > MAX_TAU_SEC) continue;
+      for (const { tau, a: seg, index, start: seq } of heard) {
+        const dur = seg.duration;
+        if (dur > MAX_TAU_SEC) continue;
         const ref = refById.get(seg.mediaRefId);
         const alignment = ref?.voiceover?.metadata?.alignment;
         if (!alignment) continue;
@@ -171,7 +167,7 @@ export const tauSuspectGapRule = defineRule({
           payload: {
             compName,
             tauId: tau.id,
-            tauIndex: idx,
+            tauIndex: index + 1,
             seqOffset: seq,
             compTime,
             compTimeEnd,

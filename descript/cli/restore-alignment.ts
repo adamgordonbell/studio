@@ -40,7 +40,7 @@ import JSZip from "jszip";
 import { getDescriptJWT, listProjects } from "../lib/descript-api.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { replayCommits, validateDocumentDeep } from "../lib/validate-project-lib.js";
-import { resolveProject } from "../lib/doc-helpers.js";
+import { resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { newDrift, validateDrift } from "../lib/validate-drift.js";
 import { holdsRecordedText, isActiveAudioTau } from "../lib/coordinate-clock.js";
@@ -129,7 +129,7 @@ export function restoreWords(doc: DescriptDocument, refIds: string[], srcByRef: 
     const src = mustGet(srcByRef, id, "backup words");
     const ref = findRef(doc, id);
     if (!ref?.voiceover?.metadata) throw new Error(`mediaRef ${id} missing voiceover.metadata`);
-    ref.voiceover.metadata.alignment = src.align.map((w) => ({ ...w }));
+    storeWords(ref.voiceover.metadata, { alignment: src.align.map((w) => ({ ...w })) });
     for (const scene of doc.sequenceScenes ?? []) regenTausFromSource(tausOf(scene), src.fw, id);
     for (const tr of doc.transcripts ?? []) regenTausFromSource(tausOf(tr), src.fw, id);
   }

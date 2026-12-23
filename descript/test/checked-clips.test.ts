@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { appProblems } from "../lib/app-validate.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { makeTau, resolveProject } from "../lib/doc-helpers.js";
+import { makeTau, resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { runRule } from "../lib/lint/index.js";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
 import { validateDrift } from "../lib/validate-drift.js";
@@ -34,7 +34,7 @@ const PLANTS: Record<string, Plant> = {
   "a freeze frame": { layer: "compositions", clip: (t) => void Object.assign(t.audioSegment!, { isFreezeFrame: true }) },
   "a clip of generated speech": { layer: "compositions", clip: media((r) => (r.source = "overdub")) },
   "a clip still being generated": { layer: "compositions", clip: (t) => void Object.assign(t, { overdubInfo: { state: "pending" } }) },
-  "a clip of media with no words": { layer: "compositions", clip: media((r) => (r.voiceover!.metadata!.alignment = [])) },
+  "a clip of media with no words": { layer: "compositions", clip: media((r) => storeWords(r.voiceover!.metadata!, { alignment: [] })) },
   "a clip of media with no transcript": { layer: "compositions", clip: media((r) => delete r.voiceover) },
   "a struck track clip": { layer: "sequenceScenes", clip: (t) => void (t.isBlocked = true) },
   "a transcript clip": { layer: "transcripts", clip: plain },

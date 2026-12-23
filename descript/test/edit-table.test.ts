@@ -23,7 +23,7 @@ import { newSequenceEdit } from "../lib/add-sequence.js";
 import { appProblems } from "../lib/app-validate.js";
 import { ORDERED_TRACKS } from "../lib/component-order.js";
 import { pieceOf } from "../lib/clip-piece.js";
-import { makeTau, resolveProject } from "../lib/doc-helpers.js";
+import { makeTau, resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
@@ -476,8 +476,8 @@ describe("text against the recording", () => {
     for (const r of doc.mediaLibrary.mediaRefs) {
       const meta = r.voiceover?.metadata;
       if (r.id !== HOST && r.id !== SEQ) continue;
-      meta!.alignment = meta!.alignment!.filter((w) => !["lima", "mike", "november"].includes(w.word));
-      Object.assign(meta!.alignment.find((w) => w.word === "kilo")!, { startTime: 10, endTime: 14 });
+      storeWords(meta!, { alignment: meta!.alignment!.filter((w) => !["lima", "mike", "november"].includes(w.word)) });
+      Object.assign(meta!.alignment!.find((w) => w.word === "kilo")!, { startTime: 10, endTime: 14 });
     }
     for (const s of [...doc.sequenceScenes!, ...doc.transcripts]) for (const t of s.timeline.superTau.taus) t.text.string = t.text.string.replace(" lima mike, november", "");
     recite(clipsOf(doc)[2], SEQ, 11.5, 3.5);

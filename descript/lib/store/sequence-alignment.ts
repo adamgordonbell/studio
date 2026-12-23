@@ -18,7 +18,7 @@
  */
 
 import { plus, refAsSeq, type SeqT } from "../clock-types.js";
-import { sequenceLabel, storedSequenceAlignment } from "../doc-helpers.js";
+import { sequenceLabel, storedSequenceAlignment, storeWords } from "../doc-helpers.js";
 import { recordingWords } from "../recording-words.js";
 import { plainOf } from "../plain.js";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord } from "../types.js";
@@ -137,7 +137,7 @@ export function writeSequenceAlignment(
   // so the committed VALUE is byte-identical to the fresh array (every
   // equivalence test still holds).
   const newAlignment: AlignmentWord<SeqT>[] = wordsToAlignment(merged);
-  metadata.alignment = reconcilePreservingEnds(prevAlignment, newAlignment, wordsEq);
+  storeWords(metadata, { alignment: reconcilePreservingEnds(prevAlignment, newAlignment, wordsEq) });
 
   // (2) alignmentSource — contiguous {offset, duration, sceneId, tauId}
   // intervals partitioning combined time by owning track tau. Descript's
@@ -152,7 +152,7 @@ export function writeSequenceAlignment(
   // they were (alignment-source.ts). The app builds its entries from every step of its merge,
   // placeholders included, so its runs are finer than ours, and rebuilding all of them on every
   // edit rewrote hundreds of entries nowhere near it.
-  metadata.alignmentSource = alignmentSourceFor(tracks, { entries: prevSource, words: prevAlignment }, storedSequenceAlignment(seq.mediaRef), seq.mediaRef.audio?.duration);
+  storeWords(metadata, { alignmentSource: alignmentSourceFor(tracks, { entries: prevSource, words: prevAlignment }, storedSequenceAlignment(seq.mediaRef), seq.mediaRef.audio?.duration) });
 
   // (3) Combined transcript text — rendered from the same merged source: all of it on the one clip
   // there nearly always is, and of several, on each the words of its own span.

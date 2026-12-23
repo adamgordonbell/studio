@@ -88,9 +88,11 @@ export interface FormattedWord<C extends number = number> {
 
 export interface VoiceoverMetadata {
   voRefMetadataVersion?: number;
-  alignment?: AlignmentWord[];
+  /** Written by `storeWords` (lib/doc-helpers.ts) only: the text of every clip that plays the media,
+   *  and a sequence's rolled-up words, say the same as this list. */
+  readonly alignment?: AlignmentWord[];
   recognitionChunkBoundaries?: unknown[];
-  alignmentSource?: unknown[];
+  readonly alignmentSource?: unknown[];
   assetJson?: { url: string };
 }
 

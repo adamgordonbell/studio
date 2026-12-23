@@ -108,8 +108,8 @@ function clipSpans(doc: DescriptDocument): Map<string, { start: number; end: num
 
 /** The non-integer `tauAnchor.location` values, as integer character
  *  offsets. Descript asserts integer locations (chunk-5007/76768 →
- *  ../143948 `j` comparator → `getTimeOffsetForTextOffset`). Pre-fix,
- *  `reanchorPositions` wrote time fractions in 0..1 — this clamp recovers
+ *  ../143948 `j` comparator → `getTimeOffsetForTextOffset`). An earlier
+ *  re-anchoring here wrote time fractions in 0..1 — this clamp recovers
  *  those by treating the fractional value as a fraction of textLen. */
 function placeRepairs(doc: DescriptDocument): Repairs["places"] {
   const out: Repairs["places"] = new Map();

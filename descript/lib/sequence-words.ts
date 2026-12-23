@@ -26,7 +26,7 @@ import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence } 
 import type { Edit, SequenceWordStretch, StoredSequenceWord } from "./store/types.js";
 import type { SeqT } from "./clock-types.js";
 import { lateEnds } from "./load-heals.js";
-import { invalidateAlignment, storedSequenceAlignment, sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
+import { invalidateAlignment, storedSequenceAlignment, sequenceLabel, sequenceWithTracks, storeWords } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf } from "./resolve-formatted-words.js";
 import { alignmentSourceFor, type AlignmentSourceEntry } from "./store/alignment-source.js";
 import { storedWordKey } from "./store/partial-rebuild.js";
@@ -292,11 +292,11 @@ export function applySetSequenceWords(
 
 
   tau.text = { ...tau.text, string: renderFormattedWords(next.words) };
-  meta.alignment = next.alignment;
+  storeWords(meta, { alignment: next.alignment });
   if (edit.source) {
     const out = [...source];
     out.splice(sourceAt, edit.source.from.length, ...copy(edit.source.to));
-    meta.alignmentSource = out;
+    storeWords(meta, { alignmentSource: out });
   }
   for (const c of comps) c.taus[c.i] = { ...c.taus[c.i], text: { ...c.taus[c.i].text, string: c.to } };
   invalidateAlignment(project.doc);

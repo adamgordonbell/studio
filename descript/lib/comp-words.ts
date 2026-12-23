@@ -40,17 +40,12 @@ export function compClipWordsOrStandIn(tau: TimedTau, refWords: RefWords): CompW
  * `wordsById` holds the combined sequence ref's words and, for duplicate-audio tracks (same
  * recording, different cameras) whose clips cite per-track refs, those tracks' words too.
  *
- * Drift: the clip's text does not pair with the words in its span. This is not an edge case,
- * and the dominant cause is one-directional. Comp tau text is SUBTRACTIVE-ONLY: `carveText`
- * (lib/store/carve.ts) distributes the ORIGINAL tau's words across the new specs, so
- * widening a clip — sliding a trim handle back open — never re-adds the words the clip now
- * covers. `pairTextWithAlignment` is strict 1:1 lockstep and throws in BOTH directions (extra
- * text words, and unmatched alignment words left over), so a widened clip lands here every time.
- *
- * Skipping the clip then threw away EVERY word of it, not just the uncovered tail — so widening
- * a clip made it show FEWER words than before, and the FST fold went silent on exactly the clips
- * just edited while the source lane kept showing them (it reads TRACK words, and a fold trim
- * never touches track taus).
+ * Drift: the clip's text does not pair with the words in its span (`pairTextWithAlignment` is
+ * strict 1:1 and throws both ways, on text words left over and on words the text lacks). Our edits
+ * keep the two the same: a clip carved, trimmed or widened is respelt from its media's words
+ * (`carveText`, lib/store/carve.ts). It still comes in from documents edited before that, by hand,
+ * or whose recording's words were corrected elsewhere, so the clip is shown, not skipped: skipping
+ * threw away every word of it, and the fold went silent over it while the source lane did not.
  *
  * The slice is the ref's words for this clip's span, already filtered to the active set: it IS
  * what the clip plays. The cost is composition-level

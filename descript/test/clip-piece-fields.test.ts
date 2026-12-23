@@ -17,7 +17,7 @@ import { sliceEdit, sliceStoredBreaks, WHOLE } from "./ui-edit-slice.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
 import { asRef, asTrack } from "../lib/clock-types.js";
 import { keptByPieces } from "../lib/clip-piece.js";
-import { makeTau, resolveProject } from "../lib/doc-helpers.js";
+import { makeTau, resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildCompTrimEdit, buildFillerCutEdit, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -226,7 +226,7 @@ describe("a track clip with no words, silenced inside", () => {
     const lo = tau.audioSegment!.offset, hi = lo + tau.audioSegment!.duration;
     // its recording has no words over the clip
     const ref = doc.mediaLibrary.mediaRefs.find((r) => r.id === tau.audioSegment!.mediaRefId)!;
-    ref.voiceover!.metadata!.alignment = ref.voiceover!.metadata!.alignment!.filter((w) => w.endTime <= lo || w.startTime >= hi);
+    storeWords(ref.voiceover!.metadata!, { alignment: ref.voiceover!.metadata!.alignment!.filter((w) => w.endTime <= lo || w.startTime >= hi) });
     tau.text.string = blank;
     const p0 = resolveProject(doc);
     const textOf = (p: ResolvedProject) => p.tracks.find((t) => t.scene.id === scene.id)!.scene.timeline.superTau.taus;

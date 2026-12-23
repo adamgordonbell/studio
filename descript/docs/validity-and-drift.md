@@ -13,7 +13,7 @@ Companion doc: [ui-data-mapping.md](ui-data-mapping.md). Fields are catalogued i
 
 For every audio-bearing tau in every scene (composition tau, sequence transcript tau, per-track transcript tau, per-track sequence-scene tau):
 
-> **The tau's `text.string` must pair word-for-word with the alignment words from `mediaRef.voiceover.metadata.alignment` whose `startTime` falls inside `[audioSegment.offset, audioSegment.offset + audioSegment.duration]`.**
+> **The tau's `text.string` must pair word-for-word with the alignment words from `mediaRef.voiceover.metadata.alignment` at least half inside `[audioSegment.offset, audioSegment.offset + audioSegment.duration]`.**
 
 If even one tau anywhere violates this, Descript's `checkAlignmentValidity` returns false and the entire document's `isAlignmentValid` flips to false. The UI then renders drift underlines on every clip in the affected scene/comp.
 

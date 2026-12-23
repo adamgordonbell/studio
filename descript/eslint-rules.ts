@@ -42,6 +42,7 @@ export default {
       "CallExpression[callee.name=/^parse(Int|Float)$/], CallExpression[callee.object.name='Number'][callee.property.name=/^parse/], CallExpression[callee.name='Number'] MemberExpression[object.name=/^(options|opts|args|argv)$/], UnaryExpression[operator='+'] > MemberExpression[object.name=/^(options|opts|args|argv)$/]",
       "A number someone typed is read with numFlag or readNumber (cli/flags.ts), a query's with x.number (cli/fst/reply.ts): both refuse what is not one. parseFloat reads \"3x\" as 3 and a typo as NaN, which passed as \"no limit\" and saved a whole build.",
     ),
+    "store-words": never("CallExpression[callee.name='storeWords']", "A word list written alone leaves the clips' text and the sequence's words saying something else. Use a setTrackWords edit, or rebuildSequenceFromTracks (lib/store/sequence-alignment.ts). See docs/validity-and-drift.md."),
     "gate-by-open-live": never("Identifier[name='returnGateBeforeEdit']", "Open the project with openLive (cli/open-live.ts): the return gate can save a reset, so it is asked only once what the command line names is found in the project."),
     "names-before-gate": never(
       `:matches(VariableDeclaration, ExpressionStatement):has(CallExpression[callee.name='openLive']) ~ * CallExpression[callee.name=${LOOKS_UP}]`,

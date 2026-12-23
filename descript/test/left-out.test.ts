@@ -1,6 +1,6 @@
 /** What resolveProject leaves out of a document is said, and a sequence is never rewritten without one of its speakers. */
 import { expect, it } from "vitest";
-import { leftOutLines, resolveProject } from "../lib/doc-helpers.js";
+import { leftOutLines, resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { SeqRefId } from "../lib/id-types.js";
@@ -40,7 +40,7 @@ it("a track whose last word an edit took is no loss: the sequence is written wit
 it("a recording never transcribed is no loss where nobody's words would go", () => {
   const p = docOf((d) => {
     delete (ref(d, GUEST).voiceover!.metadata as { alignment?: unknown }).alignment;
-    ref(d, SEQ).voiceover!.metadata!.alignment = ref(d, HOST).voiceover!.metadata!.alignment!.slice(0, 1);
+    storeWords(ref(d, SEQ).voiceover!.metadata!, { alignment: ref(d, HOST).voiceover!.metadata!.alignment!.slice(0, 1) });
   });
   expect(rebuild(p).sequences[0].formattedWords.length).toBeGreaterThan(1);
 });

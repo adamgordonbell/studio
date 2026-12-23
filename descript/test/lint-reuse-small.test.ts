@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { CUT, FIXTURES, HOST, GUEST, SEQ, volume, type FixtureName } from "./edit-table-fixtures.js";
 import { energy, envelopes } from "./lint-energy.js";
 import { mulberry32 } from "./fst-commit-fuzz-util.js";
-import { resolveProject } from "../lib/doc-helpers.js";
+import { resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { buildFstEdits, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { LintReuse, liveRules, runLint, type LintResult } from "../lib/lint/index.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -31,7 +31,7 @@ const STEPS: [string, (p: ResolvedProject) => ResolvedProject][] = [
   ["trim a composition clip", (p) => applyEdits(p, buildFstEdits(p, { op: "trim", comp: CUT, tauId: "cut-1", edge: "end", toSrcTime: 4 } as never), { share: true })],
   ["silence a word of the host's", redact(HOST, 1.2, 1.8)],
   ["silence a word of the guest's", redact(GUEST, 16.2, 16.8)],
-  ["the sequence loses words", (p) => changed(p, (doc) => void (combined(doc).alignment = combined(doc).alignment!.filter((w) => w.startTime < 10 || w.startTime > 13)))],
+  ["the sequence loses words", (p) => changed(p, (doc) => storeWords(combined(doc), { alignment: combined(doc).alignment!.filter((w) => w.startTime < 10 || w.startTime > 13) }))],
   ["trim another clip", (p) => applyEdits(p, buildFstEdits(p, { op: "trim", comp: CUT, tauId: "cut-2", edge: "start", toSrcTime: 6 } as never), { share: true })],
   ["the sequence gains a word no track plays", (p) => changed(p, (doc) => void (combined(doc).alignment![0].word = "zulu"))],
   ["an effect on a track and one in a composition share an id", (p) => changed(p, (doc) => {

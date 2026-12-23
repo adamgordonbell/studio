@@ -5,7 +5,7 @@
  */
 
 // No node:* import: the FST client bundles this module. See migration-research/12 A0.
-import type { AlignmentWord, DescriptDocument, MediaRef, ResolvedProject, ResolvedSequence } from "./types.js";
+import type { AlignmentWord, DescriptDocument, MediaRef, ResolvedProject, ResolvedSequence, VoiceoverMetadata } from "./types.js";
 
 import type { SeqT } from "./clock-types.js";
 import type { SeqRefId } from "./id-types.js";
@@ -24,6 +24,15 @@ export function invalidateAlignment(doc: DescriptDocument): void {
   if (doc.validity) {
     doc.validity.isAlignmentValid = false;
   }
+}
+
+/**
+ * Write a media's word list, or (a sequence's) which track each stretch of it came from. The clips'
+ * text and the sequence's words have to say the same, so who may call this is a list
+ * (eslint.config.ts `studio/store-words`), and the fields cannot be assigned past it.
+ */
+export function storeWords(metadata: VoiceoverMetadata, to: Pick<VoiceoverMetadata, "alignment" | "alignmentSource">): void {
+  Object.assign(metadata, to);
 }
 
 /** The words stored on a sequence's combined ref, which are on the sequence's clock. */

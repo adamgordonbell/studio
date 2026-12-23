@@ -200,27 +200,19 @@ export default tseslint.config(
       }],
     },
   },
-  // Sequence alignment writes: only sequence-alignment.ts, create-project.ts, and
-  // restore-alignment.ts may write voiceover.metadata.alignment directly.
-  // restore-alignment deliberately restores a track's raw SOURCE alignment from a
-  // backup (its whole purpose), then rebuilds sequences and gates on
-  // validateDocumentDeep before save. The clamp in lib/load-heals.ts mutates endTimes in place
-  // (preserves word count) so it does not match this selector. See
-  // lib/store/sequence-alignment.ts for the invariant. validity-and-drift.md for
-  // full rationale.
+  // Who may write a media's word list (`storeWords`; the fields are readonly in lib/types.ts, so an
+  // assignment through any name does not compile). docs/validity-and-drift.md has why.
   {
-    files: ["lib/**/*.ts", "cli/**/*.ts"],
+    files: SOURCE,
     ignores: [
-      "lib/store/sequence-alignment.ts",
-      "cli/create-project.ts",
-      "cli/restore-alignment.ts",
+      "lib/store/sequence-alignment.ts",      // a sequence's words, rolled up
+      "lib/store/stored-around.ts",           // an undo: the runs a rebuild cannot make again
+      "lib/sequence-words.ts",                // an undo: stored words put back exactly
+      "lib/store/handlers/track-text.ts",     // the track edit
+      "cli/create-project.ts",                // a new recording's transcription
+      "cli/restore-alignment.ts",             // a recording's words from a backup
     ],
-    rules: {
-      "no-restricted-syntax": ["error", {
-        selector: "AssignmentExpression[left.property.name='alignment'][left.object.property.name='metadata']",
-        message: "Direct writes to `metadata.alignment` break the four-structure invariant. Use writeSequenceAlignment / rebuildSequenceFromTracks from lib/store/sequence-alignment.ts. See descript/docs/validity-and-drift.md.",
-      }],
-    },
+    rules: { "studio/store-words": "error" },
   },
   // ── FST web client (client/) — mechanical enforcement of the module-split architecture ──────
   // (module-split ground rules). The command registry is the one cross-feature

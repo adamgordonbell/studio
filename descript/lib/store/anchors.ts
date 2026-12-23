@@ -514,9 +514,8 @@ function pinStartCard(timeline: Timeline): void {
  * (getAreComponentsOrdered, 76768.js gP → 93399.js aU/N) treats two
  * components on the same (tauId, location, offsetFromBaseTime) with EQUAL
  * sortTiebreaker as unorderable → DocumentInvalidError at load, and every
- * subsequent UI edit fails. Reanchoring can produce exactly that tie: the
- * end-of-timeline fallback in reanchorPositions collapses multiple late
- * anchors onto the last tau, and components built with identical tiebreakers
+ * subsequent UI edit fails. Re-anchoring can produce exactly that tie: anchors
+ * past the last clip all go to its end (`reanchorSourceAnchors`), and components built with identical tiebreakers
  * (historical card boundaries were all 0.002) then tie exactly.
  *
  * Walks each anchor track in array order and bumps any component that shares

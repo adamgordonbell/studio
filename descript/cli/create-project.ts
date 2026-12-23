@@ -20,7 +20,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { makeTrack, resolveProject } from "../lib/doc-helpers.js";
+import { makeTrack, resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { sourceTranscriptText } from "../lib/resolve-formatted-words.js";
 import { BLANK } from "../lib/text-of-clip.js";
 import { addSequence } from "../lib/add-sequence.js";
@@ -46,6 +46,7 @@ import type { AssetUploadResult } from "../lib/descript-api.js";
 import { fetchDocument } from "../lib/transport/fetch.js";
 import type {
   ProjectInfo,
+  VoiceoverMetadata,
   DescriptDocument,
 } from "../lib/types.js";
 import { saveFindings, writePreSaveBackup } from "../lib/store/project-store.js";
@@ -642,7 +643,7 @@ export async function main(): Promise<void> {
       // Each recording's words go into its ref, and its text, paired with them, into its transcript
       // (created empty in step 7: Descript's validity check refuses an empty text over real words).
       const tracks = transcribed.map(({ recording: { video, mediaRefId }, result }) => {
-        const sourceRef = seqMediaRefs.find((r) => r.id === mediaRefId) as { audio?: { defaultVoiceId?: string }; voiceover?: { metadata?: Record<string, unknown> } } | undefined;
+        const sourceRef = seqMediaRefs.find((r) => r.id === mediaRefId) as { audio?: { defaultVoiceId?: string }; voiceover?: { metadata?: VoiceoverMetadata } } | undefined;
         if (!sourceRef) throw new Error(`Source ref ${mediaRefId} not found in fetched document`);
         const voiceId = sourceRef.audio?.defaultVoiceId;
         // the voice this run gave the file (with --into the project already has others)
@@ -656,7 +657,7 @@ export async function main(): Promise<void> {
         }
         const metadata = sourceRef.voiceover?.metadata;
         if (heard.alignment.length > 0 && metadata) {
-          metadata.alignment = heard.alignment;
+          storeWords(metadata, { alignment: heard.alignment });
           metadata.recognitionChunkBoundaries = result.chunk_boundaries || [];
         }
         const { text: paired, drifted, err } = sourceTranscriptText(heard.text, heard.alignment);

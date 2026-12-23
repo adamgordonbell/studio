@@ -31,12 +31,13 @@ import { clampedEnd } from "../../load-heals.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { AlignmentWord } from "../../types.js";
-import { asComp, type CompT } from "../../clock-types.js";
+import { asComp, playedLen, type CompT, type PlayDur, type RecDur } from "../../clock-types.js";
+import { renderedDuration } from "../../coordinate-clock.js";
 import { spanLookup } from "../../span-index.js";
 
-const MIN_GAP_SEC = 2.0;
-const MAX_GAP_SEC = 15.0;
-const MAX_TAU_SEC = 60.0;
+const MIN_GAP_SEC: PlayDur = 2.0;
+const MAX_GAP_SEC: PlayDur = 15.0;
+const MAX_TAU_SEC: PlayDur = 60.0;
 // Output cap, applied AFTER sorting largest-gap-first. It truncates SILENTLY (a capped list looks
 // like one that never gets shorter, every fix promoting the next in), so it sits above any real
 // episode: raised from 10 on 2026-07-31.
@@ -49,9 +50,9 @@ export interface TauSuspectGapPayload {
   seqOffset: number;
   compTime: CompT; // comp time where the gap (silence) BEGINS — the jump target
   compTimeEnd: CompT; // comp time where it ends — the gap is the range [compTime, compTimeEnd]
-  maxGap: number;
-  uncoveredSec: number;
-  audioDur: number;
+  maxGap: PlayDur;
+  uncoveredSec: PlayDur;
+  audioDur: PlayDur;
   textSnippet: string;
 }
 
@@ -74,7 +75,7 @@ function wordsUnder(alignment: AlignmentWord[]): (start: number, end: number) =>
 // aligned word. `size` is its length; the source bounds let the caller map it to
 // comp time (1:1 within a tau) so the marker points AT the silence, not the tau.
 interface Gap {
-  size: number;
+  size: RecDur;
   srcStart: number;
   srcEnd: number;
   /** it runs from the clip's last word to its end */
@@ -121,7 +122,7 @@ export const tauSuspectGapRule = defineRule({
 
       for (const { tau, a: seg, index, start: seq } of heard) {
         const dur = seg.duration;
-        if (dur > MAX_TAU_SEC) continue;
+        if (renderedDuration(seg) > MAX_TAU_SEC) continue;
         const ref = refById.get(seg.mediaRefId);
         const alignment = ref?.voiceover?.metadata?.alignment;
         if (!alignment) continue;
@@ -132,7 +133,7 @@ export const tauSuspectGapRule = defineRule({
         let wordsIn = lookups.get(seg.mediaRefId);
         if (!wordsIn) lookups.set(seg.mediaRefId, (wordsIn = wordsUnder(alignment)));
         const words = wordsIn(start, end);
-        const gaps = gapSpans(words, start, end).filter((g) => g.size >= MIN_GAP_SEC && (g.size <= MAX_GAP_SEC || g.tail));
+        const gaps = gapSpans(words, start, end).map((g) => ({ ...g, size: playedLen(g.size, seg.speed) })).filter((g) => g.size >= MIN_GAP_SEC && (g.size <= MAX_GAP_SEC || g.tail));
         if (gaps.length === 0) continue;
 
         const big = gaps.reduce((m, g) => (g.size > m.size ? g : m));
@@ -158,8 +159,8 @@ export const tauSuspectGapRule = defineRule({
             compTime,
             compTimeEnd,
             maxGap,
-            uncoveredSec: dur - coveredDur,
-            audioDur: dur,
+            uncoveredSec: playedLen(dur - coveredDur, seg.speed),
+            audioDur: renderedDuration(seg),
             textSnippet: snippet,
           },
         });

@@ -11,7 +11,7 @@
  */
 
 import { asComp, earlier, later, plus } from "../clock-types.js";
-import type { RefT } from "../clock-types.js";
+import type { PlayDur, RecDur, RefT } from "../clock-types.js";
 import type {
   SilentRegion,
   TauMapping,
@@ -27,7 +27,7 @@ import { isHeard } from "../heard.js";
 /** A segment within a tau: either silent (speed up) or audible (keep at 1x). */
 export interface SpeedSegment {
   offset: RefT;     // source time
-  duration: number;
+  duration: RecDur;
   speed: number;     // 1 = normal, >1 = sped up
 }
 
@@ -156,10 +156,10 @@ export interface SpeedSilenceStats {
   audioTaus: number;
   renderedDuration: number;
   silentRegions: number;
-  totalSilence: number;
+  totalSilence: PlayDur;
   tausSplit: number;
   segmentsSped: number;
-  silenceSpedDuration: number;
+  silenceSpedDuration: PlayDur;
   timeSaved: number;
   tausAfter: number;
   silentSpeed: number;

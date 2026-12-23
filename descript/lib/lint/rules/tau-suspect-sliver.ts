@@ -57,7 +57,7 @@
  */
 
 import { renderedDuration } from "../../coordinate-clock.js";
-import { asSeq } from "../../clock-types.js";
+import { asSeq, type PlayDur } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
@@ -85,7 +85,7 @@ export type TauSuspectSliverPayload = {
   compTime: number;
   compTimeEnd: number;
   tauId: string;
-  durationS: number;
+  durationS: PlayDur;
   muted: boolean;
   /** lib/pause-piece.ts's verdict: true = a piece of a pause (info), false = not (check, with
    *  `pauseWhy`). Absent when there was nothing to judge by (no labels). */

@@ -21,7 +21,7 @@
  * edit changed (lint/reuse.ts). It used to memoise on the composition object, which missed a
  * change to the words it reads (the sequence's) under an unchanged composition.
  */
-import { asComp, asSeq } from "../../clock-types.js";
+import { asComp, asSeq, type PlayDur } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
@@ -42,8 +42,8 @@ export type TauSilencePayload = {
   runStart: number | undefined;
   runEnd: number | undefined;
   tauId: string;
-  durationS: number;
-  savedS: number;
+  durationS: PlayDur;
+  savedS: PlayDur;
   silenceKind: SilenceKind;
 } & SeqSpan;
 

@@ -8,7 +8,7 @@
  */
 
 import { sceneClocks, trackToSeq, rawSpanToComp } from "../audio/track-clock.js";
-import { asComp, asRef, asSeq, later, between, plus, refAsSeq, refAsTrack, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
+import { asComp, asRef, asSeq, later, between, playedLen, plus, refAsSeq, refAsTrack, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
 import { atComp, findingText, placedIn } from "../lint/finding-time.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
@@ -469,7 +469,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
       rows.push({ at: e.at, op: e.op, kind: "resolve", rule: e.rule, speaker: e.speaker, message: resolvedText(e, compTime), compTime, entryId: e.id, revert, s0: e.s0, s1: e.s1, run: e.run });
     } else {
       const lanes = e.applied ?? [];
-      const secs = lanes.reduce((s, l) => s + l.bands.reduce((x, b) => x + (b[1] - b[0]), 0), 0);
+      const secs = lanes.reduce((s, l) => s + playedLen(l.bands.reduce((x, b) => x + (b[1] - b[0]), 0), l.clip?.audioSegment?.speed), 0);
       let compTime: CompT | null = spreadJump(e); // legacy spread rows: jump by spacer, not lanes
       for (const l of lanes) {
         if (compTime != null) break;

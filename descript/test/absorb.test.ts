@@ -67,6 +67,12 @@ describe("absorbOfferFor", () => {
     don: [tile("silence", 38, 40), tile("word", 40, 45)],
   };
 
+  it("never grows a struck clip, nor a clip across one: no time would come back", () => {
+    const struck = (t: Tau): Tau => ({ ...t, isBlocked: true });
+    expect(absorbOfferFor([struck(taus[0]), taus[1], taus[2]], "S", silentEverywhere)).toMatchObject({ tauId: "B" });
+    expect(absorbOfferFor([taus[0], struck(clip("X", "adam", 10, 1)), taus[1], struck(taus[2])], "S", silentEverywhere)).toBeNull();
+  });
+
   it("offers the PREVIOUS clip's end edge when both spans are silence", () => {
     const o = absorbOfferFor(taus, "S", silentEverywhere);
     expect(o).toEqual({ tauId: "A", edge: "end", toSrcTime: 10.2, side: "prev", gainS: 0.2 });

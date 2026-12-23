@@ -71,9 +71,8 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
   // Sort by startTime ascending; tiebreak by endTime descending so when starts
   // are equal the longer segment comes first (and is treated as the container).
   // Tag with a working `dropped` flag so chained reasoning stays correct.
-  const items = intervals
-    .map((it) => ({ ...it, dropped: false }))
-    .sort((a, b) => a.startTime - b.startTime || b.endTime - a.endTime);
+  const byStart = (a: OverlapInterval, b: OverlapInterval) => a.startTime - b.startTime || b.endTime - a.endTime;
+  const items = intervals.map((it) => ({ ...it, dropped: false })).sort(byStart);
 
   const actions: OverlapAction[] = [];
   const stats = { droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0 };
@@ -116,6 +115,8 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
         stats.trimmedPartial++;
       }
     }
+    // a trimmed one starts later than it did, perhaps after some it stood before
+    items.splice(i + 1, items.length, ...items.slice(i + 1).sort(byStart));
   }
 
   return { actions, stats };

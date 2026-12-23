@@ -13,7 +13,8 @@
  */
 
 import type { RefT } from "../clock-types.js";
-import { draftModel, type DraftModelLine } from "../build/draft-model.js";
+import { draftModel, type DraftModel, type DraftModelLine } from "../build/draft-model.js";
+import type { Outcomes } from "../build/line-outcome.js";
 import { locateOne, TODAY_CASCADE, type MatchContext } from "../build/match-cascade.js";
 import { MAX_INTRA_MATCH_GAP_SECONDS } from "../build/match-quote.js";
 import { resolveOverlaps } from "../build/overlap.js";
@@ -21,6 +22,7 @@ import { placeLines } from "../build/place-lines.js";
 import { rawWordsBySpeaker, routeWords, type RouteWords } from "../build/route-words.js";
 import { settleLines } from "../build/settle-lines.js";
 import type { Unplaced } from "../build/unplaced.js";
+import type { ScriptSegment } from "../script.js";
 import { asSpeakerId, matchEnd, type AlignmentWord, type SpeakerRoute } from "../types.js";
 import { alignDraft } from "./comp-to-draft.js";
 import type { LineReader } from "./sources.js";
@@ -91,13 +93,21 @@ export interface Meant {
   playsOnce: Set<string>;
 }
 
+const quiet = () => {};
+
+/** A draft's lines where the build would place them on the tape, before overlaps are settled. */
+export async function placeOnTape(tape: Tape, draft: string): Promise<{ model: DraftModel; speech: ScriptSegment[]; outcomes: Outcomes; words: RouteWords }> {
+  const { routes, words, raw, locate } = voices(tape);
+  const model = draftModel(draft);
+  const speech = model.segments.filter((s) => s.type === "speech");
+  const placed = await placeLines(model.segments, routes, words, TODAY_CASCADE, { say: quiet, locate });
+  return { model, speech, words, outcomes: settleLines(speech, placed, words, raw, quiet).outcomes };
+}
+
 export async function meantTakes(tape: Tape, draft: string, read: LineReader): Promise<Meant> {
   const out: Meant = { takes: new Map(), why: new Map(), playsOnce: new Set() };
-  const { routes, sourceOf, words, raw, locate } = voices(tape);
-  const { lines, segments } = draftModel(draft);
-  const quiet = () => {};
-  const placed = await placeLines(segments, routes, words, TODAY_CASCADE, { say: quiet, locate });
-  const { outcomes } = settleLines(segments.filter((s) => s.type === "speech"), placed, words, raw, quiet);
+  const { sourceOf } = voices(tape);
+  const { model: { lines, segments }, outcomes } = await placeOnTape(tape, draft);
   const { outcomes: built } = resolveOverlaps(outcomes, quiet);
   for (const l of lines) {
     const spk = read(l);

@@ -6,7 +6,7 @@ import { beforeAll, expect, it } from "vitest";
 import { headingLines, planLine, unplacedLines } from "../cli/comp-roundtrip.js";
 import { inStep } from "../lib/episode/comp-plays.js";
 import {
-  addInterviewLine, addParagraph, appliedPlan, changePin, editHeadings, firstToEnd, headingChanges, offeredTakes, pinOn, pinTake, removeEnds,
+  addInterviewLine, addParagraph, appliedPlan, changePin, editHeadings, firstToEnd, headingChanges, offeredTakes, pinTake, removeEnds,
   restoreEnds, saidAgain, type AppliedPlan,
 } from "../lib/episode/live-walk.js";
 import { apply, build, episode125, planOf, pull, type Episode } from "./episode-walk-harness.js";
@@ -53,18 +53,16 @@ it("a paragraph the narration says twice: refused with its takes, and the last g
   await goesIn(pinTake(draft, line, offers[0].takes.at(-1) ?? NaN), { created: 1 });
 });
 
-it("an interview line said twice: a pull pins it, and it goes to the other place", async () => {
+it("an interview line said twice, near neither line around it: refused with its places, and it goes to the one pinned, then to the other", async () => {
   const found = saidAgain(ep.sources.interviews[0].transcript, ep.draft, { least: 3, most: 8 });
   const { draft, line } = addInterviewLine(ep.draft, found?.speaker ?? "", found?.words ?? "");
-  const [{ takes }] = (await refused(pinTake(draft, line, 99_999))).offers;
-  const { after, plan, step } = await applied(draft);
-  expect([plan?.moves, plan?.created]).toEqual([0, 1]);
-  const pin = pinOn(step.draft, line) ?? NaN;
-  expect(step.draft).toBe(pinTake(draft, line, pin));
-  const other = takes.find((t) => Math.abs(t - pin) > 1) ?? NaN;
+  const { offers, others } = await refused(draft);
+  expect([offers.map((o) => [o.line, o.takes.length]), others]).toEqual([[[line, found?.times]], []]);
+  const [first, last] = [offers[0].takes[0], offers[0].takes.at(-1) ?? NaN];
   const was = ep;
-  ep = after;
-  await goesIn(changePin(step.draft, line, other), { removed: 1, created: 1 });
+  const pinned = pinTake(draft, line, first);
+  ep = (await goesIn(pinned, { created: 1 })).after;
+  await goesIn(changePin(pinned, line, last), { removed: 1, created: 1 });
   ep = was;
 });
 

@@ -94,7 +94,7 @@ describe("pull", () => {
 
   it("a clip dragged out over a long silence: the line gets a ` ... ` there, so a build finds both sides", async () => {
     const after = await pullHeld(dragged("Then Kevin's list runs out", 0, 0.8));
-    expect(after.draft.split("\n\n").find((b) => b.startsWith("Then Kevin's list"))).toMatch(/that too ... So Gwendolyn takes the$/);
+    expect(after.draft.split("\n\n").find((b) => b.startsWith("Then Kevin's list"))).toMatch(/that too \.\.\. So Gwendolyn takes the \{@1410\.21\}$/);
     await buildPlaysTheSame(after);
   });
 

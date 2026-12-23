@@ -69,6 +69,7 @@ import { takesWords } from "../lib/episode/comp-to-draft.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { buildVerdict, type NameTaken } from "../lib/build/build-verdict.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
+import { printRepeats } from "../lib/build/repeats.js";
 import { printUnplaced } from "../lib/build/unplaced.js";
 import { printAssemblySummary } from "../lib/build/assembly-verify.js";
 import { expandSourceFiles } from "../lib/audio/resolve-energy.js";
@@ -298,17 +299,22 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   if (options.report) writeReports(options.report, stats);
   printStats(stats);
   if (stats.assembly) printAssemblySummary(stats.assembly);
+  /** The lines a person has to look at, last: with no audio, and said again with no take told. */
+  const printOpenLines = () => {
+    printUnplaced(stats.report);
+    printRepeats(plan.located.repeats, episode?.episodeDir);
+  };
 
   // 4. May it be saved?
   const verdict = buildVerdict({ name, matched: stats.matched, taken, dryRun });
   if (verdict.kind === "refused") {
     store.discard(projectId);
-    if (dryRun) printUnplaced(stats.report); // the plan is what a dry run is for, refused or not
+    if (dryRun) printOpenLines(); // the plan is what a dry run is for, refused or not
     throw new Error(verdict.why);
   }
   if (verdict.kind === "nothing-placed") {
     store.discard(projectId);
-    printUnplaced(stats.report);
+    printOpenLines();
     console.log("\nNo matches — nothing to save.");
     return;
   }
@@ -317,7 +323,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   if (replaces) console.log(`   --replace: ${dryRun ? "would delete" : "deleting"} existing "${name}" (${replaces.clips} taus)`);
   if (verdict.kind === "dry-run") {
     store.discard(projectId);
-    printUnplaced(stats.report);
+    printOpenLines();
     console.log("\n--dry-run: no changes applied");
     return;
   }
@@ -346,7 +352,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
     wayBack: replaces ? "the composition it replaced is only in the pre-save backup named above" : `delete what was built, while nothing else has been done to it: descript delete-composition ${projectId} "${name}"`,
   }, before, saved);
 
-  printUnplaced(stats.report);
+  printOpenLines();
   const url = `https://web.descript.com/${projectId}`;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: ${url}`);

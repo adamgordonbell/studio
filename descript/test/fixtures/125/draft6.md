@@ -42,7 +42,7 @@ Turns out flow is the feeling that she's been missing this whole time. She's bee
 
 > Gwyn: I worked all darn day, like up until 10:00 PM again. On Saturday, I woke up, I worked all day. On Sunday, I woke up, I worked all day 'cause I was furious with him. Like, I didn't... Like, screw this guy, you know? Monday, I do the same thing. It-- I just felt like I suddenly had this, like, well of energy in me because, like, this guy was not gonna win this thing. And sure enough, that meant that I finished all my sprint tasks, which fine, that's great. But that also, these projects that he had given me, I was just kind of actually making progress on them and finishing some. And I met him for them the next time in, in our one-on-one. I was meeting with him weekly
 
-Then Kevin's list runs out, and so she makes up projects of her own. Kevin sees that too
+Then Kevin's list runs out, and so she makes up projects of her own. Kevin sees that too {@1410.21}
 
 > Gwyn: he said to me, "You know," he said, "So what we've been doing," he said, "I've been calling it, uh, informal coaching."
 

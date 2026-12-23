@@ -357,6 +357,7 @@ export default tseslint.config(
       "cli/check-episode.ts", // reads the project as stored (pre-clamp), as lint does
       "cli/sync-episode.ts", // the same read
       "cli/pull-draft.ts", // the same read
+      "cli/pin-repeats.ts", // the same read
       "cli/fst/server.ts", // reads the project id it is given
       "cli/fst/saver.ts", // the delta it saves, and whether a refused save lost a race
       "cli/fst/session.ts", // the type of a merge warning

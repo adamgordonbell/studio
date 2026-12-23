@@ -34,11 +34,10 @@ import {
   findUniqueSubstringMatch,
   passageToTimestamps,
   NEXT_LINE_WINDOW_SECONDS,
-  NEXT_LINE_FUZZY_THRESHOLD,
   type GapOccupancy,
   type MatchPath,
 } from "./match-quote.js";
-import { compactRuns, extraWordPlaces, fuzzyPlaces, PLACE_MIN_WORDS } from "./near-verbatim.js";
+import { allPlaces, compactRuns, extraWordPlaces, fuzzyPlaces, nearVerbatim, PLACE_MIN_WORDS } from "./near-verbatim.js";
 
 /**
  * Everything *about the segment being matched* — text + neighborhood + hints.
@@ -389,16 +388,17 @@ export function fuzzySubstring(): Strategy {
 }
 
 /**
- * Step 0 strategy — `passageToTimestamps` with the anchor as preferredTime: of
- * several verbatim occurrences in the window, the one NEAREST the anchor wins
- * (first-occurrence got 24/50 later-take lines right at ±30 s; nearest got 50/50).
+ * Step 0 strategy — of every place in the window that says the line (`allPlaces`: word for word or
+ * as near as any later step accepts), the one that starts NEAREST the anchor.
  */
 export function nearestToAnchor(): Strategy {
   return {
     name: "nearest-to-anchor",
     async match(query, slice, ctx) {
-      const result = passageToTimestamps(query.text, asSpeakerAlignment(slice), query.anchor, ctx.gapOccupied);
-      return result ? { kind: "matched", results: [result] } : { kind: "no-match" };
+      const { anchor } = query;
+      const places = anchor === undefined ? [] : allPlaces(query.text, slice, ctx.gapOccupied);
+      const off = (r: MatchResult) => Math.abs(r.startTime - (anchor ?? 0));
+      return places.length ? { kind: "matched", results: [places.reduce((best, r) => (off(r) < off(best) ? r : best))] } : { kind: "no-match" };
     },
   };
 }
@@ -534,31 +534,8 @@ export function llmExtract(find: FindPassages): Strategy {
 
 // ─── Today's cascade ─────────────────────────────────────────────────────────
 
-/**
- * Tier 0 coverage gate — a fuzzy-forward win must actually SPAN the draft
- * line. Smith-Waterman happily returns a high-confidence *local* alignment
- * (a suffix/fragment of the line), which used to win over a verbatim
- * unique-substring match of the full line — truncating up to 16s of intended
- * audio (observed: 7 disagreements, all next-line suffix wins; worst
- * Δstart −16.5s / 57 words lost). Count alignment words inside the matched
- * span; require them to cover most of the query's words. Denominator is
- * query words; mid-line cuts only INCREASE span words, so they can't fail
- * the gate.
- */
-const NEXT_LINE_MIN_COVERAGE = 0.8;
-function coversQuery(r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord<RefT>[]): boolean {
-  const queryWords = query.text.split(/\s+/).filter(Boolean).length;
-  if (queryWords === 0) return true;
-  const spanWords = slice.filter(
-    (w) => w.startTime >= r.startTime - 0.01 && w.startTime < r.endTime + 0.01,
-  ).length;
-  return spanWords >= NEXT_LINE_MIN_COVERAGE * queryWords;
-}
-
-/** What a fuzzy match has to pass wherever one is accepted: the score, and spanning the line. */
-function nextLineGate(r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord<RefT>[]): boolean {
-  return r.confidence >= NEXT_LINE_FUZZY_THRESHOLD && coversQuery(r, query, slice);
-}
+/** `nearVerbatim`, as a Step's `acceptIf`. */
+const nextLineGate = (r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord<RefT>[]): boolean => nearVerbatim(r, query.text, slice);
 
 /**
  * The current cascade as data, cheapest and surest first. Every Step is free: words compared with
@@ -568,11 +545,10 @@ function nextLineGate(r: MatchResult, query: MatchQuery, slice: readonly Alignme
  * and short-phrase, 2026-05): on every corpus another Step made each of their matches.
  */
 export const TODAY_CASCADE: readonly Step[] = [
-  // Step 0 — draft {@t} anchor: nearest occurrence in the anchor's window (skipped without one)
+  // Step 0 — draft {@t} anchor: the place nearest it, in its window (skipped without one)
   {
     strategy: nearestToAnchor(),
     scope: anchoredWindow,
-    acceptIf: nextLineGate,
     path: "time-anchor",
   },
 

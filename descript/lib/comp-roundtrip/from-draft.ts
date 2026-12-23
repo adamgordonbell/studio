@@ -28,11 +28,9 @@
  *            the unchanged text, the others are moves and are written with the line breaks
  *            they had, so the push recognises its own lines in a new place.
  *   narration a bare paragraph is the narration's, once it is recorded (lib/episode/sources.ts).
- *            Its words may be on the tape several times, so a new one is written with the take the
- *            draft means (`{@t}`).
- *   pins     a line of any source whose pin names another place than is played, or that is new and has
- *            a pin, is written with that place. A new interview line with none goes in as the push finds
- *            it: beside its neighbours, else at the place nearest the line before.
+ *   takes    a line's words may be on the tape several times, so a new line of any source is written
+ *            with the place the build would give it (`{@t}`), and so is one whose pin names another
+ *            place than is played. A line that fits several places is refused.
  *   headings are the draft's alone, where the draft has them. (`planDraft` places their markers by the
  *            draft itself, which also has the lines a pull has no words for.)
  *   fillers  a draft keeps its "um"s and `remove-fillers` cuts them from the composition; the
@@ -62,9 +60,11 @@ export interface DraftAsPush {
   /** narration paragraphs none of which the composition plays: new lines, whose take the draft says
    *  (`at`, source seconds). Not `restores`: a paragraph recorded and written is how narration arrives. */
   added: { line: number; words: string[]; at: number }[];
+  /** the draft lines (1-based) with a piece that goes in at the place it means, of any source */
+  placed: number[];
   /** lines played from another place than their `{@t}` says */
   retakes: { line: number; words: string[]; at: number }[];
-  /** new narration, or a new line with a `{@t}`, that no one place on the tape is meant by (1-based
+  /** new lines that no one place on the tape is meant by (narration, or pinned, or several fit; 1-based
    *  lines), and why */
   unplaced: { line: number; words: string[]; why: string }[];
   /** draft speakers the composition has no words from */
@@ -87,6 +87,8 @@ export interface MeantPlaces {
   at: ReadonlyMap<string, number>;
   /** why a piece has no such place */
   why: ReadonlyMap<string, string>;
+  /** the pieces that have none because several fit, and no line around them says which */
+  tied: ReadonlySet<string>;
   /** the pieces the composition plays from another place than a `{@t}` in the draft names */
   retake: ReadonlySet<string>;
 }
@@ -248,7 +250,10 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
   const unknown = new Set<string>();
   const dw = draftWords(draft, name, unknown, meant?.narrator).filter((w) => !apart.lines.has(w.line ?? 0));
   const key = (w: Tok) => `${w.sp.toLowerCase()}|${w.n}`;
-  const m = mapWords(dw.map(key), comp.map((w, i) => (apart.words.has(i) ? "" : key(w))), dw.map((w) => w.dl), comp.map((w) => w.first));
+  /** `but`: draft words that are none of the composition's. */
+  const mapped = (but?: ReadonlySet<number>) =>
+    mapWords(dw.map((w, i) => (but?.has(i) ? "-" : key(w))), comp.map((w, i) => (apart.words.has(i) ? "" : key(w))), dw.map((w) => w.dl), comp.map((w) => w.first));
+  let m = mapped();
 
   // the draft's headings, by the word each stands before
   const headAt = new Map<number, string[]>();
@@ -260,7 +265,8 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
   const between = (a: number, b: number) => { for (let i = a; i < b; i++) if (headAt.has(i)) return true; return false; };
 
   // Pieces that name a place and are not played, or not from there: each goes in whole, from that place.
-  // A few of its words found loose elsewhere in the composition are not it. All narration names one.
+  // A few of its words found loose elsewhere in the composition are not it. A piece the matcher finds
+  // nowhere is left to the push, but for narration and a pinned one.
   const narrated = (w: Tok) => w.sp === meant?.narrator;
   const wanted = new Map<string, { from: number; to: number; at: number | undefined; missing: boolean }>();
   if (meant) {
@@ -269,26 +275,35 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
       let e = i;
       while (e + 1 < dw.length && dw[e + 1].piece === piece) e++;
       const played = m.subarray(i, e + 1).filter((c) => c >= 0).length;
-      const missing = played * 2 < e + 1 - i;
-      const names = narrated(dw[i]) || (dw[i].pinned && (meant.at.has(piece) || meant.why.has(piece)));
+      const missing = played * 2 <= e + 1 - i;
+      const names = narrated(dw[i]) || meant.at.has(piece) || meant.tied.has(piece) || (dw[i].pinned && meant.why.has(piece));
       if (missing ? names : meant.retake.has(piece)) {
         if (!dw.slice(i, e + 1).every((w) => fillers.has(w.n))) {
-          m.fill(-1, i, e + 1);
           wanted.set(piece, { from: i, to: e, at: meant.at.get(piece), missing });
         }
       }
       i = e + 1;
     }
+    // the words found for such a piece are the other lines' to have
+    if (wanted.size) m = mapped(new Set([...wanted.values()].flatMap((w) => Array.from({ length: w.to - w.from + 1 }, (_, k) => w.from + k))));
   }
   const lineIsNew = (i: number) => dw.every((w, k) => w.dl !== dw[i].dl || m[k] < 0);
   const added: DraftAsPush["added"] = [], retakes: DraftAsPush["retakes"] = [], unplaced: DraftAsPush["unplaced"] = [];
+  const placed = new Set<number>();
   const asked = new Set<number>(); // words that are asked about, as any the composition does not play
   for (const [piece, w] of wanted) {
     const { line = 0 } = dw[w.from];
     const words = dw.slice(w.from, w.to + 1).map((x) => x.t);
-    if (w.at === undefined) unplaced.push({ line, words, why: meant?.why.get(piece) ?? "not on the tape" });
-    else if (!w.missing) retakes.push({ line, words, at: w.at });
-    else if (narrated(dw[w.from]) && lineIsNew(w.from)) added.push({ line, words, at: w.at });
+    if (w.at === undefined) {
+      unplaced.push({ line, words, why: meant?.why.get(piece) ?? "not on the tape" });
+      continue;
+    }
+    if (!w.missing) {
+      retakes.push({ line, words, at: w.at });
+      continue;
+    }
+    placed.add(line);
+    if (narrated(dw[w.from]) && lineIsNew(w.from)) added.push({ line, words, at: w.at });
     else for (let i = w.from; i <= w.to; i++) asked.add(i);
   }
 
@@ -426,5 +441,5 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
   if (expect !== comp.length) differences++;
   flush();
   heads(dw.length);
-  return { markdown: out.join("\n"), differences, fillersLeft, restores, added, retakes, unplaced, unknownSpeakers: [...unknown] };
+  return { markdown: out.join("\n"), differences, fillersLeft, restores, added, placed: [...placed], retakes, unplaced, unknownSpeakers: [...unknown] };
 }

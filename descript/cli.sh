@@ -129,6 +129,10 @@ case "$command" in
     if [[ $# -lt 2 ]]; then echo "Usage: descript pin <draft.md> <line-no|fragment> <time | take<N> | --clear | --takes> [--project <p> --speakers …] [--dry-run]"; exit 2; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/pin.ts "$@"
     ;;
+  pins)
+    # {@t} on every line of an episode's drafts that is said again right after itself: the last take. Writes only the drafts.
+    cd "$DESCRIPT_DIR" && npx tsx cli/pin-repeats.ts "$@"
+    ;;
   swap)
     # Re-match one draft line and replace just its clips in an existing comp. DRY RUN by default —
     # prints the plan and the save-gate result; --apply saves (live edit).

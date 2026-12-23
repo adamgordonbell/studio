@@ -6,6 +6,8 @@ import type { GateAction } from "../lib/episode/return-gate.js";
 import type { ApartWhy } from "../lib/episode/plays.js";
 import type { Source } from "../lib/episode/sources.js";
 import { inStep, outOfStep, type Pull } from "../lib/episode/comp-plays.js";
+import { takeTimes } from "../lib/build/repeats.js";
+import type { RepeatPin } from "../lib/episode/pin-repeats.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
 
 export type Verdict = "ok" | "fail" | "warn" | "skip";
@@ -84,6 +86,13 @@ export function compositionRow(f: CompositionFacts): CheckRow {
   if (f.pull === "transcript differs") return row("skip", link, `${name}: draft words are all played; extra words not checked until sequence = transcript holds`);
   return row("ok", link, name, typeof f.pull === "object" ? pullNotes(f.pull) : []);
 }
+
+/** The draft's lines said again with no `{@t}`, and no line around them that says which take (repeats.ts).
+ *  A warning: a build makes its choice, or leaves the line as text. None of them, no row. */
+export const repeatsRows = (draft: string, episode: string, repeats: readonly RepeatPin[]): CheckRow[] =>
+  repeats.length
+    ? [row("warn", "takes pinned", `${draft}: ${repeats.length} line(s) said again on the tape with no {@t}. \`descript pins ${episode}\` pins each to its last take`, repeats.map((r) => `  line ${r.line}: "${clip(r.text, 80)}" (said at ${takeTimes(r.takes)})`))]
+    : [];
 
 const SHOW = 12;
 

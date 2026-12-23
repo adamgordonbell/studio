@@ -253,7 +253,7 @@ function addRoutesByVoiceName(routes: Routes, voiceMap: ResolvedVoiceMap, segmen
   const bySpeakerId = new Map([...routes.values()].filter((r) => r.speakerId).map((r) => [r.speakerId as string, r]));
   const idByName = speakerIdsByName(voiceMap);
   for (const seg of segments) {
-    if (!isQuote(seg)) continue;
+    if (seg.type !== "speech") continue;
     const speaker = speakerKey(seg);
     const route = bySpeakerId.get(idByName.get(speaker) ?? "");
     if (routes.has(speaker) || !route) continue;

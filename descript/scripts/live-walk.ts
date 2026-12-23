@@ -39,7 +39,7 @@ import { api, getDescriptJWT, parseProjectId } from "../lib/descript-api.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import {
   addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, describePlan, editHeadings, firstToEnd,
-  fixWords, headingChanges, lastLines, lineKinds, NARRATION, notOurs, offeredTakes, pinOn, pinTake, removeEnds, restoreEnds, saidAgain,
+  fixWords, headingChanges, lastLines, lineKinds, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds, saidAgain,
   STAGES, stagesBetween, timesSaid, TRANSCRIPT, withoutSecrets, type AppliedPlan, type Cut, type Fix, type SaidAgain, type StageName, type WalkStage,
 } from "../lib/episode/live-walk.js";
 import type { ProjectInfo } from "../lib/types.js";
@@ -48,11 +48,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TSX = path.join(ROOT, "node_modules", ".bin", "tsx");
 const NARRATION_SEQUENCE = "Narration";
 const IN_STEP = /^In step already:/m;
-/** what `apply --apply` ends with when the draft is then in step; and when it asks for a pull first */
+/** what `apply --apply` ends with when the draft is then in step */
 const PLAYS_DRAFT = /^The composition now plays the draft\./m;
-const PLAYS_DRAFT_OR_PULL = /^(The composition now plays the draft\.|Run `descript pull` now:)/m;
-/** seconds: past the end of any recording */
-const NO_PLACE = 99_999;
 
 const say = (line: string): void => console.log(withoutSecrets(line));
 const minutesFor = (stage: StageName): number => STAGES.find((s) => s.name === stage)?.minutes ?? 5;
@@ -416,32 +413,24 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     note(w, `the interview has ${describeFound(found)}`);
     const { draft, line } = addInterviewLine(before, found.speaker, found.words);
 
-    // the places are named only for a line that is new, so they are asked for before it goes in
-    fs.writeFileSync(w.draft, pinTake(draft, line, NO_PLACE));
+    fs.writeFileSync(w.draft, draft);
     const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
     const places = offeredTakes(dry.stderr).offers.find((o) => o.line === line)?.takes ?? [];
-    expect(dry, places.length > 0 || /^The draft has \d+ stretch\(es\) the composition does not play:/m.test(dry.stderr), `line ${line} refused with its places, or taken as a line with one place`);
-    note(w, `line ${line}: ${places.length ? `places at ${seconds(places)}` : "apply finds one place for it"}`);
-
-    fs.writeFileSync(w.draft, draft);
-    await applyInPlace(w, PLAYS_DRAFT_OR_PULL, "--restore");
-    const pulled = await done(w, undefined, "pull-draft.ts", w.dir);
-    const now = read(w.draft);
-    if (now === draft) {
-      expect(pulled, IN_STEP.test(pulled.out), "nothing for the pull to do, or a {@t} from it");
-      note(w, "the pull wrote no {@t}: by the build's rule the words mean one place there");
-      return `"${found.words}" means one place where it stands, so the pull wrote no {@t} and there is none to change; ${await check(w)}`;
+    if (!places.length) {
+      expect(dry, /^The draft has \d+ stretch\(es\) the composition does not play:/m.test(dry.stderr), `line ${line} refused with its places, or taken as a line with one place`);
+      await applyInPlace(w, PLAYS_DRAFT, "--restore");
+      return `"${found.words}" means one place where it stands, so there is no {@t} to change; ${await inStep(w)}`;
     }
-    const pin = pinOn(now, line);
-    if (pin === undefined || now !== pinTake(draft, line, pin)) throw new StageFailed(`expected the pull to write a {@t} on line ${line} and nothing else`, pulled);
-    const other = [...places].sort((a, b) => Math.abs(b - pin) - Math.abs(a - pin)).at(0);
-    note(w, `the pull pinned line ${line} to ${pin.toFixed(2)}; the place farthest from it is ${other?.toFixed(2) ?? "not known"}`);
-    if (other === undefined || Math.abs(other - pin) < 1) throw new StageFailed(`expected apply to name another place than ${pin.toFixed(2)}; it named ${seconds(places) || "none"}`, dry);
+    const first = places[0], other = places[places.length - 1];
+    note(w, `line ${line}: places at ${seconds(places)}; the first is pinned, then the last`);
+    fs.writeFileSync(w.draft, pinTake(draft, line, first));
+    await applyInPlace(w, PLAYS_DRAFT, "--restore");
+    await inStep(w);
 
-    fs.writeFileSync(w.draft, changePin(now, line, other));
+    fs.writeFileSync(w.draft, changePin(read(w.draft), line, other));
     const moved = await applyInPlace(w, PLAYS_DRAFT, "--restore");
     expect(moved, new RegExp(`^\\s*another take for line ${line}: `, "m").test(moved.out), `line ${line} planned as another take`);
-    return `"${found.words}" pinned to ${pin.toFixed(2)} by the pull, then played from ${other.toFixed(2)}; ${await inStep(w)}`;
+    return `"${found.words}" played from ${first.toFixed(2)}, then from ${other.toFixed(2)}; ${await inStep(w)}`;
   },
 
   async reorder(w) {

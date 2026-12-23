@@ -8,7 +8,7 @@
  */
 
 import type { ScriptSegment } from "../script.js";
-import { isNarration, isQuote } from "../script.js";
+import { isQuote } from "../script.js";
 import type { BuildCompositionStats, MatchResult, SpeakerRoute } from "../types.js";
 import { newMatchPathCounters, type MatchPath } from "./match-quote.js";
 import type { Unplaced } from "./unplaced.js";
@@ -50,19 +50,8 @@ export function routeOf(o: LineOutcome | undefined): SpeakerRoute | undefined {
   return o?.kind === "dropped-nested" ? o.was.route : o?.route;
 }
 
-/** Whether a line with nothing to play goes into the composition as text. */
-export function isTextClip(seg: ScriptSegment, o: LineOutcome | undefined): boolean {
-  switch (o?.kind) {
-    case "placed":
-      return false;
-    case "script":
-    case "unplaced":
-      return true;
-    case "dropped-nested": // its audio plays; a narration line's text is kept all the same
-    case undefined:
-      return isNarration(seg);
-  }
-}
+/** Whether a line goes into the composition as text: it has nothing to play, and no other line plays it. */
+export const isTextClip = (o: LineOutcome | undefined): boolean => o?.kind !== "placed" && o?.kind !== "dropped-nested";
 
 /** The LLM tier judged the line never said, as against not found: `[SCRIPT]`, not `[MISS]`. */
 export const judgedUnsaid = (why: Unplaced): boolean => why.kind === "embedding-none" || why.kind === "llm-none";

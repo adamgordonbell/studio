@@ -5,8 +5,7 @@
  * parse), its `{@t}` is written / replaced / cleared on its last file line, and takes are the
  * line's occurrences in time order. swap: one line's clips from a build plan replace exactly the
  * clips that played its old take — found by the neighbours' source spans — and nothing else; a
- * take merged onto its neighbour is cut at the plan's edge. And an anchored narration line keeps
- * the take its anchor chose (preferImmediateRetake hop:false).
+ * take merged onto its neighbour is cut at the plan's edge.
  */
 
 import { asTrack, type RefT, asRef } from "../lib/clock-types.js";
@@ -18,11 +17,10 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { draftLines, findDraftLine, setAnchor, parseTimeArg, findTakes, lineSegments } from "../lib/build/draft-lines.js";
 import { planSwap } from "../lib/build/swap-line.js";
-import { preferImmediateRetake } from "../lib/build/match-quote.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
 import { audioClip } from "./build-composition/clip-fixture.js";
 import type { ScriptSegment } from "../lib/script.js";
-import type { AlignmentWord, AudioTime, Composition, Confidence, DescriptDocument, MatchResult, MediaRef, ResolvedProject, SequenceScene, Transcript } from "../lib/types.js";
+import type { AlignmentWord, Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScene, Transcript } from "../lib/types.js";
 
 // ─── pin: lines and anchors ───────────────────────────────────────────────────
 
@@ -110,23 +108,6 @@ describe("findTakes", () => {
     const takes = findTakes(line, align, makeGapOccupancy([...align, ...other]));
     expect(takes.map((t) => t.start)).toEqual([10]);
   });
-});
-
-describe("preferImmediateRetake hop:false", () => {
-  it("keeps an anchored take instead of hopping to the back-to-back retake", () => {
-    const align = [...["one", "two", "three"].map((x, i) => w(x, i)), ...["one", "two", "three"].map((x, i) => w(x, 4 + i))];
-    const m: MatchResult = { startTime: 0 as AudioTime, endTime: 2.4 as AudioTime, confidence: 1 as Confidence };
-    expect(preferImmediateRetake(m, align).startTime).toBe(4);
-    expect(preferImmediateRetake(m, align, undefined, { hop: false }).startTime).toBe(0);
-  });
-});
-
-it("trims an abandoned start off a narration line, but not an opening the line itself says twice", () => {
-  const said = "we had to move fast because we had to move out";
-  const align = said.split(" ").map((x, i) => w(x, i * 0.5));
-  const m: MatchResult = { startTime: 0 as AudioTime, endTime: 5.4 as AudioTime, confidence: 1 as Confidence };
-  expect(preferImmediateRetake(m, align, undefined, { line: "We had to move out" }).startTime).toBe(3);
-  expect(preferImmediateRetake(m, align, undefined, { line: "We had to move fast, because we had to move out." }).startTime).toBe(0);
 });
 
 // ─── swap: the planner on a tiny project ──────────────────────────────────────

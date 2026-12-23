@@ -34,6 +34,7 @@ export const COMMANDS: Command[] = [
   // Build & edit
   { name: "build", group: "Build & edit", file: "cli/build-project.ts", summary: "Construct a composition from a draft (validates draft, labels tracks first)" },
   { name: "pin", group: "Build & edit", file: "cli/pin.ts", summary: "Write/replace/clear one draft line's {@t} take anchor (a time, or take<N> read from the project; --takes lists them) — edits only the draft" },
+  { name: "pins", group: "Build & edit", file: "cli/pin-repeats.ts", summary: "Give every line of an episode's drafts that is said again right after itself a {@t} naming the last take, and choose anew one that names no take — edits only the drafts; read-only on Descript; --dry-run lists" },
   { name: "swap", group: "Build & edit", file: "cli/swap.ts", summary: "Re-match ONE draft line and replace just its clip(s) in an existing comp (build's plan, neighbours found by source span; other clips + hand edits untouched) — dry run + save gate; --apply saves" },
   { name: "edit", group: "Build & edit", file: "cli/edit-project.ts", summary: "Apply live edit ops (silence, remove-continuers/fillers, redact-bleeds, apply-strikes/effects, create-composition)" },
   { name: "edit-comp", group: "Build & edit", file: "cli/edit-comp.ts", summary: "Clip edits from edits.json, each clip by its id (trim/remove/merge/cut/set) — dry run + save-gate report; --apply saves. Also `edit comp …`" },

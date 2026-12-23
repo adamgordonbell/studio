@@ -44,7 +44,7 @@ const say = (speaker: string, start: number, text: string): AlignmentWord<RefT>[
 
 const recording = (...runs: AlignmentWord<RefT>[][]) => runs.flat().sort((a, b) => a.startTime - b.startTime);
 
-const VOICES = { voices: ["sam", "pat"].map((n) => ({ id: `id-${n}`, name: n })), byId: new Map() } as unknown as ResolvedVoiceMap;
+const VOICES = { voices: ["sam", "pat", "nat"].map((n) => ({ id: `id-${n}`, name: n })), byId: new Map() } as unknown as ResolvedVoiceMap;
 
 const sequence = (alignment: AlignmentWord<RefT>[], id = "seq-1") =>
   ({ mediaRef: { id }, transcript: { name: id }, alignment, tracks: [], formattedWords: [] }) as unknown as ResolvedSequence;
@@ -61,7 +61,7 @@ async function locate(
   const segments = buildSegments(draft);
   const located = await locateSegments(
     segments, [sequence(alignment)], opts.tracks ?? [], [], VOICES,
-    new Map([["sam", "sam"], ["pat", "pat"]]), { cascadeDebug: opts.cascadeDebug, findPassages: llm.size ? findPassages : undefined },
+    new Map([["sam", "sam"], ["pat", "pat"], ["narrator", "nat"]]), { cascadeDebug: opts.cascadeDebug, findPassages: llm.size ? findPassages : undefined },
   );
   const lines = segments
     .filter((s) => s.type === "speech")
@@ -260,6 +260,35 @@ describe("locateSegments: tape that is not word for word the draft, with no LLM"
   });
 });
 
+describe.each([["an interview line", "> Sam: ", "sam"], ["a narration line", "", "nat"]])("locateSegments: a pin on %s", (_, label, voice) => {
+  const at = async (line: string, tape: AlignmentWord<RefT>[]) => (await locate(`${label}${line}`, tape)).lines.map((l) => l?.[0][0]);
+
+  it("goes to the take nearest it, though the tape is not word for word the line and another take scores the same or better", async () => {
+    const tape = recording(
+      say(voice, 10, "their next project after red dog was something fun"),
+      say(voice, 14, "their next project after red dog was something fun"),
+      say(voice, 40, "the next project after red dog was something fun"),
+    );
+    const line = "the next project after red dog was something fun";
+    for (const t of [10, 14, 40]) expect(await at(`${line} {@${t + 0.3}}`, tape), `{@${t}}`).toEqual([t]);
+  });
+
+  it("chooses between takes with an extra word, and between takes with other word breaks", async () => {
+    const extra = recording(say(voice, 10, "it is like this double layer thing"), say(voice, 20, "it is like this double layer thing"));
+    const joined = recording(say(voice, 10, "she wants to change stand up"), say(voice, 20, "she wants to change stand up"));
+    for (const t of [10, 20]) {
+      expect(await at(`it is this double layer thing {@${t}}`, extra)).toEqual([t]);
+      expect(await at(`she wants to change standup {@${t}}`, joined)).toEqual([t]);
+    }
+  });
+
+  it("names the first piece of a ` ... ` line, and the later pieces follow on from it", async () => {
+    // the whole line is said three times over, the last piece twice in a row each time
+    const tape = recording(...[10, 100, 200].flatMap((t) => [say(voice, t, "we started with one server"), say(voice, t + 5, "and it fell over"), say(voice, t + 8, "and it fell over")]));
+    for (const t of [10, 100, 200]) expect(await at(`we started with one server ... and it fell over {@${t}}`, tape), `{@${t}}`).toEqual([t, t + 5]);
+  });
+});
+
 describe("locateSegments: a line that joins separate stretches of tape", () => {
   const FIRST = "we started with one small server";
   const SECOND = "then we bought a second one";
@@ -335,13 +364,11 @@ describe("locateSegments: after a match of several passages", () => {
     expect(lines).toEqual([[[10, 12], [30, 32]], [[34, 36]]]);
   });
 
-  it("the rescue pass looks after the last passage", async () => {
-    // the heading resets the next-line window and "yeah" is said twice, so only the rescue places it
-    const { lines, report } = await locate(
+  it("a line said in two places is the one after the last passage, across a heading", async () => {
+    const { lines } = await locate(
       `> Sam: ${FIRST}\n\n## Next\n\n> Sam: yeah`,
       recording(twoPassages(), say("sam", 14, "yeah"), say("sam", 34, "yeah")),
     );
-    expect(report[1].path).toBe("anchor-rescue");
     expect(lines[1]).toEqual([[34, 34.4]]);
   });
 

@@ -3,13 +3,13 @@
  *
  * In: the draft's segments, the speakers' routes and words, the steps (match-cascade.ts). Out: one
  * `LineOutcome` per speech segment. What a line gets from the lines before it is one thing: where
- * its speaker's last placed line ended, which is where it is looked for first; a heading forgets it.
+ * its speaker's last placed line ended, which is where it is looked for first.
  *
  * Knows nothing of the passes that come after (they read the outcomes), or of clips.
  */
 
 import type { RefT } from "../clock-types.js";
-import { isNarration, isQuote, NARRATOR, speakerKey, type ScriptSegment } from "../script.js";
+import { isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
 import { asAudioTime, matchEnd } from "../types.js";
 import type { AlignmentWord, SpeakerRoute } from "../types.js";
 import { formatTime } from "../utils.js";
@@ -17,7 +17,6 @@ import type { CascadeTrace } from "./cascade-debug.js";
 import { matchText } from "./draft-model.js";
 import { HIGH_CONFIDENCE, judgedUnsaid, placedAt, type LineOutcome, type Outcomes } from "./line-outcome.js";
 import { locateOne, locateOneWithTrace, type LocateOneResult, type MatchContext, type MatchQuery, type Step } from "./match-cascade.js";
-import { preferImmediateRetake } from "./match-quote.js";
 import type { RouteWords } from "./route-words.js";
 import { whyUnplaced, type Unplaced } from "./unplaced.js";
 
@@ -58,18 +57,9 @@ export async function placeLines(
     say(`   ${tag} ${seg.speaker || "narrator"}: "${previewOf(seg)}" (${whyUnplaced(why)})`);
   };
 
-  /** Where each speaker's last placed line ended, since the last heading. */
+  /** Where each speaker's last placed line ended. */
   const minTimes = new Map<string, number>();
-
   for (const seg of segments) {
-    if (seg.type === "heading") {
-      // A section is not held to the last one's place on the tape; the narration, one recording
-      // read in order, still is.
-      const savedNarratorTime = minTimes.get(NARRATOR);
-      minTimes.clear();
-      if (savedNarratorTime !== undefined) minTimes.set(NARRATOR, savedNarratorTime);
-      continue;
-    }
     if (seg.type !== "speech") continue;
 
     const speaker = speakerKey(seg);
@@ -122,14 +112,7 @@ export async function placeLines(
       continue;
     }
 
-    // Narration recorded with retakes: a line said twice back-to-back means the second one —
-    // unless the line's {@t} anchor picked the take (Step 0), which it then keeps.
-    const match = isQuote(seg)
-      ? located.match
-      : preferImmediateRetake(located.match, speakerWords as AlignmentWord<RefT>[], undefined, { hop: located.path !== "time-anchor", line: query.text });
-    if (match !== located.match) {
-      say(`   [RETAKE] narrator: later take at ${formatTime(match.startTime)} (was ${formatTime(located.match.startTime)})`);
-    }
+    const { match } = located;
     if (match.confidence < LOW_CONFIDENCE) {
       leaveUnplaced(seg, route, { kind: "low-confidence", confidence: match.confidence });
       continue;

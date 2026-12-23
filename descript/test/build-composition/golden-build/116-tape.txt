@@ -1,6 +1,6 @@
 # 116-tape: 244 segments
 sha log 2ce08c9a7112e838
-sha stats 0ec5f227a85b2d49
+sha stats 0032753dcee9e6c2
 
 ## lines
 kept | unique-substring | 600.690 | 601.770 | - | Matt | and I'm used to nerds

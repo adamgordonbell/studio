@@ -1,6 +1,6 @@
 # 116: 186 segments
 sha log 996d3fb70ad9ddb9
-sha stats 2d5fa64174066d58
+sha stats 065fa7833924990f
 
 ## lines
 kept | glued-words | 9.600 | 12.450 | - | narrator | Hello, this is CoRecursive, and I'm Adam

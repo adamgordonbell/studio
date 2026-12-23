@@ -936,7 +936,7 @@ describe("reconcileOverlaps", () => {
       I("c", 15, 18, "Adam"),
     ]);
     expect(r.actions).toEqual([]);
-    expect(r.stats).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0 });
+    expect(r.stats).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0, flaggedPassages: 0 });
   });
 
   it("cross-talk nested → drops the inner", () => {

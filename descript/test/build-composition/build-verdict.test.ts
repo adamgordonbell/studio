@@ -30,7 +30,7 @@ it("counts narration among the lines when it says how many got no audio", () => 
   const spy = vi.spyOn(console, "log").mockImplementation((line: string) => void said.push(line));
   printStats({
     totalQuotes: 10, matched: 10, narrationCount: 40, narrationMatched: 10, narrationMissed: 30, headingCount: 0, lowConfidence: 0, textOnlyTaus: 30,
-    overlapReconcile: { droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0 },
+    overlapReconcile: { droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0, flaggedPassages: 0 },
   } as unknown as BuildCompositionStats);
   spy.mockRestore();
   expect(said.join("\n")).toContain("30/50 lines (60.0%)");

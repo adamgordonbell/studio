@@ -360,6 +360,7 @@ export function printStats(stats: BuildCompositionStats): void {
   if (stats.lowConfidence > 0) console.log(`  ~ ${stats.lowConfidence} low confidence (placed, but uncertain)`);
   if (r.flaggedSameSpeaker > 0)
     console.log(`  ⚑ ${r.flaggedSameSpeaker} flagged same-speaker-nested (kept — needs review)`);
+  if (r.flaggedPassages > 0) console.log(`  ⚑ ${r.flaggedPassages} with a passage that also plays in another line (kept whole — see [FLAG] above)`);
   if (r.trimmedPartial > 0) console.log(`  ↹ ${r.trimmedPartial} trimmed at partial overlap (kept)`);
 
   if (stats.narrationCount > 0) {

@@ -662,6 +662,7 @@ export interface BuildCompositionStats {
     droppedNested: number;     // cross-talk segments fully inside another
     trimmedPartial: number;    // partial overlap, later start moved forward
     flaggedSameSpeaker: number; // same-speaker nested — surfaced, not auto-fixed
+    flaggedPassages: number; // one passage of a line also plays in another — surfaced, not auto-fixed
   };
   /**
    * Per-segment build report (match path, span, reconcile disposition) —

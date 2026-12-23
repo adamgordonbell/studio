@@ -28,17 +28,7 @@ export function loadDoc(): DescriptDocument {
 }
 export const cloneJson = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-/** Deterministic 32-bit PRNG (mulberry32). Same seed → same stream. */
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { mulberry32 } from "./seeded-rng.js";
 const pick = <T>(rng: () => number, xs: T[]): T => xs[Math.floor(rng() * xs.length)];
 
 // ─── deterministic UUIDs (so OLD and NEW paths agree on generated IDs) ───────────

@@ -4,13 +4,14 @@
  * The scene shapes under test mirror the real failure (ep122 "122 final", src
  * ~134:29): a length-preserving spacer (redact) where sequence time maps to
  * nothing, and a SHIFTED clip whose timeline position ≠ source offset — the two
- * ways the sequence clock and the raw WAV clock diverge.
+ * ways the sequence clock and the raw WAV clock diverge. What holds of every scene is in
+ * clock-laws.test.ts.
  */
 
 import { asComp, asSeq, asTrack, type CompT, type SeqT } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import { trackSlots, type TrackSeg } from "../lib/coordinate-clock.js";
-import { seqToTrack, trackToSeq, seqSpanToTrack, requireSeqSpanToTrack, srcSpanToSeq, seqWindowToSrc, sceneClocks, requireClock, rawSpanToComp, DIRECT_CLOCK, spansAsPlayedOn } from "../lib/audio/track-clock.js";
+import { requireSeqSpanToTrack, sceneClocks, requireClock, rawSpanToComp, spansAsPlayedOn } from "../lib/audio/track-clock.js";
 import type { ResolvedProject, TrackTau } from "../lib/types.js";
 import { asTrackName } from "../lib/id-types";
 
@@ -37,102 +38,9 @@ const REDACTED = segsOf([audio(0, 10), spacer(2), audio(12, 8)]);
 // shifted clip: audio [0,10) | spacer 3s | audio [11,12) — src 11 plays at timeline 13 (drift +2)
 const SHIFTED = segsOf([audio(0, 10), spacer(3), audio(11, 1)]);
 
-describe("seqToTrack", () => {
-  it("is identity without a map", () => {
-    expect(seqToTrack(DIRECT_CLOCK, asSeq(5))).toBe(5);
-  });
-  it("maps identity regions through, and spacers to null", () => {
-    expect(seqToTrack(REDACTED, asSeq(5))).toBeCloseTo(5);
-    expect(seqToTrack(REDACTED, asSeq(11))).toBeNull(); // inside the redact spacer
-    expect(seqToTrack(REDACTED, asSeq(13))).toBeCloseTo(13); // length-preserving → identity resumes
-  });
-  it("maps a shifted clip to its true source instant", () => {
-    expect(seqToTrack(SHIFTED, asSeq(13.5))).toBeCloseTo(11.5); // timeline 13.5 plays src 11.5
-    expect(seqToTrack(SHIFTED, asSeq(11.5))).toBeNull(); // the raw instant 11.5 does NOT play at seq 11.5
-  });
-  it("treats gain-0 taus as silent", () => {
-    const muted = segsOf([audio(0, 10), audio(10, 2, 0), audio(12, 8)]);
-    expect(seqToTrack(muted, asSeq(11))).toBeNull();
-  });
-});
-
-describe("seqSpanToTrack", () => {
-  it("is identity without a map", () => {
-    expect(seqSpanToTrack(DIRECT_CLOCK, asSeq(5), asSeq(7))).toEqual({ t0: 5, t1: 7 });
-  });
-  it("maps a span inside one playing stretch", () => {
-    const r = seqSpanToTrack(SHIFTED, asSeq(13.2), asSeq(13.8))!;
-    expect(r.t0).toBeCloseTo(11.2);
-    expect(r.t1).toBeCloseTo(11.8);
-  });
-  it("an end inside a spacer steps INWARD — never the sequence value", () => {
-    // SHIFTED: seq [0,10) plays track 0–10, seq [10,13) is a spacer, seq [13,14) plays track 11–12.
-    // The span ends at seq 12, in the spacer: the last instant the track plays is seq 10 = track 10.
-    const tail = seqSpanToTrack(SHIFTED, asSeq(8), asSeq(12))!;
-    expect(tail.t0).toBeCloseTo(8);
-    expect(tail.t1).toBeCloseTo(10); // the old `?? seqT` gave 12 here
-    // The span starts in the spacer: the first playing instant is seq 13 = track 11.
-    const head = seqSpanToTrack(SHIFTED, asSeq(11), asSeq(13.5))!;
-    expect(head.t0).toBeCloseTo(11); // track 11, which is NOT what plays at seq 11
-    expect(head.t1).toBeCloseTo(11.5);
-  });
-  it("a span across a spacer runs from the first playing instant to the last", () => {
-    const r = seqSpanToTrack(SHIFTED, asSeq(9), asSeq(13.5))!;
-    expect(r.t0).toBeCloseTo(9);
-    expect(r.t1).toBeCloseTo(11.5);
-  });
-  it("is null when the track plays nothing in the span, and the require form throws", () => {
-    expect(seqSpanToTrack(SHIFTED, asSeq(10.5), asSeq(12.5))).toBeNull();
+describe("requireSeqSpanToTrack", () => {
+  it("throws when the track plays nothing in the span", () => {
     expect(() => requireSeqSpanToTrack(SHIFTED, asSeq(10.5), asSeq(12.5), "test")).toThrow(/refusing to guess/);
-  });
-});
-
-describe("trackToSeq", () => {
-  it("is identity without a map", () => {
-    expect(trackToSeq(DIRECT_CLOCK, asTrack(5))).toBe(5);
-  });
-  it("maps kept material and nulls cut material", () => {
-    expect(trackToSeq(REDACTED, asTrack(5))).toBeCloseTo(5);
-    expect(trackToSeq(REDACTED, asTrack(11))).toBeNull(); // redacted out
-    expect(trackToSeq(SHIFTED, asTrack(11.5))).toBeCloseTo(13.5); // shifted forward
-  });
-});
-
-describe("seqWindowToSrc", () => {
-  it("is identity without a map", () => {
-    expect(seqWindowToSrc(DIRECT_CLOCK, asSeq(1), asSeq(2))).toEqual({ s0: 1, s1: 2 });
-  });
-  it("maps a window fully inside a seg unclamped", () => {
-    expect(seqWindowToSrc(REDACTED, asSeq(4.97), asSeq(5.03))).toEqual({ s0: 4.97, s1: 5.03 });
-  });
-  it("clamps a window straddling a gap edge to the played side", () => {
-    // centre at 9.99 (played), window reaches into the redact spacer at 10 —
-    // the read must stop at the seg edge, never into the silenced raw audio
-    const w = seqWindowToSrc(REDACTED, asSeq(9.96), asSeq(10.02))!;
-    expect(w.s0).toBeCloseTo(9.96);
-    expect(w.s1).toBeCloseTo(10);
-  });
-  it("nulls a window centred in a gap — even at its exact endpoints", () => {
-    expect(seqWindowToSrc(REDACTED, asSeq(10.97), asSeq(11.03))).toBeNull();
-    // the redacted-finding resurrection case: centres AT the gap boundaries,
-    // where point-mapping still resolved but most of the window was silenced
-    const atStart = seqWindowToSrc(REDACTED, asSeq(10 - 0.03), asSeq(10 + 0.03));
-    if (atStart) expect(atStart.s1).toBeLessThanOrEqual(10 + 1e-6);
-    const atEnd = seqWindowToSrc(REDACTED, asSeq(12 - 0.03), asSeq(12 + 0.03));
-    if (atEnd) expect(atEnd.s0).toBeGreaterThanOrEqual(12 - 1e-6);
-  });
-});
-
-describe("srcSpanToSeq", () => {
-  it("maps a span inside one seg, nulls one that crosses a cut", () => {
-    expect(srcSpanToSeq(REDACTED, asTrack(13), asTrack(14))).toEqual({ s0: 13, s1: 14 });
-    expect(srcSpanToSeq(REDACTED, asTrack(9), asTrack(13))).toBeNull(); // straddles the redact
-    const m = srcSpanToSeq(SHIFTED, asTrack(11.2), asTrack(11.8))!;
-    expect(m.s0).toBeCloseTo(13.2);
-    expect(m.s1).toBeCloseTo(13.8);
-  });
-  it("is identity without a map", () => {
-    expect(srcSpanToSeq(DIRECT_CLOCK, asTrack(1), asTrack(2))).toEqual({ s0: 1, s1: 2 });
   });
 });
 
@@ -167,6 +75,11 @@ describe("sceneClocks", () => {
       /audio taus but no resolvable speaker/,
     );
     expect(() => sceneClocks(mkProject([mkTrack([audio(0, 10)])]))).toThrow(/displace/);
+  });
+
+  it("leaves out a clip muted on its track: it plays nothing", () => {
+    const clocks = sceneClocks(mkProject([mkTrack([audio(0, 10), audio(10, 2, 0), audio(12, 8)], "s1")], { s1: "adam" }));
+    expect(clocks.get(asTrackName("adam"))).toMatchObject([{ outStart: 0 }, { outStart: 12 }]);
   });
 
   it("skips a spacer-only (no-audio) track without throwing — nothing to look up", () => {

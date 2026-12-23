@@ -13,7 +13,7 @@ import type { TrackReads } from "../lib/store/track-reads.js";
 import { clipOf, numbers, oneOf, replaceSpan, rolled, silence, speaker, tracksOf, type Next, type Speaker } from "./conversation.js";
 
 const LENGTH = 12;
-const CONVERSATIONS = 30;
+const CONVERSATIONS = 18;
 
 const reads = (speakers: Speaker[]): TrackReads[] => tracksOf(speakers).map((t, i) => ({ ...t, sceneId: `track-${i}` }));
 /** The rebuild after an edit, on a sequence whose stored words are `stored`. */

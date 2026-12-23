@@ -54,8 +54,8 @@ const from = ({ words }: Pick<Clip, "words">): CarveSource =>
   // the media's words, spelt otherwise than the clip: what is the clip's own must not come from here
   ({ layer: "comp", raw: words, wordsOf: () => [], refWords: asSeqWords(words.map((w) => ({ bare: w.word, formatted: w.word.toUpperCase(), trailing: " ~ ", startTime: asSeq(w.startTime), endTime: asSeq(w.endTime) }))) });
 
-// 112 is the longest: with the exactness tier. 116 has clips of every shape it has.
-const BACKUPS = [...(WHOLE ? ["112/112"] : []), "116/116", "120/120-full", "120/120-blank", "120/120-sequence-small", "120/120-sequence", "120/120-simple"];
+// The two long ones with the exactness tier: 116 has clips of every shape they have.
+const BACKUPS = [...(WHOLE ? ["112/112", "120/120-full"] : []), "116/116", "120/120-blank", "120/120-sequence-small", "120/120-sequence", "120/120-simple"];
 
 describe.each(["ui-edit", ...BACKUPS])("every clip of %s", (name) => {
   let clips: Clip[];

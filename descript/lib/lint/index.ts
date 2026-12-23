@@ -7,7 +7,7 @@ import type { Rule, Issue } from "./types.js";
 import { ruleAsked, type LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import { appProblems } from "../app-validate.js";
+import { appProblems, type AppProblem } from "../app-validate.js";
 import { layersOf } from "./types.js";
 import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
 import type { LintReuse, ReuseStats } from "./reuse.js";
@@ -130,11 +130,18 @@ const issueKey = (rule: Rule<"tau-text-drift">, issue: Issue<"tau-text-drift">) 
   return d.tauId ? `${rule.name}:${d.sceneId ?? ""}:${d.tauId}` : `${rule.name}:${findingText(issue)}`;
 };
 
+/** The rules that find a kind of app problem too: a line of theirs that names the object has said it. */
+const SAID_BY: Partial<Record<string, readonly string[]>> = {
+  "shared id": [docDuplicateEffectIdRule.name, docDuplicateCardLayerIdRule.name, docDuplicateSceneIdRule.name, tauIdUniqueRule.name],
+  text: [tauTextDriftRule.name],
+};
+
 /** What the app would reject the document for (lib/app-validate.ts), but for what a line of `said`
- *  already names. No-new, like the rules above: a project the app rejects today can still be
+ *  already says. No-new, like the rules above: a project the app rejects today can still be
  *  repaired one save at a time. */
 function newAppProblems(doc: DescriptDocument, baseline: DescriptDocument | undefined, said: string[]): string[] {
-  const problems = appProblems(doc).filter((p) => !said.some((line) => line.includes(p.id.slice(0, 8))));
+  const saysIt = (line: string, p: AppProblem) => !!SAID_BY[p.kind]?.some((rule) => line.startsWith(`${rule}:`)) && line.includes(p.id.slice(0, 8));
+  const problems = appProblems(doc).filter((p) => !said.some((line) => saysIt(line, p)));
   if (problems.length === 0) return [];
   const before = new Set(baseline ? appProblems(baseline).map((p) => p.key) : []);
   return problems.filter((p) => !before.has(p.key)).map((p) => `app would reject: ${p.message}`);

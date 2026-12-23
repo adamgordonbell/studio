@@ -149,6 +149,12 @@ describe("save gate — no new problem the app would reject", () => {
   it("says once what a rule already said", () => {
     expect(lintForSave(driftDoc(["hello\n", "hello world\n"]), good())).toEqual([expect.stringMatching(/^tau-text-drift: /)]);
   });
+
+  it("and says another problem, though the drifted text has the name of what it is about", () => {
+    const edited = driftDoc(["hello world\n", "hello nobody\n"]);
+    tau(edited, 0).defaultSpeaker = { speakerId: "nobody" };
+    expect(lintForSave(edited, good())).toEqual([expect.stringMatching(/^tau-text-drift: .*nobody/), expect.stringMatching(/^app would reject: Missing speaker/)]);
+  });
 });
 
 describe("save gate — what the project already had", () => {

@@ -10,7 +10,7 @@ import { holdsRecordedText } from "../lib/coordinate-clock.js";
 import { attributesOfPiece } from "../lib/text-attributes.js";
 import { carveText, type CarveSource } from "../lib/store/carve.js";
 import type { RecordingSpec } from "../lib/store/types.js";
-import { BLANK, clipTextOf, isBlank, joinTexts, printClipText, reword } from "../lib/text-of-clip.js";
+import { BLANK, clipTextOf, endingOf, fillIn, isBlank, joinTexts, printClipText, reword } from "../lib/text-of-clip.js";
 import { asSeqWords } from "../lib/text-layer.js";
 import { pairTextWithAlignment } from "../lib/text/formatted-word.js";
 import type { AlignmentWord, AudioTau, DescriptDocument, FormattedWord } from "../lib/types.js";
@@ -155,5 +155,32 @@ describe("small texts", () => {
     const theirs = (sep: string): CarveSource => ({ on: "comp", raw: words, wordsOf: () => [], refWords: asSeqWords(words.map((w) => ({ bare: w.word, formatted: w.word, trailing: sep, startTime: asSeq(w.startTime), endTime: asSeq(w.endTime) }))) });
     expect(carveText(theirs(" "), clip, [span(0.5, 3)])).toEqual(["So. yeah "]);
     expect(carveText(theirs("\n"), clip, [span(0.5, 3)])).toEqual(["So.\nyeah\n"]); // the media's words have it too
+  });
+});
+
+describe("a text short of some of its words", () => {
+  const said = (text: string): AlignmentWord[] => text.split(" ").map((word, i) => ({ word, startTime: i, endTime: i + 1 }));
+  it.each([
+    ["I think", "I think so", "I think so"],
+    ["Hello,\n", "hello world", "Hello, world\n"],
+    ["Yes - \nNo.\n\n", "yes well no then", "Yes - \nwell No. then\n\n"],
+    ["so", "I think so", "I think so"],
+    [", and so", "and then so", ", and then so"],
+    ["a a", "a b a", "a b a"],
+  ])("%j of %j", (text, spoken, filled) => expect(fillIn(text, said(spoken))).toBe(filled));
+
+  it("is not one with a word of its own, or the words in another order", () => {
+    expect(fillIn("I thought so", said("I think so"))).toBeUndefined();
+    expect(fillIn("so I", said("I think so"))).toBeUndefined();
+  });
+
+  it("filled in, pairs with all of them and ends as it did, whichever are missing", () => {
+    const words = said("one two three four five");
+    for (let gone = 0; gone < 31; gone++) for (const end of ["", " ", "\n", ".\n\n"]) {
+      const text = words.filter((_, i) => !(gone & (1 << i))).map((w) => w.word).join(" ") + end;
+      const filled = fillIn(text, words) ?? "";
+      expect(pairTextWithAlignment(filled, words)).toHaveLength(5);
+      expect(endingOf(filled)).toBe(endingOf(text));
+    }
   });
 });

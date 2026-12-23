@@ -4,7 +4,8 @@
  *
  *   in      a clip's text, and the words it pairs with
  *   out     its parts (`clipTextOf`), a text from its parts (`printClipText`), the text of
- *           several clips as one (`joinTexts`), a text with other words in it (`reword`)
+ *           several clips as one (`joinTexts`), a text with other words in it (`reword`), or with
+ *           the words it lacks (`fillIn`)
  *   owns    the blank a clip with no words holds, and which clip a separator goes with when a
  *           text is cut in two or two are joined
  *   not     which words a clip holds (lib/word-slice.ts), or where a new one is spelt
@@ -16,7 +17,8 @@
  * keep them: docs/text-and-rollup-laws.md, test/clip-text-laws.test.ts.
  */
 import { hasNonBlank } from "./app-clips.js";
-import { normalizeWord, renderFormattedWords, type FormattedWord } from "./text/formatted-word.js";
+import { extractWords, normalizeWord, pairTextWithAlignment, renderFormattedWords, type FormattedWord } from "./text/formatted-word.js";
+import type { AlignmentWord } from "./types.js";
 
 /** The text of a clip with no words: every clip must have some, and this is the app's
  *  (docs/document-format.md, "Splitting and trimming a clip"). */
@@ -64,3 +66,25 @@ export function reword(text: string, words: readonly FormattedWord[]): string {
   const lead = isBlank(text) ? "" : /^(?:\s|[^\w\s]+(?=\s))*/.exec(text)?.[0] ?? "";
   return lead + renderFormattedWords([...words]).trimEnd() + (isBlank(text) ? endingOf(text) || BLANK : endingOf(text));
 }
+
+/**
+ * A text that lacks some of `spoken` with those put in as they are spelt there. What the text has
+ * stays as it is, its ending at the end. Undefined when it has a word `spoken` does not, or has it
+ * in another order: then it is not only short of words.
+ */
+export function fillIn(text: string, spoken: readonly AlignmentWord[]): string | undefined {
+  const has = extractWords(text), mine = new Set<AlignmentWord>();
+  for (const w of spoken) if (mine.size < has.length && has[mine.size] === normalizeWord(w.word)) mine.add(w);
+  if (mine.size < has.length) return undefined;
+  const { lead, words } = clipTextOf(text, pairTextWithAlignment(text, [...mine]));
+  const own = new Map([...mine].map((w, i) => [w, words[i]]));
+  const all = spoken.filter((w) => normalizeWord(w.word)).map((w) => own.get(w) ?? asSpelt(w));
+  const last = all.at(-1);
+  if (!last) return text || BLANK;
+  // the ending is the text's, not that of the word that was its last
+  const endWith = (w: FormattedWord, ending: string): FormattedWord => ({ ...w, trailing: w.trailing.replace(/\s*$/, ending) });
+  const said = all.slice(0, -1).map((w) => (w === words.at(-1) ? endWith(w, BLANK) : w));
+  return printClipText({ lead, words: [...said, endWith(last, endingOf(text))] });
+}
+
+const asSpelt = (w: AlignmentWord): FormattedWord => ({ bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, trailing: BLANK });

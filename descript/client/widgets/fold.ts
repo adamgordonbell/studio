@@ -26,7 +26,8 @@ import { A, pointIn } from "../dom.js";
 import { foldClicks } from "../click-guard.js";
 import { findingListen } from "../aud-policy.js";
 import * as layout from "../../lib/fst/layout.js";
-import { atTrimFloor, dragSource } from "../trim-drag.js";
+import { atTrimFloor, dragSource, seated } from "../trim-drag.js";
+import { showHint } from "../hint.js";
 import { isSped, SPED_WHY } from "../../lib/fst/sped-clips.js";
 import { isSourced, keptAt } from "../../lib/fst/types.js";
 
@@ -199,11 +200,13 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // edits-controller.ts.
   // Which edge is client/fold-frame.ts; how far and where to is client/trim-drag.ts.
   function clientContentX(e: MouseEvent){ const rect=A("#fold").getBoundingClientRect(); return (e.clientX-rect.left)+V.scrollX; }
-  function winDragMove(e: MouseEvent){ if(!IX.drag)return;
-    IX.drag.previewSrc=dragSource(V,IX.drag,clientContentX(e),e.altKey); draw(); }   // ⌥ = free drag, no word snap
+  function winDragMove(e: MouseEvent){ const d=IX.drag&&seated(V.segs,IX.drag); if(!d)return;
+    IX.drag={...d,previewSrc:dragSource(V,d,clientContentX(e),e.altKey)}; draw(); }   // ⌥ = free drag, no word snap
   function winDragUp(){ window.removeEventListener("mousemove",winDragMove); window.removeEventListener("mouseup",winDragUp);
-    const d=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!d)return;
+    const held=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!held)return;
     foldClicks.released();   // let go past the edge's limit, the pointer is over another clip
+    const d=seated(V.segs,held);
+    if(!d){ showHint("that clip is no longer in the timeline",true); draw(); return; }
     const s=keptAt(V.segs,d.segIdx), orig=d.edge==="start"?s.sourceStart:s.sourceEnd;
     if(Math.abs(d.previewSrc-orig)<0.02){ draw(); return; }   // negligible move = no-op
     if(atTrimFloor(s,d.edge,d.previewSrc)){ exec("edit.removeClip",{tauId:s.tauId}); return; }

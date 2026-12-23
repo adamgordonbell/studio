@@ -170,7 +170,12 @@ describe("findings", () => {
 });
 
 describe("while an edge is dragged", () => {
-  const drag = (edge: "start" | "end", segIdx: number, previewSrc: number) => ({ tauId: "x", edge, segIdx, previewSrc });
+  const drag = (edge: "start" | "end", segIdx: number, previewSrc: number) => ({ tauId: segIdx ? "t13@2" : "t10@0", edge, segIdx, previewSrc });
+  it("a refresh that moves the clip in the list moves the drag with it, and one that removes it ends it", () => {
+    const held = drag("end", 0, 11), more: ViewSegment[] = [{ type: "silence", playable: true, outStart: 0, outEnd: 1, dur: 1 }, clip(10, 12, 1, { tauId: held.tauId })];
+    expect(frame(more, { drag: held }).trim).toMatchObject({ side: "end", x: 400, text: "trim end" });
+    expect(frame(more.slice(0, 1), { drag: held }).trim).toBeNull();
+  });
   it("the frame shows the clip at its new length and the rest moved along; the view given is untouched", () => {
     const given = inputs(GAP, { drag: drag("end", 0, 11) }), before = structuredClone(given.view), f = foldFrame(given);
     expect(f.clips.map((c) => [c.x, c.w])).toEqual([[0, 200], [200, 400], [600, 400]]);

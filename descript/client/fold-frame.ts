@@ -17,7 +17,7 @@ import { DPR, WORD_MIN_PXPS } from "./paint.js";
 import { zoomBucket } from "./peaks.js";
 import { keptAt, type KeptSegment, type SourcedSegment, type ViewSegment } from "../lib/fst/types.js";
 import type { DragState } from "./store.js";
-import { atTrimFloor, dragPreview, edgeCands, handleHalf, HANDLE_PX, pickEdge, type Edge, type EdgeAt, type TrimView } from "./trim-drag.js";
+import { atTrimFloor, dragPreview, edgeCands, handleHalf, HANDLE_PX, pickEdge, seated, type Edge, type EdgeAt, type TrimView } from "./trim-drag.js";
 import { fmtDur, fmtR, niceStep, rangeIn } from "./util.js";
 
 // The strips above the clips, top to bottom: the whole episode (not scrolled), one flag per
@@ -286,7 +286,8 @@ function trimLine(v: FoldCamera, d: DragState, canvasX: (px: number) => number):
 }
 
 export function foldFrame(settled: FoldInputs): FoldFrame {
-  const { size, drag, head, markers, selection, edit, measure } = settled;
+  const { size, head, markers, selection, edit, measure } = settled;
+  const drag = settled.drag && seated(settled.view.segs, settled.drag);
   const v: FoldCamera = { ...settled.view, ...(drag && dragPreview(settled.view, drag, drag.previewSrc)) };
   const inp = { ...settled, view: v }, canvasX = toCanvas(v.scrollX);
   /** both ends on the canvas; null when either has no place */

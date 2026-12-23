@@ -20,6 +20,8 @@ export interface TrimView extends LaidOut<ViewSegment>, LayoutOptions {
 
 export type Edge = "start" | "end";
 export interface EdgeAt { segIdx: number; edge: Edge }
+/** An edge being dragged, by the clip it is on: `segIdx` is only where that clip was last seen. */
+export interface HeldEdge extends EdgeAt { tauId: string }
 export interface EdgeCand extends EdgeAt { /** px from the pointer */ d: number }
 
 /** Grab radius of an edge handle (px). */
@@ -67,6 +69,15 @@ export function handleHalf({ segs, layout }: LaidOut<ViewSegment>, i: number, ed
     if (Math.abs(edgeX(layout, j, other) - x) <= HANDLE_PX) return edge === "end" ? "top" : "bottom";
   }
   return null;
+}
+
+/** The held edge on the segments as they are now. A refresh in the middle of a drag (another edit
+ *  landing) rebuilds the list, and the clip can be at another index or gone: null when gone. */
+export function seated<D extends HeldEdge>(segs: readonly ViewSegment[], held: D): D | null {
+  const isIt = (s: ViewSegment | undefined): boolean => s?.type === "kept" && s.tauId === held.tauId;
+  if (isIt(segs[held.segIdx])) return held;
+  const segIdx = segs.findIndex(isIt);
+  return segIdx < 0 ? null : { ...held, segIdx };
 }
 
 /** `src` moved to the nearest word edge inside [lo, hi], if one is in reach. */

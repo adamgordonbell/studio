@@ -6,7 +6,7 @@ import {
   listMarkSets, readMarkSet, readFeedback, setFeedback, markLabels, markKind, marksDir, renderMarksHtml,
   archiveSet, writeMarkSet, rowQuestion, answerOf, isAnswered, type PointMark,
 } from "../lib/fst/marks.js";
-import { itemFrom, mergeItems, resolveLocalProject } from "../cli/questions.js";
+import { flag, itemFrom, mergeItems, resolveLocalProject } from "../cli/questions.js";
 import { asTrackName } from "../lib/id-types";
 
 const P = "proj-1";
@@ -104,6 +104,12 @@ describe("review marks", () => {
 });
 
 describe("questions", () => {
+  it("a flag with no value is refused, and leaves the one after it", () => {
+    const args = ["--title", "--single"];
+    expect(() => flag(args, "--title")).toThrow("--title needs a value");
+    expect(() => flag(["--ask"], "--ask")).toThrow("--ask needs a value");
+    expect([flag(["--rows", "-"], "--rows"), flag(args, "--ask")]).toEqual(["-", undefined]);
+  });
   const Q = "qs";
   const write = (extra: object = {}) =>
     fs.writeFileSync(

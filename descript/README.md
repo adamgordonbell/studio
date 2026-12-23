@@ -46,7 +46,7 @@ directory you run the command from. The files are plain `KEY=VALUE` lines; the r
 
 | Key | Used by |
 |-----|---------|
-| `OPENAI_API_KEY` | `build` (embeddings) |
+| `OPENAI_API_KEY` | `build` without `--speakers` (finds which recording each speaker is, by embeddings), and `build --llm-match` |
 | `ANTHROPIC_API_KEY` | `build --llm-match` (draft lines that paraphrase the tape), the LLM evals |
 | `GROQ_API_KEY` | The tiler evals (`python/groq_transcribe.py`) |
 | `DESCRIPT_API_TOKEN` | `export` (Descript's official API; create one in Settings → API tokens) |
@@ -64,7 +64,7 @@ directory you run the command from. The files are plain `KEY=VALUE` lines; the r
 | `DESCRIPT_MUSIC_KIT` | none | Default `kit.json` for `beds --score` when `--kit` is not given and none sits beside the score |
 | `DESCRIPT_FIXTURE_PROJECT` | none | Your copy of the UI-edit fixture project, for `just test-fst-live` and `reset-fixture` |
 
-The Python tools (`tile`, `label`) run through [uv](https://docs.astral.sh/uv/), which makes their environment from `python/pyproject.toml` on first use (it downloads torch once). There is no setup step. Without uv, an environment made by hand at `python/.venv` is used.
+`label`, and the commands that label first, run their Python through [uv](https://docs.astral.sh/uv/), which makes the environment at `python/.venv` from `python/pyproject.toml` on first use (it downloads torch once). Without uv, an environment made there by hand is used. `tile` uses that environment directly, so it needs one of the two to have made it.
 
 ## Commands
 
@@ -117,7 +117,7 @@ The format's grammar and fixtures are in [`episode-format/`](../episode-format/)
 
 **How matching works:**
 
-1. **Speaker mapping** — draft speaker names are mapped to recording sequences (tracks) using embedding similarity on sample text
+1. **Speaker mapping** — `--speakers` says which recording each draft speaker is; without it, embedding similarity on sample text decides
 2. **Matching** — each line, quote or narration, is looked for word by word in that speaker's recorded audio, near the line before it first. A line that isn't found, or fits two places, becomes text with no audio and is listed with the reason at the end of the build
 3. **Paraphrases (`--llm-match`)** — off by default: an embedding search and an LLM look for lines the draft reworded. Costs an API call per line, cached
 

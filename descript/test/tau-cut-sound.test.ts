@@ -9,7 +9,7 @@
  * seconds are track seconds; the labels are written to a temporary folder.
  */
 
-import { tilesTo } from "./tiling-fixture.js";
+import { tilesTo, tilingTo } from "./tiling-fixture.js";
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -19,7 +19,7 @@ import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { asTrackName } from "../lib/id-types";
 import { runRule } from "../lib/lint/inputs.js";
 import { trackWords } from "../lib/audio/resolve-energy.js";
-import type { TileLabel } from "../lib/labels.js";
+import { asTrack } from "../lib/clock-types.js";
 
 const HZ = 100;
 const LEN = 30; // s
@@ -139,16 +139,14 @@ describe("tau-cut-sound", () => {
   });
 
   it("grazesKeptWord: the clip's own edge word, at most GRAZE in from its removed-side edge", () => {
-    const T = [
-      { kind: "word", w: "a", start: 10, end: 11 },
-      { kind: "word", w: "b", start: 11, end: 12 },
-    ] as TileLabel[];
-    expect(grazesKeptWord(T, 11.0, "end", "a")).toBe(true); // on the boundary: the clip's side is "a"
-    expect(grazesKeptWord(T, 10.96, "end", "a")).toBe(true); // 40 ms in
-    expect(grazesKeptWord(T, 10.9, "end", "a")).toBe(false); // 100 ms in: a piece of the word goes
-    expect(grazesKeptWord(T, 11.02, "end", "a")).toBe(false); // inside "b", the removed neighbour
-    expect(grazesKeptWord(T, 11.0, "start", "b")).toBe(true);
-    expect(grazesKeptWord(T, 11.0, "start", "x")).toBe(false); // not the clip's edge word
+    const T = tilingTo(20, ["word", 10, 11, "a"], ["word", 11, 12, "b"]);
+    const grazes = (t: number, edge: "start" | "end", tok: string) => grazesKeptWord(T, asTrack(t), edge, tok);
+    expect(grazes(11.0, "end", "a")).toBe(true); // on the boundary: the clip's side is "a"
+    expect(grazes(10.96, "end", "a")).toBe(true); // 40 ms in
+    expect(grazes(10.9, "end", "a")).toBe(false); // 100 ms in: a piece of the word goes
+    expect(grazes(11.02, "end", "a")).toBe(false); // inside "b", the removed neighbour
+    expect(grazes(11.0, "start", "b")).toBe(true);
+    expect(grazes(11.0, "start", "x")).toBe(false); // not the clip's edge word
   });
 
   it("a cut inside the removed neighbour's word tile moves in to the quiet before it, keeping the clip's own word", () => {

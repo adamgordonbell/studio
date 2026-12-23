@@ -34,6 +34,7 @@
  */
 
 import { tailEnd } from "./labels.js";
+import { freeEdge } from "./edge-freedom.js";
 import type { Tiling } from "./tiling.js";
 import { asTrack, type TrackT } from "./clock-types.js";
 import { spansAsPlayedOn } from "./audio/track-clock.js";
@@ -273,7 +274,8 @@ export function detectFillers(tracks: TrackLabeling[], opts: FillerOpts = {}): F
       const startLvl = startDb;
       const endLvl = endDb;
       const worst = Math.max(startLvl, endLvl);
-      let category: FillerCategory = worst < freeDb ? "free" : worst < candDb ? "near" : "embedded";
+      const free = (...dbs: number[]) => dbs.every((db) => freeEdge("level", { db }, freeDb));
+      let category: FillerCategory = free(startLvl, endLvl) ? "free" : worst < candDb ? "near" : "embedded";
       // Single-word runs read the label's own verdict when the tiler recorded one
       // (tile-v9 sttOk — the same duration + STT 1-to-1 check, computed at label
       // time). Multi-word runs, and pre-v9 labels, still cross-check here.
@@ -312,7 +314,7 @@ export function detectFillers(tracks: TrackLabeling[], opts: FillerOpts = {}): F
       if (i === j && a.imprintOk && category === "near") {
         const dipAt = (t: TrackT | undefined, db: number | undefined) => (t != null && db != null ? { t, db } : null);
         const startDip = dipAt(a.startR, a.startDbR), endDip = dipAt(a.endR, a.endDbR);
-        if (Math.max(Math.min(startLvl, startDip?.db ?? Infinity), Math.min(endLvl, endDip?.db ?? Infinity)) < freeDb) {
+        if (free(Math.min(startLvl, startDip?.db ?? Infinity), Math.min(endLvl, endDip?.db ?? Infinity))) {
           category = "free";
           const bits: string[] = [];
           if (startDip && startDip.db < startLvl) {

@@ -64,7 +64,7 @@
  */
 
 import { trackSpan, type TrackSpan } from "../finding-span.js";
-import { asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
+import { earlier, later, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { HeardClip } from "../comp-view.js";
@@ -74,8 +74,9 @@ import { dbFromAmp, DIP_DB, LOUD_DB, QUIET_DB, sampleAt } from "../../energy-db.
 import { seqToTrack, trackToSeq, requireClock } from "../../audio/track-clock.js";
 import { citedRefs } from "../../audio/cited-ref.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
-import type { TileLabel } from "../../labels.js";
-import { candidates, valueRange } from "../../span-index.js";
+import { isSilence, Tiling, type Tile, type WordTile } from "../../tiling.js";
+import { toOutputSpans } from "../../coordinate-clock.js";
+import { candidates } from "../../span-index.js";
 import { spreadPlanner, SpreadRefusal } from "../../spread-edits.js";
 
 const WIN = 0.015; // s — the kept-side window the edge level is read over (its minimum)
@@ -183,15 +184,15 @@ function minDb(tr: TrackEnergy, t0: number, t1: number): number {
  *  (on a boundary, the one on the side the clip plays), else one within ON_TILE of it; and
  *  whether that tile is the clip's own edge word (`edgeTok`, already `plain`). The rule's
  *  kept-word test reads this. */
-export function slicedAt(T: readonly TileLabel[], tCut: number, edge: "start" | "end", edgeTok: string): { tile: TileLabel; keptWord: boolean } | undefined {
-  const inside = edge === "start" ? tCut + 0.001 : tCut - 0.001;
-  const tile = T.find((l) => l.start <= inside && inside < l.end && l.kind !== "silence") ?? T.find((l) => l.start - ON_TILE <= tCut && tCut < l.end + ON_TILE && l.kind !== "silence");
+export function slicedAt(T: Tiling<TrackT>, tCut: TrackT, edge: "start" | "end", edgeTok: string): { tile: Tile<TrackT>; keptWord: boolean } | undefined {
+  const inside = T.at(plus(tCut, edge === "start" ? 0.001 : -0.001));
+  const tile = inside && !isSilence(inside) ? inside : T.over(plus(tCut, -ON_TILE), plus(tCut, ON_TILE)).find((l) => !isSilence(l));
   return tile && { tile, keptWord: tile.kind === "word" && plain(tile.w) === edgeTok };
 }
 
 /** Does the cut only graze the clip's own kept edge word (GRAZE)? Then the level at it is the word's
  *  own ending or start, and nothing was sliced. */
-export function grazesKeptWord(T: readonly TileLabel[], tCut: number, edge: "start" | "end", edgeTok: string): boolean {
+export function grazesKeptWord(T: Tiling<TrackT>, tCut: TrackT, edge: "start" | "end", edgeTok: string): boolean {
   const s = slicedAt(T, tCut, edge, edgeTok);
   if (!s?.keptWord) return false;
   const depth = edge === "end" ? s.tile.end - tCut : tCut - s.tile.start; // how much of the word the cut takes off
@@ -207,19 +208,8 @@ function maxDb(tr: TrackEnergy, t0: number, t1: number): number {
   return dbFromAmp(m);
 }
 
-const tileStart = (l: TileLabel): number => l.start;
-const tileEnd = (l: TileLabel): number => l.end;
 const wordT = (w: { t: number }): number => w.t;
 const wordE = (w: { e: number }): number => w.e;
-
-/** The first tile holding t (`start <= t < end`), or -1 — over an index range (lib/span-index.ts):
- *  tiles before it all end at or before t, tiles after it all start after t. */
-function tileAt(L: readonly TileLabel[], t: number): number {
-  const [from] = candidates(L, "start-end", tileStart, tileEnd, t, t);
-  const [, to] = valueRange(L, "start", tileStart, -Infinity, t);
-  for (let k = from; k < to; k++) if (L[k].start <= t && t < L[k].end) return k;
-  return -1;
-}
 
 /** Does some word's midpoint lie strictly inside (lo, hi)? A midpoint lies within its word, so
  *  only words overlapping (lo, hi) can — when every word ends at or after it starts. */
@@ -252,10 +242,10 @@ export const tauCutSoundRule = defineRule({
   check({ comps, tracks, project, clocks, labels }) {
     const issues: Issue<"tau-cut-sound">[] = [];
     const cited = citedRefs(project, clocks, "tau-cut-sound");
-    const tilesOf = new Map<string, readonly TileLabel[]>();
-    const tiles = (tr: TrackEnergy): readonly TileLabel[] => {
-      let l = tilesOf.get(tr.name);
-      if (!l) tilesOf.set(tr.name, (l = labels.forTrack(tr.name)?.tiling?.tiles ?? []));
+    const tilingOf = new Map<string, Tiling<TrackT>>();
+    const tiling = (tr: TrackEnergy): Tiling<TrackT> => {
+      let l = tilingOf.get(tr.name);
+      if (!l) tilingOf.set(tr.name, (l = labels.forTrack(tr.name)?.tiling ?? Tiling.none()));
       return l;
     };
 
@@ -320,7 +310,7 @@ export const tauCutSoundRule = defineRule({
         // a clip on the sequence only: a clip that cites one track directly has no "other track"
         const ref = cited(a.mediaRefId);
         if (ref.kind !== "sequence") continue;
-        const trs = tracks.filter((tr) => ref.mayRead(tr.name) && tiles(tr).length > 0);
+        const trs = tracks.filter((tr) => ref.mayRead(tr.name) && tiling(tr).tiles.length > 0);
         if (trs.length === 0) continue;
         const clockOf = (tr: TrackEnergy) => ref.clockOn(tr.name);
         const words = (tau.text?.string ?? "").split(/\s+/).map(plain).filter(Boolean);
@@ -350,16 +340,12 @@ export const tauCutSoundRule = defineRule({
           const tok = edge === "start" ? words[0] : words[words.length - 1];
           // The NEAREST tile of that word: a repeated word ("it it") has two within reach, and
           // taking the far one made the near one look like a stranger's (or the reverse).
-          const edgeWordOn = (f: (typeof faces)[number]): TileLabel | undefined => {
+          const edgeWordOn = (f: (typeof faces)[number]): WordTile<TrackT> | undefined => {
             const { t } = f;
             if (t == null || !tok) return undefined;
-            const off = (l: TileLabel) => Math.abs((edge === "start" ? l.start : l.end) - t);
-            let best: TileLabel | undefined;
-            // only tiles whose edge is within reach can qualify: scan that index range, a hair wide
-            const T = tiles(f.tr);
-            const [k0, k1] = edge === "start" ? valueRange(T, "start", tileStart, t - OWNER_REACH - 1e-6, t + OWNER_REACH + 1e-6) : valueRange(T, "end", tileEnd, t - OWNER_REACH - 1e-6, t + OWNER_REACH + 1e-6);
-            for (let k = k0; k < k1; k++) {
-              const l = T[k];
+            const off = (l: WordTile<TrackT>) => Math.abs((edge === "start" ? l.start : l.end) - t);
+            let best: WordTile<TrackT> | undefined;
+            for (const l of tiling(f.tr).over(plus(t, -OWNER_REACH), plus(t, OWNER_REACH))) {
               if (l.kind === "word" && plain(l.w) === tok && off(l) < OWNER_REACH && (!best || off(l) < off(best))) best = l;
             }
             return best;
@@ -368,12 +354,11 @@ export const tauCutSoundRule = defineRule({
           const owner = owners.length === 1 ? owners[0] : undefined;
 
           // What the loud track's tiles say sits at the cut.
-          const L = tiles(loud.tr);
-          const ti = tileAt(L, loud.t);
-          const tile = L[ti];
+          const L = tiling(loud.tr);
+          const at0 = L.near(loud.t), tile = at0?.tile;
           const toStart = tile ? loud.t - tile.start : Infinity, toEnd = tile ? tile.end - loud.t : Infinity;
           const onBoundary = Math.min(toStart, toEnd) <= ON_TILE;
-          const across = tile ? (toStart < toEnd ? L[ti - 1] : L[ti + 1]) : undefined;
+          const across = toStart < toEnd ? at0?.before : at0?.after;
           let what: CutSoundWhat;
           if (owner && owner.tr !== loud.tr) what = tile?.kind === "word" ? "other-word" : "other-noise";
           else if (tile?.kind === "word" && !onBoundary) what = "own-off-tile";
@@ -408,7 +393,7 @@ export const tauCutSoundRule = defineRule({
               if (Math.abs(t1 - t0 - dx) > 0.005) return `clock jump on ${f.tr.name}`; // the track's clock is not continuous across the move
               const lv = level(f.tr, dx);
               if (lv > quietDb(f.tr)) return `loud ${f.tr.name} ${lv.toFixed(0)} dB`;
-              const lo = Math.min(t0, t1), hi = Math.max(t0, t1);
+              const lo = earlier(t0, t1), hi = later(t0, t1);
               // the alignment's words decide the composition's TEXT: a word whose middle the move
               // crosses would join or leave the clip's text
               if (midpointIn(f.tr.words, lo, hi)) {
@@ -416,11 +401,8 @@ export const tauCutSoundRule = defineRule({
                 return `text ${f.tr.name} “${w?.w ?? "?"}”`;
               }
               const own = owner?.tr === f.tr ? edgeWordOn(f) : undefined;
-              const T = tiles(f.tr);
-              const [k0, k1] = candidates(T, "start-end", tileStart, tileEnd, lo + 0.01, hi - 0.01); // the only tiles the test below can stop at
-              for (let k = k0; k < k1; k++) {
-                const l = T[k];
-                if (l.kind !== "word" || l.end <= lo + 0.01 || l.start >= hi - 0.01) continue;
+              for (const l of tiling(f.tr).over(plus(lo, 0.01), plus(hi, -0.01))) {
+                if (l.kind !== "word") continue;
                 // a move that takes off (or adds) only a word's tail or onset changes no word
                 if (shaves(l, lo, hi)) continue;
                 // outward: more of the clip's own edge word is fine, any other word is a word gained.
@@ -535,15 +517,12 @@ export const tauCutSoundRule = defineRule({
                 // check sounds too: nothing of the moved speaker's (word, or a noise long enough
                 // to hear) may land on the staying speaker's sound that plays before the gap.
                 const firstTr = edge === "start" ? loud.tr : owner.tr, secondTr = edge === "start" ? owner.tr : loud.tr;
-                const sounds = (tr: TrackEnergy, lo: number, hi: number) => {
-                  const c = clockOf(tr), out: { s0: number; s1: number }[] = [];
-                  for (const l of tiles(tr)) {
-                    if (l.kind === "silence" || (l.kind === "noise" && l.end - l.start < 0.15)) continue;
-                    const s0 = trackToSeq(c, l.start), s1 = trackToSeq(c, asTrack(l.end - 0.001));
-                    if (s0 != null && s1 != null && s1 > lo && s0 < hi) out.push({ s0, s1 });
-                  }
-                  return out;
-                };
+                const sounds = (tr: TrackEnergy, lo: number, hi: number) =>
+                  tiling(tr).tiles
+                    .filter((l) => l.kind === "word" || (l.kind === "noise" && l.end - l.start >= 0.15))
+                    .flatMap((l) => toOutputSpans(clockOf(tr), l.start, l.end))
+                    .filter((s) => s.end > lo && s.start < hi)
+                    .map((s) => ({ s0: s.start, s1: s.end }));
                 const stay = sounds(firstTr, plan.pSecond - 1, plan.pFirst).filter((b) => b.s0 < plan.pFirst);
                 const lands = sounds(secondTr, plan.pSecond, plan.pFirst + 1).some((m) => m.s0 >= plan.pSecond - 0.01 && stay.some((b) => Math.min(m.s1 + plan.d, b.s1) - Math.max(m.s0 + plan.d, b.s0) >= 0.1));
                 if (clear && inTurn && !lands && plan.d <= 1 && a.duration >= plan.d + 0.2) spreadOut = { ...spec, d: plan.d };

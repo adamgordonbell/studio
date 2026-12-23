@@ -64,9 +64,9 @@ function seqMarkdown(doc: DescriptDocument, name: string | undefined): string | 
 }
 
 /** How many places a composition and its draft differ, or why it cannot be said. */
-function compDiffers(doc: DescriptDocument, files: ChainFiles, name: string, draft: string): number | Error {
+function compDiffers(doc: DescriptDocument, sequenceName: ChainFiles["sequenceName"], transcript: string, { name, draft }: { name: string; draft: string }): number | Error {
   try {
-    return pullComposition(structuredClone(doc), files.sequenceName, name, files.transcript!, draft).changes.length;
+    return pullComposition(structuredClone(doc), sequenceName, name, transcript, draft).changes.length;
   } catch (e) {
     return e as Error;
   }
@@ -92,7 +92,7 @@ export function chainLinks(doc: DescriptDocument, files: ChainFiles): Link[] {
       out.push({ link: compLink(c.name), verdict: "fail", failing: 1, detail: "no such composition" });
       continue;
     }
-    const n = compDiffers(doc, files, c.name, c.draft);
+    const n = compDiffers(doc, files.sequenceName, files.transcript, c);
     // the transcript is not the sequence's text: as `descript check`, this link waits on the first
     if (n instanceof Error) out.push({ link: compLink(c.name), verdict: "skip", failing: 0, detail: n.message });
     else out.push({ link: compLink(c.name), verdict: n ? "fail" : "ok", failing: n, detail: n ? `${n} line(s) differ` : "" });
@@ -133,14 +133,15 @@ export function followFilesChecked(
   if (mdBefore instanceof Error || mdAfter instanceof Error) return keep;
   // a transcript already out of step has differences of its own: syncing would carry those too
   if (syncText(files.transcript, mdBefore).differences !== 0) return keep;
-  const inStep = new Set(files.comps.filter((c) => compDiffers(before, files, c.name, c.draft) === 0).map((c) => c.name));
-  let transcript = files.transcript;
+  const old = files.transcript;
+  const inStep = new Set(files.comps.filter((c) => compDiffers(before, files.sequenceName, old, c) === 0).map((c) => c.name));
+  let transcript = old;
   let comps = files.comps;
   // sync writes when the words differ or only the paragraph breaks do (the link itself is words only)
   const toSync = mdAfter !== mdBefore ? syncText(files.transcript, mdAfter) : undefined;
   if (toSync && (toSync.differences > 0 || toSync.breaks > 0)) {
     const synced = toSync;
-    const patched = files.comps.map((c) => ({ name: c.name, draft: syncText(files.transcript!, mdAfter, c.draft).draft ?? c.draft }));
+    const patched = files.comps.map((c) => ({ name: c.name, draft: syncText(old, mdAfter, c.draft).draft }));
     const why: string[] = [];
     const leftAfter = syncText(synced.transcript, mdAfter);
     const left = leftAfter.differences + leftAfter.breaks;

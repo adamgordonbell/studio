@@ -28,7 +28,7 @@ import { myersDiff, bareFromFormatted, type DiffOp } from "./text/transcript-dif
 import { seqTimeToSourceTime } from "./resolve-formatted-words.js";
 import { outEnd, resolve } from "./coordinate-clock.js";
 import { wordSliceIndex, wordsInSpan } from "./word-slice.js";
-import { markdownToScript } from "./script.js";
+import { isQuote, markdownToScript } from "./script.js";
 import type { TrackRefId } from "./id-types.js";
 import { getOrMake, mustGet, pushTo } from "./maps.js";
 
@@ -426,7 +426,7 @@ export function liftCleanToSTT<W extends FormattedWord>(
   opts: { resolveSpeaker?: (label: string) => string | undefined } = {},
 ): LiftResult<W> {
   const script = markdownToScript(cleanedMd);
-  const speechWithSpeaker = script.segments.filter((s) => s.type === "speech" && s.speaker);
+  const speechWithSpeaker = script.segments.filter(isQuote);
 
   // Flat mode: no speaker labels → one stream, original behavior (back-compat with plain dumps).
   if (speechWithSpeaker.length === 0) {
@@ -446,7 +446,7 @@ export function liftCleanToSTT<W extends FormattedWord>(
   }
   const cleanBySpk = new Map<string, CleanTok[]>();
   for (const seg of speechWithSpeaker) {
-    const k = spkKey(toId(seg.speaker!));
+    const k = spkKey(toId(seg.speaker));
     const toks = getOrMake(cleanBySpk, k, () => []);
     toks.push(...tokenizeWithTrailing(seg.text + "\n"));
   }

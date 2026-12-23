@@ -353,11 +353,12 @@ export function buildAlignmentBySpeaker(
 export const forwardFromPriorEnd: Scope = {
   name: "forward-from-prior-end",
   slice(ctx, query) {
-    if (ctx.priorEnd === undefined) return null;
+    const { priorEnd } = ctx;
+    if (priorEnd === undefined) return null;
     const base =
       (query.speakerId && ctx.alignmentBySpeaker?.get(query.speakerId)) ?? ctx.alignment;
-    const windowEnd = ctx.priorEnd + NEXT_LINE_WINDOW_SECONDS;
-    const out = base.filter((w) => w.startTime >= ctx.priorEnd! && w.startTime < windowEnd);
+    const windowEnd = priorEnd + NEXT_LINE_WINDOW_SECONDS;
+    const out = base.filter((w) => w.startTime >= priorEnd && w.startTime < windowEnd);
     return out.length === 0 ? null : out;
   },
 };

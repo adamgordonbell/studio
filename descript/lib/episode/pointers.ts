@@ -140,17 +140,25 @@ export function loadEpisodePointers(dataToml: string): EpisodePointers {
     throw new Error(`${dataToml} has no [descript] table with a project_id.\nAdd:\n  [descript]\n  project_id = "<uuid>"\n  [descript.sequence]\n  transcript = "transcript.md"\n  [[descript.composition]]\n  name = "draft1"\n  draft = "draft1.md"`);
   }
   const seq = table(d.sequence);
-  const sequenceTranscript = str(seq.transcript) ? at(str(seq.transcript)!) : undefined;
+  /** a path given in the file, from the episode's folder */
+  const pathAt = (v: unknown): string | undefined => {
+    const given = str(v);
+    return given ? at(given) : undefined;
+  };
+  const sequenceTranscript = pathAt(seq.transcript);
   const compositions = list(d.composition).map((c, i) => {
     const name = str(c.name);
     const draft = str(c.draft);
     if (!name || !draft) throw new Error(`${dataToml}: [[descript.composition]] #${i + 1} needs both name and draft`);
-    const transcript = str(c.transcript) ? at(str(c.transcript)!) : sequenceTranscript;
+    const transcript = pathAt(c.transcript) ?? sequenceTranscript;
     if (!transcript) throw new Error(`${dataToml}: composition "${name}" has no transcript, and [descript.sequence] names none`);
     return { name, draft: at(draft), transcript };
   });
-  const retired = list(d.retired).flatMap((r) => (str(r.project_id) ? [{ projectId: str(r.project_id)!, note: str(r.note) }] : []));
-  const sourceAudio = (Array.isArray(d.source_audio) ? d.source_audio : []).flatMap((f) => (str(f) ? [at(str(f)!)] : []));
+  const retired = list(d.retired).flatMap((r) => {
+    const projectId = str(r.project_id);
+    return projectId ? [{ projectId, note: str(r.note) }] : [];
+  });
+  const sourceAudio = (Array.isArray(d.source_audio) ? d.source_audio : []).flatMap((f) => pathAt(f) ?? []);
   return { dataToml: path.resolve(dataToml), episodeDir, projectId, sequenceName: str(seq.name), sequenceTranscript, compositions, sourceAudio, retired };
 }
 
@@ -232,7 +240,7 @@ export function recordComposition(dataToml: string, projectId: string, name: str
     const at = block === undefined ? -1 : lines.findIndex((l, i) => i > block && i <= bodyEnd(block) && /^\s*draft\s*=/.test(l));
     if (at === -1) throw new Error(`${dataToml}: could not find composition "${name}"'s draft line to update`);
     const comment = /\s+#.*$/.exec(lines[at].replace(/"(?:[^"\\]|\\.)*"/, '""'))?.[0] ?? "";
-    lines[at] = `${/^\s*/.exec(lines[at])![0]}draft = ${quote(shown)}${comment}`;
+    lines[at] = `${lines[at].slice(0, lines[at].search(/\S/))}draft = ${quote(shown)}${comment}`;
   } else {
     const after = comps.length ? bodyEnd(comps[comps.length - 1])
       : bodyEnd(headers(/^\s*\[descript\.sequence\]/)[0] ?? headers(/^\s*\[descript\]/)[0] ?? -1);

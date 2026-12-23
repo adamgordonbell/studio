@@ -60,13 +60,13 @@ export function whyUnplaced(u: Unplaced): string {
 
 /** The list at the end of a build: speaker, text and why, one line each. Empty when all is placed. */
 export function unplacedLines(report: readonly BuildReportEntry[]): string[] {
-  const left = report.filter((r) => r.unplaced);
+  const left = report.flatMap((r) => (r.unplaced ? [{ ...r, unplaced: r.unplaced }] : []));
   if (left.length === 0) return [];
   return [
     `${left.length} line(s) not placed: each is in the composition as text with no audio`,
     ...left.map((r) => {
       const text = r.text.length > 90 ? r.text.slice(0, 90) + "…" : r.text;
-      return `  ${r.speaker}: "${text}" — ${whyUnplaced(r.unplaced!)}`;
+      return `  ${r.speaker}: "${text}" — ${whyUnplaced(r.unplaced)}`;
     }),
   ];
 }

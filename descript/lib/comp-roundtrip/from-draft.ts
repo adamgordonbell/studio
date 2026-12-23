@@ -71,7 +71,7 @@ export function draftWords(draft: string, name: Map<string, string>, unknown: Se
   let pc = 0;
   for (const [dl, l] of draftModel(draft).lines.entries()) {
     if (l.kind !== "quote") continue;
-    const label = l.speaker!;
+    const label = l.speaker;
     const sp = name.get(label.toLowerCase());
     if (!sp) unknown.add(label);
     for (const p of l.pieces) {

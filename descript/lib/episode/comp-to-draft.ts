@@ -204,9 +204,9 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
       const a = tr.toks[r.toks[0]], z = tr.toks[r.toks[r.toks.length - 1]];
       const tline = tr.lines[a.line];
       // a piece nothing touched keeps its own bytes
-      const untouched = r.whole && !r.fresh && r.toks.length === r.whole.norms.length;
-      const text = untouched ? r.whole!.text : tline.slice(a.c0, z.c1);
-      const part: LinePart = { text, from: [...r.from], ...(untouched ? { whole: r.whole!.k } : {}) };
+      const untouched = r.whole && !r.fresh && r.toks.length === r.whole.norms.length ? r.whole : undefined;
+      const text = untouched ? untouched.text : tline.slice(a.c0, z.c1);
+      const part: LinePart = { text, from: [...r.from], ...(untouched ? { whole: untouched.k } : {}) };
       const label = a.spk === info.pieces[0]?.spk ? info.label : mustGet(tr.labels, a.line, "label");
       const cur = made[made.length - 1];
       if (cur && cur.spk === a.spk) cur.parts.push(part);

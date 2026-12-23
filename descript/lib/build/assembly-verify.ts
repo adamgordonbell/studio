@@ -271,10 +271,10 @@ export function printAssemblySummary(s: AssemblySummary): void {
     );
     // Comp-time seek targets so a re-added word can be auditioned in the comp.
     const fills = s.findings
-      .filter((f) => f.cause === "refine-loud-cuts" && f.compTime != null)
-      .sort((a, b) => (a.compTime ?? 0) - (b.compTime ?? 0));
+      .flatMap((f) => (f.cause === "refine-loud-cuts" && f.compTime != null ? [{ ...f, compTime: f.compTime }] : []))
+      .sort((a, b) => a.compTime - b.compTime);
     for (const f of fills.slice(0, 20)) {
-      console.log(`       comp ${formatTime(f.compTime!)}  [${f.refineSide ?? "?"}]  "${f.word}"`);
+      console.log(`       comp ${formatTime(f.compTime)}  [${f.refineSide ?? "?"}]  "${f.word}"`);
     }
     if (fills.length > 20) console.log(`       … ${fills.length - 20} more (see assembly report)`);
   }

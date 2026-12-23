@@ -88,19 +88,23 @@ export type Stage =
   | { state: "frozen"; builtAt: number; rerun: string[]; blocking: Blocker[] }
   | { state: "unknown"; reason: string };
 
+/** A commit whose changes are known: the log was replayed. */
+type ReplayedCommit = StageCommit & Required<Pick<StageCommit, "touched">>;
+const replayed = (c: StageCommit): c is ReplayedCommit => c.touched !== undefined;
+
 export function compositionStage(log: LogView<StageCommit>, compName: string): Stage {
   // An incomplete log cannot show that nothing happened since the build.
   if (log.partial) return { state: "unknown", reason: PARTIAL_LOG };
   const main = mainLine(log.commits);
-  if (main.some((c) => !c.touched)) return { state: "unknown", reason: "the project's commit log was not replayed" };
-  const here = (c: StageCommit) => c.touched!.comps.includes(compName);
+  if (!main.every(replayed)) return { state: "unknown", reason: "the project's commit log was not replayed" };
+  const here = (c: ReplayedCommit) => c.touched.comps.includes(compName);
   let built = -1;
   main.forEach((c, i) => {
     if (!here(c)) return;
     if (parseCommitNote(c.edit?.message)?.ops.includes("build")) built = i;
     // A composition put under this name some other way (a copy of another one, a duplicate
     // made in the app) or removed is not the one that was built: its history starts over.
-    else if (c.touched!.whole.includes(compName)) built = -1;
+    else if (c.touched.whole.includes(compName)) built = -1;
   });
   if (built < 0) return { state: "unknown", reason: `the log has no build of "${compName}" as it is now` };
   const rerun: string[] = [];
@@ -111,7 +115,7 @@ export function compositionStage(log: LogView<StageCommit>, compName: string): S
     if (!here(c)) {
       // Layers (music beds, a patched word) live beside the compositions, and a change to one
       // does not say whose it is. Ours to run again is fine; anything else may be this one's.
-      if (c.touched!.sections.includes("pinScenes") && !n?.ops.every((op) => has(KEPT, op) || has(REPEATABLE, op) || has(WHOLE, op))) {
+      if (c.touched.sections.includes("pinScenes") && !n?.ops.every((op) => has(KEPT, op) || has(REPEATABLE, op) || has(WHOLE, op))) {
         blocking.push({ ...where, what: n ? `\`${n.ops.join(", ")}\` (layers)` : "a change to layers in the Descript app" });
       }
       continue;

@@ -33,6 +33,7 @@ import { MIN_TRIM_DUR } from "../fst/edits.js";
 import { findComp } from "../comp-edits.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
 import { refWordsFor, speakerOf, compWordStream, pullComp, tauWords, wordLocations, type PullMap } from "./pull.js";
+import { mustGet } from "../maps.js";
 
 // ─── Parse ────────────────────────────────────────────────────────────────────
 
@@ -204,11 +205,12 @@ export function matchWords(map: PullMap, ed: EdLine[]): { assign: (number | null
     const a = assign[ei];
     let k = 0;
     while (k < a.length) {
-      if (a[k] === null) { k++; continue; }
+      const g0 = a[k];
+      if (g0 === null) { k++; continue; }
       let e = k;
-      while (e + 1 < a.length && a[e + 1] !== null && a[e + 1] === a[e]! + 1) e++;
+      while (e + 1 < a.length && a[e + 1] === g0 + e + 1 - k) e++;
       const len = e - k + 1;
-      const g0 = a[k]!, g1 = a[e]!;
+      const g1 = g0 + len - 1;
       const prev = k > 0 ? a[k - 1] : null, next = e + 1 < a.length ? a[e + 1] : null;
       const joinedPrev = prev !== null && prev === g0 - 1, joinedNext = next !== null && next === g1 + 1;
       if (len <= SNAP_RUN && !joinedPrev && !joinedNext) {
@@ -311,36 +313,39 @@ function adjacentSpan(
   project: ResolvedProject, W: PullMap["words"], tauById: Map<string, Tau>, taus: Tau[], refToWords: ReturnType<typeof refWordsFor>,
   norms: string[], sp: string, gp: number | null, gn: number | null, cutBefore: boolean, cutAfter: boolean,
 ): { ref: string; s: number; e: number } | null {
-  const seg = (g: number) => tauById.get(W[g].tau)?.audioSegment;
+  const seg = (g: number) => {
+    const t = tauById.get(W[g].tau);
+    return t && isAudioTau(t) ? t.audioSegment : undefined;
+  };
   const fits = (src: FormattedWord[], from: number) => from >= 0 && from + norms.length <= src.length
     && norms.every((n, q) => tokenKey(src[from + q].formatted) === n && speakerOf(project, src[from + q]) === sp);
   // after the previous clip: gp is the last word that clip plays, and the words follow it in the source
-  let after: { ref: string; s: number; last: number } | null = null;
+  let after: { ref: string; src: FormattedWord[]; s: number; last: number } | null = null;
   if (gp !== null && !cutBefore && W[gp].sp === sp && (gp + 1 >= W.length || W[gp + 1].ti !== W[gp].ti)) {
     const a = seg(gp);
-    const src: FormattedWord[] = a?.mediaRefId ? refToWords.get(a.mediaRefId) ?? [] : [];
+    const src: FormattedWord[] = a ? refToWords.get(a.mediaRefId) ?? [] : [];
     const j = a ? srcIndexAt(src, W[gp].s) : -1;
-    if (a && j >= 0 && fits(src, j + 1)) after = { ref: a.mediaRefId!, s: a.offset + a.duration, last: j + norms.length };
+    if (a && j >= 0 && fits(src, j + 1)) after = { ref: a.mediaRefId, src, s: a.offset + a.duration, last: j + norms.length };
   }
   // before the next clip: gn is the first word that clip plays, and the words lead up to it
-  let before: { ref: string; e: number; first: number } | null = null;
+  let before: { ref: string; src: FormattedWord[]; e: number; first: number } | null = null;
   if (gn !== null && !cutAfter && W[gn].sp === sp && (gn === 0 || W[gn - 1].ti !== W[gn].ti)) {
     const b = seg(gn);
-    const src: FormattedWord[] = b?.mediaRefId ? refToWords.get(b.mediaRefId) ?? [] : [];
+    const src: FormattedWord[] = b ? refToWords.get(b.mediaRefId) ?? [] : [];
     const j = b ? srcIndexAt(src, W[gn].s) : -1;
-    if (b && j >= 0 && fits(src, j - norms.length)) before = { ref: b.mediaRefId!, e: b.offset, first: j - norms.length };
+    if (b && j >= 0 && fits(src, j - norms.length)) before = { ref: b.mediaRefId, src, e: b.offset, first: j - norms.length };
   }
   if (after && before && after.ref === before.ref && after.last + 1 === before.first + norms.length && after.s < before.e) {
     return { ref: after.ref, s: after.s, e: before.e };
   }
   if (before) {
-    const src: FormattedWord[] = refToWords.get(before.ref)!;
+    const { src } = before;
     const first = src[before.first], prevW = src[before.first - 1];
     const [s] = clearOfClips(taus, before.ref, Math.max(first.startTime - RESTORE_PAD, prevW ? mid(prevW.endTime, first.startTime) : 0), before.e, first.startTime, before.e);
     if (before.e - s >= MIN_TRIM_DUR) return { ref: before.ref, s, e: before.e };
   }
   if (after) {
-    const src: FormattedWord[] = refToWords.get(after.ref)!;
+    const { src } = after;
     const last = src[after.last], nextW = src[after.last + 1];
     const [, e] = clearOfClips(taus, after.ref, after.s, Math.min(last.endTime + RESTORE_PAD, nextW ? mid(last.endTime, nextW.startTime) : last.endTime + RESTORE_PAD), after.s, last.endTime);
     if (e - after.s >= MIN_TRIM_DUR) return { ref: after.ref, s: after.s, e };
@@ -365,6 +370,12 @@ export interface PushPlan {
   heads: { markerId: string; text: string; at: number; wordAt: number }[];
 }
 
+/** The recording a clip with words plays. */
+function playedBy(tau: Tau): string {
+  if (!isAudioTau(tau)) throw new Error(`clip ${tau.id} has words but plays no recording`);
+  return tau.audioSegment.mediaRefId;
+}
+
 export function planPush(project: ResolvedProject, map: PullMap, editedMd: string): PushPlan {
   const rc = findComp(project, map.comp);
   const cur = rc.taus.map((t) => t.id);
@@ -376,7 +387,6 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
   const { assign, used } = matchWords(map, ed);
   const lineOf = new Int32Array(W.length).fill(-1);
   map.lines.forEach((l, li) => { if ("sp" in l) for (let g = l.w[0]; g < l.w[1]; g++) lineOf[g] = li; });
-  const elines = ed.filter((l): l is Extract<EdLine, { kind: "l" }> => l.kind === "l");
   const refToWords = refWordsFor(project);
   const tauById = new Map(rc.taus.map((t) => [t.id, t]));
   const compRef = rc.taus.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId ?? "";
@@ -388,13 +398,13 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
 
   // heading lines → the item index they sit before
   const edHeadAt: { text: string; at: number }[] = [];
-  const speechIdx = new Map<EdLine, number>();
-  elines.forEach((l, i) => speechIdx.set(l, i));
+
   const ordered: (Extract<EdLine, { kind: "l" }> | Extract<EdLine, { kind: "h" }>)[] = ed;
   const walk = (fn: (el: Extract<EdLine, { kind: "l" }>, ei: number) => void) => {
+    let ei = 0;
     for (const l of ordered) {
       if (l.kind === "h") edHeadAt.push({ text: l.text, at: items.length });
-      else fn(l, speechIdx.get(l)!);
+      else fn(l, ei++);
     }
   };
   walk((el, ei) => {
@@ -412,7 +422,8 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
       const norms = chunk.map((t) => t.n);
       const gp = k > 0 ? assign[ei][k - 1] : null;
       const gn = k2 < el.toks.length ? assign[ei][k2] : null;
-      const ref = gp !== null ? tauById.get(W[gp].tau)!.audioSegment!.mediaRefId! : gn !== null ? tauById.get(W[gn].tau)!.audioSegment!.mediaRefId! : (lastSrc as { ref: string } | null)?.ref ?? compRef;
+      const beside = gp ?? gn;
+      const ref = beside !== null ? playedBy(mustGet(tauById, W[beside].tau, "clip")) : (lastSrc as { ref: string } | null)?.ref ?? compRef;
       const src = refToWords.get(ref) ?? [];
       // 0) right against the kept clip either side on its line, unless the line cuts between
       //    them (` ... `)
@@ -434,9 +445,10 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
         return [lo, hi];
       };
       // a) inside the source gap between matched neighbours
-      if (gp !== null || gn !== null) {
-        const t0 = gp !== null ? W[gp].e - 1e-3 : W[gn!].s - 30;
-        const t1 = gn !== null ? W[gn].s + 1e-3 : W[gp!].e + 30;
+      const wp = gp === null ? null : W[gp], wn = gn === null ? null : W[gn];
+      if (wp || wn) {
+        const t0 = wp ? wp.e - 1e-3 : (wn?.s ?? 0) - 30;
+        const t1 = wn ? wn.s + 1e-3 : (wp?.e ?? 0) + 30;
         const [lo, hi] = windowIdx(t0, t1);
         const hits = findSeq(project, src, norms, el.sp, lo, hi);
         if (hits.length) hit = { pos: gp !== null ? hits[0] : hits[hits.length - 1], inGap: true };
@@ -701,7 +713,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   const pos = new Map(curOrder.map((id, i) => [id, i]));
   const target = runTaus.flat();
   if (target.length !== curOrder.length || new Set(target).size !== target.length) throw new Error(`order cover mismatch: target ${target.length} vs comp ${curOrder.length}`);
-  const runPos = runTaus.map((ids) => (ids.length ? pos.get(ids[0])! : -1));
+  const runPos = runTaus.map((ids) => (ids.length ? mustGet(pos, ids[0], "place") : -1));
   // runs whose taus are contiguous and in place relative to each other: LIS over runPos
   const lisKeep = new Set<number>();
   {
@@ -789,7 +801,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     for (const h of plan.heads) {
       if (nextWord.get(h.markerId) === h.wordAt || h.wordAt >= after2.words.length) continue;
       const w = after2.words[h.wordAt];
-      const tau = tauOf.get(w.tau)!;
+      const tau = mustGet(tauOf, w.tau, "clip");
       const tw = tauWords(tau, refW);
       const k = tw.findIndex((x) => Math.abs(x.startTime - w.s) < 1e-6);
       anchors.push({ markerId: h.markerId, tauId: tau.id, location: k >= 0 ? wordLocations(tau, tw)[k] : 0 });

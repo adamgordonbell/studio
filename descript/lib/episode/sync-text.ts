@@ -39,7 +39,7 @@
  */
 
 import { diffWords, type DiffHunk } from "../text/word-diff.js";
-import { draftModel, type DraftModelLine } from "../build/draft-model.js";
+import { draftModel, type QuoteLine } from "../build/draft-model.js";
 import { wordKey, wordKeys } from "../word-key.js";
 import { mustGet, pushTo } from "../maps.js";
 
@@ -87,7 +87,7 @@ function lineAt(starts: number[], offset: number): number {
 const blankComments = (markdown: string) => markdown.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, " "));
 
 /** The tape lines of a file as the build reads them: `> Name:` lines, not commented out. */
-const tapeLines = (markdown: string): DraftModelLine[] => draftModel(markdown).lines.filter((l) => l.kind === "quote");
+const tapeLines = (markdown: string): QuoteLine[] => draftModel(markdown).lines.filter((l) => l.kind === "quote");
 
 /** A tape file (a transcript, the sequence's text) as words: every kept piece's words, in order. */
 export function parse(markdown: string): Parsed {
@@ -98,8 +98,8 @@ export function parse(markdown: string): Parsed {
   const span = new Map<number, [number, number]>();
   const labels = new Map<number, string>();
   for (const l of tapeLines(markdown)) {
-    const spk = l.speaker!.toLowerCase();
-    for (let i = l.first - 1; i < l.last; i++) labels.set(i, `${l.label!.text} `);
+    const spk = l.speaker.toLowerCase();
+    for (let i = l.first - 1; i < l.last; i++) labels.set(i, `${l.label.text} `);
     for (const p of l.pieces) {
       // a word is a run between white space and dashes, as wordKeys splits
       for (const m of blank.slice(p.range.start, p.range.end).matchAll(/[^\s\-–—]+/g)) {
@@ -221,7 +221,7 @@ export interface DraftLine {
   label: string;
   pieces: Piece[];
   /** where everything on the line is */
-  model: DraftModelLine;
+  model: QuoteLine;
 }
 export interface PlacedDraft {
   markdown: string;
@@ -242,9 +242,9 @@ export function placeDraft(old: Parsed, draft: string): PlacedDraft {
   for (const l of tapeLines(draft)) {
     if (!l.pieces.length) continue; // struck out whole: nothing kept
     const line = l.first - 1;
-    const spk = l.speaker!.toLowerCase();
+    const spk = l.speaker.toLowerCase();
     const ps = l.pieces.map((p, k): Piece => ({ line, k, text: p.text, spk, norms: wordKeys(p.text) }));
-    perLine.set(line, { label: `${l.label!.text} `, pieces: ps, model: l });
+    perLine.set(line, { label: `${l.label.text} `, pieces: ps, model: l });
     pieces.push(...ps);
   }
 
@@ -297,8 +297,8 @@ export function spliceLine(placed: PlacedDraft, line: number, parts: LinePart[],
   const lineStart = md.lastIndexOf("\n", l.range.start - 1) + 1;
   const nl = md.indexOf("\n", l.range.end);
   const lineEnd = nl < 0 ? md.length : nl;
-  const labelEnd = l.label!.range.end;
-  let out = label === undefined ? md.slice(lineStart, ps[0].range.start) : md.slice(lineStart, l.label!.range.start) + label.trimEnd() + md.slice(labelEnd, ps[0].range.start);
+  const labelEnd = l.label.range.end;
+  let out = label === undefined ? md.slice(lineStart, ps[0].range.start) : md.slice(lineStart, l.label.range.start) + label.trimEnd() + md.slice(labelEnd, ps[0].range.start);
   parts.forEach((p, n) => {
     if (n > 0) {
       const prev = parts[n - 1];
@@ -326,6 +326,8 @@ function matchedRuns(hunks: Span[], oldLen: number): { a: number; b: number; len
   return runs;
 }
 
+export function syncText(oldTranscript: string, sequenceMarkdown: string): SyncResult;
+export function syncText(oldTranscript: string, sequenceMarkdown: string, draft: string): SyncResult & { draft: string };
 export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: string): SyncResult {
   const old = parse(oldTranscript);
   const neu = parse(sequenceMarkdown);

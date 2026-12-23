@@ -72,9 +72,9 @@ describe("a batch", () => {
   const track = p.tracks[0].scene.timeline.superTau.taus[0];
   const silence = PARTS[0](p);
   it("with nothing in it is the project itself", () => expect(begin(p).run([]).commit()).toBe(p));
-  it("stays as it was when a part throws", () => {
+  it("stays as it was when a part cannot be done", () => {
     const one = begin(p).run(silence);
-    expect(() => one.run([{ type: "replaceTau", tauId: "gone", newTaus: [] }])).toThrow(/gone/);
+    expect(() => one.run([{ type: "replaceTau", tauId: "gone", newTaus: [] }]).sketch).toThrow(/gone/);
     expect(bytes(one.commit())).toBe(bytes(applyEdits(p, silence)));
   });
   it("that cuts a track and never asks for the rebuild does not commit", () => {

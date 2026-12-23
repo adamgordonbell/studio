@@ -56,7 +56,7 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
   /** the silences the batch has undone, whose clips are still in pieces */
   let undone: AppliedLane[] = [];
   /** The project with the batch done: joined first, so the rebuild sees the tracks as they were laid out. */
-  const settled = () => batch.run(joinsOf(batch.sketch, undone, join)).commit({ share: true }); // shared: a run is hundreds of rows, and a clone each was most of the undo
+  const settled = () => batch.run(undone.length > 0 ? joinsOf(batch.sketch, undone, join) : []).commit({ share: true }); // shared: a run is hundreds of rows, and a clone each was most of the undo
   for (const row of [...chosen].reverse()) {
     if (!row.id || !opts.live.has(row.id)) {
       refused.push({ row, why: row.id ? "already undone" : "recorded before rows had ids" });
@@ -81,11 +81,13 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
     try {
       const silences = plan.edits.some((e) => e.type === "rebuildSequenceAlignment") && plan.edits.every((e) => e.type === "replaceTau" || e.type === "rebuildSequenceAlignment");
       if (!opts.noBatch && silences) {
-        batch = batch.run(plan.edits);
+        const next = batch.run(plan.edits);
+        void next.sketch; // throws here, for this row, if it cannot be done
+        batch = next;
         undone = [...undone, ...lanes];
       } else {
         const alone = begin(settled()).run(plan.edits);
-        batch = begin(alone.run(joinsOf(alone.sketch, lanes, join)).commit({ share: true }));
+        batch = begin(alone.run(lanes.length > 0 ? joinsOf(alone.sketch, lanes, join) : []).commit({ share: true }));
         undone = [];
       }
     } catch (e) {

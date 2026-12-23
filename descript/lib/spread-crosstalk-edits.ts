@@ -278,7 +278,9 @@ export function applySpreadRows(
         // Latest-first: a spread moves only what is after it, and planning the next row reads
         // only the tracks. So the track inserts are run now, and the comp renumbering and the
         // sequence length wait for the end of the loop.
-        batch = batch.run(edits.filter((e) => e.type === "replaceTau" || e.type === "rebuildSequenceAlignment"));
+        const next = batch.run(edits.filter((e) => e.type === "replaceTau" || e.type === "rebuildSequenceAlignment"));
+        void next.sketch; // throws here, for this offer, if it cannot be done
+        batch = next;
         tail.push(...edits.filter((e) => e.type !== "replaceTau" && e.type !== "rebuildSequenceAlignment"));
         if (k > 0 && !r.fallback) {
           r.fallback = `${r.offers[0].first}→${r.offers[0].second} failed to apply (${lastErr}); used ${offer.first}→${offer.second}`;

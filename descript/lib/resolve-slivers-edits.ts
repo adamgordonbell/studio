@@ -134,9 +134,11 @@ export function computeResolveSliverEdits(
     if (plan.action === "absorb" && plan.absorb) {
       const offer = plan.absorb;
       try {
-        batch = batch.run(buildAbsorbSliverEdits(batch.sketch, {
+        const next = batch.run(buildAbsorbSliverEdits(batch.sketch, {
           op: "absorb", comp: compositionName, sliverTauId: d.tauId, tauId: offer.tauId, edge: offer.edge, toSrcTime: offer.toSrcTime,
         }));
+        void next.sketch; // throws here, for this one, if it cannot be done
+        batch = next;
       } catch {
         // A neighbour an earlier absorb in this same pass already consumed, or a bound the
         // grown geometry no longer permits. Left for the ear rather than guessed at.

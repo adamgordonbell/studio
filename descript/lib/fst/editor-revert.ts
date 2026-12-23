@@ -27,7 +27,7 @@
 
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import { begin, type Txn } from "../store/txn.js";
+import { begin } from "../store/txn.js";
 import { computeRevert } from "./revert.js";
 import { attributableLanes, liveActions, reversalOf, type ActionEntry } from "./resolved.js";
 import { changesAClip, joinsOf, recordedHosts, type RejoinOptions } from "./rejoin.js";
@@ -77,12 +77,13 @@ export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry
   const plain: EditorRevertPlan = { ok: true, edits: plan.edits, laneEdits: plan.edits };
   const lanes = attributableLanes(entry) ?? [];
   if (!lanes.some(changesAClip)) return plain;
-  let undo: Txn;
+  const undo = begin(project).run(plan.edits);
+  let left: ResolvedProject;
   try {
-    undo = begin(project).run(plan.edits);
+    left = undo.sketch;
   } catch {
     return plain; // the plan itself will not apply: let the real apply say why
   }
-  const joins = joinsOf(undo.sketch, lanes, joinOptions(log, [entry]));
+  const joins = joinsOf(left, lanes, joinOptions(log, [entry]));
   return joins.length > 0 ? { ...plain, edits: undo.run(joins).edits } : plain;
 }

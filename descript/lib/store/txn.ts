@@ -18,7 +18,7 @@
  *
  * and the clips of `sketch` are the clips of `commit()`, ids and all, for the edits that mint no
  * random id (replaceTau, moveTaus, insertTaus, restoreTaus). A Txn is a value: `run` returns another, and one
- * whose edits throw leaves the one it was run on as it was.
+ * whose edits cannot be done leaves the one it was run on as it was.
  */
 import type { ResolvedProject } from "../types.js";
 import { applyEdits, sketchEdits, type ApplyOpts } from "./apply-edits.js";
@@ -28,7 +28,8 @@ type Rebuild = Extract<Edit, { type: "rebuildSequenceAlignment" }>;
 
 export interface Txn {
   /** The project with the clips the edits so far leave, and nothing the end of a batch does: the
-   *  sequences not rebuilt, markers and cards where they were. To plan on, never to save. */
+   *  sequences not rebuilt, markers and cards where they were. To plan on, never to save. Worked out
+   *  when it is first read, so an edit that cannot be done throws there, or on `commit`. */
   readonly sketch: ResolvedProject;
   /** The batch: the edits in order, then one rebuild for each sequence that is owed one. */
   readonly edits: Edit[];
@@ -36,18 +37,21 @@ export interface Txn {
   commit(opts?: ApplyOpts): ResolvedProject;
 }
 
-export const begin = (project: ResolvedProject): Txn => txn(project, project, [], new Map());
+export const begin = (project: ResolvedProject): Txn => txn(project, () => project, [], new Map());
 
-function txn(from: ResolvedProject, sketch: ResolvedProject, edits: readonly Edit[], owed: ReadonlyMap<string, Rebuild>): Txn {
+function txn(from: ResolvedProject, draw: () => ResolvedProject, edits: readonly Edit[], owed: ReadonlyMap<string, Rebuild>): Txn {
   const batch = [...edits, ...owed.values()];
+  let sketch: ResolvedProject | undefined;
   return {
-    sketch,
+    get sketch() {
+      return (sketch ??= draw());
+    },
     edits: batch,
     run(more) {
       const now = more.filter((e) => e.type !== "rebuildSequenceAlignment");
       const then = new Map(owed);
       for (const e of more) if (e.type === "rebuildSequenceAlignment") then.set(e.sequenceMediaRefId, bothRebuilds(then.get(e.sequenceMediaRefId), e));
-      return txn(from, now.length > 0 ? sketchEdits(sketch, now) : sketch, [...edits, ...now], then);
+      return txn(from, () => (now.length > 0 ? sketchEdits(this.sketch, now) : this.sketch), [...edits, ...now], then);
     },
     commit: (opts) => (batch.length > 0 ? applyEdits(from, batch, opts) : from),
   };

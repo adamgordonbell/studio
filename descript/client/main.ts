@@ -763,8 +763,9 @@ A("#relintBtn").onclick=async ()=>{ const b=A("#relintBtn"); b.disabled=true; b.
   // The old 30x400ms restart-retry loop is gone: EventSource auto-reconnect + the hello
   // nonce now handle a dev-server bounce (the stale-tab reload).
   SY.selfHeadMoves++;   // /reload also echoes head-moved back to us — swallow our own
-  try{ await fetch(apiUrl("/reload"),{method:"POST"}); }catch(e){ SY.selfHeadMoves=Math.max(0,SY.selfHeadMoves-1); }   // POST: state-swapping refetch (server tolerates GET only for the legacy page)
-  exec("aud.disarm"); loadDoc().then(()=>loadSegs()).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
+  let failed="";
+  try{ await apiPostQuery("/reload"); }catch(e){ SY.selfHeadMoves=Math.max(0,SY.selfHeadMoves-1); failed="\u26a0 refresh failed: "+(e instanceof Error?e.message:String(e)); }   // refused or unreachable: no head-moved comes back
+  exec("aud.disarm"); loadDoc().then(()=>loadSegs()).then(()=>{ if(failed) A("#hdr").textContent=failed; }).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
   b.disabled=false; b.textContent="↻ refresh"; };
 document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ if(!th.dataset.sort)return;
   th.onclick=()=>{ const key=th.dataset.sort!; if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.buildChips(); problems.renderProbs(); }; });   // the chips too: Done says how it is sorted

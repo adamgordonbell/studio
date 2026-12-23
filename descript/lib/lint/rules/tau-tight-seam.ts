@@ -38,6 +38,7 @@ import type { LintInputs } from "../inputs.js";
 import type { SpreadOffer } from "../../offer.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import { meanAmp } from "../../energy-db.js";
+import { isHeard } from "../../heard.js";
 import { sceneClocks, trackToSeq, seqToTrack, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
 import { spreadPlanner, SpreadRefusal, PHRASE_GAP } from "../../spread-edits.js";
 import { asTrackName, type TrackName } from "../../id-types.js";
@@ -286,7 +287,7 @@ function seamsAmong(
  *  Comp taus cite the combined sequence ref, so their offsets are on the seam's clock. */
 export type SeamInComp = "absent" | "through" | "clean-cut" | "grabs" | "near-cut";
 export function tightSeamInComp(
-  taus: readonly { audioSegment?: { mediaRefId?: string; offset: number; duration?: number }; isBlocked?: boolean }[],
+  taus: readonly { audioSegment?: { mediaRefId?: string; offset: number; duration?: number; gain?: number }; isBlocked?: boolean }[],
   aEnd: number,
   seam: number,
 ): SeamInComp {
@@ -295,8 +296,7 @@ export function tightSeamInComp(
   const lo = Math.min(aEnd, bStart), hi = Math.max(aEnd, bStart);
   const kept: [number, number][] = [];
   for (const t of taus) {
-    const a = t.audioSegment;
-    if (a?.mediaRefId && !t.isBlocked && a.duration != null) kept.push([a.offset, a.offset + a.duration]);
+    if (isHeard(t) && t.audioSegment.duration != null) kept.push([t.audioSegment.offset, t.audioSegment.offset + t.audioSegment.duration]);
   }
   if (kept.some(([a, b]) => a <= lo - PAD && b >= hi + PAD)) return "through";
   if (!kept.some(([a, b]) => b > lo - PAD && a < hi + PAD)) return "absent";

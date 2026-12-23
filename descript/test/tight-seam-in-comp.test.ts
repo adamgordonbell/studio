@@ -24,6 +24,11 @@ describe("tightSeamInComp", () => {
   it("grabs: only B plays and its clip starts inside A's tail", () => {
     expect(tightSeamInComp([clip(0, 3), clip(9.8, 15)], 10.0, 0.1)).toBe("grabs");
   });
+  it("a clip nobody hears grabs nothing", () => {
+    const grab = clip(5, 10.3);
+    expect(tightSeamInComp([{ ...grab, isBlocked: true }], 10.0, 0.1)).toBe("absent");
+    expect(tightSeamInComp([{ audioSegment: { ...grab.audioSegment, gain: 0 } }], 10.0, 0.1)).toBe("absent");
+  });
   it("near-cut: both play but an edit sits beside the seam", () => {
     expect(tightSeamInComp([clip(5, 10.05), clip(10.05, 15)].map((c, i) => i ? { audioSegment: { ...c.audioSegment, offset: 10.08 } } : c), 10.0, 0.1)).toBe("near-cut");
   });

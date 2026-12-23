@@ -288,12 +288,12 @@ function clipChange<T extends RefT>(tau: Tau<T>, next: Tau | undefined, newTaus:
   const unmuted = oldBlocked ? flagged(false) : [];
 
   // a clip taken whole is recorded however short it was
-  return { refId: a.mediaRefId, removed: newTaus.length === 0 ? [old] : removed, restored: significant(restored), muted, unmuted, silenced, heard: sameRef.filter((n) => !n.blocked).map((n) => n.span), host: { offset: a.offset, duration: a.duration } };
+  return { refId: a.mediaRefId, removed: newTaus.length === 0 ? [old] : removed, restored: significant(restored), muted, unmuted, silenced, left: sameRef.map((n) => n.span), host: { offset: a.offset, duration: a.duration } };
 }
 
-/** The words silencing these bands of a track's clip drops, and what the sequence stored about them. `heard`: what
- *  is left of the clip. */
-function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: TrackTau, bands: TrackBand[], heard: TrackBand[]): SilencedWords {
+/** The words silencing these bands of a track's clip drops, and what the sequence stored about them. `left`: the
+ *  pieces of the clip that are. */
+function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: TrackTau, bands: TrackBand[], left: TrackBand[]): SilencedWords {
   const words = trackClipWordsOrSlice(tau, track.formattedWords);
   // The band's words by the rule the split itself carves by (sliceFormattedWords: a word
   // straddling an edge goes to the side holding most of it), which is the rule the undo
@@ -302,12 +302,12 @@ function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: Trac
   // words ending in "\n", and the re-joined clip kept that break mid-sentence.
   const inside = ([b0, b1]: TrackBand) => sliceFormattedWords(words, b0, b1 - b0);
   const sliced = bands.map(inside);
-  const held = new Set([...sliced, ...heard.map(inside)].flat());
+  const held = new Set([...sliced, ...left.map(inside)].flat());
   const split = words.filter((w) => !held.has(w));
   const gone = [...sliced.flat(), ...split];
   const seq = project.sequences.find((sq) => sq.tracks.includes(track));
   const pins = seq ? storedTrailingFor(seq, track.scene.timeline.superTau.taus, gone) : [];
-  const around = seq ? storedAroundFor(project.doc, seq, track.scene.timeline.superTau.taus, tau.id, gone) : undefined;
+  const around = seq ? storedAroundFor(project, seq, track.scene.timeline.superTau.taus, tau.id, gone) : undefined;
   return {
     text: sliced.map((ws) => ws.map((w) => w.formatted + w.trailing).join("")),
     ...(split.length > 0 ? { split: split.map((w) => ({ at: w.startTime, text: w.formatted + w.trailing })) } : {}),
@@ -362,7 +362,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       if (c) {
         const { refId, removed, restored, muted, unmuted, host } = c;
         if (removed.length > 0)
-          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed, c.heard) } : { refId, ...lane, kind: "cut", bands: removed });
+          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed, c.left) } : { refId, ...lane, kind: "cut", bands: removed });
         if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored });
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted });
         if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });
@@ -377,7 +377,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       if (c) {
         const { refId, removed, restored, muted, unmuted, host } = c;
         const timeline = project.doc.compositions.find((x) => x.id === addr.id)?.timeline;
-        const moved = timeline && removed.length + muted.length > 0 ? anchorsMovedOff(project, timeline, tau, c.heard) : [];
+        const moved = timeline && removed.length + muted.length > 0 ? anchorsMovedOff(project, timeline, addr, tau, c.left) : [];
         const around = moved.length > 0 ? { anchors: moved } : {};
         const gone = newTaus.length === 0 && { before: clip.taus.slice(clip.index + 1).find((t) => !taken.has(t.id))?.id ?? null };
         if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed } : { refId, ...lane, kind: "cut", bands: removed, host, clip: recordClip(tau), said: tau.text.string, ...around, ...gone });

@@ -13,7 +13,7 @@ import { earlier, later, refAsSeq, type SeqT } from "../clock-types.js";
 import { holdsRecordedText, outEnd, outOf, trackSlots } from "../coordinate-clock.js";
 import type { SeqWord, TrackWord } from "../text-layer.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
-import type { AlignmentWord, DescriptDocument, ResolvedSequence, TrackTau } from "../types.js";
+import type { AlignmentWord, DescriptDocument, ResolvedProject, ResolvedSequence, TrackTau } from "../types.js";
 import { entriesSpan, putBackEntries, type AlignmentSourceEntry } from "./alignment-source.js";
 import { anchorsOnWords } from "./anchors.js";
 import { clipsCiting, pairsWith, setClipText } from "./clip-text.js";
@@ -47,7 +47,7 @@ export function sequenceWordsPrint(words: readonly AlignmentWord[], from: SeqT, 
  * sequence that overlaps the words it removes. Undefined when the sequence has no
  * alignmentSource and no such clip.
  */
-export function storedAroundFor(doc: DescriptDocument, seq: ResolvedSequence, trackTaus: TrackTau[], hostId: string, removed: readonly TrackWord[]): StoredAround | undefined {
+export function storedAroundFor(project: ResolvedProject, seq: ResolvedSequence, trackTaus: TrackTau[], hostId: string, removed: readonly TrackWord[]): StoredAround | undefined {
   const meta = seq.mediaRef.voiceover?.metadata;
   const stored = (meta?.alignmentSource ?? []) as AlignmentSourceEntry[];
   const slot = trackSlots(trackTaus).find((x) => x.kind === "audio" && x.tau.id === hostId);
@@ -59,12 +59,12 @@ export function storedAroundFor(doc: DescriptDocument, seq: ResolvedSequence, tr
   const w0 = removed.length ? outOf(slot.seg, removed.map((w) => w.startTime).reduce(earlier)) : s0;
   const w1 = removed.length ? outOf(slot.seg, removed.map((w) => w.endTime).reduce(later)) : s1;
   const comps: StoredAround["comps"] = [];
-  for (const { tau: t } of clipsCiting(doc, (id) => id === seq.mediaRef.id)) {
+  for (const { tau: t } of clipsCiting(project.doc, (id) => id === seq.mediaRef.id)) {
     const a = t.audioSegment;
     if (t.text?.string !== undefined && holdsRecordedText(t) && a.offset < w1 && a.offset + a.duration > w0) comps.push({ tauId: t.id, offset: a.offset, duration: a.duration, text: t.text.string });
   }
   if (source.length === 0 && comps.length === 0) return undefined;
-  const anchors = anchorsOnWords(doc, seq.mediaRef.id, seq.formattedWords, removed.map((w) => outOf(slot.seg, w.startTime)));
+  const anchors = anchorsOnWords(project, seq.mediaRef.id, removed.map((w) => outOf(slot.seg, w.startTime)));
   return { source, words, comps, ...(anchors.length > 0 ? { anchors } : {}) };
 }
 

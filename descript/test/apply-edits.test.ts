@@ -626,7 +626,7 @@ describe("applyEdits", () => {
 
       // Marker at char 15 of the original tau text "hello world foo bar\n".
       // Re-anchoring is by SOURCE time: char 15 falls in "foo"'s rendered span
-      // ("foo " = chars 12-15), so the anchor resolves to foo's source-time 2.0s.
+      // ("foo " = chars 12-15), so the anchor resolves to foo's source-time 2.0s, three characters in.
       const marker: MarkerComponent = {
         type: "markerComponent",
         id: "marker-1",
@@ -672,8 +672,8 @@ describe("applyEdits", () => {
       const secondTauId = result.compositions[0].taus[1].id;
       expect(reanchored.tauAnchor.tauId).toBe(secondTauId);
       // In the second tau ("foo bar\n") the word covering source-time 2.0 is
-      // "foo" at char 0. Must be an integer.
-      expect(reanchored.tauAnchor.location).toBe(0);
+      // "foo", and the marker stays after its third character. Must be an integer.
+      expect(reanchored.tauAnchor.location).toBe(3);
       expect(Number.isInteger(reanchored.tauAnchor.location)).toBe(true);
     });
 

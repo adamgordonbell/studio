@@ -56,6 +56,14 @@ describe("a heading, a card or a layer", () => {
     expect(places(applyEdits(p, silence(HOST, 3.2, 3.8)(p)))).toContainEqual(["cut-early", "cut-1", 6]);
   });
   it("goes back to its word when the undo brings that word back (it stayed on the next one)", () => void backAndOn(on("cards"), cut(1.1, 1.9)));
+  it("stays on its word when that is struck, and when another word of the struck clip is silenced (it went to the clip's first word)", () => {
+    const at = backAndOn(on("cards"), strike("cut-1", 0.1, 4.9), silence(HOST, 2.1, 2.9));
+    expect(at.map((p) => places(p).find(([id]) => id === "cut-early")?.[2])).toEqual([6, 6, 6]);
+  });
+  it("standing after a clip's last word goes back there (it went before the word)", () => {
+    const tail = (s0: number, s1: number) => op({ op: "cut", comp: "cut", tauId: "cut-3", refId: "seq", s0: asRef(s0), s1: asRef(s1) });
+    backAndOn(on("pinned"), tail(11.2, 13), tail(10.8, 11.2));
+  });
 });
 
 describe("a composition's clip", () => {

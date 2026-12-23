@@ -68,14 +68,15 @@ export interface StoredTrailing {
  *           can carry the composition's own case and punctuation; it goes back where the clip
  *           still spans the same stretch and the text pairs with the words there again.
  *   anchors each component of a composition (a heading, a card, a layer) that stood on one of the
- *           removed words, and the middle of that word: the silence moves it to the nearest word left.
- *           Absent on rows recorded before 2026-12-23.
+ *           removed words, the middle of that word, and where in it (`into`, not on rows recorded
+ *           before 2026-12-24, whose undo puts it at the word's start): the silence moves it to the
+ *           nearest word left. Absent on rows recorded before 2026-12-23.
  */
 export interface StoredAround {
   source: import("./alignment-source.js").AlignmentSourceEntry[];
   words: string;
   comps: { tauId: string; offset: RefT; duration: RecDur; text: string }[];
-  anchors?: { id: string; at: SeqT }[];
+  anchors?: { id: string; at: SeqT; into?: import("./anchors.js").IntoWord }[];
 }
 
 export interface TauSpec {

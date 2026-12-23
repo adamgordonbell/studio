@@ -109,6 +109,10 @@ describe("a silence", () => {
     expect(t.text.string).toContain("delta echo.\n");
     backAndOn(on("plain"), silence(HOST, 1.44, 1.56));
   });
+  it("over a whole clip beside another that is not as long as the recording there gives it back (it was refused)", () => {
+    const p = settled(uneven(on("plain"))), track = trackById(p.tracks[0].mediaRef.id);
+    backAndOn(p, silence(track, 0, 3.8), silence(track, 3.8, 4));
+  });
   it("on two tracks at once is done again as it was", () =>
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
 });

@@ -180,7 +180,7 @@ export async function readEdgeSources(
     if (!meta) continue;
     const level = (await fetchTrackEnergy(project, idx, fetcher)) ?? undefined;
     if (level) console.log(`   [snap] per-track ${meta.name}`);
-    const tiles = opts.noLabel ? undefined : (readTrackLabels(project, t, meta, labelsDir) ?? undefined);
+    const tiles = opts.noLabel ? undefined : readTrackLabels(project, t, meta, labelsDir)?.tiling?.tiles;
     read.set(t, { speakerId: meta.speakerId, level, tiles });
   }
   const labeled = [...read.values()].filter((r) => r.tiles?.some((l) => l.kind === "word")).length;

@@ -156,7 +156,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     const { view } = s.at(x.query("/vocab", "comp"));
     const kinds = new Map<string, boolean>();
     for (const tr of await lint.tracks(view)) {
-      for (const l of labels.of(view.project, s.projectId, tr.name) ?? []) kinds.set(l.kind, (kinds.get(l.kind) ?? false) || l.w !== "");
+      for (const l of labels.of(view.project, s.projectId, tr.name)?.tiling?.tiles ?? []) kinds.set(l.kind, (kinds.get(l.kind) ?? false) || l.w !== "");
     }
     for (const set of listMarkSets(s.projectId)) kinds.set(markKind(set.set), true); // review marks ride the same lanes
     x.sendJson("/vocab", { kinds: [...kinds].map(([kind, hasText]) => ({ kind, hasText })) });
@@ -178,7 +178,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     const speakerOf = (t: ResolvedProject["tracks"][number]) => t.formattedWords.find((w) => w.speaker)?.speaker?.speakerId;
     const lanes = seq ? seq.tracks.filter((t) => s.pcmByTrack.has(t.mediaRef.id)).map((t) => energies.find((e) => e.speakerId === speakerOf(t))) : energies;
     const shown = <L extends { start: number; end: number }>(all: L[]) => all.filter((l) => l.end >= s0 && l.start <= s1);
-    const tilingOf = (name: TrackName) => { const l = labels.of(project, s.projectId, name); return l && Tiling.of(l); };
+    const tilingOf = (name: TrackName) => labels.of(project, s.projectId, name)?.tiling;
     const tilesShown = (t: Tiling<SeqT>) => shown(t.tiles.filter((l) => l.kind !== "unlabelled"));
     const marksShown = (t: LabeledTrack & { name: TrackName }) => shown(marksToSequence(project, t, markLabels(s.projectId, t.name)));
     if (x.query("/labels", "combined") === "1") {

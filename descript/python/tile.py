@@ -690,9 +690,12 @@ def main():
     args = ap.parse_args()
     transcript = json.load(open(args.transcript))
     out = enrich(args.wav, transcript, use_cache=not args.no_cache, progress=True)
+    cached = out.pop("_cached", False)
+    # what made this file, for its readers (LabelOrigin in lib/labels.ts); the words' hash is the caller's
+    out = {"tiler": ALGO_VERSION, "contract": _CONTRACT["version"], "wordsHash": transcript.get("wordsHash"), **out}
     dst = args.out or os.path.splitext(args.transcript)[0] + ".labels.json"
     json.dump(out, open(dst, "w"), indent=2)
-    tag = " (cached)" if out.get("_cached") else ""
+    tag = " (cached)" if cached else ""
     print(f"wrote {dst}{tag}  ({len(out['words'])} words, {len(out['silences'])} silences, {len(out['noise'])} noise)")
 
 

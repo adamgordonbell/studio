@@ -9,6 +9,7 @@
  * seconds are track seconds; the labels are written to a temporary folder.
  */
 
+import { tilesTo } from "./tiling-fixture.js";
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -100,7 +101,7 @@ const DOC = {
 let dir: string;
 beforeAll(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "cut-sound-"));
-  const write = (name: string, ws: W[]) => fs.writeFileSync(path.join(dir, `${name}.labels.json`), JSON.stringify({ labels: ws.map(([w, start, end]) => ({ kind: "word", w, start, end })) }));
+  const write = (name: string, ws: W[]) => fs.writeFileSync(path.join(dir, `${name}.labels.json`), JSON.stringify({ labels: tilesTo(LEN, ...ws.map(([w, start, end]) => ({ kind: "word", w, start, end }))) }));
   write("adam", ADAM);
   write("don", DON);
 });
@@ -265,7 +266,7 @@ describe("tau-cut-sound: tail shaves and troughs (what counts as a fit)", () => 
   let dir2: string;
   beforeAll(() => {
     dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "cut-sound-fit-"));
-    const write = (name: string, ws: W[]) => fs.writeFileSync(path.join(dir2, `${name}.labels.json`), JSON.stringify({ labels: ws.map(([w, start, end]) => ({ kind: "word", w, start, end })) }));
+    const write = (name: string, ws: W[]) => fs.writeFileSync(path.join(dir2, `${name}.labels.json`), JSON.stringify({ labels: tilesTo(LEN, ...ws.map(([w, start, end]) => ({ kind: "word", w, start, end }))) }));
     write("adam", TILES);
     write("don", [["mhm", 28, 28.3]]); // a track with no tiles is not looked at
   });

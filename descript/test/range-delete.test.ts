@@ -18,10 +18,9 @@ import { applyEdits } from "../lib/store/apply-edits";
 import { computeResolveSliverEdits } from "../lib/resolve-slivers-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
-import { trackLabel } from "../lib/labels";
 import type { LabelsByRef } from "../lib/label-lift.js";
 import type { Tiling } from "../lib/tiling.js";
-import { tilingTo } from "./tiling-fixture.js";
+import { labelingOf, tilingTo } from "./tiling-fixture.js";
 import { asTrackName, trackById, trackByName } from "../lib/id-types";
 import { backupWithComp } from "./fixture-docs";
 
@@ -372,7 +371,7 @@ describe("computeResolveSliverEdits", () => {
     expect(unjudged.stats.kept).toBe(1);
     expect(unjudged.keeps).toHaveLength(1); // no labels for a verdict: dismissed, as before
     // labels that call every track silent here: in source order, no word in it — a pause piece
-    const silent = [trackLabel({ kind: "silence", w: "", start: 0, end: 1e9 })];
+    const silent = labelingOf(tilingTo(1e9));
     const judged = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles, labelsFor: () => silent });
     expect(judged.stats).toMatchObject({ kept: 1, pauses: 1 });
     expect(judged.keeps).toEqual([]);

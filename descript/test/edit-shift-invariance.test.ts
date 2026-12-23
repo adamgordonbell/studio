@@ -14,6 +14,7 @@
  * A builder that reads its spec on the wrong clock lands SHIFT or LEAD seconds off.
  */
 
+import { tilesTo } from "./tiling-fixture.js";
 import { describe, it, expect, vi, afterAll } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -291,7 +292,7 @@ function labelsDir(L: Layout): string {
     const labels = SAID[who].map(([w, t, e]) =>
       trackLabel({ kind: "word", w, start: trackOf(L, who, t), end: trackOf(L, who, e), startKind: "silence", endKind: "silence", startDb: 0, endDb: 0, sttOk: true }),
     );
-    fs.writeFileSync(path.join(dir, `${who}.labels.json`), JSON.stringify({ labels }));
+    fs.writeFileSync(path.join(dir, `${who}.labels.json`), JSON.stringify({ labels: tilesTo(0, ...labels) }));
   }
   return dir;
 }
@@ -409,7 +410,7 @@ describe("batch steps take the same audio however the clocks are laid out", () =
         const labels = LOUD[who].map(([t, e], k) =>
           trackLabel({ kind: "word", w: WORDS[who][k], start: trackOf(L, who, t), end: trackOf(L, who, e), startKind: "silence", endKind: "silence", startDb: 0, endDb: 0, sttOk: true }),
         );
-        fs.writeFileSync(path.join(dir, `${who}.labels.json`), JSON.stringify({ labels }));
+        fs.writeFileSync(path.join(dir, `${who}.labels.json`), JSON.stringify({ labels: tilesTo(0, ...labels) }));
       }
       return dir;
     };

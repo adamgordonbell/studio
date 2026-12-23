@@ -18,7 +18,7 @@
  * exists (with its transcript sidecar), and the label file is newer than its audio —
  * so this is cheap to call as a build pre-step. `force` re-tiles regardless.
  * (`tile.py` also content-hash caches internally; this is the outer guard.)
- * A file another version of the tiler made is used, and said to be one: `index.json` keeps the version.
+ * A file another version of the tiler made is used, and said to be one: the file says which made it.
  *
  * Boundary-respecting: takes a `ResolvedProject` + an optional `AudioFetcher`
  * (assetGuid → file path) — never jwt/projectId. The CLI/build caller supplies
@@ -54,7 +54,7 @@ const PY = path.join(PY_DIR, ".venv", "bin", "python");
 const TILE = path.join(HERE, "..", "python", "tile.py");
 const SEGMENT_FILL = path.join(HERE, "..", "python", "segment_fill.py");
 const IMPRINT_FILL = path.join(HERE, "..", "python", "imprint_fill.py");
-/** The version of the tiler here: a constant of tile.py, which goes into no file it writes. */
+/** The version of the tiler here: a constant of tile.py, which it writes into each labeling (`LabelOrigin.tiler`). */
 const TILER_VERSION = must(/^ALGO_VERSION = "([^"]+)"/m.exec(fs.readFileSync(TILE, "utf8")), `ALGO_VERSION in ${TILE}`)[1];
 // Bump to re-run the (optional) LLM logical-segment pass on unchanged tracks —
 // mirrors tile.py's ALGO_VERSION. Change when the skill/prompt materially changes.
@@ -85,10 +85,13 @@ function trackLabelState(project: ResolvedProject, dir: string, meta: Meta, t: T
   const out = (current ? found.file : null) ?? path.join(dir, `${key.stem}.labels.json`);
   const tx = (current ? found.sidecar : null) ?? path.join(dir, `${key.stem}.transcript.json`);
   const words = labelWordList(meta.words);
-  const txJson = JSON.stringify({ track: meta.name, words }, null, 2);
-  const covered = labelCoverage(current ? readLabelFile(out) : null, t.mediaRef.audio?.duration);
-  const inputsFresh = current && fs.existsSync(tx) && !covered?.short;
-  return { s: key.slug, key, tx, out, txJson, words, covered, inputsFresh };
+  // the hash goes into the labeling, which so says what it was made from (LabelOrigin)
+  const txJson = JSON.stringify({ track: meta.name, wordsHash: key.words, words }, null, 2);
+  const read = current ? readLabelFile(out) : null;
+  const covered = labelCoverage(read?.tiling ?? null, t.mediaRef.audio?.duration);
+  const why = read?.refused ?? (covered?.short ? `truncated labeling (${covered.message})` : null);
+  const inputsFresh = current && fs.existsSync(tx) && !why;
+  return { s: key.slug, tx, out, txJson, words, origin: read?.origin, why, inputsFresh };
 }
 
 /**
@@ -216,15 +219,7 @@ export function labelsNeedPython(project: ResolvedProject, opts: { imprint?: boo
     const meta = trackMeta(project, t, idx);
     if (!meta || meta.words.length === 0) return;
     const st = trackLabelState(project, dir, meta, t);
-    let fresh = st.inputsFresh;
-    if (fresh && opts.imprint) {
-      try {
-        fresh = JSON.parse(fs.readFileSync(st.out, "utf8")).imprintVersion === IMPRINT_VERSION;
-      } catch {
-        fresh = false;
-      }
-    }
-    if (!fresh) need.push(meta.name);
+    if (!st.inputsFresh || (opts.imprint && st.origin?.imprint !== IMPRINT_VERSION)) need.push(meta.name);
   });
   return need;
 }
@@ -356,13 +351,13 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
       continue;
     }
 
-    const { s, tx, out, txJson, words, covered, inputsFresh } = trackLabelState(project, dir, meta, t);
+    const { s, tx, out, txJson, words, origin, why, inputsFresh } = trackLabelState(project, dir, meta, t);
 
     // 2. freshness: label file present, transcript unchanged, newer than the audio, and
     //    COVERING the whole track (trackLabelState has the first, second and last).
     const mtimeFresh = fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(wav).mtimeMs;
     const fresh = !opts.force && inputsFresh && (opts.preferExisting || mtimeFresh);
-    if (covered?.short) log(`  re-tiling "${meta.name}" — truncated labeling (${covered.message})`);
+    if (why) log(`  re-tiling "${meta.name}" — ${why}`);
 
     // The mtime check wasn't what made this fresh (preferExisting carried it) —
     // the labels were built from a different audio resolution than `wav`, so
@@ -375,7 +370,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
       audio,
       file: path.basename(out),
       words: words.length,
-      tiler: fresh ? prev.get(path.basename(out))?.tiler : TILER_VERSION,
+      tiler: fresh ? (origin?.tiler ?? prev.get(path.basename(out))?.tiler) : TILER_VERSION,
     };
     // 3. run the tiler unless the label file is already fresh.
     let didRetile = false;
@@ -434,15 +429,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
     //    the labels file (conf=rescued's acoustic evidence). Own freshness guard
     //    inside the script (imprintVersion); a retile always re-runs it (words moved).
     if (opts.imprint) {
-      let impFresh = false;
-      if (!didRetile && !opts.force) {
-        try {
-          impFresh = JSON.parse(fs.readFileSync(out, "utf8")).imprintVersion === IMPRINT_VERSION;
-        } catch {
-          /* unreadable → re-run below */
-        }
-      }
-      if (impFresh) {
+      if (!didRetile && !opts.force && origin?.imprint === IMPRINT_VERSION) {
         log(`  imprint fresh "${meta.name}"`);
       } else {
         log(`\n=== voice-imprint pass "${meta.name}" ===`);

@@ -10,7 +10,7 @@
 import { planSilence, buildWordTimingMap } from "../audio/silence-plan.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import type { TrackName } from "../id-types.js";
-import type { TileLabel } from "../labels.js";
+import type { Labeling } from "../labels.js";
 import { pickCompByName } from "../pick-comp.js";
 import { computeRemoveFillerEdits } from "../remove-fillers-edits.js";
 import { computeResolveSliverEdits } from "../resolve-slivers-edits.js";
@@ -44,7 +44,7 @@ export interface PlanInputs extends SlowInputs {
   /** the project's whole action log */
   log: () => ActionEntry[];
   ignores: () => IgnoreEntry[];
-  labelsFor: (track: TrackName) => TileLabel[] | null;
+  labelsFor: (track: TrackName) => Labeling | null;
 }
 
 /** What the write did, in numbers, for the reader (`LastWrite`). */

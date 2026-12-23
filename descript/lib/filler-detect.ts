@@ -33,7 +33,8 @@
  * not two pauses merged into one overlong gap needing a silence re-pass.
  */
 
-import { tailEnd, type TileLabel } from "./labels.js";
+import { tailEnd } from "./labels.js";
+import type { Tiling } from "./tiling.js";
 import { asTrack, type TrackT } from "./clock-types.js";
 import { spansAsPlayedOn } from "./audio/track-clock.js";
 import type { TrackSeg } from "./coordinate-clock.js";
@@ -101,7 +102,7 @@ export type FillerCategory = "free" | "near" | "embedded";
 export interface TrackLabeling {
   speakerId: string;
   name: TrackName;
-  labels: TileLabel[]; // the per-track tiling (word|silence|noise), source time
+  tiling: Tiling<TrackT>;
 }
 
 /** `C` is the clock the four span fields are on: the speaker's own track as detected
@@ -176,7 +177,7 @@ function otherWordSpans(tracks: TrackLabeling[], selfIdx: number): { s: number; 
   const spans: { s: number; e: number }[] = [];
   tracks.forEach((p, idx) => {
     if (idx === selfIdx) return;
-    for (const l of p.labels) if (l.kind === "word" && l.end > l.start) spans.push({ s: l.start, e: l.end });
+    for (const l of p.tiling.words) spans.push({ s: l.start, e: l.end });
   });
   return spans.sort((a, b) => a.s - b.s);
 }
@@ -208,7 +209,7 @@ export function othersAsPlayed(tracks: TrackLabeling[], clocks: Map<TrackName, T
       if (p.name === name) continue;
       const from = clocks.get(p.name);
       if (!from) continue;
-      const words = p.labels.filter((l) => l.kind === "word" && l.end > l.start).map((l) => ({ s: l.start, e: l.end }));
+      const words = p.tiling.words.map((l) => ({ s: l.start, e: l.end }));
       spans.push(...spansAsPlayedOn(from, to, words));
     }
     spans.sort((a, b) => a.s - b.s);
@@ -241,7 +242,7 @@ export function detectFillers(tracks: TrackLabeling[], opts: FillerOpts = {}): F
 
   const hits: FillerHit[] = [];
   tracks.forEach((tr, ti) => {
-    const ws = tr.labels.filter((l) => l.kind === "word"); // corrected word anchors + freedom, in order
+    const ws = tr.tiling.words; // corrected word anchors + freedom, in order
     if (ws.length === 0) return;
     const others = opts.othersOn?.(tr.name) ?? otherWordSpans(tracks, ti);
     const bare = ws.map((w) => norm(w.w));

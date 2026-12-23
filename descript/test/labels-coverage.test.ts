@@ -11,15 +11,13 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { trackLabel } from "../lib/labels";
-import { labelCoverage, type TileLabel } from "../lib/labels";
+import { labelCoverage } from "../lib/labels";
+import { Tiling } from "../lib/tiling.js";
+import { tilingTo } from "./tiling-fixture.js";
 import { coverageSlack, isCoverageShort, COVERAGE_SLACK_S, COVERAGE_SLACK_FRAC } from "../lib/label-coverage";
 
 /** A minimal labeling ending at `end` — only the last tile's end is read. */
-const upTo = (end: number): TileLabel[] => [
-  trackLabel({ kind: "word", w: "hi", start: 0, end: Math.min(0.5, end) }),
-  trackLabel({ kind: "silence", w: "", start: Math.min(0.5, end), end }),
-];
+const upTo = (end: number) => tilingTo(end, ["word", 0, Math.min(0.5, end)]);
 
 const EP123_COVERED = 1200.04;
 const EP123_DURATION = 8573.12;
@@ -56,10 +54,7 @@ describe("labelCoverage", () => {
   it("does not trip on a track that ends in a long silence", () => {
     // the whole point of the _stitch invariant: trailing silence is TILED, so it still
     // reaches `duration` and reads as full coverage — no false positive here.
-    const trailing: TileLabel[] = [
-      trackLabel({ kind: "word", w: "bye", start: 0, end: 10 }),
-      trackLabel({ kind: "silence", w: "", start: 10, end: 600 }), // 9m50s of nothing, still covered
-    ];
+    const trailing = tilingTo(600, ["word", 0, 10]); // 9m50s of nothing, still covered
     expect(labelCoverage(trailing, 600)!.short).toBe(false);
   });
 
@@ -83,7 +78,7 @@ describe("labelCoverage", () => {
   // hand-tuned copies. This pins them to the same answer.
   describe("agrees with the shared predicate the client uses", () => {
     it("labelCoverage().short === isCoverageShort() across the boundary", () => {
-      for (const covered of [0, 1, EP123_DURATION - 200, EP123_DURATION - 86, EP123_DURATION - 85, EP123_DURATION]) {
+      for (const covered of [0.1, 1, EP123_DURATION - 200, EP123_DURATION - 86, EP123_DURATION - 85, EP123_DURATION]) {
         expect(labelCoverage(upTo(covered), EP123_DURATION)!.short).toBe(isCoverageShort(covered, EP123_DURATION));
       }
     });
@@ -102,7 +97,7 @@ describe("labelCoverage", () => {
   describe("returns null rather than guessing", () => {
     it("with no labeling", () => {
       expect(labelCoverage(null, EP123_DURATION)).toBeNull();
-      expect(labelCoverage([], EP123_DURATION)).toBeNull();
+      expect(labelCoverage(Tiling.none(), EP123_DURATION)).toBeNull();
     });
     it("with no known duration — an unknown length must not read as a 100% shortfall", () => {
       expect(labelCoverage(upTo(100), undefined)).toBeNull();

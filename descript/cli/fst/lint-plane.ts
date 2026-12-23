@@ -18,8 +18,7 @@ import { lintCacheKey, readLintCache, writeLintCache } from "../../lib/fst/lint-
 import { PerHead, type Head } from "../../lib/fst/per-head.js";
 import { fileStamp } from "../../lib/fst/reply-cache.js";
 import type { StatusResponse } from "../../lib/fst/routes.js";
-import type { TileLabel } from "../../lib/labels.js";
-import { Tiling } from "../../lib/tiling.js";
+import { labelsToDecide } from "../../lib/labels.js";
 import { silenceTilesByRef, type LabelsByRef } from "../../lib/label-lift.js";
 import { LintReuse, liveRules, runLintYielding } from "../../lib/lint/index.js";
 import type { Issue } from "../../lib/lint/types.js";
@@ -170,8 +169,7 @@ export function lintPlane(o: {
       try {
         const energies = await tracks(view);
         const { project, session } = view;
-        const tiled = (l: TileLabel[] | null) => l && Tiling.of(l);
-        return silenceTilesByRef(project, energies.map((track) => ({ track, tiling: tiled(o.labels.of(project, session.projectId, track.name)) })));
+        return silenceTilesByRef(project, energies.map((track) => ({ track, tiling: labelsToDecide(o.labels.of(project, session.projectId, track.name)).tiling })));
       } catch (err) {
         console.warn(`   slivers: labeling unavailable — ${(err as Error).message}`);
         return {};

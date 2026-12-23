@@ -1,5 +1,6 @@
 /** tiling-fixture.ts — labels for a test, from the tiles that matter: silence everywhere else. */
 import type { Clocked, TrackT } from "../lib/clock-types.js";
+import { labelCoverage, type Labeling } from "../lib/labels.js";
 import { Tiling, type Tile, type WordFacts } from "../lib/tiling.js";
 
 /** `[kind, start, end, word?]`, or a tile written out. */
@@ -18,3 +19,5 @@ export function tilesTo<C extends Clocked = TrackT>(end: number, ...tiles: Writt
   return out as Tile<C>[];
 }
 export const tilingTo = <C extends Clocked = TrackT>(end: number, ...tiles: Written[]): Tiling<C> => Tiling.of<C>(tilesTo<C>(end, ...tiles));
+/** Labels as the loader hands them out, for a recording of `duration` s. */
+export const labelingOf = (tiling: Tiling<TrackT>, duration?: number): Labeling => ({ tiling, refused: null, origin: {}, file: "written", state: "fresh", coverage: labelCoverage(tiling, duration) });

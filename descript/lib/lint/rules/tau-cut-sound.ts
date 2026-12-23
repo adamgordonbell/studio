@@ -214,7 +214,7 @@ const wordE = (w: { e: number }): number => w.e;
 
 /** The first tile holding t (`start <= t < end`), or -1 — over an index range (lib/span-index.ts):
  *  tiles before it all end at or before t, tiles after it all start after t. */
-function tileAt(L: TileLabel[], t: number): number {
+function tileAt(L: readonly TileLabel[], t: number): number {
   const [from] = candidates(L, "start-end", tileStart, tileEnd, t, t);
   const [, to] = valueRange(L, "start", tileStart, -Infinity, t);
   for (let k = from; k < to; k++) if (L[k].start <= t && t < L[k].end) return k;
@@ -252,10 +252,10 @@ export const tauCutSoundRule = defineRule({
   check({ comps, tracks, project, clocks, labels }) {
     const issues: Issue<"tau-cut-sound">[] = [];
     const cited = citedRefs(project, clocks, "tau-cut-sound");
-    const tilesOf = new Map<string, TileLabel[]>();
-    const tiles = (tr: TrackEnergy): TileLabel[] => {
+    const tilesOf = new Map<string, readonly TileLabel[]>();
+    const tiles = (tr: TrackEnergy): readonly TileLabel[] => {
       let l = tilesOf.get(tr.name);
-      if (!l) tilesOf.set(tr.name, (l = labels.forTrack(tr.name) ?? []));
+      if (!l) tilesOf.set(tr.name, (l = labels.forTrack(tr.name)?.tiling?.tiles ?? []));
       return l;
     };
 

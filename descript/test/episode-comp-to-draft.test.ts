@@ -1,6 +1,6 @@
 /** comp-to-draft — an edit made on the composition, carried back into its draft. */
 import { describe, it, expect } from "vitest";
-import { compToDraft, type SeqWord, type ClipSpan } from "../lib/episode/comp-to-draft.js";
+import { compToDraft, takesWords, type SeqWord, type ClipSpan } from "../lib/episode/comp-to-draft.js";
 
 const md = (...lines: string[]) => lines.join("\n\n") + "\n";
 
@@ -70,6 +70,13 @@ describe("compToDraft", () => {
     expect(r2.draft).toBe(DRAFT.replace("all of them.\n", "all of them.\n\n> don: Yeah.\n"));
     expect(r2.ambiguous.map((a) => a.piece)).toEqual(["Yeah."]);
     expect(r2.ambiguous[0].note).toContain("{@");
+  });
+
+  it("tells a change that takes words out of the draft from one that only adds", () => {
+    const lines = (clips: ClipSpan[]) => takesWords(pull(DRAFT, clips)).map((c) => c.line);
+    expect(lines([CLIPS[0], CLIPS[1], at("And then the second thing we did was throw every one of those rules away, and it got better.")])).toEqual([]);
+    expect(lines([CLIPS[0], CLIPS[2]])).toEqual([7]); // a line the build did not place
+    expect(lines([CLIPS[0]])).toEqual([7, 9]); // --limit
   });
 
   it("clips reordered: the lines follow the playing order", () => {

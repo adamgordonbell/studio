@@ -26,12 +26,12 @@ import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
 import { MIN_TRIM_DUR, buildTrackRedactBatchEdits, buildCompCutBatchEdits } from "./edits.js";
 import type { ActionEntry } from "./resolved.js";
-import type { AppliedLane, Band, CompCutLane, CompUnmuteLane, TrackSilenceLane } from "./action-log.js";
+import { endInSequence, type AppliedLane, type Band, type CompCutLane, type CompUnmuteLane, type TrackSilenceLane } from "./action-log.js";
 import { laneComp, laneTrack } from "./lane-home.js";
 import { reversalOf } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
-import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
-import { holdsSpan, renderedDuration, type TrackSeg } from "../coordinate-clock.js";
+import { sceneClocks } from "../audio/track-clock.js";
+import { holdsSpan, renderedDuration, SAME, type TrackSeg } from "../coordinate-clock.js";
 import { recordedUnder, silencedIn } from "./removed-spans.js";
 import { spacerSpec } from "../spacer.js";
 import { fadesGivenBack, keptByPieces, pieceOf } from "../clip-piece.js";
@@ -327,8 +327,8 @@ function refreshFromSource<L extends CompCutLane | CompUnmuteLane>(lane: L, cloc
   if (!segs) return lane;
   const bands: Band[] = [];
   for (const [sa, sb] of lane.src.bands) {
-    const a = trackToSeq(segs, sa);
-    const b = trackToSeq(segs, sb);
+    const a = endInSequence(segs, sa, 1);
+    const b = endInSequence(segs, sb, -1);
     if (a == null || b == null || b - a < EPS) return lane; // can't re-project — use stored bands
     bands.push([a, b]);
   }
@@ -338,6 +338,7 @@ function refreshFromSource<L extends CompCutLane | CompUnmuteLane>(lane: L, cloc
   const d = bands.length === lane.bands.length ? bands[0][0] - lane.bands[0][0] : NaN;
   const even = !Number.isNaN(d) && bands.every((x, i) => Math.abs(x[0] - lane.bands[i][0] - d) < EPS && Math.abs(x[1] - lane.bands[i][1] - d) < EPS);
   const { host } = lane;
+  if (even && Math.abs(d) < SAME) return lane; // nothing before it moved: the recorded numbers, to the bit
   return { ...lane, bands, host: host && even ? { offset: plus(host.offset, d), duration: host.duration } : undefined };
 }
 

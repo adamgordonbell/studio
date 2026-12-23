@@ -27,7 +27,7 @@ import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
-import { asTrackTau, renderedDuration, type TrackSeg } from "../coordinate-clock.js";
+import { asTrackTau, outOf, playsInstant, renderedDuration, segAt, srcOf, type TrackSeg } from "../coordinate-clock.js";
 import { isSpacer } from "../spacer.js";
 import { isBlank } from "../text-of-clip.js";
 import type { RuleName } from "../lint/rule-names.js";
@@ -235,16 +235,20 @@ function mergeBands<T extends RefT>(bands: Band<T>[]): Band<T>[] {
 }
 
 /** What replacing a clip with these pieces did to its audio, on the clip's clock; null for a spacer.
- *  `intoGap`: the time it lost went to the silence beside it. */
-function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[], intoGap = false) {
+ *  `next`: the clip after it. `intoGap`: the time it lost went to the silence beside it. */
+function clipChange<T extends RefT>(tau: Tau<T>, next: Tau | undefined, newTaus: TauSpec[], intoGap = false) {
   const a = tau.audioSegment;
   if (!a?.mediaRefId || a.offset == null || a.duration == null) return null;
   // Old tau is an audio clip: removed = old coverage − new same-ref coverage,
   // restored = new − old.
-  const old: Band<T> = [a.offset, plus(a.offset, a.duration)]; // a clip's span on its own clock
+  // Offset and duration added up can miss the number the next clip starts at by a last bit, and a redo would
+  // then cut there: a clip ends where the one flush after it starts.
+  const starts = [next?.audioSegment, ...newTaus].flatMap((n) => (n?.mediaRefId === a.mediaRefId && n?.offset != null ? [n.offset] : []));
+  const endOf = (end: RefT) => starts.find((s) => Math.abs(s - end) < 1e-9) ?? end;
+  const old: Band<T> = [a.offset, endOf(plus(a.offset, a.duration)) as T]; // a clip's span on its own clock
   // a piece of the same recording is on the clip's clock
   const sameRef = newTaus.flatMap((n) =>
-    n.mediaRefId === a.mediaRefId && n.offset != null && n.duration != null ? [{ blocked: (n.isBlocked ?? n.clip?.isBlocked) === true, span: [n.offset, plus(n.offset, n.duration)] as Band<T> }] : [],
+    n.mediaRefId === a.mediaRefId && n.offset != null && n.duration != null ? [{ blocked: (n.isBlocked ?? n.clip?.isBlocked) === true, span: [n.offset, endOf(plus(n.offset, n.duration))] as Band<T> }] : [],
   );
   // A BLOCKED piece still occupies its source coverage — it is muted, not removed — so it
   // counts as surviving audio here exactly like an audible one. Treating it as removed
@@ -349,10 +353,11 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
     // always a name: sceneClocks keys that track `track<idx>` (trackMeta), not by this id.
     const onTrack = track && { track: trackSpeakerName(project, track) ?? asTrackName(track.mediaRef.id) };
     const newTaus: TauSpec[] = ed.newTaus ?? [];
+    const next: Tau | undefined = clip.taus[clip.index + 1];
     let audio: boolean;
     if (track && onTrack) {
       const lane = onTrack, tau = asTrackTau(clip.tau);
-      const c = clipChange(tau, newTaus, keepsLength.has(addr.id));
+      const c = clipChange(tau, next, newTaus, keepsLength.has(addr.id));
       audio = c !== null;
       if (c) {
         const { refId, removed, restored, muted, unmuted, host } = c;
@@ -367,7 +372,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       const faded = Object.keys(a?.audioFades ?? {}).length + Object.keys(a?.videoFades ?? {}).length > 0;
       const trim = ed.trim ?? (faded ? false : undefined);
       const lane = { comp: clip.name, ...(trim !== undefined ? { trim } : {}) };
-      const c = clipChange(tau, newTaus);
+      const c = clipChange(tau, next, newTaus);
       audio = c !== null;
       if (c) {
         const { refId, removed, restored, muted, unmuted, host } = c;
@@ -559,15 +564,20 @@ export function warnUninvertible(op: string, edits: Edit[]): void {
   );
 }
 
-/** Map a sequence time to a track's source time, nudging inward off a seg boundary
- *  (a removed span's endpoint sits exactly at a cut edge, where `toSource` can read
- *  null). `insetSign` points toward the span's interior. */
-function seqToTrackInset(segs: TrackSeg[], seqT: SeqT, insetSign: number): TrackT | null {
-  for (const t of [seqT, plus(seqT, insetSign * 1e-3), plus(seqT, insetSign * 1e-2)]) {
-    const s = seqToTrack(segs, t);
-    if (s != null) return s;
-  }
-  return null;
+/** How far inside a span the piece that plays its end is looked for: the end itself is at a cut edge, where
+ *  nothing may play, or the next clip, which a spread can have moved away. */
+const INSETS = [2e-3, 1e-2, 0];
+
+/** Where the end of a span is on the track's clock, by the piece that plays at it or just inside it
+ *  (`inward`: which way that is, 1 or -1), its line carried back to the end itself. */
+export function endOnTrack(segs: TrackSeg[], t: SeqT, inward: number): TrackT | null {
+  const seg = INSETS.map((by) => segAt(segs, plus(t, inward * by))).find((s) => s !== undefined);
+  return seg ? srcOf(seg, t) : null;
+}
+/** The way back. */
+export function endInSequence(segs: TrackSeg[], t: TrackT, inward: number): SeqT | null {
+  const seg = INSETS.map((by) => segs.find((s) => playsInstant(s, plus(t, inward * by)))).find((s) => s !== undefined);
+  return seg ? outOf(seg, t) : null;
 }
 
 /** The track-source projection of comp-cut bands: the track that PLAYS the first band's
@@ -583,8 +593,8 @@ function sourceAnchor(clocks: Map<TrackName, TrackSeg[]>, bands: Band[]): { trac
     const out: TrackBand[] = [];
     let ok = true;
     for (const [a, b] of bands) {
-      const sa = seqToTrackInset(segs, refAsSeq(a), +1);
-      const sb = seqToTrackInset(segs, refAsSeq(b), -1);
+      const sa = endOnTrack(segs, refAsSeq(a), 1);
+      const sb = endOnTrack(segs, refAsSeq(b), -1);
       if (sa == null || sb == null || sb - sa < MIN_BAND) {
         ok = false;
         break;

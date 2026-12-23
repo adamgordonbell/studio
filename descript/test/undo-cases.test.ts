@@ -66,6 +66,12 @@ describe("a composition's clip", () => {
   it("deleted whole as the one beside it is trimmed: a delete, not a merge", () =>
     void backAndOn(on("plain"), (p) => buildCompCutBatchEdits(p, "cut", [{ s0: asRef(16.4), s1: asRef(16.8) }]).edits, deleted(12.8, 17)));
   it("struck, undone, is struck again by a redo (it was refused: part of a larger clip)", () => void backAndOn(on("plain"), strike("cut-2", 6.2, 6.8)));
+  it("struck, undone and struck again has its pieces to the last bit", () => {
+    backAndOn(on("plain"), strike("cut-3", 12.259911023918539, 12.8));
+    backAndOn(on("plain"), (p) => buildCompCutBatchEdits(p, "cut", [{ s0: asRef(1.9738619262934662), s1: asRef(5) }], "seq").edits, strike("cut-1", 0.6036108659351066, 1.8));
+  });
+  it("deleted whole where its speaker plays from a hair after its start comes back whole (a hundredth of a second stayed out)", () =>
+    void backAndOn(on("plain"), silence(HOST, 10.3, 12.81), (p) => buildCompCutBatchEdits(p, "cut", [{ s0: asRef(11), s1: asRef(12.803) }], "seq").edits, deleted(11, 11.197)));
   it("trimmed outward and back has the flags it had", () => void backAndOn(on("plain"), op({ op: "trim", comp: "cut", tauId: "cut-3", edge: "end", toSrcTime: asRef(13.6) })));
   it("grown past its last word and back ends its paragraph again (the break was lost)", () =>
     void backAndOn(on("plain"), op({ op: "remove-taus", comp: "cut", tauIds: ["cut-2"] }), op({ op: "trim", comp: "cut", tauId: "cut-1", edge: "end", toSrcTime: asRef(6.9) })));

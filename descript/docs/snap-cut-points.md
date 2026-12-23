@@ -47,4 +47,4 @@ Each stage reads the edge the one before it left. The lists `START_STAGES` and `
 
 The last stage of each list is there because a tile follows the transcript's times, which can stretch a word over the pause after it or the noise before it ([word-boundary-tiling.md](word-boundary-tiling.md#limits)).
 
-`slide` is on by default; `build --help` has the flags that tune it.
+`slide` is on by default. `--no-refine-loud-cuts` turns it off; `resolveRefineOpts` in `cli/plan-build.ts` has the flags that tune it.

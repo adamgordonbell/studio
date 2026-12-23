@@ -1,12 +1,18 @@
 /** lint-reply.test.ts — which answers the panel takes for its rows (lib/fst/lint-reply.ts). */
 import { it, expect } from "vitest";
-import { historyFailed, lintFailed, lintReplies, type Asked } from "../lib/fst/lint-reply.js";
+import { afterRowChange, historyFailed, lintFailed, lintReplies, type Asked } from "../lib/fst/lint-reply.js";
 
 const asked = (): Asked => ({ view: "p|A", n: 2 });
 const at = (n: number, view = "p|A") => ({ view, n });
 
 it("another composition's rows are not this one's, and an older answer does not replace a newer", () => {
   expect([lintReplies(asked(), "p|A", at(1)), lintReplies(asked(), "p|B", at(1)), lintReplies(asked(), "p|A", at(3))]).toEqual([true, false, false]);
+});
+
+it("an answer asked for before a row was ignored does not bring it back; the one asked for after counts", () => {
+  const shown = afterRowChange(2, at(1))!;
+  expect([lintReplies(asked(), "p|A", shown), lintReplies({ view: "p|A", n: 3 }, "p|A", shown)]).toEqual([false, true]);
+  expect(afterRowChange(2, at(2))).toBeNull(); // none on its way
 });
 
 it("lintFailed keeps this composition's rows, clears another's, and says nothing for one left behind", () => {

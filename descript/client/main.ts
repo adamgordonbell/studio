@@ -591,6 +591,7 @@ const edits = createEditsController({
   clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
   dropAudioWindows,
   renderProbs: () => problems.renderProbs(),
+  rowChanged: () => problems.rowChanged(),
   buildChips: () => problems.buildChips(),
   pvRecheckHint: (op) => preview.pvRecheckHint(op),
 });

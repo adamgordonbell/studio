@@ -48,6 +48,15 @@ describe("the window", () => {
     expect(srcAnchor([segs[0], clip(5, 9, 10, { sourceId: "other" })], segs[0], asComp(12))).toBe(110);
   });
 
+  it("inside a sped clip the source runs at its speed", () => {
+    const sped = [clip(100, 112, 0, { speed: 1.5, outEnd: asComp(8) }), clip(200, 210, 8)];   // 12 s of source in 8 s
+    expect(srcAnchor(sped, sped[0], asComp(4))).toBe(106);
+    expect(srcAnchor(sped, sped[1], asComp(4))).toBe(106);
+    // playhead off screen: the panel shows the source under the middle of the view, 600 px in = 6 s = 109 s
+    const v = { segs: sped, layout: layoutSegments(sped, { pxps: 100, collapse: false }).layout, pxps: 100, scrollX: 100 };
+    expect(timeAtX(lockedWindow(v, sped[0], asComp(12), 1200, WIDTH), 500, WIDTH)).toBe(109);
+  });
+
   it("ruler steps grow with the window", () => {
     expect([10, 11, 120, 3600, 5400].map(srcRulerStep)).toEqual([1, 2, 5, 300, 600]);
   });

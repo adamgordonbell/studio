@@ -3,7 +3,7 @@
  */
 import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
-import { compToX, compToXClamped, edgeX, layoutSegments, segAtBiasAfter, segAtX, segForJump, srcAtX, xToComp, xToCompHeld, type LayoutSeg } from "../lib/fst/layout.js";
+import { compToX, compToXClamped, edgeX, layoutSegments, segAtBiasAfter, segAtX, segForJump, srcAtX, srcToCompAt, xToComp, xToCompHeld, type LayoutSeg } from "../lib/fst/layout.js";
 
 const kept = (outStart: number, outEnd: number, sourceStart = outStart): LayoutSeg => ({ type: "kept", playable: true, outStart: asComp(outStart), outEnd: asComp(outEnd), sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceStart + outEnd - outStart) });
 const removed = (type: string, sourceStart = 0, sourceEnd = 0): LayoutSeg => ({ type, playable: false, sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd) });
@@ -43,6 +43,17 @@ describe("composition time to x", () => {
     expect(compToXClamped(v, asComp(9))).toBe(50);
     expect(compToXClamped(v, asComp(-1))).toBe(0);
     expect(compToXClamped(lay([removed("jump")]), asComp(1))).toBe(-1);
+  });
+});
+
+describe("source time to composition time", () => {
+  const clips = [{ ...kept(0, 2, 10), sourceId: "a" }, { ...kept(2, 4, 13), sourceId: "a" }];
+  it("is exact inside a clip, and in removed material the splice before it", () => {
+    expect([11, 12.5, 14, 5].map((t) => srcToCompAt(clips, "a", asRef(t)))).toEqual([1, 2, 3, null]);
+  });
+  it("inside a sped clip the composition runs slower than the source", () => {
+    const sped = [{ ...kept(0, 8, 100), sourceId: "a", sourceEnd: asRef(112), speed: 1.5 }];
+    expect([100, 106, 112].map((t) => srcToCompAt(sped, "a", asRef(t)))).toEqual([0, 4, 8]);
   });
 });
 

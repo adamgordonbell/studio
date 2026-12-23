@@ -12,7 +12,7 @@ import { between, earlier, later, plus, asSeq, refAsSeq } from "../lib/clock-typ
 import type { CompT, RefT, SeqT } from "../lib/clock-types.js";
 import { laneGaps, LANE_GAP_MIN_S, type GapKind, type LaneGap } from "../lib/fst/lane-gaps.js";
 import { roomAround, spedInSource } from "../lib/fst/sped-clips.js";
-import type { LaidOut } from "../lib/fst/layout.js";
+import { clipSrcAt, type LaidOut } from "../lib/fst/layout.js";
 import type { SegLike, SrcEdgeHit } from "./store.js";
 
 type Span = [number, number];
@@ -36,13 +36,13 @@ export const pxToSec = (w: Win, px: number, width: number): number => (px / widt
  * The window and the playhead both read this, so they agree.
  */
 export function srcAnchor(segs: readonly SegLike[], s: SegLike, head: CompT): RefT {
-  if (s.outStart !== undefined && head >= s.outStart && head <= s.outEnd!) return plus(s.sourceStart!, head - s.outStart);
+  if (s.outStart !== undefined && head >= s.outStart && head <= s.outEnd!) return clipSrcAt(s, head);
   for (const k of segs) {
     if (k.type !== "kept" || k.sourceId !== s.sourceId || k.outStart == null || k.outEnd == null || k.sourceStart == null) continue;
-    if (head >= k.outStart && head <= k.outEnd) return plus(k.sourceStart, head - k.outStart);
+    if (head >= k.outStart && head <= k.outEnd) return clipSrcAt(k, head);
   }
   if (s.outStart === undefined) return between(s.sourceStart!, s.sourceEnd!);
-  return later(s.sourceStart!, earlier(s.sourceEnd!, plus(s.sourceStart!, head - s.outStart)));
+  return later(s.sourceStart!, earlier(s.sourceEnd!, clipSrcAt(s, head)));
 }
 
 /**
@@ -63,7 +63,7 @@ export function lockedWindow(
     const L = v.layout[i], k = v.segs[i];
     if (!k || k.type !== "kept" || k.sourceStart == null || L.w <= 0 || L.x + L.w < v.scrollX || L.x > v.scrollX + width) continue;
     const x = Math.max(L.x, Math.min(L.x + L.w, midX)), d = Math.abs(x - midX) + (k.sourceId === s.sourceId ? 0 : 1e9);
-    if (d < bestD) { bestD = d; best = { src: plus(k.sourceStart, (x - L.x) / v.pxps), x: x - v.scrollX }; }
+    if (d < bestD) { bestD = d; best = { src: plus(k.sourceStart, ((x - L.x) / v.pxps) * (k.speed ?? 1)), x: x - v.scrollX }; }
   }
   return from(best ? plus(best.src, -best.x / v.pxps) : plus(anchor, -width / 2 / v.pxps));
 }

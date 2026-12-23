@@ -26,6 +26,7 @@ export interface LayoutSeg {
   sourceEnd?: RefT;
   outStart?: CompT;
   outEnd?: CompT;
+  speed?: number;
 }
 
 export interface Slot {
@@ -163,6 +164,11 @@ export function srcAtX({ segs, layout }: LaidOut, i: number, px: number): RefT {
   return plus(s.sourceStart!, f * (s.sourceEnd! - s.sourceStart!));
 }
 
+/** What a clip plays at composition time `t`, on the clip's own clock. Not held to the clip. */
+export const clipSrcAt = (s: LayoutSeg, t: CompT): RefT => plus(s.sourceStart!, (t - s.outStart!) * (s.speed ?? 1));
+/** When a clip plays the source time `t`. Not held to the clip. */
+export const clipCompAt = (s: LayoutSeg, t: RefT): CompT => plus(s.outStart!, (t - s.sourceStart!) / (s.speed ?? 1));
+
 /** The segment fields srcToCompAt reads. */
 export interface SrcCompSeg extends LayoutSeg { sourceId?: string }
 
@@ -175,7 +181,7 @@ export function srcToCompAt(segs: readonly SrcCompSeg[], ref: string | null | un
   let best: CompT | null = null, bestEnd = -1;
   for (const s of segs) {
     if (s.type !== "kept" || (s.sourceId || "") !== id || s.sourceStart == null) continue;
-    if (t >= s.sourceStart - 1e-6 && t <= s.sourceEnd! + 1e-6) return plus(s.outStart!, t - s.sourceStart);
+    if (t >= s.sourceStart - 1e-6 && t <= s.sourceEnd! + 1e-6) return clipCompAt(s, t);
     if (s.sourceEnd! <= t && s.sourceEnd! > bestEnd) { bestEnd = s.sourceEnd!; best = s.outEnd!; }
   }
   return best;

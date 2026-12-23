@@ -12,10 +12,10 @@
 // edits, which it only ever dispatches (exec "edit.trim", "edit.removeClip", "sel.deleteOrSilence").
 // It never imports another widget; main.ts wires what crosses.
 
-import { between, later } from "../../lib/clock-types.js";
-import type { CompT } from "../../lib/clock-types.js";
+import { between, earlier, later, refAsSeq } from "../../lib/clock-types.js";
+import type { CompT, RefT } from "../../lib/clock-types.js";
 import { store, type LintRowLike } from "../store.js";
-import { asComp, asSeq } from "../time.js";
+import { asComp } from "../time.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
 import { clearFetchQueue, zoomBucket } from "../peaks.js";
 import { createTilePainter } from "../tile-painter.js";
@@ -142,18 +142,18 @@ export function createFold(deps: FoldDeps): FoldWidget {
     const px=compToX(ctr); if(px>=0){ V.scrollX=px-W/2; clampScroll(); }
     draw();
     // source lane → focus + frame the matching source range (or zoom deep on a point)
-    const s=V.segs[V.sel]; let srcT: number|null=null, srcEnd: number|null=null;
-    if(s&&s.sourceStart!=null){ const map=(ct: number)=>Math.max(s.sourceStart!,Math.min(s.sourceEnd!,s.sourceStart!+(ct-s.outStart!)));
-      srcT=(s.outStart!=null)?map(t):(s.sourceStart+s.sourceEnd!)/2;
-      if(end!==null&&s.outStart!=null) srcEnd=map(end); }
+    const s=V.segs[V.sel]; let srcT: RefT|null=null, srcEnd: RefT|null=null;
+    if(s&&s.sourceStart!=null){ const map=(ct: CompT)=>later(s.sourceStart!,earlier(s.sourceEnd!,layout.clipSrcAt(s,ct)));
+      srcT=(s.outStart!=null)?map(t):between(s.sourceStart,s.sourceEnd!);
+      if(end!==null&&s.outStart!=null) srcEnd=map(asComp(end)); }
     // Stay comp-locked: the unfocused source lane pans/zooms with the top lane
     // (playheads vertically aligned), so the site is framed WITHOUT taking srcFocus —
     // taking it here routed Space onto the bottom track after every lint-row click,
     // and the post-apply keep-restore made that stick. (unfocusSrc clears probSrcRange,
     // so drop focus first, then arm the band.)
     unfocusSrc();
-    PR.probSrcRange = (srcT!=null&&srcEnd!=null&&srcEnd>srcT+0.02) ? [asSeq(srcT),asSeq(srcEnd)] : null;  // band on the source lane too
-    if(srcT!=null) PB.srcHead=asSeq(srcT);   // a later deliberate click-to-focus starts at the site (comp→source hop already applied via map())
+    PR.probSrcRange = (srcT!=null&&srcEnd!=null&&srcEnd>srcT+0.02) ? [refAsSeq(srcT),refAsSeq(srcEnd)] : null;  // band on the source lane too
+    if(srcT!=null) PB.srcHead=refAsSeq(srcT);   // a later deliberate click-to-focus starts at the site (comp→source hop already applied via map())
     drawSrc();
   }
   let lastFoldBucket=-1;   // last fold zoom bucket seen by relayout (fixed-grid queue-flush guard)

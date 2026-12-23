@@ -21,7 +21,7 @@ const DEFAULT_FST_PORT = 8772;
 const argv = process.argv.slice(2);
 const { positional, options } = commandFlags(
   {
-    values: ["comp", "port", "source", "labels-dir", "offline", "state-dir"],
+    values: ["comp", "port"], reads: ["labels-dir", "offline"], writes: ["state-dir"], readLists: ["source"],
     booleans: ["allow-write", "no-open", "no-resume", "no-client-build", "no-lint-cache", ...GATE_FLAGS],
   },
   argv,

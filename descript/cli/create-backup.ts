@@ -24,7 +24,7 @@ import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 
 async function main(): Promise<void> {
-  const { positional: [input], options } = commandFlags({ values: ["output"], booleans: ["force"] });
+  const { positional: [input], options } = commandFlags({ writes: ["output"], booleans: ["force"] });
   const force = "force" in options;
   let outputPath = options.output;
 

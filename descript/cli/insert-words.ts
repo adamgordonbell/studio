@@ -32,6 +32,7 @@
 import fs from "node:fs";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 import { finishWordsEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -100,8 +101,9 @@ function restoreBreaks(now: ResolvedProject, want: Map<string, Map<string, strin
 }
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["breaks-from"], booleans: ["apply", "force"] });
-  const [input, planPath] = positional;
+  const { positional, options } = commandFlags({ reads: ["breaks-from"], booleans: ["apply", "force"] });
+  const [input, plannedIn] = positional;
+  const planPath = plannedIn && inputPath(plannedIn);
   if (!input || (!planPath && !options["breaks-from"])) {
     console.error("Usage: descript insert-words <project> <plan.json> [--apply] [--force]");
     process.exit(1);

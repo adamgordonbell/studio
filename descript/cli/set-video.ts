@@ -32,7 +32,6 @@
  */
 
 import { execFileSync } from "node:child_process";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -58,7 +57,7 @@ export function dimsFromFlags(options: { width?: string; height?: string; fps?: 
 
 /** The picture size and frame rate of a video file. */
 export function probe(file: string): VideoDims {
-  const out = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate", "-of", "json", path.resolve(file)], { encoding: "utf8" });
+  const out = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate", "-of", "json", file], { encoding: "utf8" });
   const s = JSON.parse(out).streams?.[0];
   if (!s) throw new Error(`no video stream in ${file}`);
   const [n, d] = String(s.r_frame_rate).split("/").map(Number);
@@ -105,7 +104,7 @@ export function applyVideoFlags(doc: DescriptDocument, dims: VideoDims | null, s
 
 export async function main(): Promise<void> {
   const { positional: [input], options } = commandFlags({
-    values: ["from", "scene", "width", "height", "fps"],
+    values: ["scene", "width", "height", "fps"], reads: ["from"],
     booleans: ["dry-run", "off", ...GATE_FLAGS],
   });
   const dryRun = "dry-run" in options;

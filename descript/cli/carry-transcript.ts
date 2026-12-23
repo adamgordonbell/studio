@@ -89,7 +89,7 @@ export function carryTranscriptEdits(project: ResolvedProject, source: ResolvedP
 }
 
 async function main() {
-  const { positional, options } = commandFlags({ values: ["from", "tolerance-ms"], booleans: ["dry-run", "force"] });
+  const { positional, options } = commandFlags({ values: ["tolerance-ms"], reads: ["from"], booleans: ["dry-run", "force"] });
   const [input] = positional;
   if (!input || !options.from) {
     console.error("usage: carry-transcript <project|uuid> --from <backup.debackup|document.json> [--dry-run] [--tolerance-ms N] [--force]");

@@ -46,6 +46,7 @@
 
 import { readFileSync } from "node:fs";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
@@ -76,11 +77,12 @@ function parseRange(s: string | undefined): [number, number] | undefined {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "expect", "range"], booleans: ["apply", "force", "list", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["comp", "range"], reads: ["expect"], booleans: ["apply", "force", "list", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const list = "list" in options;
-  const [input, editsPath] = positional;
+  const [input, edits] = positional;
+  const editsPath = edits && inputPath(edits);
   if (!input || (!editsPath && !list)) {
     console.error(USAGE);
     process.exit(1);

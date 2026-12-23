@@ -50,7 +50,7 @@ export function relabelLines(project: string, markers: { text: string; compTime:
 }
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "from", "set-from"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["comp"], reads: ["from", "set-from"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
   const typed = options.comp;
   const fromPath = options.from;
   const setFromPath = options["set-from"];

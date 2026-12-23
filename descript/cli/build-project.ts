@@ -150,7 +150,7 @@ function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name:
     console.log(`   ${dataToml} names another project (${episode.projectId}): "${o.name}" not recorded there`);
     return;
   }
-  console.log(`   ${dataToml}: composition "${o.name}" ↔ ${path.relative(episode.episodeDir, path.resolve(o.draft))} (${did})`);
+  console.log(`   ${dataToml}: composition "${o.name}" ↔ ${path.relative(episode.episodeDir, o.draft)} (${did})`);
   // The build is saved: what can't be written here is said, and stops nothing.
   try {
     if (recordSourceAudio(dataToml, o.projectId, o.sourceFiles) === "added") console.log(`   ${dataToml}: source_audio recorded (${o.sourceFiles.length} file(s))`);
@@ -183,7 +183,7 @@ function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument)
 }
 
 export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["draft", "name", "sequence", "speakers", "limit", "source-audio", "report", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "cascade-debug", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["name", "sequence", "speakers", "limit", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], reads: ["draft"], writes: ["report"], readLists: ["source-audio"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "cascade-debug", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
 
   const { speakerOverrides, refine, limit } = orFlagExit(() => ({
     speakerOverrides: speakerPairs(options), // e.g. "narrator:Host,host:Host,guest:Guest"
@@ -194,10 +194,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   const force = "force" in options;
   const replace = "replace" in options;
   const noLabel = "no-label" in options;
-  // A relative --draft is read from where the command was typed (the wrapper has cd'd here);
-  // one that only exists relative to this folder still works, as it always did.
-  const typedFrom = options.draft && !path.isAbsolute(options.draft) ? path.resolve(process.env.STUDIO_CWD || process.cwd(), options.draft) : null;
-  const draft = typedFrom && fs.existsSync(typedFrom) ? typedFrom : options.draft;
+  const { draft } = options;
   if (!draft) {
     console.error("Usage: descript build <project> --draft <path> [--name <name>] [--scene <camera>] [--dry-run]");
     console.error("");

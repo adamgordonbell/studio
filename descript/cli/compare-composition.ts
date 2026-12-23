@@ -20,6 +20,7 @@ import { dumpComposition } from "../lib/dump.js";
 import { compositionOrExit } from "./shared.js";
 import type { ScriptSegment } from "../lib/script.js";
 import { commandFlags } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 
 // ─── Parse round-trip markdown ──────────────────────────────────────────────
 
@@ -275,7 +276,8 @@ function printResults(results: ComparisonResults): number {
 // ─── Main ───────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const { positional: [draftPath, rtPath], options } = commandFlags({ values: ["project", "comp"] });
+  const { positional, options } = commandFlags({ values: ["project", "comp"] });
+  const [draftPath, rtPath] = positional.map(inputPath);
   const { project: projectInput, comp: compName } = options;
 
   if (!draftPath) {

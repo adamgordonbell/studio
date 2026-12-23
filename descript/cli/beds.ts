@@ -48,6 +48,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -114,10 +115,11 @@ function build(loaded: ResolvedProject, comp: string, spec: BedsPlanSpec, files:
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "score", "kit"], booleans: ["apply", "force", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["comp"], reads: ["score", "kit"], booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
-  const [input, planPath] = positional;
+  const [input, typedPlan] = positional;
+  const planPath = typedPlan && inputPath(typedPlan);
   const scorePath = options.score;
   if (!input || (!planPath && !scorePath) || (planPath && scorePath)) {
     console.error(USAGE);
@@ -130,7 +132,7 @@ async function main(): Promise<void> {
   let kit: Kit | undefined;
   if (scorePath) {
     score = parseScore(fs.readFileSync(scorePath, "utf-8"));
-    const besideScore = path.join(path.dirname(path.resolve(scorePath)), "kit.json");
+    const besideScore = path.join(path.dirname(scorePath), "kit.json");
     const kitPath = options.kit ?? (fs.existsSync(besideScore) ? besideScore : process.env.DESCRIPT_MUSIC_KIT?.trim() || undefined);
     if (!kitPath) {
       throw new Error(

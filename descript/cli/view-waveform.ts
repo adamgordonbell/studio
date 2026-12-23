@@ -27,7 +27,7 @@ import { commandFlags } from "./flags.js";
 const __dir = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = join(__dir, "../test/fixtures/120");
 
-const { positional: [projectArg], options } = commandFlags({ values: ["out", "sequence"], booleans: ["fixture"] });
+const { positional: [projectArg], options } = commandFlags({ values: ["sequence"], writes: ["out"], booleans: ["fixture"] });
 const outPath = options.out ?? "/tmp/waveform-overview.html";
 const sequenceName = options.sequence;
 const useFixture = "fixture" in options || !projectArg;

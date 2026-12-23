@@ -50,7 +50,7 @@ import { commandFlags, orFlagExit, speakerPairs } from "./flags.js";
 
 async function main(): Promise<void> {
   const { positional, options } = commandFlags({
-    values: ["comp", "track", "output", "alignment", "speakers"],
+    values: ["comp", "track", "speakers"], writes: ["output", "alignment"],
     optional: ["sequence"], // its name may be left out
     booleans: ["force", "no-coalesce", "publish", "strikes", "highlights"],
   });

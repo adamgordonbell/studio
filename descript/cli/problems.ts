@@ -608,7 +608,7 @@ function askedAction(r: Row, options: Options<typeof FLAGS>): RowActionSpec {
 }
 
 const FLAGS = {
-  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "out", "edge-to", "edge-to-word", "speaker", "near"],
+  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "speaker", "near"], writes: ["out"],
   booleans: ["all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "before", "after"],
 } as const;
 

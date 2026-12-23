@@ -60,11 +60,11 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 export async function startServer(opts: ServeOptions): Promise<void> {
   const { port, input, comp, allowWrite = false, offline } = opts;
   // An offline run never touches the real state, so it always has a folder of its own.
-  if (opts.stateDir) process.env.FST_STATE_DIR = path.resolve(opts.stateDir);
+  if (opts.stateDir) process.env.FST_STATE_DIR = opts.stateDir;
   else if (offline) process.env.FST_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "fst-state-"));
   if (process.env.FST_STATE_DIR) console.log(`   state dir: ${process.env.FST_STATE_DIR}`);
   const backend: FstBackend = offline ? offlineBackend(offline, input) : new DescriptBackend();
-  const labelsDir = opts.labelsDir && path.resolve(opts.labelsDir);
+  const labelsDir = opts.labelsDir;
   if (labelsDir) console.log(`   labels dir: ${labelsDir}`);
   const resume = opts.resume !== false && !offline;
   // Before the port is bound, for a page that is opened at once; after it, every request bundles afresh.
@@ -130,7 +130,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
 function offlineBackend(fixture: string, projectId = "offline-fixture"): LocalBackend {
   // Energy is kept by asset guid: a fixture's trimmed track would replace the real one's for every project
   // that plays it. The cache folder is read at import, so it has to come from the environment.
-  const shipsAudio = fs.existsSync(path.join(path.dirname(path.resolve(fixture)), "audio"));
+  const shipsAudio = fs.existsSync(path.join(path.dirname(fixture), "audio"));
   if (shipsAudio && !process.env.STUDIO_AUDIO_CACHE) {
     console.error(
       "   --offline: this fixture ships its own audio, so it needs its own audio cache.\n" +
@@ -139,7 +139,7 @@ function offlineBackend(fixture: string, projectId = "offline-fixture"): LocalBa
     process.exit(2);
   }
   console.log(`   OFFLINE: serving ${fixture} — no Descript calls; commits stay in memory`);
-  return new LocalBackend(path.resolve(fixture), projectId);
+  return new LocalBackend(fixture, projectId);
 }
 
 /** The id of the project asked for, "" when there is none to try. Never fatal: `boot` goes on to others, and

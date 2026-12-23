@@ -52,6 +52,7 @@ import type { RawSpans } from "../lib/fst/finding-id.js";
 import { parseTime } from "../lib/utils.js";
 import { currentRule, ruleAsked } from "../lib/lint/rule-names.js";
 import { numFlag, orFlagExit } from "./flags.js";
+import { inputPath } from "./typed-path.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -219,7 +220,7 @@ function main(argv: string[]): void {
   const first = orFlagExit(() => numFlag({ first: firstText }, "first", { min: 1, int: true }));
   let input: Loose[] = [];
   if (rowsFile) {
-    const j = JSON.parse(fs.readFileSync(rowsFile === "-" ? 0 : rowsFile, "utf8")) as unknown;
+    const j = JSON.parse(fs.readFileSync(rowsFile === "-" ? 0 : inputPath(rowsFile), "utf8")) as unknown;
     input = (Array.isArray(j) ? j : (j as { issues?: unknown[] }).issues ?? []) as Loose[];
     // a /lint reply's own question rows and resolved/ignored history are not things to ask about
     input = input.filter((e) => !e.mark && !e.resolved);

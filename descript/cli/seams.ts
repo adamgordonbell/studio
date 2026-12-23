@@ -150,7 +150,7 @@ function srcCell(r: Seam): string {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "min", "max", "kind", "from", "to", "video"], booleans: ["json", "force"] });
+  const { positional, options } = commandFlags({ values: ["comp", "min", "max", "kind", "from", "to"], reads: ["video"], booleans: ["json", "force"] });
   const compName = options.comp;
   const json = options.json === "true";
   const force = options.force === "true";

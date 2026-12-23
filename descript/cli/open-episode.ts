@@ -4,9 +4,8 @@
  */
 
 import { dataTomlForProject, episodeNamed, findDataToml, loadEpisodePointers, type CompositionPointer, type EpisodePointers } from "../lib/episode/pointers.js";
+import { callerDir } from "./typed-path.js";
 import { compositionOrExit } from "./shared.js";
-
-const cwd = () => process.env.STUDIO_CWD ?? process.cwd();
 
 function orExit<T>(read: () => T): T {
   try {
@@ -19,10 +18,10 @@ function orExit<T>(read: () => T): T {
 
 /** For a command that takes an episode: a folder, a data.toml, a number, or nothing (the
  *  nearest data.toml at or above). */
-export const openEpisode = (arg: string | undefined): EpisodePointers => orExit(() => loadEpisodePointers(findDataToml(arg, cwd())));
+export const openEpisode = (arg: string | undefined): EpisodePointers => orExit(() => loadEpisodePointers(findDataToml(arg, callerDir())));
 
 /** For a command that takes a project or an episode: null means a project. */
-export const openEpisodeIfNamed = (arg: string): EpisodePointers | null => orExit(() => episodeNamed(arg, cwd()));
+export const openEpisodeIfNamed = (arg: string): EpisodePointers | null => orExit(() => episodeNamed(arg, callerDir()));
 
 /** The data.toml of the episode a project is being cut in, or null when no episode names it. One
  *  that may name it and is broken is an error: ask before anything is written. */

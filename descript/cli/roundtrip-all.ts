@@ -23,7 +23,7 @@ import { commandFlags } from "./flags.js";
 
 async function main() {
   // a file of project ids, one per line
-  const skipFile = commandFlags({ values: ["skip-file"] }).options["skip-file"];
+  const skipFile = commandFlags({ reads: ["skip-file"] }).options["skip-file"];
 
   let jwt = getDescriptJWT();
   console.log(`JWT TTL: ${jwtTimeRemaining(jwt)}s`);

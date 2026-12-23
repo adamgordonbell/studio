@@ -522,7 +522,7 @@ export function loadEditDefaults(): Record<string, Record<string, string>> {
 
 export async function main(): Promise<void> {
   const { positional, options } = commandFlags({
-    values: ["draft", "name", "composition", "speed", "sequence", "from", "pool", "only", "max-spread", "range"],
+    values: ["name", "composition", "speed", "sequence", "pool", "only", "max-spread", "range"], reads: ["draft", "from"],
     booleans: ["dry-run", "force", "no-sync", ...GATE_FLAGS],
     aliases: { "silent-speed": "speed" }, // the flag's old name
   });

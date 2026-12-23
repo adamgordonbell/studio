@@ -112,7 +112,7 @@ describe("parseExportArgs", () => {
   it("reads the flags", () => {
     const r = parseExportArgs(["pocket", "--comp", "full3", "--audio", "--res", "720p", "--out", "x.mp4", "--dry-run", "--timeout", "45m"]);
     expect(r.project).toBe("pocket");
-    expect(r.args).toEqual({ compName: "full3", audio: true, resolution: "720p", out: "x.mp4", dryRun: true, timeoutMs: 45 * 60_000 });
+    expect(r.args).toEqual({ compName: "full3", audio: true, resolution: "720p", out: path.resolve("x.mp4"), dryRun: true, timeoutMs: 45 * 60_000 });
   });
   it("defaults: 1080p, 30 min, not dry-run", () => {
     const r = parseExportArgs(["pocket"]);

@@ -48,6 +48,7 @@ import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "no
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { inputPath, outputPath } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
@@ -89,7 +90,7 @@ export function pullPaths(out: string, isDirectory: boolean): { out: string; map
 }
 
 async function pull(rest: string[]): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "out"] }, rest);
+  const { positional, options } = commandFlags({ values: ["comp"], writes: ["out"] }, rest);
   const [input] = positional;
   if (!input || !options.out) {
     console.error("Usage: descript comp-pull <project> --comp <name> --out <dir|file.md>");
@@ -122,10 +123,11 @@ function findMap(edited: string, explicit?: string): string {
 }
 
 async function push(rest: string[]): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "map", "seams", "seams-base"], booleans: ["apply", "allow-refused", ...GATE_FLAGS] }, rest);
+  const { positional, options } = commandFlags({ values: ["comp"], reads: ["map", "seams-base"], writes: ["seams"], booleans: ["apply", "allow-refused", ...GATE_FLAGS] }, rest);
   const apply = "apply" in options;
   const allowRefused = "allow-refused" in options;
-  const [input, edited] = positional;
+  const [input, typed] = positional;
+  const edited = typed && inputPath(typed);
   if (!input || !edited) {
     console.error("Usage: descript comp-push <project> --comp <name> <edited.md> [--map <file.map.json>] [--seams <dir> [--seams-base <map>]] [--apply] [--allow-refused]");
     process.exit(1);
@@ -262,7 +264,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
 
 /** descript apply: the episode's own draft → its composition, in place. */
 async function applyDraft(rest: string[]): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["composition", "seams"], booleans: ["apply", "restore", ...GATE_FLAGS] }, rest);
+  const { positional, options } = commandFlags({ values: ["composition"], writes: ["seams"], booleans: ["apply", "restore", ...GATE_FLAGS] }, rest);
   const apply = "apply" in options;
   const ptr = openEpisode(positional[0]);
   const pair = episodeComposition(ptr, options.composition);
@@ -309,8 +311,8 @@ async function applyDraft(rest: string[]): Promise<void> {
 }
 
 function times(rest: string[]): void {
-  const { positional, options } = commandFlags({ values: ["out"] }, rest);
-  const [olderPath, newerPath] = positional;
+  const { positional, options } = commandFlags({ writes: ["out"] }, rest);
+  const [olderPath, newerPath] = positional.map(inputPath);
   if (!olderPath || !newerPath) {
     console.error("Usage: descript comp-times <older.map.json> <newer.map.json> [--out file.md]");
     process.exit(1);
@@ -322,12 +324,12 @@ function times(rest: string[]): void {
 }
 
 function seams(rest: string[]): void {
-  const [olderPath, newerPath, outDir] = commandFlags({}, rest).positional;
-  if (!olderPath || !newerPath || !outDir) {
+  const [older, newer, outDir] = commandFlags({}, rest).positional;
+  if (!older || !newer || !outDir) {
     console.error("Usage: descript comp-seams <older.map.json> <newer.map.json> <out-dir>");
     process.exit(1);
   }
-  const dest = writeSeams(outDir, readMap(olderPath), readMap(newerPath));
+  const dest = writeSeams(outputPath(outDir), readMap(inputPath(older)), readMap(inputPath(newer)));
   console.log(`wrote ${dest} + transcript.md — splice-ledger ${dest} sync`);
 }
 

@@ -10,10 +10,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SaveFailed, type Cursor, type Saved, type Saver, type ToSave } from "../cli/fst/saver.js";
 import { headNumbers, Session } from "../cli/fst/session.js";
 import { WritePipeline, type Findings, type Outcome, type WriteOrder } from "../cli/fst/write-pipeline.js";
+import { readIgnores } from "../lib/fst/ignores.js";
 import { readResolved } from "../lib/fst/resolved.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
 import type { Issue } from "../lib/lint/types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { asRef } from "../lib/clock-types.js";
 import { CUT as COMP, FIXTURES } from "./edit-table-fixtures.js";
 
 const start = FIXTURES.plain();
@@ -38,7 +40,7 @@ interface Save {
   refuse: (n: number) => void;
 }
 
-function setup(o: { findings?: Partial<Findings> } = {}) {
+function setup(o: { findings?: Partial<Findings>; doc?: typeof start } = {}) {
   const saves: Save[] = [];
   const told: { event: string; data: Record<string, unknown> }[] = [];
   let stale = 0;
@@ -59,7 +61,7 @@ function setup(o: { findings?: Partial<Findings> } = {}) {
         });
       }),
   };
-  const session = newSession();
+  const session = newSession("p", o.doc);
   const p = new WritePipeline(opened(session), {
     saver,
     findings: { issues: async () => [], cached: () => null, mix: async () => new Map() as never, tiles: async () => ({}), ...o.findings },
@@ -191,6 +193,41 @@ describe("an edit and its save", () => {
     (await save(0)).fail(true);
     await p.settled();
     expect(stale()).toBe(1);
+  });
+});
+
+describe("a finding a batch decides to leave as it is", () => {
+  /** A quarter of a second of silence between two cuts, that no neighbour can take in. */
+  const doc = structuredClone(start);
+  const taus = doc.compositions.find((c) => c.name === COMP)!.timeline.superTau.taus;
+  const like = taus[2];
+  taus.splice(3, 0, { ...like, id: "sliver", text: { string: "", attributes: [] }, audioSegment: { ...like.audioSegment!, offset: asRef(13.2), duration: 0.25 } });
+  const tiles = async () => ({ seq: [{ kind: "silence", w: "", start: 13.2, end: 13.45 }] }) as never;
+  const sweep: WriteRequest = { kind: "resolve-slivers", comp: COMP };
+
+  it("is on record at once when nothing waits to be saved", async () => {
+    const { p, saves, write } = setup({ doc, findings: { tiles } });
+    expect(await write(sweep).applied).toMatchObject({ did: false });
+    expect([saves.length, p.ignores().length, readIgnores("p").length]).toEqual([0, 1, 1]);
+  });
+
+  it("is hidden while the edits it was judged with wait, and goes on record with their save", async () => {
+    const { p, save, write } = setup({ doc, findings: { tiles } });
+    write(mute(1));
+    await write(sweep).applied;
+    expect([p.ignores().length, readIgnores("p").length]).toEqual([1, 0]);
+    (await save(0)).ok();
+    await p.settled();
+    expect([p.ignores().length, readIgnores("p").length]).toEqual([1, 1]);
+  });
+
+  it("is open again when that save fails", async () => {
+    const { p, save, write } = setup({ doc, findings: { tiles } });
+    write(mute(1));
+    await write(sweep).applied;
+    (await save(0)).fail();
+    await p.settled();
+    expect([p.ignores(), readIgnores("p")]).toEqual([[], []]);
   });
 });
 

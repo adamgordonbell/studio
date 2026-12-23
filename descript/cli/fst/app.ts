@@ -156,7 +156,7 @@ export async function createApp(o: AppOptions): Promise<App> {
   const docOf = (projectId: string): DescriptDocument | null => (projectId === session().projectId ? session().doc : null);
   const route = router(
     {
-      ...readRoutes({ session, backend, lint, labels }),
+      ...readRoutes({ session, ignores: () => pipeline.ignores(), backend, lint, labels }),
       ...reviewRoutes({ session, lint }),
       ...writeRoutes({ pipeline, allowWrite, health, tryCheck: () => { if (check.down !== null) void check.probe(); }, stopping: life.stopping }),
       ...serverRoutes({

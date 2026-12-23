@@ -19,7 +19,7 @@ import { rawSpanToComp, sceneClocks, trackToSeq } from "../../lib/audio/track-cl
 import { blendPeaksFromArrays, encodeWav16, PEAKS_CACHE_SR as SR, peaksFromArray, readMixWindow, type PeakMode } from "../../lib/audio/wav-peaks.js";
 import { asRef, asTrack, type RefT } from "../../lib/clock-types.js";
 import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
-import { ignoresDir, readIgnores } from "../../lib/fst/ignores.js";
+import { ignoresDir, type IgnoreEntry } from "../../lib/fst/ignores.js";
 import { isPointMark, listMarkSets, markKind, markLabels, marksDir, readFeedback, readMarkSet, renderMarksHtml, type MarkRow } from "../../lib/fst/marks.js";
 import { historyRows, lintRows, type PanelInput } from "../../lib/fst/panel-rows.js";
 import { dirStamp, fileStamp, gzipOnly } from "../../lib/fst/reply-cache.js";
@@ -44,7 +44,7 @@ export function noSuchComp(project: ResolvedProject, name: string): string {
   }
 }
 
-export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend, "audio">; lint: LintPlane; labels: Labels }): Pick<RouteTable, ReadPath> {
+export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEntry[]; backend: Pick<FstBackend, "audio">; lint: LintPlane; labels: Labels }): Pick<RouteTable, ReadPath> {
   const { lint, labels } = o;
 
   /** The composition the request names, else the one shown; null when the 404 has been sent. */
@@ -59,7 +59,7 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
 
   const panel = (s: Session, { view, name }: Place, comp: ResolvedComposition): PanelInput => {
     const { project } = view;
-    return { project, comp, compName: name, log: view.log(), ignores: readIgnores(s.projectId), revertPlan: (row) => revertPlanOf(project, row) };
+    return { project, comp, compName: name, log: view.log(), ignores: o.ignores(), revertPlan: (row) => revertPlanOf(project, row) };
   };
 
   const doc = async (x: Exchange): Promise<void> => {
@@ -101,6 +101,7 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
     const stamp = (): string =>
       [
         fileStamp(path.join(ignoresDir(), `${s.projectId}.json`)),
+        o.ignores().length, // some wait for a save, and are in no file yet
         fileStamp(path.join(resolvedDir(), `${s.projectId}.json`)),
         dirStamp(labels.dir(s.projectId)),
         withMarks ? dirStamp(marksDir(s.projectId)) : "",

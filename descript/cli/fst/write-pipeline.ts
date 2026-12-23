@@ -15,7 +15,7 @@ import { SaveFailed, type Cursor, type Said, type Saver, type ToSave } from "./s
 import type { LintPlane } from "./lint-plane.js";
 import type { Place, Session, View } from "./session.js";
 import { availOf } from "../../lib/fst/avail.js";
-import { addIgnore, readIgnores } from "../../lib/fst/ignores.js";
+import { addIgnore, readIgnores, type IgnoreEntry } from "../../lib/fst/ignores.js";
 import { addResolved, readResolved, removeActions, staleHeadRefusal, type ActionEntry } from "../../lib/fst/resolved.js";
 import type { RefusedReply } from "../../lib/fst/refusal.js";
 import type { EditAvail, LastWrite } from "../../lib/fst/routes.js";
@@ -65,6 +65,8 @@ interface Revision {
   ticket: string;
   /** its History rows, which go when it goes */
   rows: string[];
+  /** findings it was decided to leave as they are: put on record once it is saved */
+  dismissed: IgnoreEntry[];
   lost: boolean;
 }
 
@@ -131,6 +133,11 @@ export class WritePipeline {
   /** Writes taken in and not answered yet (`hold`). */
   get inflight(): number {
     return this.held;
+  }
+
+  /** The open project's dismissed findings, with those that wait for a save. */
+  ignores(): IgnoreEntry[] {
+    return [...readIgnores(this.session.projectId), ...this.unsaved.flatMap((r) => r.dismissed)];
   }
 
   /** Saves lost since the server started. */
@@ -300,7 +307,7 @@ export class WritePipeline {
         project: view.project,
         comp: w.comp,
         log: () => readResolved(s.projectId),
-        ignores: () => readIgnores(s.projectId),
+        ignores: () => this.ignores(),
         labelsFor: this.o.labelsFor(view),
       });
       op = plan.op;
@@ -308,13 +315,13 @@ export class WritePipeline {
       const pre = view.project;
       did = "snapshot" in plan ? this.restoreSnapshot(view) : plan.did;
       if (!("snapshot" in plan)) {
-        for (const k of plan.dismiss) addIgnore(s.projectId, k);
         if (did) {
           this.apply(view, plan.edits);
           made = { before, write: recorded(plan, { pre, after: view.project, comp: w.comp }) };
         }
       }
       if (did) made.rev = this.queueSave(view, op, at.ticket);
+      if (!("snapshot" in plan)) this.dismiss(s.projectId, plan.dismiss);
       last = { ok: true, op, did, ...("snapshot" in plan ? {} : plan.stats), undo: this.undoDepth };
     } catch (err) {
       did = false;
@@ -404,11 +411,19 @@ export class WritePipeline {
     return before !== undefined;
   }
 
+  /** Findings to leave as they are: with the last unsaved edit, since they were judged on the timeline it
+   *  made and go when it goes; at once when everything is saved. */
+  private dismiss(projectId: string, found: IgnoreEntry[]): void {
+    const rev = this.unsaved.at(-1);
+    if (rev) rev.dismissed.push(...found);
+    else for (const k of found) addIgnore(projectId, k);
+  }
+
   // ── saves ──
 
   private queueSave(view: View, op: OpLabel, ticket: string): Revision {
     const { doc, seq } = view.session;
-    const rev: Revision = { op, seq, doc: this.o.saver.prepare(doc), view, ticket, rows: [], lost: false };
+    const rev: Revision = { op, seq, doc: this.o.saver.prepare(doc), view, ticket, rows: [], dismissed: [], lost: false };
     this.unsaved.push(rev);
     this.saving ??= this.saveAll().finally(() => {
       this.saving = null;
@@ -425,7 +440,8 @@ export class WritePipeline {
       try {
         const r = await this.o.saver.save(at.session.projectId, at.saved, batch);
         at.saved = r.cursor;
-        this.unsaved.splice(0, r.saved);
+        const kept = this.unsaved.splice(0, r.saved);
+        this.quietly("dismissals", () => { for (const k of kept.flatMap((e) => e.dismissed)) addIgnore(at.session.projectId, k); });
         if (r.saved > 0) this.o.tell("settled", { seq: batch[r.saved - 1].seq, ok: true });
         if (r.refused) this.undoUnsaved(at, r.refused.edit, r.refused.text(this.unsaved.length));
       } catch (err) {

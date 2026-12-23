@@ -14,6 +14,7 @@ import { identitySeg, outEnd, trackSlots, type TrackSeg } from "../coordinate-cl
 import { kthSmallest, positives } from "./order-stat.js";
 import type { Tau, ResolvedProject, ResolvedComposition, Composition, AudioEnergies } from "../types.js";
 import { requireComposition } from "../pick-comp.js";
+import { trackClock } from "./track-clock.js";
 
 /** Downloads audio for an asset and returns the local file path. */
 export type AudioFetcher = (assetGuid: string) => Promise<string>;
@@ -244,12 +245,11 @@ export function sceneSegsForTrack(
   rmsLength: number,
 ): { segs: TrackSeg[]; end: number } {
   const taus = track.scene.timeline?.superTau?.taus ?? [];
-  const segs: TrackSeg[] = [];
+  const segs = trackClock(track);
   let end = 0;
   for (const slot of trackSlots(taus)) {
     const slotEnd = slot.kind === "audio" ? outEnd(slot.seg) : slot.outEnd;
     if (slotEnd > end) end = slotEnd;
-    if (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0) segs.push(slot.seg);
   }
   if (taus.length === 0) {
     segs.push(identitySeg(track.mediaRef.id, rmsLength / HIGH_RES_HZ));

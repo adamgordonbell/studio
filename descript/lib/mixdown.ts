@@ -20,7 +20,7 @@
  */
 
 import type { DescriptDocument, Composition, MediaRef, SequenceScene, Tau } from "./types.js";
-import { renderedDuration } from "./coordinate-clock.js";
+import { isSpedSegment, renderedDuration } from "./coordinate-clock.js";
 
 /** 76730.js `o3`: equal within 1/44100 s. */
 const EPS = 1 / 44100;
@@ -99,7 +99,7 @@ const isSequenceRef = (m: MediaRef | undefined): boolean => Array.isArray(m?.aud
 function checkTau(t: Tau, where: string): void {
   const a = t.audioSegment;
   if (!a) return;
-  if ((a.speed ?? 1) !== 1) unsupported(`speed-changed clip in ${where} (tau ${t.id}, speed ${a.speed}) — the app time-stretches with its Kali WSOLA`);
+  if (isSpedSegment(a)) unsupported(`speed-changed clip in ${where} (tau ${t.id}, speed ${a.speed}) — the app time-stretches with its Kali WSOLA`);
   if (a.effects && a.effects.length > 0) unsupported(`clip effects in ${where} (tau ${t.id})`);
   if (t.ignoreAlignment) unsupported(`ignoreAlignment tau in ${where} (tau ${t.id}) — the app merges these`);
   if ((a as unknown as Record<string, unknown>).enableRoomtone) unsupported(`room tone in ${where}`);

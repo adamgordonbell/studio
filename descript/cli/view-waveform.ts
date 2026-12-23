@@ -21,7 +21,7 @@ import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { renderedDuration, trackTauStarts } from "../lib/coordinate-clock.js";
+import { clipOut, renderedDuration, trackTauStarts } from "../lib/coordinate-clock.js";
 import { commandFlags } from "./flags.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -180,15 +180,13 @@ async function buildTrackViews(
       const as = taus[k].audioSegment;
       const duration = as?.duration ?? 0;
       const offset = as?.offset ?? 0;
-      const speed = as?.speed || 1;
       const gain = as?.gain ?? 1;
 
       if (gain !== 0 && as?.mediaRefId) {
         // Find words that fall within this tau's source range
         for (const fw of track.formattedWords) {
           if (fw.startTime >= offset && fw.startTime < offset + duration) {
-            const relTime = (fw.startTime - offset) / speed; // track time into the clip → played time
-            words.push({ time: starts[k] + relTime, text: fw.bare });
+            words.push({ time: clipOut(as, starts[k], fw.startTime), text: fw.bare });
           }
         }
       }

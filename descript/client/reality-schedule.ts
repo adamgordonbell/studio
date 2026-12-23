@@ -35,6 +35,7 @@
 
 import type { TrackWindowSlices, WindowSlice } from "./preview-schedule.js";
 import { bufferKey } from "./preview-schedule.js";
+import { isSpedSegment } from "../lib/coordinate-clock.js";
 
 /** The seg fields realityWindow reads — a structural subset of the client's SegLike /
  *  the shared ViewSegment. Times: outStart/outEnd comp clock; sourceStart ref clock. */
@@ -101,8 +102,7 @@ export function realityWindow(
     if (s.type === "silence") {
       chunks.push({ kind: "silence", dur: b - a });
     } else {
-      const speed = s.speed ?? 1;
-      if (speed !== 1) return ineligible("speed");
+      if (isSpedSegment(s)) return ineligible("speed");
       if (s.sourceId == null || s.sourceStart == null) return ineligible("unsourced seg");
       chunks.push({ kind: "audio", ref: s.sourceId, ss: s.sourceStart + (a - s.outStart), dur: b - a });
     }

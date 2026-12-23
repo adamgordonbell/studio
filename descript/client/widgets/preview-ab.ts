@@ -24,6 +24,7 @@ import { focusOf, takesLetters } from "../keymap.js";
 import { rowRedactsOnSeq, type LintRowLike } from "../store.js";
 import { plus, later, asSeq, type SeqT } from "../time.js";
 import { type Widget, type Ctx } from "../registry.js";
+import { spedInSource } from "../../lib/fst/sped-clips.js";
 import { buildPreviewSchedule, bufferKey as pvBufferKey,
   type TrackWindowSlices, type RedactSpan } from "../preview-schedule.js";
 import { PreviewPlayer, PreviewBufferCache } from "../preview-player.js";
@@ -117,7 +118,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
   // overlapping a speed≠1 kept segment (same ref) is not mixer-safe (07 §playbackRate).
   // The podcast corpus speeds only silence, so this never trips on a redact — but gate anyway.
   function pvWindowHasSpeed(ref: string, s0: SeqT, s1: SeqT){
-    return (V.segs||[]).some(s=>s&&s.type==="kept"&&s.sourceId===ref&&s.speed&&s.speed!==1&&s.sourceStart!=null&&s.sourceEnd!=null&&s.sourceEnd>s0&&s.sourceStart<s1);
+    return spedInSource(V.segs||[], ref).some(([a,b])=>b>s0&&a<s1);
   }
   // Play one A/B variant for a finding row. Fetch+decode all lanes over the padded window,
   // build the schedule (redacts = the variant's dip spans), and play. Writes NOTHING.

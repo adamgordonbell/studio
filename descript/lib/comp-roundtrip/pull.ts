@@ -13,10 +13,10 @@
  * Pure: takes a ResolvedProject, returns strings and data.
  */
 
-import type { RefT } from "../clock-types.js";
+import { later, plus, zero, type CompT, type RefT } from "../clock-types.js";
 import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from "../types.js";
 import { isMarkerComponent } from "../types.js";
-import { isActiveAudioTau, renderedDuration } from "../coordinate-clock.js";
+import { clipOut, isActiveAudioTau, renderedDuration } from "../coordinate-clock.js";
 import { refWordsStandIn, type CompWord, type RefWords } from "../text-layer.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { compClipWords } from "../comp-words.js";
@@ -150,7 +150,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
   const words: MapWord[] = [];
   const lines: MapLine[] = [];
   const wordAt: number[] = []; // comp time of each word
-  let clock = 0;
+  let clock = zero<CompT>();
   let lineStart = -1;
   let lineSp = "";
   const closeLine = () => {
@@ -187,12 +187,12 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
         lineSp = sp;
       }
       const seg = tau.audioSegment!;
-      const c = clock + Math.max(0, w.startTime - seg.offset) / (seg.speed || 1);
+      const c = clipOut(seg, clock, later<RefT>(w.startTime, seg.offset)); // a word its clip starts partway into is heard from the clip's start
       words.push({ t: w.formatted, n, tau: tau.id, ti, s: w.startTime, e: w.endTime, sp, c: Math.round(c * 100) / 100 });
       wordAt.push(c);
     });
     pending.push(...heads);
-    clock += renderedDuration(tau.audioSegment);
+    clock = plus(clock, renderedDuration(tau.audioSegment));
   });
   emitHeads(pending);
   closeLine();

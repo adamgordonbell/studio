@@ -61,8 +61,7 @@ describe("readJsonBody", () => {
   it("reads it across chunks; none at all is an empty one; one that is not JSON is the sender's mistake", async () => {
     expect(await read('{"a":', "1}")).toEqual({ a: 1 });
     expect(await read()).toEqual({});
-    const err = await read("{a").catch((e: unknown) => e);
-    expect(failureReply(err).status).toBe(400);
+    for (const body of ["{a", "null", "[1]", '"a"', "3"]) expect(failureReply(await read(body).catch((e: unknown) => e)).status, body).toBe(400);
   });
 });
 

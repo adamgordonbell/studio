@@ -86,11 +86,14 @@ export function readJsonBody(req: http.IncomingMessage): Promise<Record<string, 
     const chunks: Buffer[] = [];
     req.on("data", (c) => chunks.push(c as Buffer));
     req.on("end", () => {
+      let body: unknown;
       try {
-        resolve(chunks.length ? (JSON.parse(Buffer.concat(chunks).toString("utf-8")) as Record<string, unknown>) : {});
+        body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf-8")) : {};
       } catch (e) {
-        reject(new BadBody(`the request body is not JSON: ${(e as Error).message}`));
+        return reject(new BadBody(`the request body is not JSON: ${(e as Error).message}`));
       }
+      if (typeof body !== "object" || body === null || Array.isArray(body)) return reject(new BadBody("the request body is not a JSON object"));
+      resolve(body as Record<string, unknown>);
     });
     req.on("error", reject);
   });

@@ -17,7 +17,7 @@ import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { FIXTURES, SEQ, type FixtureName } from "./edit-table-fixtures.js";
 import { must } from "../lib/maps.js";
-import { halved, history, one, parting, press, settled, uneven } from "./undo-harness.js";
+import { halved, history, one, parting, press, revert, settled, uneven } from "./undo-harness.js";
 
 const HOST = trackById(asTrackRefId("rec-host")), GUEST = trackById(asTrackRefId("rec-guest"));
 const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f]()));
@@ -127,6 +127,18 @@ describe("a silence", () => {
     void backAndOn(on("plain"), silence(HOST, 4, 5.2), op({ op: "restore", track: HOST, s0: asSeq(4), s1: asSeq(5.2) }), silence(HOST, 2.2, 2.8), silence(HOST, 1.2, 1.8)));
   it("on two tracks at once is done again as it was", () =>
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
+});
+
+describe("two clips a command deleted with a range, undone", () => {
+  const byCommand = (p: ResolvedProject, t0: number, t1: number) => {
+    const edits = buildCompRangeDeleteEdits(p, { comp: "cut", t0: asComp(t0), t1: asComp(t1) }), rows = manualEntriesForEdits(p, edits, { op: "cut" });
+    const undone = revert(applyEdits(p, edits), rows, [...rows]);
+    expect(parting(p, undone)).toBeNull();
+    return undone;
+  };
+  it("play in the order they did (the second came first)", () =>
+    expect(clips(byCommand(on("plain"), 3, 14)).map((t) => t.id)).toEqual(["cut-1", "cut-2", "cut-3", "cut-4"]));
+  it("leave the cards on them in the order they were", () => void byCommand(on("cards"), 4.83, 10.57));
 });
 
 describe("the places a wide sweep of seeds found", () => {

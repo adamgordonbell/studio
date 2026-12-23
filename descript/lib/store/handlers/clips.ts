@@ -81,7 +81,7 @@ export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
     //
     // Salted where a piece of an earlier split still has the id (lib/doc-ids.ts).
     // A clip as it once was is that one again.
-    const old = spec.clip && spec.clip.id !== originalTau.id && !ids.has(spec.clip.id) ? spec.clip.id : undefined;
+    const old = spec.clip && !ids.has(spec.clip.id) ? spec.clip.id : undefined;
     if (old) ids.claim(old);
     if (old && i === 0) ids.release(originalTau.id);
     tau.id = old ?? (i === 0 ? originalTau.id : ids.mint(originalTau.id + "|piece" + i));

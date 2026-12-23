@@ -393,9 +393,9 @@ function rejoinCompEdits(project: ResolvedProject, restored: (CompCutLane | Comp
     // one's first word can be cut too). One further off was moved there since.
     const stayed = (t: Tau): boolean => !cameBack.has(t.id);
     const near = new Set([...taus.slice(0, start).filter(stayed).slice(-2), ...pieces, ...taus.slice(start + pieces.length).filter(stayed).slice(0, 2)].map((t) => t.id));
-    const anchors = (r.anchors ?? []).flatMap(({ id, location }) => {
+    const anchors = (r.anchors ?? []).flatMap(({ id, location, tie }) => {
       const now = anchoredComponents(rc.composition.timeline).find((x) => x.id === id)?.tauAnchor;
-      return now && near.has(now.tauId) ? [{ markerId: id, tauId: taus.some((t) => t.id === c.id && !pieces.some((p) => p.id === t.id)) ? head.id : c.id, location }] : [];
+      return now && near.has(now.tauId) ? [{ markerId: id, tauId: taus.some((t) => t.id === c.id && !pieces.some((p) => p.id === t.id)) ? head.id : c.id, location, ...(tie !== undefined ? { tie } : {}) }] : [];
     });
     const back: Edit[] = anchors.length > 0 ? [{ type: "setMarkerAnchors", compositionId: rc.composition.id, anchors }] : [];
     if (pieces.length === 1 && head.audioSegment.duration === r.host.duration && text === head.text.string && head.id === c.id && isClip(head, c)) {

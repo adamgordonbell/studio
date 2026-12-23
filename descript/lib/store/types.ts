@@ -484,7 +484,7 @@ export type Edit =
        *  without touching audio (comp-push), or gives back the one a cut moved off its word (an undo). */
       type: "setMarkerAnchors";
       compositionId: string;
-      anchors: { markerId: string; tauId: string; location: number }[];
+      anchors: { markerId: string; tauId: string; location: number; tie?: number }[];
     };
 
 /** One word's trailing change in a `setTrackTrailings` edit: the word by recording time + bare word. */

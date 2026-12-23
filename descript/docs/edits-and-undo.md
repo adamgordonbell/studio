@@ -63,8 +63,8 @@ What the bytes hold that the audio does not, and what gives it back:
 | a silenced track clip's text | the recorded words (`text`), and those the silence cut through that no piece holds (`split`) |
 | the silences on a track: which, how many side by side, how long; the ids, lengths and closing breaks of the clips beside them | the recorded run (`silences`), where it lies between the same two places of the recording again and is as long |
 | breaks in the sequence's text that the tracks lack, or the reverse | `storedTrailing`, `storedAround` |
-| what stands on a word (heading, card, layer), struck or not | the recorded place (`anchors`), if it has not been moved to another clip since. Any batch keeps its place in its word |
-| where a clip taken whole stood | `before` |
+| what stands on a word (heading, card, layer), struck or not | the recorded place (`anchors`), if it has not been moved to another clip since, and its place among those at the same character (`tie`). Any batch keeps its place in its word |
+| where a clip taken whole stood | `before`, and of the clips taken with it that stood between (`ahead`) the first that is back: a command undoes a range a clip at a time |
 | a silence beside a silence | one silence, where the two are as long as the recording under them: it grows, and the undo splits it again. Elsewhere it stays its own, or nothing would say where in it the clip was |
 
 ## Not given back
@@ -74,7 +74,7 @@ What the bytes hold that the audio does not, and what gives it back:
   word before. If every silence kept that, undoing one out of order would take back a break set there since.
 - The cards, markers, layers and cues of a composition whose last clip is taken: nothing is left for them to
   stand on, so they go, and the undo gives back the clip alone. The row would have to hold them all.
-- What a row recorded before 2026-12-24 did not keep (`split`, `silences`). It undoes as it did.
+- What a row recorded before 2026-12-24 did not keep (`split`, `silences`, `ahead`, `tie`). It undoes as it did.
 
 Refused, with the reason:
 

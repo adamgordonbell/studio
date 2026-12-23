@@ -371,7 +371,7 @@ function revertCutLane(
   const taus: Tau[] = rc.composition.timeline.superTau.taus;
   // A clip taken whole comes back as the clip it was, where it was, while the clip it stood before
   // is still there; growing the clip beside it (below) would make one clip of the two.
-  const { before, said, clip, host: was } = lane;
+  const { said, clip, host: was } = lane, before = lane.ahead?.find((id) => taus.some((t) => t.id === id)) ?? lane.before;
   if (before !== undefined && said !== undefined && clip && was && !taus.some((t) => t.id === clip.id) && (before === null || taus.some((t) => t.id === before))) {
     const { offset, duration } = was;
     return { edits: [{ type: "restoreTaus", compositionId: rc.composition.id, beforeTauId: before, newTaus: [{ mediaRefId: lane.refId, offset, duration, text: said, clip }] }] };

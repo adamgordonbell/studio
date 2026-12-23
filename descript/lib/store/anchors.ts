@@ -126,8 +126,16 @@ function caretAt(words: readonly FormattedWord<RefT>[], location: number): { wor
   return word && { word, into: "end" };
 }
 
+/** Where a component stood in the text of its clip. `tie`: its place among those at the same character, which
+ *  another that came there can have moved (`ensureComponentTiebreakers`); not on rows recorded before 2026-12-24. */
+export interface StoodAt {
+  id: string;
+  location: number;
+  tie?: number;
+}
+
 /** The components of a timeline that sit on a clip. */
-export const anchoredComponents = (timeline: Timeline): { id: string; tauAnchor: { tauId: string; location: number } }[] =>
+export const anchoredComponents = (timeline: Timeline): { id: string; tauAnchor: { tauId: string; location: number }; sortTiebreaker?: number }[] =>
   ANCHOR_TRACK_NAMES.flatMap((name) => (timeline?.[name]?.components ?? []) as { id: string; tauAnchor?: { tauId: string; location: number } }[])
     .filter((c): c is ReturnType<typeof anchoredComponents>[number] => c.tauAnchor !== undefined);
 
@@ -136,7 +144,7 @@ const carets = (project: ResolvedProject, timeline: Timeline, addr: TimelineAddr
   const mine = anchoredComponents(timeline).filter((c) => c.tauAnchor.tauId === tau.id);
   if (mine.length === 0) return [];
   const words = (isAudioTau(tau) && anchorClipWords(project, addr, tau, tau.audioSegment.mediaRefId)) || [];
-  return mine.map(({ id, tauAnchor: { location } }) => ({ id, location, caret: caretAt(words, location) }));
+  return mine.map(({ id, tauAnchor: { location }, sortTiebreaker: tie }) => ({ id, location, tie, caret: caretAt(words, location) }));
 };
 
 /** The components of the compositions that stand on a word of the sequence starting at one of these
@@ -165,13 +173,13 @@ export function aimAtWords(saved: readonly SavedSourceAnchor[], seqRefId: string
 
 /** The components on a composition's clip that cutting it into these pieces moves off their place: the
  *  piece that has the start of their word does not hold the word. */
-export function anchorsMovedOff(project: ResolvedProject, timeline: Timeline, addr: TimelineAddr, tau: Tau, pieces: readonly (readonly [RefT, RefT])[]): { id: string; location: number }[] {
+export function anchorsMovedOff(project: ResolvedProject, timeline: Timeline, addr: TimelineAddr, tau: Tau, pieces: readonly (readonly [RefT, RefT])[]): StoodAt[] {
   return carets(project, timeline, addr, tau).filter(({ caret }) => {
     if (pieces.length === 0) return true;
     if (!caret || !isAudioTau(tau)) return false;
     const { word: w } = caret, at = later(w.startTime, tau.audioSegment.offset);
     return !pieces.some(([lo, hi]) => lo <= at && at < hi && wordsInSpan([{ word: w.bare, startTime: w.startTime, endTime: w.endTime }], lo, hi).length > 0);
-  }).map(({ id, location }) => ({ id, location }));
+  }).map(({ id, location, tie }) => ({ id, location, ...(tie !== undefined ? { tie } : {}) }));
 }
 
 /** Inverse of `caretAt`: the character of a clip's text for a place in the word at `sourceTime`. When no word

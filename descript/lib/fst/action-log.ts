@@ -22,7 +22,7 @@ import { storedAroundFor } from "../store/stored-around.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackClipWordsOrSlice } from "../resolve-formatted-words.js";
 import { MIN_TRIM_DUR } from "./edits.js";
-import { anchoredComponents, anchorsMovedOff } from "../store/anchors.js";
+import { anchoredComponents, anchorsMovedOff, type StoodAt } from "../store/anchors.js";
 import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
@@ -73,13 +73,16 @@ interface OnComp {
 interface AroundCut {
   /** The components that sat on words it took (a heading, a card, a layer), and at which character
    *  of the clip's text: they went to the nearest word left, which cannot say where they were. */
-  anchors?: { id: string; location: number }[];
+  anchors?: StoodAt[];
   /** The clip's text: the words that come back take their spelling and the breaks after them from it,
    *  where the sequence's words, the only other copy, can have others. */
   said?: string;
   /** A clip taken whole: the clip it stood before (null = the end). Older rows' undo grows the clip
    *  next to it over the span. */
   before?: string | null;
+  /** The clips between those two, which the same write took: undone a row at a time, it stands before the
+   *  first of them that is back. Absent when there are none, and on rows recorded before 2026-12-24. */
+  ahead?: string[];
 }
 
 /** Made on a track's clip. */
@@ -449,7 +452,8 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
         const timeline = project.doc.compositions.find((x) => x.id === addr.id)?.timeline;
         const moved = timeline && removed.length + muted.length > 0 ? anchorsMovedOff(project, timeline, addr, tau, c.left) : [];
         const around = moved.length > 0 ? { anchors: moved } : {};
-        const gone = newTaus.length === 0 && { before: clip.taus.slice(clip.index + 1).find((t) => !taken.has(t.id))?.id ?? null };
+        const after = clip.taus.slice(clip.index + 1), stays = after.findIndex((t) => !taken.has(t.id)), ahead = after.slice(0, stays < 0 ? undefined : stays).map((t) => t.id);
+        const gone = newTaus.length === 0 && { before: after[stays]?.id ?? null, ...(ahead.length > 0 ? { ahead } : {}) };
         if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed } : { refId, ...lane, kind: "cut", bands: removed, host, clip: recordClip(tau), said: tau.text.string, ...around, ...gone });
         if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau), said: tau.text.string });
         // a strike mutes part of a composition clip and splits it there: the undo unmutes the

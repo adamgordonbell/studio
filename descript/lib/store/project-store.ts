@@ -5,6 +5,7 @@
  * on load and diffs on save. All transport imports are from lib/, not cli/.
  */
 
+import { freeze } from "immer";
 import { notBefore } from "../no-new.js";
 import { fetchCommitLog, fetchStageLog, type CommitLog } from "../transport/history.js";
 import type { CommitNote } from "../commit-note.js";
@@ -44,17 +45,16 @@ export class ProjectStore {
   /** Load a project's full state. Snapshots for later diffing in save().
    *  Pass `force: true` to downgrade load validation errors to warnings.
    *
-   *  `share: true` enables the structural-sharing fast commit:
-   *  the snapshot's `originalDoc` IS the loaded doc (no `structuredClone`), so when the caller
-   *  edits via `applyEdits(.., { share: true })` the produced doc shares unchanged subtrees with
-   *  it and `save()`'s `jsondiffpatch.diff` short-circuits the unchanged ~99%. CONTRACT: in share
-   *  mode the caller MUST use the share path and must never mutate `project.doc` in place — immer
-   *  produces fresh docs and never touches the base, so the snapshot stays a pristine pre-edit
-   *  diff base. (Only callers whose edits use immer-safe handlers may opt in; copyComposition is
-   *  not immer-safe, so copy-composition must NOT pass share.) `originalDoc` is the *repaired*
-   *  base the edit actually starts from (`resolveProject` returns one); a healthy doc needs no
-   *  repair, so the committed delta is byte-identical to the clone path's. */
-  /** `stored` is the document as Descript has it, before any repair (what `lint` judges). It is the
+   *  Without `share` the snapshot is a clone, and a command may write `project.doc` in place.
+   *
+   *  `share: true` is the fast commit: the snapshot IS the loaded document, frozen, so an edit made
+   *  with `applyEdits(.., { share: true })` shares every unchanged part with it and `save()`'s diff
+   *  passes over them. A write in place would change both sides of that diff and be saved nowhere,
+   *  without a word: frozen, it throws where it is made. What is shared is the *repaired* document the
+   *  edit starts from (`resolveProject` returns one); a healthy one needs no repair, so the delta is
+   *  the clone's, byte for byte.
+   *
+   *  `stored` is the document as Descript has it, before any repair (what `lint` judges). It is the
    *  snapshot: read it, never write it. Under `share` a repair may have changed it. */
   async load(projectId: string, opts?: { force?: boolean; share?: boolean }): Promise<{ project: ResolvedProject; projectInfo: ProjectInfo; stored: DescriptDocument }> {
     if (this.snapshots.has(projectId)) {
@@ -68,7 +68,7 @@ export class ProjectStore {
     // place. Share path: the repaired doc the caller edits, so that the two share references.
     const cloned = opts?.share ? undefined : structuredClone(backup.doc);
     const project = resolveProject(backup.doc);
-    const originalDoc = cloned ?? project.doc;
+    const originalDoc = cloned ?? freeze(project.doc, true);
     for (const line of leftOutLines(project)) console.warn(`   ⚠ ${line}`);
 
     this.snapshots.set(projectId, {

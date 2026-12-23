@@ -5,6 +5,7 @@
  * lint's rules and report (lint-command.test.ts), names (pick-comp.test.ts, choose-sequence.test.ts).
  * All on the slice; the exact tier runs one command that writes on the whole episode besides.
  */
+import { freeze } from "immer";
 import { asRef } from "../lib/clock-types.js";
 import type { RefT } from "../lib/clock-types.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -57,7 +58,10 @@ function onFixture(fixture: Project) {
   const project = applyEdits(fixture, []);
   const comp = project.doc.compositions.find((c) => c.name === COMP)!;
   comp.timeline.noAudioTrack = { components: [{ type: "markerComponent", id: "m1", text: "Old", tauAnchor: { tauId: comp.timeline.superTau.taus[0].id, location: 0 } }] } as never;
-  store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" }, stored: fixture.doc });
+  store.load.mockImplementation((_id: string, o?: { share?: boolean }) => {
+    if (o?.share) freeze(project.doc, true); // as the store does
+    return Promise.resolve({ project, projectInfo: { name: "fixture" }, stored: fixture.doc });
+  });
   store.preexisting.mockReturnValue([]);
   fetched.mockResolvedValue({ doc: fixture.doc, project: { name: "fixture" } });
 }

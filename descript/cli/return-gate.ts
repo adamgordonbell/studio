@@ -21,6 +21,7 @@ import { returnLogState, type ReturnLogState } from "../lib/episode/rollup-versi
 import { needsComparison, returnGateOn, returnGateNoteOps, returnGateRows, type GateVerdict } from "../lib/episode/return-gate.js";
 import { chainLinks, type ChainFiles } from "../lib/episode/chain-check.js";
 import { dataTomlForProject, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { NO_LIMIT, type TimeLimit } from "../lib/time-limit.js";
 
 /** Exit code of a command the gate stopped. */
 export const RETURN_GATE_EXIT = 4;
@@ -69,12 +70,12 @@ export function gateStep(r: Pick<ReturnType<typeof returnGateOn>, "verdict" | "r
 /**
  * Run the gate for `projectId` before a command applies changes to it. Returns the verdict
  * when the command may go on; exits the process when it may not. `dryRun` reports a reset
- * without writing it.
+ * without writing it. `saving` runs the save (lib/time-limit.ts), for a command with a time limit.
  */
 export async function returnGateBeforeEdit(
   jwt: string,
   projectId: string,
-  opts: { skip?: boolean; full?: boolean; dryRun?: boolean; force?: boolean } = gateFlags(),
+  opts: { skip?: boolean; full?: boolean; dryRun?: boolean; force?: boolean; saving?: TimeLimit["saving"] } = gateFlags(),
 ): Promise<GateVerdict | null> {
   if (opts.skip) {
     console.log("Return gate: skipped (--no-return-gate).");
@@ -95,11 +96,11 @@ export async function returnGateBeforeEdit(
     if (step.act === "stop") process.exit(RETURN_GATE_EXIT);
     return r.verdict;
   }
-  await store.save(projectId, r.reset.project, { force: opts.force, note: { ops: returnGateNoteOps(r.reset.steps) } });
-  console.log(`   Return gate: reset saved (${r.reset.steps.map((s) => s.op).join(", ")}).`);
-  const { steps } = r.reset;
+  const { project, steps } = r.reset;
+  await (opts.saving ?? NO_LIMIT.saving)(() => store.save(projectId, project, { force: opts.force, note: { ops: returnGateNoteOps(steps) } }));
+  console.log(`   Return gate: reset saved (${steps.map((s) => s.op).join(", ")}).`);
   recordHistory(projectId, [{ what: "the reset", rows: () => returnGateRows(steps) }]);
-  printChainAfterReset(projectId, r.reset.project.doc);
+  printChainAfterReset(projectId, project.doc);
   return r.verdict;
 }
 

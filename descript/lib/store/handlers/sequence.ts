@@ -48,19 +48,20 @@ export const rebuildSequenceAlignment: Handler<"rebuildSequenceAlignment"> = (ct
 /** Stretch the sequence's length metadata after a length-changing scene edit
  *  (spread). The scenes themselves already carry the new length (sum of taus);
  *  this updates the two places that cache it: the sequence mediaRef's
- *  audio.duration and the combined transcript's timeline tau. */
+ *  audio.duration and the combined transcript, which plays the whole sequence, nearly always in
+ *  one clip. Of several, the one the time was put in grows and those after it move along. */
 export const adjustSequenceDuration: Handler<"adjustSequenceDuration"> = (ctx, edit) => {
   const project = ctx.project();
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
   if (!seq) throw new Error(`adjustSequenceDuration: sequence ${edit.sequenceMediaRefId} not found`);
   if (seq.mediaRef.audio) seq.mediaRef.audio.duration += edit.deltaSeconds;
-  for (const tau of seq.transcript?.timeline?.superTau?.taus ?? []) {
-    const a = tau.audioSegment;
-    if (a?.mediaRefId === edit.sequenceMediaRefId && a.duration != null) {
-      a.duration += edit.deltaSeconds;
-      break; // the combined transcript is a single full-length tau
-    }
-  }
+  const clips = (seq.transcript?.timeline?.superTau?.taus ?? []).flatMap(({ audioSegment: a }) =>
+    a?.mediaRefId === edit.sequenceMediaRefId && a.offset != null && a.duration != null ? [a] : []);
+  const grows = Math.max(0, clips.map((a) => a.offset < edit.at - STRETCH_EPS).lastIndexOf(true));
+  clips.forEach((a, i) => {
+    if (i === grows) a.duration += edit.deltaSeconds;
+    else if (i > grows) a.offset = plus(a.offset, edit.deltaSeconds);
+  });
 };
 
 /** Shared with spread-edits' per-clip counter: which clips a stretch at `at` touches. */

@@ -275,7 +275,7 @@ export function planEdits(
     const clipEnd = as.offset + as.duration;
     const refWordsAll = as.mediaRefId ? wordTimingMap.get(as.mediaRefId) : undefined;
     const wordsForClamp = refWordsAll && wordsOverlapping(refWordsAll, as.offset, clipEnd);
-    // Smaller cuts aren't worth a seam. With the word-edge pads this makes the
+    // Smaller cuts (seconds as played) aren't worth a seam. With the word-edge pads this makes the
     // effective rule "aligned word gap > frontPad+backPad+MIN_REMOVAL (0.75s)
     // → shorten to 0.5s" — the same shape as Descript's shorten-word-gaps
     // defaults (>0.8s → 0.5s).
@@ -294,7 +294,7 @@ export function planEdits(
         if (lastWordEnd > -Infinity) start = Math.max(start, lastWordEnd + frontPad * speed);
         if (nextWordStart < Infinity) end = Math.min(end, nextWordStart - backPad * speed);
       }
-      if (end - start >= MIN_REMOVAL) clamped.push({ start, end });
+      if (end - start >= MIN_REMOVAL * speed) clamped.push({ start, end });
     }
     if (clamped.length === 0) continue;
     merged.length = 0;
@@ -318,8 +318,8 @@ export function planEdits(
     // Every edge is inside the clip, so a word over one is among the clip's.
     keeps = snapKeepsToWords(keeps, wordsForClamp?.length ? wordsForClamp : refWordsAll, as.offset, clipEnd);
 
-    // Filter out tiny keeps (< 50ms)
-    const meaningfulKeeps = keeps.filter(k => k.duration >= 0.05);
+    // Filter out tiny keeps (< 50ms as played)
+    const meaningfulKeeps = keeps.filter(k => k.duration >= 0.05 * speed);
 
     if (meaningfulKeeps.length === 0) {
       edits.push({ type: "remove", tauIndex: ti });

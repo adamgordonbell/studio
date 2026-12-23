@@ -44,7 +44,6 @@ export function readSeqWindow(file: string, taus: Tau[], s0: RefT, s1: RefT, sr:
  * no track has audio) so composition timing is preserved.
  */
 export function readMixWindowRemapped(trackSources: TrackSource[], s0: RefT, s1: RefT, sr: number): Float32Array {
-  if (trackSources.length === 0) return new Float32Array(0);
   const count = Math.floor(s1 * sr) - Math.floor(s0 * sr);
   if (count <= 0) return new Float32Array(0);
   const mix = new Float32Array(count);

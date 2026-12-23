@@ -57,6 +57,15 @@ describe("tau-suspect-seam per-track", () => {
     expect(issues[0].message).toContain("reachable"); // a quiet dip sits in the removed window
   });
 
+  it("a struck clip on either side is not heard, so it is no join", () => {
+    const adam = makeTrack("adam", [{ from: 1.9, to: 2.0, val: L }, { from: 4.95, to: 5.15, val: L }]);
+    for (const struck of [0, 1]) {
+      const doc = buildDoc(STD);
+      doc.compositions[0].timeline.superTau.taus[struck].isBlocked = true;
+      expect(runRule(tauSuspectSeamRule, doc, { tracks: [adam, makeTrack("don", [])] })).toEqual([]);
+    }
+  });
+
   it("suppresses a speaker turn (different speaker each side — not a choppy butt)", () => {
     const adam = makeTrack("adam", [{ from: 1.9, to: 2.0, val: L }]);  // loud only at A's end
     const don = makeTrack("don", [{ from: 4.95, to: 5.15, val: L }]);  // loud only at B's start

@@ -420,7 +420,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // to tell a second voice from bleed. One at a time: a new audition stops the last.
   let auditionEl: HTMLAudioElement | null = null;
   function audition(s0: number, s1: number, ref?: string | null, track?: number){ if(auditionEl) auditionEl.pause();
-    const a=new Audio(apiUrl("/audition",{s0,s1,ref:(ref===undefined?curRef():ref)||undefined,track})); auditionEl=a; a.play().catch(()=>{}); }
+    const a=new Audio(apiUrl("/audition",{comp:V.comp,s0,s1,ref:(ref===undefined?curRef():ref)||undefined,track})); auditionEl=a; a.play().catch(()=>{}); }
 
   // ── source-panel focus (independent scrub / pan / zoom / play) ──
   function focusSrc(t: number | null){ PB.srcPxps=PB.srcFocus?PB.srcPxps:V.pxps;
@@ -432,7 +432,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function unfocusSrc(){ if(!PB.srcFocus)return; stopSrc(); PB.srcFocus=false; PR.probSrcRange=null; A("#src").classList.remove("focused"); drawSrc(); }
   /** loadAudioWindow, for the source transport. */
   function loadSrcWindow(s0: number, gen: number): Promise<boolean> { s0=Math.max(0,s0); const s1=s0+SRCWIN;
-    return apiBlob("/audition",{s0,s1,ref:curRef()||undefined,track:PB.soloTrack??undefined}).then(b=>{
+    return apiBlob("/audition",{comp:V.comp,s0,s1,ref:curRef()||undefined,track:PB.soloTrack??undefined}).then(b=>{
       if(gen!==srcGen) return false;
       if(media.srcURL) URL.revokeObjectURL(media.srcURL);
       media.srcURL=URL.createObjectURL(b); PB.srcWinS0=asSeq(s0); PB.srcWinS1=asSeq(s1);

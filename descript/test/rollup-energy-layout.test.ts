@@ -127,6 +127,7 @@ describe("a track cut into many off-grid clips, nothing removed, rolls up as the
   }
 });
 
+// Known to fail, and not skipped: a change that makes either pass is reported, and its line comes off.
 describe("the roll-up's word clock against remapToSequenceTime (one clock, not yet)", () => {
   const alignment = asRawWords([{ word: "after", startTime: 10.2, endTime: 10.6, speaker: { speakerId: "a" } }]);
   const rolled = (taus: Tau[]) => rollupInputs([{ taus, alignment }])[0].alignment.find((w) => !w.placeholder)!.startTime;
@@ -138,7 +139,7 @@ describe("the roll-up's word clock against remapToSequenceTime (one clock, not y
   // take its length. Which one the app plays is not established: a blocked COMPOSITION clip
   // keeps its time (patch-word relies on it), a blocked track clip has not been observed.
   // No fixture has a blocked track clip.
-  it.skip("a blocked clip before the word: both clocks put the word at the same time", () => {
+  it.fails("a blocked clip before the word: both clocks put the word at the same time", () => {
     const blocked = clip(0, 4);
     blocked.isBlocked = true;
     const taus = [blocked, clip(10, 5, {}, "after")];
@@ -148,7 +149,7 @@ describe("the roll-up's word clock against remapToSequenceTime (one clock, not y
   // Speed ≠ 1 on a track clip: the roll-up places words by source offset (as the app's builder
   // does, `n.startTime - offset + g`) and advances by the source duration; resolveAll divides by
   // the speed. No fixture has a track clip with speed ≠ 1; Descript's app may never write one.
-  it.skip("a 2× clip before the word: both clocks put the word at the same time", () => {
+  it.fails("a 2× clip before the word: both clocks put the word at the same time", () => {
     const taus = [clip(0, 4, { speed: 2 }), clip(10, 5, {}, "after")];
     expect(rolled(taus)).toBeCloseTo(remapped(taus), 6); // today 4.2 against 2.2
   });

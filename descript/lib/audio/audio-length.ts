@@ -14,7 +14,7 @@
  * concern boundary.
  */
 
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 
 export interface AudioLength {
   path: string;
@@ -37,8 +37,8 @@ export const DEFAULT_TOLERANCE_MS = 3;
 const field = (v: unknown, fallback: string): string =>
   typeof v === "string" ? v : typeof v === "number" ? String(v) : fallback;
 
-function ffprobeJson(args: string): Record<string, unknown> {
-  const raw = execSync(`ffprobe -v error ${args}`, { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 });
+function ffprobeJson(filePath: string, ...ask: string[]): Record<string, unknown> {
+  const raw = execFileSync("ffprobe", ["-v", "error", "-select_streams", "a:0", ...ask, "-of", "json", "-i", filePath], { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 });
   return JSON.parse(raw) as Record<string, unknown>;
 }
 
@@ -52,9 +52,9 @@ function ffprobeJson(args: string): Record<string, unknown> {
  */
 export function probeAudioLength(filePath: string): AudioLength {
   const j = ffprobeJson(
-    `-select_streams a:0 -show_entries ` +
-      `stream=sample_rate,bits_per_sample,bits_per_raw_sample,duration_ts,time_base,nb_samples,codec_name,channels,duration ` +
-      `-show_entries format=duration -of json ${JSON.stringify(filePath)}`,
+    filePath,
+    "-show_entries",
+    "stream=sample_rate,bits_per_sample,bits_per_raw_sample,duration_ts,time_base,nb_samples,codec_name,channels,duration:format=duration",
   );
   const stream = ((j.streams as Record<string, unknown>[]) ?? [])[0] ?? {};
   const format = (j.format as Record<string, unknown>) ?? {};
@@ -81,9 +81,7 @@ export function probeAudioLength(filePath: string): AudioLength {
     // codec but slow for large files, so it only runs when the header lacks a
     // precise count.
     try {
-      const counted = ffprobeJson(
-        `-select_streams a:0 -count_samples -show_entries stream=nb_read_samples -of json ${JSON.stringify(filePath)}`,
-      );
+      const counted = ffprobeJson(filePath, "-count_samples", "-show_entries", "stream=nb_read_samples");
       const cs = ((counted.streams as Record<string, unknown>[]) ?? [])[0] ?? {};
       sampleCount = Number(cs.nb_read_samples ?? 0);
     } catch {

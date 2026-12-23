@@ -63,8 +63,8 @@ export type KeptFields = Pick<TauSpec, "effects" | "channels" | "ignoreAlignment
  * start and the fade-out on the one that holds its end, none on a cut side. When no piece holds an
  * edge, it was cut off and its fade is gone, unless `trim`: the edge was moved, and the outermost
  * piece has it (a silence that took the edge's place has not). `specs` is everything the clip is replaced by, silences
- * included; one that plays another recording keeps nothing, and one that plays none of the
- * clip's own span has no effects of it. The effects have the clip's ids on every piece: applyEdits
+ * included; one that plays another recording, or none of the clip's own span (another take of the
+ * line), is no piece of it and keeps none of the three. The effects have the clip's ids on every piece: applyEdits
  * leaves them on the first and gives the others new ones.
  */
 export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">, specs: TauSpec[], trim = false): KeptFields[] {
@@ -85,8 +85,8 @@ export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">
     const plays = s.offset! < a.offset + a.duration && s.offset! + s.duration! > a.offset;
     return {
       ...(a.effects?.length && plays ? { effects: effectsOfPiece(a, s.offset!, s.duration!) } : {}),
-      ...(a.channels ? { channels: a.channels } : {}),
-      ...(clip.ignoreAlignment ? { ignoreAlignment: true } : {}),
+      ...(a.channels && plays ? { channels: a.channels } : {}),
+      ...(clip.ignoreAlignment && plays ? { ignoreAlignment: true } : {}),
       ...(audioFades ? { audioFades } : {}),
       ...(videoFades ? { videoFades } : {}),
     };

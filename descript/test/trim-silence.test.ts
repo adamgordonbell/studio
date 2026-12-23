@@ -235,6 +235,14 @@ describe("planEdits", () => {
     expect(edits).toHaveLength(0);
   });
 
+  it("on a sped clip a cut is as long as it is heard, and one too short to hear is not made", () => {
+    const sped = tau("t1", "ref1", 0, 8);
+    sped.audioSegment!.speed = 2; // plays 4 s
+    const cut = (start: number, end: number) => plan([sped], [{ start, end, duration: end - start }]);
+    expect(cut(1, 2)).toEqual([{ type: "split", tauIndex: 0, keeps: [{ offset: 0, duration: 2 }, { offset: 4, duration: 4 }] }]);
+    expect(cut(1, 1.2)).toEqual([]);
+  });
+
   it("sorts edits by tauIndex descending", () => {
     const taus_ = [tau("t1", "ref1", 0, 1.0), tau("t2", "ref1", 0, 1.0), tau("t3", "ref1", 0, 1.0)];
     // Silence covering each tau

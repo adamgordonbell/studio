@@ -155,7 +155,7 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
   /** Every kind of label the tracks have, and whether it carries text: the page has a toggle for each. */
   const vocab = async (x: Exchange): Promise<void> => {
     const s = o.session();
-    const { view } = s.shown;
+    const { view } = s.at(x.query("/vocab", "comp"));
     const kinds = new Map<string, boolean>();
     for (const tr of await lint.tracks(view)) {
       for (const l of labels.of(view.project, s.projectId, tr.name) ?? []) kinds.set(l.kind, (kinds.get(l.kind) ?? false) || l.w !== "");
@@ -169,7 +169,7 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
   const labelList = async (x: Exchange): Promise<void> => {
     const s = o.session();
     const ref = x.query("/labels", "ref");
-    const view = s.viewOf(ref);
+    const view = s.viewOf(ref, x.query("/labels", "comp"));
     const s0 = parseFloat(x.query("/labels", "s0") ?? "0");
     const s1 = parseFloat(x.query("/labels", "s1") ?? "1e9");
     const energies = await lint.tracks(view);
@@ -199,7 +199,11 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
 
   type Windowed = "/peaks" | "/spectro" | "/blendpeaks" | "/audition";
   const windowOf = (x: Exchange, route: Windowed): [RefT, RefT] => [asRef(parseFloat(x.query(route, "s0") ?? "0")), asRef(parseFloat(x.query(route, "s1") ?? "0"))];
-  const tracksOf = (x: Exchange, route: Windowed) => o.session().sourcesFor(x.query(route, "ref"));
+  const tracksOf = (x: Exchange, route: Windowed) => {
+    const s = o.session();
+    const ref = x.query(route, "ref");
+    return s.sourcesFor(ref, s.viewOf(ref, x.query(route, "comp")));
+  };
   /** One track's samples, when the request names a track there is. `raw`: the recording itself, whatever the
    *  edits did to it (the page shows it under a mute, and lays the edits on it itself). */
   const oneTrack = (x: Exchange, route: Exclude<Windowed, "/blendpeaks">, s0: RefT, s1: RefT): Float32Array | null => {

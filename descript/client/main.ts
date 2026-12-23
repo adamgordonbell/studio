@@ -295,7 +295,7 @@ function saveLayers(){ try{ localStorage.setItem("fstLayers",JSON.stringify(PF.l
 // VOCAB retired into PF.vocab (store.state.prefs; initialState seeds []); [{kind,hasText}] from /vocab
 // Fetch the vocab once: seed layerOn for any new (lane,kind) key (default OFF, like the
 // old bound layers), preserving persisted values, then rebuild the sidebar + redraw.
-apiGet("/vocab").then(d=>{ PF.vocab=d.kinds||[];
+apiGet("/vocab",{comp:V.comp}).then(d=>{ PF.vocab=d.kinds||[];
   let sv: Record<string,unknown>={}; try{ sv=JSON.parse(localStorage.getItem("fstLayers")||"{}"); }catch(e){}
   for(const lane of ["fold","src"]) for(const L of PF.vocab){ const k=labelKey(lane,L.kind);
     if(!(k in PF.layerOn)) PF.layerOn[k]=(k in sv)?!!sv[k]:L.kind.startsWith("mark:"); }   // review marks default ON — they exist to be seen

@@ -46,6 +46,8 @@
  * An id is five hex characters from the rule and where the row sits on its own track, so it
  * outlives a spread made earlier in the episode. `next` is the first open row.
  */
+import { pieceIn } from "../lib/fst/layout.js";
+import { srcOf } from "../lib/coordinate-clock.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -312,7 +314,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     inClip = await clipAround(comp, r.tauId);
     if (inClip) {
       const { me } = inClip;
-      const q = (ct: number) => me.sourceStart + (ct - me.outStart) * me.speed;
+      const q = (ct: number) => srcOf(pieceIn(me), asComp(ct));
       r = { ...r, srcStart: q(r.compTime), srcEnd: q(r.compTimeEnd ?? r.compTime + 1), spanClock: "seq" };
     }
   }

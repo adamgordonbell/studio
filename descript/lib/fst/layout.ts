@@ -16,6 +16,7 @@
  * docs/folded-source-timeline.md.
  */
 
+import { outOf, type CompSeg } from "../coordinate-clock.js";
 import { plus, zero } from "../clock-types.js";
 import type { CompT, RefT } from "../clock-types.js";
 import type { KeptSegment, RemovedSegment, ViewSegment } from "./types.js";
@@ -166,12 +167,10 @@ export function srcAtX(s: { sourceStart: RefT; sourceEnd: RefT }, L: Slot, px: n
   return plus(s.sourceStart, f * (s.sourceEnd - s.sourceStart));
 }
 
-/** What a clip plays, where it starts, and how fast. */
-type ClipMap = Pick<KeptSegment, "sourceStart" | "outStart" | "speed">;
-/** What a clip plays at composition time `t`, on the clip's own clock. Not held to the clip. */
-export const clipSrcAt = (s: ClipMap, t: CompT): RefT => plus(s.sourceStart, (t - s.outStart) * s.speed);
-/** When a clip plays the source time `t`. Not held to the clip. */
-export const clipCompAt = (s: ClipMap, t: RefT): CompT => plus(s.outStart, (t - s.sourceStart) / s.speed);
+/** A clip as the piece of the timeline it plays, to ask it `srcOf` (what plays at a composition time)
+ *  and `outOf` (when a source time plays). Neither is held to the clip. */
+export const pieceIn = (s: Pick<KeptSegment, "sourceId" | "speed" | SourceSpan | OutSpan>): CompSeg =>
+  ({ outStart: s.outStart, refId: s.sourceId, srcStart: s.sourceStart, srcEnd: s.sourceEnd, speed: s.speed });
 
 /** The fields of a view segment srcToCompAt walks. */
 export type SrcCompSeg = Pick<KeptSegment, "type" | "sourceId" | "speed" | SourceSpan | OutSpan> | { type: Exclude<ViewSegment["type"], "kept"> };
@@ -185,7 +184,7 @@ export function srcToCompAt(segs: readonly SrcCompSeg[], ref: string | null | un
   let best: CompT | null = null, bestEnd = -1;
   for (const s of segs) {
     if (s.type !== "kept" || s.sourceId !== id) continue;
-    if (t >= s.sourceStart - 1e-6 && t <= s.sourceEnd + 1e-6) return clipCompAt(s, t);
+    if (t >= s.sourceStart - 1e-6 && t <= s.sourceEnd + 1e-6) return outOf(pieceIn(s), t);
     if (s.sourceEnd <= t && s.sourceEnd > bestEnd) { bestEnd = s.sourceEnd; best = s.outEnd; }
   }
   return best;

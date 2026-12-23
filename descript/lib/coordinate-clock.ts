@@ -41,16 +41,19 @@ export type TrackSeg = Seg<SeqT, TrackT>;
 /** A piece of a clip's media as a composition plays it: composition time ← the clip's clock. */
 export type CompSeg = Seg<CompT, RefT>;
 
+/** All a map between the two clocks needs: a point of each that go together, and the speed between. */
+type Affine<Out extends number, Src extends number> = Pick<Seg<Out, Src>, "outStart" | "srcStart" | "speed">;
+
 /** End of a seg on the OUTPUT clock. */
-export function outEnd<Out extends number>(s: Seg<Out>): Out {
+export function outEnd<Out extends number>(s: Omit<Seg<Out>, "refId">): Out {
   return outOf(s, s.srcEnd);
 }
 /** An instant of the piece's source, on its OUTPUT clock. Not clamped to the piece. */
-export function outOf<Out extends number, Src extends number>(s: Seg<Out, Src>, src: NoInfer<Src>): Out {
+export function outOf<Out extends number, Src extends number>(s: Affine<Out, Src>, src: NoInfer<Src>): Out {
   return (s.outStart + (src - s.srcStart) / s.speed) as Out;
 }
 /** An instant of the piece's output, on its SOURCE clock. Not clamped to the piece. */
-export function srcOf<Out extends number, Src extends number>(s: Seg<Out, Src>, out: NoInfer<Out>): Src {
+export function srcOf<Out extends number, Src extends number>(s: Affine<Out, Src>, out: NoInfer<Out>): Src {
   return (s.srcStart + (out - s.outStart) * s.speed) as Src;
 }
 
@@ -63,13 +66,12 @@ export type SrcUnder<Out extends SeqT | CompT> = Out extends SeqT ? TrackT : Ref
  * there (`trackTauStarts` / `tauCompStarts`). Not clamped to the clip: a caller that clamps says so.
  */
 export function clipOut<Out extends SeqT | CompT>(a: { offset: RefT; speed?: number }, start: Out, t: SrcUnder<NoInfer<Out>>): Out {
-  const from: number = a.offset;
-  return (start + (t - from) / (a.speed || 1)) as Out;
+  return outOf<Out, RefT>({ outStart: start, srcStart: a.offset, speed: a.speed || 1 }, t);
 }
 
 /** The way back: which instant of its media a clip plays at `out`. Not clamped to the clip. */
 export function clipSrc<Out extends SeqT | CompT>(a: { offset: RefT; speed?: number }, start: Out, out: NoInfer<Out>): SrcUnder<Out> {
-  return (a.offset + (out - start) * (a.speed || 1)) as SrcUnder<Out>;
+  return srcOf<Out, RefT>({ outStart: start, srcStart: a.offset, speed: a.speed || 1 }, out) as SrcUnder<Out>;
 }
 
 /** How much later than on its own clock a source instant plays: where it plays, less its own time. */
@@ -197,20 +199,28 @@ export const playsFor = (tau: { audioSegment?: { duration?: RecDur; speed?: numb
  * clip advances it by the time it holds (spacers and speed counted; a struck clip by `STRUCK_ON`),
  * and everything else here is read off this one walk.
  */
-function layout(taus: readonly Tau[], on: Container): { tau: Tau; start: number; end: number; struck: boolean }[] {
+function layout<Out extends number, T extends Tau>(taus: readonly T[], on: Container): Place<Out, T>[] {
   let pos = 0;
   return taus.map((tau) => {
-    const struck = !!tau.isBlocked && STRUCK_ON[on] === "skipped";
     const start = pos;
-    pos += struck ? 0 : renderedDuration(tau.audioSegment);
-    return { tau, start, end: pos, struck };
+    pos += takesNoTime(tau, on) ? 0 : renderedDuration(tau.audioSegment);
+    return { tau, start: start as Out, end: pos as Out };
   });
 }
 
+/** One clip where it stands: from `start` to `end`, the same instant when it holds no time. */
+export interface Place<Out extends number, T = Tau> {
+  tau: T;
+  start: Out;
+  end: Out;
+}
+
+const takesNoTime = (tau: Tau, on: Container): boolean => !!tau.isBlocked && STRUCK_ON[on] === "skipped";
+
 /** The layout as slots. A clip that holds no time and is not struck (text with no media) has none. */
 function slots(taus: readonly Tau[], on: Container): Slot[] {
-  return layout(taus, on).flatMap(({ tau, start, end, struck }): Slot[] => {
-    if (struck) return [{ kind: "struck", at: start, tau }];
+  return layout(taus, on).flatMap(({ tau, start, end }): Slot[] => {
+    if (takesNoTime(tau, on)) return [{ kind: "struck", at: start, tau }];
     if (isActiveAudioTau(tau)) {
       const { mediaRefId, offset, duration, speed } = tau.audioSegment;
       return [{ kind: "audio", seg: { outStart: start, refId: mediaRefId, srcStart: offset, srcEnd: offset + duration, speed: speed || 1 }, tau }];
@@ -234,36 +244,45 @@ type NotTrack<C extends RefT> = [C] extends [TrackT] ? never : Tau<C>[];
 export const trackSlots = (taus: TrackTau[]): HeldSlot<SeqT, TrackT>[] => slots(taus, "track") as HeldSlot<SeqT, TrackT>[];
 /** A track scene's playing pieces, one per audio clip. */
 export const trackSegs = (taus: TrackTau[]): TrackSeg[] => playing(slots(taus, "track")) as TrackSeg[];
+/** Every clip of a track scene where it stands on the sequence. */
+export const trackPlaces = (taus: readonly TrackTau[]): Place<SeqT, TrackTau>[] => layout(taus, "track");
+/** Every clip of a composition where it stands on its timeline. */
+export const compPlaces = <T extends Tau>(taus: readonly T[]): Place<CompT, T>[] => layout(taus, "composition");
+/** How long a composition plays. */
+export const compLength = (taus: readonly Tau[]): PlayDur => compPlaces(taus).at(-1)?.end ?? 0;
 /** Where each clip of a track scene starts, on the sequence: one per clip. */
-export const trackTauStarts = (taus: TrackTau[]): SeqT[] => layout(taus, "track").map((c) => c.start) as SeqT[];
+export const trackTauStarts = (taus: TrackTau[]): SeqT[] => trackPlaces(taus).map((c) => c.start);
 /** A composition's clips, on composition time ← each clip's own clock. */
 export const compSlots = <C extends RefT>(taus: NotTrack<C>): Slot<CompT, RefT>[] => slots(taus, "composition") as Slot<CompT, RefT>[];
 /** A composition's playing pieces, one per audio clip. */
 export const compSegs = <C extends RefT>(taus: NotTrack<C>): CompSeg[] => playing(slots(taus, "composition")) as CompSeg[];
 /** Where each clip of a composition starts, on its timeline: one per clip. A struck clip starts where the next does. */
-export const tauCompStarts = <C extends RefT>(taus: NotTrack<C>): CompT[] => layout(taus, "composition").map((c) => c.start) as CompT[];
+export const tauCompStarts = <C extends RefT>(taus: NotTrack<C>): CompT[] => compPlaces<Tau>(taus).map((c) => c.start);
+
+/** s — two instants this close are one instant: float noise from adding up a long timeline, and nothing
+ *  else. What a listener could not tell apart, and how far a stored edge may be off and still be the
+ *  same edge, are other questions, asked by name where they matter. */
+const NOISE = 1e-9;
 
 /**
- * Take an output-time range `[a, b)` of the timeline — a pure slice of the
- * instruction list, re-based so the result starts at output 0. A range spanning a
- * spacer/cut yields multiple segs with the gap preserved (their `outStart`s leave
- * a hole). Overlap-based, no EPS (matches `seqWindowSlices`).
+ * RESTRICT, then slide to 0: what plays in `[a, b)` of the output, as pieces of a timeline that
+ * starts at `a`. A silence, or a cut, is a hole between them.
  */
-export function clip<Out extends number, Src extends number>(segs: Seg<Out, Src>[], a: NoInfer<Out>, b: NoInfer<Out>): Seg<number, Src>[] {
-  const out: Seg<number, Src>[] = [];
-  for (const s of segs) {
-    const lo = Math.max(a, s.outStart) as Out;
-    const hi = Math.min(b, outEnd(s)) as Out;
-    if (hi <= lo) continue;
-    out.push({
-      outStart: lo - a,
-      refId: s.refId,
-      srcStart: srcOf(s, lo),
-      srcEnd: srcOf(s, hi),
-      speed: s.speed,
-    });
-  }
-  return out;
+export function clip<Out extends number, Src extends number>(segs: readonly Seg<Out, Src>[], a: NoInfer<Out>, b: NoInfer<Out>): Seg<number, Src>[] {
+  return segs.flatMap((s) => {
+    const lo = Math.max(a, s.outStart) as Out, hi = Math.min(b, outEnd(s)) as Out;
+    return hi - lo <= NOISE ? [] : [{ ...s, outStart: lo - a, srcStart: srcOf(s, lo), srcEnd: srcOf(s, hi) }];
+  });
+}
+
+/**
+ * COMPOSE two maps: `outer` plays spans of the clock `inner` lays out, so the result plays `inner`'s
+ * media straight on `outer`'s output. What `inner` plays nothing at is a hole; speeds multiply.
+ */
+export function compose<Out extends number, Mid extends number, Src extends number>(outer: readonly Omit<Seg<Out, Mid>, "refId">[], inner: readonly Seg<Mid, Src>[]): Seg<Out, Src>[] {
+  return outer.flatMap((o) =>
+    clip(inner, o.srcStart as NoInfer<Mid>, o.srcEnd as NoInfer<Mid>).map((p) => ({ ...p, outStart: (o.outStart + p.outStart / o.speed) as Out, speed: o.speed * p.speed })),
+  );
 }
 
 /** The piece playing at an output time, by the rule `toSource` states; undefined inside a spacer/cut. */

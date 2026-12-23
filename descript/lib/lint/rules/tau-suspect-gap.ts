@@ -31,8 +31,8 @@ import { clampedEnd } from "../../load-heals.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { AlignmentWord } from "../../types.js";
-import { asComp, playedLen, type CompT, type PlayDur, type RecDur } from "../../clock-types.js";
-import { renderedDuration } from "../../coordinate-clock.js";
+import { playedLen, type CompT, type PlayDur, type RecDur, asRef } from "../../clock-types.js";
+import { renderedDuration, clipOut } from "../../coordinate-clock.js";
 import { spanLookup } from "../../span-index.js";
 
 const MIN_GAP_SEC: PlayDur = 2.0;
@@ -127,7 +127,6 @@ export const tauSuspectGapRule = defineRule({
         const alignment = ref?.voiceover?.metadata?.alignment;
         if (!alignment) continue;
 
-        const speed = seg.speed || 1;
         const start = seg.offset;
         const end = seg.offset + dur;
         let wordsIn = lookups.get(seg.mediaRefId);
@@ -140,8 +139,8 @@ export const tauSuspectGapRule = defineRule({
         const maxGap = big.size;
         // Map the gap's source bounds into comp time via the clock's up-map — anchored
         // at this tau's comp start (seq). The marker now lands at the silence itself.
-        const compTime = asComp(seq + (big.srcStart - start) / speed);
-        const compTimeEnd = asComp(seq + (big.srcEnd - start) / speed);
+        const compTime = clipOut(seg, seq, asRef(big.srcStart));
+        const compTimeEnd = clipOut(seg, seq, asRef(big.srcEnd));
         const coveredDur = words.reduce((s, w) => {
           const a = Math.max(w.startTime, start);
           const b = Math.min(clampedEnd(w), end);

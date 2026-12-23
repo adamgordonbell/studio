@@ -18,8 +18,8 @@ import type { ViewSegment } from "../lib/fst/types.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { compWordsByClip } from "../lib/comp-words.js";
 import { remapToSequenceTime } from "../lib/resolve-formatted-words.js";
-import { trackSegs, outEnd } from "../lib/coordinate-clock.js";
-import { playedLen, type PlayDur } from "../lib/clock-types.js";
+import { trackSegs, outEnd, type TrackSeg } from "../lib/coordinate-clock.js";
+import { type PlayDur } from "../lib/clock-types.js";
 import type { RefT, SeqT } from "./time.js";
 import type { RefScenes } from "./reality-schedule.js";
 import { extractRemovedSpans, silencedIn, type RemovedSpan } from "../lib/fst/removed-spans.js";
@@ -87,13 +87,13 @@ export interface DerivedView {
  *  (a 2.374s + 0.340s pair whose source jump is 2.714s: individually undecidable, together
  *  an unambiguous redact). Because `segs` holds only AUDIO, adjacent spacers already appear
  *  as a single seg-to-seg gap, so this falls out rather than needing special handling. */
-export function classifyGaps(segs: { outStart: number; srcStart: number; srcEnd: number; speed?: number }[] | null): GapKind[] {
-  if (!segs || segs.length < 2) return [];
+export function classifyGaps(segs: readonly TrackSeg[]): GapKind[] {
+  if (segs.length < 2) return [];
   const EPS = 0.002;
   const out: GapKind[] = [];
   for (let g = 0; g + 1 < segs.length; g++) {
     const a = segs[g], b = segs[g + 1];
-    const gapLen: PlayDur = b.outStart - (a.outStart + playedLen(a.srcEnd - a.srcStart, a.speed));
+    const gapLen: PlayDur = b.outStart - outEnd(a);
     const srcJump = b.srcStart - a.srcEnd;
     if (gapLen <= EPS) out.push("redact");                 // no visible gap; nothing to offer either way
     else if (silencedIn(gapLen, srcJump, [a, b], EPS)) out.push("redact");
@@ -215,11 +215,11 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
       // The seq→raw mapping substrate: the resolved play instructions ARE what
       // readSeqWindow renders. Empty taus = identity (standalone-ref convention,
       // encoded null); a real track resolving to zero segs plays NOTHING ([]).
-      scenes.push(taus.length === 0 ? null : segs.map((sg) => ({ outStart: sg.outStart, srcStart: sg.srcStart, srcEnd: sg.srcEnd, speed: sg.speed })));
+      scenes.push(taus.length === 0 ? null : segs);
       // The reverse-redact extraction: one entry per gain:0 spacer, raw-backed so the
       // reveal can paint the silenced audio — start/end spacers included.
       removed.push(extractRemovedSpans(taus, tr.mediaRef.id));
-      kinds.push(classifyGaps(segs.map((sg) => ({ outStart: sg.outStart, srcStart: sg.srcStart, srcEnd: sg.srcEnd, speed: sg.speed }))));
+      kinds.push(classifyGaps(segs));
     }
     if (names.length) {
       refTracks[seq.mediaRef.id] = names;

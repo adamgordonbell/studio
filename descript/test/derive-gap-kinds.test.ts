@@ -11,9 +11,11 @@
 
 import { describe, it, expect } from "vitest";
 import { classifyGaps } from "../client/derive";
+import { asSeq, asTrack } from "../lib/clock-types";
+import type { TrackSeg } from "../lib/coordinate-clock";
 
 /** seg playing source [s,e) starting at sequence time `out` */
-const seg = (out: number, s: number, e: number) => ({ outStart: out, srcStart: s, srcEnd: e });
+const seg = (out: number, s: number, e: number, speed = 1): TrackSeg => ({ refId: "r", outStart: asSeq(out), srcStart: asTrack(s), srcEnd: asTrack(e), speed });
 
 describe("classifyGaps", () => {
   it("calls a REDACT a redact — gap length equals the source jump", () => {
@@ -52,13 +54,13 @@ describe("classifyGaps", () => {
   });
 
   it("returns nothing for a lane with no gap to classify", () => {
-    expect(classifyGaps(null)).toEqual([]);
+    expect(classifyGaps([])).toEqual([]);
     expect(classifyGaps([seg(0, 0, 10)])).toEqual([]);
   });
 
   it("accounts for speed when measuring the rendered length of a seg", () => {
     // src 0–10 at speed 2 renders 5s, so audio resuming at seq 7 leaves a 2s gap
-    const segs = [{ outStart: 0, srcStart: 0, srcEnd: 10, speed: 2 }, seg(7, 12, 20)];
+    const segs = [seg(0, 0, 10, 2), seg(7, 12, 20)];
     expect(classifyGaps(segs)).toEqual(["redact"]);
   });
 });

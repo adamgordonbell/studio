@@ -31,7 +31,7 @@ import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT } from "./la
 import { localProjectId } from "./project-local-id.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "./filler-detect.js";
 import { holdsSpan } from "./coordinate-clock.js";
-import { earlier, plus, type RefT, type TrackT } from "./clock-types.js";
+import { earlier, plus, type RefT, type TrackT, playedLen } from "./clock-types.js";
 import { keptPiecesAfterCuts, buildTrackRedactBatchEdits, MIN_TRIM_DUR } from "./fst/edits.js";
 import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
@@ -278,7 +278,7 @@ export function computeRemoveFillerEdits(
     const a = tau.audioSegment;
     const newTaus = keptPiecesAfterCuts(tau, spans);
     const keptDur = newTaus.reduce((s, p) => s + (p.duration ?? 0), 0);
-    timeSaved += ((a.duration ?? 0) - keptDur) / (a.speed || 1);
+    timeSaved += playedLen((a.duration ?? 0) - keptDur, a.speed);
     edits.push({ type: "replaceTau", tauId: tau.id, newTaus });
   }
 

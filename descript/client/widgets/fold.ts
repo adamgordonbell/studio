@@ -12,6 +12,7 @@
 // edits, which it only ever dispatches (exec "edit.trim", "edit.removeClip", "sel.deleteOrSilence").
 // It never imports another widget; main.ts wires what crosses.
 
+import { srcOf } from "../../lib/coordinate-clock.js";
 import { between, earlier, later, refAsSeq } from "../../lib/clock-types.js";
 import type { CompT, RefT } from "../../lib/clock-types.js";
 import { store, type LintRowLike } from "../store.js";
@@ -145,7 +146,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     draw();
     // source lane → focus + frame the matching source range (or zoom deep on a point)
     const s=V.segs[V.sel]; let srcT: RefT|null=null, srcEnd: RefT|null=null;
-    if(s?.type==="kept"){ const map=(ct: CompT)=>later(s.sourceStart,earlier(s.sourceEnd,layout.clipSrcAt(s,ct)));
+    if(s?.type==="kept"){ const map=(ct: CompT)=>later(s.sourceStart,earlier(s.sourceEnd,srcOf(layout.pieceIn(s),ct)));
       srcT=map(t);
       if(end!==null) srcEnd=map(asComp(end)); }
     else if(s&&isSourced(s)) srcT=between(s.sourceStart,s.sourceEnd);

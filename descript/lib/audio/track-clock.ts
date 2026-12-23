@@ -20,7 +20,7 @@
 import { identitySeg, isActiveAudioTau, outEnd, outOf, segAt, srcOf, toSource, trackSlots, type TrackSeg } from "../coordinate-clock.js";
 import { trackMeta } from "./resolve-energy.js";
 import type { ResolvedProject, ResolvedTrack } from "../types.js";
-import { between, earlier, later, plus, type CompT, type SeqT, type TrackT } from "../clock-types.js";
+import { between, earlier, playedLen, later, plus, type CompT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
 import { twinGroups } from "../sequence-twins.js";
 
@@ -141,14 +141,12 @@ export function trackToSeq(segs: TrackSeg[], trackT: TrackT): SeqT | null {
 export function seqWindowToSrc(segs: TrackSeg[], t0: SeqT, t1: SeqT): { s0: TrackT; s1: TrackT } | null {
   const mid = between(t0, t1);
   const seg = segAt(segs, mid);
-  return seg ? windowInSeg(seg, t0, mid, t1) : null;
+  return seg ? windowInSeg(seg, t0, t1) : null;
 }
 
-/** The part of [t0, t1] around `mid` that `seg` plays, on the track's clock; null when none is left. */
-function windowInSeg(seg: TrackSeg, t0: SeqT, mid: SeqT, t1: SeqT): { s0: TrackT; s1: TrackT } | null {
-  const st = srcOf(seg, mid);
-  const s0 = later(seg.srcStart, plus(st, -(mid - t0) * seg.speed));
-  const s1 = earlier(seg.srcEnd, plus(st, (t1 - mid) * seg.speed));
+/** The part of [t0, t1] that `seg` plays, on the track's clock; null when none is left. */
+function windowInSeg(seg: TrackSeg, t0: SeqT, t1: SeqT): { s0: TrackT; s1: TrackT } | null {
+  const s0 = later(seg.srcStart, srcOf(seg, t0)), s1 = earlier(seg.srcEnd, srcOf(seg, t1));
   return s1 > s0 ? { s0, s1 } : null;
 }
 
@@ -192,7 +190,7 @@ export function seqWindowToSrcIndex(segs: TrackSeg[]): (t0: SeqT, t1: SeqT) => {
   return (t0, t1) => {
     const mid = between(t0, t1);
     const seg = pick(mid);
-    return seg ? windowInSeg(seg, t0, mid, t1) : null;
+    return seg ? windowInSeg(seg, t0, t1) : null;
   };
 }
 
@@ -359,14 +357,13 @@ export function rmsAsPlayedOn(from: TrackSeg[], to: TrackSeg[], rms: Float64Arra
     while (k < b.length && outEnd(b[k]) <= g.outStart) k++;
     for (let m = k; m < b.length && b[m].outStart < gEnd; m++) {
       const h = b[m];
-      const q0 = Math.max(g.outStart, h.outStart);
-      const q1 = Math.min(gEnd, outEnd(h));
+      const q0 = later(g.outStart, h.outStart);
+      const q1 = earlier(gEnd, outEnd(h));
       if (q1 <= q0) continue;
-      const i0 = Math.max(0, Math.ceil((g.srcStart + (q0 - g.outStart) * g.speed) * hz - 1e-9));
-      const i1 = Math.min(length, Math.ceil((g.srcStart + (q1 - g.outStart) * g.speed) * hz - 1e-9));
+      const i0 = Math.max(0, Math.ceil(srcOf(g, q0) * hz - 1e-9));
+      const i1 = Math.min(length, Math.ceil(srcOf(g, q1) * hz - 1e-9));
       for (let i = i0; i < i1; i++) {
-        const seq = g.outStart + (i / hz - g.srcStart) / g.speed;
-        const j = Math.floor((h.srcStart + (seq - h.outStart) * h.speed) * hz + 1e-9);
+        const j = Math.floor(srcOf(h, plus(g.outStart, playedLen(i / hz - g.srcStart, g.speed))) * hz + 1e-9);
         if (j >= 0 && j < rms.length) out[i] = rms[j];
       }
     }

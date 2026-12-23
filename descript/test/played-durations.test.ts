@@ -1,5 +1,6 @@
 /** Lengths on clips that do not play at speed 1: a length the listener hears is told, asked for and
  *  limited in seconds as played, whatever it takes of the recording (lib/clock-types.ts, `PlayDur`). */
+import { trackSegs } from "../lib/coordinate-clock.js";
 import { describe, expect, it } from "vitest";
 import { classifyGaps } from "../client/derive.js";
 import { compositionSummaries } from "../cli/import-with-commits.js";
@@ -52,7 +53,7 @@ describe("the recording under a silence", () => {
   it.each([1, 2, 0.5])("is the length it plays times the speed of the clip it is in (speed %d)", (speed) => {
     const { taus } = silenced(speed).sequenceScenes![0].timeline.superTau;
     expect(extractRemovedSpans(taus)).toMatchObject([{ raw: [4, 5], ambiguous: false }]);
-    expect(classifyGaps([{ outStart: 0, srcStart: 0, srcEnd: 4, speed }, { outStart: 5 / speed, srcStart: 5, srcEnd: 20, speed }])).toEqual(["redact"]);
+    expect(classifyGaps(trackSegs(taus))).toEqual(["redact"]);
   });
   it.each([1, 2, 0.5])("comes back in its place when part of it is undone, and nothing moves (speed %d)", (speed) => {
     const p = resolveProject(silenced(speed));

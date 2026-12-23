@@ -4,8 +4,9 @@
  * In: tracks as file + taus (lib/fst/source-model.ts) and a window on the sequence's or a composition's
  * clock. Out: samples, peak bins, a WAV. Owns nothing. Must not know the open project, or HTTP.
  */
-import { asRef, type RefT } from "../../lib/clock-types.js";
-import { trackSegs } from "../../lib/coordinate-clock.js";
+import { pieceIn } from "../../lib/fst/layout.js";
+import { type RefT, asComp } from "../../lib/clock-types.js";
+import { trackSegs, srcOf } from "../../lib/coordinate-clock.js";
 import { seqWindowSlices } from "../../lib/resolve-formatted-words.js";
 import { concatWithXfade, encodeWav16, PEAKS_CACHE_SR, peaksFromArray, readMixWindow, type PeakBin, type PeakMode } from "../../lib/audio/wav-peaks.js";
 import type { TrackSource } from "../../lib/fst/source-model.js";
@@ -80,12 +81,8 @@ export function renderCompWindow(sourcesFor: (refId: string | undefined) => Trac
       // of the ref's tracks to source time before reading. Per-segment ref lookup means
       // narration/overdub clips read their OWN audio, not the main sequence's.
       //
-      // The `* s.speed` is the outer (comp→ref) hop of the coordinate clock: an output
-      // offset `(a - outStart)` becomes a ref offset by scaling at the clip's speed —
-      // identical to clip()'s `srcStart + (lo - outStart) * speed`. The inner
-      // ref→source hop is readMixWindowRemapped (already on the clock via seqWindowSlices).
-      const ss = asRef(s.sourceStart + (a - s.outStart) * s.speed); // the segment's own clock
-      const se = asRef(s.sourceStart + (b - s.outStart) * s.speed);
+      // This is the outer (comp→ref) hop of the coordinate clock; the inner ref→source hop is readMixWindowRemapped (already on the clock via seqWindowSlices).
+      const ss = srcOf(pieceIn(s), asComp(a)), se = srcOf(pieceIn(s), asComp(b)); // the segment's own clock
       chunks.push(readMixWindowRemapped(sourcesFor((s as { sourceId?: string }).sourceId), ss, se, sr));
     }
   }

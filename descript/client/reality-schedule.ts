@@ -33,10 +33,10 @@
  * before handing the slices to buildPreviewSchedule.
  */
 
-import type { CompT, RefT, SeqT, TrackT } from "../lib/clock-types.js";
+import type { CompT, RefT } from "../lib/clock-types.js";
 import type { TrackWindowSlices, WindowSlice } from "./preview-schedule.js";
 import { bufferKey } from "./preview-schedule.js";
-import { isSpedSegment } from "../lib/coordinate-clock.js";
+import { isSpedSegment, compose, outEnd, type TrackSeg } from "../lib/coordinate-clock.js";
 
 /** The seg fields realityWindow reads — a structural subset of
  *  the shared ViewSegment. Times: outStart/outEnd comp clock; sourceStart ref clock. */
@@ -198,20 +198,12 @@ export function rebaseWindowSlices(windowSlices: TrackWindowSlices[], base: numb
 // guard) — identity is ONLY the standalone-ref convention, encoded here as a
 // `null` scene (never as an empty one; the empty case is all-blocked = silence).
 
-/** One resolved scene play-instruction of a lane (lib/coordinate-clock.ts Seg minus
- *  refId): seq [outStart, outStart+(srcEnd-srcStart)/speed) plays raw [srcStart,srcEnd). */
-export interface SceneSeg {
-  outStart: SeqT;
-  srcStart: TrackT;
-  srcEnd: TrackT;
-  speed: number;
-}
+/** One piece of a lane's track, as the track clock has it. */
+export type SceneSeg = TrackSeg;
 
 /** Per-ref, per-lane resolved scenes. `null` lane = identity (standalone-ref
  *  convention: raw time == seq time); `[]` = all-blocked (plays nothing). */
 export type RefScenes = Record<string, (SceneSeg[] | null)[]>;
-
-const sceneOutEnd = (s: SceneSeg): number => s.outStart + (s.srcEnd - s.srcStart) / s.speed;
 
 /** The server's render grid (PEAKS_CACHE_SR). readSeqWindow places every slice on
  *  this grid — dest offset by round(), source read from floor() — so two lanes'
@@ -249,17 +241,14 @@ export function mapLaneToRaw(slices: WindowSlice[], scene: SceneSeg[] | null): W
       if (s) out.push(s);
       continue;
     }
-    for (const sg of scene) {
-      const lo = Math.max(q0, sg.outStart);
-      const hi = Math.min(q1, sceneOutEnd(sg));
-      if (hi - lo <= EPS) continue;
+    for (const p of compose<number, number, number>([{ outStart: sl.destTime, srcStart: q0, srcEnd: q1, speed: sl.speed }], scene)) {
       const s = q(
-        sg.srcStart + (lo - sg.outStart) * sg.speed,
-        sg.srcStart + (hi - sg.outStart) * sg.speed,
-        sl.destTime + (lo - q0) / sl.speed,
-        sl.speed * sg.speed,
-        lo - q0 <= EPS ? (sl.xfadeIn ?? 0) : 0,
-        q1 - hi <= EPS ? (sl.xfadeOut ?? 0) : 0,
+        p.srcStart,
+        p.srcEnd,
+        p.outStart,
+        p.speed,
+        p.outStart - sl.destTime <= EPS ? (sl.xfadeIn ?? 0) : 0,
+        sl.destTime + sl.dur / sl.speed - outEnd(p) <= EPS ? (sl.xfadeOut ?? 0) : 0,
       );
       if (s) out.push(s);
     }

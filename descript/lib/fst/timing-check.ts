@@ -30,7 +30,7 @@
 
 import type { ResolvedProject, Tau } from "../types.js";
 import type { ActionEntry } from "./resolved.js";
-import { trackSlots } from "../coordinate-clock.js";
+import { outOf, trackSlots } from "../coordinate-clock.js";
 import { trackMeta } from "../audio/resolve-energy.js";
 import { formatTimeHundredths } from "../utils.js";
 
@@ -134,8 +134,8 @@ export function trackWordPlacements(p: ResolvedProject): Map<string, TrackWords>
           refId: seg.refId,
           src0: w.startTime,
           src1: w.endTime,
-          seq0: seg.outStart + (w.startTime - seg.srcStart) / seg.speed,
-          seq1: seg.outStart + (w.endTime - seg.srcStart) / seg.speed,
+          seq0: outOf<number, number>(seg, w.startTime),
+          seq1: outOf<number, number>(seg, w.endTime),
         });
       }
     }

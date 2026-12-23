@@ -7,9 +7,10 @@
 // Must not know: the canvas, mouse events, the store, or how a trim is saved. fold.ts turns the
 // pointer into content px and dispatches the edit.
 
-import { earlier, later, plus } from "../lib/clock-types.js";
+import { outOf } from "../lib/coordinate-clock.js";
+import { earlier, later, plus, playedLen } from "../lib/clock-types.js";
 import type { RefT, SeqT } from "../lib/clock-types.js";
-import { edgeX, layoutSegments, srcAtX, type LaidOut, type LayoutOptions, type Slot } from "../lib/fst/layout.js";
+import { edgeX, layoutSegments, srcAtX, type LaidOut, type LayoutOptions, type Slot, pieceIn } from "../lib/fst/layout.js";
 import { isSped } from "../lib/fst/sped-clips.js";
 import { keptAt, type KeptSegment, type RemovedSegment, type ViewSegment } from "../lib/fst/types.js";
 
@@ -194,10 +195,9 @@ export function dragPreview(v: TrimView & { scrollX: number }, at: EdgeAt, to: R
   const s = v.segs[at.segIdx];
   if (s?.type !== "kept") return null;
   const segs = v.segs.slice();
-  const speed = Math.max(1e-9, (s.sourceEnd - s.sourceStart) / Math.max(1e-9, s.outEnd - s.outStart));
   segs[at.segIdx] = at.edge === "end"
-    ? { ...s, sourceEnd: to, outEnd: plus(s.outStart, (to - s.sourceStart) / speed) }
-    : { ...s, sourceStart: to, outStart: plus(s.outEnd, -(s.sourceEnd - to) / speed) };
+    ? { ...s, sourceEnd: to, outEnd: outOf(pieceIn(s), to) }
+    : { ...s, sourceStart: to, outStart: plus(s.outEnd, -playedLen(s.sourceEnd - to, s.speed)) };
   const beside = outwardGap(v, at.segIdx, at.edge);
   if (beside) {
     const g = { ...beside.gap };

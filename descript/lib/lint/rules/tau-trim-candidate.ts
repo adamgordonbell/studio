@@ -19,7 +19,8 @@
  * strikes required manually backing out every disagreement; findings don't.
  */
 
-import { asComp, asSeq, playedLen } from "../../clock-types.js";
+import { clipOut } from "../../coordinate-clock.js";
+import { asSeq, playedLen } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
@@ -55,11 +56,11 @@ export const tauTrimCandidateRule = defineRule({
           const mid = (cand.srcStart + cand.srcEnd) / 2;
           const clip = heard.find(({ a }) => (!cand.mediaRefId || a.mediaRefId === cand.mediaRefId) && a.offset <= mid && mid < a.offset + a.duration);
           if (!clip) continue; // already trimmed out or struck — nothing to review
-          const compTime = clip.start + (mid - clip.a.offset) / (clip.a.speed || 1);
+          const compTime = clipOut(clip.a, clip.start, asSeq(mid));
           issues.push({
             rule: "tau-trim-candidate",
             severity: "warn",
-            at: atComp(asComp(compTime)),
+            at: atComp(compTime),
             message: `trim candidate "${cand.text}" (${playedLen(cand.srcEnd - cand.srcStart, clip.a.speed).toFixed(2)}s) — optional editorial cut`,
             location: `composition "${compName}"`,
             fixable: false,

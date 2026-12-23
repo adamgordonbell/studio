@@ -8,11 +8,12 @@
 // Must not know: the canvas, mouse events, the store, or what a gesture commits. The window is
 // sequence time; cut lines and spans on it are that as plain numbers.
 
+import { srcOf } from "../lib/coordinate-clock.js";
 import { between, earlier, later, plus, asSeq, refAsSeq } from "../lib/clock-types.js";
 import type { CompT, RefT, SeqT } from "../lib/clock-types.js";
 import { laneGaps, LANE_GAP_MIN_S, type GapKind, type LaneGap } from "../lib/fst/lane-gaps.js";
 import { roomAround, spedInSource } from "../lib/fst/sped-clips.js";
-import { clipSrcAt, type LaidOut } from "../lib/fst/layout.js";
+import { pieceIn, type LaidOut } from "../lib/fst/layout.js";
 import type { SourcedSegment, ViewSegment } from "../lib/fst/types.js";
 import type { SrcEdgeHit } from "./store.js";
 
@@ -37,13 +38,13 @@ export const pxToSec = (w: Win, px: number, width: number): number => (px / widt
  * The window and the playhead both read this, so they agree.
  */
 export function srcAnchor(segs: readonly ViewSegment[], s: SourcedSegment, head: CompT): RefT {
-  if (s.type === "kept" && head >= s.outStart && head <= s.outEnd) return clipSrcAt(s, head);
+  if (s.type === "kept" && head >= s.outStart && head <= s.outEnd) return srcOf(pieceIn(s), head);
   for (const k of segs) {
     if (k.type !== "kept" || k.sourceId !== s.sourceId) continue;
-    if (head >= k.outStart && head <= k.outEnd) return clipSrcAt(k, head);
+    if (head >= k.outStart && head <= k.outEnd) return srcOf(pieceIn(k), head);
   }
   if (s.type !== "kept") return between(s.sourceStart, s.sourceEnd);
-  return later(s.sourceStart, earlier(s.sourceEnd, clipSrcAt(s, head)));
+  return later(s.sourceStart, earlier(s.sourceEnd, srcOf(pieceIn(s), head)));
 }
 
 /**

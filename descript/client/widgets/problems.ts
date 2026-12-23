@@ -9,8 +9,9 @@
 // to, with its <tr>) and the tombstone <tr>. main.ts calls loadLint / renderProbs / buildChips.
 // Everything outside the panel goes through exec() (../registry.js): edits, the fold, the A/B preview.
 
+import { outOf } from "../../lib/coordinate-clock.js";
 import type { CompT } from "../../lib/clock-types.js";
-import { clipCompAt } from "../../lib/fst/layout.js";
+import { pieceIn } from "../../lib/fst/layout.js";
 import { store } from "../store.js";
 import { rowClipSpan, type LintRowLike, type FindingRowLike } from "../store.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
@@ -75,7 +76,7 @@ function liveCompTime(i: LintRowLike, end = false): CompT | null {
   // clip's end is not at its start.
   if(src==null||src<s.sourceStart||src>s.sourceEnd)
     return (i.cutEdge ? i.cutEdge==="end" : end) ? s.outEnd : s.outStart;
-  return clipCompAt(s,src);
+  return outOf(pieceIn(s),src);
 }
 
 export interface ProblemsDeps {

@@ -40,6 +40,7 @@
  * first; never auto-fix.
  */
 
+import { clipOut } from "../../coordinate-clock.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { asComp, earlier, later, plus, type RecDur, type TrackT, asSeq } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
@@ -549,9 +550,8 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
       // on the clock the span sits, which made a span exactly at a floor come and go
       const dur = Math.round((sp.e - sp.s) / STEP) * STEP;
       const { a, start } = sp.clip;
-      const speed = a.speed || 1;
-      const ct0 = start + (sp.s - a.offset) / speed;
-      const ct1 = start + (sp.e - a.offset) / speed;
+      const ct0 = clipOut(a, start, asSeq(sp.s));
+      const ct1 = clipOut(a, start, asSeq(sp.e));
 
       // Per-track source range for this span; floor-holder = most guarded word-mass
       // in a WIDE window; the interloper is the other speaker.

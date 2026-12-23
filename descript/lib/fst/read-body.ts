@@ -9,6 +9,8 @@
  * Pure: the bytes and the JSON.parse are the server's.
  */
 
+import { pieceIn } from "./layout.js";
+import { srcOf } from "../coordinate-clock.js";
 import { asComp, asRef, asSeq, asTrack, type Clocked } from "../clock-types.js";
 import { asTrackName, asTrackRefId, type TrackRefId } from "../id-types.js";
 import { isRuleName, type RuleName } from "../lint/rule-names.js";
@@ -99,7 +101,7 @@ const readTrim = (b: Raw<TrimBody>, project: ResolvedProject): WriteRequest | Re
     const rc = pickCompByName(project.compositions, comp);
     const seg = rc && deriveViewSegments(rc, { threshold: 5 }).find((s) => s.type === "kept" && s.tauId === tauId);
     if (seg && seg.type === "kept") {
-      toSrcTime = seg.sourceStart + (toCompTime - seg.outStart) * seg.speed;
+      toSrcTime = srcOf(pieceIn(seg), asComp(toCompTime));
     }
   }
   if (!comp || !tauId || !edge || toSrcTime === undefined) return { error: "trim needs {comp, tauId, edge: start|end, toSrcTime|toCompTime}" };

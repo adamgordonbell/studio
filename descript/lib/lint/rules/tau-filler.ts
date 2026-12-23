@@ -21,7 +21,8 @@
  * verdict. Listen first.
  */
 
-import { asComp, asRef, asTrack, type RefT } from "../../clock-types.js";
+import { clipOut } from "../../coordinate-clock.js";
+import { asComp, asRef, asTrack, type RefT, earlier, later, type SeqT } from "../../clock-types.js";
 import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
@@ -125,7 +126,7 @@ export const tauFillerRule = defineRule({
         (t) => t.audioSegment?.mediaRefId && cited(t.audioSegment.mediaRefId).kind === "sequence",
       ),
     );
-    type Mapped = { h: FillerHit; run: { s0: number; s1: number }; cut0: number; cut1: number };
+    type Mapped = { h: FillerHit; run: { s0: SeqT; s1: SeqT }; cut0: SeqT; cut1: SeqT };
     const mapped: Mapped[] = [];
     for (const h of hits) {
       const segs = seqComp ? requireClock(clocks, h.name, "tau-filler") : DIRECT_CLOCK;
@@ -168,8 +169,7 @@ export const tauFillerRule = defineRule({
         // clip (duplicate-audio exception) is already on the raw label clock.
         const ref = cited(a.mediaRefId);
         const srcStart = a.offset,
-          srcEnd = a.offset + a.duration,
-          speed = a.speed || 1;
+          srcEnd = a.offset + a.duration;
         for (const m of mapped) {
           const h = m.h;
           // A hit belongs only to clips playing from its OWN track's sequence (or the track's
@@ -182,15 +182,14 @@ export const tauFillerRule = defineRule({
           if (run.s0 < srcStart - 1e-6 || run.s1 > srcEnd + 1e-6) continue; // filler not inside this kept tau
           if (h.category === "embedded") continue; // run-together — not a clean candidate
           const cat = h.category;
-          // map the trough-snapped cut range into comp time via the clock's up-map
-          // (compStart + (ref − offset)/speed); clamp to this tau's comp span (a
+          // the trough-snapped cut range in comp time; clamp to this tau's comp span (a
           // trough can snap just outside it)
           found.push({
             tauId: tau.id,
             refId: a.mediaRefId,
-            ct0: Math.max(compStart, compStart + (cut0 - srcStart) / speed),
-            ct1: Math.min(renderedEnd, compStart + (cut1 - srcStart) / speed),
-            ctWordEnd: Math.min(renderedEnd, compStart + (run.s1 - srcStart) / speed), // word↔tail split, display only
+            ct0: later(compStart, clipOut(a, compStart, cut0)),
+            ct1: earlier(renderedEnd, clipOut(a, compStart, cut1)),
+            ctWordEnd: earlier(renderedEnd, clipOut(a, compStart, run.s1)), // word↔tail split, display only
             s0: h.cutStart, // RAW label-space cut range — legacy ignore-key + fixture identity
             s1: h.cutEnd,
             rs0: h.start, // RAW word-run span — the drift-proof veto identity (finding-id.ts)

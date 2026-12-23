@@ -44,6 +44,13 @@ export default tseslint.config(
       "@typescript-eslint/restrict-template-expressions": "error",
     },
   },
+  // No `!`: a type that says what is there (AudioTau, ViewSegment by kind, RecordingSpec), a check that
+  // keeps what it found, or `must` / `mustGet` (lib/maps.ts), which say what was missing.
+  {
+    files: SOURCE,
+    ignores: ["lib/fst/action-log.ts", "lib/fst/row-list.ts"],   // the last 7: a spec's offset and duration, a row's tauId
+    rules: { "@typescript-eslint/no-non-null-assertion": "error" },
+  },
   // An unawaited promise in a test is a test that can pass wrongly.
   {
     files: ["test/**/*.ts"],

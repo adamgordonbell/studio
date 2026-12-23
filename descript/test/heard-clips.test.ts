@@ -19,6 +19,7 @@ import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
 import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import { tauSilenceRule } from "../lib/lint/rules/tau-silence.js";
 import { tauSuspectGapRule } from "../lib/lint/rules/tau-suspect-gap.js";
+import { tauSuspectSeamRule } from "../lib/lint/rules/tau-suspect-seam.js";
 import { tauTrimCandidateRule } from "../lib/lint/rules/tau-trim-candidate.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
 import { clipsOf, FIXTURES, LENGTH, SEQ } from "./edit-table-fixtures.js";
@@ -82,6 +83,9 @@ const CASES: Case[] = [
   { rule: tauTrimCandidateRule as Rule, sources: () => ({ labelsDir: labels }) },
   // quiet from 1.5 to 4 s
   { rule: tauSilenceRule as Rule, defect: (doc) => void words(doc).splice(1, 3), sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, 1.5], [4, LENGTH]]), hz: HZ }]]) }) },
+  // the third clip ends, and the fourth starts, on the host's voice
+  { rule: tauSuspectSeamRule as Rule, clip: 2, sources: (doc) => ({ tracks: tracks(doc, [[12.8, 13], [15, 15.2]], []) }) },
+  { rule: tauSuspectSeamRule as Rule, clip: 3, sources: (doc) => ({ tracks: tracks(doc, [[12.8, 13], [15, 15.2]], []) }) },
 ];
 
 describe("a defect in a clip nobody hears is not a finding", () => {
@@ -98,6 +102,14 @@ describe("a strike is a cut", () => {
     clipsOf(doc)[clip].isBlocked = true;
     return doc;
   };
+
+  it("tau-suspect-seam: the join over it is heard, and no edge is offered into it", () => {
+    const doc = strike(2); // 10–13 s, between 5–10 and 15–20
+    const [seam, ...rest] = runRule(tauSuspectSeamRule, doc, { tracks: tracks(doc, [[9.8, 10], [15, 15.2]], []) });
+    expect(rest).toEqual([]);
+    expect(seam.data).toMatchObject({ gap: 5, srcStart: 10, srcEnd: 15, usableNotch: true });
+    expect(seam.data.moveEdge).toBeUndefined();
+  });
 
   it("tau-trim-candidate: found in the clip that plays it, not in a struck copy before it", () => {
     const doc = strike(0);

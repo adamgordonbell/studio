@@ -28,6 +28,15 @@ export interface RecordedClip<T extends ActiveAudioTau = ActiveAudioTau> {
 /** A clip the listener hears. */
 export type HeardClip = RecordedClip<HeardTau>;
 
+/** Where a heard clip meets the clip that plays right beside it, both on one recording. */
+export interface PlayedSeam extends Seam {
+  /** the clip on the other side; null when it is muted, so nothing is heard there */
+  readonly beside: HeardClip | null;
+  /** struck clips stand between the two. The list still holds them, so an edge cannot move out
+   *  over them as it can over removed audio: taking back a strike is how that material returns. */
+  readonly overStruck: boolean;
+}
+
 export class CompView {
   /** Its name on a finding, which is what places the row in the editor; "?" when it has none
    *  (lib/pick-comp.ts `cname` says the same). */
@@ -36,6 +45,7 @@ export class CompView {
   #starts?: number[];
   #heard?: HeardClip[];
   #recorded?: RecordedClip[];
+  #byIndex?: Map<number, HeardClip>;
   #isCut?: boolean;
   #seams?: (Seam | null)[];
 
@@ -67,9 +77,27 @@ export class CompView {
     }));
   }
 
+  get #heardAt(): ReadonlyMap<number, HeardClip> {
+    return (this.#byIndex ??= new Map(this.heard.map((c) => [c.index, c])));
+  }
+
   /** Someone has cut it: false for the composition an import makes (lib/cut-comp.ts). */
   get isCut(): boolean {
     return (this.#isCut ??= isCutComp(this.taus));
+  }
+
+  /** The seam at one edge of a heard clip, null where what plays there is not the same recording. A
+   *  struck clip takes no time in the app, so the seam runs over it to the next clip that plays; a
+   *  silence is heard as one, so it ends the search. How small a `gap` counts as no cut is the
+   *  rule's to say: a merge loses nothing up to 1 ms (tau-contiguous-split), and a cut is heard
+   *  from 20 ms (tau-suspect-seam, tau-cut-sound), so a seam between the two is nobody's finding. */
+  seamAt(clip: HeardClip, edge: "start" | "end"): PlayedSeam | null {
+    const step = edge === "start" ? -1 : 1;
+    let j = clip.index + step;
+    while (this.taus[j]?.isBlocked) j += step;
+    if (!this.taus[j]) return null;
+    const seam = edge === "start" ? seamBeside([this.taus[j], clip.tau], 1, edge) : seamBeside([clip.tau, this.taus[j]], 0, edge);
+    return seam && { ...seam, beside: this.#heardAt.get(j) ?? null, overStruck: j !== clip.index + step };
   }
 
   /** `seams[i]` is the seam from clip i to clip i + 1, null where the two do not play the same

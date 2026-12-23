@@ -93,20 +93,21 @@ export const tauSuspectSeamRule = defineRule({
         return w != null && tr.words.some((x) => x.t < w.s1 - 0.01 && x.e > w.s0 + 0.01);
       });
 
-    for (const { isCut, name: compName, taus, starts, seams } of comps) {
-      if (!isCut) continue;
+    for (const comp of comps) {
+      if (!comp.isCut) continue;
+      const compName = comp.name;
 
       type Found = { compTime: number; speaker: string; gap: number; aEndDb: number; bStartDb: number; usable: boolean; db: number; off: number; srcStart: RefT; srcEnd: RefT; aId: string; bId: string; preUsable: boolean; preOff: number; postClean: boolean };
       const found: Found[] = [];
 
-      for (let i = 0; i < taus.length - 1; i++) {
-        const seam = seams[i];
-        if (!seam) continue; // join must be within one source
-        const { gap, to: bStart } = seam;
+      for (const clip of comp.heard) {
+        const seam = comp.seamAt(clip, "end");
+        if (!seam?.beside) continue; // join must be within one source, and heard on both sides
+        const { gap, to: bStart, beside, overStruck } = seam;
         if (gap <= SAME_EDGE_S || gap > MAX_GAP) continue; // contiguous/overlap, or a natural pause
-        const a = taus[i].audioSegment!;
+        const { a } = clip;
         const aEnd = plus(a.offset, a.duration);
-        const ref = cited(a.mediaRefId!);
+        const ref = cited(a.mediaRefId);
         const clipTracks = tracks.filter((tr) => ref.mayRead(tr.name));
 
         // The kept speaker at this join = the track loudest on BOTH sides (max of
@@ -145,12 +146,12 @@ export const tauSuspectSeamRule = defineRule({
           if (d < preDb) { preDb = d; preOff = bStart - t; }
         }
         const preUsable = clearsNotch(keptBStart, preDb, NOTCH);
-        // an edge may move only through audio with no words in it
-        const postClean = usable && !speechIn(clipTracks, aEnd, aEnd + dipOff, ref);
-        const preClean = preUsable && !speechIn(clipTracks, bStart - preOff, bStart, ref);
+        // an edge may move only through audio with no words in it, and not over a struck clip
+        const postClean = usable && !overStruck && !speechIn(clipTracks, aEnd, aEnd + dipOff, ref);
+        const preClean = preUsable && !overStruck && !speechIn(clipTracks, bStart - preOff, bStart, ref);
 
         found.push({
-          compTime: starts[i + 1],
+          compTime: beside.start,
           speaker: kept.name,
           gap,
           aEndDb: keptAEnd,
@@ -160,8 +161,8 @@ export const tauSuspectSeamRule = defineRule({
           off: dipOff,
           srcStart: aEnd,
           srcEnd: bStart,
-          aId: taus[i].id,
-          bId: taus[i + 1].id,
+          aId: clip.tau.id,
+          bId: beside.tau.id,
           preUsable: preClean,
           postClean,
           preOff,

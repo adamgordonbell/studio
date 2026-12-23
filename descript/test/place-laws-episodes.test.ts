@@ -11,7 +11,7 @@ import { compClocks } from "../lib/audio/track-clock.js";
 import { asSeq, plus, type SeqT } from "../lib/clock-types.js";
 import { compSegs, outEnd, srcOf } from "../lib/coordinate-clock.js";
 import { probeOfRow, sameFinding, stamped } from "../lib/fst/finding-id.js";
-import { stampRaw } from "../lib/fst/finding-stamp.js";
+import { sequenceOfFinding, stampRaw } from "../lib/fst/finding-stamp.js";
 import type { FindingRow } from "../lib/fst/routes.js";
 import { runLint } from "../lib/lint/index.js";
 import { asOneTimeline, goTo, heard, MATCH_EPS, placeAt, placeEntries, type OneTimeline, type Place } from "../lib/place.js";
@@ -42,7 +42,7 @@ describe.each(["ui-edit", "112", "116", "120-full"])("episode %s", (name) => {
     const on = new Map(p.compositions.map((c) => [c, compClocks(p, c)]));
     let placed = 0;
     for (const { comp, seq, s0, s1, at } of stretches(p)) {
-      const place = placeAt(sequences.clocks(sequences.of({ mediaRefId: seq })), s0, s1), clocks = on.get(comp);
+      const place = placeAt(sequences.clocks(sequences.of({ refId: seq })), s0, s1), clocks = on.get(comp);
       if (!place || !clocks) continue; // nobody is on a microphone there
       placed++;
       const spans = heard(clocks, place);
@@ -63,7 +63,7 @@ describe.each(["ui-edit", "112", "116", "120-full"])("episode %s", (name) => {
     for (const i of issues) {
       const d = stamped(i);
       if (d.spanClock !== "seq" || d.srcStart == null || d.srcEnd == null) continue;
-      const clocks = sequences.clocks(sequences.of(d));
+      const clocks = sequences.clocks(sequenceOfFinding(sequences, i));
       const rowOn = (on: OneTimeline<SeqT>, by: number): FindingRow => {
         const data = { ...d, srcStart: plus(asSeq(d.srcStart ?? 0), by), srcEnd: plus(asSeq(d.srcEnd ?? 0), by) };
         stampRaw(data, on);

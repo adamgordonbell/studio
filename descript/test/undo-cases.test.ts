@@ -16,11 +16,12 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { FIXTURES, SEQ, type FixtureName } from "./edit-table-fixtures.js";
+import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { must } from "../lib/maps.js";
 import { halved, history, one, parting, press, revert, settled, uneven } from "./undo-harness.js";
 
 const HOST = trackById(asTrackRefId("rec-host")), GUEST = trackById(asTrackRefId("rec-guest"));
-const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f]()));
+const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f](), f === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined));
 const op = (e: object) => (p: ResolvedProject): Edit[] => buildFstEdits(p, e as FstEdit);
 const silence = (track: typeof HOST, s0: number, s1: number) => op({ op: "redact", clock: "track", track, s0: asTrack(s0), s1: asTrack(s1) });
 const cut = (s0: number, s1: number) => op({ op: "cut", comp: "cut", tauId: "cut-1", refId: "seq", s0: asRef(s0), s1: asRef(s1) });
@@ -119,6 +120,21 @@ describe("a silence", () => {
   });
   it("given back in part, and that undone, leaves the clip beside it its paragraph's end (it became a space)", () =>
     void backAndOn(on("plain"), silence(GUEST, 15.2, 16.8), op({ op: "restore", track: GUEST, s0: asSeq(15.2), s1: asSeq(16) })));
+  it("given back in part, undone and done again, has the space it had there, but not in place of a break set since", () => {
+    const given = op({ op: "restore", track: GUEST, s0: asSeq(15.2), s1: asSeq(16) });
+    const [, , p] = backAndOn(on("plain"), silence(GUEST, 15.2, 19.9), given);
+    const said = (q: ResolvedProject) => q.tracks[1].scene.timeline.superTau.taus[0].text.string;
+    expect(said(p)).toContain("juliet. papa");
+    const p0 = on("plain"), log: ActionEntry[] = [];
+    const wrote = (pre: ResolvedProject, make: (p: ResolvedProject) => Edit[]) => { const edits = make(pre), after = applyEdits(pre, edits); log.push(...rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre, edits, after })); return after; };
+    const undone = press(wrote(wrote(p0, silence(GUEST, 15.2, 19.9)), given), log, "undo");
+    const t = undone.tracks[1].scene.timeline.superTau.taus[0];
+    expect(t.text.string).toMatch(/juliet\.\n$/);
+    const a = must(t.audioSegment, "audio");
+    const since = applyEdits(undone, [{ type: "replaceTau", tauId: t.id, newTaus: [{ ...pieceOf(a, a.offset, a.duration, t), text: t.text.string.replace("\n", "\n\n") }] }, ...rebuildsForTracks(undone, new Set([undone.tracks[1].mediaRef.id]))]);
+    expect(said(since)).toMatch(/juliet\.\n\n$/);
+    expect(said(press(since, log, "redo"))).toContain("juliet.\n\npapa");
+  });
   it("of every word there is gives the transcript back (it stayed empty, with the words on the tracks)", () => {
     const [, gone] = backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [HOST, GUEST].map((track) => ({ track, s0: asTrack(0.1), s1: asTrack(19.9) }))).edits);
     expect(gone.sequences.map((s) => s.formattedWords.length)).toEqual([0]);
@@ -127,6 +143,26 @@ describe("a silence", () => {
     void backAndOn(on("plain"), silence(HOST, 4, 5.2), op({ op: "restore", track: HOST, s0: asSeq(4), s1: asSeq(5.2) }), silence(HOST, 2.2, 2.8), silence(HOST, 1.2, 1.8)));
   it("on two tracks at once is done again as it was", () =>
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
+});
+
+describe("a composition's last clip, taken and put back", () => {
+  const removed = (...ids: string[]) => op({ op: "remove-taus", comp: "cut", tauIds: ids });
+  const ALL = ["cut-1", "cut-2", "cut-3", "cut-4"];
+  it.each(Object.keys(FIXTURES) as FixtureName[])("%s: its cards, headings, layers and cues come back with it (they were gone)", (f) => {
+    backAndOn(on(f), removed(...ALL));
+    backAndOn(on(f), ...ALL.map((id) => removed(id)));
+    for (const by of ["editor", "command"] as const) one(on(f), "remove every clip", 1, by);
+  });
+  it("a clip put in since keeps what stands on it", () => {
+    const p = on("cards"), edits = removed(...ALL)(p), after = applyEdits(p, edits), log = rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre: p, edits, after });
+    const t = must(clips(p)[0], "clip"), a = must(t.audioSegment, "audio");
+    const { text, ...rest } = structuredClone(t);
+    const since = applyEdits(after, [{ type: "restoreTaus", compositionId: p.compositions[0].composition.id, beforeTauId: null, newTaus: [{ mediaRefId: must(a.mediaRefId, "ref"), offset: asRef(1), duration: 1, text: text.string, clip: { ...rest, id: "since" } }] }]);
+    const mine = anchoredComponents(since.compositions[0].composition.timeline).map((c) => c.id);
+    expect(mine).toHaveLength(1);
+    const back = anchoredComponents(press(since, log, "undo").compositions[0].composition.timeline);
+    expect(back.map((c) => c.id).sort()).toEqual([...mine, ...anchoredComponents(p.compositions[0].composition.timeline).map((c) => c.id)].sort());
+  });
 });
 
 describe("two clips a command deleted with a range, undone", () => {
@@ -142,7 +178,8 @@ describe("two clips a command deleted with a range, undone", () => {
 });
 
 describe("the places a wide sweep of seeds found", () => {
-  const halvesOf = (f: FixtureName) => settled(halved(settled(resolveProject(FIXTURES[f](), f === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined))));
+  it("a break the undo of audio given back made is a space again when it is done again", () => history(on("cards"), "cards 206411", 2 + (206411 % 3)));
+  const halvesOf = (f: FixtureName) => settled(halved(on(f)));
   it("a silenced clip redone is as long as it was, to the last bit", () => {
     history(halvesOf("trackRef"), "trackRef 2436", 2);
     history(halvesOf("twins"), "twins 4232", 4);

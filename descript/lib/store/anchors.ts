@@ -8,14 +8,14 @@
  *   not     which edits ran, and what the order is (component-order.ts says)
  */
 import { asTrackTau } from "../coordinate-clock.js";
-import type { CardBoundaryComponent, DescriptDocument, FormattedWord, ResolvedProject, Tau, Timeline, TrackComponent } from "../types.js";
+import type { CardBoundaryComponent, Composition, DescriptDocument, FormattedWord, PinScene, ResolvedProject, Tau, Timeline, TrackComponent } from "../types.js";
 import { isAudioTau } from "../types.js";
 import { refLookup, type RefOf } from "../app-clips.js";
 import { between, earlier, later, plus, refAsSeq, type RefT, type SeqT } from "../clock-types.js";
 import { compClipWords } from "../comp-words.js";
 import { ANCHOR_TRACK_NAMES, ORDERED_TRACKS, clipIndex, sortTrackComponents, type OrderedScene, type OrderedTrack } from "../component-order.js";
 import { ALL_SCENES, documentScenes } from "../doc-scenes.js";
-import { pinnedSceneIds, unplayedPinScenes } from "../pinned-scenes.js";
+import { layersOnlyOn, pinnedSceneIds, unplayedPinScenes } from "../pinned-scenes.js";
 import { trackClipWords } from "../resolve-formatted-words.js";
 import { wordsInSpan } from "../word-slice.js";
 import { trackOfScene, type TimelineAddr } from "../address.js";
@@ -475,9 +475,8 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
   for (const scene of anchorTimelines(project)) {
     const { timeline } = scene;
     dropped.push(...cleanDanglingAnchors(timeline));
+    pinStartCard(timeline); // before the order is: left behind a clip put in ahead of it, it would not come first
     restoreComponentOrder(scene, refOf);
-    pinStartCard(timeline);
-    ensureComponentTiebreakers(timeline);
   }
   if (dropped.length > 0) forgetComponents(project.doc, dropped);
 
@@ -488,19 +487,84 @@ const placedInSource = (s: SavedSourceAnchor): s is SavedSourceAnchor & { mediaR
 
 type AnchoredComponent = TrackComponent["components"][number];
 
+/** Members of a list that went from it, in its order, each with the one it stood before (null = the end). */
+export type Taken<T> = { was: T; before: string | null }[];
+/** What goes with a composition's last clip, for want of anything to stand on: its headings, cards and layers,
+ *  and what `forgetComponents` takes for them. Only the lists that lost something. */
+export interface WentWith {
+  components: Partial<Record<(typeof ANCHOR_TRACK_NAMES)[number], Taken<AnchoredComponent>>>;
+  layerOrder?: Taken<string>;
+  cues?: Taken<Cue>;
+  pinScenes?: Taken<PinScene>;
+}
+interface Cue { id: string; anchor?: { layerId?: string } }
+/** The lists of a composition its cards and layers are named in, which the types do not have. */
+const orderOf = (timeline: Timeline) => timeline as Timeline & { layerOrder?: string[] };
+const cuesOf = (scene: object) => scene as { storyboardCues?: Cue[] };
+
+const nameOf = (x: unknown): string => (typeof x === "string" ? x : (x as { id: string }).id);
+/** Those of a list that go; undefined when none does. */
+function takenFrom<T>(list: readonly T[] | undefined, goes: (x: T) => boolean): Taken<T> | undefined {
+  const taken = (list ?? []).flatMap((x, i, all) => (goes(x) ? [{ was: structuredClone(x), before: i + 1 < all.length ? nameOf(all[i + 1]) : null }] : []));
+  return taken.length > 0 ? taken : undefined;
+}
+/** Back into the list, each before the one it stood before, or at the end when that is gone. The last goes
+ *  first: the one it stood before can be another of them. One that is there again already stays as it is. */
+function putBack<T>(list: T[], taken: Taken<T> | undefined): void {
+  for (const { was, before } of [...(taken ?? [])].reverse()) {
+    if (list.some((x) => nameOf(x) === nameOf(was))) continue;
+    const at = list.findIndex((x) => nameOf(x) === before);
+    list.splice(at < 0 ? list.length : at, 0, structuredClone(was));
+  }
+}
+
+/** What a composition loses when all its clips go; undefined when nothing stands on them. */
+export function goesWithLastClip(doc: DescriptDocument, comp: Composition): WentWith | undefined {
+  const { timeline } = comp;
+  const components = Object.fromEntries(ANCHOR_TRACK_NAMES.flatMap((name) => {
+    const taken = takenFrom(timeline[name]?.components, (c) => (c as { tauAnchor?: unknown }).tauAnchor !== undefined);
+    return taken ? [[name, taken]] : [];
+  })) as WentWith["components"];
+  const gone = Object.values(components).flat().map((t) => t.was);
+  if (gone.length === 0) return undefined;
+  const ids = new Set(gone.map(nameOf)), layers = cardLayersOf(gone), scenes = layersOnlyOn(doc, comp.id);
+  const layerOrder = takenFrom(orderOf(timeline).layerOrder, (id) => ids.has(id));
+  const cues = takenFrom(cuesOf(comp).storyboardCues, (c) => layers.has(c.anchor?.layerId ?? ""));
+  const pinScenes = takenFrom(doc.pinScenes, (p) => scenes.has(p.id));
+  return { components, ...(layerOrder ? { layerOrder } : {}), ...(cues ? { cues } : {}), ...(pinScenes ? { pinScenes } : {}) };
+}
+
+/** Give it back, with a first clip to stand on: what stood on one that is not back yet stands on that, until
+ *  its own is and the row that took it says where on it (`setMarkerAnchors`). */
+export function bringBack(doc: DescriptDocument, comp: Composition, went: WentWith, clip: Tau): void {
+  const { timeline } = comp, there = new Set(timeline.superTau.taus.map((t) => t.id));
+  for (const name of ANCHOR_TRACK_NAMES) {
+    const track = timeline[name];
+    if (!track) continue;
+    putBack(track.components, went.components[name]);
+    for (const c of track.components as { tauAnchor?: { tauId: string; location: number } }[]) if (c.tauAnchor && !there.has(c.tauAnchor.tauId)) c.tauAnchor = { tauId: clip.id, location: 0 };
+  }
+  if (went.layerOrder) putBack((orderOf(timeline).layerOrder ??= []), went.layerOrder);
+  if (went.cues) putBack((cuesOf(comp).storyboardCues ??= []), went.cues);
+  if (went.pinScenes) putBack((doc.pinScenes ??= []), went.pinScenes);
+  restoreComponentOrder(comp, refLookup(doc));
+}
+
+const cardLayersOf = (cards: readonly AnchoredComponent[]) => new Set(cards.flatMap((c) => (c as Partial<CardBoundaryComponent>).layers ?? []).map((l) => l.id));
+
 /** Take out what still names components that are gone: a layer's place in the layer order, a layer's
  *  end on a card, the cues of a card's layers, and the scenes of layers that nothing plays now. */
 function forgetComponents(doc: DescriptDocument, gone: readonly AnchoredComponent[]): void {
   const ids = new Set(gone.map((c) => c.id as string));
-  const cardLayers = new Set(gone.flatMap((c) => (c as Partial<CardBoundaryComponent>).layers ?? []).map((l) => l.id));
+  const cardLayers = cardLayersOf(gone);
   for (const { scene } of documentScenes(doc, ALL_SCENES)) {
-    const { timeline } = scene as { timeline?: Timeline & { layerOrder?: string[] } };
+    const timeline = orderOf(scene.timeline);
     if (timeline?.layerOrder?.some((id) => ids.has(id))) timeline.layerOrder = timeline.layerOrder.filter((id) => !ids.has(id));
     for (const c of timeline?.pins?.components ?? []) {
       const end = (c as { endAnchor?: { type?: string; cardBoundaryId?: string } }).endAnchor;
       if (end?.cardBoundaryId && ids.has(end.cardBoundaryId)) (c as { endAnchor?: unknown }).endAnchor = { type: "endOfComposition" };
     }
-    const cued = scene as { storyboardCues?: { anchor?: { layerId?: string } }[] };
+    const cued = cuesOf(scene);
     if (cued.storyboardCues?.some((c) => cardLayers.has(c.anchor?.layerId ?? ""))) cued.storyboardCues = cued.storyboardCues.filter((c) => !cardLayers.has(c.anchor?.layerId ?? ""));
   }
   const played = new Set<string>();
@@ -545,7 +609,7 @@ export function restoreComponentOrder(scene: OrderedScene, refOf: RefOf, tracks:
  * structural, not a word anchor: it always means "composition start".
  * Idempotent; a no-op when the card is already on taus[0] @ 0.
  */
-function pinStartCard(timeline: Timeline): void {
+export function pinStartCard(timeline: Timeline): void {
   const taus = timeline.superTau?.taus ?? [];
   const first = timeline.cards?.components?.[0] as { tauAnchor?: { tauId: string; location: number } } | undefined;
   if (taus.length === 0 || !first?.tauAnchor) return;

@@ -1,5 +1,5 @@
 /**
- * Rule: seq-breaks-not-ours (assertion; report only)
+ * Rule: seq-breaks-not-ours (report only)
  *
  * The stored sequence text has separators our roll-up would not write. seq-stored-vs-rebuilt
  * compares the WORDS only; this compares the separators between them, on the words both texts
@@ -34,12 +34,9 @@
  */
 import { defineRule, type Issue } from "../types.js";
 import { sequenceBreakChanges, describeBreakCauses, describeWordPicks, type BreakKind, type WordPickDiff } from "../../sequence-breaks.js";
-import { sequenceLabel } from "../../doc-helpers.js";
 import { formatTimeTenths } from "../../utils.js";
-import type { SeqRefId } from "../../id-types.js";
 
 export interface SeqBreaksNotOursPayload {
-  sequenceMediaRefId: SeqRefId;
   /** Separators that differ, by kind (from stored to ours). */
   byKind: Partial<Record<BreakKind, number>>;
   /** Sequence times of the first few. */
@@ -56,7 +53,6 @@ export const seqBreaksNotOursRule = defineRule({
   name: "seq-breaks-not-ours",
   description:
     "The stored sequence text has paragraph breaks or spacing our roll-up would not write (usually the Descript app re-rolled it after a track edit made there). Reset with `descript edit reset-sequence-words,reset-sequence-breaks` (word picks, then separators).",
-  class: "assertion",
   cliOnly: true,
   needs: ["project"],
 
@@ -79,9 +75,9 @@ export const seqBreaksNotOursRule = defineRule({
         rule: "seq-breaks-not-ours",
         severity: "warn",
         message: `${head}. Of ${compared} separators compared, a reset would make ${kinds}; word picks it leaves alone. First: ${eg}${changes.length > SHOW ? ", …" : ""}`,
-        location: `sequence "${sequenceLabel(seq)}"`,
+        subject: { is: "sequence", id: seq.mediaRef.id },
         fixable: false,
-        data: { sequenceMediaRefId: seq.mediaRef.id as SeqRefId, byKind, at: changes.slice(0, SHOW).map((c) => c.seqStart), appSigned: causes.appSigned, words },
+        data: { byKind, at: changes.slice(0, SHOW).map((c) => c.seqStart), appSigned: causes.appSigned, words },
       });
     }
     return issues;

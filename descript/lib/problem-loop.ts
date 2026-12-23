@@ -15,6 +15,7 @@ import type { FindingRow } from "./fst/routes.js";
 import type { CutFix, RowPolicy } from "./fst/row-policy.js";
 import { onSpedClip } from "./fst/row-command.js";
 import { SPED_WHY, type ClipLike } from "./fst/sped-clips.js";
+import { probKey } from "./fst/row-list.js";
 import { rowKey } from "./lint/finding-time.js";
 import { currentRule } from "./lint/rule-names.js";
 import { movesIn } from "./offer.js";
@@ -146,7 +147,7 @@ export interface Seen {
   rule: string;
   /** what it said, without its time */
   message: string;
-  /** its `rowKey`; absent on a record from before the time left the message (the two were one then) */
+  /** its `probKey` (until 2026-12 its `rowKey`); absent on a record from before the time left the message */
   key?: string;
   /** when `problems` first saw the row, and last saw it open (ms) */
   first?: number;
@@ -158,7 +159,7 @@ export const seenOf = (r: FindingRow, prev: Seen | undefined, now: number): Seen
   ...rowEdge(r),
   rule: r.rule,
   message: saidOf(r),
-  key: rowKey(r),
+  key: probKey(r),
   first: prev?.first ?? now,
   last: r.resolved || r.ignored ? prev?.last : now,
 });
@@ -168,9 +169,9 @@ export function knownBefore(seen: Record<string, Seen>, id: string): Set<string>
   const t = seen[id]?.last;
   return knownOf(Object.entries(seen).filter(([, v]) => t == null || (v.first ?? 0) <= t));
 }
-/** The ids and the keys (`rowKey`) of rows seen, for `recheck`'s `known`. An info row's id can move
- *  with a nearby edit (its nearest composition point moves) while it says the same thing of the same
- *  place in the sequence; it is not new. */
+/** The ids and the keys (`probKey`) of rows seen, for `recheck`'s `known`. An info row's id can move
+ *  with a nearby edit (its nearest composition point moves) while it is about the same
+ *  thing; it is not new. */
 export function knownOf(seen: [string, Seen][]): Set<string> {
   return new Set(seen.flatMap(([k, v]) => [k, v.key ?? rowKey({ rule: v.rule, message: v.message })]));
 }
@@ -209,8 +210,8 @@ export function recheck(id: string, at: CompT | null, all: readonly IdRow[], kno
   if (at == null) return out;
   const near = all.filter(isPlaced).filter((r) => r.id !== id && r !== same && !r.resolved && !r.ignored && Math.abs(r.compTime - at) <= NEAR_S);
   if (!near.length) out.push(`no other open row within ${NEAR_S} s of it`);
-  // nothing remembered yet: nothing can be called new; a row saying what a seen row said is not new
-  const isNew = (r: IdRow) => known.size > 0 && !known.has(r.id) && !known.has(rowKey(r));
+  // nothing remembered yet: nothing can be called new; a row about what a seen row was about is not new (`rowKey`: in a record of the old form)
+  const isNew = (r: IdRow) => known.size > 0 && ![r.id, probKey(r), rowKey(r)].some((k) => known.has(k));
   for (const r of near) out.push(`  ${isNew(r) ? "NEW " : "near"}  ${r.id}  ${moved(r, 1)} s  ${saidOf(r)}`);
   if (near.some(isNew)) out.push(`a NEW row is one the change made (the problem moved): \`problems show <id>\` it`);
   return out;

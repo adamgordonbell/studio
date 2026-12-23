@@ -1,3 +1,4 @@
+import { repairEdits } from "../lib/lint/repairs.js";
 import { asSeq, plus } from "../lib/clock-types.js";
 import type { SeqT } from "../lib/clock-types.js";
 import { describe, it, expect, vi } from "vitest";
@@ -10,14 +11,14 @@ describe("seq-stored-vs-rebuilt fix", () => {
     ({ rule: "seq-stored-vs-rebuilt", fixable, data: { sequenceMediaRefId: fixable ? "bad" : "warn", spans: [[30.5, 31.6]] } } as unknown as Issue<"seq-stored-vs-rebuilt">);
 
   it("re-merges only the error-level gaps — a warn is the app's own crosstalk choices", () => {
-    const edits = seqStoredVsRebuiltRule.fix!({} as ResolvedProject, [issue(false), issue(true)]);
+    const edits = repairEdits(seqStoredVsRebuiltRule, {} as ResolvedProject, [issue(false), issue(true)]);
     expect(edits.map((e) => (e as { sequenceMediaRefId: string }).sequenceMediaRefId)).toEqual(["bad"]);
   });
 
   it("repairs at the named spots only: a partial rebuild that refreshes comp text, never full + preserveCompText", () => {
     // full + preserveCompText drifted ~470 comp clips on ep123 (2026-12-03); full alone flipped
     // every older crosstalk choice in the shipped comps
-    const [edit] = seqStoredVsRebuiltRule.fix!({} as ResolvedProject, [issue(true)]);
+    const [edit] = repairEdits(seqStoredVsRebuiltRule, {} as ResolvedProject, [issue(true)]);
     expect(edit).toEqual({ type: "rebuildSequenceAlignment", sequenceMediaRefId: "bad", spans: [[30.5, 31.6]] });
   });
 });

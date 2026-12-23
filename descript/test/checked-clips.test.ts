@@ -2,6 +2,7 @@
  * checked-clips.test.ts — `tau-text-drift` and `validateDrift` check the text of the clips the
  * Descript app checks (lib/checked-clips.ts), in every kind of scene, and no others.
  */
+import { repairEdits } from "../lib/lint/repairs.js";
 import { describe, expect, it } from "vitest";
 import { appProblems } from "../lib/app-validate.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -83,7 +84,7 @@ describe("the tau-text-drift fix", () => {
     const issues = runRule(tauTextDriftRule, doc).filter((i) => i.data.tauId === id);
     expect(issues.map((i) => i.fixable)).toEqual([true]);
     const { offset, duration } = p.doc.sequenceScenes!.flatMap((s) => s.timeline.superTau.taus).find((t) => t.id === id)!.audioSegment!;
-    const after = applyEdits(p, tauTextDriftRule.fix!(p, issues)).doc;
+    const after = applyEdits(p, repairEdits(tauTextDriftRule, p, issues)).doc;
     const back = after.sequenceScenes!.flatMap((s) => s.timeline.superTau.taus).filter((t) => t.audioSegment?.offset === offset && t.audioSegment.duration === duration);
     expect(back.map((t) => [t.isBlocked, t.text.string.trim().length > 0, lint(after, t.id)])).toEqual([[true, true, false]]);
   });

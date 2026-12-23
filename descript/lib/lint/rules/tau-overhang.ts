@@ -1,5 +1,5 @@
 /**
- * Rule: tau-overhang (assertion)
+ * Rule: tau-overhang
  *
  * RMS BY DESIGN — the optional overshoot audit (loud = corruption, silent =
  * benign trailing breath) reads raw RMS on purpose and does NOT consult the
@@ -13,7 +13,7 @@
  * the tau plays tens of seconds of unrelated audio carried by the bogus word.
  * This is the comp-tau-layer mirror of `alignment-word-overlong`: same
  * deterministic defect (a word that cannot be that long), observed on the
- * built composition — hence an assertion, not a suspicion.
+ * built composition.
  *
  * This is the ONLY case we flag. A healthy last word (raw duration within
  * MAX_WORD_DURATION) followed by trailing silence — e.g. a breath/pause the
@@ -45,6 +45,7 @@
 import { clampedEnd, MAX_WORD_DURATION } from "../../load-heals.js";
 import { QUIET_DB } from "../../energy-db.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { Tau, AlignmentWord } from "../../types.js";
 import { seqToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
@@ -60,7 +61,6 @@ const BODY_WIN = 0.3;  // s — tail window before the overshoot, used to pick t
 
 export interface TauOverhangPayload {
   tauId: string;
-  compName: string;
   offset: number;
   oldDuration: RecDur;
   newDuration: RecDur;
@@ -87,7 +87,6 @@ function lastWordUnder(alignment: AlignmentWord[]): (offset: number, end: number
 export const tauOverhangRule = defineRule({
   name: "tau-overhang",
   description: "Composition tau whose audioSegment.duration extends past its last alignment word's clamped endTime *because that word is itself overlong* — the comp-layer mirror of alignment-word-overlong. The remedy is an upstream alignment rebuild, so there is no fix.",
-  class: "assertion",
 
   needs: ["project", "clocks"],
   wants: ["mix", "tracks"],
@@ -145,10 +144,10 @@ export const tauOverhangRule = defineRule({
     };
 
     // Two passes: gather the corruption candidates from the RAW alignment, then gate them.
-    type Candidate = { compName: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
+    type Candidate = { compId: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
     const candidates: Candidate[] = [];
     const lookups = new Map<string, ReturnType<typeof lastWordUnder>>();
-    for (const { name: compName, heard } of comps) {
+    for (const { id: compId, heard } of comps) {
       for (const { tau, a: seg } of heard) {
         const ref = refById.get(seg.mediaRefId);
         const alignment = ref?.voiceover?.metadata?.alignment;
@@ -170,11 +169,11 @@ export const tauOverhangRule = defineRule({
         const sane = clampedEnd(last) + TAIL_PAD;
         const overshoot = end - sane;
         if (overshoot <= SLACK) continue;
-        candidates.push({ compName, tau, seg, refId: seg.mediaRefId, end, sane });
+        candidates.push({ compId, tau, seg, refId: seg.mediaRefId, end, sane });
       }
     }
 
-    for (const { compName, tau, seg, refId, end, sane } of candidates) {
+    for (const { compId, tau, seg, refId, end, sane } of candidates) {
       {
         // Per-track gate: flag only when muting one track won't fix it — i.e.
         // the KEPT speaker (loudest track in the tail just before the overshoot)
@@ -200,7 +199,6 @@ export const tauOverhangRule = defineRule({
         const snippet = (tau.text?.string ?? "").replace(/\s+/g, " ").trim().substring(0, 60);
         const payload: TauOverhangPayload = {
           tauId: tau.id,
-          compName,
           offset: seg.offset,
           oldDuration: seg.duration,
           newDuration,
@@ -214,7 +212,7 @@ export const tauOverhangRule = defineRule({
           rule: "tau-overhang",
           severity: "warn",
           message: `tau ${tau.id.substring(0, 8)} plays ${renderedDuration(seg).toFixed(1)}s but text ends at ${sane.toFixed(2)}s of its recording — shrink to ${playedLen(newDuration, seg.speed).toFixed(2)}s ("${snippet}")${energyNote}`,
-          location: `composition "${compName}"`,
+          subject: compClip(tau.id, compId),
           fixable: false, // remediate upstream, not via --fix
           data: payload,
         });

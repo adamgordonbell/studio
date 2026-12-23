@@ -90,8 +90,6 @@ two: it edits the wrong sequence and nothing says so.
   that comes back a hair off across a rounding edge gets another id. Matching (`samePlace`) has a tolerance.
 - **An undo's track** (`lib/fst/lane-home.ts`) is still found by name, else the first with a clip of that
   recording: the log stores no scene id. The editor always works within one twin, so there is one.
-- **A message's "seq 95:17"** does not say which sequence, and neither does the key of a row with no place
-  (`rowKey`): the rule's words after it usually name a track.
 - **A clip that cites a recording directly** has times on the recording's clock, and is placed as if they
   were its sequence's. The two agree until that track is edited.
 - **`trackSceneIds: []`** is a sequence to the mixdown, the commit splitter and one validator check, and

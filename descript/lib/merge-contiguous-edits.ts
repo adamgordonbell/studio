@@ -15,7 +15,7 @@
  *
  * Composition taus only — track-scene tau ids are referenced by `alignmentSource`, so
  * merging one needs a `rebuildSequenceAlignment` this doesn't do. `computeContiguousSplits`
- * marks those findings `sequenceOnly`.
+ * reports those as not fixable.
  */
 
 import type { AudioTau, ResolvedProject, Tau, Timeline } from "./types.js";
@@ -172,7 +172,7 @@ export function contiguousRuns(taus: Tau[], anchored: Set<string>): ContiguousSc
  * the merged text and the merged geometry agree.
  *
  * Composition taus only. Track-scene ids are referenced by alignmentSource, so merging
- * one needs a rebuildSequenceAlignment — see the `sequenceOnly` note in tau-contiguous-split.
+ * one needs a rebuildSequenceAlignment — see the note on track scenes in tau-contiguous-split.
  */
 export function buildMergeContiguousEdits(
   taus: Tau[],

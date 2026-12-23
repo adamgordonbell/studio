@@ -9,7 +9,7 @@
 import { describe, it, expectTypeOf } from "vitest";
 import type { RulePayloads } from "../lib/lint/payloads.js";
 import type { LiveRule } from "../lib/lint/rule-names.js";
-import type { Issue, Rule } from "../lib/lint/types.js";
+import type { Issue, Repair, Rule } from "../lib/lint/types.js";
 import type { TauCutSoundPayload } from "../lib/lint/rules/tau-cut-sound.js";
 import type { allRules } from "../lib/lint/index.js";
 
@@ -23,8 +23,8 @@ describe("rule payloads", () => {
     expectTypeOf<Issue<"seq-text-unpairable">["data"]>().toEqualTypeOf<undefined>();
   });
 
-  it("a rule's fix receives its own rule's issues", () => {
-    expectTypeOf<Parameters<NonNullable<Rule<"tau-cut-sound">["fix"]>>[1]>().toEqualTypeOf<Issue<"tau-cut-sound">[]>();
+  it("a rule's repair receives its own rule's issues", () => {
+    expectTypeOf<Parameters<Repair<"tau-text-drift">["edits"]>[1]>().toEqualTypeOf<readonly Issue<"tau-text-drift">[]>();
     expectTypeOf<(typeof allRules)[number]>().toEqualTypeOf<Rule>();
   });
 });

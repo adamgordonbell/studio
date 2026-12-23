@@ -1,5 +1,5 @@
 /**
- * Rule: tau-silence (suspicion; needs audio)
+ * Rule: tau-silence (needs audio)
  *
  * The silence trim, shown BEFORE it runs. One row per silent region the `silence` op
  * would cut, with what it does (shrink the clip edge, split the clip, drop it) and what
@@ -25,9 +25,9 @@ import { asComp, asSeq, type PlayDur } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { LintInputs } from "../inputs.js";
 import { planSilence, buildWordTimingMap, type SilenceItem, type SilenceKind } from "../../audio/silence-plan.js";
-import { formatTime } from "../../utils.js";
 
 const KIND_WORD: Record<SilenceItem["kind"], string> = {
   shrink: "trim the clip edge",
@@ -36,7 +36,6 @@ const KIND_WORD: Record<SilenceItem["kind"], string> = {
 };
 
 export type TauSilencePayload = {
-  compName: string;
   compTime: number;
   compTimeEnd: number;
   runStart: number | undefined;
@@ -50,7 +49,7 @@ export type TauSilencePayload = {
 export function computeSilenceRows({ mix: audio, project, comps }: LintInputs<"mix" | "project">): Issue<"tau-silence">[] {
   const words = buildWordTimingMap(project);
   const issues: Issue<"tau-silence">[] = [];
-  for (const { name, taus, isCut } of comps) {
+  for (const { id, name, taus, isCut } of comps) {
     if (name === "raw") continue;
     if (!isCut) continue; // silences in a seed/import comp are the tape, not an edit's residue
     const audioRefs = taus.map((t) => t.audioSegment?.mediaRefId).filter((x): x is string => !!x);
@@ -63,10 +62,9 @@ export function computeSilenceRows({ mix: audio, project, comps }: LintInputs<"m
       severity: "warn",
       at: atComp(asComp(it.region.start)),
       message: `${it.region.duration.toFixed(2)}s silence — ${KIND_WORD[it.kind]}, −${it.saved.toFixed(2)}s (${it.keep.toFixed(2)}s stays)`,
-      location: `composition "${name}" @ ${formatTime(it.region.start)}`,
+      subject: compClip(it.tauId, id),
       fixable: false,
       data: {
-        compName: name,
         compTime: it.region.start,
         compTimeEnd: it.region.end,
         ...seqSpan(asSeq(it.srcStart), asSeq(it.srcEnd)), // the clip's ref clock (silence-plan)
@@ -87,7 +85,6 @@ export const tauSilenceRule = defineRule({
   name: "tau-silence",
   description:
     "A silent gap the silence trim would shorten — the op's own plan, one row per gap, so a deliberate beat can be auditioned and dismissed before the batch runs. Suspicion, never auto-fixed: apply from FST (Trim, or Trim silences) or `descript edit silence`; an Ignore here is honoured by both.",
-  class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
   needs: ["mix", "project"],
   check: (inp) => computeSilenceRows(inp),

@@ -1,5 +1,5 @@
 /**
- * Rule: tau-filler (suspicion; needs per-track audio for the track→labeling map)
+ * Rule: tau-filler (needs per-track audio for the track→labeling map)
  *
  * Flags the speaker's own FREE-STANDING filler / stop words (um, uh, like, "you
  * know", …) — the removal candidates for a `remove-fillers` tool. Shares the
@@ -26,6 +26,7 @@ import { asComp, asRef, asTrack, type RefT, earlier, later, type SeqT } from "..
 import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import { staged } from "../inputs.js";
 import type { TrackName } from "../../id-types.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "../../filler-detect.js";
@@ -34,7 +35,6 @@ import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK } from "../../audi
 import { citedRefs } from "../../audio/cited-ref.js";
 
 export type TauFillerPayload = {
-  compName: string;
   tauId: string;
   refId: string;
   compTime: number;
@@ -55,7 +55,6 @@ export const tauFillerRule = defineRule({
   name: "tau-filler",
   description:
     "Free-standing filler/stop word (um, uh, like, 'you know') whose edges dip to the noise floor — a clean removal candidate, reported with its cut range and per-edge floor margin. Edge freedom is read from the per-track labeling file (descript/.labels/, tile.py v5). WHICH to drop is editorial; never auto-fix.",
-  class: "suspicion",
 
   needs: ["tracks", "labels", "project", "clocks"],
   check(inp) {
@@ -98,7 +97,7 @@ export const tauFillerRule = defineRule({
         rule: "tau-filler",
         severity: "warn",
         message: `filler detection skipped — no use of the labels of ${unusable.join(", ")}; ${RELABEL_HINT}`,
-        location: ".labels/",
+        subject: { is: "document" },
         fixable: false,
       });
     }
@@ -134,7 +133,7 @@ export const tauFillerRule = defineRule({
       mapped.push({ h, run, cut0, cut1 });
     }
 
-    for (const { isCut, name: compName, heard } of comps) {
+    for (const { id: compId, isCut, heard } of comps) {
       if (!isCut) continue;
 
       type Found = {
@@ -212,10 +211,9 @@ export const tauFillerRule = defineRule({
           severity: "warn",
           at: atComp(asComp(f.ct0)),
           message: `filler "${f.text}" (${f.name}, edge ${f.sdb.toFixed(0)}/${f.edb.toFixed(0)}dB) — ${f.cat}${f.other ? ", under the other speaker (silence only)" : ""}, cut ${(f.ctWordEnd - f.ct0).toFixed(2)}s${f.ct1 - f.ctWordEnd > 0.005 ? ` +${(f.ct1 - f.ctWordEnd).toFixed(2)}s tail` : ""}${f.conf === "low" ? ` \u26a0 low-conf: ${f.confWhy}` : f.conf === "rescued" ? ` \u2691 rescued: ${f.confWhy}` : ""}`,
-          location: `composition "${compName}"`,
+          subject: compClip(f.tauId, compId),
           fixable: false,
           data: {
-            compName,
             tauId: f.tauId, // live positioning on the board (problems.ts liveCompTime)
             refId: f.refId, // the Remove button's ref filter (CutSpec.refId)
             compTime: f.ct0,

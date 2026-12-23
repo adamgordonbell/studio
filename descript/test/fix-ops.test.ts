@@ -11,21 +11,17 @@ import { describe, it, expect } from "vitest";
 import { FIX_OPS, fixOp } from "../lib/fst/fix-ops.js";
 import { OPERATIONS } from "../cli/edit-project.js";
 import { PIPELINE_ORDER } from "../cli/edit-plan.js";
-import { allRules } from "../lib/lint/index.js";
+import { REPAIRS } from "../lib/lint/repairs.js";
 import { ourText } from "./our-files.js";
 
 const TESTS = Object.keys(ourText("test/**"));
 
 describe("the fix-type table", () => {
   it("has one row per edit op and per lint rule with a fix, and no others", () => {
-    const want = [...Object.keys(OPERATIONS), ...allRules.filter((r) => r.fix || r.fixViaSave).map((r) => `lint:${r.name}`)].sort();
+    const want = [...Object.keys(OPERATIONS), ...Object.keys(REPAIRS).map((r) => `lint:${r}`)].sort();
     const have = FIX_OPS.map((o) => o.name);
     expect(new Set(have).size).toBe(have.length);
     expect([...have].sort()).toEqual(want);
-  });
-
-  it("every rule's fix can run: `lint --fix` leaves out suspicions and rules with autoFix off", () => {
-    expect(allRules.filter((r) => r.fix && (r.class === "suspicion" || r.autoFix === false)).map((r) => r.name)).toEqual([]);
   });
 
   it("only proven ops are auto, and each names an exactness test that exists", () => {

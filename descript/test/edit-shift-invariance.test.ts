@@ -419,7 +419,7 @@ describe("batch steps take the same audio however the clocks are laid out", () =
       p.compositions[0].taus.forEach((t, k) => (t.text = { string: WORDS.xa[k] } as Tau["text"]));
       PROJECT = p;
       const issues = runRule(tauCutSoundRule, p.doc, { tracks: [energyOf(L, "xa"), energyOf(L, "xb")], labelsDir: tilesDir(L) });
-      const { targets } = selectBleedTargets(issues, [], "c");
+      const { targets } = selectBleedTargets(issues, [], p.doc.compositions[0].id);
       const { edits } = buildTrackRedactBatchEdits(p, targets.map((t) => ({ track: trackByName(t.speaker), s0: t.s0, s1: t.s1 })));
       return { who: targets.map((t) => t.speaker), after: after(L, p, edits), before: after(L, p, []) };
     };

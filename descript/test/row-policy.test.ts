@@ -63,7 +63,7 @@ describe("each choice, both ways", () => {
 
   it("speakerChoice: a continuer, or crosstalk under no word, was never picked for", () => {
     const shape = { mutes, spreads, turnFirst: "adam" };
-    for (const r of [row("tau-crosstalk", { ...shape, category: "continuer" }), row("tau-crosstalk", { ...shape, message: "adam 0w under" })])
+    for (const r of [row("tau-crosstalk", { ...shape, category: "continuer" }), row("tau-crosstalk", { ...shape, runWords: 0 })])
       expect([pressF(r, WAS), fixes(r, WAS), whyNone(r, CLI)]).toEqual([undefined, undefined, "no one-step option: read it (`problems show`) and choose"]);
   });
 

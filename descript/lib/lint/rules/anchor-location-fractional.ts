@@ -1,5 +1,5 @@
 /**
- * Rule: anchor-location-fractional (assertion)
+ * Rule: anchor-location-fractional
  *
  * Marker / card-boundary / pin / cue components carry a `tauAnchor.location`
  * which Descript expects to be an INTEGER character offset into the tau's
@@ -19,9 +19,9 @@
  * locations.
  */
 
+import { fractionalPlaces } from "../../load-heals.js";
 import { defineRule, type Issue } from "../types.js";
-
-const TRACK_NAMES = ["noAudioTrack", "cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;
+import { compositionSubject } from "../subject.js";
 
 export interface AnchorLocationFractionalPayload {
   compId: string;
@@ -31,41 +31,20 @@ export interface AnchorLocationFractionalPayload {
 export const anchorLocationFractionalRule = defineRule({
   name: "anchor-location-fractional",
   description: "Marker/card/pin component with non-integer tauAnchor.location — violates Descript's integer char-offset contract; Descript crashes on the broken comp with 'Expected offset to be an integer'.",
-  class: "assertion",
-  fixViaSave: true,
 
   check({ comps }) {
     const issues: Issue<"anchor-location-fractional">[] = [];
-    for (const { comp, name: compName, taus } of comps) {
-      const tl = comp.timeline;
-      if (!tl) continue;
-      const tauIds = new Set(taus.map((t) => t.id));
-
-      let count = 0;
-      let worst = 0;
-      for (const trackName of TRACK_NAMES) {
-        const track = (tl as unknown as Record<string, unknown>)[trackName];
-        if (!track || typeof track !== "object" || Array.isArray(track)) continue;
-        const components = (track as { components?: unknown[] }).components;
-        if (!Array.isArray(components)) continue;
-        for (const c of components) {
-          const anchor = (c as { tauAnchor?: { tauId: string; location: number } }).tauAnchor;
-          if (!anchor || typeof anchor.location !== "number") continue;
-          if (!tauIds.has(anchor.tauId)) continue; // dangling — separate concern
-          if (!Number.isInteger(anchor.location)) {
-            count++;
-            const drift = Math.abs(anchor.location - Math.round(anchor.location));
-            if (drift > worst) worst = drift;
-          }
-        }
-      }
+    for (const { comp } of comps) {
+      const found = fractionalPlaces(comp); // the repair's own list: what it reports is what a load mends
+      const count = found.length;
       if (count === 0) continue;
+      const worst = Math.max(...found.map(({ was }) => Math.abs(was - Math.round(was))));
 
       issues.push({
         rule: "anchor-location-fractional",
         severity: "error",
         message: `${count} component(s) have non-integer tauAnchor.location (worst drift: ${worst.toFixed(3)})`,
-        location: `composition "${compName}"`,
+        subject: compositionSubject(comp.id),
         fixable: true,
         data: { compId: comp.id, count },
       });

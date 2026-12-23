@@ -1,5 +1,5 @@
 /**
- * Rule: alignment-suspect-gap (suspicion)
+ * Rule: alignment-suspect-gap
  *
  * The combined sequence alignment has a multi-second gap during which one of
  * the per-track alignments has words THAT STILL PLAY — usually Descript's
@@ -24,14 +24,13 @@ import type { MediaRef } from "../../types.js";
 import { isActiveAudioTau, trackSlots, type TrackSeg } from "../../coordinate-clock.js";
 import { asSeq, asTrack, type SeqT } from "../../clock-types.js";
 import { trackToSeq } from "../../audio/track-clock.js";
-import { asSeqRefId, type SeqRefId } from "../../id-types.js";
+import { asSeqRefId } from "../../id-types.js";
 
 const MIN_GAP_SECONDS = 5.0;
 const MIN_SUPPRESSED_WORDS = 3;
 
 /** The combined-seq gap (sequence clock), also as seqStart/seqEnd for the FST jump. */
 export interface AlignmentSuspectGapPayload {
-  mediaRefId: SeqRefId;
   gapStart: SeqT;
   gapEnd: SeqT;
   seqStart: SeqT;
@@ -42,7 +41,6 @@ export interface AlignmentSuspectGapPayload {
 export const alignmentSuspectGapRule = defineRule({
   name: "alignment-suspect-gap",
   description: "Combined-sequence alignment has a multi-second gap that another track's alignment fills with words — either cross-talk Descript's merger dropped (traceable to an upstream alignment-word-overlong) OR a deliberate manual crosstalk mute. Listen first; never auto-fix.",
-  class: "suspicion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   check({ doc, refById }) {
@@ -83,8 +81,6 @@ export const alignmentSuspectGapRule = defineRule({
       }
       if (trackRefs.length === 0) continue;
 
-      const combinedLabel = combined.displayName || combined.name || combined.id.substring(0, 8);
-
       for (let i = 0; i < combinedAlign.length - 1; i++) {
         const gapStart = asSeq(combinedAlign[i].endTime); // a combined ref's alignment is on the sequence clock
         const gapEnd = asSeq(combinedAlign[i + 1].startTime);
@@ -110,12 +106,12 @@ export const alignmentSuspectGapRule = defineRule({
           severity: "warn",
           at: atSeq(gapStart, gapEnd),
           message: `combined-seq has a ${gap.toFixed(0)}s gap; per-track has speech (${summary})`,
-          location: `combined "${combinedLabel}" (${combined.id.substring(0, 8)})`,
+          subject: { is: "sequence", id: asSeqRefId(combined.id) },
           fixable: false, // suspicion — may be an intentional mute; never auto-fix
           // gapStart/gapEnd are sequence-clock (the combined alignment IS the sequence
           // clock). Also expose them as seqStart/seqEnd — the field the FST lint
           // post-processing maps to comp time to make this global row jumpable.
-          data: { mediaRefId: asSeqRefId(combined.id), gapStart, gapEnd, seqStart: gapStart, seqEnd: gapEnd, fillers: fillers.map(f => ({ refId: f.ref.id, words: f.words })) },
+          data: { gapStart, gapEnd, seqStart: gapStart, seqEnd: gapEnd, fillers: fillers.map(f => ({ refId: f.ref.id, words: f.words })) },
         });
       }
     }

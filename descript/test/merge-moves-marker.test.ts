@@ -18,6 +18,7 @@ import { computeMergeContiguousEdits } from "../lib/merge-contiguous-edits";
 import { computeContiguousSplits } from "../lib/lint/rules/tau-contiguous-split";
 import { applyEdits } from "../lib/store/apply-edits";
 import type { ResolvedProject, Tau } from "../lib/types";
+import { compositionOf } from "../lib/lint/subject.js";
 
 const COMP = "test-merge-marker";
 
@@ -46,7 +47,7 @@ describe("contiguous merge carries a marker on an absorbed tau", () => {
     p = resolveProject(p.doc);
 
     // The marker no longer pins the seam: one run of three, mergeable.
-    const found = computeContiguousSplits(p.doc).filter((i) => (i.data as { compName?: string }).compName === COMP);
+    const found = computeContiguousSplits(p.doc).filter((i) => compositionOf(i.subject) === p.compositions.find((c) => c.composition.name === COMP)!.composition.id);
     expect(found).toHaveLength(1);
     expect((found[0].data as { mergeable: boolean }).mergeable).toBe(true);
 

@@ -143,6 +143,8 @@ export const WRITES = {
     return buildCompRangeDeleteEdits(p, { comp: c.name!, t0: asComp(t0), t1: asComp(Math.min(end, t0 + 0.1 + rnd() * 6)) });
   },
   "remove clips": onClip((p, comp, t) => op(p, { op: "remove-taus", comp, tauIds: [t.id] })),
+  // …and all that stood on them
+  "remove every clip": onClip((p, comp) => op(p, { op: "remove-taus", comp, tauIds: p.compositions.find((c) => c.composition.name === comp)!.composition.timeline.superTau.taus.map((t) => t.id) })),
   merge: (p, rnd) => {
     const { composition: c } = compOf(p, rnd);
     const { runs } = contiguousRuns(c.timeline.superTau.taus, anchoredTauIds(c.timeline));
@@ -236,6 +238,8 @@ export function revert(p: ResolvedProject, rows: ActionEntry[], log: ActionEntry
 // ─── the law ────────────────────────────────────────────────────────────────
 
 export const KINDS = Object.keys(WRITES) as WriteKind[];
+/** Those a history is made of: a composition with no clips has nothing for the next write. */
+const PILED = KINDS.filter((k) => k !== "remove every clip");
 const only = process.env.UNDO_CASE;
 /** A failure no row's record can prevent, by the message it gives. */
 const KNOWN = [
@@ -281,7 +285,7 @@ export function history(p: ResolvedProject, name: string, length: number) {
   const rnd = mulberry32(Number(name.split(" ").at(-1)) * 104729);
   const steps: Step[] = [], at = [p], log: ActionEntry[] = [];
   for (let i = 0; i < length; i++) {
-    const s = write(at[at.length - 1], KINDS[Math.floor(rnd() * KINDS.length)], rnd, "editor");
+    const s = write(at[at.length - 1], PILED[Math.floor(rnd() * PILED.length)], rnd, "editor");
     if (!s) continue;
     steps.push(s);
     at.push(s.p);

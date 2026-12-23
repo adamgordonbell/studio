@@ -7,7 +7,7 @@
 import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { compVideoCardNoSourceRule } from "../lib/lint/rules/comp-video-card-no-source.js";
-import { collectFixEdits, runLint } from "../lib/lint/index.js";
+import { repairEdits } from "../lib/lint/repairs.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import type {
@@ -134,10 +134,8 @@ describe("comp-video-card-no-source: check", () => {
 
 describe("comp-video-card-no-source: fix (setVideoCardSource)", () => {
   function fixed(d: DescriptDocument): DescriptDocument {
-    const result = runLint(d, [compVideoCardNoSourceRule]);
     const project = resolveProject(d);
-    const edits = collectFixEdits(result, project, [compVideoCardNoSourceRule]);
-    return applyEdits(project, edits).doc;
+    return applyEdits(project, repairEdits(compVideoCardNoSourceRule, project, check(d))).doc;
   }
   const cardLayers = (d: DescriptDocument, compId: string, i: number) =>
     (d.compositions.find((c) => c.id === compId)!.timeline.cards!.components[i] as CardBoundaryComponent).layers ?? [];
@@ -175,8 +173,7 @@ describe("comp-video-card-no-source: fix (setVideoCardSource)", () => {
 
   it("produces no edits for the unfixable case", () => {
     const d = doc([videoComp("vid", [[]])], [scene("mic", false)]);
-    const result = runLint(d, [compVideoCardNoSourceRule]);
-    expect(collectFixEdits(result, resolveProject(d), [compVideoCardNoSourceRule])).toEqual([]);
+    expect(repairEdits(compVideoCardNoSourceRule, resolveProject(d), check(d))).toEqual([]);
   });
 
   it("refuses a scene that is not a video scene", () => {

@@ -220,10 +220,10 @@ function moveEdge(i: FindingRow): RowAction[] {
 
 /** The spread a surface that picks for you applies, or null when the row's shape doesn't settle it:
  *  the smaller move at a tight seam; the way the turn went on crosstalk that covers a word of both. */
-export function defaultSpread(r: { rule: string; category?: string; message?: string; mutes?: readonly unknown[]; spreads?: readonly SpreadOffer[]; turnFirst?: string }): SpreadOffer | null {
+export function defaultSpread(r: { rule: string; category?: string; runWords?: number; mutes?: readonly unknown[]; spreads?: readonly SpreadOffer[]; turnFirst?: string }): SpreadOffer | null {
   const offers = r.spreads ?? [];
   if (r.rule === "tau-tight-seam") return [...offers].sort((a, b) => a.d - b.d)[0] ?? null;
-  if (r.rule !== "tau-crosstalk" || r.category === "continuer" || r.mutes?.length !== 2 || /\b0w under/.test(r.message ?? "")) return null;
+  if (r.rule !== "tau-crosstalk" || r.category === "continuer" || r.mutes?.length !== 2 || r.runWords === 0) return null;
   return offers.find((o) => r.turnFirst && o.first === r.turnFirst) ?? null;
 }
 

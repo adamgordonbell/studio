@@ -40,11 +40,18 @@ import {
   createBackup,
 } from "../lib/descript-api";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { nameOf } from "../lib/pick-comp.js";
 import { buildStrikeMarkdown } from "../lib/apply-strikes-edits.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { compositionOrExit, prompt, resolveProjectId } from "./shared.js";
 import { collectHighlights, dumpComposition, dumpTrack, renderHighlights } from "../lib/dump.js";
 import { commandFlags, orFlagExit, speakerPairs } from "./flags.js";
+
+/** The name of the composition a number typed at the list means; undefined when it is no number on it. */
+export function pickedName(listed: readonly { name?: string }[], answer: string): string | undefined {
+  const i = parseInt(answer, 10) - 1;
+  return i >= 0 && i < listed.length ? nameOf(listed[i]) : undefined;
+}
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
@@ -117,9 +124,9 @@ async function main(): Promise<void> {
 
   // --sequence / --track: dump a SOURCE transcript instead of a composition.
   if (seqMode || trackName) {
-    const markdown = seqMode
+    const markdown = seqMode || trackName === null
       ? sequenceMarkdown(doc, seqName ?? undefined, { coalesce: !noCoalesce })
-      : dumpTrack(doc, trackName!, { coalesce: !noCoalesce });
+      : dumpTrack(doc, trackName, { coalesce: !noCoalesce });
     if (outputPath) {
       fs.writeFileSync(outputPath, markdown);
       console.error(`Written: ${outputPath}`);
@@ -146,12 +153,12 @@ async function main(): Promise<void> {
       console.error(`  ${String(i + 1).padStart(2)}. ${(c.name || "Untitled").padEnd(30)} (${tauCount} taus)`);
     }
     const answer = await prompt("\nPick a composition (number): ");
-    const idx = parseInt(answer, 10) - 1;
-    if (isNaN(idx) || idx < 0 || idx >= withTaus.length) {
+    const picked = pickedName(withTaus, answer);
+    if (picked === undefined) {
       console.error("Invalid selection.");
       process.exit(1);
     }
-    compName = withTaus[idx].name ?? null;
+    compName = picked;
     console.error(`Selected: "${compName}"`);
   }
 
@@ -160,13 +167,13 @@ async function main(): Promise<void> {
   let markdown: string;
   if (strikes) {
     const resolved = resolveProject(doc);
-    const r = buildStrikeMarkdown(resolved, { compositionName: compName! });
+    const r = buildStrikeMarkdown(resolved, { compositionName: compName });
     markdown = r.markdown;
     console.error(`\nStrike-ready: ${r.stats.taus} taus → ${r.stats.segments} segments, ${r.stats.words} words`);
     console.error(`Mark cuts with ~~strikethrough~~ ONLY — change no other words.`);
     console.error(`Then: descript edit apply-strikes ${input ?? "<project>"} --composition "${compName}" --from <struck.md>`);
   } else {
-    const r = dumpComposition(doc, compName!, {
+    const r = dumpComposition(doc, compName, {
       coalesce: !noCoalesce,
       publish,
       speakerNames,

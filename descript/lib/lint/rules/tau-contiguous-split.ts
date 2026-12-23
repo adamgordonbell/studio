@@ -52,7 +52,7 @@ import { atComp, atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import type { Edit } from "../../store/types.js";
-import { fadeAtSeam, joinedFades } from "../../clip-piece.js";
+import { fadeAtSeam, joinChanges, joinedFades } from "../../clip-piece.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { seamBeside } from "../../close-seam.js";
 import { compViews, type CompView } from "../comp-view.js";
@@ -100,12 +100,8 @@ function mergeBlocker(a: Tau, b: Tau, anchored: Set<string>): string | null {
   // as a blocker blanket-suppressed every finding on a real episode.
   // A muted tau merged into an unmuted one changes what you HEAR — the loudest
   // possible way to get this wrong.
-  if (Boolean(a.isBlocked) !== Boolean(b.isBlocked)) return "differing isBlocked (one side muted)";
-  if ((sa.speed ?? 1) !== (sb.speed ?? 1)) return "differing speed";
-  if ((sa.gain ?? 1) !== (sb.gain ?? 1)) return "differing gain";
-  if (a.defaultSpeaker?.speakerId !== b.defaultSpeaker?.speakerId) return "differing speaker";
-  if (Boolean(a.ignoreAlignment) !== Boolean(b.ignoreAlignment)) return "differing ignoreAlignment";
-  if (sa.channels !== sb.channels) return "differing channels";
+  const changes = joinChanges(a, b);
+  if (changes) return changes;
   if (fadeAtSeam(sa, sb)) return "a fade at the seam";
   if ((sa.effects?.length ?? 0) > 0 || (sb.effects?.length ?? 0) > 0) return "per-tau effects";
   return null;

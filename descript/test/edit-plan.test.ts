@@ -1,6 +1,6 @@
 /** What a `descript edit` command line asks for (cli/edit-plan.ts), and what each op reports (cli/edit-report.ts). */
 import { describe, expect, it } from "vitest";
-import { planEditRun, PIPELINE_ORDER, type EditFlags, type OperationName } from "../cli/edit-plan.js";
+import { plannedOp, planEditRun, PIPELINE_ORDER, type EditFlags, type OperationName, type PlannedOp } from "../cli/edit-plan.js";
 import { formatOpStats, spreadBatchStats, type OpStats } from "../cli/edit-report.js";
 import { OPERATIONS } from "../cli/edit-project.js";
 import { FlagError } from "../cli/flags.js";
@@ -49,6 +49,32 @@ describe("planEditRun", () => {
   });
   it.each<EditFlags>([{ speed: "fast" }, { "max-spread": "0" }, { range: "5" }, { pool: "all" }])("refuses %j", (flags) => {
     expect(() => planEditRun(["silence", "p"], flags)).toThrow(FlagError);
+  });
+});
+
+describe("plannedOp: the options of one op, read once", () => {
+  it("gives each op its own, as what they are", () => {
+    const o = { compositionName: "c", sequence: "s", name: "New", speed: "2", maxSpread: "1.5", pool: "auto", range: "0:01-0:02" };
+    expect(plannedOp("silence", o)).toEqual({ op: "silence", options: { compositionName: "c", speed: 2 } });
+    expect(plannedOp("silence", {}).options.speed).toBe(0);
+    expect(plannedOp("create-composition", o).options).toEqual({ sequenceName: "s", compositionName: "New" });
+    expect(plannedOp("spread-crosstalk", o).options).toEqual({ maxSpread: 1.5 });
+    expect(plannedOp("remove-fillers", o).options).toEqual({ compositionName: "c", pool: "auto" });
+    expect(plannedOp("reset-sequence-words", o).options).toEqual({ sequenceName: "s", range: [1, 2] });
+  });
+  it("throws on one it needs and does not get, and on a value it cannot take", () => {
+    expect(() => plannedOp("apply-strikes", {})).toThrow("apply-strikes needs --from <struck.md>");
+    expect(() => plannedOp("remove-fillers", { pool: "all" })).toThrow(FlagError);
+  });
+  it("an op with another's options does not compile", () => {
+    const ok: PlannedOp = { op: "silence", options: { speed: 0 } };
+    // @ts-expect-error the struck file is not optional
+    const noFile: PlannedOp = { op: "apply-strikes", options: { compositionName: "c" } };
+    // @ts-expect-error a speed is a number by the time an op has it
+    const text: PlannedOp = { op: "silence", options: { speed: "2" } };
+    // @ts-expect-error adopt-rollup takes no range
+    const range: PlannedOp = { op: "adopt-rollup", options: { sequenceName: "s", range: [asSeq(1), asSeq(2)] } };
+    expect([ok, noFile, text, range]).toHaveLength(4);
   });
 });
 

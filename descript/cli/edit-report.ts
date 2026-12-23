@@ -50,7 +50,6 @@ export interface OpStats extends Record<OperationName, object> {
   "reset-sequence-breaks": ResetBreaksStats;
   "adopt-rollup": AdoptRollupStats;
 }
-export type OperationStats = OpStats[OperationName];
 
 /** A spread batch's result → printable stats (spread-crosstalk + spread-tight-seam).
  *  `withTurn` tags each sample with its turn (crosstalk rows; tight-seam rows have none). */

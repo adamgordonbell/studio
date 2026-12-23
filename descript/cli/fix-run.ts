@@ -58,9 +58,8 @@ import { REGRESSION_RULES } from "../lib/fst/fix-ops.js";
 import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
-import { compositionForOps, getOperation, historyRowsFor, loadEditDefaults } from "./edit-project.js";
-import type { OperationName } from "./edit-plan.js";
-import { formatOpStats } from "./edit-report.js";
+import { compositionForOps, getOperation, historyRowsFor, loadEditDefaults, runOperation } from "./edit-project.js";
+import { plannedOp, type OperationName, type OptionTexts } from "./edit-plan.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { episodeFiles, gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { labelsNeedPython, labelsPythonPresent } from "./ensure-labels.js";
@@ -172,7 +171,7 @@ export async function main() {
   };
 
   const defaults = loadEditDefaults();
-  const named: Record<string, unknown> = {
+  const named: OptionTexts = {
     ...(options.composition ? { compositionName: options.composition } : {}),
     ...(options.sequence ? { sequence: options.sequence } : {}),
   };
@@ -190,9 +189,8 @@ export async function main() {
     apply: async (op, p) => {
       n++;
       console.log(`\n[${n}/${order.length}] ${op.name}: started ${clock()} (${Math.round((Date.now() - t0) / 1000)} s in)`);
-      const run = getOperation(op.name as OperationName);
-      const result = await run.run(p, { fetchAudio, projectId, ...(defaults[op.name] ?? {}), ...named });
-      for (const line of formatOpStats(op.name as OperationName, result.stats as never)) console.log(line);
+      const result = await runOperation(plannedOp(op.name as OperationName, { ...defaults[op.name], ...named }), p, { fetchAudio, projectId });
+      for (const line of result.report) console.log(line);
       const project = resolveProject(result.doc, scope ? { scope } : undefined);
       const rows = historyRowsFor(result, p, op.name, options.composition);
       return { project, rows, edits: result.edits };

@@ -75,9 +75,9 @@
 
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
-import { commandFlags, flagAs, GATE_FLAGS, orFlagExit } from "./flags.js";
-import { maxSpreadFlag, parsePool, planEditRun, rangeFlag, speedFlag, type OperationName } from "./edit-plan.js";
-import { formatOpStats, spreadBatchStats, type OperationStats, type OpStats, type SpreadCrosstalkStats } from "./edit-report.js";
+import { commandFlags, GATE_FLAGS, orFlagExit } from "./flags.js";
+import { plannedOp, planEditRun, type OperationName, type OpOptions, type OptionTexts, type PlannedOp } from "./edit-plan.js";
+import { formatOpStats, spreadBatchStats, type OpStats, type SpreadCrosstalkStats } from "./edit-report.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { ensureLabels } from "./ensure-labels.js";
@@ -123,36 +123,46 @@ import { computeAdoptRollupEdits, computeResetBreakEdits } from "../lib/sequence
 import { rollupNoteOp } from "../lib/episode/rollup-version.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
-import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
 /** What an op returns. `edits` (when returned) are the applied batch, against the project passed in. */
-export interface OpResult<S extends OperationStats = OperationStats> {
+export interface OpResult<K extends OperationName> {
   doc: ResolvedProject["doc"];
-  stats: S;
+  stats: OpStats[K];
   edits?: Edit[];
   historyEntries?: ActionEntry[];
   keeps?: SliverKeep[];
+  /** the composition the op made */
+  made?: string;
 }
 
 /** The action-log rows of one op's run (FST's History, `descript revert`): the op's own when it made
  *  them (a spread removes no audio, so its edits do not say what it did), else what its edits took
  *  out of `pre`, the project it ran on. */
-export function historyRowsFor(result: Pick<OpResult, "edits" | "historyEntries">, pre: ResolvedProject, op: string, comp: string | undefined): ActionEntry[] {
+export function historyRowsFor(result: Pick<OpResult<OperationName>, "edits" | "historyEntries">, pre: ResolvedProject, op: string, comp: string | undefined): ActionEntry[] {
   if (result.historyEntries?.length) return result.historyEntries;
   return result.edits?.length ? manualEntriesForEdits(pre, result.edits, { op, comp }) : [];
 }
 
-export interface Operation<S extends OperationStats> {
+/** What a run gives every op. */
+export interface OpContext {
+  projectId: string;
+  fetchAudio: AudioFetcher;
+  /** `--only` */
+  editScope?: EditScope;
+}
+
+export interface Operation<K extends OperationName> extends OpTraits {
+  run: (project: ResolvedProject, options: OpOptions[K], ctx: OpContext) => Promise<OpResult<K>>;
+  hasChanges: (stats: OpStats[K]) => boolean;
+}
+
+/** What is known of an op before it runs. */
+export interface OpTraits {
   description: string;
-  run: (
-    project: ResolvedProject,
-    options: Record<string, unknown>,
-  ) => Promise<OpResult<S>>;
-  hasChanges: (stats: S) => boolean;
   nameSuffix: string;
   /** The op works in one composition (the others work on the sequence and its tracks, which every
    *  composition shares): with several in the project it has to be named (`compositionForOps`). */
@@ -163,11 +173,15 @@ export interface Operation<S extends OperationStats> {
   labels?: { imprint: boolean };
 }
 
-type OperationMap = { [K in OperationName]: Operation<OpStats[K]> };
+type OperationMap = { [K in OperationName]: Operation<K> };
 
-/** Look up an operation by name, returning a type-erased handle safe for dynamic dispatch. */
-export function getOperation(name: OperationName): Operation<OperationStats> {
-  return OPERATIONS[name] as Operation<OperationStats>;
+export const getOperation = (name: OperationName): OpTraits => OPERATIONS[name];
+
+/** Run one op: its result, whether it changed anything, and the lines that say what it did. */
+export async function runOperation<K extends OperationName>({ op, options }: PlannedOp<K>, project: ResolvedProject, ctx: OpContext): Promise<Omit<OpResult<K>, "stats"> & { changed: boolean; report: string[] }> {
+  const operation = OPERATIONS[op];
+  const { stats, ...result } = await operation.run(project, options, ctx);
+  return { ...result, changed: operation.hasChanges(stats), report: formatOpStats(op, stats) };
 }
 
 /** The composition a run of ops works in, by its own name: the one typed, else, when an op works in
@@ -184,10 +198,9 @@ export function compositionForOps(comps: ResolvedProject["compositions"], ops: O
 /** An op's planned edits under `--only <source>` (lib/edit-scope.ts): the ones on its clips, said
  *  aloud, so a dry run shows exactly the scoped batch. Without --only, all of them. The ops' own
  *  stats still describe the unscoped plan; what survived the filter is what `edits` is long. */
-function scoped(project: ResolvedProject, options: Record<string, unknown>, edits: Edit[]): Edit[] {
-  const scope = options.editScope as EditScope | undefined;
+function scoped(project: ResolvedProject, scope: EditScope | undefined, compositionName: string | undefined, edits: Edit[]): Edit[] {
   if (!scope) return edits;
-  const { kept, dropped } = scopeEdits(project, options.compositionName as string | undefined, edits, scope);
+  const { kept, dropped } = scopeEdits(project, compositionName, edits, scope);
   console.log(`   --only ${scope.resolved}: kept ${kept.length} of ${edits.length} edit(s); ${dropped} on other sources dropped`);
   return kept;
 }
@@ -196,18 +209,18 @@ export const OPERATIONS: OperationMap = {
   "silence": {
     oneComposition: true,
     description: "Trim silence (default) or speed up silent parts (--speed 2)",
-    run: async (project, options) => {
-      const speed = speedFlag({ speed: options.speed as string | undefined });
-      const fetchAudio = options.fetchAudio as (assetGuid: string) => Promise<string>;
+    run: async (project, options, ctx) => {
+      const { speed, compositionName } = options;
+      const { fetchAudio } = ctx;
 
       if (speed > 0) {
         // Speed silence
         const { edits, stats } = await computeSpeedSilenceEdits(project, {
-          compositionName: options.compositionName as string | undefined,
+          compositionName,
           fetchAudio,
           silentSpeed: speed,
         });
-        const scopedEdits = scoped(project, options, edits);
+        const scopedEdits = scoped(project, ctx.editScope, options.compositionName, edits);
         if (scopedEdits.length === 0) return { doc: project.doc, stats };
         const updated = applyEdits(project, scopedEdits, { share: true });
         return { doc: updated.doc, stats, edits: scopedEdits };
@@ -218,9 +231,9 @@ export const OPERATIONS: OperationMap = {
       // reversible.
       // A gap dismissed in FST (tau-silence row → Ignore) is a deliberate beat — never trimmed
       // behind the editor's back, same veto resolve-slivers honours.
-      const silenceIgnores = options.projectId ? readIgnores(options.projectId as string) : [];
+      const silenceIgnores = readIgnores(ctx.projectId);
       const trimOpts = {
-        compositionName: options.compositionName as string | undefined,
+        compositionName,
         fetchAudio,
         isIgnored: ignoredIn(project, "tau-silence", silenceIgnores), // the passes cut the composition only: the track clocks stay as they are
       };
@@ -228,10 +241,10 @@ export const OPERATIONS: OperationMap = {
       const { project: cur, stats, passes } = await trimSilenceToFixpoint(project, {
         plan: async (p) => {
           const r = await computeTrimSilenceEdits(p, trimOpts);
-          return { ...r, edits: scoped(p, options, r.edits) };
+          return { ...r, edits: scoped(p, ctx.editScope, compositionName, r.edits) };
         },
         apply: (p, edits) => applyEdits(p, edits, { share: true }),
-        onPass: (pre, edits) => historyEntries.push(...manualEntriesForEdits(pre, edits, { op: "silence", comp: trimOpts.compositionName })),
+        onPass: (pre, edits) => historyEntries.push(...manualEntriesForEdits(pre, edits, { op: "silence", comp: compositionName })),
         log: (line) => console.log(`\n  ${line}`),
       });
       if (passes === 0) return { doc: project.doc, stats };
@@ -247,22 +260,19 @@ export const OPERATIONS: OperationMap = {
   "create-composition": {
     description: "Create a composition from a sequence (full duration)",
     run: async (project, options) => {
-      const { edits, stats } = computeCreateCompositionEdits(project, {
-        sequenceName: options.sequence as string | undefined,
-        compositionName: options.name as string | undefined,
-      });
-      if (edits.length === 0) return { doc: project.doc, stats };
+      const { edits, stats } = computeCreateCompositionEdits(project, options);
+      const made = stats.compositionName;
+      if (edits.length === 0) return { doc: project.doc, stats, made };
       const updated = applyEdits(project, edits, { share: true });
-      return { doc: updated.doc, stats , edits };
+      return { doc: updated.doc, stats, edits, made };
     },
     nameSuffix: " (composition)",
     hasChanges: (stats) => stats.created,
   },
   "remove-continuers": {
     description: "Remove listener continuers using floor-model detection",
-    run: async (project, options) => {
-      const fetchAudio = options.fetchAudio as (assetGuid: string) => Promise<string>;
-      const { edits, stats } = await computeContinuerEdits(project, fetchAudio);
+    run: async (project, options, ctx) => {
+      const { edits, stats } = await computeContinuerEdits(project, ctx.fetchAudio);
       if (edits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, edits, { share: true });
       return { doc: updated.doc, stats, edits };
@@ -274,25 +284,24 @@ export const OPERATIONS: OperationMap = {
     oneComposition: true,
     labels: { imprint: true },
     description: "Excise filler words with their tails (um/uh/… from .labels/; --pool seam-safe|word-safe for the reviewed tiers)",
-    run: async (project, options) => {
-      const pool = flagAs({ pool: options.pool as string | undefined }, "pool", parsePool);
+    run: async (project, options, ctx) => {
       // Self-labeling: a fresh project gets tiled AND imprint-scored right here
       // (both freshness-guarded no-ops when current), so remove-fillers is one
       // command — labels, imprint rescue, then the batch cut. Source audio comes
       // through the fetcher; existing labels are kept (preferExisting), so a re-decode never
       // silently re-tiles them.
       await ensureLabels(project, {
-        fetcher: options.fetchAudio as AudioFetcher | undefined,
+        fetcher: ctx.fetchAudio,
         imprint: true,
         preferExisting: true,
-        projectId: options.projectId as string | undefined,
+        projectId: ctx.projectId,
       });
       const { edits, stats } = computeRemoveFillerEdits(project, {
-        compositionName: options.compositionName as string | undefined,
-        projectId: options.projectId as string | undefined,
-        pool,
+        compositionName: options.compositionName,
+        projectId: ctx.projectId,
+        pool: options.pool,
       });
-      const scopedEdits = scoped(project, options, edits);
+      const scopedEdits = scoped(project, ctx.editScope, options.compositionName, edits);
       if (scopedEdits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, scopedEdits, { share: true });
       return { doc: updated.doc, stats, edits: scopedEdits };
@@ -304,19 +313,18 @@ export const OPERATIONS: OperationMap = {
     oneComposition: true,
     labels: { imprint: true },
     description: "Mute pool fillers the other speaker is talking over, on the filler speaker's own track (length kept; --pool as remove-fillers, default auto)",
-    run: async (project, options) => {
-      const pool = flagAs({ pool: options.pool as string | undefined }, "pool", parsePool);
+    run: async (project, options, ctx) => {
       // Same self-labeling as remove-fillers: the two passes must read the same labels.
       await ensureLabels(project, {
-        fetcher: options.fetchAudio as AudioFetcher | undefined,
+        fetcher: ctx.fetchAudio,
         imprint: true,
         preferExisting: true,
-        projectId: options.projectId as string | undefined,
+        projectId: ctx.projectId,
       });
       const { edits, stats } = computeSilenceFillerEdits(project, {
-        compositionName: options.compositionName as string | undefined,
-        projectId: options.projectId as string | undefined,
-        pool,
+        compositionName: options.compositionName,
+        projectId: ctx.projectId,
+        pool: options.pool,
       });
       if (edits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, edits, { share: true });
@@ -328,11 +336,11 @@ export const OPERATIONS: OperationMap = {
   "redact-bleeds": {
     oneComposition: true,
     description: "Silence the other speaker's word or noise sliced at a clean cut, where no spread fits (tau-cut-sound mute rows)",
-    run: async (project, options) => {
+    run: async (project, options, ctx) => {
       const { project: updated, stats, edits } = await computeRedactBleedEdits(project, {
-        compositionName: options.compositionName as string | undefined,
-        projectId: options.projectId as string | undefined,
-        fetchAudio: options.fetchAudio as AudioFetcher | undefined,
+        compositionName: options.compositionName,
+        projectId: ctx.projectId,
+        fetchAudio: ctx.fetchAudio,
       });
       return { doc: updated.doc, stats, edits };
     },
@@ -341,17 +349,16 @@ export const OPERATIONS: OperationMap = {
   },
   "spread-crosstalk": {
     description: "De-overlap every crosstalk lint row (floor switches + yields) in the turn-consistent direction — the holder/finisher plays first (batch of the FST resolve button; --max-spread <s> leaves dearer rows for manual)",
-    run: async (project, options) => {
+    run: async (project, options, ctx) => {
       // Per-track energy the crosstalk rule needs, through the fetcher (as redact-bleeds).
       const tracks = await resolveTrackEnergyAsync(project, {
-        fetcher: options.fetchAudio as AudioFetcher | undefined,
+        fetcher: ctx.fetchAudio,
       });
       if (tracks.length < 2) {
         const stats: SpreadCrosstalkStats = { rows: 0, applied: 0, totalSilence: 0, skipped: [], sample: [] };
         return { doc: project.doc, stats };
       }
-      const maxSpread = maxSpreadFlag({ "max-spread": options.maxSpread as string | undefined });
-      const res = computeSpreadCrosstalk(project, project.doc, tracks, { maxCost: maxSpread });
+      const res = computeSpreadCrosstalk(project, project.doc, tracks, { maxCost: options.maxSpread });
       const stats = spreadBatchStats(res, true);
       return { doc: res.project.doc, stats, historyEntries: res.entries };
     },
@@ -360,9 +367,9 @@ export const OPERATIONS: OperationMap = {
   },
   "spread-tight-seam": {
     description: "Open every tight-seam (graze) lint row — a MINOR de-overlap so the turn has a clean cut (batch of the FST resolve button)",
-    run: async (project, options) => {
+    run: async (project, options, ctx) => {
       const tracks = await resolveTrackEnergyAsync(project, {
-        fetcher: options.fetchAudio as AudioFetcher | undefined,
+        fetcher: ctx.fetchAudio,
       });
       if (tracks.length < 2) {
         const stats: SpreadCrosstalkStats = { rows: 0, applied: 0, totalSilence: 0, skipped: [], sample: [] };
@@ -379,11 +386,9 @@ export const OPERATIONS: OperationMap = {
     oneComposition: true,
     description: "Apply externally-struck markdown (from dump --strikes) back as blocked taus",
     run: async (project, options) => {
-      const from = options.from as string | undefined;
-      if (!from) throw new Error("apply-strikes needs --from <struck.md> (produced by: descript dump <project> --comp <name> --strikes)");
-      const struckMarkdown = readFileSync(from, "utf8");
+      const struckMarkdown = readFileSync(options.from, "utf8");
       const { edits, stats } = computeApplyStrikesEdits(project, {
-        compositionName: options.compositionName as string | undefined,
+        compositionName: options.compositionName,
         struckMarkdown,
       });
       if (edits.length === 0) return { doc: project.doc, stats };
@@ -395,7 +400,7 @@ export const OPERATIONS: OperationMap = {
   },
   "apply-effects": {
     description: "Add compressor + limiter to sequence scenes (LEGACY: the dynamics chain is now baked into the auphonic-enhance masters; do not run on new episodes)",
-    run: async (project, _options) => {
+    run: async (project) => {
       const { edits, stats } = computeEffectsEdits(project);
       if (edits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, edits, { share: true });
@@ -407,8 +412,7 @@ export const OPERATIONS: OperationMap = {
   "reset-sequence-words": {
     description: "Set the stored sequence text's words to our roll-up's picks where they differ (after the app re-rolled it), with the composition clips over them; separators are reset-sequence-breaks'",
     run: async (project, options) => {
-      const range = rangeFlag({ range: options.range as string | undefined });
-      const { edits, stats } = computeResetWordEdits(project, { sequenceName: options.sequence as string | undefined, range });
+      const { edits, stats } = computeResetWordEdits(project, options);
       if (edits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, edits, { share: true });
       return { doc: updated.doc, stats, edits };
@@ -419,8 +423,7 @@ export const OPERATIONS: OperationMap = {
   "reset-sequence-breaks": {
     description: "Reset the stored sequence text's paragraph breaks and spacing to our roll-up's rule, words kept (after the app re-rolled it; see lint seq-breaks-not-ours)",
     run: async (project, options) => {
-      const range = rangeFlag({ range: options.range as string | undefined });
-      const { edits, stats } = computeResetBreakEdits(project, { sequenceName: options.sequence as string | undefined, range });
+      const { edits, stats } = computeResetBreakEdits(project, options);
       if (edits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, edits, { share: true });
       return { doc: updated.doc, stats, edits };
@@ -431,7 +434,7 @@ export const OPERATIONS: OperationMap = {
   "adopt-rollup": {
     description: "Rebuild the whole sequence text (words, times, separators) under our current roll-up rule; the commit records the rule's version (an undo barrier)",
     run: async (project, options) => {
-      const { edits, stats } = computeAdoptRollupEdits(project, { sequenceName: options.sequence as string | undefined });
+      const { edits, stats } = computeAdoptRollupEdits(project, options);
       const updated = applyEdits(project, edits, { share: true });
       return { doc: updated.doc, stats, edits };
     },
@@ -444,14 +447,14 @@ export const OPERATIONS: OperationMap = {
     oneComposition: true,
     labels: { imprint: false },
     description: "Resolve trim-residue slivers: absorb build gaps (length kept), delete orphan stubs, dismiss harmless silence",
-    run: async (project, options) => {
+    run: async (project, options, ctx) => {
       // Self-labeling, same contract as remove-fillers: the two silence gates read the
       // labeling, so a project that has never been tiled would otherwise silently absorb
       // nothing and report a clean run. Freshness-guarded, so it is a no-op when current.
       await ensureLabels(project, {
-        fetcher: options.fetchAudio as AudioFetcher | undefined,
+        fetcher: ctx.fetchAudio,
         preferExisting: true,
-        projectId: options.projectId as string | undefined,
+        projectId: ctx.projectId,
       });
       // trackMeta is THE name resolver, and `readTrackLabels` (lib/labels.ts trackLabelFile) the
       // file resolver ensure-labels writes through. Deriving either any other way reads no
@@ -469,10 +472,10 @@ export const OPERATIONS: OperationMap = {
         console.log(`   ⚠ no labeling for ${unlabelled.join(", ")} — absorb makes no offers without it; run \`just descript label <project>\``);
       }
       const tiles = silenceTilesByRef(project, tracks);
-      const ignores = options.projectId ? readIgnores(options.projectId as string) : [];
+      const ignores = readIgnores(ctx.projectId);
       const labelsByName = new Map<string, (typeof tracks)[number]["labels"]>(tracks.map((t) => [t.track.name, t.labels]));
       const { edits, stats, keeps } = computeResolveSliverEdits(project, {
-        compositionName: options.compositionName as string | undefined,
+        compositionName: options.compositionName,
         tiles,
         // the rule's pause verdict: a piece of a pause is info already, so no dismissal for it
         labelsFor: (name) => labelsByName.get(name) ?? null,
@@ -489,11 +492,11 @@ export const OPERATIONS: OperationMap = {
   "merge-contiguous": {
     oneComposition: true,
     description: "Collapse clips that were dragged flush — one clip stored as two (lossless)",
-    run: async (project, options) => {
+    run: async (project, options, ctx) => {
       const { edits, stats } = computeMergeContiguousEdits(project, {
-        compositionName: options.compositionName as string | undefined,
+        compositionName: options.compositionName,
       });
-      const scopedEdits = scoped(project, options, edits);
+      const scopedEdits = scoped(project, ctx.editScope, options.compositionName, edits);
       if (scopedEdits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, scopedEdits, { share: true });
       return { doc: updated.doc, stats, edits: scopedEdits };
@@ -507,7 +510,7 @@ export const OPERATIONS: OperationMap = {
 
 /** Per-op default options from edit-defaults.yaml (package root) — explicit CLI
  *  flags override. Missing/empty file ⇒ no defaults. */
-export function loadEditDefaults(): Record<string, Record<string, string>> {
+export function loadEditDefaults(): Record<string, OptionTexts | undefined> {
   const p = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "edit-defaults.yaml");
   if (!existsSync(p)) return {};
   const parsed = parseYaml(readFileSync(p, "utf-8")) ?? {};
@@ -581,7 +584,6 @@ export async function main(): Promise<void> {
   const editScope = namedOptions.only ? resolveEditScope(project, namedOptions.only) : undefined;
   if (editScope) console.log(`   --only: edits restricted to clips from ${editScope.resolved}`);
   const editDefaults = loadEditDefaults();
-  const allStats: Record<string, OperationStats> = {};
   let anyChanges = false;
 
   const fetchAudio = (assetGuid: string) => downloadMediaAudio(jwt, projectId, assetGuid);
@@ -596,24 +598,22 @@ export async function main(): Promise<void> {
   const keeps: SliverKeep[] = [];
 
   for (const opName of sortedOps) {
-    const op = getOperation(opName);
     console.log(`\n3. Applying: ${opName}...`);
     const defaults = editDefaults[opName] ?? {};
-    const defaulted = Object.keys(defaults).filter((k) => !(k in namedOptions));
+    const defaulted = Object.entries(defaults).filter(([k]) => !(k in namedOptions));
     if (defaulted.length > 0) {
-      console.log(`   (edit-defaults.yaml: ${defaulted.map((k) => `${k}=${defaults[k]}`).join(", ")})`);
+      console.log(`   (edit-defaults.yaml: ${defaulted.map(([k, v]) => `${k}=${v}`).join(", ")})`);
     }
     const preProject = project;
     resetWorkCounters();
     const opStart = Date.now();
-    const result = await op.run(project, { fetchAudio, projectId, editScope, ...defaults, ...namedOptions });
+    const result = await runOperation(plannedOp(opName, { ...defaults, ...namedOptions }), project, { projectId, fetchAudio, editScope });
     const opSecs = (Date.now() - opStart) / 1000;
     project = resolveProject(result.doc, scope ? { scope } : undefined);
-    allStats[opName] = result.stats;
-    if (opName === "create-composition") namedOptions.compositionName ??= (result.stats as CreateCompositionStats).compositionName;
+    if (result.made !== undefined) namedOptions.compositionName ??= result.made;
     // Under --only the stats describe the unscoped plan; what counts is whether an edit survived the filter.
-    if (editScope ? result.doc !== preProject.doc : op.hasChanges(result.stats)) anyChanges = true;
-    for (const line of formatOpStats(opName, result.stats as never)) console.log(line);
+    if (editScope ? result.doc !== preProject.doc : result.changed) anyChanges = true;
+    for (const line of result.report) console.log(line);
     // Whole-project work this step did. A step that edits N things should not show N of these.
     console.log(
       `   work: ${opSecs.toFixed(1)}s · ${workCounters.applyCalls} apply call(s) · ${workCounters.transcriptRebuilds} transcript rebuild(s) · ` +
@@ -639,7 +639,7 @@ export async function main(): Promise<void> {
     // within the chosen sequence: over two sequences of the same recordings a track name is two
     // tracks, and reading clocks on the whole project refuses (after the plan, before the save)
     const loaded = scopedProject(loadedProject, scope);
-    for (const k of keeps) addIgnore(projectId, { ...k, raw: rawForFinding(loaded, k.rule, k.s0, k.s1), comp: namedOptions.compositionName as string | undefined });
+    for (const k of keeps) addIgnore(projectId, { ...k, raw: rawForFinding(loaded, k.rule, k.s0, k.s1), comp: namedOptions.compositionName });
     console.log(`   Dismissed ${keeps.length} harmless sliver(s) in FST.`);
   }
 

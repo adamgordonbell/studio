@@ -16,6 +16,7 @@ import { seqToCompMapper } from "../lib/coordinate-clock.js";
 import { attachSourceAnchors, type AppliedLane } from "../lib/fst/action-log.js";
 import { sequencesOf } from "../lib/audio/sequence-of.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
+import { asSeqRefId } from "../lib/id-types.js";
 import { asSeq } from "../lib/clock-types";
 
 const LEN = 100;
@@ -50,8 +51,8 @@ describe("seqMappers", () => {
     const sm = seqMappers(TWO, TAUS);
     expect(sm.on({ speaker: "gwyn" }).toComp(asSeq(15))).toBe(15); // interview time → the INT clip
     expect(sm.on({ speaker: "adam narration" }).toComp(asSeq(15))).toBe(5); // narration time → the NAR clip
-    expect(sm.on({ mediaRefId: "NAR" }).toComp(asSeq(15))).toBe(5);
-    expect(sm.on({ sequenceMediaRefId: "NAR" }).toComp(asSeq(15))).toBe(5); // was mapped through the first sequence
+    expect(sm.on({ refId: "NAR" }).toComp(asSeq(15))).toBe(5);
+    expect(sm.in(asSeqRefId("NAR")).toComp(asSeq(15))).toBe(5);
     expect(sm.on({ speaker: "both" }).toCompClamped(asSeq(15)), "it does not say which").toBeNull();
   });
 
@@ -60,7 +61,7 @@ describe("seqMappers", () => {
     const sm = seqMappers(ONE, taus);
     const old = seqToCompMapper(taus, "INT");
     for (const t of [9, 12, 19.9, 42, 50]) {
-      for (const m of [sm.on({ speaker: "adam" }), sm.on({ speaker: "gwyn" }), sm.on({ speaker: "both" }), sm.on({ mediaRefId: "INT" }), sm.on({})]) {
+      for (const m of [sm.on({ speaker: "adam" }), sm.on({ speaker: "gwyn" }), sm.on({ speaker: "both" }), sm.on({ refId: "INT" }), sm.on({})]) {
         expect(m.toComp(asSeq(t))).toBe(old.toComp(asSeq(t)));
         expect(m.toCompClamped(asSeq(t))).toEqual(old.toCompClamped(asSeq(t)));
       }
@@ -70,15 +71,15 @@ describe("seqMappers", () => {
 
 describe("the sequence a time is on", () => {
   const overdub = clip("OVER", 10, 10);
-  const p = { ...TWO, compositions: [{ composition: { name: "c" }, taus: [...TAUS, overdub] }] } as unknown as ResolvedProject;
+  const p = { ...TWO, compositions: [{ composition: { id: "c", name: "c" }, taus: [...TAUS, overdub] }] } as unknown as ResolvedProject;
   const on = sequencesOf(p);
   it("is told by the ref, the clip, the composition's time or the track beside it", () => {
-    for (const nar of [{ mediaRefId: "NAR" }, { refId: "srcN" }, { tauId: "NAR@10" }, { tauId: "st-srcN" }, { compName: "c", compTime: 5 }, { speaker: "adam narration" }, { speaker: "both", interloper: "adam narration" }]) expect(on.of(nar), JSON.stringify(nar)).toBe("NAR");
-    expect(on.of({ compName: "c", compTime: 10 }), "a cut is what starts there").toBe("INT");
+    for (const nar of [{ refId: "NAR" }, { refId: "srcN" }, { tauId: "NAR@10" }, { tauId: "st-srcN" }, { compositionId: "c", compTime: 5 }, { speaker: "adam narration" }]) expect(on.of(nar), JSON.stringify(nar)).toBe("NAR");
+    expect(on.of({ compositionId: "c", compTime: 10 }), "a cut is what starts there").toBe("INT");
     expect(on.of({ tauId: "INT@10", speaker: "adam narration" }), "the clip before the name").toBe("INT");
   });
   it("is none for an overdub's own file, and where nothing beside it says", () => {
-    for (const none of [{}, { speaker: "both" }, { tauId: "gone" }, { tauId: overdub.id }, { mediaRefId: "OVER", speaker: "adam" }, { compName: "c", compTime: 25 }]) expect(on.of(none), JSON.stringify(none)).toBeNull();
+    for (const none of [{}, { speaker: "both" }, { tauId: "gone" }, { tauId: overdub.id }, { refId: "OVER", speaker: "adam" }, { compositionId: "c", compTime: 25 }]) expect(on.of(none), JSON.stringify(none)).toBeNull();
     expect(on.clocks(null).size).toBe(0);
   });
   it("is the only one a project has, unless the media is no sequence's", () => {
@@ -86,7 +87,7 @@ describe("the sequence a time is on", () => {
     expect([one.of({}), one.of({ speaker: "both" }), one.of({ tauId: overdub.id })]).toEqual(["INT", "INT", null]);
   });
   it("has its own tracks' clocks and no other's", () => {
-    expect([on.of({ mediaRefId: "INT" }), on.of({ mediaRefId: "NAR" })].map((s) => [...on.clocks(s).keys()])).toEqual([["adam", "gwyn"], ["adam narration"]]);
+    expect([on.of({ refId: "INT" }), on.of({ refId: "NAR" })].map((s) => [...on.clocks(s).keys()])).toEqual([["adam", "gwyn"], ["adam narration"]]);
   });
 });
 

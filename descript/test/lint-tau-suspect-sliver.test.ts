@@ -10,6 +10,7 @@ import { computeSlivers } from "../lib/lint/rules/tau-suspect-sliver.js";
 import { SLIVER_MAX } from "../lib/pause-piece.js";
 import { compViews } from "../lib/lint/comp-view.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
+import { compositionOf } from "../lib/lint/subject.js";
 
 const slivers = (doc: DescriptDocument, judge?: Parameters<typeof computeSlivers>[1]) => computeSlivers(compViews(doc), judge);
 
@@ -86,12 +87,12 @@ describe("computeSlivers", () => {
   it("names the composition and reports one finding per comp", () => {
     const doc = {
       compositions: [
-        { name: "draft1", timeline: { superTau: { taus: [tau(0.1, "\n")] } } },
-        { name: "pre-edit-draft1", timeline: { superTau: { taus: [tau(0.1, "\n")] } } },
+        { id: "a", name: "draft1", timeline: { superTau: { taus: [tau(0.1, "\n")] } } },
+        { id: "b", name: "pre-edit-draft1", timeline: { superTau: { taus: [tau(0.1, "\n")] } } },
       ],
     } as unknown as DescriptDocument;
     const issues = slivers(doc);
-    expect(issues.map((i) => (i.data as { compName: string }).compName)).toEqual(["draft1", "pre-edit-draft1"]);
+    expect(issues.map((i) => compositionOf(i.subject))).toEqual(["a", "b"]);
   });
 
   it("ignores sequence scenes entirely", () => {

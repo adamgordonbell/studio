@@ -35,7 +35,6 @@ import type { SeqT } from "../../clock-types.js";
 
 export interface SeqSoloWordDroppedPayload {
   /** the sequence's combined ref */
-  mediaRefId: string;
   /** the track the words are on */
   track: string;
   /** where, on the sequence clock */
@@ -94,7 +93,7 @@ export const seqSoloWordDroppedRule = defineRule({
             subject: { is: "sequence", id: seq.mediaRef.id },
             which: `${track}: ${text}`,
             fixable: false,
-            data: { mediaRefId: seq.mediaRef.id, track, seqStart: run[0].startTime, seqEnd: run[run.length - 1].endTime, words: text, wordCount: run.length },
+            data: { track, seqStart: run[0].startTime, seqEnd: run[run.length - 1].endTime, words: text, wordCount: run.length },
           });
           run = [];
         };

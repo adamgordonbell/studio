@@ -51,7 +51,6 @@ const MAX_GAP = 8;    // s — above this the removed span is a natural pause, n
 const NOTCH: NotchParams = { loudDb: NOTCH_LOUD_DB, gainDb: NOTCH_GAIN_DB };
 
 export type TauSuspectSeamPayload = {
-  compName: string;
   compTime: number;
   speaker: string;
   gap: number;
@@ -95,7 +94,6 @@ export const tauSuspectSeamRule = defineRule({
 
     for (const comp of comps) {
       if (!comp.isCut) continue;
-      const compName = comp.name;
 
       type Found = { compTime: number; speaker: string; gap: number; aEndDb: number; bStartDb: number; usable: boolean; db: number; off: number; srcStart: RefT; srcEnd: RefT; aId: string; bId: string; preUsable: boolean; preOff: number; postClean: boolean };
       const found: Found[] = [];
@@ -182,7 +180,6 @@ export const tauSuspectSeamRule = defineRule({
           subject: compClip(f.aId, comp.id),
           fixable: false, // suspicion — editorial; never auto-fix
           data: {
-            compName,
             compTime: f.compTime,
             speaker: f.speaker,
             gap: f.gap,

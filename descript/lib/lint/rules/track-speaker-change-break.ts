@@ -57,7 +57,7 @@ import { getOrMake } from "../../maps.js";
 import { defineRule, type Issue, type Repair } from "../types.js";
 import type { Edit } from "../../store/types.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence, ResolvedTrack, Tau, TrackTau } from "../../types.js";
-import type { SeqRefId, TrackRefId } from "../../id-types.js";
+import type { TrackRefId } from "../../id-types.js";
 import { rollupInputs, rollUpTracks, rollupTracksOf } from "../../resolve-formatted-words.js";
 import { resolvedAlignmentForTrack } from "../../active-words.js";
 import { wordSliceIndex } from "../../word-slice.js";
@@ -80,7 +80,6 @@ export interface SpeakerChangeBreak {
 }
 
 export interface TrackSpeakerChangeBreakPayload {
-  sequenceMediaRefId: SeqRefId;
   trackMediaRefId: TrackRefId;
   sceneId: string;
   /** Sequence time of the first flagged word, for a row's position. */
@@ -232,7 +231,6 @@ export const trackSpeakerChangeBreakRule = defineRule({
         subject: { is: "track", id: s.track.scene.id, sequence: s.sequence.mediaRef.id },
         fixable: !s.unfixable,
         data: {
-          sequenceMediaRefId: s.sequence.mediaRef.id,
           trackMediaRefId: s.track.mediaRef.id,
           sceneId: s.track.scene.id,
           seqStart: s.flagged[0].seqStart,

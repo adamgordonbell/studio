@@ -27,7 +27,6 @@ import { defineRule, type Issue } from "../types.js";
 import { compClip } from "../subject.js";
 
 export type TauTrimCandidatePayload = {
-  compName: string;
   compTime: number;
   text: string;
 } & SeqSpan;
@@ -65,7 +64,6 @@ export const tauTrimCandidateRule = defineRule({
             subject: compClip(clip.tau.id, compId),
             fixable: false,
             data: {
-              compName,
               compTime,
               text: cand.text,
               ...seqSpan(asSeq(cand.srcStart), asSeq(cand.srcEnd)), // matched against clip offsets above: the clip's ref clock

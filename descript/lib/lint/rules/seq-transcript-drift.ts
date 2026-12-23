@@ -26,7 +26,6 @@ import { compareWords } from "./comp-draft-missing.js";
 
 export interface SeqTranscriptDriftPayload {
   /** the sequence's combined ref */
-  mediaRefId: string;
   /** where in the sequence, on its own clock */
   seqStart: SeqT;
   /** what the transcript file has here that the sequence does not ("" = nothing) */
@@ -77,7 +76,7 @@ export const seqTranscriptDriftRule = defineRule({
           message: `${file.path} and this sequence differ in more than half their words — is it this sequence's transcript?`,
           subject,
           fixable: false,
-          data: { mediaRefId: seq.mediaRef.id, seqStart: asSeq(0), transcriptWords: "", sequenceWords: "", wordCount: 0 },
+          data: { seqStart: asSeq(0), transcriptWords: "", sequenceWords: "", wordCount: 0 },
         });
         continue;
       }
@@ -102,7 +101,6 @@ export const seqTranscriptDriftRule = defineRule({
           which: [inFile, inSeq].map((ws) => ws.join(" ")).join(" → "),
           fixable: false,
           data: {
-            mediaRefId: seq.mediaRef.id,
             seqStart,
             transcriptWords: inFile.map(bare).join(" "),
             sequenceWords: inSeq.map(bare).join(" "),

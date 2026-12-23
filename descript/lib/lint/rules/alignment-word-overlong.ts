@@ -16,7 +16,6 @@ import { endRepairs, MAX_WORD_DURATION } from "../../load-heals.js";
 import { defineRule, type Issue } from "../types.js";
 
 export interface AlignmentWordOverlongPayload {
-  mediaRefId: string;
   count: number;
   worst: number;
   /** how many of them the clamp leaves: a clip would lose or gain the word */
@@ -49,7 +48,7 @@ export const alignmentWordOverlongRule = defineRule({
         message: `${count} alignment word(s) with duration > ${MAX_WORD_DURATION}s (worst: ${worst.toFixed(1)}s)${kept ? `; ${kept === count ? "" : `${kept} `}kept as stored: shorter, a clip would lose or gain the word` : ""}`,
         subject: { is: "recording", id: ref.id },
         fixable: kept < count,
-        data: { mediaRefId: ref.id, count, worst, kept },
+        data: { count, worst, kept },
       });
     }
     return issues;

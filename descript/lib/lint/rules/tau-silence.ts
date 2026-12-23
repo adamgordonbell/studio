@@ -36,7 +36,6 @@ const KIND_WORD: Record<SilenceItem["kind"], string> = {
 };
 
 export type TauSilencePayload = {
-  compName: string;
   compTime: number;
   compTimeEnd: number;
   runStart: number | undefined;
@@ -66,7 +65,6 @@ export function computeSilenceRows({ mix: audio, project, comps }: LintInputs<"m
       subject: compClip(it.tauId, id),
       fixable: false,
       data: {
-        compName: name,
         compTime: it.region.start,
         compTimeEnd: it.region.end,
         ...seqSpan(asSeq(it.srcStart), asSeq(it.srcEnd)), // the clip's ref clock (silence-plan)

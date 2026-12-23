@@ -81,7 +81,6 @@ function isWordless(tau: Tau): boolean {
 }
 
 export type TauSuspectSliverPayload = {
-  compName: string;
   compTime: number;
   compTimeEnd: number;
   tauId: string;
@@ -137,7 +136,6 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
         // Never auto-fixable: removal shortens the composition.
         fixable: false,
         data: {
-          compName: name,
           // compTime + compTimeEnd = the clip's exact span. compTimeEnd's presence is
           // what switches the panel from a point jump to an armed audition range, and
           // it is also the Remove button's delete-range payload.

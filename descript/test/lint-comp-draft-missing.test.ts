@@ -61,7 +61,7 @@ describe("comp-draft-missing", () => {
   it("reports draft words cut out at a seam, at that seam", () => {
     const issues = check(["So it's like, hey, play a whole bunch ", "games and see where you won.\n", "Um, yeah, 'cause they train ", "which is a chess-like game.\n"]);
     expect(issues.map((i) => i.data.draftWords)).toEqual(["of tic tac toe", "it on shogi"]);
-    expect(issues[0].data).toMatchObject({ compName: "d1", compTime: 2, tauId: "t1", wordCount: 4, draftBefore: "hey play a whole bunch", draftAfter: "games and see where you" });
+    expect(issues[0].data).toMatchObject({ compTime: 2, tauId: "t1", wordCount: 4, draftBefore: "hey play a whole bunch", draftAfter: "games and see where you" });
     expect(issues[1].data.compTime).toBe(6);
   });
 

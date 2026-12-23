@@ -35,7 +35,6 @@ import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK } from "../../audi
 import { citedRefs } from "../../audio/cited-ref.js";
 
 export type TauFillerPayload = {
-  compName: string;
   tauId: string;
   refId: string;
   compTime: number;
@@ -134,7 +133,7 @@ export const tauFillerRule = defineRule({
       mapped.push({ h, run, cut0, cut1 });
     }
 
-    for (const { id: compId, isCut, name: compName, heard } of comps) {
+    for (const { id: compId, isCut, heard } of comps) {
       if (!isCut) continue;
 
       type Found = {
@@ -215,7 +214,6 @@ export const tauFillerRule = defineRule({
           subject: compClip(f.tauId, compId),
           fixable: false,
           data: {
-            compName,
             tauId: f.tauId, // live positioning on the board (problems.ts liveCompTime)
             refId: f.refId, // the Remove button's ref filter (CutSpec.refId)
             compTime: f.ct0,

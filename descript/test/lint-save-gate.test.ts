@@ -246,9 +246,8 @@ describe("doc-duplicate-scene-id", () => {
       { id: "same", name: "cam", timeline: { id: "tl-cam", superTau: { id: "st-cam", taus: [] } } } as never,
     ];
     const issues = runRule(docDuplicateSceneIdRule, d);
-    expect(issues).toHaveLength(2);
-    expect(issues[0].message).toMatch(/compositions\[0\] "same" and compositions\[1\] "same"/);
-    expect(issues[1].message).toMatch(/compositions\[0\] "same" and sequenceScenes\[0\] "cam"/);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].message).toMatch(/compositions\[0\] "same" and compositions\[1\] "same" and sequenceScenes\[0\] "cam"/);
     expect(issues.every((i) => !i.fixable)).toBe(true);
   });
 

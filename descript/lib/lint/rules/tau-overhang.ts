@@ -61,7 +61,6 @@ const BODY_WIN = 0.3;  // s — tail window before the overshoot, used to pick t
 
 export interface TauOverhangPayload {
   tauId: string;
-  compName: string;
   offset: number;
   oldDuration: RecDur;
   newDuration: RecDur;
@@ -145,10 +144,10 @@ export const tauOverhangRule = defineRule({
     };
 
     // Two passes: gather the corruption candidates from the RAW alignment, then gate them.
-    type Candidate = { compId: string; compName: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
+    type Candidate = { compId: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
     const candidates: Candidate[] = [];
     const lookups = new Map<string, ReturnType<typeof lastWordUnder>>();
-    for (const { id: compId, name: compName, heard } of comps) {
+    for (const { id: compId, heard } of comps) {
       for (const { tau, a: seg } of heard) {
         const ref = refById.get(seg.mediaRefId);
         const alignment = ref?.voiceover?.metadata?.alignment;
@@ -170,11 +169,11 @@ export const tauOverhangRule = defineRule({
         const sane = clampedEnd(last) + TAIL_PAD;
         const overshoot = end - sane;
         if (overshoot <= SLACK) continue;
-        candidates.push({ compId, compName, tau, seg, refId: seg.mediaRefId, end, sane });
+        candidates.push({ compId, tau, seg, refId: seg.mediaRefId, end, sane });
       }
     }
 
-    for (const { compId, compName, tau, seg, refId, end, sane } of candidates) {
+    for (const { compId, tau, seg, refId, end, sane } of candidates) {
       {
         // Per-track gate: flag only when muting one track won't fix it — i.e.
         // the KEPT speaker (loudest track in the tail just before the overshoot)
@@ -200,7 +199,6 @@ export const tauOverhangRule = defineRule({
         const snippet = (tau.text?.string ?? "").replace(/\s+/g, " ").trim().substring(0, 60);
         const payload: TauOverhangPayload = {
           tauId: tau.id,
-          compName,
           offset: seg.offset,
           oldDuration: seg.duration,
           newDuration,

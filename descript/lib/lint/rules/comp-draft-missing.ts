@@ -31,7 +31,6 @@ import { diffWords } from "../../text/word-diff.js";
 import { HESITATIONS } from "../../filler-detect.js";
 
 export interface CompDraftMissingPayload {
-  compName: string;
   /** where the missing words would play: the seam they were cut from, or thereabouts */
   compTime: number;
   /** the clip that follows the missing words */
@@ -91,7 +90,7 @@ export const compDraftMissingRule = defineRule({
           message: `more than half of ${draft.path} is not in this composition — is it the draft this was built from?`,
           subject,
           fixable: false,
-          data: { compName, compTime: 0, tauId: undefined, draftWords: "", wordCount: 0, draftBefore: "", draftAfter: "", compHas: undefined },
+          data: { compTime: 0, tauId: undefined, draftWords: "", wordCount: 0, draftBefore: "", draftAfter: "", compHas: undefined },
         });
         continue;
       }
@@ -130,7 +129,7 @@ export const compDraftMissingRule = defineRule({
           subject,
           which: `${draftBefore} [${draftWords}] ${draftAfter}`,
           fixable: false,
-          data: { compName, compTime, tauId, draftWords, wordCount: missing.length, draftBefore, draftAfter, compHas: has.length ? has.join(" ") : undefined },
+          data: { compTime, tauId, draftWords, wordCount: missing.length, draftBefore, draftAfter, compHas: has.length ? has.join(" ") : undefined },
         });
       }
     }

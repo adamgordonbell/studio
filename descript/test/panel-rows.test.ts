@@ -20,7 +20,7 @@ import { COMP, loadDoc } from "./fst-commit-fuzz-util.js";
 
 const project = resolveProject(loadDoc());
 const comp = project.compositions.find((c) => cname(c) === COMP)!;
-const clocks = sequencesOf(project).clocks(sequencesOf(project).of({ compName: COMP, compTime: 0 }));
+const clocks = sequencesOf(project).clocks(sequencesOf(project).of({ compositionId: comp.composition.id, compTime: 0 }));
 const kept = deriveViewSegments(comp, { threshold: 5 }).filter((s) => s.type === "kept");
 /** A clip long enough to hold the findings below, and a sequence time inside it. */
 const clip = kept.find((s) => s.sourceEnd - s.sourceStart > 3)!;
@@ -31,7 +31,7 @@ const crosstalk = (dt: number, data: object = {}, more: object = {}): Issue => {
   const [srcStart, srcEnd] = [inClip(dt), inClip(dt + 0.3)];
   return {
     rule: "tau-crosstalk", severity: "warn", message: `crosstalk at ${dt}`, fixable: false, subject: compositionSubject(comp.composition.id),
-    data: { compName: COMP, compTime: clip.outStart + dt, speaker: "both", spanClock: "seq", srcStart, srcEnd, raw: placeAt(clocks, asSeq(srcStart), asSeq(srcEnd)), ...data },
+    data: { compTime: clip.outStart + dt, speaker: "both", spanClock: "seq", srcStart, srcEnd, raw: placeAt(clocks, asSeq(srcStart), asSeq(srcEnd)), ...data },
     ...more,
   } as unknown as Issue;
 };
@@ -78,7 +78,7 @@ describe("the Problems panel's rows", () => {
 
   it("a row without a span is known by what it is about, not by its sentence or its time in the comp", () => {
     const row = (more: object) => {
-      const i = { rule: "comp-draft-missing", severity: "warn", message: "3 words", fixable: false, subject: compositionSubject(comp.composition.id), which: "a [b] c", at: { clock: "comp", t: 4 }, data: { compName: COMP, compTime: 4 }, ...more } as unknown as Issue;
+      const i = { rule: "comp-draft-missing", severity: "warn", message: "3 words", fixable: false, subject: compositionSubject(comp.composition.id), which: "a [b] c", at: { clock: "comp", t: 4 }, data: { compTime: 4 }, ...more } as unknown as Issue;
       return { ...lintRows(input({ issues: [i] })).issues[0], id: "x" } as IdRow;
     };
     const was = row({});

@@ -20,13 +20,15 @@
  * (markers/anchors reference tau ids); run cli/fix-dup-tau-ids.ts deliberately.
  */
 
+import { getOrMake } from "../../maps.js";
 import { defineRule, type Issue } from "../types.js";
 import { ALL_SCENES, documentScenes, sceneLabel } from "../../doc-scenes.js";
 
 export interface TauIdUniquePayload {
   tauId: string;
-  first: string;
-  second: string;
+  /** each clip that has it, by its list and place */
+  at: string[];
+  occurrences: number;
 }
 
 export const tauIdUniqueRule = defineRule({
@@ -36,28 +38,25 @@ export const tauIdUniqueRule = defineRule({
 
   check({ doc }) {
     const issues: Issue<"tau-id-unique">[] = [];
-    // first sighting of each id → its container label; report every RE-sighting
-    const seen = new Map<string, string>();
+    const seen = new Map<string, string[]>();
     for (const entry of documentScenes(doc, ALL_SCENES)) {
       const { taus } = entry;
       const label = sceneLabel(entry);
       for (let i = 0; i < taus.length; i++) {
         const id = taus[i].id;
-        if (!id) continue;
-        const firstAt = seen.get(id);
-        if (firstAt === undefined) {
-          seen.set(id, `${label}[${i}]`);
-          continue;
-        }
-        issues.push({
-          rule: "tau-id-unique",
-          severity: "error",
-          message: `tau id ${id.slice(0, 8)} duplicated: ${firstAt} and ${label}[${i}] — edits targeting it land on the wrong copy; repair with fix-dup-tau-ids before editing near either`,
-          subject: { is: "id", id },
-          fixable: false,
-          data: { tauId: id, first: firstAt, second: `${label}[${i}]` },
-        });
+        if (id) getOrMake(seen, id, () => []).push(`${label}[${i}]`);
       }
+    }
+    for (const [id, at] of seen) {
+      if (at.length < 2) continue;
+      issues.push({
+        rule: "tau-id-unique",
+        severity: "error",
+        message: `tau id ${id.slice(0, 8)} duplicated: ${at.join(" and ")} — edits targeting it land on the wrong copy; repair with fix-dup-tau-ids before editing near any`,
+        subject: { is: "id", id },
+        fixable: false,
+        data: { tauId: id, at, occurrences: at.length },
+      });
     }
     return issues;
   },

@@ -29,7 +29,6 @@ import type { Tau, MediaRef, SequenceScene } from "../../types.js";
 import { formatTimeMillis } from "../../utils.js";
 
 export interface TauPertrackSourcePayload {
-  compName: string;
   tauId: string;
   tauIndex: number;
   seqOffset: number;     // where the clip starts in the composition
@@ -70,7 +69,7 @@ export const tauPertrackSourceRule = defineRule({
     }
 
     // Walk every comp tau; flag if its mediaRefId is in the track set.
-    for (const { id: compId, name: compName, taus, starts } of comps) {
+    for (const { id: compId, taus, starts } of comps) {
       let tauIdx = 0;
       for (const tau of taus) {
         const start = starts[tauIdx++];
@@ -81,7 +80,6 @@ export const tauPertrackSourceRule = defineRule({
           const ref = refById.get(seg.mediaRefId);
           const snippet = (tau.text?.string ?? "").replace(/\s+/g, " ").trim().substring(0, 80);
           const payload: TauPertrackSourcePayload = {
-            compName,
             tauId: tau.id,
             tauIndex: tauIdx,
             seqOffset: start,

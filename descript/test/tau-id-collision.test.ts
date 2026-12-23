@@ -154,7 +154,7 @@ describe("tau-id-unique lint rule", () => {
     const copy = { ...structuredClone(doc.sequenceScenes![0]), name: "Copy" };
     doc.pinScenes = [{ ...copy, id: "layer", type: "pin" } as never];
     doc.restorableScenes = [{ ...copy, id: "replaced", type: "restorable" } as never];
-    expect(runRule(tauIdUniqueRule, doc).map((i) => i.data!.second)).toEqual(['pinned layer "Copy" layer[0]', "restorable scene replaced[0]"]);
+    expect(runRule(tauIdUniqueRule, doc).map((i) => [i.data.at.slice(1), i.data.occurrences]), "one finding an id, however many have it").toEqual([[['pinned layer "Copy" layer[0]', "restorable scene replaced[0]"], 3]]);
   });
 
   it("is silent on a clean doc (including post-fix double splits)", () => {

@@ -136,7 +136,6 @@ export function wordContaining<W extends { t: number; e: number }>(words: readon
 export type CutSoundWhat = "own-off-tile" | "own-noise" | "own-touching" | "other-word" | "other-noise";
 
 export type TauCutSoundPayload = {
-  compName: string;
   compTime: number;
   kind: "start" | "end";
   /** whose sound is sliced (the track the span is on) */
@@ -302,7 +301,6 @@ export const tauCutSoundRule = defineRule({
 
     for (const comp of comps) {
       if (!comp.isCut) continue;
-      const compName = comp.name;
       played = playedBy(comp.heard);
 
       for (const clip of comp.heard) {
@@ -587,7 +585,6 @@ export const tauCutSoundRule = defineRule({
             subject: compClip(tau.id, comp.id),
             fixable: false, // suspicion: a person approves the move
             data: {
-              compName,
               compTime,
               kind: edge,
               speaker: loud.tr.name,

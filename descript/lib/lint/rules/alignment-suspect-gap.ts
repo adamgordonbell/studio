@@ -24,14 +24,13 @@ import type { MediaRef } from "../../types.js";
 import { isActiveAudioTau, trackSlots, type TrackSeg } from "../../coordinate-clock.js";
 import { asSeq, asTrack, type SeqT } from "../../clock-types.js";
 import { trackToSeq } from "../../audio/track-clock.js";
-import { asSeqRefId, type SeqRefId } from "../../id-types.js";
+import { asSeqRefId } from "../../id-types.js";
 
 const MIN_GAP_SECONDS = 5.0;
 const MIN_SUPPRESSED_WORDS = 3;
 
 /** The combined-seq gap (sequence clock), also as seqStart/seqEnd for the FST jump. */
 export interface AlignmentSuspectGapPayload {
-  mediaRefId: SeqRefId;
   gapStart: SeqT;
   gapEnd: SeqT;
   seqStart: SeqT;
@@ -112,7 +111,7 @@ export const alignmentSuspectGapRule = defineRule({
           // gapStart/gapEnd are sequence-clock (the combined alignment IS the sequence
           // clock). Also expose them as seqStart/seqEnd — the field the FST lint
           // post-processing maps to comp time to make this global row jumpable.
-          data: { mediaRefId: asSeqRefId(combined.id), gapStart, gapEnd, seqStart: gapStart, seqEnd: gapEnd, fillers: fillers.map(f => ({ refId: f.ref.id, words: f.words })) },
+          data: { gapStart, gapEnd, seqStart: gapStart, seqEnd: gapEnd, fillers: fillers.map(f => ({ refId: f.ref.id, words: f.words })) },
         });
       }
     }

@@ -35,10 +35,8 @@
 import { defineRule, type Issue } from "../types.js";
 import { sequenceBreakChanges, describeBreakCauses, describeWordPicks, type BreakKind, type WordPickDiff } from "../../sequence-breaks.js";
 import { formatTimeTenths } from "../../utils.js";
-import type { SeqRefId } from "../../id-types.js";
 
 export interface SeqBreaksNotOursPayload {
-  sequenceMediaRefId: SeqRefId;
   /** Separators that differ, by kind (from stored to ours). */
   byKind: Partial<Record<BreakKind, number>>;
   /** Sequence times of the first few. */
@@ -79,7 +77,7 @@ export const seqBreaksNotOursRule = defineRule({
         message: `${head}. Of ${compared} separators compared, a reset would make ${kinds}; word picks it leaves alone. First: ${eg}${changes.length > SHOW ? ", …" : ""}`,
         subject: { is: "sequence", id: seq.mediaRef.id },
         fixable: false,
-        data: { sequenceMediaRefId: seq.mediaRef.id as SeqRefId, byKind, at: changes.slice(0, SHOW).map((c) => c.seqStart), appSigned: causes.appSigned, words },
+        data: { byKind, at: changes.slice(0, SHOW).map((c) => c.seqStart), appSigned: causes.appSigned, words },
       });
     }
     return issues;

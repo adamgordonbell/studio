@@ -12,6 +12,7 @@ import os from "os";
 import path from "path";
 import { UI_EDIT_FIXTURE, withBleeds } from "./ui-edit-bleed.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { compositionOf } from "../lib/lint/subject.js";
 
 const AUDIO = path.join(path.dirname(UI_EDIT_FIXTURE), "audio");
 const LABELS = path.join(path.dirname(UI_EDIT_FIXTURE), "labels");
@@ -47,8 +48,8 @@ describe.skipIf(!existsSync(AUDIO))("the ui-edit fixture with its two bleeds [ne
       return {
         // the composition the specs open (`--comp ui-edit-fixture`)
         cuts: (r.issuesByRule.get("tau-cut-sound") ?? [])
-          .map((i) => i.data as Row)
-          .filter((d) => d.compName === "ui-edit-fixture"),
+          .filter((i) => compositionOf(i.subject) === doc.compositions.find((c) => c.name === "ui-edit-fixture")!.id)
+          .map((i) => i.data as Row),
         textDrift: (r.issuesByRule.get("tau-text-drift") ?? []).length,
       };
     };

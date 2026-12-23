@@ -45,7 +45,6 @@ const MAX_TAU_SEC: PlayDur = 60.0;
 const TOP_N_PER_COMP = 500;
 
 export interface TauSuspectGapPayload {
-  compName: string;
   tauId: string;
   tauIndex: number;
   seqOffset: number;
@@ -115,7 +114,7 @@ export const tauSuspectGapRule = defineRule({
       maxGap: number;
     }
 
-    for (const { id: compId, name: compName, isCut, heard } of comps) {
+    for (const { id: compId, isCut, heard } of comps) {
       if (!isCut) continue;
 
       const hits: Hit[] = [];
@@ -151,7 +150,6 @@ export const tauSuspectGapRule = defineRule({
         hits.push({
           maxGap,
           payload: {
-            compName,
             tauId: tau.id,
             tauIndex: index + 1,
             seqOffset: seq,

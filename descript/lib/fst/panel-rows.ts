@@ -16,7 +16,7 @@ import { atComp, findingText, placedIn } from "../lint/finding-time.js";
 import { seqSpan, spanAs, spanClockOfRule, type NoSpan, type SeqSpan } from "../lint/finding-span.js";
 import { setIgnored } from "./row-state.js";
 import { currentRule, storedCategory, type RuleName } from "../lint/rule-names.js";
-import { aboutOf, scopeIn, sequenceOf } from "../lint/subject.js";
+import { aboutOf, scopeIn } from "../lint/subject.js";
 import type { Issue } from "../lint/types.js";
 import { spreadSeqPos, type SpreadRecord } from "../spread-edits.js";
 import { tightSeamInComp } from "../tight-seam-in-comp.js";
@@ -25,6 +25,7 @@ import type { ResolvedComposition, ResolvedProject } from "../types.js";
 import type { LabelsByRef } from "../label-lift.js";
 import { deriveViewSegments } from "./derive-segments.js";
 import { durableSpans, probeOfRow, recordedSeqSpan, sameFinding, stamped, type FindingId } from "./finding-id.js";
+import { sequenceOfFinding } from "./finding-stamp.js";
 import type { IgnoreEntry } from "./ignores.js";
 import { isAnswered, isPointMark, rowQuestion, type MarkSet, type PointMark, type readFeedback } from "./marks.js";
 import { isResolvedEntry, listedInComp, resolvedText, reversedIds, REVERSED_IN_LOG, type ActionEntry } from "./resolved.js";
@@ -107,9 +108,8 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
   const sm = seqMappers(project, comp.taus);
   /** The clips a sequence's seam can be heard through: those that play it or one of its tracks. */
   const tausOnSeq = (seq: SeqRefId | null) =>
-    comp.taus.filter((t) => t.audioSegment?.mediaRefId !== undefined && sm.sequences.of({ mediaRefId: t.audioSegment.mediaRefId }) === seq);
-  /** What says which sequence a sequence-clock row is on. */
-  const onSeq = (i: Issue) => ({ sequenceMediaRefId: sequenceOf(i.subject) });
+    comp.taus.filter((t) => t.audioSegment?.mediaRefId !== undefined && sm.sequences.of({ refId: t.audioSegment.mediaRefId }) === seq);
+  const seqOf = (i: Issue) => sequenceOfFinding(sm.sequences, i);
   // A Problems-panel row (lib/fst/routes.ts LintRow); its raw-clock identity `raw` matches
   // ignores and the resolved log, and leaves with a tau-silence or a tau-crosstalk row only.
   type Row = FindingRow;
@@ -128,7 +128,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // as recorded, is cut cleanly, or isn't in this comp is not something to listen for.
     // The CLI lint still reports them all — that's where spread-tight-seam pads them.
     if (i.rule === "tau-tight-seam" && typeof d.seqTime === "number" && typeof d.seam === "number") {
-      const where = tightSeamInComp(tausOnSeq(sm.sequences.of(onSeq(i))), d.seqTime, d.seam);
+      const where = tightSeamInComp(tausOnSeq(seqOf(i)), d.seqTime, d.seam);
       if (where !== "grabs" && where !== "near-cut") continue;
     }
     const scope = scopeIn(i.subject, comp.composition.id, i.severity);
@@ -143,7 +143,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // rule never sees a comp). Map it into this comp, and the row's time with it, so
     // the message, the time column and the jump all name the same spot.
     if (i.rule === "tau-tight-seam" && typeof d.seqTime === "number") {
-      const { toCompClamped } = sm.on(onSeq(i));
+      const { toCompClamped } = sm.in(seqOf(i));
       const m = toCompClamped(d.seqTime);
       const me = typeof d.seam === "number" ? toCompClamped(plus(d.seqTime, Math.max(0, d.seam))) : null;
       compTime = m ? m.compTime : null;
@@ -155,7 +155,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // message says the composition's time. A stretch is placed where any of it plays. One
     // that is not in this comp keeps its sequence time and jumps to the nearest point.
     if (compTime == null && scope === "global" && typeof d.seqStart === "number") {
-      const { stretchToComp, toCompClamped } = sm.on(onSeq(i));
+      const { stretchToComp, toCompClamped } = sm.in(seqOf(i));
       const s0 = asSeq(d.seqStart);
       const placed = typeof d.seqEnd === "number" ? stretchToComp(s0, asSeq(d.seqEnd)) : null;
       const m = placed ? { compTime: placed.start, outside: false } : toCompClamped(s0);

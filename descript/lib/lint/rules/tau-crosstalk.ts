@@ -327,7 +327,6 @@ export type TauCrosstalkPayload = {
   category: OverlapCategory;
   /** "both" on crosstalk; the interloper on a continuer. No part of the finding's identity. */
   speaker: string;
-  compName: string;
   compTime: number;
   compTimeEnd: number;
   interloper: string;
@@ -522,7 +521,6 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
   };
 
   for (const comp of comps) {
-    const compName = comp.name;
     // A sequence's own full-length composition is where crosstalk is looked for before any draft
     // exists. Scan it, uncut as it is.
     if (!comp.isCut && !comp.isWholeSequence((refId) => cited(refId).kind === "sequence")) continue;
@@ -654,7 +652,6 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
         subject: compositionSubject(comp.id),
         fixable: false,
         data: {
-          compName,
           compTime: f.ct0,
           compTimeEnd: f.ct1,
           ...seqSpan(asSeq(f.s0), asSeq(f.s1)), // overlap span on the clips' ref clock
@@ -683,7 +680,6 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
         subject: compositionSubject(comp.id),
         fixable: false,
         data: {
-          compName,
           compTime: f.ct0,
           compTimeEnd: f.ct1,
           ...seqSpan(asSeq(f.s0), asSeq(f.s1)), // overlap span on the clips' ref clock

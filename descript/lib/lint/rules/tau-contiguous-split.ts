@@ -60,7 +60,6 @@ interface Container {
    *  problems panel: it scopes a row to the comp being viewed (`comp` vs `other`,
    *  and `other` is hidden). Without it every composition's findings — including
    *  a stale `pre-edit-…` comp's — render as doc-global and show on every view. */
-  compName?: string;
   scene: SceneSubject;
   timeline: Timeline | undefined;
   taus: Tau[];
@@ -77,7 +76,7 @@ interface Container {
 function containers(doc: DescriptDocument, comps: readonly CompView[]): Container[] {
   const out: Container[] = [];
   for (const { id, comp, name, taus, starts } of comps) {
-    out.push({ label: `composition "${name}"`, scene: { is: "composition", id }, compName: name, timeline: comp.timeline, taus, starts });
+    out.push({ label: `composition "${name}"`, scene: { is: "composition", id }, timeline: comp.timeline, taus, starts });
   }
   for (const scene of doc.sequenceScenes ?? []) {
     const taus = scene.timeline?.superTau?.taus ?? [];
@@ -90,8 +89,8 @@ function containers(doc: DescriptDocument, comps: readonly CompView[]): Containe
 /** Where a contiguous-split finding is: comp time in a composition, sequence time in a
  *  track scene (kept out of the FST panel). */
 type ContiguousWhere =
-  | { compName: string; compTime: CompT; seqStart?: never }
-  | { seqStart: SeqT; compName?: never; compTime?: never };
+  | { compTime: CompT; seqStart?: never }
+  | { seqStart: SeqT; compTime?: never };
 
 /** A mergeable run, or a blocked seam (reported, never merged). */
 export type TauContiguousSplitPayload = ContiguousWhere &
@@ -101,7 +100,6 @@ export type TauContiguousSplitPayload = ContiguousWhere &
         headTauId: string;
         tauIds: string[];
         tauCount: number;
-        mediaRefId: string;
         srcOffsetStart: number;
         srcOffsetEnd: number;
       }
@@ -109,7 +107,6 @@ export type TauContiguousSplitPayload = ContiguousWhere &
         mergeable: false;
         firstTauId: string;
         secondTauId: string;
-        mediaRefId: string | undefined;
         srcOffsetStart: number;
         srcOffsetEnd: number;
         seamOffset: number;
@@ -120,7 +117,8 @@ export type TauContiguousSplitPayload = ContiguousWhere &
 
 export function computeContiguousSplits(doc: DescriptDocument, comps: readonly CompView[] = compViews(doc)): Issue<"tau-contiguous-split">[] {
   const issues: Issue<"tau-contiguous-split">[] = [];
-  for (const { label, scene, compName, timeline, taus, starts } of containers(doc, comps)) {
+  for (const { label, scene, timeline, taus, starts } of containers(doc, comps)) {
+    const inComp = scene.is === "composition";
     if (taus.length < 2) continue;
     const anchored = anchoredTauIds(timeline);
     const cards = anchoredTauIds(timeline, ["cards"]);
@@ -136,17 +134,16 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
       issues.push({
         rule: "tau-contiguous-split",
         severity: "warn",
-        at: compName ? atComp(asComp(at)) : atSeq(asSeq(at)),
+        at: inComp ? atComp(asComp(at)) : atSeq(asSeq(at)),
         message: `${n} clips play as one in ${label} — ${n - 1} redundant split${n > 2 ? "s" : ""}; merge into 1${run.blockedAfter ? ` (run ends: ${run.blockedAfter})` : ""}`,
         subject: clipSubject(run.tauIds[0], scene),
         which: "run",
-        fixable: compName !== undefined,
+        fixable: inComp,
         data: {
-          ...(compName ? { compName, compTime: asComp(at) } : { seqStart: asSeq(at) }),
+          ...(inComp ? { compTime: asComp(at) } : { seqStart: asSeq(at) }),
           headTauId: run.tauIds[0],
           tauIds: run.tauIds,
           tauCount: n,
-          mediaRefId: run.mediaRefId,
           srcOffsetStart: run.srcOffsetStart,
           srcOffsetEnd: run.srcOffsetEnd,
           mergeable: true,
@@ -172,7 +169,7 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
       issues.push({
         rule: "tau-contiguous-split",
         severity: "warn",
-        at: compName ? atComp(asComp(at)) : atSeq(asSeq(at)),
+        at: inComp ? atComp(asComp(at)) : atSeq(asSeq(at)),
         message: `contiguous seam in ${label} — taus ${a.id.slice(0, 8)}/${b.id.slice(0, 8)} play through, but can't merge (${blocker})`,
         subject: clipSubject(b.id, scene),
         which: "seam",
@@ -192,10 +189,9 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
           //      (store/alignment-source.ts), so merging one invalidates them — that
           //      wants a rebuildSequenceAlignment, and a wrong alignmentSource crashes the
           //      Descript editor. Composition merges touch none of it.
-          ...(compName ? { compName, compTime: asComp(at) } : { seqStart: asSeq(at) }),
+          ...(inComp ? { compTime: asComp(at) } : { seqStart: asSeq(at) }),
           firstTauId: a.id,
           secondTauId: b.id,
-          mediaRefId: sa.mediaRefId,
           // NOT `srcStart`/`srcEnd`: by convention across the rules those hold a
           // SEQUENCE-clock span (ensureLint stamps them through placeAt to build a
           // finding's raw-clock identity). These are raw source offsets on mediaRefId,

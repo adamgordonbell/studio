@@ -20,7 +20,6 @@ import { compClip } from "../subject.js";
 import { renderedDuration } from "../../coordinate-clock.js";
 
 export type TauStrikePayload = {
-  compName: string;
   compTime: number;
   text: string;
   duration: number;
@@ -34,7 +33,7 @@ export const tauStrikeRule = defineRule({
 
   check({ comps }) {
     const issues: Issue<"tau-strike">[] = [];
-    for (const { id: compId, isCut, name: compName, recorded } of comps) {
+    for (const { id: compId, isCut, recorded } of comps) {
       if (!isCut) continue;
 
       for (const { tau, a, start: compStart } of recorded) {
@@ -49,7 +48,6 @@ export const tauStrikeRule = defineRule({
           subject: compClip(tau.id, compId),
           fixable: false,
           data: {
-            compName,
             compTime: compStart, // the splice: a struck clip takes no time
             text,
             duration: dur,

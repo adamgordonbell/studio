@@ -18,6 +18,7 @@ import { resolveProject } from "../lib/doc-helpers";
 import { tierEdit } from "./ui-edit-slice.js";
 import type { ResolvedProject } from "../lib/types";
 import type { DescriptDocument, Tau } from "../lib/types";
+import { compositionOf } from "../lib/lint/subject.js";
 
 const REF = "ref-1";
 
@@ -131,13 +132,11 @@ describe("tau-contiguous-split", () => {
     expect((out[0].data as { mergeable: boolean }).mergeable).toBe(true);
   });
 
-  // The FST problems panel reads these keys directly: `compName` scopes a row to the
-  // comp on screen (without it a stale pre-edit comp's findings show on every view),
-  // and `compTime` is taken at face value as a jump target. A track scene's cumulative
+  // The FST problems panel reads `compTime` directly: it is taken at face value as a jump target. A track scene's cumulative
   // tau start is SEQUENCE time, so filing it as compTime would jump to the wrong place.
-  it("reports a composition in comp time, keyed by comp name", () => {
-    const d = findings(docOf(1))[0].data as Record<string, unknown>;
-    expect(d.compName).toBe("draft1");
+  it("reports a composition in comp time, about its own clip", () => {
+    const [f] = findings(docOf(1)), d = f.data as Record<string, unknown>;
+    expect(compositionOf(f.subject)).toBe(docOf(1).compositions[0].id);
     expect(d.compTime).toBe(1);
     expect(d.seqStart).toBeUndefined();
   });
@@ -151,7 +150,7 @@ describe("tau-contiguous-split", () => {
     expect(d.seqEnd).toBeUndefined();
   });
 
-  it("reports a track scene in SEQUENCE time, with no compName or compTime", () => {
+  it("reports a track scene in SEQUENCE time, with no compTime", () => {
     const doc = docOf(1);
     (doc as unknown as { sequenceScenes: unknown[] }).sequenceScenes = [
       { id: "scene-x", timeline: (doc.compositions as unknown as { timeline: unknown }[])[0].timeline },
@@ -159,7 +158,6 @@ describe("tau-contiguous-split", () => {
     (doc as unknown as { compositions: unknown[] }).compositions = [];
     const d = findings(doc)[0].data as Record<string, unknown>;
     expect(d.seqStart).toBe(1);
-    expect(d.compName).toBeUndefined();
     expect(d.compTime).toBeUndefined();
   });
 

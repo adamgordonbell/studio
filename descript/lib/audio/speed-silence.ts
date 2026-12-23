@@ -15,6 +15,7 @@ import type {
   TauMapping,
   RenderedAudio,
 } from "../types.js";
+import { audioTauAt } from "../types.js";
 import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
 
 // --- Speed edit planning ---
@@ -93,7 +94,7 @@ export function planSpeedEdits(
   const edits: SpeedEdit[] = [];
 
   for (const [ti, cuts] of cutsByTau) {
-    const as = taus[ti].audioSegment!;
+    const as = audioTauAt(taus, ti).audioSegment;
     const tauStart = as.offset;
     const tauEnd = as.offset + as.duration;
     // A tau that's already sped keeps its speed on audible segments; silent

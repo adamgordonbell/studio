@@ -137,7 +137,10 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Seg[
 
       // 1. order: the nearest clips with audio either side, on the same recording, meeting it in source order
       const near = (step: -1 | 1) => {
-        for (let j = idx + step; j >= 0 && j < taus.length; j += step) if (taus[j].audioSegment?.mediaRefId) return taus[j].audioSegment!;
+        for (let j = idx + step; j >= 0 && j < taus.length; j += step) {
+          const seg = taus[j].audioSegment;
+          if (seg?.mediaRefId) return seg;
+        }
         return undefined;
       };
       const prev = near(-1);

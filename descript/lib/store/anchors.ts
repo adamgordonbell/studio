@@ -8,6 +8,7 @@
  *   not     which edits ran, and what the order is (component-order.ts says)
  */
 import type { CardBoundaryComponent, DescriptDocument, FormattedWord, ResolvedProject, Tau, Timeline, TrackComponent } from "../types.js";
+import { isAudioTau } from "../types.js";
 import { refLookup, type RefOf } from "../app-clips.js";
 import { asRef, type RefT } from "../clock-types.js";
 import { compClipWords } from "../comp-words.js";
@@ -186,8 +187,8 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
 
         let mediaRefId: string | undefined;
         let sourceTime: RefT | undefined;
-        const mrid = info.tau.audioSegment?.mediaRefId;
-        if (mrid) {
+        if (isAudioTau(info.tau)) {
+          const mrid = info.tau.audioSegment.mediaRefId;
           const words = anchorClipWords(project, layer, info.tau, mrid);
           if (words && words.length > 0) {
             const st = locationToSourceTime(words, anchor.location);
@@ -197,7 +198,7 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
               // which would otherwise miss this tau on the covering lookup and
               // snap to a wrong repeat instance. Sub-word nudge; keeps source
               // semantics.
-              const lo = info.tau.audioSegment!.offset;
+              const lo = info.tau.audioSegment.offset;
               const hi = lo + dur;
               mediaRefId = mrid;
               sourceTime = asRef(Math.min(Math.max(st, lo), Math.max(lo, hi - 1e-6)));

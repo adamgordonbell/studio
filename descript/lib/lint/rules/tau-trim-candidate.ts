@@ -23,6 +23,7 @@ import { asComp, asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { audioTauAt } from "../../types.js";
 
 export type TauTrimCandidatePayload = {
   compName: string;
@@ -60,7 +61,7 @@ export const tauTrimCandidateRule = defineRule({
             return a.offset <= mid && mid < a.offset + a.duration;
           });
           if (i < 0) continue; // already trimmed out — nothing to review
-          const a = taus[i].audioSegment!;
+          const a = audioTauAt(taus, i).audioSegment;
           const compTime = starts[i] + (mid - a.offset) / (a.speed || 1);
           issues.push({
             rule: "tau-trim-candidate",

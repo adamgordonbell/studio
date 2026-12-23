@@ -31,7 +31,8 @@ import { holdsSpan, renderedDuration, tauCompStarts } from "../coordinate-clock.
 import { isSpacer, spacerSpec } from "../spacer.js";
 import { pieceOf } from "../clip-piece.js";
 import { rebuildsForTracks } from "../track-sequences.js";
-import type { ResolvedProject, Tau } from "../types.js";
+import type { ResolvedProject, Tau, AudioTau } from "../types.js";
+import { isAudioTau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { buildMergeContiguousEdits, anchoredTauIds } from "../lint/rules/tau-contiguous-split.js";
@@ -374,7 +375,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   }
   const taus = track.scene.timeline.superTau.taus;
 
-  let tau: Tau;
+  let tau: AudioTau;
   let s0: number;
   let s1: number;
   if (spec.seqCoord) {
@@ -383,12 +384,11 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     // Correct across length-preserving spacers (source time repeats, so a raw source
     // match is ambiguous) and offset/sped tracks — unlike the source-offset finder below.
     let pos = 0;
-    let hit: { tau: Tau; seqStart: number; speed: number } | null = null;
+    let hit: { tau: AudioTau; seqStart: number; speed: number } | null = null;
     for (const t of taus) {
-      const a = t.audioSegment;
-      const seqDur = renderedDuration(a);
-      if (a?.mediaRefId && a.offset != null && a.duration != null && pos <= spec.s0 + 1e-6 && pos + seqDur >= spec.s1 - 1e-6) {
-        hit = { tau: t, seqStart: pos, speed: a.speed ?? 1 };
+      const seqDur = renderedDuration(t.audioSegment);
+      if (isAudioTau(t) && t.audioSegment.offset != null && t.audioSegment.duration != null && pos <= spec.s0 + 1e-6 && pos + seqDur >= spec.s1 - 1e-6) {
+        hit = { tau: t, seqStart: pos, speed: t.audioSegment.speed ?? 1 };
         break;
       }
       pos += seqDur;
@@ -400,24 +400,24 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
       );
     }
     tau = hit.tau;
-    const a = tau.audioSegment!;
+    const a = tau.audioSegment;
     s0 = Math.max(a.offset, a.offset + (spec.s0 - hit.seqStart) * hit.speed);
     s1 = Math.min(a.offset + a.duration, a.offset + (spec.s1 - hit.seqStart) * hit.speed);
   } else {
     // SOURCE-coordinate span (a lint mute row). The audio tau whose source range
     // contains the span. (Ambiguous if spacers make a source time repeat — callers with
     // that risk should use seqCoord.)
-    const found = taus.find((t) => holdsSpan(t.audioSegment, spec.s0, spec.s1, 1e-6));
+    const found = taus.find((t): t is AudioTau => holdsSpan(t.audioSegment, spec.s0, spec.s1, 1e-6));
     if (!found) {
       throw new Error(`redact: no audio tau on ${track.mediaRef.id} covers [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}]`);
     }
     tau = found;
-    const a = tau.audioSegment!;
+    const a = tau.audioSegment;
     s0 = Math.max(a.offset, spec.s0);
     s1 = Math.min(a.offset + a.duration, spec.s1);
   }
 
-  const a = tau.audioSegment!;
+  const a = tau.audioSegment;
   const lo = a.offset;
   const hi = a.offset + a.duration;
   if (s1 - s0 < MIN_TRIM_DUR) {
@@ -710,7 +710,7 @@ export function buildTrackRedactBatchEdits(
 ): { edits: Edit[]; applied: number; skipped: { spec: (typeof specs)[number]; reason: string }[] } {
   const skipped: { spec: (typeof specs)[number]; reason: string }[] = [];
   // spans grouped by track, then by the covering audio tau
-  const byTau = new Map<string, { tau: Tau; trackId: string; spans: { s0: number; s1: number }[] }>();
+  const byTau = new Map<string, { tau: AudioTau; trackId: string; spans: { s0: number; s1: number }[] }>();
   const touchedTracks = new Set<string>();
   for (const spec of specs) {
     const track = resolveTrack(project, spec);
@@ -719,7 +719,7 @@ export function buildTrackRedactBatchEdits(
       continue;
     }
     const taus = track.scene.timeline.superTau.taus;
-    const tau = taus.find((t) => holdsSpan(t.audioSegment, spec.s0, spec.s1, 1e-6));
+    const tau = taus.find((t): t is AudioTau => holdsSpan(t.audioSegment, spec.s0, spec.s1, 1e-6));
     if (!tau) {
       skipped.push({ spec, reason: `no audio tau covers [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}]` });
       continue;
@@ -736,7 +736,7 @@ export function buildTrackRedactBatchEdits(
 
   const edits: Edit[] = [];
   for (const { tau, spans } of byTau.values()) {
-    const a = tau.audioSegment!;
+    const a = tau.audioSegment;
     const lo = a.offset;
     const hi = a.offset + a.duration;
     const newTaus: TauSpec[] = [];

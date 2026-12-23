@@ -50,7 +50,8 @@
 
 import { atComp, atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { DescriptDocument, Tau, Timeline } from "../../types.js";
+import type { DescriptDocument, Tau, Timeline, AudioTau } from "../../types.js";
+import { audioTauAt, isAudioTau } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { fadeAtSeam, joinedFades } from "../../clip-piece.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
@@ -87,8 +88,8 @@ export function anchoredTauIds(timeline: Timeline | undefined, tracks: readonly 
  * Everything a tau carries besides its source geometry has to agree, else the
  * merge would silently change what plays (or what it is labelled as).
  */
-function mergeBlocker(a: Tau, b: Tau, anchored: Set<string>): string | null {
-  const sa = a.audioSegment!, sb = b.audioSegment!;
+function mergeBlocker(a: AudioTau, b: AudioTau, anchored: Set<string>): string | null {
+  const sa = a.audioSegment, sb = b.audioSegment;
   // Anchors: only from position 2 onward. applyEdits gives the FIRST new tau the original
   // tau's id, so an anchor on a run's HEAD stays where it is. Only a non-head tau is
   // removed, which would move a card off its boundary. `b` is always the non-head side.
@@ -160,19 +161,20 @@ export function contiguousRuns(taus: Tau[], anchored: Set<string>): ContiguousSc
   for (let i = 0; i + 1 < taus.length; i++) {
     const a = taus[i], b = taus[i + 1];
     const seam = seamBeside(taus, i, "end");
-    const sa = a.audioSegment!, sb = b.audioSegment!;
+    if (!seam || !isAudioTau(a) || !isAudioTau(b)) { close(); continue; }
+    const sa = a.audioSegment, sb = b.audioSegment;
     // forward only — a backward seam is a rearrangement
-    if (!seam || Math.abs(seam.gap) > EPS || sb.offset <= sa.offset) { close(); continue; }
+    if (Math.abs(seam.gap) > EPS || sb.offset <= sa.offset) { close(); continue; }
 
     const blocker = mergeBlocker(a, b, anchored);
     if (blocker) {
       // The seam is genuine contiguity worth reporting, but it can't be crossed — so it
       // CUTS the run here rather than voiding the mergeable material either side of it.
       close(blocker);
-      blocked.push({ index: i + 1, firstTauId: a.id, secondTauId: b.id, mediaRefId: sa.mediaRefId!, seamOffset: sb.offset, reason: blocker });
+      blocked.push({ index: i + 1, firstTauId: a.id, secondTauId: b.id, mediaRefId: sa.mediaRefId, seamOffset: sb.offset, reason: blocker });
       continue;
     }
-    if (!cur) cur = { tauIds: [a.id, b.id], headIndex: i, srcOffsetStart: sa.offset, srcOffsetEnd: sb.offset + (sb.duration ?? 0), mediaRefId: sa.mediaRefId! };
+    if (!cur) cur = { tauIds: [a.id, b.id], headIndex: i, srcOffsetStart: sa.offset, srcOffsetEnd: sb.offset + (sb.duration ?? 0), mediaRefId: sa.mediaRefId };
     else { cur.tauIds.push(b.id); cur.srcOffsetEnd = sb.offset + (sb.duration ?? 0); }
   }
   close();
@@ -280,8 +282,8 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
     for (const seam of blocked) {
       // a section's start, which the builder keeps split on purpose — nothing to report
       if (cards.has(seam.secondTauId)) continue;
-      const a = taus[seam.index - 1], b = taus[seam.index];
-      const sa = a.audioSegment!, sb = b.audioSegment!;
+      const a = audioTauAt(taus, seam.index - 1), b = audioTauAt(taus, seam.index);
+      const sa = a.audioSegment, sb = b.audioSegment;
       const blocker = seam.reason;
       const gap = sb.offset - (sa.offset + sa.duration);
       // A POINT finding, deliberately: the second tau's rendered start IS the seam, and
@@ -370,19 +372,18 @@ export function buildMergeContiguousEdits(
   /** run HEAD tau ids to merge; omit to merge every run in the timeline (the --fix case) */
   headTauIds?: string[],
 ): Edit[] {
-  const index = new Map(taus.map((t, i) => [t.id, i]));
   const { runs: live } = contiguousRuns(taus, anchored);
   const want = headTauIds ? new Set(headTauIds) : null;
   // Match intent to live runs by HEAD id. A head that is no longer a run head — because
   // the seam was edited away, or the run was already merged — simply has no live run and
   // is skipped; we never merge "the nearest thing".
-  const runs = live.filter((r) => !want || want.has(r.tauIds[0])).map((r) => r.tauIds);
+  const runs = live.filter((r) => !want || want.has(r.tauIds[0]));
 
   const edits: Edit[] = [];
   for (const run of runs) {
-    const first = taus[index.get(run[0])!];
-    const last = taus[index.get(run[run.length - 1])!];
-    const sa = first.audioSegment!, sz = last.audioSegment!;
+    const end = run.headIndex + run.tauIds.length;   // a run is neighbours in the list
+    const first = audioTauAt(taus, run.headIndex), last = audioTauAt(taus, end - 1);
+    const sa = first.audioSegment, sz = last.audioSegment;
     // Span the whole run from the FIRST offset to the LAST end, rather than summing
     // durations — that absorbs the sub-millisecond residue each seam may carry instead
     // of accumulating it across a long run.
@@ -393,7 +394,7 @@ export function buildMergeContiguousEdits(
         mediaRefId: sa.mediaRefId,
         offset: sa.offset,
         duration: sz.offset + sz.duration - sa.offset,
-        text: run.map((id) => taus[index.get(id)!].text?.string ?? "").join(""),
+        text: taus.slice(run.headIndex, end).map((t) => t.text?.string ?? "").join(""),
         gain: sa.gain,
         speed: sa.speed,
         isBlocked: first.isBlocked,
@@ -403,7 +404,7 @@ export function buildMergeContiguousEdits(
         ...(first.defaultSpeaker?.speakerId ? { defaultSpeakerId: first.defaultSpeaker.speakerId } : {}),
       }],
     });
-    for (const id of run.slice(1)) edits.push({ type: "replaceTau", tauId: id, newTaus: [] });
+    for (const id of run.tauIds.slice(1)) edits.push({ type: "replaceTau", tauId: id, newTaus: [] });
   }
   return edits;
 }

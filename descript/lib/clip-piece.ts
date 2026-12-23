@@ -15,7 +15,7 @@
  */
 
 import type { TauSpec } from "./store/types.js";
-import type { AudioSegment, Tau } from "./types.js";
+import type { AudioSegment, Tau, TimedTau } from "./types.js";
 import { effectsOfPiece } from "./clip-effects.js";
 
 /** `duration` seconds from `offset` of the recording clip `a` plays (`a` is the audio segment).
@@ -99,8 +99,8 @@ export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">
  * now reaches again. Only what the host itself did not hold comes from `was`: a fade changed since
  * stays changed.
  */
-export function fadesGivenBack(was: AudioSegment, host: Tau, specs: TauSpec[]): Pick<TauSpec, "audioFades" | "videoFades">[] {
-  const h = host.audioSegment!;
+export function fadesGivenBack(was: AudioSegment, host: TimedTau, specs: TauSpec[]): Pick<TauSpec, "audioFades" | "videoFades">[] {
+  const h = host.audioSegment;
   const head = h.offset > was.offset + EDGE;
   const tail = h.offset + h.duration < was.offset + was.duration - EDGE;
   const own = keptByPieces(host, specs);

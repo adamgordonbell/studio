@@ -27,7 +27,7 @@
  * Pure: takes the project and the plan's clips, returns Edit[] and a description.
  */
 
-import type { ResolvedProject, Tau } from "../types.js";
+import type { ResolvedProject, TimedTau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import type { ScriptSegment } from "../script.js";
 import { stripContinuation } from "./draft-model.js";
@@ -37,7 +37,6 @@ import { buildSpecText } from "../store/clip-text.js";
 import { pullComp } from "../comp-roundtrip/pull.js";
 import { formatTimeHundredths } from "../utils.js";
 
-type AudioTau = Tau & { audioSegment: NonNullable<Tau["audioSegment"]> };
 
 export interface SwapPlan {
   comp: string;
@@ -80,7 +79,7 @@ function lcs(a: string[], b: string[]): number {
 
 /** A piece of an existing clip, keeping everything about it but the span. Effects only on the piece
  *  that keeps the clip's id (`keepsId`) — a copy on a second piece would duplicate effect ids. */
-function pieceOf(t: AudioTau, s0: number, s1: number, keepsId = true): TauSpec {
+function pieceOf(t: TimedTau, s0: number, s1: number, keepsId = true): TauSpec {
   const a = t.audioSegment;
   return {
     mediaRefId: a.mediaRefId,
@@ -140,11 +139,11 @@ export function planSwap(
   // 2. Neighbours: the nearest audio clips either side, found in the comp by source overlap.
   const prev = clips.slice(0, r0).reverse().find(isAudio);
   const next = clips.slice(r1 + 1).find(isAudio);
-  const A = audioTaus(rc).filter((t): t is AudioTau => !!t.audioSegment);
+  const A = audioTaus(rc);
   // A clip holds a neighbour when they share at least half the shorter of the two spans (and more
   // than a frame). Snapped edges of consecutive lines touch, or overlap by a few hundred ms (one episode
   // has 0.08 s and 0.19 s ones); a sliver like that is not holding.
-  const holds = (t: AudioTau, s: AudioClip): boolean => {
+  const holds = (t: TimedTau, s: AudioClip): boolean => {
     if (t.audioSegment.mediaRefId !== s.mediaRefId) return false;
     const shared = Math.min(end(t.audioSegment), end(s)) - Math.max(t.audioSegment.offset, s.offset);
     return shared > FRAME && shared >= 0.5 * Math.min(t.audioSegment.duration, s.duration);

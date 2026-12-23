@@ -46,7 +46,8 @@
  * gate live in `cli/beds.ts`.
  */
 
-import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord } from "./types.js";
+import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, AudioTau } from "./types.js";
+import { audioTauAt, isAudioTau } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits, musicLayerSceneId } from "./store/apply-edits.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
@@ -88,13 +89,13 @@ export interface LayerAnchor {
 const EPS = 1e-6;
 
 /** A kept clip: an active audio tau not muted to 0. */
-function isKept(t: Tau): boolean {
+function isKept(t: Tau): t is AudioTau {
   return isActiveAudioTau(t) && (t.audioSegment.gain ?? 1) > 0;
 }
 
 /** The tau's words in its ref's clock, paired with ITS text (composition formatting). */
-function tauWords(project: ResolvedProject, tau: Tau): CompClipWord[] {
-  return compClipWordsOrStandIn(tau, project.sequenceWordsById.get(tau.audioSegment!.mediaRefId!) ?? []);
+function tauWords(project: ResolvedProject, tau: AudioTau): CompClipWord[] {
+  return compClipWordsOrStandIn(tau, project.sequenceWordsById.get(tau.audioSegment.mediaRefId) ?? []);
 }
 
 /**
@@ -129,7 +130,7 @@ export function compWords(project: ResolvedProject, rc: ResolvedComposition): Co
   const out: CompWord[] = [];
   rc.taus.forEach((tau, tauIndex) => {
     if (!isKept(tau)) return;
-    const a = tau.audioSegment!;
+    const a = tau.audioSegment;
     const speed = a.speed || 1;
     const end = a.offset + a.duration;
     const text = tau.text?.string ?? "";
@@ -225,8 +226,8 @@ const round6 = (x: number): number => Math.round(x * 1e6) / 1e6;
 export function insertSpacerAtWord(rc: ResolvedComposition, word: AnchorPoint, duration: number): { edits: Edit[]; splitAt: number } {
   if (!(duration > 0)) throw new Error(`gap must be > 0 s, got ${duration}`);
   const tau = rc.taus[word.tauIndex];
-  if (!tau || tau.id !== word.tauId) throw new Error(`insertSpacerAtWord: tau ${word.tauId} moved`);
-  const a = tau.audioSegment!;
+  if (!tau || tau.id !== word.tauId || !isAudioTau(tau)) throw new Error(`insertSpacerAtWord: tau ${word.tauId} moved`);
+  const a = tau.audioSegment;
   const end = a.offset + a.duration;
   const speed = a.speed || 1;
   let s = Math.min(Math.max(word.word.startTime, a.offset), end);
@@ -531,8 +532,8 @@ export function applyBedsPlan(project: ResolvedProject, plan: BedsPlan, opts?: {
       split = { pre, edits };
       // The piece after the gap begins at the word: anchor its caret 0, nudge back over the gap.
       const after = findComp(cur, plan.comp);
-      const ref = rc.taus[w.tauIndex].audioSegment!.mediaRefId;
-      const i = after.taus.findIndex((t, k) => k > 0 && t.audioSegment?.mediaRefId === ref && Math.abs(t.audioSegment!.offset - splitAt) < 1e-6 && !after.taus[k - 1].audioSegment?.mediaRefId);
+      const ref = audioTauAt(rc.taus, w.tauIndex).audioSegment.mediaRefId;
+      const i = after.taus.findIndex((t, k) => k > 0 && t.audioSegment?.mediaRefId === ref && Math.abs(t.audioSegment.offset - splitAt) < 1e-6 && !after.taus[k - 1].audioSegment?.mediaRefId);
       if (i < 0) throw new Error(`bed ${bed.index}: the piece after the gap is not in "${plan.comp}" after the split`);
       const caret = asComp(tauCompStarts(after.taus)[i]);
       start = plus(caret, -bed.gap);

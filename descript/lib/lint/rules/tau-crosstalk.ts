@@ -51,6 +51,7 @@ import { LOUD_DB, meanDb, meanAmp } from "../../energy-db.js";
 import { trackToSeq, requireSeqSpanToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import { spreadPlanner } from "../../spread-edits.js";
+import { audioTauAt } from "../../types.js";
 
 const WHOLE_SEQUENCE_MIN = 60; // seconds: one clip this long on a sequence is its full-length comp, not a seed
 // Scan granularity: the energy envelope's own resolution (HIGH_RES_HZ = 100), so there is
@@ -563,7 +564,7 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
       // whole scan steps: `e - s` in floats lands a hair under or over 0.10 depending on where
       // on the clock the span sits, which made a span exactly at a floor come and go
       const dur = Math.round((sp.e - sp.s) / STEP) * STEP;
-      const a = taus[sp.tau].audioSegment!;
+      const a = audioTauAt(taus, sp.tau).audioSegment;
       const speed = a.speed || 1;
       const ct0 = starts[sp.tau] + (sp.s - a.offset) / speed;
       const ct1 = starts[sp.tau] + (sp.e - a.offset) / speed;

@@ -40,7 +40,8 @@
 import { asRef } from "./clock-types.js";
 import { holdsSpan, renderedDuration } from "./coordinate-clock.js";
 import { pieceOf } from "./clip-piece.js";
-import type { ResolvedProject, ResolvedComposition, Tau } from "./types.js";
+import type { ResolvedProject, ResolvedComposition, Tau, AudioTau, TimedTau } from "./types.js";
+import { isAudioTau, isTimedTau } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
 import { buildFstEdits, MIN_TRIM_DUR, otherSequence, type FstEdit } from "./fst/edits.js";
@@ -127,8 +128,8 @@ export function parseCompEditSpecs(raw: unknown): CompEditSpec[] {
 
 /** The taus an `idx` counts over: every tau carrying an audioSegment (kept clips AND spacers), in
  *  composition order. Text-only script clips are skipped. */
-export function audioTaus(rc: ResolvedComposition): Tau[] {
-  return rc.taus.filter((t) => t.audioSegment);
+export function audioTaus(rc: ResolvedComposition): TimedTau[] {
+  return rc.taus.filter(isTimedTau);
 }
 
 export interface PlannedStep {
@@ -157,15 +158,15 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
   const before = audioTaus(rc);
   const comp = rc.composition.name ?? compName;
 
-  const tauAt = (i: number, what: string): Tau => {
+  const tauAt = (i: number, what: string): TimedTau => {
     const t = before[i];
     if (!t) throw new Error(`${what}: no clip #${i} — "${comp}" has ${before.length} audio taus (#0–#${before.length - 1})`);
     return t;
   };
-  const clipAt = (i: number, what: string): Tau & { audioSegment: NonNullable<Tau["audioSegment"]> & { mediaRefId: string } } => {
+  const clipAt = (i: number, what: string): AudioTau => {
     const t = tauAt(i, what);
-    if (!t.audioSegment?.mediaRefId) throw new Error(`${what}: clip #${i} (${span(t.audioSegment!)}) is a spacer, not a kept audio clip`);
-    return t as Tau & { audioSegment: NonNullable<Tau["audioSegment"]> & { mediaRefId: string } };
+    if (!isAudioTau(t)) throw new Error(`${what}: clip #${i} (${span(t.audioSegment)}) is a spacer, not a kept audio clip`);
+    return t;
   };
   const fst = (e: FstEdit, touched: string[]) => (p: ResolvedProject) => ({ edits: buildFstEdits(p, e), touched });
 
@@ -185,7 +186,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
         const taus = spec.idx.map((i) => tauAt(i, "remove"));
         return {
           spec,
-          describe: spec.idx.map((i, k) => `remove  #${i} ${span(taus[k].audioSegment!)}`).join("\n"),
+          describe: spec.idx.map((i, k) => `remove  #${i} ${span(taus[k].audioSegment)}`).join("\n"),
           build: fst({ op: "remove-taus", comp, tauIds: taus.map((t) => t.id) }, taus.map((t) => t.id)),
         };
       }
@@ -210,10 +211,10 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
       case "move": {
         const taus = spec.idx.map((i) => tauAt(i, "move"));
         const target = spec.before === "end" ? null : tauAt(spec.before, "move");
-        const where = target ? `before #${spec.before} ${span(target.audioSegment!)}` : "to the end";
+        const where = target ? `before #${spec.before} ${span(target.audioSegment)}` : "to the end";
         return {
           spec,
-          describe: spec.idx.map((i, k) => `move    #${i} ${span(taus[k].audioSegment!)} ${where}`).join("\n"),
+          describe: spec.idx.map((i, k) => `move    #${i} ${span(taus[k].audioSegment)} ${where}`).join("\n"),
           build: () => ({
             edits: [{ type: "moveTaus", tauIds: taus.map((t) => t.id), beforeTauId: target?.id ?? null }],
             touched: taus.map((t) => t.id),
@@ -231,21 +232,18 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
             // seconds. `ref` picks the sequence; without it, a span held by clips of two
             // sequences is refused rather than cut from whichever comes first.
             const want = spec.ref ? refsFor(p, spec.ref) : null;
-            const holding = cur.filter((x) => {
-              const s = x.audioSegment;
-              return holdsSpan(s, spec.s0, spec.s1, 1e-3) && (!want || want.has(s.mediaRefId));
-            });
+            const holding = cur.filter(isAudioTau).filter(({ audioSegment: s }) => holdsSpan(s, spec.s0, spec.s1, 1e-3) && (!want || want.has(s.mediaRefId)));
             const t = holding[0];
             if (!t) throw new Error(`cut: no kept clip in "${comp}"${spec.ref ? ` on ${spec.ref}` : ""} holds ${formatTimeHundredths(spec.s0)}–${formatTimeHundredths(spec.s1)} (a removed span, or a span across two clips?)`);
             const other = otherSequence(p);
-            const rival = holding.find((x) => other(t.audioSegment!.mediaRefId!, x.audioSegment!.mediaRefId!));
+            const rival = holding.find((x) => other(t.audioSegment.mediaRefId, x.audioSegment.mediaRefId));
             if (rival) {
-              const label = (x: Tau) => sequenceNameOf(p, x.audioSegment!.mediaRefId!);
+              const label = (x: AudioTau) => sequenceNameOf(p, x.audioSegment.mediaRefId);
               throw new Error(
                 `cut: ${formatTimeHundredths(spec.s0)}–${formatTimeHundredths(spec.s1)} is held by clips of two sequences ("${label(t)}" and "${label(rival)}") — add "ref" to say which`,
               );
             }
-            const s = t.audioSegment!;
+            const s = t.audioSegment;
             const lo = s.offset, hi = s.offset + s.duration;
             const atStart = spec.s0 - lo < FRAME, atEnd = hi - spec.s1 < FRAME;
             const e: FstEdit =
@@ -316,7 +314,7 @@ export function describeCompEdits(plan: CompEditPlan, result: CompEditResult): s
       lines.push("after (touched taus * and their neighbours; gap = source jump from the previous tau):");
       shown = true;
     }
-    const a = t.audioSegment!;
+    const a = t.audioSegment;
     const p = after[i - 1]?.audioSegment;
     const gap = p && p.mediaRefId === a.mediaRefId ? a.offset - (p.offset + p.duration) : null;
     const words = t.text.string.replace(/\s+/g, " ").trim();
@@ -342,7 +340,7 @@ export function listCompTaus(
   const lines: string[] = [];
   let pos = 0;
   taus.forEach((t, i) => {
-    const a = t.audioSegment!;
+    const a = t.audioSegment;
     const rendered = renderedDuration(a);
     if (!range || (i >= range[0] && i <= range[1])) {
       const words = t.text.string.replace(/\s+/g, " ").trim();

@@ -16,6 +16,7 @@ import { pieceOf } from "./clip-piece.js";
 import { rebuildsForTracks } from "./track-sequences.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import type { ResolvedProject, Continuer, RemoveContinuersStats, ContinuerSpeakerStats } from "./types.js";
+import { isAudioTau } from "./types.js";
 import { formatTime } from "./utils.js";
 
 // Threshold below which audio is considered silent — lower than FLOAT_ENERGY_TAIL
@@ -182,7 +183,7 @@ export async function computeContinuerEdits(
     // ("A track scene can have many audio-bearing taus").
     const sceneTaus = scene.timeline.superTau.taus;
     for (const tau of sceneTaus) {
-      if (!tau.audioSegment?.mediaRefId) continue; // skip existing spacers
+      if (!isAudioTau(tau)) continue; // skip existing spacers
 
       const tauStart = tau.audioSegment.offset;
       const tauEnd = tauStart + tau.audioSegment.duration;
@@ -275,7 +276,7 @@ export async function computeContinuerEdits(
         if (seg.type === "spacer") {
           return spacerSpec(seg.endTime - seg.startTime);
         }
-        return pieceOf(tau.audioSegment!, seg.startTime, seg.endTime - seg.startTime);
+        return pieceOf(tau.audioSegment, seg.startTime, seg.endTime - seg.startTime);
       });
 
       edits.push({

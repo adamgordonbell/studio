@@ -34,7 +34,8 @@ import { asRef, earlier, type RefT, type TrackT } from "./clock-types.js";
 import { keptPiecesAfterCuts, buildTrackRedactBatchEdits, MIN_TRIM_DUR } from "./fst/edits.js";
 import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
-import type { ResolvedProject, Tau } from "./types.js";
+import type { ResolvedProject, Tau, AudioTau } from "./types.js";
+import { isAudioTau } from "./types.js";
 import type { Edit } from "./store/types.js";
 import type { TrackName } from "./id-types.js";
 import contract from "../labels-contract.json";
@@ -139,12 +140,9 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
   for (const h of hits) {
     if (h.cutEnd - h.cutStart < MIN_TRIM_DUR) continue;
     const refs = refsFor?.(h);
-    const tau = taus.find((t) => {
-      const a = t.audioSegment;
-      return holdsSpan(a, h.cutStart, h.end, EPS) && (!refs || refs.has(a.mediaRefId));
-    });
+    const tau = taus.find((t): t is AudioTau => isAudioTau(t) && holdsSpan(t.audioSegment, h.cutStart, h.end, EPS) && (!refs || refs.has(t.audioSegment.mediaRefId)));
     if (!tau) continue;
-    const a = tau.audioSegment!;
+    const a = tau.audioSegment;
     const span = { s0: h.cutStart, s1: earlier(h.cutEnd, asRef(a.offset + a.duration)) };
     const spans = byTau.get(tau.id) ?? [];
     spans.push(span);

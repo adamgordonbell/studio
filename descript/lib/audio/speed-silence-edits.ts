@@ -7,6 +7,7 @@
 
 import type { Edit, TauSpec } from "../store/types.js";
 import type { Tau } from "../types.js";
+import { audioTauAt } from "../types.js";
 import type { SpeedEdit } from "./speed-silence.js";
 
 /**
@@ -17,8 +18,8 @@ import type { SpeedEdit } from "./speed-silence.js";
  */
 export function speedEditsToStoreEdits(speedEdits: SpeedEdit[], taus: Tau[]): Edit[] {
   return speedEdits.map((edit): Edit => {
-    const tau = taus[edit.tauIndex];
-    const as = tau.audioSegment!;
+    const tau = audioTauAt(taus, edit.tauIndex);
+    const as = tau.audioSegment;
 
     return {
       type: "replaceTau",

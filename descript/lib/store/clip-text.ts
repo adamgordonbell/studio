@@ -8,7 +8,7 @@
  *   not     what the words are, or when they changed; what the pieces of a cut clip keep of its
  *           text (carve.ts)
  */
-import type { DescriptDocument, FormattedWord, ResolvedProject, Tau } from "../types.js";
+import type { DescriptDocument, FormattedWord, ResolvedProject, Tau, AudioTau } from "../types.js";
 import type { TauSpec } from "./types.js";
 import { holdsRecordedText } from "../coordinate-clock.js";
 import { PLAYING_SCENES, documentScenes } from "../doc-scenes.js";
@@ -19,7 +19,7 @@ import { normalizeWord, pairTextWithAlignment, renderFormattedWords } from "../t
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { wordSliceIndex } from "../word-slice.js";
 
-type MediaClip = Tau & { audioSegment: NonNullable<Tau["audioSegment"]> & { mediaRefId: string } };
+type MediaClip = AudioTau;
 
 /** Every clip that plays a sequence or recording `cites` names, with its place in its scene. */
 export function* clipsCiting(doc: DescriptDocument, cites: (mediaRefId: string) => boolean): Generator<{ tau: MediaClip; taus: Tau[]; index: number }> {

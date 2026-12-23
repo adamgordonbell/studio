@@ -38,6 +38,7 @@ import { meanDb } from "../../energy-db.js";
 import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH, clearsNotch, type NotchParams } from "../../notch-gate.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
+import { audioTauAt } from "../../types.js";
 
 // Output cap, applied AFTER sorting largest-gap-first. It truncates SILENTLY (a capped list looks
 // like one that never gets shorter, every fix promoting the next in), so it sits above any real
@@ -104,9 +105,9 @@ export const tauSuspectSeamRule = defineRule({
         if (!seam) continue; // join must be within one source
         const { gap, to: bStart } = seam;
         if (gap <= SAME_EDGE_S || gap > MAX_GAP) continue; // contiguous/overlap, or a natural pause
-        const a = taus[i].audioSegment!;
+        const a = audioTauAt(taus, i).audioSegment;
         const aEnd = plus(a.offset, a.duration);
-        const ref = cited(a.mediaRefId!);
+        const ref = cited(a.mediaRefId);
         const clipTracks = tracks.filter((tr) => ref.mayRead(tr.name));
 
         // The kept speaker at this join = the track loudest on BOTH sides (max of

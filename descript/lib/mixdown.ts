@@ -20,6 +20,7 @@
  */
 
 import type { DescriptDocument, Composition, MediaRef, SequenceScene, Tau } from "./types.js";
+import { isTimedTau } from "./types.js";
 import { renderedDuration } from "./coordinate-clock.js";
 
 /** 76730.js `o3`: equal within 1/44100 s. */
@@ -238,7 +239,7 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
   if ((comp as unknown as Record<string, unknown>).duckingParameters) unsupported("audio ducking");
   if (comp.isSoloed) unsupported("a soloed composition");
   const muted = Boolean(comp.isMuted);
-  const taus = tl.superTau.taus.filter((t) => t.audioSegment);
+  const taus = tl.superTau.taus.filter(isTimedTau);
   for (const t of tl.superTau.taus) {
     if (t.isBlocked) unsupported(`blocked (muted) tau ${t.id} in the composition`);
     checkTau(t, "the composition");
@@ -250,7 +251,7 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
   const layouts: Layout[] = [null];
   const seen = new Set<string>();
   for (const t of taus) {
-    const ref = t.audioSegment!.mediaRefId ? refs.get(t.audioSegment!.mediaRefId) : undefined;
+    const ref = t.audioSegment.mediaRefId ? refs.get(t.audioSegment.mediaRefId) : undefined;
     if (ref && isSequenceRef(ref)) {
       ref.audio!.trackSceneIds!.forEach((sid: string, index: number) => {
         if (!seen.has(sid)) {
@@ -279,7 +280,7 @@ export function buildMixTimeline(doc: DescriptDocument, comp: Composition): MixT
     }
     const segs: Seg[] = [];
     for (const t of taus) {
-      const a = t.audioSegment!;
+      const a = t.audioSegment;
       const u = renderedDuration(a);
       const ref = a.mediaRefId ? refs.get(a.mediaRefId) : undefined;
       if (lay && ref && ref.id === lay.seqRefId) {

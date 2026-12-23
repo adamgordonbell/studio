@@ -10,7 +10,7 @@
  * clip's — plainly typed as such by refWordsStandIn, so the stand-in is visible where it
  * happens rather than looking like the clip's own text.
  */
-import type { Tau, WordsByRef } from "./types.js";
+import type { Tau, WordsByRef, TimedTau } from "./types.js";
 import { asCompWords, refWordsStandIn, type CompWord, type RefWords } from "./text-layer.js";
 import { formattedWordsForTau, sliceFormattedWords, pairSlice } from "./text/resolve-formatted-words.js";
 import { wordSliceIndex } from "./word-slice.js";
@@ -24,9 +24,9 @@ export function compClipWords(tau: Tau, refWords: RefWords): CompWord[] | undefi
 }
 
 /** A composition clip's words, or — when its text does not pair — the ref's words for its span
- *  standing in. Callers check the clip has an audio segment. */
-export function compClipWordsOrStandIn(tau: Tau, refWords: RefWords): CompWord[] {
-  const a = tau.audioSegment!;
+ *  standing in. */
+export function compClipWordsOrStandIn(tau: TimedTau, refWords: RefWords): CompWord[] {
+  const a = tau.audioSegment;
   return compClipWords(tau, refWords) ?? refWordsStandIn(sliceFormattedWords(refWords, a.offset, a.duration));
 }
 

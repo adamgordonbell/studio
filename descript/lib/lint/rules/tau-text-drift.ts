@@ -47,7 +47,8 @@
 
 import { defineRule, type Issue } from "../types.js";
 import { staged } from "../inputs.js";
-import type { AlignmentWord, MediaRef, ResolvedTrack, Tau, FormattedWord } from "../../types.js";
+import type { AlignmentWord, MediaRef, ResolvedTrack, FormattedWord, TimedTau } from "../../types.js";
+import { isAudioTau } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
@@ -194,8 +195,8 @@ export const tauTextDriftRule = defineRule({
       }
       const track = project.tracks.find((t) => t.scene.id === p.sceneId);
       const tau = track?.scene.timeline.superTau.taus.find((t) => t.id === p.tauId);
-      const seg = tau?.audioSegment;
-      if (!track || !tau || !seg?.mediaRefId) continue;
+      if (!track || !tau || !isAudioTau(tau)) continue;
+      const seg = tau.audioSegment;
       const text = p.blank ? blankClipText(track, tau)
         : insertMissingWords(tau.text?.string ?? "", wordsInSpan(project.mediaRefById.get(seg.mediaRefId)?.voiceover?.metadata?.alignment ?? [], seg.offset, seg.offset + seg.duration));
       if (!text) continue;
@@ -217,8 +218,8 @@ export const tauTextDriftRule = defineRule({
  *  source (its formatting survives) when it still pairs against the whole alignment; else the
  *  resolver's words for the track, which for the blank clip are the raw spelling. Either way
  *  the clip gets exactly the slice Descript's lJ expects, so the drift clears. */
-function blankClipText(track: ResolvedTrack, tau: Tau): string | null {
-  const seg = tau.audioSegment!;
+function blankClipText(track: ResolvedTrack, tau: TimedTau): string | null {
+  const seg = tau.audioSegment;
   let words: FormattedWord[] | null = null;
   const audioTaus = (track.transcript?.timeline?.superTau?.taus ?? []).filter(isActiveAudioTau);
   try {

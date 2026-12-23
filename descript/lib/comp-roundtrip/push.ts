@@ -22,7 +22,8 @@
  * and auto-ops cuts outside the edit survive. Pure: no I/O; the CLI owns load/gate/save.
  */
 
-import type { FormattedWord, ResolvedProject, Tau } from "../types.js";
+import type { FormattedWord, ResolvedProject, Tau, AudioSegment, AudioTau } from "../types.js";
+import { isAudioTau } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { renderedDuration } from "../coordinate-clock.js";
@@ -548,9 +549,9 @@ const DOUBLE_TOL = 0.002;
  * a stutter). Repeats further apart (a teaser, a line said again on purpose) are not doubling.
  */
 export function newlyDoubled(before: Tau[], after: Tau[]): { ref: string; s: number; e: number }[] {
-  const playing = (ts: Tau[]) => ts.filter((t) => t.audioSegment?.mediaRefId && !t.isBlocked && t.audioSegment.duration > 0);
-  const overlap = (x: Tau, y: Tau): [number, number] | null => {
-    const a = x.audioSegment!, b = y.audioSegment!;
+  const playing = (ts: Tau[]) => ts.filter(isAudioTau).filter((t) => !t.isBlocked && t.audioSegment.duration > 0);
+  const overlap = (x: AudioTau, y: AudioTau): [number, number] | null => {
+    const a = x.audioSegment, b = y.audioSegment;
     if (a.mediaRefId !== b.mediaRefId) return null;
     const s0 = Math.max(a.offset, b.offset), s1 = Math.min(a.offset + a.duration, b.offset + b.duration);
     return s1 - s0 > DOUBLE_TOL ? [s0, s1] : null;
@@ -562,7 +563,7 @@ export function newlyDoubled(before: Tau[], after: Tau[]): { ref: string; s: num
   const a = playing(after);
   for (let i = 0; i + 1 < a.length; i++) {
     const o = overlap(a[i], a[i + 1]);
-    if (o && !((was.get(`${a[i].id}|${a[i + 1].id}`) ?? -1) >= o[1] - o[0] - DOUBLE_TOL)) out.push({ ref: a[i].audioSegment!.mediaRefId!, s: o[0], e: o[1] });
+    if (o && !((was.get(`${a[i].id}|${a[i + 1].id}`) ?? -1) >= o[1] - o[0] - DOUBLE_TOL)) out.push({ ref: a[i].audioSegment.mediaRefId, s: o[0], e: o[1] });
   }
   return out;
 }
@@ -594,7 +595,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
 
   // run ids in target order
   const runOf = new Int32Array(W.length).fill(DEL);
-  const runs: { kind: "w" | "r"; r?: Restored }[] = [];
+  const runs: ({ kind: "w" } | { kind: "r"; r: Restored })[] = [];
   let prevG = -2;
   for (const it of plan.items) {
     if (it.k === "r") { runs.push({ kind: "r", r: it.r }); prevG = -2; continue; }
@@ -615,7 +616,8 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   // A. pieces per tau
   type Piece = { s0: number; s1: number; run: number };
   const piecesByTi: Piece[][] = [];
-  const changed = new Set<number>();
+  /** clip index → the clip and its audio */
+  const changed = new Map<number, { tau: Tau; a: AudioSegment }>();
   taus.forEach((tau, ti) => {
     const a = tau.audioSegment;
     if (!a) { piecesByTi.push([]); return; }
@@ -624,7 +626,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     if (!ws) {
       const p = prevWordAt[ti], n = nextWordAt[ti];
       const run = p >= 0 && runOf[p] !== DEL ? runOf[p] : n >= 0 ? runOf[n] : p >= 0 ? runOf[p] : DEL;
-      if (run === DEL) changed.add(ti);
+      if (run === DEL) changed.set(ti, { tau, a });
       piecesByTi.push(run === DEL ? [] : [{ s0: lo, s1: hi, run }]);
       return;
     }
@@ -640,17 +642,16 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     }
     ps.push({ s0: start, s1: hi, run });
     const keptPs = ps.filter((p) => p.run !== DEL && p.s1 - p.s0 >= MIN_TRIM_DUR);
-    if (!(keptPs.length === 1 && keptPs[0].s0 === lo && keptPs[0].s1 === hi)) changed.add(ti);
+    if (!(keptPs.length === 1 && keptPs[0].s0 === lo && keptPs[0].s1 === hi)) changed.set(ti, { tau, a });
     piecesByTi.push(keptPs);
   });
 
   const edits: Edit[] = [];
   const removed: string[] = [];
-  for (const ti of changed) {
-    const tau = taus[ti];
+  for (const [ti, { tau, a }] of changed) {
     const ps = piecesByTi[ti];
     if (ps.length === 0) removed.push(tau.id);
-    edits.push({ type: "replaceTau", tauId: tau.id, newTaus: ps.map((p) => pieceOf(tau.audioSegment!, p.s0, p.s1 - p.s0, tau)) });
+    edits.push({ type: "replaceTau", tauId: tau.id, newTaus: ps.map((p) => pieceOf(a, p.s0, p.s1 - p.s0, tau)) });
   }
   let p1 = edits.length ? applyEdits(project, edits, opts) : project;
 
@@ -675,17 +676,19 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   if (plan.restored.length) {
     // Each restored span goes in right after the clip that precedes it in the target (so nothing
     // near an unrelated marker is disturbed), falling back to the first clean clip.
-    const isClean = (t: Tau | undefined) => !!t && !!t.audioSegment?.mediaRefId && !t.isBlocked && !(t.audioSegment as { audioFades?: unknown }).audioFades && !(t.audioSegment as { channels?: unknown }).channels && !t.audioSegment.effects?.length;
     for (let ri = 0; ri < runs.length; ri++) {
-      const r = runs[ri];
-      if (r.kind !== "r") continue;
+      const run = runs[ri];
+      if (run.kind !== "r") continue;
+      const { r } = run;
+      const isClean = (t: Tau | undefined): t is AudioTau =>
+        !!t && isAudioTau(t) && t.audioSegment.mediaRefId === r.ref && !t.isBlocked && !t.audioSegment.audioFades && !t.audioSegment.channels && !t.audioSegment.effects?.length;
       const curTaus = findComp(p1, map.comp).taus;
       const byId = new Map(curTaus.map((t) => [t.id, t]));
       let pi = ri - 1; while (pi >= 0 && !runTaus[pi].length) pi--;
-      const pred = pi >= 0 ? [...runTaus[pi]].reverse().map((id) => byId.get(id)).find((t) => isClean(t) && t!.audioSegment!.mediaRefId === r.r!.ref) : undefined;
-      const anchor = pred ?? curTaus.find((t) => isClean(t) && t.audioSegment!.mediaRefId === r.r!.ref);
+      const pred = pi >= 0 ? [...runTaus[pi]].reverse().map((id) => byId.get(id)).find(isClean) : undefined;
+      const anchor = pred ?? curTaus.find(isClean);
       if (!anchor) throw new Error("no clean clip to insert restored audio next to");
-      p1 = applyEdits(p1, [{ type: "insertTaus", afterTauId: anchor.id, newTaus: [{ ...pieceOf(anchor.audioSegment!, r.r!.s, r.r!.e - r.r!.s), mediaRefId: r.r!.ref }] }], opts);
+      p1 = applyEdits(p1, [{ type: "insertTaus", afterTauId: anchor.id, newTaus: [{ ...pieceOf(anchor.audioSegment, r.s, r.e - r.s), mediaRefId: r.ref }] }], opts);
       const t2 = findComp(p1, map.comp).taus;
       const id = t2[t2.findIndex((t) => t.id === anchor.id) + 1].id;
       runTaus[ri].push(id);
@@ -736,20 +739,19 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   if (created.length) {
     const isNew = new Set(created);
     const refW = refWordsFor(p1);
-    const inside = (t: Tau) => {
-      const a = t.audioSegment!;
-      return (refW.get(a.mediaRefId!) ?? []).filter((w) => w.startTime >= a.offset - 1e-3 && w.endTime <= a.offset + a.duration + 1e-3);
+    const inside = ({ audioSegment: a }: AudioTau) => {
+      return (refW.get(a.mediaRefId) ?? []).filter((w) => w.startTime >= a.offset - 1e-3 && w.endTime <= a.offset + a.duration + 1e-3);
     };
-    const ok = (t: Tau | undefined, ref: string | undefined): t is Tau => !!t && !isNew.has(t.id) && !t.isBlocked && t.audioSegment?.mediaRefId === ref && !!ref;
+    const ok = (t: Tau | undefined, ref: string): t is AudioTau => !!t && !isNew.has(t.id) && !t.isBlocked && isAudioTau(t) && t.audioSegment.mediaRefId === ref;
     const cur = findComp(p1, map.comp).taus;
     const trims: Edit[] = [];
     cur.forEach((t, i) => {
-      if (!isNew.has(t.id)) return;
-      const seg = t.audioSegment!;
+      if (!isNew.has(t.id) || !isAudioTau(t)) return;
+      const seg = t.audioSegment;
       const s0 = seg.offset, s1 = seg.offset + seg.duration;
       const prev = cur[i - 1], next = cur[i + 1];
       if (ok(prev, seg.mediaRefId)) {
-        const a = prev.audioSegment!;
+        const a = prev.audioSegment;
         const aEnd = a.offset + a.duration;
         if (a.offset < s0 && aEnd > s0 + 1e-4 && s0 - a.offset >= MIN_TRIM_DUR && inside(prev).every((w) => w.endTime <= s0 + 1e-3)) {
           trims.push({ type: "replaceTau", tauId: prev.id, newTaus: [pieceOf(a, a.offset, s0 - a.offset)], trim: true });
@@ -757,7 +759,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
         }
       }
       if (ok(next, seg.mediaRefId)) {
-        const b = next.audioSegment!;
+        const b = next.audioSegment;
         const bEnd = b.offset + b.duration;
         if (b.offset > s0 && b.offset < s1 - 1e-4 && bEnd - s1 >= MIN_TRIM_DUR && inside(next).every((w) => w.startTime >= s1 - 1e-3)) {
           trims.push({ type: "replaceTau", tauId: next.id, newTaus: [pieceOf(b, s1, bEnd - s1)], trim: true });
@@ -801,7 +803,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   const fd = firstDiff(got, plan.expect);
   const streamEqual = fd === got.length && fd === plan.expect.length;
   const ctx = (s: { sp: string; n: string }[]) => s.slice(Math.max(0, fd - 6), fd + 6).map((x) => `${x.sp[0]}:${x.n}`).join(" ");
-  const touched = new Set<string>([...[...changed].map((ti) => taus[ti].id), ...created, ...rejoined]);
+  const touched = new Set<string>([...[...changed.values()].map((c) => c.tau.id), ...created, ...rejoined]);
   const before = new Map(taus.map((t) => [t.id, t]));
   const preservedBad: string[] = [];
   for (const t of final) {

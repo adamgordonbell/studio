@@ -32,6 +32,7 @@ import { clampedEnd } from "../../load-heals.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, AlignmentWord } from "../../types.js";
+import { isAudioTau } from "../../types.js";
 import { asComp, type CompT } from "../../clock-types.js";
 import { spanLookup } from "../../span-index.js";
 
@@ -104,10 +105,10 @@ function gapSpans(words: AlignmentWord[], tauStart: number, tauEnd: number): Gap
 }
 
 function looksLikeSeedComp(taus: readonly Tau[]): boolean {
-  const audioTaus = taus.filter((t) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 0);
+  const audioTaus = taus.filter(isAudioTau).filter((t) => (t.audioSegment.duration ?? 0) > 0);
   if (audioTaus.length < MIN_TAUS_FOR_EDITED_COMP) return true;
-  const totalDur = audioTaus.reduce((s, t) => s + (t.audioSegment!.duration ?? 0), 0);
-  const longest = audioTaus.reduce((m, t) => Math.max(m, t.audioSegment!.duration ?? 0), 0);
+  const totalDur = audioTaus.reduce((s, t) => s + (t.audioSegment.duration ?? 0), 0);
+  const longest = audioTaus.reduce((m, t) => Math.max(m, t.audioSegment.duration ?? 0), 0);
   if (totalDur > 0 && longest / totalDur >= SINGLE_TAU_DOMINANCE) return true;
   return false;
 }

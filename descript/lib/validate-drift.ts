@@ -45,7 +45,7 @@ export function validateDrift(project: ResolvedProject): string[] {
     for (const scene of scenes) {
       for (const tau of scene.timeline?.superTau?.taus ?? []) {
         const ref = project.mediaRefById.get(tau.audioSegment?.mediaRefId ?? "");
-        if (textIsChecked(tau, ref)) check(scene, tau, rawWords(ref!, tau.audioSegment.offset, tau.audioSegment.duration));
+        if (ref && textIsChecked(tau, ref)) check(scene, tau, rawWords(ref, tau.audioSegment.offset, tau.audioSegment.duration));
       }
     }
   }

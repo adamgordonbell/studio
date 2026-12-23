@@ -27,6 +27,7 @@ import type {
   SequenceScene,
 } from "./types.js";
 import { isMarkerComponent } from "./types.js";
+import { isAudioTau } from "./types.js";
 import type { RefWords } from "./text-layer.js";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -137,22 +138,22 @@ export function toMappedSegments(
     const text = (tau.text?.string ?? "").trim();
     if (!text) continue;
 
-    const seg = tau.audioSegment;
     const hasHeading = markers.has(tau.id);
 
-    if (!seg?.mediaRefId) {
-      slices.push({ tau, text, isNarration: true, time: seg?.offset ?? ti, hasHeading });
+    if (!isAudioTau(tau)) {
+      slices.push({ tau, text, isNarration: true, time: tau.audioSegment?.offset ?? ti, hasHeading });
       continue;
     }
 
+    const seg = tau.audioSegment, { mediaRefId } = seg;
     // Get per-tau words for this tau. Pair the tau's text against a
     // source-time slice of sequence/track words — never slice
     // comp.formattedWords by source-time, since overlapping comp taus
     // would duplicate.
-    const refWords = refToWords.get(seg.mediaRefId) ?? [];
+    const refWords = refToWords.get(mediaRefId) ?? [];
     const tauFW = compClipWordsOrStandIn(tau, refWords);
 
-    const seqName = refToSeqName.get(seg.mediaRefId);
+    const seqName = refToSeqName.get(mediaRefId);
     const isNarration = seqName === "Microphone" || (!seqName && !!tau.isScriptClip);
 
     // A single composition tau can span words from MORE THAN ONE speaker when it

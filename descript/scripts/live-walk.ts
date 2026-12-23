@@ -360,22 +360,11 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const { cut } = memory(w);
     if (!cut) throw new StageFailed("no paragraphs were taken out: run cut-narration first");
     fs.writeFileSync(w.draft, restoreEnds(await draftBefore(w), cut));
-    let pinned = 0;
-    for (;;) {
-      const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir, "--restore");
-      if (dry.code === 0) {
-        expect(dry, /^\s*\+ new, line \d+/m.test(dry.out), "the paragraphs planned as new lines");
-        break;
-      }
-      const { offers, others } = offeredTakes(dry.stderr);
-      expect(dry, offers.length > 0 && others.length === 0, "exit 0, or takes to choose from");
-      // pinTake refuses a line that has a {@t}, so this ends
-      const draft = offers.reduce((text, o) => pinTake(text, o.line, o.takes[o.takes.length - 1]), read(w.draft));
-      fs.writeFileSync(w.draft, draft);
-      pinned += offers.length;
-    }
+    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir, "--restore");
+    expect(dry, dry.code === 0 && /^\s*\+ new, line \d+/m.test(dry.out), "the paragraphs planned as new lines");
+    const guessed = offeredTakes(dry.out).length;
     await applyInPlace(w, PLAYS_DRAFT, "--restore");
-    return `two paragraphs back, ${pinned} given a {@t}; ${await inStep(w)}`;
+    return `two paragraphs back, ${guessed} at a place apply had to guess; ${await inStep(w)}`;
   },
 
   async headings(w) {
@@ -396,10 +385,9 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     note(w, `the narration has ${describeFound(found)}`);
     const { draft, line } = addParagraph(before, found.words);
     fs.writeFileSync(w.draft, draft);
-    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
-    const { offers, others } = offeredTakes(dry.stderr);
-    const takes = offers.find((o) => o.line === line)?.takes ?? [];
-    expect(dry, dry.code !== 0 && takes.length > 1 && offers.length === 1 && others.length === 0, `line ${line} alone refused, with its takes`);
+    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir, "--restore");
+    const offers = offeredTakes(dry.out), takes = offers.find((o) => o.line === line)?.takes ?? [];
+    expect(dry, dry.code === 0 && takes.length > 1 && offers.length === 1, `line ${line} alone placed by a guess, with its takes named`);
     const take = takes[takes.length - 1];
     note(w, `line ${line}: takes at ${seconds(takes)}; the last is pinned`);
     fs.writeFileSync(w.draft, pinTake(draft, line, take));
@@ -415,10 +403,10 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const { draft, line } = addInterviewLine(before, found.speaker, found.words);
 
     fs.writeFileSync(w.draft, draft);
-    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
-    const places = offeredTakes(dry.stderr).offers.find((o) => o.line === line)?.takes ?? [];
+    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir, "--restore");
+    expect(dry, dry.code === 0, "exit 0");
+    const places = offeredTakes(dry.out).find((o) => o.line === line)?.takes ?? [];
     if (!places.length) {
-      expect(dry, /^The draft has \d+ stretch\(es\) the composition does not play:/m.test(dry.stderr), `line ${line} refused with its places, or taken as a line with one place`);
       await applyInPlace(w, PLAYS_DRAFT, "--restore");
       return `"${found.words}" means one place where it stands, so there is no {@t} to change; ${await inStep(w)}`;
     }

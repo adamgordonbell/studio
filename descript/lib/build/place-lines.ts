@@ -65,7 +65,7 @@ export async function placeLines(
     if (seg.type !== "speech") continue;
 
     const speaker = speakerKey(seg);
-    const route = routeOfLine(seg);
+    const { route, guess } = routeOfLine(seg);
     if (!route) {
       leaveUnplaced(seg, undefined, { kind: "no-mapping" });
       continue;
@@ -120,7 +120,7 @@ export async function placeLines(
       leaveUnplaced(seg, route, { kind: "low-confidence", confidence: match.confidence });
       continue;
     }
-    outcomes.set(seg, placedAt(match, located.path, route));
+    outcomes.set(seg, { ...placedAt(match, located.path, route), ...(guess ? { guess } : {}) });
     minTimes.set(own, { ref: route.mediaRefId, end: matchEnd(match) });
     // Tier tag rides at the end so `grep "[HIGH]"` keeps working, but a
     // build can be audited for LLM spend without a --cascade-debug re-run.

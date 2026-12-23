@@ -902,6 +902,8 @@ export interface LocateResult {
   speakerMapping: import("./build/line-recording.js").SpeakerRoutes;
   /** Lines with no `{@t}` that are said again, and which take is meant is not told (repeats.ts). */
   repeats: import("./build/repeats.js").Repeat[];
+  /** What to say of the lines whose place no line around them tells (near-lines.ts). */
+  guesses: string[];
   /** Aggregate stats. */
   stats: BuildCompositionStats;
 }

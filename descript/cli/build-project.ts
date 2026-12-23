@@ -304,6 +304,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   const printOpenLines = () => {
     printUnplaced(stats.report);
     printRepeats(plan.located.repeats, episode?.episodeDir);
+    if (plan.located.guesses.length) console.log("\n" + plan.located.guesses.join("\n"));
   };
 
   // 4. May it be saved?

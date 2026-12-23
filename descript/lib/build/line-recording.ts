@@ -11,7 +11,8 @@
  *   3. Said in several: the one with the place closest to the lines around it. The lines around are the
  *      nearest ones in the same recording, whoever speaks. The closest line of the draft is settled
  *      first, and is then a line around the rest.
- *   4. No line around it says: the recording of the line before it, of those it is in, else the first.
+ *   4. No line around it says: the place nearest them on either side, else the recording of the line before
+ *      it, of those it is in, else the first. That is a guess, and is said as one (near-lines.ts).
  *
  * In: the draft's segments, each speaker's routes, their words. Out: a route per line. The place in it
  * is not decided here. A build whose speakers have one recording each does none of this.
@@ -22,7 +23,8 @@ import { speakerKey, type ScriptSegment } from "../script.js";
 import { formatTime } from "../utils.js";
 import { must } from "../maps.js";
 import { matchText } from "./draft-model.js";
-import { closestTo, matchSpan, type Neighbour } from "./near-lines.js";
+import { apartFrom, closestTo, matchSpan, wordCount, type Neighbour } from "./near-lines.js";
+import { NEXT_LINE_WINDOW_SECONDS } from "./match-quote.js";
 import { allPlaces, exactPlaces, PLACE_MIN_WORDS } from "./near-verbatim.js";
 import type { RouteWords } from "./route-words.js";
 
@@ -34,10 +36,10 @@ const SAME_TIME = 0.02;
 
 interface Candidate { route: SpeakerRoute; places: readonly MatchResult[] }
 /** A line of the draft: its pieces, and where its first one could be. */
-interface Line { pieces: ScriptSegment[]; candidates: Candidate[]; at?: { route: SpeakerRoute; match: MatchResult } }
+interface Line { pieces: ScriptSegment[]; candidates: Candidate[]; at?: { route: SpeakerRoute; match: MatchResult }; guess?: readonly number[] }
 
-export function recordingOfLines(segments: readonly ScriptSegment[], routes: SpeakerRoutes, words: RouteWords, say: (line: string) => void): (seg: ScriptSegment) => SpeakerRoute | undefined {
-  if (![...routes.values()].some((r) => r.length > 1)) return (seg) => routes.get(speakerKey(seg))?.[0];
+export function recordingOfLines(segments: readonly ScriptSegment[], routes: SpeakerRoutes, words: RouteWords, say: (line: string) => void): (seg: ScriptSegment) => { route?: SpeakerRoute; guess?: readonly number[] } {
+  if (![...routes.values()].some((r) => r.length > 1)) return (seg) => ({ route: routes.get(speakerKey(seg))?.[0] });
 
   const lines: Line[] = [];
   let last: ScriptSegment | undefined;
@@ -63,12 +65,12 @@ export function recordingOfLines(segments: readonly ScriptSegment[], routes: Spe
     if (tie) say(`   [TIE]     ${nameOf(l)} is said at ${formatTime(near.match.startTime)} in two of its speaker's recordings, and its {@t} names either: "${near.route.sequenceName}" is taken`);
   }
 
-  /** The nearest line either way that is in `ref`; undefined when that one may be, and is not settled. */
-  const around = (i: number, step: 1 | -1, ref: string): Neighbour | undefined => {
+  /** The nearest line either way that is in `ref`; undefined when that one may be, and is not settled (`past`: go on past it). */
+  const around = (i: number, step: 1 | -1, ref: string, past = false): Neighbour | undefined => {
     for (let j = i + step; j >= 0 && j < lines.length; j += step) {
       const { at, candidates } = lines[j];
       if (at?.route.mediaRefId === ref) return { match: at.match, speakerId: at.route.speakerId };
-      if (!at && candidates.some((c) => c.places.length && c.route.mediaRefId === ref)) return undefined;
+      if (!past && !at && candidates.some((c) => c.places.length && c.route.mediaRefId === ref)) return undefined;
     }
     return undefined;
   };
@@ -81,24 +83,29 @@ export function recordingOfLines(segments: readonly ScriptSegment[], routes: Spe
         for (const n of [before, after]) if (n && (!first || n.s < first.s)) first = { i, s: n.s, at: { route, match: n.place } };
       }
     }
-    if (!first) {
-      // none is beside a settled line: the first of them goes on from the line before it
-      const [i] = open;
-      const refs = lines.slice(0, i).reverse().flatMap((l) => (l.at ? [l.at.route.mediaRefId] : []));
-      const { candidates } = lines[i], said = candidates.filter((c) => c.places.length);
-      const to = refs.flatMap((ref) => said.find((c) => c.route.mediaRefId === ref) ?? []).at(0) ?? said[0];
-      first = { i, s: 0, at: { route: to.route, match: to.places[0] } };
+    if (!first || first.s > NEXT_LINE_WINDOW_SECONDS) {
+      // no line around says: the least far of them is guessed, and one beside nothing goes on from the line before
+      let nearest: typeof first;
+      for (const i of open) for (const { route, places } of lines[i].candidates) for (const match of places) for (const step of [-1, 1] as const) {
+        const n = around(i, step, route.mediaRefId, true), s = n ? apartFrom(match, n) : Infinity;
+        if (!nearest || s < nearest.s) nearest = { i, s, at: { route, match } };
+      }
+      const { i } = must(nearest, "an open line");
+      if (nearest?.s === Infinity) {
+        const refs = lines.slice(0, i).reverse().flatMap((l) => (l.at ? [l.at.route.mediaRefId] : []));
+        const said = lines[i].candidates.filter((c) => c.places.length);
+        const to = refs.flatMap((ref) => said.find((c) => c.route.mediaRefId === ref) ?? []).at(0) ?? said[0];
+        nearest = { i, s: 0, at: { route: to.route, match: to.places[0] } };
+      }
+      first = must(nearest, "an open line");
+      lines[i].guess = lines[i].candidates.flatMap((c) => c.places.map((p) => p.startTime as number));
     }
     lines[first.i].at = first.at;
     open.delete(first.i);
   }
 
-  const out = new Map<ScriptSegment, SpeakerRoute>();
-  for (const l of lines) for (const seg of l.pieces) {
-    const route = l.at?.route ?? l.candidates.at(0)?.route;
-    if (route) out.set(seg, route);
-  }
-  return (seg) => out.get(seg);
+  const out = new Map(lines.flatMap(({ pieces, at, guess, candidates }) => pieces.map((seg, k) => [seg, { route: at?.route ?? candidates.at(0)?.route, ...(k === 0 && guess ? { guess } : {}) }] as const)));
+  return (seg) => out.get(seg) ?? {};
 }
 
 const nameOf = ({ pieces: [seg] }: Line): string => `${seg.speaker ?? "narrator"}: "${seg.text.substring(0, 60)}"`;
@@ -115,4 +122,4 @@ function candidatesOf(pieces: readonly ScriptSegment[], routes: readonly Speaker
   return routes.map((route) => ({ route, places: [] }));
 }
 
-const nearly: typeof exactPlaces = (text, words, occupied) => (text.split(/\s+/).filter(Boolean).length < PLACE_MIN_WORDS ? [] : [...allPlaces(text, words, must(occupied, "occupied"))].sort((a, b) => a.startTime - b.startTime || matchEnd(a) - matchEnd(b)));
+const nearly: typeof exactPlaces = (text, words, occupied) => (wordCount(text) < PLACE_MIN_WORDS ? [] : [...allPlaces(text, words, must(occupied, "occupied"))].sort((a, b) => a.startTime - b.startTime || matchEnd(a) - matchEnd(b)));

@@ -1,9 +1,9 @@
 # 112: 286 segments
-sha log 185e02f4e8dfd635
-sha stats d6d7347e3e694225
+sha log 7b73af5c2baa5ce9
+sha stats 24dd0c62be86e649
 
 ## lines
-miss | ambiguous | - | - | - | narrator | Hi, this is CoRecursive, and I’m Adam Go
+kept | anchor-rescue | 127.905 | 136.125 | - | narrator | Hi, this is CoRecursive, and I’m Adam Go
 miss | not-found | - | - | - | narrator | Have you ever felt like you just didn’t 
 miss | not-found | - | - | - | narrator | I remember my first job out of school. T
 miss | not-found | - | - | - | narrator | But the real challenge was the people—cu
@@ -202,7 +202,7 @@ miss | not-found | - | - | - | narrator | Adam: made for TV movie.
 kept | extra-words | 6827.565 | 6841.770 | - | John | the problem is that the made for TV movi
 kept | next-line | 6841.920 | 6859.020 | - | John | Because the thing is like when you stop 
 kept | next-line | 6870.150 | 6879.390 | - | John | for example, like, I, I stopped being ab
-miss | ambiguous | - | - | - | narrator | So John switched to working remotely. He
+kept | anchor-rescue | 2962.920 | 2971.740 | - | narrator | So John switched to working remotely. He
 kept | next-line | 6896.490 | 6908.310 | - | John | But I just sort of like just because lik
 kept | next-line | 6908.485 | 6929.415 | - | John | And, and fortunately again, you know, ve
 kept | next-line | 6945.195 | 6955.455 | - | John | And the work was all like, the, the, the
@@ -263,13 +263,13 @@ miss | not-found | - | - | - | narrator | I think we could all benefit from that
 miss | not-found | - | - | - | narrator | If you enjoyed this episode, please tell
 miss | not-found | - | - | - | narrator | You can also join our CoRecursive commun
 miss | not-found | - | - | - | narrator | If you want to support the show and help
-miss | ambiguous | - | - | - | narrator | Until next time, thank you so much for l
+kept | anchor-rescue | 2092.680 | 2095.650 | - | narrator | Until next time, thank you so much for l
 
 ## clips: labels
-sha edits aada027e84ee0766
-sha assembly 9a88866c83ad2dcc
+sha edits e1c71157f0815e54
+sha assembly 0142f57319b7f6cb
 markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168 175 195 198 206
-1 | text Hi, this is CoRecursive, and I
+1 | 1 127.857 136.368
 2 | text Have you ever felt like you ju
 3 | text I remember my first job out of
 4 | text But the real challenge was the
@@ -434,7 +434,7 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 215 | text Adam: made for TV movie.
 216+217 | 0 6827.550 6859.020
 218 | 0 6870.142 6879.648
-219 | text So John switched to working re
+219 | 1 2962.881 2973.740
 220+221 | 0 6896.470 6929.415
 222 | 0 6945.195 6955.646
 224 | text In recovery, John got into wei
@@ -481,13 +481,13 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 282 | text If you enjoyed this episode, p
 283 | text You can also join our CoRecurs
 284 | text If you want to support the sho
-285 | text Until next time, thank you so
+285 | 1 2092.680 2097.650
 
 ## clips: level
-sha edits dab98a9603682ae1
-sha assembly aa665768e1f9c090
+sha edits b60084fc9adb0123
+sha assembly 69315cef88285f05
 markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168 175 195 198 206
-1 | text Hi, this is CoRecursive, and I
+1 | 1 127.890 136.130
 2 | text Have you ever felt like you ju
 3 | text I remember my first job out of
 4 | text But the real challenge was the
@@ -652,7 +652,7 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 215 | text Adam: made for TV movie.
 216+217 | 0 6827.570 6858.970
 218 | 0 6870.130 6879.430
-219 | text So John switched to working re
+219 | 1 2962.910 2971.740
 220+221 | 0 6896.490 6929.415
 222 | 0 6945.220 6955.490
 224 | text In recovery, John got into wei
@@ -699,13 +699,13 @@ markers 0 13 30 35 41 48 53 64 85 96 103 108 116 126 131 134 141 147 158 160 168
 282 | text If you enjoyed this episode, p
 283 | text You can also join our CoRecurs
 284 | text If you want to support the sho
-285 | text Until next time, thank you so
+285 | 1 2092.680 2095.650
 
 ## clips: words
-sha edits e825c20a0f9315ad
-sha assembly 79f1c96365afac30
+sha edits 5ebb68e017f47e7a
+sha assembly 7ebb387151803d97
 markers 0 13 31 38 47 54 61 76 100 113 121 128 137 148 155 159 167 176 188 193 203 212 236 242 254
-1 | text Hi, this is CoRecursive, and I
+1 | 1 127.785 136.275
 2 | text Have you ever felt like you ju
 3 | text I remember my first job out of
 4 | text But the real challenge was the
@@ -904,7 +904,7 @@ markers 0 13 31 38 47 54 61 76 100 113 121 128 137 148 155 159 167 176 188 193 2
 216 | 0 6827.445 6841.800
 217 | 0 6841.800 6859.020
 218 | 0 6870.120 6879.540
-219 | text So John switched to working re
+219 | 1 2962.800 2974.455
 220 | 0 6896.460 6908.365
 221 | 0 6908.365 6929.415
 222 | 0 6945.195 6955.545
@@ -965,4 +965,4 @@ markers 0 13 31 38 47 54 61 76 100 113 121 128 137 148 155 159 167 176 188 193 2
 282 | text If you enjoyed this episode, p
 283 | text You can also join our CoRecurs
 284 | text If you want to support the sho
-285 | text Until next time, thank you so
+285 | 1 2092.680 2098.920

@@ -1,6 +1,6 @@
 # 116-tape: 244 segments
-sha log f53ddbfa334220bd
-sha stats fd050458bc2b60bf
+sha log 1e4ec94ac9ac8cec
+sha stats afe4fd1937081a75
 
 ## lines
 kept | unique-substring | 600.690 | 601.770 | - | Matt | and I'm used to nerds
@@ -95,14 +95,14 @@ miss | not-found | - | - | - | Matt | Oh yes So yeah we
 kept | unique-substring | 1891.035 | 2152.620 | - | Matt | ... a little bit of setup So we when we 
 miss | covered | - | - | - | Adam | Yeah
 kept | next-line | 2152.620 | 2153.160 | - | Matt | really
-miss | ambiguous | - | - | - | Adam | Yeah
+kept | anchor-rescue | 2508.360 | 2508.690 | - | Adam | Yeah
 kept | next-line | 2153.340 | 2154.030 | - | Matt | And it was meant to
 kept | unique-substring | 2154.575 | 2218.890 | - | Matt | ... there was color There's some signal 
 miss | covered | - | - | - | Adam | Yeah
 kept | next-line | 2218.890 | 2220.540 | - | Matt | visceral visible thing And so
 miss | not-found | - | - | - | Matt | ... any any uh developer of like my vint
 kept | anchor-rescue | 2239.260 | 2239.410 | - | Adam | It's
-miss | ambiguous | - | - | - | Matt | at that
+kept | anchor-rescue | 972.690 | 973.110 | - | Matt | at that
 kept | anchor-rescue | 2239.410 | 2239.740 | - | Adam | awesome
 kept | next-line | 2227.560 | 2227.950 | - | Matt | time
 miss | not-found | - | - | - | Adam | cause it's it's so visual right Like it 
@@ -128,7 +128,7 @@ kept | unique-substring | 2426.925 | 2506.365 | - | Matt | ... on the Croc Satur
 miss | not-found | - | - | - | Adam | Oh that's awesome They
 kept | next-line | 2557.155 | 2557.245 | - | Matt | so
 miss | not-found | - | - | - | Adam | inserted
-miss | ambiguous | - | - | - | Matt | the same
+kept | anchor-rescue | 2506.365 | 2506.785 | - | Matt | the same
 kept | next-line | 4155.060 | 4155.420 | - | Adam | something
 kept | unique-substring | 2506.785 | 2507.385 | - | Matt | thing twice
 miss | not-found | - | - | - | Adam | in Yeah
@@ -220,11 +220,11 @@ kept | next-line | 4061.760 | 4063.350 | - | Matt | very un even nowadays that's
 kept | next-line | 4064.160 | 4072.440 | - | Matt | ... ci Well I mean I've got my little ci
 kept | unique-substring | 4073.520 | 4074.420 | - | Adam | It's weird Yeah Like I
 kept | next-line | 4075.200 | 4134.210 | - | Adam | ... um ability to go down levels but but
-miss | ambiguous | - | - | - | Matt | No
+kept | anchor-rescue | 3962.625 | 3962.895 | - | Matt | No
 miss | not-found | - | - | - | Adam | or some
 kept | anchor-rescue | 4134.690 | 4134.930 | - | Matt | we
-flagged-nested | next-line | 4166.190 | 4166.550 | - | Adam | sort
-miss | ambiguous | - | - | - | Matt | we
+flagged-nested | anchor-rescue | 4110.540 | 4110.750 | - | Adam | sort
+flagged-nested | anchor-rescue | 4134.690 | 4134.930 | - | Matt | we
 flagged-nested | anchor-rescue | 4110.750 | 4110.840 | - | Adam | of
 kept | unique-substring | 4135.080 | 4137.360 | - | Matt | have um oh what the
 kept | next-line | 4137.750 | 4140.060 | - | Matt | ... A dynamo We've got a Dynamo DB for l
@@ -241,8 +241,8 @@ kept | next-line | 4188.075 | 4189.725 | - | Matt | like a scuzzy hard disc
 kept | next-line | 4190.715 | 4199.475 | - | Matt | ... you rip out the scuzzy controller an
 
 ## clips: labels
-sha edits e0062493a2a815e3
-sha assembly c99c3068b83ccc9a
+sha edits 8caf6b9490ad5900
+sha assembly 87d64f39b5e59793
 markers 0 25 52 80 108 132 162 187
 1 | 0 600.635 602.160
 2 | 0 602.160 741.820
@@ -321,14 +321,14 @@ markers 0 25 52 80 108 132 162 187
 92 | 0 2031.515 2152.620
 93 | text [Adam] Yeah
 94 | 0 2152.620 2153.340
-95 | text [Adam] Yeah
+95 | 0 2508.304 2508.890
 96 | 0 2153.314 2154.030
 97 | 0 2154.578 2218.890
 99 | text [Adam] Yeah
 100 | 0 2218.890 2220.737
 101 | text [Matt] ... any any uh develope
 102 | 0 2239.286 2239.410
-103 | text [Matt] at that
+103 | 0 972.690 973.110
 104 | 0 2239.410 2239.770
 105 | 0 2227.560 2227.950
 106 | text [Adam] cause it's it's so visu
@@ -352,7 +352,7 @@ markers 0 25 52 80 108 132 162 187
 126 | text [Adam] Oh that's awesome They
 127 | 0 2557.155 2557.245
 128 | text [Adam] inserted
-130 | text [Matt] the same
+130 | 0 2506.365 2506.785
 131 | 0 4155.089 4155.420
 132 | 0 2506.785 2508.344
 133 | text [Adam] in Yeah
@@ -420,11 +420,11 @@ markers 0 25 52 80 108 132 162 187
 221 | 0 4064.114 4073.440
 222 | 0 4073.458 4074.420
 223 | 0 4075.186 4134.260
-224 | text [Matt] No
+224 | 0 3962.626 3962.895
 225 | text [Adam] or some
 226 | 0 4134.656 4134.930
-227 | 0 4166.190 4166.550
-228 | text [Matt] we
+227 | 0 4110.540 4110.750
+228 | 0 4134.656 4134.930
 229 | 0 4110.750 4110.840
 230 | 0 4135.080 4137.720
 231 | 0 4137.720 4140.060
@@ -440,8 +440,8 @@ markers 0 25 52 80 108 132 162 187
 243 | 0 4190.736 4200.157
 
 ## clips: level
-sha edits 48864bdf1413208a
-sha assembly e7874d8d13adbd6e
+sha edits e46b96d9b14c8a39
+sha assembly 9999e83691abc7c9
 markers 0 25 52 80 108 132 162 187
 1 | 0 600.670 602.160
 2 | 0 602.160 741.680
@@ -520,14 +520,14 @@ markers 0 25 52 80 108 132 162 187
 92 | 0 2031.540 2152.600
 93 | text [Adam] Yeah
 94 | 0 2152.620 2153.200
-95 | text [Adam] Yeah
+95 | 0 2508.330 2508.700
 96 | 0 2153.340 2153.980
 97 | 0 2154.570 2218.860
 99 | text [Adam] Yeah
 100 | 0 2218.890 2220.550
 101 | text [Matt] ... any any uh develope
 102 | 0 2239.260 2239.390
-103 | text [Matt] at that
+103 | 0 972.690 973.090
 104 | 0 2239.410 2239.740
 105 | 0 2227.560 2227.950
 106 | text [Adam] cause it's it's so visu
@@ -551,7 +551,7 @@ markers 0 25 52 80 108 132 162 187
 126 | text [Adam] Oh that's awesome They
 127 | 0 2557.155 2557.245
 128 | text [Adam] inserted
-130 | text [Matt] the same
+130 | 0 2506.365 2506.785
 131 | 0 4155.060 4155.420
 132 | 0 2506.800 2507.390
 133 | text [Adam] in Yeah
@@ -619,11 +619,11 @@ markers 0 25 52 80 108 132 162 187
 221 | 0 4064.140 4072.470
 222 | 0 4073.490 4074.420
 223 | 0 4075.200 4134.210
-224 | text [Matt] No
+224 | 0 3962.620 3962.850
 225 | text [Adam] or some
 226 | 0 4134.690 4134.910
-227 | 0 4166.190 4166.550
-228 | text [Matt] we
+227 | 0 4110.540 4110.710
+228 | 0 4134.690 4134.910
 229 | 0 4110.750 4110.790
 230 | 0 4135.080 4137.720
 231 | 0 4137.720 4140.060
@@ -639,8 +639,8 @@ markers 0 25 52 80 108 132 162 187
 243 | 0 4190.715 4199.480
 
 ## clips: words
-sha edits c94281b5533e85a3
-sha assembly 4ca410c2b3512d4b
+sha edits 7d6e4268db40cd00
+sha assembly d901739e90066d0f
 markers 0 34 66 98 128 161 199 235
 1 | 0 600.600 601.770
 2 | 0 602.160 741.735
@@ -737,14 +737,14 @@ markers 0 34 66 98 128 161 199 235
 92 | 0 2031.450 2152.620
 93 | text [Adam] Yeah
 94 | 0 2152.620 2153.220
-95 | text [Adam] Yeah
+95 | 0 2508.240 2508.795
 96 | 0 2153.220 2154.030
 97 | 0 2154.570 2218.890
 99 | text [Adam] Yeah
 100 | 0 2218.890 2220.630
 101 | text [Matt] ... any any uh develope
 102 | 0 2239.140 2239.410
-103 | text [Matt] at that
+103 | 0 972.690 973.110
 104 | 0 2239.410 2239.740
 105 | 0 2227.560 2227.950
 106 | text [Adam] cause it's it's so visu
@@ -770,7 +770,7 @@ markers 0 34 66 98 128 161 199 235
 126 | text [Adam] Oh that's awesome They
 127 | 0 2557.155 2557.245
 128 | text [Adam] inserted
-130 | text [Matt] the same
+130 | 0 2506.365 2506.785
 131 | 0 4155.060 4155.420
 132 | 0 2506.785 2508.240
 133 | text [Adam] in Yeah
@@ -866,11 +866,11 @@ markers 0 34 66 98 128 161 199 235
 221 | 0 4064.040 4073.400
 222 | 0 4073.400 4074.420
 223 | 0 4075.110 4134.210
-224 | text [Matt] No
+224 | 0 3962.595 3962.895
 225 | text [Adam] or some
 226 | 0 4134.570 4134.930
-227 | 0 4166.190 4166.550
-228 | text [Matt] we
+227 | 0 4110.540 4110.750
+228 | 0 4134.570 4134.930
 229 | 0 4110.750 4110.840
 230 | 0 4135.080 4137.360
 231 | 0 4137.720 4140.060

@@ -67,7 +67,7 @@ import { compositionStage, describeStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn } from "../lib/episode/return-gate.js";
-import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, labelsRow, repeatsRows, row, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
+import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
 import { mustGet } from "../lib/maps.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -217,7 +217,7 @@ async function main() {
             // text to it, and the lint rule's reading of them stands.
             if (unlabelledSource(texts)) facts.missing = [];
             said.set(c.name, saidApart(pulled));
-            repeats.set(c.name, repeatsRows(rel(c.draft), ptr.episodeDir, await unpinnedRepeats(readTape(whole, texts), fs.readFileSync(c.draft, "utf8"))));
+            repeats.set(c.name, repeatsRows(rel(c.draft), ptr.episodeDir, await unpinnedRepeats(readTape(whole, texts), fs.readFileSync(c.draft, "utf8"))).concat(guessRows(rel(c.draft), pulled.guessed)));
           } catch {
             // a transcript is not its sequence's text: that link reports it, and this one cannot be judged until it holds
             facts.pull = "transcript differs";

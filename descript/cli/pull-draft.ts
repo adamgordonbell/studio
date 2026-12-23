@@ -45,7 +45,7 @@ import { sourceDrift } from "../lib/episode/chain-check.js";
 import { legalCut, pullDecision } from "../lib/episode/legal-cut.js";
 import { inStep, pullComposition, sourceTexts } from "../lib/episode/comp-plays.js";
 import { onlyPins } from "../lib/episode/comp-to-draft.js";
-import { pullNotes } from "./check-rows.js";
+import { pullNotes, guessNotes } from "./check-rows.js";
 import { EXIT, runMain } from "./exit.js";
 
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
@@ -85,7 +85,7 @@ async function main() {
     console.error((e as Error).message);
     process.exit(EXIT.error);
   }
-  const notes = pullNotes(r);
+  const notes = [...pullNotes(r), ...guessNotes(r.guessed)];
   if (r.draft === draft) {
     if ("quiet-in-step" in options && inStep(r)) return;
     for (const n of notes) console.log(n);

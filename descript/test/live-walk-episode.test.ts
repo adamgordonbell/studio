@@ -3,7 +3,7 @@
  * apply prints of each is read by the walk's own readers, and gives what its stages assert.
  */
 import { beforeAll, expect, it } from "vitest";
-import { headingLines, planLine, unplacedLines } from "../cli/comp-roundtrip.js";
+import { guessLine, headingLines, planLine } from "../cli/comp-roundtrip.js";
 import { inStep } from "../lib/episode/comp-plays.js";
 import {
   addInterviewLine, addParagraph, appliedPlan, changePin, editHeadings, firstToEnd, headingChanges, offeredTakes, pinTake, removeEnds,
@@ -26,7 +26,7 @@ const goesIn = async (draft: string, plan: Partial<AppliedPlan>) => {
   expect([inStep(r.step), r.step.draft === draft]).toEqual([true, true]);
   return r;
 };
-const refused = async (draft: string) => offeredTakes(`${unplacedLines((await planOf({ ...ep, draft })).asPush.unplaced).join("\n")}\n`);
+const offered = async (draft: string) => offeredTakes((await planOf({ ...ep, draft })).guessed.map(guessLine).join("\n"));
 
 it("the ends of the narration, out and in", async () => {
   const cut = removeEnds(ep.draft);
@@ -45,19 +45,19 @@ it("three headings", async () => {
   ]);
 });
 
-it("a paragraph the narration says twice: refused with its takes, and the last goes in", async () => {
+it("a paragraph the narration says twice: its takes are named, and the last goes in", async () => {
   const found = saidAgain(ep.sources[1].transcript, ep.draft, { least: 6, most: 20 });
   const { draft, line } = addParagraph(ep.draft, found?.words ?? "");
-  const { offers, others } = await refused(draft);
-  expect([offers.map((o) => [o.line, o.takes.length]), others]).toEqual([[[line, found?.times]], []]);
+  const offers = await offered(draft);
+  expect(offers.map((o) => [o.line, o.takes.length])).toEqual([[line, found?.times]]);
   await goesIn(pinTake(draft, line, offers[0].takes.at(-1) ?? NaN), { created: 1 });
 });
 
-it("an interview line said twice, near neither line around it: refused with its places, and it goes to the one pinned, then to the other", async () => {
+it("an interview line said twice, near neither line around it: its places are named, and it goes to the one pinned, then to the other", async () => {
   const found = saidAgain(ep.sources[0].transcript, ep.draft, { least: 3, most: 8 });
   const { draft, line } = addInterviewLine(ep.draft, found?.speaker ?? "", found?.words ?? "");
-  const { offers, others } = await refused(draft);
-  expect([offers.map((o) => [o.line, o.takes.length]), others]).toEqual([[[line, found?.times]], []]);
+  const offers = await offered(draft);
+  expect(offers.map((o) => [o.line, o.takes.length])).toEqual([[line, found?.times]]);
   const [first, last] = [offers[0].takes[0], offers[0].takes.at(-1) ?? NaN];
   const was = ep;
   const pinned = pinTake(draft, line, first);

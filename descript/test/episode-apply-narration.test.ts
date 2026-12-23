@@ -94,19 +94,19 @@ describe("narration recorded after the cut was finished by hand", () => {
 
   it("a paragraph that is not on the narration's tape is refused by name, and the interview is not searched for it", async () => {
     const ep = paragraphs(withTape, "I have to be clear that Workday is a great company.", END);
-    const { asPush } = await planOf(ep);
-    // the end is now the first narration line, and the build picks between two takes only on from another line
+    const { asPush, guessed } = await planOf(ep);
     expect(asPush.unplaced).toMatchObject([
       { line: ep.draft.split("\n").findIndex((l) => l.startsWith("I have to be clear")) + 1, why: expect.stringContaining("not in the recording") },
-      { why: expect.stringContaining("fits more than one place") },
     ]);
-    expect(asPush.restores).toEqual([]);
+    // the end is now the first narration line: of its two takes, one right after the other, the last
+    expect(guessed).toMatchObject([{ text: END, at: expect.closeTo(2402.7, 0) }]);
+    expect(asPush.restores.map((r) => r.words.join(" "))).toEqual([END]);
   });
 
-  it("a line said twice, both before the line in front of it on the tape: the build takes neither, so apply refuses with the times", async () => {
-    const { asPush } = await planOf(paragraphs(withTape, LATE, END));
-    expect(asPush.added).toHaveLength(1);
-    expect(asPush.unplaced).toMatchObject([{ words: END.split(" "), why: expect.stringMatching(/fits more than one place \(.*, .*\): pin one with \{@t\}/) }]);
+  it("a line said twice, both before the line in front of it on the tape: apply puts in the nearest, and names the other", async () => {
+    const { asPush, guessed } = await planOf(paragraphs(withTape, LATE, END));
+    expect([asPush.added.length, asPush.unplaced]).toEqual([2, []]);
+    expect(guessed).toMatchObject([{ text: END }]);
   });
 
   it("a clip of a recording data.toml does not name stays where it is, whether or not the draft says it", async () => {

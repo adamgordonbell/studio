@@ -74,7 +74,7 @@ async function locate(
   const project = { voiceMap: VOICES, doc: { sequenceScenes: [] } } as unknown as ResolvedProject;
   const { edit } = buildComposition(segments, located, project, "comp");
   const clips = edit.specs.map((c) => c.text?.trim() ?? round(c.offset!));
-  return { lines, clips, report: located.stats.report!, stats: located.stats };
+  return { lines, clips, report: located.stats.report!, stats: located.stats, guesses: located.guesses };
 }
 const round = (t: number) => Math.round(t * 100) / 100;
 
@@ -217,15 +217,15 @@ describe("locateSegments: tape that is not word for word the draft, with no LLM"
     ]);
   });
 
-  it("does not choose between two places: the line is unplaced and the list says where they are", async () => {
-    const { lines, report } = await locate(
+  it("takes the first of two places when no line around says, and a warning names both", async () => {
+    const { lines, report, guesses } = await locate(
       LAYER,
       recording(say("sam", 10, "so it's like this double layer thing"), say("sam", 300, "so it's um this double layer thing")),
     );
-    expect(lines).toEqual([null]);
-    expect(unplacedLines(report)[1]).toBe(
-      `  Sam: "so it's this double layer thing" — fits more than one place (0:10.00, 5:00.00): pin one with {@t}, or quote more of it`,
-    );
+    expect(lines).toEqual([[[10, 12.8]]]);
+    expect([unplacedLines(report), guesses[1]]).toEqual([
+      [], `  Sam: "so it's this double layer thing" is played from 0:10.00, one of 2 places that say it, with no line around it and no {@t} near enough to tell which (also at 5:00.00). A {@t} chooses another`,
+    ]);
   });
 
   it("leaves two places to the LLM tier, which reads for meaning", async () => {
@@ -235,12 +235,12 @@ describe("locateSegments: tape that is not word for word the draft, with no LLM"
     ]);
   });
 
-  it("places a misheard word in a long line outside the next-line window, when there is one such place", async () => {
+  it("places a misheard word in a long line outside the next-line window: the one such place, or the nearer of two", async () => {
     const draft = "> Sam: we started\n\n> Sam: Computers and the internet played a big part in why John changed direction";
     const heard = "computers and the internet played a big part in why John changed directions";
     const start = say("sam", 10, "we started");
     expect((await placed(draft, start, say("sam", 300, heard)))[1]).toEqual(["whole-recording", [300, 305.2]]);
-    expect((await placed(draft, start, say("sam", 300, heard), say("sam", 500, heard)))[1]).toEqual(["unplaced", null]);
+    expect((await placed(draft, start, say("sam", 300, heard), say("sam", 500, heard)))[1]).toEqual(["anchor-rescue", [300, 305.2]]);
   });
 
   it("places words the transcriber joined or split", async () => {
@@ -534,13 +534,13 @@ describe("locateSegments: two speakers, each in his own recording", () => {
   });
 
   it("does not look for a line after a time from the other recording", async () => {
-    // "right exactly" is said twice; 13 is only "after Sam's line" on the wrong clock
+    // "right exactly" is said twice; 13 is only "after Sam's line" on the wrong clock. Nothing says: the first
     const { lines } = await locateApart(
       `> Sam: ${SAM}\n\n> Pat: right exactly`,
       say("sam", 10, SAM),
-      recording(say("pat", 13, "right exactly"), say("pat", 200, "right exactly")),
+      recording(say("pat", 2, "right exactly"), say("pat", 13, "right exactly")),
     );
-    expect(lines).toEqual([["seq-1", 10, 12.4], null]);
+    expect(lines).toEqual([["seq-1", 10, 12.4], ["seq-2", 2, 2.8]]);
   });
 
   it("does not bound an ellipsis line's takes by a line of the other recording", async () => {

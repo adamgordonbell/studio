@@ -133,9 +133,9 @@ describe("an interview line whose words are said twice", () => {
     await expectInStep(after); // the pull is the draft as it is
   });
 
-  it("a new line with no pin that is within a minute of neither place is refused, with both times", async () => {
-    const { asPush } = await planOf(withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words}`));
-    expect(asPush.unplaced).toMatchObject([{ words: FAR.words.split(" "), why: expect.stringMatching(/more than one place \(.*, .*\)/) }]);
+  it("a new line with no pin that is within a minute of neither place goes to the nearest, and both are named", async () => {
+    const { asPush, guessed } = await planOf(withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words}`));
+    expect([asPush.unplaced, guessed]).toMatchObject([[], [{ text: FAR.words, at: expect.closeTo(FAR.at[0], 0), others: [expect.closeTo(FAR.at[1], 0)] }]]);
   });
 
   it("a new line with a pin goes in there, and asks for --restore like any other line", async () => {
@@ -144,9 +144,9 @@ describe("an interview line whose words are said twice", () => {
     expect(asPush.markdown).toContain(`> Gwyn: ${FAR.words} {@4265.6`);
   });
 
-  it("a new line whose pin is near neither place is refused, with both times", async () => {
-    const { asPush } = await planOf(withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words} {@3000}`));
-    expect(asPush.unplaced).toMatchObject([{ words: FAR.words.split(" "), why: expect.stringMatching(/more than one place \(.*, .*\)/) }]);
+  it("a new line whose pin is near neither place goes to the one nearest it, and both are named", async () => {
+    const { asPush, guessed } = await planOf(withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words} {@3000}`));
+    expect([asPush.unplaced, guessed]).toMatchObject([[], [{ text: FAR.words, at: expect.closeTo(FAR.at[1], 0), others: [expect.closeTo(FAR.at[0], 0)] }]]);
   });
 
   it.each([["on to the later", 0, 1], ["back to the earlier", 1, 0]])("a line whose clip was cut in two, %s of the places its end is said: two lines under its label, the second pinned", async (_, one, other) => {

@@ -14,8 +14,9 @@ import { headingSides, inStep, pullComposition, saidApart, type Pull } from "../
 import { tapePlayed } from "../episode/plays.js";
 import { pickSequence } from "../episode/sequence-markdown.js";
 import { draftReader, type Sources } from "../episode/sources.js";
+import { draftModel } from "../build/draft-model.js";
 import { whyUnplaced } from "../build/unplaced.js";
-import { pieceKey, takeDiffs } from "../episode/takes.js";
+import { guessedIn, pieceKey, takeDiffs, type GuessedLine } from "../episode/takes.js";
 import { unpinnedRepeats, type RepeatPin } from "../episode/pin-repeats.js";
 import { readTape } from "../episode/tape.js";
 import { draftAsPush, type DraftAsPush, type MeantPlaces } from "./from-draft.js";
@@ -31,6 +32,8 @@ export interface DraftPlan {
   plan: PushPlan;
   /** lines that go in and are said again on the tape, with no `{@t}` and nothing around them that says which take */
   saidAgain: RepeatPin[];
+  /** lines that go in at the nearest of several places, with no line around them that says which */
+  guessed: GuessedLine[];
   /** what a pull says of the two; undefined when the transcripts are not the sequences' text */
   pull?: Pull;
 }
@@ -44,6 +47,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
 
   let pull: Pull | undefined;
   let meant: MeantPlaces | undefined;
+  let guesses: GuessedLine[] = [];
   const map: PullMap = { ...pulled.map };
   if (texts) {
     try {
@@ -56,7 +60,9 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
     if (bare) map.narrator = unlabelledVoice(project, bare);
     const read = draftReader(texts);
     const tape = readTape(resolveProject(structuredClone(project.doc)), texts);
-    const { meant: { takes: means, why }, diffs } = await takeDiffs(tape, draft, tapePlayed(project, findTaus(project, comp), tape), read);
+    const { meant: all, diffs } = await takeDiffs(tape, draft, tapePlayed(project, findTaus(project, comp), tape), read);
+    const { takes: means, why } = all;
+    guesses = guessedIn(draftModel(draft).lines, all);
     // an unpinned line played from another place than it means asks for nothing: it stays, and a pull pins it
     meant = {
       ...(map.narrator ? { unlabelled: map.narrator.voice } : {}),
@@ -80,7 +86,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   // by the draft, not by the pull's words: a heading may stand before a line that is text in the composition, or a patch
   if (texts && pull) plan.headings = (after) => headingSides(after, texts, comp, draft);
   const saidAgain = texts && asPush.placed.length ? (await unpinnedRepeats(readTape(resolveProject(structuredClone(project.doc)), texts), draft)).filter((r) => asPush.placed.includes(r.line)) : [];
-  return { inStep: done, map, asPush, plan, saidAgain, ...(pull ? { pull } : {}) };
+  return { inStep: done, map, asPush, plan, saidAgain, guessed: guesses.filter((g) => asPush.placed.includes(g.line)), ...(pull ? { pull } : {}) };
 }
 
 const findTaus = (project: ResolvedProject, comp: string) => project.compositions.find((c) => (c.composition.name ?? "") === comp)?.taus ?? [];

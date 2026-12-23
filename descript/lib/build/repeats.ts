@@ -20,20 +20,16 @@ import { matchText } from "./draft-model.js";
 import { matchOf, routeOf, type Outcomes } from "./line-outcome.js";
 import { NEXT_LINE_WINDOW_SECONDS } from "./match-quote.js";
 import type { RouteWords } from "./route-words.js";
-import { closestTo, neighbourOf } from "./near-lines.js";
+import { closestTo, guessLines, guessOf, neighbourOf, REPEAT_MIN_WORDS, REPEAT_WINDOW_SECONDS, wordCount } from "./near-lines.js";
 
-/** s — from the end of one take to the start of the next, in one run. */
-export const REPEAT_WINDOW_SECONDS = 6;
 /** s — a take this near a line around it was said with that line. */
 export const RUN_ON_SECONDS = 6;
-/** Fewer words than this are said again for other reasons ("yeah", "I mean"). */
-export const REPEAT_MIN_WORDS = 3;
 
 const EPS = 0.05;
 
 export interface Repeat {
   seg: ScriptSegment;
-  /** The run: the take the line has (the first of them, when it was found in no one place), and each one after it. */
+  /** The run: the take the line has (the first of them, for a guess), and each one after it. */
   takes: Take[];
 }
 
@@ -43,7 +39,7 @@ const overlap = (a: Span, b: Span): boolean => a.start < b.end - EPS && a.end > 
 /**
  * The lines with no `{@t}` that are said again. Only a line's first piece is asked: a `{@t}` names no
  * other. A run stops before a take that another line of the same speaker has: the draft says both.
- * A line that fits more than one place counts when all its places are one run.
+ * A guess (near-lines.ts) counts when all its places are one run; it plays the last already.
  */
 export function repeatedLines(lines: readonly ScriptSegment[], outcomes: Outcomes, words: RouteWords): Repeat[] {
   const placed = lines.flatMap((seg) => {
@@ -65,11 +61,11 @@ export function repeatedLines(lines: readonly ScriptSegment[], outcomes: Outcome
   return lines.flatMap((seg, i): Repeat[] => {
     const o = outcomes.get(seg);
     const text = matchText(seg);
-    if (seg.anchor !== undefined || lines[i - 1]?.continuesAsParagraph || text.split(/\s+/).filter(Boolean).length < REPEAT_MIN_WORDS) return [];
+    if (seg.anchor !== undefined || lines[i - 1]?.continuesAsParagraph || wordCount(text) < REPEAT_MIN_WORDS) return [];
     const at = placed.find((p) => p.seg === seg);
-    if (!at) {
-      if (o?.kind !== "unplaced" || o.why.kind !== "ambiguous" || !o.route) return [];
-      const takes = takesIn(text, o.route, Math.min(...o.why.at), Math.max(...o.why.at) + NEXT_LINE_WINDOW_SECONDS);
+    if (!at || o?.kind !== "placed") return [];
+    if (o.guess) {
+      const takes = takesIn(text, o.route, Math.min(...o.guess), Math.max(...o.guess) + NEXT_LINE_WINDOW_SECONDS);
       const oneRun = takes.length > 1 && takes.every((t, k) => k === 0 || t.start - takes[k - 1].end <= REPEAT_WINDOW_SECONDS);
       return oneRun ? [{ seg, takes }] : [];
     }
@@ -85,6 +81,11 @@ export function repeatedLines(lines: readonly ScriptSegment[], outcomes: Outcome
     }
     return takes.length > 1 && !told(i, takes, route) ? [{ seg, takes }] : [];
   });
+}
+
+/** The lines whose place is a weak answer, each in one list: a guess, or said again with the takes not told apart. */
+export function weakLines(lines: readonly ScriptSegment[], outcomes: Outcomes, words: RouteWords): { repeats: Repeat[]; guesses: string[] } {
+  return { repeats: repeatedLines(lines, outcomes, words).filter((r) => !guessOf(outcomes.get(r.seg))), guesses: guessLines(lines, outcomes) };
 }
 
 /** Where the takes are, for a person: `23:23.90, 23:30.17`. */

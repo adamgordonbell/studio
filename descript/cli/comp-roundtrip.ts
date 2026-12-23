@@ -61,7 +61,8 @@ import { pullBare } from "../lib/comp-roundtrip/pull-bare.js";
 import { takeTimes } from "../lib/build/repeats.js";
 import { inStep, pullComposition, sourceTexts, type Pull } from "../lib/episode/comp-plays.js";
 import { episodeComposition, openEpisode, sourcesOfProject } from "./open-episode.js";
-import { pullNotes } from "./check-rows.js";
+import type { GuessedLine } from "../lib/episode/takes.js";
+import { guessNotes, pullNotes } from "./check-rows.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
@@ -111,11 +112,14 @@ export const headingLines = (headings: PushResult["headings"]): string[] =>
 
 const saidOn = (l: { line: number; words: string[] }): string => `line ${l.line}: "${l.words.join(" ").slice(0, 110)}"`;
 
-/** The refusal of a draft with new or pinned lines that no one place on the tape is meant by. */
+/** What apply says of a new line whose place is a guess (`offeredTakes` in lib/episode/live-walk.ts reads it). */
+export const guessLine = (g: GuessedLine): string => `   ⚠ ${guessNotes([g])[0].trim()}`;
+
+/** The refusal of a draft with new or pinned lines that are nowhere on the tape. */
 export const unplacedLines = (unplaced: DraftPlan["asPush"]["unplaced"]): string[] => [
-  `\n${unplaced.length} line(s) with no one place on the tape:`,
+  `\n${unplaced.length} line(s) found nowhere on the tape:`,
   ...unplaced.map((u) => `   ${saidOn(u)}\n      ${u.why}`),
-  `Nothing written. Fix the words, or end the line in the {@t} of the take you want.`,
+  `Nothing written. Fix the words.`,
 ];
 
 async function pull(rest: string[]): Promise<void> {
@@ -333,6 +337,7 @@ async function applyDraft(rest: string[]): Promise<void> {
   for (const a of asPush.added) console.log(`   + new, ${saidOn(a)} (take at ${fmt(a.at)})`);
   for (const a of asPush.retakes) console.log(`   another take for ${saidOn(a)} (at ${fmt(a.at)}, as its {@t} says)`);
   for (const r of planned.saidAgain) console.log(`   ⚠ line ${r.line} is said again (at ${takeTimes(r.takes)}) with no {@t}: the closest take goes in. \`descript pins ${ptr.episodeDir}\` pins it to the last`);
+  for (const g of planned.guessed) console.log(guessLine(g));
   if (asPush.unplaced.length) {
     store.discard(projectId);
     for (const line of unplacedLines(asPush.unplaced)) console.error(line);

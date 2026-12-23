@@ -8,9 +8,25 @@
  */
 
 import type { Composition, DescriptDocument, Tau } from "../types.js";
-import { tauCompStarts } from "../coordinate-clock.js";
+import { holdsRecordedText, renderedDuration, tauCompStarts, type ActiveAudioTau } from "../coordinate-clock.js";
 import { isCutComp } from "../cut-comp.js";
+import { isHeard, type HeardTau } from "../heard.js";
 import { seamBeside, type Seam } from "../close-seam.js";
+
+/** A clip that cites a recording, and where the composition has it. */
+export interface RecordedClip<T extends ActiveAudioTau = ActiveAudioTau> {
+  readonly tau: T;
+  /** its audio: the span `offset .. offset + duration` of the recording it cites */
+  readonly a: T["audioSegment"];
+  /** its place in the composition's list, `taus` */
+  readonly index: number;
+  /** composition time, as `starts` counts it */
+  readonly start: number;
+  readonly end: number;
+}
+
+/** A clip the listener hears. */
+export type HeardClip = RecordedClip<HeardTau>;
 
 export class CompView {
   /** Its name on a finding, which is what places the row in the editor; "?" when it has none
@@ -18,6 +34,8 @@ export class CompView {
   readonly name: string;
   readonly taus: Tau[];
   #starts?: number[];
+  #heard?: HeardClip[];
+  #recorded?: RecordedClip[];
   #isCut?: boolean;
   #seams?: (Seam | null)[];
 
@@ -29,6 +47,24 @@ export class CompView {
   /** Where each clip starts, in composition time, one per clip (silences and speed counted). */
   get starts(): number[] {
     return (this.#starts ??= tauCompStarts(this.taus));
+  }
+
+  /**
+   * The clips a listener hears, in order: what a rule about the SOUND of a composition walks. A
+   * struck or muted clip is not among them, nor one with no length (lib/heard.ts).
+   */
+  get heard(): readonly HeardClip[] {
+    return (this.#heard ??= this.recorded.filter((c): c is HeardClip => isHeard(c.tau) && c.a.duration > 0));
+  }
+
+  /** Every clip of a recording, struck and muted ones included: what a rule about the clips
+   *  themselves walks (which are struck, which are leftovers of a trim). */
+  get recorded(): readonly RecordedClip[] {
+    return (this.#recorded ??= this.taus.flatMap((tau, index) => {
+      if (!holdsRecordedText(tau) || tau.audioSegment.offset == null || tau.audioSegment.duration == null) return [];
+      const start = this.starts[index];
+      return [{ tau, a: tau.audioSegment, index, start, end: start + renderedDuration(tau.audioSegment) }];
+    }));
   }
 
   /** Someone has cut it: false for the composition an import makes (lib/cut-comp.ts). */

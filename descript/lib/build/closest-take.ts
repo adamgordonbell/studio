@@ -39,8 +39,9 @@
  * them to the build's outcomes and prints them.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, MatchResult, SpeakerRoute } from "../types.js";
-import { asAudioTime, asConfidence, matchEnd } from "../types.js";
+import { asConfidence, matchEnd } from "../types.js";
 import { isQuote, type ScriptSegment } from "../script.js";
 import { matchOf as placedMatch, placedAt, routeOf, type LineOutcome } from "./line-outcome.js";
 import type { RouteWords } from "./route-words.js";
@@ -86,7 +87,7 @@ export type ClosestResult = { moves: ClosestMove[]; warnings: ClosestWarning[] }
  */
 export function exactOccurrences(
   passage: string,
-  corpus: readonly AlignmentWord[],
+  corpus: readonly AlignmentWord<RefT>[],
   lo: number,
   hi: number,
   gapOccupied?: GapOccupancy,
@@ -109,8 +110,8 @@ export function exactOccurrences(
     if (corpus[k + n - 1].endTime > hi + EPS) break;
     if (hasInternalGap(corpus, k, k + n - 1, gapOccupied)) continue;
     out.push({
-      startTime: asAudioTime(corpus[k].startTime),
-      endTime: asAudioTime(corpus[k + n - 1].endTime),
+      startTime: corpus[k].startTime,
+      endTime: corpus[k + n - 1].endTime,
       confidence: asConfidence(1),
     });
   }
@@ -136,7 +137,7 @@ export function chooseClosestTakes(
     matchOf: (seg: ScriptSegment) => MatchResult | null | undefined;
     /** The recording a segment's match is in: only a neighbour in the line's own bounds its window. */
     recordingOf?: (seg: ScriptSegment) => string | undefined;
-    corpusOf: (seg: ScriptSegment) => readonly AlignmentWord[] | undefined;
+    corpusOf: (seg: ScriptSegment) => readonly AlignmentWord<RefT>[] | undefined;
     /** Any speaker's words — the cascade's in-run contiguity rule for one candidate. */
     gapOccupied?: (seg: ScriptSegment) => GapOccupancy | undefined;
     /** Other speakers' words than `seg`'s — the junction penalty. */

@@ -8,6 +8,7 @@ import type http from "node:http";
 import { readJsonBody, replyFor, type Reply } from "./reply.js";
 import { failureReply, methodRefusal } from "../../lib/fst/refusal.js";
 import type { BinaryRoutes, RoutePath } from "../../lib/fst/routes.js";
+import { crossSiteRefusal } from "../../lib/fst/same-site.js";
 
 export interface Exchange extends Reply {
   url: URL;
@@ -35,6 +36,9 @@ export function router(table: RouteTable, outside: (x: Exchange) => boolean | Pr
         res.setHeader("Allow", "POST");
         return reply.sendError(wrongMethod.status, wrongMethod.body);
       }
+      const one = (h: string | string[] | undefined): string | undefined => (Array.isArray(h) ? h[0] : h);
+      const crossSite = crossSiteRefusal(req.method, one(req.headers.origin), one(req.headers.host), one(req.headers["x-forwarded-host"]));
+      if (crossSite) return reply.sendError(403, { error: crossSite });
       const x: Exchange = { ...reply, url, req, res, body: () => readJsonBody(req) };
       if (await outside(x)) return;
       if (!Object.hasOwn(table, url.pathname)) return reply.sendError(404, { error: `no route ${url.pathname}` });

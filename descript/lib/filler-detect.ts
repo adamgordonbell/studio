@@ -36,7 +36,7 @@
 import { tailEnd, type TileLabel } from "./labels.js";
 import { asTrack, type TrackT } from "./clock-types.js";
 import { spansAsPlayedOn } from "./audio/track-clock.js";
-import type { Seg } from "./coordinate-clock.js";
+import type { TrackSeg } from "./coordinate-clock.js";
 import type { TrackName } from "./id-types.js";
 import { candidates, valueRange } from "./span-index.js";
 import contract from "../labels-contract.json";
@@ -196,7 +196,7 @@ const spanEnd = (sp: { e: number }) => sp.e;
 
 /** FillerOpts.othersOn for a project with scene clocks: every other speaker's words, moved
  *  onto each track's own clock through the sequence (track-clock.ts spansAsPlayedOn). */
-export function othersAsPlayed(tracks: TrackLabeling[], clocks: Map<TrackName, Seg[]>): (name: TrackName) => { s: TrackT; e: TrackT }[] | undefined {
+export function othersAsPlayed(tracks: TrackLabeling[], clocks: Map<TrackName, TrackSeg[]>): (name: TrackName) => { s: TrackT; e: TrackT }[] | undefined {
   const cache = new Map<TrackName, { s: TrackT; e: TrackT }[]>();
   return (name) => {
     const hit = cache.get(name);

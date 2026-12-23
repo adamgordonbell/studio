@@ -7,6 +7,7 @@
  * Descript UI round-trip to confirm whether an edit produced lJ-clean output.
  */
 
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift";
 import type { DescriptDocument } from "../lib/types";
@@ -192,13 +193,13 @@ function fixtureProject(opts: { transcriptText: string; secondTauText?: string }
   const scene: SequenceScene = {
     id: "scene-1", name: "adam", type: "sequence",
     timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [
-      Object.assign(makeTau({ text: "Hello, world.\n", mediaRefId: "track-1", offset: 0, duration: 2 }), { id: "tau-a" }),
-      Object.assign(makeTau({ text: opts.secondTauText ?? "\n", mediaRefId: "track-1", offset: 2, duration: 2 }), { id: "tau-b" }),
+      Object.assign(makeTau({ text: "Hello, world.\n", mediaRefId: "track-1", offset: asTrack(0), duration: 2 }), { id: "tau-a" }),
+      Object.assign(makeTau({ text: opts.secondTauText ?? "\n", mediaRefId: "track-1", offset: asTrack(2), duration: 2 }), { id: "tau-b" }),
     ] } },
   };
   const transcript = (refId: string, text: string): Transcript => ({
     id: crypto.randomUUID(), name: "Transcript", type: "transcript", transcriptVoiceoverRefId: refId,
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId: refId, offset: 0, duration: 100 })] } },
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId: refId, offset: asTrack(0), duration: 100 })] } },
   });
   return resolveProject({
     documentVersion: 1, projectId: "test",

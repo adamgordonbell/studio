@@ -20,7 +20,7 @@
 
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
 import { asSeq, asTrack, plus, later, type RefT, type SeqT, type TrackT } from "../clock-types.js";
-import { outEnd, type Seg } from "../coordinate-clock.js";
+import { outEnd, type TrackSeg } from "../coordinate-clock.js";
 import type { ResolvedProject } from "../types.js";
 import { asTrackName, type TrackName } from "../id-types.js";
 import { runOf, spanClockOfRule } from "../lint/finding-span.js";
@@ -95,7 +95,7 @@ const NUDGE = 0.002;
  *  sequence time to go by, which every later spread upstream moves — it then reads as resolved
  *  by that spread, and its ignore stops matching. A track with nothing played in the span is
  *  left out; undefined when that is every track (the plain span stays the identity). */
-export function rawSpansOf(clocks: Map<TrackName, Seg[]>, s0: SeqT, s1: SeqT): RawSpans | undefined {
+export function rawSpansOf(clocks: Map<TrackName, TrackSeg[]>, s0: SeqT, s1: SeqT): RawSpans | undefined {
   const mid = (s0 + s1) / 2;
   const lo = Math.min(s0 + NUDGE, mid), hi = Math.max(s1 - NUDGE, mid);
   const out: RawSpans = {};
@@ -134,7 +134,7 @@ export const stamped = (i: { data?: unknown }): StampedFields => (i.data ?? {}) 
  *  mapping it sequence→track (what happened to every row before `spanClock` existed) hands
  *  back a different, wrong time on any project with spacers, and two unrelated findings a
  *  spacer's width apart could then match on it. Untagged rows keep the old sequence reading. */
-export function stampRaw(data: unknown, clocks: Map<TrackName, Seg[]>): void {
+export function stampRaw(data: unknown, clocks: Map<TrackName, TrackSeg[]>): void {
   const d = data as { srcStart?: unknown; srcEnd?: unknown; spanClock?: unknown; raw?: RawSpans } | undefined;
   if (!d || typeof d.srcStart !== "number" || typeof d.srcEnd !== "number") return;
   if (d.spanClock === "track") return;
@@ -148,7 +148,7 @@ export function stampRaw(data: unknown, clocks: Map<TrackName, Seg[]>): void {
  *  over one window — needs the sequence time, and the two differ by every spacer upstream.
  *  Left off when the span's edges are not in played material: no place is better than a
  *  guessed one. */
-export function stampSeq(data: unknown, clocks: Map<TrackName, Seg[]>): void {
+export function stampSeq(data: unknown, clocks: Map<TrackName, TrackSeg[]>): void {
   const d = data as
     | { srcStart?: unknown; srcEnd?: unknown; spanClock?: unknown; speaker?: unknown; spanSeq?: [SeqT, SeqT]; mutes?: unknown }
     | undefined;

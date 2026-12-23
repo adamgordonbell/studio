@@ -17,8 +17,8 @@
  */
 
 import { wordKeys } from "../word-key.js";
-import { asRef, later } from "../clock-types.js";
-import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
+import { asRef, later, refAsTrack, plus, type RefT, type TrackT } from "../clock-types.js";
+import type { AlignmentWord, ResolvedProject, Tau, TrackTau } from "../types.js";
 import { isAudioTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { wordsInSpan } from "../word-slice.js";
@@ -32,7 +32,7 @@ import { rejoinEdits, type RestoredBands } from "./rejoin.js";
 import { attributableLanes } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
-import { holdsSpan, type Seg } from "../coordinate-clock.js";
+import { holdsSpan, type TrackSeg } from "../coordinate-clock.js";
 import { spacerSpec } from "../spacer.js";
 import { fadesGivenBack, keptByPieces, pieceOf } from "../clip-piece.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
@@ -106,7 +106,7 @@ export function computeRevert(project: ResolvedProject, entry: ActionEntry): Rev
   // Re-project each source-anchored lane onto the CURRENT sequence before locating it,
   // so a length-changing edit (a spread) landing before it since it was recorded
   // doesn't strand its stored sequence coordinates. Clocks built once, only if needed.
-  let clocks: Map<TrackName, Seg[]> | null = null;
+  let clocks: Map<TrackName, TrackSeg[]> | null = null;
   const refresh = (lane: AppliedLane): AppliedLane => {
     if (!lane.src) return lane;
     if (!clocks) clocks = sceneClocks(project);
@@ -182,7 +182,7 @@ interface FlagFlip {
   /** what `isBlocked` must become */
   blocked: boolean;
   /** the tau's own audio params, for the bare-flip edit pass 3 may have to mint */
-  seg: { mediaRefId: string; offset: number; duration: number; speed?: number; gain?: number };
+  seg: { mediaRefId: string; offset: RefT; duration: number; speed?: number; gain?: number };
   text: string;
 }
 
@@ -341,7 +341,7 @@ function stampFlagFlips(edits: Edit[], plan: FlagFlip[]): { edits: Edit[] } | { 
  *  edit was recorded is absorbed. Falls back to the stored bands when the track clock is gone
  *  or any endpoint no longer plays (e.g. the source was later redacted) — the lane's own
  *  revert then guards on the stale bands and greys, never mis-reverts. */
-function refreshFromSource(lane: AppliedLane, clocks: Map<TrackName, Seg[]>): AppliedLane {
+function refreshFromSource(lane: AppliedLane, clocks: Map<TrackName, TrackSeg[]>): AppliedLane {
   if (!lane.src) return lane;
   const segs = clocks.get(lane.src.track);
   if (!segs) return lane;
@@ -358,7 +358,7 @@ function refreshFromSource(lane: AppliedLane, clocks: Map<TrackName, Seg[]>): Ap
   const d = bands.length === lane.bands.length ? bands[0][0] - lane.bands[0][0] : NaN;
   const even = !Number.isNaN(d) && bands.every((x, i) => Math.abs(x[0] - lane.bands[i][0] - d) < EPS && Math.abs(x[1] - lane.bands[i][1] - d) < EPS);
   const { host, ...rest } = lane;
-  return { ...rest, bands, ...(host && even ? { host: { offset: host.offset + d, duration: host.duration } } : {}) };
+  return { ...rest, bands, ...(host && even ? { host: { offset: plus(host.offset, d), duration: host.duration } } : {}) };
 }
 
 
@@ -402,9 +402,9 @@ function revertCutLane(
   // formattedWords (the sequence still plays the span — a cut was comp-level), the same
   // source warnOfOtherWords checks against. A piece holding the host is carved (below).
   const refWords = project.sequenceWordsById.get(lane.refId) ?? [];
-  const textFor = (off: number, dur: number): string | undefined =>
+  const textFor = (off: RefT, dur: number): string | undefined =>
     refWords.length > 0 ? renderFormattedWords(sliceFormattedWords(refWords, off, dur)) : undefined;
-  const spec = (a: (typeof clips)[number]["a"], off: number, dur: number, isBlocked: boolean, withText: boolean): TauSpec => ({
+  const spec = (a: (typeof clips)[number]["a"], off: RefT, dur: number, isBlocked: boolean, withText: boolean): TauSpec => ({
     ...pieceOf(a, off, dur, { isBlocked }),
     ...(withText ? { text: textFor(off, dur) } : {}), // omitted → carve keeps the old text
   });
@@ -549,21 +549,21 @@ function ownPieces<C extends { tau: Tau; lo: number; hi: number }>(clips: C[], l
 
 // ─── silence (redact-family) ─────────────────────────────────────────────────
 
-interface SpacerSpan {
-  tau: Tau;
+interface SpacerSpan<C extends RefT = RefT> {
+  tau: Tau<C>;
   /** the spacer's slice of the lane's SOURCE clock (what its gain:0 gap displaced) */
   src: Band | null; // null = unmappable (neighbour gap disagrees with spacer length)
 }
-type MappedSpacer = SpacerSpan & { src: Band };
+type MappedSpacer = SpacerSpan<TrackT> & { src: Band };
 
 /** Assign each gain:0 spacer in a track scene its displaced source range, by
  *  interpolating between the surrounding same-ref audio taus. A run of spacers between
  *  audio neighbours splits the gap sequentially; a run at the scene edge infers from
  *  its one audio side; a run whose durations disagree with the neighbour gap (alignment
  *  broken by a foreign edit) maps to null — the guard treats those as gone. */
-function mapSpacers(taus: Tau[], refId: string): SpacerSpan[] {
-  const out: SpacerSpan[] = [];
-  let run: Tau[] = [];
+function mapSpacers<C extends RefT>(taus: Tau<C>[], refId: string): SpacerSpan<C>[] {
+  const out: SpacerSpan<C>[] = [];
+  let run: Tau<C>[] = [];
   let left: { end: number } | null = null;
   const flush = (right: { start: number } | null): void => {
     if (run.length === 0) return;
@@ -695,7 +695,7 @@ function revertRestoreLane(
   }
   const batch = buildTrackRedactBatchEdits(
     project,
-    bands.map(([s0, s1]) => ({ trackMediaRefId: track.mediaRef.id, s0, s1 })),
+    bands.map(([s0, s1]) => ({ trackMediaRefId: track.mediaRef.id, s0: refAsTrack(s0), s1: refAsTrack(s1) })),
   );
   if (batch.skipped.length > 0) {
     return { reason: `can't re-silence this span (${batch.skipped[0].reason}) — use undo` };
@@ -709,7 +709,7 @@ function revertSilenceLane(
 ): { edits: Edit[]; trackMediaRefId: string } | { reason: string } {
   const track = laneTrack(project, lane);
   if (!track) return { reason: `track "${lane.track ?? lane.refId}" no longer in the project` };
-  const taus: Tau[] = track.scene.timeline.superTau.taus;
+  const taus = track.scene.timeline.superTau.taus;
 
   // Guard 1: any part of a recorded band audible again (an audio clip covers it) → grey.
   // Containment is fine (adjacent redacts merged into one silenced gap must not grey
@@ -773,7 +773,7 @@ function revertSilenceLane(
   };
 
   // Audio piece params from a same-ref neighbour (the redact split preserved them).
-  const neighbourAudio = (spTau: Tau): Pick<TauSpec, "gain" | "speed" | "channels" | "ignoreAlignment"> => {
+  const neighbourAudio = (spTau: TrackTau): Pick<TauSpec, "gain" | "speed" | "channels" | "ignoreAlignment"> => {
     const idx = taus.indexOf(spTau);
     for (const j of [idx - 1, idx + 1, idx - 2, idx + 2]) {
       const a = taus[j]?.audioSegment;
@@ -799,7 +799,7 @@ function revertSilenceLane(
       flushAfter = a?.mediaRefId === lane.refId && a.offset != null && Math.abs(a.offset - gapEnd) <= EPS;
       break;
     }
-    const audio = (off: number, dur: number): TauSpec => ({
+    const audio = (off: RefT, dur: number): TauSpec => ({
       mediaRefId: lane.refId,
       offset: off,
       duration: dur,

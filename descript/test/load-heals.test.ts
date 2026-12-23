@@ -1,4 +1,5 @@
 /** What a load may cut short in a word list (lib/load-heals.ts). */
+import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { lateEnds, safeEnds } from "../lib/load-heals.js";
 import { resolveProject } from "../lib/resolve-project.js";
@@ -47,7 +48,7 @@ it("an edit that makes a word safe to cut leaves the document it started from al
   const long = "rec-long";
   const words = [{ word: "so", startTime: 0, endTime: 5 }, { word: "yes", startTime: 6, endTime: 7 }];
   doc.mediaLibrary.mediaRefs.push({ id: long, name: long, audio: { duration: 10 }, voiceover: { metadata: { alignment: words } } } as never);
-  const clip = (offset: number, duration: number, text: string) => makeTau({ text, mediaRefId: long, offset, duration });
+  const clip = (offset: number, duration: number, text: string) => makeTau({ text, mediaRefId: long, offset: asRef(offset), duration });
   const taus = clipsOf(doc);
   taus.push(clip(0, 1.5, "\n"), clip(1.5, 8.5, "so yes\n"));
   const project = resolveProject(doc);

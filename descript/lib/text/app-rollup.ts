@@ -69,7 +69,17 @@ function lexical(word: string): string {
 }
 
 const isPlaceholder = (w: RollWord) => !!w.placeholder;
-const isFiller = (w: RollWord) => !!w.filler || FILLERS.has(lexical(w.word));
+/** Spelling → is it a filler: the merge asks for every word, and a project repeats the same few thousand. */
+const fillerSpellings = new Map<string, boolean>();
+function isFillerSpelling(word: string): boolean {
+  let is = fillerSpellings.get(word);
+  if (is === undefined) {
+    if (fillerSpellings.size >= 50_000) fillerSpellings.clear();
+    fillerSpellings.set(word, (is = FILLERS.has(lexical(word))));
+  }
+  return is;
+}
+const isFiller = (w: RollWord) => !!w.filler || isFillerSpelling(w.word);
 const isReal = (w: RollWord) => !w.placeholder;
 const isCorrection = (w: RollWord) => !!w.userCorrection;
 

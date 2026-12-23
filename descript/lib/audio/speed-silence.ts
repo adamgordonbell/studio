@@ -10,20 +10,22 @@
  *   3. Edit: split taus at silence boundaries and speed up the silent parts
  */
 
+import { asComp, earlier, later, plus } from "../clock-types.js";
+import type { RefT } from "../clock-types.js";
 import type {
   SilentRegion,
   TauMapping,
   RenderedAudio,
 } from "../types.js";
 import { audioTauAt } from "../types.js";
-import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
+import { renderedDuration, tauCompStarts, clipSrc } from "../coordinate-clock.js";
 import { pushTo } from "../maps.js";
 
 // --- Speed edit planning ---
 
 /** A segment within a tau: either silent (speed up) or audible (keep at 1x). */
 export interface SpeedSegment {
-  offset: number;   // source time
+  offset: RefT;     // source time
   duration: number;
   speed: number;     // 1 = normal, >1 = sped up
 }
@@ -55,7 +57,7 @@ export function planSpeedEdits(
   const tauStarts = tauCompStarts(taus);
 
   // Collect padded silence cuts per tau (in source-time space)
-  const cutsByTau = new Map<number, { start: number; end: number }[]>();
+  const cutsByTau = new Map<number, { start: RefT; end: RefT }[]>();
 
   for (const region of regions) {
     const cutStart = region.start + pad;
@@ -76,14 +78,13 @@ export function planSpeedEdits(
       if (!tau.audioSegment?.mediaRefId) continue; // skip spacers
 
       const as = tau.audioSegment;
-      const speed = as.speed || 1;
       const renderStart = tauStarts[ti];
-      const renderEnd = renderStart + renderedDuration(as);
+      const renderEnd = plus(renderStart, renderedDuration(as));
 
       // Output clock → source time: srcT = offset + (outT - outStart) * speed
       // (coordinate-clock `clip`'s formula, applied per tau).
-      const srcStart = as.offset + (Math.max(cutStart, renderStart) - renderStart) * speed;
-      const srcEnd = as.offset + (Math.min(cutEnd, renderEnd) - renderStart) * speed;
+      const srcStart = clipSrc(as, renderStart, later(asComp(cutStart), renderStart));
+      const srcEnd = clipSrc(as, renderStart, earlier(asComp(cutEnd), renderEnd));
       if (srcEnd <= srcStart) continue;
 
       pushTo(cutsByTau, ti, { start: srcStart, end: srcEnd });
@@ -96,7 +97,7 @@ export function planSpeedEdits(
   for (const [ti, cuts] of cutsByTau) {
     const as = audioTauAt(taus, ti).audioSegment;
     const tauStart = as.offset;
-    const tauEnd = as.offset + as.duration;
+    const tauEnd = plus(as.offset, as.duration);
     // A tau that's already sped keeps its speed on audible segments; silent
     // segments never slow back down (max with the existing speed).
     const origSpeed = as.speed || 1;
@@ -104,11 +105,11 @@ export function planSpeedEdits(
 
     // Merge overlapping cuts
     cuts.sort((a, b) => a.start - b.start);
-    const merged: { start: number; end: number }[] = [cuts[0]];
+    const merged: { start: RefT; end: RefT }[] = [cuts[0]];
     for (let i = 1; i < cuts.length; i++) {
       const last = merged[merged.length - 1];
       if (cuts[i].start <= last.end) {
-        last.end = Math.max(last.end, cuts[i].end);
+        last.end = later(last.end, cuts[i].end);
       } else {
         merged.push(cuts[i]);
       }
@@ -116,7 +117,7 @@ export function planSpeedEdits(
 
     // Build alternating audible/silent segments
     const segments: SpeedSegment[] = [];
-    let pos: number = tauStart;
+    let pos: RefT = tauStart;
 
     for (const cut of merged) {
       // Audible before this cut

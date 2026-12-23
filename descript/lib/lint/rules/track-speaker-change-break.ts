@@ -52,9 +52,10 @@
  * (drift, leading text): that clip cannot be changed word by word.
  */
 
+import { plus } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
-import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence, ResolvedTrack, Tau } from "../../types.js";
+import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence, ResolvedTrack, Tau, TrackTau } from "../../types.js";
 import type { SeqRefId, TrackRefId } from "../../id-types.js";
 import { rollupInputs, rollUpTracks, rollupTracksOf } from "../../resolve-formatted-words.js";
 import { resolvedAlignmentForTrack } from "../../active-words.js";
@@ -62,7 +63,7 @@ import { wordSliceIndex } from "../../word-slice.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sequenceLabel } from "../../doc-helpers.js";
-import type { SeqT } from "../../clock-types.js";
+import type { SeqT, TrackT } from "../../clock-types.js";
 import { formatTimeTenths } from "../../utils.js";
 
 /** One flagged word. */
@@ -71,8 +72,7 @@ export interface SpeakerChangeBreak {
   /** Index of the word in its clip's paired text. */
   index: number;
   bare: string;
-  /** Track (source) time. */
-  start: number;
+  start: TrackT;
   /** Sequence time. */
   seqStart: SeqT;
   /** Its trailing on the track now (what the fix changes, and what the undo puts back). */
@@ -105,7 +105,7 @@ interface ClipWord {
   tau: Tau;
   index: number;
   last: boolean;
-  word: FormattedWord;
+  word: FormattedWord<TrackT>;
 }
 
 const srcKey = (w: { startTime: number; bare: string }) => `${w.startTime}|${w.bare}`;
@@ -113,20 +113,19 @@ const rollKey = (w: { startTime: number; endTime: number; bare: string; speaker?
   `${w.startTime}|${w.endTime}|${w.bare}|${w.speaker?.speakerId ?? ""}`;
 
 /** A track's clips as the roll-up reads them: each audio clip's text paired with the words under it. */
-function clipsOf(taus: Tau[], alignment: AlignmentWord[]): { tau: Tau; words: FormattedWord[] | null; roundTrips: boolean }[] {
-  const resolved = resolvedAlignmentForTrack(taus, alignment);
-  const wordsIn = wordSliceIndex(resolved);
-  const out: { tau: Tau; words: FormattedWord[] | null; roundTrips: boolean }[] = [];
+function clipsOf(taus: TrackTau[], alignment: AlignmentWord<TrackT>[]): { tau: Tau; words: FormattedWord<TrackT>[] | null; roundTrips: boolean }[] {
+  const wordsIn = wordSliceIndex(resolvedAlignmentForTrack(taus, alignment));
+  const out: { tau: Tau; words: FormattedWord<TrackT>[] | null; roundTrips: boolean }[] = [];
   for (const tau of taus) {
     if (!isActiveAudioTau(tau)) continue;
     const seg = tau.audioSegment;
-    const raw = wordsIn(seg.offset, seg.offset + seg.duration);
+    const raw = wordsIn(seg.offset, plus(seg.offset, seg.duration));
     if (raw.length === 0) {
       // no words: nothing in it to flag or change
       out.push({ tau, words: [], roundTrips: !(tau.text?.string ?? "").trim() });
       continue;
     }
-    let words: FormattedWord[] | null;
+    let words: FormattedWord<TrackT>[] | null;
     try {
       words = pairTextWithAlignment(tau.text?.string ?? "", raw);
     } catch {

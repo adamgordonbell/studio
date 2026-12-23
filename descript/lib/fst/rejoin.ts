@@ -15,6 +15,8 @@
  * editor's ⌘Z / ⌘⇧Z / ↩ (`computeEditorRevert`, lib/fst/editor-revert.ts).
  */
 
+import { plus } from "../clock-types.js";
+import type { RefT } from "../clock-types.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
 import { wordsInSpan } from "../word-slice.js";
 import type { AlignmentWord, Effect, ResolvedProject, Tau, AudioSegment, AudioTau } from "../types.js";
@@ -26,7 +28,7 @@ import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
 
 /** A clip as it stood before a silence split it: `AppliedLane.host`. */
 export interface HostClip {
-  offset: number;
+  offset: RefT;
   duration: number;
 }
 
@@ -57,7 +59,7 @@ const EPS = 5e-3;
 /** Tolerance for "this piece lies inside that clip": float residue of offset + duration. */
 const EDGE = 1e-6;
 
-const spanOf = ({ audioSegment: a }: AudioTau): [number, number] => [a.offset, a.offset + a.duration];
+const spanOf = ({ audioSegment: a }: AudioTau): [RefT, RefT] => [a.offset, plus(a.offset, a.duration)];
 
 /** Do pieces carry what a cut leaves of the recorded clip's effects? None at all will do: cuts
  *  made before pieces kept them left none. */
@@ -102,7 +104,7 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
     const mine = restored.filter((r) => r.refId === ref);
     const bands = mine.flatMap((r) => r.bands);
     if (bands.length === 0) continue;
-    const taus: Tau[] = track.scene.timeline.superTau.taus;
+    const taus = track.scene.timeline.superTau.taus;
     const anchored = anchoredTauIds(track.scene.timeline);
     /** a recorded clip of this track's recording */
     const onRef = <T extends { audioSegment?: AudioSegment }>(t: T | undefined): t is AudioTau<T> => !!t && t.audioSegment?.mediaRefId === ref;

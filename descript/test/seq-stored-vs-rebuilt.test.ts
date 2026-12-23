@@ -1,3 +1,5 @@
+import { asSeq, plus } from "../lib/clock-types.js";
+import type { SeqT } from "../lib/clock-types.js";
 import { describe, it, expect, vi } from "vitest";
 import { mergeFaults, seqStoredVsRebuiltRule } from "../lib/lint/rules/seq-stored-vs-rebuilt.js";
 import type { Issue } from "../lib/lint/types.js";
@@ -22,10 +24,10 @@ describe("seq-stored-vs-rebuilt fix", () => {
 
 describe("mergeFaults", () => {
   /** One word a second, `n` of them, all of one speaker's. */
-  const track = (speakerId: string, n: number, from = 0): FormattedWord[] =>
-    Array.from({ length: n }, (_, i) => ({ bare: `${speakerId}${i}`, formatted: `${speakerId}${i}`, trailing: " ", startTime: from + i, endTime: from + i + 0.4, speaker: { speakerId } }) as FormattedWord);
-  const stored = (words: FormattedWord[]): AlignmentWord[] => words.map((w) => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker }));
-  const without = (words: FormattedWord[], ...gone: number[]) => words.filter((_, i) => !gone.includes(i));
+  const track = (speakerId: string, n: number, from = 0): FormattedWord<SeqT>[] =>
+    Array.from({ length: n }, (_, i) => ({ bare: `${speakerId}${i}`, formatted: `${speakerId}${i}`, trailing: " ", startTime: asSeq(from + i), endTime: asSeq(from + i + 0.4), speaker: { speakerId } }) as FormattedWord<SeqT>);
+  const stored = (words: FormattedWord<SeqT>[]): AlignmentWord<SeqT>[] => words.map((w) => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker }));
+  const without = (words: FormattedWord<SeqT>[], ...gone: number[]) => words.filter((_, i) => !gone.includes(i));
   const a = track("a", 400);
   const lost = (f: ReturnType<typeof mergeFaults>) => f?.lost.map((w) => w.bare);
 
@@ -53,8 +55,8 @@ describe("mergeFaults", () => {
   });
 
   it("the same word a little off in time, or spelt with other case and marks, is the same word", () => {
-    const moved = stored(a).map((w) => ({ ...w, word: `${w.word.toUpperCase()},`, startTime: w.startTime + 0.29 }));
+    const moved = stored(a).map((w) => ({ ...w, word: `${w.word.toUpperCase()},`, startTime: plus(w.startTime, 0.29) }));
     expect(mergeFaults([a], moved, () => a)).toBeNull();
-    expect(mergeFaults([a], moved.map((w) => ({ ...w, startTime: w.startTime + 0.02 })), () => a)?.invented).toHaveLength(400);
+    expect(mergeFaults([a], moved.map((w) => ({ ...w, startTime: plus(w.startTime, 0.02) })), () => a)?.invented).toHaveLength(400);
   });
 });

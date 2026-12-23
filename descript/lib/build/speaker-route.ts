@@ -8,6 +8,7 @@
  * Knows nothing of where a line is on the tape, or of clips.
  */
 
+import type { RefT } from "../clock-types.js";
 import { cosineSim, embedTexts } from "../embed-utils.js";
 import { isQuote, speakerKey, type ScriptSegment } from "../script.js";
 import { asSpeakerId } from "../types.js";
@@ -25,7 +26,7 @@ const PAUSE_THRESHOLD = 0.5; // seconds
  * Breaks at: speaker changes, sentence boundaries (.?!), natural pauses (>0.5s gap),
  * and hard limit of MAX_CHUNK_WORDS.
  */
-export function chunkAlignment(words: AlignmentWord[]): AlignmentChunk[] {
+export function chunkAlignment(words: AlignmentWord<RefT>[]): AlignmentChunk[] {
   if (!words || words.length === 0) return [];
 
   const chunks: AlignmentChunk[] = [];
@@ -148,10 +149,10 @@ function speakerIdsByName(voiceMap: ResolvedVoiceMap): Map<string, string> {
   return new Map(voiceMap.voices.filter((v) => v.name).map((v) => [v.name.toLowerCase(), v.speakerId || v.id]));
 }
 
-/** `--speakers`: each draft speaker is the voice it was given. One that can't be found is said and left out. */
+/** `--speakers`: each draft speaker is the voice it was given. One that can't be found is said and left
+ *  out; one in more than one sequence is looked for in the last of them, which is said too. */
 function routesByOverride(candidates: Candidate[], voiceMap: ResolvedVoiceMap, overrides: Map<string, string>): Routes {
   const idByName = speakerIdsByName(voiceMap);
-  const bySpeakerId = new Map(candidates.filter((c) => c.speakerId).map((c) => [c.speakerId as string, c]));
   const routes: Routes = new Map();
   for (const [draftSpeaker, voiceName] of overrides) {
     const speakerId = idByName.get(voiceName.toLowerCase());
@@ -159,10 +160,15 @@ function routesByOverride(candidates: Candidate[], voiceMap: ResolvedVoiceMap, o
       console.log(`   WARN: --speakers "${draftSpeaker}:${voiceName}" — no voice named "${voiceName}"`);
       continue;
     }
-    const cand = bySpeakerId.get(speakerId);
+    const found = candidates.filter((c) => c.speakerId === speakerId);
+    const cand = found.at(-1);
     if (!cand) {
       console.log(`   WARN: --speakers "${draftSpeaker}:${voiceName}" — voice found but no candidate for speakerId`);
       continue;
+    }
+    if (found.length > 1) {
+      const wordsIn = (c: Candidate) => `${c.mediaRefId.substring(0, 8)} (${c.alignment.filter((w) => w.speaker?.speakerId === speakerId).length} words)`;
+      console.log(`   WARN: "${voiceName}" talks in ${found.length} sequences: ${found.map(wordsIn).join(", ")}. The lines of "${draftSpeaker}" are looked for in the last only`);
     }
     routes.set(draftSpeaker, { ...cand, confidence: 1.0 });
     console.log(`   [OVERRIDE] "${draftSpeaker}" -> "${cand.sequenceName}" (voice: "${voiceName}")`);

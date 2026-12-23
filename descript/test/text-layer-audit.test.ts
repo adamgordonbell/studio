@@ -3,22 +3,23 @@
  * pin the drift fallback both ways share (pairClip), including the paragraph break it ends a
  * drifted clip with.
  */
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { asRawWords, asSeqWords } from "../lib/text-layer.js";
 import { tauWords } from "../lib/comp-roundtrip/pull.js";
 import { sequenceRollup, formattedWordsForTrack, sourceTranscriptText } from "../lib/resolve-formatted-words.js";
 import { makeTau } from "../lib/doc-helpers.js";
-import type { AlignmentWord, FormattedWord, Tau } from "../lib/types.js";
+import type { AlignmentWord, FormattedWord, TrackTau } from "../lib/types.js";
 
 const word = (w: string, start: number, end: number): AlignmentWord => ({ word: w, startTime: start, endTime: end, speaker: { speakerId: "s1" } });
-const clip = (text: string, offset: number, duration: number): Tau => makeTau({ text, mediaRefId: "ref-1", offset, duration });
+const clip = (text: string, offset: number, duration: number): TrackTau => makeTau({ text, mediaRefId: "ref-1", offset: asTrack(offset), duration });
 
 // One track, two clips. The first clip's text pairs ("Hello there.") or has drifted (one word
 // short), the second pairs.
 const alignment = asRawWords([word("hello", 0, 1), word("there", 1, 2), word("good", 2, 3), word("bye", 3, 4)]);
 const paired = [clip("Hello there.\n", 0, 2), clip("Good bye.\n", 2, 2)];
 const drifted = [clip("Hello.\n", 0, 2), clip("Good bye.\n", 2, 2)];
-const rollUp = (taus: Tau[]) => sequenceRollup([{ taus, alignment }]);
+const rollUp = (taus: TrackTau[]) => sequenceRollup([{ taus, alignment }]);
 
 describe("raw → track, drift fallback (pairClip)", () => {
   it("a drifted clip keeps its raw words in the track words", () => {
@@ -68,7 +69,7 @@ describe("comp-roundtrip pull tauWords keeps each word's speaker", () => {
       { bare: "there", formatted: "there", trailing: " ", startTime: 1, endTime: 2 },
       { bare: "good", formatted: "good", trailing: " ", startTime: 2, endTime: 3, speaker: { speakerId: "b" } },
     ] as FormattedWord[]);
-    const tau = makeTau({ text: "Hello there, good.\n", mediaRefId: "seq", offset: 0, duration: 3 });
+    const tau = makeTau({ text: "Hello there, good.\n", mediaRefId: "seq", offset: asTrack(0), duration: 3 });
     const out = tauWords(tau, new Map([["seq", ref]]));
     expect(out.map((w) => w.formatted)).toEqual(["Hello", "there,", "good."]);
     expect(out.map((w) => w.speaker?.speakerId)).toEqual(["a", undefined, "b"]);

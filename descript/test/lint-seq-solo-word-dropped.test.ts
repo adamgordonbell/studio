@@ -1,4 +1,5 @@
 /** seq-solo-word-dropped: a word on a track, missing from the combined text, with nobody over it. */
+import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { seqSoloWordDroppedRule } from "../lib/lint/rules/seq-solo-word-dropped.js";
 import { lintInputs } from "../lib/lint/inputs.js";
@@ -10,7 +11,7 @@ const w = (word: string, start: number, spk: string, len = 0.3): AlignmentWord =
 
 /** adam: alpha bravo charlie delta; don: echo (over bravo) … foxtrot. `combined` is what the sequence stores. */
 function doc(combined: AlignmentWord[], charlieAt = 1.0): DescriptDocument {
-  const tl = (text: string, ref: string, id: string) => ({ id: `${id}-tl`, superTau: { id: `${id}-st`, taus: [Object.assign(makeTau({ text, mediaRefId: ref, offset: 0, duration: 12 }), { id: `${id}-tau` })] } });
+  const tl = (text: string, ref: string, id: string) => ({ id: `${id}-tl`, superTau: { id: `${id}-st`, taus: [Object.assign(makeTau({ text, mediaRefId: ref, offset: asRef(0), duration: 12 }), { id: `${id}-tau` })] } });
   const a = [w("alpha", 0, "spkA"), w("bravo", 0.4, "spkA"), w("charlie", charlieAt, "spkA"), w("delta", 1.4, "spkA")];
   const b = [w("echo", 0.45, "spkB"), w("foxtrot", 4.0, "spkB")];
   const ref = (id: string, alignment: AlignmentWord[], trackSceneIds?: string[]) => ({ id, audio: { duration: 12, ...(trackSceneIds ? { trackSceneIds } : {}) }, voiceover: { metadata: { alignment } } });

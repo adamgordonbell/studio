@@ -38,23 +38,13 @@ export function resolveRefineOpts(options: Record<string, string>): RefineLoudCu
   };
 }
 
-/** `--speakers "narrator:Host,host:Host,guest:Guest"` → draft speaker (lowercased) → voice name. */
-export function parseSpeakersOpt(speakersOpt: string | undefined): Map<string, string> | undefined {
-  if (!speakersOpt) return undefined;
-  const speakerOverrides = new Map<string, string>();
-  for (const pair of speakersOpt.split(",")) {
-    const [draftName, voiceName] = pair.split(":");
-    if (draftName && voiceName) speakerOverrides.set(draftName.trim().toLowerCase(), voiceName.trim());
-  }
-  return speakerOverrides;
-}
-
 /** What to read for a build: the loaded project, the parsed draft, and the flags that say how. */
 export interface GatherArgs {
   project: ResolvedProject;
   projectId: string;
   jwt: string;
   segments: ScriptSegment[];
+  /** `--speakers`: the name in the draft (lowercased) → voice name (`speakerPairs`); empty when not given */
   speakerOverrides?: Map<string, string>;
   locate: {
     skipNarration?: boolean;

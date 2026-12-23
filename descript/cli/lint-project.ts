@@ -147,7 +147,7 @@ export async function main(): Promise<void> {
   // createBackup so resolveProject's in-place mutations don't hide the
   // corruption we want to surface.
   console.log("\n2. Fetching project (raw, pre-clamp)...");
-  const { doc: rawDoc, project: projectInfo } = await createBackup(jwt, projectId, { force });
+  const { doc: rawDoc, project: projectInfo, headRef } = await createBackup(jwt, projectId, { force });
 
   console.log(`   Project: "${projectInfo.name}"`);
 
@@ -239,7 +239,7 @@ export async function main(): Promise<void> {
   // Phase 2: load via store (clamp + resolve), collect Edits, apply, save.
   console.log(dryRun ? `\n4. Planning fixes (dry run — nothing is saved)...` : `\n4. Applying fixes...`);
   const store = new ProjectStore(jwt);
-  const { project } = await store.load(projectId, { force });
+  const { project } = await store.load(projectId, { force, readAt: headRef });
 
   // Re-run check on the just-loaded RAW doc isn't necessary — but we do need
   // to translate the original raw-phase issues to fix-phase Edits using the

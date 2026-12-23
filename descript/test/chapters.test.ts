@@ -6,6 +6,7 @@
  * The MP3 half needs ffmpeg with an MP3 encoder and skips without one.
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { backup } from "./exact-fixtures.js";
 import { execFileSync } from "child_process";
@@ -32,7 +33,7 @@ async function projectWithMarkers(): Promise<{ project: ResolvedProject; cuts: n
   const words = (p.sequenceWordsById.get(seg.mediaRefId!) ?? []).filter((w) => w.startTime > seg.offset + 5);
   const at = [words[10].startTime, words[40].startTime, words[80].startTime];
   const bounds = [seg.offset, ...at, seg.offset + seg.duration];
-  const pieces = bounds.slice(0, -1).map((from, i) => ({ mediaRefId: seg.mediaRefId!, offset: from, duration: bounds[i + 1] - from, gain: seg.gain, speed: seg.speed, suppressAutoMerge: true }));
+  const pieces = bounds.slice(0, -1).map((from, i) => ({ mediaRefId: seg.mediaRefId!, offset: asRef(from), duration: bounds[i + 1] - from, gain: seg.gain, speed: seg.speed, suppressAutoMerge: true }));
   p = applyEdits(p, [{ type: "replaceTau", tauId: whole.id, newTaus: pieces }]);
   const taus = comp().taus;
   const marker = (id: string, text: string, i: number, location = 0) => ({ type: "markerComponent", id, text, tauAnchor: { tauId: taus[i].id, location } });

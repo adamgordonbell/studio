@@ -20,7 +20,7 @@
  * shows what the lint rules make of it when they have).
  */
 
-import type { Seg } from "../coordinate-clock.js";
+import type { TrackSeg } from "../coordinate-clock.js";
 import type { ResolvedProject } from "../types.js";
 import type { TrackName } from "../id-types.js";
 import { asTrack, type RefT, type SeqT, type TrackT } from "../clock-types.js";
@@ -43,7 +43,7 @@ export interface CitedRef {
   mayRead(name: TrackName): boolean;
   /** The clock that takes the clip's times to this track's, for the conversions in
    *  track-clock.ts. Throws when a sequence's track has no scene clock (`requireClock`). */
-  clockOn(name: TrackName): Seg[];
+  clockOn(name: TrackName): TrackSeg[];
   /** The window conversion for this track. To scan a clip, take it once and call it per step:
    *  it searches an index built once per track. Throws as `clockOn` does. */
   windowOn(name: TrackName): ClipWindow;
@@ -51,7 +51,7 @@ export interface CitedRef {
 
 /** Look up what a clip's `mediaRefId` cites. One `CitedRef` per ref, made on first use; `where`
  *  names the caller in the missing-clock error. */
-export function citedRefs(project: ResolvedProject, clocks: Map<TrackName, Seg[]>, where: string): (refId: string) => CitedRef {
+export function citedRefs(project: ResolvedProject, clocks: Map<TrackName, TrackSeg[]>, where: string): (refId: string) => CitedRef {
   const seqIds = new Set<string>(project.sequences.map((s) => s.mediaRef.id));
   const namesByRef = trackNamesByRef(project);
   const sceneClock = (name: TrackName) => requireClock(clocks, name, where);

@@ -7,6 +7,7 @@
  *   owns    the app's marks on a word, kept where the word stayed as it was
  *   not     the sequence's words, which a rebuild after the edit writes (sequence.ts)
  */
+import { plus } from "../../clock-types.js";
 import type { Tau, FormattedWord, AlignmentWord } from "../../types.js";
 import { trackWordsToRaw } from "../../text-layer.js";
 import { invalidateAlignment } from "../../doc-helpers.js";
@@ -99,7 +100,7 @@ export const setTrackTrailings: Handler<"setTrackTrailings"> = (ctx, edit) => {
   for (const tau of taus) {
     if (!isActiveAudioTau(tau)) continue;
     const seg = tau.audioSegment;
-    const raw = wordsIn(seg.offset, seg.offset + seg.duration);
+    const raw = wordsIn(seg.offset, plus(seg.offset, seg.duration));
     if (raw.length === 0) continue;
     let paired: FormattedWord[];
     try {

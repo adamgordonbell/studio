@@ -8,6 +8,7 @@
 import { apiGet } from "./api.js";
 import { labelColour, labelKey, LON } from "./layers.js";
 import type { LabelsReply } from "./peaks.js";
+import { store } from "./store.js";
 import type { SeqLabel } from "../lib/labels.js";
 
 type Ctx2D = CanvasRenderingContext2D;
@@ -62,10 +63,11 @@ export function drawFreedom(ctx: Ctx2D, labels: readonly SeqLabel[], band: Label
 export function createLabels(repaint: () => void): (track: number | "combined", ref?: string | null) => LabelsReply | null {
   const cache = new Map<string, LabelsReply | "loading">();
   return (track, ref) => {
-    const key = track + "_" + (ref || ""), hit = cache.get(key);
+    const comp = store.state.view.comp;
+    const key = track + "_" + (ref || "comp " + comp), hit = cache.get(key);
     if (hit) return hit === "loading" ? null : hit;
     cache.set(key, "loading");
-    apiGet("/labels", { ...(track === "combined" ? { combined: "1" } : { track }), s0: 0, s1: 1e9, ...(ref ? { ref } : {}) })
+    apiGet("/labels", { ...(track === "combined" ? { combined: "1" } : { track }), s0: 0, s1: 1e9, ...(ref ? { ref } : {}), comp })
       .then((d) => { cache.set(key, d); repaint(); })
       .catch(() => { cache.delete(key); });
     return null;

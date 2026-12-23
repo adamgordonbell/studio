@@ -19,7 +19,7 @@
 import { SAME_EDGE_S } from "../close-seam.js";
 import type { ResolvedComposition } from "../types.js";
 import type { ViewSegment } from "./types.js";
-import { resolveAll, outEnd } from "../coordinate-clock.js";
+import { compSlots, outEnd } from "../coordinate-clock.js";
 
 const GAP_BACK = -0.06; // source goes backwards past this → a jump (re-take / reorder)
 
@@ -42,16 +42,16 @@ type Loaded =
 /**
  * The composition's per-tau timeline. Exported for tests / the source-context lane.
  *
- * Delegates the coordinate math to `resolveAll` (the shared clock), so output time
+ * Delegates the coordinate math to `compSlots` (the shared clock), so output time
  * is speed-correct (`duration/speed`) and a blocked/struck tau is silence, not kept
  * audio — fixing the two latent bugs the hand-rolled accumulator carried. Audio
  * slots recover their tau's text/gain/id; gaps become silence bands.
  */
 export function loadCompSegments(comp: ResolvedComposition): Loaded[] {
   return (
-    resolveAll(comp.taus)
+    compSlots(comp.taus)
       // step-0: a zero-duration audio tau is a structural anchor, not a clip — drop it.
-      // (resolveAll, like resolve, still emits a zero-length seg for it; gaps are already > 0.)
+      // (compSlots, like resolve, still emits a zero-length seg for it; gaps are already > 0.)
       .filter((slot) => slot.kind === "gap" || slot.seg.srcEnd > slot.seg.srcStart)
       .map((slot): Loaded => {
         if (slot.kind === "gap") {

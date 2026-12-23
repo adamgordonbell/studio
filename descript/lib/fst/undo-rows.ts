@@ -73,8 +73,8 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
     if (owed.size === 0) return p;
     // join the clips the silences had split, so the rebuild sees the track as it was laid out
     const rejoin = joinOpts ? rejoinEdits(p, restoredBands, joinOpts) : rejoinRestoredEdits(p, restoredBands);
-    const joined = rejoin.length ? applyEdits(p, rejoin, { rebuildLater: true }) : p;
-    const out = applyEdits(joined, [...owed.values()], { rebuildBases: bases ?? undefined });
+    const joined = rejoin.length ? applyEdits(p, rejoin, { share: true, rebuildLater: true }) : p;
+    const out = applyEdits(joined, [...owed.values()], { share: true, rebuildBases: bases ?? undefined });
     owed.clear();
     bases = null;
     restoredBands = [];
@@ -108,7 +108,7 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
         // one rebuild per sequence for the batch, carrying every row's stored trailing; rows are
         // undone newest first, so an older row's record (nearer the original text) wins
         for (const e of rebuilds) owed.set(e.sequenceMediaRefId, withStoredTrailing(owed.get(e.sequenceMediaRefId), e));
-        project = applyEdits(pre, rest, { rebuildLater: true });
+        project = applyEdits(pre, rest, { share: true, rebuildLater: true }); // shared: a run is hundreds of rows, and a clone each was most of the undo
         for (const lane of row.applied ?? []) if (lane.kind === "silence" && lane.track) restoredBands.push({ refId: lane.refId, bands: lane.bands, host: lane.host, clip: lane.clip });
       } else {
         project = applyEdits(settle(pre), plan.edits, { share: true });

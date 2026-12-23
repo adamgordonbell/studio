@@ -17,7 +17,7 @@ import type { ResolvedComposition, ResolvedProject, ResolvedTrack } from "../lib
 import type { ViewSegment } from "../lib/fst/types.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { remapToSequenceTime } from "../lib/resolve-formatted-words.js";
-import { resolve, outEnd } from "../lib/coordinate-clock.js";
+import { trackSegs, outEnd } from "../lib/coordinate-clock.js";
 import type { RefT, SeqT } from "./time.js";
 import type { RefScenes } from "./reality-schedule.js";
 import { extractRemovedSpans, type RemovedSpan } from "../lib/fst/removed-spans.js";
@@ -205,7 +205,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
       names.push(tr.scene.name ?? tr.mediaRef.name ?? `track${idx}`);
       trackIds.push(tr.mediaRef.id);
       const taus = trackTaus(tr);
-      const segs = resolve(taus);
+      const segs = trackSegs(taus);
       clips.push(segs.map((sg): [number, number] => [sg.outStart, outEnd(sg)]));
       // The seq→raw mapping substrate: the resolved play instructions ARE what
       // readSeqWindow renders. Empty taus = identity (standalone-ref convention,

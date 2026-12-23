@@ -5,6 +5,7 @@
  * a real video project, 2026-09-26).
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
@@ -72,7 +73,7 @@ function videoScene(id = "scene-cam", videoMetadata: typeof HD | null = HD): Seq
 
 /** A composition with taus and an EMPTY cards track — what ensureCompositionStartCards heals. */
 function cardlessComp(opts: { id: string; name: string; video?: boolean }): Composition {
-  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 });
+  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: asRef(0) });
   return {
     id: opts.id,
     name: opts.name,

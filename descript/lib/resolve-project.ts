@@ -9,7 +9,8 @@
  */
 
 // No node:* import: the FST client bundles this module. See migration-research/12 A0.
-import type { Tau, DescriptDocument, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, Composition, SequenceScope, WordsByRef } from "./types.js";
+import type { SeqT, TrackT } from "./clock-types.js";
+import type { DescriptDocument, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, Composition, SequenceScope, WordsByRef, TrackTau, AlignmentWord, Transcript } from "./types.js";
 import { scopeDrops } from "./sequence-twins.js";
 import { healDocument } from "./load-heals.js";
 import { plainOf } from "./plain.js";
@@ -40,7 +41,7 @@ const trackRef = (r: MediaRef): ResolvedTrack["mediaRef"] => r as ResolvedTrack[
 const seqRef = (r: MediaRef): ResolvedSequence["mediaRef"] => r as ResolvedSequence["mediaRef"];
 
 /** A track's own alignment paired with its text: TRACK time, by definition of a track. */
-const trackWordsOf = (taus: Tau[], alignment: RawWord[]): TrackWord[] =>
+const trackWordsOf = (taus: TrackTau[], alignment: RawWord[]): TrackWord[] =>
   formattedWordsForTrack(taus, alignment);
 
 /**
@@ -92,16 +93,17 @@ export function resolveProject(
     });
     if (!transcript) continue;
 
+    const ownTranscript = transcript as Transcript<TrackT>; // its clips cite the recording
     const taus = scene.timeline.superTau.taus;
     // A source ref's alignment is the recording's own words (layer 1).
     const raw = asRawWords(alignment);
     const words = () => trackWordsOf(plainOf(taus), plainOf(raw));
     if (lazyWords) {
-      const t = { scene, transcript, mediaRef: trackRef(mediaRef), alignment: raw } as ResolvedTrack;
+      const t = { scene, transcript: ownTranscript, mediaRef: trackRef(mediaRef), alignment: raw } as ResolvedTrack;
       lazyProp(t, "formattedWords", words);
       tracks.push(t);
     } else {
-      tracks.push({ scene, transcript, mediaRef: trackRef(mediaRef), alignment: raw, formattedWords: words() });
+      tracks.push({ scene, transcript: ownTranscript, mediaRef: trackRef(mediaRef), alignment: raw, formattedWords: words() });
     }
   }
 
@@ -110,8 +112,9 @@ export function resolveProject(
   for (const combinedRef of mediaRefs) {
     const sceneIds = combinedRef.audio?.trackSceneIds;
     if (!sceneIds?.length || drops.seqRefIds.has(combinedRef.id)) continue;
-    const alignment = combinedRef.voiceover?.metadata?.alignment;
-    const transcript = transcripts.find((t) => {
+    // The combined ref's words and transcript are on the sequence's clock.
+    const alignment = combinedRef.voiceover?.metadata?.alignment as AlignmentWord<SeqT>[] | undefined;
+    const transcript = transcripts.find((t): t is Transcript<SeqT> => {
       const tRefId = t.timeline?.superTau?.taus?.[0]?.audioSegment?.mediaRefId;
       return tRefId === combinedRef.id;
     });

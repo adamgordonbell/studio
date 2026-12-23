@@ -36,6 +36,7 @@
  * found under --at; the pin's ids are deterministic).
  */
 
+import { asComp, asRef } from "../lib/clock-types.js";
 import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS, flagAs, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
@@ -59,9 +60,9 @@ export async function main(): Promise<void> {
   const [input] = positional;
   // Parse every argument before touching the network — a typo should fail in a millisecond.
   const { at, donor, mute, gain, fadeMs } = orFlagExit(() => ({
-    at: flagAs(options, "at", (s) => parseTime(s)),
-    donor: flagAs(options, "donor", (s) => parseSpan(s)),
-    mute: flagAs(options, "mute", (s) => parseSpan(s)),
+    at: flagAs(options, "at", (s) => parseTime(s, asComp)),
+    donor: flagAs(options, "donor", (s) => parseSpan(s, asRef)),
+    mute: flagAs(options, "mute", (s) => parseSpan(s, asRef)),
     gain: numFlag(options, "gain", { min: 0 }),
     fadeMs: numFlag(options, "fade", { min: 0 }),
   }));

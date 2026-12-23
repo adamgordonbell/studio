@@ -1,3 +1,4 @@
+import { asTrack, type TrackT } from "../lib/clock-types.js";
 import { describe, it, expect, vi } from "vitest";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDrift } from "../lib/validate-drift.js";
@@ -41,7 +42,7 @@ function makeComp(
       makeTau({
         text: t.text,
         mediaRefId: t.mediaRefId,
-        offset: t.offset,
+        offset: asTrack(t.offset),
         duration: t.duration,
       }),
       t.id ? { id: t.id } : {},
@@ -87,11 +88,11 @@ function makeScene(
   const builtTaus = taus.map((t) =>
     Object.assign(
       t.gap
-        ? makeTau({ text: "\n", duration: t.duration, gain: 0, suppressAutoMerge: true })
+        ? makeTau<TrackT>({ text: "\n", duration: t.duration, gain: 0, suppressAutoMerge: true })
         : makeTau({
             text: t.text,
             mediaRefId,
-            offset: t.offset,
+            offset: asTrack(t.offset),
             duration: t.duration,
           }),
       t.id ? { id: t.id } : {},
@@ -124,7 +125,7 @@ function makeTranscript(mediaRefId: string, text: string): Transcript {
       superTau: {
         id: crypto.randomUUID(),
         taus: [
-          makeTau({ text, mediaRefId, offset: 0, duration: 100 }),
+          makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 }),
         ],
       },
     },
@@ -219,7 +220,7 @@ describe("applyEdits", () => {
         {
           type: "replaceTau",
           tauId: "tau-1",
-          newTaus: [{ mediaRefId: "combined-1", offset: 0, duration: 3, text: "hello world foo\n" }],
+          newTaus: [{ mediaRefId: "combined-1", offset: asTrack(0), duration: 3, text: "hello world foo\n" }],
         },
       ]);
 
@@ -312,8 +313,8 @@ describe("applyEdits", () => {
           type: "replaceTau",
           tauId: "tau-split",
           newTaus: [
-            { mediaRefId: "combined-1", offset: 0, duration: 2, text: "hello world\n" },
-            { mediaRefId: "combined-1", offset: 2, duration: 2, text: "foo bar\n" },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 2, text: "hello world\n" },
+            { mediaRefId: "combined-1", offset: asTrack(2), duration: 2, text: "foo bar\n" },
           ],
         },
       ]);
@@ -358,9 +359,9 @@ describe("applyEdits", () => {
           type: "replaceTau",
           tauId: "tau-1",
           newTaus: [
-            { mediaRefId: "combined-1", offset: 0, duration: 2, text: "hello world\n" },
-            { offset: 2, duration: 1, gain: 0 },  // spacer — no mediaRefId
-            { mediaRefId: "combined-1", offset: 3, duration: 1, text: "foo\n" },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 2, text: "hello world\n" },
+            { offset: asTrack(2), duration: 1, gain: 0 },  // spacer — no mediaRefId
+            { mediaRefId: "combined-1", offset: asTrack(3), duration: 1, text: "foo\n" },
           ],
         },
       ]);
@@ -397,8 +398,8 @@ describe("applyEdits", () => {
           type: "replaceTau",
           tauId: "tau-1",
           newTaus: [
-            { mediaRefId: undefined, offset: 0, duration: 2, gain: 0, suppressAutoMerge: true },
-            { mediaRefId: "combined-1", offset: 3, duration: 1, suppressAutoMerge: true },
+            { mediaRefId: undefined, offset: asTrack(0), duration: 2, gain: 0, suppressAutoMerge: true },
+            { mediaRefId: "combined-1", offset: asTrack(3), duration: 1, suppressAutoMerge: true },
           ],
         },
       ]);
@@ -437,7 +438,7 @@ describe("applyEdits", () => {
         {
           type: "replaceTau",
           tauId: "tau-1",
-          newTaus: [{ mediaRefId: "combined-1", offset: 0, duration: 4 }],
+          newTaus: [{ mediaRefId: "combined-1", offset: asTrack(0), duration: 4 }],
         },
       ]);
 
@@ -465,14 +466,14 @@ describe("applyEdits", () => {
 
     it("an extended edge takes the newly covered words, keeping the original's formatting", () => {
       const result = applyEdits(setup(), [
-        { type: "replaceTau", tauId: "tau-1", newTaus: [{ mediaRefId: "combined-1", offset: 0, duration: 4 }] },
+        { type: "replaceTau", tauId: "tau-1", newTaus: [{ mediaRefId: "combined-1", offset: asTrack(0), duration: 4 }] },
       ]);
       expect(result.compositions[0].taus[0].text.string.trim()).toBe("one Two, three. four");
     });
 
     it("a swap to source outside the original span is not left wordless", () => {
       const result = applyEdits(setup(), [
-        { type: "replaceTau", tauId: "tau-1", newTaus: [{ mediaRefId: "combined-1", offset: 3, duration: 2 }] },
+        { type: "replaceTau", tauId: "tau-1", newTaus: [{ mediaRefId: "combined-1", offset: asTrack(3), duration: 2 }] },
       ]);
       expect(result.compositions[0].taus[0].text.string.trim()).toBe("four five");
     });
@@ -502,7 +503,7 @@ describe("applyEdits", () => {
           {
             type: "replaceTau",
             tauId: "tau-1",
-            newTaus: [{ mediaRefId: "combined-1", offset: 0, duration: 2, text: "Hello, World!\n" }],
+            newTaus: [{ mediaRefId: "combined-1", offset: asTrack(0), duration: 2, text: "Hello, World!\n" }],
           },
         ]),
       ).not.toThrow();
@@ -530,7 +531,7 @@ describe("applyEdits", () => {
         {
           type: "replaceTau",
           tauId: "tau-1",
-          newTaus: [{ mediaRefId: "combined-1", offset: 0, duration: 2, text: "goodbye world\n" }],
+          newTaus: [{ mediaRefId: "combined-1", offset: asTrack(0), duration: 2, text: "goodbye world\n" }],
         },
       ]);
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Text validation warning"));
@@ -563,9 +564,9 @@ describe("applyEdits", () => {
           type: "replaceTau",
           tauId: "track-tau-1",
           newTaus: [
-            { mediaRefId: "track-1", offset: 0, duration: 2 },
-            { offset: 0, duration: 1, gain: 0 }, // spacer
-            { mediaRefId: "track-1", offset: 2, duration: 2 },
+            { mediaRefId: "track-1", offset: asTrack(0), duration: 2 },
+            { offset: asTrack(0), duration: 1, gain: 0 }, // spacer
+            { mediaRefId: "track-1", offset: asTrack(2), duration: 2 },
           ],
         },
         { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
@@ -605,7 +606,7 @@ describe("applyEdits", () => {
         compositions: [comp],
       });
 
-      const cut: Edit = { type: "replaceTau", tauId: "track-tau-1", newTaus: [{ mediaRefId: "track-1", offset: 0, duration: 2 }] };
+      const cut: Edit = { type: "replaceTau", tauId: "track-tau-1", newTaus: [{ mediaRefId: "track-1", offset: asTrack(0), duration: 2 }] };
       const rebuild: Edit = { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") };
       expect(() => applyEdits(project, [cut])).toThrow(/no rebuildSequenceAlignment after it for "Transcript"/);
       expect(() => applyEdits(project, [rebuild, cut])).toThrow(/no rebuildSequenceAlignment after it/);
@@ -657,8 +658,8 @@ describe("applyEdits", () => {
           type: "replaceTau",
           tauId: "tau-orig",
           newTaus: [
-            { mediaRefId: "combined-1", offset: 0, duration: 2, text: "hello world\n" },
-            { mediaRefId: "combined-1", offset: 2, duration: 2, text: "foo bar\n" },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 2, text: "hello world\n" },
+            { mediaRefId: "combined-1", offset: asTrack(2), duration: 2, text: "foo bar\n" },
           ],
         },
       ]);
@@ -715,11 +716,11 @@ describe("applyEdits", () => {
 
       const result = applyEdits(project, [
         // shrink tau-early: drop trailing silence [3,5)
-        { type: "replaceTau", tauId: "tau-early", newTaus: [{ mediaRefId: "combined-1", offset: 0, duration: 3, text: "aa bb cc\n" }] },
+        { type: "replaceTau", tauId: "tau-early", newTaus: [{ mediaRefId: "combined-1", offset: asTrack(0), duration: 3, text: "aa bb cc\n" }] },
         // split tau-late: drop interior silence [7,8) → "dd ee\n" + "ff gg hh\n"
         { type: "replaceTau", tauId: "tau-late", newTaus: [
-          { mediaRefId: "combined-1", offset: 5, duration: 2, text: "dd ee\n" },
-          { mediaRefId: "combined-1", offset: 8, duration: 3, text: "ff gg hh\n" },
+          { mediaRefId: "combined-1", offset: asTrack(5), duration: 2, text: "dd ee\n" },
+          { mediaRefId: "combined-1", offset: asTrack(8), duration: 3, text: "ff gg hh\n" },
         ] },
       ]);
 
@@ -777,8 +778,8 @@ describe("applyEdits", () => {
       // Strike "bb": keep only aa [0,1) and cc [2,3) — bb's source [1,2) is gone.
       const result = applyEdits(project, [
         { type: "replaceTau", tauId: "tau-1", newTaus: [
-          { mediaRefId: "combined-1", offset: 0, duration: 1, text: "aa\n" },
-          { mediaRefId: "combined-1", offset: 2, duration: 1, text: "cc\n" },
+          { mediaRefId: "combined-1", offset: asTrack(0), duration: 1, text: "aa\n" },
+          { mediaRefId: "combined-1", offset: asTrack(2), duration: 1, text: "cc\n" },
         ] },
       ]);
 
@@ -899,7 +900,7 @@ describe("applyEdits", () => {
         {
           type: "addComposition",
           name: "Speed",
-          specs: [{ mediaRefId: "combined-1", offset: 0, duration: 3, text: "hello world\n" }],
+          specs: [{ mediaRefId: "combined-1", offset: asTrack(0), duration: 3, text: "hello world\n" }],
           cardBoundaries: [{ tauIndex: 0 }],
         },
       ]);
@@ -913,9 +914,9 @@ describe("applyEdits", () => {
           type: "replaceTau",
           tauId: original.id,
           newTaus: [
-            { mediaRefId: "combined-1", offset: 0, duration: 0.25, speed: 1, suppressAutoMerge: true },
-            { mediaRefId: "combined-1", offset: 0.25, duration: 0.49, speed: 2, suppressAutoMerge: true },
-            { mediaRefId: "combined-1", offset: 0.74, duration: 2.26, speed: 1, suppressAutoMerge: true },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 0.25, speed: 1, suppressAutoMerge: true },
+            { mediaRefId: "combined-1", offset: asTrack(0.25), duration: 0.49, speed: 2, suppressAutoMerge: true },
+            { mediaRefId: "combined-1", offset: asTrack(0.74), duration: 2.26, speed: 1, suppressAutoMerge: true },
           ],
         },
       ]);
@@ -958,12 +959,12 @@ describe("applyEdits", () => {
         {
           type: "replaceTau",
           tauId: "tau-a",
-          newTaus: [{ mediaRefId: "combined-1", offset: 0, duration: 1, text: "hello\n" }],
+          newTaus: [{ mediaRefId: "combined-1", offset: asTrack(0), duration: 1, text: "hello\n" }],
         },
         {
           type: "replaceTau",
           tauId: "tau-b",
-          newTaus: [{ mediaRefId: "combined-1", offset: 3, duration: 1, text: "foo\n" }],
+          newTaus: [{ mediaRefId: "combined-1", offset: asTrack(3), duration: 1, text: "foo\n" }],
         },
       ]);
 
@@ -1009,7 +1010,7 @@ describe("applyEdits", () => {
           type: "replaceTau",
           tauId: "track-tau-1",
           newTaus: [
-            { mediaRefId: "track-1", offset: 0, duration: 2, text: "hello world\n" },
+            { mediaRefId: "track-1", offset: asTrack(0), duration: 2, text: "hello world\n" },
           ],
         },
         { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
@@ -1048,7 +1049,7 @@ describe("applyEdits", () => {
           {
             type: "addComposition",
             name: "Test",
-            specs: [{ mediaRefId: "combined-1", offset: 0, duration: 2, text: "hello world\n" }],
+            specs: [{ mediaRefId: "combined-1", offset: asTrack(0), duration: 2, text: "hello world\n" }],
           },
         ]),
       ).toThrow(/composition "Test" already exists/);
@@ -1077,8 +1078,8 @@ describe("applyEdits", () => {
           type: "addComposition",
           name: "New Comp",
           specs: [
-            { mediaRefId: "combined-1", offset: 0, duration: 2, text: "hello world\n" },
-            { mediaRefId: "combined-1", offset: 2, duration: 1, text: "foo " },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 2, text: "hello world\n" },
+            { mediaRefId: "combined-1", offset: asTrack(2), duration: 1, text: "foo " },
           ],
         },
       ]);
@@ -1130,7 +1131,7 @@ describe("applyEdits", () => {
         {
           type: "replaceTau",
           tauId: "track-tau-1",
-          newTaus: [{ mediaRefId: "track-1", offset: 0, duration: 2, text: "hello world\n" }],
+          newTaus: [{ mediaRefId: "track-1", offset: asTrack(0), duration: 2, text: "hello world\n" }],
         },
         { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
       ]);
@@ -1196,7 +1197,7 @@ describe("applyEdits", () => {
         {
           type: "replaceTau",
           tauId: "t1-tau",
-          newTaus: [{ mediaRefId: "track-1", offset: 0, duration: 1, text: "hello\n" }],
+          newTaus: [{ mediaRefId: "track-1", offset: asTrack(0), duration: 1, text: "hello\n" }],
         },
         { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
       ]);
@@ -1258,7 +1259,7 @@ describe("applyEdits", () => {
         {
           type: "replaceTau",
           tauId: "t1-tau",
-          newTaus: [{ mediaRefId: "track-1", offset: 0, duration: 1, text: "hello\n" }],
+          newTaus: [{ mediaRefId: "track-1", offset: asTrack(0), duration: 1, text: "hello\n" }],
         },
         { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
       ]);
@@ -1322,8 +1323,8 @@ describe("applyEdits", () => {
           type: "replaceTau",
           tauId: "t2-tau",
           newTaus: [
-            { offset: 2, duration: 1, gain: 0 }, // spacer — excises "foo"
-            { mediaRefId: "track-2", offset: 3, duration: 1, text: "bar\n" },
+            { offset: asTrack(2), duration: 1, gain: 0 }, // spacer — excises "foo"
+            { mediaRefId: "track-2", offset: asTrack(3), duration: 1, text: "bar\n" },
           ],
         },
         { type: "rebuildSequenceAlignment", sequenceMediaRefId: asSeqRefId("combined-1") },
@@ -1627,9 +1628,9 @@ describe("applyEdits", () => {
           type: "addComposition",
           name: "With Cards",
           specs: [
-            { mediaRefId: "combined-1", offset: 0, duration: 1, text: "hello\n" },
-            { mediaRefId: "combined-1", offset: 1, duration: 1, text: "world\n" },
-            { mediaRefId: "combined-1", offset: 2, duration: 1, text: "foo\n" },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 1, text: "hello\n" },
+            { mediaRefId: "combined-1", offset: asTrack(1), duration: 1, text: "world\n" },
+            { mediaRefId: "combined-1", offset: asTrack(2), duration: 1, text: "foo\n" },
           ],
           cardBoundaries: [{ tauIndex: 0 }, { tauIndex: 2 }],
         },
@@ -1665,8 +1666,8 @@ describe("applyEdits", () => {
           type: "addComposition",
           name: "With Markers",
           specs: [
-            { mediaRefId: "combined-1", offset: 0, duration: 1, text: "hello\n" },
-            { mediaRefId: "combined-1", offset: 1, duration: 1, text: "world\n" },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 1, text: "hello\n" },
+            { mediaRefId: "combined-1", offset: asTrack(1), duration: 1, text: "world\n" },
           ],
           markers: [
             { text: "## Introduction", tauIndex: 0 },
@@ -1705,8 +1706,8 @@ describe("applyEdits", () => {
           type: "addComposition",
           name: "Dedup Cards",
           specs: [
-            { mediaRefId: "combined-1", offset: 0, duration: 1, text: "hello\n" },
-            { mediaRefId: "combined-1", offset: 1, duration: 1, text: "world\n" },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 1, text: "hello\n" },
+            { mediaRefId: "combined-1", offset: asTrack(1), duration: 1, text: "world\n" },
           ],
           addCardBoundary: true,       // adds card at tau 0
           cardBoundaries: [{ tauIndex: 0 }],  // also targets tau 0
@@ -1736,7 +1737,7 @@ describe("applyEdits", () => {
           name: "Mixed",
           specs: [
             { text: "Script note\n" },  // text-only — no offset/duration
-            { mediaRefId: "combined-1", offset: 0, duration: 1, text: "hello\n" },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 1, text: "hello\n" },
           ],
         },
       ]);
@@ -1809,7 +1810,7 @@ describe("applyEdits", () => {
           type: "addComposition",
           name: "Test Comp",
           specs: [
-            { mediaRefId: "combined-1", offset: 0, duration: 2 },
+            { mediaRefId: "combined-1", offset: asTrack(0), duration: 2 },
           ],
         },
       ]);

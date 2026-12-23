@@ -1,3 +1,4 @@
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { vi } from "vitest";
 
@@ -125,7 +126,7 @@ describe("applyEdits round-trip: ep120", () => {
         },
         {
           mediaRefId: splitSeg.mediaRefId,
-          offset: splitMid,
+          offset: asRef(splitMid),
           duration: splitSeg.offset + splitSeg.duration - splitMid,
         },
       ],
@@ -194,7 +195,7 @@ describe("applyEdits round-trip: ep120", () => {
         tauId: splitTau.id,
         newTaus: [
           { mediaRefId: seg.mediaRefId, offset: seg.offset, duration: mid - seg.offset },
-          { mediaRefId: seg.mediaRefId, offset: mid, duration: seg.offset + seg.duration - mid },
+          { mediaRefId: seg.mediaRefId, offset: asRef(mid), duration: seg.offset + seg.duration - mid },
         ],
       },
     ]);

@@ -53,8 +53,8 @@ import { applyEdits, musicLayerSceneId } from "./store/apply-edits.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord as CompClipWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
-import { isActiveAudioTau, renderedDuration, tauCompStarts } from "./coordinate-clock.js";
-import { asComp, plus, type CompT } from "./clock-types.js";
+import { isActiveAudioTau, renderedDuration, tauCompStarts, clipOut } from "./coordinate-clock.js";
+import { asComp, plus, asRef, earlier, later, type CompT, type RefT } from "./clock-types.js";
 import { spacerSpec } from "./spacer.js";
 import { findComp, FRAME } from "./comp-edits.js";
 import { formatTimeHundredths, parseTime } from "./utils.js";
@@ -70,7 +70,7 @@ export interface AnchorPoint {
   location: number;
   /** Composition time the caret means (the word's start). */
   time: CompT;
-  word: FormattedWord;
+  word: FormattedWord<RefT>;
   /** A gap point only (`compGapPoints`): the word is its clip's first but starts after the clip
    *  does, so caret 0 is the CLIP's start; `time` is the clip's start and a gap opens there. */
   clipStart?: true;
@@ -114,7 +114,7 @@ export function compAnchorPoints(project: ResolvedProject, rc: ResolvedCompositi
 /** A kept word of the composition in play order, with its composition time; `point` is its caret
  *  when the word can carry an anchor (see `compAnchorPoints`). */
 export interface CompWord {
-  word: FormattedWord;
+  word: FormattedWord<RefT>;
   time: CompT;
   tauIndex: number;
   point?: AnchorPoint;
@@ -131,16 +131,15 @@ export function compWords(project: ResolvedProject, rc: ResolvedComposition): Co
   rc.taus.forEach((tau, tauIndex) => {
     if (!isKept(tau)) return;
     const a = tau.audioSegment;
-    const speed = a.speed || 1;
-    const end = a.offset + a.duration;
+    const end = plus(a.offset, a.duration);
     const text = tau.text?.string ?? "";
     let cursor = 0;
     for (const w of tauWords(project, tau)) {
       const loc = cursor;
       cursor += w.formatted.length + w.trailing.length;
-      const s = Math.min(Math.max(w.startTime, a.offset), end);
+      const s = earlier(later(w.startTime, a.offset), end);
       if (s >= end - EPS) continue;
-      const time = asComp(starts[tauIndex] + (s - a.offset) / speed);
+      const time = clipOut(a, starts[tauIndex], s);
       const textOk = text.slice(loc, loc + w.formatted.length) === w.formatted;
       const lateFirst = loc === 0 && s - a.offset > 0.005;
       out.push({
@@ -148,7 +147,7 @@ export function compWords(project: ResolvedProject, rc: ResolvedComposition): Co
         time,
         tauIndex,
         ...(textOk && !lateFirst ? { point: { tauId: tau.id, tauIndex, location: loc, time, word: w } } : {}),
-        ...(textOk && lateFirst ? { clipStartPoint: { tauId: tau.id, tauIndex, location: 0, time: asComp(starts[tauIndex]), word: w, clipStart: true as const } } : {}),
+        ...(textOk && lateFirst ? { clipStartPoint: { tauId: tau.id, tauIndex, location: 0, time: starts[tauIndex], word: w, clipStart: true as const } } : {}),
       });
     }
   });
@@ -231,12 +230,12 @@ export function insertSpacerAtWord(rc: ResolvedComposition, word: AnchorPoint, d
   const tau = rc.taus[word.tauIndex];
   if (!tau || tau.id !== word.tauId || !isAudioTau(tau)) throw new Error(`insertSpacerAtWord: tau ${word.tauId} moved`);
   const a = tau.audioSegment;
-  const end = a.offset + a.duration;
+  const end = plus(a.offset, a.duration);
   const speed = a.speed || 1;
-  let s = Math.min(Math.max(word.word.startTime, a.offset), end);
+  let s: RefT = earlier<RefT>(later<RefT>(word.word.startTime, a.offset), end);
   if (s - a.offset < FRAME || word.clipStart) s = a.offset;
   if (end - s < FRAME) throw new Error(`"${word.word.bare}" starts within a frame of its clip's end — nothing to put after the gap`);
-  const piece = (o: number, d: number): RecordingSpec => ({ mediaRefId: a.mediaRefId, offset: o, duration: d, speed, gain: a.gain ?? 1, suppressAutoMerge: true });
+  const piece = (o: RefT, d: number): RecordingSpec => ({ mediaRefId: a.mediaRefId, offset: o, duration: d, speed, gain: a.gain ?? 1, suppressAutoMerge: true });
   const spacer = spacerSpec(duration);
   const pieces: ClipPiece[] = s > a.offset ? [piece(a.offset, s - a.offset), spacer, piece(s, end - s)] : [spacer, piece(s, end - s)];
   return { edits: [{ type: "replaceTau", tauId: tau.id, newTaus: pieces }], pieces, splitAt: s };
@@ -350,7 +349,7 @@ export interface PlannedLayer {
   name: string;
   /** Seconds from the bed's start. */
   at: number;
-  offset: number;
+  offset: RefT;
   duration: number;
   gain: number;
   fadeIn: number;
@@ -389,7 +388,7 @@ export function layoutClips(clips: BedClipSpec[], assets: Map<string, BedAsset>)
   clips.forEach((c, ci) => {
     const asset = assets.get(c.asset);
     if (!asset) throw new Error(`clip ${ci}: asset "${c.asset}" is not registered`);
-    const offset = c.offset ?? 0;
+    const offset = asRef(c.offset ?? 0); // a time of the asset itself
     if (offset >= asset.duration) throw new Error(`clip ${ci}: offset ${offset} s is past the end of ${asset.label} (${asset.duration.toFixed(3)} s)`);
     const dur = c.duration ?? asset.duration - offset;
     if (offset + dur > asset.duration + 1e-3) throw new Error(`clip ${ci}: ${offset}+${dur} s runs past ${asset.label} (${asset.duration.toFixed(3)} s)`);
@@ -538,7 +537,7 @@ export function applyBedsPlan(project: ResolvedProject, plan: BedsPlan, opts?: {
       const ref = audioTauAt(rc.taus, w.tauIndex).audioSegment.mediaRefId;
       const i = after.taus.findIndex((t, k) => k > 0 && t.audioSegment?.mediaRefId === ref && Math.abs(t.audioSegment.offset - splitAt) < 1e-6 && !after.taus[k - 1].audioSegment?.mediaRefId);
       if (i < 0) throw new Error(`bed ${bed.index}: the piece after the gap is not in "${plan.comp}" after the split`);
-      const caret = asComp(tauCompStarts(after.taus)[i]);
+      const caret = tauCompStarts(after.taus)[i];
       start = plus(caret, -bed.gap);
       base = { tauId: after.taus[i].id, tauIndex: i, location: 0, offsetFromBaseTime: -bed.gap, anchorTime: caret, word: bed.word };
     } else {

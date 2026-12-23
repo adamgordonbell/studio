@@ -103,6 +103,7 @@ export const tauSuspectSeamRule = defineRule({
       for (let i = 0; i < taus.length - 1; i++) {
         const seam = seams[i];
         if (!seam) continue; // join must be within one source
+        if (taus[i].isBlocked || taus[i + 1].isBlocked) continue; // a struck clip is not heard
         const { gap, to: bStart } = seam;
         if (gap <= SAME_EDGE_S || gap > MAX_GAP) continue; // contiguous/overlap, or a natural pause
         const a = audioTauAt(taus, i).audioSegment;

@@ -22,8 +22,11 @@
  * and auto-ops cuts outside the edit survive. Pure: no I/O; the CLI owns load/gate/save.
  */
 
-import type { FormattedWord, ResolvedProject, Tau, AudioSegment, AudioTau } from "../types.js";
+import { plus, asRef, between, earlier, later } from "../clock-types.js";
+import type { RefT } from "../clock-types.js";
+import type { AudioSegment, ResolvedProject, Tau, AudioTau } from "../types.js";
 import { isAudioTau } from "../types.js";
+import type { RefWords } from "../text-layer.js";
 import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { renderedDuration } from "../coordinate-clock.js";
@@ -238,13 +241,12 @@ export function matchWords(map: PullMap, ed: EdLine[]): { assign: (number | null
 // ─── Restore ──────────────────────────────────────────────────────────────────
 
 export interface Restored {
-  ref: string; s: number; e: number; sp: string; words: string[]; inGap: boolean;
+  ref: string; s: RefT; e: RefT; sp: string; words: string[]; inGap: boolean;
   /** taken from right against a kept clip (that clip extended over them), not searched for */
   adjacent?: boolean;
 }
 export interface Refusal { ln: number; sp: string; words: string[]; why: string }
 
-const mid = (a: number, b: number) => (a + b) / 2;
 const RESTORE_PAD = 0.25;
 
 /** Max source words skipped between two consecutive restored words (fillers the auto-ops cut). */
@@ -252,7 +254,7 @@ const MAX_SKIP = 3;
 
 /** Places in `src` (time-sorted words) where `norms` occur in order, speaker-matched, with at most
  *  MAX_SKIP other words between consecutive ones. Each hit is the src index of every token. */
-function findSeq(project: ResolvedProject, src: FormattedWord[], norms: string[], sp: string, lo = 0, hi = src.length): number[][] {
+function findSeq(project: ResolvedProject, src: RefWords, norms: string[], sp: string, lo = 0, hi = src.length): number[][] {
   const out: number[][] = [];
   const is = (i: number, n: string) => tokenKey(src[i].formatted) === n && speakerOf(project, src[i]) === sp;
   for (let i = Math.max(0, lo); i < hi; i++) {
@@ -276,11 +278,11 @@ function findSeq(project: ResolvedProject, src: FormattedWord[], norms: string[]
  * inside the tail, would play that audio twice. (A clip over the words themselves is not
  * clamped away: the push's doubled-audio check refuses it.)
  */
-function clearOfClips(taus: Tau[], ref: string, s0: number, e0: number, w0: number, w1: number): [number, number] {
+function clearOfClips(taus: Tau[], ref: string, s0: RefT, e0: RefT, w0: RefT, w1: RefT): [RefT, RefT] {
   for (const t of taus) {
     const a = t.audioSegment;
     if (a?.mediaRefId !== ref || t.isBlocked) continue;
-    const lo = a.offset, hi = a.offset + a.duration;
+    const lo = a.offset, hi = plus(a.offset, a.duration);
     if (hi > s0 && hi <= w0 + 1e-4) s0 = hi;
     if (lo < e0 && lo >= w1 - 1e-4) e0 = lo;
   }
@@ -288,7 +290,7 @@ function clearOfClips(taus: Tau[], ref: string, s0: number, e0: number, w0: numb
 }
 
 /** Index of the src word that starts at `t` (the pull's words carry their ref word's times), or -1. */
-function srcIndexAt(src: FormattedWord[], t: number): number {
+function srcIndexAt(src: RefWords, t: number): number {
   let lo = 0, hi = src.length;
   while (lo < hi) { const m = (lo + hi) >> 1; if (src[m].startTime < t - 1e-4) lo = m + 1; else hi = m; }
   return lo < src.length && Math.abs(src[lo].startTime - t) <= 1e-4 ? lo : -1;
@@ -312,26 +314,26 @@ function srcIndexAt(src: FormattedWord[], t: number): number {
 function adjacentSpan(
   project: ResolvedProject, W: PullMap["words"], tauById: Map<string, Tau>, taus: Tau[], refToWords: ReturnType<typeof refWordsFor>,
   norms: string[], sp: string, gp: number | null, gn: number | null, cutBefore: boolean, cutAfter: boolean,
-): { ref: string; s: number; e: number } | null {
+): { ref: string; s: RefT; e: RefT } | null {
   const seg = (g: number) => {
     const t = tauById.get(W[g].tau);
     return t && isAudioTau(t) ? t.audioSegment : undefined;
   };
-  const fits = (src: FormattedWord[], from: number) => from >= 0 && from + norms.length <= src.length
+  const fits = (src: RefWords, from: number) => from >= 0 && from + norms.length <= src.length
     && norms.every((n, q) => tokenKey(src[from + q].formatted) === n && speakerOf(project, src[from + q]) === sp);
   // after the previous clip: gp is the last word that clip plays, and the words follow it in the source
-  let after: { ref: string; src: FormattedWord[]; s: number; last: number } | null = null;
+  let after: { ref: string; src: RefWords; s: RefT; last: number } | null = null;
   if (gp !== null && !cutBefore && W[gp].sp === sp && (gp + 1 >= W.length || W[gp + 1].ti !== W[gp].ti)) {
     const a = seg(gp);
-    const src: FormattedWord[] = a ? refToWords.get(a.mediaRefId) ?? [] : [];
+    const src: RefWords = a ? refToWords.get(a.mediaRefId) ?? [] : [];
     const j = a ? srcIndexAt(src, W[gp].s) : -1;
-    if (a && j >= 0 && fits(src, j + 1)) after = { ref: a.mediaRefId, src, s: a.offset + a.duration, last: j + norms.length };
+    if (a && j >= 0 && fits(src, j + 1)) after = { ref: a.mediaRefId, src, s: plus(a.offset, a.duration), last: j + norms.length };
   }
   // before the next clip: gn is the first word that clip plays, and the words lead up to it
-  let before: { ref: string; src: FormattedWord[]; e: number; first: number } | null = null;
+  let before: { ref: string; src: RefWords; e: RefT; first: number } | null = null;
   if (gn !== null && !cutAfter && W[gn].sp === sp && (gn === 0 || W[gn - 1].ti !== W[gn].ti)) {
     const b = seg(gn);
-    const src: FormattedWord[] = b ? refToWords.get(b.mediaRefId) ?? [] : [];
+    const src: RefWords = b ? refToWords.get(b.mediaRefId) ?? [] : [];
     const j = b ? srcIndexAt(src, W[gn].s) : -1;
     if (b && j >= 0 && fits(src, j - norms.length)) before = { ref: b.mediaRefId, src, e: b.offset, first: j - norms.length };
   }
@@ -341,13 +343,13 @@ function adjacentSpan(
   if (before) {
     const { src } = before;
     const first = src[before.first], prevW = src[before.first - 1];
-    const [s] = clearOfClips(taus, before.ref, Math.max(first.startTime - RESTORE_PAD, prevW ? mid(prevW.endTime, first.startTime) : 0), before.e, first.startTime, before.e);
+    const [s] = clearOfClips(taus, before.ref, later(plus(first.startTime, -RESTORE_PAD), prevW ? between(prevW.endTime, first.startTime) : asRef(0)), before.e, first.startTime, before.e);
     if (before.e - s >= MIN_TRIM_DUR) return { ref: before.ref, s, e: before.e };
   }
   if (after) {
     const { src } = after;
     const last = src[after.last], nextW = src[after.last + 1];
-    const [, e] = clearOfClips(taus, after.ref, after.s, Math.min(last.endTime + RESTORE_PAD, nextW ? mid(last.endTime, nextW.startTime) : last.endTime + RESTORE_PAD), after.s, last.endTime);
+    const [, e] = clearOfClips(taus, after.ref, after.s, earlier(plus(last.endTime, RESTORE_PAD), nextW ? between(last.endTime, nextW.startTime) : plus(last.endTime, RESTORE_PAD)), after.s, last.endTime);
     if (e - after.s >= MIN_TRIM_DUR) return { ref: after.ref, s: after.s, e };
   }
   return null;
@@ -488,8 +490,8 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
         const prevW = src[hit.pos[qa] - 1], nextW = src[hit.pos[qb] + 1];
         // never re-play audio a kept clip already plays
         const [s0, e0] = clearOfClips(rc.taus, ref,
-          Math.max(first.startTime - RESTORE_PAD, prevW ? mid(prevW.endTime, first.startTime) : 0),
-          Math.min(last.endTime + RESTORE_PAD, nextW ? mid(last.endTime, nextW.startTime) : last.endTime + RESTORE_PAD),
+          later(plus(first.startTime, -RESTORE_PAD), prevW ? between(prevW.endTime, first.startTime) : asRef(0)),
+          earlier(plus(last.endTime, RESTORE_PAD), nextW ? between(last.endTime, nextW.startTime) : plus(last.endTime, RESTORE_PAD)),
           first.startTime, last.endTime);
         const r: Restored = { ref, s: s0, e: e0, sp: el.sp, words: chunk.slice(qa, qb + 1).map((t) => t.t), inGap: hit.inGap };
         restored.push(r);
@@ -548,7 +550,7 @@ export interface PushResult {
     streamEqual: boolean; firstDiff: number; ctxGot: string; ctxWant: string; preservedOk: boolean; preservedBad: string[]; headingsOk: boolean; headingsBad: string[];
     /** source audio two neighbouring clips of the result both play, that they did not before
      *  (a restored span over audio the clip beside it already plays): never saved */
-    doubled: { ref: string; s: number; e: number }[];
+    doubled: { ref: string; s: RefT; e: RefT }[];
   };
 }
 
@@ -560,18 +562,18 @@ const DOUBLE_TOL = 0.002;
  * that overlap in the recording (a restored span over audio the clip beside it already plays —
  * a stutter). Repeats further apart (a teaser, a line said again on purpose) are not doubling.
  */
-export function newlyDoubled(before: Tau[], after: Tau[]): { ref: string; s: number; e: number }[] {
+export function newlyDoubled(before: Tau[], after: Tau[]): { ref: string; s: RefT; e: RefT }[] {
   const playing = (ts: Tau[]) => ts.filter(isAudioTau).filter((t) => !t.isBlocked && t.audioSegment.duration > 0);
-  const overlap = (x: AudioTau, y: AudioTau): [number, number] | null => {
+  const overlap = (x: AudioTau, y: AudioTau): [RefT, RefT] | null => {
     const a = x.audioSegment, b = y.audioSegment;
     if (a.mediaRefId !== b.mediaRefId) return null;
-    const s0 = Math.max(a.offset, b.offset), s1 = Math.min(a.offset + a.duration, b.offset + b.duration);
+    const s0 = later(a.offset, b.offset), s1 = earlier(plus(a.offset, a.duration), plus(b.offset, b.duration));
     return s1 - s0 > DOUBLE_TOL ? [s0, s1] : null;
   };
   const was = new Map<string, number>();
   const b = playing(before);
   for (let i = 0; i + 1 < b.length; i++) { const o = overlap(b[i], b[i + 1]); if (o) was.set(`${b[i].id}|${b[i + 1].id}`, o[1] - o[0]); }
-  const out: { ref: string; s: number; e: number }[] = [];
+  const out: { ref: string; s: RefT; e: RefT }[] = [];
   const a = playing(after);
   for (let i = 0; i + 1 < a.length; i++) {
     const o = overlap(a[i], a[i + 1]);
@@ -626,14 +628,14 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   { let nxt = -1; for (let ti = taus.length - 1; ti >= 0; ti--) { const ws = wordsByTi.get(ti); nextWordAt[ti] = nxt; if (ws) nxt = ws[0]; } }
 
   // A. pieces per tau
-  type Piece = { s0: number; s1: number; run: number };
+  type Piece = { s0: RefT; s1: RefT; run: number };
   const piecesByTi: Piece[][] = [];
   /** clip index → the clip and its audio */
   const changed = new Map<number, { tau: Tau; a: AudioSegment }>();
   taus.forEach((tau, ti) => {
     const a = tau.audioSegment;
     if (!a) { piecesByTi.push([]); return; }
-    const lo = a.offset, hi = a.offset + a.duration;
+    const lo = a.offset, hi = plus(a.offset, a.duration);
     const ws = wordsByTi.get(ti);
     if (!ws) {
       const p = prevWordAt[ti], n = nextWordAt[ti];
@@ -643,11 +645,11 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
       return;
     }
     const ps: Piece[] = [];
-    let start: number = lo, run = runOf[ws[0]];
+    let start = lo, run = runOf[ws[0]];
     for (let k = 1; k < ws.length; k++) {
       const r = runOf[ws[k]];
       if (r !== run) {
-        const m = Math.min(hi, Math.max(lo, mid(W[ws[k - 1]].e, W[ws[k]].s)));
+        const m = earlier(hi, later(lo, between(W[ws[k - 1]].e, W[ws[k]].s)));
         ps.push({ s0: start, s1: m, run });
         start = m; run = r;
       }
@@ -760,7 +762,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     cur.forEach((t, i) => {
       if (!isNew.has(t.id) || !isAudioTau(t)) return;
       const seg = t.audioSegment;
-      const s0 = seg.offset, s1 = seg.offset + seg.duration;
+      const s0 = seg.offset, s1 = plus(seg.offset, seg.duration);
       const prev = cur[i - 1], next = cur[i + 1];
       if (ok(prev, seg.mediaRefId)) {
         const a = prev.audioSegment;
@@ -772,7 +774,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
       }
       if (ok(next, seg.mediaRefId)) {
         const b = next.audioSegment;
-        const bEnd = b.offset + b.duration;
+        const bEnd = plus(b.offset, b.duration);
         if (b.offset > s0 && b.offset < s1 - 1e-4 && bEnd - s1 >= MIN_TRIM_DUR && inside(next).every((w) => w.startTime >= s1 - 1e-3)) {
           trims.push({ type: "replaceTau", tauId: next.id, newTaus: [pieceOf(b, s1, bEnd - s1)], trim: true });
           rejoined.push(next.id);
@@ -838,7 +840,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   const listenAt: PushResult["listenAt"] = [];
   const refToWords = refWordsFor(p1);
   const wordsOf = (t: Tau) => {
-    const a = t.audioSegment; if (!a?.mediaRefId) return [] as FormattedWord[];
+    const a = t.audioSegment; if (!a?.mediaRefId) return [];
     return (refToWords.get(a.mediaRefId) ?? []).filter((w) => w.startTime >= a.offset - 1e-3 && w.endTime <= a.offset + a.duration + 1e-3);
   };
   let clock = 0;

@@ -37,7 +37,7 @@
  * Pure: no I/O, no transport. Loading, the gate report and saving live in `cli/edit-comp.ts`.
  */
 
-import { asRef } from "./clock-types.js";
+import { type RefT } from "./clock-types.js";
 import { holdsSpan, renderedDuration } from "./coordinate-clock.js";
 import { pieceOf } from "./clip-piece.js";
 import type { ResolvedProject, ResolvedComposition, Tau, AudioTau, TimedTau } from "./types.js";
@@ -52,11 +52,11 @@ import { requireComposition } from "./pick-comp.js";
 // ─── Spec ─────────────────────────────────────────────────────────────────────
 
 export type CompEditSpec =
-  | { op: "trim"; idx: number; edge: "start" | "end"; to: number }
+  | { op: "trim"; idx: number; edge: "start" | "end"; to: RefT }
   | { op: "remove"; idx: number[] }
   | { op: "merge"; idx: number }
-  | { op: "cut"; s0: number; s1: number; ref?: string }
-  | { op: "set"; idx: number; pieces: [number, number][] }
+  | { op: "cut"; s0: RefT; s1: RefT; ref?: string }
+  | { op: "set"; idx: number; pieces: [RefT, RefT][] }
   | { op: "move"; idx: number[]; before: number | "end" };
 
 export const COMP_EDIT_OPS = ["trim", "remove", "merge", "cut", "set", "move"] as const;
@@ -66,7 +66,8 @@ export const FRAME = 1001 / 30000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isIndex = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
-const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+/** A second of a clip's own source, as the file gives it. */
+const isTime = (v: unknown): v is RefT => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
 /** Validate a parsed edits.json. Throws naming the offending entry (`edits[3]: …`); never guesses. */
 export function parseCompEditSpecs(raw: unknown): CompEditSpec[] {
@@ -101,7 +102,7 @@ export function parseCompEditSpecs(raw: unknown): CompEditSpec[] {
         if (!isIndex(e.idx)) throw new Error(`${at}: set needs an integer idx ≥ 0`);
         const pieces = e.pieces;
         if (!Array.isArray(pieces) || pieces.length === 0) throw new Error(`${at}: set needs pieces: [[s0, s1], …] (at least one span)`);
-        const out: [number, number][] = [];
+        const out: [RefT, RefT][] = [];
         pieces.forEach((p, k) => {
           if (!Array.isArray(p) || p.length !== 2 || !isTime(p[0]) || !isTime(p[1])) throw new Error(`${at}: pieces[${k}] must be [s0, s1] in source seconds`);
           if (p[1] - p[0] < MIN_TRIM_DUR) throw new Error(`${at}: pieces[${k}] is ${(p[1] - p[0]).toFixed(3)}s — a piece needs at least ${MIN_TRIM_DUR}s`);
@@ -179,7 +180,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
         return {
           spec,
           describe: `trim    #${spec.idx} ${spec.edge} ${formatTimeHundredths(from)} → ${formatTimeHundredths(spec.to)}  (${span(a)})`,
-          build: fst({ op: "trim", comp, tauId: t.id, edge: spec.edge, toSrcTime: asRef(spec.to) }, [t.id]),
+          build: fst({ op: "trim", comp, tauId: t.id, edge: spec.edge, toSrcTime: spec.to }, [t.id]),
         };
       }
       case "remove": {
@@ -248,9 +249,9 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
             const atStart = spec.s0 - lo < FRAME, atEnd = hi - spec.s1 < FRAME;
             const e: FstEdit =
               atStart && atEnd ? { op: "remove-taus", comp, tauIds: [t.id] }
-              : atStart ? { op: "trim", comp, tauId: t.id, edge: "start", toSrcTime: asRef(spec.s1) }
-              : atEnd ? { op: "trim", comp, tauId: t.id, edge: "end", toSrcTime: asRef(spec.s0) }
-              : { op: "cut", comp, tauId: t.id, refId: s.mediaRefId, s0: asRef(spec.s0), s1: asRef(spec.s1) }; // spec times are on the clip's ref, checked against its offsets above
+              : atStart ? { op: "trim", comp, tauId: t.id, edge: "start", toSrcTime: spec.s1 }
+              : atEnd ? { op: "trim", comp, tauId: t.id, edge: "end", toSrcTime: spec.s0 }
+              : { op: "cut", comp, tauId: t.id, refId: s.mediaRefId, s0: spec.s0, s1: spec.s1 }; // spec times are on the clip's ref, checked against its offsets above
             return { edits: buildFstEdits(p, e), touched: [t.id] };
           },
         };

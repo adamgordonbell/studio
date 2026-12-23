@@ -43,7 +43,7 @@ describe("splitting a drifted clip, then re-joining it", () => {
 
     const split = applyEdits(p, [{ type: "replaceTau", tauId: tau.id, newTaus: [
       { mediaRefId: ref, offset: a.offset, duration: splitAt - a.offset },
-      { mediaRefId: ref, offset: splitAt, duration: end - splitAt },
+      { mediaRefId: ref, offset: asRef(splitAt), duration: end - splitAt },
     ] }], { rebuildLater: true });
     const pieces = inSpan(split, a.offset, end).map((t) => t.text.string);
     expect(pieces).toHaveLength(2);

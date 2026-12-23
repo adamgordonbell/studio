@@ -48,6 +48,8 @@
  * earlier full + preserveCompText form left ~470 comp clips drifted.
  */
 
+import { plus } from "../../clock-types.js";
+import type { SeqT } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
 import { playedWordsInSeqTime } from "../../store/partial-rebuild.js";
@@ -72,7 +74,7 @@ const TOLERATED = 0.005;
 export interface SeqStoredVsRebuiltPayload {
   sequenceMediaRefId: SeqRefId;
   /** Padded spans of the missing and unsupported words (sequence clock). */
-  spans: [number, number][];
+  spans: [SeqT, SeqT][];
 }
 
 interface Placed<W> { w: W; text: string; start: number }
@@ -80,7 +82,7 @@ interface Placed<W> { w: W; text: string; start: number }
 const norm = (x: string | undefined) => (x ?? "").toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
 
 /** Words by the second they start in; `around(t)` is every word of that second and the two beside it. */
-function bySecond<W extends { startTime: number }>(words: readonly W[], textOf: (w: W) => string | undefined) {
+function bySecond<W extends { startTime: SeqT }>(words: readonly W[], textOf: (w: W) => string | undefined) {
   const seconds = new Map<number, Placed<W>[]>();
   for (const w of words) {
     const k = Math.floor(w.startTime);
@@ -102,9 +104,9 @@ function bySecond<W extends { startTime: number }>(words: readonly W[], textOf: 
 /** What makes a stored alignment no valid merge of its tracks, or null when it is one. */
 export interface MergeFaults {
   /** track words missing with no other speaker over them */
-  lost: FormattedWord[];
+  lost: FormattedWord<SeqT>[];
   /** stored words no track plays */
-  invented: AlignmentWord[];
+  invented: AlignmentWord<SeqT>[];
   /** how many words our own merge keeps */
   rebuiltCount: number;
   /** too many of them to be an older merge's choices */
@@ -117,7 +119,7 @@ export interface MergeFaults {
  * drops too was dominated by energy (the other mic louder, with or without a transcribed word),
  * which any valid merge may do. So the words missing without it are at least the ones missing with it.
  */
-export function mergeFaults(tracks: readonly (readonly FormattedWord[])[], stored: readonly AlignmentWord[], rollUp: () => readonly FormattedWord[]): MergeFaults | null {
+export function mergeFaults(tracks: readonly (readonly FormattedWord<SeqT>[])[], stored: readonly AlignmentWord<SeqT>[], rollUp: () => readonly FormattedWord<SeqT>[]): MergeFaults | null {
   const played = tracks.flat();
   const tolerated = TOLERATED * played.length;
   const playedAt = bySecond(played, (w) => w.bare);
@@ -185,7 +187,7 @@ export const seqStoredVsRebuiltRule = defineRule({
         fixable: bad,
         data: {
           sequenceMediaRefId: seq.mediaRef.id,
-          spans: [...lost, ...invented].map((w) => [w.startTime - REPAIR_PAD, w.endTime + REPAIR_PAD] as [number, number]),
+          spans: [...lost, ...invented].map((w) => [plus(w.startTime, -REPAIR_PAD), plus(w.endTime, REPAIR_PAD)] as [SeqT, SeqT]),
         },
       });
     }

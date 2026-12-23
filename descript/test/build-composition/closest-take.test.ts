@@ -6,6 +6,7 @@
  * "Yeah. But this is all the possible states" in one run at 1081.37.
  */
 
+import type { RefT } from "../../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { chooseClosestTakes, exactOccurrences, FAR_FROM_ANCHOR_SECONDS } from "../../lib/build/closest-take";
 import { makeGapOccupancy } from "../../lib/build/match-quote";
@@ -13,12 +14,12 @@ import { asAudioTime, asConfidence, type AlignmentWord, type MatchResult } from 
 import type { ScriptSegment } from "../../lib/script";
 
 const ADAM = "adam", DON = "don";
-const w = (word: string, startTime: number, endTime: number, speakerId = ADAM): AlignmentWord =>
-  ({ word, startTime: asAudioTime(startTime), endTime: asAudioTime(endTime), speaker: { speakerId } }) as AlignmentWord;
+const w = (word: string, startTime: number, endTime: number, speakerId = ADAM): AlignmentWord<RefT> =>
+  ({ word, startTime: asAudioTime(startTime), endTime: asAudioTime(endTime), speaker: { speakerId } }) as AlignmentWord<RefT>;
 const m = (s: number, e: number, confidence = 1): MatchResult => ({ startTime: asAudioTime(s), endTime: asAudioTime(e), confidence: asConfidence(confidence) });
 
 // The sequence's words, 1056–1082 s (Adam, with Don's two interjections).
-const combined: AlignmentWord[] = [
+const combined: AlignmentWord<RefT>[] = [
   w("But", 1056.429, 1056.509), w("like", 1056.57, 1056.75), w("the", 1056.789, 1056.869), w("playing", 1057.189, 1057.429),
   w("because", 1057.737, 1057.937, DON), w("it's", 1057.957, 1058.137, DON), w("being", 1058.178, 1058.397, DON),
   w("played", 1058.417, 1058.637, DON), w("as", 1058.677, 1058.797, DON), w("if", 1058.818, 1058.937, DON),
@@ -41,7 +42,7 @@ const piece = (text: string, more: Partial<ScriptSegment> = {}) => seg(text, { c
 function choose(
   segs: ScriptSegment[],
   matches: Map<ScriptSegment, MatchResult>,
-  corpus: AlignmentWord[] = adam,
+  corpus: AlignmentWord<RefT>[] = adam,
   occ = donOccupied,
   any = gapOccupied,
 ) {
@@ -137,7 +138,7 @@ describe("chooseClosestTakes — draft7 7:14", () => {
 
 // A synthetic tape for the owner's shape: short ... long ... short ... short.
 //   5  "the"   10 "But" (stray)   20 "But something long here now And so the"   40 "And"  41 "the"
-const tape: AlignmentWord[] = [
+const tape: AlignmentWord<RefT>[] = [
   w("the", 5.0, 5.1), w("But", 10.0, 10.2),
   w("But", 20.0, 20.2), w("something", 20.3, 20.7), w("long", 20.8, 21.0), w("here", 21.05, 21.2), w("now", 21.25, 21.5),
   w("And", 21.7, 21.85), w("so", 22.0, 22.1), w("the", 22.3, 22.4),

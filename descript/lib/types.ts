@@ -3,7 +3,7 @@
  * and the audio/composition pipeline.
  */
 
-import type { RefT } from "./clock-types.js";
+import { asRef, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import type { SeqRefId, TrackRefId } from "./id-types.js";
 import type { ScriptSegment } from "./script.js";
 import type { CompWord, RawWord, RefWords, TrackWord, SeqWord } from "./text-layer.js";
@@ -21,10 +21,10 @@ import type { MatchPath } from "./build/match-quote.js";
 //   - Internal arithmetic returns plain `number`; cast back when building a
 //     branded value (e.g. `MatchResult.startTime`).
 
-export type AudioTime = number & { readonly __brand: "AudioTime" };
+export type AudioTime = RefT;
 export type Confidence = number & { readonly __brand: "Confidence" };
 
-export const asAudioTime = (n: number): AudioTime => n as AudioTime;
+export const asAudioTime = asRef;
 export const asConfidence = (n: number): Confidence => n as Confidence;
 
 /**
@@ -44,16 +44,16 @@ export const asSpeakerId = (s: string): SpeakerId => s as SpeakerId;
  * Steps after the 2026-05 deletion of wide-context). A recording's own words are
  * `RawWord` (lib/text-layer.ts).
  */
-export type SpeakerAlignment = AlignmentWord[] & { readonly __brand: "SpeakerAlignment" };
+export type SpeakerAlignment = AlignmentWord<RefT>[] & { readonly __brand: "SpeakerAlignment" };
 
-export const asSpeakerAlignment = (a: AlignmentWord[]): SpeakerAlignment => a as SpeakerAlignment;
+export const asSpeakerAlignment = (a: AlignmentWord<RefT>[]): SpeakerAlignment => a as SpeakerAlignment;
 
 // ─── Alignment / voiceover ──────────────────────────────────────────────────
 
-export interface AlignmentWord {
+export interface AlignmentWord<C extends number = number> {
   word: string;
-  startTime: number;
-  endTime: number;
+  startTime: C;
+  endTime: C;
   speaker?: { speakerId: string };
   attrs?: number;
   tag?: string;
@@ -165,9 +165,11 @@ export interface Effect {
 
 // ─── Tau / composition types ────────────────────────────────────────────────
 
-export interface AudioSegment {
+/** What a clip plays. `C` is the clock `offset` is on: its own media's, whichever that is, unless the
+ *  holder says (a track scene's clips cite recordings: `TrackTau`). */
+export interface AudioSegment<C extends RefT = RefT> {
   mediaRefId?: string;
-  offset: RefT;
+  offset: C;
   duration: number;
   gain?: number;
   speed?: number;
@@ -208,15 +210,17 @@ export interface TextAttribute {
   range: { location: number; length: number };
 }
 
-export interface Tau {
+export interface Tau<C extends RefT = RefT> {
   id: string;
   text: { string: string; attributes: TextAttribute[] };
-  audioSegment?: AudioSegment;
+  audioSegment?: AudioSegment<C>;
   ignoreAlignment?: boolean;
   isBlocked?: boolean;
   isScriptClip?: boolean;
   defaultSpeaker?: { speakerId: string };
 }
+/** A track scene's clip: its offset is a time in the recording. */
+export type TrackTau = Tau<TrackT>;
 
 /**
  * The kinds of tau. The wire has no tag for them: a recording's clip has an audio segment that
@@ -243,7 +247,7 @@ export function isAudioTau<T extends TauAudio>(tau: T): tau is AudioTau<T> {
   return !!tau.audioSegment?.mediaRefId;
 }
 /** The recording's clip at `index`, for a plan that names clips by their place. */
-export function audioTauAt(taus: readonly Tau[], index: number): AudioTau {
+export function audioTauAt<C extends RefT>(taus: readonly Tau<C>[], index: number): AudioTau<Tau<C>> {
   const tau = taus[index];
   if (!tau || !isAudioTau(tau)) throw new Error(`clip #${index} of ${taus.length} is not a recording's clip`);
   return tau;
@@ -329,18 +333,18 @@ export function isMarkerComponent(c: TrackComponentEntry): c is MarkerComponent 
   return (c as MarkerComponent).type === "markerComponent";
 }
 
-export interface SuperTau {
+export interface SuperTau<C extends RefT = RefT> {
   id: string;
   type?: string;
-  taus: Tau[];
+  taus: Tau<C>[];
   effects?: Effect[];
   gain?: number;
   pan?: number;
 }
 
-export interface Timeline {
+export interface Timeline<C extends RefT = RefT> {
   id: string;
-  superTau: SuperTau;
+  superTau: SuperTau<C>;
   noAudioTrack?: TrackComponent;
   LEGACY_voiceoverMetadataTrack?: TrackComponent;
   pins?: TrackComponent;
@@ -371,10 +375,10 @@ export interface Timeline {
 //                          in composition taus — that bypasses the sequence
 //                          and Descript will show clips as "from file".
 
-export interface SceneBase {
+export interface SceneBase<C extends RefT = RefT> {
   id: string;
   name?: string;
-  timeline: Timeline;
+  timeline: Timeline<C>;
   effects?: Effect[];
   gain?: number;
   pan?: number;
@@ -405,7 +409,7 @@ export interface Composition extends SceneBase {
  * edit to the source alignment propagates to all of them.
  * NOTE: the on-disk `type` string is `"sequence"`, not `"sequenceScene"` (verified against live docs).
  */
-export interface SequenceScene extends SceneBase {
+export interface SequenceScene extends SceneBase<TrackT> {
   type?: "sequence";
   suppressRoomtone?: boolean;
   includeTranscript?: boolean;
@@ -444,7 +448,7 @@ export interface PinScene extends SceneBase {
 }
 
 /** Transcript scene — includes per-track transcripts and combined sequence transcripts. */
-export interface Transcript extends SceneBase {
+export interface Transcript<C extends RefT = RefT> extends SceneBase<C> {
   type?: "transcript";
   transcriptVoiceoverRefId: string;
   suppressRoomtone?: boolean;
@@ -658,8 +662,8 @@ export interface RemoveContinuersStats {
 export interface Continuer {
   mediaRefId: string;
   speakerId: string;
-  startTime: number;
-  endTime: number;
+  startTime: TrackT;
+  endTime: TrackT;
   text: string;
 }
 
@@ -742,7 +746,7 @@ export interface BuildCompositionStats {
  */
 export interface ResolvedTrack {
   scene: SequenceScene;        // layer 2: the sequenceScene (cut timeline)
-  transcript: Transcript;      // per-track transcript
+  transcript: Transcript<TrackT>;      // per-track transcript
   mediaRef: MediaRef & { id: TrackRefId };          // layer 1: SOURCE mediaRef (voiceover, no trackSceneIds) — SHARED across sequences
   alignment: RawWord[];  // layer 1, the recording's own words (lib/text-layer.ts). Shortcut: mediaRef.voiceover.metadata.alignment — the setTrackWords edit target
   formattedWords: TrackWord[];  // paired alignment+text: track time, track text (lib/text-layer.ts)
@@ -751,8 +755,8 @@ export interface ResolvedTrack {
 /** A group of tracks mixed together (UI: "sequence"). */
 export interface ResolvedSequence {
   mediaRef: MediaRef & { id: SeqRefId };          // combined ref (has audio.trackSceneIds)
-  transcript: Transcript;      // combined transcript
-  alignment: AlignmentWord[];  // combined alignment (multi-speaker)
+  transcript: Transcript<SeqT>;      // combined transcript
+  alignment: AlignmentWord<SeqT>[];  // combined alignment (multi-speaker)
   tracks: ResolvedTrack[];     // constituent tracks
   formattedWords: SeqWord[];  // the combined text: sequence time, sequence text (lib/text-layer.ts)
   /** True when `formattedWords` could NOT be produced by pairing the combined
@@ -826,8 +830,8 @@ export interface SequenceScope {
 export interface AlignmentChunk {
   text: string;
   speakerId: SpeakerId | undefined;
-  startTime: number;
-  endTime: number;
+  startTime: RefT;
+  endTime: RefT;
   wordStart: number;  // index into the source AlignmentWord[]
   wordEnd: number;    // exclusive end index
 }
@@ -884,7 +888,7 @@ export interface LocateResult {
 export interface SpeakerRoute {
   sequenceName: string;       // display label (speaker ID prefix or track name)
   mediaRefId: string;         // mediaRefId to use in composition taus
-  alignment: AlignmentWord[]; // full alignment for boundary refinement
+  alignment: AlignmentWord<RefT>[]; // full alignment for boundary refinement
   chunks: AlignmentChunk[];   // pre-chunked alignment for embedding search
   speakerId?: SpeakerId;      // combined-path only: speakerId from alignment
   confidence: number;         // embedding similarity confidence (0-1)
@@ -917,8 +921,8 @@ export interface SilentRegion {
 // ─── Tau edits ──────────────────────────────────────────────────────────────
 
 export type TauEdit =
-  | { type: "shrink"; tauIndex: number; newOffset: number; newDuration: number }
-  | { type: "split"; tauIndex: number; keeps: { offset: number; duration: number }[] }
+  | { type: "shrink"; tauIndex: number; newOffset: RefT; newDuration: number }
+  | { type: "split"; tauIndex: number; keeps: { offset: RefT; duration: number }[] }
   | { type: "remove"; tauIndex: number };
 
 // ─── Golden fixture types ───────────────────────────────────────────────────

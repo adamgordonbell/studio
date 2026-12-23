@@ -21,6 +21,7 @@
  * occasional end-to-end backstop for write/CRDT bugs.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { AlignmentWord } from "../types.js";
 import { normalizeWord } from "./match-quote.js";
 import { EDGE_EPS, spanShowsWord } from "./word-coverage.js";
@@ -89,12 +90,12 @@ export interface AssemblySummary {
  * spans did NOT ask for) and the exact word set the spec builder placed. */
 export interface AssemblyIntent {
   /** Union of all alignments seen for the ref (speaker routes may filter). */
-  words: Map<string, AlignmentWord>; // key = `${startTime}|${word}`
+  words: Map<string, AlignmentWord<RefT>>; // key = `${startTime}|${word}`
   /** Keys of words the raw specs were built to play (wordsInRange per segment). */
   intended: Set<string>;
 }
 
-export function intentKey(w: AlignmentWord): string {
+export function intentKey(w: AlignmentWord<RefT>): string {
   return `${w.startTime.toFixed(3)}|${normalizeWord(w.word)}`;
 }
 
@@ -162,7 +163,7 @@ export function verifyAssembly(
     // re-add, not flagged an unattributed defect.
     const claims = (t: number, kinds: AssemblyDeviation["kind"][]) =>
       devs.find((d) => kinds.includes(d.kind) && t >= d.t0 - EDGE_EPS && t < d.t1 + EDGE_EPS);
-    const playedFraction = (w: AlignmentWord): number => {
+    const playedFraction = (w: AlignmentWord<RefT>): number => {
       const dur = w.endTime - w.startTime;
       if (dur <= 0) return 0;
       let covered = 0;

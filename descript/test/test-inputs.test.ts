@@ -54,7 +54,7 @@ const write = (f: string, text: string) => {
 };
 for (const [f, text] of Object.entries(FILES)) write(f, text);
 
-const hash = (test = "test/a.test.ts", { tier = "default", env = {} as NodeJS.ProcessEnv } = {}) => new TestInputs(dir, ["vitest.config.ts"], tier, env).hash(test);
+const hash = (test = "test/a.test.ts", { tier = "default", env = {} as NodeJS.ProcessEnv, options = "" } = {}) => new TestInputs(dir, { packages: ["vitest"], of: () => ({ name: "vitest.config.ts", options, files: ["test/setup/s.ts"] }) }, tier, env).hash(test);
 /** The hash with one byte added to `file`, which is then put back. */
 function withChange(file: string, test?: string) {
   write(file, `${FILES[file]} `);
@@ -73,11 +73,11 @@ describe("the hash of a test file's inputs", () => {
     expect(hash()).toBe(was);
   });
 
-  it.each(["test/a.test.ts", "test/helper.ts", "lib/one.ts", "lib/two.ts", "lib/types.ts", "lib/mocked.ts", "test/fixtures/x.json", "vitest.config.ts", "test/setup/s.ts", "package-lock.json"])("changes with a byte of %s", (file) => {
+  it.each(["test/a.test.ts", "test/helper.ts", "lib/one.ts", "lib/two.ts", "lib/mocked.ts", "test/fixtures/x.json", "test/setup/s.ts"])("changes with a byte of %s", (file) => {
     expect(withChange(file)).not.toBe(hash());
   });
 
-  it.each(["lib/unrelated.ts", "test/walks.test.ts", "client/main.ts"])("does not change with %s, which the test cannot reach", (file) => {
+  it.each(["lib/unrelated.ts", "test/walks.test.ts", "client/main.ts", "lib/types.ts", "vitest.config.ts", "package-lock.json"])("does not change with %s, which the test's result cannot feel", (file) => {
     expect(withChange(file)).toBe(hash());
   });
 
@@ -85,6 +85,44 @@ describe("the hash of a test file's inputs", () => {
     expect(hash(undefined, { tier: "exact" })).not.toBe(hash());
     expect(hash(undefined, { env: { SOME_SETTING: "1" } })).not.toBe(hash());
     expect(hash(undefined, { env: { OTHER: "1" } })).toBe(hash());
+  });
+
+  it("changes with the runner's options for the file", () => {
+    expect(hash(undefined, { options: "isolate" })).not.toBe(hash());
+  });
+
+  describe("of the npm packages", () => {
+    const lock = (over: Record<string, object> = {}) => JSON.stringify({ packages: {
+      "": { dependencies: { used: "^1", other: "^1" } },
+      "node_modules/vitest": { version: "1" }, "node_modules/used": { version: "1", dependencies: { deep: "^1" } },
+      "node_modules/used/node_modules/deep": { version: "1" }, "node_modules/deep": { version: "9" }, "node_modules/other": { version: "1" }, ...over,
+    } });
+    const withLock = (over?: Record<string, object>) => {
+      write("package-lock.json", lock(over));
+      write("lib/two.ts", `import { x } from "used/part"; export const deep = x;`);
+      try {
+        return hash();
+      } finally {
+        write("package-lock.json", FILES["package-lock.json"]);
+        write("lib/two.ts", FILES["lib/two.ts"]);
+      }
+    };
+    it.each([["node_modules/used"], ["node_modules/used/node_modules/deep"], ["node_modules/vitest"]])("changes with another version of %s", (at) => {
+      expect(withLock({ [at]: { version: "2", dependencies: { deep: "^1" } } })).not.toBe(withLock());
+    });
+    it.each([["node_modules/other"], ["node_modules/deep"], ["node_modules/new"]])("does not with one of %s, which nothing it runs loads", (at) => {
+      expect(withLock({ [at]: { version: "2" } })).toBe(withLock());
+    });
+  });
+
+  it("does not change with what only the type check reads of tsconfig.json, but does with the rest", () => {
+    write("tsconfig.json", `{"compilerOptions":{"target":"ES2022"}}`);
+    const was = hash();
+    write("tsconfig.json", `{ // a comment\n"include":["lib"],"compilerOptions":{"noEmit":true,"target":"ES2022"}}`);
+    expect(hash()).toBe(was);
+    write("tsconfig.json", `{"compilerOptions":{"target":"ES2020"}}`);
+    expect(hash()).not.toBe(was);
+    fs.rmSync(path.join(dir, "tsconfig.json"));
   });
 
   describe("of the data a test can read", () => {
@@ -107,6 +145,19 @@ describe("the hash of a test file's inputs", () => {
       expect(of({ NAMED_SETTING: "1" })).not.toBe(of({}));
       expect(of({ API_KEY: "a" })).not.toBe(of({}));
       expect(of({ API_KEY: "a" })).toBe(of({ API_KEY: "b" }));
+    });
+    it("knows a setting it reads from a .env file, and no other line of the file", () => {
+      const of = (text: string) => { write("some.env", text); return hash("test/page-reader.test.ts", { env: { STUDIO_ENV_FILE: path.join(dir, "some.env") } }); };
+      const was = of("NAMED_SETTING=1");
+      expect(of("# another\nOTHER=2\nNAMED_SETTING=1")).toBe(was);
+      expect(of("NAMED_SETTING=2")).not.toBe(was);
+    });
+    it("leaves out what a run or a cache wrote among the fixtures", () => {
+      const was = hash("test/lists.test.ts");
+      const made = ["test/fixtures/120/generated-small.json.gz", "test/fixtures/120/.audio-cache/a", "test/fixtures/120/.embedding-cache.db-wal", "test/beside/.test-times/default.jsonl"];
+      for (const f of made) write(f, "x");
+      expect(hash("test/lists.test.ts")).toBe(was);
+      for (const f of made) fs.rmSync(path.join(dir, f));
     });
     it("counts a tool for a test that says its name", () => {
       const bin = path.join(dir, "bin");
@@ -154,7 +205,7 @@ describe("the hash of a test file's inputs", () => {
 
 describe("this repository's tests", () => {
   const root = path.join(__dirname, "..");
-  const inputs = new TestInputs(root, ["vitest.config.ts"], "default");
+  const inputs = new TestInputs(root);
 
   it("one that reads source counts what it reads", () => {
     for (const [test, file] of [["finding-span-clock", "lib/lint/rules/alignment-suspect-gap.ts"], ["cli-flags", "cli/swap.ts"], ["transcript-commands-gate", "cli/insert-words.ts"], ["problems-command", "lib/problem-loop.ts"]]) {

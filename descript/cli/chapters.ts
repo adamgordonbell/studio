@@ -62,6 +62,17 @@ function fail(msg: string): never {
 /** The wrapper cds into the toolkit before running this; file arguments are relative to where the user was. */
 const userPath = (p: string | undefined) => (p == null ? undefined : resolve(process.env.STUDIO_CWD || process.cwd(), p));
 
+/** Run `load` with what it says on stdout sent to stderr: stdout is for the document. */
+async function progressOnStderr<T>(load: () => Promise<T>): Promise<T> {
+  const log = console.log;
+  console.log = (...a: unknown[]) => console.error(...a);
+  try {
+    return await load();
+  } finally {
+    console.log = log;
+  }
+}
+
 async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["comp", "format", "out", "offset", "mp3", "mp3-out", "duration", "from"], booleans: ["force"] });
   const typed = options.comp;
@@ -83,12 +94,10 @@ async function main(): Promise<void> {
   if (from) {
     set = chaptersFromJson(JSON.parse(readFileSync(from, "utf-8")), { offsetS });
   } else {
-    // resolveProjectId and the store report progress on stdout; keep stdout for the document.
-    const log = console.log;
-    console.log = (...a: unknown[]) => console.error(...a);
-    const { jwt, projectId } = await resolveProjectId(positional[0]);
-    const { project, projectInfo } = await new ProjectStore(jwt).load(projectId, { force });
-    console.log = log;
+    const { project, projectInfo } = await progressOnStderr(async () => {
+      const { jwt, projectId } = await resolveProjectId(positional[0]);
+      return new ProjectStore(jwt).load(projectId, { force });
+    });
     // the composition typed, by its own name from here on; none typed means the first, and says so
     const compName = cname(typed || project.compositions.length === 0 ? compositionOrExit(project.compositions, typed, projectInfo.name) : project.compositions[0]);
     const markers = listMarkers(project, compName);

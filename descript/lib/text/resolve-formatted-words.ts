@@ -7,7 +7,7 @@ import {
   type FormattedWord,
   pairTextWithAlignment,
 } from "./formatted-word.js";
-import { wordsInSpan } from "../word-slice.js";
+import { wordsInSpan, type TimeOf } from "../word-slice.js";
 import { isActiveAudioTau } from "../coordinate-clock.js";
 
 // ─── Composition-level ──────────────────────────────────────────────────────
@@ -31,19 +31,19 @@ interface Tau {
  */
 export function sliceFormattedWords<W extends FormattedWord>(
   words: W[],
-  offset: number,
+  offset: TimeOf<W>,
   duration: number,
 ): W[] {
-  return wordsInSpan(words, offset, offset + duration);
+  return wordsInSpan(words, offset, (offset + duration) as TimeOf<W>);
 }
 
 /** Formatted words back to alignment words: the bare word, its times and speaker, the
  *  formatting dropped. The one conversion for every layer — a track's words written back as
  *  its recording's alignment (trackWordsToRaw), a sequence's as its combined alignment, any
  *  words re-paired against new text. */
-export function wordsToAlignment(
-  words: readonly FormattedWord[],
-): { word: string; startTime: number; endTime: number; speaker?: { speakerId: string }; attrs?: number; tag?: string; extra?: unknown }[] {
+export function wordsToAlignment<C extends number>(
+  words: readonly FormattedWord<C>[],
+): { word: string; startTime: C; endTime: C; speaker?: { speakerId: string }; attrs?: number; tag?: string; extra?: unknown }[] {
   // The word's own flags (attrs, tag, extra) follow the speaker, the order the app writes them:
   // a word restored by an undo must come back with the filler mark it had.
   return words.map((w) => ({

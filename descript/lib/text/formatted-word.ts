@@ -7,10 +7,10 @@
 // importing from ../types.js (architecture: text layer cannot import
 // document model). The source of truth is lib/types.ts.
 
-interface AlignmentWord {
+interface AlignmentWord<C extends number = number> {
   word: string;
-  startTime: number;
-  endTime: number;
+  startTime: C;
+  endTime: C;
   speaker?: { speakerId: string };
   attrs?: number;
   tag?: string;
@@ -31,11 +31,11 @@ export function wordFlags(w: AlignmentWord): WordFlags | undefined {
   return { ...(w.attrs !== undefined ? { attrs: w.attrs } : {}), ...(w.tag !== undefined ? { tag: w.tag } : {}), ...(w.extra !== undefined ? { extra: w.extra } : {}) };
 }
 
-export interface FormattedWord {
+export interface FormattedWord<C extends number = number> {
   bare: string;
   formatted: string;
-  startTime: number;
-  endTime: number;
+  startTime: C;
+  endTime: C;
   speaker?: { speakerId: string };
   trailing: string;
   /** The alignment word's own flags (lib/types.ts FormattedWord.flags). */
@@ -54,6 +54,18 @@ export interface FormattedWord {
  *  smart quotes → ASCII, strip punctuation (preserve mid-word apostrophes),
  *  strip leading/trailing quotes, lowercase. */
 export function normalizeWord(word: string): string {
+  let norm = normalized.get(word);
+  if (norm === undefined) {
+    if (normalized.size >= 50_000) normalized.clear();
+    normalized.set(word, (norm = normalize(word)));
+  }
+  return norm;
+}
+
+/** A project says the same few thousand words over and over, and every resolve pairs all of them. */
+const normalized = new Map<string, string>();
+
+function normalize(word: string): string {
   let w = word
     .replace(/\u2019/g, "'")
     .replace(/[^\w']/g, "")
@@ -64,12 +76,9 @@ export function normalizeWord(word: string): string {
   return w;
 }
 
-/** Extract normalized words from text for matching. */
+/** The words of a text, as `pairTextWithAlignment` counts them: a token with no word in it is none. */
 export function extractWords(text: string): string[] {
-  return text
-    .split(/\s+/)
-    .map((w) => w.replace(/[^\w']/g, "").toLowerCase())
-    .filter(Boolean);
+  return text.split(/\s+/).map(normalizeWord).filter(Boolean);
 }
 
 // ─── Pair ───────────────────────────────────────────────────────────────────
@@ -81,11 +90,11 @@ export function extractWords(text: string): string[] {
  * Punctuation-only tokens are absorbed into the previous word's trailing.
  * Throws on any mismatch with a diagnostic identifying the position and words.
  */
-export function pairTextWithAlignment(
+export function pairTextWithAlignment<C extends number>(
   formattedText: string,
-  alignment: AlignmentWord[],
-): FormattedWord[] {
-  const result: FormattedWord[] = [];
+  alignment: AlignmentWord<C>[],
+): FormattedWord<C>[] {
+  const result: FormattedWord<C>[] = [];
   let alignCursor = 0;
 
   // Split into tokens preserving trailing whitespace.

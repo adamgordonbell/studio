@@ -8,7 +8,9 @@
  *   not     what the words are, or when they changed; what the pieces of a cut clip keep of its
  *           text (carve.ts)
  */
-import type { DescriptDocument, FormattedWord, ResolvedProject, Tau, AudioTau } from "../types.js";
+import { plus } from "../clock-types.js";
+import type { RefT, TrackT } from "../clock-types.js";
+import type { DescriptDocument, FormattedWord, ResolvedProject, Tau, Transcript, AudioTau } from "../types.js";
 import type { RecordingSpec } from "./types.js";
 import { holdsRecordedText } from "../coordinate-clock.js";
 import { PLAYING_SCENES, documentScenes } from "../doc-scenes.js";
@@ -58,7 +60,7 @@ export function mediaWords(project: ResolvedProject, mediaRefId: string): RefWor
   const alignment = project.mediaRefById.get(mediaRefId)?.voiceover?.metadata?.alignment;
   if (!alignment) return [];
   const transcript = (project.doc.transcripts ?? []).find((t) => t.transcriptVoiceoverRefId === mediaRefId);
-  return recordingWords({ alignment: asRawWords(plainOf(alignment)), transcript, formattedWords: [] });
+  return recordingWords({ alignment: asRawWords(plainOf(alignment)), transcript: transcript as Transcript<TrackT> | undefined, formattedWords: [] }); // not a sequence's: its clips cite the recording
 }
 
 /**
@@ -72,12 +74,12 @@ export function refreshClips(
   keeps: (tau: MediaClip, now: FormattedWord[]) => boolean = () => false,
 ): void {
   // Every clip slices the same few word lists: through one index each, not a scan per clip.
-  const slicers = new Map<string, (start: number, end: number) => FormattedWord[]>();
+  const slicers = new Map<string, (start: RefT, end: RefT) => FormattedWord[]>();
   for (const { tau, taus, index } of clipsCiting(doc, (id) => words.has(id))) {
     if (!holdsRecordedText(tau)) continue;
     const { mediaRefId, offset, duration } = tau.audioSegment;
     const slice = getOrMake(slicers, mediaRefId, () => wordSliceIndex(mustGet(words, mediaRefId, "words")()));
-    const now = tau.audioSegment.channels === "video" ? [] : slice(offset, offset + duration);
+    const now = tau.audioSegment.channels === "video" ? [] : slice(offset, plus(offset, duration));
     if (keeps(tau, now)) continue;
     const old = tau.text.string;
     // A clip with nothing said in it keeps its blank text (a lone space, as the app writes it).
@@ -89,7 +91,7 @@ export function refreshClips(
 }
 
 /** The words in a span, written out as they are formatted; `empty` when there are none. */
-export function spanText(words: FormattedWord[], offset: number, duration: number, empty: string): string {
+export function spanText(words: FormattedWord[], offset: RefT, duration: number, empty: string): string {
   const inside = sliceFormattedWords(words, offset, duration);
   return inside.length > 0 ? renderFormattedWords(inside) : empty;
 }
@@ -154,7 +156,7 @@ export function buildSpecText(project: ResolvedProject, spec: RecordingSpec): st
  * Validate that provided text matches pre-computed formattedWords in the time range.
  * Warns but doesn't throw on mismatch.
  */
-export function warnOfOtherWords(text: string, words: readonly FormattedWord[], offset: number, duration: number): void {
+export function warnOfOtherWords(text: string, words: readonly FormattedWord[], offset: RefT, duration: number): void {
   const sliced = sliceFormattedWords(words as FormattedWord[], offset, duration);
   const alignNorms = sliced.map((w) => normalizeWord(w.bare)).filter(Boolean);
 

@@ -16,7 +16,7 @@ const clip: Tau = { id: "clip", text, audioSegment: { mediaRefId: "r", offset: a
 const spacer: Tau = { id: "spacer", text, audioSegment: { offset: asRef(0), duration: 2, gain: 0 } };
 const script: Tau = { id: "script", text, isScriptClip: true };
 
-const recording: RecordingSpec = { mediaRefId: "r", offset: 1, duration: 2 };
+const recording: RecordingSpec = { mediaRefId: "r", offset: asRef(1), duration: 2 };
 
 describe("tau kinds", () => {
   it.each([[clip, true, true], [spacer, true, false], [script, false, false]])("$id", (tau, timed, audio) => {

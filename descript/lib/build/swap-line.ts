@@ -27,6 +27,8 @@
  * Pure: takes the project and the plan's clips, returns Edit[] and a description.
  */
 
+import { asRef, plus } from "../clock-types.js";
+import type { RefT } from "../clock-types.js";
 import type { ResolvedProject, TimedTau } from "../types.js";
 import type { Edit, RecordingSpec, TauSpec } from "../store/types.js";
 import type { ScriptSegment } from "../script.js";
@@ -59,7 +61,7 @@ export interface SwapPlan {
   describe: string[];
 }
 
-const end = (s: { offset: number; duration: number }): number => s.offset + s.duration;
+const end = (s: { offset: RefT; duration: number }): RefT => plus(s.offset, s.duration);
 /** Word-compare key for the overlap check (both sides go through it; lib/build may not import lib/text). */
 const key = (w: string): string => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const words = (s: string): string[] => s.split(/\s+/).map(key).filter(Boolean);
@@ -79,7 +81,7 @@ function lcs(a: string[], b: string[]): number {
 
 /** A piece of an existing clip, keeping everything about it but the span. Effects only on the piece
  *  that keeps the clip's id (`keepsId`) — a copy on a second piece would duplicate effect ids. */
-function pieceOf(t: TimedTau, s0: number, s1: number, keepsId = true): TauSpec {
+function pieceOf(t: TimedTau, s0: RefT, s1: RefT, keepsId = true): TauSpec {
   const a = t.audioSegment;
   return {
     mediaRefId: a.mediaRefId,
@@ -158,8 +160,8 @@ export function planSwap(
   for (const p of Ps) for (const n of Ns) if (n >= p && (N < 0 || n - p < N - P)) [P, N] = [p, n];
   if (N < 0) throw new Error(`"${comp}" plays the neighbouring lines out of order — can't place the line between them`);
 
-  const prevEnd = prev ? end(prev) : -Infinity;
-  const nextStart = next ? next.offset : Infinity;
+  const prevEnd = prev ? end(prev) : asRef(-Infinity);
+  const nextStart = next ? next.offset : asRef(Infinity);
   const pT = P >= 0 ? A[P] : undefined;
   const nT = N < A.length ? A[N] : undefined;
   const pTail = pT && end(pT.audioSegment) > prevEnd + FRAME; // old line merged onto the previous clip
@@ -237,14 +239,14 @@ export function planSwap(
       return a.mediaRefId === s.mediaRefId && Math.abs(a.offset - s.offset) < 1e-3 && Math.abs(end(a) - end(s)) < 1e-3;
     });
 
-  const span = (a: { offset: number; duration: number }) => `${formatTimeHundredths(a.offset)}–${formatTimeHundredths(end(a))}`;
+  const span = (a: { offset: RefT; duration: number }) => `${formatTimeHundredths(a.offset)}–${formatTimeHundredths(end(a))}`;
   const head = (ws: string[]) => (ws.join(" ").length > 90 ? ws.join(" ").slice(0, 89) + "…" : ws.join(" "));
   const describe: string[] = [];
   describe.push(`clips the old take occupies in "${comp}" (audio-tau index, source span):`);
   if (region.length === 0) describe.push(`  (none — the line isn't in the comp; the new take is inserted after #${P})`);
   for (const r of region) describe.push(`  #${String(r.idx).padStart(3)} ${span(A[r.idx].audioSegment).padEnd(17)} ${r.role}`);
   describe.push(`old words: ${head(oldWords)}`);
-  describe.push(`new take:  ${newSpecs.map((s) => span(s as { offset: number; duration: number })).join(" + ")}`);
+  describe.push(`new take:  ${newSpecs.map((s) => span(s as { offset: RefT; duration: number })).join(" + ")}`);
   describe.push(`new words: ${head(newWords)}`);
   describe.push(`line words found in the old region: ${(overlap * 100).toFixed(0)}%; old-region words that are the line's: ${(purity * 100).toFixed(0)}%`);
   if (segments.length > lineSegs.length) describe.push(`(the new take is contiguous with a neighbouring line, so their shared clip is swapped as one: ${segments.length} draft pieces)`);

@@ -19,7 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { trackLabel } from "../lib/labels";
-import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types";
+import { asComp, asTrack, asSeq, type RefT } from "../lib/clock-types";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import {
@@ -126,7 +126,7 @@ function build(L: Layout, clipMoments?: [number, number][]): ResolvedProject {
 }
 
 /** Apply replaceTau edits to plain tau lists (no document needed). */
-function applyTo(taus: Tau[], edits: Edit[]): Tau[] {
+function applyTo<C extends RefT>(taus: Tau<C>[], edits: Edit[]): Tau<C>[] {
   let out = taus;
   for (const e of edits) {
     if (e.type === "rebuildSequenceAlignment" || e.type === "adjustSequenceDuration") continue; // bookkeeping — moves no audio
@@ -136,8 +136,8 @@ function applyTo(taus: Tau[], edits: Edit[]): Tau[] {
       out = out.map((t) => {
         const a = t.audioSegment;
         if (!a?.mediaRefId || !e.sequenceMediaRefIds.some((id) => id === a.mediaRefId)) return t;
-        if (a.offset >= e.at - 1e-6) return { ...t, audioSegment: { ...a, offset: a.offset + e.delta } } as Tau;
-        if (a.offset + a.duration > e.at + 1e-6) return { ...t, audioSegment: { ...a, duration: a.duration + e.delta } } as Tau;
+        if (a.offset >= e.at - 1e-6) return { ...t, audioSegment: { ...a, offset: a.offset + e.delta } } as Tau<C>;
+        if (a.offset + a.duration > e.at + 1e-6) return { ...t, audioSegment: { ...a, duration: a.duration + e.delta } } as Tau<C>;
         return t;
       });
       continue;
@@ -145,7 +145,7 @@ function applyTo(taus: Tau[], edits: Edit[]): Tau[] {
     if (e.type !== "replaceTau") throw new Error(`unexpected edit ${e.type}`);
     const i = out.findIndex((t) => t.id === e.tauId);
     if (i < 0) continue;
-    const fresh = e.newTaus.map((s: TauSpec, k) => ({ id: `${e.tauId}#${k}`, audioSegment: { mediaRefId: s.mediaRefId, offset: s.offset ?? 0, duration: s.duration ?? 0, gain: s.gain, speed: s.speed } }) as unknown as Tau);
+    const fresh = e.newTaus.map((s: TauSpec, k) => ({ id: `${e.tauId}#${k}`, audioSegment: { mediaRefId: s.mediaRefId, offset: s.offset ?? 0, duration: s.duration ?? 0, gain: s.gain, speed: s.speed } }) as unknown as Tau<C>);
     out = [...out.slice(0, i), ...fresh, ...out.slice(i + 1)];
   }
   return out;
@@ -224,7 +224,7 @@ const CASES: { name: string; edits: (L: Layout, p: ResolvedProject) => Edit[]; c
   },
   {
     name: "cut a span out of a composition clip (clip clock)",
-    edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asRef(seqOf(L, 17)), s1: asRef(seqOf(L, 17.8)) }),
+    edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asTrack(seqOf(L, 17)), s1: asTrack(seqOf(L, 17.8)) }),
     changes: "comp",
   },
   {
@@ -434,7 +434,7 @@ describe("batch steps take the same audio however the clocks are laid out", () =
   describe("history: an edit reverted from its recorded row", () => {
     const CASES_R: { name: string; edits: (L: Layout, p: ResolvedProject) => Edit[]; comp?: string }[] = [
       { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 11.2), s1: trackOf(L, "xb", 12.4) }) },
-      { name: "a composition cut", edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asRef(seqOf(L, 17)), s1: asRef(seqOf(L, 17.8)) }), comp: "c" },
+      { name: "a composition cut", edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asTrack(seqOf(L, 17)), s1: asTrack(seqOf(L, 17.8)) }), comp: "c" },
     ];
     /** Put edits into the fixture itself, so the next step sees the edited project. */
     const commit = (p: ResolvedProject, edits: Edit[]) => {
@@ -447,7 +447,7 @@ describe("batch steps take the same audio however the clocks are laid out", () =
     // everything behind it later in sequence time. The row must still find its audio.
     const REMOTE: typeof CASES_R = [
       { name: "a track silence", edits: (L, p) => buildTrackRedactEdit(p, { op: "redact", speaker: "xb", s0: trackOf(L, "xb", 30), s1: trackOf(L, "xb", 31) }) },
-      { name: "a composition cut", edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asRef(seqOf(L, 17)), s1: asRef(seqOf(L, 17.8)) }), comp: "c" },
+      { name: "a composition cut", edits: (L, p) => buildFillerCutEdit(p, { op: "cut", comp: "c", s0: asTrack(seqOf(L, 17)), s1: asTrack(seqOf(L, 17.8)) }), comp: "c" },
     ];
     const spread = (L: Layout, p: ResolvedProject) => computeSpreadEdits(p, { first: "xa", second: "xb", s0: seqOf(L, 11.4), s1: seqOf(L, 11.9) }).edits;
     for (const c of REMOTE) {

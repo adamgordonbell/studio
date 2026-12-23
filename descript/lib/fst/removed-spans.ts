@@ -20,7 +20,7 @@
  * `applyFstEdit` in a unit test — see test/fst-removed-spans.test.ts.
  */
 
-import { isAudioTau, type AudioTau, type Tau } from "../types.js";
+import { isAudioTau, type AudioTau, type Tau, type TrackTau } from "../types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { isSpacer } from "../spacer.js";
 import type { TrackRefId } from "../id-types.js";
@@ -62,7 +62,7 @@ function nearestAudio(taus: Tau[], k: number, step: 1 | -1): AudioTau["audioSegm
  * Extract every removed (silenced) span from a track's tau timeline — the mirror of
  * `buildTrackRedactEdit`. `trackMediaRefId` is echoed onto each result for the caller.
  */
-export function extractRemovedSpans(taus: Tau[], trackMediaRefId: TrackRefId | null = null): RemovedSpan[] {
+export function extractRemovedSpans(taus: TrackTau[], trackMediaRefId: TrackRefId | null = null): RemovedSpan[] {
   const out: RemovedSpan[] = [];
   const EPS = 1e-4;
   let pos = 0; // running seq position

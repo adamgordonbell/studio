@@ -171,8 +171,7 @@ export class Session {
     return { view, name: comp, problem: problem ?? null };
   }
 
-  /** Over twins, `comp` is the composition shown from here on: the requests that name none (the audio
-   *  tiles, the labels) are then about its sequence. */
+  /** Over twins, `comp` is the composition shown from here on: a request that names none is then about it. */
   show(comp: string): Place {
     const place = this.at(comp);
     if (this.twins && place.view.comp(comp)) {
@@ -194,22 +193,23 @@ export class Session {
     by.hold(next);
   }
 
-  /** The view whose sequence `ref` is: the shown one when it is there, else another (a second page on the
-   *  other twin). A ref no view has, or none: the shown one. */
-  viewOf(ref: string | null | undefined): View {
-    if (!ref) return this.open.view;
+  /** The view whose sequence `ref` is: the one `comp` is worked in (none named: the shown one) when it is
+   *  there, else another. A ref no view has, or none: the first. */
+  viewOf(ref: string | null | undefined, comp?: string | null): View {
+    const own = this.at(comp).view;
+    if (!ref) return own;
     const has = (v: View) => v.sources.refSources.has(ref);
-    if (has(this.open.view)) return this.open.view;
-    return [...this.views.values()].find(has) ?? this.open.view;
+    if (has(own)) return own;
+    return [...this.views.values()].find(has) ?? own;
   }
 
-  /** The tracks a ref plays; for one nobody knows, or none, the tracks of `view`'s main sequence. */
+  /** The tracks a ref plays: none for one nobody has a file of. No ref: the tracks of `view`'s main sequence. */
   sourcesFor(ref: string | null | undefined, view: View = this.viewOf(ref)): TrackSource[] {
-    return (ref && (view.sources.refSources.get(ref) ?? this.standalone.get(ref))) || view.sources.trackSources;
+    return ref ? (view.sources.refSources.get(ref) ?? this.standalone.get(ref) ?? []) : view.sources.trackSources;
   }
 
-  /** Decode the files of the standalone refs `comp` plays. One that cannot be had is left out, and reads as
-   *  the main sequence. */
+  /** Decode the files of the standalone refs `comp` plays. One that cannot be had is left out: it is silent,
+   *  and asked for again the next time. */
   async sourceRefs(view: View, comp: ResolvedComposition, pcmOf: (guid: string) => Promise<string>): Promise<void> {
     let n = 0;
     for (const t of comp.taus) {

@@ -51,7 +51,7 @@
 
 import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Seg } from "../../coordinate-clock.js";
+import type { TrackSeg } from "../../coordinate-clock.js";
 import { outEnd } from "../../coordinate-clock.js";
 import { seqToTrack, trackNamesByRef } from "../../audio/track-clock.js";
 import { asSeq, type SeqT } from "../../clock-types.js";
@@ -98,7 +98,7 @@ export interface SyncSpan {
  * there, so it neither opens, extends, nor closes a span. Pure — the rule feeds it two
  * scene clocks, and a test or `scripts/track-sync-check.ts` can feed hand-built segs.
  */
-export function syncSpans(a: Seg[], b: Seg[]): SyncSpan[] {
+export function syncSpans(a: TrackSeg[], b: TrackSeg[]): SyncSpan[] {
   const end = Math.max(a.length ? outEnd(a[a.length - 1]) : 0, b.length ? outEnd(b[b.length - 1]) : 0);
   const spans: SyncSpan[] = [];
   let cur: SyncSpan | null = null;

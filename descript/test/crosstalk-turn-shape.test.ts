@@ -22,7 +22,7 @@ import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { trackWords } from "../lib/audio/resolve-energy.js";
 import { isIgnored } from "../lib/fst/ignores.js";
 import type { RawSpans } from "../lib/fst/finding-id.js";
-import { asSeq } from "../lib/clock-types.js";
+import { asSeq, asTrack } from "../lib/clock-types.js";
 import { classifyTurn, turnRowClass, turnDirection } from "../lib/lint/rules/tau-crosstalk.js";
 import { selectSpread, type CrosstalkData } from "../lib/spread-crosstalk-edits.js";
 import { isTurnBurst } from "../lib/remove-continuers.js";
@@ -318,22 +318,22 @@ describe("selectSpread — turn-consistent direction", () => {
 // ─── remove-continuers: never cut a word off a real turn ──────────────────────
 
 describe("remove-continuers isTurnBurst", () => {
-  const w = (startTime: number, endTime: number) => ({ startTime, endTime, text: "w" });
+  const w = (startTime: number, endTime: number) => ({ startTime: asTrack(startTime), endTime: asTrack(endTime), text: "w" });
 
   it("a lone backchannel is not a turn", () => {
-    expect(isTurnBurst([w(0, 2), w(5.0, 5.3), w(9, 10)], { startTime: 4.95, endTime: 5.35 })).toBe(false);
+    expect(isTurnBurst([w(0, 2), w(5.0, 5.3), w(9, 10)], { startTime: asTrack(4.95), endTime: asTrack(5.35) })).toBe(false);
   });
 
   it("a burst whose speaker keeps going (gaps ≤0.7s, ≥0.7s past it) is a turn start", () => {
-    expect(isTurnBurst([w(5.0, 5.3), w(5.8, 6.2), w(6.4, 7.0)], { startTime: 4.95, endTime: 5.35 })).toBe(true);
+    expect(isTurnBurst([w(5.0, 5.3), w(5.8, 6.2), w(6.4, 7.0)], { startTime: asTrack(4.95), endTime: asTrack(5.35) })).toBe(true);
   });
 
   it("a burst that ends a run started ≥1s earlier is a finishing speaker", () => {
-    expect(isTurnBurst([w(3.5, 4.0), w(4.3, 4.8), w(5.0, 5.3)], { startTime: 4.95, endTime: 5.35 })).toBe(true);
+    expect(isTurnBurst([w(3.5, 4.0), w(4.3, 4.8), w(5.0, 5.3)], { startTime: asTrack(4.95), endTime: asTrack(5.35) })).toBe(true);
   });
 
   it("the lead walk stops at the lint's 0.3s run gap: '…right.' ending 10.0 then 'yeah' at 10.6 is an interjection (same as the lint's F row)", () => {
     // the old 0.7s backward chain read this as the tail of a turn started at 8.5 and kept it
-    expect(isTurnBurst([w(8.5, 9.0), w(9.1, 9.5), w(9.6, 10.0), w(10.6, 10.9)], { startTime: 10.55, endTime: 10.95 })).toBe(false);
+    expect(isTurnBurst([w(8.5, 9.0), w(9.1, 9.5), w(9.6, 10.0), w(10.6, 10.9)], { startTime: asTrack(10.55), endTime: asTrack(10.95) })).toBe(false);
   });
 });

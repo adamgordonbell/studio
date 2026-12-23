@@ -17,6 +17,7 @@
  * `match-pipeline-design-axes.md` for the lens behind the factoring.
  */
 
+import type { RefT } from "../clock-types.js";
 import type {
   AlignmentWord,
   AudioTime,
@@ -72,7 +73,7 @@ export interface MatchContext {
   alignment: SpeakerAlignment;
   /** Words by speaker, looked up before `alignment`. The build leaves it unset: `alignment` is
    *  already the route's own words. The cascade tests drive several speakers through one map. */
-  alignmentBySpeaker?: Map<SpeakerId, AlignmentWord[]>;
+  alignmentBySpeaker?: Map<SpeakerId, AlignmentWord<RefT>[]>;
   /** Most recent match end-time, for forward-window scopes (Tier 0 / next-line). */
   priorEnd?: AudioTime;
   /** Cleaned transcript text from non-blocked composition taus, when comps exist. */
@@ -125,7 +126,7 @@ export type StrategyResult =
  */
 export interface Strategy {
   readonly name: string;
-  match(query: MatchQuery, slice: AlignmentWord[], ctx: MatchContext): Promise<StrategyResult>;
+  match(query: MatchQuery, slice: AlignmentWord<RefT>[], ctx: MatchContext): Promise<StrategyResult>;
 }
 
 /**
@@ -135,7 +136,7 @@ export interface Strategy {
  */
 export interface Scope {
   readonly name: string;
-  slice(ctx: MatchContext, query: MatchQuery): AlignmentWord[] | null;
+  slice(ctx: MatchContext, query: MatchQuery): AlignmentWord<RefT>[] | null;
 }
 
 /**
@@ -146,7 +147,7 @@ export interface Step {
   readonly strategy: Strategy;
   readonly scope: Scope;
   /** Optional confidence/quality predicate. If false, fall through to next Step. */
-  readonly acceptIf?: (r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord[]) => boolean;
+  readonly acceptIf?: (r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord<RefT>[]) => boolean;
   /** Still runs after an earlier step found the line in more than one place. */
   readonly settlesTies?: boolean;
   /** MatchPath tag attached to the chosen MatchResult on success. */
@@ -327,10 +328,10 @@ export async function locateOneWithTrace(
  * keeps its whole alignment instead.
  */
 export function buildAlignmentBySpeaker(
-  routes: Iterable<{ speakerId?: SpeakerId; alignment: AlignmentWord[] }>,
+  routes: Iterable<{ speakerId?: SpeakerId; alignment: AlignmentWord<RefT>[] }>,
   opts?: { oneSpeaker?: boolean },
-): Map<SpeakerId, AlignmentWord[]> {
-  const map = new Map<SpeakerId, AlignmentWord[]>();
+): Map<SpeakerId, AlignmentWord<RefT>[]> {
+  const map = new Map<SpeakerId, AlignmentWord<RefT>[]>();
   for (const route of routes) {
     if (!route.speakerId) continue;
     if (map.has(route.speakerId)) continue;
@@ -440,7 +441,7 @@ export function nearestToAnchor(): Strategy {
  * `ctx.compositionText` (cleaned-of-retakes composition text) when set;
  * otherwise reconstructs from the alignment slice.
  */
-function searchTranscript(slice: AlignmentWord[], ctx: MatchContext): string {
+function searchTranscript(slice: AlignmentWord<RefT>[], ctx: MatchContext): string {
   return ctx.compositionText ?? slice.map((w) => w.word).join(" ");
 }
 
@@ -574,7 +575,7 @@ export function llmExtract(find: FindPassages): Strategy {
  * the gate.
  */
 const NEXT_LINE_MIN_COVERAGE = 0.8;
-function coversQuery(r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord[]): boolean {
+function coversQuery(r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord<RefT>[]): boolean {
   const queryWords = query.text.split(/\s+/).filter(Boolean).length;
   if (queryWords === 0) return true;
   const spanWords = slice.filter(
@@ -584,7 +585,7 @@ function coversQuery(r: MatchResult, query: MatchQuery, slice: readonly Alignmen
 }
 
 /** What a fuzzy match has to pass wherever one is accepted: the score, and spanning the line. */
-function nextLineGate(r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord[]): boolean {
+function nextLineGate(r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord<RefT>[]): boolean {
   return r.confidence >= NEXT_LINE_FUZZY_THRESHOLD && coversQuery(r, query, slice);
 }
 

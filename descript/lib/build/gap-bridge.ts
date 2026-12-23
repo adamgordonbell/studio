@@ -15,8 +15,9 @@
  * as exactly that gap — never wider, so it can't overlap a neighbour's span.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, MatchResult, SpeakerId } from "../types.js";
-import { asAudioTime, asConfidence, asSpeakerAlignment, matchEnd, passagesOf } from "../types.js";
+import { asConfidence, asSpeakerAlignment, matchEnd, passagesOf } from "../types.js";
 import { isQuote, type ScriptSegment } from "../script.js";
 import { formatTime } from "../utils.js";
 import { matchText } from "./draft-model.js";
@@ -33,15 +34,15 @@ const SEARCH_MARGIN_S = 0.5;
 
 export type GapBridgeResult =
   /** Fragment is in the gap: place it as [prevEnd, nextStart]. */
-  | { kind: "gap"; match: MatchResult; fragment: { startTime: number; endTime: number } }
+  | { kind: "gap"; match: MatchResult; fragment: { startTime: RefT; endTime: RefT } }
   /** Fragment is already inside the neighbours' audio — it plays, nothing to place. */
-  | { kind: "covered"; fragment: { startTime: number; endTime: number } };
+  | { kind: "covered"; fragment: { startTime: RefT; endTime: RefT } };
 
 export function bridgeDominatedFragment(
   text: string,
-  speakerRawWords: readonly AlignmentWord[],
-  prev: { startTime: number; endTime: number },
-  next: { startTime: number; endTime: number },
+  speakerRawWords: readonly AlignmentWord<RefT>[],
+  prev: { startTime: RefT; endTime: RefT },
+  next: { startTime: RefT; endTime: RefT },
 ): GapBridgeResult | null {
   const gap = next.startTime - prev.endTime;
   if (gap > MAX_BRIDGE_GAP_S) return null;
@@ -55,8 +56,8 @@ export function bridgeDominatedFragment(
   // bridge's sub-2s window the first such run is unambiguous enough.
   const compact = compactRuns(text, slice)[0];
   const found = r && r.confidence >= NEXT_LINE_FUZZY_THRESHOLD
-    ? { startTime: r.startTime as number, endTime: r.endTime as number, confidence: r.confidence as number }
-    : compact && { startTime: compact.startTime as number, endTime: compact.endTime as number, confidence: 1 };
+    ? { startTime: r.startTime, endTime: r.endTime, confidence: r.confidence as number }
+    : compact && { startTime: compact.startTime, endTime: compact.endTime, confidence: 1 };
   if (!found) return null;
   const fragment = { startTime: found.startTime, endTime: found.endTime };
 
@@ -65,8 +66,8 @@ export function bridgeDominatedFragment(
       kind: "gap",
       fragment,
       match: {
-        startTime: asAudioTime(prev.endTime),
-        endTime: asAudioTime(next.startTime),
+        startTime: prev.endTime,
+        endTime: next.startTime,
         confidence: asConfidence(found.confidence),
       },
     };
@@ -84,7 +85,7 @@ export function bridgeDominatedFragment(
 export function bridgeFragments(
   lines: readonly ScriptSegment[],
   outcomes: Map<ScriptSegment, LineOutcome>,
-  rawBySpeaker: ReadonlyMap<SpeakerId, readonly AlignmentWord[]>,
+  rawBySpeaker: ReadonlyMap<SpeakerId, readonly AlignmentWord<RefT>[]>,
 ): void {
   for (let i = 1; i < lines.length - 1; i++) {
     const seg = lines[i];

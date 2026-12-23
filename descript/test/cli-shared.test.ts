@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { matchProjectSelector, MIN_SELECTOR_LEN } from "../cli/shared.js";
+import { matchProjectSelector, MIN_SELECTOR_LEN, projectAndComposition } from "../cli/shared.js";
 import type { ProjectInfo } from "../lib/types.js";
 
 const p = (id: string, name: string): ProjectInfo => ({ id, name });
@@ -58,4 +58,9 @@ describe("matchProjectSelector", () => {
   it("the minimum selector length is 6", () => {
     expect(MIN_SELECTOR_LEN).toBe(6);
   });
+});
+
+it("of two arguments the first is the project, whatever it is written as", () => {
+  expect(projectAndComposition(["Launch walk-and-talk", "draft1"])).toEqual({ projectInput: "Launch walk-and-talk", compositionName: "draft1" });
+  expect(projectAndComposition(["draft1"])).toEqual({ projectInput: null, compositionName: "draft1" });
 });

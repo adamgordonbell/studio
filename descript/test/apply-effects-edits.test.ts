@@ -1,3 +1,4 @@
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
@@ -19,7 +20,7 @@ function makeScene(id: string, effects: Effect[] = []): SequenceScene {
       superTau: {
         id: crypto.randomUUID(),
         taus: [
-          makeTau({ text: "hello\n", offset: 0, duration: 5 }),
+          makeTau({ text: "hello\n", offset: asTrack(0), duration: 5 }),
         ],
       },
     },

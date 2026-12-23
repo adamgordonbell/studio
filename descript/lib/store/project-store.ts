@@ -53,12 +53,17 @@ export class ProjectStore {
    *  not immer-safe, so copy-composition must NOT pass share.) `originalDoc` is the *clamped*
    *  base the edit actually starts from (`resolveProject` heals the doc); on a healthy doc that
    *  heal is a no-op, so the committed delta is byte-identical to the clone path's. */
-  async load(projectId: string, opts?: { force?: boolean; share?: boolean }): Promise<{ project: ResolvedProject; projectInfo: ProjectInfo }> {
+  /** `readAt`: the head an earlier read of the project had, for edits worked out from that one. Throws when
+   *  somebody has saved since. */
+  async load(projectId: string, opts?: { force?: boolean; share?: boolean; readAt?: string }): Promise<{ project: ResolvedProject; projectInfo: ProjectInfo }> {
     if (this.snapshots.has(projectId)) {
       throw new Error(`Project ${projectId} already loaded — call save() or discard() first`);
     }
 
     const backup = await createBackup(this.jwt, projectId, { force: opts?.force });
+    if (opts?.readAt && backup.headRef !== opts.readAt) {
+      throw new Error("The project was edited after it was read, so what was planned may not fit it any more. Nothing is saved: run the command again.");
+    }
 
     // Snapshot base. Clone path: deep-clone the raw doc BEFORE resolveProject heals it, exactly
     // as before (own the invariant). Share path: keep the doc itself — resolveProject clamps it

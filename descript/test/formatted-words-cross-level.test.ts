@@ -5,6 +5,7 @@
  * verifying that edits at one level propagate correctly to all others.
  */
 
+import { asTrack } from "../lib/clock-types.js";
 import { asRawWords, asSeqWords } from "../lib/text-layer.js";
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers";
@@ -13,7 +14,7 @@ import { formattedWordsForComposition } from "../lib/comp-words.js";
 import type { RefWords } from "../lib/text-layer.js";
 import { renderFormattedWords } from "../lib/text/formatted-word";
 import { validateDrift } from "../lib/validate-drift";
-import type { AlignmentWord, FormattedWord, Tau, ResolvedProject, ResolvedTrack, ResolvedSequence, ResolvedComposition } from "../lib/types";
+import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedTrack, ResolvedSequence, ResolvedComposition, TrackTau } from "../lib/types";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -24,15 +25,15 @@ function word(w: string, start: number, end: number, speaker?: string): Alignmen
   };
 }
 
-function audioTau(text: string, mediaRefId: string, offset: number, duration: number): Tau {
-  return makeTau({ text, mediaRefId, offset, duration });
+function audioTau(text: string, mediaRefId: string, offset: number, duration: number): TrackTau {
+  return makeTau({ text, mediaRefId, offset: asTrack(offset), duration });
 }
 
-function spacerTau(duration: number): Tau {
+function spacerTau(duration: number): TrackTau {
   return makeTau({ text: "\n", duration, gain: 0, suppressAutoMerge: true });
 }
 
-function blockedTau(text: string, mediaRefId: string, offset: number, duration: number): Tau {
+function blockedTau(text: string, mediaRefId: string, offset: number, duration: number): TrackTau {
   const tau = audioTau(text, mediaRefId, offset, duration);
   tau.isBlocked = true;
   return tau;
@@ -40,10 +41,10 @@ function blockedTau(text: string, mediaRefId: string, offset: number, duration: 
 
 /** Build a minimal ResolvedProject for validateDrift testing. */
 function buildProject(opts: {
-  trackTaus: Tau[];
+  trackTaus: TrackTau[];
   trackAlignment: AlignmentWord[];
   combinedAlignment: AlignmentWord[];
-  compTaus: Tau[];
+  compTaus: TrackTau[];
   seqFormattedWords?: FormattedWord[];
 }): ResolvedProject {
   const trackFW = formattedWordsForTrack(opts.trackTaus, asRawWords(opts.trackAlignment));

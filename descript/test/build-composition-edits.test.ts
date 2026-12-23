@@ -1,3 +1,4 @@
+import { asTrack, type RefT, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { buildComposition } from "../lib/build/build-composition-edits.js";
 import type { VoiceSound } from "../lib/build/edge-inputs.js";
@@ -28,18 +29,18 @@ import crypto from "node:crypto";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function word(w: string, start: number, end: number, speakerId?: string): AlignmentWord {
+function word(w: string, start: number, end: number, speakerId?: string): AlignmentWord<RefT> {
   return {
     word: w,
-    startTime: start,
-    endTime: end,
+    startTime: asRef(start),
+    endTime: asRef(end),
     ...(speakerId ? { speaker: { speakerId } } : {}),
   };
 }
 
 function makeMediaRef(
   id: string,
-  alignment: AlignmentWord[],
+  alignment: AlignmentWord<RefT>[],
   opts?: { trackSceneIds?: string[]; duration?: number },
 ): MediaRef {
   return {
@@ -67,7 +68,7 @@ function makeScene(
       id: crypto.randomUUID(),
       superTau: {
         id: crypto.randomUUID(),
-        taus: [makeTau({ text: "all\n", mediaRefId, offset: 0, duration: 100 })],
+        taus: [makeTau({ text: "all\n", mediaRefId, offset: asTrack(0), duration: 100 })],
       },
     },
     ...(videoMetadata ? { videoMetadata } : {}),
@@ -84,7 +85,7 @@ function makeTranscript(mediaRefId: string): Transcript {
       id: crypto.randomUUID(),
       superTau: {
         id: crypto.randomUUID(),
-        taus: [makeTau({ text: "transcript\n", mediaRefId, offset: 0, duration: 100 })],
+        taus: [makeTau({ text: "transcript\n", mediaRefId, offset: asTrack(0), duration: 100 })],
       },
     },
   };
@@ -92,7 +93,7 @@ function makeTranscript(mediaRefId: string): Transcript {
 
 function buildProject(opts?: {
   videoMetadata?: { width: number; height: number; framerateNumerator: number; framerateDenominator: number };
-}): { project: ResolvedProject; alignment: AlignmentWord[]; mediaRefId: string } {
+}): { project: ResolvedProject; alignment: AlignmentWord<RefT>[]; mediaRefId: string } {
   const alignment = [
     word("hello", 1.0, 1.5),
     word("world", 1.6, 2.0),
@@ -150,7 +151,7 @@ function emptyStats(): BuildCompositionStats {
 }
 
 /** A line's match and recording; no match is a line left unplaced. */
-type LineFate = { match: MatchResult | null; mediaRefId: string; alignment: AlignmentWord[] };
+type LineFate = { match: MatchResult | null; mediaRefId: string; alignment: AlignmentWord<RefT>[] };
 
 function outcomeOf({ match, mediaRefId, alignment }: LineFate): LineOutcome {
   const route: SpeakerRoute = { sequenceName: "test", mediaRefId, alignment, chunks: [], confidence: 1 };
@@ -684,7 +685,7 @@ describe("placeEdges: clean edges", () => {
   }
 
   function build(opts: {
-    alignment: AlignmentWord[];
+    alignment: AlignmentWord<RefT>[];
     match: [number, number];
     text: string;
     adam: ReturnType<typeof env>;

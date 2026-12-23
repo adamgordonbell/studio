@@ -10,6 +10,7 @@
  * clip's — plainly typed as such by refWordsStandIn, so the stand-in is visible where it
  * happens rather than looking like the clip's own text.
  */
+import { plus, type RefT } from "./clock-types.js";
 import type { Tau, WordsByRef, TimedTau } from "./types.js";
 import { asCompWords, refWordsStandIn, type CompWord, type RefWords } from "./text-layer.js";
 import { formattedWordsForTau, sliceFormattedWords, pairSlice } from "./text/resolve-formatted-words.js";
@@ -60,7 +61,7 @@ export function formattedWordsForComposition(taus: Tau[], wordsById: Pick<WordsB
   const result: CompWord[] = [];
   // compClipWordsOrStandIn per clip, with each ref's words sliced through one index (a scan
   // of the whole ref per clip made this clips × words on every resolve).
-  const slicers = new Map<string, (start: number, end: number) => RefWords>();
+  const slicers = new Map<string, (start: RefT, end: RefT) => RefWords>();
   for (const tau of taus) {
     if (!isActiveAudioTau(tau)) continue;
     const refId = tau.audioSegment.mediaRefId;
@@ -69,7 +70,7 @@ export function formattedWordsForComposition(taus: Tau[], wordsById: Pick<WordsB
     let slice = slicers.get(refId);
     if (!slice) slicers.set(refId, (slice = wordSliceIndex(refWords)));
     const a = tau.audioSegment;
-    const sliced = slice(a.offset, a.offset + a.duration);
+    const sliced = slice(a.offset, plus(a.offset, a.duration));
     const paired = pairSlice(tau, sliced);
     result.push(...(paired ? asCompWords(paired) : refWordsStandIn(sliced)));
   }

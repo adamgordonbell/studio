@@ -26,8 +26,10 @@
  * them apart and this rule doesn't try.
  */
 
+import { clockShift } from "../lib/coordinate-clock.js";
+import { asSeq, asTrack } from "../lib/clock-types.js";
 import { syncSpans } from "../lib/lint/rules/track-sync.js";
-import type { Seg } from "../lib/coordinate-clock.js";
+import type { TrackSeg } from "../lib/coordinate-clock.js";
 import { formatTime } from "../lib/utils.js";
 
 type Kind = "insert" | "redact" | "cut";
@@ -38,23 +40,23 @@ interface Event {
 }
 
 /** Build a track clock: a run of audio segs interrupted by the given events. */
-export function buildTrack(events: Event[], total: number): Seg[] {
+export function buildTrack(events: Event[], total: number): TrackSeg[] {
   const evs = [...events].sort((x, y) => x.at - y.at);
-  const segs: Seg[] = [];
-  let seq = 0; // sequence position of the next seg
+  const segs: TrackSeg[] = [];
+  let seq = asSeq(0); // sequence position of the next seg
   let off = 0; // current seq→src offset (src − seq)
   for (const e of evs) {
-    if (e.at > seq) segs.push({ outStart: seq, refId: "r", srcStart: seq + off, srcEnd: e.at + off, speed: 1 });
+    if (e.at > seq) segs.push({ outStart: seq, refId: "r", srcStart: asTrack(seq + off), srcEnd: asTrack(e.at + off), speed: 1 });
     if (e.kind === "cut") {
-      seq = e.at;
+      seq = asSeq(e.at);
       off += e.len; // source skips ahead; no timeline gap
     } else {
-      seq = e.at + e.len; // the spacer occupies [at, at+len] as a hole
+      seq = asSeq(e.at + e.len); // the spacer occupies [at, at+len] as a hole
       if (e.kind === "insert") off -= e.len; // source continuous across the hole
       // redact: source jumped by len, which exactly cancels the hole — off unchanged
     }
   }
-  if (total > seq) segs.push({ outStart: seq, refId: "r", srcStart: seq + off, srcEnd: total + off, speed: 1 });
+  if (total > seq) segs.push({ outStart: seq, refId: "r", srcStart: asTrack(seq + off), srcEnd: asTrack(total + off), speed: 1 });
   return segs;
 }
 
@@ -89,8 +91,8 @@ function main() {
 
   // Relative-offset trace: one line per level change, so the shape is visible at a glance.
   console.log("REL(t) = srcA − srcB, one line per change (holes omitted — REL is unknown there):");
-  const offOf = (segs: Seg[], t: number) => {
-    for (const s of segs) if (t >= s.outStart && t < s.outStart + (s.srcEnd - s.srcStart) / s.speed) return s.srcStart - s.outStart;
+  const offOf = (segs: TrackSeg[], t: number) => {
+    for (const s of segs) if (t >= s.outStart && t < s.outStart + (s.srcEnd - s.srcStart) / s.speed) return -clockShift(s.outStart, s.srcStart);
     return null;
   };
   let last: number | null = null;

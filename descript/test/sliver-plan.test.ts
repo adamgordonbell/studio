@@ -2,6 +2,7 @@
  * sliver-plan.test.ts — the per-sliver verdict (lib/fst/sliver-plan.ts), one case per kind.
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers";
 import { planSliver } from "../lib/fst/sliver-plan";
@@ -9,7 +10,7 @@ import type { SilenceTile } from "../lib/fst/absorb";
 
 const REF = "ref-1";
 const clip = (id: string, offset: number, duration: number, text = "words here\n") =>
-  Object.assign(makeTau({ text, mediaRefId: REF, offset, duration }), { id });
+  Object.assign(makeTau({ text, mediaRefId: REF, offset: asRef(offset), duration }), { id });
 const tiles = (...spans: [string, number, number][]): Record<string, SilenceTile[]> =>
   ({ [REF]: spans.map(([kind, start, end]) => ({ kind, start, end })) });
 

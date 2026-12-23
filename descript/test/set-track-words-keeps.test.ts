@@ -7,6 +7,7 @@
  *   - the Transcript has every word of the recording, each apart from the next;
  *   - a clip no word falls in keeps its blank text (" ", as the app writes it) rather than "".
  */
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -25,15 +26,15 @@ const ALIGN: AlignmentWord[] = [
 ];
 
 function doc(): DescriptDocument {
-  const clipA = Object.assign(makeTau({ text: "one two\n", mediaRefId: REF, offset: 0, duration: 1 }), { id: "a" });
-  const blank = Object.assign(makeTau({ text: " ", mediaRefId: REF, offset: 1.2, duration: 0.8 }), { id: "blank" }); // audio, no words
-  const clipB = Object.assign(makeTau({ text: "three\n", mediaRefId: REF, offset: 2.5, duration: 1 }), { id: "b" });
+  const clipA = Object.assign(makeTau({ text: "one two\n", mediaRefId: REF, offset: asTrack(0), duration: 1 }), { id: "a" });
+  const blank = Object.assign(makeTau({ text: " ", mediaRefId: REF, offset: asTrack(1.2), duration: 0.8 }), { id: "blank" }); // audio, no words
+  const clipB = Object.assign(makeTau({ text: "three\n", mediaRefId: REF, offset: asTrack(2.5), duration: 1 }), { id: "b" });
   return {
     documentVersion: 1, projectId: "p", voices: [], compositions: [],
     mediaLibrary: { mediaRefs: [{ id: REF, audio: { duration: 4 }, voiceover: { metadata: { alignment: structuredClone(ALIGN) } } } as MediaRef] },
     sequenceScenes: [{ id: "sc", name: "sc", type: "sequence", timeline: { id: uid(), superTau: { id: uid(), taus: [clipA, blank, clipB] } } }],
     transcripts: [{ id: uid(), name: REF, type: "transcript", transcriptVoiceoverRefId: REF,
-      timeline: { id: uid(), superTau: { id: uid(), taus: [makeTau({ text: "one two three\n", mediaRefId: REF, offset: 0, duration: 4 })] } } }],
+      timeline: { id: uid(), superTau: { id: uid(), taus: [makeTau({ text: "one two three\n", mediaRefId: REF, offset: asTrack(0), duration: 4 })] } } }],
   };
 }
 

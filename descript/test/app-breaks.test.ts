@@ -17,7 +17,7 @@ import { describe, it, expect } from "vitest";
 import { backup } from "./exact-fixtures.js";
 import { appRollup, appJoinRule, type RollWord } from "../lib/text/app-rollup.js";
 import { sequenceRollup, rollupTracksOf, rollupInputs, type EnergyLayout } from "../lib/resolve-formatted-words.js";
-import { storedWordKey } from "../lib/store/partial-rebuild.js";
+import { storedWordKey } from "../lib/store/stored-word.js";
 
 const real = (clip: string, pos: number, sep = " "): RollWord => ({ word: "w", startTime: 0, endTime: 0, clip, pos, sep });
 const ph = (clip: string): RollWord => ({ word: "<PLACEHOLDER>", startTime: 0, endTime: 0, placeholder: true, clip });

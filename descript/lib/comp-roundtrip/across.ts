@@ -14,24 +14,24 @@
  * Pure: takes PullMaps, returns strings and data.
  */
 
-import type { MapWord, PullMap } from "./pull.js";
+import type { PullMap } from "./pull.js";
+import { TimeIndex } from "../time-index.js";
 import { formatTime } from "../utils.js";
 
-/** A word's identity across pulls: speaker + source start (to 10 ms). */
-export const wordKey = (w: MapWord): string => `${w.sp}|${w.s.toFixed(2)}`;
+/** s — a word's source start in two pulls differs by less. */
+const SAME_START = 0.01;
 
 /** Each newer word's index in the older pull, or undefined for a word the older pull doesn't play
  *  (restored from the recording). When the older pull plays the same moment twice (a cold-open
  *  teaser repeats a line from the body), a newer word takes the first unused copy after the last
  *  word matched — so a kept teaser matches the teaser and a kept body line the body. */
 export function matchAcross(older: PullMap, newer: PullMap): (number | undefined)[] {
-  const copies = new Map<string, number[]>();
-  older.words.forEach((w, i) => { const k = wordKey(w); const l = copies.get(k); if (l) l.push(i); else copies.set(k, [i]); });
+  const copies = new TimeIndex<number>(SAME_START);
+  older.words.forEach((w, i) => copies.add(w.sp, w.s, i));
   const used = new Set<number>();
   let last = -1;
   return newer.words.map((w) => {
-    const cs = copies.get(wordKey(w));
-    if (!cs) return undefined;
+    const cs = copies.near(w.sp, w.s).sort((a, b) => a - b);
     const i = cs.find((c) => c > last && !used.has(c)) ?? cs.find((c) => !used.has(c));
     if (i === undefined) return undefined;
     used.add(i);

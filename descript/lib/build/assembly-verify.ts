@@ -96,7 +96,7 @@ export interface AssemblyIntent {
 }
 
 export function intentKey(w: AlignmentWord<RefT>): string {
-  return `${w.startTime.toFixed(3)}|${normalizeWord(w.word)}`;
+  return `${w.startTime}|${normalizeWord(w.word)}`; // the recording's own words both times: the same number
 }
 
 

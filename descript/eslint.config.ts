@@ -101,6 +101,7 @@ export default tseslint.config(
   { files: ["cli/*.ts"], ignores: ["cli/typed-path.ts"], rules: { "studio/typed-path": "error" } },
   { files: ["cli/**/*.ts"], rules: { "studio/names-before-gate": "error" } },
   { files: ["cli/**/*.ts"], ignores: ["cli/open-live.ts", "cli/return-gate.ts"], rules: { "studio/gate-by-open-live": "error" } },
+  { files: SOURCE, rules: { "studio/rounded-key": "error" } },
   { files: ["test/**/*.ts"], rules: { "studio/skip-says-why": "error" } },
   // Audio concern: cannot import transport, text, build, or descript-api
   {

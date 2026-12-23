@@ -330,6 +330,9 @@ describe("matchAcross / checkSourceOrder", () => {
 
   it("matches a moment the older pull plays twice in order — teaser to teaser, body to body", () => {
     expect(matchAcross(older, older)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // a start on the half hundredth, a hair off in the newer pull
+    const half = (hair: number) => pm(older.words.map((w) => ({ ...w, s: asRef(w.s + 0.005 + hair) })));
+    expect(matchAcross(half(1e-9), half(-1e-9))).toEqual([0, 1, 2, 3, 4, 5, 6]);
     // teaser cut: the body's copy matches the body, not the teaser
     expect(matchAcross(older, pm(older.words.slice(2)))).toEqual([2, 3, 4, 5, 6]);
   });

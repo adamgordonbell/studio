@@ -113,6 +113,12 @@ describe("reset-sequence-breaks", () => {
     expect(left.every((c) => c.seqStart >= HELD.until)).toBe(true);
   });
 
+  it("finds a word whose time rounds the other way since the edit was made", () => {
+    const off = (key: string) => { const [bare, s0, s1] = key.split("|"); return `${bare}|${(Number(s0) + 0.001).toFixed(3)}|${s1}`; };
+    const edits = m.edits.map((e) => ({ ...e, breaks: e.breaks.map((b) => ({ ...b, at: off(b.at) })) }));
+    expect(seqText(applyEdits(m.p0, edits))).toBe(seqText(m.p1));
+  });
+
   it("refuses a separator the stored text no longer has, naming the pair, and writes nothing", () => {
     const [edit] = m.edits;
     const b = edit.breaks[0];

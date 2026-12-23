@@ -34,7 +34,7 @@ import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { deterministicId } from "../lib/doc-ids.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { storedWordKey } from "../lib/store/partial-rebuild.js";
+import { storedWordKey } from "../lib/store/stored-word.js";
 import type { Edit, RecordingSpec, SpacerSpec, TauSpec } from "../lib/store/types.js";
 import type { CardBoundaryComponent, DescriptDocument, MediaRef, ResolvedProject, Tau, Transcript } from "../lib/types.js";
 import { isAudioTau } from "../lib/types.js";

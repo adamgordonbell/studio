@@ -139,6 +139,31 @@ export default tseslint.config(
       }],
     },
   },
+  // A lint rule's file is the rule and what only it needs. What an edit or a route shares with it has a
+  // home in lib/, so a rule can change without an edit changing with it. (The typescript-eslint rule of
+  // the same name: a second block with the plain one would replace a folder's own above.)
+  {
+    files: SOURCE,
+    ignores: [
+      "lib/lint/**",
+      // The list can only shrink. The first five run a rule, or its scan, as their own detector:
+      // what they edit is what it finds.
+      "lib/redact-bleeds-edits.ts", // tauCutSoundRule
+      "lib/resolve-slivers-edits.ts", // computeSlivers
+      "lib/spread-crosstalk-edits.ts", // tauCrosstalkRule
+      "lib/spread-tight-seam-edits.ts", // computeTightSeams
+      "lib/add-sequence.ts", // scanSpeakerChangeBreaks, stripEdit
+      "lib/remove-continuers.ts", // turnReach, clearsGuard and two thresholds of tau-crosstalk's turn test
+    ],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["**/lint/rules/*"],
+          message: "Only lib/lint imports a rule's file. Move what you need out of the rule into lib/, or take the findings from runLint (lib/lint/index.ts).",
+        }],
+      }],
+    },
+  },
   // Sequence alignment writes: only sequence-alignment.ts, create-project.ts, and
   // restore-alignment.ts may write voiceover.metadata.alignment directly.
   // restore-alignment deliberately restores a track's raw SOURCE alignment from a

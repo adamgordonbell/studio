@@ -7,13 +7,12 @@
  * document the ones before it left, so later ones cut pieces, run into silences and reach the joins of
  * earlier ones.
  */
-import { isDeepStrictEqual } from "node:util";
 import { expect } from "vitest";
 import { asComp, asRef, asSeq, asTrack, plus, type RefT } from "../lib/clock-types.js";
 import { pieceOf } from "../lib/clip-piece.js";
 import { compPlaces, trackPlaces } from "../lib/coordinate-clock.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
-import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
+import { MIN_TRIM_DUR, buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactBatchEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { reversingRow } from "../lib/fst/recorded-row.js";
 import { liveActions, newestRedoable, newestUndoable, type ActionEntry } from "../lib/fst/resolved.js";
@@ -21,37 +20,20 @@ import { undoRows } from "../lib/fst/undo-rows.js";
 import { rowsForWrite } from "../lib/fst/write-record.js";
 import { mulberry32 } from "./seeded-rng.js";
 import { trackById } from "../lib/id-types.js";
-import { anchoredComponents } from "../lib/store/anchors.js";
 import { isSpacer, spacerSpec } from "../lib/spacer.js";
 import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { anchoredTauIds, contiguousRuns } from "../lib/merge-contiguous-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import type { AlignmentSourceEntry } from "../lib/store/alignment-source.js";
 import type { Edit } from "../lib/store/types.js";
 import { isAudioTau, type AudioTau, type ResolvedProject, type Tau } from "../lib/types.js";
 
 /** The document's bytes, but for the one flag every edit clears: `isAlignmentValid`,
  *  which tells the app to pair its texts with the audio again when it opens the project. */
-export const bytes = (p: ResolvedProject): string => JSON.stringify({ ...p.doc, validity: undefined });
-/** The same, less what no row records and nothing shows: how many silences lie side by side once one was
- *  given back in part, their ids, the last bit of their length, and how many entries of one owner side by side say whose a stretch
- *  of the sequence is. */
-export const bytesButGaps = (p: ResolvedProject): string => JSON.stringify({ ...p.doc, validity: undefined }, (key, v: unknown) => {
-  if (key === "taus" && Array.isArray(v)) return silencesAsOne(v as Tau[]);
-  if (key !== "alignmentSource" || !Array.isArray(v)) return v;
-  return (v as AlignmentSourceEntry[]).filter((e, i, all) => i === 0 || e.tauId !== all[i - 1].tauId).map((e) => [Math.round(e.offset * 1e6), e.tauId]);
-});
-const silencesAsOne = (taus: Tau[]): unknown[] => taus.reduce<unknown[]>((out, t) => {
-  const last = out.at(-1);
-  if (!t.audioSegment || t.audioSegment.mediaRefId) out.push(t);
-  else out.push({ silent: (last && typeof last === "object" && "silent" in last ? Number((out.pop() as { silent: number }).silent) : 0) + t.audioSegment.duration });
-  return out;
-}, []).map((t) => (t && typeof t === "object" && "silent" in t ? { silent: Math.round(Number(t.silent) * 1e6) } : t));
-/** One of those with every object's keys in order: a clip the app wrote has them in an order of its own,
- *  which a clip we write again does not keep. No reader of the document sees it. */
-export const byKey = (text: string): string => JSON.stringify(JSON.parse(text), (_, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v));
-/** Where two documents part, for a failure that can be read. */
-export function parting(a: string, b: string): string | null {
+export const bytes = (p: ResolvedProject): string => JSON.stringify({ ...p.doc, validity: { ...p.doc.validity, isAlignmentValid: undefined } });
+/** THE SAME DOCUMENT, which an undo owes: the same bytes, but for that flag. Null when it is; else where the
+ *  two part. */
+export function parting(was: ResolvedProject, now: ResolvedProject): string | null {
+  const [a, b] = [bytes(was), bytes(now)];
   if (a === b) return null;
   let i = 0;
   while (a[i] === b[i]) i++;
@@ -166,12 +148,14 @@ export const WRITES = {
     const { runs } = contiguousRuns(c.timeline.superTau.taus, anchoredTauIds(c.timeline));
     return runs.length > 0 ? op(p, { op: "merge", comp: c.name, headTauId: pick(rnd, runs).tauIds[0] }) : null;
   },
-  // apply-strikes: part of a clip kept, muted
+  // apply-strikes: part of a clip kept, muted. Its pieces are runs of words, so none is a hair long.
   strike: onClip((p, _comp, t, rnd) => {
     const s = !t.isBlocked && clipSpan(p, t, rnd);
     if (!s) return null;
     const { offset, duration } = t.audioSegment;
     const piece = (from: RefT, to: number, isBlocked: boolean) => (to - from > 1e-9 ? [pieceOf(t.audioSegment, from, to - from, { ...t, isBlocked })] : []);
+    if (s.s0 - offset < MIN_TRIM_DUR) s.s0 = offset;
+    if (offset + duration - s.s1 < MIN_TRIM_DUR) s.s1 = plus(offset, duration);
     return [{ type: "replaceTau", tauId: t.id, newTaus: [...piece(offset, s.s0, false), ...piece(s.s0, s.s1, true), ...piece(s.s1, offset + duration, false)] }];
   }),
 } satisfies Record<string, Make>;
@@ -201,19 +185,8 @@ export function uneven(p: ResolvedProject): ResolvedProject {
   ]);
 }
 
-/** The document as a batch leaves it: any batch puts a caret that stands inside a word, or right after
- *  a clip's last one, at the word's start, and gives every composition a first card. */
-export function settled(p: ResolvedProject): ResolvedProject {
-  const anchors = p.compositions.flatMap(({ composition: c }) => {
-    const at = anchoredComponents(c.timeline).flatMap((x) => {
-      const text = c.timeline.superTau.taus.find((t) => t.id === x.tauAnchor.tauId)?.text.string ?? "";
-      const start = text.slice(0, x.tauAnchor.location + 1).search(/\S*\s?$/);
-      return text && start !== x.tauAnchor.location ? [{ markerId: x.id, tauId: x.tauAnchor.tauId, location: Math.max(0, start) }] : [];
-    });
-    return at.length > 0 ? [{ type: "setMarkerAnchors" as const, compositionId: c.id, anchors: at }] : [];
-  });
-  return applyEdits(p, anchors);
-}
+/** The document as a batch leaves it: any batch gives every composition a first card. */
+export const settled = (p: ResolvedProject): ResolvedProject => applyEdits(p, []);
 
 // ─── histories ──────────────────────────────────────────────────────────────
 
@@ -271,10 +244,8 @@ const KNOWN = [
 
 /** What the step says it did, for a failure that can be read. */
 const said = (s: Step) => `${s.kind} ${JSON.stringify(s.edits.map((e) => (e.type === "replaceTau" ? [e.tauId.slice(0, 13), ...e.newTaus.map((t) => `${t.mediaRefId ?? "gap"}@${t.offset}+${t.duration}${t.isBlocked ? " muted" : ""}`)] : e.type)))}`;
-function same(was: ResolvedProject, now: ResolvedProject, what: string, steps: Step[], as = bytes) {
-  const [a, b] = [as(was), as(now)];
-  if (a === b || isDeepStrictEqual(JSON.parse(a), JSON.parse(b))) return;
-  const d = parting(byKey(a), byKey(b));
+function same(was: ResolvedProject, now: ResolvedProject, what: string, steps: Step[]) {
+  const d = parting(was, now);
   if (d) expect.fail(`${what}\n${steps.map(said).join("\n")}\n${d}`);
 }
 
@@ -289,15 +260,15 @@ export function backAndOn(p: ResolvedProject, s: Step, by: By, what: string) {
   try {
     if (by === "command") {
       const undone = revert(s.p, s.rows, log);
-      same(p, undone, `undo of ${what}`, [s], s.kind === "restore" ? bytesButGaps : bytes);
-      same(s.p, revert(undone, log.slice(s.rows.length), log), `redo of ${what}`, [s], bytesButGaps);
+      same(p, undone, `undo of ${what}`, [s]);
+      same(s.p, revert(undone, log.slice(s.rows.length), log), `redo of ${what}`, [s]);
       return;
     }
     const undone = press(s.p, log, "undo");
-    same(p, undone, `undo of ${what}`, [s], s.kind === "restore" ? bytesButGaps : bytes);
+    same(p, undone, `undo of ${what}`, [s]);
     const redone = press(undone, log, "redo");
-    same(s.p, redone, `redo of ${what}`, [s], bytesButGaps);
-    same(p, press(redone, log, "undo"), `undo of the redo of ${what}`, [s], bytesButGaps);
+    same(s.p, redone, `redo of ${what}`, [s]);
+    same(p, press(redone, log, "undo"), `undo of the redo of ${what}`, [s]);
   } catch (e) {
     const why = (e as Error).message;
     if (!KNOWN.some((k) => k.test(why))) expect.fail(`${what}: ${why}\n${said(s)}`);
@@ -318,8 +289,8 @@ export function history(p: ResolvedProject, name: string, length: number) {
   }
   let q = at[at.length - 1];
   try {
-    for (let i = steps.length - 1; i >= 0; i--) same(at[i], (q = press(q, log, "undo")), `${name}: undo of ${steps[i].kind}`, steps, bytesButGaps);
-    for (let i = 0; i < steps.length; i++) same(at[i + 1], (q = press(q, log, "redo")), `${name}: redo of ${steps[i].kind}`, steps, bytesButGaps);
+    for (let i = steps.length - 1; i >= 0; i--) same(at[i], (q = press(q, log, "undo")), `${name}: undo of ${steps[i].kind}`, steps);
+    for (let i = 0; i < steps.length; i++) same(at[i + 1], (q = press(q, log, "redo")), `${name}: redo of ${steps[i].kind}`, steps);
   } catch (e) {
     const why = (e as Error).message;
     if (!KNOWN.some((k) => k.test(why))) expect.fail(`${name}: ${why}\n${steps.map(said).join("\n")}`);

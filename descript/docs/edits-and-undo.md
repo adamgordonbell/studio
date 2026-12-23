@@ -39,10 +39,16 @@ refuses when they are not as the row left them. Then the pieces are joined into 
 
 ## The law
 
-For any write, undo gives back the bytes; redo gives the bytes of the write; so too for several writes
-one on another. `test/undo-exact.test.ts` (small projects) and `test/undo-exact-episode.test.ts` hold every
+For any write, undo gives back the same document; redo gives the document the write made; so too for
+several writes one on another. **The same document** is `parting` in `test/undo-harness.ts`: the same bytes,
+but for `validity.isAlignmentValid`, which every edit clears (the app pairs texts with the audio again when it
+opens the project). `test/undo-exact.test.ts` (small projects) and `test/undo-exact-episode.test.ts` hold every
 kind of write in `WRITES` (`test/undo-harness.ts`) to it at random places, for the editor's rows and the
 command line's. `test/undo-cases.test.ts` has the cases it found, by name.
+
+An undo can give back only what is still in the document, in the recordings, or in the row. **So a row keeps
+what its write destroys**, and a write's opposite destroys as much as the write: silence given back to a
+track takes a silence away, and is also the row a redo reads. Both keep the same (`AroundSilence`).
 
 **A new kind of write goes in `WRITES`.** It needs no undo test of its own unless it has its own builder.
 
@@ -51,38 +57,29 @@ What the bytes hold that the audio does not, and what gives it back:
 | stored | rule |
 |---|---|
 | a clip's id | the joined or restored clip has the recorded one (`clip`) |
-| a clip's length, to the last bit | the recorded number (`host`), never end − start |
+| a clip's length, to the last bit | the recorded number (`host`), never end − start; a cut that has not moved is undone at its own numbers |
 | fades, effects, flags | the recorded clip's |
 | a composition clip's text | the recorded text (`said`), if no other word of it was changed since |
-| a silenced track clip's text | the recorded words (`text`) |
+| a silenced track clip's text | the recorded words (`text`), and those the silence cut through that no piece holds (`split`) |
+| the silences on a track: which, how many side by side, how long; the ids, lengths and closing breaks of the clips beside them | the recorded run (`silences`), where it lies between the same two places of the recording again and is as long |
 | breaks in the sequence's text that the tracks lack, or the reverse | `storedTrailing`, `storedAround` |
-| what stands on a word (heading, card, layer) | the recorded place (`anchors`), if it has not been moved to another clip since |
+| what stands on a word (heading, card, layer), struck or not | the recorded place (`anchors`), if it has not been moved to another clip since. Any batch keeps its place in its word |
 | where a clip taken whole stood | `before` |
 | a silence beside a silence | one silence, where the two are as long as the recording under them: it grows, and the undo splits it again. Elsewhere it stays its own, or nothing would say where in it the clip was |
 
 ## Not given back
 
-- `validity.isAlignmentValid`: every edit clears it.
-- The order of keys in a clip the app wrote.
-- The last bit of a length, now and then, in a redo.
-- A caret inside a word goes to the word's start with the first edit of any kind.
-- After a silence was given back in part and that was undone: how many silences lie side by side, and
-  which of two ids a clip beside them has once redone. The length is exact.
-- The id of a clip whose start is silenced beside a silence that is not as long as the recording there (the
-  app cuts time out as well): the new silence takes it. Undoing a silence puts the id back; undoing
-  a silence *given back* does not.
-- A word with a silence inside it that leaves less than half of it on either side: it comes back as the
-  recording's alignment has it, without its capital or comma.
-- After part of a silence was given back and *that* was undone: the break at the end of the clip beside it.
-  The row of a silence given back holds the stretch and no text.
-- A card or layer on a struck clip, when words under it are silenced and given back: it can stand some
-  words off.
-- `apply-strikes` drops slivers under a frame, which no row records: the clip comes back in pieces
-  (`test/undo-strikes-exact.test.ts`).
+- A paragraph's end that giving part of a silence back had made a space. The undo makes it a break again;
+  redone, it stays a break. The undo's row keeps the words it silences, not what stood between them and the
+  word before. If every silence kept that, undoing one out of order would take back a break set there since.
+- The cards, markers, layers and cues of a composition whose last clip is taken: nothing is left for them to
+  stand on, so they go, and the undo gives back the clip alone. The row would have to hold them all.
+- What a row recorded before 2026-12-24 did not keep (`split`, `silences`). It undoes as it did.
 
 Refused, with the reason:
 
-- a track silenced from end to end: the project no longer lists it, since a scene names its recording
-  only by its clips;
-- deleting a composition (its row does not hold the composition);
+- a track silenced from end to end: a scene names its recording only by its clips, so with none left
+  nothing in the document says which recording to give back to it;
+- deleting a composition: its row does not hold the composition, since the log is written whole at every
+  edit and would carry it each time;
 - a cut that shortens a track, and a silence in a composition: no command makes either.

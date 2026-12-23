@@ -27,9 +27,10 @@ import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
-import { asTrackTau, outOf, playsInstant, renderedDuration, segAt, srcOf, type TrackSeg } from "../coordinate-clock.js";
+import { asTrackTau, outOf, playsInstant, renderedDuration, segAt, srcOf, trackPlaces, trackSlots, type TrackSeg } from "../coordinate-clock.js";
+import type { TrackWord } from "../text-layer.js";
 import { isSpacer } from "../spacer.js";
-import { isBlank } from "../text-of-clip.js";
+import { endingOf, isBlank } from "../text-of-clip.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { None } from "../none.js";
 import { asTrackName, type TrackName } from "../id-types.js";
@@ -134,10 +135,37 @@ interface SilencedWords {
    *  before 2026-12-19, whose undo takes the track's trailing for them (the self-check reports the
    *  difference). */
   storedTrailing?: StoredTrailing[];
-  /** What the sequence held around the removed words that no merge writes back by itself
-   *  (StoredAround: the alignmentSource runs over the split clip and the words, and the text of the
+}
+
+/** A clip beside a silence, as it was. `ends`: what followed its last word. */
+interface Beside {
+  id: string;
+  duration: number;
+  ends: string;
+}
+const besideOf = (t: Tau): Beside => ({ id: t.id, duration: t.audioSegment?.duration ?? 0, ends: endingOf(t.text.string) });
+
+/** Silences side by side on a track, as they were: between the clips of the lane's recording that end and start
+ *  at these places in it. No place is the track's start or end. */
+export interface SilentRun {
+  from?: TrackT;
+  to?: TrackT;
+  silences: RecordedClip[];
+  /** Those two clips: a silence given back in part grows one of them. */
+  before?: Beside;
+  after?: Beside;
+}
+
+/** What a silence and its opposite, audio given back, both change besides the words. */
+interface AroundSilence {
+  /** The silences it made, grew, cut or took, as they were: which it was, and how many, no edit that gives the
+   *  time back can know. Absent when it touched none, and on rows recorded before 2026-12-24, whose undo
+   *  leaves silence of the same length with other ids. */
+  silences?: SilentRun[];
+  /** What the sequence held around the change that no merge writes back by itself
+   *  (StoredAround: the alignmentSource runs over the clips it changed, and the text of the
    *  composition clips near them). The undo's rebuild puts it back where the words are again the ones
-   *  it was recorded over. Absent on rows recorded before 2026-12-19. */
+   *  it was recorded over. Absent on rows recorded before 2026-12-19 (a restore's: 2026-12-24). */
   storedAround?: StoredAround;
 }
 
@@ -145,20 +173,22 @@ interface SilencedWords {
 type OfKind<K extends LaneKind, L> = K extends LaneKind ? L & { kind: K } : never;
 
 /** A composition's cut or strike. */
-export type CompCutLane = OfKind<"cut" | "mute", LaneBase<RefT> & OnComp & Anchored & SplitClip<RefT> & AroundCut & None<keyof SilencedWords>>;
-export type CompUnmuteLane = LaneBase<RefT> & OnComp & Anchored & None<keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut> & { kind: "unmute" };
+export type CompCutLane = OfKind<"cut" | "mute", LaneBase<RefT> & OnComp & Anchored & SplitClip<RefT> & AroundCut & None<keyof SilencedWords | keyof AroundSilence>>;
+export type CompUnmuteLane = LaneBase<RefT> & OnComp & Anchored & None<keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundSilence | keyof AroundCut> & { kind: "unmute" };
 /** Audio given to a composition: by growing a clip (which is recorded, since 2026-12-23), or as one of its own. */
-export type CompRestoreLane = LaneBase<RefT> & OnComp & SplitClip<RefT> & Pick<AroundCut, "said"> & None<keyof Anchored | keyof SilencedWords | "anchors" | "before"> & { kind: "restore" };
+export type CompRestoreLane = LaneBase<RefT> & OnComp & SplitClip<RefT> & Pick<AroundCut, "said"> & None<keyof Anchored | keyof SilencedWords | keyof AroundSilence | "anchors" | "before"> & { kind: "restore" };
 /** The log cannot take it back. */
-export type CompSilenceLane = LaneBase<RefT> & OnComp & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut> & { kind: "silence" };
+export type CompSilenceLane = LaneBase<RefT> & OnComp & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundSilence | keyof AroundCut> & { kind: "silence" };
 /** A redact. */
-export type TrackSilenceLane = LaneBase<TrackT> & OnTrack & SplitClip<TrackT> & SilencedWords & None<keyof Anchored | keyof AroundCut> & { kind: "silence" };
+export type TrackSilenceLane = LaneBase<TrackT> & OnTrack & SplitClip<TrackT> & SilencedWords & AroundSilence & None<keyof Anchored | keyof AroundCut> & { kind: "silence" };
+/** Audio given back to a track: the undo of a redact, or a silence dragged shorter. */
+export type TrackRestoreLane = LaneBase<TrackT> & OnTrack & AroundSilence & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut> & { kind: "restore" };
 /** The rest a track's clip can have had done to it; the log cannot take the cut back. */
-export type TrackPlainLane = OfKind<"cut" | "restore" | "mute" | "unmute", LaneBase<TrackT> & OnTrack & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut>>;
+export type TrackPlainLane = OfKind<"cut" | "mute" | "unmute", LaneBase<TrackT> & OnTrack & None<keyof Anchored | keyof SplitClip<RefT> | keyof SilencedWords | keyof AroundCut | keyof AroundSilence>>;
 
 /** What one applied `replaceTau` (or `restoreTaus`) did to one lane, on that lane's source clock: a composition's clip or
  *  a track's (told apart by `track`), and what each kind of change needs to be taken back. */
-export type AppliedLane = CompCutLane | CompUnmuteLane | CompRestoreLane | CompSilenceLane | TrackSilenceLane | TrackPlainLane;
+export type AppliedLane = CompCutLane | CompUnmuteLane | CompRestoreLane | CompSilenceLane | TrackSilenceLane | TrackRestoreLane | TrackPlainLane;
 
 /** A composition clip as it stood before a cut, without its text: `AppliedLane.clip`. */
 export type RecordedClip = NonNullable<TauSpec["clip"]>;
@@ -234,6 +264,11 @@ function mergeBands<T extends RefT>(bands: Band<T>[]): Band<T>[] {
   return out.filter(([a, b]) => b - a >= MIN_BAND);
 }
 
+/** Where a span that ends here ends, when one of these clips of the recording starts there: at its start. Offset
+ *  and duration added up can miss that number by a last bit, and a redo would then cut there. */
+const endAmong = (clips: readonly ({ mediaRefId?: string; offset?: RefT } | undefined)[], refId: string, end: RefT): RefT =>
+  clips.find((n) => n?.mediaRefId === refId && n.offset != null && Math.abs(n.offset - end) < 1e-9)?.offset ?? end;
+
 /** What replacing a clip with these pieces did to its audio, on the clip's clock; null for a spacer.
  *  `next`: the clip after it. `intoGap`: the time it lost went to the silence beside it. */
 function clipChange<T extends RefT>(tau: Tau<T>, next: Tau | undefined, newTaus: TauSpec[], intoGap = false) {
@@ -241,10 +276,7 @@ function clipChange<T extends RefT>(tau: Tau<T>, next: Tau | undefined, newTaus:
   if (!a?.mediaRefId || a.offset == null || a.duration == null) return null;
   // Old tau is an audio clip: removed = old coverage − new same-ref coverage,
   // restored = new − old.
-  // Offset and duration added up can miss the number the next clip starts at by a last bit, and a redo would
-  // then cut there: a clip ends where the one flush after it starts.
-  const starts = [next?.audioSegment, ...newTaus].flatMap((n) => (n?.mediaRefId === a.mediaRefId && n?.offset != null ? [n.offset] : []));
-  const endOf = (end: RefT) => starts.find((s) => Math.abs(s - end) < 1e-9) ?? end;
+  const refId = a.mediaRefId, endOf = (end: RefT) => endAmong([next?.audioSegment, ...newTaus], refId, end);
   const old: Band<T> = [a.offset, endOf(plus(a.offset, a.duration)) as T]; // a clip's span on its own clock
   // a piece of the same recording is on the clip's clock
   const sameRef = newTaus.flatMap((n) =>
@@ -291,9 +323,45 @@ function clipChange<T extends RefT>(tau: Tau<T>, next: Tau | undefined, newTaus:
   return { refId: a.mediaRefId, removed: newTaus.length === 0 ? [old] : removed, restored: significant(restored), muted, unmuted, silenced, left: sameRef.map((n) => n.span), host: { offset: a.offset, duration: a.duration } };
 }
 
+/** What a change to this clip of a track must keep of the silences and the sequence around it. `changed`: the
+ *  clips the batch edits. `gone`: the words it takes. */
+function aroundSilence(project: ResolvedProject, track: ResolvedTrack, index: number, changed: ReadonlySet<string>, refId: string, gone?: readonly TrackWord[]): AroundSilence {
+  const { taus } = track.scene.timeline.superTau, silent = (i: number) => isSpacer(taus[i]?.audioSegment);
+  const runs: [number, number][] = [];
+  for (const at of silent(index) ? [index] : [index - 1, index + 1]) {
+    if (!silent(at)) continue;
+    let [l, r] = [at, at];
+    while (silent(l - 1)) l--;
+    while (silent(r + 1)) r++;
+    if (taus.slice(l, r + 1).some((t) => changed.has(t.id))) runs.push([l, r]);
+  }
+  const silences = runs.flatMap(([l, r]): SilentRun[] => {
+    const [before, after] = [taus[l - 1], taus[r + 1]], [a, b] = [before?.audioSegment, after?.audioSegment];
+    if ([before, after].some((t) => t && t.audioSegment?.mediaRefId !== refId)) return [];
+    return [{ ...(a ? { from: plus(a.offset, a.duration), before: besideOf(before) } : {}), ...(b ? { to: b.offset, after: besideOf(after) } : {}), silences: taus.slice(l, r + 1).map(recordClip) }];
+  });
+  const seq = project.sequences.find((sq) => sq.tracks.includes(track));
+  const places = trackPlaces(taus), own = places[index];
+  let around: StoredAround | undefined;
+  if (seq && gone) {
+    const slot = trackSlots(taus).find((x) => x.kind === "audio" && x.tau.id === own.tau.id);
+    if (slot?.kind === "audio") {
+      const at = (t: TrackT) => outOf(slot.seg, t);
+      const where: [SeqT, SeqT] = gone.length > 0 ? [at(gone.map((w) => w.startTime).reduce(earlier)), at(gone.map((w) => w.endTime).reduce(later))] : [own.start, own.end];
+      // the sequence has a word the clip starts inside from the clip's start on
+      around = storedAroundFor(project, seq, [own.start, own.end], where, gone.map((w) => later(at(w.startTime), own.start)));
+    }
+  } else if (seq && runs.length > 0) {
+    // the clips on both sides are one again, or two
+    const [first, last] = [Math.min(index, ...runs.map(([l]) => l)), Math.max(index, ...runs.map(([, r]) => r))];
+    around = storedAroundFor(project, seq, [(places[first - 1] ?? places[first]).start, (places[last + 1] ?? places[last]).end], [places[runs[0][0]].start, places[runs[runs.length - 1][1]].end], []);
+  }
+  return { ...(silences.length > 0 ? { silences } : {}), ...(around ? { storedAround: around } : {}) };
+}
+
 /** The words silencing these bands of a track's clip drops, and what the sequence stored about them. `left`: the
  *  pieces of the clip that are. */
-function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: TrackTau, bands: TrackBand[], left: TrackBand[]): SilencedWords {
+function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: TrackTau, bands: TrackBand[], left: TrackBand[]): { said: SilencedWords; gone: TrackWord[] } {
   const words = trackClipWordsOrSlice(tau, track.formattedWords);
   // The band's words by the rule the split itself carves by (sliceFormattedWords: a word
   // straddling an edge goes to the side holding most of it), which is the rule the undo
@@ -307,13 +375,12 @@ function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: Trac
   const gone = [...sliced.flat(), ...split];
   const seq = project.sequences.find((sq) => sq.tracks.includes(track));
   const pins = seq ? storedTrailingFor(seq, track.scene.timeline.superTau.taus, gone) : [];
-  const around = seq ? storedAroundFor(project, seq, track.scene.timeline.superTau.taus, tau.id, gone) : undefined;
-  return {
+  const said = {
     text: sliced.map((ws) => ws.map((w) => w.formatted + w.trailing).join("")),
     ...(split.length > 0 ? { split: split.map((w) => ({ at: w.startTime, text: w.formatted + w.trailing })) } : {}),
     ...(pins.length > 0 ? { storedTrailing: pins } : {}),
-    ...(around ? { storedAround: around } : {}),
   };
+  return { said, gone };
 }
 
 export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): AppliedLane[] {
@@ -327,6 +394,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
   // to `invertContiguousMerge`, which is its real inverse.
   if (invertContiguousMerge(project, edits)) return [];
   const out: AppliedLane[] = [];
+  const changed = new Set(edits.flatMap((e) => (e.type === "replaceTau" ? [e.tauId] : [])));
   const taken = new Set(edits.flatMap((e) => (e.type === "replaceTau" && e.newTaus.length === 0 ? [e.tauId] : [])));
   // A track whose silences grew by what its clips lost plays as long as before: nothing was cut out of it.
   const grown = new Map<string, { all: number; gaps: number }>();
@@ -361,9 +429,11 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       audio = c !== null;
       if (c) {
         const { refId, removed, restored, muted, unmuted, host } = c;
-        if (removed.length > 0)
-          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed, c.left) } : { refId, ...lane, kind: "cut", bands: removed });
-        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored });
+        if (removed.length > 0 && c.silenced) {
+          const { said, gone } = silencedWords(project, track, tau, removed, c.left);
+          out.push({ refId, ...lane, kind: "silence", bands: removed, host, clip: recordClip(tau), ...said, ...aroundSilence(project, track, clip.index, changed, refId, gone) });
+        } else if (removed.length > 0) out.push({ refId, ...lane, kind: "cut", bands: removed });
+        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, ...aroundSilence(project, track, clip.index, changed, refId) });
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted });
         if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });
       }
@@ -403,11 +473,11 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       const byRef = new Map<string, Band[]>();
       for (const n of newTaus) {
         if (!n.mediaRefId || n.offset == null || n.duration == null) continue;
-        byRef.set(n.mediaRefId, [...(byRef.get(n.mediaRefId) ?? []), [n.offset, plus(n.offset, n.duration)] as Band]);
+        byRef.set(n.mediaRefId, [...(byRef.get(n.mediaRefId) ?? []), [n.offset, endAmong([next?.audioSegment, ...newTaus], n.mediaRefId, plus(n.offset, n.duration))] as Band]);
       }
       for (const [refId, bands] of byRef) {
         bands.sort((x, y) => x[0] - y[0]);
-        out.push(!onTrack ? { refId, comp: clip.name, ...(ed.trim !== undefined ? { trim: ed.trim } : {}), kind: "restore", bands } : { refId, ...onTrack, kind: "restore", bands: bands.map(([x, y]) => [refAsTrack(x), refAsTrack(y)]) });
+        out.push(!track || !onTrack ? { refId, comp: clip.name, ...(ed.trim !== undefined ? { trim: ed.trim } : {}), kind: "restore", bands } : { refId, ...onTrack, kind: "restore", bands: bands.map(([x, y]) => [refAsTrack(x), refAsTrack(y)]), ...aroundSilence(project, track, clip.index, changed, refId) });
       }
     }
   }

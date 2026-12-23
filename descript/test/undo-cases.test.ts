@@ -17,7 +17,7 @@ import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { FIXTURES, SEQ, type FixtureName } from "./edit-table-fixtures.js";
 import { must } from "../lib/maps.js";
-import { bytesButGaps, halved, history, parting, press, settled, uneven } from "./undo-harness.js";
+import { halved, history, one, parting, press, settled, uneven } from "./undo-harness.js";
 
 const HOST = trackById(asTrackRefId("rec-host")), GUEST = trackById(asTrackRefId("rec-guest"));
 const on = (f: FixtureName) => settled(resolveProject(FIXTURES[f]()));
@@ -42,7 +42,7 @@ function backAndOn(p: ResolvedProject, ...writes: ((p: ResolvedProject) => Edit[
     at.push(after);
   }
   let q = at[at.length - 1];
-  const same = (i: number, key: "undo" | "redo") => expect(parting(bytesButGaps(at[i]), bytesButGaps((q = press(q, log, key)))), `${key} to ${i}`).toBeNull();
+  const same = (i: number, key: "undo" | "redo") => expect(parting(at[i], (q = press(q, log, key))), `${key} to ${i}`).toBeNull();
   for (let i = writes.length - 1; i >= 0; i--) same(i, "undo");
   for (let i = 1; i <= writes.length; i++) same(i, "redo");
   return at;
@@ -113,10 +113,18 @@ describe("a silence", () => {
     const p = settled(uneven(on("plain"))), track = trackById(p.tracks[0].mediaRef.id);
     backAndOn(p, silence(track, 0, 3.8), silence(track, 3.8, 4));
   });
+  it("given back in part, and that undone, is the silence it was, between the clips that were there (their ids were others)", () => {
+    const given = (s0: number, s1: number) => op({ op: "restore", track: GUEST, s0: asSeq(s0), s1: asSeq(s1) });
+    for (const [s0, s1] of [[6, 8.4], [6, 7], [7.5, 8.4]]) backAndOn(on("plain"), silence(GUEST, 6, 8.4), given(s0, s1));
+  });
+  it("given back in part, and that undone, leaves the clip beside it its paragraph's end (it became a space)", () =>
+    void backAndOn(on("plain"), silence(GUEST, 15.2, 16.8), op({ op: "restore", track: GUEST, s0: asSeq(15.2), s1: asSeq(16) })));
   it("of every word there is gives the transcript back (it stayed empty, with the words on the tracks)", () => {
     const [, gone] = backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [HOST, GUEST].map((track) => ({ track, s0: asTrack(0.1), s1: asTrack(19.9) }))).edits);
     expect(gone.sequences.map((s) => s.formattedWords.length)).toEqual([0]);
   });
+  it("in a clip that grew when another was given back leaves that one as it grew (it stayed in two)", () =>
+    void backAndOn(on("plain"), silence(HOST, 4, 5.2), op({ op: "restore", track: HOST, s0: asSeq(4), s1: asSeq(5.2) }), silence(HOST, 2.2, 2.8), silence(HOST, 1.2, 1.8)));
   it("on two tracks at once is done again as it was", () =>
     void backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [{ track: HOST, s0: asTrack(1.2), s1: asTrack(1.8) }, { track: GUEST, s0: asTrack(6.2), s1: asTrack(6.8) }]).edits));
 });
@@ -128,4 +136,6 @@ describe("the places a wide sweep of seeds found", () => {
     history(halvesOf("twins"), "twins 4232", 4);
   });
   it("a card on a clip with no words left has one place in it", () => history(on("struck"), "struck 5351", 4));
+  it("a card on a word the track's clip starts inside", () => history(halvesOf("cards"), "cards 6176", 4));
+  it("a silence and the clip beside it that have each other's ids get their own back", () => void one(settled(uneven(on("plain"))), "redact a batch", 36, "command"));
 });

@@ -133,7 +133,11 @@ function revertLanes(project: ResolvedProject, lanes: AppliedLane[]): RevertPlan
     if (alike[0] === lane) edits.push(...r.edits);
     touchedTracks.add(r.trackMediaRefId);
     for (const p of lane.storedTrailing ?? []) pins.push({ track: r.trackMediaRefId, p });
-    if (lane.storedAround) arounds.push({ track: r.trackMediaRefId, a: lane.storedAround });
+  }
+  for (const l of lanes) {
+    if (l.track === undefined || !l.storedAround) continue;
+    const track = laneTrack(project, l)?.mediaRef.id;
+    if (track) arounds.push({ track, a: l.storedAround });
   }
   // PASS 3 — stamp the requested flags onto the batch: fold each into the geometry edit that
   // already addresses its tau, and mint a bare flip for the rest.

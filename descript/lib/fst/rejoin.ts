@@ -21,14 +21,17 @@ import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../me
 import { wordsInSpan } from "../word-slice.js";
 import type { AlignmentWord, Effect, FormattedWord, ResolvedProject, Tau, AudioSegment, AudioTau } from "../types.js";
 import { audioTauAt, isAudioTau, isTimedTau } from "../types.js";
+import { begin } from "../store/txn.js";
 import { isRecordingSpec, type Edit, type TauSpec } from "../store/types.js";
 import { recordClip, type AppliedLane, type Band, type CompCutLane, type CompRestoreLane, type RecordedClip, type TrackSilenceLane } from "./action-log.js";
-import { laneComp } from "./lane-home.js";
+import { laneComp, laneTrack } from "./lane-home.js";
 import { anchoredComponents } from "../store/anchors.js";
 import { compClipWords } from "../comp-words.js";
 import { wordKeys } from "../word-key.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
-import { joinTexts } from "../text-of-clip.js";
+import { isSpacer, spacerSpec } from "../spacer.js";
+import { renderedDuration, SAME } from "../coordinate-clock.js";
+import { endingOf, joinTexts } from "../text-of-clip.js";
 import { joinChanges, playsDifferently } from "../clip-piece.js";
 
 /** A clip as it stood before a silence split it: `AppliedLane.host`. */
@@ -74,6 +77,9 @@ const fromClip = (was: AudioSegment, pieces: AudioTau[]): boolean =>
   pieces.every(({ audioSegment: a }) =>
     !a.effects?.length || (a.offset >= was.offset - EDGE && a.offset + a.duration <= was.offset + was.duration + EDGE && hasEffectsOf(was, a)));
 
+/** Is a clip the recorded one, to the order of its keys? */
+const isClip = (t: Tau, was: RecordedClip): boolean => JSON.stringify(recordClip(t)) === JSON.stringify(was);
+
 /** Is a joined clip the one another row recorded, but for the fields a join cannot tell (their
  *  order, flags no pair of pieces has to agree on)? Unlike the undone row's own record, such a
  *  record may be older than an edit to the clip. */
@@ -91,9 +97,10 @@ function isRecorded(rec: AudioTau<RecordedClip>, joined: TauSpec, head: AudioTau
  * The edits that join, on each track, the flush pieces holding a restored band.
  *
  * How far a join reaches: the smallest recorded clip (`host`) around the restored bands whose
- * edges no piece of the run straddles; the pieces inside it are joined, the rest of the run is
- * left as it was (a flush split the silence did not make is not the undo's to remove). With
- * no recorded clip that fits (rows recorded before `host`), the whole flush run, as before.
+ * edges no piece of the run straddles, one of the rows being undone before any other row's; the
+ * pieces inside it are joined, the rest of the run is left as it was (a flush split the silence
+ * did not make is not the undo's to remove). With no recorded clip that fits (rows recorded
+ * before `host`), the whole flush run, as before.
  *
  * Clips carrying effects are joined only when a recorded clip accounts for them: each piece has
  * what a cut leaves of that clip's, and the joined clip gets the recorded ones back, cropped to
@@ -112,11 +119,11 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
     const anchored = anchoredTauIds(track.scene.timeline);
     /** a recorded clip of this track's recording */
     const onRef = <T extends { audioSegment?: AudioSegment }>(t: T | undefined): t is AudioTau<T> => !!t && t.audioSegment?.mediaRefId === ref;
-    // the row's own clip first: on a tie in width it is the one to trust
     const hosts: HostClip[] = [
       ...mine.flatMap((r) => (r.host ? [r.host] : [])),
       ...(opts.hosts ?? []).filter((h) => h.refId === ref).map((h) => h.host),
     ];
+    const own = new Set(mine.map((r) => r.host));
     const records = [...mine, ...(opts.hosts ?? []).filter((h) => h.refId === ref)].map((r) => r.clip).filter(onRef);
     const plain = taus.map((t) =>
       onRef(t) && t.audioSegment.effects?.length && records.some((c) => fromClip(c.audioSegment, [t]))
@@ -127,7 +134,7 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
     // silenced whole: the clip that came back in the silence's place is that one
     for (const { host, clip } of mine) {
       const at = taus.find((t) => onRef(t) && t.audioSegment.offset === host?.offset && t.audioSegment.duration === host?.duration);
-      if (at && host && clip && !taus.some((t) => t.id === clip.id)) edits.push({ type: "replaceTau", tauId: at.id, newTaus: [{ mediaRefId: ref, ...host, text: at.text.string, clip }] });
+      if (at && host && clip && !taus.some((t) => t.id === clip.id && t !== at) && !isClip(at, clip)) edits.push({ type: "replaceTau", tauId: at.id, newTaus: [{ mediaRefId: ref, ...host, text: at.text.string, clip }] });
     }
     for (const run of contiguousRuns(plain, anchored).runs) {
       const pieces = run.tauIds.map((_, k) => audioTauAt(taus, run.headIndex + k));
@@ -145,9 +152,8 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
       let host: HostClip | undefined;
       const windows = hosts
         .filter((h) => h.offset <= lo + EPS && h.offset + h.duration >= hi - EPS)
-        .map((h, i) => ({ h, i }))
-        .sort((x, y) => x.h.duration - y.h.duration || x.i - y.i);
-      for (const { h } of windows) {
+        .sort((x, y) => Number(own.has(y)) - Number(own.has(x)) || x.duration - y.duration);
+      for (const h of windows) {
         const w0 = h.offset;
         const w1 = h.offset + h.duration;
         const inside = pieces.filter((p) => {
@@ -258,17 +264,68 @@ const isTrackSilence = (l: AppliedLane): l is TrackSilenceLane => l.kind === "si
 const changesCompClip = (l: AppliedLane): l is CompCutLane | CompRestoreLane => (l.kind === "cut" || l.kind === "mute" || l.kind === "restore") && l.track === undefined;
 
 /** Did it change a clip that an undo makes the one it was again? */
-export const changesAClip = (l: AppliedLane): boolean => isTrackSilence(l) || changesCompClip(l);
+export const changesAClip = (l: AppliedLane): boolean => isTrackSilence(l) || changesCompClip(l) || l.silences !== undefined;
 
 /** Every track clip the lanes record a silence being cut out of, by ref. */
 export const recordedHosts = (lanes: readonly AppliedLane[]): NonNullable<RejoinOptions["hosts"]> =>
   lanes.filter(isTrackSilence).flatMap(({ refId, host, clip, split }) => (host ? [{ refId, host, clip, split }] : []));
 
 /** The joins an undo of these lanes ends with, on the project the undo has left. */
-export const joinsOf = (project: ResolvedProject, undone: readonly AppliedLane[], opts: RejoinOptions): Edit[] => [
-  ...rejoinEdits(project, undone.filter(isTrackSilence), opts),
-  ...rejoinCompEdits(project, undone.filter(changesCompClip), opts),
-];
+export function joinsOf(project: ResolvedProject, undone: readonly AppliedLane[], opts: RejoinOptions): Edit[] {
+  const joins = [
+    ...rejoinEdits(project, undone.filter(isTrackSilence), opts),
+    ...rejoinCompEdits(project, undone.filter(changesCompClip), opts),
+  ];
+  if (!undone.some((l) => l.silences)) return joins;
+  return [...joins, ...silencesPutBack(joins.length > 0 ? begin(project).run(joins).sketch : project, undone, opts.pinned)];
+}
+
+/** The edits that make the silences of a track the ones these lanes recorded (`SilentRun`), and the clips
+ *  beside them the ones that were there, wherever a run lies between the same two places of the recording again
+ *  and is as long. `undone` is newest first: of two that recorded a run, the older one's stands. */
+function silencesPutBack(project: ResolvedProject, undone: readonly AppliedLane[], pinned: ReadonlySet<string> = new Set()): Edit[] {
+  const runs = new Map<string, { now: Tau[]; specs: TauSpec[] }>(), beside = new Map<string, { needs: string[]; edit: Edit }>();
+  const near = (a: number | undefined, b: number | undefined) => a === b || (a !== undefined && b !== undefined && Math.abs(a - b) < SAME);
+  const long = (all: readonly { audioSegment?: AudioSegment }[]) => all.reduce((sum, t) => sum + renderedDuration(t.audioSegment), 0);
+  for (const lane of undone) {
+    const taus = (lane.silences && laneTrack(project, lane)?.scene.timeline.superTau.taus) ?? [];
+    for (const was of lane.silences ?? []) {
+      for (let l = 0, r = 0; l < taus.length; l = r + 1) {
+        for (r = l; isSpacer(taus[r]?.audioSegment); r++);
+        const now = taus.slice(l, r), sides = [taus[l - 1], taus[r]], [a, b] = sides.map((t) => t?.audioSegment);
+        if (now.length === 0 || sides.some((t) => t && t.audioSegment?.mediaRefId !== lane.refId)) continue;
+        if (!near(a && a.offset + a.duration, was.from) || !near(b?.offset, was.to) || !near(long(now), long(was.silences))) continue;
+        sides.forEach((t, i) => {
+          const clip = i === 0 ? was.before : was.after;
+          if (!t || !isAudioTau(t) || !clip || pinned.has(t.id)) return;
+          const { mediaRefId, offset } = t.audioSegment, whole = near(t.audioSegment.duration, clip.duration), said = t.text.string;
+          const id = taus.some((o) => o.id === clip.id && !now.includes(o)) ? t.id : clip.id;
+          const duration = whole ? clip.duration : t.audioSegment.duration, text = whole ? said.slice(0, said.length - endingOf(said).length) + clip.ends : said;
+          if (id === t.id && duration === t.audioSegment.duration && text === said) return;
+          beside.set(t.id, { needs: [id], edit: { type: "replaceTau", tauId: t.id, newTaus: [{ mediaRefId, offset, duration, text, clip: { ...recordClip(t), id } }] } });
+        });
+        const same = now.length === was.silences.length && now.every((t, i) => t.id === was.silences[i].id && t.audioSegment?.duration === was.silences[i].audioSegment?.duration);
+        if (same) runs.delete(now[0].id);
+        else runs.set(now[0].id, { now, specs: was.silences.flatMap((clip) => (clip.audioSegment ? [{ ...spacerSpec(renderedDuration(clip.audioSegment)), clip }] : [])) });
+      }
+    }
+  }
+  // An id goes to its owner once whoever has it now has given it up.
+  const drops: Edit[] = [], owed = new Set([...beside.values()].flatMap((x) => x.needs));
+  const todo = new Map([...beside]);
+  for (const { now, specs } of runs.values()) {
+    const stays = now.find((t) => !owed.has(t.id)) ?? now[0];
+    for (const t of now) if (t !== stays) drops.push({ type: "replaceTau", tauId: t.id, newTaus: [] });
+    todo.set(stays.id, { needs: specs.flatMap((n) => (n.clip ? [n.clip.id] : [])), edit: { type: "replaceTau", tauId: stays.id, newTaus: specs } });
+  }
+  const puts: Edit[] = [];
+  while (todo.size > 0) {
+    const [id, { edit }] = [...todo].find(([own, x]) => x.needs.every((n) => n === own || !todo.has(n))) ?? [...todo][0];
+    puts.push(edit);
+    todo.delete(id);
+  }
+  return [...drops, ...puts];
+}
 
 /**
  * The edits that give each composition clip a cut being undone had split its pieces back as
@@ -341,7 +398,7 @@ function rejoinCompEdits(project: ResolvedProject, restored: (CompCutLane | Comp
       return now && near.has(now.tauId) ? [{ markerId: id, tauId: taus.some((t) => t.id === c.id && !pieces.some((p) => p.id === t.id)) ? head.id : c.id, location }] : [];
     });
     const back: Edit[] = anchors.length > 0 ? [{ type: "setMarkerAnchors", compositionId: rc.composition.id, anchors }] : [];
-    if (pieces.length === 1 && head.audioSegment.duration === r.host.duration && text === head.text.string && head.id === c.id && sameFields(recordClip(head), c)) {
+    if (pieces.length === 1 && head.audioSegment.duration === r.host.duration && text === head.text.string && head.id === c.id && isClip(head, c)) {
       edits.push(...back);
       continue;
     }
@@ -375,11 +432,4 @@ function asSaid(project: ResolvedProject, { kind, said, host, clip, refId, bands
     if (sameWord(word, w.formatted)) rest = rest.slice(word.length + after.length);
   }
   return was.length > 0 && rest === "" ? said : joined;
-}
-
-/** Two recorded clips alike in every field but id (keys in any order). */
-function sameFields(a: RecordedClip, b: RecordedClip): boolean {
-  const sort = (v: unknown): unknown =>
-    Array.isArray(v) ? v.map(sort) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort((v as Record<string, unknown>)[k])])) : v;
-  return JSON.stringify(sort({ ...a, id: "" })) === JSON.stringify(sort({ ...b, id: "" }));
 }

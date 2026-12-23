@@ -48,6 +48,7 @@ const FIELD: Record<Keys<AppliedLane>, (x: unknown) => boolean> = {
   split: listOf((x) => isObj(x) && isNum(x.at) && isStr(x.text)),
   storedTrailing: listOf(isObj),
   storedAround: isObj,
+  silences: listOf((x) => isObj(x) && [x.from, x.to].every((t) => t === undefined || isNum(t)) && [x.before, x.after].every((t) => t === undefined || (isObj(t) && isStr(t.id) && isNum(t.duration) && typeof t.ends === "string")) && listOf((c) => isClip(c) && isSpan((c as { audioSegment?: unknown }).audioSegment))(x.silences)),
 };
 
 /** The fields a lane has, but for the ones every lane has and the ones typed as never there. */
@@ -63,9 +64,9 @@ const HOLDS: { [Home in "comp" | "track"]: { [K in LaneKind]: Record<Holds<OnA<H
     silence: { comp: true, trim: true },
   },
   track: {
-    silence: { track: true, host: true, clip: true, text: true, split: true, storedTrailing: true, storedAround: true },
+    silence: { track: true, host: true, clip: true, text: true, split: true, storedTrailing: true, storedAround: true, silences: true },
     cut: { track: true },
-    restore: { track: true },
+    restore: { track: true, storedAround: true, silences: true },
     mute: { track: true },
     unmute: { track: true },
   },

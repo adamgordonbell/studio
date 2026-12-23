@@ -1,11 +1,18 @@
 #!/usr/bin/env tsx
 /**
- * Create a new Descript project from media files: each is uploaded and transcribed, and has then
- * arrived with its words (lib/arrived-recording.ts); one sequence over them and its full-sequence
- * composition follow.
+ * Create a new Descript project from recordings: media files, or recordings of another project.
  *
  * Usage:
- *   tsx cli/create-project.ts <name> <video1.mp4> [video2.mp4 ...]
+ *   descript create <name> [--speakers name1,name2] <file1> [file2 ...]
+ *   descript create <name> --from <source project> [--speakers name1,name2] <recording name> [...]
+ *   (either with --into <projectId>: into that project, as `descript add-media` does)
+ *
+ * A file is uploaded and transcribed. With --from, nothing is: Descript copies each recording's sound
+ * from the source project, which is only read, and its words, speaker and loudness come from that
+ * project's document. A name means the recording with exactly that name, else the only one containing it.
+ *
+ * Either way a recording has then arrived with its words (lib/arrived-recording.ts), and the rest is
+ * the same: one sequence over the recordings, and its full-sequence composition.
  */
 
 import { asTrack } from "../lib/clock-types.js";
@@ -16,6 +23,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { addArrivedRecordings, listRecording, listTranscript, stemOf, type ArrivedRecording, type RecordingWords } from "../lib/arrived-recording.js";
+import { copiedRecording, pickRecordings, speakersOf } from "../lib/copied-recording.js";
 import { makeTrack } from "../lib/doc-helpers.js";
 import { energiesForFile } from "../lib/audio/audio-energy.js";
 import { seedAudioSlot } from "../lib/audio-cache-dir.js";
@@ -34,6 +42,7 @@ import {
   postCommitsInBatches,
   editProjectInPlace,
   uploadAsset,
+  copyMediaAssets,
 } from "../lib/descript-api.js";
 import type { AssetUploadResult } from "../lib/descript-api.js";
 import { fetchDocument } from "../lib/transport/fetch.js";
@@ -45,6 +54,8 @@ import { saveFindings, writePreSaveBackup } from "../lib/store/project-store.js"
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { EXIT, runMain } from "./exit.js";
+import { resolveProjectId } from "./shared.js";
+import { Refused } from "../lib/refused.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -341,7 +352,7 @@ interface Head {
   index: number;
 }
 
-/** What brings a run's recordings into the project. `uploads` is one. */
+/** What brings a run's recordings into the project. There are two: `uploads` and `copies`. */
 interface RecordingSource {
   count: number;
   /** Step 4: their sound. The document lists nothing yet. */
@@ -503,18 +514,57 @@ function uploads(paths: string[], speakerNames: string[], timeoutMin: number): R
   };
 }
 
+/** Recordings of another project, which is only read: their sound copied by Descript, their words taken
+ *  from its document. */
+async function copies(from: string, names: string[], speakerNames: string[]): Promise<RecordingSource> {
+  const { jwt, projectId: sourceId } = await resolveProjectId(from); // prints step 1
+  console.log("   Reading the source project...");
+  const { doc: source, project } = await fetchDocument(jwt, sourceId, { readOnly: true });
+  const picked = pickRecordings(source, names);
+
+  return {
+    count: picked.length,
+
+    async sendSound(to) {
+      if (to.projectId === sourceId) throw new Refused("--from is the project itself. For another sequence of its recordings: descript add-sequence");
+      console.log(`\n4. Copying ${picked.length} recording(s) from "${project.name}" (${sourceId})...`);
+      for (const { name, ref } of picked) {
+        console.log(`   ${name}: asset ${ref.assetGuid}`);
+        const { failed } = await copyMediaAssets(to.jwt(), to.projectId, sourceId, [ref]);
+        if (failed > 0) throw new Error(`the sound of "${name}" could not be copied`);
+      }
+    },
+
+    async arrive() {
+      console.log(`\n6. Taking their words from "${project.name}" (no transcription)...`);
+      return picked.map((recording, i) => {
+        const arrived = copiedRecording(source, recording, { speaker: speakerNames[i], mintId: () => crypto.randomUUID() });
+        const { ref, voice } = arrived.unlisted;
+        console.log(`   ${recording.name} → speaker "${voice.name}" (ref ${ref.id.substring(0, 8)}, ${arrived.duration.toFixed(1)}s, ${arrived.words.alignment.length} words)`);
+        const speakers = speakersOf(source, recording.ref);
+        if (speakers.length > 1) console.log(`      its words there are given to ${speakers.join(", ")}; here they are all "${voice.name}"`);
+        if (!ref.audio?.energies) console.log("      no loudness is stored for it there: where two people talk at once, the longer word is kept, not the louder");
+        return arrived;
+      });
+    },
+  };
+}
+
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["into", "speakers", "timeout"] });
+  const { positional, options } = commandFlags({ values: ["into", "from", "speakers", "timeout"] });
   const timeoutMin = orFlagExit(() => numFlag(options, "timeout", { above: 0 })) ?? TRANSCRIBE_TIMEOUT_MIN;
   const [projectName, ...typed] = positional;
   const intoProjectId = options.into;
   const speakerNames = options.speakers?.split(",").map((s) => s.trim()) ?? [];
 
-  if (!projectName) {
+  if (!projectName || (options.from !== undefined && typed.length === 0)) {
     console.error(
       "Usage: tsx cli/create-project.ts <name> [--speakers name1,name2] [--into <projectId>] [--timeout <minutes>] <file1> [file2 ...]\n" +
+        "       tsx cli/create-project.ts <name> --from <source project> [--speakers name1,name2] [--into <projectId>] <recording name> [...]\n" +
+        "  --from: take recordings of another project, by name, with the words they have there:\n" +
+        "          no upload, no transcription; the source project is only read\n" +
         "  --into: add the files to an EXISTING project as their own sequence + composition\n" +
         "          (<name> then names that composition; existing tracks/comps are untouched).\n" +
         "          Backs the project up first; a step the save gate refuses is not sent (exit 1)\n" +
@@ -523,14 +573,19 @@ export async function main(): Promise<void> {
     process.exit(EXIT.error);
   }
 
-  const paths = typed.map(inputPath);
-  for (const p of paths) {
-    if (!fs.existsSync(p)) {
-      console.error(`File not found: ${p}`);
-      process.exit(EXIT.error);
+  let source: RecordingSource;
+  if (options.from !== undefined) {
+    source = await copies(options.from, typed, speakerNames);
+  } else {
+    const paths = typed.map(inputPath);
+    for (const p of paths) {
+      if (!fs.existsSync(p)) {
+        console.error(`File not found: ${p}`);
+        process.exit(EXIT.error);
+      }
     }
+    source = uploads(paths, speakerNames, timeoutMin);
   }
-  const source = uploads(paths, speakerNames, timeoutMin);
 
   // 2. Auth
   console.log("\n2. Authenticating...");

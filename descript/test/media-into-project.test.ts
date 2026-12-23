@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const t = vi.hoisted(() => ({ commit: vi.fn(), fetched: vi.fn(), backup: vi.fn(), created: vi.fn(), api: vi.fn(), blank: vi.fn() }));
+const t = vi.hoisted(() => ({ commit: vi.fn(), fetched: vi.fn(), backup: vi.fn(), created: vi.fn(), api: vi.fn(), blank: vi.fn(), copied: vi.fn() }));
 vi.mock("../lib/descript-api.js", async (orig) => ({
   ...(await orig<typeof import("../lib/descript-api.js")>()),
   getDescriptJWT: () => "", jwtTimeRemaining: () => 99, ensureFreshJwt: (j: string) => j, getDriveId: async () => "drive",
@@ -19,6 +19,7 @@ vi.mock("../lib/descript-api.js", async (orig) => ({
   postCommitsInBatches: t.blank,
   editProjectInPlace: t.commit,
   api: t.api,
+  copyMediaAssets: t.copied,
 }));
 vi.mock("../lib/transport/projects.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/projects.js")>()), editProjectInPlace: t.commit }));
 vi.mock("../lib/transport/fetch.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/fetch.js")>()), fetchDocument: t.fetched, createBackup: t.created }));
@@ -29,6 +30,7 @@ vi.stubGlobal("fetch", async () => { throw new Error("no network in this test");
 import type { DescriptDocument, PinScene } from "../lib/types.js";
 import { appWouldReject } from "../lib/app-validate.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
+import { backupDoc } from "./fixture-docs.js";
 import { tierEdit } from "./ui-edit-slice.js";
 
 const argv = process.argv;
@@ -46,6 +48,7 @@ beforeEach(() => {
   t.created.mockReset().mockImplementation(async () => ({ doc: structuredClone(head), project: { id: "p", name: "fixture" }, headRef: "h", serverIndex: 1 }));
   t.api.mockReset().mockImplementation(async (method: string, url: string) => (method === "GET" ? hello : url === "/projects" ? { id: "new", name: "x" } : {}));
   t.blank.mockReset();
+  t.copied.mockReset().mockResolvedValue({ copied: 1, failed: 0, total: 1 });
   t.backup.mockReset().mockResolvedValue("a-file.debackup");
 });
 afterEach(() => {
@@ -130,6 +133,52 @@ describe.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)("create-project 
     await expect(run()).rejects.toThrow(/the save gate refused the media refs, which was not sent:/);
     expect(t.commit).not.toHaveBeenCalled();
     expect(out()).toContain("the backup above is the project before any of them");
+  }, 60_000);
+});
+
+describe("recordings of another project (--from)", () => {
+  const SOURCE = "00000000-0000-4000-8000-000000000001";
+  /** From the five minutes of 120, whose two recordings are `kate-5min.wav` and `adam-5min.wav`. */
+  const run = async (command: "create-project" | "add-media", ...args: string[]) => {
+    const source = await backupDoc("120/120-sequence.debackup");
+    t.fetched.mockImplementation(async (_: string, id: string) => ({ doc: structuredClone(id === SOURCE ? source : head), project: { id, name: "episode" }, headRef: "h", serverIndex: 1 }));
+    process.argv = ["node", "x", ...args];
+    if (command === "create-project") return (await import("../cli/create-project.js")).main();
+    await import("../cli/add-media.js");
+    await vi.waitFor(() => expect(out()).toMatch(/--- Media added/), { timeout: 30_000 });
+  };
+  const asked = () => t.api.mock.calls.map(([method, url]) => `${method} ${url}`).filter((x) => !/\/view$|collab|history/.test(x));
+
+  it("create: copies each one's sound, asks for no transcription, and commits once", async () => {
+    head = await backupDoc("120/120-blank.debackup");
+    await run("create-project", "New", "--from", SOURCE, "--speakers", "K", "kate", "adam");
+    expect(t.copied.mock.calls.map(([, , from, refs]) => [from, refs.length, refs[0].displayName])).toEqual([[SOURCE, 1, "kate-5min.wav"], [SOURCE, 1, "adam-5min.wav"]]);
+    expect(asked()).toEqual(["POST /projects"]);
+    expect(t.commit).toHaveBeenCalledOnce();
+    expect(head.compositions.map((c) => c.name)).toEqual(["K and Adam"]);
+    expect(appWouldReject(head)).toEqual([]);
+    expect(out()).toMatch(/Copying 2 recording\(s\) from "episode"[\s\S]*kate-5min\.wav → speaker "K"[\s\S]*Project created/);
+  }, 60_000);
+
+  it("add-media: backs the project up, then commits once", async () => {
+    head = await backupDoc("120/120-blank.debackup");
+    await run("add-media", "p", "Kate alone", "--from", SOURCE, "kate");
+    expect(t.backup).toHaveBeenCalledOnce();
+    expect(asked()).toEqual([]);
+    expect(t.commit).toHaveBeenCalledOnce();
+    expect(head.compositions.map((c) => c.name)).toContain("Kate alone");
+  }, 60_000);
+
+  it("a name it cannot place makes no project", async () => {
+    await expect(run("create-project", "New", "--from", SOURCE, "nobody")).rejects.toThrow(/no recording is called "nobody"/);
+    expect(asked()).toEqual([]);
+  }, 60_000);
+
+  it("sound that cannot be copied leaves no project behind", async () => {
+    t.copied.mockResolvedValue({ copied: 0, failed: 1, total: 1 });
+    await expect(run("create-project", "New", "--from", SOURCE, "kate")).rejects.toThrow(/"kate-5min\.wav" could not be copied/);
+    expect(asked().map((x) => x.split(" ")[0])).toEqual(["POST", "DELETE"]);
+    expect(t.commit).not.toHaveBeenCalled();
   }, 60_000);
 });
 

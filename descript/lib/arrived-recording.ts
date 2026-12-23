@@ -2,8 +2,8 @@
  * arrived-recording.ts — a recording that has come into a project with its words, and what is made
  * of such recordings there.
  *
- *   in      a document, and the recordings that arrived: files uploaded and transcribed
- *           (cli/create-project.ts)
+ *   in      a document, and the recordings that arrived. Two things make one (cli/create-project.ts):
+ *           a file uploaded and transcribed, and a copy from another project (copied-recording.ts)
  *   out     the document with their words, one sequence over them, and its composition
  *   owns    how a recording is listed in a document, and whose its words are there
  *   not     where a recording came from, the network, the save gate
@@ -12,6 +12,7 @@ import { addSequence, type AddSequenceResult } from "./add-sequence.js";
 import type { TrackT } from "./clock-types.js";
 import { resolveProject, storeWords } from "./doc-helpers.js";
 import { must } from "./maps.js";
+import { Refused } from "./refused.js";
 import { sourceTranscriptText } from "./resolve-formatted-words.js";
 import { BLANK } from "./text-of-clip.js";
 import type { AlignmentWord, DescriptDocument, MediaRef, Transcript } from "./types.js";
@@ -40,6 +41,9 @@ export interface ArrivedRecording {
   /** Seconds. */
   duration: number;
   words: RecordingWords;
+  /** What the document has yet to list. An uploaded file has none left: Descript transcribes only a
+   *  file the document lists already. */
+  unlisted?: RecordingEntry;
 }
 
 /** A file name without its extension: what a recording is called when nobody says. */
@@ -73,7 +77,14 @@ export interface PlacedRecording {
 
 /** A recording's words go into its ref, and its text, paired with them, into its transcript (which is
  *  listed empty: Descript's validity check refuses an empty text over real words). Changes `doc`. */
-function place(doc: DescriptDocument, { mediaRefId, fileName, words }: ArrivedRecording): PlacedRecording {
+function place(doc: DescriptDocument, { mediaRefId, fileName, words, unlisted }: ArrivedRecording): PlacedRecording {
+  if (unlisted) {
+    const { assetGuid } = unlisted.ref;
+    const had = doc.mediaLibrary.mediaRefs.find((r) => r.assetGuid === assetGuid);
+    if (had) throw new Refused(`"${fileName}" is in the project already, as "${had.displayName ?? had.id}". For another sequence of it: descript add-sequence`);
+    listRecording(doc, unlisted);
+    listTranscript(doc, unlisted.transcript);
+  }
   const ref = doc.mediaLibrary.mediaRefs.find((r) => r.id === mediaRefId);
   if (!ref) throw new Error(`Source ref ${mediaRefId} not found in fetched document`);
   const voiceId = ref.audio?.defaultVoiceId;

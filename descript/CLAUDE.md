@@ -24,6 +24,8 @@ just descript beds <project> --comp <name> <plan.json> [--apply]   # music beds:
 just descript seams <project> [--comp <name>] [--json] [--video export.mp4]   # read-only: where kept pieces meet
 just descript export <project> --comp <name> [--audio] [--res 1080p] [--out f] [--dry-run]  # Descript renders it (official API publish, private) → mp4/m4a
 just descript set-video <project> --from <file.mp4> [--scene <camera>]        # audio→video project; --off strips
+just descript create "<name>" [--speakers a,b] <file>...  ·  just descript add-media <project> "<sequence>" [--speakers a] <file>...   # upload, transcribe, one sequence + composition over the files (live)
+just descript create "<name>" --from <source project> [--speakers a,b] "<recording>"...   # the same (add-media too) from recordings of ANOTHER project, by name: sound copied by Descript, words, speaker and loudness from its document; no upload, no transcription; the source is only read
 just descript clone <project>    ·    just descript backup <project>          # work on a copy; offline snapshot
 ```
 
@@ -54,6 +56,8 @@ Through the editor (`edge`, `mute`, `cut`, `spread`, `problems resolve|fix`, `re
 Hand edits to a cut (an editor's list: "drop clips 21–23, start 24 at 33:29.2, merge 130, swap clip 7 for the other take") go through `edit-comp`, never a scratch script: it writes the ops as JSON, each clip named by its id (`--list` prints them; a number too short to be an id is refused without `--by-index`) and times as seconds or `m:ss.ss`, applies them through the FST primitives (`lib/fst/edits.ts`) + `applyEdits`, and prints the plan and the save gate before anything is saved — `--apply` is the only path that writes. Spec and rationale: `lib/comp-edits.ts`. (Scratch scripts that edited a composition directly once carved an extended clip's text from its OLD span and bricked three projects; the gate now refuses new tau-text-drift, and `edit-comp` shows the gate's verdict in the dry run.)
 
 A misspoken word is fixed in the project, not on the export (the pipeline rule): `patch-word` mutes the word's span — the app's blocked tau, so the picture keeps playing — and lays a donor take of the word (another moment of the same recording, `--donor` in source seconds) as an audio-only pinned layer at that point, the way the app's "add as layer" does. Both structures are copied from app-made projects; which ones, and the fields, are in `lib/patch-word-edits.ts` / `lib/types.ts` (PinScene, PinComponent) and [docs/document-format.md → Pins](docs/document-format.md#pins-layers). Never patch the audio of an exported file instead.
+
+`create` and `add-media` have two ways to get a recording into a project with its words (`uploads` and `copies` in `cli/create-project.ts`), and one way on from there: `addArrivedRecordings` (`lib/arrived-recording.ts`), a pure function of the document and the recordings that arrived. A new way in makes `ArrivedRecording`s; it does not branch in what follows.
 
 Transcript cleaning (fillers, retakes, paragraphs) is external: `dump --sequence` → clean the markdown outside → `replace-sequence-transcript`. See [docs/clean-into-descript.md](docs/clean-into-descript.md); the retake-removal spec lives in `reference/remove-retakes/`.
 

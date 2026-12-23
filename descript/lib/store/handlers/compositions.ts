@@ -29,7 +29,7 @@ export const addComposition: Handler<"addComposition"> = (ctx, edit) => {
 
   const taus: Tau[] = edit.specs.map((spec) => {
     // Text-only tau (script clip or unmatched narration) — no audioSegment
-    if (spec.duration === undefined || spec.offset === undefined) {
+    if (spec.offset === undefined) {
       return makeTextTau({
         id: ids.fresh(),
         text: spec.text ?? "\n",

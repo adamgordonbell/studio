@@ -36,7 +36,7 @@
 
 import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef, AudioTau, TimedTau } from "./types.js";
 import { isAudioTau } from "./types.js";
-import type { Edit, TauSpec } from "./store/types.js";
+import type { Edit, RecordingSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
 import { renderedDuration } from "./coordinate-clock.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
@@ -107,7 +107,7 @@ export interface PatchWordPlan {
   compositionId: string;
   target: PatchWordTarget;
   /** The replaceTau pieces; `mutedIndex` is the muted one. */
-  pieces: TauSpec[];
+  pieces: RecordingSpec[];
   mutedIndex: number;
   donor: PatchWordDonor;
   gain: number;
@@ -230,7 +230,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   if (clipEnd - s1 < EDGE_SNAP) s1 = clipEnd;
   if (!(s1 - s0 >= EDGE_SNAP)) throw new Error(`"${word.bare}" spans only ${(s1 - s0).toFixed(3)} s inside clip #${index} — too short to mute`);
 
-  const piece = (o: number, d: number, muted = false): TauSpec => ({
+  const piece = (o: number, d: number, muted = false): RecordingSpec => ({
     mediaRefId: a.mediaRefId,
     offset: o,
     duration: d,
@@ -239,7 +239,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
     suppressAutoMerge: true,
     // text omitted → applyEdits carves each piece's words for its own span
   });
-  const pieces: TauSpec[] = [];
+  const pieces: RecordingSpec[] = [];
   if (s0 > a.offset) pieces.push(piece(a.offset, s0 - a.offset));
   const mutedIndex = pieces.length;
   pieces.push(piece(s0, s1 - s0, true));
@@ -327,7 +327,7 @@ export function describePatchWord(plan: PatchWordPlan, result?: PatchWordResult)
   lines.push(`target  clip #${t.index} ${span(a.offset, a.offset + a.duration)}  word "${t.word.bare}" ${span(t.word.startTime, t.word.endTime)}  (comp ${formatTimeHundredths(plan.target.compAt)})`);
   lines.push(
     `mute    ${plan.pieces
-      .map((p, i) => `[${span(p.offset!, p.offset! + p.duration!)}${i === plan.mutedIndex ? " MUTED" : ""}]`)
+      .map((p, i) => `[${span(p.offset, p.offset + p.duration)}${i === plan.mutedIndex ? " MUTED" : ""}]`)
       .join(" ")}  — the picture keeps playing`,
   );
   lines.push(`donor   ${d.label} ${span(d.s0, d.s1)} (${(d.s1 - d.s0).toFixed(2)} s)  "${preview(d.words) || "—"}"  gain ${plan.gain.toFixed(2)}  fade ${Math.round(plan.fade * 1000)} ms`);

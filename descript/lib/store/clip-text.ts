@@ -9,7 +9,7 @@
  *           text (carve.ts)
  */
 import type { DescriptDocument, FormattedWord, ResolvedProject, Tau, AudioTau } from "../types.js";
-import type { TauSpec } from "./types.js";
+import type { RecordingSpec } from "./types.js";
 import { holdsRecordedText } from "../coordinate-clock.js";
 import { PLAYING_SCENES, documentScenes } from "../doc-scenes.js";
 import { plainOf } from "../plain.js";
@@ -114,22 +114,22 @@ export function renderTrackClips(taus: Tau[], words: FormattedWord[]): void {
 }
 
 /**
- * The text addComposition gives an audio tau spec (the build's clips): the spec's own text, or its
+ * The text addComposition gives a recording's clip (the build's clips): the spec's own text, or its
  * formatted words rendered, then the paragraph rule (`continuesAsParagraph` drops the trailing
  * "\n", a paragraph-ending clip gets one) and `prependText`. Exported so a clip spliced into an
  * existing comp from a build plan (`descript swap`) carries exactly the text a rebuild would.
  */
-export function buildSpecText(project: ResolvedProject, spec: TauSpec): string {
+export function buildSpecText(project: ResolvedProject, spec: RecordingSpec): string {
   // Derive text from formatted words when not provided by the caller.
   // sliceFormattedWords + renderFormattedWords produces properly formatted text
   // that matches the underlying alignment (no drift).
-  const words = spec.mediaRefId ? mediaWords(project, spec.mediaRefId) : [];
+  const words = mediaWords(project, spec.mediaRefId);
   let text: string;
   if (spec.text) {
     text = spec.text;
-    warnOfOtherWords(text, words, spec.offset!, spec.duration!);
+    warnOfOtherWords(text, words, spec.offset, spec.duration);
   } else if (words.length > 0) {
-    text = spanText(words, spec.offset!, spec.duration!, "\n");
+    text = spanText(words, spec.offset, spec.duration, "\n");
   } else {
     throw new Error("addComposition: audio tau spec must include text or have formatted words");
   }

@@ -28,7 +28,7 @@
  */
 
 import type { ResolvedProject, TimedTau } from "../types.js";
-import type { Edit, TauSpec } from "../store/types.js";
+import type { Edit, RecordingSpec, TauSpec } from "../store/types.js";
 import type { ScriptSegment } from "../script.js";
 import { stripContinuation } from "./draft-model.js";
 import { clipSpec, type AudioClip, type BuildClip } from "./build-clip.js";
@@ -41,7 +41,7 @@ import { formatTimeHundredths } from "../utils.js";
 export interface SwapPlan {
   comp: string;
   /** The line's specs from the plan, as they will be written (text set). */
-  newSpecs: TauSpec[];
+  newSpecs: RecordingSpec[];
   /** Draft segments the run plays (the line, plus any neighbour merged into its clips). */
   segments: ScriptSegment[];
   /** Comp clips the old line occupied: [index among audio taus, id, role]. */
@@ -148,10 +148,11 @@ export function planSwap(
     const shared = Math.min(end(t.audioSegment), end(s)) - Math.max(t.audioSegment.offset, s.offset);
     return shared > FRAME && shared >= 0.5 * Math.min(t.audioSegment.duration, s.duration);
   };
-  const Ps = prev ? A.map((t, i) => (holds(t, prev) ? i : -1)).filter((i) => i >= 0) : [-1];
-  const Ns = next ? A.map((t, i) => (holds(t, next) ? i : -1)).filter((i) => i >= 0) : [A.length];
-  if (Ps.length === 0) throw new Error(`the line before it (${formatTimeHundredths(prev!.offset)}–${formatTimeHundredths(end(prev!))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
-  if (Ns.length === 0) throw new Error(`the line after it (${formatTimeHundredths(next!.offset)}–${formatTimeHundredths(end(next!))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
+  const holding = (s: AudioClip) => A.map((t, i) => (holds(t, s) ? i : -1)).filter((i) => i >= 0);
+  const Ps = prev ? holding(prev) : [-1];
+  const Ns = next ? holding(next) : [A.length];
+  if (prev && Ps.length === 0) throw new Error(`the line before it (${formatTimeHundredths(prev.offset)}–${formatTimeHundredths(end(prev))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
+  if (next && Ns.length === 0) throw new Error(`the line after it (${formatTimeHundredths(next.offset)}–${formatTimeHundredths(end(next))}) is not in "${comp}" as the draft now places it — swap that line first if its take changed (pin), else the comp was built from another draft or flags`);
   let P = -1,
     N = -1;
   for (const p of Ps) for (const n of Ns) if (n >= p && (N < 0 || n - p < N - P)) [P, N] = [p, n];
@@ -183,7 +184,7 @@ export function planSwap(
   const purity = oldWords.length ? common / oldWords.length : 1;
 
   // Text exactly as a rebuild writes it (addComposition's rule), so the clip pairs with its words.
-  const newSpecs = run.map(clipSpec).map((s) => ({ ...s, text: buildSpecText(project, s), prependText: undefined, continuesAsParagraph: undefined }));
+  const newSpecs = run.map((c) => clipSpec(c)).map((s) => ({ ...s, text: buildSpecText(project, s), prependText: undefined, continuesAsParagraph: undefined }));
 
   const region: SwapPlan["region"] = [];
   const edits: Edit[] = [];
@@ -233,7 +234,7 @@ export function planSwap(
     middle.length === newSpecs.length &&
     middle.every((t, i) => {
       const a = t.audioSegment, s = newSpecs[i];
-      return a.mediaRefId === s.mediaRefId && Math.abs(a.offset - s.offset!) < 1e-3 && Math.abs(end(a) - (s.offset! + s.duration!)) < 1e-3;
+      return a.mediaRefId === s.mediaRefId && Math.abs(a.offset - s.offset) < 1e-3 && Math.abs(end(a) - end(s)) < 1e-3;
     });
 
   const span = (a: { offset: number; duration: number }) => `${formatTimeHundredths(a.offset)}–${formatTimeHundredths(end(a))}`;

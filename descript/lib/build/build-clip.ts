@@ -9,7 +9,7 @@
  */
 
 import type { ScriptSegment } from "../script.js";
-import type { CardBoundarySpec, MarkerSpec, TauSpec } from "../store/types.js";
+import type { CardBoundarySpec, MarkerSpec, RecordingSpec, TextSpec } from "../store/types.js";
 
 /** The first word a clip was made to play, in the transcript's times. */
 export interface StartWord {
@@ -90,7 +90,9 @@ export interface DraftClips {
 }
 
 /** The clip as an edit writes it. An audio clip has no text: applying the edit takes that from its words. */
-export function clipSpec(c: BuildClip): TauSpec {
+export function clipSpec(c: AudioClip): RecordingSpec;
+export function clipSpec(c: BuildClip): RecordingSpec | TextSpec;
+export function clipSpec(c: BuildClip): RecordingSpec | TextSpec {
   if (c.kind === "text") return { text: c.text, isScriptClip: false, defaultSpeakerId: c.speakerId };
   return {
     mediaRefId: c.mediaRefId,
@@ -103,7 +105,7 @@ export function clipSpec(c: BuildClip): TauSpec {
 }
 
 /** The list as the `addComposition` edit holds it: clips, and each heading as the index of its clip. */
-export function writeClips({ clips, trailing }: DraftClips): { specs: TauSpec[]; markers: MarkerSpec[]; cardBoundaries: CardBoundarySpec[] } {
+export function writeClips({ clips, trailing }: DraftClips): { specs: (RecordingSpec | TextSpec)[]; markers: MarkerSpec[]; cardBoundaries: CardBoundarySpec[] } {
   const markers: MarkerSpec[] = [];
   const mark = (headings: readonly string[], tauIndex: number) => {
     for (const text of headings) markers.push({ text, tauIndex });

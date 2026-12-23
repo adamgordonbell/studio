@@ -194,7 +194,7 @@ describe("buildComposition", () => {
     expect(spec.text).toBeUndefined(); // text derived by applyEdits from formatted words
     expect(spec.duration).toBeGreaterThan(0);
     expect(spec.offset).toBeDefined();
-    expect(spec.suppressAutoMerge).toBe(true);
+    expect(spec).toMatchObject({ suppressAutoMerge: true });
   });
 
   it("audio TauSpec omits text — applyEdits derives from formatted words", () => {

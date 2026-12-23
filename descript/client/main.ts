@@ -290,10 +290,9 @@ try{ const sv=JSON.parse(localStorage.getItem("fstLayers")||"{}"); LAYERS.forEac
 catch(e){ LAYERS.forEach(l=>PF.layerOn[l.id]=!!l.def); }
 function saveLayers(){ try{ localStorage.setItem("fstLayers",JSON.stringify(PF.layerOn)); }catch(e){} }
 
-// ── Dynamic label layers — derived from the labeling file's open vocabulary ────────
-// /vocab returns the distinct label kinds (today word|silence|noise) with a hasText
-// flag. We render one toggle + colour per (lane, kind) so adding/renaming a label in
-// the labeler flows straight through — the UI never hardcodes a label name.
+// ── Dynamic label layers — one for each kind /vocab names ────────
+// The label kinds present (word, silence, noise), and one per status of the review marks
+// (mark:<status>), each with a hasText flag: one toggle + colour per (lane, kind).
 // VOCAB retired into PF.vocab (store.state.prefs; initialState seeds []); [{kind,hasText}] from /vocab
 // Fetch the vocab once: seed layerOn for any new (lane,kind) key (default OFF, like the
 // old bound layers), preserving persisted values, then rebuild the sidebar + redraw.
@@ -467,7 +466,7 @@ function buildSidebar(){ const root=A("#layerlist"); if(!root)return; root.inner
       const sw=document.createElement("span"); sw.className="sw"; sw.style.background=l.sw;
       const ln=document.createElement("span"); ln.className="ln"; ln.textContent=l.label;
       row.appendChild(cb); row.appendChild(sw); row.appendChild(ln); g.appendChild(row); }
-    // dynamic per-kind rows — one per discovered label kind (open vocab from /vocab)
+    // dynamic per-kind rows — one per discovered label kind (from /vocab)
     for(const L of PF.vocab){ const id=labelKey(lane,L.kind);
       const row=document.createElement("label"); row.className="lrow";
       row.title=(L.hasText?"text + range":"range")+" label \u2014 "+L.kind;

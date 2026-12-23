@@ -28,7 +28,7 @@ pre-commit:
     # Descript
     # src/ too: cli/sync-motion.ts imports the video project
     - name: descript-typecheck
-      glob: ["descript/{lib,cli,test}/**/*.ts", "descript/client/**/*.ts", "descript/*.json", "src/**/*.{ts,tsx,js,json}", "lefthook.yml"]
+      glob: ["descript/{lib,cli,test,scripts}/**/*.ts", "descript/client/**/*.ts", "descript/*.json", "src/**/*.{ts,tsx,js,json}", "lefthook.yml"]
       run: cd descript && npx tsc --noEmit --incremental --tsBuildInfoFile .cache/tsc/descript.tsbuildinfo
     # the FST browser client has its own tsconfig; the check above does not cover it
     - name: descript-client-typecheck
@@ -40,7 +40,7 @@ pre-commit:
       run: cd descript && npx tsx cli/clock-audit.ts
     - name: descript-lint
       root: "descript/"
-      glob: "descript/{lib,cli,test,client}/**/*.ts"
+      glob: "descript/{lib,cli,test,client,scripts}/**/*.ts"
       run: npx eslint --max-warnings 0 --no-warn-ignored {staged_files}
     - name: descript-test-budget
       root: "descript/"
@@ -54,7 +54,7 @@ pre-commit:
       run: npx tsx scripts/test-cached.ts --warn {staged_files}
     - name: descript-lint-all
       glob: ["descript/eslint.config.ts", "descript/eslint-rules.ts", "descript/tsconfig.json", "descript/client/tsconfig.check.json", "descript/package.json", "descript/package-lock.json", "lefthook.yml"]
-      run: cd descript && npx eslint --max-warnings 0 lib/ cli/ test/ client/
+      run: cd descript && npx eslint --max-warnings 0 lib/ cli/ test/ client/ scripts/
     # The native renderer (renderer/README.md): only for a commit that touches renderer/, and skipped, with a line
     # saying so, on a machine without cargo
     - name: renderer-format

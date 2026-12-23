@@ -232,7 +232,6 @@ let master: GainNode | null = null;
 let live: AudioBufferSourceNode[] = [];
 let playSeq = 0;
 let playing = false;
-let pumping = false;
 /** Source time of the first scheduled sample, and the ctx instant it sounds at. */
 let anchorSrc = 0;
 let anchorCtx = 0;
@@ -840,47 +839,41 @@ function currentSrc(): number {
 
 /**
  * Keep audio scheduled ahead of the playhead until stopped or out of file.
- * Single-flight: `pumping` guards re-entry, `seq` retires work from a superseded
- * session so a late window can never be spliced into the current one.
+ * One runs for each play(), its only caller; `seq` ends that of a superseded
+ * session, so a late window can never be spliced into the current one.
  */
 async function pump(seq: number): Promise<void> {
-  if (pumping) return;
-  pumping = true;
-  try {
-    const lane = audibleLane();
-    if (!lane) return;
-    while (playing && playSeq === seq && schedSrc < duration) {
-      if (schedSrc - currentSrc() > PREFETCH_AHEAD_S) {
-        await new Promise((r) => setTimeout(r, 150));
-        continue;
-      }
-      const s0 = schedSrc;
-      const s1 = Math.min(duration, s0 + WINDOW_S);
-      if (s1 <= s0) break;
-      const buf = await fetchWindow(lane, s0, s1);
-      if (!playing || playSeq !== seq) return; // superseded mid-fetch — drop it
-      if (!buf || !ctx || !master) break;
-
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(master);
-      // If a fetch ran long we've already passed schedCtx; starting in the past
-      // throws, so clamp forward and accept the gap rather than dying.
-      const at = Math.max(schedCtx, ctx.currentTime + 0.005);
-      try {
-        src.start(at);
-      } catch {
-        break;
-      }
-      live.push(src);
-      src.onended = () => {
-        live = live.filter((x) => x !== src);
-      };
-      schedCtx = at + buf.duration;
-      schedSrc = s1;
+  const lane = audibleLane();
+  if (!lane) return;
+  while (playing && playSeq === seq && schedSrc < duration) {
+    if (schedSrc - currentSrc() > PREFETCH_AHEAD_S) {
+      await new Promise((r) => setTimeout(r, 150));
+      continue;
     }
-  } finally {
-    pumping = false;
+    const s0 = schedSrc;
+    const s1 = Math.min(duration, s0 + WINDOW_S);
+    if (s1 <= s0) break;
+    const buf = await fetchWindow(lane, s0, s1);
+    if (!playing || playSeq !== seq) return; // superseded mid-fetch — drop it
+    if (!buf || !ctx || !master) break;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(master);
+    // If a fetch ran long we've already passed schedCtx; starting in the past
+    // throws, so clamp forward and accept the gap rather than dying.
+    const at = Math.max(schedCtx, ctx.currentTime + 0.005);
+    try {
+      src.start(at);
+    } catch {
+      break;
+    }
+    live.push(src);
+    src.onended = () => {
+      live = live.filter((x) => x !== src);
+    };
+    schedCtx = at + buf.duration;
+    schedSrc = s1;
   }
 }
 

@@ -22,6 +22,7 @@ vi.mock("../../lib/embed-utils.js", async (importActual) => ({
 }));
 
 import { locateSegments } from "../../lib/build/build-composition.js";
+import type { EpisodeSequences } from "../../lib/build/speaker-route.js";
 import { routeWords } from "../../lib/build/route-words.js";
 import { type BuildReportEntry } from "../../lib/build/line-outcome.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
@@ -445,13 +446,13 @@ describe("locateSegments: two draft speakers on one voice, in two recordings", (
   it("matches each speaker in his own recording, as pin and swap do", async () => {
     const segments = buildSegments(draft);
     const located = await locateSegments(segments, [sequence(interview, "seq-1"), sequence(narration, "seq-2")], [], [], VOICES);
-    const route = located.speakerMapping.get("narrator")!;
-    expect([located.speakerMapping.get("sam")!.mediaRefId, route.mediaRefId]).toEqual(["seq-1", "seq-2"]);
-    expect(route.speakerId).toBe(located.speakerMapping.get("sam")!.speakerId);
+    const route = located.speakerMapping.get("narrator")![0];
+    expect([located.speakerMapping.get("sam")![0].mediaRefId, route.mediaRefId]).toEqual(["seq-1", "seq-2"]);
+    expect(route.speakerId).toBe(located.speakerMapping.get("sam")![0].speakerId);
 
     const placed = located.outcomes.get(segments[2]);
     expect([routeOf(placed)?.mediaRefId, matchOf(placed)?.startTime]).toEqual(["seq-2", 50]); // was seq-1's time, 20, on seq-2
-    const words = routeWords(located.speakerMapping.values());
+    const words = routeWords([...located.speakerMapping.values()].flat());
     expect(findTakes(LINE, words.of(route), words.occupied(route)).map((t) => t.start)).toEqual([50]);
   });
 });
@@ -464,10 +465,47 @@ it("stops on a quoted speaker whose lines are like nobody's on the tape, and not
   expect(stats).toMatchObject({ matched: 1, narrationMissed: 1 });
 });
 
+describe("locateSegments: one speaker, in two recordings", () => {
+  const TALK = [say("sam", 10, "we started with one small server"), say("pat", 14, "how small was it"), say("sam", 17, "right you are"), say("sam", 40, "then we bought a second one")];
+  const READ = [say("sam", 5, "this story starts in a basement"), say("sam", 17, "right you are"), say("sam", 18.5, "and it ends in court")];
+  const places = async (draft: string, episode?: EpisodeSequences, speakers = [["sam", "sam"], ["pat", "pat"], ["narrator", "sam"]] as const) => {
+    const segments = buildSegments(draft);
+    const { outcomes } = await locateSegments(segments, [sequence(recording(...TALK), "talk"), sequence(recording(...READ), "read")], [], [], VOICES, new Map(speakers), { episode });
+    return segments.filter((s) => s.type === "speech").map((s) => { const o = outcomes.get(s); return o?.kind === "placed" ? `${o.route.mediaRefId} ${round(o.match.startTime)}` : o?.kind; });
+  };
+  const lines = (...ls: string[]) => ls.map((l) => `> ${l}`).join("\n\n");
+
+  it("words said in one of them are there, whichever the line before is in", async () => {
+    expect(await places(lines("Sam: this story starts in a basement", "Sam: we started with one small server", "Sam: and it ends in court", "Sam: then we bought a second one"))).toEqual(["read 5", "talk 10", "read 18.5", "talk 40"]);
+  });
+  it("words said in both are where the lines around them are", async () => {
+    expect(await places(lines("Pat: how small was it", "Sam: right you are", "Sam: this story starts in a basement"))).toEqual(["talk 14", "talk 17", "read 5"]);
+    expect(await places(lines("Pat: how small was it", "Sam: this story starts in a basement", "Sam: right you are", "Sam: and it ends in court"))).toEqual(["talk 14", "read 5", "read 17", "read 18.5"]);
+  });
+  it("a {@t} is the place nearest that time in either; the same time in both is said", async () => {
+    expect(await places(lines("Sam: we started with one small server", "Sam: and it ends {@21}", "Sam: right you are {@17}"))).toEqual(["talk 10", "read 18.5", "read 17"]);
+    expect(log.mock.calls.flat().join("\n")).toContain('[TIE]     Sam: "right you are"');
+  });
+  it("the pieces of a line are in one recording: the one that says the most of them", async () => {
+    expect(await places(lines("Sam: right you are ... and it ends in court"))).toEqual(["read 17", "read 18.5"]);
+    expect(await places(lines("Sam: right you are ... then we bought a second one"))).toEqual(["talk 17", "talk 40"]);
+  });
+  it("an episode that names an unlabelled sequence: bare lines are looked for in it alone, labelled ones in the rest", async () => {
+    const episode = { refs: new Set(["talk", "read"]), unlabelled: "read" };
+    expect(await places("right you are\n\n> Sam: right you are\n\n> Sam: this story starts in a basement", episode)).toEqual(["read 17", "talk 17", "unplaced"]);
+  });
+  it("two voices of the same name are one person", async () => {
+    const twins = { ...VOICES, voices: [...VOICES.voices, { id: "id-sam2", name: "sam" }] } as ResolvedVoiceMap;
+    const segments = buildSegments(lines("Sam: we started with one small server", "Sam: this story starts in a basement"));
+    const { outcomes } = await locateSegments(segments, [sequence(recording(...TALK), "talk"), sequence(say("sam2", 5, "this story starts in a basement"), "read")], [], [], twins, new Map([["sam", "sam"]]));
+    expect(segments.map((s) => routeOf(outcomes.get(s))?.mediaRefId)).toEqual(["talk", "read"]);
+  });
+});
+
 it("says so when a voice named in --speakers talks in two sequences", async () => {
   const words = say("sam", 10, "we started with one small server");
   await locateSegments(buildSegments("> Sam: we started with one small server"), [sequence(words, "seq-1"), sequence(words.slice(0, 2), "seq-2")], [], [], VOICES, new Map([["sam", "sam"]]));
-  expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain('"sam" talks in 2 sequences: seq-1 (6 words), seq-2 (2 words). The lines of "sam" are looked for in the last only');
+  expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain('"sam" talks in 2 sequences: seq-2 (2 words), seq-1 (6 words). Each line of "sam" is looked for in all of them');
 });
 
 describe("locateSegments: two speakers, each in his own recording", () => {

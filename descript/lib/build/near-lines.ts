@@ -44,7 +44,7 @@ export interface Around<P> {
 
 /** Where a place starts and ends. */
 type SpanOf<P> = (p: P) => { start: number; end: number };
-const matchSpan: SpanOf<MatchResult> = (m) => ({ start: m.startTime, end: matchEnd(m) });
+export const matchSpan: SpanOf<MatchResult> = (m) => ({ start: m.startTime, end: matchEnd(m) });
 
 /** s from the end of the line before to a place; undefined when the place is before it. Another
  *  speaker's line may still be going on. */

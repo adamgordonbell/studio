@@ -1,8 +1,9 @@
 /**
  * speaker-route.ts — which recording each draft speaker's lines are looked for in.
  *
- * In: the project's sequences, tracks and voices, the draft's segments, and `--speakers`. Out: a
- * `SpeakerRoute` per draft speaker (`speakerKey`). With `--speakers` nothing leaves the machine;
+ * In: the project's sequences, tracks and voices, the draft's segments, `--speakers`, and the sequences
+ * the episode names. Out: the `SpeakerRoute`s of each draft speaker (`speakerKey`): one, or one for each
+ * recording they talk in, and line-recording.ts says which a line is in. With `--speakers` nothing leaves the machine;
  * without it the speakers' lines are compared with the tape by embedding (a network call).
  *
  * Knows nothing of where a line is on the tape, or of clips.
@@ -10,7 +11,7 @@
 
 import type { RefT } from "../clock-types.js";
 import { cosineSim, embedTexts } from "../embed-utils.js";
-import { isQuote, speakerKey, type ScriptSegment } from "../script.js";
+import { isQuote, speakerKey, UNLABELLED, type ScriptSegment } from "../script.js";
 import { asSpeakerId } from "../types.js";
 import type { AlignmentChunk, AlignmentWord, ResolvedSequence, ResolvedTrack, ResolvedVoiceMap, SpeakerRoute } from "../types.js";
 import { pushTo } from "../maps.js";
@@ -89,7 +90,22 @@ const MAPPING_CONFIDENCE_THRESHOLD = 0.5;
 
 /** A speaker of a recording a draft speaker could be: a route before anyone is given it. */
 type Candidate = Omit<SpeakerRoute, "confidence" | "compositionText">;
-type Routes = Map<string, SpeakerRoute>;
+type Routes = Map<string, readonly SpeakerRoute[]>;
+
+/** The project's sequences an episode is cut from (their combined mediaRefs). Bare lines are looked for
+ *  in the unlabelled one, labelled ones in the others, as `check` and `pull` read them. */
+export interface EpisodeSequences {
+  refs: ReadonlySet<string>;
+  unlabelled?: string;
+}
+
+/** Of the recordings `speaker` could be in, the ones the episode cuts their lines from: all of them when it says of none. */
+function ofEpisode<C extends { mediaRefId: string }>(speaker: string, candidates: readonly C[], episode?: EpisodeSequences): readonly C[] {
+  if (!episode) return candidates;
+  const { refs, unlabelled } = episode;
+  const own = candidates.filter((c) => refs.has(c.mediaRefId) && (unlabelled === undefined || (c.mediaRefId === unlabelled) === (speaker === UNLABELLED)));
+  return own.length ? own : candidates;
+}
 
 /**
  * Which recording each draft speaker's lines are looked for in, by `speakerKey` (the narrator
@@ -102,11 +118,12 @@ export async function discoverSpeakerMapping(
   segments: ScriptSegment[],
   voiceMap?: ResolvedVoiceMap,
   speakerOverrides?: Map<string, string>,
+  episode?: EpisodeSequences,
 ): Promise<Routes> {
   const candidates = routeCandidates(sequences, tracks);
   if (candidates.length === 0) throw new Error("No tracks with alignment data found");
-  if (speakerOverrides && speakerOverrides.size > 0 && voiceMap) return routesByOverride(candidates, voiceMap, speakerOverrides);
-  const routes = await routesByEmbedding(candidates, sampleLines(segments));
+  if (speakerOverrides && speakerOverrides.size > 0 && voiceMap) return routesByOverride(candidates, voiceMap, speakerOverrides, episode);
+  const routes = await routesByEmbedding(candidates, sampleLines(segments), episode);
   if (voiceMap) addRoutesByVoiceName(routes, voiceMap, segments);
   return routes;
 }
@@ -150,38 +167,37 @@ function speakerIdsByName(voiceMap: ResolvedVoiceMap): Map<string, string> {
 }
 
 /** `--speakers`: each draft speaker is the voice it was given. One that can't be found is said and left
- *  out; one in more than one sequence is looked for in the last of them, which is said too. */
-function routesByOverride(candidates: Candidate[], voiceMap: ResolvedVoiceMap, overrides: Map<string, string>): Routes {
-  const idByName = speakerIdsByName(voiceMap);
+ *  out; one who talks in several sequences is looked for in each, the newest first. */
+function routesByOverride(candidates: Candidate[], voiceMap: ResolvedVoiceMap, overrides: Map<string, string>, episode?: EpisodeSequences): Routes {
   const routes: Routes = new Map();
   for (const [draftSpeaker, voiceName] of overrides) {
-    const speakerId = idByName.get(voiceName.toLowerCase());
-    if (!speakerId) {
+    // a voice added with a recording can have the name of one that was there: the two are one person
+    const ids = new Set<string>(voiceMap.voices.filter((v) => v.name?.toLowerCase() === voiceName.toLowerCase()).map((v) => v.speakerId || v.id));
+    if (!ids.size) {
       console.log(`   WARN: --speakers "${draftSpeaker}:${voiceName}" — no voice named "${voiceName}"`);
       continue;
     }
-    const found = candidates.filter((c) => c.speakerId === speakerId);
-    const cand = found.at(-1);
-    if (!cand) {
+    const found = [...ofEpisode(draftSpeaker, candidates.filter((c) => c.speakerId && ids.has(c.speakerId)), episode)].reverse();
+    if (!found.length) {
       console.log(`   WARN: --speakers "${draftSpeaker}:${voiceName}" — voice found but no candidate for speakerId`);
       continue;
     }
+    routes.set(draftSpeaker, found.map((c) => ({ ...c, confidence: 1.0 })));
+    console.log(`   [OVERRIDE] "${draftSpeaker}" -> "${found[0].sequenceName}" (voice: "${voiceName}")`);
     if (found.length > 1) {
-      const wordsIn = (c: Candidate) => `${c.mediaRefId.substring(0, 8)} (${c.alignment.filter((w) => w.speaker?.speakerId === speakerId).length} words)`;
-      console.log(`   WARN: "${voiceName}" talks in ${found.length} sequences: ${found.map(wordsIn).join(", ")}. The lines of "${draftSpeaker}" are looked for in the last only`);
+      const wordsIn = (c: Candidate) => `${c.mediaRefId.substring(0, 8)} (${c.alignment.filter((w) => w.speaker?.speakerId === c.speakerId).length} words)`;
+      console.log(`   "${voiceName}" talks in ${found.length} sequences: ${found.map(wordsIn).join(", ")}. Each line of "${draftSpeaker}" is looked for in all of them`);
     }
-    routes.set(draftSpeaker, { ...cand, confidence: 1.0 });
-    console.log(`   [OVERRIDE] "${draftSpeaker}" -> "${cand.sequenceName}" (voice: "${voiceName}")`);
   }
   return routes;
 }
 
 /** Why a build may not go on with these routes: a quoted speaker whose lines are like nobody's on the tape
- *  was given the least unlike recording, and what is found there is somebody else. Not the narrator: a
- *  narration not recorded yet is like nothing on the tape, and its lines go in as text. */
-export function unsureRoutes(routes: ReadonlyMap<string, SpeakerRoute>, segments: readonly ScriptSegment[]): string | null {
+ *  was given the least unlike recording, and what is found there is somebody else. Not the unlabelled one: a
+ *  script not recorded yet is like nothing on the tape, and its lines go in as text. */
+export function unsureRoutes(routes: ReadonlyMap<string, readonly SpeakerRoute[]>, segments: readonly ScriptSegment[]): string | null {
   const quoted = new Set<string>(segments.filter(isQuote).map(speakerKey));
-  const unsure = [...routes].filter(([speaker, r]) => quoted.has(speaker) && r.confidence < MAPPING_CONFIDENCE_THRESHOLD);
+  const unsure = [...routes].flatMap(([speaker, [r]]) => (r ? [[speaker, r] as const] : [])).filter(([speaker, r]) => quoted.has(speaker) && r.confidence < MAPPING_CONFIDENCE_THRESHOLD);
   if (unsure.length === 0) return null;
   const guesses = unsure.map(([speaker, r]) => `"${speaker}" (best guess "${r.sequenceName}", likeness ${r.confidence.toFixed(2)})`);
   return `the draft's lines of ${guesses.join(", ")} are like nobody's in the recording. Say whose voice each speaker is: --speakers "${unsure.map(([s]) => `${s}:<voice>`).join(",")}"`;
@@ -203,8 +219,9 @@ function sampleLines(segments: ScriptSegment[]): Map<string, string[]> {
   return samples;
 }
 
-/** Each sampled speaker goes to the candidate whose chunks are closest to its lines. A network call. */
-async function routesByEmbedding(candidates: Candidate[], samples: Map<string, string[]>): Promise<Routes> {
+/** Each sampled speaker goes to the one candidate whose chunks are closest to its lines: a voice in two
+ *  recordings is not told from its likeness, so `--speakers` is asked for. A network call. */
+async function routesByEmbedding(candidates: Candidate[], samples: Map<string, string[]>, episode?: EpisodeSequences): Promise<Routes> {
   const sampleTexts = [...samples.values()].flat();
   const chunkTexts = candidates.flatMap((c) => c.chunks.map((chunk) => chunk.text));
   console.log(`   Mapping: ${samples.size} speakers x ${candidates.length} candidates`);
@@ -217,7 +234,9 @@ async function routesByEmbedding(candidates: Candidate[], samples: Map<string, s
 
   const routes: Routes = new Map();
   for (const { speaker, lines } of bySpeaker) {
+    const own = new Set(ofEpisode(speaker, candidates, episode));
     const scores = byCandidate
+      .filter(({ cand }) => own.has(cand))
       .map(({ cand, chunks }) => {
         // each line's best chunk, averaged
         let total = 0;
@@ -234,12 +253,15 @@ async function routesByEmbedding(candidates: Candidate[], samples: Map<string, s
       .sort((a, b) => b.avgSim - a.avgSim);
     const [best, second] = scores;
     const margin = second ? best.avgSim - second.avgSim : best.avgSim;
-    routes.set(speaker, { ...best.cand, confidence: best.avgSim });
+    routes.set(speaker, [{ ...best.cand, confidence: best.avgSim }]);
     const tag = best.avgSim >= MAPPING_CONFIDENCE_THRESHOLD ? "OK" : "LOW";
     const allScores = scores.map((s) => `${s.cand.sequenceName}: ${s.avgSim.toFixed(3)}`).join(", ");
     console.log(
       `   [${tag}] "${speaker}" -> "${best.cand.sequenceName}" (${best.avgSim.toFixed(3)}, margin: ${margin.toFixed(3)})  [${allScores}]`,
     );
+    const { speakerId, mediaRefId } = best.cand;
+    const also = speakerId ? [...own].filter((c) => c.speakerId === speakerId && c.mediaRefId !== mediaRefId).length : 0;
+    if (also) console.log(`   "${speaker}" talks in ${also} more sequence(s), which are not searched for their lines: name the voices with --speakers to search them all`);
   }
   return routes;
 }
@@ -250,14 +272,14 @@ async function routesByEmbedding(candidates: Candidate[], samples: Map<string, s
  * shares that route.
  */
 function addRoutesByVoiceName(routes: Routes, voiceMap: ResolvedVoiceMap, segments: ScriptSegment[]): void {
-  const bySpeakerId = new Map([...routes.values()].filter((r) => r.speakerId).map((r) => [r.speakerId as string, r]));
+  const bySpeakerId = new Map([...routes.values()].flat().filter((r) => r.speakerId).map((r) => [r.speakerId as string, r]));
   const idByName = speakerIdsByName(voiceMap);
   for (const seg of segments) {
     if (seg.type !== "speech") continue;
     const speaker = speakerKey(seg);
     const route = bySpeakerId.get(idByName.get(speaker) ?? "");
     if (routes.has(speaker) || !route) continue;
-    routes.set(speaker, { ...route, confidence: 1 });
+    routes.set(speaker, [{ ...route, confidence: 1 }]);
     console.log(`   [NAME] "${speaker}" -> "${route.sequenceName}" (voice name match, no samples)`);
   }
 }

@@ -15,6 +15,7 @@ import { diffWords } from "../lib/text/word-diff.js";
 import { unlabelledSource } from "../lib/episode/sources.js";
 import { build, COMP, episode125, labelledSources, pull, takeNarrationOut, tausOf, withNarration, type Episode } from "./episode-walk-harness.js";
 import { COMPOSITION, DRAFT, pick, SEQUENCE, type Rand, type Step } from "./episode-walk-edits.js";
+import { twoConversations } from "./episode-shapes.js";
 import { applyHeld, buildPlaysTheSame, everyReader, pullHeld, pullIsMinimal } from "./episode-walk-laws.js";
 import { mulberry32 } from "./seeded-rng.js";
 
@@ -31,15 +32,16 @@ function changeOf(before: Episode, after: Episode): string {
 }
 
 describe("an episode under edits drawn at random", () => {
-  let built: Episode, spread: Episode, unrecorded: Episode, record: (ep: Episode) => Episode;
+  let guests: Episode, built: Episode, spread: Episode, unrecorded: Episode, record: (ep: Episode) => Episode;
   beforeAll(async () => {
     const e = await episode125();
     built = await build(e);
+    guests = await build(await twoConversations());
     spread = SEQUENCE["spread a crosstalk"](built, () => 0);
     spread = { ...spread, draft: (await pull(spread)).draft };
     const doc = structuredClone(e.doc), put = takeNarrationOut(doc);
     unrecorded = await build({ doc, sources: labelledSources(e.sources), draft: e.draft });
-    record = (ep) => (unlabelledSource(ep.sources) ? ep : withNarration(ep, put));
+    record = (ep) => (ep.voices || unlabelledSource(ep.sources) ? ep : withNarration(ep, put));
   });
 
   const draw = (from: Record<string, Step>, ep: Episode, r: Rand, did: string[]): Episode => {
@@ -51,7 +53,7 @@ describe("an episode under edits drawn at random", () => {
     const was = ep;
     const kind = r(), more = r() < 0.3;
     if (kind < 0.08) {
-      ep = !unlabelledSource(ep.sources) && r() < 0.6 ? (did.push("record the narration"), record(ep)) : draw(SEQUENCE, ep, r, did);
+      ep = !ep.voices && !unlabelledSource(ep.sources) && r() < 0.6 ? (did.push("record the narration"), record(ep)) : draw(SEQUENCE, ep, r, did);
     } else {
       const own = kind < 0.54 ? DRAFT : COMPOSITION;
       ep = draw(own, ep, r, did);
@@ -77,7 +79,7 @@ describe("an episode under edits drawn at random", () => {
   }
   /** Step n of a seed draws the same whatever came before it, so a step can be left out. */
   async function walk(seed: number, steps: readonly number[]): Promise<{ did: string[]; error?: Error }> {
-    const [start, said] = seed % 4 === 0 ? [unrecorded, "(no narration recorded)"] : seed % 4 === 1 ? [spread, "(a crosstalk spread)"] : [built, ""];
+    const [start, said] = seed % 7 === 3 ? [guests, "(two conversations, no bare line)"] : seed % 4 === 0 ? [unrecorded, "(no narration recorded)"] : seed % 4 === 1 ? [spread, "(a crosstalk spread)"] : [built, ""];
     let ep = start;
     const did: string[] = [said];
     try {

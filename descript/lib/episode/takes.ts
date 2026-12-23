@@ -26,10 +26,10 @@ import type { ScriptSegment } from "../script.js";
 import { asSpeakerId, matchEnd, type AlignmentWord, type SpeakerRoute } from "../types.js";
 import { alignDraft } from "./comp-to-draft.js";
 import type { LineReader } from "./sources.js";
-import { getOrMake } from "../maps.js";
+import { getOrMake, mustGet, pushTo } from "../maps.js";
 import { placeDraft, type Piece } from "./sync-text.js";
 import { wordKeys } from "../word-key.js";
-import { runsBack, wordsIn, type Tape, type TapeSource } from "./tape.js";
+import { leavesLine, wordsIn, type Tape, type TapeSource } from "./tape.js";
 
 /** Tape tokens, first and last. */
 export type Take = readonly [number, number];
@@ -39,9 +39,9 @@ export const pieceKey = (line: number, k: number): string => `${line}|${k}`;
 
 /** The recordings of a tape as the build's matcher takes them. */
 interface Voices {
-  /** by speaker, as a line is read (`LineReader`) */
-  routes: Map<string, SpeakerRoute>;
-  sourceOf: Map<string, TapeSource>;
+  /** by speaker, as a line is read (`LineReader`): one for each source they talk in */
+  routes: Map<string, SpeakerRoute[]>;
+  sourceOf: Map<SpeakerRoute, TapeSource>;
   words: RouteWords;
   raw: ReturnType<typeof rawWordsBySpeaker>;
   /** `locateOne`, its answers kept: a pin changes what a line or two after it is asked, no more */
@@ -56,13 +56,11 @@ function keptAnswers(): typeof locateOne {
 
 const voicesOf = new WeakMap<Tape, Voices>();
 
-/** Who talks on the tape, each in their recording. Someone in two of them has no route here: a build
- *  looks in one only, and which one is the project's to say. */
+/** Who talks on the tape, each in their recordings. */
 function voices(tape: Tape): Voices {
   return getOrMake(voicesOf, tape, () => {
-    const routes = new Map<string, SpeakerRoute>();
-    const sourceOf = new Map<string, TapeSource>();
-    const inTwo = new Set<string>();
+    const routes = new Map<string, SpeakerRoute[]>();
+    const sourceOf = new Map<SpeakerRoute, TapeSource>();
     for (const source of tape.sources) {
       const { seq, from } = source;
       if (!seq) continue;
@@ -73,14 +71,13 @@ function voices(tape: Tape): Voices {
         if (id) of.set(id, (of.get(id) ?? 0) + 1);
       });
       for (const [spk, count] of ids) {
-        if (sourceOf.has(spk)) inTwo.add(spk);
         const voice = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
-        sourceOf.set(spk, source);
-        routes.set(spk, { sequenceName: seq.transcript.name ?? "sequence", mediaRefId: seq.mediaRef.id, alignment: seq.alignment as AlignmentWord<RefT>[], chunks: [], confidence: 1, ...(voice ? { speakerId: asSpeakerId(voice) } : {}) });
+        const route: SpeakerRoute = { sequenceName: seq.transcript.name ?? "sequence", mediaRefId: seq.mediaRef.id, alignment: seq.alignment as AlignmentWord<RefT>[], chunks: [], confidence: 1, ...(voice ? { speakerId: asSpeakerId(voice) } : {}) };
+        sourceOf.set(route, source);
+        pushTo(routes, spk, route);
       }
     }
-    for (const spk of inTwo) for (const m of [routes, sourceOf]) m.delete(spk);
-    return { routes, sourceOf, words: routeWords(routes.values()), raw: rawWordsBySpeaker(tape.sources.flatMap((s) => s.seq?.tracks ?? [])), locate: keptAnswers() };
+    return { routes, sourceOf, words: routeWords(sourceOf.keys()), raw: rawWordsBySpeaker(tape.sources.flatMap((s) => s.seq?.tracks ?? [])), locate: keptAnswers() };
   });
 }
 
@@ -106,20 +103,19 @@ export async function placeOnTape(tape: Tape, draft: string): Promise<{ model: D
 
 export async function meantTakes(tape: Tape, draft: string, read: LineReader): Promise<Meant> {
   const out: Meant = { takes: new Map(), why: new Map(), playsOnce: new Set() };
-  const { sourceOf } = voices(tape);
+  const { routes, sourceOf } = voices(tape);
   const { model: { lines, segments }, outcomes } = await placeOnTape(tape, draft);
   const { outcomes: built } = resolveOverlaps(outcomes, quiet);
   for (const l of lines) {
     const spk = read(l);
-    const source = spk === undefined ? undefined : sourceOf.get(spk);
-    if (!source) continue;
+    if (spk === undefined || !routes.has(spk)) continue;
     l.pieces.forEach((p, k) => {
       const o = outcomes.get(segments[p.seg]);
       if (o?.kind === "unplaced") out.why.set(pieceKey(l.first - 1, k), o.why);
       if (o?.kind !== "placed") return;
       const b = built.get(segments[p.seg]);
       if (b?.kind !== "placed" || b.match.startTime !== o.match.startTime) out.playsOnce.add(pieceKey(l.first - 1, k));
-      const toks = wordsIn(tape, source, o.match.startTime, matchEnd(o.match)).filter((t) => tape.toks[t].spk === spk);
+      const toks = wordsIn(tape, mustGet(sourceOf, o.route, "source"), o.match.startTime, matchEnd(o.match)).filter((t) => tape.toks[t].spk === spk);
       if (toks.length) out.takes.set(pieceKey(l.first - 1, k), [toks[0], toks[toks.length - 1]]);
     });
   }
@@ -155,14 +151,14 @@ export async function takeDiffs(tape: Tape, draft: string, played: readonly numb
     p.plays.push(d.tok);
     p.word.push(n);
   });
-  const { sourceOf } = voices(tape);
+  const { routes } = voices(tape);
   const meant = await meantTakes(tape, draft, read), { takes: means, why } = meant;
   const diffs = [...placed.perLine.values()].flatMap(({ model: line, pieces }) =>
     pieces.flatMap((piece, k): TakeDiff[] => {
       const { first, plays, word } = of.get(piece) ?? { first: 0, plays: [], word: [] };
-      const source = sourceOf.get(read(line) ?? "");
-      // a word outside the source is a clip apart from the tape that says the line: no take of it
-      if (!source || !plays.length || plays.some((t) => t < source.from || t >= source.to)) return [];
+      const spk = read(line);
+      // a word outside their sources is a clip apart from the tape that says the line: no take of it
+      if (spk === undefined || !routes.has(spk) || !plays.length || plays.some((t) => !tape.sources.some((s) => t >= s.from && t < s.to))) return [];
       const key = pieceKey(line.first - 1, k);
       const m = means.get(key);
       const nowhere = (why.get(key)?.kind ?? "ambiguous") !== "ambiguous";
@@ -200,7 +196,8 @@ export async function pinTakes(tape: Tape, given: string, played: readonly numbe
     ({ meant } = now);
     if (!next) break;
     const { line, k, plays, word } = next;
-    const twoPlaces = plays.findIndex((t, i) => i > 0 && (runsBack(t, plays[i - 1]) || t > plays[i - 1] + JOINED));
+    const apart = (i: number) => leavesLine(tape, plays[i], plays[i - 1]);
+    const twoPlaces = plays.findIndex((t, i) => i > 0 && (apart(i) || t > plays[i - 1] + JOINED));
     const jump = twoPlaces < 0 && next.nowhere ? widestBreak(tape, plays) : twoPlaces;
     // a split leaves a piece with the same words and plays, now a paragraph of its own: another state
     const key = `${keyOf(next)}|${jump}|${k}|${line.anchor ? "pinned" : ""}`;
@@ -209,7 +206,7 @@ export async function pinTakes(tape: Tape, given: string, played: readonly numbe
       continue;
     }
     tried.add(key);
-    const written = pinLine(draft, line, k, jump > 0 ? { word: word[jump], back: runsBack(plays[jump], plays[jump - 1]) } : undefined, tape.toks[plays[0]].t0);
+    const written = pinLine(draft, line, k, jump > 0 ? { word: word[jump], back: apart(jump) } : undefined, tape.toks[plays[0]].t0);
     const was = from[line.first - 1];
     if (!pins.has(was)) pins.set(was, tape.toks[plays[0]].t0);
     from.splice(line.first, 0, ...Array.from({ length: written.split("\n").length - from.length }, () => was));

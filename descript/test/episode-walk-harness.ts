@@ -42,6 +42,8 @@ export interface Episode {
   doc: DescriptDocument;
   sources: Sources<string>;
   draft: string;
+  /** `--speakers`, when the voices are not the fixture's own */
+  voices?: ReadonlyMap<string, string>;
 }
 
 let kept: Promise<string> | undefined;
@@ -117,7 +119,9 @@ export async function build(ep: Episode): Promise<Episode> {
   const old = project.doc.compositions.filter((c) => c.name === COMP);
   const base = old.length ? applyEdits(project, old.map((c) => ({ type: "deleteComposition" as const, compositionId: c.id }))) : project;
   const segments = buildSegments(ep.draft);
-  const located = await quiet(() => locateSegments(segments, base.sequences, base.tracks, base.compositions, base.voiceMap, new Map([...VOICES].filter(([, v]) => base.voiceMap.voices.some((x) => x.name === v)))));
+  const refOf = (s: Source) => pickSequence(base, s.sequence).mediaRef.id, bare = unlabelledSource(ep.sources);
+  const episode = { refs: new Set(ep.sources.map(refOf)), ...(bare ? { unlabelled: refOf(bare) } : {}) };
+  const located = await quiet(() => locateSegments(segments, base.sequences, base.tracks, base.compositions, base.voiceMap, new Map([...(ep.voices ?? VOICES)].filter(([, v]) => base.voiceMap.voices.some((x) => x.name === v))), { episode }));
   const { edit } = await quiet(() => buildComposition(segments, located, base, COMP));
   return { ...ep, doc: applyEdits(base, [edit]).doc };
 }

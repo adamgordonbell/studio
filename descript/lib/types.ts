@@ -677,7 +677,7 @@ export interface BuildCompositionStats {
   narrationMatched: number;
   narrationMissed: number;
   headingCount: number;
-  speakerMapping: Record<string, { sequence: string; confidence: number }>;
+  speakerMapping: Record<string, { sequence: string; confidence: number; also?: string[] }>;
   /**
    * Match-path breakdown: counts per `MatchPath`. Schema and display order
    * are defined by `MATCH_PATHS` / `MATCH_PATH_INFO` in `build/match-quote.ts`.
@@ -898,8 +898,8 @@ export function withFirstPassage(m: MatchResult, change: Partial<Passage>): Matc
 export interface LocateResult {
   /** What became of each speech segment, keyed by segment identity (same order as input). */
   outcomes: import("./build/line-outcome.js").Outcomes;
-  /** Speaker → source routing discovered during matching. */
-  speakerMapping: Map<string, SpeakerRoute>;
+  /** The recordings each speaker's lines were looked for in. */
+  speakerMapping: import("./build/line-recording.js").SpeakerRoutes;
   /** Lines with no `{@t}` that are said again, and which take is meant is not told (repeats.ts). */
   repeats: import("./build/repeats.js").Repeat[];
   /** Aggregate stats. */

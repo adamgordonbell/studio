@@ -38,14 +38,15 @@ export interface TapeTok extends Tok {
   t1: number;
 }
 
-/** Does a word played after another stand before it on the tape, or is it the same one again? A draft
- *  line runs forward, so whatever writes one starts a new line there. */
-export const runsBack = (tok: number, after: number): boolean => tok <= after;
-
 export interface Tape extends Parsed {
   toks: TapeTok[];
   sources: TapeSource[];
 }
+
+/** Does a word played after another stand before it on the tape, is it the same one again, or is it in
+ *  another recording? A draft line runs forward in one recording, so whatever writes one starts a new
+ *  line there. */
+export const leavesLine = ({ sources }: Pick<Tape, "sources">, tok: number, after: number): boolean => tok <= after || sources.some((s) => after < s.from && tok >= s.from);
 
 /** Add a file's words after the tape's: its lines and turns are numbered on from the ones there. */
 export function append(tape: Tape, file: Parsed, at: (i: number) => { t0: number; t1: number }): { from: number; to: number } {

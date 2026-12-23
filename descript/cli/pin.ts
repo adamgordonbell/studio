@@ -25,6 +25,7 @@
 import fs from "node:fs";
 import { commandFlags, orFlagExit, speakerPairs } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { sequencesOfEpisode } from "./open-episode.js";
 import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { buildSegments } from "../lib/build/draft-model.js";
@@ -86,7 +87,7 @@ async function main(): Promise<void> {
     const store = new ProjectStore(jwt);
     const { project } = await store.load(projectId, { share: true });
     store.discard(projectId);
-    const { speaker, takes, struckIn } = await lineTakes(project, segs, speakers, "one-speaker" in options);
+    const { speaker, takes, struckIn } = await lineTakes(project, segs, speakers, "one-speaker" in options, sequencesOfEpisode(project, projectId));
     console.log(`   ${takes.length} take(s) of the first piece in ${speaker}'s alignment:`);
     if (struckIn.length) console.log(`   (only what the project's compositions play was searched: struck clips in ${struckIn.map((c) => `"${c}"`).join(", ")})`);
     const { anchor } = line;

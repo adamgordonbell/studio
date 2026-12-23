@@ -27,7 +27,7 @@ async function build(ep: BuildName): Promise<string> {
     for (const r of located.stats.report!) {
       out.push([r.disposition, r.path ?? r.unplaced?.kind, t(r.startTime), t(r.endTime), t(r.trimmedTo), r.speaker, r.text.slice(0, 40)].join(" | "));
     }
-    const refs = [...new Set([...located.speakerMapping.values()].map((r) => r.mediaRefId))];
+    const refs = [...new Set([...located.speakerMapping.values()].flat().map((r) => r.mediaRefId))];
     for (const mode of ["labels", "level", "words"] satisfies EdgeMode[]) {
       const { edit: add, clips, assembly } = emit(loaded, mode);
       out.push("", `## clips: ${mode}`, `sha edits ${sha([add])}`, `sha assembly ${sha(assembly)}`, `markers ${add.markers!.map((m) => m.tauIndex).join(" ")}`);

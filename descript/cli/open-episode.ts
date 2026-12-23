@@ -4,6 +4,9 @@
  */
 
 import { dataTomlForProject, episodeNamed, findDataToml, loadEpisodePointers, type CompositionPointer, type EpisodePointers } from "../lib/episode/pointers.js";
+import type { EpisodeSequences } from "../lib/build/speaker-route.js";
+import { pickSequence } from "../lib/episode/sequence-markdown.js";
+import type { ResolvedProject } from "../lib/types.js";
 import { callerDir } from "./typed-path.js";
 import { compositionOrExit } from "./shared.js";
 import { EXIT } from "./exit.js";
@@ -33,6 +36,21 @@ export const dataTomlOfProject = (projectId: string): string | null => orExit(()
 export function sourcesOfProject(projectId: string): EpisodePointers["sources"] | undefined {
   const dataToml = dataTomlOfProject(projectId);
   return dataToml ? orExit(() => loadEpisodePointers(dataToml)).sources : undefined;
+}
+
+/** Where a build of the project looks for bare lines and for labelled ones: the sequences its episode
+ *  names. Undefined when none names the project, or the project has not all of them (said). */
+export function sequencesOfEpisode(project: ResolvedProject, projectId: string): EpisodeSequences | undefined {
+  const sources = sourcesOfProject(projectId);
+  if (!sources || sources.length < 2) return undefined;
+  try {
+    const refs = sources.map((s) => pickSequence(project, s.sequence).mediaRef.id);
+    const unlabelled = refs.find((_, i) => sources[i].unlabelled);
+    return { refs: new Set(refs), ...(unlabelled ? { unlabelled } : {}) };
+  } catch (e) {
+    console.warn(`   ${(e as Error).message}: every sequence of the project is searched`);
+    return undefined;
+  }
 }
 
 /** The composition of an episode a command works on: the one `--composition` means, or its only

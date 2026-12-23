@@ -110,8 +110,8 @@ function runBatch(doc: DescriptDocument, edits: Edit[], how: ResolveOpts): void 
     run(ctx, edit);
     if (edit.type === "rebuildSequenceAlignment") aimAtWords(saved, edit.sequenceMediaRefId, (edit.storedAround ?? []).flatMap((r) => r.anchors ?? []));
     // a marker given a place is held to that one from here on, not to the one it had
-    if (edit.type === "setMarkerAnchors") {
-      const given = new Set<unknown>(edit.anchors.map((a) => a.markerId));
+    if (edit.type === "setMarkerAnchors" || edit.type === "setMarkers") {
+      const given = new Set<unknown>(edit.type === "setMarkers" ? edit.markers.map((m) => m.id) : edit.anchors.map((a) => a.markerId));
       saved = saved.filter((s) => !given.has(s.component.id));
     }
   });

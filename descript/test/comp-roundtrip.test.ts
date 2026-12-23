@@ -195,9 +195,22 @@ describe("comp-roundtrip", () => {
     expect(markdown).toContain("> Unknown: aa bb cc dd\n\n## Second\n\n> Unknown: gg hh");
     const plan = planPush(project, map, markdown.replace("cc dd\n\n## Second\n\n> Unknown: gg", "cc\n\n## Second\n\n> Unknown: dd gg"));
     const res = applyPush(project, map, plan);
-    expect(res.markerMoves).toBe(1);
+    expect(res.headings).toMatchObject([{ kind: "moved", text: "Second" }]);
     expect(res.verify).toMatchObject({ streamEqual: true, headingsOk: true });
     expect(pullComp(res.project, "Cut").markdown).toContain("> Unknown: aa bb cc\n\n## Second\n\n> Unknown: dd gg hh");
+  });
+
+  it("a heading added between two words of a clip, and taken out again: only its marker comes and goes", () => {
+    const project = buildProject();
+    const { markdown, map } = pullComp(project, "Cut");
+    const added = applyPush(project, map, planPush(project, map, markdown.replace("cc dd", "cc\n\n## New\n\n> Unknown: dd")));
+    expect(added.headings).toMatchObject([{ kind: "not in composition", text: "New" }]);
+    expect([added.touched.size, added.moves, added.verify.headingsOk]).toEqual([0, 0, true]);
+    const now = pullComp(added.project, "Cut");
+    expect(now.markdown).toContain("> Unknown: aa bb cc\n\n## New\n\n> Unknown: dd gg hh");
+    const out = applyPush(added.project, now.map, planPush(added.project, now.map, markdown));
+    expect(out.headings).toMatchObject([{ kind: "not in draft", text: "New" }]);
+    expect(pullComp(out.project, "Cut").markdown).toBe(markdown);
   });
 
   it("refuses a stale map", () => {

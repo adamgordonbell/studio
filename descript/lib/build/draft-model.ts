@@ -352,8 +352,20 @@ interface DraftLineRanges {
   pieces: DraftPiece[];
 }
 
+/** A heading of a draft. */
+export interface DraftHeading {
+  text: string;
+  /** 1-based file line. */
+  line: number;
+  /** Its text, after the `#`s: from its first character to its last. */
+  range: Range;
+  /** Its index in `DraftModel.segments`. */
+  seg: number;
+}
+
 export interface DraftModel {
   lines: DraftModelLine[];
+  headings: DraftHeading[];
   /** `buildSegments(markdown)`, which `DraftPiece.seg` indexes. */
   segments: ScriptSegment[];
 }
@@ -388,9 +400,14 @@ export function draftModel(markdown: string): DraftModel {
   const split = splitTracked(kept.map((r) => r.cut));
   const segments = split.map((p) => p.seg);
   const piecesOf = new Map<Read, DraftPiece[]>();
+  const headings: DraftHeading[] = [];
   split.forEach((p, seg) => {
     const read = kept[p.of];
-    if (read.scanned.segment.type !== "speech") return;
+    if (read.scanned.segment.type !== "speech") {
+      const range = T.span(p.text);
+      if (range) headings.push({ text: p.seg.text, line: lineOf(range.start), range, seg });
+      return;
+    }
     const list = piecesOf.get(read) ?? [];
     list.push({ text: p.piece.text, range: must(p.piece), seg, words: wordsOf(p.piece) });
     piecesOf.set(read, list);
@@ -430,7 +447,7 @@ export function draftModel(markdown: string): DraftModel {
       pieces: piecesOf.get(read) ?? [],
     });
   }
-  return { lines, segments };
+  return { lines, headings, segments };
 }
 
 /** The exact tier's words of a piece (see `DraftWord`). */

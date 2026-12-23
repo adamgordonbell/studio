@@ -3,16 +3,15 @@
  *
  * Shared by `descript pull` (which writes the result), `descript check` (which only asks) and
  * `descript apply` (which asks before it plans). There is one relation, `inStep`: the draft says what
- * the composition plays, word for word and, for the narration, take for take. A pull changes nothing
- * exactly when it holds and nothing is `waiting` or `unpinned`: the same code answers for all three,
- * so they cannot disagree. docs/episode-sources.md states it in full.
+ * the composition plays, word for word and, for the narration, take for take, under the same headings.
+ * A pull changes nothing when it holds: the same code answers for all three, so they cannot disagree. docs/episode-sources.md states it in full.
  */
 
 import fs from "node:fs";
 
 import { resolveProject } from "../doc-helpers.js";
 import { HESITATIONS } from "../filler-detect.js";
-import type { DescriptDocument } from "../types.js";
+import type { DescriptDocument, ResolvedProject } from "../types.js";
 import { draftModel, type DraftModelLine } from "../build/draft-model.js";
 import { readTextClip } from "../build/line-outcome.js";
 import { patchDraft, type PullResult } from "./comp-to-draft.js";
@@ -20,8 +19,9 @@ import { cutFromSources, loadEpisodePointers, type EpisodePointers } from "./poi
 import { isApart, isHeard, playsOf, type Apart, type Played } from "./plays.js";
 import { allSources, draftReader, labelledLines, mapTranscripts, type Sources } from "./sources.js";
 import { parse } from "./sync-text.js";
-import { pullComp, type PullMap } from "../comp-roundtrip/pull.js";
-import { wordKeys } from "../word-key.js";
+import type { HeadingDiff, HeadingSides } from "../comp-roundtrip/headings.js";
+import { findComp } from "../comp-edits.js";
+import { followHeadings, placeHeadings, speakerOfLine, type SaidWord } from "./headings.js";
 import { append, readTape, type Tape } from "./tape.js";
 import { pinTakes, type Pinned } from "./takes.js";
 
@@ -41,18 +41,19 @@ export interface Pull extends PullResult {
   /** draft lines (1-based) of an interview that the build found no place for: text in the composition,
    *  not heard. Left as they are by a pull. */
   unplaced: number[];
-  /** headings the composition words or places otherwise than the draft. No part of `inStep`: a pull does
-   *  not write headings, and a composition whose words are right is not held up by one. `apply` does move
-   *  and reword them. */
-  headings: string[];
+  /** where the draft's headings are not the composition's: `draft` has the composition's */
+  headings: HeadingDiff[];
+  /** the lines of `draft`, as written here, that a clip of no source is heard saying (`saidApart` has
+   *  those of the draft that was given) */
+  saidInDraft: number[];
 }
 
 /** The one relation: the draft says what the composition plays. */
-export type StepFacts = Pick<Pull, "changes" | "waiting" | "unplaced" | "unpinned">;
+export type StepFacts = Pick<Pull, "changes" | "waiting" | "unplaced" | "unpinned" | "headings">;
 export const inStep = (p: StepFacts): boolean => outOfStep(p) === 0;
 
 /** How many places keep a draft and its composition out of step. */
-export const outOfStep = (p: StepFacts): number => p.changes.length + p.waiting.length + p.unplaced.length + p.unpinned.length;
+export const outOfStep = (p: StepFacts): number => p.changes.length + p.waiting.length + p.unplaced.length + p.unpinned.length + p.headings.length;
 
 /** The draft lines a clip apart from the tape says: a run of the clip's words is the whole line, or
  *  the clip's words are a run inside one. */
@@ -68,15 +69,20 @@ function linesSaying(lines: { line: DraftModelLine; norms: string[] }[], words: 
  * the draft says it, its words go onto the end of the tape as the draft reads them: the line is
  * then said, and stays. One the draft does not say is only listed: nothing of it is written into a draft.
  */
-function stream(tape: Tape, plays: readonly Played[], draft: string, sources: Sources<unknown>): { played: number[]; apart: ApartClip[] } {
+function stream(tape: Tape, plays: readonly Played[], draft: string, sources: Sources<unknown>): { played: number[]; apart: ApartClip[]; words: SaidWord[] } {
   const read = draftReader(sources);
   const lines = draftModel(draft).lines.map((line) => ({ line, norms: line.pieces.flatMap((p) => p.words.map((w) => w.norm)) }));
   const played: number[] = [];
   const apart: ApartClip[] = [];
+  const words: SaidWord[] = [];
   const used = new Set<DraftModelLine>();
   for (const p of plays) {
     if (!isApart(p)) {
-      for (const t of p.toks) played.push(t);
+      for (const t of p.toks) {
+        played.push(t);
+        const { spk, norm, t0 } = tape.toks[t];
+        words.push({ tau: p.tau, spk, norm, t0 });
+      }
       continue;
     }
     // a line the build left as text names its speaker; brackets no line of the draft is labelled with are words
@@ -88,48 +94,19 @@ function stream(tape: Tape, plays: readonly Played[], draft: string, sources: So
     if (!said.length) continue;
     // a clip inside a longer line leaves the line open for the clips that say the rest of it
     if (said.length > 1 || said[0].pieces.flatMap((x) => x.words).length <= file.toks.length) for (const l of said) used.add(l);
+    for (const { norm } of file.toks) words.push({ tau: p.tau, spk: speakerOfLine(read, said[0]), norm });
     const spk = read(said[0]);
     if (spk === undefined) continue; // a bare paragraph with no narration recorded: it is text in both
     const { from, to } = append(tape, { ...file, toks: file.toks.map((t) => ({ ...t, spk })) }, () => ({ t0: 0, t1: 0 }));
     for (let t = from; t < to; t++) played.push(t);
   }
-  return { played, apart };
+  return { played, apart, words };
 }
 
-/** Headings by the words before each: `n` counts the words of the episode's sources, fillers apart. */
-interface HeadingPlace { text: string; n: number }
-
-/** The headings of a draft whose place or wording is not the composition's, and the composition's own that
- *  the draft lacks. `skip`: draft lines whose words are no source's, so not counted on either side. */
-function headingsApart(draft: string, sources: Sources<unknown>, skip: ReadonlySet<number>, map: PullMap, onTape: (tau: string) => boolean): string[] {
-  const count = (words: readonly string[]) => words.filter((w) => !HESITATIONS.has(w)).length;
-  const read = draftReader(sources);
-  const model = draftModel(draft);
-  const inDraft: HeadingPlace[] = [];
-  const lineOf = new Map(model.lines.flatMap((l) => l.pieces.map((p) => [p.seg, { l, p }] as const)));
-  let n = 0;
-  model.segments.forEach((s, i) => {
-    const at = lineOf.get(i);
-    if (s.type === "heading") inDraft.push({ text: s.text, n });
-    else if (at && read(at.l) !== undefined && !skip.has(at.l.first)) n += count(at.p.words.map((w) => w.norm));
-  });
-  const inComp: HeadingPlace[] = [];
-  let c = 0;
-  for (const l of map.lines) {
-    if ("h" in l) inComp.push({ text: l.h, n: c });
-    else c += count(map.words.slice(l.w[0], l.w[1]).flatMap((w) => (onTape(w.tau) ? wordKeys(w.t) : [])));
-  }
-  const free = [...inComp];
-  const missing = inDraft.filter((h) => {
-    // a marker is on a clip, so a heading with nothing after it stands before the last one
-    const i = free.findIndex((x) => x.text === h.text && (x.n === h.n || h.n === n));
-    if (i >= 0) free.splice(i, 1);
-    return i < 0;
-  });
-  return [
-    ...missing.map((h) => (free.some((x) => x.text === h.text) ? `"${h.text}" stands somewhere else in the composition` : `"${h.text}" is not in the composition`)),
-    ...free.filter((x) => !missing.some((h) => h.text === x.text)).map((x) => `"${x.text}" is in the composition only`),
-  ];
+/** A draft's headings beside the markers of composition `compName`, as `project` has it now. */
+export function headingSides(project: ResolvedProject, sources: Sources<string>, compName: string, draft: string): HeadingSides {
+  const tape = readTape(project, sources), rc = findComp(project, compName);
+  return placeHeadings(project, rc, draft, draftReader(sources), stream(tape, playsOf(project, rc.taus, tape), draft, sources).words);
 }
 
 /** The draft patched to say what composition `compName` plays. Throws when the project has no
@@ -139,7 +116,9 @@ export async function pullComposition(doc: DescriptDocument, sources: Sources<st
   const tape = readTape(project, sources);
   const comp = (doc.compositions ?? []).find((c) => c.name === compName);
   if (!comp) throw new Error(`the project has no composition "${compName}"`);
-  const { played, apart } = stream(tape, playsOf(project, comp.timeline?.superTau?.taus ?? [], tape), draft, sources);
+  const rc = findComp(project, compName);
+  const plays = playsOf(project, rc.taus, tape);
+  const { played, apart, words: said } = stream(tape, plays, draft, sources);
   const read = draftReader(sources);
   const words = patchDraft(tape, draft, played, read, HESITATIONS);
   // lines that are text in the composition and have a recording to play: an interview's always, a bare one once narration is recorded
@@ -147,20 +126,20 @@ export async function pullComposition(doc: DescriptDocument, sources: Sources<st
   const asText = [...new Set(apart.filter((a) => a.why === "text").flatMap((a) => a.lines))].sort((a, b) => a - b);
   const unplaced = asText.filter((l) => quotes.has(l));
   const waiting = sources.narration ? asText.filter((l) => !quotes.has(l)) : [];
-  const { map } = pullComp(project, compName);
-  const mine = new Set<string>(tape.sources.flatMap((s) => (s.seq ? [s.seq.mediaRef.id] : [])));
-  const refOf = new Map(comp.timeline.superTau.taus.map((t) => [t.id, t.audioSegment?.mediaRefId ?? ""]));
-  const headingsOf = (d: string) => headingsApart(d, sources, new Set([...waiting, ...unplaced, ...apart.flatMap((a) => a.lines)]), map, (tau) => mine.has(refOf.get(tau) ?? ""));
-  const rest = { apart, waiting, unplaced, headings: headingsOf(words.draft) };
-  if (!sources.narration) return { ...words, ...rest, pins: [], unpinned: [] };
-  const { draft: pinned, pins, unpinned } = await pinTakes(tape, words.draft, played, read);
-  if (pinned === words.draft) return { ...words, ...rest, pins, unpinned };
+  // the words first: a heading is placed by them. Their lines are named as in the draft given.
+  const { draft: headed, diffs } = followHeadings(placeHeadings(project, rc, words.draft, read, said));
+  const [was, now] = [draft, words.draft].map((d) => draftModel(d).headings.map((h) => h.line));
+  const headings = diffs.map((d) => (d.kind === "not in draft" ? d : { ...d, line: was[now.indexOf(d.line)] ?? d.line }));
+  const { draft: pinned, pins, unpinned } = sources.narration ? await pinTakes(tape, headed, played, read) : { draft: headed, pins: [], unpinned: [] };
+  const heardIn = (d: string) => (apart.some(isHeard) ? saidApart(stream(readTape(project, sources), plays, d, sources)) : []);
+  const rest = { apart, waiting, unplaced, headings, pins, unpinned, draft: pinned, saidInDraft: heardIn(pinned) };
+  if (pinned === headed) return { ...words, ...rest };
   // the lines that only got a pin, beside those whose words changed
-  const before = words.draft.split("\n");
+  const before = headed.split("\n");
   const own = pins.map(({ line }) => ({ line, before: before[line - 1], after: [] as string[] }));
-  const now = draftModel(pinned).lines;
-  for (const c of own) c.after = now.filter((l) => c.before.includes(l.pieces[0]?.text ?? "\0")).map((l) => pinned.slice(l.range.start, l.range.end));
-  return { ...words, ...rest, draft: pinned, changes: [...words.changes, ...own], pins, unpinned };
+  const lines = draftModel(pinned).lines;
+  for (const c of own) c.after = lines.filter((l) => c.before.includes(l.pieces[0]?.text ?? "\0")).map((l) => pinned.slice(l.range.start, l.range.end));
+  return { ...words, ...rest, changes: [...words.changes, ...own] };
 }
 
 /** The draft lines (1-based) a clip that is no source's is heard saying. Their words are on no tape,

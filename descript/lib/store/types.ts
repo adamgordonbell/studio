@@ -204,10 +204,12 @@ export type Edit =
   | {
       /** Replace a composition's ENTIRE heading-marker set. Existing markers are
        *  dropped and these written in their place, so headings can be added, moved
-       *  and removed — not just relabelled. Card boundaries are untouched. */
+       *  and removed — not just relabelled. Card boundaries are untouched.
+       *  `id`: a marker the composition has, which stays that marker with this place and text.
+       *  `location`: the character of the clip's text it stands on; left out, the clip's start. */
       type: "setMarkers";
       compositionId: string;
-      markers: { tauId: string; text: string }[];
+      markers: { tauId: string; text: string; location?: number; id?: string }[];
     }
   | {
       /** Rewrite existing heading-marker labels in place. Anchors are untouched —

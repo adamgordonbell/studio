@@ -34,18 +34,31 @@ narration = true
 
 ## In step
 
-A draft and a composition are in step when all three hold:
+A draft and a composition are in step when all four hold:
 
 - **Words.** The composition plays the words the draft keeps, in the draft's order. Only a hesitation ("um", "uh") may be in the draft and not be played.
 - **Takes.** Each narration line plays the take the line means (below).
 - **Nothing waits.** No narration that is on tape is still a text clip.
+- **Headings.** The composition's markers are the draft's headings: the same text, at the same place, in the same order (below).
 
-`check` fails when it does not hold, `pull` changes nothing when it does, and `apply` plans nothing when it does and the headings agree too.
+`check` fails when it does not hold, `pull` changes nothing when it does, and `apply` plans nothing when it does.
 
 Said, but no part of the relation:
 
 - **Clips of no source**: an AI voice's patch, a stray recording, a clip that plays a raw file and not its sequence. `check`, `pull` and `apply` list each with its words. None is written into a draft, and `apply` never moves or removes one. A draft line that such a clip is heard saying stays, and is not asked for on a transcript.
-- **Headings** that are worded or placed otherwise. A pull does not write headings. `apply` moves and rewords the composition's markers; it does not add or delete one.
+- **The level of a heading.** A marker has none, so `#` against `###` is no difference. A pull writes a new heading as `##` and leaves the level of one that stays.
+
+## Headings
+
+`build` makes a marker of each heading. After that they go both ways: `pull` writes the composition's into the draft, `apply` gives the composition the draft's, and either one adds, takes out, moves and rewords. `check` fails when they differ and names each.
+
+**Where a heading stands** is asked of the words the two sides share (`lib/episode/headings.ts`). The draft's words are paired with the composition's, and a heading's place is how many pairs come before it. What only one side has moves no heading: a clip the draft does not say, a paragraph not recorded yet, a hesitation that was cut.
+
+**A marker in the middle of a draft line** splits the line at that word, into two lines of the same speaker with the heading between. A ` ... ` at that spot goes. A `{@t}` stays with the first half, and a narration's second half gets its own if it needs one. Every other line and comment stays byte for byte.
+
+**A heading with nothing after it** has no word to stand on, so its marker is on the last clip, as `build` puts it. A marker at the start of the last clip agrees with either: the heading at the end of the draft, or the heading before the last line. A pull that has to write one puts it before the line.
+
+Only markers follow. `build` also starts a card at each heading; `apply` neither adds a card nor takes one out.
 
 ## Which take a line means
 
@@ -81,12 +94,11 @@ descript check <episode>
 
 | Edit | What the tools do |
 |---|---|
-| a clip moved with the heading on it | the words move in the draft; the heading does not, and is listed. `apply` puts it back over its old section, or move it in the draft |
 | an interview clip copied to another place, or words from elsewhere put inside a line | they join the line before them with ` ... `, which has to run forward on the tape. `pull` refuses to write it and says so. (A clip moved, in either source, and a narration clip copied, are written.) |
 | a clip extended over a gap into the next sentence, with retakes near | the line gets a `{@t}`, but no `{@t}` can name what it plays. `check` fails, and it and `pull` say which line |
 | a narration line moved in the draft to where its words mean two takes | `apply` keeps the take it plays and says that `pull` will write a `{@t}` |
 | an interview clip dragged to another take of the very same words | not noticed: the relation asks for takes of the narration only |
-| a new heading in the draft | not added: `apply` says so. Add it in Descript, or rebuild |
+| the draft's headings replaced by published ones (`descript markers --set-from`) | the composition's headings are then the published ones: `check` fails until a `pull` writes them into the draft, or an `apply` puts the draft's back |
 
 ## Walking it for real
 

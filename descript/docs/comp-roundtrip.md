@@ -53,7 +53,7 @@ had touched it. The other direction is `descript pull`.
 | a line (or a ` ... ` piece) restored from the recording | a new clip for that source span, inserted after its predecessor |
 | a word in a line restored (auto-ops cut it) | searched in the source gap between its matched neighbours |
 | words added at a line's edge that the recording has right against its clip | that clip extended over them (no search) |
-| a heading reworded, or moved | its marker, reworded or moved. One added or deleted is reported, not applied |
+| a heading added, deleted, reworded or moved | its marker the same (`lib/comp-roundtrip/headings.ts`). Only the marker: a new heading gets no card, and a deleted one leaves its card |
 | text that is not on tape | **refused** and reported — never guessed |
 
 Clips the diff doesn't reach are untouched: same id, span, gain, effects, blocked state. That is

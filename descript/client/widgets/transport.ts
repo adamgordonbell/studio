@@ -552,7 +552,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       A("#play").onclick=togglePlay;
       // blur after picking: a focused <select> keeps the keyboard (arrows change the speed,
       // and Space used to be swallowed), so hand focus back to the page
-      A("#speed").onchange=(e: Event & {target: HTMLSelectElement})=>{ setRate(parseFloat(e.target.value)); e.target.blur(); };
+      const speed=A("#speed"); speed.onchange=()=>{ setRate(parseFloat(speed.value)); speed.blur(); };
       A("#gotoBtn").onclick=doGoto;
       A("#goto").addEventListener("keydown",(e: KeyboardEvent)=>{ if(e.key==="Enter"){ e.preventDefault(); doGoto(); } });
       requestAnimationFrame(tick);

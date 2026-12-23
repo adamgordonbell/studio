@@ -185,7 +185,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   /** The last frame drawn: what the pointer handlers ask what is under them. */
   let frame: FoldFrame | null = null;
   function draw(){
-    const c=A("#fold") as HTMLCanvasElement; if(!c.width) return; const ctx=context2d(c);
+    const c=A("#fold"); if(!c.width) return; const ctx=context2d(c);
     frame=foldFrame({ view:V, size:{w:c.width,h:c.height}, drag:IX.drag, hoverEdge:IX.hoverEdge, head:PB.headC,
       band:PB.audRange&&{range:PB.audRange,core:PB.audCoreC,loop:PB.audLoop}, markers:PR.markers, cursor:PR.probIdx,
       selection:SEL.foldSel, layers:PF.layerOn, edit:EDIT,
@@ -320,7 +320,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
           relayout(); V.scrollX=contentPx*f-cssX; clampScroll(); draw(); drawSrc();
         } else { V.scrollX+=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY); clampScroll(); draw(); drawSrc(); }
       },{passive:false});
-      const c=A("#fold") as HTMLCanvasElement;
+      const c=A("#fold");
       c.addEventListener("click",click);
       c.addEventListener("dblclick",(e)=>{ if(!frame) return; const on=segmentAt(frame,at(e).x), s=on&&frame.view.segs[on.segIdx];
         if(s&&isSourced(s)) audition(s.sourceStart,s.sourceEnd,s.sourceId); });

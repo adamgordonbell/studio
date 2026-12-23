@@ -236,7 +236,7 @@ function renderClientStale(go: () => void){
     +" — reloading loses your selection and position, so it is your call."
     +" <button id=\"clientgo\" style=\"margin-left:8px\">reload now</button>"
     +" <button id=\"clientlater\" style=\"margin-left:6px\">later</button></div>";
-  const b=A("#clientgo"); if(b) b.onclick=()=>{ (b as HTMLButtonElement).disabled=true; b.textContent="reloading…"; go(); };
+  const b=A("#clientgo"); if(b) b.onclick=()=>{ (b).disabled=true; b.textContent="reloading…"; go(); };
   const l=A("#clientlater"); if(l) l.onclick=()=>{ el.remove(); };
 }
 // ── interaction heartbeat ────────────────────────────────────────────────────
@@ -442,9 +442,9 @@ const EDIT=ALLOWWRITE;
 document.querySelectorAll<HTMLElement>(".thr").forEach(b=>b.onclick=()=>{V.thr=Number(b.dataset.t);document.querySelectorAll(".thr").forEach(x=>x.classList.toggle("on",x===b));void loadSegs();});
 
 
-A("#collapse").classList.toggle("on",V.collapse); A("#thrgrp").style.opacity=V.collapse?0.4:1; // reflect default-on
+A("#collapse").classList.toggle("on",V.collapse); A("#thrgrp").style.opacity=V.collapse?"0.4":"1"; // reflect default-on
 A("#collapse").onclick=()=>{ V.collapse=!V.collapse; A("#collapse").classList.toggle("on",V.collapse);
-  A("#thrgrp").style.opacity=V.collapse?0.4:1;
+  A("#thrgrp").style.opacity=V.collapse?"0.4":"1";
   const on=V.segs[V.sel], anchor=PB.playing?PB.headC:on?.playable?on.outStart:0;
   relayout(); const W=A("#fold").clientWidth, px=compToX(anchor); if(px>=0){ V.scrollX=px-W/2; clampScroll(); } draw();
 };
@@ -509,7 +509,7 @@ const railTab=(tab: SbTab)=>()=>{ const open=A("#sidebar").classList.contains("o
   if(open&&sbTab===tab) openSidebar(false); else { showTab(tab); openSidebar(true); } };
 if(A("#railKeys")) A("#railKeys").onclick=railTab("keys");
 if(A("#railLayers")) A("#railLayers").onclick=railTab("layers");
-if(A("#layersBtn")) A("#layersBtn").onclick=()=>{ showTab("layers"); openSidebar(); }
+{ const old=A("#layersBtn"); if(old) old.onclick=()=>{ showTab("layers"); openSidebar(); }; }
 A("#sbclose").onclick=()=>openSidebar(false);
 buildSidebar();
 

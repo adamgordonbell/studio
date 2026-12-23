@@ -50,7 +50,7 @@ export function createMarquee({ foldFrame, sourceFrame, draw, drawSrc, EDIT }: M
     if (!EDIT || (!SEL.foldSel && !SEL.laneSel)) { bar.style.display = "none"; return; }
     const at = selectionBar(SEL, foldFrame(), sourceFrame());
     if (!at) return;
-    const canvas = A("#" + at.over).getBoundingClientRect();
+    const canvas = A(`#${at.over}`).getBoundingClientRect();
     // The buttons stay the same elements: this runs on every frame while playing, and a button
     // swapped between a press and its release gets no click.
     if (act.textContent !== at.label) act.textContent = at.label;

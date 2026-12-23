@@ -83,7 +83,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
 
   function drawSrc(){
     updateStatus();
-    const c=A("#src") as HTMLCanvasElement, ctx=context2d(c), {ref,names,NT}=laneSet(V);
+    const c=A("#src"), ctx=context2d(c), {ref,names,NT}=laneSet(V);
     const showLabels=PF.vocab.some((l)=>PF.layerOn[labelKey("src",l.kind)]), clip=V.segs[V.sel];
     const wantLabels=(showLabels||PF.layerOn.s_free)&&!!clip&&isSourced(clip)&&names.length>0;
     frame=sourceFrame({ view:V, width:c.clientWidth, laneH:Math.max(60,PF.srcLaneH||150), play:PB,   // the side resize strip sets PF.srcLaneH
@@ -194,7 +194,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   const widget: Widget = {
     id: "source-lane",
     mount(){
-      const c=A("#src") as HTMLCanvasElement;
+      const c=A("#src");
       c.addEventListener("click",click);
       c.addEventListener("dblclick",doubleClick);
       c.addEventListener("mousedown",press);

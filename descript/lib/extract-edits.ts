@@ -1,67 +1,62 @@
 /**
- * extract-edits.ts — Extract keep ranges from a Descript composition.
+ * extract-edits.ts — what a Descript composition plays of one source, as keep ranges.
  *
- * Walks composition taus, converts audioSegment offsets to millisecond
- * keep ranges, merges adjacent keeps (gap < 1ms), and validates
- * no overlapping source ranges exist.
+ * A keep is a stretch of the source, in ms. The list says neither which source it is on nor when a
+ * keep plays, so it is made for one source at a time (composition-source.ts has a composition's sources).
  */
 
-import { isActiveAudioTau } from "./coordinate-clock.js";
-import type { ResolvedComposition } from "./types.js";
+import { compPlaces, isActiveAudioTau, type ActiveAudioTau } from "./coordinate-clock.js";
+import type { ResolvedComposition, Tau } from "./types.js";
 
 export interface KeepRange {
   sourceStartMs: number;
   sourceEndMs: number;
+  /** when it starts in the composition */
+  compStartMs: number;
 }
 
+/** The clips a keep list is made of, and when each plays. A spacer is not one: it has an audio segment, but its
+ *  offset 0 is no place in a recording. A keep list has no way to say silence, so an inserted pause is not in it.
+ *  A muted clip is one: its picture plays. */
+export const keptClips = (composition: Pick<ResolvedComposition, "taus">): { tau: ActiveAudioTau; atMs: number }[] =>
+  compPlaces<Tau>(composition.taus).flatMap(({ tau, start }) => (isActiveAudioTau(tau) && tau.audioSegment.duration > 0 ? [{ tau, atMs: Math.round(start * 1000) }] : []));
+
+/** Rounding can put a clip's start this far before the end of the clip it carries on from. */
+const ROUNDING_MS = 2;
+
 /**
- * Extract ordered keep ranges from a resolved Descript composition.
- *
- * Takes the active audio taus only (`isActiveAudioTau`). A spacer is not one: it has an audio
- * segment, but its offset 0 is no place in a recording. A keep list has no way to say silence, so
- * a composition's inserted pauses are not in it. From the rest, it
- * converts offset/duration (seconds) to millisecond ranges,
- * merges adjacent keeps where the gap is < 1ms, and validates
- * that no source ranges overlap.
+ * What the composition plays of the media in `refs`, in composition order. A clip that carries on from the one
+ * before it is the same keep. One that goes back, even by a word, is a keep of its own: that stretch plays twice.
  */
-export function extractKeepsFromComposition(composition: ResolvedComposition): KeepRange[] {
+export function extractKeeps(composition: Pick<ResolvedComposition, "taus">, refs: ReadonlySet<string>): KeepRange[] {
   const keeps: KeepRange[] = [];
-
-  for (const tau of composition.taus) {
-    if (!isActiveAudioTau(tau)) continue;
-    const seg = tau.audioSegment;
-    if (seg.duration <= 0) continue;
-
+  let last = -1; // the clip the last keep ends with
+  keptClips(composition).forEach(({ tau: { audioSegment: seg }, atMs }, i) => {
+    if (!refs.has(seg.mediaRefId ?? "")) return;
     const sourceStartMs = Math.round(seg.offset * 1000);
     const sourceEndMs = Math.round((seg.offset + seg.duration) * 1000);
+    const prev = keeps.at(-1);
+    const back = prev ? prev.sourceEndMs - sourceStartMs : -1;
+    // clips of another source between them: two keeps, each with its own place in the composition
+    if (prev && last === i - 1 && back >= 0 && back <= ROUNDING_MS && sourceEndMs >= prev.sourceEndMs) prev.sourceEndMs = sourceEndMs;
+    else keeps.push({ sourceStartMs, sourceEndMs, compStartMs: atMs });
+    last = i;
+  });
+  return keeps;
+}
 
-    keeps.push({ sourceStartMs, sourceEndMs });
-  }
+/** How long a cut plays. */
+export const keptSeconds = (keeps: readonly KeepRange[]): number => keeps.reduce((sum, k) => sum + (k.sourceEndMs - k.sourceStartMs), 0) / 1000;
 
-  // Merge adjacent keeps in composition order (preserving non-monotonic playback).
-  // Adjacent: gap < 1ms in source time AND sequential (next keep continues where prev left off).
-  // Overlapping: next keep's source start is within prev's source range — absorb it.
-  // Non-monotonic jumps (source time goes backwards) are preserved as separate keeps.
-  const merged: KeepRange[] = [];
-  for (const keep of keeps) {
-    const prev = merged[merged.length - 1];
-    if (prev) {
-      const gap = keep.sourceStartMs - prev.sourceEndMs;
-      if (gap >= 0 && gap < 1) {
-        // Adjacent — extend previous keep
-        prev.sourceEndMs = keep.sourceEndMs;
-        continue;
-      }
-      if (keep.sourceStartMs >= prev.sourceStartMs && keep.sourceStartMs < prev.sourceEndMs) {
-        // Overlapping — absorb into previous keep
-        prev.sourceEndMs = Math.max(prev.sourceEndMs, keep.sourceEndMs);
-        continue;
-      }
-    }
-    merged.push({ ...keep });
-  }
+/** The file a track's keep list is written to. */
+export const editsFileName = (track: string): string => `${track.replace(/[^a-zA-Z0-9._-]/g, "-")}.edits.msm`;
 
-  return merged;
+export interface EditsMeta {
+  description?: string;
+  syncedAt?: string;
+  compositionName?: string;
+  /** say after each keep when it plays, for a list that is one of several */
+  positions?: boolean;
 }
 
 /**
@@ -73,7 +68,7 @@ export function extractKeepsFromComposition(composition: ResolvedComposition): K
  */
 export function formatEditsFile(
   keeps: KeepRange[],
-  metadata?: { description?: string; syncedAt?: string; compositionName?: string }
+  metadata?: EditsMeta,
 ): string {
   const lines: string[] = [];
 
@@ -84,13 +79,16 @@ export function formatEditsFile(
   }
   lines.push("# Format: sourceStartMs-sourceEndMs");
   lines.push("# Composition time is derived: keeps play back-to-back in listed order");
+  if (metadata?.positions) {
+    lines.push("# One of several sources: `# at` is when, in ms, the composition plays the keep. Other sources play between them");
+  }
   if (metadata?.compositionName) {
     lines.push(`# Synced from Descript composition "${metadata.compositionName}" at ${metadata?.syncedAt ?? new Date().toISOString()}`);
   }
   lines.push("");
 
   for (const keep of keeps) {
-    lines.push(`${Math.round(keep.sourceStartMs)}-${Math.round(keep.sourceEndMs)}`);
+    lines.push(`${keep.sourceStartMs}-${keep.sourceEndMs}${metadata?.positions ? ` # at ${keep.compStartMs}` : ""}`);
   }
 
   lines.push("");

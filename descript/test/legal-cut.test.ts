@@ -3,7 +3,7 @@
  * episode-format tool is stood in for: these run without uv.
  */
 import { describe, it, expect } from "vitest";
-import { legalCutFiles, pullDecision, runLegalCheck, type Spawn } from "../lib/episode/legal-cut.js";
+import { legalCutFiles, narrationRun, pullDecision, runLegalCheck, type Spawn } from "../lib/episode/legal-cut.js";
 
 const says = (status: number | null, stdout: string | null, stderr: string | null = "", error?: Error): Spawn => () => ({ status, stdout, stderr, ...(error ? { error } : {}) });
 // what spawnSync returns when the program is not installed: no status, and null output
@@ -62,5 +62,26 @@ describe("pullDecision: the gate sync uses", () => {
       expect(d).toMatchObject({ write: true, exit: 1 });
       expect(d.message).not.toMatch(/is a clean cut/);
     }
+  });
+});
+
+describe("narrationRun: a draft's bare paragraphs against the narration's words", () => {
+  const tape = "He leans, wait. He leaned on her in their one-on-ones. Senior level things\n\nShe waits for him to lose interest, but he doesn't\n";
+  const run = (draft: string) => narrationRun(draft, tape);
+
+  it("punctuation and capitals are the writer's: the words in a row are what is asked", () => {
+    expect(run("He leaned on her in their one-on-ones, senior level things.\n")).toMatchObject({ status: 0 });
+  });
+  it("a line may run across the transcript's paragraph break, and leave words out with ` ... `", () => {
+    expect(run("Senior level things. She waits for him ... but he doesn't\n")).toMatchObject({ status: 0 });
+  });
+  it("a word the narration does not say there fails the line, by its number", () => {
+    const r = run("> Sam: any tape\n\nHe leaned heavily on her in their one-on-ones\n");
+    expect(r).toMatchObject({ status: 1 });
+    expect(r.ran && r.stdout).toMatch(/^ILLEGAL — 1 narration line\(s\)[^\n]*\n  line 3 "He leaned heavily/);
+  });
+  it("labelled lines are not the narration's, and a line named as heard elsewhere is not asked", () => {
+    expect(run("> Sam: words no narration has\n")).toMatchObject({ status: 0 });
+    expect(narrationRun("Words from an AI voice\n", tape, new Set([1]))).toMatchObject({ status: 0 });
   });
 });

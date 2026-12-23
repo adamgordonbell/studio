@@ -88,7 +88,7 @@ function draftChecks(draft: string, against: { sources: Sources<string>; names: 
       rows.push(row("ok", legal, `${name}: ${/all (\d+) kept lines/.exec(r.stdout)?.[1] ?? "all"} lines`));
     } else {
       const bad = r.stdout.split("\n").filter((l) => /^ILLEGAL/.test(l.trim()));
-      rows.push(row("fail", legal, `${name}: ${bad.map((l) => l.trim().split(" in ")[0]).join("; ")}`, [...section(/^ILLEGAL — .*not byte-derivable/), ...section(/^ILLEGAL — .*out of recording order/)]));
+      rows.push(row("fail", legal, `${name}: ${bad.map((l) => l.trim().split(" in ")[0]).join("; ")}`, [...section(/^ILLEGAL — .*not byte-derivable/), ...section(/^ILLEGAL — .*out of recording order/), ...section(/^ILLEGAL — .*narration line/)]));
     }
     if (role === "narration") continue; // said in any order, with retakes: it has no places
     const misplaced = outOfPlace(r.stdout);

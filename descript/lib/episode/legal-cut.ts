@@ -8,9 +8,8 @@
  *
  * An episode's draft is held to each of its sources (`legalCut`): the labelled lines to the
  * interviews' transcripts, and the bare paragraphs, once there is a narration recording, to its
- * transcript. The narration goes through the same tool, written as the tool reads tape (one voice,
- * one long line). Its order in the draft is free and it is full of retakes, so no piece of it is
- * out of place: which take is meant is lib/episode/takes.ts's.
+ * transcript, by their words alone (`narrationRun`). Its order in the draft is free and it is full
+ * of retakes, so no piece of it is out of place: which take is meant is lib/episode/takes.ts's.
  */
 
 import fs from "node:fs";
@@ -20,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { draftModel } from "../build/draft-model.js";
+import { wordKeys } from "../word-key.js";
 import { allSources, bareLines, transcriptReader, type SourceRole, type Sources } from "./sources.js";
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -101,26 +101,29 @@ function runOnText(draft: string, transcript: string, spawn?: Spawn): LegalRun {
   }
 }
 
-/** `text` with only the lines `keep` gives a text for (1-based), each still on its own line. */
-function onlyLines(text: string, keep: ReadonlyMap<number, string>): string {
-  return text.split("\n").map((_, i) => keep.get(i + 1) ?? "").join("\n");
-}
-
-const LABEL = "> Narrator: ";
-
-/** A draft's bare paragraphs as the tool reads tape: a label on each, everything else blank. */
-function narrationAsTape(draft: string): string {
-  const keep = new Map<number, string>();
-  for (const l of draftModel(draft).lines) {
-    if (bareLines(l) !== undefined && l.pieces.length) keep.set(l.first, LABEL + draft.slice(l.range.start, l.range.end).replace(/\s*\n\s*/g, " "));
-  }
-  return onlyLines(draft, keep);
-}
-
-/** A narration transcript as one line of tape: a paragraph may be cut across its breaks. */
-function narrationTape(transcript: string): string {
+/** A narration transcript as one run of words: a paragraph may be cut across its breaks. */
+function narrationWords(transcript: string): string[] {
   const read = transcriptReader("narration");
-  return `${LABEL}${draftModel(transcript).lines.filter((l) => read(l) !== undefined).flatMap((l) => l.pieces.map((p) => p.text)).join(" ")}\n`;
+  return draftModel(transcript).lines.filter((l) => read(l) !== undefined).flatMap((l) => l.pieces.flatMap((p) => wordKeys(p.text)));
+}
+
+/**
+ * A draft's bare paragraphs against the narration's transcript, by their words. The interviews are
+ * held to their transcript byte for byte, because their lines are copied out of it. A narration line
+ * is written before it is recorded, so its punctuation and capitals are its writer's and the
+ * transcript's are the transcriber's: what the two have to share is the words, each piece of a line
+ * a run of them said in a row. The report is worded as the tool's is, so one reader takes both.
+ */
+export function narrationRun(draft: string, transcript: string, skip: ReadonlySet<number> = new Set()): LegalRun {
+  const tape = ` ${narrationWords(transcript).join(" ")} `;
+  const lines = draftModel(draft).lines.filter((l) => bareLines(l) !== undefined && l.pieces.length && !skip.has(l.first));
+  const bad = lines.filter((l) => l.pieces.some((p) => !tape.includes(` ${wordKeys(p.text).join(" ")} `)));
+  if (!bad.length) return { ran: true, status: 0, stdout: `LEGAL — all ${lines.length} kept lines say words the narration says in a row\n` };
+  const shown = bad.map((l) => {
+    const text = draft.slice(l.range.start, l.range.end).replace(/\s*\n\s*/g, " ");
+    return `  line ${l.first} ${JSON.stringify(text.length > 90 ? `${text.slice(0, 87)}...` : text)}`;
+  });
+  return { ran: true, status: 1, stdout: `ILLEGAL — ${bad.length} narration line(s) say words the narration does not say in a row\n${shown.join("\n")}\n\n` };
 }
 
 /** The legal check of a draft on each kind of source it is cut from. `said`: lines (1-based) that are
@@ -134,7 +137,7 @@ export function legalRuns(draft: string, sources: Sources<string>, said: readonl
   const interviews = allSources(sources).filter((s) => s.role === "interview").map((s) => s.transcript);
   return [
     ...(interviews.length ? [{ role: "interview" as const, run: runOnText(asked, interviews.join("\n\n"), spawn) }] : []),
-    ...(sources.narration ? [{ role: "narration" as const, run: runOnText(narrationAsTape(asked), narrationTape(sources.narration.transcript), spawn) }] : []),
+    ...(sources.narration ? [{ role: "narration" as const, run: narrationRun(draft, sources.narration.transcript, skip) }] : []),
   ];
 }
 

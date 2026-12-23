@@ -110,6 +110,10 @@ function insideHeld(old: FindingProbe, cur: FindingProbe): boolean {
   return t >= old.s0 - MATCH_EPS && t <= old.s1 + MATCH_EPS;
 }
 
+/** Two sequence-clock findings on tracks of two sequences: whatever their times say, which are on two clocks. */
+const onOtherTracks = (a: FindingProbe, b: FindingProbe): boolean =>
+  spanClockOfRule(a.rule) === "seq" && spanClockOfRule(b.rule) === "seq" && !!a.raw && !!b.raw && shared(a.raw, b.raw).length === 0;
+
 /** Two sequence-clock findings whose word runs cannot be the same words, whatever their
  *  sequence times say: a finding lies inside its run, so two in one run start no further apart
  *  on any recording than the run is long. */
@@ -125,7 +129,7 @@ function runElsewhere(a: FindingProbe, b: FindingProbe): boolean {
  *  shared track's raw span (shift-stable). A name of a retired rule reads as the rule that
  *  replaced it (rule-names.ts). */
 export function sameFinding(a: FindingProbe, b: FindingProbe): boolean {
-  if (currentRule(a.rule) !== currentRule(b.rule) || identitySpeaker(a) !== identitySpeaker(b)) return false;
+  if (currentRule(a.rule) !== currentRule(b.rule) || identitySpeaker(a) !== identitySpeaker(b) || onOtherTracks(a, b)) return false;
   if (holdsInstant(a.rule) !== holdsInstant(b.rule)) return holdsInstant(a.rule) ? insideHeld(a, b) : insideHeld(b, a);
   if (runElsewhere(a, b)) {
     // the runs' numbers were read before and after a spread: they say nothing
@@ -143,8 +147,7 @@ export function sameFinding(a: FindingProbe, b: FindingProbe): boolean {
   // A track-clock rule's plain span is already the durable one; any `raw` it carries is the
   // mis-converted kind (see durableSpans).
   if (spanClockOfRule(a.rule) === "track") return plain;
-  // A sequence-clock rule: where both sides know their place on a shared track, that
-  // decides. Their sequence times were read at two different moments, and a spacer inserted
+  // A sequence-clock rule: where both sides know their place, that decides. Their sequence times were read at two different moments, and a spacer inserted
   // in between slides one finding onto the numbers another used to have.
   return samePlace(a.raw, b.raw) ?? plain;
 }

@@ -10,6 +10,7 @@ import { asSeq, asTrack, type TrackT } from "../lib/clock-types";
 import type { TrackSeg } from "../lib/coordinate-clock";
 import type { RuleName } from "../lib/lint/rule-names.js";
 import { asTrackName } from "../lib/id-types";
+import { asOneTimeline } from "../lib/place";
 import { ourText } from "./our-files.js";
 
 // one track with a 30 s spacer at 100 s: sequence 130 s plays track 100 s
@@ -17,7 +18,7 @@ const segs: TrackSeg[] = [
   { outStart: asSeq(0), refId: "a", srcStart: asTrack(0), srcEnd: asTrack(100), speed: 1 },
   { outStart: asSeq(130), refId: "a", srcStart: asTrack(100), srcEnd: asTrack(400), speed: 1 },
 ];
-const clocks = new Map([[asTrackName("adam"), segs]]);
+const tracks = new Map([[asTrackName("adam"), segs]]), clocks = asOneTimeline(tracks);
 
 describe("runOf", () => {
   it("is the pair only when the row has both ends", () => {
@@ -98,7 +99,7 @@ describe("stampSeq", () => {
   // adam's track 170–171 s plays at sequence 200–201 s (30 s spacer at 100 s)
   it("files a track-clock row's span on the sequence clock", () => {
     const d: Record<string, unknown> = { ...trackSpan(asTrack(170), asTrack(171)), speaker: "adam" };
-    stampSeq(d, clocks);
+    stampSeq(d, tracks);
     const [a, b] = d.spanSeq as [TrackT, TrackT];
     expect(a).toBeCloseTo(200, 3);
     expect(b).toBeCloseTo(201, 3);
@@ -106,7 +107,7 @@ describe("stampSeq", () => {
   });
   it("files each mute's sequence span beside its track span", () => {
     const d = { ...seqSpan(asSeq(200), asSeq(201)), mutes: [{ speaker: "adam", s0: 170, s1: 171 }] } as Record<string, unknown>;
-    stampSeq(d, clocks);
+    stampSeq(d, tracks);
     const m = (d.mutes as { s0: number; seq?: [number, number] }[])[0];
     expect(m.s0).toBe(170);
     expect(m.seq![0]).toBeCloseTo(200, 3);
@@ -114,10 +115,10 @@ describe("stampSeq", () => {
   });
   it("leaves a span off the timeline unplaced rather than guessing", () => {
     const d: Record<string, unknown> = { ...trackSpan(asTrack(500), asTrack(501)), speaker: "adam" };
-    stampSeq(d, clocks);
+    stampSeq(d, tracks);
     expect(d.spanSeq).toBeUndefined();
     const e: Record<string, unknown> = { ...trackSpan(asTrack(170), asTrack(171)), speaker: "nobody" };
-    stampSeq(e, clocks);
+    stampSeq(e, tracks);
     expect(e.spanSeq).toBeUndefined();
   });
 });

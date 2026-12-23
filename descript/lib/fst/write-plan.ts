@@ -19,8 +19,7 @@ import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
 import type { SilenceTile } from "./absorb.js";
 import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactRangeEdits } from "./edits.js";
-import { rawForFinding } from "./finding-stamp.js";
-import { ignoredIn, type IgnoreEntry } from "./ignores.js";
+import { dismissalsOf, ignoredIn, type IgnoreEntry } from "./ignores.js";
 import { newestRedoable, newestUndoable, REVERSED_IN_LOG, reversalRefusal, reversedIds, rowsInScope, type ActionEntry } from "./resolved.js";
 import { editorRevertPlanOf } from "./revert-memo.js";
 import type { LastWrite } from "./routes.js";
@@ -150,7 +149,7 @@ function planned(r: WriteRequest, at: PlanInputs): WritePlan | SnapshotUndo {
       return sweep(
         edits,
         { slivers: { absorbed, deleted, kept, listen } },
-        keeps.map((k) => ({ ...k, raw: rawForFinding(project, k.rule, k.s0, k.s1), comp: r.comp })),
+        dismissalsOf(project, keeps, r.comp),
       );
     }
     case "trim-silence": {

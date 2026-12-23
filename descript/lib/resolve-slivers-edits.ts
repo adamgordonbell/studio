@@ -73,6 +73,8 @@ export interface SliverKeep {
   /** The finding's span, on the clock its rule files on (finding-id.ts). */
   s0: RefT;
   s1: RefT;
+  /** The clip's media ref: what those are times on. */
+  refId: string | undefined;
   text: string;
 }
 
@@ -82,7 +84,7 @@ export function computeResolveSliverEdits(
     compositionName?: string;
     tiles: Readonly<Record<string, readonly SilenceTile[]>>;
     /** A sliver the editor already dismissed (FST Ignore = "keep this one"): left alone. */
-    isIgnored?: (srcStart: number, srcEnd: number) => boolean;
+    isIgnored?: (sliver: { tauId: string; srcStart: number; srcEnd: number }) => boolean;
     /** A track's word labels (null when it has none), for the rule's pause verdict. */
     labelsFor?: (name: TrackName) => TileLabel[] | null;
   },
@@ -115,7 +117,7 @@ export function computeResolveSliverEdits(
     const d = i.data;
     if (d.compName !== compositionName) return false;
     if (d.durationS >= SLIVER_MAX) return false;
-    return !(opts.isIgnored && d.srcStart != null && d.srcEnd != null && opts.isIgnored(d.srcStart, d.srcEnd));
+    return !opts.isIgnored?.(d);
   });
   stats.slivers = findings.length;
   if (findings.length === 0) return { edits: [], stats, keeps };
@@ -156,7 +158,7 @@ export function computeResolveSliverEdits(
       note(d.compTime, "delete", plan.why);
     } else if (plan.action === "keep") {
       if (d.pause === true) stats.pauses++;
-      else if (d.srcStart != null && d.srcEnd != null) keeps.push({ rule: "tau-suspect-sliver", s0: d.srcStart, s1: d.srcEnd, text: findingText(f) });
+      else if (d.srcStart != null && d.srcEnd != null) keeps.push({ rule: "tau-suspect-sliver", s0: d.srcStart, s1: d.srcEnd, refId: rc.taus.find((t) => t.id === d.tauId)?.audioSegment?.mediaRefId, text: findingText(f) });
       stats.kept++;
       note(d.compTime, "keep", plan.why);
     } else {

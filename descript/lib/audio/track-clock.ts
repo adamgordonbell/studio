@@ -22,6 +22,7 @@ import { trackMeta } from "./resolve-energy.js";
 import type { ResolvedProject, ResolvedTrack, Tau } from "../types.js";
 import { between, earlier, playedLen, later, plus, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
+import { asOneTimeline, type OneTimeline } from "../place.js";
 import { twinGroups } from "../sequence-twins.js";
 
 /** One track's own clock: the pieces of its recording its scene plays, gain-0 ones left out. */
@@ -85,7 +86,7 @@ export function sceneClocks(project: ResolvedProject): Map<TrackName, TrackSeg[]
  *  cites, or straight from a clip that cites the recording itself (the duplicate-audio comps). A clip plays
  *  the tracks of the sequence IT cites, so two sequences over the same recordings do not mix here, and a
  *  composition of both has every place each plays. One name on two recordings of two sequences throws. */
-export function compClocks(project: ResolvedProject, comp: { taus: Tau[] }): Map<TrackName, Seg<CompT, TrackT>[]> {
+export function compClocks(project: ResolvedProject, comp: { taus: Tau[] }): OneTimeline<CompT> {
   const byRef = new Map<string, CompSeg[]>();
   for (const s of compSegs(comp.taus)) byRef.set(s.refId, [...(byRef.get(s.refId) ?? []), s]);
   const out = new Map<TrackName, Seg<CompT, TrackT>[]>();
@@ -103,7 +104,7 @@ export function compClocks(project: ResolvedProject, comp: { taus: Tau[] }): Map
     const had = out.get(name) ?? [];
     out.set(name, [...had, ...plays].sort((a, b) => a.outStart - b.outStart));
   });
-  return out;
+  return asOneTimeline(out);
 }
 
 /** Look up a track's scene clock, REQUIRING the key to exist. An absent key means
@@ -137,7 +138,7 @@ export function requireClock(clocks: Map<TrackName, TrackSeg[]>, name: TrackName
  *
  *  Null is an answer. Never write `seqToTrack(..) ?? seqT`: that hands back a sequence
  *  time where a track time is expected (docs/coordinate-system.md, the Rule). */
-export function seqToTrack(segs: TrackSeg[], seqT: SeqT): TrackT | null {
+export function seqToTrack(segs: readonly TrackSeg[], seqT: SeqT): TrackT | null {
   return toSource(segs, seqT)?.t ?? null;
 }
 

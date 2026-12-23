@@ -229,18 +229,21 @@ function byClip(restored: readonly RestoredBands[]): Band[][] {
  * and after each hold too little of it, and so does the restored band. The silence dropped it
  * from the transcript, the undo plays it again, and the joined clip, which holds it whole,
  * must say it: without it the clip's text is a word short of its alignment (tau-text-drift).
- * It goes back where it falls among the pieces, as the row has it (`split`), else bare.
+ * It goes back where it falls among the pieces, as the row has it (`split`), else bare. A word
+ * cut in its very middle is in both pieces that meet there (wordsInSpan), and is said once.
  */
 function joinedText(pieces: AudioTau[], alignment: AlignmentWord[], split: NonNullable<TrackSilenceLane["split"]>): string {
   const spans = pieces.map(spanOf);
   const key = (w: AlignmentWord) => `${w.startTime}:${w.endTime}`;
-  const held = new Set(spans.flatMap(([a, b]) => wordsInSpan(alignment, a, b).map(key)));
+  const words = spans.map(([a, b]) => wordsInSpan(alignment, a, b).map(key));
+  const held = new Set(words.flat());
   const lost = wordsInSpan(alignment, spans[0][0], spans[spans.length - 1][1]).filter((w) => !held.has(key(w)));
   const asRecorded = (w: AlignmentWord) => split.find((s) => Math.abs(s.at - w.startTime) < EDGE && wordKeys(s.text).join() === wordKeys(w.word).join())?.text ?? `${w.word} `;
   const texts: string[] = [];
   let k = 0;
   pieces.forEach((p, i) => {
-    texts.push(p.text.string);
+    const again = i > 0 && words[i].length > 0 && words[i][0] === words[i - 1].at(-1);
+    texts.push(again ? p.text.string.replace(/^\s*\S+\s*/, "") : p.text.string);
     const next = i + 1 < pieces.length ? spans[i + 1][0] : Infinity;
     for (; k < lost.length && (lost[k].startTime + lost[k].endTime) / 2 < next; k++) texts.push(asRecorded(lost[k]));
   });

@@ -91,6 +91,7 @@ describe("a silence", () => {
     backAndOn(p, silence(track, 5.1, 6));
     backAndOn(p, silence(track, 5.1, 5.7));
   });
+  it("up to the very middle of a word gives the word back once (it was said twice)", () => void backAndOn(on("plain"), silence(HOST, 1.2, 1.5)));
   it("inside a word, most of the word on neither side, gives back its capital and its comma (they were lost)", () => {
     const [p] = backAndOn(on("plain"), silence(HOST, 4.49, 4.59)), t = p.tracks[0].scene.timeline.superTau.taus[0];
     expect(t.text.string).toContain("delta echo.\n");

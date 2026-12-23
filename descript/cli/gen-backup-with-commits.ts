@@ -8,6 +8,7 @@ import JSZip from "jszip";
 import { generateCommits } from "../lib/split-doc-for-commits.js";
 import { cleanCommitMetadata } from "../lib/descript-api.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { jsonIn } from "../lib/zip-json.js";
 
 async function main() {
   const input = process.argv[2];
@@ -16,8 +17,8 @@ async function main() {
   const buf = fs.readFileSync(input);
   const zip = await JSZip.loadAsync(buf);
 
-  const doc = JSON.parse(await zip.file("document.json")!.async("string")) as DescriptDocument;
-  const proj = JSON.parse(await zip.file("project.json")!.async("string"));
+  const doc = await jsonIn<DescriptDocument>(zip, "document.json");
+  const proj = await jsonIn<unknown>(zip, "project.json");
 
   console.log(`Generating commits from document...`);
   const commits = generateCommits(doc);

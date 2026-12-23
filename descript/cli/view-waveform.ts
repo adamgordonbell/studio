@@ -20,7 +20,8 @@ import { buildHighResEnergyMap, type AudioFetcher } from "../lib/audio/audio-ene
 import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
-import type { ResolvedProject } from "../lib/types.js";
+import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
+import { jsonIn } from "../lib/zip-json.js";
 import { renderedDuration, tauCompStarts } from "../lib/coordinate-clock.js";
 import { commandFlags } from "./flags.js";
 
@@ -46,7 +47,7 @@ async function loadFixture(): Promise<{ project: ResolvedProject; fetchAudio: Au
   console.log("Using fixture: 120-sequence-small");
   const buf = readFileSync(join(FIXTURE_DIR, "120-sequence-small.debackup"));
   const zip = await JSZip.loadAsync(buf);
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
+  const doc = await jsonIn<DescriptDocument>(zip, "document.json");
   const project = resolveProject(doc);
 
   const FIXTURE_AUDIO: Record<string, string> = {

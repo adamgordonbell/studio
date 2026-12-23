@@ -60,7 +60,7 @@ the check is document-level, so a single duplicated id anywhere blocks everythin
 
 **Cause:** two effect objects sharing an `id`. Effects were the one id-bearing thing
 `copyComposition` did not remint, so **copying a composition that carried any effect
-produced a duplicate** — fixed 2026-08-03, but any document copied before that still carries one.
+produced a duplicate**. It remints them now, but a document copied before that still carries one.
 
 Effects hide in more places than the name suggests, which is why `lib/effects.ts` owns the walk
 and everything that reads or remints effect ids goes through it:
@@ -73,8 +73,7 @@ and everything that reads or remints effect ids goes through it:
 | `…timeline.cards.components[].videoFades.headTransitionEffect` / `tailTransitionEffect` | card transitions |
 
 The `*Fades` entry is the trap: **an effect object under a named key rather than in an `effects`
-array**, so any walk keyed on the array name skips it silently. The first pass at this fix did
-exactly that and missed 25 duplicated transition effects per copy on one episode.
+array**, so any walk keyed on the array name skips it silently.
 
 **Detect and repair:**
 
@@ -86,11 +85,6 @@ descript lint <project> --rule doc-duplicate-effect-id --fix    # remint the dup
 The fix keeps the first occurrence's id and remints the rest, so anything referencing the
 original by id still resolves.
 
-**Found** 2026-08-03: a `copy-composition` snapshot taken as a rollback anchor
-duplicated one tau's audio effect and locked the whole project for ~90 minutes of wrong
-theories (stale base, marker components, alignment rollup) before dev tools named it in
-one line.
-
 **Sweeping for related breakage.** When an id-minting path turns out to be broken, check the
 whole *class* of ids rather than re-reading the code — copy every composition in-memory off a
 backup and diff the id sets:
@@ -101,10 +95,8 @@ const after = applyEdits(before, [{ type: "copyComposition", sourceCompositionNa
 // Expect exactly one benign hit — copy.id reappears in rootCompositionFolder.items (a reference).
 ```
 
-That is what turned "one duplicated volume effect" into "…and 25 transition effects"; reading
-`copyComposition` again would not have. `test/duplicate-effect-id.test.ts` keeps the sweep
-as a standing assertion on a synthetic document, so the next id-bearing field added to the
-format fails the test rather than a project.
+`test/duplicate-effect-id.test.ts` keeps the sweep as a standing assertion on a synthetic document,
+so the next id-bearing field added to the format fails the test rather than a project.
 
 ### `Multiple cardLayer objects with the same id`
 
@@ -115,8 +107,7 @@ format fails the test rather than a project.
 Same blast radius as the duplicate-effect case above: the document is rejected at load, so every
 edit in the project fails behind the generic toast, and every Descript duplicate of the project
 inherits it. Card layers are `….cards.components[].layers[]` (`lib/card-layers.ts` owns the walk).
-`copy-composition` didn't remint their ids until 2026-09-26. On one video project,
-copying a composition duplicated all 22 card layers.
+A composition copied by an older `copy-composition` can carry them.
 
 ```bash
 descript lint <project> --rule doc-duplicate-card-layer-id --fix
@@ -125,7 +116,7 @@ descript lint <project> --rule doc-duplicate-card-layer-id --fix
 ### `IntegerRange must have non-negative length` at `CardGetters.getCardRenderedRanges`
 
 A card boundary lies later in time than the one after it, so the range between them is
-negative. Same project, same day: a CLI clip merge deleted the tau that slide 5's card was anchored to, and reanchoring moved the card
+negative. One way there: a clip merge deleted the tau that slide 5's card was anchored to, and reanchoring moved the card
 past slide 6's. `comp-components-unordered` flags it; there is no auto-fix. Re-anchor the card onto the clip where
 its slide starts.
 
@@ -134,7 +125,7 @@ its slide starts.
 Whole-editor crash on opening Shorten word gaps. Cause is a wrong-schema or stale
 `combinedRef.voiceover.metadata.alignmentSource`; the comp's `features.shorten_word_gaps`
 flag is only the trigger. Guarded by `seq-alignment-source-schema` (cause) and
-`comp-shorten-gaps-flag` (trigger). Full story in
+`comp-shorten-gaps-flag` (trigger). The rule:
 [validity-and-drift.md](validity-and-drift.md).
 
 ### `Document has corrupt text/audio alignment data`

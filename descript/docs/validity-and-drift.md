@@ -61,9 +61,9 @@ An operation that takes a stretch out of a track must not treat the track's firs
 |---|---|---|
 | `appWouldReject` (`lib/app-validate.ts`) | the document, by the app's own rules | the save gate, for problems the loaded document did not have; `descript validate`; before an import; before each save of the FST editor |
 | lint `tau-text-drift` | each clip's text with its words, all layers | `descript lint`, the save gate, the Problems panel |
-| `validateDocumentDeep` (`lib/transport/validate-project-lib.ts`) | the structure, and text with words in **track scenes only** | every load, save and import |
+| `validateDocumentDeep` (`lib/transport/validate-project-lib.ts`) | the structure, and text with words in **track scenes only** | every load and import; every save, for problems the loaded document did not have |
 | `validateDrift` (`lib/validate-drift.ts`) | clip text with what we would write today | a note at save, never a refusal; tests. It counts text that only our merge would write otherwise, so a healthy project can have a few |
-| lint `seq-text-unpairable` | whether a sequence's text pairs with its words at all. When it does not, `resolveProject` reads the sequence as a fresh roll-up of its tracks, without a word | `descript lint`, the panel |
+| lint `seq-text-unpairable` | whether a sequence's text pairs with its words at all. When it does not, `resolveProject` reads the sequence as a fresh roll-up of its tracks and does not say so; `dump --sequence` refuses | `descript lint`, the panel |
 | lint `seq-stored-vs-rebuilt` | a sequence's stored words with its tracks | `descript lint`, the panel |
 
 `tau-text-drift` is close to the app's rule and not a copy of it: it has no tolerance at a clip's edge and folds accents differently. Where the two disagree, `textProblem` (`lib/app-clips.ts`) is what the app does.

@@ -71,8 +71,8 @@ the clone's backup and (b) direct calls with our `api()` helper (a scratch probe
   taskData{backendVoiceId}, state:"done", gibberishCount:0, isRegeneration:false, requestedText,
   taskId, lipSyncState:"done"}`. Voice entry: `{type:"voice", id, name:"Narrator", color:"mango",
   backendVoiceId, consentStatus:"verified"}`.
-- **Voices:** `GET /users/me/voices` returned 13,631 entries (97 `is_public` stock). "Narrator"
-  (`8d32e6d8-…`) is the account owner's own voice clone (`owner_name` set, `is_public:false`, uvm provider).
+- **Voices:** `GET /users/me/voices` returned 13,631 entries (97 `is_public` stock). An account's
+  own clone has `owner_name` set and `is_public:false`.
 - **Result in the app:** our clips (lib/overdub.ts + cli/add-narration.ts) show as AI-speaker
   clips with "Retry AI speech" / "Convert to audio" in the context menu and the activity badge
   reads "Activity complete".

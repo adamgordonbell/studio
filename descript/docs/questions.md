@@ -22,9 +22,9 @@ Code: `lib/fst/marks.ts` (format, answers, clear), `cli/questions.ts` (the agent
   "verdicts": ["ok", "leave it"],
   "marks": [
     { "id": "cs000",
-      "finding": { "rule": "tau-cut-sound", "speaker": "don", "s0": 192.766, "s1": 192.806,
+      "finding": { "rule": "tau-cut-sound", "speaker": "guest", "s0": 192.766, "s1": 192.806,
                    "tauId": "6eb5…", "cutEdge": "start" },
-      "track": "don", "start": 192.766, "end": 192.806,
+      "track": "guest", "start": 192.766, "end": 192.806,
       "text": "0:17.7 own-touching start", "note": "kept: …I mean, when you're like",
       "choices": ["phrase: keep “Which”", "spread", "ignore (leave it)"] },
     { "id": "p1", "track": "guest", "start": 812.4, "text": "laugh or bleed?",

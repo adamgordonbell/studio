@@ -13,20 +13,18 @@ import { asSeq, type SeqT } from "../clock-types.js";
 import { holdsSpan, renderedDuration } from "../coordinate-clock.js";
 import { pickCompByName } from "../pick-comp.js";
 import type { Edit } from "../store/types.js";
-import type { ResolvedProject, ResolvedTrack, Tau } from "../types.js";
+import type { ResolvedProject, ResolvedTrack } from "../types.js";
 import { deriveViewSegments } from "./derive-segments.js";
 import { resolveTrack } from "./edits.js";
-import { spedInSource } from "./sped-clips.js";
+import { playsSped, spedInSource } from "./sped-clips.js";
 import type { WriteRequest } from "./write-request.js";
-
-const sped = (t: Tau): boolean => !!t.audioSegment?.mediaRefId && Math.abs((t.audioSegment.speed ?? 1) - 1) > 1e-6;
 
 export function editsSpedClip(r: WriteRequest, edits: readonly Edit[], project: ResolvedProject, compName: string | undefined): boolean {
   if (r.kind === "undo" || r.kind === "redo" || r.kind === "revert") return false; // back to what was there
   if (r.kind === "remove-pool" || r.kind === "resolve-slivers" || (r.kind === "trim-silence" && r.s0 == null)) return false;
   const replaced = new Set(edits.flatMap((e) => (e.type === "replaceTau" ? [e.tauId] : [])));
   const lists = [...project.tracks.map((t) => t.scene.timeline.superTau.taus), ...project.compositions.map((c) => c.taus)];
-  if (lists.some((taus) => taus.some((t) => replaced.has(t.id) && sped(t)))) return true;
+  if (lists.some((taus) => taus.some((t) => replaced.has(t.id) && playsSped(t.audioSegment)))) return true;
 
   const heard = trackStretch(r, project);
   const comp = compName === undefined ? undefined : pickCompByName(project.compositions, compName);

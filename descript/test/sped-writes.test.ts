@@ -3,6 +3,8 @@ import { expect, it } from "vitest";
 import { SPED_WHY } from "../lib/fst/sped-clips.js";
 import { planWrite, type PlanInputs } from "../lib/fst/write-plan.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
+import { buildTrackRedactBatchEdits, buildTrackRedactEdit, buildTrackRedactRangeEdits } from "../lib/fst/edits.js";
+import { asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { clipsOf, CUT, FIXTURES } from "./edit-table-fixtures.js";
@@ -56,4 +58,12 @@ it("a write to a sped clip of the composition is refused, one beside it is not",
 it("a silence under a sped clip of the write's own composition is refused, on either clock", () => {
   expect([mute(6), mute(6, { seqCoord: false }), mute(1), mute(10)].map((r) => why(r, spedCut()))).toEqual([SPED_WHY, SPED_WHY, null, null]);
   expect(why(mute(6), spedCut(), { comp: undefined })).toBeNull();
+});
+
+it("the builders refuse it too, for a caller that never asks the server", () => {
+  const p = resolveProject(spedTrack());
+  const at = { speaker: "Host", s0: asSeq(1), s1: asSeq(2) };
+  expect(() => buildTrackRedactEdit(p, { op: "redact", ...at })).toThrow(SPED_WHY);
+  expect(() => buildTrackRedactRangeEdits(p, at)).toThrow(SPED_WHY);
+  expect(buildTrackRedactBatchEdits(p, [at])).toMatchObject({ edits: [], applied: 0, skipped: [{ reason: SPED_WHY }] });
 });

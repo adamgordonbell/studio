@@ -20,7 +20,7 @@ import type { BuildCompositionStats, ResolvedSequence, ResolvedTrack, ResolvedCo
 import { isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
 
 import { findShortEllipsisPieces, MIN_ELLIPSIS_PIECE_WORDS } from "./short-pieces.js";
-import { discoverSpeakerMapping } from "./speaker-route.js";
+import { discoverSpeakerMapping, unsureRoutes } from "./speaker-route.js";
 import { filterAlignmentByWindows, getActiveWindows, struckIn } from "./active-windows.js";
 import { explainFilteredOut, type Narrowed } from "./filtered-out.js";
 import { resolveOverlaps } from "./overlap.js";
@@ -72,6 +72,9 @@ export async function locateSegments(
   // ── Stage 1: Discover speaker -> sequence mapping ──
   console.log(`\n   Stage 1: Speaker mapping`);
   const speakerMapping = await discoverSpeakerMapping(sequences, tracks, segments, voiceMap, speakerOverrides);
+
+  const unsure = voiceMap && unsureRoutes(speakerMapping, segments); // with no voices, --speakers has nobody to name
+  if (unsure) throw new Error(unsure);
 
   opts?.stageDone?.("speakers");
 

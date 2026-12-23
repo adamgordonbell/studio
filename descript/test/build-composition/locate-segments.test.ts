@@ -424,6 +424,14 @@ describe("locateSegments: two draft speakers on one voice, in two recordings", (
   });
 });
 
+it("stops on a quoted speaker whose lines are like nobody's on the tape, and not on such a narrator", async () => {
+  const tape = [sequence(say("sam", 10, "we started the company with one small server under my desk"))];
+  const run = (draft: string) => locateSegments(buildSegments(draft), tape, [], [], VOICES);
+  await expect(run("> Kim: Purple elephants dance quietly beneath distant moons")).rejects.toThrow('--speakers "kim:<voice>"');
+  const { stats } = await run("> Sam: We started the company with one small server under my desk\n\nPurple elephants dance quietly beneath distant moons");
+  expect(stats).toMatchObject({ matched: 1, narrationMissed: 1 });
+});
+
 it("says so when a voice named in --speakers talks in two sequences", async () => {
   const words = say("sam", 10, "we started with one small server");
   await locateSegments(buildSegments("> Sam: we started with one small server"), [sequence(words, "seq-1"), sequence(words.slice(0, 2), "seq-2")], [], [], VOICES, new Map([["sam", "sam"]]));

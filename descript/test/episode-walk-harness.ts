@@ -17,13 +17,21 @@ import { applyPush, planPush, type PushResult } from "../lib/comp-roundtrip/push
 import { isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { dumpComposition } from "../lib/dump.js";
-import { chainLinks } from "../lib/episode/chain-check.js";
+import { chainLinks, syncSource } from "../lib/episode/chain-check.js";
 import { pullComposition, type Pull } from "../lib/episode/comp-plays.js";
 import { HESITATIONS } from "../lib/filler-detect.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
-import type { Source, Sources } from "../lib/episode/sources.js";
-import type { DescriptDocument, ResolvedSequence, Tau } from "../lib/types.js";
+import type { Edit } from "../lib/store/types.js";
+import { asSeq } from "../lib/clock-types.js";
+import { pieceOf } from "../lib/clip-piece.js";
+import { distributeToTracks, keepUnplayableEdits, liftCleanToSTT, preflightGate } from "../lib/clean-into-descript.js";
+import { setTrackWordsEdit } from "../lib/recording-words.js";
+import { spreadEditsFromPlan } from "../lib/spread-edits.js";
+import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
+import { rebuildsForTracks } from "../lib/track-sequences.js";
+import { pickSequence, sourceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { allSources, type Source, type Sources } from "../lib/episode/sources.js";
+import type { DescriptDocument, ResolvedProject, ResolvedSequence, Tau } from "../lib/types.js";
 import { wordKeys } from "../lib/word-key.js";
 import { backupDoc, FIXTURES } from "./fixture-docs.js";
 
@@ -195,3 +203,72 @@ export async function expectInStep(ep: Episode): Promise<void> {
 }
 
 export const headings = (md: string): string[] => draftModel(md).segments.flatMap((s) => (s.type === "heading" ? [s.text] : []));
+
+/** The sources the draft and composition are held to, with the narration's sequence among them. */
+export function withNarration(ep: Episode, put: (doc: DescriptDocument) => void): Episode {
+  const doc = structuredClone(ep.doc);
+  put(doc);
+  const source = { role: "narration" as const, sequence: "Narration" };
+  return { ...ep, doc, sources: { ...ep.sources, narration: { ...source, transcript: sourceMarkdown(structuredClone(doc), source) } } };
+}
+
+/** `descript replace-sequence-transcript`: a transcript file's words put on its sequence. */
+export function pushTranscript(ep: Episode, source: Source, cleaned: string): Episode {
+  const project = resolveProject(structuredClone(ep.doc));
+  const of = (p: ResolvedProject) => pickSequence(p, source.sequence);
+  rebuildSequenceFromTracks(project, of(project));
+  const rolled = resolveProject(project.doc);
+  const seq = of(rolled);
+  const ids = new Map([...rolled.voiceMap.byId].map(([id, name]) => [name.trim().toLowerCase(), id]));
+  const lift = keepUnplayableEdits(liftCleanToSTT(seq.formattedWords, cleaned, { resolveSpeaker: (l) => ids.get(l.trim().toLowerCase()) }), seq);
+  expect(preflightGate(lift, {}).errors).toEqual([]);
+  const updates = distributeToTracks(lift, seq);
+  const { doc } = applyEdits(rolled, [...updates.map((u) => setTrackWordsEdit(u.track, u.words)), ...rebuildsForTracks(rolled, new Set(updates.map((u) => u.trackMediaRefId)))]);
+  return { ...ep, doc };
+}
+
+/** `descript sync`: each transcript, and the draft, made to follow its sequence. */
+export function sync(ep: Episode): Episode {
+  let { sources, draft } = ep;
+  for (const { role } of allSources(ep.sources)) {
+    const source = allSources(sources).find((s) => s.role === role);
+    if (!source) continue;
+    const r = syncSource(sources, source, sourceMarkdown(structuredClone(ep.doc), source), [draft]);
+    ({ sources } = r);
+    draft = r.cut[0].draft;
+  }
+  return { ...ep, sources, draft };
+}
+
+/** A second of silence put into the interview at `at`, on both tracks: what a crosstalk spread does. */
+export function openSeam(ep: Episode, at: number, d = 1): Episode {
+  const project = resolveProject(structuredClone(ep.doc));
+  const r = spreadEditsFromPlan(project, { first: "Adam", second: "Gwyn", pFirst: asSeq(at), pSecond: asSeq(at), d });
+  if ("reason" in r) throw new Error(r.reason);
+  return { ...ep, doc: applyEdits(project, r.edits).doc };
+}
+
+/** The clip whose words include `words`, and cuts of it as FST makes them. */
+export function clipSaying(doc: DescriptDocument, words: string): Tau {
+  const tau = tausOf(doc).find((t) => wordKeys(t.text.string).join(" ").includes(wordKeys(words).join(" ")));
+  if (!tau) throw new Error(`no clip says: ${words}`);
+  return tau;
+}
+
+export function editClips(ep: Episode, edits: (project: ResolvedProject) => Edit[]): Episode {
+  const project = resolveProject(structuredClone(ep.doc));
+  return { ...ep, doc: applyEdits(project, edits(project)).doc };
+}
+
+/** Cut the clip that says `words` down to its first `keep` words. */
+export const trimClip = (ep: Episode, words: string, keep: number): Episode =>
+  editClips(ep, (project) => {
+    const tau = clipSaying(ep.doc, words), a = tau.audioSegment;
+    const seq = project.sequences.find((s) => s.mediaRef.id === a?.mediaRefId);
+    if (!a || !seq) throw new Error("a clip of no sequence");
+    const said = seq.formattedWords.filter((w) => (w.startTime + w.endTime) / 2 >= a.offset && (w.startTime + w.endTime) / 2 < a.offset + a.duration);
+    const end = (said[keep - 1].endTime + said[keep].startTime) / 2;
+    return [{ type: "replaceTau", tauId: tau.id, newTaus: [pieceOf(a, a.offset, end - a.offset)] }];
+  });
+
+export const cutClip = (ep: Episode, words: string): Episode => editClips(ep, () => [{ type: "replaceTau", tauId: clipSaying(ep.doc, words).id, newTaus: [] }]);

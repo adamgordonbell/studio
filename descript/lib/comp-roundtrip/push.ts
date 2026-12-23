@@ -704,7 +704,16 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   const changed = new Map<number, { tau: Tau; a: AudioSegment }>();
   taus.forEach((tau, ti) => {
     const a = tau.audioSegment;
-    if (!a) { piecesByTi.push([]); return; }
+    if (!a) {
+      // Text with no audio is not the push's to cut: it stays after the clip it follows, or
+      // before the first one left.
+      let w = prevWordAt[ti];
+      while (w >= 0 && runOf[w] === DEL) w--;
+      if (w < 0) for (w = Math.max(0, nextWordAt[ti]); w < W.length && runOf[w] === DEL; w++);
+      if (w >= W.length) { runs.push({ kind: "w" }); piecesByTi.push([{ s0: asRef(0), s1: asRef(0), run: runs.length - 1 }]); }
+      else piecesByTi.push([{ s0: asRef(0), s1: asRef(0), run: runOf[w] }]);
+      return;
+    }
     const lo = a.offset, hi = plus(a.offset, a.duration);
     const ws = wordsByTi.get(ti);
     if (!ws) {

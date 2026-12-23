@@ -79,7 +79,7 @@ The chain check and lint read text. The timing check reads time (`lib/fst/timing
 - **Removed words** are exempt, and must be exactly the ones the rows name: a track `silence`, `cut` or `mute` band holding the word's middle. A word gone that no row names fails, and so does a word a row names that still plays. A word that starts playing must lie in a `restore` band.
 - **Inserted time** is allowed only for a fix whose row in the table has `shiftsTime` (the spreads), and only as its rows declare it (`declaredShifts`: each spread row's `d`). The same amount must go in on every track, each at its own point (a spread puts each track's insert in that track's own silence), and every kept word moves by exactly the time inserted at or before it on its track. A track with no insert falls out of step and fails.
 
-It catches what text checks cannot: a clip whose offset into the recording moved with its text left alone (the right words over the wrong audio), a silence that shortened its track instead of holding the time, a spread that put more time on one track than the other. A fix run that fails it is taken back like a worse one, and the step names the first few words off: `timing: 12 word(s) off: adam "yeah" at 2:12.99: plays 0.214 s earlier than it should; …`. The function is pure, so the editor can hold its own edits to it.
+It catches what text checks cannot: a clip whose offset into the recording moved with its text left alone (the right words over the wrong audio), a silence that shortened its track instead of holding the time, a spread that put more time on one track than the other. A fix run that fails it is taken back like a worse one, and the step names the first few words off: `timing: 12 word(s) off: host "yeah" at 2:12.99: plays 0.214 s earlier than it should; …`. The function is pure, so the editor can hold its own edits to it.
 
 It says nothing about audio inside a word: a silence that clips the edge of a kept word leaves that word where it was. And it is not part of `descript check`, which sees one state of the project, not a before and after.
 
@@ -154,7 +154,7 @@ Not verified yet: that a real app track edit shows in the commit log as touching
 
 ## What is not guaranteed
 
-- **Exactness for any op not marked `proven`.** That covers the track silences, merges, spreads, slivers, strikes and every lint fix but `track-speaker-change-break`.
+- **Exactness for any op not marked `proven`.** That covers the track silences, merges, spreads, slivers and every lint fix but `track-speaker-change-break`.
 - **A composition cut row recorded before 2026-12-19.** It has no record of the clip it split, so its undo leaves the clip in flush pieces (it plays the same).
 - **Undoing the track-break strip under a silence that took one of its words.** The track's row is refused, not partly applied. Undo the silence first.
 - **A run undone out of order with other work still in effect.** The undo itself works, because rows locate their material by recording time. The exception is rows that name clip ids (a merge's inverse, a spread's spacers): those pieces stay split. The self-check is skipped in these cases, so exactness is not verified.

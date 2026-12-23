@@ -25,6 +25,8 @@ describe("why a pass did not hold", () => {
   it("is loud about an input of nearly every test, and counts each file once", () => {
     const missed = [["config"], ["config", "lib/x.ts"], ["config"]].map((changed, i) => ({ file: `${i}`, changed }));
     expect(said(missed, 3)).toEqual(["  !! config changed, an input of nearly every test: 3 rerun. Not meant? Undo it and run again"]);
+    // one edit of the config, whichever pool's options it is in
+    expect(said([1, 2].map((n) => ({ file: `${n}`, changed: [`config (its options for "${n}" files)`] })), 2)).toHaveLength(1);
     expect(said([...missed, { file: "3", changed: ["lib/y.ts"] }], 40)).toEqual(["  3 rerun: config changed", "  1 rerun: lib/y.ts changed"]);
   });
 });

@@ -30,16 +30,19 @@ export function reasons(files: { file: string; parts: Parts }[], passes: { file:
 /** Most of a tier: what a part must reach to be called an input of every test. */
 export const NEARLY_ALL = 0.9;
 
+/** A config's name without which files its options are for: one edit of it reaches every pool. */
+const whole = (part: string): string => part.replace(/ \(its options.*$/, "");
+
 /** The changed parts that explain the misses, widest first, each with the files no line before it did. */
 export function causes(missed: Miss[]): { part: string; files: number }[] {
   const out: { part: string; files: number }[] = [];
   let left = missed.filter((m) => m.changed.length);
   while (left.length) {
     const count = new Map<string, number>();
-    for (const m of left) for (const c of m.changed) count.set(c, (count.get(c) ?? 0) + 1);
+    for (const m of left) for (const c of new Set(m.changed.map(whole))) count.set(c, (count.get(c) ?? 0) + 1);
     const [part, files] = [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
     out.push({ part, files });
-    left = left.filter((m) => !m.changed.includes(part));
+    left = left.filter((m) => !m.changed.some((c) => whole(c) === part));
   }
   return out;
 }

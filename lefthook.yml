@@ -49,7 +49,7 @@ pre-commit:
     # a line, never a failure, for a file that nearly every test depends on: its commit empties the kept passes
     - name: descript-test-inputs
       root: "descript/"
-      glob: ["descript/*.json", "descript/{vitest,playwright}.config.ts", "descript/test/{setup,fixtures}/**", "descript/test/*.ts", "descript/lib/**/*.ts"]
+      glob: ["descript/*.json", "descript/{vitest,playwright}.config.ts", "descript/test/{setup,fixtures}/**", "descript/test/*.ts"]
       exclude: ["descript/test/*.test.ts", "descript/test/*.spec.ts"]
       run: npx tsx scripts/test-cached.ts --warn {staged_files}
     - name: descript-lint-all

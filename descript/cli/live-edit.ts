@@ -247,7 +247,13 @@ function rowsOfParts(parts: HistoryPart[]): { rows: ActionEntry[]; left: string[
     }
     getOrMake(runs, p.run ?? "", () => ({ pre: p.pre, rows: [] })).rows.push(...rows);
   }
-  for (const { pre, rows } of runs.values()) stampRun(rows.filter((r) => !r.reverts), pre);
+  for (const { pre, rows } of runs.values()) {
+    try {
+      stampRun(rows.filter((r) => !r.reverts), pre);
+    } catch (e) {
+      console.warn(`   (history: the edit is saved, but its rows could not be made one run: ${(e as Error).message})`);
+    }
+  }
   return { rows: [...runs.values()].flatMap((r) => r.rows), left: [...new Set(left)], edits: parts.flatMap((p) => (p.edits ? [p.edits] : [])) };
 }
 

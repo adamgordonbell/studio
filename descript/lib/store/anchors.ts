@@ -181,7 +181,7 @@ function sourceTimeToLocation(words: FormattedWord<RefT>[], sourceTime: RefT, in
   let best = 0;
   let bestDist = Infinity;
   for (const w of words) {
-    if (sourceTime >= w.startTime && sourceTime < w.endTime) return from + (into === "end" ? lengthOf(w) : Math.min(into, w.formatted.length));
+    if (sourceTime >= w.startTime && sourceTime < w.endTime) return from + (into === "end" ? lengthOf(w) : Math.min(into, Math.max(lengthOf(w) - 1, 0)));
     const dist = Math.min(Math.abs(sourceTime - w.startTime), Math.abs(sourceTime - w.endTime));
     if (dist < bestDist) { bestDist = dist; best = into === "end" && w.endTime <= sourceTime ? from + lengthOf(w) : from; }
     from += lengthOf(w);
@@ -377,7 +377,8 @@ function neighbourhood(
   for (let i = s.oldIndex - 1; i >= 0 && prev === undefined; i--) prev = newIndex.get(s.oldOrder[i]);
   let next: number | undefined;
   for (let i = s.oldIndex + 1; i < s.oldOrder.length && next === undefined; i++) next = newIndex.get(s.oldOrder[i]);
-  return { prev, next, lo: prev === undefined ? 0 : prev + 1, hi: next === undefined ? count - 1 : next - 1 };
+  // a clip's first piece keeps its id: what lies between the clip before and that one is of the clip before
+  return { prev, next, lo: newIndex.get(s.originalTauId) ?? (prev === undefined ? 0 : prev + 1), hi: next === undefined ? count - 1 : next - 1 };
 }
 
 /**

@@ -64,6 +64,10 @@ describe("a heading, a card or a layer", () => {
     const tail = (s0: number, s1: number) => op({ op: "cut", comp: "cut", tauId: "cut-3", refId: "seq", s0: asRef(s0), s1: asRef(s1) });
     backAndOn(on("pinned"), tail(11.2, 13), tail(10.8, 11.2));
   });
+  it("whose word is cut goes to the next word of its clip, though the clip before is cut in the same write (it went to that one's end)", () => {
+    const p = on("cards"), both = buildCompCutBatchEdits(p, "cut", [{ s0: asRef(6.3), s1: asRef(6.8) }, { s0: asRef(10), s1: asRef(11.8) }], "seq").edits;
+    expect(places(applyEdits(p, both))).toContainEqual(["cut-middle", "cut-3", 0]);
+  });
 });
 
 describe("a composition's clip", () => {

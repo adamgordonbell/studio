@@ -48,7 +48,7 @@ Where one thing needs two clocks, it carries both rather than converting on the 
 | A clip's `audioSegment.offset` | `TrackT` on a track, `RefT` in a composition |
 | A laid-out clip (`TrackSeg` / `CompSeg`, `ViewSegment`) | plays at `SeqT` / `CompT`; its source is `TrackT` / `RefT` |
 | The editor's playheads (`headC` / `srcHead`) and the times under its pointer | `CompT` / `SeqT` |
-| Sequence → composition conversions (`seqToCompMapper`, `rawSpanToComp`) | take `SeqT`, return `CompT` |
+| Sequence → composition conversions (`seqToCompMapper`) | take `SeqT`, return `CompT` |
 | Edit specs (`lib/fst/edits.ts`) and the FST client's edit commands | the clock each one takes |
 | A stored finding's span (`FindingId`, ignores, the resolved log) | `RefT`, read through `spanClockOfRule` |
 | A history lane's bands / its track anchor (`AppliedLane.bands` / `.src`) | `RefT` / `TrackT` |

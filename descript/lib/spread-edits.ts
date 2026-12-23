@@ -53,11 +53,12 @@ import { TRACK_GRID } from "./track-grid.js";
 import { buildTrackInsertSilenceEdit, buildTrackRemoveSilenceEdit, MIN_TRIM_DUR } from "./fst/edits.js";
 import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT, type TileLabel } from "./labels.js";
 import { localProjectId } from "./project-local-id.js";
-import type { ResolvedProject } from "./types.js";
+import type { ResolvedProject, ResolvedSequence, ResolvedTrack, TrackTau } from "./types.js";
+import { clipAt, resolveTrack, type Refusal } from "./address.js";
 import { clipsCiting } from "./store/clip-text.js";
 import type { Edit } from "./store/types.js";
-import { trackById, type SeqRefId, type TrackName, type TrackRefId } from "./id-types.js";
-import { trackTauStarts, type TrackSeg } from "./coordinate-clock.js";
+import { asTrackName, trackById, trackByName, type SeqRefId, type TrackName, type TrackRefId } from "./id-types.js";
+import { asTrackTau, trackTauStarts, type TrackSeg } from "./coordinate-clock.js";
 import { isSpacer, spacerSpec } from "./spacer.js";
 import { candidates, maxEndTo, startsBefore } from "./span-index.js";
 
@@ -472,14 +473,15 @@ export interface SpreadStats {
   compClipsStretched: number;
 }
 
-/** Resolve a speaker name to its track mediaRefId. All that re-applying a KNOWN plan
- *  needs — no labels, no phrase anchoring, since the plan already holds the answer. */
-function trackRefIdByName(project: ResolvedProject, name: string): TrackRefId | null {
-  for (const [idx, t] of project.tracks.entries()) {
-    if (trackMeta(project, t, idx)?.name === name.toLowerCase()) return t.mediaRef.id;
-  }
-  return null;
+/** A spread's two tracks, by speaker, and the sequence they are both on. */
+function spreadTracks(project: ResolvedProject, first: string, second: string): { a: ResolvedTrack; b: ResolvedTrack; seqs: ResolvedSequence[] } | Refusal {
+  const a = speakerTrack(project, first), b = speakerTrack(project, second);
+  if ("reason" in a) return a;
+  if ("reason" in b) return b;
+  const seqs = project.sequences.filter((s) => s.tracks.includes(a) && s.tracks.includes(b));
+  return seqs.length > 0 ? { a, b, seqs } : { reason: `no sequence contains both ${first} and ${second}` };
 }
+const speakerTrack = (project: ResolvedProject, name: string) => resolveTrack(project, trackByName(asTrackName(name.toLowerCase())));
 
 /**
  * Build the Edit[] for an ALREADY-COMPUTED plan — the second half of computeSpreadEdits,
@@ -491,21 +493,15 @@ function trackRefIdByName(project: ResolvedProject, name: string): TrackRefId | 
  * was undone. It also needs no labels, which a re-plan would.
  */
 export function spreadEditsFromPlan(project: ResolvedProject, plan: SpreadPlan): { edits: Edit[]; stats: SpreadStats } | { reason: string } {
-  const firstRef = trackRefIdByName(project, plan.first);
-  const secondRef = trackRefIdByName(project, plan.second);
-  if (!firstRef || !secondRef) {
-    return { reason: `spread: track for ${plan.first} or ${plan.second} no longer in the project — use undo` };
-  }
-  const seqs = project.sequences.filter(
-    (s) => s.tracks.some((t) => t.mediaRef.id === firstRef) && s.tracks.some((t) => t.mediaRef.id === secondRef),
-  );
-  if (seqs.length === 0) return { reason: `spread: no sequence contains both ${plan.first} and ${plan.second}` };
+  const on = spreadTracks(project, plan.first, plan.second);
+  if ("reason" in on) return { reason: `spread: ${on.reason}` };
+  const { a, b, seqs } = on;
   const seqIds = new Set(seqs.map((s) => s.mediaRef.id));
 
   const edits: Edit[] = [
     // scene inserts — the ripple at the track level is by construction
-    buildTrackInsertSilenceEdit(project, { track: trackById(secondRef), atSeq: plan.pSecond, duration: plan.d }),
-    buildTrackInsertSilenceEdit(project, { track: trackById(firstRef), atSeq: plan.pFirst, duration: plan.d }),
+    buildTrackInsertSilenceEdit(project, { track: trackById(b.mediaRef.id), atSeq: plan.pSecond, duration: plan.d }),
+    buildTrackInsertSilenceEdit(project, { track: trackById(a.mediaRef.id), atSeq: plan.pFirst, duration: plan.d }),
   ];
 
   const stretch = stretchCompReferencesEdits(project, seqIds, plan.pFirst, plan.d);
@@ -553,19 +549,12 @@ export interface SpreadRecord {
  *  null if there's no spacer there. Called post-apply on a fresh spread to capture
  *  the two injected spacers for a drift-proof revert (see SpreadRecord.spacerIds). */
 function spacerIdAtSeq(project: ResolvedProject, trackName: string, atSeq: SeqT): string | null {
-  for (const [idx, t] of project.tracks.entries()) {
-    if (trackMeta(project, t, idx)?.name !== trackName.toLowerCase()) continue;
-    const taus = t.scene.timeline.superTau.taus;
-    const starts = trackTauStarts(taus); // each clip's start on the sequence clock
-    for (const [i, tau] of taus.entries()) {
-      const a = tau.audioSegment;
-      const pos = starts[i];
-      if (Math.abs(atSeq - pos) <= 1e-3) return isSpacer(a) ? tau.id : null;
-      if (atSeq < pos - 1e-6) return null;
-    }
-    return null;
-  }
-  return null;
+  const track = speakerTrack(project, trackName);
+  if ("reason" in track) return null;
+  const { taus } = track.scene.timeline.superTau;
+  const starts = trackTauStarts(taus); // each clip's start on the sequence clock
+  const at = taus[starts.findIndex((pos) => Math.abs(atSeq - pos) <= 1e-3)] as TrackTau | undefined;
+  return at && isSpacer(at.audioSegment) ? at.id : null;
 }
 
 /** Capture the two injected spacer taus of a just-applied spread (both at their
@@ -576,32 +565,13 @@ export function findSpreadSpacers(project: ResolvedProject, plan: SpreadPlan): {
   return first && second ? { first, second } : null;
 }
 
-/** A live track spacer located by id: which track it's on, its CURRENT sequence
+/** A live track spacer located by id: the track scene it is on, its CURRENT sequence
  *  position (the accumulated rendered time before it — the comp-stretch pivot), and
  *  its current duration. Null if the id is gone or no longer a gain:0 spacer. */
-function locateTrackSpacer(project: ResolvedProject, tauId: string): { trackRefId: string; sceneId: string; seqPos: SeqT; duration: number } | null {
-  for (const t of project.tracks) {
-    const taus = t.scene.timeline.superTau.taus;
-    const i = taus.findIndex((tau) => tau.id === tauId);
-    if (i < 0) continue;
-    const a = taus[i].audioSegment;
-    if (!isSpacer(a)) return null;
-    return { trackRefId: t.mediaRef.id, sceneId: t.scene.id, seqPos: trackTauStarts(taus)[i], duration: a?.duration ?? 0 };
-  }
-  return null;
-}
-
-/** The map of a speaker name → its track's mediaRef id, for a spread's two speakers.
- *  Resolves against the live doc (trackMeta name match) so seqIds are never stale. */
-function spreadTrackRefs(project: ResolvedProject, first: string, second: string): { firstRef: TrackRefId; secondRef: TrackRefId } | null {
-  let firstRef: TrackRefId | undefined;
-  let secondRef: TrackRefId | undefined;
-  for (const [idx, t] of project.tracks.entries()) {
-    const name = trackMeta(project, t, idx)?.name;
-    if (name === first.toLowerCase()) firstRef = t.mediaRef.id;
-    else if (name === second.toLowerCase()) secondRef = t.mediaRef.id;
-  }
-  return firstRef && secondRef ? { firstRef, secondRef } : null;
+function locateTrackSpacer(project: ResolvedProject, tauId: string): { sceneId: string; seqPos: SeqT; duration: number } | null {
+  const at = clipAt(project, tauId);
+  if ("reason" in at || at.addr.on !== "track" || !isSpacer(at.tau.audioSegment)) return null;
+  return { sceneId: at.addr.id, seqPos: trackTauStarts(at.taus.map(asTrackTau))[at.index], duration: at.tau.audioSegment?.duration ?? 0 };
 }
 
 /** Invert a recorded spread against the LIVE project: pull the two injected
@@ -676,18 +646,15 @@ function revertBySpacerIds(project: ResolvedProject, rec: SpreadRecord, ids: { f
  *  before them) — greys otherwise. New spreads always carry spacerIds and take the
  *  path above; this covers any SpreadRecord built without capture. */
 function revertByPosition(project: ResolvedProject, rec: SpreadRecord): { edits: Edit[] } | { reason: string } {
-  const refs = spreadTrackRefs(project, rec.first, rec.second);
-  if (!refs) return { reason: `spread revert: track for ${rec.first} or ${rec.second} no longer in the project — use undo` };
+  const on = spreadTracks(project, rec.first, rec.second);
+  if ("reason" in on) return { reason: `spread revert: ${on.reason} — use undo` };
+  const { a, b, seqs } = on;
 
-  const second = buildTrackRemoveSilenceEdit(project, { track: trackById(refs.secondRef), atSeq: rec.pSecond, duration: rec.d });
+  const second = buildTrackRemoveSilenceEdit(project, { track: trackById(b.mediaRef.id), atSeq: rec.pSecond, duration: rec.d });
   if ("reason" in second) return second;
-  const first = buildTrackRemoveSilenceEdit(project, { track: trackById(refs.firstRef), atSeq: rec.pFirst, duration: rec.d });
+  const first = buildTrackRemoveSilenceEdit(project, { track: trackById(a.mediaRef.id), atSeq: rec.pFirst, duration: rec.d });
   if ("reason" in first) return first;
 
-  const seqs = project.sequences.filter(
-    (s) => s.tracks.some((t) => t.mediaRef.id === refs.firstRef) && s.tracks.some((t) => t.mediaRef.id === refs.secondRef),
-  );
-  if (seqs.length === 0) return { reason: `spread revert: no sequence contains both ${rec.first} and ${rec.second} — use undo` };
   const seqIds = new Set(seqs.map((s) => s.mediaRef.id));
 
   const edits: Edit[] = [second.edit, first.edit];

@@ -9,6 +9,7 @@
  *           (lib/clip-piece.ts)
  */
 import { earlier, later, plus, asRef } from "../clock-types.js";
+import { trackOfScene, type TimelineAddr } from "../address.js";
 import type { RefT } from "../clock-types.js";
 import { asTrackTau } from "../coordinate-clock.js";
 import { compClipWords } from "../comp-words.js";
@@ -41,23 +42,21 @@ import { isRecordingSpec, type RecordingSpec, type TauSpec } from "./types.js";
  * as it is stored. `wordsOf`: the words of any other media, for a piece that plays something else.
  */
 export type CarveSource = { raw: AlignmentWord[]; wordsOf: (mediaRefId: string) => FormattedWord[] } & (
-  | { layer: "comp"; refWords: RefWords }
-  | { layer: "track"; refWords: TrackWord[] }
+  | { on: "comp"; refWords: RefWords }
+  | { on: "track"; refWords: TrackWord[] }
 );
 
-/** The clip's own words, paired from its source — composition or track words, as the layer says. */
+/** The clip's own words, paired from its source — composition or track words, as `on` says. */
 const carveClipWords = (from: CarveSource, tau: Tau): CompWord[] | TrackWord[] | undefined =>
-  from.layer === "comp" ? compClipWords(tau, from.refWords) : trackClipWords(asTrackTau(tau), from.refWords);
+  from.on === "comp" ? compClipWords(tau, from.refWords) : trackClipWords(asTrackTau(tau), from.refWords);
 
-/** What `tau` is carved from, `on` naming the timeline it is on: a composition, or the track with that
- *  scene. Not the track of that recording: two sequences can each have one, cut differently. */
-export function carveSource(project: ResolvedProject, on: "comp" | { trackScene: string }, tau: Tau): CarveSource {
+/** What `tau` is carved from, `addr` the timeline it is on. Not the track of that recording: two sequences can each have one, cut differently. */
+export function carveSource(project: ResolvedProject, addr: TimelineAddr, tau: Tau): CarveSource {
   const refId = tau.audioSegment?.mediaRefId;
   const raw = rawAlignmentOf(project, refId);
   const wordsOf = (id: string) => mediaWords(project, id);
-  if (on === "comp") return { layer: on, raw, wordsOf, refWords: refId ? mediaWords(project, refId) : [] };
-  const track = project.tracks.find((t) => t.scene.id === on.trackScene);
-  return { layer: "track", raw, wordsOf, refWords: track?.formattedWords ?? [] };
+  if (addr.on === "comp") return { on: addr.on, raw, wordsOf, refWords: refId ? mediaWords(project, refId) : [] };
+  return { on: addr.on, raw, wordsOf, refWords: trackOfScene(project, addr.id)?.formattedWords ?? [] };
 }
 
 /** The ref's RAW alignment — the immutable word list under `containerWords`. Last-resort

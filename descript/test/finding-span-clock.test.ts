@@ -3,7 +3,8 @@
  * clock — a track-time span must not be converted as if it were a sequence time.
  */
 import { describe, it, expect } from "vitest";
-import { stampRaw, stampSeq, durableSpans, sameFinding } from "../lib/fst/finding-id";
+import { durableSpans, sameFinding } from "../lib/fst/finding-id";
+import { stampRaw, stampSeq } from "../lib/fst/finding-stamp";
 import { runOf, seqSpan, trackSpan, spanClockOfRule } from "../lib/lint/finding-span";
 import { asSeq, asTrack, type TrackT } from "../lib/clock-types";
 import type { TrackSeg } from "../lib/coordinate-clock";
@@ -79,14 +80,8 @@ describe("a recorded finding's durable place", () => {
   });
 });
 
-describe("sameFinding across an inserted spacer", () => {
+describe("sameFinding: which of a row's two spans says what it is", () => {
   const at = (s0: number, t0: number) => ({ rule: "tau-crosstalk" as const, speaker: "adam", s0, s1: s0 + 1, raw: { adam: [t0, t0 + 1] as [TrackT, TrackT] } });
-  it("a sequence-clock finding that moved is still itself", () => {
-    expect(sameFinding(at(200, 170), at(230, 170))).toBe(true);
-  });
-  it("a different finding that slid onto the old sequence numbers is not", () => {
-    expect(sameFinding(at(200, 170), at(200, 140))).toBe(false);
-  });
   it("without a shared track the recorded sequence span is all there is", () => {
     const a = { rule: "tau-crosstalk" as const, speaker: "adam", s0: 200, s1: 201 };
     expect(sameFinding(a, at(200, 140))).toBe(true);

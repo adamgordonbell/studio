@@ -6,6 +6,7 @@
  * The requests are the ones the buttons send (client/edits-controller.ts); that the buttons send them is
  * the browser suite's (fst-edit-ui.spec.ts), and that they arrive over a port fst-server-http.spec.ts's.
  */
+import type { Place } from "../lib/place.js";
 import { fstApp, type TestApp } from "./fst-app.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, test as vitest } from "vitest";
 import { writeGeneratedFixture } from "./ui-edit-bleed.js";
@@ -26,7 +27,7 @@ const test = (name: string, run: (o: { request: Api }) => Promise<void>) => vite
 const inject = (_: Api, i: Parameters<TestApp["inject"]>[0]) => app.inject(i);
 
 /** A raw /lint row with the fields the edit requests need. */
-type Raw = LintIssue & { srcEnd?: number; seqStart?: number; seqEnd?: number; tauId?: string; refId?: string };
+type Raw = LintIssue & { raw?: Place; srcEnd?: number; seqStart?: number; seqEnd?: number; tauId?: string; refId?: string };
 
 async function openRows(request: Api): Promise<Raw[]> {
   const d = await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json();
@@ -296,19 +297,15 @@ describe("FST write path", () => {
     expect((await settled(request)).last).toMatchObject({ ok: true, did: true });
   });
 
-  test("ignore a row listed before a spread upstream: refused; the row as listed now is ignored", async ({ request }) => {
+  test("ignore a row listed before a spread upstream: its own finding is ignored, wherever it is now", async ({ request }) => {
     const rows = await openRows(request);
     const over = rows.find((i) => i.rule === "tau-crosstalk")!;
     const later = rows.find((i) => i.rule === "tau-silence" && i.srcStart! > over.srcEnd! + 1)!;
     expect(later, "a silence after the crosstalk").toBeTruthy();
-    const ignore = (r: Raw) => request.post("/ignore", { data: { rule: r.rule, s0: r.srcStart, s1: r.srcEnd, speaker: r.speaker, comp: COMP } });
     await request.post("/edit/spread", { data: { comp: COMP, first: "adam", second: "don", s0: over.srcStart, s1: over.srcEnd } });
     expect((await editState(request)).last).toMatchObject({ ok: true });
-    const stale = await ignore(later);
-    expect(stale.status()).toBe(409);
-    expect((await stale.json()).error).toMatch(/from before an edit/);
     const now = (await openRows(request)).find((i) => i.rule === "tau-silence" && i.srcStart! > later.srcStart! + 0.1)!;
-    expect((await ignore(now)).ok()).toBeTruthy();
+    expect((await request.post("/ignore", { data: { rule: later.rule, s0: later.srcStart, s1: later.srcEnd, speaker: later.speaker, raw: later.raw, comp: COMP } })).ok()).toBeTruthy();
     const listed = (await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json()) as LintResponse;
     const ignored = listed.issues.filter((i) => i.rule === "tau-silence" && i.ignored);
     expect(ignored.map((i) => i.srcStart)).toEqual([now.srcStart]);

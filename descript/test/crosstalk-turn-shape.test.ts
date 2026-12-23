@@ -21,7 +21,7 @@ import type { ResolvedProject, Tau, DescriptDocument } from "../lib/types.js";
 import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { trackWords } from "../lib/audio/resolve-energy.js";
 import { isIgnored } from "../lib/fst/ignores.js";
-import type { RawSpans } from "../lib/fst/finding-id.js";
+import { Place } from "../lib/place.js";
 import { asSeq, asTrack } from "../lib/clock-types.js";
 import { classifyTurn, turnRowClass } from "../lib/lint/rules/tau-crosstalk.js";
 import { turnDirection } from "../lib/turn-direction.js";
@@ -216,7 +216,7 @@ describe("tau-crosstalk — turn-based classes on synthetic tracks", () => {
 const overlapAt = (t: number, on: TrackEnergy[], shift = 0) => {
   const i = runRule(tauCrosstalkRule, DOC, { tracks: on }).find((x) => Math.abs(x.data.srcStart - t) < 0.3)!;
   const { srcStart: s0, srcEnd: s1, speaker } = i.data;
-  const raw = { hh: [s0, s1], ii: [s0, s1] } as unknown as RawSpans;
+  const raw = { hh: [s0, s1], ii: [s0, s1] } as unknown as Place;
   return { turn: i.data.turn, id: { rule: i.rule, speaker, s0: asSeq(s0 + shift), s1: asSeq(s1 + shift), raw } };
 };
 

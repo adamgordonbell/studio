@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { clip, clipOut, clipSrc, compLength, compose, compPlaces, compSegs, compSlots, outEnd, seqToCompMapper, toOutput, toSource, trackSegs, type Seg } from "../lib/coordinate-clock";
+import { clip, clipOut, clipSrc, compLength, compose, compPlaces, compSegs, compSlots, outEnd, nearestPlayed, seqToCompMapper, toOutput, toOutputSpans, toSource, trackSegs, type Seg } from "../lib/coordinate-clock";
 import { DIRECT_CLOCK, seqSpanToTrack, seqToTrack, seqWindowToSrc, srcSpanToSeq, trackToSeq } from "../lib/audio/track-clock";
 import { asComp, asRef, asSeq, asTrack, playedLen, recordedLen } from "../lib/clock-types";
 import { makeTau } from "../lib/doc-helpers";
@@ -82,6 +82,25 @@ describe("a composition's timeline", () => {
     for (const [refId, t] of [[any, srcStart], [any, srcEnd], ["R", asRef(int(0, 200) * FRAME)]] as const) {
       for (const out of toOutput(segs, refId, t)) expect(toSource(segs, out)).toEqual({ refId, t });
     }
+  });
+
+  always("PREIMAGE of a span: heard at an instant when the film shows an instant of it there, and stretches that meet are one", () => {
+    const taus = someClips(["R"]), segs = compSegs(taus), f = film(taus), a = int(0, 80), b = a + int(1, 24);
+    const on = toOutputSpans(segs, asRef(a * FRAME), asRef(b * FRAME));
+    const inside = (t: number) => t >= a * FRAME && t < b * FRAME;
+    // a frame holds up to two frames of the recording (speed 2): look at quarters, where every edge can be
+    const quarters = upTo(f.length * 4).map((q) => toSource(segs, asComp((q * FRAME) / 4)));
+    expect(quarters.map((_, q) => on.some((s) => (q * FRAME) / 4 >= s.start && (q * FRAME) / 4 < s.end))).toEqual(quarters.map((x) => !!x && inside(x.t)));
+    on.slice(1).forEach((s, k) => expect(s.start).toBeGreaterThan(on[k].end));
+  });
+
+  always("NEAREST, of a span that is not played: the least far edge of what is", () => {
+    const taus = someClips(["R"]), segs = compSegs(taus), a = asRef(int(0, 200) * FRAME), b = asRef(a + int(1, 8) * FRAME);
+    if (toOutputSpans(segs, a, b).length) return;
+    const edges = segs.flatMap((s) => [{ off: a - s.srcEnd, at: outEnd(s) }, { off: s.srcStart - b, at: s.outStart }]).filter((e) => e.off >= 0);
+    const off = Math.min(...edges.map((e) => e.off)), got = nearestPlayed(segs, a, b);
+    if (!segs.length) return expect(got).toBeNull();
+    expect([got?.off, edges.filter((e) => e.off === off).map((e) => e.at)]).toEqual([off, expect.arrayContaining([got?.at])]);
   });
 
   always("CONCATENATE: one timeline after another is the two maps, the second later by the first's length", () => {

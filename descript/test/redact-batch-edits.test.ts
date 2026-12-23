@@ -11,7 +11,8 @@
 
 import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
-import { buildTrackRedactBatchEdits, MIN_TRIM_DUR, resolveTrack } from "../lib/fst/edits.js";
+import { resolveTrack } from "../lib/address.js";
+import { buildTrackRedactBatchEdits, MIN_TRIM_DUR } from "../lib/fst/edits.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 import { asTrackName, asTrackRefId, trackById, trackByName } from "../lib/id-types.js";
 
@@ -37,11 +38,11 @@ describe("resolveTrack", () => {
   const named = (voices: [string, string][]) => ({ ...fakeProject([]), voiceMap: { byId: new Map(voices) } }) as unknown as ResolvedProject;
 
   it("a voice with no name goes by the name its rows carry (track0)", () => {
-    expect(resolveTrack(named([]), trackByName(asTrackName("track0")))?.mediaRef.id).toBe("trk-1");
-    expect(resolveTrack(named([["sp1", "Adam"]]), trackByName(asTrackName("track0")))).toBeNull();
+    expect(resolveTrack(named([]), trackByName(asTrackName("track0")))).toHaveProperty("mediaRef.id", "trk-1");
+    expect(resolveTrack(named([["sp1", "Adam"]]), trackByName(asTrackName("track0")))).toHaveProperty("reason");
   });
   it("an id the project does not have is no track, not another one found by name", () => {
-    expect(resolveTrack(named([["sp1", "adam"]]), trackById(asTrackRefId("adam")))).toBeNull();
+    expect(resolveTrack(named([["sp1", "adam"]]), trackById(asTrackRefId("adam")))).toHaveProperty("reason");
   });
 });
 

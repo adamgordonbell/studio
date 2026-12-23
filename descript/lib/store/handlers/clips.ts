@@ -3,14 +3,14 @@
  *
  *   in      clips by id, and the spans that take their place
  *   out     the list with new clips in it, their text and highlights carved from the old one
- *   owns    finding the clip an edit names; which piece keeps the clip's id and its effects' ids
+ *   owns    which piece keeps the clip's id and its effects' ids
  *   not     the words of a sequence, which a rebuild after the edit writes; anchors, which the
  *           batch re-places at its end (apply-edits.ts)
  */
-import type { ResolvedProject, Tau, DescriptDocument, Effect, TextAttribute, Timeline, TimedTau } from "../../types.js";
+import type { Tau, DescriptDocument, Effect, TextAttribute, TimedTau } from "../../types.js";
 import { invalidateAlignment, sequenceLabel } from "../../doc-helpers.js";
 import { keptByPieces, type KeptFields } from "../../clip-piece.js";
-import { ALL_SCENES, documentScenes } from "../../doc-scenes.js";
+import { clipAt, found } from "../../address.js";
 import { uniqueId } from "../../doc-ids.js";
 import { eachEffect } from "../../effects.js";
 import { carveAttributes, carveSource, carveText } from "../carve.js";
@@ -22,23 +22,16 @@ import type { TauSpec } from "../types.js";
 export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
   const { doc, ids } = ctx;
   const project = ctx.project();
-  // Find the tau anywhere in the project
-  const found = findTau(project, edit.tauId);
-  if (!found) {
-    throw new Error(`replaceTau: tau ${edit.tauId} not found`);
-  }
-
-  const { taus, index, location } = found;
-  const originalTau = taus[index];
-  if (location.type === "sequenceScene") {
-    const stale = project.sequences.filter((s) => s.tracks.some((t) => t.mediaRef.id === location.mediaRefId) && !ctx.willRebuild(s.mediaRef.id));
+  const { taus, index, addr, tau: originalTau } = found("replaceTau", clipAt(project, edit.tauId));
+  if (addr.on === "track") {
+    const stale = project.sequences.filter((s) => s.tracks.some((t) => t.scene.id === addr.id) && !ctx.willRebuild(s.mediaRef.id));
     if (stale.length > 0) {
       throw new Error(`replaceTau: ${edit.tauId} is a track clip, and the batch has no rebuildSequenceAlignment after it for ${stale.map((s) => `"${sequenceLabel(s) || s.mediaRef.id}"`).join(", ")}: the words of the sequence and its compositions would no longer match (lib/track-sequences.ts makes the rebuilds)`);
     }
   }
 
   // Look up pre-computed formattedWords for validation and text carving
-  const from = carveSource(project, location.type === "composition" ? "comp" : { trackScene: location.sceneId }, originalTau);
+  const from = carveSource(project, addr, originalTau);
 
   // Carve original text across new specs when text is omitted
   const carvedTexts = carveText(from, originalTau, edit.newTaus);
@@ -195,12 +188,9 @@ export const moveTaus: Handler<"moveTaus"> = (ctx, edit) => {
 export const insertTaus: Handler<"insertTaus"> = (ctx, edit) => {
   const { doc, ids } = ctx;
   const project = ctx.project();
-  const found = findTau(project, edit.afterTauId);
-  if (!found) throw new Error(`insertTaus: tau ${edit.afterTauId} not found`);
-  if (found.location.type !== "composition") throw new Error("insertTaus: only composition clips can be inserted");
-  const { taus, index } = found;
-  const anchor = taus[index];
-  const carved = carveText(carveSource(project, "comp", anchor), anchor, edit.newTaus);
+  const { taus, index, addr, tau: anchor } = found("insertTaus", clipAt(project, edit.afterTauId));
+  if (addr.on !== "comp") throw new Error("insertTaus: only composition clips can be inserted");
+  const carved = carveText(carveSource(project, addr, anchor), anchor, edit.newTaus);
   const inserted = edit.newTaus.map((spec, i) => {
     if (!hasSpan(spec)) throw new Error("insertTaus: offset and duration are required");
     if (spec.mediaRefId && spec.mediaRefId !== anchor.audioSegment?.mediaRefId) throw new Error("insertTaus: a new clip must play from the anchor's media");
@@ -213,44 +203,3 @@ export const insertTaus: Handler<"insertTaus"> = (ctx, edit) => {
   invalidateAlignment(doc);
   ctx.stale();
 };
-
-interface TauLocation {
-  taus: Tau[];
-  index: number;
-  timeline: Timeline;
-  location:
-    | { type: "composition" }
-    | { type: "sequenceScene"; sceneId: string; mediaRefId: string };
-}
-
-/**
- * Find the clip an edit names: one of a composition the project's scope takes in, or of a track.
- *
- * THROWS if the id matches more than one tau, in scenes of any kind. Ids are supposed to be unique, but
- * a historic minting bug could duplicate them (a real corruption: an edit
- * targeting a duplicated id landed on the wrong copy and shifted a lane by 232s).
- * Editing an ambiguous id silently corrupts the timeline, so refuse loudly — the
- * tau-id-unique lint names the duplicates; cli/fix-dup-tau-ids.ts repairs them.
- */
-function findTau(project: ResolvedProject, tauId: string): TauLocation | null {
-  let found: TauLocation | null = null;
-  let matches = 0;
-  const inScope = new Set(project.compositions.map((c) => c.composition.id));
-  for (const { kind, scene, taus } of documentScenes(project.doc, ALL_SCENES)) {
-    for (let index = 0; index < taus.length; index++) {
-      if (taus[index].id !== tauId) continue;
-      matches++;
-      const { timeline } = scene;
-      if (kind === "track") found ??= { taus, index, timeline, location: { type: "sequenceScene", sceneId: scene.id, mediaRefId: taus[index].audioSegment?.mediaRefId ?? "" } };
-      else if (kind === "composition" && inScope.has(scene.id)) found ??= { taus, index, timeline, location: { type: "composition" } };
-    }
-  }
-
-  if (matches > 1) {
-    throw new Error(
-      `tau id ${tauId} matches ${matches} taus — duplicate ids make edits land on the wrong copy. ` +
-        `Run the tau-id-unique lint to locate them and cli/fix-dup-tau-ids.ts to repair.`,
-    );
-  }
-  return found;
-}

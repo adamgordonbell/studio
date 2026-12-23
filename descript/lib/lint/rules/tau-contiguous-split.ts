@@ -195,7 +195,7 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
           secondTauId: b.id,
           mediaRefId: sa.mediaRefId,
           // NOT `srcStart`/`srcEnd`: by convention across the rules those hold a
-          // SEQUENCE-clock span (ensureLint stamps them through rawSpansOf to build a
+          // SEQUENCE-clock span (ensureLint stamps them through placeAt to build a
           // finding's raw-clock identity). These are raw source offsets on mediaRefId,
           // so they get their own names rather than a plausible-looking wrong answer.
           srcOffsetStart: sa.offset,

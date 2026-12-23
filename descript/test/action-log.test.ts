@@ -39,11 +39,12 @@ function tau(id: string, mediaRefId: string | undefined, offset: number, duratio
 function fakeProject(opts: { compTaus?: Tau[]; trackTaus?: Tau[] } = {}): ResolvedProject {
   const track = {
     mediaRef: { id: "trk-1" },
-    scene: { timeline: { superTau: { taus: opts.trackTaus ?? [] } } },
+    scene: { id: "scene-1", timeline: { superTau: { taus: opts.trackTaus ?? [] } } },
     formattedWords: [{ speaker: { speakerId: "sp1" } }],
   };
-  const composition = { name: "main", timeline: { superTau: { taus: opts.compTaus ?? [] } } };
+  const composition = { id: "comp-1", name: "main", timeline: { superTau: { taus: opts.compTaus ?? [] } } };
   return {
+    doc: { compositions: [composition], sequenceScenes: [track.scene] },
     tracks: [track],
     sequences: [{ mediaRef: { id: "seq-1" }, tracks: [track] }],
     compositions: [{ composition, taus: opts.compTaus ?? [] }],

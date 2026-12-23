@@ -9,7 +9,7 @@
 
 import type { Composition, DescriptDocument, Tau } from "../types.js";
 import { type CompT } from "../clock-types.js";
-import { holdsRecordedText, type ActiveAudioTau, compPlaces, type Place } from "../coordinate-clock.js";
+import { holdsRecordedText, type ActiveAudioTau, compPlaces, type PlacedClip } from "../coordinate-clock.js";
 import { isCutComp } from "../cut-comp.js";
 import { isHeard, type HeardTau } from "../heard.js";
 import { seamBeside, type Seam } from "../close-seam.js";
@@ -46,7 +46,7 @@ export class CompView {
    *  (lib/pick-comp.ts `cname` says the same). */
   readonly name: string;
   readonly taus: Tau[];
-  #places?: Place<CompT>[];
+  #places?: PlacedClip<CompT>[];
   #heard?: HeardClip[];
   #recorded?: RecordedClip[];
   #byIndex?: Map<number, HeardClip>;
@@ -58,7 +58,7 @@ export class CompView {
   }
 
   /** Each clip where it stands in composition time (silences and speed counted), one per clip. */
-  get places(): readonly Place<CompT>[] {
+  get places(): readonly PlacedClip<CompT>[] {
     return (this.#places ??= compPlaces(this.taus));
   }
   /** Where each clip starts. */

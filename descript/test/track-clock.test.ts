@@ -8,10 +8,10 @@
  * clock-laws.test.ts.
  */
 
-import { asComp, asSeq, asTrack, type CompT, type SeqT } from "../lib/clock-types";
+import { asSeq, asTrack } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import { trackSlots, type TrackSeg } from "../lib/coordinate-clock.js";
-import { requireSeqSpanToTrack, sceneClocks, requireClock, rawSpanToComp, spansAsPlayedOn } from "../lib/audio/track-clock.js";
+import { requireSeqSpanToTrack, sceneClocks, requireClock, spansAsPlayedOn } from "../lib/audio/track-clock.js";
 import type { ResolvedProject, TrackTau } from "../lib/types.js";
 import { asTrackName } from "../lib/id-types";
 
@@ -99,31 +99,6 @@ describe("requireClock", () => {
     expect(() => requireClock(clocks, asTrackName("don"), "labelsToSequence")).toThrow(/track "don" has no scene clock/);
     expect(() => requireClock(clocks, asTrackName("don"), "labelsToSequence")).toThrow(/displaced to raw source time/);
     expect(() => requireClock(clocks, asTrackName("don"), "labelsToSequence")).toThrow(/labelsToSequence/);
-  });
-});
-
-// ─── rawSpanToComp (extracted from the inline rawJump in fst-serve /history) ───
-
-describe("rawSpanToComp", () => {
-  const clocks = new Map([[asTrackName("adam"), REDACTED]]); // audio src[0,10) | redacted 10–12 | audio src[12,20)
-  const id = (seqT: SeqT): CompT | null => asComp(seqT); // seq==comp for this fixture
-
-  it("maps a raw source point through the clock to comp time", () => {
-    expect(rawSpanToComp(clocks, asTrackName("adam"), id, asTrack(5))).toBeCloseTo(5, 6);
-    expect(rawSpanToComp(clocks, asTrackName("adam"), id, asTrack(15))).toBeCloseTo(15, 6);
-  });
-
-  it("returns null for a track with no clock", () => {
-    expect(rawSpanToComp(clocks, asTrackName("nobody"), id, asTrack(5))).toBeNull();
-  });
-
-  it("probes OUTWARD from a silenced gap and lands near its edge", () => {
-    // src 11 is inside the redacted hole (maps to nothing); the outward probe finds src 12
-    expect(rawSpanToComp(clocks, asTrackName("adam"), id, asTrack(11))).toBeCloseTo(12, 6);
-  });
-
-  it("returns null when the mapped point falls in cut comp material (seqToComp null)", () => {
-    expect(rawSpanToComp(clocks, asTrackName("adam"), () => null, asTrack(5))).toBeNull();
   });
 });
 

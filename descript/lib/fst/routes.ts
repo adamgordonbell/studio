@@ -21,7 +21,7 @@ import type { TrackTarget } from "../id-types.js";
 import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOffer, SpreadOutOffer } from "../offer.js";
 import type { AbsorbOffer } from "./absorb.js";
-import type { RawSpans } from "./finding-id.js";
+import { Place } from "../place.js";
 import type { FindingTime } from "../lint/finding-time.js";
 import type { SliverAction } from "./sliver-plan.js";
 import type { Tier } from "./tier.js";
@@ -125,8 +125,12 @@ interface RowCommon {
   scope?: "comp" | "global";
   speaker?: string;
   text?: string;
+  /** where the row is heard in this composition, in the version of the document the reply is about */
   compTime?: CompT | null;
   compTimeEnd?: CompT | null;
+  /** the row's place on the recordings (lib/place.ts), which no edit moves: what the row is known by from
+   *  one list to the next, and what a write sends back. A track-clock row's span is its place already. */
+  raw?: Place;
   /** fix | check | info — stamped by the server from lib/fst/tier.ts (absent on resolved rows) */
   tier?: Tier;
   /** questions asked about this row (lib/fst/marks.ts; only on /lint?marks=1) */
@@ -224,16 +228,12 @@ interface FindingFields extends RowCommon {
    *  (shrink | split | remove). */
   savedS?: number;
   silenceKind?: SilenceKind;
-  /** tau-silence: the span on each track's own recording, which no edit moves; the Trim button
-   *  sends it back (/edit/trim-silence). tau-crosstalk: the same, what `descript problems` makes
-   *  the row's id from. Other rows leave it on the server. */
-  raw?: RawSpans;
 }
 
 /** A question item with no finding row to sit on (lib/fst/marks.ts), riding the panel as a row
  *  of its own at its track point. `mark` is that question (also in `questions`, which is what
  *  the panel renders). It has a place and nothing else of a finding's. */
-export type PanelMarkRow = RowCommon & SeqSpan & {
+export type PanelMarkRow = RowCommon & (SeqSpan | NoSpan) & {
   rule: `mark-${string}`;
   mark: RowQuestion;
 } & { [K in Exclude<keyof FindingRow, keyof RowCommon | keyof SeqSpan | "rule" | "mark">]?: undefined };
@@ -274,6 +274,8 @@ export interface RecordedFinding {
   s0: number;
   s1: number;
   run?: [number, number];
+  /** its place, as recorded */
+  raw?: Place;
 }
 /** One thing done, and which record says so: an edit that cleared a finding, an edit that cleared none,
  *  a dismissal. */
@@ -466,7 +468,7 @@ export type SilenceScope =
       s1: number;
       run?: [number, number];
       /** the row's `raw`: which gap it is after an edit has moved the times above */
-      raw?: RawSpans;
+      raw?: Place;
     };
 export type TrimSilenceBody = CompEdit & SilenceScope;
 
@@ -503,6 +505,8 @@ export interface IgnoreBody {
   speaker?: string;
   /** raw word-run span (tau-filler) */
   run?: [number, number];
+  /** the row's place on the recordings: the finding it is, wherever an edit since has moved the times above */
+  raw?: Place;
   text?: string;
   /** display scoping only (History lists it under this comp) */
   comp?: string;

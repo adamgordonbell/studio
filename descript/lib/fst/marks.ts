@@ -40,7 +40,7 @@ import { fstStateDir, writeStateFile } from "./state-dir.js";
 import { formatTimeTenths } from "../utils.js";
 import type { TileLabel } from "../labels.js";
 import type { TrackName } from "../id-types.js";
-import type { RawSpans } from "./finding-id.js";
+import { Place } from "../place.js";
 
 /** A lint finding's identity, as an item anchors to it (finding-id.ts FindingProbe; the rule is
  *  kept a plain string so a set file never fails to load over a renamed rule). */
@@ -50,7 +50,7 @@ export interface MarkFinding {
   s0: number;
   s1: number;
   run?: [number, number];
-  raw?: RawSpans;
+  raw?: Place;
   /** for people reading the file — not part of the match */
   tauId?: string;
   cutEdge?: string;

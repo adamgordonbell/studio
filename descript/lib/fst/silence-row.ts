@@ -11,14 +11,15 @@ import type { SilenceItem } from "../audio/silence-plan.js";
 import { sceneClocks } from "../audio/track-clock.js";
 import { asSeq } from "../clock-types.js";
 import type { ResolvedProject } from "../types.js";
-import { probeOfRow, rawSpansOf, sameFinding, type FindingProbe, type RawSpans } from "./finding-id.js";
+import { probeOfRow, sameFinding, type FindingProbe } from "./finding-id.js";
+import { placeAt, type Place } from "../place.js";
 
 /** The row as the request carries it. */
 export interface SilenceRowRef {
   s0: number;
   s1: number;
   run?: [number, number];
-  raw?: RawSpans;
+  raw?: Place;
 }
 
 /** The planned gap that is this row's. Throws, with the reason for the editor to show, when the
@@ -27,7 +28,7 @@ export function plannedGapOf(project: ResolvedProject, items: readonly SilenceIt
   const clocks = sceneClocks(project);
   const want: FindingProbe = { rule: "tau-silence", ...row, raw: row.raw };
   for (const it of items) {
-    const raw = rawSpansOf(clocks, asSeq(it.srcStart), asSeq(it.srcEnd));
+    const raw = placeAt(clocks, asSeq(it.srcStart), asSeq(it.srcEnd));
     const probe = probeOfRow({ rule: "tau-silence", srcStart: it.srcStart, srcEnd: it.srcEnd, runStart: it.run?.[0], runEnd: it.run?.[1], raw });
     if (!probe || !sameFinding(probe, want)) continue;
     if (raw && !row.raw) throw new Error("trim-silence: the row does not say where its gap is on the tracks, so it cannot be told from another gap at the same times — reload the problems list and try again");

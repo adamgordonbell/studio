@@ -10,7 +10,7 @@
 
 import { asSeq } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { FIXTURES } from "./edit-table-fixtures.js";
+import { FIXTURES, SEQ } from "./edit-table-fixtures.js";
 import { resolveProject } from "../lib/resolve-project";
 import { playedWordsInSeqTime } from "../lib/store/partial-rebuild";
 import { buildFstEdits } from "../lib/fst/edits";
@@ -27,7 +27,8 @@ const words = (p: ResolvedProject) => p.sequences.map((s) => (s.alignment ?? [])
 
 describe.each(Object.keys(FIXTURES) as (keyof typeof FIXTURES)[])("track silence → restore: %s", (name) => {
   it("leaves no text/alignment drift and the combined word count where it started", () => {
-    const start = resolveProject(FIXTURES[name]());
+    // within one sequence, as the editor works on twins
+    const start = resolveProject(FIXTURES[name](), { scope: { sequenceRefIds: [SEQ] } });
     const before = words(start);
     expect(drift(start)).toEqual([]);
     for (const [i, track] of start.sequences[0].tracks.entries()) {

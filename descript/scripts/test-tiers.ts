@@ -55,6 +55,7 @@ export const EXACT_TESTS = [
   // a reusing relint against a full one after every step of an edit run (~60 s): run it after
   // touching a lint rule's inputs or its docReads declaration, too
   "test/lint-reuse.test.ts",
+  "test/place-laws-episodes.test.ts",
 ];
 
 // Default-tier files whose claims do not depend on an episode's length: by default they run on a

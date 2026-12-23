@@ -197,7 +197,7 @@ export const playsFor = (tau: { audioSegment?: { duration?: RecDur; speed?: numb
  * clip advances it by the time it holds (spacers and speed counted; a struck clip by `STRUCK_ON`),
  * and everything else here is read off this one walk.
  */
-function layout<Out extends number, T extends Tau>(taus: readonly T[], on: Container): Place<Out, T>[] {
+function layout<Out extends number, T extends Tau>(taus: readonly T[], on: Container): PlacedClip<Out, T>[] {
   let pos = 0;
   return taus.map((tau) => {
     const start = pos;
@@ -207,7 +207,7 @@ function layout<Out extends number, T extends Tau>(taus: readonly T[], on: Conta
 }
 
 /** One clip where it stands: from `start` to `end`, the same instant when it holds no time. */
-export interface Place<Out extends number, T = Tau> {
+export interface PlacedClip<Out extends number, T = Tau> {
   tau: T;
   start: Out;
   end: Out;
@@ -243,9 +243,9 @@ export const trackSlots = (taus: TrackTau[]): HeldSlot<SeqT, TrackT>[] => slots(
 /** A track scene's playing pieces, one per audio clip. */
 export const trackSegs = (taus: TrackTau[]): TrackSeg[] => playing(slots(taus, "track")) as TrackSeg[];
 /** Every clip of a track scene where it stands on the sequence. */
-export const trackPlaces = (taus: readonly TrackTau[]): Place<SeqT, TrackTau>[] => layout(taus, "track");
+export const trackPlaces = (taus: readonly TrackTau[]): PlacedClip<SeqT, TrackTau>[] => layout(taus, "track");
 /** Every clip of a composition where it stands on its timeline. */
-export const compPlaces = <T extends Tau>(taus: readonly T[]): Place<CompT, T>[] => layout(taus, "composition");
+export const compPlaces = <T extends Tau>(taus: readonly T[]): PlacedClip<CompT, T>[] => layout(taus, "composition");
 /** How long a composition plays. */
 export const compLength = (taus: readonly Tau[]): PlayDur => compPlaces(taus).at(-1)?.end ?? 0;
 /** Where each clip of a track scene starts, on the sequence: one per clip. */
@@ -317,6 +317,45 @@ export const playsInstant = <Src extends number>(s: Seg<number, Src>, srcT: NoIn
  *  one if the clip is used again. */
 export function toOutput<Out extends number, Src extends number>(segs: readonly Seg<Out, Src>[], refId: string, srcT: NoInfer<Src>): Out[] {
   return segs.flatMap((s) => (s.refId === refId && playsInstant(s, srcT) ? [outOf(s, srcT)] : []));
+}
+
+/** A stretch of an output clock. */
+export interface Stretch<Out extends number> {
+  start: Out;
+  end: Out;
+}
+
+/** Stretches in time order, those that meet or overlap made one. */
+export function joined<Out extends number>(all: readonly Stretch<Out>[]): Stretch<Out>[] {
+  const out: Stretch<Out>[] = [];
+  for (const s of [...all].sort((a, b) => a.start - b.start)) {
+    const last = out.at(-1);
+    if (last && s.start <= last.end + SAME) last.end = Math.max(last.end, s.end) as Out;
+    else out.push({ ...s });
+  }
+  return out;
+}
+
+/** PREIMAGE of a span: every stretch of the output that plays some of `[a, b)` of the recording. None if
+ *  all of it was cut, several if something now stands inside it or it is played again. An instant
+ *  (`a` = `b`) gives the instants it is heard at. */
+export function toOutputSpans<Out extends number, Src extends number>(segs: readonly Seg<Out, Src>[], a: NoInfer<Src>, b: NoInfer<Src>): Stretch<Out>[] {
+  return joined(segs.flatMap((s) => {
+    if (b - a <= SAME) return playsInstant(s, a) ? [{ start: outOf(s, a), end: outOf(s, a) }] : [];
+    const lo = Math.max(a, s.srcStart) as Src, hi = Math.min(b, s.srcEnd) as Src;
+    return hi - lo > SAME ? [{ start: outOf(s, lo), end: outOf(s, hi) }] : [];
+  }));
+}
+
+/** NEAREST: the edge of what plays that is least far, in the recording, from `[a, b]`, which itself plays
+ *  nowhere; `off` is how far. Null when nothing plays. */
+export function nearestPlayed<Out extends number, Src extends number>(segs: readonly Seg<Out, Src>[], a: NoInfer<Src>, b: NoInfer<Src>): { at: Out; off: number } | null {
+  let best: { at: Out; off: number } | null = null;
+  for (const s of segs) {
+    const off = Math.max(a - s.srcEnd, s.srcStart - b, 0);
+    if (!best || off < best.off) best = { at: a >= s.srcEnd ? outEnd(s) : outOf(s, Math.max(a, s.srcStart) as Src), off };
+  }
+  return best;
 }
 
 /**

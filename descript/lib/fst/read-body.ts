@@ -17,7 +17,7 @@ import { isRuleName, type RuleName } from "../lint/rule-names.js";
 import { pickCompByName } from "../pick-comp.js";
 import type { ResolvedProject } from "../types.js";
 import { deriveViewSegments } from "./derive-segments.js";
-import type { RawSpans } from "./finding-id.js";
+import { Place } from "../place.js";
 import type {
   AbsorbBody,
   CutBody,
@@ -64,9 +64,9 @@ const span = <T extends Clocked>(s0: unknown, s1: unknown, on: (t: number) => T)
 };
 
 /** A row's place on the tracks, sent back as /lint gave it: track name → [start, end] on that track's clock. */
-const rawSpansIn = (v: unknown): RawSpans | undefined => {
+const placeIn = (v: unknown): Place | undefined => {
   if (v === null || typeof v !== "object") return undefined;
-  const out: RawSpans = {};
+  const out: Place = {};
   for (const [name, span] of Object.entries(v)) {
     const p = numPair(span);
     if (p) out[asTrackName(name)] = [asTrack(p[0]), asTrack(p[1])];
@@ -266,7 +266,7 @@ const readTrimSilence = (b: Raw<TrimSilenceBody>): WriteRequest | Refusal => {
   if (scope === "all") return { kind: "trim-silence", comp, gaps: { scope } };
   const [s0, s1] = [finite(b.s0), finite(b.s1)];
   if (s0 === undefined || s1 === undefined) return { error: "trim-silence (span) needs {s0, s1}" };
-  return { kind: "trim-silence", comp, gaps: { scope, s0, s1, run: numPair(b.run), raw: rawSpansIn(b.raw) } };
+  return { kind: "trim-silence", comp, gaps: { scope, s0, s1, run: numPair(b.run), raw: placeIn(b.raw) } };
 };
 
 /** The write routes that carry an edit in their body. */
@@ -296,14 +296,14 @@ export const EDIT_READERS: Record<
 export const isEditPath = (p: string): p is EditPath => p === "/undo" || p === "/redo" || Object.hasOwn(EDIT_READERS, p);
 
 /** /ignore, /unignore. `rule` must be a lint rule (a review mark's `mark-<set>` is refused). */
-export const readIgnore = (b: Raw<IgnoreBody>): { rule: RuleName; s0: number; s1: number; speaker?: string; run?: [number, number]; text?: string; comp?: string } | Refusal => {
+export const readIgnore = (b: Raw<IgnoreBody>): { rule: RuleName; s0: number; s1: number; speaker?: string; run?: [number, number]; raw?: Place; text?: string; comp?: string } | Refusal => {
   const rule = isRuleName(b.rule) ? b.rule : undefined;
   const [s0, s1] = [finite(b.s0), finite(b.s1)];
   if (!rule || s0 === undefined || s1 === undefined) return { error: "ignore needs {rule, s0, s1}" };
   // Stable word-run span (tau-filler) — the drift-proof veto identity, in the
   // same raw label frame as s0/s1. Recorded so a later two-signal seam upgrade
   // can't slip the veto (see lib/fst/finding-id.ts).
-  return { rule, s0, s1, speaker: str(b.speaker), run: numPair(b.run), text: str(b.text), comp: str(b.comp) };
+  return { rule, s0, s1, speaker: str(b.speaker), run: numPair(b.run), raw: placeIn(b.raw), text: str(b.text), comp: str(b.comp) };
 };
 
 export const readMarkFeedback = (b: Raw<MarkFeedbackBody>): MarkFeedbackBody => ({

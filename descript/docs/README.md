@@ -21,6 +21,7 @@ Every `.md` in this directory is listed below (`ls docs/` is the check). Add a r
 | [architecture.md](architecture.md) | Concern areas, import boundaries, directory structure, how to add operations |
 | [document-format.md](document-format.md) | The Descript document: the four layers, taus, cards, alignment — the canonical reference |
 | [coordinate-system.md](coordinate-system.md) | Three clocks (source, sequence, composition), FormattedWord, remapping, how operations use coordinates |
+| [places-and-addresses.md](places-and-addresses.md) | Where a finding or a row is (a stretch of the recordings) and which timeline an edit means; the operations, laws and exceptions |
 | [store-layer-design.md](store-layer-design.md) | Edits-as-data pattern, `applyEdits()`, `ProjectStore` |
 | [resolved-project-diagram.md](resolved-project-diagram.md) | Type relationship diagrams (ResolvedProject, tracks, sequences) |
 | [validity-and-drift.md](validity-and-drift.md) | Validity, drift, and the alignment–text invariant (why `seq-alignment-source-schema` exists) |

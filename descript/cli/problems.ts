@@ -59,7 +59,7 @@ import { seqSpan, type SeqSpan } from "../lib/lint/finding-span.js";
 import type { FindingRow, LintResponse } from "../lib/fst/routes.js";
 import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
 import { startLabel } from "../lib/lint/finding-time.js";
-import { rawEntries } from "../lib/fst/finding-id.js";
+import { namedBy } from "../lib/place.js";
 import { identitySpeaker, isRuleName, ruleAsked, RULE_NAMES, storedCategory } from "../lib/lint/rule-names.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import { ignoreBody, onSpedClip, rowCommand } from "../lib/fst/row-command.js";
@@ -91,17 +91,11 @@ function ruleOf(name: string): { rule: string; category?: string } {
 const TIERS: readonly string[] = ["fix", "check", "info"];
 const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rule === "tau-crosstalk" ? (storedCategory(r) ?? r.rule) : (Object.entries(RULES).find(([, v]) => v === r.rule)?.[0] ?? r.rule));
 
-/** Where the row sits on its own track when it says so (that does not move when an earlier
- *  spread lengthens the sequence), else its span on the rule's clock. */
-function rowId(r: FindingRow): string {
-  // an overlap is its span on the recordings: who talks over whom, and so whose mute is the longer,
-  // changes with an edit beside it
-  const on = r.rule === "tau-crosstalk" && r.raw ? rawEntries(r.raw).sort(([a], [b]) => (a < b ? -1 : 1))[0] : undefined;
-  const m = r.rule === "tau-cut-sound" ? undefined : r.mutes?.[0]; // a cut row's identity is its cut, whatever it offers
+/** Short and lasting: made from the row's place on the recordings, which no edit moves. */
+export function rowId(r: FindingRow): string {
+  const on = r.raw && namedBy(r.raw);
   const at = on
     ? `${on[0]}:${on[1][0].toFixed(2)}`
-    : m
-    ? `${m.speaker}:${m.s0.toFixed(2)}`
     : r.srcStart == null && r.tauId
       ? `${r.tauId}:${((r.compTimeEnd ?? r.compTime ?? 0) - (r.compTime ?? 0)).toFixed(1)}` // only a composition time (it moves with every edit upstream): the clip and the stretch's length
       : `${r.spanClock ?? ""}:${(r.srcStart ?? r.compTime ?? 0).toFixed(2)}:${(r.srcEnd ?? 0).toFixed(2)}`;

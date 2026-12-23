@@ -17,7 +17,7 @@ const CLOCK_EDGES = [
   "cli/fst/read-routes.ts", "cli/fst/review-routes.ts", "cli/insert-words.ts", "cli/questions.ts", "lib/fst/read-body.ts",
   "lib/audio/resolve-energy.ts", "lib/music-beds.ts",
   // a finding's or a row's span, whose clock is a tag beside it (lib/lint/finding-span.ts)
-  "lib/lint/finding-span.ts", "lib/fst/{action-log,finding-id,ignores,panel-rows,row-span,row-state,silence-preview,silence-row,write-record}.ts",
+  "lib/lint/finding-span.ts", "lib/fst/{action-log,finding-id,finding-stamp,ignores,panel-rows,row-span,row-state,silence-preview,silence-row,write-record}.ts",
   // measured in the sound: a frame of a level, a rendered buffer, an edge found in it
   "cli/edge-sources.ts", "lib/audio/{speed-silence,trim-silence}.ts", "lib/build/place-edges.ts", "lib/filler-detect.ts",
   "lib/remove-continuers.ts", "lib/remove-continuers-edits.ts", "lib/spread-edits.ts",

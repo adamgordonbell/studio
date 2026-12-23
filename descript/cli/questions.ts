@@ -48,7 +48,7 @@ import {
 } from "../lib/fst/marks.js";
 import { asTrack } from "../lib/clock-types.js";
 import { asTrackName } from "../lib/id-types.js";
-import type { RawSpans } from "../lib/fst/finding-id.js";
+import { Place } from "../lib/place.js";
 import { parseTime } from "../lib/utils.js";
 import { currentRule, ruleAsked } from "../lib/lint/rule-names.js";
 import { numFlag, orFlagExit } from "./flags.js";
@@ -96,7 +96,7 @@ export function itemFrom(e: Loose, defaults: { choices?: string[]; multi?: boole
       s0,
       s1,
       ...(r0 != null && r1 != null ? { run: [r0, r1] as [number, number] } : {}),
-      ...(e.raw && typeof e.raw === "object" ? { raw: e.raw as RawSpans } : {}),
+      ...(e.raw && typeof e.raw === "object" ? { raw: e.raw as Place } : {}),
       ...(str(e.tauId) ? { tauId: str(e.tauId) } : {}),
       ...(str(e.cutEdge) ? { cutEdge: str(e.cutEdge) } : {}),
     };

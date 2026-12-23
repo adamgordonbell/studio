@@ -14,6 +14,7 @@ import type { TileLabel } from "../lib/labels.js";
 import { seqMappers } from "../lib/fst/seq-mappers.js";
 import { seqToCompMapper } from "../lib/coordinate-clock.js";
 import { attachSourceAnchors, type AppliedLane } from "../lib/fst/action-log.js";
+import { clocksOf } from "../lib/fst/finding-stamp.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { asSeq } from "../lib/clock-types";
 
@@ -62,6 +63,17 @@ describe("seqMappers", () => {
         expect(m.toCompClamped(asSeq(t))).toEqual(old.toCompClamped(asSeq(t)));
       }
     }
+  });
+});
+
+describe("a finding's place", () => {
+  it("is on the tracks of the sequence its clip plays, not on another's at the same seconds", () => {
+    const p = { ...TWO, compositions: [{ composition: { name: "c" }, taus: TAUS }] } as unknown as ResolvedProject;
+    const on = clocksOf(p), tracks = (d: object) => [...on(d).keys()];
+    expect(tracks({ compName: "c", compTime: 5 })).toEqual(["adam narration"]);
+    expect(tracks({ compName: "c", compTime: 10 }), "a cut is what starts there").toEqual(["adam", "gwyn"]);
+    expect(tracks({ tauId: "INT@10" })).toEqual(["adam", "gwyn"]);
+    expect(tracks({}), "it names nothing").toEqual(["adam", "gwyn", "adam narration"]);
   });
 });
 

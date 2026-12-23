@@ -7,7 +7,7 @@ import { sceneClocks } from "../lib/audio/track-clock.js";
 import { asRef, asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
-import { rawSpansOf } from "../lib/fst/finding-id.js";
+import { placeAt } from "../lib/place.js";
 import { historyRows, lintRows, type LintRowsInput } from "../lib/fst/panel-rows.js";
 import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
 import type { Issue } from "../lib/lint/types.js";
@@ -27,13 +27,13 @@ const crosstalk = (dt: number, data: object = {}, more: object = {}): Issue => {
   const [srcStart, srcEnd] = [inClip(dt), inClip(dt + 0.3)];
   return {
     rule: "tau-crosstalk", severity: "warn", message: `crosstalk at ${dt}`, fixable: false,
-    data: { compName: COMP, compTime: clip.outStart + dt, speaker: "both", spanClock: "seq", srcStart, srcEnd, raw: rawSpansOf(clocks, asSeq(srcStart), asSeq(srcEnd)), ...data },
+    data: { compName: COMP, compTime: clip.outStart + dt, speaker: "both", spanClock: "seq", srcStart, srcEnd, raw: placeAt(clocks, asSeq(srcStart), asSeq(srcEnd)), ...data },
     ...more,
   } as unknown as Issue;
 };
 /** The log row of an edit that cleared that finding. */
 const cleared = (i: Issue, at: string, op = "redact", compName = COMP): ActionEntry => {
-  const d = i.data as unknown as { speaker: string; srcStart: number; srcEnd: number; raw?: ReturnType<typeof rawSpansOf> };
+  const d = i.data as unknown as { speaker: string; srcStart: number; srcEnd: number; raw?: ReturnType<typeof placeAt> };
   return buildActionRow({ op, at, comp: compName, lanes: [] }, { rule: i.rule, speaker: d.speaker, s0: asRef(d.srcStart), s1: asRef(d.srcEnd), raw: d.raw, message: i.message, said: i.message });
 };
 
@@ -66,7 +66,7 @@ describe("the Problems panel's rows", () => {
 
   it("an ignored finding is marked, not dropped, and not counted", () => {
     const i = crosstalk(1);
-    const d = i.data as unknown as { srcStart: number; srcEnd: number; raw?: ReturnType<typeof rawSpansOf> };
+    const d = i.data as unknown as { srcStart: number; srcEnd: number; raw?: ReturnType<typeof placeAt> };
     const r = lintRows(input({ issues: [i, crosstalk(2)], ignores: [{ rule: "tau-crosstalk", speaker: "both", s0: asRef(d.srcStart), s1: asRef(d.srcEnd), raw: d.raw, at: "2026-01-01" }] }));
     expect(r.issues.map((x) => x.ignored)).toEqual([true, false]);
     expect([r.count, r.ignored]).toEqual([1, 1]);
@@ -97,10 +97,14 @@ describe("the Problems panel's rows", () => {
     expect(lintRows(input({ issues: [i] })), "not asked for").not.toHaveProperty("questions");
   });
 
-  it("a silence row says where it is on the tracks (its Trim button sends that back), and an overlap (its id in `descript problems`)", () => {
-    const silence = { ...crosstalk(2), rule: "tau-silence" } as unknown as Issue;
-    const r = lintRows(input({ issues: [crosstalk(1), silence, { ...crosstalk(2.5), rule: "tau-suspect-seam" } as unknown as Issue] }));
-    expect(r.issues.map((x) => [x.rule, "raw" in x])).toEqual([["tau-crosstalk", true], ["tau-silence", true], ["tau-suspect-seam", false]]);
+  it("every row carries its place, a cleared one too: what a Trim sends back, and what the row is known by", () => {
+    const r = lintRows(input({ issues: [crosstalk(1), { ...crosstalk(2.5), rule: "tau-suspect-seam" } as unknown as Issue], log: [cleared(crosstalk(2), "2026-01-01")] }));
+    expect(r.issues.map((x) => [x.rule, !!x.resolved, x.raw !== undefined])).toEqual([["tau-crosstalk", false, true], ["tau-crosstalk", true, true], ["tau-suspect-seam", false, true]]);
+  });
+
+  it("a cleared finding whose tape is gone from the comp has no time in it, in either list", () => {
+    const far = { ...cleared(crosstalk(1), "2026-01-01"), raw: Object.fromEntries([...clocks.keys()].map((k) => [k, [90000, 90001]])) } as unknown as ActionEntry;
+    expect([lintRows(input({ log: [far] })).issues[0].compTime, historyRows(input({ log: [far] }))[0].compTime]).toEqual([null, null]);
   });
 
   it("a continuer cleared when it was its own rule is drawn as tau-crosstalk's continuer; an old crosstalk row as crosstalk", () => {

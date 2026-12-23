@@ -9,7 +9,7 @@
 
 import type { ResolvedComposition, ResolvedProject, ResolvedTrack } from "../types.js";
 import type { AppliedLane } from "./action-log.js";
-import { trackSpeakerName } from "./edits.js";
+import { trackSpeakerName } from "../address.js";
 
 /** The composition a lane's bands were made in. */
 export function laneComp(project: ResolvedProject, lane: Pick<AppliedLane, "comp" | "refId">): ResolvedComposition | undefined {

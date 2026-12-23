@@ -15,18 +15,19 @@
 
 import { asRef, between, earlier, later, plus, refAsSeq, refAsTrack, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
-import type { ResolvedProject, Tau, TrackTau } from "../types.js";
+import type { ResolvedProject, ResolvedTrack, Tau, TrackTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { invertTrailings } from "../store/types.js";
 import { storedTrailingFor } from "../store/partial-rebuild.js";
 import { storedAroundFor } from "../store/stored-around.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackClipWordsOrSlice } from "../resolve-formatted-words.js";
-import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
+import { MIN_TRIM_DUR } from "./edits.js";
+import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
-import { renderedDuration, type TrackSeg } from "../coordinate-clock.js";
+import { asTrackTau, renderedDuration, type TrackSeg } from "../coordinate-clock.js";
 import { isSpacer } from "../spacer.js";
 import { isBlank } from "../text-of-clip.js";
 import type { RuleName } from "../lint/rule-names.js";
@@ -179,25 +180,6 @@ function subtractBands<T extends RefT>(a: Band<T>, bs: Band<T>[]): Band<T>[] {
   return keep.filter((k) => k[1] - k[0] >= MIN_BAND);
 }
 
-/** `track` tells the two apart: a composition may have no name. */
-type TauLoc = { tau: Tau; comp: string | undefined; track?: undefined } | { tau: TrackTau; track: TrackName };
-
-/** Find a tau by id among composition clips and track-scene clips (the only places the
- *  FST edit builders target). Null for taus elsewhere (nothing to record). */
-function locateTau(project: ResolvedProject, tauId: string): TauLoc | null {
-  for (const rc of project.compositions) {
-    const t = rc.composition.timeline?.superTau?.taus?.find((x) => x.id === tauId);
-    if (t) return { tau: t, comp: rc.composition.name ?? undefined };
-  }
-  for (const tr of project.tracks) {
-    const t = tr.scene?.timeline?.superTau?.taus?.find((x) => x.id === tauId);
-    // A track with no voice falls back to its media ref id here, so a lane's `track` is not
-    // always a name: sceneClocks keys that track `track<idx>` (trackMeta), not by this id.
-    if (t) return { tau: t, track: trackSpeakerName(project, tr) ?? asTrackName(tr.mediaRef.id) };
-  }
-  return null;
-}
-
 /**
  * Derive what an applied Edit[] batch did, per lane, from the PRE-EDIT project.
  * Pure; call with the project state the edits were built against.
@@ -298,16 +280,15 @@ function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[]) {
 }
 
 /** The words silencing these bands of a track's clip drops, and what the sequence stored about them. */
-function silencedWords(project: ResolvedProject, tau: TrackTau, refId: string, bands: TrackBand[]): SilencedWords {
-  const track = project.tracks.find((t) => t.mediaRef.id === refId);
-  const words = trackClipWordsOrSlice(tau, track?.formattedWords ?? []);
+function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: TrackTau, bands: TrackBand[]): SilencedWords {
+  const words = trackClipWordsOrSlice(tau, track.formattedWords);
   // The band's words by the rule the split itself carves by (sliceFormattedWords: a word
   // straddling an edge goes to the side holding most of it), which is the rule the undo
   // checks this text against. A start-time rule left out a word that began a hair before
   // a snapped edge; the undo then found other words than recorded, fell back to the bare
   // words ending in "\n", and the re-joined clip kept that break mid-sentence.
   const sliced = bands.map(([b0, b1]) => sliceFormattedWords(words, b0, b1 - b0));
-  const seq = track && project.sequences.find((sq) => sq.tracks.some((t) => t.mediaRef.id === refId));
+  const seq = project.sequences.find((sq) => sq.tracks.includes(track));
   const pins = seq ? storedTrailingFor(seq, track.scene.timeline.superTau.taus, sliced.flat()) : [];
   const around = seq ? storedAroundFor(project.doc, seq, track.scene.timeline.superTau.taus, tau.id, sliced.flat()) : undefined;
   return {
@@ -330,36 +311,42 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
   const out: AppliedLane[] = [];
   for (const ed of edits) {
     if (ed.type !== "replaceTau") continue;
-    const loc = locateTau(project, ed.tauId);
-    if (!loc) continue;
+    const clip = clipAt(project, ed.tauId);
+    if ("reason" in clip) continue;
+    const { addr } = clip;
+    const track = addr.on === "track" ? trackOfScene(project, addr.id) : undefined;
+    if (addr.on === "track" && !track) continue;
+    // A track with no voice falls back to its media ref id here, so a lane's `track` is not
+    // always a name: sceneClocks keys that track `track<idx>` (trackMeta), not by this id.
+    const onTrack = track && { track: trackSpeakerName(project, track) ?? asTrackName(track.mediaRef.id) };
     const newTaus: TauSpec[] = ed.newTaus ?? [];
     let audio: boolean;
-    if (loc.track !== undefined) {
-      const lane = { track: loc.track };
-      const c = clipChange(loc.tau, newTaus);
+    if (track && onTrack) {
+      const lane = onTrack, tau = asTrackTau(clip.tau);
+      const c = clipChange(tau, newTaus);
       audio = c !== null;
       if (c) {
         const { refId, removed, restored, muted, unmuted, beforeEdge, host } = c;
         if (removed.length > 0)
-          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, beforeEdge, host, clip: recordClip(loc.tau), ...silencedWords(project, loc.tau, refId, removed) } : { refId, ...lane, kind: "cut", bands: removed, beforeEdge });
+          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, beforeEdge, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed) } : { refId, ...lane, kind: "cut", bands: removed, beforeEdge });
         if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, beforeEdge });
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted });
         if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });
       }
     } else {
-      const a = loc.tau.audioSegment;
+      const { tau } = clip, a = tau.audioSegment;
       const faded = Object.keys(a?.audioFades ?? {}).length + Object.keys(a?.videoFades ?? {}).length > 0;
       const trim = ed.trim ?? (faded ? false : undefined);
-      const lane = { comp: loc.comp, ...(trim !== undefined ? { trim } : {}) };
-      const c = clipChange(loc.tau, newTaus);
+      const lane = { comp: clip.name, ...(trim !== undefined ? { trim } : {}) };
+      const c = clipChange(tau, newTaus);
       audio = c !== null;
       if (c) {
         const { refId, removed, restored, muted, unmuted, beforeEdge, host } = c;
-        if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, beforeEdge } : { refId, ...lane, kind: "cut", bands: removed, beforeEdge, host, clip: recordClip(loc.tau) });
+        if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, beforeEdge } : { refId, ...lane, kind: "cut", bands: removed, beforeEdge, host, clip: recordClip(tau) });
         if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, beforeEdge });
         // a strike mutes part of a composition clip and splits it there: the undo unmutes the
         // pieces and joins them into the clip as it was, as for a cut
-        if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted, host, clip: recordClip(loc.tau) });
+        if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted, host, clip: recordClip(tau) });
         if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });
       }
     }
@@ -382,7 +369,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       }
       for (const [refId, bands] of byRef) {
         bands.sort((x, y) => x[0] - y[0]);
-        out.push(loc.track === undefined ? { refId, comp: loc.comp, ...(ed.trim !== undefined ? { trim: ed.trim } : {}), kind: "restore", bands } : { refId, track: loc.track, kind: "restore", bands: bands.map(([x, y]) => [refAsTrack(x), refAsTrack(y)]) });
+        out.push(!onTrack ? { refId, comp: clip.name, ...(ed.trim !== undefined ? { trim: ed.trim } : {}), kind: "restore", bands } : { refId, ...onTrack, kind: "restore", bands: bands.map(([x, y]) => [refAsTrack(x), refAsTrack(y)]) });
       }
     }
   }
@@ -461,9 +448,9 @@ export function invertContiguousMerge(preProject: ResolvedProject, edits: Edit[]
   const out: Edit[] = [];
   const consumed = new Set<string>();
   for (const head of heads) {
-    const timeline = findTimelineWith(preProject, head.tauId);
-    if (!timeline) return null;
-    const at = timeline.findIndex((t) => t.id === head.tauId);
+    const clip = clipAt(preProject, head.tauId);
+    if ("reason" in clip) return null;
+    const { taus: timeline, index: at } = clip;
     // walk forward while the successors are taus THIS batch drops — that is the run
     const run: Tau[] = [timeline[at]];
     for (let k = at + 1; k < timeline.length && drops.has(timeline[k].id); k++) {
@@ -476,16 +463,6 @@ export function invertContiguousMerge(preProject: ResolvedProject, edits: Edit[]
   // every dropped tau must belong to exactly one run, else this batch is something else
   if (consumed.size !== drops.size) return null;
   return out;
-}
-
-/** The tau array of whichever timeline owns `tauId`. */
-function findTimelineWith(project: ResolvedProject, tauId: string): Tau[] | null {
-  for (const comp of project.compositions) if (comp.taus.some((t) => t.id === tauId)) return comp.taus;
-  for (const track of project.tracks) {
-    const taus = track.scene.timeline?.superTau?.taus ?? [];
-    if (taus.some((t) => t.id === tauId)) return taus;
-  }
-  return null;
 }
 
 /** A tau as the TauSpec that would recreate it — text explicit, so the restore does not

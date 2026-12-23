@@ -32,7 +32,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { actionLogText, parseActionLog, type ActionLog } from "./parse-action-log.js";
 import { fstStateDir, readStateFile, stampOfState, writeStateFile } from "./state-dir.js";
-import { sameFinding, type FindingId, type RawSpans } from "./finding-id.js";
+import { sameFinding, type FindingId } from "./finding-id.js";
+import type { Place } from "../place.js";
 import { lanesOfFinding, type AppliedLane } from "./action-log.js";
 import type { Edit } from "../store/types.js";
 import type { SpreadRecord } from "../spread-edits.js";
@@ -117,7 +118,7 @@ export interface ResolvedEntry extends ActionCommon {
   s0: RefT;
   s1: RefT;
   run?: [RefT, RefT]; // stable word-run span (see finding-id.ts)
-  raw?: RawSpans; // shift-stable identity (see finding-id.ts)
+  raw?: Place; // shift-stable identity (see finding-id.ts)
   message: string; // the finding as one line, verbatim — the reviewable record
   /** `message` without its time, so a list can show the finding's time as it is now. Absent on
    *  entries recorded before the two were kept apart. */

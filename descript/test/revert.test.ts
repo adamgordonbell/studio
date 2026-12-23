@@ -46,18 +46,19 @@ function fakeCompProject(compTaus: Tau[], words: { bare: string; t: number; e: n
 function fakeProject(trackTaus: Tau[], second?: Tau[]): ResolvedProject {
   const track = {
     mediaRef: { id: "trk-1" },
-    scene: { timeline: { superTau: { taus: trackTaus } } },
+    scene: { id: "scene-1", timeline: { superTau: { taus: trackTaus } } },
     formattedWords: [{ speaker: { speakerId: "sp1" } }],
   };
   const tracks = [track];
   if (second) {
     tracks.push({
       mediaRef: { id: "trk-2" },
-      scene: { timeline: { superTau: { taus: second } } },
+      scene: { id: "scene-2", timeline: { superTau: { taus: second } } },
       formattedWords: [{ speaker: { speakerId: "sp2" } }],
     });
   }
   return {
+    doc: { compositions: [], sequenceScenes: tracks.map((t) => t.scene) },
     tracks,
     sequences: [{ mediaRef: { id: "seq-1" }, tracks }],
     compositions: [],

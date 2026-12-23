@@ -15,7 +15,7 @@ import { pickCompByName } from "../pick-comp.js";
 import type { Edit } from "../store/types.js";
 import type { ResolvedProject, ResolvedTrack } from "../types.js";
 import { deriveViewSegments } from "./derive-segments.js";
-import { resolveTrack } from "./edits.js";
+import { resolveTrack } from "../address.js";
 import { playsSped, spedInSource } from "./sped-clips.js";
 import type { WriteRequest } from "./write-request.js";
 
@@ -36,8 +36,9 @@ export function editsSpedClip(r: WriteRequest, edits: readonly Edit[], project: 
 function trackStretch(r: WriteRequest, project: ResolvedProject): { seqRef: string; s0: SeqT; s1: SeqT } | null {
   const spec = r.kind === "silence-range" ? r.range : r.kind === "edit" && (r.edit.op === "redact" || r.edit.op === "restore") ? r.edit : null;
   const track = spec && resolveTrack(project, spec.track);
-  const seqRef = track && project.sequences.find((s) => s.tracks.some((t) => t.scene === track.scene))?.mediaRef.id;
-  if (!spec || !track || !seqRef) return null;
+  if (!spec || !track || "reason" in track) return null;
+  const seqRef = project.sequences.find((s) => s.tracks.includes(track))?.mediaRef.id;
+  if (!seqRef) return null;
   if ("op" in spec && spec.op === "redact" && spec.clock === "track") {
     const at = onSequence(track, spec.s0, spec.s1);
     return at && { seqRef, ...at };

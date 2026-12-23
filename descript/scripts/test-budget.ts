@@ -1,10 +1,11 @@
 #!/usr/bin/env tsx
 /**
- * test-budget.ts — no default-tier test file may take long, unless scripts/slow-tests.ts says why
- * (`npm run test:budget`). Reads the recorded runs (scripts/test-history.ts); runs no test.
+ * test-budget.ts — no test file of the default or the exactness tier may take long, unless
+ * scripts/slow-tests.ts says why (`npm run test:budget`). Reads the recorded runs (scripts/test-history.ts); runs no test.
  *
  *   npm run test:budget                     # the whole tier; exit 1 when a file is over
- *   npm run test:budget -- test/a.test.ts   # only these files (the commit hook: the staged ones)
+ *   npm run test:budget -- exact            # the same for the exactness tier, whose limits are wider
+ *   npm run test:budget -- test/a.test.ts   # only these files, in each tier that has them (the commit hook: the staged ones)
  *
  * A file's time is the median of its last three runs on a quiet machine, or the shortest of
  * its last three runs in this worktree, when that is less: a loaded machine only makes a test slower,
@@ -14,15 +15,20 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { ALWAYS_RUN, SLOW } from "./slow-tests";
+import { ALWAYS_RUN, SLOW, SLOW_EXACT } from "./slow-tests";
 import { history, median, trust } from "./test-history";
 import { TestInputs } from "./test-inputs";
+import { EVAL_TESTS, EXACT_TESTS, HEAVY_TESTS, SLICED_TESTS } from "./test-tiers";
 import { ROOT, type Run } from "./test-times-record";
 
-export const FILE_MS = 5_000;
-export const TEST_MS = 3_000;
-/** What the tier should come down to: all its tests' time added up. */
-export const TARGET_S = 400;
+type BudgetTier = "default" | "exact";
+/** `target`: what the tier should come down to, or stay under: all its tests' time added up, in seconds. */
+export interface Budget { file: number; test: number; target: number; slow: Record<string, string> }
+export const BUDGET: Record<BudgetTier, Budget> = {
+  default: { file: 5_000, test: 3_000, target: 400, slow: SLOW },
+  exact: { file: 30_000, test: 15_000, target: 900, slow: SLOW_EXACT },
+};
+const has = (tier: BudgetTier, f: string): boolean => (tier === "exact" ? [...EXACT_TESTS, ...SLICED_TESTS] : [...EXACT_TESTS, ...HEAVY_TESTS, ...EVAL_TESTS]).includes(f) === (tier === "exact");
 
 const s = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
@@ -34,22 +40,22 @@ export function budgetMs(runs: (Run & { here?: boolean })[], ms: (r: Run) => num
 }
 
 /** What is over in one file, in words; null when it is within the budget, or not timed. */
-export function over(runs: Run[], file: string): string | null {
+export function over(runs: Run[], file: string, limit = BUDGET.default): string | null {
   const whole = budgetMs(runs, (r) => r.files[file]?.ms);
   if (whole === undefined) return null;
-  if (whole > FILE_MS) return `${s(whole)}, limit ${s(FILE_MS)} a file`;
+  if (whole > limit.file) return `${s(whole)}, limit ${s(limit.file)} a file`;
   const last = runs.filter((r) => r.files[file]).at(-1)!;
   const slow = Object.keys(last.files[file].tests)
     .map((t) => ({ t, ms: budgetMs(runs.filter((r) => r.files[file]), (r) => r.files[file].tests[t] ?? 0) ?? 0 }))
     .sort((a, b) => b.ms - a.ms)[0];
-  return slow && slow.ms > TEST_MS ? `"${slow.t}" ${s(slow.ms)}, limit ${s(TEST_MS)} a test` : null;
+  return slow && slow.ms > limit.test ? `"${slow.t}" ${s(slow.ms)}, limit ${s(limit.test)} a test` : null;
 }
 
 /** The files over the budget and not excused, of `files` or of the newest whole run. */
-export function overBudget(runs: Run[], files?: string[]): { file: string; why: string }[] {
+export function overBudget(runs: Run[], files?: string[], limit = BUDGET.default): { file: string; why: string }[] {
   const newest = runs.filter((r) => r.whole).at(-1);
   return (files ?? Object.keys(newest?.files ?? {}).filter((f) => fs.existsSync(path.join(ROOT, f))))
-    .flatMap((file) => { const why = file in SLOW ? null : over(runs, file); return why ? [{ file, why }] : []; });
+    .flatMap((file) => { const why = file in limit.slow ? null : over(runs, file, limit); return why ? [{ file, why }] : []; });
 }
 
 /** The default-tier files among `files` that run every time, with why. */
@@ -60,34 +66,28 @@ export function alwaysRun(files: string[]): { file: string; why: string }[] {
 
 /** One line for other commands to print. */
 export function budgetLine(): string {
-  const bad = overBudget(history("default"));
+  const bad = overBudget(history("default")).filter((b) => has("default", b.file));
   return bad.length ? `test budget: ${bad.length} file(s) over: ${bad.map((b) => b.file).join(", ")} (npm run test:budget)` : "test budget: every file within it or excused (npm run test:budget)";
 }
 
-function main(): number {
-  const runs = history("default");
-  const asked = process.argv.slice(2).map((f) => path.relative(ROOT, path.resolve(f))).filter((f) => f.endsWith(".test.ts"));
-  if (process.argv.length > 2 && !asked.length) return 0;
-  const bad = overBudget(runs, asked.length ? asked : undefined);
-  for (const { file, why } of bad) console.log(`over the test budget: ${file}: ${why}`);
+/** Says what is over in one tier; whether anything is. */
+function checkTier(tier: BudgetTier, asked: string[]): boolean {
+  const limit = BUDGET[tier];
+  const runs = history(tier);
+  const newest = Object.keys(runs.filter((r) => r.whole).at(-1)?.files ?? {});
+  const bad = overBudget(runs, (asked.length ? asked : newest).filter((f) => has(tier, f) && fs.existsSync(path.join(ROOT, f))), limit);
+  const named = tier === "exact" ? "exactness " : "";
+  for (const { file, why } of bad) console.log(`over the ${named}test budget: ${file}: ${why}`);
   if (bad.length) console.log(`Make it cheap (descript/CLAUDE.md, "Writing a test") and run it once, so its new time is known; or say in descript/scripts/slow-tests.ts why it cannot be.`);
-  const tests = asked.length ? asked.filter((f) => fs.existsSync(path.join(ROOT, f))) : fs.readdirSync(path.join(ROOT, "test"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".test.ts")).map((f) => `test/${f}`);
-  const always = alwaysRun(tests);
-  const unlisted = always.filter((a) => !(a.file in ALWAYS_RUN));
-  for (const { file, why } of unlisted) console.log(`runs every time: ${file}: ${why}`);
-  if (unlisted.length) console.log("Reach our source through test/our-files.ts, so its passes can be kept (npm run test:cached); or say in descript/scripts/slow-tests.ts why it cannot.");
-  const gone = Object.keys({ ...SLOW, ...ALWAYS_RUN }).filter((f) => !fs.existsSync(path.join(ROOT, f)));
-  if (gone.length) console.log(`scripts/slow-tests.ts names files that are gone: ${gone.join(", ")}`);
-  const failed = bad.length || gone.length || unlisted.length ? 1 : 0;
-  if (asked.length) return failed;
+  if (asked.length) return bad.length > 0;
 
-  const done = Object.keys(SLOW).filter((f) => { const t = budgetMs(runs, (r) => r.files[f]?.ms); return t !== undefined && t < FILE_MS / 2 && !over(runs, f); });
+  const done = Object.keys(limit.slow).filter((f) => { const t = budgetMs(runs, (r) => r.files[f]?.ms); return t !== undefined && t < limit.file / 2 && !over(runs, f, limit); });
   if (done.length) console.log(`cheap now, so they can come off scripts/slow-tests.ts: ${done.join(", ")}`);
   const whole = runs.filter((r) => r.whole && Object.keys(r.files).length);
   const now = (whole.filter((r) => trust(r) === " ").at(-1) ?? whole.at(-1));
   if (now) {
     const total = Object.values(now.files).reduce((n, f) => n + f.ms, 0) / 1000;
-    console.log(`\nthe default tier: ${total.toFixed(0)} s of test time, target ${TARGET_S} s (${now.tests} tests, ${now.at.slice(0, 16)}Z${trust(now) === " " ? "" : ", not on a quiet machine"}); ${Object.keys(SLOW).length} files excused`);
+    console.log(`\nthe ${tier === "exact" ? "exactness" : tier} tier: ${total.toFixed(0)} s of test time, target ${limit.target} s (${now.tests} tests, ${now.at.slice(0, 16)}Z${trust(now) === " " ? "" : ", not on a quiet machine"}); ${Object.keys(limit.slow).length} files excused`);
     const before = whole.filter((r) => r.at < now.at && trust(r) !== "!").slice(-3);
     const grew = Object.entries(now.files).map(([f, v]) => {
       const was = before.flatMap((r) => r.files[f]?.ms ?? []);
@@ -96,8 +96,30 @@ function main(): number {
     if (before.length && grew.length) console.log("grew most since the runs before it:");
     for (const g of before.length ? grew : []) console.log(`  +${s(g.ms)}  ${g.f}${g.isNew ? " (new)" : ""}`);
   }
-  console.log(`${always.length} files run every time, ${always.reduce((n, a) => n + (budgetMs(runs, (r) => r.files[a.file]?.ms) ?? 0) / 1000, 0).toFixed(1)} s; the rest are left out by test:cached while nothing they read has changed`);
-  return failed;
+  return bad.length > 0;
+}
+
+function main(): number {
+  const args = process.argv.slice(2);
+  const tier = (["default", "exact"] as const).find((t) => args.includes(t));
+  const asked = args.map((f) => path.relative(ROOT, path.resolve(f))).filter((f) => f.endsWith(".test.ts"));
+  if (args.length && !tier && !asked.length) return 0;
+  // files are held to every tier that has them; the whole check is of one tier
+  const tiers: BudgetTier[] = tier ? [tier] : asked.length ? ["default", "exact"] : ["default"];
+  const bad = tiers.filter((t) => checkTier(t, asked)).length > 0;
+  const gone = Object.keys({ ...SLOW, ...SLOW_EXACT, ...ALWAYS_RUN }).filter((f) => !fs.existsSync(path.join(ROOT, f)));
+  if (gone.length) console.log(`scripts/slow-tests.ts names files that are gone: ${gone.join(", ")}`);
+
+  const tests = asked.length ? asked.filter((f) => fs.existsSync(path.join(ROOT, f))) : fs.readdirSync(path.join(ROOT, "test"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".test.ts")).map((f) => `test/${f}`);
+  const always = alwaysRun(tests);
+  const unlisted = always.filter((a) => !(a.file in ALWAYS_RUN));
+  for (const { file, why } of unlisted) console.log(`runs every time: ${file}: ${why}`);
+  if (unlisted.length) console.log("Reach our source through test/our-files.ts, so its passes can be kept (npm run test:cached); or say in descript/scripts/slow-tests.ts why it cannot.");
+  if (!asked.length) {
+    const runs = history("default");
+    console.log(`${always.length} files run every time, ${always.reduce((n, a) => n + (budgetMs(runs, (r) => r.files[a.file]?.ms) ?? 0) / 1000, 0).toFixed(1)} s; the rest are left out by test:cached while nothing they read has changed`);
+  }
+  return bad || gone.length || unlisted.length ? 1 : 0;
 }
 
 if (require.main === module) process.exit(main());

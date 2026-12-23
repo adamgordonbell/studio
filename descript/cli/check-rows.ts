@@ -57,7 +57,7 @@ export interface CompositionFacts {
   /** the comparison the other way, words only the composition has: the lines a pull would change;
    *  the draft is cut from another file (its path) than the sequence's transcript (its path);
    *  the transcript is not the sequence's text, so it cannot be judged; or not asked. */
-  pull?: Pick<Pull, "changes" | "waiting" | "unpinned" | "apart"> | { cutFrom: string; notFrom: string } | "transcript differs";
+  pull?: Pick<Pull, "changes" | "waiting" | "unpinned" | "apart" | "headings"> | { cutFrom: string; notFrom: string } | "transcript differs";
 }
 
 export function compositionRow(f: CompositionFacts): CheckRow {
@@ -92,13 +92,15 @@ const WHY: Record<ApartWhy, string> = {
 /** What a pull (or a check) found that it does not write into the draft, a line each: clips whose words
  *  are no transcript's, narration still waiting for its tape, takes no pin can name. Struck clips are
  *  a cut, and are not said again. */
-export function pullNotes(p: Pick<Pull, "waiting" | "unpinned" | "apart">): string[] {
+export function pullNotes(p: Pick<Pull, "waiting" | "unpinned" | "apart" | "headings">): string[] {
   const apart = p.apart.filter((a) => a.why !== "struck" && !a.lines.some((l) => p.waiting.includes(l)));
   return [
     ...apart.slice(0, SHOW).map((a) => `  clip ${WHY[a.why]}: "${clip(a.text, 100)}" ${a.lines.length ? `(line ${a.lines.join(", ")} of the draft says it)` : "(not in the draft)"}`),
     ...(apart.length > SHOW ? [`  … and ${apart.length - SHOW} more such clips. If they are the narration, name its sequence in data.toml ([[descript.sequence]], narration = true)`] : []),
     ...(p.waiting.length ? [`  line ${p.waiting.join(", ")}: narration still text in the composition. \`descript apply\` puts its recording in`] : []),
     ...p.unpinned.map((u) => `  line ${u.line}: the composition plays another take of "${clip(u.text, 80)}" than the draft means, and no {@t} says which`),
+    ...p.headings.map((h) => `  heading ${h}`),
+    ...(p.headings.length ? [`  A pull does not write headings. \`descript apply\` gives the composition the draft's: moved and reworded, not added`] : []),
   ];
 }
 

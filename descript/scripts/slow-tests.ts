@@ -18,6 +18,7 @@ export const SLOW: Record<string, string> = {
   "test/clean-into-descript/real-episodes.test.ts": "real transcripts of several episodes. Cheap: one episode here, the rest in the exactness tier",
   "test/episode-walk.test.ts": "an episode's whole life in 14 steps, every reader asked after each. Cheap: one project resolved per step and handed to all the readers, which each resolve it again now",
   "test/episode-apply-narration.test.ts": "the same questions, around one apply. Cheap: as episode-walk",
+  "test/episode-walk-random.test.ts": "the same questions, after two random edits for each of six seeds. Cheap: as episode-walk, or fewer seeds",
   "test/restore-keeps-text.test.ts": "a silence and its restore on the whole 120 episode. Cheap: the slice",
   "test/rollup-version.test.ts": "one roll-up of the whole ui-edit episode, app-written text. Cheap: move that test to the exactness tier",
   "test/reset-words-ignored.test.ts": "one word reset on a whole episode. Cheap: a small built document with one changed stretch",

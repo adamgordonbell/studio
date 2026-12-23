@@ -130,7 +130,8 @@ export async function pinTakes(tape: Tape, given: string, played: readonly numbe
     if (!next) return { draft, pins, unpinned: [...unpinned.values()] };
     const { line, k, plays, word } = next;
     const jump = plays.findIndex((t, i) => i > 0 && (t < plays[i - 1] || t > plays[i - 1] + JOINED));
-    const key = `${keyOf(next)}|${jump}`;
+    // a split leaves a piece with the same words and plays, now a paragraph of its own: another state
+    const key = `${keyOf(next)}|${jump}|${k}|${line.anchor ? "pinned" : ""}`;
     if (tried.has(key)) {
       unpinned.set(keyOf(next), { line: line.first, text: line.pieces[k].text });
       continue;

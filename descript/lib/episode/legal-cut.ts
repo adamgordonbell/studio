@@ -138,9 +138,6 @@ export function legalRuns(draft: string, sources: Sources<string>, said: readonl
   ];
 }
 
-/** The pieces out of place, for a kind of source that has places (see the header). */
-export const misplacedIn = (role: SourceRole, stdout: string): string[] => (role === "narration" ? [] : outOfPlace(stdout));
-
 /** Is a draft a clean cut of all its sources? One verdict: the first that is not, or the interview's. */
 export function legalCut(draft: string, sources: Sources<string>, said: readonly number[] = [], spawn?: Spawn): LegalVerdict {
   const verdicts = legalRuns(draft, sources, said, spawn).map(({ role, run }): LegalVerdict => {

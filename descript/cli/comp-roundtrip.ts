@@ -58,7 +58,7 @@ import { cname } from "../lib/pick-comp.js";
 import { pullComp, compWordStream, type PullMap } from "../lib/comp-roundtrip/pull.js";
 import { planDraft, type DraftPlan } from "../lib/comp-roundtrip/apply-draft.js";
 import { pullBare } from "../lib/comp-roundtrip/pull-bare.js";
-import { sourceTexts } from "../lib/episode/comp-plays.js";
+import { inStep, pullComposition, sourceTexts, type Pull } from "../lib/episode/comp-plays.js";
 import { episodeComposition, openEpisode, sourcesOfProject } from "./open-episode.js";
 import { pullNotes } from "./check-rows.js";
 import { compositionStage } from "../lib/episode/stage.js";
@@ -173,6 +173,8 @@ interface PushRun {
   seamsBase?: string;
   /** what the commit says made it (lib/commit-note.ts) */
   op: string;
+  /** what to say of the would-be result, once it is known */
+  ofResult?: (res: PushResult) => Promise<string[]>;
   /** printed after a save in place of the stale-map reminder */
   afterSave?: () => void;
 }
@@ -212,7 +214,7 @@ export function pushVerdict(
 /** The push itself, shared by `comp-push` (an edited pull + its map) and `apply` (the episode's
  *  own draft, map pulled in memory): replay in memory, verify, gate, and save on --apply.
  *  Returns whether anything was saved. */
-async function planVerifySave({ jwt, projectId, store, project, map, plan, apply, allowRefused, seams, seamsBase, op, afterSave }: PushRun): Promise<boolean> {
+async function planVerifySave({ jwt, projectId, store, project, map, plan, apply, allowRefused, seams, seamsBase, op, ofResult, afterSave }: PushRun): Promise<boolean> {
   console.log(`\n3. Planning...`);
   const res = applyPush(project, map, plan, { share: true });
   console.log(`   ${plan.deleted} word(s) deleted · ${plan.restored.length} restored span(s) · ${res.moves} move(s) · ${res.touched.size} clip(s) re-cut · ${res.removed.length} removed · ${res.created.length} created`);
@@ -232,6 +234,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, plan, apply
   console.log(`\n4. Verify (in memory)...`);
   const verdict = pushVerdict(plan, res, checkSourceOrder(map, res.pulled, res.moved), allowRefused);
   for (const line of verdict.lines) console.log(line);
+  if (ofResult) for (const line of await ofResult(res)) console.log(line);
 
   const saved = await finishLiveEdit({
     store, projectId, project: res.project, apply,
@@ -287,9 +290,11 @@ async function applyDraft(rest: string[]): Promise<void> {
   const stage = compositionStage(log, pair.name);
   if (stage.state === "rebuildable") console.log(`   note: "${pair.name}" is still draft-led; \`descript build --replace\` would rebuild it whole (and then rerun: ${stage.rerun.join(", ") || "nothing"}). Applying in place keeps it as it is and freezes it.`);
 
+  const sources = sourceTexts(ptr), draft = readFileSync(pair.draft, "utf8");
+  let left: Pull | undefined; // what a pull would say of the result
   let planned: DraftPlan;
   try {
-    planned = await planDraft(project, sourceTexts(ptr) ?? ptr.sources, pair.name, readFileSync(pair.draft, "utf8"));
+    planned = await planDraft(project, sources ?? ptr.sources, pair.name, draft);
   } catch (e) {
     store.discard(projectId);
     throw e;
@@ -308,7 +313,6 @@ async function applyDraft(rest: string[]): Promise<void> {
   const said = (l: { line: number; words: string[] }) => `line ${l.line}: "${l.words.join(" ").slice(0, 110)}"`;
   for (const a of asPush.added) console.log(`   + new narration, ${said(a)} (take at ${fmt(a.at)})`);
   for (const a of asPush.retakes) console.log(`   another take for ${said(a)} (at ${fmt(a.at)}, as its {@t} says)`);
-  for (const l of planned.otherTake) console.log(`   line ${l} plays another take than its words alone would get: left as it is. \`descript pull\` writes the {@t} that says so.`);
   if (asPush.unplaced.length) {
     store.discard(projectId);
     console.error(`\n${asPush.unplaced.length} narration paragraph(s) with no one take on the narration's tape:`);
@@ -334,7 +338,14 @@ async function applyDraft(rest: string[]): Promise<void> {
   // No --allow-refused here: a draft only partly applied leaves the two out of step again.
   await planVerifySave({
     jwt, projectId, store, project, map, plan, apply, allowRefused: false, seams: options.seams, op: "apply",
-    afterSave: () => console.log(`\nThe composition now plays the draft. \`descript check\` confirms it; a pass like redact-bleeds or silence may be worth running again on the new seams.`),
+    // the relation check and pull ask, asked of the result: the words are the round trip's to answer, the takes are not
+    ofResult: async (res) => {
+      if (!planned.pull || !sources) return [];
+      left = await pullComposition(structuredClone(res.project.doc), sources, pair.name, draft);
+      if (inStep(left)) return [`   in step:      ✓ check will pass and a pull would change nothing`];
+      return [`   in step:      ✗ not yet. Run \`descript pull\` after this: it would write`, ...left.changes.flatMap((c) => c.after.map((a) => `                 line ${c.line}: ${a.slice(0, 60)}${a.length > 60 ? ` […] ${a.slice(-24)}` : ""}`))];
+    },
+    afterSave: () => console.log(left && !inStep(left) ? `\nRun \`descript pull\` now: a line above plays a take its words alone do not name, and the pull writes the {@t}.` : `\nThe composition now plays the draft. \`descript check\` confirms it; a pass like redact-bleeds or silence may be worth running again on the new seams.`),
   });
 }
 

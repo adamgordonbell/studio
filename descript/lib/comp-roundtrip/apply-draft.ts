@@ -10,7 +10,6 @@
 import { resolveProject } from "../doc-helpers.js";
 import { HESITATIONS } from "../filler-detect.js";
 import type { ResolvedProject } from "../types.js";
-import { draftModel } from "../build/draft-model.js";
 import { inStep, pullComposition, saidApart, type Pull } from "../episode/comp-plays.js";
 import { tapePlayed } from "../episode/plays.js";
 import { pickSequence } from "../episode/sequence-markdown.js";
@@ -30,16 +29,6 @@ export interface DraftPlan {
   plan: PushPlan;
   /** what a pull says of the two; undefined when the transcripts are not the sequences' text */
   pull?: Pull;
-  /** unpinned narration lines the composition plays from another take than they mean: nothing in the
-   *  draft asks for the other, so they stay, and a pull writes the pin */
-  otherTake: number[];
-}
-
-/** The draft's headings, and the composition's: the same, each before the same word? */
-function sameHeadings(draft: string, map: PullMap): boolean {
-  const inDraft = draftModel(draft).segments.flatMap((s) => (s.type === "heading" ? [s.text] : []));
-  const inComp = map.lines.flatMap((l) => ("h" in l ? [l.h] : []));
-  return inDraft.length === inComp.length && inDraft.every((h, i) => h === inComp[i]);
 }
 
 /** `sources`: names and transcripts, or names alone (`undefined` texts) when they cannot be read. */
@@ -51,7 +40,6 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
 
   let pull: Pull | undefined;
   let narration: NarrationTakes | undefined;
-  let otherTake: number[] = [];
   const map: PullMap = { ...pulled.map };
   if (texts) {
     try {
@@ -67,13 +55,13 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
     const { takes: means, why } = await meantTakes(tape, draft, read);
     const played = tapePlayed(project, findTaus(project, comp), tape);
     const diffs = await takeDiffs(tape, draft, played, read);
+    // an unpinned line played from another take than it means asks for nothing: it stays, and a pull pins it
     narration = {
       voice: map.narrator.voice,
       at: new Map([...means].map(([k, [a]]) => [k, tape.toks[a].t0])),
       why,
       retake: new Set(diffs.filter((d) => d.line.anchor && d.means).map((d) => pieceKey(d.line.first - 1, d.k))),
     };
-    otherTake = [...new Set(diffs.filter((d) => !d.line.anchor).map((d) => d.line.first))];
   }
 
   // clips of none of the sources: their words stay
@@ -85,8 +73,8 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   // the text clips of lines that now play their recording
   const placed = new Set(asPush.added.map((a) => a.line));
   const dropTexts = (pull?.apart ?? []).filter((a) => a.why === "text" && a.lines.length && a.lines.every((l) => placed.has(l))).map((a) => a.tau);
-  const done = !!pull && inStep(pull) && sameHeadings(draft, map);
-  return { inStep: done, map, asPush, plan: planPush(project, map, done ? pulled.markdown : asPush.markdown, { dropTexts }), ...(pull ? { pull } : {}), otherTake };
+  const done = !!pull && inStep(pull) && pull.headings.length === 0;
+  return { inStep: done, map, asPush, plan: planPush(project, map, done ? pulled.markdown : asPush.markdown, { dropTexts }), ...(pull ? { pull } : {}) };
 }
 
 const findTaus = (project: ResolvedProject, comp: string) => project.compositions.find((c) => (c.composition.name ?? "") === comp)?.taus ?? [];

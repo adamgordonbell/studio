@@ -16,6 +16,10 @@ edit draft.md                                     (by hand, /pair-rework, the ju
 comp-push  → plan + in-memory replay + save gate (dry run) → --apply saves one commit
 ```
 
+When an episode's `data.toml` names the project and its narration, `comp-pull` writes the narration
+bare, as the draft does, and ends a line in `{@t}` where it plays another take than its words
+would get. `comp-push` reads both back.
+
 The pulled markdown is the "transcript" of the cut: every word in it is audio in the comp.
 Editing it is the post-freeze draft.
 
@@ -32,8 +36,10 @@ descript apply <episode> --apply                           (saves one commit)
 
 `apply` pulls the composition in memory, writes the draft's differences onto that pull
 (`lib/comp-roundtrip/from-draft.ts`), and runs the same push. An unchanged draft of a
-composition that plays one recording plans nothing. Where it plays several (narration), read
-the dry run first: the plan can delete the clips of the others.
+composition plans nothing. Bare paragraphs are the narration's, once `data.toml` names its
+sequence: a new one goes in from that recording, and which take it means is in
+[episode-sources.md](episode-sources.md), with the whole of what "in step" is. A clip of a
+recording `data.toml` does not name is left alone.
 Fillers the draft keeps and the composition has cut stay cut. Afterwards the composition is
 frozen (`lib/episode/stage.ts`), which it already was if anything but a build and its passes
 had touched it. The other direction is `descript pull`.
@@ -47,6 +53,7 @@ had touched it. The other direction is `descript pull`.
 | a line (or a ` ... ` piece) restored from the recording | a new clip for that source span, inserted after its predecessor |
 | a word in a line restored (auto-ops cut it) | searched in the source gap between its matched neighbours |
 | words added at a line's edge that the recording has right against its clip | that clip extended over them (no search) |
+| a heading reworded, or moved | its marker, reworded or moved. One added or deleted is reported, not applied |
 | text that is not on tape | **refused** and reported — never guessed |
 
 Clips the diff doesn't reach are untouched: same id, span, gain, effects, blocked state. That is

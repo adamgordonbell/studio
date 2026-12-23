@@ -164,7 +164,7 @@ export function expectOthersSame(before: DescriptDocument, after: DescriptDocume
 /** The words that are heard, off the clips themselves. */
 export const heard = (doc: DescriptDocument): string[] => tausOf(doc).filter(isActiveAudioTau).flatMap((t) => wordKeys(t.text.string));
 
-const speech = (md: string): string[] => draftModel(md).lines.flatMap((l) => l.pieces.flatMap((p) => p.words.map((w) => w.norm)));
+export const speech = (md: string): string[] => draftModel(md).lines.flatMap((l) => l.pieces.flatMap((p) => p.words.map((w) => w.norm)));
 const noFillers = (ws: string[]) => ws.filter((w) => !HESITATIONS.has(w));
 
 /** A stand-in for the episode-format tool, for every step: each kept piece is, letter for letter, in its source. */

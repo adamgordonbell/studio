@@ -130,7 +130,7 @@ descript/
       sequence-alignment.ts                     # the one write of a sequence's words and what derives from them
     lint/                                       # the rules (`descript lint`, FST's Problems panel, the save gate)
     fst/                                        # the editor's edits, undo, history and rows
-    episode/                                    # an episode's transcript and drafts against its project (check, sync, pull)
+    episode/                                    # an episode's sources, drafts and compositions held together (episode-sources.md)
     comp-roundtrip/                             # comp-pull, comp-push, apply (comp-roundtrip.md)
     chain/                                      # the /chain/<episode> page
 

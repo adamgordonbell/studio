@@ -23,7 +23,7 @@ it("labels and the sequence", () => {
 
 describe("compositionRow", () => {
   const facts: CompositionFacts = { comp: "d1", draft: "d1.md", inProject: ["d1"], missing: [], fix: "FIX" };
-  const pulled = { changes: [], waiting: [], unpinned: [], apart: [] };
+  const pulled = { changes: [], waiting: [], unpinned: [], apart: [], headings: [] };
   const changes = [{ line: 4, before: "old", after: ["new", "er"] }];
   it.each<[string, Verdict, Partial<CompositionFacts>, string]>([
     ["agrees", "ok", { pull: pulled }, '"d1" ↔ d1.md'],
@@ -46,6 +46,10 @@ describe("compositionRow", () => {
     const said = ['  clip plays no sequence data.toml names: "patched words" (line 3 of the draft says it)', '  clip plays a recording directly, not through its sequence: "stray" (not in the draft)'];
     expect(compositionRow({ ...facts, pull: { ...pulled, apart } }).lines).toEqual(said);
     expect(compositionRow({ ...facts, pull: { ...pulled, apart, changes } }).lines.slice(-2)).toEqual(said);
+  });
+  it("a heading in another place is said, and does not fail the row", () => {
+    const r = compositionRow({ ...facts, pull: { ...pulled, headings: [`"Outro" stands somewhere else in the composition`] } });
+    expect([r.verdict, r.lines[0]]).toEqual(["ok", `  heading "Outro" stands somewhere else in the composition`]);
   });
   it("shows a differing line both ways", () => {
     expect(compositionRow({ ...facts, pull: { ...pulled, changes } }).lines).toEqual(["  line 4", "    draft: old", "    plays: new", "    plays: er"]);

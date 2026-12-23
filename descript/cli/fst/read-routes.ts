@@ -170,11 +170,11 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     const s1 = x.number("/labels", "s1", 1e9);
     const energies = await lint.tracks(view);
     const { project } = view;
-    // With several sequences the lanes are `ref`'s own: over all tracks, a narration's first lane drew the
-    // host's labels. A lane without energy stays, empty, so that the numbers hold.
-    const seq = ref && project.sequences.length > 1 ? project.sequences.find((q) => q.mediaRef.id === ref) : undefined;
+    // The lanes are `ref`'s own, as in `/peaks`: over all tracks, a narration's first lane drew the host's
+    // labels, and so did an overdub's. A lane without energy stays, empty, so that the numbers hold.
+    const own = project.sequences.find((q) => q.mediaRef.id === ref)?.tracks ?? [];
     const speakerOf = (t: ResolvedProject["tracks"][number]) => t.formattedWords.find((w) => w.speaker)?.speaker?.speakerId;
-    const lanes = seq ? seq.tracks.filter((t) => s.pcmByTrack.has(t.mediaRef.id)).map((t) => energies.find((e) => e.speakerId === speakerOf(t))) : energies;
+    const lanes = ref ? own.filter((t) => s.pcmByTrack.has(t.mediaRef.id)).map((t) => energies.find((e) => e.speakerId === speakerOf(t))) : energies;
     const shown = <L extends { start: number; end: number }>(all: L[]) => all.filter((l) => l.end >= s0 && l.start <= s1);
     if (x.query("/labels", "combined") === "1") {
       const tracks = lanes.filter((t) => t !== undefined);
@@ -185,9 +185,9 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     }
     const track = x.number("/labels", "track", 0, "index");
     const lane = lanes[track];
-    const own = lane && labels.of(project, s.projectId, lane.name);
-    if (!own) return x.sendJson("/labels", { track, name: lane?.name ?? null, labels: [] });
-    const list = shown(labelsToSequence(project, lane, [...own, ...markLabels(s.projectId, lane.name)]));
+    const said = lane && labels.of(project, s.projectId, lane.name);
+    if (!said) return x.sendJson("/labels", { track, name: lane?.name ?? null, labels: [] });
+    const list = shown(labelsToSequence(project, lane, [...said, ...markLabels(s.projectId, lane.name)]));
     x.sendJson("/labels", { track, name: lane.name, count: list.length, labels: list });
   };
 

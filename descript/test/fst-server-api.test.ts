@@ -164,6 +164,11 @@ describe("FST write path", () => {
     for (const route of ["peaks", "audition"]) expect((await request.get(`/${route}?comp=${COMP}&track=abc&s0=0&s1=1`)).status(), route).toBe(400);
   });
 
+  test("an overdub's lane is not given the first speaker's labels", async ({ request }) => {
+    const lane = async (ref: string) => ((await (await request.get(`/labels?comp=${COMP}&track=0${ref}`)).json()) as { labels: unknown[] }).labels.length;
+    expect([(await lane("")) > 0, await lane("&ref=an-overdub")]).toEqual([true, 0]);
+  });
+
   // What a browser sends for a time it worked out as NaN is null (lib/fst/read-body.ts).
   test("a redact with a null time is refused with the reason, and the document stays as it was", async ({ request }) => {
     const head = async () => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;

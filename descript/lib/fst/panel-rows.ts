@@ -16,6 +16,7 @@ import { atComp, findingText, placedIn } from "../lint/finding-time.js";
 import { seqSpan, spanAs, spanClockOfRule, type NoSpan, type SeqSpan } from "../lint/finding-span.js";
 import { setIgnored } from "./row-state.js";
 import { currentRule, storedCategory, type RuleName } from "../lint/rule-names.js";
+import { aboutOf, scopeIn } from "../lint/subject.js";
 import type { Issue } from "../lint/types.js";
 import { spreadSeqPos, type SpreadRecord } from "../spread-edits.js";
 import { tightSeamInComp } from "../tight-seam-in-comp.js";
@@ -24,6 +25,7 @@ import type { ResolvedComposition, ResolvedProject } from "../types.js";
 import type { LabelsByRef } from "../label-lift.js";
 import { deriveViewSegments } from "./derive-segments.js";
 import { durableSpans, probeOfRow, recordedSeqSpan, sameFinding, stamped, type FindingId } from "./finding-id.js";
+import { sequenceOfFinding } from "./finding-stamp.js";
 import type { IgnoreEntry } from "./ignores.js";
 import { isAnswered, isPointMark, rowQuestion, type MarkSet, type PointMark, type readFeedback } from "./marks.js";
 import { isResolvedEntry, listedInComp, resolvedText, reversedIds, REVERSED_IN_LOG, type ActionEntry } from "./resolved.js";
@@ -106,7 +108,8 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
   const sm = seqMappers(project, comp.taus);
   /** The clips a sequence's seam can be heard through: those that play it or one of its tracks. */
   const tausOnSeq = (seq: SeqRefId | null) =>
-    comp.taus.filter((t) => t.audioSegment?.mediaRefId !== undefined && sm.sequences.of({ mediaRefId: t.audioSegment.mediaRefId }) === seq);
+    comp.taus.filter((t) => t.audioSegment?.mediaRefId !== undefined && sm.sequences.of({ refId: t.audioSegment.mediaRefId }) === seq);
+  const seqOf = (i: Issue) => sequenceOfFinding(sm.sequences, i);
   // A Problems-panel row (lib/fst/routes.ts LintRow); its raw-clock identity `raw` matches
   // ignores and the resolved log, and leaves with a tau-silence or a tau-crosstalk row only.
   type Row = FindingRow;
@@ -125,24 +128,10 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // as recorded, is cut cleanly, or isn't in this comp is not something to listen for.
     // The CLI lint still reports them all — that's where spread-tight-seam pads them.
     if (i.rule === "tau-tight-seam" && typeof d.seqTime === "number" && typeof d.seam === "number") {
-      const where = tightSeamInComp(tausOnSeq(sm.sequences.of(d)), d.seqTime, d.seam);
+      const where = tightSeamInComp(tausOnSeq(seqOf(i)), d.seqTime, d.seam);
       if (where !== "grabs" && where !== "near-cut") continue;
     }
-    // A finding about the SEQUENCE's track scenes, not this composition. The fold
-    // draws the comp, so there is nothing here to look at, and a mapped comp time
-    // is at best "near where this is in the episode" (often clamped outside the
-    // comp entirely). The CLI still reports them. Delete this when a sequence view
-    // exists — see tau-contiguous-split's header.
-    if (d.sequenceOnly) continue;
-    const tauHit = typeof d.tauId === "string" && tauStart.has(d.tauId);
-    // scope: this comp, a different comp (hide), or doc-global (always shown). An
-    // ERROR on a tau outside this comp (a per-track scene clip — tau-text-drift on a
-    // split track tau) is doc-global: Descript refuses the whole document for it, so
-    // hiding it because the comp has no such clip hid 46 real errors on a real episode.
-    let scope: "comp" | "other" | "global";
-    if (typeof d.compName === "string") scope = d.compName === compName ? "comp" : "other";
-    else if (typeof d.tauId === "string") scope = tauHit ? "comp" : i.severity === "error" ? "global" : "other";
-    else scope = "global";
+    const scope = scopeIn(i.subject, comp.composition.id, i.severity);
     if (scope === "other") continue;
     let compTime =
       typeof d.compTime === "number" ? d.compTime : typeof d.tauId === "string" ? (tauStart.get(d.tauId) ?? null) : null;
@@ -154,7 +143,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // rule never sees a comp). Map it into this comp, and the row's time with it, so
     // the message, the time column and the jump all name the same spot.
     if (i.rule === "tau-tight-seam" && typeof d.seqTime === "number") {
-      const { toCompClamped } = sm.on(d);
+      const { toCompClamped } = sm.in(seqOf(i));
       const m = toCompClamped(d.seqTime);
       const me = typeof d.seam === "number" ? toCompClamped(plus(d.seqTime, Math.max(0, d.seam))) : null;
       compTime = m ? m.compTime : null;
@@ -166,7 +155,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // message says the composition's time. A stretch is placed where any of it plays. One
     // that is not in this comp keeps its sequence time and jumps to the nearest point.
     if (compTime == null && scope === "global" && typeof d.seqStart === "number") {
-      const { stretchToComp, toCompClamped } = sm.on(d);
+      const { stretchToComp, toCompClamped } = sm.in(seqOf(i));
       const s0 = asSeq(d.seqStart);
       const placed = typeof d.seqEnd === "number" ? stretchToComp(s0, asSeq(d.seqEnd)) : null;
       const m = placed ? { compTime: placed.start, outside: false } : toCompClamped(s0);
@@ -182,6 +171,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       severity: i.severity,
       message: findingText({ at, message: i.message }) + note,
       said: i.message + note,
+      about: aboutOf(i),
       at,
       compTime: compTime === null ? null : asComp(compTime),
       compTimeEnd: compTimeEnd === null ? null : asComp(compTimeEnd),
@@ -224,6 +214,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       // who plays first in the turn direction (holder, or the finishing speaker) —
       // the spread the batch would apply; the client marks that button
       turnFirst: d.turn && d.holder && d.interloper ? turnDirection(d.turnSub, d.holder, d.interloper).first : undefined,
+      runWords: d.runWords,
       headTauId: d.headTauId,   // tau-contiguous-split's merge button payload
       durationS: d.durationS,   // tau-suspect-sliver's Remove-button label
       tauId: d.tauId,           // the finding's own clip — lets an action re-resolve its LIVE span
@@ -238,7 +229,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       savedS: d.savedS,         // tau-silence: the Trim button's label + the batch total
       silenceKind: d.silenceKind,
       ...(() => {
-        if (i.rule !== "tau-suspect-sliver" || !d.tauId || d.compName !== compName) return {};
+        if (i.rule !== "tau-suspect-sliver" || !d.tauId || scope !== "comp") return {};
         const plan = planSliver(comp.taus, d.tauId, absorbTiles, i.data);
         return { pause: i.data.pause, ...(plan ? { absorb: plan.absorb, sliverAction: plan.action, sliverWhy: plan.why } : {}) };
       })(),

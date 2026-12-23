@@ -125,7 +125,7 @@ describe("tau-tight-seam — three tracks, two sequences", () => {
   it("runs per two-track sequence instead of returning [] for three tracks", () => {
     const seams = computeTightSeams(lintInputs({ doc: DOC, tracks: [xa, xb, xn] }));
     // xa's last word ends 25.95, xb starts 26.15: a 0.20s seam.
-    expect(seams.map((i) => [i.location, (i.data as { seqTime: number }).seqTime])).toEqual([["sequence tracks xa+xb", 25.95]]);
+    expect(seams.map((i) => [i.subject, (i.data as { seqTime: number }).seqTime])).toEqual([[{ is: "sequence", id: "INT" }, 25.95]]);
     // …and it is exactly what the two interview tracks alone produce.
     expect(JSON.stringify(seams)).toBe(JSON.stringify(computeTightSeams(lintInputs({ doc: DOC, tracks: [xa, xb] }))));
   });

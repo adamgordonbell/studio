@@ -3,15 +3,15 @@
  */
 
 import { findingText } from "./finding-time.js";
-import { must } from "../maps.js";
 import { notBefore, type ProblemId } from "../no-new.js";
-import type { RulePayloads } from "./payloads.js";
+import { subjectKey, type Subject } from "./subject.js";
 import type { Rule, Issue } from "./types.js";
 import { ruleAsked, type LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import { appProblems } from "../app-validate.js";
+import { appProblems, newAppProblems } from "../app-validate.js";
 import { layersOf } from "./types.js";
+import { repairEdits, repairOf } from "./repairs.js";
 import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
 import type { LintReuse, ReuseStats } from "./reuse.js";
 import { alignmentWordOverlongRule } from "./rules/alignment-word-overlong.js";
@@ -101,7 +101,7 @@ export const allRules: Rule[] = [
 export const liveRules: Rule[] = allRules.filter((r) => !r.cliOnly);
 
 /**
- * The save gate: the assertion rules whose finding means the STORED document is one Descript
+ * The save gate: the rules whose finding means the STORED document is one Descript
  * rejects outright (DocumentInvalidError: duplicate card-layer ids, unordered components) or
  * misroutes silently (duplicate tau / scene ids, a video card with no picture source). Duplicate
  * effect ids are stricter than the app on purpose: older builds refused every edit over one, the
@@ -132,29 +132,11 @@ export const saveGateNoNewRules: Rule<"tau-text-drift">[] = [tauTextDriftRule];
 
 type GateRule = "doc-duplicate-effect-id" | "doc-duplicate-card-layer-id" | "doc-duplicate-scene-id" | "tau-id-unique" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
 
-/** What each rule of the gate found, by id (lib/no-new.ts), and `app`: the key the app's own check has
- *  for the same problem (lib/app-validate.ts), so that it is said once. */
-const GATE_ID: { [R in GateRule]: (d: RulePayloads[R]) => ProblemId & { app?: string } } = {
-  "doc-duplicate-effect-id": (d) => ({ key: d.effectId, count: d.occurrences, app: `shared id:${d.effectId}` }),
-  "doc-duplicate-card-layer-id": (d) => ({ key: d.layerId, count: d.occurrences, app: `shared id:${d.layerId}` }),
-  "doc-duplicate-scene-id": (d) => ({ key: d.id, app: `shared id:${d.id}` }),
-  "tau-id-unique": (d) => ({ key: d.tauId, app: `shared id:${d.tauId}` }),
-  "comp-components-unordered": (d) => ({ key: `${d.compositionId}:${d.track}` }),
-  "comp-video-card-no-source": (d) => ({ key: `${d.compositionId}:${d.cardId}` }),
-  "tau-text-drift": (d) => ({ key: `${d.sceneId ?? d.layer}:${d.tauId ?? ""}`, app: `text:${d.tauId}` }),
-};
-function gateId<R extends GateRule>(issue: Issue<R>): ProblemId & { app?: string } {
-  const id = GATE_ID[issue.rule](must(issue.data, `payload on a ${issue.rule} finding`));
-  return { ...id, key: `${issue.rule}:${id.key}` };
-}
-
-/** What the app would reject the document for (lib/app-validate.ts), but for what the rules have
- *  said (`said`: their keys). No-new, like the rules above: a project the app rejects today can
- *  still be repaired one save at a time. */
-function newAppProblems(doc: DescriptDocument, baseline: DescriptDocument | undefined, said: ReadonlySet<string | undefined>): string[] {
-  const problems = appProblems(doc).filter((p) => !said.has(p.key));
-  if (problems.length === 0) return [];
-  return notBefore(problems, baseline ? appProblems(baseline) : [], (p) => p).map((p) => `app would reject: ${p.message}`);
+/** What a finding of the gate is of, by id (lib/no-new.ts), and `app`: the key the app's own check has for
+ *  the same problem (lib/app-validate.ts), so that it is said once. */
+function gateId({ rule, subject, data }: { rule: GateRule; subject: Subject; data?: object }): ProblemId & { app?: string } {
+  const app = subject.is === "id" ? `shared id:${subject.id}` : rule === "tau-text-drift" && subject.is === "clip" ? `text:${subject.id}` : undefined;
+  return { key: `${rule}:${subjectKey(subject)}`, ...(data && "occurrences" in data && typeof data.occurrences === "number" ? { count: data.occurrences } : {}), app };
 }
 
 export interface SaveLintOptions {
@@ -179,7 +161,8 @@ export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument, 
   };
   check(saveGateRules, opts.oldFindingsOk ? baseline : undefined);
   check(saveGateNoNewRules, baseline);
-  return [...out, ...newAppProblems(doc, baseline, said)];
+  const app = newAppProblems(doc, baseline ? appProblems(baseline) : []).filter((p) => !said.has(p.key)); // a rule has said it
+  return [...out, ...app.map((p) => `app would reject: ${p.message}`)];
 }
 
 /** What a run may be given besides the document (lint/inputs.ts). */
@@ -289,45 +272,30 @@ export async function runLintYielding(
   return { issuesByRule, total, fixable, skipped, msByRule, ruleMs, ...(plan.stats ? { reuse: plan.stats } : {}) };
 }
 
-/** Build the union of fix Edits from rules eligible for auto-fix. The class
- *  taxonomy is *enforced* here, not just documented: only `assertion` rules
- *  contribute Edits, and an assertion that opts out with `autoFix: false`
- *  (its remedy is upstream) is skipped too. test/fix-ops.test.ts keeps either
- *  kind from having a `fix()` nothing would run. Rules with `fixViaSave: true` contribute
- *  zero Edits (their fix runs through the load+save cycle on its own). */
-export function collectFixEdits(
-  result: LintResult,
-  project: ResolvedProject,
-  rules: Rule[] = allRules,
-  /** Rules the caller named. A `fixOptIn` rule contributes edits only when named here. */
-  named: ReadonlySet<LiveRule> = new Set(),
-): Edit[] {
-  const edits: Edit[] = [];
-  for (const rule of rules) {
-    const issues = result.issuesByRule.get(rule.name) ?? [];
-    if (issues.length === 0) continue;
-    if (rule.class !== "assertion") continue; // suspicions are listen-first — never auto-fix
-    if (rule.autoFix === false) continue; // the remedy is upstream
-    if (rule.fixOptIn && !named.has(rule.name)) continue; // only when asked for by name
-    if (rule.fix) edits.push(...rule.fix(project, issues));
-  }
-  return edits;
-}
-
-/** The fix edits as the runs the action log records them in: every rule's fix together as one
- *  run (op "lint-fix"), then each named opt-in rule's fix as its own run (op `lint:<rule>`), so
- *  `descript revert --op lint:<rule>` undoes that one rule's fix and nothing else. Apply them
- *  in this order and stamp each run against the document as it stood before it. */
+/** The repairs as the runs the action log records them in: all together as one run (op "lint-fix"), then each
+ *  opt-in one whose rule the caller `named` as its own (op `lint:<rule>`), so `descript revert --op
+ *  lint:<rule>` undoes that one and nothing else. Apply them in this order and stamp each run against the
+ *  document as it stood before it. `rules`: whose edits they are. */
 export function planFixRuns(
   result: LintResult,
   project: ResolvedProject,
   rules: Rule[] = allRules,
   named: ReadonlySet<LiveRule> = new Set(),
-): { op: string; edits: Edit[] }[] {
-  const own = rules.filter((r) => r.fixOptIn);
-  const runs = [{ op: "lint-fix", edits: collectFixEdits(result, project, rules.filter((r) => !r.fixOptIn), named) }];
-  for (const r of own) runs.push({ op: `lint:${r.name}`, edits: collectFixEdits(result, project, [r], named) });
-  return runs.filter((r) => r.edits.length > 0);
+): { op: string; edits: Edit[]; rules: LiveRule[] }[] {
+  const all = { op: "lint-fix", edits: [] as Edit[], rules: [] as LiveRule[] };
+  const own: (typeof all)[] = [];
+  for (const rule of rules) {
+    const optIn = repairOf(rule)?.optIn;
+    if (optIn && !named.has(rule.name)) continue;
+    const edits = repairEdits(rule, project, result.issuesByRule.get(rule.name) ?? []);
+    if (edits.length === 0) continue;
+    if (optIn) own.push({ op: `lint:${rule.name}`, edits, rules: [rule.name] });
+    else {
+      all.edits.push(...edits);
+      all.rules.push(rule.name);
+    }
+  }
+  return [all, ...own].filter((r) => r.edits.length > 0);
 }
 
 /** True if any selected rule reads this layer, required or not — the caller uses it to skip

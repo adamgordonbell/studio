@@ -36,13 +36,14 @@ type Lexicon = ReadonlySet<string>;
 // ── one row ───────────────────────────────────────────────────
 
 /** The finding a row is, from one lint to the next, as one string: its rule, speaker and place (a row with
- *  no place: its rule and what it says). Two rows share one when the same stretch of tape plays twice.
+ *  no place: its rule and what it is about). Two rows share one when the same stretch of tape plays twice.
  *  Which row IS a finding is `rowNow`'s to say (row-cursor.ts): a place found again can be a hair off. */
 export function probKey(i: LintRow): string {
   const on = i.raw && namedBy(i.raw);
   const [where, s0, s1] = on ? [`${on[0]}:`, ...on[1]] : ["", i.srcStart, i.srcEnd];
   // eslint-disable-next-line studio/rounded-key -- not asked if two lints found one thing: rowNow is
-  return s0 != null && s1 != null ? `${i.rule}|${identitySpeaker(i)}|${where}${s0.toFixed(3)}|${s1.toFixed(3)}` : rowKey(i);
+  if (s0 != null && s1 != null) return `${i.rule}|${identitySpeaker(i)}|${where}${s0.toFixed(3)}|${s1.toFixed(3)}`;
+  return i.about === undefined ? rowKey(i) : `${i.rule}|${i.about}`;
 }
 
 /** A cut through the other speaker's sound with a mute on offer (a "bleed"): its own kind, split out

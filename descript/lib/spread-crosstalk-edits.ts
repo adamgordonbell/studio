@@ -1,8 +1,8 @@
 /**
  * spread-crosstalk-edits.ts — batch auto-resolve of every crosstalk lint row.
  *
- * The manual FST move, automated. `tauCrosstalkRule` is a `suspicion`-class rule, so
- * the generic `lint --fix` (assertion-only, see `collectFixEdits`) never touches it —
+ * The manual FST move, automated. `tauCrosstalkRule` has no repair (lint/repairs.ts), so
+ * `lint --fix` never touches it —
  * a talk-over being charming vs messy is editorial. But it has a per-row RESOLVE
  * action in FST: the two spread-direction buttons, each priced. This op is the batch
  * form of hitting the TURN-DIRECTION button on every row (see "Direction" below) — the

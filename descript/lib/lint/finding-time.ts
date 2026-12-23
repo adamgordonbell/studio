@@ -18,6 +18,8 @@ export interface SeqTime {
   clock: "seq";
   t: SeqT;
   end?: SeqT;
+  /** the sequence's name, where a project has several (fst/finding-stamp.ts) */
+  of?: string;
 }
 /** A point or a stretch of a composition. `seq`: a finding its rule placed on the sequence, since
  *  given its place in the composition being looked at. */
@@ -43,20 +45,23 @@ const span = (at: FindingTime): string => {
   return to === from ? from : `${from}–${to}`;
 };
 
-/** Where a finding starts: "0:37" in the composition, "seq 95:17" on the sequence. */
-export const startLabel = (at: FindingTime): string => (at.clock === "seq" ? "seq " : "") + formatTime(at.t);
+const seqLabel = (at: SeqTime, time: string): string => `seq ${time}${at.of === undefined ? "" : ` in "${at.of}"`}`;
+
+/** Where a finding starts: "0:37" in the composition, "seq 95:17" on the sequence, and in which one where
+ *  there are several: `seq 95:17 in "narration"`. */
+export const startLabel = (at: FindingTime): string => (at.clock === "seq" ? seqLabel(at, formatTime(at.t)) : formatTime(at.t));
 
 /** A finding's time in full. A stretch of the sequence placed in a composition gives both. */
 export function timeLabel(at: FindingTime): string {
-  if (at.clock === "seq") return `seq ${span(at)}`;
-  return at.seq?.end === undefined ? span(at) : `${span(at)} (seq ${span(at.seq)})`;
+  if (at.clock === "seq") return seqLabel(at, span(at));
+  return at.seq?.end === undefined ? span(at) : `${span(at)} (${seqLabel(at.seq, span(at.seq))})`;
 }
 
 /** A finding as one line: its time, then what it says. */
 export const findingText = (f: { at?: FindingTime; message: string }): string => (f.at ? `${timeLabel(f.at)}: ${f.message}` : f.message);
 
-/** What makes a row without a span the same row in a later listing: its rule, what it says and the
- *  time its rule gave it. That is the sequence's for a finding placed from there: its composition
+/** How a row that does not say what it is about is known: one recorded before rows did (`about`,
+ *  fst/routes.ts), or a review mark. Its rule, what it says and the time its rule gave it. That is the sequence's for a finding placed from there: its composition
  *  time moves with every edit upstream. A row recorded before `said` had its rule's time at the
  *  front of its message, which is the form the key has. A retired rule's name reads as the current one. */
 export function rowKey(r: { rule: string; message?: string; said?: string; at?: FindingTime }): string {

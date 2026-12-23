@@ -1,5 +1,5 @@
 /**
- * Rule: track-speaker-change-break (assertion; document only)
+ * Rule: track-speaker-change-break (document only)
  *
  * A paragraph break ("\n" on a word's `trailing`) at a speaker change belongs to the SEQUENCE
  * text: the roll-up writes one after every word whose next combined word is another speaker's
@@ -53,16 +53,16 @@
  */
 
 import { plus } from "../../clock-types.js";
-import { defineRule, type Issue } from "../types.js";
+import { getOrMake } from "../../maps.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
 import type { Edit } from "../../store/types.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence, ResolvedTrack, Tau, TrackTau } from "../../types.js";
-import type { SeqRefId, TrackRefId } from "../../id-types.js";
+import type { TrackRefId } from "../../id-types.js";
 import { rollupInputs, rollUpTracks, rollupTracksOf } from "../../resolve-formatted-words.js";
 import { resolvedAlignmentForTrack } from "../../active-words.js";
 import { wordSliceIndex } from "../../word-slice.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
-import { sequenceLabel } from "../../doc-helpers.js";
 import type { SeqT, TrackT } from "../../clock-types.js";
 import { formatTimeTenths } from "../../utils.js";
 
@@ -80,7 +80,6 @@ export interface SpeakerChangeBreak {
 }
 
 export interface TrackSpeakerChangeBreakPayload {
-  sequenceMediaRefId: SeqRefId;
   trackMediaRefId: TrackRefId;
   sceneId: string;
   /** Sequence time of the first flagged word, for a row's position. */
@@ -212,10 +211,6 @@ export const trackSpeakerChangeBreakRule = defineRule({
   name: "track-speaker-change-break",
   description:
     "A track word carries a paragraph break at a speaker change. The roll-up writes that break into the sequence text itself; on the track it is a leftover (from putting a cleaned transcript back) that turns into a mid-sentence paragraph break once a cut removes the other speaker's word. Fix: a space instead, on the track; the sequence text is unchanged.",
-  class: "assertion",
-  autoFix: true,
-  // Opt-in (named: `lint --fix --rule track-speaker-change-break`) until it is made automatic.
-  fixOptIn: true,
   // A full roll-up per run (~0.5 s on an episode): not on every editor relint.
   cliOnly: true,
   needs: ["project"],
@@ -233,10 +228,9 @@ export const trackSpeakerChangeBreakRule = defineRule({
           `track "${name}": ${s.flagged.length} of its ${s.innerBreaks} paragraph breaks sit where the other speaker comes in — ` +
           `the roll-up writes those itself, and on the track each becomes a mid-sentence break if the other speaker's word is cut (${eg})` +
           (s.unfixable ? `; not auto-fixed: ${s.unfixable}` : ""),
-        location: `sequence "${sequenceLabel(s.sequence)}" track "${name}"`,
+        subject: { is: "track", id: s.track.scene.id, sequence: s.sequence.mediaRef.id },
         fixable: !s.unfixable,
         data: {
-          sequenceMediaRefId: s.sequence.mediaRef.id,
           trackMediaRefId: s.track.mediaRef.id,
           sceneId: s.track.scene.id,
           seqStart: s.flagged[0].seqStart,
@@ -246,18 +240,20 @@ export const trackSpeakerChangeBreakRule = defineRule({
     }
     return issues;
   },
+});
 
+export const trackSpeakerChangeBreakRepair: Repair<"track-speaker-change-break"> = {
+  on: "project",
+  optIn: true, // until it is made automatic
   // No rebuildSequenceAlignment: the sequence text does not change (the roll-up writes these
   // breaks itself), and a rebuild could only change something else.
-  fix(_project, issues) {
-    // one edit per track scene: a scene in two sequences is reported for each, with the same words
+  edits: (_project, issues) => {
+    // one edit per track scene: a scene in two sequences is reported for each
     const byScene = new Map<string, { ref: TrackRefId; breaks: Map<string, SpeakerChangeBreak> }>();
-    for (const i of issues) {
-      if (!i.fixable) continue;
-      const e = byScene.get(i.data.sceneId) ?? { ref: i.data.trackMediaRefId, breaks: new Map() };
-      for (const b of i.data.breaks) e.breaks.set(srcKey({ startTime: b.start, bare: b.bare }), b);
-      byScene.set(i.data.sceneId, e);
+    for (const { data } of issues) {
+      const e = getOrMake(byScene, data.sceneId, () => ({ ref: data.trackMediaRefId, breaks: new Map<string, SpeakerChangeBreak>() }));
+      for (const b of data.breaks) e.breaks.set(srcKey({ startTime: b.start, bare: b.bare }), b);
     }
     return [...byScene].map(([sceneId, e]) => stripEdit(e.ref, sceneId, [...e.breaks.values()]));
   },
-});
+};

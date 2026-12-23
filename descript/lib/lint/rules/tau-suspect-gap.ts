@@ -1,5 +1,5 @@
 /**
- * Rule: tau-suspect-gap (suspicion; formerly tau-coverage-gap)
+ * Rule: tau-suspect-gap (formerly tau-coverage-gap)
  *
  * A composition tau plays N seconds of audio, but the source-aligned words
  * cover only part of it — leaving ≥2s where the script reads "blank" while
@@ -30,6 +30,7 @@
 import { clampedEnd } from "../../load-heals.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { AlignmentWord } from "../../types.js";
 import { playedLen, type CompT, type PlayDur, type RecDur, asRef } from "../../clock-types.js";
 import { renderedDuration, clipOut } from "../../coordinate-clock.js";
@@ -44,7 +45,6 @@ const MAX_TAU_SEC: PlayDur = 60.0;
 const TOP_N_PER_COMP = 500;
 
 export interface TauSuspectGapPayload {
-  compName: string;
   tauId: string;
   tauIndex: number;
   seqOffset: number;
@@ -103,7 +103,6 @@ export const tauSuspectGapRule = defineRule({
   name: "tau-suspect-gap",
   description:
     "Composition tau has ≥2s of audio not covered by aligned words — script reads blank/short while audio plays. May be a deliberate pause/breath or genuinely missing audio; investigate before deleting, never auto-fix.",
-  class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
 
   check({ comps, refById }) {
@@ -115,7 +114,7 @@ export const tauSuspectGapRule = defineRule({
       maxGap: number;
     }
 
-    for (const { name: compName, isCut, heard } of comps) {
+    for (const { id: compId, isCut, heard } of comps) {
       if (!isCut) continue;
 
       const hits: Hit[] = [];
@@ -151,7 +150,6 @@ export const tauSuspectGapRule = defineRule({
         hits.push({
           maxGap,
           payload: {
-            compName,
             tauId: tau.id,
             tauIndex: index + 1,
             seqOffset: seq,
@@ -175,7 +173,7 @@ export const tauSuspectGapRule = defineRule({
           severity: "warn",
           at: atComp(p.compTime, p.compTimeEnd),
           message: `${p.maxGap.toFixed(2)}s gap — search ${search}`,
-          location: `composition "${compName}"`,
+          subject: compClip(p.tauId, compId),
           fixable: false,
           data: p,
         });

@@ -1,20 +1,24 @@
 /**
  * finding-stamp.ts — where a finding is, written on it when it is detected.
  *
- *   in      a finding's payload, and the project it was found in
+ *   in      a finding, and the project it was found in
  *   out     the same payload with its place on the recordings, and its track spans on the sequence
  *   not     which sequence it is on (audio/sequence-of.ts); whether two findings are one (finding-id.ts, which the page uses too: this file reads
  *           a project's audio modules, which a browser cannot load)
  */
 
-import type { Sequences, TimeHint } from "../audio/sequence-of.js";
-import { trackToSeq } from "../audio/track-clock.js";
+import { sequencesOf, type Sequences, type TimeHint } from "../audio/sequence-of.js";
+import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
 import { asSeq, asTrack, plus, later, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackSeg } from "../coordinate-clock.js";
-import { asTrackName, type TrackName } from "../id-types.js";
+import { sequenceLabel } from "../doc-helpers.js";
+import { asSeqRefId, asTrackName, type SeqRefId, type TrackName } from "../id-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
 import type { RuleName } from "../lint/rule-names.js";
+import { compositionOf, sequenceOf } from "../lint/subject.js";
+import type { Issue } from "../lint/types.js";
 import { placeAt, type OneTimeline, type Place } from "../place.js";
+import type { ResolvedProject } from "../types.js";
 import type { FindingProbe } from "./finding-id.js";
 
 /** s — an end is looked up this far inside its span: it can sit exactly on a clip's edge. */
@@ -64,6 +68,30 @@ export function stampSeq(data: unknown, clocks: Map<TrackName, TrackSeg[]>): voi
   }
   if (Array.isArray(d.mutes)) {
     for (const m of d.mutes as { speaker: string; s0: number; s1: number; seq?: [SeqT, SeqT] }[]) m.seq = seqOf(asTrackName(m.speaker), asTrack(m.s0), asTrack(m.s1)); // a mute is a per-speaker track span
+  }
+}
+
+/** The sequence a finding's times are on: the one it is about, else the one its clip plays, or its composition
+ *  at its time. */
+export function sequenceOfFinding(sequences: Sequences, { subject: s, at }: Pick<Issue, "subject" | "at">): SeqRefId | null {
+  return sequenceOf(s) ?? sequences.of({
+    ...(s.is === "clip" ? { tauId: s.id } : s.is === "recording" ? { refId: s.id } : {}),
+    compositionId: compositionOf(s),
+    compTime: at?.clock === "comp" ? at.t : undefined,
+  });
+}
+
+/** Every stamp of a lint's findings, in place, against the document they were found in: dismissals and the
+ *  History diff go by them, and an edit later moves the clocks (finding-id.ts). Over several sequences a
+ *  sequence time also says whose it is. */
+export function stampFindings(issues: readonly Issue[], project: ResolvedProject): void {
+  const clocks = sceneClocks(project), sequences = sequencesOf(project);
+  const names = new Map(project.sequences.length > 1 ? project.sequences.map((sq) => [asSeqRefId(sq.mediaRef.id), sequenceLabel(sq)]) : []);
+  for (const i of issues) {
+    const on = sequenceOfFinding(sequences, i), name = on ? names.get(on) : undefined;
+    stampRaw(i.data, sequences.clocks(on));
+    stampSeq(i.data, clocks);
+    if (i.at?.clock === "seq" && name) i.at = { ...i.at, of: name };
   }
 }
 

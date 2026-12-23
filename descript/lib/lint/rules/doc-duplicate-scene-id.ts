@@ -1,5 +1,5 @@
 /**
- * Rule: doc-duplicate-scene-id (assertion)
+ * Rule: doc-duplicate-scene-id
  *
  * The id-keyed objects everything else points at — compositions, track scenes
  * (`sequenceScenes`), transcripts and media refs — must each carry a unique id across the
@@ -17,6 +17,7 @@
  * No fix: re-idding a scene or ref means remapping every reference to it — a deliberate repair.
  */
 
+import { getOrMake } from "../../maps.js";
 import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument } from "../../types.js";
 
@@ -33,34 +34,30 @@ function idBearers(doc: DescriptDocument): { label: string; id: string | undefin
 
 export interface DocDuplicateSceneIdPayload {
   id: string;
-  first: string;
-  second: string;
+  at: string[];
+  occurrences: number;
 }
 
 export const docDuplicateSceneIdRule = defineRule({
   name: "doc-duplicate-scene-id",
   description:
     "Compositions, track scenes, transcripts and media refs must have unique ids — layers, taus and folders look them up by id and take the first match.",
-  class: "assertion",
-  autoFix: false,
 
   check({ doc }) {
     const issues: Issue<"doc-duplicate-scene-id">[] = [];
-    const seen = new Map<string, string>();
+    const seen = new Map<string, string[]>();
     for (const { label, id } of idBearers(doc)) {
-      if (!id) continue;
-      const first = seen.get(id);
-      if (first === undefined) {
-        seen.set(id, label);
-        continue;
-      }
+      if (id) getOrMake(seen, id, () => []).push(label);
+    }
+    for (const [id, at] of seen) {
+      if (at.length < 2) continue;
       issues.push({
         rule: "doc-duplicate-scene-id",
         severity: "error",
-        message: `id ${id.slice(0, 8)} used by both ${first} and ${label} — references to it resolve to whichever comes first`,
-        location: label,
+        message: `id ${id.slice(0, 8)} used by ${at.join(" and ")} — references to it resolve to whichever comes first`,
+        subject: { is: "id", id },
         fixable: false,
-        data: { id, first, second: label },
+        data: { id, at, occurrences: at.length },
       });
     }
     return issues;

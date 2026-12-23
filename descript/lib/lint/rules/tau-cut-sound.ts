@@ -1,5 +1,5 @@
 /**
- * Rule: tau-cut-sound (suspicion; needs per-track audio and the word labels)
+ * Rule: tau-cut-sound (needs per-track audio and the word labels)
  *
  * The general "this cut slices a sound" check. At every real cut in a composition, on every
  * track of the sequence the clip plays, it asks one question of the AUDIO: is the level at the
@@ -67,6 +67,7 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { earlier, later, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { HeardClip } from "../comp-view.js";
 import { isClosable, SAME_EDGE_S, seamBeside } from "../../close-seam.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOutOffer } from "../../offer.js";
@@ -135,7 +136,6 @@ export function wordContaining<W extends { t: number; e: number }>(words: readon
 export type CutSoundWhat = "own-off-tile" | "own-noise" | "own-touching" | "other-word" | "other-noise";
 
 export type TauCutSoundPayload = {
-  compName: string;
   compTime: number;
   kind: "start" | "end";
   /** whose sound is sliced (the track the span is on) */
@@ -235,7 +235,6 @@ export const tauCutSoundRule = defineRule({
   name: "tau-cut-sound",
   description:
     "A cut whose edge lands on audible sound on some track (level at the edge, nothing about words), described from the word labels: the clip's own speaker off a tile boundary, a noise, two touching words, or the other speaker's sound. Carries a ready edge move when one lands in quiet with no word gained or lost. Needs per-track source audio and labels.",
-  class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
 
   needs: ["tracks", "project", "clocks", "labels"],
@@ -302,7 +301,6 @@ export const tauCutSoundRule = defineRule({
 
     for (const comp of comps) {
       if (!comp.isCut) continue;
-      const compName = comp.name;
       played = playedBy(comp.heard);
 
       for (const clip of comp.heard) {
@@ -584,10 +582,9 @@ export const tauCutSoundRule = defineRule({
             severity: "warn",
             at: atComp(compTime),
             message: `${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${closable.gap.toFixed(2)} s)` : ""}`,
-            location: `composition "${compName}"`,
+            subject: compClip(tau.id, comp.id),
             fixable: false, // suspicion: a person approves the move
             data: {
-              compName,
               compTime,
               kind: edge,
               speaker: loud.tr.name,

@@ -25,6 +25,7 @@
  * layer (transport included) can use it.
  */
 
+import { notBefore } from "./no-new.js";
 import type { DescriptDocument } from "./types.js";
 import { NO_WORD, clipsOf, componentTime, hasNonBlank, hasWordChar, isScratchText, near, playsAudio, refLookup, segmentOf, tausOf, track, type AppClip, type RawRef, type RawScene, type RawTau, type RefOf } from "./app-clips.js";
 import { ORDERED_TRACKS, inOrder, orderKey } from "./component-order.js";
@@ -228,6 +229,10 @@ export function appProblems(doc: DescriptDocument): AppProblem[] {
     return [problem("unreadable", why, `The document cannot be read: ${why}`)];
   }
 }
+
+/** Those the document has beyond what it had `before`: what a save or an edit is held to, since a project
+ *  the app rejects today can still be repaired one step at a time. Counted (lib/no-new.ts). */
+export const newAppProblems = (doc: DescriptDocument, before: readonly AppProblem[]): AppProblem[] => notBefore(appProblems(doc), before, (p) => p);
 
 /** Would the Descript app reject this document? Each reason, in words; empty for no. */
 export const appWouldReject = (doc: DescriptDocument): string[] => appProblems(doc).map((p) => p.message);

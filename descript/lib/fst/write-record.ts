@@ -7,8 +7,11 @@
  */
 import { asRef } from "../clock-types.js";
 import { findingText } from "../lint/finding-time.js";
+import { compositionOf } from "../lint/subject.js";
 import type { Issue } from "../lint/types.js";
+import { cname } from "../pick-comp.js";
 import type { SpreadPlan } from "../spread-edits.js";
+import type { ResolvedProject } from "../types.js";
 import { lanesForFinding, type AppliedLane } from "./action-log.js";
 import { sameFinding, stamped, type FindingId } from "./finding-id.js";
 import { recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
@@ -35,7 +38,7 @@ export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Iss
   const sequence = w.pre.scope?.sequenceRefIds;
   if (w.reversed) return [reversingRow(w.reversed, w, { at, comp, sequence, via: w.via })];
   const { lanes, by } = recordOfWrite(op, w, w.spread && { by: "spread", plan: spreadRecordOf(w.spread, w.after) });
-  const resolved = findings ? resolvedRows(findings.before, findings.after, { op, at, lanes, comp, sequence, by }) : [];
+  const resolved = findings ? resolvedRows(findings.before, findings.after, { pre: w.pre, op, at, lanes, comp, sequence, by }) : [];
   if (resolved.length > 0) return resolved;
   return [buildActionRow({ op, at, lanes, comp: lanes.find((l) => l.comp)?.comp ?? comp, sequence, by }, null)];
 }
@@ -45,26 +48,26 @@ export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Iss
 function resolvedRows(
   before: readonly Issue[],
   after: readonly Issue[],
-  w: { op: OpLabel; at: string; lanes: AppliedLane[]; comp?: string; sequence?: string[]; by?: Reversal },
+  w: { pre: ResolvedProject; op: OpLabel; at: string; lanes: AppliedLane[]; comp?: string; sequence?: string[]; by?: Reversal },
 ): ResolvedEntry[] {
+  // a row's composition is stored by name
+  const names = new Map(w.pre.compositions.map((c) => [c.composition.id, cname(c)]));
+  const nameOf = (id: string | undefined) => (id === undefined ? undefined : names.get(id));
   const left = after.flatMap((i) => {
     const id = findingIdOf(i);
-    return id ? [{ id, comp: compOf(i) }] : [];
+    return id ? [{ id, comp: compositionOf(i.subject) }] : [];
   });
   const gone = before.flatMap((i) => {
     const id = findingIdOf(i);
     // Per composition: a cut clears the finding in one while its like in another stays. `sameFinding`
     // does not look at the composition (a dismissal holds in all of them).
-    if (!id || left.some((b) => b.comp === compOf(i) && sameFinding(id, b.id))) return [];
+    if (!id || left.some((b) => b.comp === compositionOf(i.subject) && sameFinding(id, b.id))) return [];
     const seq = seqSpanOf(i);
     const lanes = w.lanes.length > 0 ? lanesForFinding(w.lanes, { rule: id.rule, speaker: id.speaker, s0: id.s0, s1: id.s1, raw: id.raw, seq }) : undefined;
-    return [buildActionRow({ op: w.op, at: w.at, lanes, comp: compOf(i) || w.comp, sequence: w.sequence, by: w.by }, { ...id, message: findingText(i), said: i.message })];
+    return [buildActionRow({ op: w.op, at: w.at, lanes, comp: nameOf(compositionOf(i.subject)) ?? w.comp, sequence: w.sequence, by: w.by }, { ...id, message: findingText(i), said: i.message })];
   });
   return dedupeFindings(gone); // one pass can find the same thing twice (mirror rows)
 }
-
-/** The finding's own composition; "" for one about a track or the project. */
-const compOf = ({ data: d }: Issue): string => (d && "compName" in d && typeof d.compName === "string" ? d.compName : "");
 
 /** The span a filler's cut takes, on the clock the applied bands are on. */
 const seqSpanOf = ({ data: d }: Issue): [number, number] | undefined =>

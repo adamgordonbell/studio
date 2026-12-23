@@ -11,8 +11,9 @@
  * to be carried into the episode, how is it undone) are made here, once.
  */
 import type { StatusResponse } from "../lib/fst/routes.js";
-import { rowKey } from "../lib/lint/finding-time.js";
-import { knownOf, saidOf, seenOf, stateOf, type IdRow } from "../lib/problem-loop.js";
+import { clipName } from "../lib/clip-name.js";
+import { probKey } from "../lib/fst/row-list.js";
+import { isKnown, knownOf, saidOf, seenOf, stateOf, type IdRow } from "../lib/problem-loop.js";
 import { carrySteps, heardChanges, type PlaceChange, type Receipt, type RowSaid, type RowsAfter, type Step } from "../lib/receipt.js";
 import { EXIT, exitFor } from "./exit.js";
 import { compClips, editState, forgetClips, get, headName, onlyIfHead, outcome, projectRead, takeTickets, UNKNOWN } from "./fst-client.js";
@@ -33,7 +34,7 @@ export interface Did {
 export const RECEIPT_FLAGS = { values: ["if-head"], booleans: ["json"] } as const;
 export interface ReceiptFlags { "if-head"?: string; json?: string }
 
-const saidRow = (r: IdRow): RowSaid => ({ id: r.id, at: rowAt(r), tier: r.tier ?? "check", rule: r.rule, said: saidOf(r) });
+const saidRow = (r: IdRow): RowSaid => ({ id: r.id, at: rowAt(r), tier: r.tier ?? "check", rule: r.rule, said: saidOf(r), about: probKey(r), ...(r.tauId ? { clip: clipName(r.tauId) } : {}), ...(r.cutEdge ? { edge: r.cutEdge } : {}) });
 const isOpen = (r: IdRow): boolean => !r.resolved && !r.ignored;
 
 async function rowsAfter(comp: string, before: readonly IdRow[], after: readonly IdRow[], asked: readonly IdRow[]): Promise<RowsAfter> {
@@ -45,13 +46,13 @@ async function rowsAfter(comp: string, before: readonly IdRow[], after: readonly
   // a row nobody named that is gone by its id may be the same problem at a moved edge: that is not cleared
   const gone = before.filter((r) => isOpen(r) && r.tier !== "info" && !meant.has(r.id) && !still.has(r.id));
   for (const r of [...asked, ...gone]) {
-    const { state, now } = stateOf(r.id, await spotNow(comp, seenOf(r, undefined, 0)), after, r.rule);
+    const { state, now } = stateOf(r.id, await spotNow(comp, seenOf(r, undefined, 0)), after, r.rule, probKey(r));
     if (meant.has(r.id) || state === "not fixed") states.push({ id: r.id, state, ...(now ? { now: saidRow(now) } : {}) });
   }
   const told = new Set([...states.map((s) => s.id), ...states.flatMap((s) => (s.now ? [s.now.id] : []))]);
   return {
     asked: states,
-    new: open.filter((r) => !told.has(r.id) && !known.has(r.id) && !known.has(rowKey(r))).map(saidRow),
+    new: open.filter((r) => !told.has(r.id) && !isKnown(known, r)).map(saidRow),
     cleared: before.filter((r) => isOpen(r) && !told.has(r.id) && !still.has(r.id)).map((r) => ({ id: r.id, tier: r.tier ?? "check" })),
     open: open.length,
   };

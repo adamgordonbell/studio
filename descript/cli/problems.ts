@@ -206,9 +206,9 @@ const clip60 = (t: string) => (t.length > 60 ? `${t.slice(0, 28)} … ${t.slice(
 /** A cut through a sound: the clip's edge in the composition, then both tracks around
  *  that edge in sequence time with the playing side marked. */
 async function showCut(r: IdRow, comp: string, pad: number): Promise<void> {
-  const edge = r.cutEdge ?? (/ end /.test(r.message) ? "end" : "start");
+  const edge = r.cutEdge;
   const around = r.tauId ? await clipAround(comp, r.tauId) : undefined;
-  if (!around || !r.spanSeq) {
+  if (!around || !r.spanSeq || !edge) {
     console.log(`${r.id} · ${rowAt(r)} · ${short(r)} · ${saidOf(r)}`);
     console.log("(the clip this row names is not in the composition any more: list again)");
     return;

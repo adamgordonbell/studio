@@ -89,6 +89,21 @@ describe("SaveCheck", () => {
     expect((await c.check(second.doc)).problems).toEqual([]);
   });
 
+  it("a third use of an id used twice before is a problem the edit made", async () => {
+    const copies = (n: number) => {
+      const doc = structuredClone(opened);
+      const { taus } = doc.compositions[0].timeline.superTau;
+      const clip = taus.find((t) => /\w/.test(t.text.string))!;
+      clip.text.string += " other words";
+      taus.push(...Array.from({ length: n - 1 }, () => structuredClone(clip)));
+      return { doc, id: clip.id };
+    };
+    const c = await checkOn(inline().start, copies(2).doc);
+    expect((await c.check(copies(2).doc)).problems).toEqual([]);
+    const third = copies(3);
+    expect(new Set((await c.check(third.doc)).problems.map((p) => p.id))).toContain(third.id);
+  });
+
   it("sends the document once and then only what changed", async () => {
     const w = inline();
     const c = await checkOn(w.start);

@@ -1,5 +1,5 @@
 /**
- * Rule: tau-crosstalk (suspicion; needs per-track audio), in two categories: crosstalk and continuer
+ * Rule: tau-crosstalk (needs per-track audio), in two categories: crosstalk and continuer
  *
  * BOTH speakers voiced at once inside kept audio — genuine simultaneous speech
  * surviving into the composition. Distinct from redact-bleeds (crosstalk bleeding
@@ -45,6 +45,7 @@ import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { asComp, earlier, later, plus, type RecDur, type TrackT, asSeq } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compositionSubject } from "../subject.js";
 import { staged, type LintInputs } from "../inputs.js";
 import type { HeardClip } from "../comp-view.js";
 import type { MuteSpan, SpreadOffer } from "../../offer.js";
@@ -326,7 +327,6 @@ export type TauCrosstalkPayload = {
   category: OverlapCategory;
   /** "both" on crosstalk; the interloper on a continuer. No part of the finding's identity. */
   speaker: string;
-  compName: string;
   compTime: number;
   compTimeEnd: number;
   interloper: string;
@@ -521,7 +521,6 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
   };
 
   for (const comp of comps) {
-    const compName = comp.name;
     // A sequence's own full-length composition is where crosstalk is looked for before any draft
     // exists. Scan it, uncut as it is.
     if (!comp.isCut && !comp.isWholeSequence((refId) => cited(refId).kind === "sequence")) continue;
@@ -650,10 +649,9 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
         severity: "warn",
         at: atComp(asComp(f.ct0)),
         message: `crosstalk [${turnLabel(f)}] — ${(f.ct1 - f.ct0).toFixed(2)}s both voiced; ${f.interTr.name} ${f.runWords}w${f.text ? ` "${f.text}"` : ""} under ${f.holderName}${f.turnSub === "finishing-speaker" ? ` (${f.interTr.name} finishing, ${f.holderName} came in early)` : ""}`,
-        location: `composition "${compName}"`,
+        subject: compositionSubject(comp.id),
         fixable: false,
         data: {
-          compName,
           compTime: f.ct0,
           compTimeEnd: f.ct1,
           ...seqSpan(asSeq(f.s0), asSeq(f.s1)), // overlap span on the clips' ref clock
@@ -679,10 +677,9 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
         severity: "warn",
         at: atComp(asComp(f.ct0)),
         message: `continuer [${turnLabel(f)}] — ${label} (${f.interTr.name}, ${f.runWords}w) under ${f.holderName} · ${f.db.toFixed(0)}dB`,
-        location: `composition "${compName}"`,
+        subject: compositionSubject(comp.id),
         fixable: false,
         data: {
-          compName,
           compTime: f.ct0,
           compTimeEnd: f.ct1,
           ...seqSpan(asSeq(f.s0), asSeq(f.s1)), // overlap span on the clips' ref clock
@@ -707,7 +704,6 @@ export const tauCrosstalkRule = defineRule({
   name: "tau-crosstalk",
   description:
     "Both speakers voiced at once inside kept audio, in two categories. crosstalk: the floor changes hands, a floor switch (takeover / both-continue / finishing-speaker) or a yield (the holder pauses right after); the spread-crosstalk batch takes the turn-consistent direction. continuer: the non-floor-holder speaks under the other, stops, and the holder talks straight on, a reaction, laugh or aborted fragment whatever its words. Both carry per-speaker redact and de-overlap spread. Listen first; never auto-fix.",
-  class: "suspicion",
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
   needs: ["tracks", "project", "clocks"],
   check: detect,

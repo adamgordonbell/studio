@@ -204,7 +204,7 @@ describe("save gate — what the project already had", () => {
 });
 
 describe("saveGateRules", () => {
-  it("is exactly the document-validity assertions, all audio-free", () => {
+  it("is exactly the document-validity rules, all audio-free", () => {
     expect(saveGateRules.map((r) => r.name)).toEqual([
       "doc-duplicate-effect-id",
       "doc-duplicate-card-layer-id",
@@ -213,10 +213,7 @@ describe("saveGateRules", () => {
       "comp-components-unordered",
       "comp-video-card-no-source",
     ]);
-    for (const r of saveGateRules) {
-      expect(r.class).toBe("assertion");
-      expect(isDocOnly(r)).toBe(true);
-    }
+    for (const r of saveGateRules) expect(isDocOnly(r)).toBe(true);
   });
 });
 
@@ -249,9 +246,8 @@ describe("doc-duplicate-scene-id", () => {
       { id: "same", name: "cam", timeline: { id: "tl-cam", superTau: { id: "st-cam", taus: [] } } } as never,
     ];
     const issues = runRule(docDuplicateSceneIdRule, d);
-    expect(issues).toHaveLength(2);
-    expect(issues[0].message).toMatch(/compositions\[0\] "same" and compositions\[1\] "same"/);
-    expect(issues[1].message).toMatch(/compositions\[0\] "same" and sequenceScenes\[0\] "cam"/);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].message).toMatch(/compositions\[0\] "same" and compositions\[1\] "same" and sequenceScenes\[0\] "cam"/);
     expect(issues.every((i) => !i.fixable)).toBe(true);
   });
 

@@ -56,6 +56,11 @@ export interface RowSaid {
   tier: string;
   rule: string;
   said: string;
+  /** what it is about, by id: the panel's key, the same for the same problem whatever its sentence says */
+  about: string;
+  /** its clip, and the edge that is cut: what `edge --clip <clip> --edge <edge>` takes */
+  clip?: string;
+  edge?: "start" | "end";
 }
 
 /** The Problems rows after the write, against those before it. */
@@ -279,7 +284,7 @@ const infos = ({ new: made, cleared }: RowsAfter): string => {
   const n = made.length - toRead(made).length, c = cleared.length - toRead(cleared).length;
   return n || c ? ` (info rows: ${n} new, ${c} cleared)` : "";
 };
-const rowLine = (r: RowSaid): string => `${r.id}  ${r.at}  ${r.rule} (${r.tier})  ${r.said}`;
+const rowLine = (r: RowSaid): string => `${r.id}  ${r.at}  ${r.rule} (${r.tier})${r.clip ? `  ${[r.edge && `the ${r.edge} of`, "clip", r.clip].filter(Boolean).join(" ")}` : ""}  ${r.said}`;
 
 /** The receipt for a reader: only what there is something to say of. */
 export function receiptLines(r: Receipt): string[] {

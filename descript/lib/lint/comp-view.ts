@@ -57,6 +57,10 @@ export class CompView {
     this.taus = comp.timeline?.superTau?.taus ?? [];
   }
 
+  get id(): string {
+    return this.comp.id;
+  }
+
   /** Each clip where it stands in composition time (silences and speed counted), one per clip. */
   get places(): readonly PlacedClip<CompT>[] {
     return (this.#places ??= compPlaces(this.taus));

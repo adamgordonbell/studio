@@ -82,9 +82,7 @@ describe("syncSpans — a desync is an offset that fails to re-sync, whatever ca
 });
 
 describe("trackSyncRule", () => {
-  it("is an ERROR-severity assertion that never auto-fixes", () => {
-    expect(trackSyncRule.class).toBe("assertion");
-    expect(trackSyncRule.autoFix).toBe(false);
-    expect(trackSyncRule.needs).toEqual(["project", "clocks"]); // the document only: no audio
+  it("reads the document only: no audio", () => {
+    expect(trackSyncRule.needs).toEqual(["project", "clocks"]);
   });
 });

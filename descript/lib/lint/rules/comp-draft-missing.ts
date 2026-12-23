@@ -1,5 +1,5 @@
 /**
- * Rule: comp-draft-missing (assertion; needs the composition's draft)
+ * Rule: comp-draft-missing (needs the composition's draft)
  *
  * A composition is built from a draft, and the draft is what the episode is meant to say.
  * This rule reads the composition's own transcript text against that draft and reports every
@@ -25,12 +25,12 @@ import { wordKeys } from "../../word-key.js";
 import { asComp } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compositionSubject } from "../subject.js";
 import { isActiveAudioTau, playsFor } from "../../coordinate-clock.js";
 import { diffWords } from "../../text/word-diff.js";
 import { HESITATIONS } from "../../filler-detect.js";
 
 export interface CompDraftMissingPayload {
-  compName: string;
   /** where the missing words would play: the seam they were cut from, or thereabouts */
   compTime: number;
   /** the clip that follows the missing words */
@@ -59,12 +59,12 @@ export const compDraftMissingRule = defineRule({
   name: "comp-draft-missing",
   description:
     "Words the composition's draft has that the composition no longer plays — a step removed speech it should have kept. Compared on the composition's own transcript text; spelling-only differences and hesitations (um, uh) are not reported. Needs the draft the composition was built from (recorded by `descript build`, or `descript lint --draft`).",
-  class: "assertion",
   needs: ["drafts"],
 
   check({ comps, drafts }) {
     const issues: Issue<"comp-draft-missing">[] = [];
-    for (const { name: compName, taus, starts } of comps) {
+    for (const { id: compId, name: compName, taus, starts } of comps) {
+      const subject = compositionSubject(compId);
       const draft = drafts.forComp(compName);
       if (!draft) continue;
       // the composition's words, each with the clip it is in and its place in that clip
@@ -83,15 +83,14 @@ export const compDraftMissingRule = defineRule({
       });
       const want = compareWords(draft.lines.join(" "));
       const hunks = diffWords(want, words, Math.ceil(want.length * UNRELATED));
-      const location = `composition "${compName}"`;
       if (!hunks) {
         issues.push({
           rule: "comp-draft-missing",
           severity: "warn",
           message: `more than half of ${draft.path} is not in this composition — is it the draft this was built from?`,
-          location,
+          subject,
           fixable: false,
-          data: { compName, compTime: 0, tauId: undefined, draftWords: "", wordCount: 0, draftBefore: "", draftAfter: "", compHas: undefined },
+          data: { compTime: 0, tauId: undefined, draftWords: "", wordCount: 0, draftBefore: "", draftAfter: "", compHas: undefined },
         });
         continue;
       }
@@ -127,9 +126,10 @@ export const compDraftMissingRule = defineRule({
             `the draft has “${shown}” here (${missing.length} word${missing.length === 1 ? "" : "s"}) and the composition does not — ` +
             `“…${draftBefore} [${shown}] ${draftAfter}…”` +
             (has.length ? ` (composition has “${has.slice(0, 8).join(" ")}”)` : ""),
-          location,
+          subject,
+          which: `${draftBefore} [${draftWords}] ${draftAfter}`,
           fixable: false,
-          data: { compName, compTime, tauId, draftWords, wordCount: missing.length, draftBefore, draftAfter, compHas: has.length ? has.join(" ") : undefined },
+          data: { compTime, tauId, draftWords, wordCount: missing.length, draftBefore, draftAfter, compHas: has.length ? has.join(" ") : undefined },
         });
       }
     }

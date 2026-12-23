@@ -1,5 +1,5 @@
 /**
- * Rule: seq-alignment-source-schema (assertion)
+ * Rule: seq-alignment-source-schema
  *
  * A combined sequence ref's `voiceover.metadata.alignmentSource` must be in
  * Descript's native schema: contiguous `{offset, duration, sceneId, tauId}`
@@ -20,9 +20,8 @@
  * doesn't need comp text touched.
  */
 
-import { defineRule, type Issue } from "../types.js";
+import { defineRule, type Issue, type Repair } from "../types.js";
 import type { Tau } from "../../types.js";
-import type { Edit } from "../../store/types.js";
 import { asSeqRefId, type SeqRefId } from "../../id-types.js";
 
 interface NativeEntry {
@@ -42,7 +41,6 @@ export const seqAlignmentSourceSchemaRule = defineRule({
   name: "seq-alignment-source-schema",
   description:
     "Combined ref alignmentSource must be native {offset, duration, sceneId, tauId} intervals with resolvable ids — wrong schema crashes Shorten word gaps.",
-  class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   check({ doc }) {
@@ -59,19 +57,19 @@ export const seqAlignmentSourceSchemaRule = defineRule({
       const meta = ref.voiceover?.metadata;
       if (!meta) continue;
       const src = meta.alignmentSource as NativeEntry[] | undefined;
-      const loc = `combined ref ${ref.id.slice(0, 8)}`;
-      const flag = (message: string) =>
+      const flag = (which: "missing" | "schema" | "ids" | "joins", message: string) =>
         issues.push({
           rule: "seq-alignment-source-schema",
           severity: "error",
           message,
-          location: loc,
+          subject: { is: "sequence", id: asSeqRefId(ref.id) },
+          which,
           fixable: true,
           data: { sequenceMediaRefId: asSeqRefId(ref.id) }, // a ref with trackSceneIds is a sequence's
         });
 
       if (!src || src.length === 0) {
-        if ((meta.alignment ?? []).length > 0) flag("alignmentSource missing/empty on a combined ref with words");
+        if ((meta.alignment ?? []).length > 0) flag("missing", "alignmentSource missing/empty on a combined ref with words");
         continue;
       }
 
@@ -96,22 +94,15 @@ export const seqAlignmentSourceSchemaRule = defineRule({
         if (prevEnd !== null && Math.abs(offset - prevEnd) > EPS) discontinuities++;
         prevEnd = offset + (e.duration as number);
       }
-      if (badSchema > 0) flag(`${badSchema}/${src.length} alignmentSource entries are not native {offset, duration, sceneId, tauId} schema`);
-      if (danglingIds > 0) flag(`${danglingIds}/${src.length} alignmentSource entries reference unknown sceneId/tauId`);
-      if (discontinuities > 0) flag(`${discontinuities} gaps/overlaps between adjacent alignmentSource intervals (> ${EPS}s)`);
+      if (badSchema > 0) flag("schema", `${badSchema}/${src.length} alignmentSource entries are not native {offset, duration, sceneId, tauId} schema`);
+      if (danglingIds > 0) flag("ids", `${danglingIds}/${src.length} alignmentSource entries reference unknown sceneId/tauId`);
+      if (discontinuities > 0) flag("joins", `${discontinuities} gaps/overlaps between adjacent alignmentSource intervals (> ${EPS}s)`);
     }
     return issues;
   },
-
-  fix(_project, issues) {
-    const edits: Edit[] = [];
-    const seen = new Set<string>();
-    for (const issue of issues) {
-      const { sequenceMediaRefId } = issue.data;
-      if (seen.has(sequenceMediaRefId)) continue; // one rebuild per sequence regardless of issue count
-      seen.add(sequenceMediaRefId);
-      edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId, preserveCompText: true });
-    }
-    return edits;
-  },
 });
+
+export const seqAlignmentSourceSchemaRepair: Repair<"seq-alignment-source-schema"> = {
+  on: "project",
+  edits: (_project, issues) => issues.map(({ data: { sequenceMediaRefId } }) => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId, preserveCompText: true })),
+};

@@ -30,6 +30,7 @@
  */
 
 import { findingText } from "./lint/finding-time.js";
+import { compositionOf } from "./lint/subject.js";
 import type { RefT } from "./clock-types.js";
 import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
@@ -115,7 +116,7 @@ export function computeResolveSliverEdits(
     : undefined;
   const findings = computeSlivers(compViews(project.doc), judge).filter((i) => {
     const d = i.data;
-    if (d.compName !== compositionName) return false;
+    if (compositionOf(i.subject) !== rc.composition.id) return false;
     if (d.durationS >= SLIVER_MAX) return false;
     return !opts.isIgnored?.(d);
   });
@@ -129,7 +130,7 @@ export function computeResolveSliverEdits(
   };
   for (const f of findings) {
     const d = f.data;
-    const live = batch.sketch.compositions.find((c) => c.composition.name === compositionName);
+    const live = batch.sketch.compositions.find((c) => c.composition.id === rc.composition.id);
     if (!live) break;
     const plan = d.tauId ? planSliver(live.composition.timeline.superTau.taus, d.tauId, opts.tiles, d) : null;
     if (!plan) { stats.listen++; continue; }

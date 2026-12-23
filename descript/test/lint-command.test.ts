@@ -4,7 +4,7 @@ import { describeEdit, fixesWholeProject, lintExit, lintReportLines, narrowTo, s
 import { allRules, type LintResult, type Rule } from "../lib/lint/index.js";
 import { tierEdit } from "./ui-edit-slice.js";
 
-const finding = (severity: "error" | "warn" | "info", more: object = {}) => ({ severity, message: `a ${severity}`, data: {}, ...more });
+const finding = (severity: "error" | "warn" | "info", more: object = {}) => ({ severity, message: `a ${severity}`, data: {}, subject: { is: "document" }, ...more });
 const found = (byRule: Record<string, object[]>, skipped: [string, string[]][] = []) => {
   const all = Object.values(byRule).flat() as { fixable?: boolean }[];
   return { issuesByRule: new Map(Object.entries(byRule)), total: all.length, fixable: all.filter((i) => i.fixable).length, skipped: new Map(skipped) } as unknown as LintResult;
@@ -48,16 +48,17 @@ it("narrowTo keeps the one composition, and shares the rest of the document", ()
 
 describe("lintReportLines", () => {
   const rules = [{ name: "b" }, { name: "a" }] as unknown as Rule[];
+  const doc = { compositions: [], sequenceScenes: [{ id: "scene-don", name: "don" }], mediaLibrary: { mediaRefs: [] } } as never;
   it("rule by rule in the rules' order, then the totals", () => {
-    expect(lintReportLines(found({ a: [finding("warn", { fixable: true })], b: [finding("error", { location: "track don" })] }), rules)).toEqual([
-      "\n[b] 1 issue(s):", "  ERROR @ track don", "    a error",
-      "\n[a] 1 issue(s):", "  WARN (fixable)", "    a warn",
+    expect(lintReportLines(found({ a: [finding("warn", { fixable: true })], b: [finding("error", { subject: { is: "track", id: "scene-don" } })] }), rules, doc)).toEqual([
+      "\n[b] 1 issue(s):", "  ERROR @ track \"don\"", "    a error",
+      "\n[a] 1 issue(s):", "  WARN @ the document (fixable)", "    a warn",
       "\n--- Summary ---", "Total issues: 2  (1 fixable)",
     ]);
   });
   it("Clean only when every rule could look", () => {
-    expect(lintReportLines(found({}), rules).at(-1)).toBe("Clean.");
-    expect(lintReportLines(found({}, [["a", ["tracks", "mix"]]]), rules).slice(-2)).toEqual([
+    expect(lintReportLines(found({}), rules, doc).at(-1)).toBe("Clean.");
+    expect(lintReportLines(found({}, [["a", ["tracks", "mix"]]]), rules, doc).slice(-2)).toEqual([
       "NOT RUN: a — needs tracks, mix, which this run could not resolve", "No issues from the rules that ran.",
     ]);
   });

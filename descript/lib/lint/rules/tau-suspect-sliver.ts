@@ -1,5 +1,5 @@
 /**
- * Rule: tau-suspect-sliver (suspicion; geometry, plus the word labels when there are some)
+ * Rule: tau-suspect-sliver (geometry, plus the word labels when there are some)
  *
  * A composition clip trimmed down until nothing is left in it — a few frames of
  * audio carrying no words at all. Residue, not an edit.
@@ -23,9 +23,8 @@
  * wordless clip is at 0.5s.
  *
  * SUSPICION, and it must stay one. A tiny wordless clip CAN be deliberate — a
- * breath kept between phrases, a plosive tail held back from a seam. The runner
- * enforces that suspicions never auto-fix (`collectFixEdits`), which is exactly
- * the behaviour wanted here: `lint --fix` must never silently shorten a
+ * breath kept between phrases, a plosive tail held back from a seam. It has no
+ * repair (lint/repairs.ts): `lint --fix` must never silently shorten a
  * composition. Removal is one click per finding, from the panel, by a human.
  *
  * REMOVAL IS A COMP-FORM DELETE-RANGE over the clip's own span. A range that
@@ -52,7 +51,7 @@
  * lane has its own edge drag), but removing one renames nothing while
  * `combinedRef…alignmentSource` cites scene tau ids by hand, and the comp-form
  * delete path does not apply there. Same reasoning as tau-contiguous-split's
- * `sequenceOnly` split; here the rule simply does not look at scenes rather than
+ * track-scene findings; here the rule simply does not look at scenes rather than
  * reporting findings nobody can act on.
  */
 
@@ -61,11 +60,11 @@ import { asSeq, type PlayDur } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { CompView } from "../comp-view.js";
 import type { Tau } from "../../types.js";
 import { pauseJudge, SLIVER_MAX, type PauseJudge } from "../../pause-piece.js";
 import { isBlank } from "../../text-of-clip.js";
-import { formatTime } from "../../utils.js";
 
 /**
  * True when this tau's span holds no transcript text.
@@ -82,7 +81,6 @@ function isWordless(tau: Tau): boolean {
 }
 
 export type TauSuspectSliverPayload = {
-  compName: string;
   compTime: number;
   compTimeEnd: number;
   tauId: string;
@@ -109,7 +107,7 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
     }
     return j;
   };
-  for (const { name, taus, recorded } of comps) {
+  for (const { id, name, taus, recorded } of comps) {
     // Muted clips too: this is about what a trim left in the list, not about what is heard. Not a
     // struck one, which takes no time, so there is nothing to remove or grow over. Text with no
     // recording is a script clip, not trim residue.
@@ -134,11 +132,10 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
         severity: "warn",
         at: atComp(start),
         message,
-        location: `composition "${name}" @ ${formatTime(start)}`,
-        // Never auto-fixable: suspicion class, and removal shortens the composition.
+        subject: compClip(tau.id, id),
+        // Never auto-fixable: removal shortens the composition.
         fixable: false,
         data: {
-          compName: name,
           // compTime + compTimeEnd = the clip's exact span. compTimeEnd's presence is
           // what switches the panel from a point jump to an armed audition range, and
           // it is also the Remove button's delete-range payload.
@@ -165,7 +162,6 @@ export const tauSuspectSliverRule = defineRule({
   name: "tau-suspect-sliver",
   description:
     "A composition clip under 0.5s carrying no words — what a fold trim leaves when you drag a handle all the way across and TRIM_MIN clamps instead of deleting. With word labels, a piece of a pause (source in order, silence on every track, no track word in it) is marked as such (info), and a wordless clip of any length that is not one is a check. Suspicion, never auto-fixed: a tiny wordless clip can be a deliberate breath. Remove it one at a time from the panel (comp shortens by the sliver).",
-  class: "suspicion",
   needs: ["project", "clocks", "labels"],
   // `inp`, not destructured: the project (and with it the clocks) is resolved only when a
   // wordless clip asks for a verdict.

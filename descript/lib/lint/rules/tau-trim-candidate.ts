@@ -1,5 +1,5 @@
 /**
- * Rule: tau-trim-candidate (suspicion)
+ * Rule: tau-trim-candidate
  *
  * Surfaces EXTERNAL word-trim candidates as advisory findings — the
  * findings-only vehicle for editorial micro-trims (the draft2-edited parity
@@ -24,9 +24,9 @@ import { asSeq, playedLen } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 
 export type TauTrimCandidatePayload = {
-  compName: string;
   compTime: number;
   text: string;
 } & SeqSpan;
@@ -35,7 +35,6 @@ export const tauTrimCandidateRule = defineRule({
   name: "tau-trim-candidate",
   description:
     "External editorial word-trim candidate (trim-candidates-*.json in the project's label folder) — an advisory finding with a jump target, nothing pre-applied. Act on it or ignore it; a candidate already trimmed out of the comp stops appearing. Never auto-fixed.",
-  class: "suspicion",
 
   needs: ["trimCandidates"],
 
@@ -46,7 +45,7 @@ export const tauTrimCandidateRule = defineRule({
     );
     if (files.length === 0) return issues;
 
-    for (const { isCut, name: compName, heard } of comps) {
+    for (const { id: compId, isCut, name: compName, heard } of comps) {
       if (!isCut) continue;
 
       for (const file of files) {
@@ -62,10 +61,9 @@ export const tauTrimCandidateRule = defineRule({
             severity: "warn",
             at: atComp(compTime),
             message: `trim candidate "${cand.text}" (${playedLen(cand.srcEnd - cand.srcStart, clip.a.speed).toFixed(2)}s) — optional editorial cut`,
-            location: `composition "${compName}"`,
+            subject: compClip(clip.tau.id, compId),
             fixable: false,
             data: {
-              compName,
               compTime,
               text: cand.text,
               ...seqSpan(asSeq(cand.srcStart), asSeq(cand.srcEnd)), // matched against clip offsets above: the clip's ref clock

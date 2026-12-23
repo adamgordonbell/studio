@@ -13,6 +13,7 @@
 import type { Composition, DescriptDocument } from "./types.js";
 import { ANCHOR_TRACK_NAMES } from "./component-order.js";
 import { PLAYING_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js";
+import { getOrMake } from "./maps.js";
 import { plainOf } from "./plain.js";
 import { wordSliceIndex } from "./word-slice.js";
 
@@ -78,8 +79,9 @@ interface Repairs {
   places: Map<number, Map<AnchorTrack, Map<number, number>>>;
 }
 
-/** The words of every recording and sequence that end too late, where no clip's words change. */
-function endRepairs(doc: DescriptDocument): Repairs["ends"] {
+/** The words of every recording and sequence that end too late, where no clip's words change: by the
+ *  place of its media ref, each word's index and its end. */
+export function endRepairs(doc: DescriptDocument): Repairs["ends"] {
   const out: Repairs["ends"] = new Map();
   let spans: Map<string, { start: number; end: number }[]> | undefined;
   for (const [i, ref] of (doc.mediaLibrary?.mediaRefs ?? []).entries()) {
@@ -106,31 +108,34 @@ function clipSpans(doc: DescriptDocument): Map<string, { start: number; end: num
   return spans;
 }
 
-/** The non-integer `tauAnchor.location` values, as integer character
- *  offsets. Descript asserts integer locations (chunk-5007/76768 →
- *  ../143948 `j` comparator → `getTimeOffsetForTextOffset`). An earlier
- *  re-anchoring here wrote time fractions in 0..1 — this clamp recovers
- *  those by treating the fractional value as a fraction of textLen. */
+/** A place in a clip's text that is not a whole number, and the whole one it stands for. */
+export interface FractionalPlace {
+  track: AnchorTrack;
+  /** the component's, in its track */
+  index: number;
+  was: number;
+  now: number;
+}
+
+/** The components of a composition that stand at no whole character. Descript asserts whole ones
+ *  (chunk-5007/76768 → ../143948 `j` comparator → `getTimeOffsetForTextOffset`). An earlier
+ *  re-anchoring here wrote time fractions in 0..1, so a fraction is read as one of the clip's text.
+ *  Not one on a clip that is gone: there is no text to have a place in. */
+export function fractionalPlaces(comp: Composition): FractionalPlace[] {
+  const length = new Map<string, number>((comp.timeline?.superTau?.taus ?? []).map((t) => [t.id, t.text?.string?.length ?? 0]));
+  return ANCHOR_TRACK_NAMES.flatMap((track) => componentsOf(comp, track).flatMap(({ tauAnchor: anchor }, index) => {
+    const textLen = anchor && length.get(anchor.tauId);
+    if (textLen === undefined || typeof anchor?.location !== "number" || Number.isInteger(anchor.location)) return [];
+    return [{ track, index, was: anchor.location, now: Math.max(0, Math.min(textLen, Math.round(anchor.location * textLen))) }];
+  }));
+}
+
 function placeRepairs(doc: DescriptDocument): Repairs["places"] {
   const out: Repairs["places"] = new Map();
   for (const [ci, comp] of (doc.compositions ?? []).entries()) {
-    const tl = comp.timeline;
-    if (!tl) continue;
-    const tauTextLen = new Map<string, number>();
-    for (const t of tl.superTau?.taus ?? []) tauTextLen.set(t.id, t.text?.string?.length ?? 0);
-
-    for (const trackName of ANCHOR_TRACK_NAMES) {
-      const places = new Map<number, number>();
-      for (const [i, c] of componentsOf(comp, trackName).entries()) {
-        const anchor = c.tauAnchor;
-        if (!anchor || typeof anchor.location !== "number" || Number.isInteger(anchor.location)) continue;
-        const textLen = tauTextLen.get(anchor.tauId) ?? 0;
-        // Treat the legacy fractional value as a fraction of textLen.
-        places.set(i, Math.max(0, Math.min(textLen, Math.round(anchor.location * textLen))));
-      }
-      if (places.size === 0) continue;
-      const of = out.get(ci) ?? new Map<AnchorTrack, Map<number, number>>();
-      out.set(ci, of.set(trackName, places));
+    for (const { track, index, now } of fractionalPlaces(comp)) {
+      const of = getOrMake(out, ci, () => new Map<AnchorTrack, Map<number, number>>());
+      getOrMake(of, track, () => new Map<number, number>()).set(index, now);
     }
   }
   return out;
@@ -140,7 +145,7 @@ type AnchorTrack = (typeof ANCHOR_TRACK_NAMES)[number];
 interface Anchored { tauAnchor?: { tauId: string; location: number } }
 
 const componentsOf = (comp: Composition, track: AnchorTrack): Anchored[] => {
-  const components = (comp.timeline as unknown as Partial<Record<AnchorTrack, { components?: unknown }>>)[track]?.components;
+  const components = (comp.timeline as unknown as Partial<Record<AnchorTrack, { components?: unknown }>> | undefined)?.[track]?.components;
   return Array.isArray(components) ? (components as Anchored[]) : [];
 };
 

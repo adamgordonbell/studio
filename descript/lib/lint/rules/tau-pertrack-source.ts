@@ -1,13 +1,6 @@
 /**
  * Rule: tau-pertrack-source
  *
- * NOTE on class: tagged `assertion` per the rename taxonomy (a comp tau pointing
- * at a per-track ref is structurally the "wrong" source). But see the legitimate
- * cases below — duplicate-audio mode uses per-track refs *intentionally* — so
- * this is arguably a `suspicion`. It has no fix(), so the class is behaviourally
- * moot today (nothing auto-fixes either way); the label only affects how the
- * issue is presented. Revisit if a fix() is ever added.
- *
  * A composition tau whose audioSegment.mediaRefId points at an individual
  * track (sequenceScene.mediaRefId) instead of the combined sequence's
  * mediaRefId. Descript shows these clips as "from file" — sequence-level
@@ -31,11 +24,11 @@
  */
 
 import { defineRule, type Issue } from "../types.js";
+import { compClip } from "../subject.js";
 import type { Tau, MediaRef, SequenceScene } from "../../types.js";
 import { formatTimeMillis } from "../../utils.js";
 
 export interface TauPertrackSourcePayload {
-  compName: string;
   tauId: string;
   tauIndex: number;
   seqOffset: number;     // where the clip starts in the composition
@@ -54,7 +47,6 @@ function refDisplay(ref: MediaRef | undefined): string {
 export const tauPertrackSourceRule = defineRule({
   name: "tau-pertrack-source",
   description: "Composition tau references a per-track mediaRefId rather than a combined-sequence ref (informational — legitimate in duplicate-audio mode).",
-  class: "assertion",
 
   check({ doc, comps, refById }) {
     const issues: Issue<"tau-pertrack-source">[] = [];
@@ -77,7 +69,7 @@ export const tauPertrackSourceRule = defineRule({
     }
 
     // Walk every comp tau; flag if its mediaRefId is in the track set.
-    for (const { name: compName, taus, starts } of comps) {
+    for (const { id: compId, taus, starts } of comps) {
       let tauIdx = 0;
       for (const tau of taus) {
         const start = starts[tauIdx++];
@@ -88,7 +80,6 @@ export const tauPertrackSourceRule = defineRule({
           const ref = refById.get(seg.mediaRefId);
           const snippet = (tau.text?.string ?? "").replace(/\s+/g, " ").trim().substring(0, 80);
           const payload: TauPertrackSourcePayload = {
-            compName,
             tauId: tau.id,
             tauIndex: tauIdx,
             seqOffset: start,
@@ -105,7 +96,7 @@ export const tauPertrackSourceRule = defineRule({
               `tau#${tauIdx} (${tau.id.substring(0, 8)}) @ seq ${formatTimeMillis(start)} ` +
               `→ track "${payload.sourceName}" @ src ${formatTimeMillis(payload.sourceOffset)} +${dur.toFixed(2)}s` +
               (snippet ? ` — "${snippet}"` : ""),
-            location: `composition "${compName}"`,
+            subject: compClip(tau.id, compId),
             fixable: false,
             data: payload,
           });

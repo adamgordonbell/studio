@@ -11,6 +11,7 @@
  * caught the first time.
  */
 
+import { repairEdits } from "../lib/lint/repairs.js";
 import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
@@ -174,7 +175,7 @@ describe("doc-duplicate-effect-id rule", () => {
     const doc = docWithDuplicate();
     const project = resolveProject(doc);
     const issues = runRule(docDuplicateEffectIdRule, doc);
-    const edits = docDuplicateEffectIdRule.fix!(project, issues);
+    const edits = repairEdits(docDuplicateEffectIdRule, project, issues);
     const fixed = applyEdits(project, edits).doc;
 
     expect(findDuplicateEffectIds(fixed)).toEqual([]);
@@ -219,7 +220,7 @@ describe("card layer ids", () => {
     expect(issues[0].severity).toBe("error");
 
     const project = resolveProject(doc);
-    const fixed = applyEdits(project, docDuplicateCardLayerIdRule.fix!(project, issues)).doc;
+    const fixed = applyEdits(project, repairEdits(docDuplicateCardLayerIdRule, project, issues)).doc;
     expect(findDuplicateCardLayerIds(fixed)).toEqual([]);
     expect((fixed.compositions![0].timeline.cards!.components[0] as { layers: { id: string }[] }).layers[0].id).toBe("layer-1");
   });

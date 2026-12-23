@@ -39,6 +39,7 @@
  */
 
 import { findingText } from "../lib/lint/finding-time.js";
+import { compositionOf } from "../lib/lint/subject.js";
 import { labelsNeedPython } from "./ensure-labels.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -179,12 +180,13 @@ async function main() {
         ? `The composition has not been edited since it was built, so the draft was: \`descript build --replace\` applies it (a \`pull\` would undo the draft edit)`
         : `If the draft was edited, \`descript apply\` puts it into the composition in place. If the composition was edited, \`descript pull\` makes the draft follow it`;
     for (const c of ptr.compositions) {
+      const inDoc = doc.compositions.find((x) => x.name === c.name)?.id ?? null; // null: not built yet, no finding is of it
       const facts: CompositionFacts = {
         comp: c.name,
         draft: rel(c.draft),
         inProject: [...compNames],
         needs: not,
-        missing: compIssues.filter((i) => (i.data as { compName?: string } | undefined)?.compName === c.name).map((i) => findingText(i)),
+        missing: compIssues.filter((i) => compositionOf(i.subject) === inDoc).map((i) => findingText(i)),
         fix: fixFor(c.name),
       };
       // Not a link, a stage: may this composition still be rebuilt from its draft, or is it

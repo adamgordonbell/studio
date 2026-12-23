@@ -11,7 +11,7 @@
  *
  * The raw span comes straight from the flanking audio taus' `offset`/`duration` (source
  * clock) — no scene mapping needed. The builder's construction guarantees the invariant
- * `spacer.duration === fR − fL` (the source length hidden), so the BASE CASES round-trip:
+ * `spacer.duration × speed === fR − fL` (the source length hidden), so the BASE CASES round-trip:
  *   - redact to the very END drops the right remnant → single left neighbour → fR = fL + dur
  *   - redact from the very START drops the left remnant → single right neighbour → fL = fR − dur
  * Both reconstitute the exact silenced source span from the one neighbour that survives.
@@ -21,6 +21,7 @@
  */
 
 import { isAudioTau, type AudioTau, type Tau, type TrackTau } from "../types.js";
+import { recordedLen, type PlayDur, type RecDur } from "../clock-types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { isSpacer } from "../spacer.js";
 import type { TrackRefId } from "../id-types.js";
@@ -58,6 +59,14 @@ function nearestAudio(taus: Tau[], k: number, step: 1 | -1): AudioTau["audioSegm
   return null;
 }
 
+/** How much of the recording a silence of `d` seconds stands for, in a clip played at its speed: a
+ *  silence is as long as what it replaced took to play. */
+export const recordedUnder = (d: PlayDur, clip: { speed?: number } | null | undefined): RecDur => recordedLen(d, clip?.speed);
+/** The clip, of the two beside it, that a silence of `d` seconds was made in, when it accounts for all
+ *  `jump` seconds of recording between them. Two pieces of one clip play at one speed, and either answers. */
+export const silencedIn = <T extends { speed?: number }>(d: PlayDur, jump: RecDur, sides: readonly [T, T], eps: number): T | undefined =>
+  sides.find((c) => Math.abs(recordedUnder(d, c) - jump) <= eps);
+
 /**
  * Extract every removed (silenced) span from a track's tau timeline — the mirror of
  * `buildTrackRedactEdit`. `trackMediaRefId` is echoed onto each result for the caller.
@@ -70,17 +79,17 @@ export function extractRemovedSpans(taus: TrackTau[], trackMediaRefId: TrackRefI
     const t = taus[k];
     const od = renderedDuration(seg(t));
     if (isSpacer(seg(t))) {
-      const dur = seg(t)?.duration ?? 0; // the silenced SOURCE length (builder sets duration = s1−s0)
       // nearest AUDIO tau on each side (skip any intervening spacers)
       const L = nearestAudio(taus, k, -1), R = nearestAudio(taus, k, 1);
       const fLleft = L ? (L.offset ?? 0) + (L.duration ?? 0) : null; // left neighbour's source END
       const fRright = R ? R.offset ?? 0 : null;                      // right neighbour's source START
+      const dur = recordedUnder(od, L ?? R);
       let raw: [number, number] | null = null;
       let ambiguous = false;
       const contiguous =
-        fLleft != null && fRright != null &&
-        Math.abs(fLleft + dur - fRright) <= EPS &&
-        L?.mediaRefId === R?.mediaRefId;
+        L != null && R != null && fLleft != null && fRright != null &&
+        silencedIn(od, fRright - fLleft, [L, R], EPS) !== undefined &&
+        L.mediaRefId === R.mediaRefId;
       if (contiguous) {
         raw = [fLleft, fRright];                 // mid-clip redact: both neighbours agree
       } else if (fLleft != null) {

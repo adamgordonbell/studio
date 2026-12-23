@@ -17,7 +17,7 @@
  */
 
 import { wordKeys } from "../word-key.js";
-import { later, refAsTrack, plus, earlier, type RefT, type TrackT } from "../clock-types.js";
+import { later, playedLen, refAsTrack, plus, earlier, type RefT, type TrackT } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau, TrackTau } from "../types.js";
 import { isAudioTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
@@ -32,7 +32,8 @@ import { rejoinEdits, type RestoredBands } from "./rejoin.js";
 import { attributableLanes } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
-import { holdsSpan, type TrackSeg } from "../coordinate-clock.js";
+import { holdsSpan, renderedDuration, type TrackSeg } from "../coordinate-clock.js";
+import { recordedUnder, silencedIn } from "./removed-spans.js";
 import { spacerSpec } from "../spacer.js";
 import { fadesGivenBack, keptByPieces, pieceOf } from "../clip-piece.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
@@ -553,6 +554,8 @@ interface SpacerSpan<C extends RefT = RefT> {
   tau: Tau<C>;
   /** the spacer's slice of the lane's SOURCE clock (what its gain:0 gap displaced) */
   src: Band | null; // null = unmappable (neighbour gap disagrees with spacer length)
+  /** the speed of the clip beside it, which what it displaced played at */
+  speed: number | undefined;
 }
 type MappedSpacer = SpacerSpan<TrackT> & { src: Band };
 
@@ -564,21 +567,25 @@ type MappedSpacer = SpacerSpan<TrackT> & { src: Band };
 function mapSpacers<C extends RefT>(taus: Tau<C>[], refId: string): SpacerSpan<C>[] {
   const out: SpacerSpan<C>[] = [];
   let run: Tau<C>[] = [];
-  let left: { end: RefT } | null = null;
-  const flush = (right: { start: RefT } | null): void => {
+  let left: { end: RefT; speed?: number } | null = null;
+  const flush = (right: { start: RefT; speed?: number } | null): void => {
     if (run.length === 0) return;
-    const total = run.reduce((s, t) => s + (t.audioSegment?.duration ?? 0), 0);
+    const plays = run.map((t) => renderedDuration(t.audioSegment));
+    const from = left && right ? silencedIn<{ speed?: number }>(plays.reduce((s, d) => s + d, 0), right.start - left.end, [left, right], EPS) : (left ?? right);
+    const speed = from?.speed;
+    const lens = plays.map((d) => recordedUnder(d, { speed }));
+    const total = lens.reduce((s, d) => s + d, 0);
     let cursor: RefT | null = null;
-    if (left && right) cursor = Math.abs(right.start - left.end - total) <= EPS ? left.end : null;
+    if (left && right) cursor = from ? left.end : null;
     else if (left) cursor = left.end;
     else if (right) cursor = plus(right.start, -total);
     run.forEach((t, k) => {
-      const d = t.audioSegment?.duration ?? 0;
+      const d = lens[k];
       // The run's last spacer ends where the audio after it starts, to the bit: `cursor + d`
       // can land an ulp off (36.790978342765015 for 36.79097834276501), and a redo would then
       // re-cut there, an ulp from the silence it redoes.
       const end = cursor == null ? null : k === run.length - 1 && right && left ? right.start : plus(cursor, d);
-      out.push({ tau: t, src: cursor == null || end == null ? null : [cursor, end] });
+      out.push({ tau: t, src: cursor == null || end == null ? null : [cursor, end], speed });
       if (cursor != null) cursor = plus(cursor, d);
     });
     run = [];
@@ -588,8 +595,8 @@ function mapSpacers<C extends RefT>(taus: Tau<C>[], refId: string): SpacerSpan<C
     if (a && !a.mediaRefId) {
       run.push(t);
     } else if (a?.mediaRefId === refId && a.offset != null && a.duration != null) {
-      flush({ start: a.offset });
-      left = { end: plus(a.offset, a.duration) };
+      flush({ start: a.offset, speed: a.speed });
+      left = { end: plus(a.offset, a.duration), speed: a.speed };
     } else {
       // foreign-ref clip breaks the interpolation chain
       flush(null);
@@ -788,14 +795,14 @@ function revertSilenceLane(
   const edits: Edit[] = [];
   for (const { sp, bands } of bySpacer.values()) {
     const [sL, sR] = sp.src;
-    const like = neighbourAudio(sp.tau);
+    const like = { ...neighbourAudio(sp.tau), speed: sp.speed ?? 1 };
     // Does the recording carry on after this silenced gap (the next clip of the same recording
     // starts where the gap's silence ends)? Then a piece ending at sR is mid-clip.
     let gapEnd = sR as number;
     let flushAfter = false;
     for (const t of taus.slice(taus.indexOf(sp.tau) + 1)) {
       const a = t.audioSegment;
-      if (a && !a.mediaRefId) { gapEnd += a.duration ?? 0; continue; }
+      if (a && !a.mediaRefId) { gapEnd += recordedUnder(renderedDuration(a), sp); continue; }
       flushAfter = a?.mediaRefId === lane.refId && a.offset != null && Math.abs(a.offset - gapEnd) <= EPS;
       break;
     }
@@ -822,11 +829,11 @@ function revertSilenceLane(
       const restAfter = k === sorted.length - 1 ? sR - b1 : Infinity;
       if (restAfter < MIN_TRIM_DUR) b1 = sR;
       if (b1 - b0 < MIN_TRIM_DUR) return { reason: "recorded span too small to restore" };
-      if (b0 - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(b0 - cursor));
+      if (b0 - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(playedLen(b0 - cursor, sp.speed)));
       newTaus.push(audio(b0, b1 - b0));
       cursor = b1;
     }
-    if (sR - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(sR - cursor));
+    if (sR - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(playedLen(sR - cursor, sp.speed)));
     edits.push({ type: "replaceTau", tauId: sp.tau.id, newTaus });
   }
   return { edits, trackMediaRefId: track.mediaRef.id };

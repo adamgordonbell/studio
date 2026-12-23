@@ -19,9 +19,10 @@ import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { compWordsByClip } from "../lib/comp-words.js";
 import { remapToSequenceTime } from "../lib/resolve-formatted-words.js";
 import { trackSegs, outEnd } from "../lib/coordinate-clock.js";
+import { playedLen, type PlayDur } from "../lib/clock-types.js";
 import type { RefT, SeqT } from "./time.js";
 import type { RefScenes } from "./reality-schedule.js";
-import { extractRemovedSpans, type RemovedSpan } from "../lib/fst/removed-spans.js";
+import { extractRemovedSpans, silencedIn, type RemovedSpan } from "../lib/fst/removed-spans.js";
 import type { GapKind } from "../lib/fst/lane-gaps.js";
 import type { TrackRefId } from "../lib/id-types.js";
 
@@ -92,10 +93,10 @@ export function classifyGaps(segs: { outStart: number; srcStart: number; srcEnd:
   const out: GapKind[] = [];
   for (let g = 0; g + 1 < segs.length; g++) {
     const a = segs[g], b = segs[g + 1];
-    const gapLen = b.outStart - (a.outStart + (a.srcEnd - a.srcStart) / (a.speed ?? 1));
+    const gapLen: PlayDur = b.outStart - (a.outStart + playedLen(a.srcEnd - a.srcStart, a.speed));
     const srcJump = b.srcStart - a.srcEnd;
     if (gapLen <= EPS) out.push("redact");                 // no visible gap; nothing to offer either way
-    else if (Math.abs(gapLen - srcJump) <= EPS) out.push("redact");
+    else if (silencedIn(gapLen, srcJump, [a, b], EPS)) out.push("redact");
     else if (Math.abs(srcJump) <= EPS) out.push("insert");
     else out.push("unknown");
   }

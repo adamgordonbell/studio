@@ -18,6 +18,7 @@ import type {
   RenderedAudio,
 } from "../types.js";
 import { renderedDuration, tauCompStarts, clipSrc } from "../coordinate-clock.js";
+import { isHeard } from "../heard.js";
 
 // --- Speed edit planning ---
 
@@ -73,7 +74,9 @@ export function planSpeedEdits(
 
     for (const ti of touchedTaus) {
       const tau = taus[ti];
-      if (!tau.audioSegment?.mediaRefId) continue; // skip spacers
+      // Not a spacer, nor a clip that plays nothing: a struck one saves no time, and a muted one is
+      // silent on purpose (a patched word, whose new take is laid over it at this length).
+      if (!isHeard(tau)) continue;
 
       const as = tau.audioSegment;
       const renderStart = tauStarts[ti];

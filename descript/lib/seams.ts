@@ -17,12 +17,14 @@
  * consecutive taus of the same media whose source ranges abut (|gap| < CONTIGUOUS_MS)
  * are ONE piece here and produce no seam. Spacer taus (no mediaRefId) and text-only taus
  * are not pieces; they are skipped, and any composition time they occupy between two
- * pieces is reported on the seam as `silenceMs`. Blocked (muted) taus keep their time
- * on the composition clock, so they stay pieces — a mute is not a cut.
+ * pieces is reported on the seam as `silenceMs`. A struck tau (`isBlocked`, the app's Ignore)
+ * is cut from playback and from the export, picture and all, so it is no piece and no silence:
+ * the pieces either side of it meet. A clip at gain 0 is silent but its picture plays, so it
+ * stays a piece.
  */
 
 import type { ResolvedComposition, ResolvedProject, Tau } from "./types.js";
-import { renderedDuration } from "./coordinate-clock.js";
+import { isActiveAudioTau, renderedDuration, type ActiveAudioTau } from "./coordinate-clock.js";
 import { formatTime, formatTimeTenths, parseTime } from "./utils.js";
 
 export type SeamKind = "spacer" | "skip" | "jump" | "source" | "insert";
@@ -130,7 +132,8 @@ interface Piece {
   text: string;
 }
 
-const isPiece = (t: Tau): boolean => !!t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 0;
+/** A clip whose picture plays, whatever its gain. */
+const isPiece = (t: Tau): t is ActiveAudioTau => isActiveAudioTau(t) && t.audioSegment.duration > 0;
 
 /**
  * Every seam in a composition, in timeline order.
@@ -150,12 +153,12 @@ export function extractSeams(project: ResolvedProject, comp: ResolvedComposition
   let open: Seam | null = null;
 
   for (const tau of comp.taus) {
-    const seg = tau.audioSegment;
-    if (!isPiece(tau) || !seg?.mediaRefId) {
-      silenceS += renderedDuration(tau.audioSegment);
+    if (!isPiece(tau)) {
+      if (!tau.isBlocked) silenceS += renderedDuration(tau.audioSegment);
       compS += renderedDuration(tau.audioSegment);
       continue;
     }
+    const seg = tau.audioSegment;
     const startS = seg.offset;
     const endS = seg.offset + seg.duration;
     const text = tau.text?.string ?? "";

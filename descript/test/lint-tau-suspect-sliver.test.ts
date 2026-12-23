@@ -5,7 +5,8 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { computeSlivers, SLIVER_MAX, tauSuspectSliverRule } from "../lib/lint/rules/tau-suspect-sliver.js";
+import { computeSlivers, tauSuspectSliverRule } from "../lib/lint/rules/tau-suspect-sliver.js";
+import { SLIVER_MAX } from "../lib/pause-piece.js";
 import { compViews } from "../lib/lint/comp-view.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
 

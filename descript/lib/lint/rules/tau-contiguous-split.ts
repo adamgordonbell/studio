@@ -15,7 +15,7 @@
  * zero width. The audio is already continuous; the seam is a leftover of how you
  * got there, not a cut.
  *
- * PURE GEOMETRY, hence assertion class: same ref, forward, gap within EPS. No
+ * PURE GEOMETRY, hence assertion class: same ref, forward, no gap. No
  * audio, no labels, no per-track energy — unlike the audible-cut rules
  * (tau-suspect-seam, tau-cut-sound), which judge whether a REAL cut sounds bad.
  * This one judges whether a cut exists at all. Complementary, never overlapping:
@@ -25,12 +25,8 @@
  * hygiene: fewer taus in dumps, no phantom trim-handle pair at a seam that
  * separates nothing, less geometry for the revert/undo machinery to carry.
  *
- * EPS is deliberately ~1 sample-ish (1ms) and must stay there. A 20ms residual
- * gap is real removed material, and "merging" it would RESTORE 20ms of audio —
- * that is `mergeTaus`'s BRIDGE_SPEECH / BRIDGE_SILENCE territory, an editorial
- * call, and it does not belong in an auto-fixable assertion.
- *
- * THE FIX (buildMergeContiguousEdits) collapses each run to one tau, and is the one
+ * THE FIX (`buildMergeContiguousEdits`, lib/merge-contiguous-edits.ts, where the
+ * runs are found too) collapses each run to one tau, and is the one
  * code path behind `lint --fix` and the panel's resolve button. It is scoped to
  * COMPOSITION taus on purpose: merging renames tau ids, and track-scene tau ids are
  * referenced by `combinedRef…alignmentSource` (store/alignment-source.ts), whose
@@ -52,132 +48,10 @@ import { atComp, atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import type { Edit } from "../../store/types.js";
-import { fadeAtSeam, joinedFades } from "../../clip-piece.js";
+import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../../merge-contiguous-edits.js";
 import { trackTauStarts } from "../../coordinate-clock.js";
-import { seamBeside } from "../../close-seam.js";
 import { compViews, type CompView } from "../comp-view.js";
 import { asComp, asSeq, type CompT, type SeqT } from "../../clock-types.js";
-
-/** Gap (s) at or under which two same-source taus are playing continuously.
- *  See the header: this is a lossless-merge threshold, NOT a bridging one. */
-const EPS = 0.001;
-
-/** ANCHOR_TRACK_NAMES in lib/component-order.ts minus `noAudioTrack`, the
- *  markers: a tau anchored from one of these is pinned and its seam is not merged. A
- *  marker is free to end up mid-clip — see the header. */
-const PINNING_TRACKS = ["cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;
-
-/** Tau ids carrying a pinning anchor (card boundary, layer, cue) in this timeline. Markers
- *  don't pin. */
-export function anchoredTauIds(timeline: Timeline | undefined, tracks: readonly string[] = PINNING_TRACKS): Set<string> {
-  const ids = new Set<string>();
-  if (!timeline) return ids;
-  for (const name of tracks) {
-    const track = (timeline as unknown as Record<string, { components?: unknown[] }>)[name];
-    for (const c of track?.components ?? []) {
-      const id = (c as { tauAnchor?: { tauId?: string } }).tauAnchor?.tauId;
-      if (id) ids.add(id);
-    }
-  }
-  return ids;
-}
-
-/**
- * Why this contiguous pair may NOT be collapsed to one tau, or null if it may.
- * Everything a tau carries besides its source geometry has to agree, else the
- * merge would silently change what plays (or what it is labelled as).
- */
-function mergeBlocker(a: Tau, b: Tau, anchored: Set<string>): string | null {
-  const sa = a.audioSegment!, sb = b.audioSegment!;
-  // Anchors: only from position 2 onward. applyEdits gives the FIRST new tau the original
-  // tau's id, so an anchor on a run's HEAD stays where it is. Only a non-head tau is
-  // removed, which would move a card off its boundary. `b` is always the non-head side.
-  if (anchored.has(b.id)) return "pinned by a card boundary / layer";
-  // NOT a blocker: `suppressAutoMerge`. It reads like "leave this seam alone", but our
-  // own builder stamps it on EVERY spec it emits (build/raw-clips.ts) and
-  // `mergeTaus` merges straight through it. It means "don't let DESCRIPT recombine
-  // these behind our back", not "this split is editorially meaningful" — treating it
-  // as a blocker blanket-suppressed every finding on a real episode.
-  // A muted tau merged into an unmuted one changes what you HEAR — the loudest
-  // possible way to get this wrong.
-  if (Boolean(a.isBlocked) !== Boolean(b.isBlocked)) return "differing isBlocked (one side muted)";
-  if ((sa.speed ?? 1) !== (sb.speed ?? 1)) return "differing speed";
-  if ((sa.gain ?? 0) !== (sb.gain ?? 0)) return "differing gain";
-  if (a.defaultSpeaker?.speakerId !== b.defaultSpeaker?.speakerId) return "differing speaker";
-  if (Boolean(a.ignoreAlignment) !== Boolean(b.ignoreAlignment)) return "differing ignoreAlignment";
-  if (sa.channels !== sb.channels) return "differing channels";
-  if (fadeAtSeam(sa, sb)) return "a fade at the seam";
-  if ((sa.effects?.length ?? 0) > 0 || (sb.effects?.length ?? 0) > 0) return "per-tau effects";
-  return null;
-}
-
-/** A maximal stretch of taus that play one source straight through. `tauIds` is in
- *  timeline order and always has ≥2 entries; `blockedAfter` is why the run STOPS at
- *  its tail (undefined when it simply ran out of contiguous material). */
-export interface ContiguousRun {
-  tauIds: string[];
-  /** index of the run's head in the timeline's tau array */
-  headIndex: number;
-  /** raw source offsets on `mediaRefId` covering the whole run */
-  srcOffsetStart: number;
-  srcOffsetEnd: number;
-  mediaRefId: string;
-  blockedAfter?: string;
-}
-
-/** A contiguous seam that cannot be crossed — reported, never merged. */
-export interface BlockedSeam {
-  /** index of the seam's second tau in the timeline */
-  index: number;
-  firstTauId: string;
-  secondTauId: string;
-  mediaRefId: string;
-  seamOffset: number;
-  reason: string;
-}
-
-export interface ContiguousScan {
-  runs: ContiguousRun[];
-  blocked: BlockedSeam[];
-}
-
-/**
- * Maximal contiguous runs in one timeline — THE definition of the defect, shared by
- * `check` (runs → findings) and `buildMergeContiguousEdits` (runs → edits). Previously
- * this concept lived one-and-a-half times: a pairwise scan in check, and a re-chaining
- * of those pairs in the builder. One function, one answer.
- *
- * A blocker CUTS a run rather than killing it: five contiguous taus with a mute boundary
- * between #3 and #4 are a mergeable run of three, a boundary, and a mergeable run of two
- * — not one unmergeable stretch of five. Walking and cutting gives that for free.
- */
-export function contiguousRuns(taus: Tau[], anchored: Set<string>): ContiguousScan {
-  const runs: ContiguousRun[] = [];
-  const blocked: BlockedSeam[] = [];
-  let cur: ContiguousRun | null = null;
-  const close = (why?: string) => { if (cur) { cur.blockedAfter = why; runs.push(cur); cur = null; } };
-
-  for (let i = 0; i + 1 < taus.length; i++) {
-    const a = taus[i], b = taus[i + 1];
-    const seam = seamBeside(taus, i, "end");
-    const sa = a.audioSegment!, sb = b.audioSegment!;
-    // forward only — a backward seam is a rearrangement
-    if (!seam || Math.abs(seam.gap) > EPS || sb.offset <= sa.offset) { close(); continue; }
-
-    const blocker = mergeBlocker(a, b, anchored);
-    if (blocker) {
-      // The seam is genuine contiguity worth reporting, but it can't be crossed — so it
-      // CUTS the run here rather than voiding the mergeable material either side of it.
-      close(blocker);
-      blocked.push({ index: i + 1, firstTauId: a.id, secondTauId: b.id, mediaRefId: sa.mediaRefId!, seamOffset: sb.offset, reason: blocker });
-      continue;
-    }
-    if (!cur) cur = { tauIds: [a.id, b.id], headIndex: i, srcOffsetStart: sa.offset, srcOffsetEnd: sb.offset + (sb.duration ?? 0), mediaRefId: sa.mediaRefId! };
-    else { cur.tauIds.push(b.id); cur.srcOffsetEnd = sb.offset + (sb.duration ?? 0); }
-  }
-  close();
-  return { runs, blocked };
-}
 
 interface Container {
   label: string;
@@ -334,78 +208,6 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
     }
   }
   return issues;
-}
-
-/**
- * The combine. Collapses each RUN of mergeable taus into one, and is the single code
- * path behind both `lint --fix` and (next) the panel's resolve button.
- *
- * RE-DERIVES from the taus it is handed, and takes only the run HEADS it should act on.
- * A run is a property of the DOCUMENT, not of a finding: any run captured at detection
- * time is a snapshot that can go stale before the fix runs (an edit lands, a relint
- * hasn't finished, something was reverted). So the caller passes head tau ids as intent,
- * and the live scan decides the actual extent. A head whose run no longer exists is
- * dropped rather than approximated — the same refuse-don't-guess discipline as the
- * action log's revert guards.
- *
- * Each run becomes exactly one widened spec plus N-1 removals. Never per-pair edits:
- * a stretch of three shares its middle tau between two pairs, and two replaceTaus on
- * one tau cannot both land.
- *
- * TEXT MUST BE SUPPLIED. Omitting it does NOT re-derive from alignment — applyEdits
- * calls `carveText`, which distributes the ORIGINAL tau's text across the new specs.
- * Widening tau A to cover A+B therefore carved only A's words (sometimes none) into the
- * longer span, leaving 25 tau-text-drift findings on a clone that had zero. So the run's
- * tau texts are concatenated verbatim: they were adjacent in the transcript, and their
- * concatenation is exactly the text of the clip they jointly describe. Supplying `text`
- * also engages applyEdits' `warnOfOtherWords` against the span's words — a real check that
- * the merged text and the merged geometry agree.
- *
- * Composition taus only. Track-scene ids are referenced by alignmentSource, so merging
- * one needs a rebuildSequenceAlignment — see the `sequenceOnly` note above.
- */
-export function buildMergeContiguousEdits(
-  taus: Tau[],
-  anchored: Set<string>,
-  /** run HEAD tau ids to merge; omit to merge every run in the timeline (the --fix case) */
-  headTauIds?: string[],
-): Edit[] {
-  const index = new Map(taus.map((t, i) => [t.id, i]));
-  const { runs: live } = contiguousRuns(taus, anchored);
-  const want = headTauIds ? new Set(headTauIds) : null;
-  // Match intent to live runs by HEAD id. A head that is no longer a run head — because
-  // the seam was edited away, or the run was already merged — simply has no live run and
-  // is skipped; we never merge "the nearest thing".
-  const runs = live.filter((r) => !want || want.has(r.tauIds[0])).map((r) => r.tauIds);
-
-  const edits: Edit[] = [];
-  for (const run of runs) {
-    const first = taus[index.get(run[0])!];
-    const last = taus[index.get(run[run.length - 1])!];
-    const sa = first.audioSegment!, sz = last.audioSegment!;
-    // Span the whole run from the FIRST offset to the LAST end, rather than summing
-    // durations — that absorbs the sub-millisecond residue each seam may carry instead
-    // of accumulating it across a long run.
-    edits.push({
-      type: "replaceTau",
-      tauId: first.id,
-      newTaus: [{
-        mediaRefId: sa.mediaRefId,
-        offset: sa.offset,
-        duration: sz.offset + sz.duration - sa.offset,
-        text: run.map((id) => taus[index.get(id)!].text?.string ?? "").join(""),
-        gain: sa.gain,
-        speed: sa.speed,
-        isBlocked: first.isBlocked,
-        suppressAutoMerge: true,
-        audioFades: joinedFades(sa.audioFades, sz.audioFades),
-        videoFades: joinedFades(sa.videoFades, sz.videoFades),
-        ...(first.defaultSpeaker?.speakerId ? { defaultSpeakerId: first.defaultSpeaker.speakerId } : {}),
-      }],
-    });
-    for (const id of run.slice(1)) edits.push({ type: "replaceTau", tauId: id, newTaus: [] });
-  }
-  return edits;
 }
 
 export const tauContiguousSplitRule = defineRule({

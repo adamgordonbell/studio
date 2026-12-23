@@ -45,7 +45,7 @@ export const tauTrimCandidateRule = defineRule({
     );
     if (files.length === 0) return issues;
 
-    for (const { isCut, name: compName, taus, starts } of comps) {
+    for (const { isCut, name: compName, heard } of comps) {
       if (!isCut) continue;
 
       for (const file of files) {
@@ -53,15 +53,9 @@ export const tauTrimCandidateRule = defineRule({
         for (const cand of file.candidates) {
           // Locate the candidate's source span in the CURRENT comp (survives edits).
           const mid = (cand.srcStart + cand.srcEnd) / 2;
-          const i = taus.findIndex((t) => {
-            const a = t.audioSegment;
-            if (!a?.mediaRefId || a.offset == null || a.duration == null) return false;
-            if (cand.mediaRefId && a.mediaRefId !== cand.mediaRefId) return false;
-            return a.offset <= mid && mid < a.offset + a.duration;
-          });
-          if (i < 0) continue; // already trimmed out — nothing to review
-          const a = taus[i].audioSegment!;
-          const compTime = starts[i] + (mid - a.offset) / (a.speed || 1);
+          const clip = heard.find(({ a }) => (!cand.mediaRefId || a.mediaRefId === cand.mediaRefId) && a.offset <= mid && mid < a.offset + a.duration);
+          if (!clip) continue; // already trimmed out or struck — nothing to review
+          const compTime = clip.start + (mid - clip.a.offset) / (clip.a.speed || 1);
           issues.push({
             rule: "tau-trim-candidate",
             severity: "warn",

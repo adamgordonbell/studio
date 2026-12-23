@@ -17,13 +17,14 @@
 
 import { plus } from "../clock-types.js";
 import type { RefT } from "../clock-types.js";
-import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
+import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../merge-contiguous-edits.js";
 import { wordsInSpan } from "../word-slice.js";
 import type { AlignmentWord, Effect, ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
 import { laneComp } from "./lane-home.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
+import { joinChanges, playsDifferently } from "../clip-piece.js";
 
 /** A clip as it stood before a silence split it: `AppliedLane.host`. */
 export interface HostClip {
@@ -80,9 +81,7 @@ function isRecorded(rec: RecordedClip, joined: TauSpec, head: Tau, effects: Effe
   const a = rec.audioSegment!;
   const alike = (x: unknown, y: unknown) => JSON.stringify(x ?? {}) === JSON.stringify(y ?? {});
   return (
-    (a.gain ?? 1) === (joined.gain ?? 1) && (a.speed ?? 1) === (joined.speed ?? 1) &&
-    Boolean(rec.isBlocked) === Boolean(head.isBlocked) && Boolean(rec.ignoreAlignment) === Boolean(head.ignoreAlignment) &&
-    a.channels === head.audioSegment!.channels && rec.defaultSpeaker?.speakerId === head.defaultSpeaker?.speakerId &&
+    joinChanges(rec, head) === null &&
     alike(a.audioFades, joined.audioFades) && alike(a.videoFades, joined.videoFades) &&
     (a.effects ?? []).length === effects.length
   );
@@ -298,12 +297,7 @@ export function rejoinCompEdits(project: ResolvedProject, restored: RestoredComp
     const c = r.clip;
     if (
       !fromClip(c.audioSegment!, pieces) ||
-      pieces.some(
-        (p) =>
-          Boolean(p.isBlocked) !== Boolean(c.isBlocked) ||
-          (p.audioSegment?.gain ?? 1) !== (c.audioSegment?.gain ?? 1) ||
-          (p.audioSegment?.speed ?? 1) !== (c.audioSegment?.speed ?? 1),
-      )
+      pieces.some((p) => playsDifferently(p, c) !== null)
     )
       continue;
     const head = pieces[0];

@@ -10,7 +10,8 @@
 
 import { asRef } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { computeContiguousSplits, buildMergeContiguousEdits } from "../lib/lint/rules/tau-contiguous-split";
+import { computeContiguousSplits } from "../lib/lint/rules/tau-contiguous-split";
+import { buildMergeContiguousEdits } from "../lib/merge-contiguous-edits";
 import { invertContiguousMerge } from "../lib/fst/action-log";
 import { applyEdits } from "../lib/store/apply-edits";
 import { resolveProject } from "../lib/doc-helpers";
@@ -87,6 +88,16 @@ describe("tau-contiguous-split", () => {
       expect(out).toHaveLength(1);
       expect((out[0].data as { mergeable: boolean }).mergeable).toBe(false);
     }
+  });
+
+  it("a clip with no gain stored plays at full level: it joins one at gain 1, never a muted one", () => {
+    const at = (offset: number, gain?: number) => ({ audioSegment: { mediaRefId: REF, offset, duration: 1, ...(gain === undefined ? {} : { gain }) } }) as Partial<Tau>;
+    const mergeable = (a: Partial<Tau>, b: Partial<Tau>) => findings(docOf(1, a, b)).map((i) => (i.data as { mergeable: boolean }).mergeable);
+    expect(mergeable(at(0), at(1, 0))).toEqual([false]);
+    expect(mergeable(at(0, 0), at(1))).toEqual([false]);
+    expect(mergeable(at(0), at(1, 1))).toEqual([true]);
+    const muted = docOf(1, at(0), at(1, 0)).compositions[0].timeline.superTau.taus;
+    expect(buildMergeContiguousEdits(muted, new Set())).toEqual([]);
   });
 
   // The app puts markers mid-clip (113/116/118: 47 of 58), and applyEdits re-places an

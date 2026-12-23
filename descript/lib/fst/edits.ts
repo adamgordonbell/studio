@@ -36,7 +36,7 @@ import { rebuildsForTracks } from "../track-sequences.js";
 import type { ResolvedProject, Tau, TrackTau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
-import { buildMergeContiguousEdits, anchoredTauIds } from "../lint/rules/tau-contiguous-split.js";
+import { buildMergeContiguousEdits, anchoredTauIds } from "../merge-contiguous-edits.js";
 import { requireComposition } from "../pick-comp.js";
 
 /** A clip can't be trimmed to less than this (no inverting / zeroing). */

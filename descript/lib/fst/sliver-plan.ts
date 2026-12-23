@@ -36,7 +36,7 @@ import { SAME_EDGE_S } from "../close-seam.js";
 import type { Tau } from "../types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { absorbOfferFor, isSilentSpan, type AbsorbOffer, type SilenceTile } from "./absorb.js";
-import { SLIVER_MAX } from "../lint/rules/tau-suspect-sliver.js";
+import { SLIVER_MAX } from "../pause-piece.js";
 
 export type SliverAction = "absorb" | "delete" | "keep" | "listen";
 

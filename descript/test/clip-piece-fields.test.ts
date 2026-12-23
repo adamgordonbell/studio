@@ -24,7 +24,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { findDuplicateEffectIds } from "../lib/effects.js";
-import { buildMergeContiguousEdits } from "../lib/lint/rules/tau-contiguous-split.js";
+import { buildMergeContiguousEdits } from "../lib/merge-contiguous-edits.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { AudioSegment, Effect, ResolvedProject, Tau } from "../lib/types.js";
 

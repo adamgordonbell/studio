@@ -38,6 +38,11 @@ import { asSeq } from "./clock-types.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { seqSpanToTrack } from "./audio/track-clock.js";
 
+/** Longest a wordless clip can be and still read as trim residue rather than a
+ *  held beat. What resolve-slivers will absorb or delete stops here too
+ *  (lib/fst/sliver-plan.ts): a longer wordless clip needs an ear. */
+export const SLIVER_MAX = 0.5;
+
 export type PauseVerdict = { pause: true } | { pause: false; why: string };
 
 /** A word must reach this far into the clip to count: alignment edges are not exact, and a

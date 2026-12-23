@@ -26,17 +26,16 @@
  */
 
 import type { DescriptDocument } from "../types.js";
-import { sequenceMarkdown } from "./sequence-markdown.js";
+import { sourceMarkdown } from "./sequence-markdown.js";
+import { allSources, mapTranscripts, type Source, type Sources } from "./sources.js";
 import { syncText } from "./sync-text.js";
-import { pullComposition } from "./comp-plays.js";
+import { inStep, pullComposition, saidApart } from "./comp-plays.js";
 
 /** The episode's files, as text. */
 export interface ChainFiles {
-  /** undefined = the multi-track sequence */
-  sequenceName?: string;
-  /** the sequence's transcript file; undefined when data.toml names none */
-  transcript?: string;
-  /** each composition with the text of its draft (drafts cut from that transcript) */
+  /** the sources with their transcripts; undefined when data.toml names none, or a file is missing */
+  sources?: Sources<string>;
+  /** each composition with the text of its draft (drafts cut from those transcripts) */
   comps: { name: string; draft: string }[];
 }
 
@@ -51,40 +50,46 @@ export interface Link {
 }
 
 const seqLink = "sequence = transcript";
+const sourceLink = (s: Source<unknown>) => (s.role === "narration" ? `${seqLink} (narration)` : seqLink);
 const compLink = (name: string) => `composition = draft (${name})`;
 
-/** The sequence's markdown, or the reason it has none. Read from a copy: resolving clamps a
+/** A source's sequence as markdown, or the reason it has none. Read from a copy: resolving clamps a
  *  document in place, and the caller's may be shared or frozen. */
-function seqMarkdown(doc: DescriptDocument, name: string | undefined): string | Error {
+function seqMarkdown(doc: DescriptDocument, source: Source): string | Error {
   try {
-    return sequenceMarkdown(structuredClone(doc), name, {});
+    return sourceMarkdown(structuredClone(doc), source);
   } catch (e) {
     return e as Error;
   }
 }
 
 /** How many places a composition and its draft differ, or why it cannot be said. */
-function compDiffers(doc: DescriptDocument, sequenceName: ChainFiles["sequenceName"], transcript: string, { name, draft }: { name: string; draft: string }): number | Error {
+async function compDiffers(doc: DescriptDocument, sources: Sources<string>, { name, draft }: { name: string; draft: string }): Promise<number | Error> {
   try {
-    return pullComposition(structuredClone(doc), sequenceName, name, transcript, draft).changes.length;
+    const p = await pullComposition(structuredClone(doc), sources, name, draft);
+    return p.changes.length + p.waiting.length + p.unpinned.length;
   } catch (e) {
     return e as Error;
   }
 }
 
 /** Each link, judged on `doc` against `files`. */
-export function chainLinks(doc: DescriptDocument, files: ChainFiles): Link[] {
+export async function chainLinks(doc: DescriptDocument, files: ChainFiles): Promise<Link[]> {
   const out: Link[] = [];
-  if (files.transcript === undefined) {
+  const { sources } = files;
+  if (!sources) {
     out.push({ link: seqLink, verdict: "skip", failing: 0, detail: "no sequence transcript" });
     for (const c of files.comps) out.push({ link: compLink(c.name), verdict: "skip", failing: 0, detail: "no sequence transcript" });
     return out;
   }
-  const md = seqMarkdown(doc, files.sequenceName);
-  if (md instanceof Error) out.push({ link: seqLink, verdict: "fail", failing: 1, detail: md.message });
-  else {
-    const n = syncText(files.transcript, md).differences;
-    out.push({ link: seqLink, verdict: n ? "fail" : "ok", failing: n, detail: n ? `${n} place(s) differ` : "" });
+  for (const source of allSources(sources)) {
+    const link = sourceLink(source);
+    const md = seqMarkdown(doc, source);
+    if (md instanceof Error) out.push({ link, verdict: "fail", failing: 1, detail: md.message });
+    else {
+      const n = syncText(source.transcript, md, undefined, source.role).differences;
+      out.push({ link, verdict: n ? "fail" : "ok", failing: n, detail: n ? `${n} place(s) differ` : "" });
+    }
   }
   const names = new Set((doc.compositions ?? []).map((c) => c.name ?? "?"));
   for (const c of files.comps) {
@@ -92,92 +97,113 @@ export function chainLinks(doc: DescriptDocument, files: ChainFiles): Link[] {
       out.push({ link: compLink(c.name), verdict: "fail", failing: 1, detail: "no such composition" });
       continue;
     }
-    const n = compDiffers(doc, files.sequenceName, files.transcript, c);
-    // the transcript is not the sequence's text: as `descript check`, this link waits on the first
+    const n = await compDiffers(doc, sources, c);
+    // a transcript is not its sequence's text: as `descript check`, this link waits on the first
     if (n instanceof Error) out.push({ link: compLink(c.name), verdict: "skip", failing: 0, detail: n.message });
     else out.push({ link: compLink(c.name), verdict: n ? "fail" : "ok", failing: n, detail: n ? `${n} line(s) differ` : "" });
   }
   return out;
 }
 
-/** Is a draft a clean cut of a transcript (lib/episode/legal-cut.ts `legalCutText`)? Passed
- *  in, so tests and callers without the episode-format tool can stand in for it. */
-export type LegalCheck = (draft: string, transcript: string) => { ok: boolean; line: string };
+/** Is a draft a clean cut of its sources (lib/episode/legal-cut.ts `legalCut`)? Passed in, so tests
+ *  and callers without the episode-format tool can stand in for it. `said`: lines a clip of no
+ *  source is heard saying. */
+export type LegalCheck = (draft: string, sources: Sources<string>, said?: readonly number[]) => { ok: boolean; line: string };
 
 /** The files as `descript sync` and `descript pull` would leave them after the edit that took
  *  `before` to `after` (see the header): only the change the edit made is carried. */
-export function followFiles(files: ChainFiles, before: DescriptDocument, after: DescriptDocument): ChainFiles {
-  return followFilesChecked(files, before, after).files;
+export async function followFiles(files: ChainFiles, before: DescriptDocument, after: DescriptDocument): Promise<ChainFiles> {
+  return (await followFilesChecked(files, before, after)).files;
+}
+
+/** One source's text carried into its transcript and the drafts. */
+export function syncSource(sources: Sources<string>, source: Source, markdown: string, drafts: readonly string[]) {
+  const own = syncText(source.transcript, markdown, undefined, source.role);
+  const cut = drafts.map((d) => syncText(source.transcript, markdown, d, source.role));
+  return { own, cut, sources: mapTranscripts(sources, (t, s) => (s === source ? own.transcript : t)) };
 }
 
 /**
  * `followFiles`, and what the real commands would REFUSE to write. `descript sync` writes
- * nothing when its patched transcript would still differ from the sequence, or when a draft is
- * not a clean cut of the transcript before or after the patch; `descript pull` writes nothing
+ * nothing when a patched transcript would still differ from its sequence, or when a draft is
+ * not a clean cut of the transcripts before or after the patch; `descript pull` writes nothing
  * when it cannot pull or the pulled draft is not a clean cut. A refused follow leaves the files
  * as they were, so the link it would have mended stays broken: the caller treats it as worse.
  * The clean-cut checks need `legal` (the episode-format tool); without it only the in-process
  * refusals are modelled.
  */
-export function followFilesChecked(
+export async function followFilesChecked(
   files: ChainFiles,
   before: DescriptDocument,
   after: DescriptDocument,
   legal?: LegalCheck,
-): { files: ChainFiles; refused: string[] } {
+): Promise<{ files: ChainFiles; refused: string[] }> {
   const refused: string[] = [];
   const keep = { files, refused };
-  if (files.transcript === undefined) return keep;
-  const mdBefore = seqMarkdown(before, files.sequenceName);
-  const mdAfter = seqMarkdown(after, files.sequenceName);
-  if (mdBefore instanceof Error || mdAfter instanceof Error) return keep;
-  // a transcript already out of step has differences of its own: syncing would carry those too
-  if (syncText(files.transcript, mdBefore).differences !== 0) return keep;
-  const old = files.transcript;
-  const inStep = new Set(files.comps.filter((c) => compDiffers(before, files.sequenceName, old, c) === 0).map((c) => c.name));
-  let transcript = old;
+  if (!files.sources) return keep;
+  const old = files.sources;
+  const now = new Map<Source, string>(); // each source whose text the edit changed
+  for (const s of allSources(old)) {
+    const was = seqMarkdown(before, s), is = seqMarkdown(after, s);
+    if (was instanceof Error || is instanceof Error) return keep;
+    // a transcript already out of step has differences of its own: syncing would carry those too
+    if (syncText(s.transcript, was, undefined, s.role).differences !== 0) return keep;
+    if (is !== was) now.set(s, is);
+  }
+  const held = new Set<string>();
+  const said = new Map<string, number[]>();
+  for (const c of files.comps) {
+    try {
+      const p = await pullComposition(structuredClone(before), old, c.name, c.draft);
+      said.set(c.name, saidApart(p));
+      if (inStep(p)) held.add(c.name);
+    } catch {
+      // no such composition: nothing to follow
+    }
+  }
+  let sources = old;
   let comps = files.comps;
-  // sync writes when the words differ or only the paragraph breaks do (the link itself is words only)
-  const toSync = mdAfter !== mdBefore ? syncText(files.transcript, mdAfter) : undefined;
-  if (toSync && (toSync.differences > 0 || toSync.breaks > 0)) {
-    const synced = toSync;
-    const patched = files.comps.map((c) => ({ name: c.name, draft: syncText(old, mdAfter, c.draft).draft }));
+  for (const [was, md] of now) {
+    // sync writes when the words differ or only the paragraph breaks do (the link itself is words only)
+    const source = allSources(sources).find((s) => s.role === was.role && s.sequence === was.sequence);
+    if (!source) continue;
+    const r = syncSource(sources, source, md, comps.map((c) => c.draft));
+    if (r.own.differences === 0 && r.own.breaks === 0) continue;
+    const patched = comps.map((c, i) => ({ name: c.name, draft: r.cut[i].draft }));
     const why: string[] = [];
-    const leftAfter = syncText(synced.transcript, mdAfter);
+    const leftAfter = syncText(r.own.transcript, md, undefined, source.role);
     const left = leftAfter.differences + leftAfter.breaks;
     if (left > 0) why.push(`sync: the patched transcript would still differ from the sequence in ${left} place(s)`);
     if (legal) {
-      for (const c of files.comps) {
-        const v = legal(c.draft, files.transcript);
+      for (const c of comps) {
+        const v = legal(c.draft, sources, said.get(c.name));
         if (!v.ok) why.push(`sync: the draft of "${c.name}" is not a clean cut before the patch (${v.line})`);
       }
       for (const c of patched) {
-        const v = legal(c.draft, synced.transcript);
+        const v = legal(c.draft, r.sources, said.get(c.name));
         if (!v.ok) why.push(`sync: the draft of "${c.name}" would not be a clean cut after the patch (${v.line})`);
       }
     }
     // the real sync writes nothing at all then, and nothing after it (pull) runs either
     if (why.length) return { files, refused: why };
-    transcript = synced.transcript;
+    ({ sources } = r);
     comps = patched;
   }
-  const out = comps.map((c) => {
-    if (!inStep.has(c.name)) return c;
+  const out: ChainFiles["comps"] = [];
+  for (const c of comps) {
+    out.push(c);
+    if (!held.has(c.name)) continue;
     try {
-      const pulled = pullComposition(structuredClone(after), files.sequenceName, c.name, transcript, c.draft);
-      if (pulled.changes.length === 0) return c;
-      const v = legal?.(pulled.draft, transcript);
-      if (v && !v.ok) {
-        refused.push(`pull "${c.name}": the pulled draft would not be a clean cut (${v.line})`);
-        return c;
-      }
-      return { name: c.name, draft: pulled.draft };
+      const pulled = await pullComposition(structuredClone(after), sources, c.name, c.draft);
+      if (pulled.changes.length === 0) continue;
+      const v = legal?.(pulled.draft, sources, saidApart(pulled));
+      if (v && !v.ok) refused.push(`pull "${c.name}": the pulled draft would not be a clean cut (${v.line})`);
+      else out[out.length - 1] = { name: c.name, draft: pulled.draft };
     } catch (e) {
       refused.push(`pull "${c.name}": ${(e as Error).message}`);
-      return c;
     }
-  });
-  return { files: { ...files, transcript, comps: out }, refused };
+  }
+  return { files: { ...files, sources, comps: out }, refused };
 }
 
 /** Is `after` worse than `before`? Worse means: a link that held (ok) no longer does (fails or

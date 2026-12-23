@@ -93,6 +93,20 @@ const SPEAKER_NAME = String.raw`${NAME_WORD}(?:[ \t]+(?:and[ \t]+)?${NAME_WORD})
  */
 export const SPEAKER_LABEL = String.raw`>[> \t]*(?:\*\*(${SPEAKER_NAME})[ \t]*:\*\*|(${SPEAKER_NAME})[ \t]*:(?!//|\*\*))`;
 
+const WHOLE_NAME = new RegExp(String.raw`^(?:${SPEAKER_NAME})$`);
+
+/**
+ * A voice's name as a label has to be written so that it reads back as one: a voice can be called
+ * anything ("Adam narration"), a label cannot. One that is a label already stays as it is; any other
+ * gets a capital on each word, words past the third joined on with hyphens. Who a line is said by is
+ * compared without case, so the label still finds the voice.
+ */
+export function speakerLabelFor(name: string): string {
+  if (WHOLE_NAME.test(name)) return name;
+  const words = (name.match(/[A-Za-z0-9]+/g) ?? []).map((w) => w[0].toUpperCase() + w.slice(1));
+  return [...words.slice(0, 2), ...(words.length > 2 ? [words.slice(2).join("-")] : [])].join(" ") || "Unknown";
+}
+
 /** A trimmed line that opens a speaker's turn: the label, then the text (group 3). */
 export const SPEAKER_LINE_RE = new RegExp(String.raw`^${SPEAKER_LABEL}\s*(.*)`);
 
@@ -264,7 +278,8 @@ export function scriptToMarkdown(script: Script): string {
       // Speech with speaker: every paragraph of the turn gets "> Speaker: ", on adjacent lines.
       // An empty paragraph is a bare ">".
       const lines = seg.text.split("\n");
-      const formatted = lines.map((line, i) => (i === 0 || line.trim() ? `> ${seg.speaker}: ${line}` : ">"));
+      const label = speakerLabelFor(seg.speaker);
+      const formatted = lines.map((line, i) => (i === 0 || line.trim() ? `> ${label}: ${line}` : ">"));
       blocks.push(formatted.join("\n"));
     } else {
       // Narration (no speaker, no blockquote prefix)

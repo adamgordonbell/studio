@@ -1,0 +1,92 @@
+/** An episode's sources: who says a line, a narration's transcript, takes, and clips of no source. */
+import { describe, expect, it } from "vitest";
+import { draftModel } from "../lib/build/draft-model.js";
+import { NARRATOR, SPEAKER_LINE_RE, speakerLabelFor } from "../lib/script.js";
+import { draftReader, interviewOnly, type Sources } from "../lib/episode/sources.js";
+import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { parse, syncText } from "../lib/episode/sync-text.js";
+import { inStep, pullComposition, saidApart, type Pull } from "../lib/episode/comp-plays.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { wordKeys } from "../lib/word-key.js";
+import { episode125, retime } from "./episode-walk-harness.js";
+
+describe("who says a line", () => {
+  const two: Sources = { interviews: interviewOnly("").interviews, narration: { role: "narration", transcript: "" } };
+  const who = (md: string, sources: Sources) => draftModel(md).lines.map(draftReader(sources));
+  it("a label is its speaker; a bare paragraph is the narrator, once there is a narration recording", () => {
+    const md = "# Intro\n\n> Sam: Tape.\n\nBare words.\n";
+    expect(who(md, two)).toEqual(["sam", NARRATOR]);
+    expect(who(md, interviewOnly(""))).toEqual(["sam", undefined]);
+  });
+  it.each([["Adam narration", "Adam Narration"], ["Adam", "Adam"], ["host", "host"], ["Mary Jo", "Mary Jo"], ["the second mic of Sam", "The Second Mic-Of-Sam"], ["???", "Unknown"]])("a voice called %s is written as a label that reads back", (voice, label) => {
+    expect(speakerLabelFor(voice)).toBe(label);
+    expect(SPEAKER_LINE_RE.exec(`> ${label}: words`)?.[2]).toBe(label);
+  });
+});
+
+describe("a narration's own transcript", () => {
+  it("is written bare, reads back as every word of the sequence, and syncs to nothing", async () => {
+    const { doc, sources } = await episode125();
+    const md = sourceMarkdown(doc, sources.narration!);
+    expect(md).not.toMatch(/^>/m);
+    expect(parse(md, "narration").toks).toHaveLength(resolveProject(structuredClone(doc)).sequences[1].formattedWords.flatMap((w) => wordKeys(w.bare)).length);
+    expect(syncText(md, md, undefined, "narration")).toMatchObject({ differences: 0, breaks: 0 });
+  });
+  it("a file dumped with labels: one that reads as a label says nothing; one that does not is mended by a sync", async () => {
+    const { doc, sources } = await episode125();
+    const bare = sourceMarkdown(doc, sources.narration!);
+    const as = (label: string) => bare.replace(/^(?=\S)/gm, label);
+    expect(syncText(as("> Adam Narration: "), bare, undefined, "narration").differences).toBe(0);
+    expect(syncText(as("> Adam narration: "), bare, undefined, "narration").transcript.trim()).toBe(bare.trim());
+  });
+});
+
+describe("what a composition plays", () => {
+  it("both sources, in step with the draft it was built from: the pins it has stay, and no other line gets one", async () => {
+    const { doc, sources, draft } = await episode125();
+    const p = await pullComposition(doc, sources, "draft6", draft);
+    expect(p).toMatchObject({ changes: [], waiting: [], unpinned: [], pins: [], apart: [] });
+    expect(p.draft).toBe(draft);
+  });
+
+  it("without the narration named, its clips are listed with their words, not skipped", async () => {
+    const { doc, sources, draft } = await episode125();
+    const p = await pullComposition(doc, { interviews: sources.interviews }, "draft6", draft);
+    expect(p.draft).toBe(draft);
+    const narr = p.apart.filter((a) => a.why === "no source");
+    expect(narr.length).toBeGreaterThan(10);
+    expect(narr.every((a) => a.lines.length > 0 && a.text.length > 0)).toBe(true);
+  });
+
+  it("a line said by a clip of no source stays and is not asked of the transcript; one the draft lacks is only listed", async () => {
+    const { doc, sources, draft, stray } = await episode125();
+    const comp = doc.compositions[0].timeline.superTau;
+    comp.taus.splice(3, 0, { ...structuredClone(stray), id: "stray" });
+    const without = await pullComposition(structuredClone(doc), sources, "draft6", draft);
+    expect(without.draft).toBe(draft);
+    expect(without.apart).toMatchObject([{ why: "no source", tau: "stray", lines: [] }]);
+    const words = without.apart[0].text;
+    const withLine = draft.replace("\n\nHello and", `\n\n${words}\n\nHello and`);
+    const p = await pullComposition(doc, sources, "draft6", withLine);
+    expect(p.draft).toBe(withLine);
+    expect(saidApart(p)).toEqual([withLine.split("\n").indexOf(words) + 1]);
+  });
+});
+
+describe("takes go out as pins", () => {
+  const pull = async (sentence: string, at: number): Promise<{ p: Pull; again: Pull; draft: string }> => {
+    const { doc, sources, draft } = await episode125();
+    const narr = resolveProject(structuredClone(doc)).sequences[1];
+    retime(doc, narr, sentence, at);
+    const p = await pullComposition(structuredClone(doc), sources, "draft6", draft);
+    return { p, draft, again: await pullComposition(doc, sources, "draft6", p.draft) };
+  };
+  it("a clip on another take than the draft means: the line gets a pin, and then means it", async () => {
+    // said at 1403 and at 1410: the later is the default
+    const { p, again } = await pull("Kevin's list runs out, and so she makes up projects of her own. Kevin sees that too", 1403);
+    expect(inStep(p)).toBe(false);
+    expect(p.pins).toHaveLength(1);
+    expect(p.draft).toMatch(/Kevin's list runs out[^\n]* \{@140[34]\.\d\d\}/);
+    expect(inStep(again)).toBe(true);
+  });
+});

@@ -62,9 +62,9 @@ import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS, orFlagExit, speakerPairs } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { registerDraft } from "../lib/build/draft-registry.js";
-import { loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio, type EpisodePointers } from "../lib/episode/pointers.js";
+import { cutFromSources, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio, type EpisodePointers } from "../lib/episode/pointers.js";
 import { compositionStage } from "../lib/episode/stage.js";
-import { pullComposition } from "../lib/episode/comp-plays.js";
+import { pullComposition, sourceTexts } from "../lib/episode/comp-plays.js";
 import { takesWords } from "../lib/episode/comp-to-draft.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { buildVerdict, type NameTaken } from "../lib/build/build-verdict.js";
@@ -146,7 +146,7 @@ function writeReports(file: string, stats: BuildCompositionStats): void {
  * `descript check` reads, and the files the project was made from (`sourceFiles`, when this build
  * proved them). Then the draft itself.
  */
-function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name: string; draft: string; sourceFiles: string[]; doc: DescriptDocument; markdown: string }): void {
+async function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name: string; draft: string; sourceFiles: string[]; doc: DescriptDocument; markdown: string }): Promise<void> {
   const { dataToml } = episode;
   const did = recordComposition(dataToml, o.projectId, o.name, o.draft);
   if (did === "other-project") {
@@ -161,7 +161,7 @@ function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name:
     console.warn(`   (source_audio not recorded: ${(e as Error).message})`);
   }
   try {
-    writePlayedWords(dataToml, o.name, o.doc, o.markdown);
+    await writePlayedWords(dataToml, o.name, o.doc, o.markdown);
   } catch (e) {
     console.warn(`   (draft not updated with the build's played-through words: ${(e as Error).message})`);
   }
@@ -176,12 +176,13 @@ function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name:
  * build did not place, or that `--limit` left out, stays in the draft. `built` is the text that was
  * built; a draft edited since is its owner's.
  */
-function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument, built: string): void {
+async function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument, built: string): Promise<void> {
   const ep = loadEpisodePointers(dataToml);
   const pair = ep.compositions.find((c) => c.name === name);
-  if (!pair) return;
+  const sources = sourceTexts(ep);
+  if (!pair || !sources || !cutFromSources(ep, pair)) return;
   if (fs.readFileSync(pair.draft, "utf8") !== built) return console.log("   draft: edited while it was built, so left as it is");
-  const pulled = pullComposition(doc, ep.sequenceName, name, fs.readFileSync(pair.transcript, "utf8"), built);
+  const pulled = await pullComposition(doc, sources, name, built);
   if (!pulled.changes.length) return;
   const lost = takesWords(pulled);
   if (lost.length) return console.log(`   draft: left as it is: ${lost.length} line(s) say words the build does not play (line ${lost.map((c) => c.line).join(", ")})`);
@@ -335,7 +336,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
     // Files named here that all proved to be the uploads become the episode's pointer. A folder with
     // other files in it is not a clean list to record.
     const named = seeded > 0 && sourceAudio ? expandSourceFiles(sourceAudio) : [];
-    recordInEpisode(episode, { projectId, name, draft, sourceFiles: named.length === seeded ? named : [], doc: result.doc, markdown });
+    await recordInEpisode(episode, { projectId, name, draft, sourceFiles: named.length === seeded ? named : [], doc: result.doc, markdown });
   }
 
   // No row: undone from History a build would take with it every edit made in the composition since.

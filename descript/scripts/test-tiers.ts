@@ -50,6 +50,7 @@ export const EXACT_TESTS = [
   "test/undo-self-check-partial.test.ts",
   "test/apply-edits-roundtrip.test.ts",
   "test/undo-comp-cut-overlap.test.ts",
+  "test/episode-sources-episodes.test.ts", // whole narrated compositions, 112 and 116, as one stream of sources
   "test/fst-redact-alignment-identity.test.ts",
   "test/fst-commit-handlers-equivalence.test.ts",
   // a reusing relint against a full one after every step of an edit run (~60 s): run it after

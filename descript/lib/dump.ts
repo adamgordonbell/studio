@@ -88,7 +88,7 @@ export function renderHighlights(hits: Highlight[]): string {
 }
 
 /**
- * Dump a composition to draft-format markdown.
+ * Dump a composition to draft-format markdown: what is heard. A struck clip is counted, not written.
  *
  * Uses resolveProject + toScript for correct speaker resolution,
  * then converts the Script to markdown.
@@ -96,8 +96,9 @@ export function renderHighlights(hits: Highlight[]): string {
 export function dumpComposition(
   doc: DescriptDocument,
   compositionName: string,
-  opts: { coalesce?: boolean; publish?: boolean; speakerNames?: Record<string, string> } = {},
-): { markdown: string; stats: { tauCount: number; markerCount: number; narrationTaus: number; quoteTaus: number } } {
+  /** `narrationRef`: the sequence whose clips are the narration, written bare as a draft has them */
+  opts: { coalesce?: boolean; publish?: boolean; speakerNames?: Record<string, string>; narrationRef?: string } = {},
+): { markdown: string; stats: { tauCount: number; struck: number; markerCount: number; narrationTaus: number; quoteTaus: number } } {
   const resolved = resolveProject(doc);
 
   const comp = requireComposition(resolved.compositions, compositionName);
@@ -107,7 +108,7 @@ export function dumpComposition(
     throw new Error(`Composition "${compositionName}" has no taus`);
   }
 
-  const rawScript = toScript(comp, resolved.sequences, resolved.voiceMap);
+  const rawScript = toScript(comp, resolved.sequences, resolved.voiceMap, { skipBlocked: true, ...(opts.narrationRef && { narrationRef: opts.narrationRef }) });
   // Default: coalesce adjacent same-speaker segments so output looks like an
   // authored draft rather than per-tau fragments. Pass --no-coalesce to keep
   // the raw 1-segment-per-tau structure (useful for debugging tau placement).
@@ -134,5 +135,5 @@ export function dumpComposition(
     }
   }
 
-  return { markdown, stats: { tauCount, markerCount, narrationTaus, quoteTaus } };
+  return { markdown, stats: { tauCount, struck: comp.taus.filter((t) => t.isBlocked).length, markerCount, narrationTaus, quoteTaus } };
 }

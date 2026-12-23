@@ -135,7 +135,7 @@ export async function createApp(o: AppOptions): Promise<App> {
       backend,
       full: o.fullGate === true,
       write: allowWrite ? pipeline.writeNow : null,
-      after: ({ projectId, doc }) => printChainAfterReset(projectId, doc),
+      after: ({ projectId, doc }) => void printChainAfterReset(projectId, doc),
     });
   };
   const open = (projectId: string, on = {}, before: () => void = () => {}): Promise<Session> =>

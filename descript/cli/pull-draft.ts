@@ -14,7 +14,11 @@
  * Direction matters: this makes the DRAFT follow the COMPOSITION. If you edited the draft and
  * have not built yet, running this undoes those edits. Use --dry-run to see what it would do.
  *
- * It needs the transcript in step with the sequence (run `descript sync` if not), and reads
+ * A narration line whose clip plays another take than the line would get from a build ends in a
+ * `{@t}` that says which (lib/episode/takes.ts). A clip that plays no named sequence (an AI
+ * voice's patch, a recording added by hand) is listed with its words, never written in.
+ *
+ * It needs each transcript in step with the sequence (run `descript sync` if not), and reads
  * the episode's data.toml for the project and the composition ↔ draft pairs. With one
  * composition there, --composition is optional. Read-only on Descript.
  *
@@ -28,17 +32,19 @@
 import { compositionStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { episodeComposition, openEpisode } from "./open-episode.js";
-import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { cutFromSources } from "../lib/episode/pointers.js";
+import { allSources } from "../lib/episode/sources.js";
+import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
-import { legalCutFiles, pullDecision } from "../lib/episode/legal-cut.js";
-import { pullComposition } from "../lib/episode/comp-plays.js";
+import { legalCut, pullDecision } from "../lib/episode/legal-cut.js";
+import { inStep, pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
+import { pullNotes } from "./check-rows.js";
 import { EXIT, runMain } from "./exit.js";
 
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
@@ -50,9 +56,13 @@ async function main() {
   const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
   const pair = episodeComposition(ptr, options.composition);
-  const transcriptPath = pair.transcript ?? ptr.sequenceTranscript;
-  if (!transcriptPath || !fs.existsSync(transcriptPath) || !fs.existsSync(pair.draft)) {
-    console.error(`Missing the draft or its transcript (named in ${ptr.dataToml})`);
+  const sources = sourceTexts(ptr);
+  if (!sources || !fs.existsSync(pair.draft)) {
+    console.error(`Missing the draft or a sequence's transcript (named in ${ptr.dataToml})`);
+    process.exit(EXIT.error);
+  }
+  if (!cutFromSources(ptr, pair)) {
+    console.error(`${rel(pair.draft)} is cut from ${rel(pair.transcript)}, not from the sequence's transcript, so what the composition plays cannot be written into it.`);
     process.exit(EXIT.error);
   }
 
@@ -61,21 +71,24 @@ async function main() {
   const { doc, project: info } = await createBackup(jwt, projectId, {});
   console.log(`Project: "${info.name}"  composition "${pair.name}" → ${rel(pair.draft)}`);
 
-  const transcript = fs.readFileSync(transcriptPath, "utf8");
-  if (syncText(transcript, sequenceMarkdown(doc, ptr.sequenceName, {})).differences > 0) {
-    console.error(`${rel(transcriptPath)} is not the sequence's text any more: run \`descript sync\` first.`);
+  for (const s of allSources(sources)) {
+    if (syncText(s.transcript, sourceMarkdown(doc, s), undefined, s.role).differences === 0) continue;
+    console.error(`The transcript of ${s.sequence ? `"${s.sequence}"` : "the sequence"} is not its text any more: run \`descript sync\` first.`);
     process.exit(EXIT.error);
   }
   const draft = fs.readFileSync(pair.draft, "utf8");
   let r;
   try {
-    r = pullComposition(doc, ptr.sequenceName, pair.name, transcript, draft);
+    r = await pullComposition(doc, sources, pair.name, draft);
   } catch (e) {
     console.error((e as Error).message);
     process.exit(EXIT.error);
   }
+  const notes = pullNotes(r);
   if (r.changes.length === 0) {
-    if ("quiet-in-step" in options) return;
+    if ("quiet-in-step" in options && inStep(r)) return;
+    for (const n of notes) console.log(n);
+    if (!inStep(r)) return console.log(`\nNothing a pull can write: ${rel(pair.draft)} is not in step, but not because of an edit to "${pair.name}" (above).`);
     console.log(`\nIn step already: ${rel(pair.draft)} says what "${pair.name}" plays${r.fillersLeft ? ` (apart from ${r.fillersLeft} place(s) where only fillers were cut)` : ""}.`);
     return;
   }
@@ -89,6 +102,7 @@ async function main() {
     console.log(`  ${r.ambiguous.length} new piece(s) whose words occur more than once:`);
     for (const n of r.ambiguous) console.log(`    line ${n.line} ${JSON.stringify(clip(n.piece, 70))} — ${n.note}`);
   }
+  for (const n of notes) console.log(n);
   // Which side moved? A composition nothing has touched since its build (lib/episode/stage.ts)
   // cannot be the one that changed: the difference is an edit to the DRAFT, and writing the
   // composition's words over it would undo that edit without a word.
@@ -108,12 +122,8 @@ async function main() {
   }
   // Judge the result before it replaces the draft: a moved or repeated clip can come out as a
   // line the draft format has no legal way to write, and the draft on disk is the only copy.
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "descript-pull-"));
-  const candidate = path.join(tmp, path.basename(pair.draft));
-  fs.writeFileSync(candidate, r.draft);
-  const v = legalCutFiles(candidate, transcriptPath);
-  fs.rmSync(tmp, { recursive: true, force: true });
-  const d = pullDecision(v, "force" in options, { draft: rel(pair.draft), transcript: rel(transcriptPath) });
+  const v = legalCut(r.draft, sources, saidApart(r));
+  const d = pullDecision(v, "force" in options, { draft: rel(pair.draft), transcript: allSources(ptr.sources).map((s) => rel(s.transcript ?? "")).join(" and ") });
   if (d.write) fs.writeFileSync(pair.draft, r.draft);
   (d.write ? console.log : console.error)(`\n${d.message}`);
   process.exit(d.exit);

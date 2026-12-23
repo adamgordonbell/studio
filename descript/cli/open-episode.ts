@@ -28,6 +28,13 @@ export const openEpisodeIfNamed = (arg: string): EpisodePointers | null => orExi
  *  that may name it and is broken is an error: ask before anything is written. */
 export const dataTomlOfProject = (projectId: string): string | null => orExit(() => dataTomlForProject(projectId));
 
+/** The recordings of the episode a project is being cut in, for a command that is given the project:
+ *  which sequence is the narration. Undefined when no episode names the project. */
+export function sourcesOfProject(projectId: string): EpisodePointers["sources"] | undefined {
+  const dataToml = dataTomlOfProject(projectId);
+  return dataToml ? orExit(() => loadEpisodePointers(dataToml)).sources : undefined;
+}
+
 /** The composition of an episode a command works on: the one `--composition` means, or its only
  *  one. A name that means none, or none given and not exactly one: its error and exit 2. */
 export function episodeComposition(ptr: EpisodePointers, wanted: string | undefined): CompositionPointer {

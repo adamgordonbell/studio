@@ -14,7 +14,7 @@
  */
 
 import { later, type RefT } from "../clock-types.js";
-import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from "../types.js";
+import type { FormattedWord, ResolvedProject, ResolvedComposition, ResolvedSequence, Tau } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { clipOut, isActiveAudioTau, compPlaces } from "../coordinate-clock.js";
 import { refWordsStandIn, type CompWord, type RefWords } from "../text-layer.js";
@@ -22,6 +22,7 @@ import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { compClipWords } from "../comp-words.js";
 import { tokenKey } from "../word-key.js";
 import { findComp } from "../comp-edits.js";
+import { speakerLabelFor } from "../script.js";
 import { formatTime } from "../utils.js";
 
 /** A source jump bigger than this (or any backwards jump) between consecutive words starts a new line. */
@@ -55,6 +56,16 @@ export interface PullMap {
   taus: string[];
   words: MapWord[];
   lines: MapLine[];
+  /** the episode's narration: whose bare lines the markdown's are, and the recording they are said in */
+  narrator?: Narrator;
+}
+
+export interface Narrator { voice: string; ref: string }
+
+/** The narration's sequence, and the voice in it as a pull writes it. */
+export function narratorOf(project: ResolvedProject, { mediaRef, formattedWords }: ResolvedSequence): Narrator {
+  const first = formattedWords.find((w) => w.speaker?.speakerId);
+  return { voice: first ? speakerOf(project, first) : "Narrator", ref: mediaRef.id };
 }
 
 export interface PullResult {
@@ -64,9 +75,9 @@ export interface PullResult {
   timed: string;
 }
 
-/** Speaker display name: the voice name, title-cased ("host" → "Host"). */
+/** Speaker display name: the voice name, title-cased ("host" → "Host"), as a label can hold it. */
 function displayName(raw: string): string {
-  return raw ? raw[0].toUpperCase() + raw.slice(1) : "Unknown";
+  return raw ? speakerLabelFor(raw[0].toUpperCase() + raw.slice(1)) : "Unknown";
 }
 
 /** Words → speaker refs for a comp: the same registration toMappedSegments does (combined ref + per-track refs). */
@@ -194,15 +205,25 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
   emitHeads(pending);
   closeLine();
 
+  const map: PullMap = { version: 1, comp, taus: rc.taus.map((t) => t.id), words, lines };
+  return { ...writePull(map, wordAt), map };
+}
+
+/** A pull's lines as markdown, and as the read-only copy with times. `bare`: the lines (by index in
+ *  `map.lines`) with no label, as a draft writes its narration. */
+export function writePull(map: PullMap, wordAt: readonly number[] = map.words.map((w) => w.c ?? 0), bare: readonly boolean[] = []): Pick<PullResult, "markdown" | "timed"> {
+  const { comp, words, lines } = map;
   const md: string[] = [`<!-- comp-pull: composition "${comp}" — edit lines, then comp-push; map in the .map.json beside this file -->`, ""];
-  for (const l of lines) {
-    if ("h" in l) md.push(`## ${l.h}`, "");
-    else md.push(`> ${l.sp}: ${words.slice(l.w[0], l.w[1]).map((x) => x.t).join(" ")}`, "");
-  }
   const timed: string[] = [`<!-- comp-pull: "${comp}" with comp start times — read-only; edit the plain .md -->`, ""];
-  for (const l of lines) {
-    if ("h" in l) timed.push(`## ${l.h}`, "");
-    else timed.push(`[${formatTime(wordAt[l.w[0]])}] ${l.sp}: ${words.slice(l.w[0], l.w[1]).map((x) => x.t).join(" ")}`, "");
-  }
-  return { markdown: md.join("\n"), map: { version: 1, comp, taus: rc.taus.map((t) => t.id), words, lines }, timed: timed.join("\n") };
+  lines.forEach((l, i) => {
+    if ("h" in l) {
+      md.push(`## ${l.h}`, "");
+      timed.push(`## ${l.h}`, "");
+      return;
+    }
+    const text = words.slice(l.w[0], l.w[1]).map((x) => x.t).join(" ");
+    md.push(bare[i] ? text : `> ${l.sp}: ${text}`, "");
+    timed.push(`[${formatTime(wordAt[l.w[0]])}] ${bare[i] ? "" : `${l.sp}: `}${text}`, "");
+  });
+  return { markdown: md.join("\n"), timed: timed.join("\n") };
 }

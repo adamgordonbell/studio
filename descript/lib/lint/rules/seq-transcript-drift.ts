@@ -54,12 +54,14 @@ export const seqTranscriptDriftRule = defineRule({
       const file = transcripts.forSequence(label);
       if (!file) continue;
       const subject = { is: "sequence", id: seq.mediaRef.id } as const;
+      // a narration's transcript is written bare (lib/episode/sources.ts): one voice, nobody to compare
+      const labelled = file.turns.some((t) => t.speaker);
       // the sequence's words as `speaker:word`, each with its time
       const have: string[] = [];
       const at: SeqT[] = [];
       for (const w of seq.formattedWords) {
         const id = w.speaker?.speakerId;
-        const who = (id ? (project.voiceMap.byId.get(id) ?? id) : "").toLowerCase();
+        const who = labelled && id ? (project.voiceMap.byId.get(id) ?? id).toLowerCase() : "";
         for (const t of compareWords(w.formatted)) {
           have.push(`${who}:${t}`);
           at.push(w.startTime);
@@ -96,7 +98,7 @@ export const seqTranscriptDriftRule = defineRule({
           rule: "seq-transcript-drift",
           severity: "warn",
           at: atSeq(seqStart),
-          message: `${who}: ${what}`,
+          message: `${who || "narration"}: ${what}`,
           subject,
           which: [inFile, inSeq].map((ws) => ws.join(" ")).join(" → "),
           fixable: false,

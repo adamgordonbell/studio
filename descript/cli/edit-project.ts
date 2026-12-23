@@ -647,7 +647,7 @@ export async function main(): Promise<void> {
   // data.toml names this project has its transcript and drafts carried after the save. Asked before it,
   // while the loaded document is still in hand: which of the episode's
   // drafts say what their compositions play (lib/episode/follow.ts runs `pull` for those after).
-  const inStepBefore = episodeToml && !dryRun ? compositionsInStep(episodeToml, loadedProject.doc) : [];
+  const inStepBefore = episodeToml && !dryRun ? await compositionsInStep(episodeToml, loadedProject.doc) : [];
   // The commit says which passes made it and which composition they were aimed at: that note
   // in the project's own log is what later tells a rebuild whether it is safe (lib/episode/stage.ts).
   // adopt-rollup's word in the note is the rule's version, which is what lib/episode/rollup-version.ts reads

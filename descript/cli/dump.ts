@@ -8,6 +8,10 @@
  *                                                clean-into-descript round-trip)
  *   descript dump <project> --track <name>       a single TRACK's source transcript
  *
+ * When an episode's data.toml names the project (under $FST_CHAIN_DIR) and one of its sequences is
+ * the narration, that sequence and its clips are written bare, as the episode's files have them.
+ * A struck clip's words are left out of a composition dump, and counted.
+ *
  * All three resolve speakers through the project's own voiceMap and render via the SAME
  * scriptToMarkdown, so every dump speaks the pipeline's shared `> speaker:` format. The
  * `--sequence` output is what you clean with /transcript-clean and feed to
@@ -42,7 +46,8 @@ import {
 import { resolveProject } from "../lib/doc-helpers.js";
 import { nameOf } from "../lib/pick-comp.js";
 import { buildStrikeMarkdown } from "../lib/apply-strikes-edits.js";
-import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { pickSequence, sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { sourcesOfProject } from "./open-episode.js";
 import { compositionOrExit, prompt, resolveProjectId } from "./shared.js";
 import { collectHighlights, dumpComposition, dumpTrack, renderHighlights } from "../lib/dump.js";
 import { commandFlags, orFlagExit, speakerPairs } from "./flags.js";
@@ -125,8 +130,10 @@ async function main(): Promise<void> {
 
   // --sequence / --track: dump a SOURCE transcript instead of a composition.
   if (seqMode || trackName) {
+    const narration = seqMode ? sourcesOfProject(projectId)?.narration : undefined;
+    const bare = !!narration && pickSequence(resolveProject(doc), seqName ?? undefined).mediaRef.id === pickSequence(resolveProject(doc), narration.sequence).mediaRef.id;
     const markdown = seqMode || trackName === null
-      ? sequenceMarkdown(doc, seqName ?? undefined, { coalesce: !noCoalesce })
+      ? sequenceMarkdown(doc, seqName ?? undefined, { coalesce: !noCoalesce, bare })
       : dumpTrack(doc, trackName, { coalesce: !noCoalesce });
     if (outputPath) {
       fs.writeFileSync(outputPath, markdown);
@@ -174,14 +181,16 @@ async function main(): Promise<void> {
     console.error(`Mark cuts with ~~strikethrough~~ ONLY — change no other words.`);
     console.error(`Then: descript edit apply-strikes ${input ?? "<project>"} --composition "${compName}" --from <struck.md>`);
   } else {
+    const narration = sourcesOfProject(projectId)?.narration;
     const r = dumpComposition(doc, compName, {
+      ...(narration && { narrationRef: pickSequence(resolveProject(doc), narration.sequence).mediaRef.id }),
       coalesce: !noCoalesce,
       publish,
       speakerNames,
     });
     markdown = r.markdown;
     const stats = r.stats;
-    console.error(`\n${stats.tauCount} taus → ${stats.quoteTaus} quotes, ${stats.narrationTaus} narration, ${stats.markerCount} markers`);
+    console.error(`\n${stats.tauCount} taus → ${stats.quoteTaus} quotes, ${stats.narrationTaus} narration, ${stats.markerCount} markers${stats.struck ? `; ${stats.struck} struck clip(s) left out` : ""}`);
   }
 
   if (outputPath) {

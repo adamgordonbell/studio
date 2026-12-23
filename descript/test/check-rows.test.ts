@@ -23,13 +23,16 @@ it("labels and the sequence", () => {
 
 describe("compositionRow", () => {
   const facts: CompositionFacts = { comp: "d1", draft: "d1.md", inProject: ["d1"], missing: [], fix: "FIX" };
+  const pulled = { changes: [], waiting: [], unpinned: [], apart: [], headings: [] };
   const changes = [{ line: 4, before: "old", after: ["new", "er"] }];
   it.each<[string, Verdict, Partial<CompositionFacts>, string]>([
-    ["agrees", "ok", { pull: { changes: [] } }, '"d1" ↔ d1.md'],
+    ["agrees", "ok", { pull: pulled }, '"d1" ↔ d1.md'],
     ["not in the project", "fail", { inProject: ["d2"], needs: ["drafts"] }, 'no composition "d1" in the project (it has: "d2")'],
     ["could not look", "skip", { needs: ["drafts"] }, "needs drafts"],
-    ["draft words not played", "fail", { missing: ["m"], pull: { changes: [] } }, "1 place(s) where the draft has words the composition does not play. FIX"],
-    ["the pull's lines say both ways", "fail", { missing: ["m"], pull: { changes } }, "1 line(s) where the draft and the composition differ"],
+    ["draft words not played", "fail", { missing: ["m"], pull: pulled }, "1 place(s) where the draft has words the composition does not play. FIX"],
+    ["the pull's lines say both ways", "fail", { missing: ["m"], pull: { ...pulled, changes } }, "1 line(s) where the draft and the composition differ"],
+    ["narration still text", "fail", { pull: { ...pulled, waiting: [9] } }, "1 narration line(s) the composition does not play as the draft has them"],
+    ["a clip of no source, said", "ok", { pull: { ...pulled, apart: [{ why: "no source", tau: "t", text: "patched words", lines: [3] }] } }, '"d1" ↔ d1.md'],
     ["cut from another file", "skip", { pull: { cutFrom: "a.md", notFrom: "b.md" } }, "cut from a.md, not the sequence's transcript (b.md)"],
     ["transcript is not the sequence's", "skip", { pull: "transcript differs" }, "extra words not checked until sequence = transcript holds"],
     ["the same, with draft words missing", "fail", { missing: ["m"], pull: "transcript differs" }, "1 place(s)"],
@@ -38,8 +41,18 @@ describe("compositionRow", () => {
     expect(r.verdict).toBe(verdict);
     expect(r.detail).toContain(says);
   });
+  it("lists every clip of no source with its words, whether or not the row holds", () => {
+    const apart = [{ why: "no source" as const, tau: "t", text: "patched words", lines: [3] }, { why: "recording" as const, tau: "u", text: "stray", lines: [] }, { why: "struck" as const, tau: "v", text: "cut", lines: [] }];
+    const said = ['  clip plays no sequence data.toml names: "patched words" (line 3 of the draft says it)', '  clip plays a recording directly, not through its sequence: "stray" (not in the draft)'];
+    expect(compositionRow({ ...facts, pull: { ...pulled, apart } }).lines).toEqual(said);
+    expect(compositionRow({ ...facts, pull: { ...pulled, apart, changes } }).lines.slice(-2)).toEqual(said);
+  });
+  it("a heading in another place is said, and does not fail the row", () => {
+    const r = compositionRow({ ...facts, pull: { ...pulled, headings: [`"Outro" stands somewhere else in the composition`] } });
+    expect([r.verdict, r.lines[0]]).toEqual(["ok", `  heading "Outro" stands somewhere else in the composition`]);
+  });
   it("shows a differing line both ways", () => {
-    expect(compositionRow({ ...facts, pull: { changes } }).lines).toEqual(["  line 4", "    draft: old", "    plays: new", "    plays: er"]);
+    expect(compositionRow({ ...facts, pull: { ...pulled, changes } }).lines).toEqual(["  line 4", "    draft: old", "    plays: new", "    plays: er"]);
   });
 });
 

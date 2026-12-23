@@ -27,6 +27,11 @@
  *            are found first, wherever they sit (`tiles`); the ones that keep their order are
  *            the unchanged text, the others are moves and are written with the line breaks
  *            they had, so the push recognises its own lines in a new place.
+ *   narration a bare paragraph is the narration's, once it is recorded (lib/episode/sources.ts).
+ *            Its words may be on the tape several times, so a new one is written with the take the
+ *            draft means (`{@t}`), and so is one whose pin names another take than is played.
+ *   headings stand where the draft has them (one only the composition has stays put). The push
+ *            moves and rewords markers; it adds none.
  *   fillers  a draft keeps its "um"s and `remove-fillers` cuts them from the composition; the
  *            check allows exactly that. Read literally, every one would be a word to restore,
  *            and each apply would undo the filler pass. So a filler the draft has and the
@@ -34,8 +39,9 @@
  */
 
 import { diffWords } from "../text/word-diff.js";
+import { pieceKey } from "../episode/takes.js";
 import { tokenKey } from "../word-key.js";
-import { parseEdited } from "./push.js";
+import { pairHeadings, parseEdited } from "./push.js";
 import { draftModel } from "../build/draft-model.js";
 import { pushTo } from "../maps.js";
 
@@ -49,8 +55,35 @@ export interface DraftAsPush {
   /** words the draft has that the composition does not play anywhere: applying brings them
    *  back from the recording. (Words that only moved are not listed.) */
   restores: { sp: string; words: string[] }[];
+  /** narration paragraphs none of which the composition plays: new lines, whose take the draft says
+   *  (`at`, source seconds). Not `restores`: a paragraph recorded and written is how narration arrives. */
+  added: { line: number; words: string[]; at: number }[];
+  /** narration lines played from another take than their `{@t}` says */
+  retakes: { line: number; words: string[]; at: number }[];
+  /** new narration no one take of the narration's tape is meant by (1-based lines), and why */
+  unplaced: { line: number; words: string[]; why: string }[];
   /** draft speakers the composition has no words from */
   unknownSpeakers: string[];
+}
+
+/** What in the composition is not the draft's to change: clips of no source of the episode. */
+export interface NotTheDrafts {
+  /** the pull's words they play, by index: written back where they are, never taken out */
+  words: ReadonlySet<number>;
+  /** the draft lines (1-based) they are heard saying: not looked for on the tape */
+  lines: ReadonlySet<number>;
+}
+
+/** What `draftAsPush` needs to read a draft's bare paragraphs. */
+export interface NarrationTakes {
+  /** the narration's voice as the pull writes it */
+  voice: string;
+  /** where each piece (`pieceKey`) is meant to play from, source seconds (takes.ts `meantTakes`) */
+  at: ReadonlyMap<string, number>;
+  /** why a piece has no such place */
+  why: ReadonlyMap<string, string>;
+  /** the pieces the composition plays from another take than a `{@t}` in the draft names */
+  retake: ReadonlySet<string>;
 }
 
 export interface Tok {
@@ -61,24 +94,29 @@ export interface Tok {
    *  (counted across the draft): a ` ... ` or a `~~trim~~` between two words starts a new one */
   dl?: number;
   pc?: number;
+  /** the piece it is in, by its place in the file (`pieceKey`), and the 1-based line */
+  piece?: string;
+  line?: number;
+  /** its piece's index among the draft's segments: what a heading stands before */
+  seg?: number;
 }
 
 /** A draft's tape words in order, under the composition's spelling of each speaker: what the
  *  build plays of it (`draftModel`'s kept pieces), so a `~~struck~~` word, a comment, an anchor
  *  and a commented-out line are not words. */
-export function draftWords(draft: string, name: Map<string, string>, unknown: Set<string>): Tok[] {
+export function draftWords(draft: string, name: Map<string, string>, unknown: Set<string>, voice?: string): Tok[] {
   const out: Tok[] = [];
   let pc = 0;
   for (const [dl, l] of draftModel(draft).lines.entries()) {
-    if (l.kind !== "quote") continue;
-    const label = l.speaker;
-    const sp = name.get(label.toLowerCase());
+    const label = l.kind === "quote" ? l.speaker : voice;
+    if (label === undefined) continue; // narration with no recording: text, not tape
+    const sp = l.kind === "quote" ? name.get(label.toLowerCase()) : label;
     if (!sp) unknown.add(label);
-    for (const p of l.pieces) {
+    for (const [k, p] of l.pieces.entries()) {
       pc++;
       for (const t of p.text.split(/\s+/).filter(Boolean)) {
         const n = tokenKey(t);
-        if (n) out.push({ sp: sp ?? label, t, n, dl, pc });
+        if (n) out.push({ sp: sp ?? label, t, n, dl, pc, piece: pieceKey(l.first - 1, k), line: l.first, seg: p.seg });
       }
     }
   }
@@ -187,13 +225,13 @@ function mapWords(dk: string[], ck: string[], lineStart: boolean[]): Int32Array 
 }
 
 /** `pulled` is the composition's own markdown (pullComp(...).markdown). */
-export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<string>): DraftAsPush {
-  // the pull: its words in order, each knowing its line, and the headings by the word they precede
+export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<string>, narration?: NarrationTakes, apart: NotTheDrafts = { words: new Set(), lines: new Set() }): DraftAsPush {
+  // the pull: its words in order, each knowing its line, and its headings by the word they precede
+  const pulledHeads: { text: string; at: number }[] = [];
   const comp: (Tok & { line: number; first: boolean })[] = [];
-  const headBefore = new Map<number, string[]>();
   const name = new Map<string, string>();
   parseEdited(pulled).forEach((l, line) => {
-    if (l.kind === "h") pushTo(headBefore, comp.length, l.text);
+    if (l.kind === "h") pulledHeads.push({ text: l.text, at: comp.length });
     else {
       if (!name.has(l.sp.toLowerCase())) name.set(l.sp.toLowerCase(), l.sp);
       l.toks.forEach((t, k) => comp.push({ sp: l.sp, t: t.t, n: t.n, line, first: k === 0 }));
@@ -201,9 +239,61 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
   });
 
   const unknown = new Set<string>();
-  const dw = draftWords(draft, name, unknown);
+  const dw = draftWords(draft, name, unknown, narration?.voice).filter((w) => !apart.lines.has(w.line ?? 0));
   const key = (w: Tok) => `${w.sp.toLowerCase()}|${w.n}`;
-  const m = mapWords(dw.map(key), comp.map(key), comp.map((w) => w.first));
+  const m = mapWords(dw.map(key), comp.map((w, i) => (apart.words.has(i) ? "" : key(w))), comp.map((w) => w.first));
+
+  // the draft's headings, by the word each stands before
+  const headAt = new Map<number, string[]>();
+  draftModel(draft).segments.forEach((s, i) => {
+    if (s.type !== "heading") return;
+    const at = dw.findIndex((w) => (w.seg ?? 0) > i);
+    pushTo(headAt, at < 0 ? dw.length : at, s.text);
+  });
+  // …and those of the composition that the draft has not: they stay where they are, before the first
+  // word still played after them
+  {
+    const inDraft = [...headAt.values()].flat();
+    const paired = new Set(pairHeadings(pulledHeads.map((h) => h.text), inDraft).map(([i]) => i));
+    for (const [i, h] of [...pulledHeads.entries()].reverse()) {
+      if (paired.has(i)) continue;
+      let next = h.at;
+      while (next < comp.length && !m.includes(next)) next++;
+      const at = next < comp.length ? m.indexOf(next) : dw.length;
+      headAt.set(at, [h.text, ...(headAt.get(at) ?? [])]);
+    }
+  }
+  const between = (a: number, b: number) => { for (let i = a; i < b; i++) if (headAt.has(i)) return true; return false; };
+
+  // Narration pieces the composition does not play, or not from the take meant: each goes in whole, from
+  // its take. A few of its words found loose elsewhere in the composition are not it.
+  const wanted = new Map<string, { from: number; to: number; at: number | undefined }>();
+  if (narration) {
+    for (let i = 0; i < dw.length; ) {
+      const { piece = "" } = dw[i];
+      let e = i;
+      while (e + 1 < dw.length && dw[e + 1].piece === piece) e++;
+      const played = m.subarray(i, e + 1).filter((c) => c >= 0).length;
+      if (dw[i].sp === narration.voice && (narration.retake.has(piece) || played * 2 < e + 1 - i)) {
+        if (!dw.slice(i, e + 1).every((w) => fillers.has(w.n))) {
+          m.fill(-1, i, e + 1);
+          wanted.set(piece, { from: i, to: e, at: narration.at.get(piece) });
+        }
+      }
+      i = e + 1;
+    }
+  }
+  const lineIsNew = (i: number) => dw.every((w, k) => w.dl !== dw[i].dl || m[k] < 0);
+  const added: DraftAsPush["added"] = [], retakes: DraftAsPush["retakes"] = [], unplaced: DraftAsPush["unplaced"] = [];
+  const asked = new Set<number>(); // words of a new piece in a line that is otherwise played
+  for (const [piece, w] of wanted) {
+    const { line = 0 } = dw[w.from];
+    const words = dw.slice(w.from, w.to + 1).map((x) => x.t);
+    if (w.at === undefined) unplaced.push({ line, words, why: narration?.why.get(piece) ?? "not on the narration's tape" });
+    else if (narration?.retake.has(piece)) retakes.push({ line, words, at: w.at });
+    else if (lineIsNew(w.from)) added.push({ line, words, at: w.at });
+    else for (let i = w.from; i <= w.to; i++) asked.add(i);
+  }
 
   // stretches of draft words the composition does not play: fillers it cut, or words to bring back
   const restores: { sp: string; words: string[] }[] = [];
@@ -222,7 +312,8 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
       for (let a = i; a <= e; ) {
         let b = a;
         while (b + 1 <= e && dw[b + 1].sp === dw[a].sp) b++;
-        restores.push({ sp: dw[a].sp, words: dw.slice(a, b + 1).map((w) => w.t) });
+        const back = dw.slice(a, b + 1).filter((w, k) => !wanted.has(w.piece ?? "") || asked.has(a + k));
+        if (back.length) restores.push({ sp: dw[a].sp, words: back.map((w) => w.t) });
         a = b + 1;
       }
     }
@@ -251,38 +342,69 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
     cur.words.push(t);
     lastDi = di;
   };
-  const said = new Uint8Array(comp.length);
-  const headings = [...headBefore.keys()].sort((x, y) => x - y);
+  const heads = (i: number) => {
+    const at = headAt.get(i);
+    if (!at) return;
+    flush();
+    joinedNext = false;
+    for (const text of at) out.push(`## ${text}`, "");
+  };
+  // Words of clips that are not the draft's, by the word played before them that stays (-1: none does).
+  const kept = new Map<number, number[]>();
+  {
+    const stays = new Set(m);
+    let before = -1;
+    comp.forEach((_, i) => {
+      if (apart.words.has(i)) pushTo(kept, before, i);
+      else if (stays.has(i)) before = i;
+    });
+  }
+  const sayKept = (after: number) => {
+    const at = kept.get(after);
+    if (!at) return;
+    flush();
+    joinedNext = false;
+    at.forEach((i, k) => {
+      if (k && comp[i].line !== comp[at[k - 1]].line) flush();
+      cur ??= { sp: comp[i].sp, words: [] };
+      cur.words.push(comp[i].t);
+    });
+    flush();
+    last = -1;
+    if (at[0] === expect) expect = at[at.length - 1] + 1;
+  };
   let last = -1; // the composition word written last (-1: none, or a restored word on its own line)
   let differences = 0, expect = 0;
   let joinedNext = false; // the restored words just written begin the next played word's line
+  sayKept(-1);
   for (let i = 0; i < dw.length; i++) {
+    heads(i);
     if (skip[i]) continue;
     const c = m[i];
+    const take = wanted.get(dw[i].piece ?? "");
+    if (take) {
+      // a line of its own that names its take: the push looks nowhere else for it
+      flush();
+      if (take.at !== undefined) out.push(`> ${dw[i].sp}: ${dw.slice(take.from, take.to + 1).map((w) => w.t).join(" ")} {@${take.at.toFixed(3)}}`, "");
+      differences++;
+      joinedNext = false;
+      last = -1;
+      i = take.to;
+      continue;
+    }
     if (c >= 0) {
-      // a heading goes in front of the first word still played after it
-      for (const h of headings) {
-        if (h > c || said[h] || !headBefore.has(h)) continue;
-        let next = h;
-        while (next < comp.length && !m.includes(next)) next++;
-        if (next === c) {
-          flush();
-          for (const text of headBefore.get(h) ?? []) out.push(`## ${text}`, "");
-          headBefore.delete(h);
-        }
-      }
       if (c !== expect) differences++;
-      const carriesOn = (last >= 0 && comp[last].line === comp[c].line && c > last) || joinedNext;
+      const carriesOn = !headAt.has(i) && (last >= 0 && comp[last].line === comp[c].line && c > last || joinedNext);
       joinedNext = false;
       say(comp[c].sp, comp[c].t, !carriesOn, i, false);
-      said[c] = 1;
       last = c;
       expect = c + 1;
+      sayKept(c);
     } else {
       let e = i;
-      while (e + 1 < dw.length && m[e + 1] < 0 && !skip[e + 1]) e++;
+      while (e + 1 < dw.length && m[e + 1] < 0 && !skip[e + 1] && !headAt.has(e + 1) && !wanted.has(dw[e + 1].piece ?? "")) e++;
       const after = e + 1 < dw.length ? m[e + 1] : -1;
-      const inside = last >= 0 && after > last && comp[last].line === comp[after].line && dw.slice(i, e + 1).every((w) => w.sp === comp[last].sp);
+      const inside = !between(i, e + 2) && last >= 0 && after > last && comp[last].line === comp[after].line && dw.slice(i, e + 1).every((w) => w.sp === comp[last].sp);
       // Words added at the edge of a line go on the line of the played word they touch, when it
       // is the same speaker's: on a line of their own they lose their neighbour, and the push
       // then places them as free text (a "Yeah," taken from another minute, or a whole pulled
@@ -291,8 +413,8 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
       // draft line wins; otherwise the word after them.
       const sp = dw[i].sp;
       const one = dw.slice(i, e + 1).every((w) => w.sp === sp);
-      const canNext = !inside && one && after >= 0 && comp[after].sp === sp;
-      const canPrev = !inside && one && last >= 0 && comp[last].sp === sp && (cur as { sp: string } | null)?.sp === sp;
+      const canNext = !inside && !headAt.has(e + 1) && one && after >= 0 && comp[after].sp === sp;
+      const canPrev = !inside && !headAt.has(i) && one && last >= 0 && comp[last].sp === sp && (cur as { sp: string } | null)?.sp === sp;
       const prevSameLine = canPrev && i > 0 && dw[i - 1].dl === dw[i].dl;
       const nextSameLine = canNext && dw[e + 1].dl === dw[e].dl;
       const joinNext = canNext && (nextSameLine || !prevSameLine || !canPrev);
@@ -306,5 +428,6 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
   }
   if (expect !== comp.length) differences++;
   flush();
-  return { markdown: out.join("\n"), differences, fillersLeft, restores, unknownSpeakers: [...unknown] };
+  heads(dw.length);
+  return { markdown: out.join("\n"), differences, fillersLeft, restores, added, retakes, unplaced, unknownSpeakers: [...unknown] };
 }

@@ -278,7 +278,7 @@ export async function main(): Promise<void> {
   }
 
   // asked before the save, of the document as loaded (lib/episode/follow.ts)
-  const inStepBefore = episodeToml && !dryRun ? compositionsInStep(episodeToml, project.doc) : [];
+  const inStepBefore = episodeToml && !dryRun ? await compositionsInStep(episodeToml, project.doc) : [];
   // A fix that rewrites stored sequence text where no row records it says so in the note: an
   // earlier run's undo is not exact past it (lib/fst/fix-ops.ts, cli/revert.ts).
   const rewrote = runs.some((run) => run.rules.some((r) => rewritesStoredText(fixOp(`lint:${r}`) ?? NO_REWRITE)));

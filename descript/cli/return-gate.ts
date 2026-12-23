@@ -21,7 +21,8 @@ import { recordRows } from "./live-edit.js";
 import { returnLogState, type ReturnLogState } from "../lib/episode/rollup-version.js";
 import { needsComparison, returnGateOn, returnGateNoteOps, returnGateRows } from "../lib/episode/return-gate.js";
 import { chainLinks, type ChainFiles } from "../lib/episode/chain-check.js";
-import { dataTomlForProject, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { sourceTexts } from "../lib/episode/comp-plays.js";
+import { cutFromSources, dataTomlForProject, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { NO_LIMIT, type TimeLimit } from "../lib/time-limit.js";
 import type { Opened } from "./open-live.js";
 
@@ -31,9 +32,9 @@ export const RETURN_GATE_EXIT = 4;
 /** The episode's files as text, for the in-memory chain check. */
 export function episodeFiles(dataToml: string): ChainFiles {
   const ptr = loadEpisodePointers(dataToml);
-  const transcript = ptr.sequenceTranscript && fs.existsSync(ptr.sequenceTranscript) ? fs.readFileSync(ptr.sequenceTranscript, "utf8") : undefined;
-  const comps = ptr.compositions.filter((c) => c.transcript === ptr.sequenceTranscript && fs.existsSync(c.draft)).map((c) => ({ name: c.name, draft: fs.readFileSync(c.draft, "utf8") }));
-  return { sequenceName: ptr.sequenceName, transcript, comps };
+  const sources = sourceTexts(ptr);
+  const comps = ptr.compositions.filter((c) => cutFromSources(ptr, c) && fs.existsSync(c.draft)).map((c) => ({ name: c.name, draft: fs.readFileSync(c.draft, "utf8") }));
+  return { ...(sources ? { sources } : {}), comps };
 }
 
 /** The gate's flags, read off the command line as given. */
@@ -100,20 +101,20 @@ export async function returnGateBeforeEdit(
   await (opts.saving ?? NO_LIMIT.saving)(() => store.save(projectId, project, { force: opts.force, note: { ops: returnGateNoteOps(steps) } }));
   console.log(`   Return gate: reset saved (${steps.map((s) => s.op).join(", ")}).`);
   recordRows(projectId, returnGateRows(steps));
-  printChainAfterReset(projectId, project.doc);
+  await printChainAfterReset(projectId, project.doc);
   return { reset: true };
 }
 
 /** After an automatic reset: the composition text may have followed the sequence's, so say
  *  where the episode's chain stands. */
-export function printChainAfterReset(projectId: string, doc: Parameters<typeof chainLinks>[0]): void {
+export async function printChainAfterReset(projectId: string, doc: Parameters<typeof chainLinks>[0]): Promise<void> {
   try { // the reset is saved: nothing here fails the command
     const toml = dataTomlForProject(projectId);
     if (!toml) {
       console.log("   Chain: no episode names this project; not checked.");
       return;
     }
-    const links = chainLinks(doc, episodeFiles(toml));
+    const links = await chainLinks(doc, episodeFiles(toml));
     const bad = links.filter((l) => l.verdict === "fail");
     console.log(`   Chain after the reset: ${bad.length === 0 ? "every link holds" : `${bad.length} link${bad.length === 1 ? "" : "s"} do not hold`} (${toml})`);
     for (const l of links) console.log(`     ${l.verdict === "ok" ? "ok  " : l.verdict === "fail" ? "FAIL" : "skip"}  ${l.link}${l.detail ? `: ${l.detail}` : ""}`);

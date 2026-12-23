@@ -3,6 +3,9 @@
  * Facts in, rows out; nothing here reads a file, the registry or the project.
  */
 import type { GateAction } from "../lib/episode/return-gate.js";
+import type { ApartWhy } from "../lib/episode/plays.js";
+import type { Source } from "../lib/episode/sources.js";
+import { inStep, type Pull } from "../lib/episode/comp-plays.js";
 
 export type Verdict = "ok" | "fail" | "warn" | "skip";
 export interface CheckRow { verdict: Verdict; link: string; detail: string; lines: string[] }
@@ -12,6 +15,7 @@ const clip = (s: string, n = 140) => (s.length <= n ? s : `${s.slice(0, n / 2)} 
 export const row = (verdict: Verdict, link: string, detail: string, lines: string[] = []): CheckRow => ({ verdict, link, detail, lines });
 
 export const SEQUENCE_LINK = "sequence = transcript";
+export const sequenceLink = (s: Pick<Source<unknown>, "role">) => (s.role === "narration" ? "narration = transcript" : SEQUENCE_LINK);
 export const compositionLink = (name: string) => `composition = draft (${name})`;
 
 const GATE_VERDICT: Record<GateAction, Verdict> = { proceed: "ok", notice: "warn", reset: "warn", stop: "fail", alarm: "fail" };
@@ -33,10 +37,10 @@ export const labelsRow = (stale: string[], tracks: number, projectId: string): C
     : row("ok", "labels current", `${tracks} track(s)`);
 
 /** `name`: the pair as shown. `needs`: what the comparison lacked, when it could not run. */
-export const sequenceRow = (name: string, differences: string[], needs?: string[]): CheckRow =>
-  needs ? row("skip", SEQUENCE_LINK, `${name}: rule could not run (needs ${needs.join(", ")})`)
-  : differences.length ? row("fail", SEQUENCE_LINK, `${name}: ${differences.length} difference(s)`, differences.map((d) => `  ${d}`))
-  : row("ok", SEQUENCE_LINK, name);
+export const sequenceRow = (name: string, differences: string[], needs?: string[], link = SEQUENCE_LINK): CheckRow =>
+  needs ? row("skip", link, `${name}: rule could not run (needs ${needs.join(", ")})`)
+  : differences.length ? row("fail", link, `${name}: ${differences.length} difference(s)`, differences.map((d) => `  ${d}`))
+  : row("ok", link, name);
 
 export interface CompositionFacts {
   comp: string;
@@ -53,7 +57,7 @@ export interface CompositionFacts {
   /** the comparison the other way, words only the composition has: the lines a pull would change;
    *  the draft is cut from another file (its path) than the sequence's transcript (its path);
    *  the transcript is not the sequence's text, so it cannot be judged; or not asked. */
-  pull?: { changes: { line: number; before: string; after: string[] }[] } | { cutFrom: string; notFrom: string } | "transcript differs";
+  pull?: Pick<Pull, "changes" | "waiting" | "unpinned" | "apart" | "headings"> | { cutFrom: string; notFrom: string } | "transcript differs";
 }
 
 export function compositionRow(f: CompositionFacts): CheckRow {
@@ -67,14 +71,38 @@ export function compositionRow(f: CompositionFacts): CheckRow {
   if (typeof f.pull === "object" && f.pull.changes.length) {
     // every differing line, both ways round: words only the draft has, and words only the composition plays
     const lines = f.pull.changes.flatMap((ch) => [`  line ${ch.line}`, `    draft: ${clip(ch.before)}`, ...ch.after.map((l) => `    plays: ${clip(l)}`)]);
+    lines.push(...pullNotes(f.pull));
     return row("fail", link, `${name}: ${f.pull.changes.length} line(s) where the draft and the composition differ (\`descript pull --dry-run\` shows them). ${f.fix}`, lines);
   }
+  if (typeof f.pull === "object" && !inStep(f.pull)) return row("fail", link, `${name}: ${f.pull.waiting.length + f.pull.unpinned.length} narration line(s) the composition does not play as the draft has them`, pullNotes(f.pull));
   if (f.missing.length) return row("fail", link, `${name}: ${f.missing.length} place(s) where the draft has words the composition does not play. ${f.fix}`, f.missing.map((m) => `  ${m}`));
   if (f.pull === "transcript differs") return row("skip", link, `${name}: draft words are all played; extra words not checked until sequence = transcript holds`);
-  return row("ok", link, name);
+  return row("ok", link, name, typeof f.pull === "object" ? pullNotes(f.pull) : []);
 }
 
 const SHOW = 12;
+
+const WHY: Record<ApartWhy, string> = {
+  text: "text with no audio",
+  struck: "struck, so not heard",
+  recording: "plays a recording directly, not through its sequence",
+  "no source": "plays no sequence data.toml names",
+};
+
+/** What a pull (or a check) found that it does not write into the draft, a line each: clips whose words
+ *  are no transcript's, narration still waiting for its tape, takes no pin can name. Struck clips are
+ *  a cut, and are not said again. */
+export function pullNotes(p: Pick<Pull, "waiting" | "unpinned" | "apart" | "headings">): string[] {
+  const apart = p.apart.filter((a) => a.why !== "struck" && !a.lines.some((l) => p.waiting.includes(l)));
+  return [
+    ...apart.slice(0, SHOW).map((a) => `  clip ${WHY[a.why]}: "${clip(a.text, 100)}" ${a.lines.length ? `(line ${a.lines.join(", ")} of the draft says it)` : "(not in the draft)"}`),
+    ...(apart.length > SHOW ? [`  … and ${apart.length - SHOW} more such clips. If they are the narration, name its sequence in data.toml ([[descript.sequence]], narration = true)`] : []),
+    ...(p.waiting.length ? [`  line ${p.waiting.join(", ")}: narration still text in the composition. \`descript apply\` puts its recording in`] : []),
+    ...p.unpinned.map((u) => `  line ${u.line}: the composition plays another take of "${clip(u.text, 80)}" than the draft means, and no {@t} says which`),
+    ...p.headings.map((h) => `  heading ${h}`),
+    ...(p.headings.length ? [`  A pull does not write headings. \`descript apply\` gives the composition the draft's: moved and reworded, not added`] : []),
+  ];
+}
 
 /** The report as printed: each link with its first lines, the count, then each composition's stage. */
 export function formatCheck(rows: CheckRow[], stages: string[]): string[] {

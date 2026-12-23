@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { dataTomlForProject, episodeNamed, findDataToml, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
+import { cutFromSources, dataTomlForProject, episodeNamed, findDataToml, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
 import { dataTomlOfProject } from "../cli/open-episode.js";
 
 const dirs: string[] = [];
@@ -44,20 +44,69 @@ project_id = "p-0"
 note = "first rebuild"
 `;
 
+const TWO = `
+[descript]
+project_id = "p-1"
+
+[[descript.sequence]]
+name = "Adam and Gwyn"
+transcript = "transcript.md"
+
+[[descript.sequence]]
+name = "Narration"
+transcript = "narration.md"
+narration = true
+
+[[descript.composition]]
+name = "draft6"
+draft = "draft6.md"
+`;
+
 describe("episode pointers", () => {
   it("reads the project, the sequence's transcript and each composition's draft, paths made absolute", () => {
     const root = episode(FULL);
     const ep = path.join(root, "122");
     const p = loadEpisodePointers(path.join(ep, "data.toml"));
     expect(p.projectId).toBe("p-1");
-    expect(p.sequenceName).toBe("adam and don");
-    expect(p.sequenceTranscript).toBe(path.join(ep, "rebuild/transcript.md"));
+    // the one [descript.sequence] table: one interview, no narration recording
+    expect(p.sources).toEqual({ interviews: [{ role: "interview", sequence: "adam and don", transcript: path.join(ep, "rebuild/transcript.md") }] });
     expect(p.compositions).toEqual([
       // no transcript of its own: held to the sequence's
       { name: "draft6", draft: path.join(ep, "rebuild/draft6.md"), transcript: path.join(ep, "rebuild/transcript.md") },
       { name: "draft4", draft: path.join(ep, "draft4.md"), transcript: path.join(ep, "transcript-cleaned.md") },
     ]);
     expect(p.retired).toEqual([{ projectId: "p-0", note: "first rebuild" }]);
+  });
+
+  it("reads a list of sequences, one of them the narration, each with its transcript", () => {
+    const root = episode(TWO);
+    const ep = path.join(root, "122");
+    const p = loadEpisodePointers(path.join(ep, "data.toml"));
+    expect(p.sources).toEqual({
+      interviews: [{ role: "interview", sequence: "Adam and Gwyn", transcript: path.join(ep, "transcript.md") }],
+      narration: { role: "narration", sequence: "Narration", transcript: path.join(ep, "narration.md") },
+    });
+    // a composition's own transcript defaults to the interview's: its narration is held to the narration's
+    expect(p.compositions[0].transcript).toBe(path.join(ep, "transcript.md"));
+    expect(cutFromSources(p, p.compositions[0])).toBe(true);
+  });
+
+  it("refuses a list that does not say which sequence is which", () => {
+    const load = (toml: string) => () => loadEpisodePointers(path.join(episode(toml), "122", "data.toml"));
+    expect(load(TWO.replace("\nnarration = true", "").replace('name = "Narration"\n', ""))).toThrow(/#2 needs both name and transcript/);
+    expect(load(TWO.replace('transcript = "transcript.md"', 'transcript = "transcript.md"\nnarration = true'))).toThrow(/two sequences are the narration/);
+    expect(load(TWO.replace('name = "Narration"', 'name = "Adam and Gwyn"'))).toThrow(/"Adam and Gwyn" is named twice/);
+    expect(load(TWO.replace("narration = true", 'narration = "yes"'))).toThrow(/narration is true or false/);
+  });
+
+  it("build's record: the first composition goes after the last sequence, not between two", () => {
+    const root = episode(TWO.slice(0, TWO.indexOf("[[descript.composition]]")));
+    const file = path.join(root, "122", "data.toml");
+    expect(recordComposition(file, "p-1", "draft7", path.join(root, "122", "draft7.md"))).toBe("added");
+    const p = loadEpisodePointers(file);
+    expect(p.compositions.map((c) => c.name)).toEqual(["draft7"]);
+    expect(p.sources.narration?.sequence).toBe("Narration");
+    expect(fs.readFileSync(file, "utf8").indexOf("draft7")).toBeGreaterThan(fs.readFileSync(file, "utf8").indexOf("narration = true"));
   });
 
   it("says what to add when data.toml has no [descript] project", () => {

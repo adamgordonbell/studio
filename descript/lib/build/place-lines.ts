@@ -41,15 +41,18 @@ export async function placeLines(
     skipNarration?: boolean;
     /** Filled (when given) with every line's run through every step: `--cascade-debug`. */
     traces?: CascadeTrace[];
+    /** Where each line's result is said (default: the console). */
+    say?: (line: string) => void;
   } = {},
 ): Promise<Outcomes> {
+  const say = opts.say ?? console.log;
   const outcomes = new Map<ScriptSegment, LineOutcome>();
 
   /** No audio for this line: it goes into the composition as text, and into the report with why. */
   const leaveUnplaced = (seg: ScriptSegment, route: SpeakerRoute | undefined, why: Unplaced) => {
     outcomes.set(seg, { kind: "unplaced", why, route });
     const tag = judgedUnsaid(why) ? "[SCRIPT] ---      " : "[MISS] ---        ";
-    console.log(`   ${tag} ${seg.speaker || "narrator"}: "${previewOf(seg)}" (${whyUnplaced(why)})`);
+    say(`   ${tag} ${seg.speaker || "narrator"}: "${previewOf(seg)}" (${whyUnplaced(why)})`);
   };
 
   /** Where each speaker's last placed line ended, since the last heading. */
@@ -78,7 +81,7 @@ export async function placeLines(
     // takes from the same speaker.
     if (opts.skipNarration && isNarration(seg)) {
       outcomes.set(seg, { kind: "script", route });
-      console.log(`   [SCRIPT] ---       narrator: "${previewOf(seg)}" (narration → script clip)`);
+      say(`   [SCRIPT] ---       narrator: "${previewOf(seg)}" (narration → script clip)`);
       continue;
     }
 
@@ -122,7 +125,7 @@ export async function placeLines(
       ? located.match
       : preferImmediateRetake(located.match, speakerWords as AlignmentWord<RefT>[], undefined, { hop: located.path !== "time-anchor", line: query.text });
     if (match !== located.match) {
-      console.log(`   [RETAKE] narrator: later take at ${formatTime(match.startTime)} (was ${formatTime(located.match.startTime)})`);
+      say(`   [RETAKE] narrator: later take at ${formatTime(match.startTime)} (was ${formatTime(located.match.startTime)})`);
     }
     if (match.confidence < LOW_CONFIDENCE) {
       leaveUnplaced(seg, route, { kind: "low-confidence", confidence: match.confidence });
@@ -132,7 +135,7 @@ export async function placeLines(
     minTimes.set(speaker, matchEnd(match));
     // Tier tag rides at the end so `grep "[HIGH]"` keeps working, but a
     // build can be audited for LLM spend without a --cascade-debug re-run.
-    console.log(
+    say(
       `   [${match.confidence >= HIGH_CONFIDENCE ? "HIGH" : "LOW "}] ${formatTime(match.startTime)}-${formatTime(match.endTime)} ` +
         `${isQuote(seg) ? seg.speaker : "narrator"}: "${previewOf(seg)}"  (${match.confidence.toFixed(3)} · ${located.path})`,
     );

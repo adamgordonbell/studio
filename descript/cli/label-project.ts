@@ -21,6 +21,7 @@ import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { ensureLabels } from "./ensure-labels.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
+import { allSources } from "../lib/episode/sources.js";
 import { dataTomlOfProject } from "./open-episode.js";
 import { runMain } from "./exit.js";
 
@@ -39,7 +40,7 @@ async function main() {
   // are filed under its name: label one sequence's. --sequence / --composition, else the
   // sequence the episode's data.toml names; with none of them it refuses and lists them.
   const toml = options.sequence || options.composition ? null : dataTomlOfProject(projectId);
-  const sequence = options.sequence ?? (toml ? loadEpisodePointers(toml).sequenceName : undefined);
+  const sequence = options.sequence ?? (toml ? allSources(loadEpisodePointers(toml).sources)[0].sequence : undefined);
   if (options.composition) compositionOrExit(loaded.compositions, options.composition);
   const scope = resolveSequenceScope(loaded, { sequence, composition: options.composition });
   const project = scopedProject(loaded, scope);

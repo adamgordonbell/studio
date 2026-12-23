@@ -356,7 +356,7 @@ export async function main(): Promise<void> {
   const guards = revertGuards(await store.commitLog(projectId), { builtOnOk: "built-on-ok" in options, pastRebuild: "past-rebuild" in options });
 
   // asked now, of the document as loaded: which drafts say what their compositions play
-  const inStep = dataToml ? compositionsInStep(dataToml, loaded.doc) : [];
+  const inStep = dataToml ? await compositionsInStep(dataToml, loaded.doc) : [];
 
   if (scope) console.log(`Sequence: ${describeScope(loaded, scope)} (sequences over the same recordings left out)`);
   let project = scopedProject(loaded, scope);

@@ -66,6 +66,7 @@ const CSS = CHROME_CSS + `
   /* Empty until g turns the spectrogram on — the dials are meaningless without it. */
   #spectrodial:not(:empty){color:var(--mut);font-variant-numeric:tabular-nums;
     border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+  #trouble:not([hidden]){padding:8px 14px;background:#241d0e;color:#ffd24e;border-bottom:1px solid #6e5a2a}
   .lane.dead{opacity:.45}
   .lane.dead .lname b{color:var(--mut);text-decoration:line-through}
 
@@ -125,6 +126,7 @@ export function renderChainHtml(m: ChainManifest, mount = ""): string {
     <kbd>[</kbd>/<kbd>]</kbd> height · <kbd>g</kbd> spectrogram · <kbd>f</kbd> re-follow ·
     <kbd>c</kbd> palette · <kbd>,</kbd>/<kbd>.</kbd> black point (shift: white)</span>
 </div>
+<div id="trouble" role="alert" hidden></div>
 <div class="panel"><canvas id="overview"></canvas></div>
 <div id="lanes"></div>
 <div id="footer">

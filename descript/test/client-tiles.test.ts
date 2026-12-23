@@ -66,6 +66,26 @@ describe("the painter", () => {
     expect(painter.p!.peak("s", src, 0, 1)).toBe(0.5);
   });
 
+  it("a tile asked for before an edit does not come in as the edited audio", async () => {
+    const answer: ((v: number) => void)[] = [];
+    vi.stubGlobal("fetch", () => new Promise<Response>((ok) => answer.push((v) => ok(new Response(JSON.stringify(flat(v)))))));
+    let repaints = 0;
+    const painter = createTilePainter(() => { repaints++; });
+    const paint = () => painter.wave(ctx, "s", src, 0, 1, box, "#fff", 1);
+    paint();
+    invalidate({ s0: 0.4, s1: 0.6 }); // the edit, while the tile is on its way
+    paint();
+    expect(answer, "asked for again").toHaveLength(2);
+    answer[0](0.9);
+    await new Promise((r) => setTimeout(r));
+    paint();
+    expect(rects, "nothing drawn from the old audio").toEqual([]);
+    expect(answer, "the second is still the one on its way").toHaveLength(2);
+    answer[1](0.1);
+    await vi.waitFor(() => expect(painter.peak("s", src, 0, 1)).toBe(0.1));
+    expect(repaints).toBe(1);
+  });
+
   it("draws the right part of a coarser tile meanwhile", () => {
     vi.stubGlobal("fetch", () => new Promise(() => {}));
     const coarse = 7, bins = flat(0).map((b, i): PeakBin => (i >= 256 && i < 384 ? [-1, 1] : b));   // loud in [2, 3) of its 4 s

@@ -14,7 +14,7 @@ import { twinGroups } from "../lib/sequence-twins.js";
 import { deriveView, type DerivedView } from "./derive.js";
 import { store } from "./store.js";
 import { asComp, asSeq } from "./time.js";
-import { clearFetchQueue, resetInflight, invalidate as peaksInvalidate } from "./peaks.js";
+import { clearFetchQueue, invalidate as peaksInvalidate } from "./peaks.js";
 import { register, exec, type Widget, type Ctx } from "./registry.js";
 // isRedact/probKey are passed into the preview's deps: a widget never imports another widget.
 import { createProblems } from "./widgets/problems.js";
@@ -399,7 +399,7 @@ function loadSegs(quiet=false, touched: Touched=null){
     // restore) and undo/redo change sequence audio → those flag a real clear.
     if(!quiet){ peaksInvalidate("all"); }
     else if(touched){ peaksInvalidate(touched); }
-    else { resetInflight(); clearFetchQueue(); }   // keep tiles; abandon stale in-flight/queued jobs
+    else { clearFetchQueue(); }   // the audio is what it was: tiles stay, and those on their way are good
     transport.resetSrcPanel();   // pause + clear source-panel play/focus/window (media holder lives in widgets/transport.ts now)
     if(keep){ // restore selection + source focus across the edit refresh
       let i=keep.tauId!=null?V.segs.findIndex(s=>s.type==="kept"&&s.tauId===keep.tauId):-1;

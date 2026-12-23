@@ -7,6 +7,7 @@
  *   - the Transcript has every word of the recording, each apart from the next;
  *   - a clip no word falls in keeps its blank text (" ", as the app writes it) rather than "".
  */
+import { wordsEq } from "../lib/store/sequence-alignment.js";
 import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
@@ -75,4 +76,12 @@ describe("setTrackWords keeps what it does not change", () => {
     b.isBlocked = false;
     expect(validateDrift(resolveProject(r.doc))).toEqual([]);
   });
+});
+
+it("a word is the same one whatever order its own data's keys are in, and another when that data differs", () => {
+  const word = (extra?: unknown) => ({ word: "one", startTime: 0.1, endTime: 0.4, extra });
+  expect(wordsEq(word({ k: 1, l: [{ m: 2, n: 3 }] }), word({ l: [{ n: 3, m: 2 }], k: 1 }))).toBe(true);
+  for (const other of [undefined, null, {}, { k: 1 }, { k: 1, l: [{ m: 2, n: 4 }] }, { k: 1, l: { 0: { m: 2, n: 3 } } }]) {
+    expect(wordsEq(word({ k: 1, l: [{ m: 2, n: 3 }] }), word(other)), JSON.stringify(other)).toBe(false);
+  }
 });

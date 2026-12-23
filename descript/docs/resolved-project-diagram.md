@@ -38,33 +38,6 @@ The tau text and the alignment words are **different representations of the same
 - **tau.text.string** = formatted English ("Oh, oh. It's probably...") — for display and editing
 - **alignment[]** = bare tokens with timestamps (Oh@7.3s, oh@8.1s) — for time-mapping words to audio
 
-### How one track becomes a composition (single speaker)
-
-```mermaid
-graph LR
-    subgraph "Source"
-        MR["MediaRef<br/>kate-5min.wav"]
-        Trans["Transcript<br/>tau text = 'Oh, oh. It's...'"]
-        Trans -->|"transcriptVoiceoverRefId"| MR
-    end
-
-    subgraph "createCompositionFromSequence"
-        Read["reads transcript.tau.text"]
-        Trans --> Read
-        Read --> Build["makeTau(text, mediaRefId, duration)"]
-    end
-
-    subgraph "Result"
-        Comp["Composition<br/>tau text = 'Oh, oh. It's...'<br/>tau.audioSegment.mediaRefId → kate-5min"]
-    end
-
-    Build --> Comp
-```
-
-The composition is a **copy of the transcript text** bound to the same media ref. That's all `createCompositionFromSequence` does.
-
-Note: here the composition tau points straight at the **source** ref `kate-5min` rather than a combined-sequence ref. That is the **duplicate-audio exception** to the composition-ref rule — the only case where comp taus legitimately cite a per-track/source ref (see [the four layers](document-format.md) → *Composition-ref rule and its one exception*). The normal multi-speaker path below points comp taus at the combined sequence ref.
-
 ### Two tracks → sequence → composition (multi-speaker)
 
 This is the full 120-sequence structure. Two source tracks get merged into a combined ref, which the composition points to.
@@ -108,7 +81,7 @@ graph TB
     T_C -->|"transcriptVoiceoverRefId"| MR_C
     Comp -->|"tau.audioSegment.mediaRefId"| MR_C
 
-    T_C -->|"createCompositionFromSequence<br/>reads tau text"| Comp
+    T_C -->|"create-composition<br/>copies the text"| Comp
 
     style MR_K fill:#e8f5e9
     style MR_A fill:#e8f5e9
@@ -176,30 +149,6 @@ graph TB
     style RS_TR fill:#ffe0b2
     style RT0_MR fill:#e8f5e9
     style RT1_MR fill:#e8f5e9
-```
-
-### The two kinds of text (the current bug)
-
-```mermaid
-graph TB
-    subgraph "Pipeline API response"
-        FT["formatted_text =<br/>'Oh, oh. It's probably a story...'<br/><i>proper English with spaces</i>"]
-        AW["alignment[] =<br/>Oh|7.3|7.5, oh|8.1|8.1, It's|8.6|8.8<br/><i>bare tokens, no spaces</i>"]
-    end
-
-    subgraph "What should happen"
-        FT -->|"goes into"| TAU_OK["tau.text.string<br/>'Oh, oh. It's probably...'"]
-        AW -->|"goes into"| META_OK["mediaRef.voiceover.metadata.alignment"]
-    end
-
-    subgraph "What create-project.ts does now ❌"
-        AW -->|"words.join('')"| TAU_BAD["tau.text.string<br/>'OhohIt'sprobablyastory...'"]
-    end
-
-    style TAU_OK fill:#c8e6c9
-    style TAU_BAD fill:#ffcdd2
-    style FT fill:#e3f2fd
-    style AW fill:#fff3e0
 ```
 
 ## Scene types share a base

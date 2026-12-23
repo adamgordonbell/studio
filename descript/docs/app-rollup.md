@@ -1,16 +1,14 @@
 # The app's roll-up (tracks → combined transcript)
 
-**Status:** every sequence roll-up runs this port of the app's merge on our own inputs, with one
-change to the merge (rule 3: "Energy" and "Words the merge leaves out" below): `sequenceRollup` in `lib/resolve-formatted-words.ts`. There is no switch: the text
-every check compares against does not depend on the environment, and a track without word timings
-is an error, not a case for another merge.
+Every roll-up of a sequence runs a port of the app's merge on our own inputs, with one change to the
+merge ("Energy" and "Words the merge leaves out" below): `sequenceRollup` in
+`lib/resolve-formatted-words.ts`. There is no switch, so the text every check compares against does
+not depend on the environment. A track without word timings is an error.
 
 ## What it is
 
 A multitrack sequence has one transcript per track and a combined transcript. Descript rebuilds the
-combined one from the tracks after any track edit. Our old merge (`mergeFormattedWords`, since deleted) was ported from the wrong function. It came from the app's top-down path,
-which decides which track a word edited in the script goes back to. It never matched the app's
-roll-up. On one two-speaker episode the two differed by about 450 words, mostly crosstalk choices.
+combined one from the tracks after any track edit made in the app.
 
 The port is `lib/text/app-rollup.ts`, the merge. Its input builder is `rollupInputs` in
 `lib/resolve-formatted-words.ts`. How the merge works:
@@ -25,19 +23,9 @@ The port is `lib/text/app-rollup.ts`, the merge. Its input builder is `rollupInp
   word starts within 1 s.
 - **Skipping:** every pending word that starts before the pick ends is skipped, on every track.
 
-## Verified
-
-A local comparison script (`rollup-compare.ts`, not in the repo) compared the stored transcript, our
-merge and the port on each backup.
-
-| Backup | Last rolled up by | Ours | Port |
-|---|---|---|---|
-| two-speaker episode, cloned after an edit in the app | the app | 164 / 307 off | **exact, 22,329 words** |
-| the same episode, three earlier backups | our tools | 0–3 off | 300+ off |
-| another episode's final project, the `fixtures/120` test fixture | our tools | exact | 7–360 off |
-| three single-speaker app projects | the app | exact | exact |
-
-Both merges are exact on whichever side wrote the transcript last.
+**Checked against the app.** With the app's own energy layout, the port gives back the text the app
+wrote: exactly on a two-speaker episode of 22,329 words and on three single-speaker projects, and but
+for a handful of words on fixtures `112` and `116` (`test/app-breaks.test.ts`).
 
 ## Words the merge leaves out though nobody talked over them
 
@@ -168,20 +156,6 @@ the whole text by the app's rule. "unknown" means the log could not be replayed,
 source touched them. The return gate reads it through `returnLogState` (`docs/fix-runs.md`,
 "Coming back from Descript").
 
-## Rollout (2026-10-25)
-
-- **`fixtures/120` re-rolled.** The transcripts in `test/fixtures/120/*.debackup` were rebuilt with
-  this merge, so they look like what the app
-  stores. `golden-rc.json` was regenerated too: its texts read slightly
-  better, e.g. "that must have been early days" instead of "that must / Yeah. / been early days".
-- **Track start fixed.** A track's first clip now plays at 0 even when it starts partway into the
-  recording (`remapToSequenceTime`). That is how the app places it. The synthetic fixtures that meant
-  a co-timed track got a leading gap.
-- **Lint.** `seq-stored-vs-rebuilt` re-derives with this merge, so an app-written sequence comes out
-  exactly as stored (since rule 2, where its clips are on the 0.1 s grid; see "Energy"). A project whose spans were rebuilt by earlier comp-pushes with the old merge
-  still differs from a pure app merge on those spans (15 / 11 words in the case measured).
-- **Speed.** A full roll-up of a 22k-word sequence takes ~60 ms, against ~30 ms for the old merge.
-
 ## Still open
 
 - **One clock.** The roll-up's word clock gives a blocked track clip no time and ignores speed, as
@@ -196,8 +170,5 @@ source touched them. The return gate reads it through `returnLogState` (`docs/fi
   with each other: `rendered` divides by it, the roll-up's builder does not. Pinned as known
   failures in `test/rollup-energy-layout.test.ts`.
 
-- **A live check.** Edit a track on a throwaway clone in the app, back it up, and compare. The port
-  should be exact. So far it has been verified on one app-written two-speaker state, plus three
-  single-speaker projects.
 - **Old projects.** Projects last rolled up by our old merge keep their stored
   choices until a full rebuild.

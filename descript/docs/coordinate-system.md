@@ -2,7 +2,7 @@
 
 How time works across the three levels of a Descript project, and how every operation uses it.
 
-Companion docs: [ui-data-mapping.md](ui-data-mapping.md) explains how each level surfaces in the Descript UI; [validity-and-drift.md](validity-and-drift.md) covers the alignment-text invariant that ties timing to text — read it before mutating any field that pairs a tau's text with its alignment slice.
+Read with it: [places-and-addresses.md](places-and-addresses.md) for naming a moment so that it survives an edit, and [validity-and-drift.md](validity-and-drift.md) before changing a field that pairs a clip's text with its words.
 
 ## Three clocks
 
@@ -14,9 +14,9 @@ A Descript project has three nested timelines. Each has its own clock:
 | **Sequence time** | Position in the combined multi-track timeline | `seq.formattedWords[].startTime`, combined-ref `audioSegment.offset` |
 | **Composition time** | Position in the edited output | Computed by walking composition taus |
 
-> **Naming (2026-12-04):** the first clock is **track time** — position in one speaker's original recording. It was called "source time" here and is still `src` / `source` / `raw` in much of the code. Those words are being retired for this clock because "source" is also *relative*: every container maps its own clock to the clock its clips point into, and `coordinate-clock.ts` calls that the source. For a composition that is **sequence** time, for a track it is track time. Say which clock: track, sequence or composition.
->
-> **Rule:** a conversion that fails (the instant is in a spacer, or in cut material) is an answer, not a gap to paper over. Never substitute the other clock's value (`seqToTrack(..) ?? seqT`). On an unedited recording the two are equal, so the substitution looks right in every test and is wrong by minutes once spreads have been applied (185 s on one long interview).
+**Say which clock: track, sequence or composition.** Much of the code calls track time `src`, `source` or `raw`. "Source" is also relative: every container maps its own clock to the clock its clips point into, and `coordinate-clock.ts` calls that the source. For a composition that is sequence time, for a track it is track time.
+
+**A conversion that fails is an answer.** The instant is in a spacer, or in cut material. Never put the other clock's value in its place (`seqToTrack(..) ?? seqT`). On an unedited recording the two are equal, so it looks right in every test, and it is minutes off once spreads have been applied (185 s on one long interview).
 
 ### The clocks are types
 
@@ -143,7 +143,7 @@ Output: `FormattedWord[]` in **sequence time**, with all speakers interleaved. *
 
 Output: `FormattedWord[]` in **sequence time** (since composition taus reference sequence-level words).
 
-> **Build invariant (fixed 2026-07-06):** the draft→composition matching corpus is the route's alignment — the deduped combined alignment partitioned by speakerId (`buildAlignmentBySpeaker`, `lib/build/match-cascade.ts`). The corpus must be the word list of the layer the taus slice. A prior version substituted raw `track.alignment` (un-deduped) so dominated-word draft lines would place; that let matched spans annex instants the sequence assigned to the other speaker's kept words, and `reconcileOverlaps` trimmed kept words. Dominated-word draft lines are draft drift — they must fail loudly, not place.
+> **What a draft is matched against** is the sequence's own word list, split by speaker (`buildAlignmentBySpeaker`, `lib/build/match-cascade.ts`): the word list of the layer the clips will cite. A word that is on a track but not in the sequence cannot be placed, and a draft line written from such words fails loudly. Matching the raw track words would place it, over an instant the sequence gives to the other speaker.
 
 ### The remapping formula
 
@@ -167,9 +167,9 @@ Identity. Track time = sequence time. This is true for simultaneous co-timed rec
 - **Edited tracks**: Remove-continuers inserts spacers replacing excised content. If the replacement spacer has the same duration as the removed range, the mapping stays identity. If not, it diverges.
 - **Speed changes**: A tau at 2x speed renders in half the source duration. Track time advances twice as fast as sequence time within that tau.
 
-The system detects the identity case — a co-timed track whose audio was never moved — and skips allocation. Identity requires **all** of: no spacer taus, no speed changes, and source-*contiguous* audio clips (each clip's `srcStart` equals the previous clip's `srcEnd`). Equivalently: every clip plays at its own track time. A track's clips play back to back from 0, so a first clip taken from partway into the recording plays at 0 — **not** identity (until 2026-10-25 we treated it as identity; the app's roll-up places it at 0, and every real track starts at source 0 anyway). "No spacer taus" alone is NOT sufficient: a track edited by pure cuts (adjacent audio clips, no spacer between, whose source ranges skip the removed material) has no spacers yet is not identity — its post-cut words sit at a sequence time earlier than their track time and must be remapped.
+The system detects the identity case — a co-timed track whose audio was never moved — and skips allocation. Identity requires **all** of: no spacer taus, no speed changes, and source-*contiguous* audio clips (each clip's `srcStart` equals the previous clip's `srcEnd`). Equivalently: every clip plays at its own track time. A track's clips play back to back from 0, so a first clip taken from partway into the recording plays at 0, as the app places it: **not** identity. "No spacer taus" alone is NOT sufficient: a track edited by pure cuts (adjacent audio clips, no spacer between, whose source ranges skip the removed material) has no spacers yet is not identity — its post-cut words sit at a sequence time earlier than their track time and must be remapped.
 
-> **Consolidation complete (2026-07-02):** the transform lives in one place — `lib/coordinate-clock.ts` (one walk, `layout`, read as `trackSlots`/`trackSegs`/`trackTauStarts` and `compSlots`/`compSegs`/`tauCompStarts`, and queried by `clip`/`toSource`/`toOutput`). The canonical transforms fold over it; the FST subsystem, `trim-silence`, and `speed-silence` (the last inline sites, which dropped the `/speed` factor) are migrated, and no `TODO(coordinate-clock)` markers remain. The remap formula must always be applied — skipping it is only valid as an optimization when the identity case is proven; new code should use the clock, never re-inline the arithmetic.
+The transform lives in one place, `lib/coordinate-clock.ts`: one walk (`layout`), read as `trackSlots`/`trackSegs`/`trackTauStarts` and `compSlots`/`compSegs`/`tauCompStarts`, and asked through `clip`/`toSource`/`toOutput`. New code uses it and never writes the arithmetic again: the copies that did dropped the `/speed`.
 
 What can be asked of a timeline is a closed list, all in that module, and `test/clock-laws.test.ts` states what is true of each for every clip list:
 
@@ -236,8 +236,6 @@ So any check of the form "per-track totals should add up to the combined total" 
 
 This is also why a redact can't be patched word by word: silencing a track removes a dedup *competitor*, which can **surface** the other speaker's previously-dominated word in that span. So the span is re-merged (`rebuildSequenceFromTracks`) — but **only the span**: a rebuild re-merges just the regions whose track words changed in the batch (grown so no overlap cluster is split) and keeps the stored words elsewhere (`spliceRebuild`). Inside a span, a word the batch did not change, beside the same neighbour as before, keeps its stored spacing, so an edit and its undo give back the stored text byte for byte even where it differs from what a full rebuild writes. The merge is the port of the app's roll-up (`lib/text/app-rollup.ts`) on our inputs (docs/app-rollup.md), which differs from the pairwise "louder word wins" above: it walks both tracks with 0.25 s placeholders in the gaps, prefers a real word over a placeholder and a non-filler over a filler, then the louder, lets the previous speaker hold the floor, and skips every word that starts before a pick ends. `full: true` re-derives everything (project creation, recovery, the `seq-stored-vs-rebuilt` fix).
 
-**Build path note:** the draft→composition matcher consumes this deduped word list (per-speaker partition of the combined alignment) — dominated words are not searchable, so a draft line written from dominated words fails loudly instead of matching. That is deliberate: such a line is draft drift (see "Composition level → Build invariant").
-
 ### sequence → composition: duplicated playback (replay)
 
 This is **not** dedup and **not** overlap. The composition is a **1-D timeline**: its taus are laid end-to-end, and **exactly one piece of audio plays at any instant**. Two taus can never sound at the same composition-time moment — the data model has no layering dimension for audio (this is structural, not a UI restriction).
@@ -284,13 +282,14 @@ Word snapping ensures cuts don't split words: if a boundary straddles a word, sn
 
 ### Drift validation
 
-`validateDrift` checks all three levels and both boundaries, called at save time:
+`validateDrift` (`lib/validate-drift.ts`) runs at save and only prints a note. It checks:
 
-- **Track level**: Slices raw alignment to tau's track-time range, compares bare words against tau text tokens. This validates against STT ground truth.
-- **Track-to-sequence consistency**: Remaps each track's `formattedWords` through its taus and verifies they appear in `seq.formattedWords` with matching times. Catches remap and merge bugs.
-- **Composition level**: Slices correctly-routed words (track-time for per-track refs, sequence-time for combined refs) to tau's range, compares `w.bare` against tau text tokens.
+- **Tracks, transcripts, pinned layers**: the recording's words in the clip's span, against the clip's text.
+- **Compositions**: the words of what the clip cites (sequence time for a sequence, track time for a track), against the clip's text.
 
-Drift means the tau text has diverged from alignment -- a word was edited in Descript's UI, or a cascade didn't propagate correctly.
+It does not compare a track with the sequence: the merge leaves words out by design.
+
+Which check to trust for what: [validity-and-drift.md](validity-and-drift.md#which-check-sees-what).
 
 ### Script conversion (toMappedSegments)
 
@@ -306,7 +305,7 @@ Edits at the track level, like the spreads, `silence-fillers` and `redact-bleeds
 
 ### Clean transcript (diffStrikethrough)
 
-Compares LLM-struck markdown against `formattedWords` to determine which words to delete:
+Compares struck markdown (`apply-strikes`) against `formattedWords` to determine which words to delete:
 
 1. Slice `formattedWords` to the tau's time range
 2. Map struck words to their `startTime`/`endTime` boundaries
@@ -316,7 +315,7 @@ Compares LLM-struck markdown against `formattedWords` to determine which words t
 
 Composition taus normally reference the **combined sequence mediaRef**. But when duplicate-audio tracks are detected (same recording, different cameras), composition taus use **per-track mediaRefs** instead for clean single-speaker resolution.
 
-> ⚠️ **This exception is rare and easy to over-apply.** It fires only when `findPrimaryTrack` (`lib/create-composition-edits.ts:111`) finds every track shares identical opening words — the same recording on multiple camera angles. A normal multi-mic conversation (two speakers, two mics) never triggers it: the tracks have different words, so comp taus reference the **combined** ref. **Do not assume a two-speaker podcast uses per-track refs.** To check which ref a project's comp taus actually use, read any `report-assembly.json`'s `mediaRefId`s or run the `tau-pertrack-source` lint rule — if it reports nothing, every comp tau is on the combined sequence ref. (One debugging campaign assumed this exception was active for a two-mic podcast and misread cross-talk symptoms for 15 build iterations.)
+The exception fires only when every track is the same recording. **A two-speaker podcast does not use per-track refs**: its tracks have different words. The rule, and how to see which refs a project uses: [document-format.md → The four layers](document-format.md#the-four-layers).
 
 This creates a coordinate subtlety: combined-ref taus have offsets in sequence time, but per-track-ref taus have offsets in track time. The word lookup must use the right coordinate:
 
@@ -329,7 +328,7 @@ This creates a coordinate subtlety: combined-ref taus have offsets in sequence t
 
 A recording track is identified two ways, and both are strings at runtime. `lib/id-types.ts` gives each its own type so one cannot be passed for the other:
 
-- **`TrackName`** — the speaker's display name from the voice map, lowercased (`"host"`, `"guest"`). It keys the scene clocks (`sceneClocks`), label files (`readTrackLabels`), per-track energy (`TrackEnergy.name`), filler labelings, a finding's per-track spans (`RawSpans`), review marks and history lanes (`AppliedLane.track`, `src.track`). It originates in `trackMeta` (`lib/audio/resolve-energy.ts`) and `trackSpeakerName` (`lib/fst/edits.ts`).
+- **`TrackName`** — the speaker's display name from the voice map, lowercased (`"host"`, `"guest"`). It keys the scene clocks (`sceneClocks`), label files (`readTrackLabels`), per-track energy (`TrackEnergy.name`), filler labelings, review marks and history lanes (`AppliedLane.track`, `src.track`). It originates in `trackMeta` (`lib/audio/resolve-energy.ts`) and `trackSpeakerName` (`lib/fst/edits.ts`).
 - **`TrackRefId`** — a track's own media ref id, `ResolvedTrack.mediaRef.id`. It is what `trackMediaRefId` holds in the redact / restore / silence-range specs, the `setTrackWords` edit, the FST route bodies and the client's `refTrackIds`.
 - **`SeqRefId`** — a sequence's combined media ref id, `ResolvedSequence.mediaRef.id`. It is what `rebuildSequenceAlignment`, `adjustSequenceDuration` and `stretchCompReferences` take.
 
@@ -353,26 +352,11 @@ The track edit creates a spacer replacing those words, and the rebuild after it 
 **"Which speaker is talking at time T in the composition?"**
 Slice `comp.formattedWords` to time T. The word's `speaker.speakerId` resolves to a voice name via `voiceMap`.
 
-## Known issues and constraints
+## Constraints from the app
 
-### Resolved: drift after `remove-continuers` (continuer/silence boundary cuts)
-
-Previously: `sliceFormattedWords` and `resolvedAlignmentForTrack` used strict containment, while Descript's `lJ` slice (`d3` at `chunk-5007/80399.js:333`) uses 50% occupancy. Edits that split tracks at silence boundaries cut through words; strict containment dropped the cut word from text on both sides while `lJ` kept it via occupancy → drift squiggles. Compounded by the text refresh of the time only writing comp text from *resolved* alignment while the combined sequence's raw alignment array still held silenced continuer words.
-
-Fixed in commits `9e4318f` (slice rule → 50% occupancy across all consumers and `validateDocumentDeep`) and `ba8b855` (`remove-continuers` now appends a `rebuildSequenceAlignment` edit to keep combined alignment, alignmentSource, and combined transcript text consistent with active per-track words). The `tau-text-drift` lint rule (`6acd5e5`) catches regressions without a Descript UI round-trip.
-
-### Resolved: cross-talk dedup not applied to merged combined alignment
-
-Earlier our merge concatenated per-track words without dedup; Descript's merger drops the quieter speaker's words during overlap. The roll-up now ports the app's merge (docs/app-rollup.md). Counts now agree post-rebuild on the two episodes checked. See **"Cross-speaker dedup and replay"** above for the conceptual model and the count-mismatch gotcha (combined ≠ sum of per-track) this produces by design.
-
-### Constraint: Descript validates all compositions on every edit
-
-Descript's document parser (63782:1549-1554) asserts `getAreComponentsOrdered()` across ALL compositions after every text edit. A single broken composition — even one you're not editing — blocks editing everywhere in the project. Always work on clean project clones during development.
-
-### Constraint: sortTiebreaker must be strictly increasing
-
-Components on the same tau (e.g., two markers from consecutive headings) must have distinct `sortTiebreaker` values. Descript's sort (76768.js:209-213) bumps equal tiebreakers, but the post-edit validation expects them already distinct. Handled in `applyEdits`: cards use 0.002, markers use 0.003+ with 0.001 increments.
+- **Every edit checks the whole document.** One broken composition, also one nobody is editing, blocks every edit in the project ([document-format.md → When it runs](document-format.md#when-it-runs)).
+- **Two components at one spot need rising `sortTiebreaker`s** (two markers from headings in a row). `applyEdits` gives them (`lib/store/anchors.ts`).
 
 ## Summary
 
-Track time is the ground truth from STT. Sequence time is track time remapped through track taus. Composition time is sequence time remapped through composition taus. `FormattedWord` arrays are pre-computed at each level with times matching that level's clock. Every operation slices these arrays by `[offset, duration]` to get exactly the words it needs, with formatting and timing already resolved. The cascade propagates track edits to compositions. The remap formula (`P + (S - O) / speed`) is the single transform between levels.
+Track time is the ground truth from STT. Sequence time is track time remapped through track taus. Composition time is sequence time remapped through composition taus. `FormattedWord` arrays are pre-computed at each level with times matching that level's clock. Every operation slices these arrays by `[offset, duration]` to get exactly the words it needs, with formatting and timing already resolved. The remap formula (`P + (S - O) / speed`) is the single transform between levels.

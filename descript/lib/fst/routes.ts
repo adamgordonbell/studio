@@ -121,6 +121,8 @@ interface RowCommon {
   said?: string;
   /** the time `message` shows, with its clock */
   at?: FindingTime;
+  /** what it is about, as one string (lint/subject.ts aboutOf): how a finding with no span is known */
+  about?: string;
   /** "comp" = on a clip of this comp; "global" = doc-wide (always shown) */
   scope?: "comp" | "global";
   speaker?: string;

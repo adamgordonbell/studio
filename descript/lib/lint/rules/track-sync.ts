@@ -190,6 +190,7 @@ export const trackSyncRule = defineRule({
             at: atSeq(sp.s0, sp.s1),
             message: `tracks "${A}" and "${B}" out of sync — relative offset up to ${Math.abs(sp.maxRel).toFixed(2)}s (${A} ${sgn(sp.offA)}, ${B} ${sgn(sp.offB)})`,
             subject: sequence ? { is: "sequence", id: sequence } : { is: "document" },
+            which: `${A}+${B}`,
             fixable: false,
             data: {
               trackA: A,

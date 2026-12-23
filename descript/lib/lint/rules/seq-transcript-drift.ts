@@ -99,6 +99,7 @@ export const seqTranscriptDriftRule = defineRule({
           at: atSeq(seqStart),
           message: `${who}: ${what}`,
           subject,
+          which: [inFile, inSeq].map((ws) => ws.join(" ")).join(" → "),
           fixable: false,
           data: {
             mediaRefId: seq.mediaRef.id,

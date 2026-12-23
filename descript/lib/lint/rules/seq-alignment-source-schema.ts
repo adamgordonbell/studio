@@ -57,18 +57,19 @@ export const seqAlignmentSourceSchemaRule = defineRule({
       const meta = ref.voiceover?.metadata;
       if (!meta) continue;
       const src = meta.alignmentSource as NativeEntry[] | undefined;
-      const flag = (message: string) =>
+      const flag = (which: "missing" | "schema" | "ids" | "joins", message: string) =>
         issues.push({
           rule: "seq-alignment-source-schema",
           severity: "error",
           message,
           subject: { is: "sequence", id: asSeqRefId(ref.id) },
+          which,
           fixable: true,
           data: { sequenceMediaRefId: asSeqRefId(ref.id) }, // a ref with trackSceneIds is a sequence's
         });
 
       if (!src || src.length === 0) {
-        if ((meta.alignment ?? []).length > 0) flag("alignmentSource missing/empty on a combined ref with words");
+        if ((meta.alignment ?? []).length > 0) flag("missing", "alignmentSource missing/empty on a combined ref with words");
         continue;
       }
 
@@ -93,9 +94,9 @@ export const seqAlignmentSourceSchemaRule = defineRule({
         if (prevEnd !== null && Math.abs(offset - prevEnd) > EPS) discontinuities++;
         prevEnd = offset + (e.duration as number);
       }
-      if (badSchema > 0) flag(`${badSchema}/${src.length} alignmentSource entries are not native {offset, duration, sceneId, tauId} schema`);
-      if (danglingIds > 0) flag(`${danglingIds}/${src.length} alignmentSource entries reference unknown sceneId/tauId`);
-      if (discontinuities > 0) flag(`${discontinuities} gaps/overlaps between adjacent alignmentSource intervals (> ${EPS}s)`);
+      if (badSchema > 0) flag("schema", `${badSchema}/${src.length} alignmentSource entries are not native {offset, duration, sceneId, tauId} schema`);
+      if (danglingIds > 0) flag("ids", `${danglingIds}/${src.length} alignmentSource entries reference unknown sceneId/tauId`);
+      if (discontinuities > 0) flag("joins", `${discontinuities} gaps/overlaps between adjacent alignmentSource intervals (> ${EPS}s)`);
     }
     return issues;
   },

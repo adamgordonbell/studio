@@ -128,6 +128,7 @@ export const compDraftMissingRule = defineRule({
             `“…${draftBefore} [${shown}] ${draftAfter}…”` +
             (has.length ? ` (composition has “${has.slice(0, 8).join(" ")}”)` : ""),
           subject,
+          which: `${draftBefore} [${draftWords}] ${draftAfter}`,
           fixable: false,
           data: { compName, compTime, tauId, draftWords, wordCount: missing.length, draftBefore, draftAfter, compHas: has.length ? has.join(" ") : undefined },
         });

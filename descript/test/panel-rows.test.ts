@@ -4,12 +4,15 @@
  */
 import { describe, it, expect } from "vitest";
 import { sceneClocks } from "../lib/audio/track-clock.js";
-import { asRef, asSeq } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { placeAt } from "../lib/place.js";
 import { historyRows, lintRows, type LintRowsInput } from "../lib/fst/panel-rows.js";
+import { probKey } from "../lib/fst/row-list.js";
 import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
+import { rowKey } from "../lib/lint/finding-time.js";
+import { knownOf, recheck, seenOf, type IdRow, type Seen } from "../lib/problem-loop.js";
 import { clipSubject, compositionSubject } from "../lib/lint/subject.js";
 import type { Issue } from "../lib/lint/types.js";
 import { cname } from "../lib/pick-comp.js";
@@ -67,11 +70,24 @@ describe("the Problems panel's rows", () => {
   });
 
   it("a row about one sequence is placed by that sequence's clips, whatever its payload names", () => {
-    // the clip plays from a second sequence, whose clock says other times than the first's
     const own = project.sequences[0].mediaRef.id;
     const at = (subject: object) => lintRows(input({ issues: [{ rule: "seq-solo-word-dropped", severity: "warn", message: "word", fixable: false, subject, at: { clock: "seq", t: inClip(1) }, data: { seqStart: inClip(1) } } as unknown as Issue] })).issues[0].compTime;
     expect(at({ is: "sequence", id: own })).toBeCloseTo(clip.outStart + 1, 6);
     expect(at({ is: "sequence", id: "a sequence this comp does not play" })).toBeNull();
+  });
+
+  it("a row without a span is known by what it is about, not by its sentence or its time in the comp", () => {
+    const row = (more: object) => {
+      const i = { rule: "comp-draft-missing", severity: "warn", message: "3 words", fixable: false, subject: compositionSubject(comp.composition.id), which: "a [b] c", at: { clock: "comp", t: 4 }, data: { compName: COMP, compTime: 4 }, ...more } as unknown as Issue;
+      return { ...lintRows(input({ issues: [i] })).issues[0], id: "x" } as IdRow;
+    };
+    const was = row({});
+    expect(probKey(row({ message: "4 words", at: { clock: "comp", t: 9 } }))).toBe(probKey(was));
+    expect(probKey(row({ which: "c [d] e" }))).not.toBe(probKey(was));
+    // what `problems` remembered of it, in the form of before too
+    const old: Seen = { compTime: null, rule: was.rule, message: was.said!, key: rowKey(was) };
+    for (const seen of [old, seenOf(was, undefined, 1)]) expect(recheck("a", asComp(4), [{ ...was, compTime: asComp(4) }], knownOf([["gone", seen]])).join("\n")).not.toMatch(/NEW/);
+    expect(recheck("a", asComp(4), [{ ...row({ message: "4 words" }), compTime: asComp(4) }], knownOf([["gone", seenOf(was, undefined, 1)]])).join("\n")).not.toMatch(/NEW/);
   });
 
   it("an ignored finding is marked, not dropped, and not counted", () => {

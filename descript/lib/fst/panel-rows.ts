@@ -16,7 +16,7 @@ import { atComp, findingText, placedIn } from "../lint/finding-time.js";
 import { seqSpan, spanAs, spanClockOfRule, type NoSpan, type SeqSpan } from "../lint/finding-span.js";
 import { setIgnored } from "./row-state.js";
 import { currentRule, storedCategory, type RuleName } from "../lint/rule-names.js";
-import { scopeIn, sequenceOf } from "../lint/subject.js";
+import { aboutOf, scopeIn, sequenceOf } from "../lint/subject.js";
 import type { Issue } from "../lint/types.js";
 import { spreadSeqPos, type SpreadRecord } from "../spread-edits.js";
 import { tightSeamInComp } from "../tight-seam-in-comp.js";
@@ -182,6 +182,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       severity: i.severity,
       message: findingText({ at, message: i.message }) + note,
       said: i.message + note,
+      about: aboutOf(i),
       at,
       compTime: compTime === null ? null : asComp(compTime),
       compTimeEnd: compTimeEnd === null ? null : asComp(compTimeEnd),

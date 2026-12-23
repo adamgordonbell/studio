@@ -139,6 +139,7 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
         at: compName ? atComp(asComp(at)) : atSeq(asSeq(at)),
         message: `${n} clips play as one in ${label} — ${n - 1} redundant split${n > 2 ? "s" : ""}; merge into 1${run.blockedAfter ? ` (run ends: ${run.blockedAfter})` : ""}`,
         subject: clipSubject(run.tauIds[0], scene),
+        which: "run",
         fixable: compName !== undefined,
         data: {
           ...(compName ? { compName, compTime: asComp(at) } : { seqStart: asSeq(at) }),
@@ -174,6 +175,7 @@ export function computeContiguousSplits(doc: DescriptDocument, comps: readonly C
         at: compName ? atComp(asComp(at)) : atSeq(asSeq(at)),
         message: `contiguous seam in ${label} — taus ${a.id.slice(0, 8)}/${b.id.slice(0, 8)} play through, but can't merge (${blocker})`,
         subject: clipSubject(b.id, scene),
+        which: "seam",
         fixable: false,   // a blocked seam is reported, never merged
         data: {
           // Report under the key that matches the CLOCK this container measures in.

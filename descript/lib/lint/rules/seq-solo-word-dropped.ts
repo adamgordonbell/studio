@@ -92,6 +92,7 @@ export const seqSoloWordDroppedRule = defineRule({
             at: atSeq(run[0].startTime),
             message: `${track}: “${text}” is on the track but the merge leaves it out of the text (expected: a word in the other speaker's turn); it plays wherever a clip covers it`,
             subject: { is: "sequence", id: seq.mediaRef.id },
+            which: `${track}: ${text}`,
             fixable: false,
             data: { mediaRefId: seq.mediaRef.id, track, seqStart: run[0].startTime, seqEnd: run[run.length - 1].endTime, words: text, wordCount: run.length },
           });

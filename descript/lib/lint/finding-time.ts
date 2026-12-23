@@ -55,8 +55,8 @@ export function timeLabel(at: FindingTime): string {
 /** A finding as one line: its time, then what it says. */
 export const findingText = (f: { at?: FindingTime; message: string }): string => (f.at ? `${timeLabel(f.at)}: ${f.message}` : f.message);
 
-/** What makes a row without a span the same row in a later listing: its rule, what it says and the
- *  time its rule gave it. That is the sequence's for a finding placed from there: its composition
+/** How a row that does not say what it is about is known: one recorded before rows did (`about`,
+ *  fst/routes.ts), or a review mark. Its rule, what it says and the time its rule gave it. That is the sequence's for a finding placed from there: its composition
  *  time moves with every edit upstream. A row recorded before `said` had its rule's time at the
  *  front of its message, which is the form the key has. A retired rule's name reads as the current one. */
 export function rowKey(r: { rule: string; message?: string; said?: string; at?: FindingTime }): string {

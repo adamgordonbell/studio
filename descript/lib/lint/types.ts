@@ -36,6 +36,9 @@ interface IssueCommon {
   /** What was found, without its time: print a finding with `findingText`. */
   message: string;
   subject: Subject;
+  /** Which of its rule's findings on that subject, where there can be several and none has a span: the
+   *  words or the kind meant, never a count. With the subject it is what the finding is known by. */
+  which?: string;
   /** Its rule's repair (lint/repairs.ts) mends this one. */
   fixable: boolean;
 }

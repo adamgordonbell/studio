@@ -12,6 +12,8 @@
  * A rule with a fix and no case here fails the first test. Each case is a small document that breaks the
  * rule (test/edit-table-fixtures.ts). Then all the fixes together, on stretches of an episode broken at random.
  */
+import { aboutOf } from "../lib/lint/subject.js";
+import type { Issue } from "../lib/lint/types.js";
 import { describe, expect, it } from "vitest";
 import { asTrack } from "../lib/clock-types.js";
 import { makeTau, storeWords } from "../lib/doc-helpers.js";
@@ -156,6 +158,12 @@ function changed(a: DescriptDocument, b: DescriptDocument): string[] {
   return [...new Set([...was.keys(), ...now.keys()])].filter((k) => was.get(k) !== now.get(k));
 }
 
+/** Findings without a span that a reader cannot tell apart by what they are about (lint/subject.ts aboutOf). */
+function alike(issues: readonly Issue[]): string[] {
+  const keys = issues.filter((i) => !i.data || !("srcStart" in i.data)).map((i) => `${i.rule}|${aboutOf(i)}`);
+  return keys.filter((k, n) => keys.indexOf(k) !== n);
+}
+
 it("every rule with a fix has a case", () => {
   expect(Object.keys(CASES).sort()).toEqual(Object.keys(REPAIRS).sort());
 });
@@ -164,6 +172,7 @@ describe.each(Object.entries(CASES) as [LiveRule, Case[]][])("%s", (name, cases)
   it.each(cases.map((c): [string, Case] => [c.says, c]))("%s", (_, c) => {
     const before = c.doc(), found = lintOf(before, name);
     expect(found.total > 0).toBe(c.finds !== 0);
+    expect(alike([...found.issuesByRule.values()].flat()), "two known as one").toEqual([]);
     const { pre, after, runs } = fixed(before, name);
 
     const left = lintOf(after.doc, name);
@@ -232,6 +241,7 @@ describe("all of them at once, on stretches of an episode", () => {
     const doc = structuredClone(sliceEdit().doc);
     damage(doc, mulberry32(1));
     expect(fixable(doc).length).toBeGreaterThan(0);
+    expect(alike([...runLint(doc, allRules.filter(isDocOnly)).issuesByRule.values()].flat()), "two known as one").toEqual([]);
     const p = planFixRuns(runLint(doc, rules), resolveProject(doc), rules).reduce((q, r) => applyEdits(q, r.edits), resolveProject(doc));
     expect(fixable(p.doc).map((i) => `${i.rule}: ${i.message}`)).toEqual([]);
   });

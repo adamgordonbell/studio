@@ -54,6 +54,7 @@ export const compComponentsUnorderedRule = defineRule({
             severity: "error",
             message: `${track}[${v.index - 1}→${v.index}] unordered: prev(tau ${prev.idx}, loc ${prev.loc}, off ${prev.off}, tb ${prev.tb}) vs cur(tau ${cur.idx}, loc ${cur.loc}, off ${cur.off}, tb ${cur.tb}) "${v.label}" — Descript will reject the document`,
             subject: compositionSubject(comp.id, track),
+            which: String(components[v.index].id),
             fixable: true,
             data: { compositionId: comp.id, track },
           });

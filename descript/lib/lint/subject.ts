@@ -10,6 +10,7 @@
 import type { SeqRefId } from "../id-types.js";
 import type { SceneKind } from "../doc-scenes.js";
 import type { DescriptDocument } from "../types.js";
+import type { FindingTime } from "./finding-time.js";
 
 /** A list of clips: a composition, a track, a transcript, a pinned layer. */
 export type SceneSubject = { [K in SceneKind]: { is: K; id: string } }[SceneKind];
@@ -67,6 +68,11 @@ export function subjectKey(s: Subject): string {
     case "restorable": return `${s.is} ${s.id}`;
   }
 }
+
+/** What a finding is about, as text, whatever its message says: its subject, which of the rule's findings
+ *  there, and its place in the sequence. Not its place in a composition, which moves with every edit upstream. */
+export const aboutOf = (f: { subject: Subject; which?: string; at?: FindingTime }): string =>
+  [subjectKey(f.subject), f.which ?? "", ...(f.at?.clock === "seq" ? [f.at.t.toFixed(2)] : [])].join("|");
 
 /** What to call it. */
 export function subjectLabel(s: Subject, doc: Pick<DescriptDocument, "compositions" | "sequenceScenes" | "mediaLibrary">): string {

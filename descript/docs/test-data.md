@@ -81,7 +81,7 @@ backups of your own projects. Cached in `$STUDIO_DESCRIPT_CACHE` (default `~/.ca
 | **Draft** | `draft4.md` (build-composition) |
 | **Golden** | `test/build-composition/golden-116.json` (123 quotes); `alignment-116.json` backs the cascade and verbatim suites |
 
-**Good for**: build-composition eval, text operations on edited compositions.
+**Good for**: build-composition eval, text operations on edited compositions, and multi-sequence testing: draft1 plays the interview and both narration sequences.
 
 ---
 
@@ -95,7 +95,7 @@ backups of your own projects. Cached in `$STUDIO_DESCRIPT_CACHE` (default `~/.ca
 | remove-continuers | 120 | — | — | has golden + audio |
 | build-composition | 116 | — | `draft4.md` | golden + alignment |
 | apply-effects | any | — | — | trivial |
-| multi-sequence | 112 (draft2) | — | `draft4.md` | only fixture with multi-sequence compositions |
+| multi-sequence | 112 (draft2) | 116 (draft1) | `draft4.md` | the normal shape of a narrated episode. 112 cites the narration's sequence, 116 the narrator's recordings directly. Small: `narrated()` in `test/edit-table-fixtures.ts` |
 
 ---
 

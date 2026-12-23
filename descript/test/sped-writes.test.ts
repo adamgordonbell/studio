@@ -3,8 +3,9 @@ import { expect, it } from "vitest";
 import { SPED_WHY } from "../lib/fst/sped-clips.js";
 import { planWrite, type PlanInputs } from "../lib/fst/write-plan.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
-import { buildTrackRedactBatchEdits, buildTrackRedactEdit, buildTrackRedactRangeEdits } from "../lib/fst/edits.js";
-import { asSeq } from "../lib/clock-types.js";
+import { buildTrackRedactBatchEdits, buildTrackRedactEdit, buildTrackRedactRangeEdits, keptPiecesAfterCuts } from "../lib/fst/edits.js";
+import { absorbOfferFor } from "../lib/fst/absorb.js";
+import { asRef, asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { clipsOf, CUT, FIXTURES } from "./edit-table-fixtures.js";
@@ -66,4 +67,15 @@ it("the builders refuse it too, for a caller that never asks the server", () => 
   expect(() => buildTrackRedactEdit(p, { op: "redact", ...at })).toThrow(SPED_WHY);
   expect(() => buildTrackRedactRangeEdits(p, at)).toThrow(SPED_WHY);
   expect(buildTrackRedactBatchEdits(p, [at])).toMatchObject({ edits: [], applied: 0, skipped: [{ reason: SPED_WHY }] });
+});
+
+it("the sweeps the server lets through count a sped clip's own seconds", () => {
+  const [a, sped] = clipsOf(spedCut());
+  // a filler cut out of it: two pieces of the recording, still at its speed
+  expect(keptPiecesAfterCuts(sped, [{ s0: 6, s1: 7 }])).toMatchObject([{ offset: 5, duration: 1, speed: 2 }, { offset: 7, duration: 3, speed: 2 }]);
+  // a sliver before it: it gives back the time the sliver took, which is twice that of its recording
+  const ref = sped.audioSegment!.mediaRefId!;
+  const sliver = { ...a, audioSegment: { ...a.audioSegment!, offset: asRef(12), duration: 0.25 } };
+  const quiet = { [ref]: [{ kind: "silence" as const, start: asRef(4), end: asRef(5) }, { kind: "silence" as const, start: asRef(12), end: asRef(13) }] };
+  expect(absorbOfferFor([sliver, sped], sliver.id, quiet)).toMatchObject({ edge: "start", toSrcTime: 4.5, gainS: 0.25 });
 });

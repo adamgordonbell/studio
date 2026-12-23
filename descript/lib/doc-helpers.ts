@@ -5,7 +5,10 @@
  */
 
 // No node:* import: the FST client bundles this module. See migration-research/12 A0.
-import type { DescriptDocument, ResolvedProject, ResolvedSequence } from "./types.js";
+import type { AlignmentWord, DescriptDocument, MediaRef, ResolvedProject, ResolvedSequence } from "./types.js";
+
+import type { SeqT } from "./clock-types.js";
+import type { SeqRefId } from "./id-types.js";
 
 export { resolveProject } from "./resolve-project.js";
 export { formattedWordsToTau, makeTau, makeTrack } from "./store/make.js";
@@ -22,6 +25,10 @@ export function invalidateAlignment(doc: DescriptDocument): void {
     doc.validity.isAlignmentValid = false;
   }
 }
+
+/** The words stored on a sequence's combined ref, which are on the sequence's clock. */
+export const storedSequenceAlignment = (ref: MediaRef & { id: SeqRefId }): AlignmentWord<SeqT>[] =>
+  (ref.voiceover?.metadata?.alignment ?? []) as AlignmentWord<SeqT>[];
 
 /**
  * A sequence's user-facing name. Refs made in the app carry `name`; refs made by

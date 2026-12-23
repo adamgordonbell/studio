@@ -33,7 +33,7 @@ import type { ResolvedProject, Tau } from "./types.js";
 import type { TileLabel } from "./labels.js";
 import { labelCoverage } from "./labels.js";
 import type { TrackName } from "./id-types.js";
-import type { Seg } from "./coordinate-clock.js";
+import type { TrackSeg } from "./coordinate-clock.js";
 import { asSeq } from "./clock-types.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { seqSpanToTrack } from "./audio/track-clock.js";
@@ -94,7 +94,7 @@ export interface PauseJudge {
  * A judge for one project. `labelsFor` reads a track's labeling (null when it has none);
  * `clocks` are the tracks' scene clocks (sequence time ↔ track time).
  */
-export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Seg[]>, labelsFor: (name: TrackName) => TileLabel[] | null): PauseJudge {
+export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, TrackSeg[]>, labelsFor: (name: TrackName) => TileLabel[] | null): PauseJudge {
   // Each track by name, once; its labels read on first use.
   const tracks = new Map<string, TrackInfo>(); // track mediaRef id → info
   const byRef = new Map<string, TrackInfo[]>(); // sequence or track ref → the tracks it plays

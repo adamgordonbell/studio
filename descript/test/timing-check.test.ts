@@ -29,7 +29,7 @@ import { runFixes } from "../lib/fst/fix-run.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { computeSpreadEdits } from "../lib/spread-edits.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
-import { asSeq } from "../lib/clock-types.js";
+import { asSeq, asRef } from "../lib/clock-types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
@@ -81,7 +81,7 @@ describe("edits broken on purpose fail it", () => {
     await tick();
     const tau = longClip(p0, 0);
     const a = tau.audioSegment!;
-    const edits: Edit[] = [{ type: "replaceTau", tauId: tau.id, newTaus: [{ mediaRefId: a.mediaRefId, offset: a.offset + 0.5, duration: a.duration, gain: a.gain ?? 1, speed: a.speed ?? 1, text: tau.text.string, suppressAutoMerge: true }] }];
+    const edits: Edit[] = [{ type: "replaceTau", tauId: tau.id, newTaus: [{ mediaRefId: a.mediaRefId, offset: asRef(a.offset + 0.5), duration: a.duration, gain: a.gain ?? 1, speed: a.speed ?? 1, text: tau.text.string, suppressAutoMerge: true }] }];
     // the rebuild still owed: it would write the sequence and the compositions to match the move
     const p1 = applyEdits(p0, edits, { share: true, rebuildLater: true });
     // even with the rows the edit itself would record, the words still in the clip moved

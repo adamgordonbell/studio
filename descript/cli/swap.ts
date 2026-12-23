@@ -8,7 +8,7 @@
  *
  * The usual loop: `descript pin <draft.md> <line> take2` (or a time), then swap. The line is a file
  * line number or a unique text fragment (as `pin`). Flags the build takes and swap passes through:
- * --speakers, --one-speaker, --llm-match, --source-audio, --no-label, the --refine-* knobs. Use the SAME ones
+ * --speakers, --one-speaker, --skip-narration, --llm-match, --source-audio, --no-label, the --refine-* knobs. Use the SAME ones
  * the comp was built with — the neighbouring lines must match where they did then.
  *
  * How: the whole draft goes through the build's own plan (`readAndPlan` in cli/plan-build.ts:
@@ -40,7 +40,7 @@ import { draftLines, findDraftLine, lineSegments, findTakes, formatAnchor } from
 import { matchText } from "../lib/build/draft-model.js";
 import { matchOf } from "../lib/build/line-outcome.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
-import { readAndPlan, parseSpeakersOpt, resolveRefineOpts } from "./plan-build.js";
+import { readAndPlan, resolveRefineOpts } from "./plan-build.js";
 import { speakerKey } from "../lib/script.js";
 import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
@@ -54,7 +54,7 @@ import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE =
-  'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--llm-match] [--no-label] [--apply] [--force]';
+  'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--skip-narration] [--llm-match] [--no-label] [--apply] [--force]';
 
 /** What the plan runs before it reads the audio, as `build` does: the track labels its cut edges are
  *  placed by, made again where they are missing or older than the words. A dry run makes none, and
@@ -84,15 +84,15 @@ export const swapRow = (comp: string, line: { first: number }, plan: { oldWords:
   });
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["draft", "speakers", "source-audio", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], booleans: ["apply", "force", "one-speaker", "llm-match", "no-refine-loud-cuts", "no-label", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["draft", "speakers", "source-audio", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], booleans: ["apply", "force", "one-speaker", "skip-narration", "llm-match", "no-refine-loud-cuts", "no-label", ...GATE_FLAGS] });
   const [input, compName, sel] = positional;
   const apply = "apply" in options;
   const force = "force" in options;
   const noLabel = "no-label" in options;
-  // the build's reader (resolveRefineOpts) takes these as they come
-  orFlagExit(() => {
-    speakerPairs(options);
+  const speakerOverrides = orFlagExit(() => {
+    // the build's reader (resolveRefineOpts) takes these as they come
     for (const name of ["refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"] as const) numFlag(options, name);
+    return speakerPairs(options);
   });
   if (!input || !compName || !sel || !options.draft) {
     console.error(USAGE);
@@ -134,8 +134,8 @@ async function main(): Promise<void> {
       projectId,
       jwt,
       segments,
-      speakerOverrides: parseSpeakersOpt(options.speakers),
-      locate: { oneSpeaker, llmMatch: "llm-match" in options },
+      speakerOverrides,
+      locate: { oneSpeaker, skipNarration: "skip-narration" in options, llmMatch: "llm-match" in options },
       sourceAudio: options["source-audio"],
       noLabel,
       label: labelsBeforePlan(project, { apply, noLabel, projectId, fetcher: (g) => downloadMediaAudio(jwt, projectId, g) }),

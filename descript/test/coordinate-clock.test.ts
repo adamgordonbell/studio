@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { resolve, resolveAll, clip, toSource, toOutput, outEnd, seqToCompMapper, type Seg } from "../lib/coordinate-clock";
+import { resolve, resolveAll, clip, toSource, toOutput, outEnd, seqToCompMapper, type TrackSeg } from "../lib/coordinate-clock";
 import { makeTau } from "../lib/doc-helpers";
 import type { Tau } from "../lib/types";
-import { asSeq } from "../lib/clock-types";
+import { asSeq, asRef, asTrack } from "../lib/clock-types";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 const audio = (refId: string, offset: number, duration: number, speed = 1): Tau =>
-  makeTau({ text: "x", mediaRefId: refId, offset, duration, speed });
+  makeTau({ text: "x", mediaRefId: refId, offset: asRef(offset), duration, speed });
 
 const spacer = (duration: number): Tau => makeTau({ text: "\n", duration, gain: 0 });
 
@@ -17,11 +17,11 @@ const blocked = (refId: string, offset: number, duration: number): Tau => {
   return t;
 };
 
-const seg = (outStart: number, refId: string, srcStart: number, srcEnd: number, speed = 1): Seg => ({
-  outStart,
+const seg = (outStart: number, refId: string, srcStart: number, srcEnd: number, speed = 1): TrackSeg => ({
+  outStart: asSeq(outStart),
   refId,
-  srcStart,
-  srcEnd,
+  srcStart: asTrack(srcStart),
+  srcEnd: asTrack(srcEnd),
   speed,
 });
 
@@ -105,7 +105,7 @@ describe("clip", () => {
   });
 
   it("clips inside one seg and re-bases to 0", () => {
-    expect(clip([seg(0, "R", 0, 10)], 2, 5)).toEqual([seg(0, "R", 2, 5)]);
+    expect(clip([seg(0, "R", 0, 10)], asSeq(2), asSeq(5))).toEqual([seg(0, "R", 2, 5)]);
   });
 
   it("a range spanning a spacer keeps the gap (two segs, hole between)", () => {
@@ -115,7 +115,7 @@ describe("clip", () => {
 
   it("scales the source range by speed", () => {
     // seg src 0..10 at 2x (output 0..5); clip output [1,3] → source [2,6]
-    expect(clip([seg(0, "R", 0, 10, 2)], 1, 3)).toEqual([seg(0, "R", 2, 6, 2)]);
+    expect(clip([seg(0, "R", 0, 10, 2)], asSeq(1), asSeq(3))).toEqual([seg(0, "R", 2, 6, 2)]);
   });
 });
 
@@ -138,7 +138,7 @@ describe("toSource", () => {
   });
 
   it("applies speed", () => {
-    expect(toSource([seg(0, "R", 0, 10, 2)], 4)).toEqual({ refId: "R", t: 8 }); // 0 + 4*2
+    expect(toSource([seg(0, "R", 0, 10, 2)], asSeq(4))).toEqual({ refId: "R", t: 8 }); // 0 + 4*2
   });
 });
 

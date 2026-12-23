@@ -37,7 +37,7 @@ import {
   type BedAsset,
 } from "../lib/music-beds.js";
 import type { ResolvedProject, PinComponent, PinScene } from "../lib/types.js";
-import { asComp } from "../lib/clock-types.js";
+import { asComp, asRef } from "../lib/clock-types.js";
 import { backupWithComp } from "./fixture-docs.js";
 
 const COMP = "test-comp";
@@ -266,7 +266,7 @@ describe("emitted shapes match the app-made layer (fixtures/music-layer)", () =>
         location: a.location,
         offsetFromBaseTime: a.offsetFromBaseTime,
         mediaRefId: asset.mediaRefId,
-        offset: 2.5,
+        offset: asRef(2.5),
         duration: 10,
         keyframes: [{ offset: 0, value: 1 }, { offset: 4, value: 1 }, { offset: 5, value: 0.3 }],
       },
@@ -288,7 +288,7 @@ describe("emitted shapes match the app-made layer (fixtures/music-layer)", () =>
         location: a.location,
         offsetFromBaseTime: a.offsetFromBaseTime,
         mediaRefId: asset.mediaRefId,
-        offset: 0,
+        offset: asRef(0),
         duration: 18.8,
         fadeIn: 0.63,
         fadeOut: 0.23,

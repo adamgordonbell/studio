@@ -48,7 +48,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { Tau, AlignmentWord } from "../../types.js";
 import { seqToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
-import type { Seg } from "../../coordinate-clock.js";
+import type { TrackSeg } from "../../coordinate-clock.js";
 import { asSeq } from "../../clock-types.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import { spanLookup } from "../../span-index.js";
@@ -105,7 +105,7 @@ export const tauOverhangRule = defineRule({
     // it must not run before the raw-duration reads below.
     let lazy: ReturnType<typeof citedRefs> | undefined;
     const cited = (refId: string): CitedRef => (lazy ??= citedRefs(inp.project, inp.clocks, "tau-overhang"))(refId);
-    const rmsAt = (tr: TrackEnergy, t: number, segs: Seg[]): number => {
+    const rmsAt = (tr: TrackEnergy, t: number, segs: TrackSeg[]): number => {
       const st = seqToTrack(segs, asSeq(t));
       if (st == null) return 0;
       const i = Math.round(st * tr.hz);
@@ -113,7 +113,7 @@ export const tauOverhangRule = defineRule({
     };
     // peak = "is anything loud here"; mean = "how voiced is this stretch"
     // (picks the kept speaker).
-    const trackPeakDb = (tr: TrackEnergy, t0: number, t1: number, segs: Seg[]): number => {
+    const trackPeakDb = (tr: TrackEnergy, t0: number, t1: number, segs: TrackSeg[]): number => {
       let mx = 0;
       for (let t = t0; t <= t1; t += 1 / tr.hz) {
         const v = rmsAt(tr, t, segs);
@@ -121,7 +121,7 @@ export const tauOverhangRule = defineRule({
       }
       return 20 * Math.log10(mx + 1e-12);
     };
-    const trackMeanDb = (tr: TrackEnergy, t0: number, t1: number, segs: Seg[]): number => {
+    const trackMeanDb = (tr: TrackEnergy, t0: number, t1: number, segs: TrackSeg[]): number => {
       let s = 0, n = 0;
       for (let t = t0; t <= t1; t += 1 / tr.hz) {
         const v = rmsAt(tr, t, segs);

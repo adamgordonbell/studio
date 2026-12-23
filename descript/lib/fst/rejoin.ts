@@ -15,6 +15,8 @@
  * editor's ⌘Z / ⌘⇧Z / ↩ (`computeEditorRevert`, lib/fst/editor-revert.ts).
  */
 
+import { plus } from "../clock-types.js";
+import type { RefT } from "../clock-types.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../merge-contiguous-edits.js";
 import { wordsInSpan } from "../word-slice.js";
 import type { AlignmentWord, Effect, ResolvedProject, Tau } from "../types.js";
@@ -26,7 +28,7 @@ import { joinChanges, playsDifferently } from "../clip-piece.js";
 
 /** A clip as it stood before a silence split it: `AppliedLane.host`. */
 export interface HostClip {
-  offset: number;
+  offset: RefT;
   duration: number;
 }
 
@@ -57,9 +59,9 @@ const EPS = 5e-3;
 /** Tolerance for "this piece lies inside that clip": float residue of offset + duration. */
 const EDGE = 1e-6;
 
-const spanOf = (t: Tau): [number, number] | null => {
+const spanOf = (t: Tau): [RefT, RefT] | null => {
   const a = t.audioSegment;
-  return a?.offset != null && a.duration != null ? [a.offset, a.offset + a.duration] : null;
+  return a?.offset != null && a.duration != null ? [a.offset, plus(a.offset, a.duration)] : null;
 };
 
 type Audio = Tau["audioSegment"] & object;
@@ -107,7 +109,7 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
     const mine = restored.filter((r) => r.refId === ref);
     const bands = mine.flatMap((r) => r.bands);
     if (bands.length === 0) continue;
-    const taus: Tau[] = track.scene.timeline.superTau.taus;
+    const taus = track.scene.timeline.superTau.taus;
     const anchored = anchoredTauIds(track.scene.timeline);
     const byId = new Map(taus.map((t) => [t.id, t]));
     // the row's own clip first: on a tie in width it is the one to trust

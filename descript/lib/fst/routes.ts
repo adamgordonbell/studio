@@ -528,8 +528,10 @@ export interface InjectBody {
 
 // ── the map ───────────────────────────────────────────────────
 
-/** Tile window query shared by /peaks, /spectro, /blendpeaks (sequence clock unless raw). */
+/** Tile window query shared by /peaks, /spectro, /blendpeaks (sequence clock unless raw).
+ *  `ref`: the recording; none is the main sequence of `comp`, the composition the page shows. */
 interface TileQuery {
+  comp?: string;
   s0?: number;
   s1?: number;
   n?: number;
@@ -569,10 +571,10 @@ export interface Routes {
   "/marks/feedback": { method: "POST"; body: MarkFeedbackBody; response: { ok: true; answered: number } };
   /** clear a question set: it and its answers move to archive/ (local state, not a doc write) */
   "/marks/clear": { method: "POST"; body: MarkClearBody; response: { ok: true; archived: string[] } };
-  "/vocab": { method: "GET"; response: { kinds: { kind: string; hasText: boolean }[] } };
+  "/vocab": { method: "GET"; query: { comp?: string }; response: { kinds: { kind: string; hasText: boolean }[] } };
   "/labels": {
     method: "GET";
-    query: { s0?: number; s1?: number; ref?: string; combined?: "1"; track?: number };
+    query: { comp?: string; s0?: number; s1?: number; ref?: string; combined?: "1"; track?: number };
     response:
       | { combined: true; count: number; labels: SeqLabel[] }
       | { track: number; name: string | null; count?: number; labels: SeqLabel[] };
@@ -606,7 +608,7 @@ export interface Routes {
 export interface BinaryRoutes {
   "/spectro": { method: "GET"; query: TileQuery & { bands?: number; track?: number; raw?: "1" }; response: "application/octet-stream" };
   "/audio": { method: "GET"; query: { comp?: string; c0: number; c1: number }; response: "audio/wav" };
-  "/audition": { method: "GET"; query: { s0: number; s1: number; ref?: string; track?: number; raw?: "1" }; response: "audio/wav" };
+  "/audition": { method: "GET"; query: { comp?: string; s0: number; s1: number; ref?: string; track?: number; raw?: "1" }; response: "audio/wav" };
   /** the review-marks page */
   "/marks": { method: "GET"; query: { comp?: string; set?: string }; response: "text/html" };
 }

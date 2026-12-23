@@ -8,6 +8,7 @@
  * Knows nothing of the passes that come after (they read the outcomes), or of clips.
  */
 
+import type { RefT } from "../clock-types.js";
 import { isNarration, isQuote, NARRATOR, speakerKey, type ScriptSegment } from "../script.js";
 import { asAudioTime, matchEnd } from "../types.js";
 import type { AlignmentWord, SpeakerRoute } from "../types.js";
@@ -105,7 +106,7 @@ export async function placeLines(
     let located: LocateOneResult;
     if (opts.traces) {
       const trace = await locateOneWithTrace(query, ctx, cascade);
-      opts.traces.push({ trace, speaker, preview: previewOf(seg), alignment: speakerWords as AlignmentWord[] });
+      opts.traces.push({ trace, speaker, preview: previewOf(seg), alignment: speakerWords as AlignmentWord<RefT>[] });
       located = trace.result;
     } else {
       located = await locateOne(query, ctx, cascade);
@@ -119,7 +120,7 @@ export async function placeLines(
     // unless the line's {@t} anchor picked the take (Step 0), which it then keeps.
     const match = isQuote(seg)
       ? located.match
-      : preferImmediateRetake(located.match, speakerWords as AlignmentWord[], undefined, { hop: located.path !== "time-anchor" });
+      : preferImmediateRetake(located.match, speakerWords as AlignmentWord<RefT>[], undefined, { hop: located.path !== "time-anchor" });
     if (match !== located.match) {
       console.log(`   [RETAKE] narrator: later take at ${formatTime(match.startTime)} (was ${formatTime(located.match.startTime)})`);
     }

@@ -39,11 +39,10 @@ setAutoFreeze(false);
 interface Entry<T extends Edit["type"]> {
   run: Handler<T>;
   /**
-   * `adds`: it puts new markers, cards or layers on clips. `moves`: it cuts or moves clips, so
-   * components added earlier in the batch are saved before it. `places`: it says where a marker
-   * goes, so it runs again after the batch's re-place, which put the marker back.
+   * `adds`: it puts new markers, cards or layers on clips, or says where one goes. `moves`: it
+   * cuts or moves clips, so components added earlier in the batch are saved before it.
    */
-  anchors?: "adds" | "moves" | "places";
+  anchors?: "adds" | "moves";
 }
 
 const HANDLERS: { readonly [T in Edit["type"]]: Entry<T> } = {
@@ -56,7 +55,7 @@ const HANDLERS: { readonly [T in Edit["type"]]: Entry<T> } = {
   removeCompositionFeatures: { run: compositions.removeCompositionFeatures },
   setMarkers: { run: markersCards.setMarkers, anchors: "adds" },
   setMarkerTexts: { run: markersCards.setMarkerTexts },
-  setMarkerAnchors: { run: markersCards.setMarkerAnchors, anchors: "places" },
+  setMarkerAnchors: { run: markersCards.setMarkerAnchors, anchors: "adds" },
   sortCompositionComponents: { run: markersCards.sortCompositionComponents },
   setVideoCardSource: { run: markersCards.setVideoCardSource },
   remintDuplicateEffectIds: { run: repair.remintDuplicateEffectIds },
@@ -90,7 +89,7 @@ function runBatch(doc: DescriptDocument, edits: Edit[], how: ResolveOpts, opts: 
   // `rebuildLater`: this call is a slice that touches only tracks, and the anchors on compositions
   // are the caller's closing call's to keep. `anchorsLater`: a slice of an anchor batch
   // (beginAnchorBatch); `anchorBatch`: the call that closes it, with the anchors saved before slice one.
-  const saved = opts.anchorBatch
+  let saved = opts.anchorBatch
     ? rebindSourceAnchors(start, opts.anchorBatch.saved)
     : opts.anchorsLater || opts.rebuildLater ? [] : saveSourceAnchors(start);
 
@@ -114,13 +113,14 @@ function runBatch(doc: DescriptDocument, edits: Edit[], how: ResolveOpts, opts: 
     }
     if (anchors === "adds") unsaved = true;
     run(ctx, edit);
+    // a marker given a place is held to that one from here on, not to the one it had
+    if (edit.type === "setMarkerAnchors") {
+      const given = new Set<unknown>(edit.anchors.map((a) => a.markerId));
+      saved = saved.filter((s) => !given.has(s.component.id));
+    }
   });
 
   if (saved.length > 0) reanchorSourceAnchors(ctx.project(), saved);
-  for (const edit of edits) {
-    const { run, anchors } = entryOf(edit);
-    if (anchors === "places") run(ctx, edit);
-  }
   finishBatch(doc);
 }
 

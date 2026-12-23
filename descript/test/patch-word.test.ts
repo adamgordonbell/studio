@@ -12,6 +12,7 @@
  * clean, including component order on a pins track that already has pins.
  */
 
+import { asTrack, asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
@@ -47,7 +48,7 @@ function makeComp(name: string, taus: { id: string; text: string; offset: number
       superTau: {
         id: crypto.randomUUID(),
         type: "superTau",
-        taus: taus.map((t) => Object.assign(makeTau({ text: t.text, mediaRefId: "combined-1", offset: t.offset, duration: t.duration }), { id: t.id })),
+        taus: taus.map((t) => Object.assign(makeTau({ text: t.text, mediaRefId: "combined-1", offset: asTrack(t.offset), duration: t.duration }), { id: t.id })),
         effects: [],
         gain: 1,
         pan: 0,
@@ -66,7 +67,7 @@ function makeTranscript(mediaRefId: string, text: string): Transcript {
     name: "Transcript",
     type: "transcript",
     transcriptVoiceoverRefId: mediaRefId,
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] } },
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] } },
   };
 }
 
@@ -90,7 +91,7 @@ function buildProject(comp: Composition = defaultComp(), align: AlignmentWord[] 
     name: "Track",
     type: "sequence",
     videoMetadata: { width: 1920, height: 1080, framerateNumerator: 30000, framerateDenominator: 1001 }, // a camera track, as in the real project
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId: "track-1", offset: 0, duration: 8 })] } },
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId: "track-1", offset: asTrack(0), duration: 8 })] } },
   };
   const doc: DescriptDocument = {
     documentVersion: 1,
@@ -114,7 +115,7 @@ const defaultComp = () =>
 const tokens = (s: string) => s.split(/\s+/).filter(Boolean);
 const compTaus = (p: ResolvedProject) => audioTaus(findComp(p, "Cut"));
 const pinsOf = (p: ResolvedProject) => (findComp(p, "Cut").composition.timeline.pins?.components ?? []) as PinComponent[];
-const spec = (over: Partial<PatchWordSpec> = {}): PatchWordSpec => ({ comp: "Cut", at: 3.5, donor: [6, 7], ...over });
+const spec = (over: Partial<PatchWordSpec> = {}): PatchWordSpec => ({ comp: "Cut", at: asComp(3.5), donor: [asTrack(6), asTrack(7)], ...over });
 const run = (project: ResolvedProject, s: PatchWordSpec, share = false) => applyPatchWordPlan(project, planPatchWord(project, s), { share });
 
 // ─── Locating the word ──────────────────────────────────────────────────────────
@@ -122,45 +123,45 @@ const run = (project: ResolvedProject, s: PatchWordSpec, share = false) => apply
 describe("planPatchWord — the word under --at", () => {
   it("maps composition time through the kept clips to the source word", () => {
     // comp 3.5 → tau-2 [2,4) starts at comp 2 → source 3.5 → "dd" [3,4)
-    const plan = planPatchWord(buildProject(), spec({ at: 3.5 }));
+    const plan = planPatchWord(buildProject(), spec({ at: asComp(3.5) }));
     expect(plan.target.index).toBe(1);
     expect(plan.target.word.bare).toBe("dd");
     expect([plan.target.s0, plan.target.s1]).toEqual([3, 4]);
     expect(plan.target.compAt).toBe(3);
     // comp 4.5 → tau-3 [6,8) starts at comp 4 → source 6.5 → "gg"
-    expect(planPatchWord(buildProject(), spec({ at: 4.5, donor: [2, 3] })).target.word.bare).toBe("gg");
+    expect(planPatchWord(buildProject(), spec({ at: asComp(4.5), donor: [asTrack(2), asTrack(3)] })).target.word.bare).toBe("gg");
   });
 
   it("splits the clip around the word; a word at the clip's edge leaves no sliver", () => {
-    const mid = planPatchWord(buildProject(), spec({ at: 3.5 })); // "dd" ends the clip
+    const mid = planPatchWord(buildProject(), spec({ at: asComp(3.5) })); // "dd" ends the clip
     expect(mid.pieces.map((p) => [p.offset, p.duration, p.gain === 0])).toEqual([[2, 1, false], [3, 1, true]]);
     expect(mid.mutedIndex).toBe(1);
-    const start = planPatchWord(buildProject(), spec({ at: 2.5 })); // "cc" starts the clip
+    const start = planPatchWord(buildProject(), spec({ at: asComp(2.5) })); // "cc" starts the clip
     expect(start.pieces.map((p) => [p.offset, p.duration, p.gain === 0])).toEqual([[2, 1, true], [3, 1, false]]);
     expect(start.mutedIndex).toBe(0);
     // a word inside a longer clip gets three pieces
     const comp = makeComp("Cut", [{ id: "tau-1", text: "aa bb cc dd\n", offset: 0, duration: 4 }]);
-    const inner = planPatchWord(buildProject(comp), spec({ at: 1.5, donor: [5, 6] }));
+    const inner = planPatchWord(buildProject(comp), spec({ at: asComp(1.5), donor: [asTrack(5), asTrack(6)] }));
     expect(inner.pieces.map((p) => [p.offset, p.duration, p.gain === 0])).toEqual([[0, 1, false], [1, 1, true], [2, 2, false]]);
     expect(inner.mutedIndex).toBe(1);
   });
 
   it("--mute takes a span picked by ear; refuses one that misses the word or leaves the clip", () => {
     const comp = makeComp("Cut", [{ id: "tau-1", text: "aa bb cc dd\n", offset: 0, duration: 4 }]);
-    const plan = planPatchWord(buildProject(comp), spec({ at: 1.5, donor: [5, 6.3], mute: [0.9, 2.2] }));
+    const plan = planPatchWord(buildProject(comp), spec({ at: asComp(1.5), donor: [asTrack(5), asTrack(6.3)], mute: [asTrack(0.9), asTrack(2.2)] }));
     expect(plan.pieces.map((p) => [p.offset, +p.duration!.toFixed(6), p.gain === 0])).toEqual([[0, 0.9, false], [0.9, 1.3, true], [2.2, 1.8, false]]);
-    expect(() => planPatchWord(buildProject(comp), spec({ at: 1.5, donor: [5, 6], mute: [1.2, 2] }))).toThrow(/doesn't cover/);
-    expect(() => planPatchWord(buildProject(comp), spec({ at: 1.5, donor: [5, 6], mute: [1, 4.5] }))).toThrow(/outside clip/);
+    expect(() => planPatchWord(buildProject(comp), spec({ at: asComp(1.5), donor: [asTrack(5), asTrack(6)], mute: [asTrack(1.2), asTrack(2)] }))).toThrow(/doesn't cover/);
+    expect(() => planPatchWord(buildProject(comp), spec({ at: asComp(1.5), donor: [asTrack(5), asTrack(6)], mute: [asTrack(1), asTrack(4.5)] }))).toThrow(/outside clip/);
   });
 
   it("--word corrects an --at that is a word off, with a warning", () => {
-    const plan = planPatchWord(buildProject(), spec({ at: 2.5, word: "dd" }));
+    const plan = planPatchWord(buildProject(), spec({ at: asComp(2.5), word: "dd" }));
     expect(plan.target.word.bare).toBe("dd");
     expect(plan.warnings.some((w) => /took "dd"/.test(w))).toBe(true);
   });
 
   it("--word refuses a word that is not in the clip, listing what is", () => {
-    expect(() => planPatchWord(buildProject(), spec({ at: 2.5, word: "zz" }))).toThrow(/no "zz" in clip #1[\s\S]*cc dd/);
+    expect(() => planPatchWord(buildProject(), spec({ at: asComp(2.5), word: "zz" }))).toThrow(/no "zz" in clip #1[\s\S]*cc dd/);
   });
 
   it("--word refuses two equally near occurrences", () => {
@@ -168,20 +169,20 @@ describe("planPatchWord — the word under --at", () => {
     const words = ["aa", "xx", "cc", "xx", "ee", "ff", "gg", "hh"];
     const comp = makeComp("Cut", [{ id: "tau-1", text: "aa xx cc xx\n", offset: 0, duration: 4 }]);
     const project = buildProject(comp, alignOf(words), words.join(" ") + "\n");
-    expect(() => planPatchWord(project, spec({ at: 2.0, word: "xx", donor: [5, 6] }))).toThrow(/occurs 2×/);
+    expect(() => planPatchWord(project, spec({ at: asComp(2.0), word: "xx", donor: [asTrack(5), asTrack(6)] }))).toThrow(/occurs 2×/);
   });
 
   it("refuses --at past the end, in a spacer, or on an already-muted clip", () => {
-    expect(() => planPatchWord(buildProject(), spec({ at: 9 }))).toThrow(/past the end/);
+    expect(() => planPatchWord(buildProject(), spec({ at: asComp(9) }))).toThrow(/past the end/);
     const comp = defaultComp();
-    comp.timeline.superTau.taus.splice(1, 0, Object.assign(makeTau({ text: "\n", offset: 0, duration: 0.5, gain: 0 }), { id: "spacer" }));
-    expect(() => planPatchWord(buildProject(comp), spec({ at: 2.2 }))).toThrow(/silence spacer/);
+    comp.timeline.superTau.taus.splice(1, 0, Object.assign(makeTau({ text: "\n", offset: asTrack(0), duration: 0.5, gain: 0 }), { id: "spacer" }));
+    expect(() => planPatchWord(buildProject(comp), spec({ at: asComp(2.2) }))).toThrow(/silence spacer/);
     const muted = defaultComp();
     muted.timeline.superTau.taus[1].audioSegment!.gain = 0;
-    expect(() => planPatchWord(buildProject(muted), spec({ at: 3.5 }))).toThrow(/already muted/);
+    expect(() => planPatchWord(buildProject(muted), spec({ at: asComp(3.5) }))).toThrow(/already muted/);
     const ignored = defaultComp();
     ignored.timeline.superTau.taus[1].isBlocked = true;
-    expect(() => planPatchWord(buildProject(ignored), spec({ at: 3.5 }))).toThrow(/ignored/);
+    expect(() => planPatchWord(buildProject(ignored), spec({ at: asComp(3.5) }))).toThrow(/ignored/);
   });
 
   it("names the compositions when the comp is missing", () => {
@@ -193,14 +194,14 @@ describe("planPatchWord — the word under --at", () => {
 
 describe("planPatchWord — the donor", () => {
   it("defaults to the target clip's ref and reads the donor's words there", () => {
-    const plan = planPatchWord(buildProject(), spec({ at: 3.5, donor: [6, 7] }));
+    const plan = planPatchWord(buildProject(), spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)] }));
     expect(plan.donor.ref.id).toBe("combined-1");
     expect(plan.donor.words.map((w) => w.bare)).toEqual(["gg"]);
     expect(plan.warnings.some((w) => /donor says "gg", not "dd"/.test(w))).toBe(true);
   });
 
   it("is quiet when the donor says the word", () => {
-    const plan = planPatchWord(buildProject(), spec({ at: 3.5, donor: [3, 4] }));
+    const plan = planPatchWord(buildProject(), spec({ at: asComp(3.5), donor: [asTrack(3), asTrack(4)] }));
     expect(plan.warnings).toEqual([]);
   });
 
@@ -211,8 +212,8 @@ describe("planPatchWord — the donor", () => {
   });
 
   it("refuses a donor span past the media and warns on a length mismatch", () => {
-    expect(() => planPatchWord(buildProject(), spec({ donor: [7.5, 8.5] }))).toThrow(/runs past/);
-    const plan = planPatchWord(buildProject(), spec({ at: 3.5, donor: [5, 7] }));
+    expect(() => planPatchWord(buildProject(), spec({ donor: [asTrack(7.5), asTrack(8.5)] }))).toThrow(/runs past/);
+    const plan = planPatchWord(buildProject(), spec({ at: asComp(3.5), donor: [asTrack(5), asTrack(7)] }));
     expect(plan.warnings.some((w) => /runs past the mute/.test(w))).toBe(true);
   });
 });
@@ -222,7 +223,7 @@ describe("planPatchWord — the donor", () => {
 describe("applyPatchWordPlan — the mute is a gain-0 piece", () => {
   it("keeps the composition's length, keeps the word's text, silences only the word", () => {
     const project = buildProject();
-    const res = run(project, spec({ at: 3.5, donor: [3, 4] }));
+    const res = run(project, spec({ at: asComp(3.5), donor: [asTrack(3), asTrack(4)] }));
     const taus = compTaus(res.project);
     expect(taus.map((t) => [t.audioSegment!.offset, t.audioSegment!.duration, t.audioSegment!.gain, !!t.isBlocked])).toEqual([
       [0, 2, 1, false],
@@ -243,7 +244,7 @@ describe("applyPatchWordPlan — the mute is a gain-0 piece", () => {
     const comp = defaultComp();
     comp.timeline.cards!.components.push({ type: "cardBoundaryComponent", id: "card-1", tauAnchor: { tauId: "tau-1", location: 0 }, sortTiebreaker: 0.001, layers: [] });
     comp.timeline.noAudioTrack!.components.push({ type: "markerComponent", id: "m-1", text: "## Two", tauAnchor: { tauId: "tau-3", location: 0 }, sortTiebreaker: 0.003 });
-    const res = run(buildProject(comp), spec({ at: 3.5, donor: [3, 4] }));
+    const res = run(buildProject(comp), spec({ at: asComp(3.5), donor: [asTrack(3), asTrack(4)] }));
     const c = findComp(res.project, "Cut").composition;
     expect(c.timeline.noAudioTrack!.components[0]).toMatchObject({ tauAnchor: { tauId: "tau-3" } });
     expect(c.timeline.cards!.components[0]).toMatchObject({ tauAnchor: { tauId: "tau-1" } });
@@ -255,7 +256,7 @@ describe("applyPatchWordPlan — the mute is a gain-0 piece", () => {
 describe("applyPatchWordPlan — the layer is the app's pin structure", () => {
   it("writes one PinScene with an audio-only clip of the donor, and one sceneComponent anchored to the muted clip", () => {
     const project = buildProject();
-    const res = run(project, spec({ at: 3.5, donor: [6, 7] }));
+    const res = run(project, spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)] }));
     const scenes = res.project.doc.pinScenes!;
     expect(scenes).toHaveLength(1);
     const scene = scenes[0];
@@ -310,7 +311,7 @@ describe("applyPatchWordPlan — the layer is the app's pin structure", () => {
   });
 
   it("honours --gain, --fade 0 (no fades), --name, and a donor with no words", () => {
-    const res = run(buildProject(), spec({ at: 3.5, donor: [6, 7], gain: 0.8, fade: 0, name: "fix" }));
+    const res = run(buildProject(), spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)], gain: 0.8, fade: 0, name: "fix" }));
     const clip = res.project.doc.pinScenes![0].timeline.superTau.taus[0];
     expect(clip.audioSegment!.gain).toBe(0.8);
     expect(clip.audioSegment).not.toHaveProperty("audioFades");
@@ -318,30 +319,30 @@ describe("applyPatchWordPlan — the layer is the app's pin structure", () => {
     // a span between words gets the app's single-space text
     const project = buildProject();
     project.doc.mediaLibrary.mediaRefs[1].audio!.duration = 20;
-    const quiet = applyEdits(project, [{ type: "addAudioPin", compositionId: "comp-cut", anchorTauId: "tau-3", mediaRefId: "combined-1", offset: 12, duration: 1 }]);
+    const quiet = applyEdits(project, [{ type: "addAudioPin", compositionId: "comp-cut", anchorTauId: "tau-3", mediaRefId: "combined-1", offset: asTrack(12), duration: 1 }]);
     expect(quiet.doc.pinScenes![0].timeline.superTau.taus[0].text.string).toBe(" ");
   });
 
   it("mints deterministic ids: the same patch yields the same document on the clone and share paths", () => {
-    const a = run(buildProject(), spec({ at: 3.5, donor: [6, 7] }), false);
-    const b = run(buildProject(), spec({ at: 3.5, donor: [6, 7] }), true);
+    const a = run(buildProject(), spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)] }), false);
+    const b = run(buildProject(), spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)] }), true);
     expect(JSON.stringify(a.project.doc.pinScenes)).toBe(JSON.stringify(b.project.doc.pinScenes));
     expect(JSON.stringify(pinsOf(a.project))).toBe(JSON.stringify(pinsOf(b.project)));
     expect(a.muted.id).toBe(b.muted.id);
   });
 
   it("refuses to lay the same pin twice", () => {
-    const res = run(buildProject(), spec({ at: 3.5, donor: [6, 7] }));
+    const res = run(buildProject(), spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)] }));
     expect(() => applyEdits(res.project, res.pin.edits)).toThrow(/already exists/);
   });
 
   it("addAudioPin refuses a missing composition, anchor or ref, and a span past the media", () => {
     const p = buildProject();
-    const base = { type: "addAudioPin" as const, compositionId: "comp-cut", anchorTauId: "tau-2", mediaRefId: "combined-1", offset: 6, duration: 1 };
+    const base = { type: "addAudioPin" as const, compositionId: "comp-cut", anchorTauId: "tau-2", mediaRefId: "combined-1", offset: asRef(6), duration: 1 };
     expect(() => applyEdits(p, [{ ...base, compositionId: "nope" }])).toThrow(/composition nope not found/);
     expect(() => applyEdits(p, [{ ...base, anchorTauId: "nope" }])).toThrow(/anchor tau nope/);
     expect(() => applyEdits(p, [{ ...base, mediaRefId: "nope" }])).toThrow(/mediaRef nope not found/);
-    expect(() => applyEdits(p, [{ ...base, offset: 7.5 }])).toThrow(/runs past the media/);
+    expect(() => applyEdits(p, [{ ...base, offset: asTrack(7.5) }])).toThrow(/runs past the media/);
   });
 });
 
@@ -350,7 +351,7 @@ describe("applyPatchWordPlan — the layer is the app's pin structure", () => {
 describe("patch-word — the save gate", () => {
   it("is clean: no new tau-text-drift, unique ids, ordered components", () => {
     const project = buildProject();
-    const res = run(project, spec({ at: 3.5, donor: [6, 7] }), true);
+    const res = run(project, spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)] }), true);
     expect(runRule(tauTextDriftRule, res.project.doc)).toEqual([]);
     expect(lintForSave(res.project.doc, project.doc)).toEqual([]);
   });
@@ -372,7 +373,7 @@ describe("patch-word — the save gate", () => {
     };
     comp.timeline.pins!.components.push(existing);
     const project = buildProject(comp);
-    const res = run(project, spec({ at: 3.5, donor: [6, 7] }));
+    const res = run(project, spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)] }));
     const c = findComp(res.project, "Cut").composition;
     const pins = c.timeline.pins!.components as PinComponent[];
     expect(pins.map((p) => p.tauAnchor.tauId)).toEqual([res.muted.id, "tau-3"]); // new pin (comp 3.0) before the old one (comp 4.0)
@@ -382,7 +383,7 @@ describe("patch-word — the save gate", () => {
 
   it("describes the plan and the after-state for the dry run", () => {
     const project = buildProject();
-    const plan = planPatchWord(project, spec({ at: 3.5, donor: [6, 7] }));
+    const plan = planPatchWord(project, spec({ at: asComp(3.5), donor: [asTrack(6), asTrack(7)] }));
     const lines = describePatchWord(plan, applyPatchWordPlan(project, plan));
     expect(lines[0]).toMatch(/target\s+clip #1 0:02.00–0:04.00\s+word "dd" 0:03.00–0:04.00\s+\(comp 0:03.00\)/);
     expect(lines[1]).toMatch(/mute\s+\[0:02.00–0:03.00\] \[0:03.00–0:04.00 MUTED\]/);

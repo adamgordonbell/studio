@@ -18,6 +18,7 @@
  * exists (with its transcript sidecar), and the label file is newer than its audio —
  * so this is cheap to call as a build pre-step. `force` re-tiles regardless.
  * (`tile.py` also content-hash caches internally; this is the outer guard.)
+ * A file another version of the tiler made is used, and said to be one: `index.json` keeps the version.
  *
  * Boundary-respecting: takes a `ResolvedProject` + an optional `AudioFetcher`
  * (assetGuid → file path) — never jwt/projectId. The CLI/build caller supplies
@@ -52,6 +53,8 @@ const PY = path.join(PY_DIR, ".venv", "bin", "python");
 const TILE = path.join(HERE, "..", "python", "tile.py");
 const SEGMENT_FILL = path.join(HERE, "..", "python", "segment_fill.py");
 const IMPRINT_FILL = path.join(HERE, "..", "python", "imprint_fill.py");
+/** The version of the tiler here: a constant of tile.py, which goes into no file it writes. */
+const TILER_VERSION = /^ALGO_VERSION = "([^"]+)"/m.exec(fs.readFileSync(TILE, "utf8"))![1];
 // Bump to re-run the (optional) LLM logical-segment pass on unchanged tracks —
 // mirrors tile.py's ALGO_VERSION. Change when the skill/prompt materially changes.
 const SEGMENT_VERSION = "seg-v1";
@@ -273,11 +276,14 @@ export interface LabelIndexEntry {
   audio: string;
   file: string;
   words: number;
+  /** the version of the tiler that made the file; absent when nobody wrote it down */
+  tiler?: string;
 }
 
 export interface EnsureLabelsResult {
   written: LabelIndexEntry[]; // tracks with a current label file (tiled or already fresh)
   retiled: string[]; // track names that actually ran the tiler this call
+  oldTiler: string[]; // track names whose file another version of the tiler made (used all the same)
   segmented: string[]; // track names that ran the logical-segment pass this call
   skipped: string[]; // track names with no resolvable audio / no words
   dir: string;
@@ -298,6 +304,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
 
   const written: LabelIndexEntry[] = [];
   const retiled: string[] = [];
+  const oldTiler: string[] = [];
   const segmented: string[] = [];
   const skipped: string[] = [];
 
@@ -305,10 +312,12 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
   // by recording + words, by slug) — consulted when preferExisting skips the mtime check (see
   // below), so index.json keeps reporting the audio the on-disk labels were actually built from.
   const prevAudio = new Map<string, string>();
+  const prev = new Map<string, LabelIndexEntry>();
   try {
     const prevIndex = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8"));
     for (const e of prevIndex.tracks ?? []) {
       prevAudio.set(e.file, e.audio);
+      prev.set(e.file, e);
       if (e.file === `${e.slug}.labels.json`) prevAudio.set(`slug:${e.slug}`, e.audio);
     }
   } catch {
@@ -357,19 +366,24 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
     // The mtime check wasn't what made this fresh (preferExisting carried it) —
     // the labels were built from a different audio resolution than `wav`, so
     // report the audio index.json already had rather than the one just resolved.
-    const prev = prevAudio.get(path.basename(out)) ?? prevAudio.get(`slug:${s}`);
-    const audio = fresh && !mtimeFresh && prev ? prev : wav;
+    const audioThen = prevAudio.get(path.basename(out)) ?? prevAudio.get(`slug:${s}`);
+    const audio = fresh && !mtimeFresh && audioThen ? audioThen : wav;
     const entry: LabelIndexEntry = {
       name: meta.name,
       slug: s,
       audio,
       file: path.basename(out),
       words: words.length,
+      tiler: fresh ? prev.get(path.basename(out))?.tiler : TILER_VERSION,
     };
     // 3. run the tiler unless the label file is already fresh.
     let didRetile = false;
     if (fresh) {
       log(`  fresh "${meta.name}" — ${path.basename(out)}`);
+      if (entry.tiler !== TILER_VERSION) {
+        oldTiler.push(meta.name);
+        log(`  ⚠ "${meta.name}" was labelled by ${entry.tiler ?? "an unknown version of the tiler"}, this is ${TILER_VERSION}: descript label <project> --force makes it again`);
+      }
     } else {
       // The file's name says "these labels are for these words", so it takes its place only
       // once the tiler has succeeded (the tiler writes in place; a failed or killed run must not
@@ -440,10 +454,12 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
     written.push(entry);
   }
 
+  pruneLabels(project, dir, log);
+  // A file of a track not labelled this time (another twin's, or its audio could not be had) keeps its entry.
+  const others = [...prev.values()].filter((e) => !written.some((w) => w.file === e.file) && fs.existsSync(path.join(dir, e.file)));
   fs.writeFileSync(
     path.join(dir, "index.json"),
-    JSON.stringify({ project: opts.projectId ?? null, tracks: written }, null, 2),
+    JSON.stringify({ project: opts.projectId ?? null, tracks: [...written, ...others] }, null, 2),
   );
-  pruneLabels(project, dir, log);
-  return { written, retiled, segmented, skipped, dir };
+  return { written, retiled, oldTiler, segmented, skipped, dir };
 }

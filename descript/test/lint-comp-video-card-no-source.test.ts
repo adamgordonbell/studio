@@ -4,6 +4,7 @@
  * the fix that re-points / re-targets / fills such a card.
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { compVideoCardNoSourceRule } from "../lib/lint/rules/comp-video-card-no-source.js";
 import { collectFixEdits, runLint } from "../lib/lint/index.js";
@@ -43,7 +44,7 @@ function layer(sourceSceneId: string, sequenceSceneId: string, isHidden = false)
 
 /** A video composition with one tau and one card per entry of `cardLayers`. */
 function videoComp(id: string, cardLayers: CardBoundaryLayer[][], video = true): Composition {
-  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 });
+  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: asRef(0) });
   return {
     id,
     name: id,

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  extractWords,
   normalizeWord,
   pairTextWithAlignment,
   renderFormattedWords,
@@ -15,6 +16,12 @@ function align(word: string, start: number, end?: number, speaker?: string) {
     ...(speaker ? { speaker: { speakerId: speaker } } : {}),
   };
 }
+
+describe("extractWords", () => {
+  it("counts the words the pairing does: an apostrophe or a dash alone is none", () => {
+    expect(extractWords("Rock ' n’ roll — ‘yes’\nthen")).toEqual(["rock", "n", "roll", "yes", "then"]);
+  });
+});
 
 // ─── normalizeWord ──────────────────────────────────────────────────────────
 

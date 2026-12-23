@@ -8,6 +8,7 @@
  */
 
 import type { Composition, DescriptDocument, Tau } from "../types.js";
+import { plus, type CompT } from "../clock-types.js";
 import { holdsRecordedText, renderedDuration, tauCompStarts, type ActiveAudioTau } from "../coordinate-clock.js";
 import { isCutComp } from "../cut-comp.js";
 import { isHeard, type HeardTau } from "../heard.js";
@@ -24,8 +25,8 @@ export interface RecordedClip<T extends ActiveAudioTau = ActiveAudioTau> {
   /** its place in the composition's list, `taus` */
   readonly index: number;
   /** composition time, as `starts` counts it */
-  readonly start: number;
-  readonly end: number;
+  readonly start: CompT;
+  readonly end: CompT;
 }
 
 /** A clip the listener hears. */
@@ -45,7 +46,7 @@ export class CompView {
    *  (lib/pick-comp.ts `cname` says the same). */
   readonly name: string;
   readonly taus: Tau[];
-  #starts?: number[];
+  #starts?: CompT[];
   #heard?: HeardClip[];
   #recorded?: RecordedClip[];
   #byIndex?: Map<number, HeardClip>;
@@ -57,7 +58,7 @@ export class CompView {
   }
 
   /** Where each clip starts, in composition time, one per clip (silences and speed counted). */
-  get starts(): number[] {
+  get starts(): CompT[] {
     return (this.#starts ??= tauCompStarts(this.taus));
   }
 
@@ -75,7 +76,7 @@ export class CompView {
     return (this.#recorded ??= this.taus.flatMap((tau, index) => {
       if (!holdsRecordedText(tau) || tau.audioSegment.offset == null || tau.audioSegment.duration == null) return [];
       const start = this.starts[index];
-      return [{ tau, a: tau.audioSegment, index, start, end: start + renderedDuration(tau.audioSegment) }];
+      return [{ tau, a: tau.audioSegment, index, start, end: plus(start, renderedDuration(tau.audioSegment)) }];
     }));
   }
 

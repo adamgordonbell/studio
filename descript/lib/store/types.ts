@@ -2,6 +2,7 @@
  * store/types.ts — Edit description types for applyEdits.
  */
 
+import type { RefT, SeqT, TrackT } from "../clock-types.js";
 import type { SeqRefId, TrackRefId } from "../id-types.js";
 import type { TrackWord } from "../text-layer.js";
 
@@ -34,7 +35,7 @@ export interface SequenceBreak {
 /** One word of a sequence's stored text as `setSequenceWords` holds it: its alignment entry
  *  exactly as stored (flags and key order included), its formatted text and what follows it. */
 export interface StoredSequenceWord {
-  align: import("../types.js").AlignmentWord;
+  align: import("../types.js").AlignmentWord<SeqT>;
   formatted: string;
   trailing: string;
 }
@@ -68,14 +69,14 @@ export interface StoredTrailing {
  *           still spans the same stretch and the text pairs with the words there again.
  */
 export interface StoredAround {
-  source: { offset: number; duration: number; sceneId: string; tauId: string }[];
+  source: import("./alignment-source.js").AlignmentSourceEntry[];
   words: string;
-  comps: { tauId: string; offset: number; duration: number; text: string }[];
+  comps: { tauId: string; offset: RefT; duration: number; text: string }[];
 }
 
 export interface TauSpec {
   mediaRefId?: string;  // undefined for spacer taus / text-only taus
-  offset?: number;      // omit for text-only taus (no audioSegment)
+  offset?: RefT;        // on the clock of what it cites; omit for text-only taus (no audioSegment)
   duration?: number;    // omit for text-only taus (no audioSegment)
   isBlocked?: boolean;
   speed?: number;
@@ -267,7 +268,7 @@ export type Edit =
       // and re-carving text under the immer proxy — ~10s of a spread's wall time).
       type: "stretchCompReferences";
       sequenceMediaRefIds: SeqRefId[];
-      at: number;
+      at: SeqT;
       delta: number;
     }
   | {
@@ -277,7 +278,7 @@ export type Edit =
       type: "setSequenceWords";
       sequenceMediaRefId: SeqRefId;
       stretches: SequenceWordStretch[];
-      source?: { from: { offset: number; duration: number; sceneId: string; tauId: string }[]; to: { offset: number; duration: number; sceneId: string; tauId: string }[] };
+      source?: { from: import("./alignment-source.js").AlignmentSourceEntry[]; to: import("./alignment-source.js").AlignmentSourceEntry[] };
       comps?: { tauId: string; from: string; to: string }[];
     }
   | {
@@ -309,7 +310,7 @@ export type Edit =
       sequenceMediaRefId: SeqRefId;
       preserveCompText?: boolean;
       full?: boolean;
-      spans?: [number, number][];
+      spans?: [SeqT, SeqT][];
       storedTrailing?: StoredTrailing[];
       /** What the sequence held around a silence being undone (StoredAround). Partial rebuilds only. */
       storedAround?: StoredAround[];
@@ -331,7 +332,7 @@ export type Edit =
       anchorTauId: string;
       mediaRefId: string;
       /** Source seconds in the ref's own clock (audioSegment.offset space). */
-      offset: number;
+      offset: RefT;
       duration: number;
       /** Layer name in the app's timeline; defaults to the media's display name. */
       name?: string;
@@ -362,7 +363,7 @@ export type Edit =
       offsetFromBaseTime: number;
       mediaRefId: string;
       /** Source seconds of the ref (audioSegment.offset space). */
-      offset: number;
+      offset: RefT;
       duration: number;
       name?: string;
       /** audioSegment.gain (linear). Default 1. */
@@ -423,11 +424,13 @@ export type Edit =
       // length-CHANGING track-scene edit (spread). Redact-style edits are
       // length-preserving and never needed this; a spread inserts real time, so
       // the sequence mediaRef's audio.duration and the combined transcript's
-      // timeline tau must stretch by the same delta or Descript shows a ragged
+      // clips must stretch by the same delta, at the same point, or Descript shows a ragged
       // sequence. The track scenes themselves need nothing — their lengths are
       // the sum of their taus.
       type: "adjustSequenceDuration";
       sequenceMediaRefId: SeqRefId;
+      /** where the time was put in or taken out, on the sequence clock */
+      at: SeqT;
       deltaSeconds: number;
     }
   | {
@@ -459,7 +462,7 @@ export type Edit =
 
 /** One word's trailing change in a `setTrackTrailings` edit: the word by recording time + bare word. */
 export interface TrailingChange {
-  startTime: number;
+  startTime: TrackT;
   bare: string;
   from: string;
   to: string;

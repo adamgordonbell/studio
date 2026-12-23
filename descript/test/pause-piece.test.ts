@@ -14,14 +14,14 @@ import { computeSlivers } from "../lib/lint/rules/tau-suspect-sliver.js";
 import { compViews } from "../lib/lint/comp-view.js";
 import { trackLabel, type TileLabel } from "../lib/labels.js";
 import { asTrackName, type TrackName } from "../lib/id-types.js";
-import type { Seg } from "../lib/coordinate-clock.js";
+import type { TrackSeg } from "../lib/coordinate-clock.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
 
 const slivers = (doc: DescriptDocument, judge?: Parameters<typeof computeSlivers>[1]) => computeSlivers(compViews(doc), judge);
 
 const SEQ = "seq-ref";
 const LEN = 100;
-const ID: Seg[] = [{ outStart: 0, refId: "", srcStart: 0, srcEnd: Infinity, speed: 1 } as unknown as Seg];
+const ID: TrackSeg[] = [{ outStart: 0, refId: "", srcStart: 0, srcEnd: Infinity, speed: 1 } as unknown as TrackSeg];
 
 type W = [string, number, number];
 function track(speakerId: string, ref: string, words: W[]) {
@@ -45,7 +45,7 @@ function project(adamWords: W[], donWords: W[], seqWords: [string, number, numbe
     sequenceWordsById: new Map([[SEQ, seq]]),
   } as unknown as ResolvedProject;
 }
-const clocks = new Map<TrackName, Seg[]>([[asTrackName("adam"), ID], [asTrackName("don"), ID]]);
+const clocks = new Map<TrackName, TrackSeg[]>([[asTrackName("adam"), ID], [asTrackName("don"), ID]]);
 
 /** A labeling that tiles the whole track: the given tiles, silence everywhere else. */
 function labels(...tiles: [string, number, number, string?][]): TileLabel[] {

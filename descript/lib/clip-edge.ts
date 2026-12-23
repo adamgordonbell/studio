@@ -11,10 +11,12 @@
  * `d = e - from`, `from + d === e`. A cut placed there is laid the same way every time it is
  * asked for again, so silence, undo and redo agree to the bit.
  */
-export function settledEdge(from: number, x: number): number {
+import { plus, type Clocked } from "./clock-types.js";
+
+export function settledEdge<T extends Clocked>(from: T, x: T): T {
   let e = x;
   for (let k = 0; k < 8; k++) {
-    const back = from + (e - from);
+    const back = plus(from, e - from);
     if (back === e) return e;
     e = back;
   }

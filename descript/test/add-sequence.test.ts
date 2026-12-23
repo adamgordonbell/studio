@@ -13,6 +13,7 @@
  * lack it; a live project has it. Against that, nothing pre-existing may differ.
  */
 
+import { asRawWords } from "../lib/text-layer.js";
 import { describe, it, expect, beforeAll } from "vitest";
 import { tierEdit } from "./ui-edit-slice.js";
 import { backupDoc } from "./fixture-docs.js";
@@ -213,7 +214,7 @@ describe("create's half: a sequence over freshly registered recordings", () => {
     const tracks = refIds.map((id, i) => {
       const ref = base.doc.mediaLibrary.mediaRefs.find((r) => r.id === id)!;
       const own = base.doc.transcripts!.find((t) => t.transcriptVoiceoverRefId === id)!;
-      return { mediaRefId: id, name: `track ${i + 1}`, text: sourceTranscriptText(own.timeline.superTau.taus[0].text.string, ref.voiceover!.metadata!.alignment!).text };
+      return { mediaRefId: id, name: `track ${i + 1}`, text: sourceTranscriptText(own.timeline.superTau.taus[0].text.string, asRawWords(ref.voiceover!.metadata!.alignment!)).text };
     });
     const r = addSequence(base, { name: "fresh", tracks, mintId: counter(5) });
     expect(r.sequence.tracks).toHaveLength(2);

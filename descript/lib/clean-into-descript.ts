@@ -21,12 +21,12 @@
  * (speaker→track) and re-inserts DOMINATED words (on a track but never in combined) untouched,
  * preserving the one-way dedup.
  */
-import type { FormattedWord, ResolvedSequence, ResolvedTrack, Tau } from "./types.js";
+import type { FormattedWord, ResolvedSequence, ResolvedTrack, TrackTau } from "./types.js";
 import { asTrackWords, type SeqWord, type TrackWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
 import { myersDiff, bareFromFormatted, type DiffOp } from "./text/transcript-diff.js";
 import { seqTimeToSourceTime } from "./resolve-formatted-words.js";
-import { outEnd, resolve } from "./coordinate-clock.js";
+import { outEnd, trackSegs } from "./coordinate-clock.js";
 import { wordSliceIndex, wordsInSpan } from "./word-slice.js";
 import { markdownToScript } from "./script.js";
 import type { TrackRefId } from "./id-types.js";
@@ -606,10 +606,10 @@ interface CutWords {
 const EDGE_EPS = 1e-3;
 
 /** Which clip holds a word its edge cuts through is the slice rule's answer (lib/word-slice.ts). */
-function cutWordsOf(taus: Tau[], trackWords: TrackWord[]): CutWords {
+function cutWordsOf(taus: TrackTau[], trackWords: TrackWord[]): CutWords {
   const wordsIn = wordSliceIndex([...trackWords].sort((a, b) => a.startTime - b.startTime));
   const cuts: CutWords = { starts: [], ends: [] };
-  for (const seg of resolve(taus)) {
+  for (const seg of trackSegs(taus)) {
     const held = wordsIn(seg.srcStart, seg.srcEnd);
     if (held.length === 0) continue;
     const first = held[0], last = held[held.length - 1];
@@ -638,7 +638,7 @@ const ownEdge = (edges: { at: number; own: number }[], t: number): number | unde
  * next cleaned word goes to another track), a "\n" is replaced by the spacing the track itself
  * has after that word (a break the track really has stays). `trackWords` are that track's words.
  */
-export function seqWordToTrack(word: SeqWord, taus: Tau[], endsTurn: boolean, trackWords: TrackWord[], cuts: CutWords = cutWordsOf(taus, trackWords)): TrackWord {
+export function seqWordToTrack(word: SeqWord, taus: TrackTau[], endsTurn: boolean, trackWords: TrackWord[], cuts: CutWords = cutWordsOf(taus, trackWords)): TrackWord {
   const ss = seqTimeToSourceTime(word.startTime, taus);
   const se = seqTimeToSourceTime(word.endTime, taus);
   const length = word.endTime - word.startTime;
@@ -673,8 +673,8 @@ function tracksBySpeaker(seq: ResolvedSequence): Map<string, ResolvedTrack> {
 /** Would a clip of the track play this word, put at this sequence time? The lift can only guess
  *  where a new word falls inside the words it replaces (by length, or re-spread over the pause
  *  around them), and the guess can land in a silence, where the track has no time to give it. */
-function playable(word: SeqWord, taus: Tau[], trackWords: TrackWord[], cuts: CutWords): boolean {
-  const segs = resolve(taus);
+function playable(word: SeqWord, taus: TrackTau[], trackWords: TrackWord[], cuts: CutWords): boolean {
+  const segs = trackSegs(taus);
   const starts = (ownEdge(cuts.starts, word.startTime) ?? seqTimeToSourceTime(word.startTime, taus)) != null;
   const ends = (ownEdge(cuts.ends, word.endTime) ?? seqTimeToSourceTime(word.endTime, taus)) != null;
   if (!starts && !ends) return false;

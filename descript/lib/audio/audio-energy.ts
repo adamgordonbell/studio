@@ -10,7 +10,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { AUDIO_CACHE_DIR, noteCacheUse } from "../audio-cache-dir.js";
-import { resolveAll, outEnd, type Seg } from "../coordinate-clock.js";
+import { identitySeg, outEnd, trackSlots, type TrackSeg } from "../coordinate-clock.js";
 import { kthSmallest, positives } from "./order-stat.js";
 import type { Tau, ResolvedProject, ResolvedComposition, Composition, AudioEnergies } from "../types.js";
 import { requireComposition } from "../pick-comp.js";
@@ -76,7 +76,7 @@ export async function buildHighResEnergyMap(
       // a shifted clip lands where it actually plays, not at its raw offset.
       // (The old raw-index max-combine assumed identity scenes; see
       // lib/audio/track-clock.ts.)
-      const laid: { rms: Float64Array; segs: Seg[] }[] = [];
+      const laid: { rms: Float64Array; segs: TrackSeg[] }[] = [];
       let seqLen = 0;
       for (const track of matchingSeq.tracks) {
         if (!track.mediaRef.assetGuid) {
@@ -242,17 +242,17 @@ export function computeRMSCachedByFile(filePath: string): Float64Array {
 export function sceneSegsForTrack(
   track: ResolvedProject["tracks"][number],
   rmsLength: number,
-): { segs: Seg[]; end: number } {
+): { segs: TrackSeg[]; end: number } {
   const taus = track.scene.timeline?.superTau?.taus ?? [];
-  const segs: Seg[] = [];
+  const segs: TrackSeg[] = [];
   let end = 0;
-  for (const slot of resolveAll(taus)) {
+  for (const slot of trackSlots(taus)) {
     const slotEnd = slot.kind === "audio" ? outEnd(slot.seg) : slot.outEnd;
     if (slotEnd > end) end = slotEnd;
     if (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0) segs.push(slot.seg);
   }
   if (taus.length === 0) {
-    segs.push({ outStart: 0, refId: track.mediaRef.id, srcStart: 0, srcEnd: rmsLength / HIGH_RES_HZ, speed: 1 });
+    segs.push(identitySeg(track.mediaRef.id, rmsLength / HIGH_RES_HZ));
     end = rmsLength / HIGH_RES_HZ;
   }
   return { segs, end };
@@ -260,7 +260,7 @@ export function sceneSegsForTrack(
 
 /** Max energy across tracks at each SEQUENCE sample position (silence = every track
  *  quiet, or not playing, at that instant). */
-export function combineOnSequenceClock(laid: { rms: Float64Array; segs: Seg[] }[], seqLen: number): Float64Array {
+export function combineOnSequenceClock(laid: { rms: Float64Array; segs: TrackSeg[] }[], seqLen: number): Float64Array {
   const combined = new Float64Array(Math.ceil(seqLen * HIGH_RES_HZ));
   for (const { rms, segs } of laid) {
     for (const seg of segs) {

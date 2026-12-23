@@ -16,6 +16,7 @@
  * track with a boundary-straddling word and asserts no words are lost and the
  * spacer stays empty. It fails on the pre-fix code and passes on the fix.
  */
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -45,9 +46,9 @@ const SPACER_ID = "sc-spacer";
 function splitScene(): SequenceScene {
   // Initial text matches the 50%-occupancy split (`edge` reads into B): the edit
   // must PRESERVE this, not corrupt it.
-  const audioA = Object.assign(makeTau({ text: "one two ", mediaRefId: REF, offset: 0, duration: 2 }), { id: "sc-a" });
-  const spacer = Object.assign(makeTau({ text: " ", offset: 0, duration: 0.5 }), { id: SPACER_ID }); // no mediaRefId
-  const audioB = Object.assign(makeTau({ text: "edge three four", mediaRefId: REF, offset: 2, duration: 2 }), { id: "sc-b" });
+  const audioA = Object.assign(makeTau({ text: "one two ", mediaRefId: REF, offset: asTrack(0), duration: 2 }), { id: "sc-a" });
+  const spacer = Object.assign(makeTau({ text: " ", offset: asTrack(0), duration: 0.5 }), { id: SPACER_ID }); // no mediaRefId
+  const audioB = Object.assign(makeTau({ text: "edge three four", mediaRefId: REF, offset: asTrack(2), duration: 2 }), { id: "sc-b" });
   return {
     id: "sc", name: "sc", type: "sequence",
     timeline: { id: uid(), superTau: { id: uid(), taus: [audioA, spacer, audioB] } },
@@ -68,7 +69,7 @@ function buildDoc(): DescriptDocument {
 function trackTranscript(): Transcript {
   return {
     id: uid(), name: REF, type: "transcript", transcriptVoiceoverRefId: REF,
-    timeline: { id: uid(), superTau: { id: uid(), taus: [makeTau({ text: "one two edge three four", mediaRefId: REF, offset: 0, duration: 4 })] } },
+    timeline: { id: uid(), superTau: { id: uid(), taus: [makeTau({ text: "one two edge three four", mediaRefId: REF, offset: asTrack(0), duration: 4 })] } },
   };
 }
 

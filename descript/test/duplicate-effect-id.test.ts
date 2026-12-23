@@ -11,6 +11,7 @@
  * caught the first time.
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -35,7 +36,7 @@ const effect = (id: string, type = "volume") => ({
  * and — the one that is NOT an array — under the card's `videoFades`.
  */
 function docWithEffects(): DescriptDocument {
-  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 });
+  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: asRef(0) });
   tau.audioSegment!.effects = [effect("fx-tau")];
 
   const comp = {

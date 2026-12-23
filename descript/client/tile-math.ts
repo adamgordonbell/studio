@@ -8,21 +8,21 @@
 
 import type { BlendBin, PeakBin } from "../lib/audio/buffer-math.js";
 import { tileBins, tileSec, tileSpan, type EditorTileKind, type TileMode } from "./peaks.js";
-import { refParam } from "./util.js";
 
 /** The most time bins a spectrogram tile asks for: a column is smeared over its analysis
  *  window, so finer ones cost compute and show nothing. */
 const SPECTRO_BINS = 1024;
 
-/** The request for one tile. `mode` is the band count for a spectrogram, else peak or RMS. */
-export function tileUrl<K extends EditorTileKind>(kind: K, ref: string, track: string, bucket: number, index: number, mode: TileMode<K>): string {
-  const [s0, s1] = tileSpan(index, bucket), n = tileBins(bucket), span = `s0=${s0}&s1=${s1}&n=`;
-  if (kind === "S") return `/spectro?${span}${Math.min(n, SPECTRO_BINS)}&bands=${+mode || 128}&track=${track}${refParam(ref)}`;
+/** The request for one tile, of recording `ref` or (when "") the main sequence of `comp`. `mode` is the
+ *  band count for a spectrogram, else peak or RMS. */
+export function tileUrl<K extends EditorTileKind>(kind: K, ref: string, track: string, bucket: number, index: number, mode: TileMode<K>, comp: string): string {
+  const [s0, s1] = tileSpan(index, bucket), n = tileBins(bucket), span = `s0=${s0}&s1=${s1}&n=`, of = (ref ? `&ref=${ref}` : "") + (comp ? `&comp=${encodeURIComponent(comp)}` : "");
+  if (kind === "S") return `/spectro?${span}${Math.min(n, SPECTRO_BINS)}&bands=${+mode || 128}&track=${track}${of}`;
   const rms = mode === "r" ? "&mode=rms" : "";
-  if (kind === "b") return `/blendpeaks?${span}${n}${refParam(ref)}${rms}`;
-  if (kind === "p") return `/peaks?${span}${n}${refParam(ref)}${rms}`;
+  if (kind === "b") return `/blendpeaks?${span}${n}${of}${rms}`;
+  if (kind === "p") return `/peaks?${span}${n}${of}${rms}`;
   // "sr" reads the mic's file itself, so silenced audio is still there
-  return `/peaks?${span}${n}&track=${track}${refParam(ref)}${rms}${kind === "sr" ? "&raw=1" : ""}`;
+  return `/peaks?${span}${n}&track=${track}${of}${rms}${kind === "sr" ? "&raw=1" : ""}`;
 }
 
 /** The tiles covering [t0, t1], each with the part of the span it holds. */

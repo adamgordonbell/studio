@@ -80,7 +80,7 @@ export const asRawWords = (words: AlignmentWord[]): RawWord[] => words as RawWor
 /** The drift fallback, named: alignment words standing in for formatted words where a clip's
  *  text does not pair. The raw spelling is the text, each word followed by a space — no
  *  punctuation, no paragraph break. The caller says which layer the stand-ins join. */
-export function rawStandIns(words: readonly AlignmentWord[]): FormattedWord[] {
+export function rawStandIns<C extends number>(words: readonly AlignmentWord<C>[]): FormattedWord<C>[] {
   return words.map((w) => {
     const flags = wordFlags(w);
     return { bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker, trailing: " ", ...(flags ? { flags } : {}) };

@@ -6,6 +6,7 @@
  * clip are two items but ONE batch split (the op's shape).
  */
 
+import { asRef, type RefT } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers";
 import { planSilence, wordGapAround, FRONT_PAD, BACK_PAD } from "../lib/audio/silence-plan";
@@ -23,14 +24,14 @@ function energy(totalS: number, quiet: [number, number][]): EnergyMap {
   return new Map([[REF, { rms, hz: HZ }]]);
 }
 const words = (...spans: [number, number][]): WordTimingMap =>
-  new Map([[REF, spans.map(([startTime, endTime]) => ({ startTime, endTime }))]]);
-const clip = (id: string, offset: number, duration: number) => Object.assign(makeTau({ text: "words\n", mediaRefId: REF, offset, duration }), { id });
+  new Map([[REF, spans.map(([startTime, endTime]) => ({ startTime: asRef(startTime), endTime: asRef(endTime) }))]]);
+const clip = (id: string, offset: number, duration: number) => Object.assign(makeTau({ text: "words\n", mediaRefId: REF, offset: asRef(offset), duration }), { id });
 
 const THR = 0.05; // explicit — the local threshold needs a real track's spread to settle
 
 describe("wordGapAround", () => {
   /** Its definition: every word asked. */
-  const scan = (ws: { startTime: number; endTime: number }[], s0: number, s1: number) => {
+  const scan = (ws: { startTime: RefT; endTime: RefT }[], s0: number, s1: number) => {
     const before = ws.filter((w) => w.endTime <= s0 + 0.001).map((w) => w.endTime);
     const after = ws.filter((w) => w.startTime >= s1 - 0.001).map((w) => w.startTime);
     return before.length && after.length ? [Math.max(...before), Math.min(...after)] : undefined;
@@ -42,7 +43,7 @@ describe("wordGapAround", () => {
       // on a tenth-second grid, so edges meet; some words outlast the next, some have no length
       const ws = Array.from({ length: Math.floor(rng() * 30) }, () => {
         t += Math.floor(rng() * 4) / 10;
-        return { startTime: t, endTime: t + Math.floor(rng() * (rng() < 0.2 ? 20 : 4)) / 10 };
+        return { startTime: asRef(t), endTime: asRef(t + Math.floor(rng() * (rng() < 0.2 ? 20 : 4)) / 10) };
       });
       if (shuffled) ws.sort(() => rng() - 0.5);
       const s0 = Math.floor(rng() * 50) / 10, s1 = s0 + Math.floor(rng() * 10) / 10;

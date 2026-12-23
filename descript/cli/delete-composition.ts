@@ -3,7 +3,7 @@
  * delete-composition.ts — Remove a composition from a live Descript project.
  *
  * Usage:
- *   descript delete-composition <project-id-or-url> <composition-name> [--dry-run] [--yes] [--force]
+ *   descript delete-composition <project> <composition-name> [--dry-run] [--yes] [--force]
  *   descript delete-composition <composition-name>                  # interactive picker
  *
  * Prints what goes with it: clips, markers, cards, and pinned layers (with the scenes only it plays).
@@ -12,9 +12,8 @@
  * errors, and saves past the gate's findings, listing them.
  */
 
-import { parseProjectId } from "../lib/descript-api.js";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
-import { compositionOrExit, resolveProjectId } from "./shared.js";
+import { compositionOrExit, projectAndComposition, resolveProjectId } from "./shared.js";
 import { cname } from "../lib/pick-comp.js";
 import { layersOnlyOn } from "../lib/pinned-scenes.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -46,21 +45,12 @@ async function main(): Promise<void> {
   const dryRun = "dry-run" in options;
 
   if (positional.length === 0) {
-    console.error("Usage: descript delete-composition <project-id-or-url> <composition-name> [--dry-run] [--yes] [--force]");
+    console.error("Usage: descript delete-composition <project> <composition-name> [--dry-run] [--yes] [--force]");
     console.error("       descript delete-composition <composition-name>   (interactive project picker)");
     process.exit(1);
   }
 
-  let projectInput: string | null;
-  let compositionName: string;
-
-  if (positional.length >= 2 && parseProjectId(positional[0])) {
-    projectInput = positional[0];
-    compositionName = positional.slice(1).join(" ");
-  } else {
-    projectInput = null;
-    compositionName = positional.join(" ");
-  }
+  const { projectInput, compositionName } = projectAndComposition(positional);
 
   const { jwt, projectId } = await resolveProjectId(projectInput);
 

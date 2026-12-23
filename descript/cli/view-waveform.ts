@@ -21,7 +21,7 @@ import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { renderedDuration, tauCompStarts } from "../lib/coordinate-clock.js";
+import { renderedDuration, trackTauStarts } from "../lib/coordinate-clock.js";
 import { commandFlags } from "./flags.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -148,7 +148,7 @@ async function buildTrackViews(
 
     const segments: TrackView["segments"] = [];
     // Where each clip starts as the track plays (duration / speed), from the one shared walk.
-    const starts = tauCompStarts(taus);
+    const starts = trackTauStarts(taus);
 
     for (let k = 0; k < taus.length; k++) {
       const tau = taus[k];

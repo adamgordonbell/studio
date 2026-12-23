@@ -140,10 +140,12 @@ export function mergeItems(base: MarkSet, items: (Omit<Mark, "id"> & { id?: stri
   return { ...base, marks };
 }
 
-function flag(args: string[], name: string): string | undefined {
+/** The value of a flag, taken out of `args`; undefined when the flag is not there. */
+export function flag(args: string[], name: string): string | undefined {
   const k = args.indexOf(name);
   if (k < 0) return undefined;
-  const v = args[k + 1];
+  const v = args[k + 1] as string | undefined;
+  if (v === undefined || v.startsWith("--")) throw new Error(`${name} needs a value`);
   args.splice(k, 2);
   return v;
 }

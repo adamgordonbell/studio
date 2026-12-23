@@ -16,6 +16,7 @@
  *   4. the tau-id-unique lint flags a doc that already carries duplicates.
  */
 
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { rebuildsForTracks } from "../lib/track-sequences";
@@ -31,7 +32,7 @@ function word(w: string, start: number, end: number): AlignmentWord {
 
 function makeScene(sceneId: string, mediaRefId: string, taus: { id?: string; text: string; offset: number; duration: number }[]): SequenceScene {
   const builtTaus = taus.map((t) =>
-    Object.assign(makeTau({ text: t.text, mediaRefId, offset: t.offset, duration: t.duration }), t.id ? { id: t.id } : {}),
+    Object.assign(makeTau({ text: t.text, mediaRefId, offset: asTrack(t.offset), duration: t.duration }), t.id ? { id: t.id } : {}),
   );
   return {
     id: sceneId,
@@ -47,7 +48,7 @@ function makeTranscript(mediaRefId: string, text: string): Transcript {
     name: "Transcript",
     type: "transcript",
     transcriptVoiceoverRefId: mediaRefId,
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] } },
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] } },
   };
 }
 
@@ -86,9 +87,9 @@ function doubleSplit(project: ResolvedProject): ResolvedProject {
       type: "replaceTau",
       tauId: "tau-orig",
       newTaus: [
-        { mediaRefId: "track-1", offset: 0, duration: 4 },
-        { offset: 0, duration: 1, gain: 0 }, // spacer over [4,5]
-        { mediaRefId: "track-1", offset: 5, duration: 5 },
+        { mediaRefId: "track-1", offset: asTrack(0), duration: 4 },
+        { offset: asTrack(0), duration: 1, gain: 0 }, // spacer over [4,5]
+        { mediaRefId: "track-1", offset: asTrack(5), duration: 5 },
       ],
     },
     ...rebuildsForTracks(project, new Set(["track-1"])),
@@ -98,9 +99,9 @@ function doubleSplit(project: ResolvedProject): ResolvedProject {
       type: "replaceTau",
       tauId: "tau-orig", // piece 0 kept the original id — the second split of the same region
       newTaus: [
-        { mediaRefId: "track-1", offset: 0, duration: 1 },
-        { offset: 0, duration: 1, gain: 0 }, // spacer over [1,2]
-        { mediaRefId: "track-1", offset: 2, duration: 2 },
+        { mediaRefId: "track-1", offset: asTrack(0), duration: 1 },
+        { offset: asTrack(0), duration: 1, gain: 0 }, // spacer over [1,2]
+        { mediaRefId: "track-1", offset: asTrack(2), duration: 2 },
       ],
     },
     ...rebuildsForTracks(project, new Set(["track-1"])),
@@ -129,7 +130,7 @@ describe("replaceTau piece-id minting (ep122 collision class)", () => {
     ]);
     expect(() =>
       applyEdits(project, [
-        { type: "replaceTau", tauId: "tau-dup", newTaus: [{ mediaRefId: "track-1", offset: 0, duration: 2 }] },
+        { type: "replaceTau", tauId: "tau-dup", newTaus: [{ mediaRefId: "track-1", offset: asTrack(0), duration: 2 }] },
       ]),
     ).toThrow(/matches 2 taus/);
   });

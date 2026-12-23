@@ -13,6 +13,7 @@
  *   tsx cli/create-project.ts <name> <video1.mp4> [video2.mp4 ...]
  */
 
+import type { TrackT } from "../lib/clock-types.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -661,7 +662,7 @@ export async function main(): Promise<void> {
         if (!sourceRef) throw new Error(`Source ref ${mediaRefIds[i]} not found in fetched document`);
 
         // Build formatted text by pairing pipeline text with alignment
-        const voiceover = sourceRef.voiceover as { metadata?: { alignment?: Array<{ word: string; startTime: number; endTime: number; speaker?: { speakerId: string } }> } } | undefined;
+        const voiceover = sourceRef.voiceover as { metadata?: { alignment?: Array<{ word: string; startTime: TrackT; endTime: TrackT; speaker?: { speakerId: string } }> } } | undefined;
         const alignment = voiceover?.metadata?.alignment || [];
         const { text: transcriptText, drifted, err } = sourceTranscriptText(formattedTexts[i] || "", alignment);
         if (drifted) console.warn(`[create-project] Track ${i} text/alignment mismatch, raw words stand in: ${(err as Error)?.message}`);

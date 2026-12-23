@@ -49,7 +49,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../../merge-contiguous-edits.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
+import { trackTauStarts } from "../../coordinate-clock.js";
 import { compViews, type CompView } from "../comp-view.js";
 import { asComp, asSeq, type CompT, type SeqT } from "../../clock-types.js";
 
@@ -80,7 +80,7 @@ function containers(doc: DescriptDocument, comps: readonly CompView[]): Containe
   for (const scene of doc.sequenceScenes ?? []) {
     const taus = scene.timeline?.superTau?.taus ?? [];
     const ref = taus.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
-    out.push({ label: `track scene ${(scene.id ?? ref ?? "?").slice(0, 8)}`, timeline: scene.timeline, taus, starts: tauCompStarts(taus) });
+    out.push({ label: `track scene ${(scene.id ?? ref ?? "?").slice(0, 8)}`, timeline: scene.timeline, taus, starts: trackTauStarts(taus) });
   }
   return out;
 }

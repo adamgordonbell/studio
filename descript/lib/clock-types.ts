@@ -52,6 +52,14 @@ export const plus = <T extends Clocked>(t: T, seconds: number): T => (t + second
 export const earlier = <T extends Clocked>(a: T, b: T): T => Math.min(a, b) as T;
 /** The later of two times on one clock. */
 export const later = <T extends Clocked>(a: T, b: T): T => Math.max(a, b) as T;
+/** A clip's time as track time, where the caller has checked that the clip cites a recording. */
+export const refAsTrack = (t: RefT): TrackT => t as TrackT;
+/** A clip's time as sequence time, where the caller has checked that the clip cites a sequence. */
+export const refAsSeq = (t: RefT): SeqT => t as SeqT;
+/** The start of any clock. */
+export const zero = <T extends Clocked>(): T => 0 as T;
+/** Halfway between two times on one clock. */
+export const between = <T extends Clocked>(a: T, b: T): T => ((a + b) / 2) as T;
 
 /** Spans known to be on a track's own clock (a hand-built fixture, a parsed file). */
 export const trackSpans = <S extends { t: number; e: number }>(spans: S[]): (Omit<S, "t" | "e"> & { t: TrackT; e: TrackT })[] =>

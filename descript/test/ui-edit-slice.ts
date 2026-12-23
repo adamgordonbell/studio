@@ -15,6 +15,8 @@
  * `ui-edit-slice.test.ts` holds it to that. Which tests use it: `SLICED_TESTS` in vitest.config.ts;
  * under RUN_EXACT the same files run on the whole episode (`tierDoc`).
  */
+import { asTrackTau } from "../lib/coordinate-clock.js";
+import type { SeqT } from "../lib/clock-types.js";
 import { formattedWordsForTrack, sequenceWordsFromStored } from "../lib/resolve-formatted-words.js";
 import { renderFormattedWords, type FormattedWord } from "../lib/text/formatted-word.js";
 import type { RawWord } from "../lib/text-layer.js";
@@ -23,7 +25,7 @@ import { loadDoc } from "./fst-commit-fuzz-util.js";
 import { rolledUp, storedBreaks, uiEdit } from "./exact-fixtures.js";
 import { kept, project } from "./shared-docs.js";
 import { fullRebuild, scenario } from "./stored-breaks-fixture.js";
-import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
+import type { AlignmentWord, DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
 
 /** Kept stretches, in seconds on the recordings' clock (the tracks hold their time, so it is the
  *  sequence's too). */
@@ -63,7 +65,7 @@ export function sliceOf(input: DescriptDocument, wanted = WANTED): DescriptDocum
       const ref = tau.audioSegment?.mediaRefId;
       if (!ref) continue;
       const alignment = alignments.get(ref)! as RawWord[];
-      const words: FormattedWord[] = sequences.has(ref) ? sequenceWordsFromStored([tau], alignment) : formattedWordsForTrack([tau], alignment);
+      const words: FormattedWord[] = sequences.has(ref) ? sequenceWordsFromStored([tau as Tau<SeqT>], (alignments.get(ref) ?? []) as AlignmentWord<SeqT>[]) : formattedWordsForTrack([asTrackTau(tau)], alignment);
       const last = words[words.length - 1];
       const text = renderFormattedWords(words.filter(keep));
       // the clip's own ending, which the resolved words do not carry; a clip left with no words holds a space

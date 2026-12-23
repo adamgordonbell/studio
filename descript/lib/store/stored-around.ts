@@ -8,17 +8,18 @@
  *   owns    the fingerprint that decides it
  *   not     how words are merged, or the spacing after a word (`storedTrailingFor`)
  */
-import { holdsRecordedText, outEnd, resolveAll } from "../coordinate-clock.js";
-import type { SeqWord } from "../text-layer.js";
+import { earlier, later, refAsSeq, type SeqT } from "../clock-types.js";
+import { holdsRecordedText, outEnd, outOf, trackSlots } from "../coordinate-clock.js";
+import type { SeqWord, TrackWord } from "../text-layer.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
-import type { AlignmentWord, DescriptDocument, FormattedWord, ResolvedSequence, Tau } from "../types.js";
+import type { AlignmentWord, DescriptDocument, ResolvedSequence, TrackTau } from "../types.js";
 import { entriesSpan, putBackEntries, type AlignmentSourceEntry } from "./alignment-source.js";
 import { clipsCiting, pairsWith, setClipText } from "./clip-text.js";
 import type { StoredAround } from "./types.js";
 
 /** A fingerprint of the alignment words whose middle lies in [from, to): count and a 53-bit
  *  hash of each word, its times, speaker and flags. StoredAround.words. */
-export function sequenceWordsPrint(words: readonly AlignmentWord[], from: number, to: number): string {
+export function sequenceWordsPrint(words: readonly AlignmentWord[], from: SeqT, to: SeqT): string {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57, n = 0;
   for (const w of words) {
     const m = (w.startTime + w.endTime) / 2;
@@ -44,18 +45,17 @@ export function sequenceWordsPrint(words: readonly AlignmentWord[], from: number
  * sequence that overlaps the words it removes. Undefined when the sequence has no
  * alignmentSource and no such clip.
  */
-export function storedAroundFor(doc: DescriptDocument, seq: ResolvedSequence, trackTaus: Tau[], hostId: string, removed: readonly FormattedWord[]): StoredAround | undefined {
+export function storedAroundFor(doc: DescriptDocument, seq: ResolvedSequence, trackTaus: TrackTau[], hostId: string, removed: readonly TrackWord[]): StoredAround | undefined {
   const meta = seq.mediaRef.voiceover?.metadata;
   const stored = (meta?.alignmentSource ?? []) as AlignmentSourceEntry[];
-  const slot = resolveAll(trackTaus).find((x) => x.kind === "audio" && x.tau.id === hostId);
+  const slot = trackSlots(trackTaus).find((x) => x.kind === "audio" && x.tau.id === hostId);
   if (!slot || slot.kind !== "audio") return undefined;
   const s0 = slot.seg.outStart, s1 = outEnd(slot.seg);
   const source = stored.filter((e) => e.offset < s1 && e.offset + e.duration > s0).map((e) => ({ offset: e.offset, duration: e.duration, sceneId: e.sceneId, tauId: e.tauId }));
   const words = source.length ? sequenceWordsPrint(meta?.alignment ?? [], ...entriesSpan(source)) : "";
   // the removed words in sequence time: the host clip plays its source at outStart
-  const toSeq = (t: number) => slot.seg.outStart + (t - slot.seg.srcStart) / slot.seg.speed;
-  const w0 = removed.length ? toSeq(Math.min(...removed.map((w) => w.startTime))) : s0;
-  const w1 = removed.length ? toSeq(Math.max(...removed.map((w) => w.endTime))) : s1;
+  const w0 = removed.length ? outOf(slot.seg, removed.map((w) => w.startTime).reduce(earlier)) : s0;
+  const w1 = removed.length ? outOf(slot.seg, removed.map((w) => w.endTime).reduce(later)) : s1;
   const comps: StoredAround["comps"] = [];
   for (const { tau: t } of clipsCiting(doc, (id) => id === seq.mediaRef.id)) {
     const a = t.audioSegment;
@@ -85,7 +85,7 @@ export function restoreStoredAround(doc: DescriptDocument, seq: ResolvedSequence
       for (const { tau, taus, index } of clipsCiting(doc, (id) => id === seq.mediaRef.id)) {
         const seg = tau.audioSegment;
         if (tau.id !== c.tauId || seg.offset !== c.offset || seg.duration !== c.duration) continue;
-        if (tau.text.string === c.text || !pairsWith(c.text, sliceFormattedWords(merged, seg.offset, seg.duration))) continue;
+        if (tau.text.string === c.text || !pairsWith(c.text, sliceFormattedWords(merged, refAsSeq(seg.offset), seg.duration))) continue;
         setClipText(taus, index, c.text);
       }
     }

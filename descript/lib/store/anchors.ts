@@ -7,6 +7,7 @@
  *           dropping of components with no clip left
  *   not     which edits ran, and what the order is (component-order.ts says)
  */
+import { asTrackTau } from "../coordinate-clock.js";
 import type { CardBoundaryComponent, DescriptDocument, FormattedWord, ResolvedProject, Tau, Timeline, TrackComponent } from "../types.js";
 import { refLookup, type RefOf } from "../app-clips.js";
 import { asRef, type RefT } from "../clock-types.js";
@@ -112,7 +113,7 @@ function anchorClipWords(project: ResolvedProject, layer: AnchorLayer, tau: Tau,
     return ref && compClipWords(tau, ref);
   }
   const ref = trackWordsByRef(project).get(mediaRefId);
-  return ref && trackClipWords(tau, ref);
+  return ref && trackClipWords(asTrackTau(tau), ref);
 }
 
 /** Map a char `location` in a tau's rendered text to the source-time of the

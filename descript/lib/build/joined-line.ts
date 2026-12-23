@@ -6,8 +6,9 @@
  * of its own to the matcher. This finds the join, so the build can say where the `...` goes.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, Passage } from "../types.js";
-import { asAudioTime, matchEnd } from "../types.js";
+import { matchEnd } from "../types.js";
 import type { ScriptSegment } from "../script.js";
 import { splitHyphens } from "../word-key.js";
 import { matchText } from "./draft-model.js";
@@ -37,7 +38,7 @@ export interface Stretch extends Passage {
  */
 export function joinedStretches(
   text: string,
-  words: readonly AlignmentWord[],
+  words: readonly AlignmentWord<RefT>[],
   from = 0,
   gapOccupied?: GapOccupancy,
 ): Stretch[] | null {
@@ -82,8 +83,8 @@ export function joinedStretches(
     const last = words[said[s + length - 1].at];
     out.push({
       text: draft.slice(d, d + length).map((w) => w.word).join(" "),
-      startTime: asAudioTime(words[said[s].at].startTime),
-      endTime: asAudioTime(last.endTime),
+      startTime: words[said[s].at].startTime,
+      endTime: last.endTime,
     });
     after = last.endTime;
   }

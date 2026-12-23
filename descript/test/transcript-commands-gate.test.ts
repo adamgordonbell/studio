@@ -5,6 +5,7 @@
  * words change under it and its text stays as it was, which the app rejects the document for. The
  * store keeps a layer's text true, so its refresh is made to miss layers here, as a bug in it would.
  */
+import { asRef } from "../lib/clock-types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -84,7 +85,7 @@ function stretch(p: ResolvedProject) {
 /** The document with a layer over `from`–`to` of the track. */
 function withLayer(p: ResolvedProject, mediaRefId: string, from: number, to: number): DescriptDocument {
   const comp = p.doc.compositions.find((c) => c.name === COMP)!;
-  const doc = applyEdits(p, [{ type: "addAudioPin", compositionId: comp.id, anchorTauId: comp.timeline.superTau.taus[0].id, mediaRefId, offset: from, duration: to - from }]).doc;
+  const doc = applyEdits(p, [{ type: "addAudioPin", compositionId: comp.id, anchorTauId: comp.timeline.superTau.taus[0].id, mediaRefId, offset: asRef(from), duration: to - from }]).doc;
   expect(appWouldReject(doc).filter((r) => r.includes("pin"))).toEqual([]); // valid as loaded
   return doc;
 }

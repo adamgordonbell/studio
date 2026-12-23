@@ -12,7 +12,7 @@
  * a verdict, never auto-fixed.
  */
 
-import { asComp, asSeq } from "../../clock-types.js";
+import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
@@ -44,7 +44,7 @@ export const tauStrikeRule = defineRule({
         issues.push({
           rule: "tau-strike",
           severity: "warn",
-          at: atComp(asComp(compStart)),
+          at: atComp(compStart),
           message: `struck "${text}" (${dur.toFixed(2)}s muted) — review: keep struck or unblock`,
           location: `composition "${compName}"`,
           fixable: false,

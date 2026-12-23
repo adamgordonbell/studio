@@ -57,7 +57,7 @@
  */
 
 import { renderedDuration } from "../../coordinate-clock.js";
-import { asComp, asSeq } from "../../clock-types.js";
+import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
@@ -130,7 +130,7 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
       issues.push({
         rule: "tau-suspect-sliver",
         severity: "warn",
-        at: atComp(asComp(start)),
+        at: atComp(start),
         message,
         location: `composition "${name}" @ ${formatTime(start)}`,
         // Never auto-fixable: suspicion class, and removal shortens the composition.

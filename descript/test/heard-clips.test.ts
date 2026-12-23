@@ -15,6 +15,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { isHeard } from "../lib/heard.js";
 import { runRule, type Rule } from "../lib/lint/index.js";
 import type { LintSources } from "../lib/lint/inputs.js";
+import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
 import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
 import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import { tauSilenceRule } from "../lib/lint/rules/tau-silence.js";
@@ -86,6 +87,7 @@ const CASES: Case[] = [
   // the third clip ends, and the fourth starts, on the host's voice
   { rule: tauSuspectSeamRule as Rule, clip: 2, sources: (doc) => ({ tracks: tracks(doc, [[12.8, 13], [15, 15.2]], []) }) },
   { rule: tauSuspectSeamRule as Rule, clip: 3, sources: (doc) => ({ tracks: tracks(doc, [[12.8, 13], [15, 15.2]], []) }) },
+  { rule: tauCutSoundRule as Rule, clip: 2, sources: (doc) => ({ tracks: tracks(doc, [[12.8, 13.2]], []), labelsDir: labels }) },
 ];
 
 describe("a defect in a clip nobody hears is not a finding", () => {
@@ -109,6 +111,15 @@ describe("a strike is a cut", () => {
     expect(rest).toEqual([]);
     expect(seam.data).toMatchObject({ gap: 5, srcStart: 10, srcEnd: 15, usableNotch: true });
     expect(seam.data.moveEdge).toBeUndefined();
+  });
+
+  it("tau-cut-sound: an edge beside it that lands on sound is heard, and closing the seam is not offered", () => {
+    const doc = strike(1); // 5–10 s
+    const rows = runRule(tauCutSoundRule, doc, { tracks: tracks(doc, [[4.8, 5.2]], []), labelsDir: labels });
+    expect(rows.map((r) => [r.data.tauId, r.data.kind])).toEqual([["cut-1", "end"]]);
+    expect(rows[0].data.seamGap).toBeUndefined();
+    // the quiet 0.2 s further on is inside the struck clip: only the way in is offered
+    expect(rows[0].data.moveEdge?.toSrcTime).toBeLessThan(5);
   });
 
   it("tau-trim-candidate: found in the clip that plays it, not in a struck copy before it", () => {

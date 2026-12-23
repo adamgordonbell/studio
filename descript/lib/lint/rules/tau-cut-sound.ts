@@ -67,10 +67,9 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { asComp, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Tau } from "../../types.js";
+import type { HeardClip } from "../comp-view.js";
 import { isClosable, SAME_EDGE_S, seamBeside } from "../../close-seam.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOutOffer } from "../../offer.js";
-import { renderedDuration } from "../../coordinate-clock.js";
 import { dbFromAmp, LOUD_DB, QUIET_DB, sampleAt } from "../../energy-db.js";
 import { seqToTrack, trackToSeq, requireClock } from "../../audio/track-clock.js";
 import { citedRefs } from "../../audio/cited-ref.js";
@@ -274,10 +273,9 @@ export const tauCutSoundRule = defineRule({
     // full a minute later).
     type Played = { ref: string; s0: number; s1: number; words: Set<string> };
     let played: Played[] = [];
-    const playedBy = (taus: Tau[]): Played[] =>
-      taus.flatMap((tau) => {
-        const a = tau.audioSegment;
-        if (!a?.mediaRefId || cited(a.mediaRefId).kind !== "sequence" || tau.isBlocked || a.offset == null || a.duration == null) return [];
+    const playedBy = (heard: readonly HeardClip[]): Played[] =>
+      heard.flatMap(({ tau, a }) => {
+        if (cited(a.mediaRefId).kind !== "sequence") return [];
         return [{ ref: a.mediaRefId, s0: a.offset, s1: a.offset + a.duration, words: new Set((tau.text?.string ?? "").split(/\s+/).map(plain).filter(Boolean)) }];
       });
     const keptElsewhere = (tr: TrackEnergy, w: { t: TrackT; e: TrackT; w: string }, refId: string): boolean => {
@@ -317,26 +315,27 @@ export const tauCutSoundRule = defineRule({
       return !twin;
     };
 
-    for (const { isCut, name: compName, taus, starts } of comps) {
-      if (!isCut) continue;
-      played = playedBy(taus);
+    for (const comp of comps) {
+      if (!comp.isCut) continue;
+      const compName = comp.name;
+      played = playedBy(comp.heard);
 
-      taus.forEach((tau, i) => {
-        const a = tau.audioSegment;
+      for (const clip of comp.heard) {
+        const { tau, a } = clip;
         // a clip on the sequence only: a clip that cites one track directly has no "other track"
-        if (!a?.mediaRefId || a.offset == null || a.duration == null) return;
         const ref = cited(a.mediaRefId);
-        if (ref.kind !== "sequence") return;
+        if (ref.kind !== "sequence") continue;
         const trs = tracks.filter((tr) => ref.mayRead(tr.name) && tiles(tr).length > 0);
-        if (trs.length === 0) return;
+        if (trs.length === 0) continue;
         const clockOf = (tr: TrackEnergy) => ref.clockOn(tr.name);
         const words = (tau.text?.string ?? "").split(/\s+/).map(plain).filter(Boolean);
 
         for (const edge of ["start", "end"] as const) {
           const x = edge === "start" ? a.offset : plus(a.offset, a.duration); // the edge, on the clip's own clock (sequence time: the clip cites one)
-          const seam = seamBeside(taus, i, edge);
-          const nbEdge = seam?.to ?? null;
-          if (nbEdge != null && Math.abs(nbEdge - x) <= SAME_EDGE_S) continue; // plays straight through
+          const seam = comp.seamAt(clip, edge);
+          if (seam && Math.abs(seam.to - x) <= SAME_EDGE_S) continue; // plays straight through
+          // how far out the edge can go: to the clip beside it in the list, struck or not
+          const nbEdge = seamBeside(comp.taus, clip.index, edge)?.to ?? null;
           const out = edge === "start" ? -1 : 1; // the direction that plays MORE
           const inside = edge === "start" ? 0.001 : -0.001; // a point just inside the clip
           /** a track's time at the edge moved by dx (sequence seconds) */
@@ -593,9 +592,9 @@ export const tauCutSoundRule = defineRule({
             else muteRefused = `speech: ${loud.tr.name}'s “${loud.tr.words.find((w) => (w.t + w.e) / 2 > s0 && (w.t + w.e) / 2 < s1)?.w ?? "?"}” there is kept speech (played whole by a clip, or the sequence's text)`;
           }
 
-          const closable = seam && isClosable(seam) ? seam : null; // (lib/close-seam.ts)
+          const closable = seam?.beside && !seam.overStruck && isClosable(seam) ? seam : null; // (lib/close-seam.ts)
 
-          const compTime = edge === "start" ? starts[i] : starts[i] + renderedDuration(a);
+          const compTime = edge === "start" ? clip.start : clip.end;
           const whose = what.startsWith("other") ? `${loud.tr.name} (the other speaker)` : loud.tr.name;
           const whatStr: Record<CutSoundWhat, string> = {
             "own-off-tile": `inside “${tile?.w ?? "?"}”, ${(Math.min(toStart, toEnd) * 1000).toFixed(0)} ms off the word boundary`,
@@ -628,7 +627,7 @@ export const tauCutSoundRule = defineRule({
             },
           });
         }
-      });
+      }
     }
     return issues;
   },

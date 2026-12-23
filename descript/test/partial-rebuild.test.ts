@@ -1,12 +1,16 @@
 import { describe, it, expect } from "vitest";
-import { spliceRebuild } from "../lib/store/partial-rebuild.js";
+import { spliceRebuild as splice, type PartialRebuildBase } from "../lib/store/partial-rebuild.js";
 import type { FormattedWord } from "../lib/types.js";
 import type { SeqT } from "../lib/clock-types.js";
-import { asSeqWords, asTrackWords } from "../lib/text-layer.js";
+import { asSeqWords, asTrackWords, type SeqWord, type TrackWord } from "../lib/text-layer.js";
 // Each hand-built list says which layer it stands for: stored/fresh are the sequence's words,
 // the per-track lists are track words already on the sequence clock.
 const T = (ws: FormattedWord[]) => asTrackWords<SeqT>(ws);
 const S = (ws: FormattedWord[]) => asSeqWords(ws);
+
+/** The picks these lists are about are made next to the edit: our merge changed nothing further off. */
+const spliceRebuild = (base: Omit<PartialRebuildBase, "rollUp">, fresh: SeqWord[], ...rest: [TrackWord<SeqT>[][], ([number, number][])?]) =>
+  splice({ ...base, rollUp: () => fresh }, fresh, ...rest);
 
 const w = (bare: string, s: number, e: number, sp: string, trailing = " "): FormattedWord =>
   ({ bare, formatted: bare, startTime: s, endTime: e, speaker: { speakerId: sp }, trailing });

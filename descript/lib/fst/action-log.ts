@@ -3,9 +3,8 @@
  *
  * The resolved log records WHAT FINDING an edit cleared; revert (slice 3) needs WHAT THE
  * EDIT ACTUALLY DID — the applied per-lane bands (a cut's applied band differs from the
- * finding span when the two-signal seam upgrade shifted it) and, for edge-moves, the
- * before-edge. Neither is reconstructible from the doc later, so both are captured at
- * write time from the pre-edit doc.
+ * finding span when the two-signal seam upgrade shifted it). The doc no longer says so
+ * later, so they are captured at write time from the pre-edit doc.
  *
  * Capture derives from the exact `Edit[]` batch that applyEdits ran — the coverage
  * difference between each replaced tau's old audio interval and its newTaus — so it can
@@ -55,9 +54,6 @@ interface LaneBase<T extends RefT> {
   /** audioSegment.mediaRefId of the edited clip — the clock the bands live on. */
   refId: string;
   bands: Band<T>[];
-  /** Edge-moves only: where the moved edge sat before the edit. Absent when both edges moved or the
-   *  clip split. */
-  beforeEdge?: T;
 }
 
 /** Made on a composition's clip. */
@@ -246,16 +242,6 @@ function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[]) {
   const lengthPreserved = Math.abs(newLen - oldLen) < MIN_BAND;
   const silenced = hasSpacer && lengthPreserved;
 
-  // Pure single-edge move (trim in/out): one old interval, one new same-ref interval,
-  // exactly one differing edge — record where that edge was.
-  let beforeEdge: T | undefined;
-  if (newAudio.length === 1) {
-    const [nlo, nhi] = newAudio[0];
-    const loMoved = Math.abs(nlo - old[0]) > EPS;
-    const hiMoved = Math.abs(nhi - old[1]) > EPS;
-    if (loMoved !== hiMoved) beforeEdge = loMoved ? old[0] : old[1];
-  }
-
   // The FLAG diff, orthogonal to the geometry diff above. The old tau carries one
   // `isBlocked` for its whole span, so a flip is one-directional per edit: an audible tau
   // that gained blocked pieces was MUTED there; a blocked tau that gained audible pieces
@@ -276,7 +262,7 @@ function clipChange<T extends RefT>(tau: Tau<T>, newTaus: TauSpec[]) {
   const muted = oldBlocked ? [] : flagged(true);
   const unmuted = oldBlocked ? flagged(false) : [];
 
-  return { refId: a.mediaRefId, removed: significant(removed), restored: significant(restored), muted, unmuted, silenced, beforeEdge, host: { offset: a.offset, duration: a.duration } };
+  return { refId: a.mediaRefId, removed: significant(removed), restored: significant(restored), muted, unmuted, silenced, host: { offset: a.offset, duration: a.duration } };
 }
 
 /** The words silencing these bands of a track's clip drops, and what the sequence stored about them. */
@@ -326,10 +312,10 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       const c = clipChange(tau, newTaus);
       audio = c !== null;
       if (c) {
-        const { refId, removed, restored, muted, unmuted, beforeEdge, host } = c;
+        const { refId, removed, restored, muted, unmuted, host } = c;
         if (removed.length > 0)
-          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, beforeEdge, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed) } : { refId, ...lane, kind: "cut", bands: removed, beforeEdge });
-        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, beforeEdge });
+          out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, host, clip: recordClip(tau), ...silencedWords(project, track, tau, removed) } : { refId, ...lane, kind: "cut", bands: removed });
+        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored });
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted });
         if (unmuted.length > 0) out.push({ refId, ...lane, kind: "unmute", bands: unmuted });
       }
@@ -341,9 +327,9 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       const c = clipChange(tau, newTaus);
       audio = c !== null;
       if (c) {
-        const { refId, removed, restored, muted, unmuted, beforeEdge, host } = c;
-        if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed, beforeEdge } : { refId, ...lane, kind: "cut", bands: removed, beforeEdge, host, clip: recordClip(tau) });
-        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, beforeEdge });
+        const { refId, removed, restored, muted, unmuted, host } = c;
+        if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed } : { refId, ...lane, kind: "cut", bands: removed, host, clip: recordClip(tau) });
+        if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored });
         // a strike mutes part of a composition clip and splits it there: the undo unmutes the
         // pieces and joins them into the clip as it was, as for a cut
         if (muted.length > 0) out.push({ refId, ...lane, kind: "mute", bands: muted, host, clip: recordClip(tau) });

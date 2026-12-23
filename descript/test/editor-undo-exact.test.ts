@@ -184,7 +184,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       const inverse: Edit[] = [
         { type: "replaceTau", tauId: left.id, newTaus: [{ mediaRefId: a.mediaRefId, offset: a.offset, duration: a.duration, gain: a.gain, speed: a.speed, text: left.text?.string ?? "" }] },
       ];
-      log.push(buildActionRow({ op: "merge", at: new Date().toISOString() }, null, { inverse }));
+      log.push(buildActionRow({ op: "merge", at: new Date().toISOString(), by: { by: "edits", edits: inverse } }, null));
       const p2 = step(p1, log, silenced);
       // the silence is undone (the spacer is gone) but the clip is not joined…
       const t2 = p2.tracks[0].scene.timeline.superTau.taus;

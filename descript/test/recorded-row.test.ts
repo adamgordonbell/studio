@@ -26,7 +26,7 @@ async function spreadOnce(): Promise<{ before: ResolvedProject; after: ResolvedP
   const { edits, stats } = computeSpreadEdits(before, { first: a.name, second: b.name, s0: asSeq(over[0]), s1: asSeq(over[1]), labelsDir: NO_LABELS });
   const after = applyEdits(before, edits, { share: true });
   const { first, second, pFirst, pSecond, d } = stats.plan;
-  const row = buildActionRow({ op: "spread", at: "2026-01-01", comp: COMP, spread: { first, second, pFirst, pSecond, d, spacerIds: findSpreadSpacers(after, stats.plan)! } }, null);
+  const row = buildActionRow({ op: "spread", at: "2026-01-01", comp: COMP, by: { by: "spread", plan: { first, second, pFirst, pSecond, d, spacerIds: findSpreadSpacers(after, stats.plan)! } } }, null);
   return { before, after, row };
 }
 
@@ -60,7 +60,7 @@ describe("what a write leaves to undo it by", () => {
   it("a composition added leaves the edit that removes it; one removed says why it cannot come back", async () => {
     const pre = await backupWithComp("120/120-sequence-small.debackup", COMP);
     const drop = [{ type: "deleteComposition" as const, compositionName: COMP }];
-    const removed: ActionEntry = buildActionRow({ op: "create-composition", at: "2026-01-01" }, null, { inverse: drop });
+    const removed: ActionEntry = buildActionRow({ op: "create-composition", at: "2026-01-01", by: { by: "edits", edits: drop } }, null);
     const row = reversingRow(removed, { pre, edits: drop, after: applyEdits(pre, drop, { share: true }) }, { at: "2026-01-02", via: "undo" });
     expect(row).toMatchObject({ op: "revert:create-composition", reverts: removed.id, via: "undo", uninvertible: expect.stringMatching(/un-deleting a composition/) });
     expect(row).not.toHaveProperty("applied");

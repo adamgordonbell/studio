@@ -8,11 +8,11 @@
 import { asRef } from "../clock-types.js";
 import { findingText } from "../lint/finding-time.js";
 import type { Issue } from "../lint/types.js";
-import type { SpreadPlan, SpreadRecord } from "../spread-edits.js";
+import type { SpreadPlan } from "../spread-edits.js";
 import { lanesForFinding, type AppliedLane } from "./action-log.js";
 import { sameFinding, stamped, type FindingId } from "./finding-id.js";
 import { recordOfWrite, reversingRow, spreadRecordOf, type AppliedWrite } from "./recorded-row.js";
-import { buildActionRow, dedupeFindings, type ActionEntry, type ResolvedEntry } from "./resolved.js";
+import { buildActionRow, dedupeFindings, type ActionEntry, type ResolvedEntry, type Reversal } from "./resolved.js";
 import type { OpLabel } from "./write-request.js";
 
 export interface RecordedWrite extends AppliedWrite {
@@ -34,11 +34,10 @@ export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Iss
   const { op, at, comp } = w;
   const sequence = w.pre.scope?.sequenceRefIds;
   if (w.reversed) return [reversingRow(w.reversed, w, { at, comp, sequence, via: w.via })];
-  const record = recordOfWrite(op, w, !!w.spread);
-  const spread = w.spread && spreadRecordOf(w.spread, w.after);
-  const resolved = findings ? resolvedRows(findings.before, findings.after, { op, at, lanes: record.lanes, comp, sequence, spread }) : [];
+  const { lanes, by } = recordOfWrite(op, w, w.spread && { by: "spread", plan: spreadRecordOf(w.spread, w.after) });
+  const resolved = findings ? resolvedRows(findings.before, findings.after, { op, at, lanes, comp, sequence, by }) : [];
   if (resolved.length > 0) return resolved;
-  return [buildActionRow({ op, at, lanes: record.lanes, comp: record.lanes.find((l) => l.comp)?.comp ?? comp, sequence, spread }, null, record)];
+  return [buildActionRow({ op, at, lanes, comp: lanes.find((l) => l.comp)?.comp ?? comp, sequence, by }, null)];
 }
 
 /** The findings that are gone, each with the part of the write that is its own. Matched by identity (raw
@@ -46,7 +45,7 @@ export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Iss
 function resolvedRows(
   before: readonly Issue[],
   after: readonly Issue[],
-  w: { op: OpLabel; at: string; lanes: AppliedLane[]; comp?: string; sequence?: string[]; spread?: SpreadRecord },
+  w: { op: OpLabel; at: string; lanes: AppliedLane[]; comp?: string; sequence?: string[]; by?: Reversal },
 ): ResolvedEntry[] {
   const left = after.flatMap((i) => {
     const id = findingIdOf(i);
@@ -59,7 +58,7 @@ function resolvedRows(
     if (!id || left.some((b) => b.comp === compOf(i) && sameFinding(id, b.id))) return [];
     const seq = seqSpanOf(i);
     const lanes = w.lanes.length > 0 ? lanesForFinding(w.lanes, { rule: id.rule, speaker: id.speaker, s0: id.s0, s1: id.s1, raw: id.raw, seq }) : undefined;
-    return [buildActionRow({ op: w.op, at: w.at, lanes, comp: compOf(i) || w.comp, sequence: w.sequence, spread: w.spread }, { ...id, message: findingText(i), said: i.message })];
+    return [buildActionRow({ op: w.op, at: w.at, lanes, comp: compOf(i) || w.comp, sequence: w.sequence, by: w.by }, { ...id, message: findingText(i), said: i.message })];
   });
   return dedupeFindings(gone); // one pass can find the same thing twice (mirror rows)
 }

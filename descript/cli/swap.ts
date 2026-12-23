@@ -79,9 +79,10 @@ export function labelsBeforePlan(project: ResolvedProject, o: { apply: boolean; 
 /** The History row of a swap. It says the swap happened and refuses to undo it: History undoes by
  *  what was cut, which would put the old take back beside the new one, and both would play. */
 export const swapRow = (comp: string, line: { first: number }, plan: { oldWords: string[]; newWords: string[] }): ActionEntry =>
-  buildActionRow({ op: "swap", at: new Date().toISOString(), comp }, null, {
-    uninvertible: `a swap of draft line ${line.first} ("${plan.oldWords.join(" ").slice(0, 60)}" → "${plan.newWords.join(" ").slice(0, 60)}"): pin the old take (descript pin) and swap again`,
-  });
+  buildActionRow({
+    op: "swap", at: new Date().toISOString(), comp,
+    by: { by: "none", reason: `a swap of draft line ${line.first} ("${plan.oldWords.join(" ").slice(0, 60)}" → "${plan.newWords.join(" ").slice(0, 60)}"): pin the old take (descript pin) and swap again` },
+  }, null);
 
 async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["speakers", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], reads: ["draft"], readLists: ["source-audio"], booleans: ["apply", "force", "one-speaker", "skip-narration", "llm-match", "no-refine-loud-cuts", "no-label", ...GATE_FLAGS] });

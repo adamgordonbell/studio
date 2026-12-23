@@ -8,7 +8,7 @@ import { findSpreadSpacers, type SpreadPlan, type SpreadRecord } from "../spread
 import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
 import { attachSourceAnchors, computeAppliedLanes, computeInverseEdits, uninvertibleReason, warnUninvertible, type AppliedLane } from "./action-log.js";
-import { buildActionRow, type ActionEntry, type ManualEntry } from "./resolved.js";
+import { buildActionRow, reversalOf, type ActionEntry, type ManualEntry, type Reversal } from "./resolved.js";
 
 /** One write: the project it was computed on, its edits, and the project after them. */
 export interface AppliedWrite {
@@ -17,26 +17,25 @@ export interface AppliedWrite {
   after: ResolvedProject;
 }
 
-/** What a later undo of the write works from: the bands it changed; for a write that moved no clip,
- *  the edits that put it back; for one with neither, why it cannot be undone. */
+/** What a write leaves: the bands it changed, and how it is reversed when that is not worked out from
+ *  them. With neither, nothing can reverse it. */
 export interface WriteRecord {
   lanes: AppliedLane[];
-  inverse: Edit[];
-  uninvertible?: string;
+  by?: Reversal;
 }
 
-/** `planned`: the row also carries a spread's plan and is undone through that, so having no bands
- *  is no hole in the record and is not warned about. */
-export function recordOfWrite(op: string, { pre, edits }: Pick<AppliedWrite, "pre" | "edits">, planned = false): WriteRecord {
+/** `planned`: a spread's reversal, which is its plan's whatever bands it changed. */
+export function recordOfWrite(op: string, { pre, edits }: Pick<AppliedWrite, "pre" | "edits">, planned?: Reversal): WriteRecord {
   const lanes = computeAppliedLanes(pre, edits);
   // Ground comp cuts to track-source time so a later length change can't strand them (AppliedLane.src).
   attachSourceAnchors(pre, lanes);
-  if (lanes.length > 0) return { lanes, inverse: [] };
+  if (planned) return { lanes, by: planned };
+  if (lanes.length > 0 || edits.length === 0) return { lanes };
   const inverse = computeInverseEdits(pre, edits);
-  if (inverse.length > 0 || edits.length === 0 || planned) return { lanes, inverse };
+  if (inverse.length > 0) return { lanes, by: { by: "edits", edits: inverse } };
   warnUninvertible(op, edits);
-  const uninvertible = uninvertibleReason(edits);
-  return { lanes, inverse, ...(uninvertible ? { uninvertible } : {}) };
+  const reason = uninvertibleReason(edits);
+  return { lanes, ...(reason ? { by: { by: "none", reason } } : {}) };
 }
 
 /** A spread's plan as its row keeps it, with the two silences it put into `after`. */
@@ -57,13 +56,10 @@ export function reversingRow(
   at: { at: string; comp?: string; sequence?: string[]; via?: "undo" | "redo" },
 ): ManualEntry {
   const op = `revert:${target.op}`;
-  const { lanes, inverse, uninvertible } = recordOfWrite(op, write, !!(target.spread ?? target.spreadRedo));
-  const spread = target.spreadRedo && spreadRecordOf(target.spreadRedo, write.after);
-  return buildActionRow({ op, at: at.at, lanes, comp: lanes.find((l) => l.comp)?.comp ?? at.comp, sequence: at.sequence, spread }, null, {
-    inverse,
-    uninvertible,
-    spreadRedo: target.spread,
-    reverts: target.id,
-    via: at.via,
-  });
+  const was = reversalOf(target);
+  const { lanes, by } = recordOfWrite(op, write,
+    was.by === "spread" ? { by: "respread", plan: was.plan }
+    : was.by === "respread" ? { by: "spread", plan: spreadRecordOf(was.plan, write.after) }
+    : undefined);
+  return buildActionRow({ op, at: at.at, lanes, by, comp: lanes.find((l) => l.comp)?.comp ?? at.comp, sequence: at.sequence }, null, { reverts: target.id, via: at.via });
 }

@@ -163,9 +163,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       const { p0, p1, rows } = await applyAndUndo();
       const before = new Set(p0.compositions[0].taus.map((t) => t.id));
       const piece = p1.compositions[0].taus.find((t) => !before.has(t.id))!;
-      const merge = buildActionRow({ op: "merge-contiguous", at: new Date().toISOString(), lanes: [] }, null, {
-        inverse: [{ type: "replaceTau", tauId: piece.id, newTaus: [] }],
-      });
+      const merge = buildActionRow({ op: "merge-contiguous", at: new Date().toISOString(), by: { by: "edits", edits: [{ type: "replaceTau", tauId: piece.id, newTaus: [] }] } }, null);
       const log = [...rows, merge];
       const r = undoRows(p1, rows, { live: new Set(log.map((x) => x.id)), log });
       const ids = r.project.compositions[0].taus.map((t) => t.id);

@@ -3,6 +3,7 @@
  * and the flags of the generic edit commands (cli/fst-ops.ts opFromArgs). Synthetic tiles and
  * levels; no server.
  */
+import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { parseTo, findEdge, wordTarget, landBetween, cleanPoints, clipSpeaker, type Lbl, type Level, type ClipLike } from "../lib/edit-points.js";
 import { opFromArgs } from "../cli/fst-ops.js";
@@ -33,7 +34,7 @@ describe("times", () => {
 });
 
 describe("findEdge", () => {
-  const clip = (tauId: string, outStart: number, outEnd: number): ClipLike => ({ tauId, sourceId: "seq", sourceStart: outStart + 100, sourceEnd: outEnd + 100, outStart, outEnd, text: `${tauId} words here` });
+  const clip = (tauId: string, outStart: number, outEnd: number): ClipLike => ({ tauId, sourceId: "seq", sourceStart: asRef(outStart + 100), sourceEnd: asRef(outEnd + 100), outStart: asComp(outStart), outEnd: asComp(outEnd), text: `${tauId} words here` });
   const clips = [clip("a", 0, 5), clip("b", 5, 9)];
   it("a lone edge needs no --edge", () => {
     expect(findEdge(clips, 9.1)).toMatchObject({ edge: "end", i: 1 });
@@ -109,7 +110,7 @@ describe("cleanPoints", () => {
 describe("clipSpeaker", () => {
   it("the track with the most word time near the edge inside the clip", () => {
     const tracks = [{ name: "a", labels: OWN }, { name: "b", labels: [w("mm", 11.1, 11.3)] }];
-    expect(clipSpeaker({ sourceStart: 10, sourceEnd: 12 }, "end", tracks)).toBe("a");
+    expect(clipSpeaker({ sourceStart: asRef(10), sourceEnd: asRef(12) }, "end", tracks)).toBe("a");
   });
 });
 

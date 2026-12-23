@@ -8,14 +8,14 @@ import type { FindingRow } from "../lib/fst/routes.js";
 import type { RowActionSpec } from "../lib/fst/row-offer.js";
 import { CLI, PANEL, type RowPolicy } from "../lib/fst/row-policy.js";
 import type { ClipLike } from "../lib/fst/sped-clips.js";
-import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq, asTrack, plus } from "../lib/clock-types.js";
 import { seqSpan, trackSpan } from "../lib/lint/finding-span.js";
 import type { RuleName } from "../lib/lint/rule-names.js";
 import { asTrackName } from "../lib/id-types.js";
 
 /** Three clips of one recording, 0.3 s removed at each seam: comp 0–10, 10–20, 20–30. */
 const clip = (tauId: string, src: number, out: number, more: Partial<ClipLike> = {}): ClipLike =>
-  ({ type: "kept", tauId, sourceId: "seq", sourceStart: src, sourceEnd: src + 10, outStart: out, outEnd: out + 10, speed: 1, ...more });
+  ({ type: "kept", tauId, sourceId: "seq", sourceStart: asRef(src), sourceEnd: asRef(src + 10), outStart: asComp(out), outEnd: asComp(out + 10), speed: 1, ...more });
 const CLIPS = [clip("a", 0, 0), clip("b", 10.3, 10), clip("c", 20.6, 20)];
 const COMP = "draft";
 
@@ -77,7 +77,7 @@ describe("rowCommand", () => {
   });
 
   it("places come from the clips as they are now, never from the row's own times", () => {
-    const later = CLIPS.map((c) => ({ ...c, outStart: c.outStart! - 5, outEnd: c.outEnd! - 5 }));
+    const later = CLIPS.map((c) => ({ ...c, outStart: plus(c.outStart!, -5), outEnd: plus(c.outEnd!, -5) }));
     expect(cmd(row("tau-suspect-sliver"), { kind: "remove-sliver" }, later).body).toMatchObject({ t0: 5, t1: 15 });
   });
 

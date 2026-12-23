@@ -12,8 +12,10 @@
 // edits, which it only ever dispatches (exec "edit.trim", "edit.removeClip", "sel.deleteOrSilence").
 // It never imports another widget; main.ts wires what crosses.
 
+import { between, earlier, later, refAsSeq } from "../../lib/clock-types.js";
+import type { CompT, RefT } from "../../lib/clock-types.js";
 import { store, type LintRowLike } from "../store.js";
-import { asComp, asSeq } from "../time.js";
+import { asComp } from "../time.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
 import { clearFetchQueue, zoomBucket } from "../peaks.js";
 import { createTilePainter } from "../tile-painter.js";
@@ -33,7 +35,7 @@ import { isSourced, keptAt } from "../../lib/fst/types.js";
 
 export interface FoldDeps {
   /** seek + play the comp transport at comp-time c (transport.startAt) — #fold click mid-play */
-  startAt: (c: number) => void;
+  startAt: (c: CompT) => void;
   /** fire-and-forget /audition of [s0,s1] on ref (transport.audition) — #fold dblclick */
   audition: (s0: number, s1: number, ref?: string | null) => void;
   /** relock the source panel to the comp transport (transport.unfocusSrc) — nav + #fold click */
@@ -53,13 +55,13 @@ export interface FoldWidget {
   /** clamp V.scrollX + sync the scrollbar (transport dep + collapse/hash via forwarders) */
   clampScroll: () => void;
   /** comp-time -> content px (transport + source-lane deps + collapse/hash via forwarders) */
-  compToX: (t: number) => number;
+  compToX: (t: CompT) => number;
   /** scroll only if the target is off-screen (transport dep + reseatAtSeam via a forwarder) */
-  ensureVisible: (t: number) => void;
+  ensureVisible: (t: CompT) => void;
   /** navigation jump: select + center on comp-time t (transport dep via a forwarder) */
-  jumpTo: (t: number) => void;
+  jumpTo: (t: CompT) => void;
   /** pick the playable segment containing t, biased after a cut (reseatAtSeam via a forwarder) */
-  segAtBiasAfter: (t: number) => number;
+  segAtBiasAfter: (t: CompT) => number;
   /** refresh the #zoomval readout (source-lane dep via a forwarder) */
   updateZoomLabel: () => void;
   /** the last frame drawn (fold-frame.ts), null before the first */
@@ -85,24 +87,24 @@ export function createFold(deps: FoldDeps): FoldWidget {
   /** smallest fold height (CSS px) the resize strip may set: the strips above the clips + a usable clip band */
   const FOLD_MIN = 160;
   // The layout and its maps are lib/fst/layout.ts; these read the settled view, never a trim's preview.
-  const compToX=(t: number)=>layout.compToX(V,t);
-  const segAtBiasAfter=(t: number)=>layout.segAtBiasAfter(V.segs,t);
+  const compToX=(t: CompT)=>layout.compToX(V,t);
+  const segAtBiasAfter=(t: CompT)=>layout.segAtBiasAfter(V.segs,t);
   // Post-edit reseats use this instead of unconditional centering: recentering moves EVERY
   // pixel on screen and costs the user their bearings, even when the seat was already in
   // view. If the target is comfortably visible, the viewport does not move at all; only an
   // off-screen (or edge-hugging) target scrolls, and then it centers. Explicit jumps
   // (lint rows, seek) keep their own centering — those are navigations, not edits.
-  function ensureVisible(t: number){
+  function ensureVisible(t: CompT){
     const W=A("#fold").clientWidth, px=compToX(t); if(px<0) return;
     const sx=px-V.scrollX; if(sx>=80&&sx<=W-80) return;
     V.scrollX=px-W/2; clampScroll();
   }
-  function jumpTo(t: number){
+  function jumpTo(t: CompT){
     exec("aud.disarm");   // a goto/nav jump is a manual seek — back to the normal transport
     unfocusSrc();
     const idx=layout.segForJump(V.segs,t);
     if(idx>=0) V.sel=idx;
-    PB.headC=asComp(t);
+    PB.headC=t;
     const W=A("#fold").clientWidth, px=compToX(t); if(px>=0){ V.scrollX=px-W/2; clampScroll(); }
     draw(); drawSrc();
   }
@@ -120,18 +122,18 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function updateZoomLabel(){ const zv=A("#zoomval"); if(!zv)return; const src=PB.srcFocus?PB.srcPxps:V.pxps;
     zv.textContent="top "+Math.round(V.pxps)+" · src "+Math.round(src)+" px/s"; }
   // jump from the Problems table: zoom both timelines in + center on the problem
-  function jumpToProblem(t: number,tEnd?: number,arm?: boolean,finding?: LintRowLike){
+  function jumpToProblem(t: CompT,tEnd?: number,arm?: boolean,finding?: LintRowLike){
     const W=A("#fold").clientWidth;
     const listen=findingListen(t,tEnd,finding?.rule), end=listen.end;
     // A lint click ARMS the audition band on the finding's comp span, exactly — the band is
     // the whole play region (a point finding widens to ±AUD_ROLL inside aud.arm). The fold
     // highlight renders from it (probRange merged away — docs/audition-design.md).
     // arm===false is a NAVIGATE-ONLY jump (revert pre-jumps): a manual seek — disarm instead.
-    if(arm===false){ exec("aud.disarm"); PB.headC=asComp(Math.max(0,t)); }
+    if(arm===false){ exec("aud.disarm"); PB.headC=later(asComp(0),t); }
     // Arming parks the head at the band start, so the first Space plays it (aud-policy.ts says how
     // much context a finding gets, and whether it loops).
     else { exec("aud.arm",{c0:t,c1:end??t,source:"lint",finding,widen:listen.widen}); PB.audLoop=listen.loop; }
-    const ctr = end!==null ? (t+end)/2 : t;        // center on the gap, not its start
+    const ctr = end!==null ? between(t,asComp(end)) : t;        // center on the gap, not its start
     // fit the range to ~60% of the view (clamped); point issues keep the deep preset
     V.pxps = end!==null ? Math.max(12, Math.min(260, W*0.6/(end-t))) : 260;
     document.querySelectorAll(".zoom").forEach(x=>x.classList.remove("on")); relayout();
@@ -142,19 +144,19 @@ export function createFold(deps: FoldDeps): FoldWidget {
     const px=compToX(ctr); if(px>=0){ V.scrollX=px-W/2; clampScroll(); }
     draw();
     // source lane → focus + frame the matching source range (or zoom deep on a point)
-    const s=V.segs[V.sel]; let srcT: number|null=null, srcEnd: number|null=null;
-    if(s?.type==="kept"){ const map=(ct: number)=>Math.max(s.sourceStart,Math.min(s.sourceEnd,s.sourceStart+(ct-s.outStart)));
+    const s=V.segs[V.sel]; let srcT: RefT|null=null, srcEnd: RefT|null=null;
+    if(s?.type==="kept"){ const map=(ct: CompT)=>later(s.sourceStart,earlier(s.sourceEnd,layout.clipSrcAt(s,ct)));
       srcT=map(t);
-      if(end!==null) srcEnd=map(end); }
-    else if(s&&isSourced(s)) srcT=(s.sourceStart+s.sourceEnd)/2;
+      if(end!==null) srcEnd=map(asComp(end)); }
+    else if(s&&isSourced(s)) srcT=between(s.sourceStart,s.sourceEnd);
     // Stay comp-locked: the unfocused source lane pans/zooms with the top lane
     // (playheads vertically aligned), so the site is framed WITHOUT taking srcFocus —
     // taking it here routed Space onto the bottom track after every lint-row click,
     // and the post-apply keep-restore made that stick. (unfocusSrc clears probSrcRange,
     // so drop focus first, then arm the band.)
     unfocusSrc();
-    PR.probSrcRange = (srcT!=null&&srcEnd!=null&&srcEnd>srcT+0.02) ? [asSeq(srcT),asSeq(srcEnd)] : null;  // band on the source lane too
-    if(srcT!=null) PB.srcHead=asSeq(srcT);   // a later deliberate click-to-focus starts at the site (comp→source hop already applied via map())
+    PR.probSrcRange = (srcT!=null&&srcEnd!=null&&srcEnd>srcT+0.02) ? [refAsSeq(srcT),refAsSeq(srcEnd)] : null;  // band on the source lane too
+    if(srcT!=null) PB.srcHead=refAsSeq(srcT);   // a later deliberate click-to-focus starts at the site (comp→source hop already applied via map())
     drawSrc();
   }
   let lastFoldBucket=-1;   // last fold zoom bucket seen by relayout (fixed-grid queue-flush guard)
@@ -301,7 +303,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     if(!on){ draw(); return; }
     const s=frame.view.segs[on.segIdx]; V.sel=on.segIdx;
     if(EDIT&&s.type==="kept"&&s.tauId&&!isSped(s)) V.pick=s.tauId;
-    PB.headC=asComp(on.comp); if(PB.playing) startAt(on.comp); draw(); drawSrc(); marquee.place(); }
+    PB.headC=on.comp; if(PB.playing) startAt(on.comp); draw(); drawSrc(); marquee.place(); }
 
   const widget: Widget = {
     id: "fold",

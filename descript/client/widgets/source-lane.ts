@@ -10,6 +10,8 @@
 // "edit.redactTrack", "edit.restoreTrack"). It never imports another widget; main.ts wires what
 // crosses.
 
+import { later } from "../../lib/clock-types.js";
+import type { SeqT } from "../../lib/clock-types.js";
 import { store } from "../store.js";
 import { asSeq } from "../time.js";
 import { exec, type Widget } from "../registry.js";
@@ -36,11 +38,11 @@ export interface SourceLaneDeps {
   /** solo / unsolo one source lane in the source panel (transport.toggleSolo) — the lane's button */
   toggleSolo: (lane: number) => void;
   /** take source-panel focus at source-time t (transport.focusSrc) — click / wheel */
-  focusSrc: (t: number | null) => void;
+  focusSrc: (t: SeqT | null) => void;
   /** seek + play the source transport at source-time t (transport.srcStartAt) — click scrub */
-  srcStartAt: (t: number) => void;
+  srcStartAt: (t: SeqT) => void;
   /** top lane follows a source click to the mapped comp point (transport.followTopFromSrc) — click */
-  followTopFromSrc: (t: number) => void;
+  followTopFromSrc: (t: SeqT) => void;
   /** refresh the #zoomval readout (widgets/fold.ts, forwarded) */
   updateZoomLabel: () => void;
   /** the marquee (widgets/marquee.ts): a press on a lane starts one, a draw moves its bar along */
@@ -134,7 +136,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
 
   /** Jump the window anywhere in the sequence. Read-only navigation. focusSrc is mandatory: without
    *  focus the window is pinned to the comp playhead and would snap straight back. */
-  function overviewSeek(t: number){ focusSrc(t); PB.srcCenter=asSeq(t); drawSrc(); }
+  function overviewSeek(t: SeqT){ focusSrc(t); PB.srcCenter=t; drawSrc(); }
   function follow(move: (e: MouseEvent)=>void,up: ()=>void){ window.addEventListener("mousemove",move); window.addEventListener("mouseup",up); }
 
   /** The pointer over each target. */
@@ -175,7 +177,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     if(hit.kind==="overview"){ overviewSeek(hit.t); return; }
     if(hit.kind==="solo"){ toggleSolo(hit.lane); return; }
     if(!PB.srcFocus) focusSrc(hit.t);                            // first click = take focus + drop playhead
-    else { PB.srcHead=asSeq(Math.max(0,hit.t)); if(PB.srcPlaying) srcStartAt(PB.srcHead); drawSrc(); }   // scrub
+    else { PB.srcHead=later(asSeq(0),hit.t); if(PB.srcPlaying) srcStartAt(PB.srcHead); drawSrc(); }   // scrub
     followTopFromSrc(hit.t); }
 
   // Double-click plays from here on the source transport: the playhead moves and Space stops it (a
@@ -183,7 +185,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   function doubleClick(e: MouseEvent){ if(!frame) return; const {x,y}=at(e), hit=sourceHitAt(frame,x,y); if(!hit) return;
     const lane=!e.altKey||hit.kind==="overview"||hit.kind==="ruler"?-1:hit.kind==="cut"?hit.edge.lane:hit.lane;
     if(lane>=0&&PB.soloTrack!==lane) toggleSolo(lane);
-    focusSrc(Math.max(0,hit.t)); srcStartAt(Math.max(0,hit.t)); }
+    focusSrc(later(asSeq(0),hit.t)); srcStartAt(later(asSeq(0),hit.t)); }
 
   function wheel(e: WheelEvent){ e.preventDefault(); if(frame?.kind!=="lanes") return;
     const {x}=at(e), tAt=timeAt(frame,x), f=x/frame.w;

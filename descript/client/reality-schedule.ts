@@ -33,8 +33,10 @@
  * before handing the slices to buildPreviewSchedule.
  */
 
+import type { CompT, RefT, SeqT, TrackT } from "../lib/clock-types.js";
 import type { TrackWindowSlices, WindowSlice } from "./preview-schedule.js";
 import { bufferKey } from "./preview-schedule.js";
+import { isSpedSegment } from "../lib/coordinate-clock.js";
 
 /** The seg fields realityWindow reads — a structural subset of
  *  the shared ViewSegment. Times: outStart/outEnd comp clock; sourceStart ref clock. */
@@ -42,9 +44,9 @@ export interface RealitySeg {
   type: string;
   playable?: boolean;
   sourceId?: string;
-  sourceStart?: number;
-  outStart?: number;
-  outEnd?: number;
+  sourceStart?: RefT;
+  outStart?: CompT;
+  outEnd?: CompT;
   speed?: number;
 }
 
@@ -101,8 +103,7 @@ export function realityWindow(
     if (s.type === "silence") {
       chunks.push({ kind: "silence", dur: b - a });
     } else {
-      const speed = s.speed ?? 1;
-      if (speed !== 1) return ineligible("speed");
+      if (isSpedSegment(s)) return ineligible("speed");
       if (s.sourceId == null || s.sourceStart == null) return ineligible("unsourced seg");
       chunks.push({ kind: "audio", ref: s.sourceId, ss: s.sourceStart + (a - s.outStart), dur: b - a });
     }
@@ -200,9 +201,9 @@ export function rebaseWindowSlices(windowSlices: TrackWindowSlices[], base: numb
 /** One resolved scene play-instruction of a lane (lib/coordinate-clock.ts Seg minus
  *  refId): seq [outStart, outStart+(srcEnd-srcStart)/speed) plays raw [srcStart,srcEnd). */
 export interface SceneSeg {
-  outStart: number;
-  srcStart: number;
-  srcEnd: number;
+  outStart: SeqT;
+  srcStart: TrackT;
+  srcEnd: TrackT;
   speed: number;
 }
 

@@ -9,7 +9,7 @@
  * composition plays that stretch. The sweeps are let through: they cut compositions only, over every clip
  * there is, and their cuts allow for a clip's speed.
  */
-import { asSeq, type SeqT, type TrackT } from "../clock-types.js";
+import { refAsSeq, type SeqT, type TrackT } from "../clock-types.js";
 import { clipOut, holdsSpan, trackTauStarts } from "../coordinate-clock.js";
 import { pickCompByName } from "../pick-comp.js";
 import type { Edit } from "../store/types.js";
@@ -42,7 +42,7 @@ function trackStretch(r: WriteRequest, project: ResolvedProject): { seqRef: stri
     const at = onSequence(track, spec.s0, spec.s1);
     return at && { seqRef, ...at };
   }
-  return { seqRef, s0: asSeq(spec.s0), s1: asSeq(spec.s1) };
+  return { seqRef, s0: refAsSeq(spec.s0), s1: refAsSeq(spec.s1) };
 }
 
 /** A span on a track's own clock, where its clip puts it in the sequence. */

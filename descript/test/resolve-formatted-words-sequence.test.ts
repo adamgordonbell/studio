@@ -122,6 +122,16 @@ describe("remapToSequenceTime", () => {
     expect(result.find(w => w.bare === "okay")!.startTime).toBeCloseTo(15.97, 3);
   });
 
+  it.each([
+    ["is in the silence that took it", 1, [["one", 11], ["um", 15.2], ["two", 17]]],
+    ["is left out when what is around it has moved", 0, [["one", 11], ["two", 16]]],
+  ] as const)("a word no clip plays %s, never at its recording's time", (_, gap, heard) => {
+    // "um" is 5.2-5.6 of the recording, and the track runs 10 s late
+    const taus = [spacerTau(10), audioTau("one", "refA", 0, 5), ...(gap ? [spacerTau(gap)] : []), audioTau("two", "refA", 6, 4)];
+    const said = asRawWords([word("one", 1, 2, "A"), word("um", 5.2, 5.6, "A"), word("two", 7, 8, "A")]);
+    expect(remapToSequenceTime(said, taus).map((w) => [w.word, w.startTime])).toEqual(heard);
+  });
+
   it("a track's first clip plays at 0 even when it starts partway into the recording", () => {
     // Clips play back to back from 0 (the app's roll-up places words this way). This used to be
     // treated as co-timed identity, leaving the words 2 s late.

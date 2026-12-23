@@ -49,7 +49,8 @@ import type { Tau, AlignmentWord } from "../../types.js";
 import { seqToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import type { TrackSeg } from "../../coordinate-clock.js";
-import { asSeq } from "../../clock-types.js";
+import { asSeq, playedLen, type RecDur } from "../../clock-types.js";
+import { renderedDuration } from "../../coordinate-clock.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import { spanLookup } from "../../span-index.js";
 
@@ -61,8 +62,8 @@ export interface TauOverhangPayload {
   tauId: string;
   compName: string;
   offset: number;
-  oldDuration: number;
-  newDuration: number;
+  oldDuration: RecDur;
+  newDuration: RecDur;
   textSnippet: string;
 }
 
@@ -216,7 +217,7 @@ export const tauOverhangRule = defineRule({
         issues.push({
           rule: "tau-overhang",
           severity: "warn",
-          message: `tau ${tau.id.substring(0, 8)} plays ${seg.duration.toFixed(1)}s but text ends at ${sane.toFixed(2)}s — shrink to ${newDuration.toFixed(2)}s ("${snippet}")${energyNote}`,
+          message: `tau ${tau.id.substring(0, 8)} plays ${renderedDuration(seg).toFixed(1)}s but text ends at ${sane.toFixed(2)}s of its recording — shrink to ${playedLen(newDuration, seg.speed).toFixed(2)}s ("${snippet}")${energyNote}`,
           location: `composition "${compName}"`,
           fixable: false, // remediate upstream, not via --fix
           data: payload,

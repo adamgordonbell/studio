@@ -34,10 +34,13 @@
 // the transport. The #speed <select> onchange wires setRate directly (its parseFloat path), the same
 // way #play wires togglePlay — no rate command (an exec("rate.set") surface never materialized).
 //
+import { later, earlier } from "../../lib/clock-types.js";
+import type { CompT, SeqT } from "../../lib/clock-types.js";
 import { store } from "../store.js";
 import { asComp, asSeq } from "../time.js";
 import { type Widget, type Ctx, type AudArmArg } from "../registry.js";
-import { fmt, srcToCompAt } from "../util.js";
+import { fmt } from "../util.js";
+import { srcToCompAt } from "../../lib/fst/layout.js";
 import { isSourced, segRef } from "../../lib/fst/types.js";
 import { widenPoint, widenSpan, playFrom } from "../aud-policy.js";
 import { nextComp, nextSrc, scheduleClock, type Clock, type CompEffect } from "../transport-tick.js";
@@ -55,35 +58,35 @@ export interface TransportDeps {
    *  frame and the rAF-coalesced scheduler would change the cadence; the direct fn keeps it identical. */
   draw: () => void;
   /** comp-time -> content px (widgets/fold.ts geometry, via a main.ts forwarder) */
-  compToX: (t: number) => number;
+  compToX: (t: CompT) => number;
   /** clamp V.scrollX + sync the scrollbar (widgets/fold.ts geometry, via a main.ts forwarder) */
   clampScroll: () => void;
   /** scroll only if the target is off-screen (widgets/fold.ts nav, via a main.ts forwarder) */
-  ensureVisible: (t: number) => void;
+  ensureVisible: (t: CompT) => void;
   /** navigation jump: select + center on comp-time t (widgets/fold.ts nav, via a main.ts forwarder) */
-  jumpTo: (t: number) => void;
+  jumpTo: (t: CompT) => void;
 }
 
 export interface TransportWidget {
   widget: Widget;
   /** drop BOTH cached audio windows (comp + source) — the edits path calls this pre/post edit */
-  dropAudioWindows: () => { wasPlaying: boolean; resumeAt: number };
+  dropAudioWindows: () => { wasPlaying: boolean; resumeAt: CompT };
   /** source-panel status readout — the source lane's drawSrc opens with this */
   updateStatus: () => void;
   /** seek + play the comp transport at comp-time c (fold nav + autoRefresh resume) */
-  startAt: (c: number) => void;
+  startAt: (c: CompT) => void;
   /** fire-and-forget /audition of [s0,s1] on ref (dblclick handlers + passed to preview-ab) */
   audition: (s0: number, s1: number, ref?: string | null, track?: number) => void;
   /** solo / unsolo one source lane in the source panel (its button on the lane) */
   toggleSolo: (lane: number) => void;
   /** take source-panel focus at source-time t (source-lane click/wheel) */
-  focusSrc: (t: number | null) => void;
+  focusSrc: (t: SeqT | null) => void;
   /** relock the source panel to the comp transport (fold nav + #fold click) */
   unfocusSrc: () => void;
   /** seek + play the source transport at source-time t (source-lane scrub) */
-  srcStartAt: (t: number) => void;
+  srcStartAt: (t: SeqT) => void;
   /** top lane follows a source click to the mapped comp point (source-lane click) */
-  followTopFromSrc: (t: number) => void;
+  followTopFromSrc: (t: SeqT) => void;
   /** reset the source panel's play/focus/window state — the exact inline block loadSegs' apply() ran */
   resetSrcPanel: () => void;
   /** pause the comp transport — the exact inline block the project picker ran */
@@ -328,7 +331,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     alog("deferWin");
     return new Promise(res=>{ const tick=()=>{ if(!SY.pending) res(); else setTimeout(tick,50); }; tick(); });
   }
-  function startAt(c: number){ PB.headC=asComp(c); PB.loadingNext=false;
+  function startAt(c: CompT){ PB.headC=c; PB.loadingNext=false;
     // SY.audioStale marks BOTH cached windows (comp + source) pre-edit — drop both, not just
     // the one being refetched, or the other lane keeps playing the pre-edit render after
     // the flag clears.
@@ -411,7 +414,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     draw(); }
   // Play the band from `from`: bound at the band END (the head parks there on the stop —
   // still inside the band). Bands wider than the audio window ride the tick loop's paging.
-  function playBand(from: number){
+  function playBand(from: CompT){
     if(!PB.audRange) return;
     alog("playBand",{from:Math.round(from*100)/100,stop:Math.round(PB.audRange[1]*100)/100});
     PB.stoppedAtEnd=false;
@@ -433,9 +436,9 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     const a=new Audio(apiUrl("/audition",{comp:V.comp,s0,s1,ref:(ref===undefined?curRef():ref)||undefined,track})); auditionEl=a; a.play().catch(()=>{}); }
 
   // ── source-panel focus (independent scrub / pan / zoom / play) ──
-  function focusSrc(t: number | null){ PB.srcPxps=PB.srcFocus?PB.srcPxps:V.pxps;
+  function focusSrc(t: SeqT | null){ PB.srcPxps=PB.srcFocus?PB.srcPxps:V.pxps;
     if(IX.srcW1>IX.srcW0) PB.srcCenter=asSeq((IX.srcW0+IX.srcW1)/2);          // keep whatever is on screen (source-lane bounds are seq clock)
-    if(t!=null) PB.srcHead=asSeq(Math.max(0,t));
+    if(t!=null) PB.srcHead=later(asSeq(0),t);
     else if(!(PB.srcHead>0)){ const s=V.segs[V.sel]; if(s&&isSourced(s)) PB.srcHead=asSeq(s.sourceStart); }
     PB.srcFocus=true; A("#src").classList.add("focused"); drawSrc();
   }
@@ -448,7 +451,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       media.srcURL=URL.createObjectURL(b); PB.srcWinS0=asSeq(s0); PB.srcWinS1=asSeq(s1);
       return takeWindow(media.srcAudio??=new Audio(),media.srcURL).then(()=>gen===srcGen); });
   }
-  function srcStartAt(t: number){ alog("srcStartAt",{t:Math.round(t*100)/100}); PB.srcHead=asSeq(Math.max(0,t)); PB.srcLoadingNext=false;
+  function srcStartAt(t: SeqT){ alog("srcStartAt",{t:Math.round(t*100)/100}); PB.srcHead=later(asSeq(0),t); PB.srcLoadingNext=false;
     pauseComp();   // one transport at a time (pause clears the stop bound)
     if(SY.audioStale) dropAudioWindows();   // pre-edit renders — refetch, don't reuse (parity with startAt)
     const gen=++srcGen;
@@ -464,18 +467,18 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function srcTogglePlay(){ if(PB.srcPlaying){ stopSrc(); if(SY.audioStale) dropAudioWindows(); drawSrc(); } else srcStartAt(PB.srcHead); }
 
   // Map a SOURCE time (current ref's clock) to comp time — the shared splice rule
-  // (util.srcToCompAt; the ⌘Z re-arm diff uses the same). Editing flows bottom→top
+  // (lib/fst/layout.ts srcToCompAt; the ⌘Z re-arm diff uses the same). Editing flows bottom→top
   // ("edit the source with intent of changes in the comp"), so the top playhead follows
   // every source click via this map.
-  function srcToComp(t: number){ return srcToCompAt(V.segs,curRef(),t); }
+  function srcToComp(t: SeqT){ return srcToCompAt(V.segs,curRef(),t); }
   // The top lane follows a source click: playhead to the mapped comp point (kept → exact;
   // removed → the splice just before), kept in view. Selection and the source panel stay
   // put — only the top playhead moves. Mid-play the comp transport restarts there.
-  function followTopFromSrc(t: number){
+  function followTopFromSrc(t: SeqT){
     const ct=srcToComp(t); if(ct==null) return;
     disarmAud();   // a source-lane click is a manual seek of the top playhead — disarm (audition-design.md)
-    if(PB.playing&&!PB.srcPlaying){ startAt(Math.max(0,Math.min(V.total,ct))); return; }   // comp was the live transport — keep rolling from there
-    PB.headC=asComp(Math.max(0,Math.min(V.total,ct)));
+    if(PB.playing&&!PB.srcPlaying){ startAt(later(asComp(0),earlier(V.total,ct))); return; }   // comp was the live transport — keep rolling from there
+    PB.headC=later(asComp(0),earlier(V.total,ct));
     ensureVisible(PB.headC);
     draw(); }
 
@@ -488,7 +491,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
 
   // A time that does not parse stays put: red border, and the text selected to type over.
   function doGoto(){ const g=A("#goto"); const t=readTime(g.value); if(t===null){ g.style.borderColor="#ff6b6b"; g.select(); return; }
-    g.style.borderColor=""; jumpTo(Math.min(V.total,t)); }
+    g.style.borderColor=""; jumpTo(earlier(V.total,asComp(t))); }
 
   /** The next comp window, client-first (as startAt): the page cache, then the element. A failed
    *  load stops playback and reaches the page's unhandledrejection line. */
@@ -569,7 +572,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       { id:"aud.loopToggle", run(){ PB.audLoop=!PB.audLoop; draw(); } },
       // focus.source / focus.comp — take / relock source-panel focus (the Escape keydown execs
       // focus.comp).
-      { id:"focus.source", run(arg){ focusSrc(arg==null?null:Number(arg)); } },
+      { id:"focus.source", run(arg){ focusSrc(arg==null?null:asSeq(Number(arg))); } },
       { id:"focus.comp", run(){ unfocusSrc(); } },
       // goto — parse the #goto field + jump .
       { id:"goto", run(){ doGoto(); } },

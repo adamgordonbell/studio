@@ -19,6 +19,7 @@
  */
 
 import { clipsOf, componentTime, near, type AppClip, type RawComponent, type RawScene, type RefOf } from "./app-clips.js";
+import type { RecDur } from "./clock-types.js";
 import type { Timeline, TrackComponentEntry } from "./types.js";
 
 /** The tracks of a timeline whose components sit on clips. */
@@ -36,7 +37,7 @@ interface AnchoredComponent {
   type?: string;
   text?: string;
   tauAnchor?: { tauId: string; location: number };
-  offsetFromBaseTime?: number;
+  offsetFromBaseTime?: RecDur;
   sortTiebreaker?: number;
 }
 

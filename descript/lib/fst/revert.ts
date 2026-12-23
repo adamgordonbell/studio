@@ -17,7 +17,7 @@
  */
 
 import { wordKeys } from "../word-key.js";
-import { asRef, later, plus, type RefT, type TrackT } from "../clock-types.js";
+import { later, playedLen, plus, earlier, type RefT, type TrackT } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau, TrackTau } from "../types.js";
 import { isAudioTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
@@ -32,7 +32,8 @@ import { rejoinEdits, type RestoredBands } from "./rejoin.js";
 import { reversalOf } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
-import { holdsSpan, type TrackSeg } from "../coordinate-clock.js";
+import { holdsSpan, renderedDuration, type TrackSeg } from "../coordinate-clock.js";
+import { recordedUnder, silencedIn } from "./removed-spans.js";
 import { spacerSpec } from "../spacer.js";
 import { fadesGivenBack, keptByPieces, pieceOf } from "../clip-piece.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
@@ -206,7 +207,7 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
         .filter(isAudioTau)
         .map((tau) => ({ tau, a: tau.audioSegment }))
         .filter(({ a }) => a.mediaRefId === lane.refId && a.offset != null && a.duration != null)
-        .map(({ tau, a }) => ({ tau, lo: a.offset, hi: a.offset + a.duration, a }))
+        .map(({ tau, a }) => ({ tau, lo: a.offset, hi: plus(a.offset, a.duration), a }))
         .filter((c) => c.lo < b1 - EPS && c.hi > b0 + EPS)
         .sort((x, y) => x.lo - y.lo);
       if (hits.length === 0) {
@@ -220,7 +221,7 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
       let cursor = b0;
       for (const c of hits) {
         if (c.lo > cursor + EPS) return { reason: `part of the ${what} span is gone (a later edit removed it) — use undo` };
-        cursor = later(cursor, asRef(c.hi));
+        cursor = later(cursor, c.hi);
       }
       if (cursor < b1 - EPS) return { reason: `part of the ${what} span is gone (a later edit removed it) — use undo` };
       for (const c of hits) {
@@ -228,8 +229,8 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
           tauId: c.tau.id,
           // The band's slice of this tau — the flip is only ever asked for over material the
           // row actually recorded, never the whole tau just because it overlaps.
-          span: [asRef(Math.max(c.lo, b0)), asRef(Math.min(c.hi, b1))],
-          tauSpan: [c.lo, asRef(c.hi)],
+          span: [later(c.lo, b0), earlier(c.hi, b1)],
+          tauSpan: [c.lo, c.hi],
           blocked: wantBlocked,
           seg: { mediaRefId: lane.refId, offset: c.lo, duration: c.a.duration, speed: c.a.speed, gain: c.a.gain },
           text: c.tau.text?.string ?? "",
@@ -370,7 +371,7 @@ function revertCutLane(
   const allClips = taus.flatMap((tau, order) => {
     if (!isAudioTau(tau)) return [];
     const a = tau.audioSegment;
-    return a.mediaRefId === lane.refId && a.offset != null && a.duration != null ? [{ tau, order, lo: a.offset, hi: a.offset + a.duration, a }] : [];
+    return a.mediaRefId === lane.refId && a.offset != null && a.duration != null ? [{ tau, order, lo: a.offset, hi: plus(a.offset, a.duration), a }] : [];
   });
   if (allClips.length === 0) return { reason: "no clip on this source remains in the composition" };
   // A row that recorded the clip it cut is judged against that clip's own pieces only. A
@@ -406,7 +407,7 @@ function revertCutLane(
     // under one frame CANNOT be restored material — it is projection drift. Clamp it to
     // the clip edge; anything bigger still falls through to the guard.
     for (const c of clips) {
-      if (c.hi > b0 + EPS && c.hi - b0 < MIN_TRIM_DUR && c.hi < b1) b0 = asRef(c.hi);
+      if (c.hi > b0 + EPS && c.hi - b0 < MIN_TRIM_DUR && c.hi < b1) b0 = c.hi;
       if (c.lo < b1 - EPS && b1 - c.lo < MIN_TRIM_DUR && c.lo > b0) b1 = c.lo;
     }
     // Guard: audible material inside the recorded span → a later edit restored part
@@ -432,7 +433,7 @@ function revertCutLane(
       return { reason: "the composition was reordered here (clips no longer forward-ordered) — use undo" };
     }
     // Snap to the gap edges when the sliver left over would be sub-MIN (re-merge case).
-    if (L && b0 - L.hi < MIN_TRIM_DUR) b0 = asRef(L.hi);
+    if (L && b0 - L.hi < MIN_TRIM_DUR) b0 = L.hi;
     if (R && R.lo - b1 < MIN_TRIM_DUR) b1 = R.lo;
     if (b1 - b0 < MIN_TRIM_DUR) return { reason: "recorded span too small to restore" };
 
@@ -469,14 +470,14 @@ function revertCutLane(
     const blockedBands = lane.clip?.isBlocked === true;
     const apart = blockedHost !== blockedBands;
     const merged: Band[] = [];
-    const pieces: Band[] = apart ? [] : [[host.lo, asRef(host.hi)]];
+    const pieces: Band[] = apart ? [] : [[host.lo, host.hi]];
     for (const [x0, x1] of [...bands, ...pieces].sort((p, q) => p[0] - q[0])) {
       const last = merged[merged.length - 1];
       if (last && x0 <= last[1] + EPS) last[1] = later(last[1], x1);
       else merged.push([x0, x1]);
     }
     if (apart) {
-      merged.push([host.lo, asRef(host.hi)]);
+      merged.push([host.lo, host.hi]);
       merged.sort((p, q) => p[0] - q[0]);
     }
     // A piece that holds the host (as it was, or grown) is carved from the host's own text:
@@ -513,7 +514,7 @@ function revertCutLane(
  * span and after the last. Null when the row recorded no clip or its first piece is gone: the
  * caller then judges against every clip on the recording, as rows without the record always were.
  */
-function ownPieces<C extends { tau: Tau; lo: number; hi: number }>(clips: C[], lane: CompCutLane): C[] | null {
+function ownPieces<C extends { tau: Tau; lo: RefT; hi: RefT }>(clips: C[], lane: CompCutLane): C[] | null {
   const was = lane.clip?.id;
   if (!was || !lane.host) return null;
   const w0 = lane.host.offset;
@@ -536,6 +537,8 @@ interface SpacerSpan<C extends RefT = RefT> {
   tau: Tau<C>;
   /** the spacer's slice of the lane's SOURCE clock (what its gain:0 gap displaced) */
   src: Band | null; // null = unmappable (neighbour gap disagrees with spacer length)
+  /** the speed of the clip beside it, which what it displaced played at */
+  speed: number | undefined;
 }
 type MappedSpacer = SpacerSpan<TrackT> & { src: Band };
 
@@ -547,22 +550,26 @@ type MappedSpacer = SpacerSpan<TrackT> & { src: Band };
 function mapSpacers<C extends RefT>(taus: Tau<C>[], refId: string): SpacerSpan<C>[] {
   const out: SpacerSpan<C>[] = [];
   let run: Tau<C>[] = [];
-  let left: { end: number } | null = null;
-  const flush = (right: { start: number } | null): void => {
+  let left: { end: RefT; speed?: number } | null = null;
+  const flush = (right: { start: RefT; speed?: number } | null): void => {
     if (run.length === 0) return;
-    const total = run.reduce((s, t) => s + (t.audioSegment?.duration ?? 0), 0);
-    let cursor: number | null = null;
-    if (left && right) cursor = Math.abs(right.start - left.end - total) <= EPS ? left.end : null;
+    const plays = run.map((t) => renderedDuration(t.audioSegment));
+    const from = left && right ? silencedIn<{ speed?: number }>(plays.reduce((s, d) => s + d, 0), right.start - left.end, [left, right], EPS) : (left ?? right);
+    const speed = from?.speed;
+    const lens = plays.map((d) => recordedUnder(d, { speed }));
+    const total = lens.reduce((s, d) => s + d, 0);
+    let cursor: RefT | null = null;
+    if (left && right) cursor = from ? left.end : null;
     else if (left) cursor = left.end;
-    else if (right) cursor = right.start - total;
+    else if (right) cursor = plus(right.start, -total);
     run.forEach((t, k) => {
-      const d = t.audioSegment?.duration ?? 0;
+      const d = lens[k];
       // The run's last spacer ends where the audio after it starts, to the bit: `cursor + d`
       // can land an ulp off (36.790978342765015 for 36.79097834276501), and a redo would then
       // re-cut there, an ulp from the silence it redoes.
-      const end = cursor == null ? null : k === run.length - 1 && right && left ? right.start : cursor + d;
-      out.push({ tau: t, src: cursor == null || end == null ? null : [asRef(cursor), asRef(end)] });
-      if (cursor != null) cursor += d;
+      const end = cursor == null ? null : k === run.length - 1 && right && left ? right.start : plus(cursor, d);
+      out.push({ tau: t, src: cursor == null || end == null ? null : [cursor, end], speed });
+      if (cursor != null) cursor = plus(cursor, d);
     });
     run = [];
   };
@@ -571,8 +578,8 @@ function mapSpacers<C extends RefT>(taus: Tau<C>[], refId: string): SpacerSpan<C
     if (a && !a.mediaRefId) {
       run.push(t);
     } else if (a?.mediaRefId === refId && a.offset != null && a.duration != null) {
-      flush({ start: a.offset });
-      left = { end: a.offset + a.duration };
+      flush({ start: a.offset, speed: a.speed });
+      left = { end: plus(a.offset, a.duration), speed: a.speed };
     } else {
       // foreign-ref clip breaks the interpolation chain
       flush(null);
@@ -785,14 +792,14 @@ function revertSilenceLane(
   const edits: Edit[] = [];
   for (const { sp, bands } of bySpacer.values()) {
     const [sL, sR] = sp.src;
-    const like = neighbourAudio(sp.tau);
+    const like = { ...neighbourAudio(sp.tau), speed: sp.speed ?? 1 };
     // Does the recording carry on after this silenced gap (the next clip of the same recording
     // starts where the gap's silence ends)? Then a piece ending at sR is mid-clip.
     let gapEnd = sR as number;
     let flushAfter = false;
     for (const t of taus.slice(taus.indexOf(sp.tau) + 1)) {
       const a = t.audioSegment;
-      if (a && !a.mediaRefId) { gapEnd += a.duration ?? 0; continue; }
+      if (a && !a.mediaRefId) { gapEnd += recordedUnder(renderedDuration(a), sp); continue; }
       flushAfter = a?.mediaRefId === lane.refId && a.offset != null && Math.abs(a.offset - gapEnd) <= EPS;
       break;
     }
@@ -813,17 +820,17 @@ function revertSilenceLane(
     let cursor = sL;
     for (let k = 0; k < sorted.length; k++) {
       let [b0, b1] = sorted[k];
-      b0 = asRef(Math.max(sL, b0));
-      b1 = asRef(Math.min(sR, b1));
+      b0 = later(sL, b0);
+      b1 = earlier(sR, b1);
       if (b0 - cursor < MIN_TRIM_DUR) b0 = cursor; // snap to the gap edge / previous piece
       const restAfter = k === sorted.length - 1 ? sR - b1 : Infinity;
       if (restAfter < MIN_TRIM_DUR) b1 = sR;
       if (b1 - b0 < MIN_TRIM_DUR) return { reason: "recorded span too small to restore" };
-      if (b0 - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(b0 - cursor));
+      if (b0 - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(playedLen(b0 - cursor, sp.speed)));
       newTaus.push(audio(b0, b1 - b0));
       cursor = b1;
     }
-    if (sR - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(sR - cursor));
+    if (sR - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(playedLen(sR - cursor, sp.speed)));
     edits.push({ type: "replaceTau", tauId: sp.tau.id, newTaus });
   }
   return { edits, trackMediaRefId: track.mediaRef.id };

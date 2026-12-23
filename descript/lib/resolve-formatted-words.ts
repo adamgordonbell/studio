@@ -8,13 +8,13 @@
  * active-words.
  */
 
-import { asSeq, asTrack, plus, type RefT, type SeqT, type TrackT } from "./clock-types.js";
+import { asSeq, plus, refAsSeq, refAsTrack, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau, TrackTau } from "./types.js";
 import { resolvedAlignmentForTrack } from "./active-words.js";
 import { wordSliceIndex } from "./word-slice.js";
 import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-word.js";
-import { clip, isActiveAudioTau, outOf, playsInPlace, toSource, trackSegs } from "./coordinate-clock.js";
+import { clip, isActiveAudioTau, outOf, playsInPlace, toSource, trackSegs, clockShift, outEnd, type TrackSeg } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
 import { formattedWordsForTau, sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import { must } from "./maps.js";
@@ -171,15 +171,34 @@ export type SeqWindowSlice = { /** seconds into the window */ outStart: number; 
 export function seqWindowSlices(s0: RefT, s1: RefT, taus: TrackTau[]): SeqWindowSlice[] {
   if (s1 <= s0) return [];
   const segs = trackSegs(taus);
-  if (segs.length === 0) return [{ outStart: 0, srcStart: asTrack(s0), srcEnd: asTrack(s1) }]; // identity: a standalone ref's window is on its recording's own clock
+  if (segs.length === 0) return [{ outStart: 0, srcStart: refAsTrack(s0), srcEnd: refAsTrack(s1) }]; // identity: a standalone ref's window is on its recording's own clock
   // clip re-bases outStart to (a - s0) and scales source by speed — same as the old
   // inline fold; drop refId/speed to match the SeqWindowSlice shape.
-  return clip(segs, asSeq(s0), asSeq(s1)).map(s => ({ outStart: s.outStart, srcStart: s.srcStart, srcEnd: s.srcEnd })); // a track of a sequence: the window is on the sequence
+  return clip(segs, refAsSeq(s0), refAsSeq(s1)).map(s => ({ outStart: s.outStart, srcStart: s.srcStart, srcEnd: s.srcEnd })); // a track of a sequence: the window is on the sequence
 }
 
 /** A word after remapToSequenceTime: the same word, its times now on the sequence clock. */
 export type Sequenced<T> = Omit<T, "startTime" | "endTime"> & { startTime: SeqT; endTime: SeqT };
 
+/**
+ * How much later than on the recording a word no clip plays would be heard: the shift of the clips
+ * either side of it, when they agree (it was silenced, and the silence is as long as what it took).
+ * Null when they do not: what is around it was moved or cut, and the word has no place left.
+ */
+function shiftInSilence(segs: TrackSeg[], w: { startTime: TrackT; endTime: TrackT }, eps: number): number | null {
+  let before: TrackSeg | undefined, after: TrackSeg | undefined;
+  for (const s of segs) {
+    if (s.srcEnd <= w.startTime + eps && (!before || s.srcEnd > before.srcEnd)) before = s;
+    if (s.srcStart >= w.endTime - eps && (!after || s.srcStart < after.srcStart)) after = s;
+  }
+  const shifts = [before && clockShift(outEnd(before), before.srcEnd), after && clockShift(after.outStart, after.srcStart)].filter((x) => x !== undefined);
+  if (shifts.length === 0 || shifts.some((x) => Math.abs(x - shifts[0]) > eps)) return null;
+  const start = asSeq(w.startTime + shifts[0]);
+  return start >= -eps && !toSource(segs, start) ? shifts[0] : null;
+}
+
+/** A track's words on the sequence's clock: where its clips play them, or in the silence that
+ *  took them (`shiftInSilence`). A word with neither has no sequence time and is left out. */
 export function remapToSequenceTime<T extends { startTime: TrackT; endTime: TrackT }>(words: T[], taus: TrackTau[]): Sequenced<T>[] {
   if (words.length === 0) return [];
 
@@ -198,7 +217,7 @@ export function remapToSequenceTime<T extends { startTime: TrackT; endTime: Trac
   if (playsInPlace(segs, EPS)) {
     return words as unknown as Sequenced<T>[]; // the two clocks are one here
   }
-  return words.map(w => {
+  return words.flatMap((w): Sequenced<T>[] => {
     // Match word to the seg whose source range contains it.
     // Prefer exact start match (word at boundary belongs to the tau starting there,
     // not the one ending there).
@@ -210,12 +229,14 @@ export function remapToSequenceTime<T extends { startTime: TrackT; endTime: Trac
       // clip's start, as the app does; left at source time it lands wherever the track's shift
       // puts it (observed: "frustrating" 10 s early, inside a spacer).
       const h = segs.find(s => w.startTime < s.srcStart && w.endTime > s.srcStart + EPS);
-      if (!h) return w as unknown as Sequenced<T>;
-      return { ...w, startTime: h.outStart, endTime: outOf(h, w.endTime) };
+      if (h) return [{ ...w, startTime: h.outStart, endTime: outOf(h, w.endTime) }];
+      const shift = shiftInSilence(segs, w, EPS);
+      if (shift === null) return [];
+      return [Math.abs(shift) < EPS ? w as unknown as Sequenced<T> : { ...w, startTime: asSeq(w.startTime + shift), endTime: asSeq(w.endTime + shift) }];
     }
 
-    if (playsInPlace([s], 0)) return w as unknown as Sequenced<T>;
-    return { ...w, startTime: outOf(s, w.startTime), endTime: outOf(s, w.endTime) };
+    if (playsInPlace([s], 0)) return [w as unknown as Sequenced<T>];
+    return [{ ...w, startTime: outOf(s, w.startTime), endTime: outOf(s, w.endTime) }];
   });
 }
 

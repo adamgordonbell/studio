@@ -7,14 +7,15 @@
  * records, so it can't say). The Playwright specs cover it end-to-end at ~90s a pass; these
  * exercise the interval arithmetic and span mapping directly on synthetic layouts.
  */
+import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { keptIvs, clipIvs, subIvs, rearmSpan, type SrcIv, type LaneClips } from "../client/aud-rearm.js";
-import type { SrcCompSeg } from "../client/util.js";
+import type { SrcCompSeg } from "../lib/fst/layout.js";
 
 // a kept comp segment: [s0,s1] of source `ref` landing at comp [o0,o1]
 const kept = (ref: string, s0: number, s1: number, o0: number): SrcCompSeg =>
-  ({ type: "kept", sourceId: ref, sourceStart: s0, sourceEnd: s1, outStart: o0, outEnd: o0 + (s1 - s0) });
-const iv = (id: string, s0: number, s1: number, ref = id): SrcIv => ({ id, ref, s0, s1 });
+  ({ type: "kept", speed: 1, sourceId: ref, sourceStart: asRef(s0), sourceEnd: asRef(s1), outStart: asComp(o0), outEnd: asComp(o0 + (s1 - s0)) });
+const iv = (id: string, s0: number, s1: number, ref = id): SrcIv => ({ id, ref, s0: asRef(s0), s1: asRef(s1) });
 
 describe("subIvs — per-id interval subtraction", () => {
   it("removes an exact overlap and keeps disjoint intervals", () => {
@@ -37,7 +38,7 @@ describe("keptIvs / clipIvs — the two interval extractions", () => {
     expect(keptIvs(segs)).toEqual([iv("a", 0, 5), iv("a", 7, 9)]);
   });
   it("clipIvs keys per (ref, lane) so overlapping lanes cannot cancel in the diff", () => {
-    const rc: LaneClips = { a: [[[0, 5]], [[0, 5]]] };
+    const rc: LaneClips = { a: [[[asSeq(0), asSeq(5)]], [[asSeq(0), asSeq(5)]]] };
     expect(clipIvs(rc)).toEqual([iv("a#0", 0, 5, "a"), iv("a#1", 0, 5, "a")]);
   });
 });
@@ -69,8 +70,8 @@ describe("rearmSpan — undo/redo → the re-arm range on the AFTER view", () =>
 
   it("undo of a redact arms via the refClips lane diff while the comp layout stands still", () => {
     // length-preserving: segs identical; lane 0 of ref a was split [0,4]+[6,10], undo merges it back
-    const before: LaneClips = { a: [[[0, 4], [6, 10]]] };
-    const after: LaneClips = { a: [[[0, 10]]] };
+    const before: LaneClips = { a: [[[asSeq(0), asSeq(4)], [asSeq(6), asSeq(10)]]] };
+    const after: LaneClips = { a: [[[asSeq(0), asSeq(10)]]] };
     const span = rearmSpan(whole, after, whole, before);
     expect(span).not.toBeNull();
     const [c0, c1] = span!;
@@ -81,13 +82,13 @@ describe("rearmSpan — undo/redo → the re-arm range on the AFTER view", () =>
   it("returns null when the change maps to nothing in the displayed comp (foreign-comp undo)", () => {
     // ref b's lane changed (a redo re-silenced b[4..6]) but this comp keeps no material of b
     // — the splice-point mapping finds nothing, so the armed range is left alone
-    const before: LaneClips = { b: [[[0, 10]]] };
-    const after: LaneClips = { b: [[[0, 4], [6, 10]]] };
+    const before: LaneClips = { b: [[[asSeq(0), asSeq(10)]]] };
+    const after: LaneClips = { b: [[[asSeq(0), asSeq(4)], [asSeq(6), asSeq(10)]]] };
     expect(rearmSpan(whole, after, whole, before)).toBeNull();
   });
 
   it("identical before/after → null (keep whatever range is armed)", () => {
-    const clips: LaneClips = { a: [[[0, 10]]] };
+    const clips: LaneClips = { a: [[[asSeq(0), asSeq(10)]]] };
     expect(rearmSpan(whole, clips, whole, clips)).toBeNull();
   });
 });

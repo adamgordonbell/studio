@@ -49,7 +49,7 @@
  */
 
 import { requireSeqSpan } from "./lint/finding-span.js";
-import { asSeq, earlier, type SeqT } from "./clock-types.js";
+import { asSeq, earlier, plus, type SeqT } from "./clock-types.js";
 import type { DescriptDocument, ResolvedProject, SequenceScope } from "./types.js";
 import type { TrackEnergy } from "./audio/resolve-energy.js";
 import type { SpreadOffer } from "./offer.js";
@@ -458,8 +458,8 @@ export function finishSpreadBatch(
       at,
       ...label(c.row, c.offer),
       speaker: c.row.interloper,
-      s0: asSeq(c.row.s0 + shift), // tau-crosstalk files on sequence time
-      s1: asSeq(c.row.s1 + shift),
+      s0: plus(c.row.s0, shift),
+      s1: plus(c.row.s1, shift),
       spread: {
         first: c.offer.first,
         second: c.offer.second,

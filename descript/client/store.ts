@@ -9,6 +9,7 @@
  * (reachable as `window.__state()` in the browser, since `globalThis === window` there).
  */
 
+import type { RefT } from "../lib/clock-types.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
@@ -144,7 +145,7 @@ export interface ViewSlice {
   /** The clip the user CLICKED (tau id) — what ⌫ and the corner ✕ remove. Separate from `sel`,
    *  the current clip, which playback follow moves; following the playhead must never arm a removal. */
   pick: string | null;
-  words: { t: number; e: number; w?: string }[];
+  words: { t: RefT; e: RefT; w?: string; ref: string }[];
   srcWords: { t: number; e: number; w?: string; k?: number }[];
   /** srcWords per sequence ref, k = lane index within that sequence (derive.ts) */
   srcWordsByRef: Record<string, { t: number; e: number; w?: string; k?: number }[]>;
@@ -152,7 +153,7 @@ export interface ViewSlice {
   /** per-ref, per-lane track mediaRef ids — stable identity behind refTracks' display
    *  names; lane gestures freeze `refTrackIds[ref][lane]` and send it as trackMediaRefId */
   refTrackIds: Record<string, TrackRefId[]>;
-  refClips: Record<string, [number, number][][]>;
+  refClips: Record<string, [SeqT, SeqT][][]>;
   srcRef: string | null;
   /** per-ref, per-lane resolved scene segs (derive.ts refScenes) — the seq→raw mapping
    *  substrate for the client reality path (reality-schedule.ts mapWindowToRaw) */
@@ -243,7 +244,7 @@ export interface SelectionSlice {
  *  `nav` is the PROBNAV index, so a marker click is literally a row click. */
 export interface LintMarker {
   /** comp time, live-resolved where the rule supports it (problems.liveCompTime) */
-  t: number;
+  t: CompT;
   /** index into the panel's jumpable rows — exec("problems.jump", nav) */
   nav: number;
   /** severity as SHAPE, not colour (red/amber alone is a colorblind trap) */
@@ -322,12 +323,12 @@ export interface PrefsSlice {
 }
 
 /** An armed clip-edge trim drag on the fold lane (`previewSrc` rides the segment's own
- *  source clock — kept plain, a live gesture value branded only where it enters an edit). */
+ *  source clock). */
 export interface DragState {
   tauId: string;
   edge: "start" | "end";
   segIdx: number;
-  previewSrc: number;
+  previewSrc: RefT;
 }
 
 /** A microphone's lane, by what it stood for when the marquee began. */

@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { resolve, resolveAll, clip, toSource, toOutput, outEnd, seqToCompMapper, srcOf, trackSegs, type TrackSeg } from "../lib/coordinate-clock";
+import { resolve, resolveAll, clip, toSource, toOutput, outEnd, seqToCompMapper, srcOf, trackSegs, clipOut, clipSrc, isSpedSegment, type TrackSeg } from "../lib/coordinate-clock";
 import { makeTau } from "../lib/doc-helpers";
 import { remapToSequenceTime } from "../lib/resolve-formatted-words";
 import type { Tau, TrackTau } from "../lib/types";
-import { asSeq, asRef, asTrack } from "../lib/clock-types";
+import { asSeq, asRef, asTrack, asComp } from "../lib/clock-types";
 import { numbers, oneOf, type Next } from "./conversation";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -323,5 +323,21 @@ describe("seqToCompMapper", () => {
   it("stretchToComp goes by sequence order when the clips play out of order", () => {
     const { stretchToComp } = seqToCompMapper([audio("SEQ", 120, 8), audio("SEQ", 100, 10)], "SEQ");
     expect(stretchToComp(asSeq(105), asSeq(121))).toEqual({ start: 13, end: 1 });
+  });
+});
+
+// ─── One instant of one clip ──────────────────────────────────────────────────
+
+describe("clipOut / clipSrc / isSpedSegment", () => {
+  it("say when a clip plays an instant, and back, a stored speed of 0 read as 1", () => {
+    for (const [speed, plays] of [[undefined, 12], [1, 12], [2, 11], [0, 12]] as const) {
+      const a = { offset: asRef(5), speed };
+      expect([speed, clipOut(a, asComp(10), asRef(7))]).toEqual([speed, plays]);
+      expect([speed, clipSrc(a, asComp(10), asComp(plays))]).toEqual([speed, 7]);
+    }
+  });
+
+  it("a speed off 1 only by rounding is no change of speed", () => {
+    expect([undefined, 0, 1, 1 + 1e-9, 1.01, 2].map((speed) => isSpedSegment({ speed }))).toEqual([false, false, false, false, true, true]);
   });
 });

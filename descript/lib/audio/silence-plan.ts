@@ -23,6 +23,7 @@
 import type { Tau, SilentRegion, TauEdit, ResolvedProject, RenderedAudio, AudioTau } from "../types.js";
 import { audioTauAt } from "../types.js";
 import type { Edit } from "../store/types.js";
+import { playedLen, type PlayDur } from "../clock-types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { computeAdaptiveThreshold, computeLocalThreshold, type EnergyMap } from "./audio-energy.js";
 import { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
@@ -50,7 +51,7 @@ export interface SilenceItem {
    *  Absent when no words bound the gap (then s0/s1 is all there is). */
   run?: [number, number];
   /** Output seconds this region's cut removes. */
-  saved: number;
+  saved: PlayDur;
   /** Output seconds of gap that STAY after the cut (front + back pad). */
   keep: number;
   /** This region's edits alone — what a one-row apply posts. */
@@ -61,14 +62,14 @@ export interface SilenceItem {
 export interface SilencePlan {
   audio: RenderedAudio;
   regions: SilentRegion[];
-  totalSilence: number;
+  totalSilence: PlayDur;
   /** One per region that yields a cut (a region the pads consume yields none). */
   items: SilenceItem[];
   /** The batch: every un-ignored region planned together. */
   tauEdits: TauEdit[];
   edits: Edit[];
   /** Output seconds the batch removes. */
-  saved: number;
+  saved: PlayDur;
   ignored: number;
 }
 
@@ -108,11 +109,11 @@ export function silenceThresholdFor(audio: RenderedAudio, override?: number): nu
 }
 
 /** Output seconds a tau edit removes (keeps preserve the tau's speed). */
-function savedBy(edit: TauEdit, { audioSegment: as }: AudioTau): number {
+function savedBy(edit: TauEdit, { audioSegment: as }: AudioTau): PlayDur {
   const speed = as.speed || 1;
   if (edit.type === "remove") return renderedDuration(as);
-  if (edit.type === "shrink") return (as.duration - edit.newDuration) / speed;
-  return (as.duration - edit.keeps.reduce((s, k) => s + k.duration, 0)) / speed;
+  if (edit.type === "shrink") return playedLen(as.duration - edit.newDuration, speed);
+  return playedLen(as.duration - edit.keeps.reduce((s, k) => s + k.duration, 0), speed);
 }
 
 /** The source spans a tau edit removes from its clip, ascending. */

@@ -3,12 +3,13 @@
  * recording has a source span, and only what plays has a composition span. Each
  * `@ts-expect-error` is the assertion.
  */
+import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { isSourced, keptAt, segRef, type ViewSegment } from "../lib/fst/types.js";
 import { keptSeg, removedSeg } from "./view-segments.js";
 
-const jump: ViewSegment = { type: "jump", sourceId: "seq", fromSourceTime: 9, toSourceTime: 3, playable: false };
-const silence: ViewSegment = { type: "silence", outStart: 0, outEnd: 1, dur: 1, playable: true };
+const jump: ViewSegment = { type: "jump", sourceId: "seq", fromSourceTime: asRef(9), toSourceTime: asRef(3), playable: false };
+const silence: ViewSegment = { type: "silence", outStart: asComp(0), outEnd: asComp(1), dur: 1, playable: true };
 const change: ViewSegment = { type: "source-change", fromSourceId: "seq", toSourceId: "b", playable: false };
 const segs = [keptSeg(1, 2, 0), removedSeg(2, 3), removedSeg(3, 90, "collapsed-skip"), silence, jump, change, undefined];
 

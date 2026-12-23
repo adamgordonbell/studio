@@ -2,6 +2,7 @@
  * client-trim-drag.test.ts — dragging a clip edge on the fold lane: which edge a press grabs, how
  * far it may go, where it snaps, and what is drawn while it moves.
  */
+import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { layoutSegments } from "../lib/fst/layout.js";
 import { atTrimFloor, dragPreview, dragSource, edgeCands, handleHalf, outwardRoom, pickEdge, TRIM_MIN, type TrimView } from "../client/trim-drag.js";
@@ -57,13 +58,13 @@ describe("how far an edge may be pulled out", () => {
   });
 
   it("across a backward jump, to the nearest clip in source order", () => {
-    const v = view([clip(50, 52, 0), { type: "jump", sourceId: "seq", fromSourceTime: 52, toSourceTime: 20, playable: false }, clip(20, 22, 2), clip(5, 8, 4)]);
+    const v = view([clip(50, 52, 0), { type: "jump", sourceId: "seq", fromSourceTime: asRef(52), toSourceTime: asRef(20), playable: false }, clip(20, 22, 2), clip(5, 8, 4)]);
     expect(outwardRoom(v, 2, "start")).toBe(8);
     expect(outwardRoom(v, 2, "end")).toBe(50);
   });
 
   it("with no other clip, to where the recording begins and ends on the longest lane", () => {
-    const v = view([clip(10, 12, 0)], { refClips: { seq: [[[4, 12]], [[6, 30]]] } });
+    const v = view([clip(10, 12, 0)], { refClips: { seq: [[[asSeq(4), asSeq(12)]], [[asSeq(6), asSeq(30)]]] } });
     expect(outwardRoom(v, 0, "start")).toBe(4);
     expect(outwardRoom(v, 0, "end")).toBe(30);
   });
@@ -95,10 +96,12 @@ describe("where the edge goes", () => {
   });
 
   it("snaps to a word edge within 6 px, and not with snapping off", () => {
-    const v = view(gap, { words: [{ t: 11.2, e: 11.46 }] });
+    const v = view(gap, { words: [{ t: asRef(11.2), e: asRef(11.46), ref: "seq" }] });
     expect(dragSource(v, end, 150, false)).toBe(11.46);
     expect(dragSource(v, end, 154, false)).toBeCloseTo(11.54);   // 8 px away
     expect(dragSource(v, end, 150, true)).toBeCloseTo(11.5);
+    const elsewhere = view(gap, { words: [{ t: asRef(11.2), e: asRef(11.46), ref: "narration" }] });
+    expect(dragSource(elsewhere, end, 150, false), "another recording's word").toBeCloseTo(11.5);
   });
 
   it("knows when the drag has crossed the whole clip", () => {
@@ -110,7 +113,7 @@ describe("where the edge goes", () => {
 
 describe("the view drawn during a drag", () => {
   it("pulling an end out grows the clip and shrinks the removed part by as much", () => {
-    const v = view(gap), pv = dragPreview(v, { segIdx: 0, edge: "end" }, 12.5)!;
+    const v = view(gap), pv = dragPreview(v, { segIdx: 0, edge: "end" }, asRef(12.5))!;
     expect(pv.segs[0]).toMatchObject({ sourceEnd: 12.5, outEnd: 2.5 });
     expect(pv.segs[1]).toMatchObject({ sourceStart: 12.5, sourceEnd: 13 });
     expect(pv.layout[2].x).toBeCloseTo(300);
@@ -118,7 +121,7 @@ describe("the view drawn during a drag", () => {
   });
 
   it("a start edge keeps the clip's right side still by moving the scroll", () => {
-    const v = view(gap, { collapse: true }), pv = dragPreview(v, { segIdx: 2, edge: "start" }, 12.5)!;
+    const v = view(gap, { collapse: true }), pv = dragPreview(v, { segIdx: 2, edge: "start" }, asRef(12.5))!;
     expect(pv.segs[2]).toMatchObject({ sourceStart: 12.5, outStart: 1.5 });
     const right = (l: { x: number; w: number }) => l.x + l.w;
     expect(right(pv.layout[2]) - pv.scrollX).toBeCloseTo(right(v.layout[2]) - v.scrollX);
@@ -126,11 +129,11 @@ describe("the view drawn during a drag", () => {
 
   it("leaves the settled view alone", () => {
     const v = view(gap), before = structuredClone(v);
-    dragPreview(v, { segIdx: 0, edge: "end" }, 11);
+    dragPreview(v, { segIdx: 0, edge: "end" }, asRef(11));
     expect(v).toEqual(before);
   });
 
   it("has nothing to draw for a segment with no source", () => {
-    expect(dragPreview(view([{ type: "silence", playable: true, outStart: 0, outEnd: 1, dur: 1 }]), { segIdx: 0, edge: "end" }, 1)).toBeNull();
+    expect(dragPreview(view([{ type: "silence", playable: true, outStart: asComp(0), outEnd: asComp(1), dur: 1 }]), { segIdx: 0, edge: "end" }, asRef(1))).toBeNull();
   });
 });

@@ -1,8 +1,9 @@
 /** client-marker-lane.test.ts — findings to flags on the fold lane's marker strip, and clicks on them. */
+import { asComp } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { flagAt, markerFlags, type Marker } from "../client/marker-lane.js";
 
-const at = (t: number, nav: number, o: Partial<Marker> = {}): Marker => ({ t, nav, err: false, label: "gap", ...o });
+const at = (t: number, nav: number, o: Partial<Marker> = {}): Marker => ({ t: asComp(t), nav, err: false, label: "gap", ...o });
 const x = (t: number) => t;
 
 describe("flags", () => {

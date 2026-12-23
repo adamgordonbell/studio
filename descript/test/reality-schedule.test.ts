@@ -19,7 +19,7 @@ import {
   type SceneSeg,
   type RefScenes,
 } from "../client/reality-schedule.js";
-import { resolve } from "../lib/coordinate-clock.js";
+import { trackSegs } from "../lib/coordinate-clock.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
 import { resolveProject, makeTau, makeTrack } from "../lib/doc-helpers.js";
@@ -177,7 +177,7 @@ describe("mapLaneToRaw — the seq→raw clock hop", () => {
   });
 
   it("identity-shaped scene seg maps to the same raw span", () => {
-    const scene: SceneSeg[] = [{ outStart: 0, srcStart: 0, srcEnd: 100, speed: 1 }];
+    const scene: SceneSeg[] = [{ outStart: asSeq(0), srcStart: asTrack(0), srcEnd: asTrack(100), speed: 1 }];
     const out = mapLaneToRaw([slice(12, 0, 6)], scene);
     expect(out).toHaveLength(1);
     expect(out[0].srcOffset).toBeCloseTo(12, 12);
@@ -192,8 +192,8 @@ describe("mapLaneToRaw — the seq→raw clock hop", () => {
   it("redact spacer in the scene → hole structurally absent, neighbour raw offsets unchanged, zero fades at splits", () => {
     // scene: raw [0,4) at seq [0,4), SPACER seq [4,6), raw [6,10) at seq [6,10)
     const scene: SceneSeg[] = [
-      { outStart: 0, srcStart: 0, srcEnd: 4, speed: 1 },
-      { outStart: 6, srcStart: 6, srcEnd: 10, speed: 1 },
+      { outStart: asSeq(0), srcStart: asTrack(0), srcEnd: asTrack(4), speed: 1 },
+      { outStart: asSeq(6), srcStart: asTrack(6), srcEnd: asTrack(10), speed: 1 },
     ];
     const out = mapLaneToRaw([slice(1, 0, 8, { in: XF, out: XF })], scene);
     expect(out).toHaveLength(2);
@@ -215,7 +215,7 @@ describe("mapLaneToRaw — the seq→raw clock hop", () => {
   });
 
   it("offset scene tau → exact raw offset arithmetic", () => {
-    const scene: SceneSeg[] = [{ outStart: 0, srcStart: 50, srcEnd: 60, speed: 1 }];
+    const scene: SceneSeg[] = [{ outStart: asSeq(0), srcStart: asTrack(50), srcEnd: asTrack(60), speed: 1 }];
     const out = mapLaneToRaw([slice(2, 0, 6)], scene);
     expect(out).toHaveLength(1);
     expect(out[0].srcOffset).toBeCloseTo(52, 12);
@@ -224,7 +224,7 @@ describe("mapLaneToRaw — the seq→raw clock hop", () => {
 
   it("sped scene tau → srcOffset/dur/speed arithmetic exact (slice speed × scene speed)", () => {
     // scene: raw [20,30) at speed 2 → seq [0,5)
-    const scene: SceneSeg[] = [{ outStart: 0, srcStart: 20, srcEnd: 30, speed: 2 }];
+    const scene: SceneSeg[] = [{ outStart: asSeq(0), srcStart: asTrack(20), srcEnd: asTrack(30), speed: 2 }];
     const out = mapLaneToRaw([slice(1, 0.5, 2)], scene);
     expect(out).toHaveLength(1);
     expect(out[0].srcOffset).toBeCloseTo(22, 12); // 20 + 1×2
@@ -235,8 +235,8 @@ describe("mapLaneToRaw — the seq→raw clock hop", () => {
 
   it("scene cut join (contiguous seq, discontiguous raw) splits with zero fades", () => {
     const scene: SceneSeg[] = [
-      { outStart: 0, srcStart: 0, srcEnd: 4, speed: 1 },
-      { outStart: 4, srcStart: 9, srcEnd: 13, speed: 1 }, // hard sample join at seq 4
+      { outStart: asSeq(0), srcStart: asTrack(0), srcEnd: asTrack(4), speed: 1 },
+      { outStart: asSeq(4), srcStart: asTrack(9), srcEnd: asTrack(13), speed: 1 }, // hard sample join at seq 4
     ];
     const out = mapLaneToRaw([slice(2, 0, 4)], scene);
     expect(out).toHaveLength(2);
@@ -256,8 +256,8 @@ describe("mapWindowToRaw — per-lane divergence over a RealityWindow", () => {
       A: [
         null, // mic0: identity
         [
-          { outStart: 0, srcStart: 0, srcEnd: 4, speed: 1 },
-          { outStart: 6, srcStart: 6, srcEnd: 10, speed: 1 },
+          { outStart: asSeq(0), srcStart: asTrack(0), srcEnd: asTrack(4), speed: 1 },
+          { outStart: asSeq(6), srcStart: asTrack(6), srcEnd: asTrack(10), speed: 1 },
         ], // mic1: redact spacer over seq [4,6)
       ],
     };
@@ -411,9 +411,9 @@ describe("realityWindow — post-applyEdits re-derivation", () => {
     // then restore it and assert the mapping is whole again. In-memory doc only.
     const project = buildProject([makeComp("c", [{ id: "tau-1", text: "hello\n", mediaRefId: "combined-1", offset: 0, duration: 10 }])]);
     const laneScene = (p: ResolvedProject): SceneSeg[] => {
-      const taus = p.tracks[0].scene.timeline?.superTau?.taus ?? [];
+      const taus = p.tracks[0].scene.timeline.superTau.taus;
       expect(taus.length).toBeGreaterThan(0);
-      return resolve(taus).map((sg) => ({ outStart: sg.outStart, srcStart: sg.srcStart, srcEnd: sg.srcEnd, speed: sg.speed }));
+      return trackSegs(taus).map((sg) => ({ outStart: sg.outStart, srcStart: sg.srcStart, srcEnd: sg.srcEnd, speed: sg.speed }));
     };
     const winSlice = [{ srcOffset: 1, destTime: 0, dur: 8, speed: 1, xfadeIn: 0, xfadeOut: 0 }];
 

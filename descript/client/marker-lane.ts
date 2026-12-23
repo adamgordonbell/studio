@@ -5,8 +5,10 @@
 //
 // Must not know: the canvas, the scroll position, or what a click does.
 
+import type { CompT } from "../lib/clock-types.js";
+
 /** A finding as the problems panel publishes it. */
-export interface Marker { t: number; err: boolean; nav: number; label: string }
+export interface Marker { t: CompT; err: boolean; nav: number; label: string }
 
 /** One drawn flag: the findings that share a column. */
 export interface Flag {
@@ -26,7 +28,7 @@ const COL_W = 7;
 const HIT_PX = 8;
 
 /** `xOf` gives device x, or null for a time with no place on the lane. */
-export function markerFlags(markers: readonly Marker[], xOf: (t: number) => number | null, width: number): Flag[] {
+export function markerFlags(markers: readonly Marker[], xOf: (t: CompT) => number | null, width: number): Flag[] {
   const cols = new Map<number, Flag>();
   for (const m of markers) {
     const x = xOf(m.t);

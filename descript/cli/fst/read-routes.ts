@@ -17,7 +17,7 @@ import path from "node:path";
 import { spectroFromArray } from "../../lib/audio/spectro.js";
 import { rawSpanToComp, sceneClocks, trackToSeq } from "../../lib/audio/track-clock.js";
 import { blendPeaksFromArrays, encodeWav16, PEAKS_CACHE_SR as SR, peaksFromArray, readMixWindow, type PeakMode } from "../../lib/audio/wav-peaks.js";
-import { asRef, asTrack, type RefT } from "../../lib/clock-types.js";
+import { asRef, between, type RefT } from "../../lib/clock-types.js";
 import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
 import { ignoresDir, readIgnores } from "../../lib/fst/ignores.js";
 import { isPointMark, listMarkSets, markKind, markLabels, marksDir, readFeedback, readMarkSet, renderMarksHtml, type MarkRow } from "../../lib/fst/marks.js";
@@ -138,7 +138,7 @@ export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend
       const { toComp } = mappers.forTrack(m.track);
       const end = m.end ?? m.start;
       const clock = clocks.get(m.track);
-      const middle = clock ? trackToSeq(clock, asTrack((m.start + end) / 2)) : null;
+      const middle = clock ? trackToSeq(clock, between(m.start, end)) : null;
       const exact = middle === null ? null : toComp(middle);
       return {
         ...m,

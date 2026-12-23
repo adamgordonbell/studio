@@ -46,7 +46,7 @@
  * early-episode spread diffs the whole remaining alignment. Rare, deliberate.
  */
 
-import { asTrack, earlier, later, plus, type SeqT, type TrackT } from "./clock-types.js";
+import { asTrack, earlier, later, plus, between, type SeqT, type TrackT } from "./clock-types.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock, seqSpanToTrack } from "./audio/track-clock.js";
 import { TRACK_GRID } from "./track-grid.js";
@@ -296,7 +296,7 @@ export function phraseEdgeAnchor(
 /** Map a raw anchor to the sequence clock, nudging toward the word edge if the
  *  silence midpoint itself was cut/redacted out of the scene. */
 function anchorToSeq(ctx: SpeakerCtx, anchor: TrackT, towardWord: TrackT): SeqT {
-  for (const cand of [anchor, asTrack(anchor * 0.5 + towardWord * 0.5), towardWord]) { // midpoint of two track times
+  for (const cand of [anchor, between(anchor, towardWord), towardWord]) {
     const p = trackToSeq(ctx.segs, cand);
     if (p != null) return p;
   }

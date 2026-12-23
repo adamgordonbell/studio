@@ -5,8 +5,6 @@
 // are the verbatim main.ts functions; only number/array param annotations were added to
 // satisfy the strict tsconfig program (client/tsconfig.check.json), which this file joins.
 
-import type { KeptSegment, ViewSegment } from "../lib/fst/types.js";
-
 /** Text for innerHTML, in an element or a quoted attribute. */
 export function escapeHtml(s: string): string { return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"} as Record<string,string>)[c]); }
 /** m:ss.dd time formatter (was main.ts fmt). Seconds that round up to 60 carry, as in
@@ -30,21 +28,6 @@ export function fmtWhen(at: string | null | undefined, now: Date = new Date()): 
   const p=(n: number)=>String(n).padStart(2,"0");
   const hm=p(d.getHours())+":"+p(d.getMinutes());
   return d.toDateString()===now.toDateString()?hm:p(d.getMonth()+1)+"-"+p(d.getDate())+" "+hm;
-}
-/** The fields of a view segment srcToCompAt walks. */
-export type SrcCompSeg = Pick<KeptSegment, "type" | "sourceId" | "sourceStart" | "sourceEnd" | "outStart" | "outEnd"> | { type: Exclude<ViewSegment["type"], "kept"> };
-/** Map a SOURCE time on ref `id` to comp time against a derived seg list: exact when the
- *  point is kept; when it falls in removed material, the splice where the last kept material
- *  BEFORE it ends; null = nothing of this ref before t is in the comp. The ONE splice rule —
- *  transport.srcToComp (source-lane follow clicks) and the edits controller's ⌘Z re-arm diff
- *  both call it, so they can never disagree. */
-export function srcToCompAt(segs: SrcCompSeg[], ref: string | null | undefined, t: number): number | null {
-  const id=ref||""; let best: number|null=null, bestEnd=-1;
-  for(const s of segs){
-    if(s.type!=="kept"||s.sourceId!==id) continue;
-    if(t>=s.sourceStart-1e-6&&t<=s.sourceEnd+1e-6) return s.outStart+(t-s.sourceStart);
-    if(s.sourceEnd<=t&&s.sourceEnd>bestEnd){ bestEnd=s.sourceEnd; best=s.outEnd; } }
-  return best;
 }
 /** [lo,hi) indices of words in arr with start-time in [a,b); arr is sorted by t (was main.ts rangeIn) */
 export function rangeIn(arr: readonly {t: number}[],a: number,b: number): number[]{ let L=0,R=arr.length; while(L<R){const m=(L+R)>>1; if(arr[m].t<a)L=m+1;else R=m;} const lo=L; R=arr.length; while(L<R){const m=(L+R)>>1; if(arr[m].t<b)L=m+1;else R=m;} return [lo,L]; }

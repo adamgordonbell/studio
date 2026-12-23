@@ -22,6 +22,7 @@
 // error (silent shadowing of one command by another) — fail loud, not quiet. exec() of an UNKNOWN
 // id stays a warn + no-op: a missing command must never take down a live keydown handler.
 
+import type { CompT } from "../lib/clock-types.js";
 import type { SeqT } from "./time.js";
 import type { LintRowLike, FindingRowLike } from "./store.js";
 import type { TrackTarget } from "../lib/id-types.js";
@@ -62,7 +63,7 @@ export interface RevertArg { id?: string; op?: string; /** it was refused, or ne
  *  the jump disarms instead of arming the audition range. Default (absent/true) arms, with
  *  `finding` (the lint row that owns [t,tEnd], when the caller has one) riding through to the
  *  armed range's provenance. */
-export interface ShowRangeArg { t: number; tEnd?: number; arm?: boolean; finding?: LintRowLike; }
+export interface ShowRangeArg { t: CompT; tEnd?: CompT; arm?: boolean; finding?: LintRowLike; }
 /** Where an armed audition range came from — its PROVENANCE, stored with the range
  *  (playback.audSource/audFinding). Part 2's preview (`C`) dispatches on this: a lint-armed
  *  range carries the finding the hypothesis is built from; a gutter/splice/zundo range has

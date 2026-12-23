@@ -37,7 +37,7 @@
  * Pure: no I/O, no transport. Loading, the gate report and saving live in `cli/edit-comp.ts`.
  */
 
-import { type RefT } from "./clock-types.js";
+import { type RecDur, type RefT } from "./clock-types.js";
 import { holdsSpan, renderedDuration } from "./coordinate-clock.js";
 import { pieceOf } from "./clip-piece.js";
 import type { ResolvedProject, ResolvedComposition, Tau, AudioTau, TimedTau } from "./types.js";
@@ -62,7 +62,7 @@ export type CompEditSpec =
 export const COMP_EDIT_OPS = ["trim", "remove", "merge", "cut", "set", "move"] as const;
 
 /** One video frame at 29.97 fps: a cut edge this close to a clip edge is the clip edge (no sliver). */
-export const FRAME = 1001 / 30000;
+export const FRAME: RecDur = 1001 / 30000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isIndex = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;

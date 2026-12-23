@@ -15,13 +15,15 @@
  * docs/folded-source-timeline.md.
  */
 
+import { plus, zero } from "../clock-types.js";
+import type { CompT, RefT } from "../clock-types.js";
 import type { KeptSegment, RemovedSegment, ViewSegment } from "./types.js";
 
 type OutSpan = "outStart" | "outEnd";
 type SourceSpan = "sourceStart" | "sourceEnd";
 /** The fields of each kind of view segment the layout reads. */
 export type LayoutSeg =
-  | Pick<KeptSegment, "type" | "playable" | OutSpan | SourceSpan>
+  | Pick<KeptSegment, "type" | "playable" | OutSpan | SourceSpan | "speed">
   | Pick<Extract<ViewSegment, { type: "silence" }>, "type" | "playable" | OutSpan>
   | Pick<RemovedSegment, "type" | "playable" | SourceSpan>
   | Pick<Extract<ViewSegment, { type: "source-change" | "jump" }>, "type" | "playable">;
@@ -71,7 +73,7 @@ export function layoutSegments(segs: readonly LayoutSeg[], opts: LayoutOptions):
 }
 
 /** Composition time to x. -1 when no playable segment holds `t` (0 is a real x). */
-export function compToX({ segs, layout }: LaidOut, t: number): number {
+export function compToX({ segs, layout }: LaidOut, t: CompT): number {
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i], L = layout[i];
     if (s.playable && t >= s.outStart - 1e-6 && t <= s.outEnd + 1e-6) {
@@ -84,7 +86,7 @@ export function compToX({ segs, layout }: LaidOut, t: number): number {
 
 /** compToX that never misses while anything is playable: a time in no segment takes the nearest
  *  playable edge, so an armed range stays visible when one end sits in a gap. */
-export function compToXClamped(v: LaidOut, t: number): number {
+export function compToXClamped(v: LaidOut, t: CompT): number {
   const x = compToX(v, t);
   if (x >= 0) return x;
   let bestX = -1, bestD = 1e18;
@@ -104,11 +106,11 @@ export function segAtX(layout: readonly Slot[], px: number): number {
   return layout.findIndex((L) => px >= L.x && px < L.x + L.w);
 }
 
-const compInSlot = (s: { outStart: number; outEnd: number }, L: Slot, px: number): number =>
-  s.outStart + ((px - L.x) / Math.max(1, L.w)) * Math.max(1e-6, s.outEnd - s.outStart);
+const compInSlot = (s: { outStart: CompT; outEnd: CompT }, L: Slot, px: number): CompT =>
+  plus(s.outStart, ((px - L.x) / Math.max(1, L.w)) * Math.max(1e-6, s.outEnd - s.outStart));
 
 /** x to composition time; null over removed material or past the ends. */
-export function xToComp({ segs, layout }: LaidOut, px: number): number | null {
+export function xToComp({ segs, layout }: LaidOut, px: number): CompT | null {
   const i = segAtX(layout, px);
   if (i < 0) return null;
   const s = segs[i];
@@ -117,8 +119,8 @@ export function xToComp({ segs, layout }: LaidOut, px: number): number | null {
 
 /** x to composition time for a drag: every x maps, and moving right never goes back in time.
  *  Over removed material it holds at the end of the last playable segment. */
-export function xToCompHeld({ segs, layout }: LaidOut, px: number): number {
-  let last: number | null = null;
+export function xToCompHeld({ segs, layout }: LaidOut, px: number): CompT {
+  let last: CompT | null = null;
   for (let i = 0; i < layout.length; i++) {
     const s = segs[i], L = layout[i];
     if (!s.playable) continue;
@@ -126,19 +128,19 @@ export function xToCompHeld({ segs, layout }: LaidOut, px: number): number {
     if (px <= L.x + L.w) return compInSlot(s, L, px);
     last = s.outEnd;
   }
-  return last ?? 0;
+  return last ?? zero();
 }
 
 /** The playable segment a finding at `t` is about. A finding at a cut sits exactly on the
  *  boundary and is about the audio after it, so `t` is nudged forward. -1 when none holds it. */
-export function segAtBiasAfter(segs: readonly LayoutSeg[], t: number): number {
+export function segAtBiasAfter(segs: readonly LayoutSeg[], t: CompT): number {
   const te = t + 0.005;
   return segs.findIndex((s) => s.playable && te >= s.outStart && te < s.outEnd);
 }
 
 /** The segment to select when jumping to `t`: the one holding it, else the playable one that
  *  starts nearest. -1 only when nothing is playable. */
-export function segForJump(segs: readonly LayoutSeg[], t: number): number {
+export function segForJump(segs: readonly LayoutSeg[], t: CompT): number {
   let idx = segAtBiasAfter(segs, t);
   if (idx >= 0) return idx;
   let best = 1e18;
@@ -156,7 +158,32 @@ export function edgeX(layout: readonly Slot[], i: number, edge: "start" | "end")
 }
 
 /** The source time drawn at x inside the segment `s` in slot `L`, held to the segment. */
-export function srcAtX(s: { sourceStart: number; sourceEnd: number }, L: Slot, px: number): number {
+export function srcAtX(s: { sourceStart: RefT; sourceEnd: RefT }, L: Slot, px: number): RefT {
   const f = Math.max(0, Math.min(1, (px - L.x) / Math.max(1, L.w)));
-  return s.sourceStart + f * (s.sourceEnd - s.sourceStart);
+  return plus(s.sourceStart, f * (s.sourceEnd - s.sourceStart));
+}
+
+/** What a clip plays, where it starts, and how fast. */
+type ClipMap = Pick<KeptSegment, "sourceStart" | "outStart" | "speed">;
+/** What a clip plays at composition time `t`, on the clip's own clock. Not held to the clip. */
+export const clipSrcAt = (s: ClipMap, t: CompT): RefT => plus(s.sourceStart, (t - s.outStart) * s.speed);
+/** When a clip plays the source time `t`. Not held to the clip. */
+export const clipCompAt = (s: ClipMap, t: RefT): CompT => plus(s.outStart, (t - s.sourceStart) / s.speed);
+
+/** The fields of a view segment srcToCompAt walks. */
+export type SrcCompSeg = Pick<KeptSegment, "type" | "sourceId" | "speed" | SourceSpan | OutSpan> | { type: Exclude<ViewSegment["type"], "kept"> };
+
+/** Where a source time on ref `ref` plays in the composition: exact when the point is kept; when
+ *  it falls in removed material, the splice where the last kept material BEFORE it ends; null =
+ *  nothing of this ref before t is in the comp. The ONE splice rule: a source-lane click and the
+ *  undo re-arm (client/aud-rearm.ts) both use it. */
+export function srcToCompAt(segs: readonly SrcCompSeg[], ref: string | null | undefined, t: RefT): CompT | null {
+  const id = ref || "";
+  let best: CompT | null = null, bestEnd = -1;
+  for (const s of segs) {
+    if (s.type !== "kept" || s.sourceId !== id) continue;
+    if (t >= s.sourceStart - 1e-6 && t <= s.sourceEnd + 1e-6) return clipCompAt(s, t);
+    if (s.sourceEnd <= t && s.sourceEnd > bestEnd) { bestEnd = s.sourceEnd; best = s.outEnd; }
+  }
+  return best;
 }

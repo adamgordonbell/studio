@@ -16,6 +16,7 @@ import {
   buildTauMap,
   findSilentRegions,
 } from "./render.js";
+import { playedLen } from "../clock-types.js";
 import { planSpeedEdits } from "./speed-silence.js";
 import { speedEditsToStoreEdits } from "./speed-silence-edits.js";
 import { energyForTaus } from "./resolve-energy.js";
@@ -86,8 +87,8 @@ export async function computeSpeedSilenceEdits(
     for (const seg of edit.segments) {
       if (seg.speed > origSpeed) {
         segmentsSped++;
-        silenceSpedDuration += seg.duration;
-        timeSaved += seg.duration / origSpeed - seg.duration / seg.speed;
+        silenceSpedDuration += playedLen(seg.duration, origSpeed);
+        timeSaved += playedLen(seg.duration, origSpeed) - playedLen(seg.duration, seg.speed);
       }
     }
   }

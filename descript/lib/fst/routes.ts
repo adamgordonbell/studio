@@ -281,7 +281,7 @@ export type HistoryRow = {
   at: string;
   op: string;
   message: string;
-  compTime: number | null;
+  compTime: CompT | null;
 } & (
   | ({ kind: "resolve"; entryId: string; revert: RevertOffer } & RecordedFinding)
   | { kind: "manual"; entryId: string; revert: RevertOffer; seconds: number }

@@ -11,6 +11,7 @@
  */
 import { asSeq, between, earlier, later, plus, type SeqT } from "../clock-types.js";
 import { outEnd, trackSlots } from "../coordinate-clock.js";
+import { remapToSequenceTime } from "../resolve-formatted-words.js";
 import { plainOf } from "../plain.js";
 import type { AlignmentWord } from "../types.js";
 import type { TrackReads } from "./track-reads.js";
@@ -148,16 +149,14 @@ function buildEntries(
   words: readonly AlignmentWord<SeqT>[],
   mediaDuration: SeqT,
 ): AlignmentSourceEntry[] {
-  // Per-track word lookup: word → start time → track. Track-source time equals
-  // combined time in our layouts (scene taus tile combined time identically);
-  // where that assumption fails, the speakerId fallback below still routes.
-  const wordOwner = new Map<string, Map<number, number>>();
+  // Per-track word lookup: when its track plays it, and the word → track. A word
+  // it does not find goes by its speaker, below.
+  const key = (w: { word: string; startTime: SeqT }): string => `${w.startTime.toFixed(3)}:${w.word}`;
+  const wordOwner = new Map<string, number>();
   const trackBySpeaker = new Map<string, number>();
-  tracks.forEach(({ alignment }, ti) => {
+  tracks.forEach(({ alignment, taus }, ti) => {
+    for (const w of remapToSequenceTime(alignment, taus)) wordOwner.set(key(w), ti);
     for (const w of alignment) {
-      let at = wordOwner.get(w.word);
-      if (!at) wordOwner.set(w.word, (at = new Map()));
-      at.set(w.startTime, ti);
       const sp = w.speaker?.speakerId;
       if (sp && !trackBySpeaker.has(sp)) trackBySpeaker.set(sp, ti);
     }
@@ -186,7 +185,7 @@ function buildEntries(
   const runs: Run[] = [];
   for (const w of words) {
     const ti =
-      wordOwner.get(w.word)?.get(w.startTime) ??
+      wordOwner.get(key(w)) ??
       (w.speaker?.speakerId ? trackBySpeaker.get(w.speaker.speakerId) : undefined);
     let sceneId: string | undefined;
     let tauId: string | undefined;

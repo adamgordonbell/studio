@@ -29,7 +29,7 @@ A Descript project has three nested timelines. Each has its own clock:
 | `CompT` | composition time | `asComp(n)` |
 | `RefT` | a clip's own clock, whichever of sequence or track its media ref runs on (`SeqT \| TrackT`) | `asRef(n)` |
 
-A bare number becomes a time only through one of the `as*` markers, at the place where the clock is known (reading a label file, a clip offset, a request body). From there the compiler carries it: the sequence↔track conversions in `lib/audio/track-clock.ts` take and return typed times, labels and energy envelopes are `TrackT`, lifted labels `SeqT`, the spread planner `SeqT`, the FST edit requests each name theirs (redact: track, restore and lane range: sequence, fold range: composition, cut: the clip's clock). A duration is a plain `number`.
+A bare number becomes a time only through one of the `as*` markers, at the place where the clock is known (reading a label file, a request body). Lint holds that to the files listed as `CLOCK_EDGES` in `eslint.config.ts` (`studio/mint-clock`), and a cast to a clock to the two clock modules (`studio/cast-clock`). Everywhere else a time moves along its clock with `plus`, `earlier`, `later` and `between`, and to another clock through a converter: `clipOut`/`clipSrc` for a clip and where it starts, `outOf`/`srcOf` for a laid-out piece (`lib/coordinate-clock.ts`), `clipCompAt`/`clipSrcAt` for a clip in the editor's view (`lib/fst/layout.ts`). From there the compiler carries it: the sequence↔track conversions in `lib/audio/track-clock.ts` take and return typed times, labels and energy envelopes are `TrackT`, lifted labels `SeqT`, the spread planner `SeqT`, the FST edit requests each name theirs (redact: track, restore and lane range: sequence, fold range: composition, cut: the clip's clock). A length that is kept or passed on says whose seconds it counts: `RecDur`, seconds of a recording (a clip's `duration`, a layer's `offsetFromBaseTime`), or `PlayDur`, seconds as heard (a silence's length, a pad, a limit on what is worth a cut, any length the user reads). They differ on a clip whose speed is not 1, and `playedLen`/`recordedLen` are the way across. A plain number is taken as either; one kind is not taken for the other, and `npm run check:clocks` says so where the two meet in arithmetic.
 
 **A lint finding's span** (`srcStart`/`srcEnd` in `Issue.data`) is not on one clock across the rules, so it travels with a `spanClock` tag (`lib/lint/finding-span.ts`):
 
@@ -45,14 +45,16 @@ Where one thing needs two clocks, it carries both rather than converting on the 
 | Thing | Type |
 |-------|------|
 | A word's `startTime`/`endTime` (`FormattedWord<C>`) | `TrackT` on a track, `SeqT` on a sequence, `RefT` in a composition |
-| A clip's `audioSegment.offset` | `RefT` |
+| A clip's `audioSegment.offset` | `TrackT` on a track, `RefT` in a composition |
+| A laid-out clip (`TrackSeg` / `CompSeg`, `ViewSegment`) | plays at `SeqT` / `CompT`; its source is `TrackT` / `RefT` |
+| The editor's playheads (`headC` / `srcHead`) and the times under its pointer | `CompT` / `SeqT` |
 | Sequence → composition conversions (`seqToCompMapper`, `rawSpanToComp`) | take `SeqT`, return `CompT` |
 | Edit specs (`lib/fst/edits.ts`) and the FST client's edit commands | the clock each one takes |
 | A stored finding's span (`FindingId`, ignores, the resolved log) | `RefT`, read through `spanClockOfRule` |
 | A history lane's bands / its track anchor (`AppliedLane.bands` / `.src`) | `RefT` / `TrackT` |
 | A lint row as the FST client reads it (`LintRowLike`) | `CompT`, `RefT`, `SeqT`, `TrackT` per field |
 
-Types only check assignment and arguments; comparing or subtracting two clocks still compiles, and an `as*` marker is an unchecked claim. `npm run check:clocks` (`cli/clock-audit.ts`, run on commit) reads the program's types and fails on an operation mixing two clocks, a marker put on a value already typed on another clock, and a marker that adds nothing; `--all` also lists every place a clip-clock time is narrowed and every boundary marker. It sees only typed operands, so a typed time against a bare number passes. Two tests cover the rest by behaviour. `clock-shift-invariance.test.ts` (lint) and `edit-shift-invariance.test.ts` (edit builders, every batch step, history revert) lay one recording out with the clocks pulled apart, including a layout where the two speakers' track clocks disagree with each other, and require the same result as the plain layout. A new rule, batch step or edit builder belongs in one of them.
+The mixes that must not compile are listed in `test/clock-types.test.ts`. Types only check assignment and arguments; comparing or subtracting two clocks still compiles, and an `as*` marker is an unchecked claim. `npm run check:clocks` (`cli/clock-audit.ts`, run on commit) reads the program's types and fails on an operation mixing two clocks, a marker put on a value already typed on another clock, and a marker that adds nothing; `--all` also lists every place a clip-clock time is narrowed and every boundary marker. It sees only typed operands, so a typed time against a bare number passes. Two tests cover the rest by behaviour. `clock-shift-invariance.test.ts` (lint) and `edit-shift-invariance.test.ts` (edit builders, every batch step, history revert) lay one recording out with the clocks pulled apart, including a layout where the two speakers' track clocks disagree with each other, and require the same result as the plain layout. A new rule, batch step or edit builder belongs in one of them.
 
 The FST client has its own tsconfig: `npm run check:client` (also run on commit).
 
@@ -327,7 +329,7 @@ The coordinate system lets you answer timing questions at any level:
 Walk composition taus to find which tau contains T. Compute the offset within that tau. Look up `comp.formattedWords` where `startTime` falls in range.
 
 **"What's the source recording timestamp for a composition word?"**
-The word's `startTime` in `comp.formattedWords` is in sequence time. To get track time, find the sequence track tau containing that time and reverse the remap: `sourceTime = O + (seqTime - P) * speed`.
+The word's `startTime` in `comp.formattedWords` is on its clip's own clock: for a clip that cites a sequence, sequence time. To get track time from that, find the sequence track tau containing that time and reverse the remap: `sourceTime = O + (seqTime - P) * speed`.
 
 **"If I delete words 5-10 from a track, what happens to the composition?"**
 The track edit creates a spacer replacing those words, and the rebuild after it takes them out of the sequence and out of the text of every clip that plays it. `resolveProject` recomputes all `formattedWords`.

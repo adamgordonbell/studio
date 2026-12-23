@@ -36,6 +36,7 @@ import {
 } from "../lib/descript-api.js";
 import { appWarnings, validateDocumentDeep } from "../lib/validate-project-lib.js";
 import type { DescriptDocument, Commit, ProjectInfo, SignedUploadUrlResponse } from "../lib/types.js";
+import { renderedDuration } from "../lib/coordinate-clock.js";
 import { jsonIn } from "../lib/zip-json.js";
 import { commandFlags } from "./flags.js";
 
@@ -65,6 +66,15 @@ async function uploadToSignedUrl(signedUrl: string, data: string, contentType: s
     throw new Error(`Upload failed: ${res.status} ${res.statusText}`);
   }
 }
+
+/** What a revision says of each composition. */
+export const compositionSummaries = (doc: DescriptDocument) =>
+  doc.compositions.map((c) => ({
+    id: c.id,
+    name: c.name || "Untitled",
+    duration: c.timeline.superTau.taus.reduce((sum, t) => sum + renderedDuration(t.audioSegment), 0),
+    media_type: "audio",
+  }));
 
 async function uploadDocumentFallback(jwt: string, projectId: string, doc: DescriptDocument, assetJsons: Record<string, unknown>, alignmentAssets: Record<string, unknown>): Promise<void> {
   console.log("\n   Uploading document to S3 (flatten mode)...");
@@ -109,16 +119,6 @@ async function uploadDocumentFallback(jwt: string, projectId: string, doc: Descr
   }
 
   // Create revision
-  const compositionSummaries = (doc.compositions || []).map((c) => ({
-    id: c.id,
-    name: c.name || "Untitled",
-    duration: c.timeline?.superTau?.taus?.reduce(
-      (sum: number, t) => sum + (t.audioSegment?.duration || 0),
-      0
-    ) || 0,
-    media_type: "audio",
-  }));
-
   const revisionId = crypto.randomUUID();
   await api<void>(
     "POST",

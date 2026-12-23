@@ -23,7 +23,7 @@
 import type { TrackSeg } from "../coordinate-clock.js";
 import type { ResolvedProject } from "../types.js";
 import type { TrackName } from "../id-types.js";
-import { asTrack, type RefT, type SeqT, type TrackT } from "../clock-types.js";
+import { refAsTrack, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import { DIRECT_CLOCK, requireClock, seqWindowToSrcIndex, trackNamesByRef } from "./track-clock.js";
 
 /** Clip-time window → the part of it a track plays, on the track's clock; null where it plays
@@ -32,7 +32,7 @@ type ClipWindow = (t0: SeqT, t1: SeqT) => { s0: TrackT; s1: TrackT } | null;
 
 /** The window untouched, for a clip whose times already are the track's. Not `seqWindowToSrc`
  *  over DIRECT_CLOCK: its arithmetic can move an end by a rounding error, across an energy sample. */
-const sameWindow = (t0: RefT, t1: RefT) => ({ s0: asTrack(t0), s1: asTrack(t1) });
+const sameWindow = (t0: RefT, t1: RefT) => ({ s0: refAsTrack(t0), s1: refAsTrack(t1) });
 
 /** Clip times go into both conversions as `SeqT`, whatever the kind, as they do into every
  *  conversion over DIRECT_CLOCK. */

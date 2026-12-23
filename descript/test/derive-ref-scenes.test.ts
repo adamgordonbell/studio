@@ -114,6 +114,18 @@ function buildProject(compositions: Composition[]): ResolvedProject {
 const freshProject = () =>
   buildProject([makeComp("c", [{ id: "tau-1", text: "hello\n", mediaRefId: "combined-1", offset: 0, duration: 10 }])]);
 
+describe("deriveView words", () => {
+  it("each names the recording its time is on", () => {
+    const p = buildProject([makeComp("c", [
+      { text: "w0 w1\n", mediaRefId: "combined-1", offset: 0, duration: 1 },
+      { text: "w0 w1\n", mediaRefId: "track-1", offset: 0, duration: 1 },
+    ])]);
+    expect(deriveView(p, p.compositions[0], { threshold: 5 }).words.map((w) => [w.w, w.t, w.ref])).toEqual([
+      ["w0", 0, "combined-1"], ["w1", 0.5, "combined-1"], ["w0", 0, "track-1"], ["w1", 0.5, "track-1"],
+    ]);
+  });
+});
+
 describe("deriveView refScenes — per-lane scene substrate", () => {
   it("stable and deterministic across re-derivation of the same doc", () => {
     const p = freshProject();

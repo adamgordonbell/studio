@@ -19,8 +19,8 @@
  */
 
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
-import { asSeq, asTrack, plus, later, type RefT, type SeqT, type TrackT } from "../clock-types.js";
-import { outEnd, type TrackSeg } from "../coordinate-clock.js";
+import { asSeq, asTrack, plus, later, earlier, between, type RefT, type SeqT, type TrackT } from "../clock-types.js";
+import { outEnd, srcOf, type TrackSeg } from "../coordinate-clock.js";
 import type { ResolvedProject } from "../types.js";
 import { asTrackName, type TrackName } from "../id-types.js";
 import { runOf, spanClockOfRule } from "../lint/finding-span.js";
@@ -96,20 +96,20 @@ const NUDGE = 0.002;
  *  by that spread, and its ignore stops matching. A track with nothing played in the span is
  *  left out; undefined when that is every track (the plain span stays the identity). */
 export function rawSpansOf(clocks: Map<TrackName, TrackSeg[]>, s0: SeqT, s1: SeqT): RawSpans | undefined {
-  const mid = (s0 + s1) / 2;
-  const lo = Math.min(s0 + NUDGE, mid), hi = Math.max(s1 - NUDGE, mid);
+  const mid = between(s0, s1);
+  const lo = earlier(plus(s0, NUDGE), mid), hi = later(plus(s1, -NUDGE), mid);
   const out: RawSpans = {};
   let any = false;
   for (const [name, segs] of clocks) {
-    let first: { out: number; t: number } | undefined, last: { out: number; t: number } | undefined;
+    let first: { out: SeqT; t: TrackT } | undefined, last: { out: SeqT; t: TrackT } | undefined;
     for (const g of segs) {
-      const a = Math.max(lo, g.outStart), b = Math.min(hi, outEnd(g));
+      const a = later(lo, g.outStart), b = earlier(hi, outEnd(g));
       if (b < a) continue; // this stretch of the track does not play inside the span
-      if (!first || a < first.out) first = { out: a, t: g.srcStart + (a - g.outStart) * g.speed };
-      if (!last || b > last.out) last = { out: b, t: g.srcStart + (b - g.outStart) * g.speed };
+      if (!first || a < first.out) first = { out: a, t: srcOf(g, a) };
+      if (!last || b > last.out) last = { out: b, t: srcOf(g, b) };
     }
     if (!first || !last || last.t <= first.t) continue;
-    out[name] = [asTrack(first.t), asTrack(last.t)];
+    out[name] = [first.t, last.t];
     any = true;
   }
   return any ? out : undefined;

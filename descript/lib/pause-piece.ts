@@ -34,7 +34,7 @@ import type { TileLabel } from "./labels.js";
 import { labelCoverage } from "./labels.js";
 import type { TrackName } from "./id-types.js";
 import type { TrackSeg } from "./coordinate-clock.js";
-import { asSeq } from "./clock-types.js";
+import { refAsSeq, plus } from "./clock-types.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { seqSpanToTrack } from "./audio/track-clock.js";
 
@@ -135,7 +135,7 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
       const ref = seg?.mediaRefId;
       if (!seg || !ref || seg.duration == null) return undefined;
       const s0 = seg.offset;
-      const s1 = seg.offset + seg.duration;
+      const s1 = plus(seg.offset, seg.duration);
       const infos: { tr: TrackInfo; labels: TileLabel[] }[] = [];
       for (const tr of byRef.get(ref) ?? []) {
         const { labels } = tr;
@@ -167,7 +167,7 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Trac
         if (onSeq) {
           const clock = clocks.get(tr.name);
           if (!clock) return undefined;
-          const span = seqSpanToTrack(clock, asSeq(s0), asSeq(s1));
+          const span = seqSpanToTrack(clock, refAsSeq(s0), refAsSeq(s1));
           if (!span) continue; // this track plays nothing here
           t0 = span.t0;
           t1 = span.t1;

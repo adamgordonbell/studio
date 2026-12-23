@@ -751,7 +751,7 @@ export async function main(): Promise<void> {
 async function spotNow(comp: string, was: Seen): Promise<CompT | null> {
   if (was.tauId && was.edge) {
     const c = (await compClips(comp))?.clips.find((x) => x.tauId === was.tauId);
-    if (c) return asComp(was.edge === "start" ? c.outStart : c.outEnd);
+    if (c) return was.edge === "start" ? c.outStart : c.outEnd;
   }
   return was.compTime;
 }

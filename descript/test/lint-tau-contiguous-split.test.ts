@@ -89,6 +89,16 @@ describe("tau-contiguous-split", () => {
     }
   });
 
+  it("a clip with no gain stored plays at full level: it joins one at gain 1, never a muted one", () => {
+    const at = (offset: number, gain?: number) => ({ audioSegment: { mediaRefId: REF, offset, duration: 1, ...(gain === undefined ? {} : { gain }) } }) as Partial<Tau>;
+    const mergeable = (a: Partial<Tau>, b: Partial<Tau>) => findings(docOf(1, a, b)).map((i) => (i.data as { mergeable: boolean }).mergeable);
+    expect(mergeable(at(0), at(1, 0))).toEqual([false]);
+    expect(mergeable(at(0, 0), at(1))).toEqual([false]);
+    expect(mergeable(at(0), at(1, 1))).toEqual([true]);
+    const muted = docOf(1, at(0), at(1, 0)).compositions[0].timeline.superTau.taus;
+    expect(buildMergeContiguousEdits(muted, new Set())).toEqual([]);
+  });
+
   // The app puts markers mid-clip (113/116/118: 47 of 58), and applyEdits re-places an
   // absorbed tau's marker on the same word inside the merged one.
   it("merges across a marker — a marker can sit inside a clip", () => {

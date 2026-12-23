@@ -102,7 +102,7 @@ function mergeBlocker(a: Tau, b: Tau, anchored: Set<string>): string | null {
   // possible way to get this wrong.
   if (Boolean(a.isBlocked) !== Boolean(b.isBlocked)) return "differing isBlocked (one side muted)";
   if ((sa.speed ?? 1) !== (sb.speed ?? 1)) return "differing speed";
-  if ((sa.gain ?? 0) !== (sb.gain ?? 0)) return "differing gain";
+  if ((sa.gain ?? 1) !== (sb.gain ?? 1)) return "differing gain";
   if (a.defaultSpeaker?.speakerId !== b.defaultSpeaker?.speakerId) return "differing speaker";
   if (Boolean(a.ignoreAlignment) !== Boolean(b.ignoreAlignment)) return "differing ignoreAlignment";
   if (sa.channels !== sb.channels) return "differing channels";

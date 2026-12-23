@@ -26,8 +26,11 @@ _load_env_file() {
       q="${value:0:1}"
       if [[ ( "$q" == '"' || "$q" == "'" ) && ${#value} -ge 2 && "${value: -1}" == "$q" ]]; then
         value="${value:1:${#value}-2}"
-      elif [[ "$value" =~ ^(.*[^[:space:]])?[[:space:]]+#.*$ ]]; then
-        value="${BASH_REMATCH[1]}"
+      else
+        value=" $value"
+        value="${value%%[[:space:]]#*}"
+        value="${value#"${value%%[![:space:]]*}"}"
+        value="${value%"${value##*[![:space:]]}"}"
       fi
       [[ -z "${!key:-}" && -n "$value" ]] && export "$key=$value"
     fi

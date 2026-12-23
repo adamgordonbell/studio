@@ -1,5 +1,7 @@
 /** May a planned build be saved: the same answer for a dry run as for the save. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { printStats } from "../../cli/build-project.js";
+import type { BuildCompositionStats } from "../../lib/types.js";
 import { buildVerdict, type NameTaken } from "../../lib/build/build-verdict.js";
 import type { Stage } from "../../lib/episode/stage.js";
 
@@ -21,4 +23,15 @@ describe.each([true, false])("dry run: %s", (dryRun) => {
     else expect(v).toEqual({ kind: dryRun ? "dry-run" : "save", ...(replaces && { replaces }) });
   });
   it("nothing placed", () => expect(buildVerdict({ name: "draft2", matched: 0, taken: asStage(FROZEN), dryRun })).toEqual({ kind: "nothing-placed" }));
+});
+
+it("counts narration among the lines when it says how many got no audio", () => {
+  const said: string[] = [];
+  const spy = vi.spyOn(console, "log").mockImplementation((line: string) => void said.push(line));
+  printStats({
+    totalQuotes: 10, matched: 10, narrationCount: 40, narrationMatched: 10, narrationMissed: 30, headingCount: 0, lowConfidence: 0, textOnlyTaus: 30,
+    overlapReconcile: { droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 0 },
+  } as unknown as BuildCompositionStats);
+  spy.mockRestore();
+  expect(said.join("\n")).toContain("30/50 lines (60.0%)");
 });

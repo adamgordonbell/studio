@@ -11,6 +11,7 @@
  * Changes near a silence are allowed (silencing a filler can hand the floor to the other
  * speaker's overlapped word) and counted.
  */
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
 import { backup } from "./exact-fixtures.js";
@@ -47,12 +48,12 @@ function silenceEdits(picks: ReturnType<typeof pickSilences>): Edit[] {
   for (const p of picks) byTau.set(p.tau, [...(byTau.get(p.tau) ?? []), { s0: p.s0, s1: p.s1 }]);
   return [...byTau].map(([tau, cuts]) => {
     const a = tau.audioSegment!;
-    const audio = (off: number, dur: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: off, duration: dur, gain: a.gain ?? 1, speed: a.speed ?? 1, suppressAutoMerge: true });
+    const audio = (off: number, dur: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: asRef(off), duration: dur, gain: a.gain ?? 1, speed: a.speed ?? 1, suppressAutoMerge: true });
     const newTaus: TauSpec[] = [];
     let at: number = a.offset;
     for (const c of cuts.sort((x, y) => x.s0 - y.s0)) {
       if (c.s0 < at) continue;
-      newTaus.push(audio(at, c.s0 - at), { mediaRefId: undefined, offset: 0, duration: c.s1 - c.s0, gain: 0, suppressAutoMerge: true });
+      newTaus.push(audio(at, c.s0 - at), { mediaRefId: undefined, offset: asRef(0), duration: c.s1 - c.s0, gain: 0, suppressAutoMerge: true });
       at = c.s1;
     }
     newTaus.push(audio(at, a.offset + a.duration - at));

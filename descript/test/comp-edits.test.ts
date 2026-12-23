@@ -9,6 +9,7 @@
  * the CLI runs it in memory.
  */
 
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
@@ -47,7 +48,7 @@ function makeComp(name: string, taus: { id: string; text: string; offset: number
       superTau: {
         id: crypto.randomUUID(),
         type: "superTau",
-        taus: taus.map((t) => Object.assign(makeTau({ text: t.text, mediaRefId: "combined-1", offset: t.offset, duration: t.duration }), { id: t.id })),
+        taus: taus.map((t) => Object.assign(makeTau({ text: t.text, mediaRefId: "combined-1", offset: asTrack(t.offset), duration: t.duration }), { id: t.id })),
         effects: [],
         gain: 1,
         pan: 0,
@@ -66,7 +67,7 @@ function makeTranscript(mediaRefId: string, text: string): Transcript {
     name: "Transcript",
     type: "transcript",
     transcriptVoiceoverRefId: mediaRefId,
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] } },
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] } },
   };
 }
 
@@ -85,7 +86,7 @@ function buildProject(comp: Composition = defaultComp()): ResolvedProject {
     id: "scene-1",
     name: "Track",
     type: "sequence",
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text: TEXT, mediaRefId: "track-1", offset: 0, duration: 8 })] } },
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text: TEXT, mediaRefId: "track-1", offset: asTrack(0), duration: 8 })] } },
   };
   const doc: DescriptDocument = {
     documentVersion: 1,
@@ -163,7 +164,7 @@ describe("planCompEdits — index → tau id", () => {
     const project = buildProject();
     const res = run(project, [
       { op: "remove", idx: [0] },
-      { op: "trim", idx: 2, edge: "start", to: 6.5 }, // #2 is tau-3 in the pre-edit list, even after #0 is gone
+      { op: "trim", idx: 2, edge: "start", to: asTrack(6.5) }, // #2 is tau-3 in the pre-edit list, even after #0 is gone
     ]);
     const taus = compTaus(res.project);
     expect(taus.map((t) => t.id)).toEqual(["tau-2", "tau-3"]);
@@ -177,10 +178,10 @@ describe("planCompEdits — index → tau id", () => {
 
   it("refuses a trim/set/merge aimed at a spacer", () => {
     const comp = defaultComp();
-    comp.timeline.superTau.taus.splice(1, 0, Object.assign(makeTau({ text: "\n", offset: 0, duration: 0.5, gain: 0 }), { id: "spacer" }));
+    comp.timeline.superTau.taus.splice(1, 0, Object.assign(makeTau({ text: "\n", offset: asTrack(0), duration: 0.5, gain: 0 }), { id: "spacer" }));
     const project = buildProject(comp);
     expect(audioTaus(findComp(project, "Cut")).map((t) => t.id)).toEqual(["tau-1", "spacer", "tau-2", "tau-3"]); // spacers count
-    expect(() => planCompEdits(project, "Cut", [{ op: "trim", idx: 1, edge: "end", to: 1 }])).toThrow(/clip #1 .* is a spacer/);
+    expect(() => planCompEdits(project, "Cut", [{ op: "trim", idx: 1, edge: "end", to: asTrack(1) }])).toThrow(/clip #1 .* is a spacer/);
     expect(() => planCompEdits(project, "Cut", [{ op: "remove", idx: [1] }])).not.toThrow(); // but a spacer can be removed
   });
 
@@ -194,7 +195,7 @@ describe("planCompEdits — index → tau id", () => {
 describe("applyCompEditPlan — text follows the new span (no tau-text-drift)", () => {
   it("set to a span outside the original clip carves the new span's words", () => {
     const project = buildProject();
-    const res = run(project, [{ op: "set", idx: 1, pieces: [[4, 6]] }], true); // tau-2 [2,4) "cc dd" → [4,6)
+    const res = run(project, [{ op: "set", idx: 1, pieces: [[asTrack(4), asTrack(6)]] }], true); // tau-2 [2,4) "cc dd" → [4,6)
     const taus = compTaus(res.project);
     expect(taus[1].id).toBe("tau-2"); // piece 0 keeps the id
     expect(taus[1].audioSegment).toMatchObject({ mediaRefId: "combined-1", offset: 4, duration: 2 });
@@ -205,7 +206,7 @@ describe("applyCompEditPlan — text follows the new span (no tau-text-drift)", 
 
   it("set to two pieces carves each piece for its own span", () => {
     const project = buildProject();
-    const res = run(project, [{ op: "set", idx: 2, pieces: [[4, 5], [7, 8]] }]); // tau-3 [6,8) → "ee" + "hh"
+    const res = run(project, [{ op: "set", idx: 2, pieces: [[asTrack(4), asTrack(5)], [asTrack(7), asTrack(8)]] }]); // tau-3 [6,8) → "ee" + "hh"
     const taus = compTaus(res.project);
     expect(taus).toHaveLength(4);
     expect(taus.slice(2).map((t) => tokens(t.text.string))).toEqual([["ee"], ["hh"]]);
@@ -215,7 +216,7 @@ describe("applyCompEditPlan — text follows the new span (no tau-text-drift)", 
 
   it("trim that extends an edge picks up the restored word", () => {
     const project = buildProject();
-    const res = run(project, [{ op: "trim", idx: 1, edge: "end", to: 5 }], true); // tau-2 [2,4) → [2,5), into the removed gap
+    const res = run(project, [{ op: "trim", idx: 1, edge: "end", to: asTrack(5) }], true); // tau-2 [2,4) → [2,5), into the removed gap
     const taus = compTaus(res.project);
     expect(taus[1].audioSegment).toMatchObject({ offset: 2, duration: 3 });
     expect(tokens(taus[1].text.string)).toEqual(["cc", "dd", "ee"]);
@@ -225,14 +226,14 @@ describe("applyCompEditPlan — text follows the new span (no tau-text-drift)", 
 
   it("trim that shortens an edge drops the word", () => {
     const project = buildProject();
-    const res = run(project, [{ op: "trim", idx: 0, edge: "start", to: 1 }]);
+    const res = run(project, [{ op: "trim", idx: 0, edge: "start", to: asTrack(1) }]);
     expect(tokens(compTaus(res.project)[0].text.string)).toEqual(["bb"]);
     expect(lintForSave(res.project.doc, project.doc)).toEqual([]);
   });
 
   it("trim refuses to grow into the next clip's source (the FST bound holds)", () => {
     const project = buildProject();
-    expect(() => run(project, [{ op: "trim", idx: 0, edge: "end", to: 3 }])).toThrow(/would overlap the next clip/);
+    expect(() => run(project, [{ op: "trim", idx: 0, edge: "end", to: asTrack(3) }])).toThrow(/would overlap the next clip/);
   });
 });
 
@@ -240,12 +241,12 @@ describe("applyCompEditPlan — text follows the new span (no tau-text-drift)", 
 
 describe("applyCompEditPlan — cut", () => {
   it("a span covering the whole clip removes it", () => {
-    const res = run(buildProject(), [{ op: "cut", s0: 2, s1: 4 }]);
+    const res = run(buildProject(), [{ op: "cut", s0: asTrack(2), s1: asTrack(4) }]);
     expect(compTaus(res.project).map((t) => t.id)).toEqual(["tau-1", "tau-3"]);
   });
 
   it("a span at the clip's start (within a frame) is a start trim, not a sliver", () => {
-    const res = run(buildProject(), [{ op: "cut", s0: 2.01, s1: 3 }]);
+    const res = run(buildProject(), [{ op: "cut", s0: asTrack(2.01), s1: asTrack(3) }]);
     const t = compTaus(res.project)[1];
     expect(t.audioSegment).toMatchObject({ offset: 3, duration: 1 });
     expect(tokens(t.text.string)).toEqual(["dd"]);
@@ -253,7 +254,7 @@ describe("applyCompEditPlan — cut", () => {
 
   it("an interior span splits the clip in two", () => {
     const project = buildProject();
-    const res = run(project, [{ op: "cut", s0: 6.9, s1: 7.1 }]); // inside tau-3 [6,8)
+    const res = run(project, [{ op: "cut", s0: asTrack(6.9), s1: asTrack(7.1) }]); // inside tau-3 [6,8)
     const taus = compTaus(res.project);
     expect(taus).toHaveLength(4);
     expect(taus[2].audioSegment!.offset).toBeCloseTo(6, 6);
@@ -266,7 +267,7 @@ describe("applyCompEditPlan — cut", () => {
 
   it("resolves against the state the earlier steps left", () => {
     // After removing tau-2, the span [2,4) is in no kept clip — the cut says so instead of guessing.
-    expect(() => run(buildProject(), [{ op: "remove", idx: [1] }, { op: "cut", s0: 2.5, s1: 3 }])).toThrow(/no kept clip in "Cut" holds 0:02.50–0:03.00/);
+    expect(() => run(buildProject(), [{ op: "remove", idx: [1] }, { op: "cut", s0: asTrack(2.5), s1: asTrack(3) }])).toThrow(/no kept clip in "Cut" holds 0:02.50–0:03.00/);
   });
 });
 
@@ -304,7 +305,7 @@ describe("applyCompEditPlan — move", () => {
 describe("describeCompEdits / compareCompTaus", () => {
   it("prints the plan, the totals and the touched neighbourhood", () => {
     const project = buildProject();
-    const plan = planCompEdits(project, "Cut", [{ op: "remove", idx: [1] }, { op: "trim", idx: 2, edge: "start", to: 6.5 }]);
+    const plan = planCompEdits(project, "Cut", [{ op: "remove", idx: [1] }, { op: "trim", idx: 2, edge: "start", to: asTrack(6.5) }]);
     const res = applyCompEditPlan(project, plan);
     const lines = describeCompEdits(plan, res);
     expect(lines[0]).toBe("remove  #1 0:02.00–0:04.00");

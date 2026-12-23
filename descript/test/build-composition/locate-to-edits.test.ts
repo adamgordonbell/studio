@@ -3,6 +3,7 @@
  * through `locateSegments` and then `buildComposition` with every edge input. The tests
  * of each side make up the other's half; here each one gets what the other really gives.
  */
+import type { RefT } from "../../lib/clock-types.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { buildComposition } from "../../lib/build/build-composition-edits.js";
 import { locateSegments } from "../../lib/build/build-composition.js";
@@ -12,18 +13,18 @@ import { edgeSources } from "./build-fixture.js";
 
 const WORD_S = 0.4;
 /** `text` said by `speaker` from `start`, one word every 0.4 s. */
-const say = (speaker: string, start: number, text: string): AlignmentWord[] =>
+const say = (speaker: string, start: number, text: string): AlignmentWord<RefT>[] =>
   text.split(" ").map((word, i) => ({
     word,
     startTime: start + i * WORD_S,
     endTime: start + (i + 1) * WORD_S,
     speaker: { speakerId: `id-${speaker}` },
-  })) as AlignmentWord[];
+  })) as AlignmentWord<RefT>[];
 
 const VOICES = { voices: ["sam", "pat"].map((n) => ({ id: `id-${n}`, name: n })), byId: new Map() } as unknown as ResolvedVoiceMap;
 
 /** The whole build of `draft`. `dropped`: words on a speaker's own track that the sequence left out. */
-async function build(draft: string, said: AlignmentWord[][], dropped: AlignmentWord[] = []) {
+async function build(draft: string, said: AlignmentWord<RefT>[][], dropped: AlignmentWord<RefT>[] = []) {
   const words = said.flat().sort((a, b) => a.startTime - b.startTime);
   const tracks = ["id-sam", "id-pat"].map((id) => ({
     alignment: [...words, ...dropped].filter((w) => w.speaker?.speakerId === id).sort((a, b) => a.startTime - b.startTime),

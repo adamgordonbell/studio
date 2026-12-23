@@ -13,6 +13,7 @@
  * Pure: takes a ResolvedProject, returns strings and data.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { isActiveAudioTau, renderedDuration } from "../coordinate-clock.js";
@@ -37,8 +38,8 @@ export interface MapWord {
   tau: string;
   ti: number;
   /** Source time (the tau's audioSegment.offset space). */
-  s: number;
-  e: number;
+  s: RefT;
+  e: RefT;
   sp: string;
   /** Comp time the word starts at, at pull time (for mapping ear-note times across edits). */
   c?: number;

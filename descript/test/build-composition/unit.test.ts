@@ -1,4 +1,4 @@
-import { asRef } from "../../lib/clock-types";
+import { asRef, type RefT } from "../../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -23,20 +23,20 @@ import type { AlignmentWord, ResolvedComposition, Tau, MediaRef, Composition } f
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-/** Build a minimal AlignmentWord array from text + timing. */
+/** Build a minimal AlignmentWord<RefT> array from text + timing. */
 function makeAlignment(
   words: string[],
   startTime = 0,
   wordDuration = 0.3,
   gap = 0.05,
   speaker = "s1",
-): AlignmentWord[] {
+): AlignmentWord<RefT>[] {
   let t = startTime;
   return words.map((word) => {
-    const w: AlignmentWord = {
+    const w: AlignmentWord<RefT> = {
       word,
-      startTime: t,
-      endTime: t + wordDuration,
+      startTime: asRef(t),
+      endTime: asRef(t + wordDuration),
       speaker: { speakerId: speaker },
     };
     t += wordDuration + gap;
@@ -481,7 +481,7 @@ function generateCandidateGolden(
     text: string;
     match: { startTime: number; endTime: number; confidence: number } | null;
   }[],
-  alignment: AlignmentWord[],
+  alignment: AlignmentWord<RefT>[],
 ) {
   const quotes = matches.filter((m) => m.type === "quote");
 
@@ -665,7 +665,7 @@ describe("filterAlignmentByWindows", () => {
 
   it("uses midpoint check (word straddling boundary)", () => {
     // Word from 0.8 to 1.2, midpoint = 1.0
-    const words: AlignmentWord[] = [{ word: "straddle", startTime: 0.8, endTime: 1.2, speaker: { speakerId: "s1" } }];
+    const words: AlignmentWord<RefT>[] = [{ word: "straddle", startTime: asRef(0.8), endTime: asRef(1.2), speaker: { speakerId: "s1" } }];
 
     // Window ends at 0.9 — midpoint 1.0 is outside
     expect(filterAlignmentByWindows(words, [{ start: 0, end: 0.9 }])).toEqual([]);
@@ -746,8 +746,8 @@ describe("temporal-contiguity guard (ep122 rt24 'X's and O's')", () => {
   function sparseDonAlignment() {
     const mk = (word: string, start: number) => ({
       word,
-      startTime: start,
-      endTime: start + 0.2,
+      startTime: asRef(start),
+      endTime: asRef(start + 0.2),
       speaker: { speakerId: "don" },
     });
     return asSpeakerAlignment([
@@ -779,8 +779,8 @@ describe("temporal-contiguity guard (ep122 rt24 'X's and O's')", () => {
   it("findExactSubstring skips a gap-spanning occurrence and finds a later tight one", () => {
     const mk = (word: string, start: number, speaker = "s1") => ({
       word,
-      startTime: start,
-      endTime: start + 0.2,
+      startTime: asRef(start),
+      endTime: asRef(start + 0.2),
       speaker: { speakerId: speaker },
     });
     // First "a b c" spans a 50s gap; second is tight.
@@ -859,8 +859,8 @@ describe("passageToTimestamps preferredTime hint", () => {
     const yeahTimes = [10, 100, 500, 1000];
     const alignment = asSpeakerAlignment(
       yeahTimes.flatMap((t, i) => [
-        { word: "yeah", startTime: t, endTime: t + 0.5, speaker: { speakerId: `s1` } },
-        { word: `filler${i}`, startTime: t + 1, endTime: t + 1.5, speaker: { speakerId: `s1` } },
+        { word: "yeah", startTime: asRef(t), endTime: asRef(t + 0.5), speaker: { speakerId: `s1` } },
+        { word: `filler${i}`, startTime: asRef(t + 1), endTime: asRef(t + 1.5), speaker: { speakerId: `s1` } },
       ]),
     );
     return { alignment, yeahTimes };
@@ -891,8 +891,8 @@ describe("passageToTimestamps preferredTime hint", () => {
 
   it("falls back to first occurrence when phrase is unique even with a hint", () => {
     const alignment = asSpeakerAlignment([
-      { word: "uniquephrase", startTime: 50, endTime: 51 },
-      { word: "filler", startTime: 51, endTime: 52 },
+      { word: "uniquephrase", startTime: asRef(50), endTime: asRef(51) },
+      { word: "filler", startTime: asRef(51), endTime: asRef(52) },
     ]);
     expect(passageToTimestamps("uniquephrase", alignment, t(9999))?.startTime).toBe(50);
   });
@@ -1012,6 +1012,15 @@ describe("reconcileOverlaps", () => {
       { kind: "trim", id: "c", newStart: 15, reason: "same-speaker-partial" },
     ]);
     expect(r.stats.trimmedPartial).toBe(2);
+  });
+
+  it("a trimmed line is compared from where it now starts", () => {
+    // Don's line starts at 10 once Adam's is taken off it, and what Adam said at 6 is not in it
+    const r = reconcileOverlaps([I("adam", 0, 10, "Adam"), I("don", 5, 12, "Don"), I("again", 6, 8, "Adam")]);
+    expect(r.actions).toEqual([
+      { kind: "trim", id: "don", newStart: 10, reason: "cross-talk-partial" },
+      { kind: "flag", idA: "adam", idB: "again", reason: "same-speaker-nested" },
+    ]);
   });
 
   it("dropped segments don't trigger further reconciliation", () => {

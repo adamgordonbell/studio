@@ -54,7 +54,7 @@ export function overBudget(runs: Run[], files?: string[]): { file: string; why: 
 
 /** The default-tier files among `files` that run every time, with why. */
 export function alwaysRun(files: string[]): { file: string; why: string }[] {
-  const inputs = new TestInputs(ROOT, [], "");
+  const inputs = new TestInputs(ROOT);
   return files.flatMap((file) => { const why = inputs.always(file); return why ? [{ file, why }] : []; });
 }
 

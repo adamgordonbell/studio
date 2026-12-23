@@ -20,7 +20,7 @@ import { computeRevert } from "../lib/fst/revert.js";
 import { buildTrackRedactEdit } from "../lib/fst/edits.js";
 import { computeAppliedLanes } from "../lib/fst/action-log.js";
 import type { ResolvedEntry, ManualEntry } from "../lib/fst/resolved.js";
-import type { AppliedLane, Band, CompCutLane, TrackSilenceLane } from "../lib/fst/action-log.js";
+import type { AppliedLane, Band, CompCutLane, TrackBand, TrackSilenceLane } from "../lib/fst/action-log.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 import { asTrackName, trackByName } from "../lib/id-types";
 
@@ -80,7 +80,7 @@ const silenceLane = (over: Partial<TrackSilenceLane> = {}): TrackSilenceLane => 
   refId: "A",
   track: asTrackName("adam"),
   kind: "silence",
-  bands: [[40, 41.5]] as Band[],
+  bands: [[40, 41.5]] as TrackBand[],
   ...over,
 });
 
@@ -150,7 +150,7 @@ describe("computeRevert — redact (silence lanes)", () => {
   it("containment: a span inside a MERGED gap re-opens exactly the span (spacer splits)", () => {
     // two adjacent redacts merged into one 3s silenced gap [40,43]; revert entry covers [41,42]
     const p = fakeProject([tau("t1", "A", 0, 40), tau("sp", undefined, 0, 3, 0), tau("t2", "A", 43, 57)]);
-    const plan = computeRevert(p, entry({ s0: asRef(41), s1: asRef(42), applied: [silenceLane({ bands: [[41, 42]] as Band[] })] }));
+    const plan = computeRevert(p, entry({ s0: asRef(41), s1: asRef(42), applied: [silenceLane({ bands: [[41, 42]] as TrackBand[] })] }));
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     const rt = plan.edits.find((e) => e.type === "replaceTau") as RT;
@@ -371,7 +371,7 @@ describe("computeRevert — a lane it cannot place", () => {
   });
 
   it("a cut of a track does not re-open a composition that plays the same recording", () => {
-    expect(computeRevert(p, manual({ refId: "A", track: asTrackName("adam"), kind: "cut", bands: [[40, 41.5]] as Band[] }))).toMatchObject({ ok: false, reason: expect.stringContaining("track") as string });
+    expect(computeRevert(p, manual({ refId: "A", track: asTrackName("adam"), kind: "cut", bands: [[40, 41.5]] as TrackBand[] }))).toMatchObject({ ok: false, reason: expect.stringContaining("track") as string });
   });
 
   it("a silence in a composition does not bring back a track's audio", () => {
@@ -382,7 +382,7 @@ describe("computeRevert — a lane it cannot place", () => {
 describe("computeRevert — the text of one band of several", () => {
   // two silences in one clip, one row per finding: each row holds its own band
   const p = { ...fakeProject([tau("t1", "A", 0, 10), tau("s1", undefined, 0, 1, 0), tau("t2", "A", 11, 29), tau("s2", undefined, 0, 1.5, 0), tau("t3", "A", 41.5, 58.5)]) };
-  const both = silenceLane({ bands: [[10, 11], [40, 41.5]] as Band[], text: ["Well, ", "Um, "] });
+  const both = silenceLane({ bands: [[10, 11], [40, 41.5]] as TrackBand[], text: ["Well, ", "Um, "] });
   const said = (lane: AppliedLane) => {
     const plan = computeRevert(p, entry({ applied: [lane] }));
     if (!plan.ok) throw new Error(plan.reason);

@@ -34,10 +34,12 @@
  * Pure: no I/O, no transport. Loading, the gate report and saving live in `cli/patch-word.ts`.
  */
 
+import { asComp, earlier, later, plus } from "./clock-types.js";
+import type { RefT, CompT } from "./clock-types.js";
 import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
-import { renderedDuration } from "./coordinate-clock.js";
+import { renderedDuration, clipOut, clipSrc } from "./coordinate-clock.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord } from "./text-layer.js";
@@ -50,17 +52,17 @@ import { formatTimeHundredths } from "./utils.js";
 export interface PatchWordSpec {
   comp: string;
   /** Composition time (seconds) of the misspoken word. */
-  at: number;
+  at: CompT;
   /** The word expected at `at`; resolves an off-by-a-word `at` within the same clip. */
   word?: string;
   /** Donor span, source seconds of `donorRef`'s clock: [s0, s1]. */
-  donor: [number, number];
+  donor: [RefT, RefT];
   /** Track scene name, or mediaRef id (or ≥ 8-char prefix); default = the target clip's ref. */
   donorRef?: string;
   /** Muted span, source seconds of the target clip: [s0, s1]. Default = the word's alignment span.
    *  For a span picked by ear (the hand patch's `--patch a-b=c-d`), which often starts a little
    *  before the aligner's word and runs into the gap after it. Must contain the word, inside the clip. */
-  mute?: [number, number];
+  mute?: [RefT, RefT];
   gain?: number;
   /** Fade in/out on the donor clip, seconds. Default 0.012 — the hand patch's 12 ms crossfade. */
   fade?: number;
@@ -82,22 +84,22 @@ export interface PatchWordTarget {
   /** Index among the composition's audio taus (what `edit-comp --list` prints). */
   index: number;
   /** Composition-clock start of the clip. */
-  compStart: number;
+  compStart: CompT;
   /** Source time under `at`. */
-  src: number;
+  src: RefT;
   word: FormattedWord;
   /** The muted span, source seconds, after edge snapping. */
-  s0: number;
-  s1: number;
+  s0: RefT;
+  s1: RefT;
   /** Composition time the muted span starts (where the donor lands). */
-  compAt: number;
+  compAt: CompT;
 }
 
 export interface PatchWordDonor {
   ref: MediaRef;
   label: string;
-  s0: number;
-  s1: number;
+  s0: RefT;
+  s1: RefT;
   words: FormattedWord[];
 }
 
@@ -163,8 +165,8 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   const warnings: string[] = [];
 
   // The clip under `at`, on the composition clock.
-  let pos = 0;
-  let hit: { tau: Tau; index: number; compStart: number } | undefined;
+  let pos = asComp(0);
+  let hit: { tau: Tau; index: number; compStart: CompT } | undefined;
   for (let i = 0; i < taus.length; i++) {
     const a = taus[i].audioSegment!;
     const rendered = renderedDuration(a);
@@ -172,7 +174,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
       hit = { tau: taus[i], index: i, compStart: pos };
       break;
     }
-    pos += rendered;
+    pos = plus(pos, rendered);
   }
   if (!hit) throw new Error(`--at ${formatTimeHundredths(spec.at)} is past the end of "${comp}" (${formatTimeHundredths(pos)})`);
   const { tau, index, compStart } = hit;
@@ -181,8 +183,8 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   if (tau.isBlocked) throw new Error(`clip #${index} under ${formatTimeHundredths(spec.at)} is ignored (struck through) — nothing plays there to patch`);
   if ((a.gain ?? 1) === 0) throw new Error(`clip #${index} under ${formatTimeHundredths(spec.at)} is already muted — patch applied once already?`);
   const speed = a.speed || 1;
-  const src = a.offset + (spec.at - compStart) * speed;
-  const clipEnd = a.offset + a.duration;
+  const src = clipSrc(a, compStart, spec.at);
+  const clipEnd = plus(a.offset, a.duration);
 
   // The word under `src`, or the one `word` names in this clip.
   const words = clipWords(project, tau);
@@ -216,20 +218,20 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   if (!word) throw new Error(`no word under ${formatTimeHundredths(spec.at)} in clip #${index} (source ${formatTimeHundredths(src)}); the nearest are: ${preview(words.filter((w) => Math.abs(w.startTime - src) < 3))}`);
 
   // The muted span: the word, clamped to the clip, snapped to an edge it nearly touches.
-  let s0 = Math.max(a.offset, word.startTime);
-  let s1 = Math.min(clipEnd, word.endTime);
+  let s0 = later<RefT>(a.offset, word.startTime);
+  let s1 = earlier<RefT>(clipEnd, word.endTime);
   if (spec.mute) {
     const [m0, m1] = spec.mute;
     if (!(m0 < m1)) throw new Error(`--mute ${span(m0, m1)} is empty`);
     if (m0 < a.offset - 1e-6 || m1 > clipEnd + 1e-6) throw new Error(`--mute ${span(m0, m1)} runs outside clip #${index} (${span(a.offset, clipEnd)})`);
     if (m0 > word.startTime + 1e-6 || m1 < word.endTime - 1e-6) throw new Error(`--mute ${span(m0, m1)} doesn't cover "${word.bare}" (${span(word.startTime, word.endTime)})`);
-    [s0, s1] = [Math.max(a.offset, m0), Math.min(clipEnd, m1)];
+    [s0, s1] = [later(a.offset, m0), earlier(clipEnd, m1)];
   }
   if (s0 - a.offset < EDGE_SNAP) s0 = a.offset;
   if (clipEnd - s1 < EDGE_SNAP) s1 = clipEnd;
   if (!(s1 - s0 >= EDGE_SNAP)) throw new Error(`"${word.bare}" spans only ${(s1 - s0).toFixed(3)} s inside clip #${index} — too short to mute`);
 
-  const piece = (o: number, d: number, muted = false): TauSpec => ({
+  const piece = (o: RefT, d: number, muted = false): TauSpec => ({
     mediaRefId: a.mediaRefId,
     offset: o,
     duration: d,
@@ -257,7 +259,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   return {
     comp,
     compositionId: rc.composition.id,
-    target: { tau, index, compStart, src, word, s0, s1, compAt: compStart + (s0 - a.offset) / speed },
+    target: { tau, index, compStart, src, word, s0, s1, compAt: clipOut(a, compStart, s0) },
     pieces,
     mutedIndex,
     donor: { ref, label, s0: d0, s1: d1, words: donorWords },

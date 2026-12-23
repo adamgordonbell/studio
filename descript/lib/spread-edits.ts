@@ -46,7 +46,7 @@
  * early-episode spread diffs the whole remaining alignment. Rare, deliberate.
  */
 
-import { asSeq, asTrack, earlier, later, plus, type SeqT, type TrackT } from "./clock-types.js";
+import { asTrack, earlier, later, plus, type SeqT, type TrackT } from "./clock-types.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock, seqSpanToTrack } from "./audio/track-clock.js";
 import { TRACK_GRID } from "./track-grid.js";
@@ -57,7 +57,7 @@ import type { ResolvedProject } from "./types.js";
 import { clipsCiting } from "./store/clip-text.js";
 import type { Edit } from "./store/types.js";
 import { trackById, type SeqRefId, type TrackName, type TrackRefId } from "./id-types.js";
-import { tauCompStarts, type Seg } from "./coordinate-clock.js";
+import { trackTauStarts, type TrackSeg } from "./coordinate-clock.js";
 import { isSpacer, spacerSpec } from "./spacer.js";
 import { candidates, maxEndTo, startsBefore } from "./span-index.js";
 
@@ -115,7 +115,7 @@ interface SpeakerCtx {
    *  are no labels (formattedWords fallback carries no gap classification). */
   noise: TrackSpan[];
   /** the speaker's scene clock — always present (see requireClock in speakerCtx). */
-  segs: Seg[];
+  segs: TrackSeg[];
   trackRefId: TrackRefId;
 }
 
@@ -128,7 +128,7 @@ export class SpreadRefusal extends Error {
   override name = "SpreadRefusal";
 }
 
-function speakerCtx(project: ResolvedProject, clocks: Map<TrackName, Seg[]>, name: string, labelsDir?: string): SpeakerCtx {
+function speakerCtx(project: ResolvedProject, clocks: Map<TrackName, TrackSeg[]>, name: string, labelsDir?: string): SpeakerCtx {
   for (const [idx, t] of project.tracks.entries()) {
     const meta = trackMeta(project, t, idx);
     if (!meta || meta.name !== name.toLowerCase()) continue;
@@ -449,7 +449,7 @@ export function minimalShift(
 export function stretchCompReferencesEdits(
   project: ResolvedProject,
   seqIds: Set<SeqRefId>,
-  at: number,
+  at: SeqT,
   delta: number,
 ): { edits: Edit[]; shifted: number; stretched: number } {
   const isSeqRef: ReadonlySet<string> = seqIds; // a clip's ref is of either kind
@@ -512,7 +512,7 @@ export function spreadEditsFromPlan(project: ResolvedProject, plan: SpreadPlan):
   edits.push(...stretch.edits);
 
   for (const seq of seqs) {
-    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, deltaSeconds: plan.d });
+    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, at: plan.pFirst, deltaSeconds: plan.d });
     edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
   }
 
@@ -556,7 +556,7 @@ function spacerIdAtSeq(project: ResolvedProject, trackName: string, atSeq: SeqT)
   for (const [idx, t] of project.tracks.entries()) {
     if (trackMeta(project, t, idx)?.name !== trackName.toLowerCase()) continue;
     const taus = t.scene.timeline.superTau.taus;
-    const starts = tauCompStarts(taus); // each clip's start on the sequence clock
+    const starts = trackTauStarts(taus); // each clip's start on the sequence clock
     for (const [i, tau] of taus.entries()) {
       const a = tau.audioSegment;
       const pos = starts[i];
@@ -586,7 +586,7 @@ function locateTrackSpacer(project: ResolvedProject, tauId: string): { trackRefI
     if (i < 0) continue;
     const a = taus[i].audioSegment;
     if (!isSpacer(a)) return null;
-    return { trackRefId: t.mediaRef.id, sceneId: t.scene.id, seqPos: asSeq(tauCompStarts(taus)[i]), duration: a?.duration ?? 0 };
+    return { trackRefId: t.mediaRef.id, sceneId: t.scene.id, seqPos: trackTauStarts(taus)[i], duration: a?.duration ?? 0 };
   }
   return null;
 }
@@ -665,7 +665,7 @@ function revertBySpacerIds(project: ResolvedProject, rec: SpreadRecord, ids: { f
   const edits: Edit[] = [pull(ids.second, s.duration), pull(ids.first, f.duration)];
   edits.push(...stretchCompReferencesEdits(project, seqIds, f.seqPos, -rec.d).edits);
   for (const seq of seqs) {
-    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, deltaSeconds: -rec.d });
+    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, at: f.seqPos, deltaSeconds: -rec.d });
     edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
   }
   return { edits };
@@ -693,7 +693,7 @@ function revertByPosition(project: ResolvedProject, rec: SpreadRecord): { edits:
   const edits: Edit[] = [second.edit, first.edit];
   edits.push(...stretchCompReferencesEdits(project, seqIds, rec.pFirst, -rec.d).edits);
   for (const seq of seqs) {
-    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, deltaSeconds: -rec.d });
+    edits.push({ type: "adjustSequenceDuration", sequenceMediaRefId: seq.mediaRef.id, at: rec.pFirst, deltaSeconds: -rec.d });
     edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
   }
   return { edits };

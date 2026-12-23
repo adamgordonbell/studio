@@ -6,6 +6,7 @@
  * reach its text too (hit live: ep122 draft2-edited spliced tau, "spiral" vs corrected
  * "Skinner"), and a cut on the track must not, since the clip plays the recording.
  */
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -26,12 +27,12 @@ function scene(sceneId: string, mediaRefId: string, text: string): SequenceScene
   return {
     id: sceneId, name: sceneId, type: "sequence",
     timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(),
-      taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] } },
+      taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] } },
   };
 }
 function transcript(mediaRefId: string, text: string): Transcript {
   return { id: crypto.randomUUID(), name: mediaRefId, type: "transcript", transcriptVoiceoverRefId: mediaRefId,
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] } } };
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] } } };
 }
 function mediaRef(id: string, alignment: AlignmentWord[], trackSceneIds?: string[]): MediaRef {
   return { id, audio: { duration: 100, ...(trackSceneIds ? { trackSceneIds } : {}) }, voiceover: { metadata: { alignment } } };
@@ -48,15 +49,15 @@ function buildProject(opts: { cutTrack?: boolean } = {}): ResolvedProject {
   const comp: Composition = {
     id: crypto.randomUUID(), name: "edited", type: "composition",
     timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [
-      Object.assign(makeTau({ text: "hello world ", mediaRefId: "seq", offset: 0, duration: 2 }), { id: "seq-tau" }),
-      Object.assign(makeTau({ text: "spiral guy\n", mediaRefId: "src", offset: 2, duration: 2 }), { id: "spliced-tau" }),
+      Object.assign(makeTau({ text: "hello world ", mediaRefId: "seq", offset: asTrack(0), duration: 2 }), { id: "seq-tau" }),
+      Object.assign(makeTau({ text: "spiral guy\n", mediaRefId: "src", offset: asTrack(2), duration: 2 }), { id: "spliced-tau" }),
     ] } },
   };
   const trackScene = opts.cutTrack
     ? {
         id: "sceneA", name: "sceneA", type: "sequence" as const,
         timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(),
-          taus: [makeTau({ text: "hello world spiral\n", mediaRefId: "src", offset: 0, duration: 3 })] } },
+          taus: [makeTau({ text: "hello world spiral\n", mediaRefId: "src", offset: asTrack(0), duration: 3 })] } },
       }
     : scene("sceneA", "src", text);
   const seqText = opts.cutTrack ? "hello world spiral\n" : text;

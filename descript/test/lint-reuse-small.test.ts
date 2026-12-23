@@ -11,6 +11,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { buildFstEdits, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { LintReuse, liveRules, runLint, type LintResult } from "../lib/lint/index.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
+import { asTrack } from "../lib/clock-types.js";
 import { asTrackRefId, trackById } from "../lib/id-types.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 
@@ -22,7 +23,7 @@ const changed = (p: ResolvedProject, change: (doc: DescriptDocument) => void): R
   return resolveProject(doc, p.scope ? { scope: p.scope } : undefined);
 };
 const redact = (ref: string, s0: number, s1: number) => (p: ResolvedProject) =>
-  applyEdits(p, buildTrackRedactBatchEdits(p, [{ track: trackById(asTrackRefId(ref)), s0, s1 }]).edits, { share: true });
+  applyEdits(p, buildTrackRedactBatchEdits(p, [{ track: trackById(asTrackRefId(ref)), s0: asTrack(s0), s1: asTrack(s1) }]).edits, { share: true });
 
 /** What is done to the document, in order; each step starts from the one before. */
 const STEPS: [string, (p: ResolvedProject) => ResolvedProject][] = [

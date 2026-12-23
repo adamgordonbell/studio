@@ -13,6 +13,7 @@
  * missing ≈ genuine pipeline loss — so both are surfaced, neither auto-fixed.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { AlignmentWord } from "../types.js";
 import { wordKeys } from "../word-key.js";
 import { spanShowsWord } from "./word-coverage.js";
@@ -27,7 +28,7 @@ export function tokensForVerify(text: string): string[] {
   return wordKeys(text.replace(/\[[^\]]*\]/g, " ")).filter((w) => !FILLERS.has(w));
 }
 
-function spanTokens(alignment: readonly AlignmentWord[], startTime: number, endTime: number): string[] {
+function spanTokens(alignment: readonly AlignmentWord<RefT>[], startTime: number, endTime: number): string[] {
   const out: string[] = [];
   for (const w of alignment) {
     // Descript's shown-word rule (see word-coverage.ts) — shared with the
@@ -83,7 +84,7 @@ export interface RoundtripSummary {
 
 export interface VerifiableSegment {
   entry: BuildReportEntry;
-  alignment: readonly AlignmentWord[];
+  alignment: readonly AlignmentWord<RefT>[];
   /** The passages of the match (`passagesOf`). */
   spans: readonly { startTime: number; endTime: number }[];
 }

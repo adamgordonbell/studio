@@ -7,12 +7,14 @@
  * neighbours fell out of the composition.
  */
 
+import { asRef } from "../../lib/clock-types.js";
+import type { RefT } from "../../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { bridgeDominatedFragment, MAX_BRIDGE_GAP_S } from "../../lib/build/gap-bridge";
 import type { AlignmentWord } from "../../lib/types";
 
-const w = (word: string, startTime: number, endTime: number): AlignmentWord => ({ word, startTime, endTime });
-const span = (startTime: number, endTime: number) => ({ startTime, endTime });
+const w = (word: string, startTime: number, endTime: number): AlignmentWord<RefT> => ({ word, startTime: asRef(startTime), endTime: asRef(endTime) });
+const span = (startTime: number, endTime: number) => ({ startTime: asRef(startTime), endTime: asRef(endTime) });
 
 function expectGap(r: ReturnType<typeof bridgeDominatedFragment>, start: number, end: number) {
   expect(r?.kind).toBe("gap");

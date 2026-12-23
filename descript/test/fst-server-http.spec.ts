@@ -48,5 +48,8 @@ test.describe("FST server over HTTP", () => {
     expect([get.status(), get.headers().allow]).toEqual([405, "POST"]);
     const torn = await request.post("/edit/redact", { data: Buffer.from('{"comp":'), headers: { "content-type": "application/json" } });
     expect([torn.status(), (await torn.json()).error]).toEqual([400, expect.stringMatching(/not JSON/)]);
+    // a write from another site's page is refused before anything is read; the editor's own page is not
+    const foreign = await request.post("/edit/redact", { data: redact, headers: { origin: "https://example.com" } });
+    expect([foreign.status(), (await foreign.json()).error]).toEqual([403, expect.stringMatching(/example\.com/)]);
   });
 });

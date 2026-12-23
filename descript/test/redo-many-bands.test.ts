@@ -14,6 +14,7 @@
  * clip's offset (lib/fst/revert.ts `mapSpacers`), so the redo's clips are the silence's to the
  * bit. Silences are laid where asked (no grid), so their edges are arbitrary floats.
  */
+import { plus } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
 import { mulberry32 } from "./fst-commit-fuzz-util.js";
@@ -48,7 +49,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
     // word-edge silences, several per track, edges a little off the words
     const rnd = mulberry32(4242);
     const specs = p0.tracks.flatMap((t) =>
-      t.formattedWords.filter((_, i) => i % 97 === 3).slice(0, 8).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime - 0.01 * rnd(), s1: w.endTime + 0.01 * rnd() })),
+      t.formattedWords.filter((_, i) => i % 97 === 3).slice(0, 8).map((w) => ({ track: trackById(t.mediaRef.id), s0: plus(w.startTime, -0.01 * rnd()), s1: plus(w.endTime, 0.01 * rnd()) })),
     );
     const { edits } = buildTrackRedactBatchEdits(p0, specs);
     const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });
@@ -92,7 +93,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
       // seed 1 lays a cut whose read-back start and end were each a few ulps off before the fix
       const rnd = mulberry32(seed * 31);
       const specs = p0.tracks.flatMap((t) =>
-        t.formattedWords.filter((_, i) => i % (60 + seed) === seed % 7).slice(0, 8).map((w) => ({ track: trackById(t.mediaRef.id), s0: w.startTime - 0.02 * rnd(), s1: w.endTime + 0.02 * rnd() })),
+        t.formattedWords.filter((_, i) => i % (60 + seed) === seed % 7).slice(0, 8).map((w) => ({ track: trackById(t.mediaRef.id), s0: plus(w.startTime, -0.02 * rnd()), s1: plus(w.endTime, 0.02 * rnd()) })),
       );
       const { edits } = buildTrackRedactBatchEdits(p0, specs);
       const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });

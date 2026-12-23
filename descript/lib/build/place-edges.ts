@@ -12,6 +12,7 @@
  * cannot make them overlap.
  */
 
+import { asRef } from "../clock-types.js";
 import type { AssemblyDeviation } from "./assembly-verify.js";
 import type { AudioClip, BuildClip } from "./build-clip.js";
 import type { EdgeInputs } from "./edge-inputs.js";
@@ -55,7 +56,7 @@ export function placeEdges(clips: readonly BuildClip[], edges: EdgeInputs): { cl
     const end = c.end === "plays-on" ? unplaced(rawEnd) : runStages(END_STAGES, rawEnd, edgeOf(c.last, sound, edges.refine));
     if (end.at <= start.at) return c;
     for (const m of [...startMoves(c.offset, start), ...endMoves(rawEnd, end)]) moved.push({ mediaRefId: c.mediaRefId, ...m });
-    return { ...c, offset: start.at, duration: end.at - start.at };
+    return { ...c, offset: asRef(start.at), duration: end.at - start.at };
   };
   return { clips: clips.map((c, i) => (c.kind === "audio" ? place(c, clips[i - 1]) : c)), moved };
 }

@@ -17,6 +17,7 @@
  * the claims reach the per-clip fields. Both undo paths: the command line's (`undoRows`) and
  * the editor's (`computeEditorRevert`, one row at a time, newest first).
  */
+import type { RefT } from "../lib/clock-types.js";
 import { describe, it, expect, afterAll } from "vitest";
 import { tick } from "./tick.js";
 import fs from "node:fs";
@@ -46,7 +47,7 @@ const EFFECT_ID = "0f0f0f0f-0000-4000-8000-000000000001";
 function fillerLikeCuts(p: ResolvedProject) {
   const c = p.compositions[0];
   const name = c.composition.name!;
-  const spans: { s0: number; s1: number }[] = [];
+  const spans: { s0: RefT; s1: RefT }[] = [];
   const ws = c.formattedWords;
   const perClip = new Map<string, number>();
   for (let i = 1; i + 1 < ws.length; i++) {

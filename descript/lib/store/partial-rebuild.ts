@@ -15,7 +15,7 @@
 import type { SeqT } from "../clock-types.js";
 import { formattedWordsForTrack, remapToSequenceTime } from "../resolve-formatted-words.js";
 import type { SeqWord, TrackWord } from "../text-layer.js";
-import type { FormattedWord, ResolvedSequence, Tau } from "../types.js";
+import type { FormattedWord, ResolvedSequence, TrackTau } from "../types.js";
 import { trackReads, type TrackReads } from "./track-reads.js";
 import type { StoredTrailing } from "./types.js";
 
@@ -57,7 +57,7 @@ export const storedWordKey = (w: { bare: string; startTime: number; endTime: num
  * recording's clock; `taus` the track's clips (to place them in sequence time). A removed word
  * the stored text does not hold (the merge left it out) records nothing.
  */
-export function storedTrailingFor(seq: ResolvedSequence, taus: Tau[], removed: FormattedWord[]): StoredTrailing[] {
+export function storedTrailingFor(seq: ResolvedSequence, taus: TrackTau[], removed: TrackWord[]): StoredTrailing[] {
   const stored = seq.formattedWords ?? [];
   if (stored.length === 0 || removed.length === 0) return [];
   const gone = new Set(remapToSequenceTime(removed, taus).map(storedWordKey));

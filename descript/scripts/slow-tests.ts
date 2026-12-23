@@ -34,8 +34,6 @@ export const SLOW: Record<string, string> = {
   // in the exactness tier (vitest.config.ts): the default-tier times on record are of a branch that ran them there
   "test/editor-undo-exact.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
   "test/silence-off-grid-undo.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
-  "test/redo-many-bands.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
-  "test/revert-roundtrip.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
   "test/silence-preview.test.ts": "not a default-tier file; comes off when no worktree has a default-tier time for it",
   // sliced already
   "test/sequence-scope.test.ts": "crosstalk and bleeds on real audio over twin sequences. Cheap: built energy in place of the fixture's audio",
@@ -45,6 +43,9 @@ export const SLOW: Record<string, string> = {
   "test/clean-keeps-silenced-words.test.ts": "sliced; six transcript write-backs. Cheap: a small built document",
   "test/return-gate.test.ts": "sliced; a full comparison with the roll-up per case. Cheap: a small built document",
   "test/timing-check.test.ts": "sliced; a silence and a check per case. Cheap: a small built document",
+  // not run by default (vitest.config.ts EXACT_TESTS): their times come from a run that asked for them
+  "test/redo-many-bands.test.ts": "in the exactness tier: redo of many cuts, whole documents compared",
+  "test/revert-roundtrip.test.ts": "in the exactness tier: every kind of revert, whole documents compared",
 };
 
 /** Run every time, because their inputs cannot be known (scripts/test-inputs.ts). A test that reads

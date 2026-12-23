@@ -14,7 +14,7 @@
 export const TRACK_GRID = 0.1;
 
 /** `x` on the grid when it is within float noise of a grid point (so `trunc(x * 10)` is exact). */
-export const onGrid = (x: number): number => {
+export const onGrid = <T extends number>(x: T): T => {
   const k = Math.round(x / TRACK_GRID);
-  return Math.abs(x - k * TRACK_GRID) < 1e-6 ? k / 10 : x;
+  return Math.abs(x - k * TRACK_GRID) < 1e-6 ? (k / 10) as T : x;
 };

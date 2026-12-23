@@ -210,7 +210,7 @@ describe("action-log store (manual rows + removeActions)", () => {
 // A finding's span is only ever held against a lane's bands on the lane's own clock. Here the
 // speakers are 185 s apart (ep122 after its spreads): don's track 1000 s plays at sequence 1185 s.
 describe("lanesForFinding — each lane on its own clock", () => {
-  const trackLane = { refId: "srcDon", track: asTrackName("don"), kind: "silence" as const, bands: [[1000, 1000.4], [1185, 1185.4]] as Band[] };
+  const trackLane = { refId: "srcDon", track: asTrackName("don"), kind: "silence" as const, bands: [[1000, 1000.4], [1185, 1185.4]] as TrackBand[] };
   const compLane = { refId: "seq-1", comp: "main", kind: "cut" as const, bands: [[1000, 1000.4], [1185, 1185.4]] as Band[], src: { track: asTrackName("don"), bands: [[815, 815.4], [1000, 1000.4]] as TrackBand[] } };
   // a crosstalk finding at sequence 1185–1185.4, which is don's track 1000–1000.4
   const f = { rule: "tau-crosstalk" as const, speaker: "both", s0: 1185, s1: 1185.4, raw: { don: [1000, 1000.4] as [number, number] } };

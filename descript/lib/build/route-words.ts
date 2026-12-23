@@ -5,8 +5,10 @@
  * and who talks in a gap. Knows nothing of the draft or of what has been matched.
  */
 
+import { plus } from "../clock-types.js";
+import type { RefT } from "../clock-types.js";
 import { remapToSequenceTime } from "../resolve-formatted-words.js";
-import { asAudioTime, asSpeakerAlignment } from "../types.js";
+import { asSpeakerAlignment } from "../types.js";
 import type { AlignmentWord, ResolvedTrack, SpeakerAlignment, SpeakerId, SpeakerRoute } from "../types.js";
 import { buildAlignmentBySpeaker } from "./match-cascade.js";
 import { makeGapOccupancy, type GapOccupancy } from "./match-quote.js";
@@ -17,11 +19,11 @@ import { makeGapOccupancy, type GapOccupancy } from "./match-quote.js";
  * inside the original word's span, so time-based tau building is unaffected.
  * Cached per input array.
  */
-const hyphenSplitCache = new WeakMap<readonly AlignmentWord[], AlignmentWord[]>();
-export function splitHyphenatedWords(words: readonly AlignmentWord[]): AlignmentWord[] {
+const hyphenSplitCache = new WeakMap<readonly AlignmentWord<RefT>[], AlignmentWord<RefT>[]>();
+export function splitHyphenatedWords(words: readonly AlignmentWord<RefT>[]): AlignmentWord<RefT>[] {
   const cached = hyphenSplitCache.get(words);
   if (cached) return cached;
-  const out: AlignmentWord[] = [];
+  const out: AlignmentWord<RefT>[] = [];
   for (const w of words) {
     const parts = (w.word || "").split(/[-–—]+/).filter((p) => p.length > 0);
     if (parts.length <= 1) {
@@ -34,8 +36,8 @@ export function splitHyphenatedWords(words: readonly AlignmentWord[]): Alignment
     let consumed = 0;
     for (const p of parts) {
       consumed += p.length;
-      const end = w.startTime + dur * (consumed / total);
-      out.push({ ...w, word: p, startTime: asAudioTime(t), endTime: asAudioTime(end) });
+      const end = plus(w.startTime, dur * (consumed / total));
+      out.push({ ...w, word: p, startTime: t, endTime: end });
       t = end;
     }
   }
@@ -48,7 +50,7 @@ export function splitHyphenatedWords(words: readonly AlignmentWord[]): Alignment
  * speakerId (whole with `oneSpeaker`), hyphens split. The one definition for the build, `pin` and
  * `swap`. Two routes can share a speakerId (one voice in two recordings); each has its own words.
  */
-export function routeAlignment(route: SpeakerRoute, oneSpeaker?: boolean): AlignmentWord[] {
+export function routeAlignment(route: SpeakerRoute, oneSpeaker?: boolean): AlignmentWord<RefT>[] {
   const own = route.speakerId ? buildAlignmentBySpeaker([route], { oneSpeaker }).get(route.speakerId) : undefined;
   return splitHyphenatedWords(own ?? route.alignment);
 }
@@ -59,8 +61,8 @@ export function routeAlignment(route: SpeakerRoute, oneSpeaker?: boolean): Align
  * Never a matching corpus (see `routeWords`); only used
  * by the gap bridge to confirm a fragment really is in the gap it fills.
  */
-export function rawWordsBySpeaker(tracks: ResolvedTrack[]): Map<SpeakerId, AlignmentWord[]> {
-  const map = new Map<SpeakerId, AlignmentWord[]>();
+export function rawWordsBySpeaker(tracks: ResolvedTrack[]): Map<SpeakerId, AlignmentWord<RefT>[]> {
+  const map = new Map<SpeakerId, AlignmentWord<RefT>[]>();
   for (const track of tracks) {
     const taus = track.scene.timeline?.superTau?.taus ?? [];
     for (const w of remapToSequenceTime(track.alignment, taus)) {
@@ -101,7 +103,7 @@ export interface RouteWords {
  */
 export function routeWords(routes: Iterable<SpeakerRoute>, oneSpeaker?: boolean): RouteWords {
   const all = [...routes];
-  const wordsIn = (mediaRefId: string): AlignmentWord[] =>
+  const wordsIn = (mediaRefId: string): AlignmentWord<RefT>[] =>
     [...new Set(all.filter((r) => r.mediaRefId === mediaRefId).map((r) => r.alignment))].flat();
   const once = <K, V>(make: (k: K) => V) => {
     const made = new Map<K, V>();

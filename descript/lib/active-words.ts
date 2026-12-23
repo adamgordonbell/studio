@@ -7,6 +7,7 @@
  *   not     sequences and compositions: their words come from the roll-up
  */
 
+import type { RefT } from "./clock-types.js";
 import type { AlignmentWord, Tau } from "./types.js";
 import { WORD_OCCUPANCY } from "./word-slice.js";
 import { isActiveAudioTau, type ActiveAudioTau } from "./coordinate-clock.js";
@@ -19,10 +20,10 @@ import { isActiveAudioTau, type ActiveAudioTau } from "./coordinate-clock.js";
 // A word is "active" if at least half its duration (WORD_OCCUPANCY, lib/word-slice.ts) falls
 // inside an active audio tau's range. This asks whether ANY clip covers the word, so an exact
 // half counts on either side (`>=`), where a span's own slice gives it to the later span.
-export function resolvedAlignmentForTrack(
-  taus: Tau[],
-  alignment: AlignmentWord[],
-): AlignmentWord[] {
+export function resolvedAlignmentForTrack<C extends RefT>(
+  taus: Tau<C>[],
+  alignment: AlignmentWord<C>[],
+): AlignmentWord<C>[] {
   // Collect covered ranges from active audio taus
   const audioTaus = taus
     .filter(isActiveAudioTau)

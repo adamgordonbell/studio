@@ -10,7 +10,7 @@
  * Pure (applyFstEdit, no server) so it can't be defeated by live-fixture drift.
  */
 
-import { asSeq, asTrack } from "../lib/clock-types";
+import { asSeq, asTrack, asRef } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import { uiEdit, shared } from "./exact-fixtures.js";
 import { applyFstEdit, MIN_TRIM_DUR } from "../lib/fst/edits.js";
@@ -195,7 +195,7 @@ function applyEditsForTest(p: ResolvedProject, tauId: string, parts: number[]): 
     {
       type: "replaceTau",
       tauId,
-      newTaus: parts.map((d) => ({ mediaRefId: undefined, offset: 0, duration: d, gain: 0, suppressAutoMerge: true })),
+      newTaus: parts.map((d) => ({ mediaRefId: undefined, offset: asRef(0), duration: d, gain: 0, suppressAutoMerge: true })),
     },
   ]);
 }

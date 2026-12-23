@@ -5,12 +5,12 @@
  * clock. Out: samples, peak bins, a WAV. Owns nothing. Must not know the open project, or HTTP.
  */
 import { asRef, type RefT } from "../../lib/clock-types.js";
-import { resolve } from "../../lib/coordinate-clock.js";
+import { trackSegs } from "../../lib/coordinate-clock.js";
 import { seqWindowSlices } from "../../lib/resolve-formatted-words.js";
 import { concatWithXfade, encodeWav16, PEAKS_CACHE_SR, peaksFromArray, readMixWindow, type PeakBin, type PeakMode } from "../../lib/audio/wav-peaks.js";
 import type { TrackSource } from "../../lib/fst/source-model.js";
 import type { ViewSegment } from "../../lib/fst/types.js";
-import type { Tau } from "../../lib/types.js";
+import type { TrackTau } from "../../lib/types.js";
 
 /**
  * Read a sequence-time window [s0,s1] from ONE track's source PCM. Each audio tau's
@@ -20,14 +20,14 @@ import type { Tau } from "../../lib/types.js";
  * same sequence instant in every track. The mix/blend/peak math relies on that, and
  * it's what keeps the fold lane from blanking where a window straddles a spacer edge.
  */
-export function readSeqWindow(file: string, taus: Tau[], s0: RefT, s1: RefT, sr: number): Float32Array {
+export function readSeqWindow(file: string, taus: TrackTau[], s0: RefT, s1: RefT, sr: number): Float32Array {
   const count = Math.floor(s1 * sr) - Math.floor(s0 * sr);
   if (count <= 0) return new Float32Array(0);
   const out = new Float32Array(count);
   // seqWindowSlices treats NO audio segs as identity — the standalone-ref convention
   // (empty taus). A real track whose taus are all blocked/spacers plays NOTHING; letting
   // it fall through would resurrect its raw audio at source time. Silence, not identity.
-  if (taus.length > 0 && resolve(taus).length === 0) return out;
+  if (taus.length > 0 && trackSegs(taus).length === 0) return out;
   for (const sl of seqWindowSlices(s0, s1, taus)) {
     const chunk = readMixWindow([file], sl.srcStart, sl.srcEnd, sr);
     const off = Math.round(sl.outStart * sr);
@@ -44,7 +44,6 @@ export function readSeqWindow(file: string, taus: Tau[], s0: RefT, s1: RefT, sr:
  * no track has audio) so composition timing is preserved.
  */
 export function readMixWindowRemapped(trackSources: TrackSource[], s0: RefT, s1: RefT, sr: number): Float32Array {
-  if (trackSources.length === 0) return new Float32Array(0);
   const count = Math.floor(s1 * sr) - Math.floor(s0 * sr);
   if (count <= 0) return new Float32Array(0);
   const mix = new Float32Array(count);

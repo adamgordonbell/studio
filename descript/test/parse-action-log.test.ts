@@ -6,8 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { asRef, asTrack } from "../lib/clock-types.js";
-import type { AppliedLane, Band, CompCutLane, TrackBand } from "../lib/fst/action-log.js";
+import { asSeq, asTrack } from "../lib/clock-types.js";
+import type { AppliedLane, CompCutLane, TrackBand } from "../lib/fst/action-log.js";
 import { LOG_VERSION, parseActionLog } from "../lib/fst/parse-action-log.js";
 import { addResolved, newestUndoable, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { asTrackName } from "../lib/id-types.js";
@@ -91,8 +91,8 @@ describe("the file", () => {
 });
 
 function illegal(): void {
-  const track = asTrackName("adam"), bands: Band[] = [[asRef(1), asRef(2)]], src = { track, bands: [[asTrack(1), asTrack(2)]] as TrackBand[] };
-  const host = { offset: 0, duration: 1 }, on = { refId: "A", bands };
+  const track = asTrackName("adam"), bands: TrackBand[] = [[asTrack(1), asTrack(2)]], src = { track, bands: [[asTrack(1), asTrack(2)]] as TrackBand[] };
+  const host = { offset: asTrack(0), duration: 1 }, on = { refId: "A", bands };
   // @ts-expect-error a lane is a composition's or a track's
   const a: AppliedLane = { ...on, comp: "main", track, kind: "restore" };
   // @ts-expect-error only a composition's cut has an anchor
@@ -107,7 +107,9 @@ function illegal(): void {
   const f: CompCutLane = { ...on, track, kind: "cut" };
   // @ts-expect-error nor has a track's lane an anchor to read
   const g = (l: Extract<AppliedLane, { track: string }>) => l.src.bands;
+  // @ts-expect-error a track's bands are on its own clock
+  const h: AppliedLane = { refId: "A", bands: [[asSeq(1), asSeq(2)]], track, kind: "restore" };
   const ok: AppliedLane[] = [{ ...on, comp: "main", kind: "cut", src, host }, { ...on, track, kind: "silence", text: ["um"], host }];
-  void [a, b, c, d, e, f, g, ok];
+  void [a, b, c, d, e, f, g, h, ok];
 }
 it("a lane holds what its kind holds (checked by tsc, see the @ts-expect-error lines)", () => expect(typeof illegal).toBe("function"));

@@ -9,6 +9,7 @@
  * (what a take-picker writes as `{@t}`). Scores each line: right (on the picked take), wrong-take
  * (on another take of the same line), wrong (somewhere else), miss. -v lists the non-right lines.
  */
+import type { RefT } from "../../../lib/clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
 import { splitHyphenatedWords } from "../../../lib/build/route-words";
@@ -26,7 +27,7 @@ const raw: RawWord[] = align.combined;
 const lines: Line[] = JSON.parse(fs.readFileSync(path.join(__dirname, flag("--fixture") ? args[args.indexOf("--fixture") + 1] : "fixture.json"), "utf-8")).lines;
 const speakerId = align.speakerMapping.matt.speakerId as SpeakerId;
 
-const recording: AlignmentWord[] = raw.map((w) => ({
+const recording: AlignmentWord<RefT>[] = raw.map((w) => ({
   word: w.word, startTime: asAudioTime(w.startTime), endTime: asAudioTime(w.endTime),
   speaker: w.speakerId ? { speakerId: w.speakerId as SpeakerId } : undefined,
 }));

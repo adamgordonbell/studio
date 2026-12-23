@@ -7,7 +7,7 @@
  * an in-memory doc (never the live fixture — the plan's hard rule).
  */
 
-import { asRef, asSeq, asTrack } from "../lib/clock-types";
+import { asTrack, asSeq } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import {
@@ -43,11 +43,11 @@ function kept(mediaRefId: string, offset: number, duration: number, speed?: numb
   return {
     id: `k${_id++}`,
     text: { string: "word", attributes: [] },
-    audioSegment: { mediaRefId, offset: asRef(offset), duration, ...(speed != null ? { speed } : {}) },
+    audioSegment: { mediaRefId, offset: asTrack(offset), duration, ...(speed != null ? { speed } : {}) },
   };
 }
 function silence(duration: number): Tau {
-  return { id: `s${_id++}`, text: { string: "", attributes: [] }, audioSegment: { offset: asRef(0), duration } };
+  return { id: `s${_id++}`, text: { string: "", attributes: [] }, audioSegment: { offset: asTrack(0), duration } };
 }
 function comp(taus: Tau[]): ResolvedComposition {
   return { name: "test", taus } as unknown as ResolvedComposition;
@@ -299,7 +299,7 @@ function word(w: string, start: number, end: number): AlignmentWord {
 
 function makeComp(name: string, taus: { id?: string; text: string; mediaRefId: string; offset: number; duration: number }[]): Composition {
   const builtTaus = taus.map((t) =>
-    Object.assign(makeTau({ text: t.text, mediaRefId: t.mediaRefId, offset: t.offset, duration: t.duration }), t.id ? { id: t.id } : {}),
+    Object.assign(makeTau({ text: t.text, mediaRefId: t.mediaRefId, offset: asTrack(t.offset), duration: t.duration }), t.id ? { id: t.id } : {}),
   );
   return {
     id: crypto.randomUUID(),
@@ -330,7 +330,7 @@ function makeScene(sceneId: string, mediaRefId: string, taus: { text: string; of
       id: crypto.randomUUID(),
       superTau: {
         id: crypto.randomUUID(),
-        taus: taus.map((t) => makeTau({ text: t.text, mediaRefId, offset: t.offset, duration: t.duration })),
+        taus: taus.map((t) => makeTau({ text: t.text, mediaRefId, offset: asTrack(t.offset), duration: t.duration })),
       },
     },
   };
@@ -344,7 +344,7 @@ function makeTranscript(mediaRefId: string, text: string): Transcript {
     transcriptVoiceoverRefId: mediaRefId,
     timeline: {
       id: crypto.randomUUID(),
-      superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] },
+      superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] },
     },
   };
 }
@@ -384,7 +384,7 @@ describe("realityWindow — post-applyEdits re-derivation", () => {
     expect(before.windowSlices[0].slices).toHaveLength(1);
     expect(before.windowDur).toBeCloseTo(10, 9);
 
-    const after = applyFstEdit(project, { op: "cut", comp: "c", s0: asRef(4), s1: asRef(6) });
+    const after = applyFstEdit(project, { op: "cut", comp: "c", s0: asTrack(4), s1: asTrack(6) });
     const segs = deriveViewSegments(after.compositions[0], { threshold: 5 });
     const w = realityWindow(segs, tracks, 0, 8); // comp shortened by exactly the cut
     expect(w.eligible).toBe(true);

@@ -15,13 +15,13 @@ import { describe, it, expect } from "vitest";
 import { tierEdit } from "./ui-edit-slice.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
 import { extractRemovedSpans, removedSpanAt } from "../lib/fst/removed-spans.js";
-import type { ResolvedProject, Tau } from "../lib/types.js";
+import type { ResolvedProject, TrackTau } from "../lib/types.js";
 import { asTrackRefId, trackById } from "../lib/id-types";
 
-const trackTaus = (p: ResolvedProject, refId: string): Tau[] =>
+const trackTaus = (p: ResolvedProject, refId: string): TrackTau[] =>
   p.tracks.find((t) => t.mediaRef.id === refId)!.scene.timeline.superTau.taus;
-const isAudio = (t: Tau): boolean => !!t.audioSegment?.mediaRefId;
-const seqStartOf = (taus: Tau[], idx: number): number => {
+const isAudio = (t: TrackTau): boolean => !!t.audioSegment?.mediaRefId;
+const seqStartOf = (taus: TrackTau[], idx: number): number => {
   let p = 0;
   for (let i = 0; i < idx; i++) p += (taus[i].audioSegment?.duration ?? 0) / (taus[i].audioSegment?.speed || 1);
   return p;

@@ -50,7 +50,7 @@ export function createTilePainter(repaint: () => void): TilePainter {
   function tileOrNearest<K extends EditorTileKind>(kind: K, { ref, track, bucket }: TileSource, index: number, mode: TileMode<K>): { bins: TileData<K>; start: number; sec: number } | null {
     const key = tileKey(kind, ref, track, bucket, index, mode), bins = getTile(kind, key);
     if (bins !== undefined) return { bins, start: index * tileSec(bucket), sec: tileSec(bucket) };
-    enqueueFetch(tileUrl(kind, ref, track, bucket, index, mode), key, (p) => { putTile(kind, key, p); repaint(); }, kind === "S");
+    enqueueFetch(tileUrl(kind, ref, track, bucket, index, mode, store.state.view.comp), key, (p) => { putTile(kind, key, p); repaint(); }, kind === "S");
     const near = nearestTile(kind, ref, track, mode, index, bucket);
     return near && { bins: near.bins, start: near.tileIndex * tileSec(near.bucket), sec: tileSec(near.bucket) };
   }

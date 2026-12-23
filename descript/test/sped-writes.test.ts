@@ -3,6 +3,9 @@ import { expect, it } from "vitest";
 import { SPED_WHY } from "../lib/fst/sped-clips.js";
 import { planWrite, type PlanInputs } from "../lib/fst/write-plan.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
+import { buildTrackRedactBatchEdits, buildTrackRedactEdit, buildTrackRedactRangeEdits, keptPiecesAfterCuts } from "../lib/fst/edits.js";
+import { absorbOfferFor } from "../lib/fst/absorb.js";
+import { asRef, asSeq, asTrack } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
@@ -57,4 +60,24 @@ it("a write to a sped clip of the composition is refused, one beside it is not",
 it("a silence under a sped clip of the write's own composition is refused, on either clock", () => {
   expect([mute(6), mute(6, "track"), mute(1), mute(10)].map((r) => why(r, spedCut()))).toEqual([SPED_WHY, SPED_WHY, null, null]);
   expect(why(mute(6), spedCut(), { comp: undefined })).toBeNull();
+});
+
+it("the builders refuse it too, for a caller that never asks the server", () => {
+  const p = resolveProject(spedTrack());
+  const heard = { track: trackByName(asTrackName("host")), s0: asSeq(1), s1: asSeq(2) };
+  const onTrack = { track: trackByName(asTrackName("host")), s0: asTrack(1), s1: asTrack(2) };
+  expect(() => buildTrackRedactEdit(p, { op: "redact", clock: "track", ...onTrack })).toThrow(SPED_WHY);
+  expect(() => buildTrackRedactRangeEdits(p, heard)).toThrow(SPED_WHY);
+  expect(buildTrackRedactBatchEdits(p, [onTrack])).toMatchObject({ edits: [], applied: 0, skipped: [{ reason: SPED_WHY }] });
+});
+
+it("the sweeps the server lets through count a sped clip's own seconds", () => {
+  const [a, sped] = clipsOf(spedCut());
+  // a filler cut out of it: two pieces of the recording, still at its speed
+  expect(keptPiecesAfterCuts(sped, [{ s0: asRef(6), s1: asRef(7) }])).toMatchObject([{ offset: 5, duration: 1, speed: 2 }, { offset: 7, duration: 3, speed: 2 }]);
+  // a sliver before it: it gives back the time the sliver took, which is twice that of its recording
+  const ref = sped.audioSegment!.mediaRefId!;
+  const sliver = { ...a, audioSegment: { ...a.audioSegment!, offset: asRef(12), duration: 0.25 } };
+  const quiet = { [ref]: [{ kind: "silence" as const, start: asRef(4), end: asRef(5) }, { kind: "silence" as const, start: asRef(12), end: asRef(13) }] };
+  expect(absorbOfferFor([sliver, sped], sliver.id, quiet)).toMatchObject({ edge: "start", toSrcTime: 4.5, gainS: 0.25 });
 });

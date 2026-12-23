@@ -4,6 +4,7 @@
  * come from the roll-up with their punctuation. (The stored path used to fall back to raw
  * alignment words, as a track does, so the mark could never be set.)
  */
+import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { seqTextUnpairableRule } from "../lib/lint/rules/seq-text-unpairable.js";
@@ -11,7 +12,7 @@ import type { DescriptDocument, AlignmentWord } from "../lib/types.js";
 
 function doc(combinedText: string): DescriptDocument {
   const w = (word: string, start: number, spk: string): AlignmentWord => ({ word, startTime: start, endTime: start + 0.3, speaker: { speakerId: spk } });
-  const tl = (text: string, ref: string, id: string) => ({ id: `${id}-tl`, superTau: { id: `${id}-st`, taus: [Object.assign(makeTau({ text, mediaRefId: ref, offset: 0, duration: 12 }), { id: `${id}-tau` })] } });
+  const tl = (text: string, ref: string, id: string) => ({ id: `${id}-tl`, superTau: { id: `${id}-st`, taus: [Object.assign(makeTau({ text, mediaRefId: ref, offset: asRef(0), duration: 12 }), { id: `${id}-tau` })] } });
   const a = [w("alpha", 0, "spkA"), w("bravo", 0.4, "spkA"), w("charlie", 1.0, "spkA")];
   const b = [w("echo", 2.0, "spkB"), w("foxtrot", 2.4, "spkB")];
   const ref = (id: string, alignment: AlignmentWord[], trackSceneIds?: string[]) => ({ id, audio: { duration: 12, ...(trackSceneIds ? { trackSceneIds } : {}) }, voiceover: { metadata: { alignment } } });

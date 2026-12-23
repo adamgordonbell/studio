@@ -1,3 +1,4 @@
+import { asRef, type RefT } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { resolvedAlignmentForTrack } from "../lib/active-words";
 import { makeTau } from "../lib/doc-helpers";
@@ -5,12 +6,12 @@ import type { AlignmentWord, Tau } from "../lib/types";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-function word(w: string, start: number, end: number): AlignmentWord {
-  return { word: w, startTime: start, endTime: end };
+function word(w: string, start: number, end: number): AlignmentWord<RefT> {
+  return { word: w, startTime: asRef(start), endTime: asRef(end) };
 }
 
 function audioTau(text: string, offset: number, duration: number): Tau {
-  return makeTau({ text, mediaRefId: "ref-1", offset, duration });
+  return makeTau({ text, mediaRefId: "ref-1", offset: asRef(offset), duration });
 }
 
 function spacerTau(duration: number): Tau {

@@ -47,6 +47,9 @@
  * paraphrase). Off by default: it costs an embedding search and an API call per line, cached.
  * Without it such a line is text with no audio, in the list of unplaced lines at the end.
  *
+ * A build that takes over five minutes is stopped (exit 2), unless it is saving: a save is let
+ * finish, however long it takes, and the build says so (lib/time-limit.ts).
+ *
  * Draft lines may end with a source-time anchor, `> Host: text {@12:34.5}`, naming
  * the take to use; the matcher tries the nearest occurrence around it first.
  * Lines without one match exactly as before.
@@ -56,7 +59,7 @@ import { describeScope, resolveSequenceScope, scopedProject } from "../lib/seque
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, GATE_FLAGS, orFlagExit, speakerPairs } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { registerDraft } from "../lib/build/draft-registry.js";
 import { loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio, type EpisodePointers } from "../lib/episode/pointers.js";
@@ -75,8 +78,9 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import type { BuildCompositionStats, DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { isQuote, type ScriptSegment } from "../lib/script.js";
-import { parseSpeakersOpt, readAndPlan, resolveRefineOpts } from "./plan-build.js";
+import { readAndPlan, resolveRefineOpts } from "./plan-build.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { NO_LIMIT, timeLimit, type TimeLimit } from "../lib/time-limit.js";
 
 /** The draft's text, once the pre-flight checks pass: CriticMarkup and collapsed speaker turns stop the
  *  build here, before anything is asked of the network. `skip`: --skip-draft-validation. */
@@ -178,9 +182,10 @@ function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument)
   for (const c of pulled.changes) console.log(`     line ${c.line}: ${c.after.join(" | ").slice(0, 150)}`);
 }
 
-export async function main(): Promise<void> {
+export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   const { positional, options } = commandFlags({ values: ["draft", "name", "sequence", "speakers", "limit", "source-audio", "report", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "cascade-debug", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
 
+  const speakerOverrides = orFlagExit(() => speakerPairs(options)); // e.g. "narrator:Host,host:Host,guest:Guest"
   const dryRun = "dry-run" in options;
   const force = "force" in options;
   const replace = "replace" in options;
@@ -216,7 +221,7 @@ export async function main(): Promise<void> {
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force, saving: time.saving });
   const retired = episode?.retired.find((r) => r.projectId === projectId);
   if (retired && !("allow-retired" in options)) {
     console.error(`\n${episode!.dataToml} lists this project as retired${retired.note ? ` (${retired.note})` : ""}.`);
@@ -262,7 +267,7 @@ export async function main(): Promise<void> {
       projectId,
       jwt,
       segments,
-      speakerOverrides: parseSpeakersOpt(options.speakers), // e.g. "narrator:Host,host:Host,guest:Guest"
+      speakerOverrides,
       locate: { skipNarration: "skip-narration" in options, cascadeDebug: "cascade-debug" in options, oneSpeaker: "one-speaker" in options, llmMatch: "llm-match" in options },
       // The files this project was made from: named here, else the episode's standing pointer.
       sourceAudio: sourceAudio ?? (episode?.projectId === projectId ? episode.sourceAudio : undefined),
@@ -315,7 +320,8 @@ export async function main(): Promise<void> {
   const result = applyEdits(project, edits, { share: true });
   console.log(`\n5. Saving live edit...`);
   console.log(`Project: ${projectInfo.name}`);
-  await store.save(projectId, result, { force, note: { ops: ["build"] } });
+  await time.saving(() => store.save(projectId, result, { force, note: { ops: ["build"] } }));
+  time.done();
   // Record the pairing: this draft is what the composition is held to from here on
   // (the comp-draft-missing lint).
   registerDraft(projectId, name, draft);
@@ -367,9 +373,10 @@ export function printStats(stats: BuildCompositionStats): void {
   console.log(`Headings: ${stats.headingCount} markers`);
 
   if (noAudio > 0) {
-    const pct = ((noAudio / stats.totalQuotes) * 100).toFixed(1);
+    const lines = stats.totalQuotes + stats.narrationCount - deferred;
+    const pct = ((noAudio / lines) * 100).toFixed(1);
     console.log(
-      `\n⚠️  ${noAudio}/${stats.totalQuotes} lines (${pct}%) got NO audio. "matched" above is pre-reconcile — don't read it as success.`,
+      `\n⚠️  ${noAudio}/${lines} lines (${pct}%) got NO audio. "matched" above is pre-reconcile — don't read it as success.`,
     );
     console.log(`    Inspect: descript info <project>  ·  grep "[MISS]" / "[SCRIPT]" / "[RECONCILE]" in the log above.`);
   } else {
@@ -380,15 +387,16 @@ export function printStats(stats: BuildCompositionStats): void {
 // Only run the CLI when executed directly — guard so the module can be imported
 // (e.g. to reuse printStats) without kicking off a build.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  // 5-minute timeout — don't sit around if something hangs
-  const TIMEOUT_MS = 5 * 60 * 1000;
-  const timer = setTimeout(() => {
-    console.error(`Fatal: build timed out after ${TIMEOUT_MS / 60_000} minutes`);
-    process.exit(2);
-  }, TIMEOUT_MS);
-  timer.unref();
+  const MINUTES = 5; // don't sit around if something hangs
+  const limit = timeLimit(MINUTES * 60_000, {
+    stop: () => {
+      console.error(`Fatal: build stopped after ${MINUTES} minutes, before the composition was saved: it is not in the project. Downloads and labels made so far are kept, so a second run is shorter.`);
+      process.exit(2);
+    },
+    late: () => console.warn(`   Over ${MINUTES} minutes and still saving. The build is left to finish: stopped during a save, it could not say whether the project was written.`),
+  });
 
-  main().finally(() => clearTimeout(timer)).catch((err: Error) => {
+  main(limit).finally(() => limit.done()).catch((err: Error) => {
     console.error(`Fatal: ${err.message}`);
     process.exit(1);
   });

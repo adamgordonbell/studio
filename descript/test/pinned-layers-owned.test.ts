@@ -2,6 +2,7 @@
  * Pinned layers and the operations on whole compositions: a copy plays layers of its own, a delete
  * takes the layers nothing else plays, and a doubled clip id is found in a layer too.
  */
+import { asRef } from "../lib/clock-types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), preexisting: vi.fn(), save: vi.fn(), discard: vi.fn() }));
@@ -34,7 +35,7 @@ const drop = (p: ResolvedProject, compositionName: string, share = false) => app
 function pinned(): ResolvedProject {
   const p = tierEdit();
   const comp = compNamed(p.doc, COMP);
-  const { doc } = applyEdits(p, [{ type: "addAudioPin", compositionId: comp.id, anchorTauId: comp.timeline.superTau.taus[0].id, mediaRefId: p.tracks[0].mediaRef.id, offset: 1, duration: 2 }]);
+  const { doc } = applyEdits(p, [{ type: "addAudioPin", compositionId: comp.id, anchorTauId: comp.timeline.superTau.taus[0].id, mediaRefId: p.tracks[0].mediaRef.id, offset: asRef(1), duration: 2 }]);
   const outer = doc.pinScenes![0];
   const inner = structuredClone(outer);
   inner.id = "inner";

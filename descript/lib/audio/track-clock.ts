@@ -17,18 +17,18 @@
  * `trackMeta` name, matching `TrackEnergy.name`.
  */
 
-import { isActiveAudioTau, resolveAll, toSource, outEnd, type Seg } from "../coordinate-clock.js";
+import { identitySeg, isActiveAudioTau, outEnd, outOf, segAt, srcOf, toSource, trackSlots, type TrackSeg } from "../coordinate-clock.js";
 import { trackMeta } from "./resolve-energy.js";
 import type { ResolvedProject, ResolvedTrack } from "../types.js";
-import { asSeq, asTrack, plus, type CompT, type SeqT, type TrackT } from "../clock-types.js";
+import { between, earlier, later, plus, type CompT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
 import { twinGroups } from "../sequence-twins.js";
 
 const EPS = 0.001;
 
 /** One track's own clock: the pieces of its recording its scene plays, gain-0 ones left out. */
-export function trackClock(t: Pick<ResolvedTrack, "scene">): Seg[] {
-  return resolveAll(t.scene.timeline?.superTau?.taus ?? []).flatMap((slot) => (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0 ? [slot.seg] : []));
+export function trackClock(t: Pick<ResolvedTrack, "scene">): TrackSeg[] {
+  return trackSlots(t.scene.timeline?.superTau?.taus ?? []).flatMap((slot) => (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0 ? [slot.seg] : []));
 }
 
 /** Per-track audible scene maps, keyed by track name (= `TrackEnergy.name`).
@@ -38,8 +38,8 @@ export function trackClock(t: Pick<ResolvedTrack, "scene">): Seg[] {
  *  (no speaker) throws here rather than being silently dropped from the map: a
  *  dropped real track is exactly what displaced the guest ~10s in a real bug, because
  *  every consumer's `clocks.get(name)` then fell back to identity. */
-export function sceneClocks(project: ResolvedProject): Map<TrackName, Seg[]> {
-  const clocks = new Map<TrackName, Seg[]>();
+export function sceneClocks(project: ResolvedProject): Map<TrackName, TrackSeg[]> {
+  const clocks = new Map<TrackName, TrackSeg[]>();
   // Two sequences over the same recordings (lib/sequence-twins.ts) have tracks with the same
   // names; keyed by name, one twin's clock would silently stand for the other's. Such a project
   // is read within one sequence (resolveProject's `scope`); unscoped, refuse.
@@ -93,9 +93,9 @@ export function sceneClocks(project: ResolvedProject): Map<TrackName, Seg[]> {
  *  this is the identity. The conversions below take a clock and nothing else — there is no
  *  "no clock, so assume the same number" path, because that is the guess that displaced a
  *  whole track on a real episode. A caller that means identity says so with this. */
-export const DIRECT_CLOCK: Seg[] = [{ outStart: 0, refId: "", srcStart: 0, srcEnd: Infinity, speed: 1 }];
+export const DIRECT_CLOCK: TrackSeg[] = [identitySeg("", Infinity)];
 
-export function requireClock(clocks: Map<TrackName, Seg[]>, name: TrackName, where: string): Seg[] {
+export function requireClock(clocks: Map<TrackName, TrackSeg[]>, name: TrackName, where: string): TrackSeg[] {
   const segs = clocks.get(name);
   if (!segs) {
     const known = [...clocks.keys()].join(", ") || "(none)";
@@ -111,18 +111,17 @@ export function requireClock(clocks: Map<TrackName, Seg[]>, name: TrackName, whe
  *
  *  Null is an answer. Never write `seqToTrack(..) ?? seqT`: that hands back a sequence
  *  time where a track time is expected (docs/coordinate-system.md, the Rule). */
-export function seqToTrack(segs: Seg[], seqT: SeqT): TrackT | null {
-  const m = toSource(segs, seqT);
-  return m ? asTrack(m.t) : null;
+export function seqToTrack(segs: TrackSeg[], seqT: SeqT): TrackT | null {
+  return toSource(segs, seqT)?.t ?? null;
 }
 
 /** Track time → sequence time (first occurrence if the material is
  *  reused); null if that source instant is cut from the track's scene.
  *  */
-export function trackToSeq(segs: Seg[], trackT: TrackT): SeqT | null {
+export function trackToSeq(segs: TrackSeg[], trackT: TrackT): SeqT | null {
   for (const s of segs) {
     if (trackT >= s.srcStart - EPS && trackT < s.srcEnd - EPS) {
-      return asSeq(s.outStart + (trackT - s.srcStart) / s.speed);
+      return outOf(s, trackT);
     }
   }
   return null;
@@ -139,14 +138,18 @@ export function trackToSeq(segs: Seg[], trackT: TrackT): SeqT | null {
  *  span — whose RAW audio is unchanged and loud. tau-crosstalk read two such
  *  phantom "voiced" samples at a gap's two edges and its hole-merge bridged
  *  them back into the very span the redact had just silenced. */
-export function seqWindowToSrc(segs: Seg[], t0: SeqT, t1: SeqT): { s0: TrackT; s1: TrackT } | null {
-  const mid = (t0 + t1) / 2;
-  const seg = segs.find((s) => mid >= s.outStart - EPS && mid < outEnd(s)) ?? segs.find((s) => Math.abs(mid - s.outStart) < EPS);
-  if (!seg) return null;
-  const st = seg.srcStart + (mid - seg.outStart) * seg.speed;
-  const s0 = Math.max(seg.srcStart, st - (mid - t0) * seg.speed);
-  const s1 = Math.min(seg.srcEnd, st + (t1 - mid) * seg.speed);
-  return s1 > s0 ? { s0: asTrack(s0), s1: asTrack(s1) } : null;
+export function seqWindowToSrc(segs: TrackSeg[], t0: SeqT, t1: SeqT): { s0: TrackT; s1: TrackT } | null {
+  const mid = between(t0, t1);
+  const seg = segAt(segs, mid);
+  return seg ? windowInSeg(seg, t0, mid, t1) : null;
+}
+
+/** The part of [t0, t1] around `mid` that `seg` plays, on the track's clock; null when none is left. */
+function windowInSeg(seg: TrackSeg, t0: SeqT, mid: SeqT, t1: SeqT): { s0: TrackT; s1: TrackT } | null {
+  const st = srcOf(seg, mid);
+  const s0 = later(seg.srcStart, plus(st, -(mid - t0) * seg.speed));
+  const s1 = earlier(seg.srcEnd, plus(st, (t1 - mid) * seg.speed));
+  return s1 > s0 ? { s0, s1 } : null;
 }
 
 /**
@@ -159,7 +162,7 @@ export function seqWindowToSrc(segs: Seg[], t0: SeqT, t1: SeqT): { s0: TrackT; s
  * second; both are found by binary search and then checked with the same expressions. A clock
  * not in that order (or with a NaN) keeps the plain search.
  */
-export function seqWindowToSrcIndex(segs: Seg[]): (t0: SeqT, t1: SeqT) => { s0: TrackT; s1: TrackT } | null {
+export function seqWindowToSrcIndex(segs: TrackSeg[]): (t0: SeqT, t1: SeqT) => { s0: TrackT; s1: TrackT } | null {
   const n = segs.length;
   const starts = new Float64Array(n);
   const ends = new Float64Array(n);
@@ -170,7 +173,7 @@ export function seqWindowToSrcIndex(segs: Seg[]): (t0: SeqT, t1: SeqT) => { s0: 
     if (Number.isNaN(starts[i]) || Number.isNaN(ends[i]) || (i > 0 && (starts[i] < starts[i - 1] || ends[i] < ends[i - 1]))) ordered = false;
   }
   if (!ordered) return (t0, t1) => seqWindowToSrc(segs, t0, t1);
-  const pick = (mid: number): Seg | undefined => {
+  const pick = (mid: number): TrackSeg | undefined => {
     let lo = 0, hi = n; // first seg with mid < outEnd
     while (lo < hi) {
       const m = (lo + hi) >>> 1;
@@ -187,13 +190,9 @@ export function seqWindowToSrcIndex(segs: Seg[]): (t0: SeqT, t1: SeqT) => { s0: 
     return lo < n && Math.abs(mid - segs[lo].outStart) < EPS ? segs[lo] : undefined;
   };
   return (t0, t1) => {
-    const mid = (t0 + t1) / 2;
+    const mid = between(t0, t1);
     const seg = pick(mid);
-    if (!seg) return null;
-    const st = seg.srcStart + (mid - seg.outStart) * seg.speed;
-    const s0 = Math.max(seg.srcStart, st - (mid - t0) * seg.speed);
-    const s1 = Math.min(seg.srcEnd, st + (t1 - mid) * seg.speed);
-    return s1 > s0 ? { s0: asTrack(s0), s1: asTrack(s1) } : null;
+    return seg ? windowInSeg(seg, t0, mid, t1) : null;
   };
 }
 
@@ -201,15 +200,15 @@ export function seqWindowToSrcIndex(segs: Seg[]): (t0: SeqT, t1: SeqT) => { s0: 
  *  seg (a span whose material is partially cut or split at the track level has
  *  no contiguous sequence image) — null otherwise. */
 export function srcSpanToSeq(
-  segs: Seg[],
+  segs: TrackSeg[],
   s0: TrackT,
   s1: TrackT,
 ): { s0: SeqT; s1: SeqT } | null {
   for (const s of segs) {
     if (s0 >= s.srcStart - EPS && s1 <= s.srcEnd + EPS) {
       return {
-        s0: asSeq(s.outStart + (s0 - s.srcStart) / s.speed),
-        s1: asSeq(Math.min(outEnd(s), s.outStart + (s1 - s.srcStart) / s.speed)),
+        s0: outOf(s, s0),
+        s1: earlier(outEnd(s), outOf(s, s1)),
       };
     }
   }
@@ -224,26 +223,26 @@ export function srcSpanToSeq(
  *  or in cut material steps INWARD; it is never replaced by the sequence value (the
  *  `seqToTrack(..) ?? seqT` pattern this retired was right only while the two clocks were
  *  equal). */
-export function seqSpanToTrack(segs: Seg[], s0: SeqT, s1: SeqT): { t0: TrackT; t1: TrackT } | null {
-  let t0: number | null = null;
-  let t1: number | null = null;
+export function seqSpanToTrack(segs: TrackSeg[], s0: SeqT, s1: SeqT): { t0: TrackT; t1: TrackT } | null {
+  let t0: TrackT | null = null;
+  let t1: TrackT | null = null;
   for (const s of segs) {
     const end = outEnd(s);
     if (end <= s0 + 1e-9 || s.outStart >= s1 - 1e-9) {
       // a zero-length span exactly on a playing instant still maps
       if (!(s1 - s0 < 1e-9 && s0 >= s.outStart - EPS && s0 < end - EPS)) continue;
     }
-    const a = s.srcStart + (Math.max(s0, s.outStart) - s.outStart) * s.speed;
-    const b = s.srcStart + (Math.min(s1, end) - s.outStart) * s.speed;
+    const a = srcOf(s, later(s0, s.outStart));
+    const b = srcOf(s, earlier(s1, end));
     if (t0 == null) t0 = a;
     t1 = b;
   }
-  return t0 == null || t1 == null ? null : { t0: asTrack(t0), t1: asTrack(t1) };
+  return t0 == null || t1 == null ? null : { t0, t1 };
 }
 
 /** `seqSpanToTrack`, for a span that is KNOWN to play on the track (it was found by reading
  *  the track's audio there). Throws rather than hand back a guess. */
-export function requireSeqSpanToTrack(segs: Seg[], s0: SeqT, s1: SeqT, where: string): { t0: TrackT; t1: TrackT } {
+export function requireSeqSpanToTrack(segs: TrackSeg[], s0: SeqT, s1: SeqT, where: string): { t0: TrackT; t1: TrackT } {
   const span = seqSpanToTrack(segs, s0, s1);
   if (!span) throw new Error(`${where}: nothing of sequence ${s0.toFixed(2)}–${s1.toFixed(2)}s plays on this track (spacer or cut material) — refusing to guess a track time`);
   return span;
@@ -263,7 +262,7 @@ const RAW_PROBE = [0, -0.25, 0.25, -1, 1, -3, 3] as const;
  * The single home for the inline `rawJump` that lived in cli/fst-serve.ts (/history).
  */
 export function rawSpanToComp(
-  clocks: Map<TrackName, Seg[]>,
+  clocks: Map<TrackName, TrackSeg[]>,
   name: TrackName,
   seqToComp: (seqT: SeqT) => CompT | null,
   r0: TrackT,
@@ -325,7 +324,7 @@ export function trackNamesByRef(project: ResolvedProject): Map<string, Set<Track
  * one, that `from` does not play — or that falls where `to` plays nothing — is dropped.
  * `spans` must be sorted by start; the result is too.
  */
-export function spansAsPlayedOn(from: Seg[], to: Seg[], spans: { s: TrackT; e: TrackT }[]): { s: TrackT; e: TrackT }[] {
+export function spansAsPlayedOn(from: TrackSeg[], to: TrackSeg[], spans: { s: TrackT; e: TrackT }[]): { s: TrackT; e: TrackT }[] {
   const out: { s: TrackT; e: TrackT }[] = [];
   const bySrc = [...from].sort((a, b) => a.srcStart - b.srcStart);
   let k = 0;
@@ -334,10 +333,10 @@ export function spansAsPlayedOn(from: Seg[], to: Seg[], spans: { s: TrackT; e: T
     while (k < bySrc.length && bySrc[k].srcEnd <= sp.s) k++;
     for (let j = k; j < bySrc.length && bySrc[j].srcStart < sp.e; j++) {
       const g = bySrc[j];
-      const a = Math.max(sp.s, g.srcStart);
-      const b = Math.min(sp.e, g.srcEnd);
+      const a = later(sp.s, g.srcStart);
+      const b = earlier(sp.e, g.srcEnd);
       if (b <= a) continue;
-      const on = seqSpanToTrack(to, asSeq(g.outStart + (a - g.srcStart) / g.speed), asSeq(g.outStart + (b - g.srcStart) / g.speed));
+      const on = seqSpanToTrack(to, outOf(g, a), outOf(g, b));
       if (on && on.t1 > on.t0) out.push({ s: on.t0, e: on.t1 });
     }
   }
@@ -350,7 +349,7 @@ export function spansAsPlayedOn(from: Seg[], to: Seg[], spans: { s: TrackT; e: T
  * Two speakers can only be compared sample for sample after this — once a spread has offset
  * them, the same index in the two recordings is no longer the same moment of the episode.
  */
-export function rmsAsPlayedOn(from: Seg[], to: Seg[], rms: Float64Array, hz: number, length: number): Float64Array {
+export function rmsAsPlayedOn(from: TrackSeg[], to: TrackSeg[], rms: Float64Array, hz: number, length: number): Float64Array {
   const out = new Float64Array(length);
   const a = [...to].sort((x, y) => x.outStart - y.outStart);
   const b = [...from].sort((x, y) => x.outStart - y.outStart);

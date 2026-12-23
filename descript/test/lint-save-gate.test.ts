@@ -8,6 +8,7 @@
  * and a save that passes the gate reaches editProjectInPlace while one that fails never does.
  */
 
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { lintForSave, saveGateRules, saveGateNoNewRules, isDocOnly } from "../lib/lint/index.js";
 import { docDuplicateSceneIdRule } from "../lib/lint/rules/doc-duplicate-scene-id.js";
@@ -30,7 +31,7 @@ const effect = (id: string) => ({
 });
 
 function comp(id: string, layerIds: string[]): Composition {
-  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 });
+  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: asTrack(0) });
   return {
     id,
     name: id,
@@ -149,6 +150,12 @@ describe("save gate — no new problem the app would reject", () => {
   it("says once what a rule already said", () => {
     expect(lintForSave(driftDoc(["hello\n", "hello world\n"]), good())).toEqual([expect.stringMatching(/^tau-text-drift: /)]);
   });
+
+  it("and says another problem, though the drifted text has the name of what it is about", () => {
+    const edited = driftDoc(["hello world\n", "hello nobody\n"]);
+    tau(edited, 0).defaultSpeaker = { speakerId: "nobody" };
+    expect(lintForSave(edited, good())).toEqual([expect.stringMatching(/^tau-text-drift: .*nobody/), expect.stringMatching(/^app would reject: Missing speaker/)]);
+  });
 });
 
 describe("save gate — what the project already had", () => {
@@ -164,7 +171,7 @@ describe("save gate — what the project already had", () => {
 
   it("a track clip that already drifted is the same finding when its words change", () => {
     const loaded = driftDoc(["hello world\n"]);
-    const t = makeTau({ text: "hello there\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 });
+    const t = makeTau({ text: "hello there\n", duration: 1.0, mediaRefId: "ref-1", offset: asTrack(0) });
     loaded.sequenceScenes![0].timeline.superTau.taus = [t];
     const edited = structuredClone(loaded);
     edited.sequenceScenes![0].timeline.superTau.taus[0].text.string = "hello again there\n";
@@ -248,6 +255,12 @@ describe("ProjectStore.save runs the gate", () => {
     const { project } = await store.load("p1");
     return { store, project };
   }
+
+  it("does not load for a plan made from an earlier head", async () => {
+    vi.mocked(createBackup).mockImplementation(async () => ({ doc: doc([comp("a", ["layer-a"])]), project: projectInfo, headRef: "h1", serverIndex: 1 }));
+    await expect(new ProjectStore("fake-jwt").load("p1", { readAt: "h0" })).rejects.toThrow("was edited after it was read");
+    await expect(new ProjectStore("fake-jwt").load("p1", { readAt: "h1" })).resolves.toBeDefined();
+  });
 
   it("refuses to commit a document with duplicated card-layer ids", async () => {
     const { store, project } = await loadWith(doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]));

@@ -1,3 +1,4 @@
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -26,7 +27,7 @@ function makeComposition(opts: {
   noAudioTrack?: { id: string; type: string; components: Record<string, unknown>[] };
 } = {}): Composition {
   const taus = opts.taus ?? [
-    makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 }),
+    makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: asRef(0) }),
   ];
   return {
     id: "comp-original",
@@ -60,9 +61,9 @@ describe("copyComposition (store path)", () => {
   describe("basic clone", () => {
     it("adds a new composition to the document", () => {
       const taus = [
-        makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 }),
-        makeTau({ text: "world\n", duration: 2.0, mediaRefId: "ref-1", offset: 1.0 }),
-        makeTau({ text: "!\n", duration: 0.5, mediaRefId: "ref-1", offset: 3.0 }),
+        makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: asRef(0) }),
+        makeTau({ text: "world\n", duration: 2.0, mediaRefId: "ref-1", offset: asRef(1.0) }),
+        makeTau({ text: "!\n", duration: 0.5, mediaRefId: "ref-1", offset: asRef(3.0) }),
       ];
       const doc = minimalDoc({ compositions: [makeComposition({ taus })] });
 
@@ -122,7 +123,7 @@ describe("copyComposition (store path)", () => {
 
     it("preserves tau content (text, duration, offset, mediaRefId)", () => {
       const taus = [
-        makeTau({ text: "hello\n", duration: 2.5, mediaRefId: "ref-1", offset: 0.5 }),
+        makeTau({ text: "hello\n", duration: 2.5, mediaRefId: "ref-1", offset: asRef(0.5) }),
         makeTau({ text: "world\n", duration: 1.0, gain: 0 }),
       ];
       const doc = minimalDoc({ compositions: [makeComposition({ taus })] });

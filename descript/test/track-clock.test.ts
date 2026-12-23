@@ -9,24 +9,24 @@
 
 import { asComp, asSeq, asTrack, type CompT, type SeqT } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { resolveAll, type Seg } from "../lib/coordinate-clock.js";
+import { trackSlots, type TrackSeg } from "../lib/coordinate-clock.js";
 import { seqToTrack, trackToSeq, seqSpanToTrack, requireSeqSpanToTrack, srcSpanToSeq, seqWindowToSrc, sceneClocks, requireClock, rawSpanToComp, DIRECT_CLOCK, spansAsPlayedOn } from "../lib/audio/track-clock.js";
-import type { ResolvedProject, Tau } from "../lib/types.js";
+import type { ResolvedProject, TrackTau } from "../lib/types.js";
 import { asTrackName } from "../lib/id-types";
 
-const audio = (offset: number, duration: number, gain?: number): Tau =>
+const audio = (offset: number, duration: number, gain?: number): TrackTau =>
   ({
     id: `t${offset}`,
     audioSegment: { mediaRefId: "ref1", offset, duration, ...(gain != null ? { gain } : {}) },
     text: { string: "" },
-  }) as unknown as Tau;
-const spacer = (duration: number): Tau =>
-  ({ id: `sp${duration}`, audioSegment: { offset: 0, duration }, text: { string: "" } }) as unknown as Tau;
+  }) as unknown as TrackTau;
+const spacer = (duration: number): TrackTau =>
+  ({ id: `sp${duration}`, audioSegment: { offset: 0, duration }, text: { string: "" } }) as unknown as TrackTau;
 
 /** audible segs the way sceneClocks builds them (audio slots, gain > 0) */
-const segsOf = (taus: Tau[]): Seg[] => {
-  const out: Seg[] = [];
-  for (const s of resolveAll(taus)) {
+const segsOf = (taus: TrackTau[]): TrackSeg[] => {
+  const out: TrackSeg[] = [];
+  for (const s of trackSlots(taus)) {
     if (s.kind === "audio" && (s.tau.audioSegment?.gain ?? 1) > 0) out.push(s.seg);
   }
   return out;
@@ -142,7 +142,7 @@ describe("srcSpanToSeq", () => {
 // makes it into the clock map (a name/meta mismatch, or a missing timeline) whose
 // consumers then silently identity-map and displace its audio/words/labels.
 
-const mkTrack = (taus: Tau[], speakerId?: string): ResolvedProject["tracks"][number] =>
+const mkTrack = (taus: TrackTau[], speakerId?: string): ResolvedProject["tracks"][number] =>
   ({
     scene: { name: "trk", timeline: { superTau: { taus } } },
     mediaRef: { id: "m", name: "m" },
@@ -215,12 +215,12 @@ describe("rawSpanToComp", () => {
 });
 
 describe("spansAsPlayedOn", () => {
-  const a: Seg[] = [{ outStart: 0, refId: "a", srcStart: 0, srcEnd: 100, speed: 1 }];
+  const a: TrackSeg[] = [{ outStart: asSeq(0), refId: "a", srcStart: asTrack(0), srcEnd: asTrack(100), speed: 1 }];
   // b: 2 s spacer at 5 s, and b's 20–22 s cut out of the scene
-  const b: Seg[] = [
-    { outStart: 0, refId: "b", srcStart: 0, srcEnd: 5, speed: 1 },
-    { outStart: 7, refId: "b", srcStart: 5, srcEnd: 20, speed: 1 },
-    { outStart: 22, refId: "b", srcStart: 22, srcEnd: 100, speed: 1 },
+  const b: TrackSeg[] = [
+    { outStart: asSeq(0), refId: "b", srcStart: asTrack(0), srcEnd: asTrack(5), speed: 1 },
+    { outStart: asSeq(7), refId: "b", srcStart: asTrack(5), srcEnd: asTrack(20), speed: 1 },
+    { outStart: asSeq(22), refId: "b", srcStart: asTrack(22), srcEnd: asTrack(100), speed: 1 },
   ];
   const sp = (s: number, e: number) => ({ s: asTrack(s), e: asTrack(e) });
   it("moves a span through the sequence onto the other track's clock", () => {

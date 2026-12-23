@@ -113,7 +113,7 @@ export function whyNone(r: Row, policy: RowPolicy): string {
   const ask = policy.speakerChoice === "ask";
   const way = ask ? defaultSpread(r) : null;
   if (way) return `no automatic fix (it used to spread this one): which speaker gives way is yours to hear; use ${spreadFlag(way.first)} (${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"}, +${way.d.toFixed(1)} s) or the other way`;
-  if (ask && r.rule === "tau-cut-sound" && (r.mutes?.length ?? 0) > 1) return `no automatic fix: use ${r.mutes!.map((m) => muteFlag(m.speaker)).join(" or ")}`;
+  if (ask && r.rule === "tau-cut-sound" && r.mutes && r.mutes.length > 1) return `no automatic fix: use ${r.mutes.map((m) => muteFlag(m.speaker)).join(" or ")}`;
   return "no one-step option: read it (`problems show`) and choose";
 }
 
@@ -200,10 +200,14 @@ export const saidOf = (r: { said?: string; message: string }): string => r.said 
 /** s — an open row of the same rule this close to a changed row's spot is the same problem still
  *  there (a move too small to clear it gives the row a new id), not a fix. */
 export const SAME_SPOT_S = 0.3;
+/** A row with a place in the composition. */
+interface PlacedRow extends IdRow { compTime: CompT }
+const isPlaced = (r: IdRow): r is PlacedRow => r.compTime != null;
+
 /** The open row, if any, that is `r`'s problem still at its spot after a change. */
-export function stillThere(rule: string, at: CompT | null, all: readonly IdRow[], exceptId?: string): IdRow | undefined {
+export function stillThere(rule: string, at: CompT | null, all: readonly IdRow[], exceptId?: string): PlacedRow | undefined {
   if (at == null) return undefined;
-  return all.find((x) => x.id !== exceptId && x.rule === currentRule(rule) && !x.resolved && !x.ignored && x.compTime != null && Math.abs(x.compTime - at) <= SAME_SPOT_S);
+  return all.filter(isPlaced).find((x) => x.id !== exceptId && x.rule === currentRule(rule) && !x.resolved && !x.ignored && Math.abs(x.compTime - at) <= SAME_SPOT_S);
 }
 
 /** s — rows this close (composition time) to a rechecked spot are listed with it. */
@@ -214,17 +218,19 @@ export const NEAR_S = 3;
 export function recheck(id: string, at: CompT | null, all: readonly IdRow[], known: ReadonlySet<string>, rule?: string): string[] {
   const me = all.find((r) => r.id === id);
   const out: string[] = [];
-  const same = (!me || me.resolved) && (me?.rule ?? rule) ? stillThere((me?.rule ?? rule)!, at, all, id) : undefined;
-  if (same) out.push(`NOT fixed: ${same.id} is the same problem at this spot now (the change moved it ${(same.compTime! - at! >= 0 ? "+" : "−") + Math.abs(same.compTime! - at!).toFixed(2)} s): ${saidOf(same)}`);
+  const was = me?.rule ?? rule;
+  const same = (!me || me.resolved) && was ? stillThere(was, at, all, id) : undefined;
+  const moved = (r: PlacedRow, digits: number) => { const d = r.compTime - (at ?? 0); return (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(digits); };
+  if (same) out.push(`NOT fixed: ${same.id} is the same problem at this spot now (the change moved it ${moved(same, 2)} s): ${saidOf(same)}`);
   else if (!me) out.push(`fixed: no row at this edge now (${id} is gone from the lint)`);
   else if (me.resolved) out.push(`fixed: ${id} is in the resolved log`);
   else if (me.ignored) out.push(`${id} is ignored`);
   if (at == null) return out;
-  const near = all.filter((r) => r.id !== id && r !== same && !r.resolved && !r.ignored && r.compTime != null && Math.abs(r.compTime - at) <= NEAR_S);
+  const near = all.filter(isPlaced).filter((r) => r.id !== id && r !== same && !r.resolved && !r.ignored && Math.abs(r.compTime - at) <= NEAR_S);
   if (!near.length) out.push(`no other open row within ${NEAR_S} s of it`);
   // nothing remembered yet: nothing can be called new; a row saying what a seen row said is not new
   const isNew = (r: IdRow) => known.size > 0 && !known.has(r.id) && !known.has(rowKey(r));
-  for (const r of near) out.push(`  ${isNew(r) ? "NEW " : "near"}  ${r.id}  ${(r.compTime! - at >= 0 ? "+" : "−") + Math.abs(r.compTime! - at).toFixed(1)} s  ${saidOf(r)}`);
+  for (const r of near) out.push(`  ${isNew(r) ? "NEW " : "near"}  ${r.id}  ${moved(r, 1)} s  ${saidOf(r)}`);
   if (near.some(isNew)) out.push(`a NEW row is one the change made (the problem moved): \`problems show <id>\` it`);
   return out;
 }

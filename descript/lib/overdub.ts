@@ -93,10 +93,10 @@ const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").
 
 /** An overdub ref already in the document whose generated words are `text` (same voice) — lets a
  *  rebuilt composition reuse yesterday's generation instead of paying for it again. */
-export function findExistingOverdub(doc: DescriptDocument, text: string, speakerId: string): MediaRef | undefined {
+export function findExistingOverdub(doc: DescriptDocument, text: string, speakerId: string): (OverdubRef & { assetGuid: string }) | undefined {
   const want = norm(text);
-  return doc.mediaLibrary.mediaRefs.find((r) => {
-    if (r.source !== "overdub") return false;
+  return doc.mediaLibrary.mediaRefs.find((r): r is OverdubRef & { assetGuid: string } => {
+    if (r.source !== "overdub" || !r.audio || !r.assetGuid) return false;
     const words = r.voiceover?.metadata?.alignment ?? [];
     if (words.length === 0) return false;
     const sameVoice = words.every((w) => (w as { speaker?: { speakerId?: string } }).speaker?.speakerId === speakerId);
@@ -104,8 +104,11 @@ export function findExistingOverdub(doc: DescriptDocument, text: string, speaker
   });
 }
 
+/** The media ref of a generated line: always has its audio. */
+type OverdubRef = MediaRef & { audio: NonNullable<MediaRef["audio"]> };
+
 /** Build the MediaRef for a server-generated overdub asset (the app's `Ip` + imputation assetJson). */
-export function buildOverdubMediaRef(i: { id: string; asset: OverdubAsset; speakerId: string; alignmentAssetHex: string }): MediaRef {
+export function buildOverdubMediaRef(i: { id: string; asset: OverdubAsset; speakerId: string; alignmentAssetHex: string }): OverdubRef {
   const { asset } = i;
   const url = `https://fake-url.example.com/imputation-artifact-${asset.assetGuid}.wav`;
   const audioMeta = { bitrate: asset.sampleRate * 16 * asset.channelCount, channel_count: asset.channelCount, codec: "pcm_s16le", sample_rate: asset.sampleRate };
@@ -154,13 +157,13 @@ export function buildOverdubMediaRef(i: { id: string; asset: OverdubAsset; speak
     isGlobalAsset: true,
     assetGuid: asset.assetGuid,
     assetLocalId: asset.assetGuid,
-  } as unknown as MediaRef;
+  } as unknown as OverdubRef;
 }
 
 /** The per-file transcript scene for an overdub ref: one tau over the whole file whose text is
  *  the generated words joined by spaces (what the app writes — no punctuation). */
-export function buildOverdubTranscript(i: { mediaRef: MediaRef; words: GeneratedWord[]; mintId: () => string }): Transcript {
-  const t = buildMediaTranscript({ name: i.mediaRef.displayName!.replace(/\.wav$/, ""), mediaRefId: i.mediaRef.id, duration: i.mediaRef.audio!.duration, mintId: i.mintId });
+export function buildOverdubTranscript(i: { mediaRef: OverdubRef; words: GeneratedWord[]; mintId: () => string }): Transcript {
+  const t = buildMediaTranscript({ name: (i.mediaRef.displayName ?? "").replace(/\.wav$/, ""), mediaRefId: i.mediaRef.id, duration: i.mediaRef.audio.duration, mintId: i.mintId });
   const tau = t.timeline.superTau.taus[0];
   tau.text = { string: i.words.map((w) => w.word).join(" "), attributes: [] };
   return t;
@@ -181,7 +184,7 @@ export function taskKeyFor(taskId: string): number {
 export function attachOverdub(
   doc: DescriptDocument,
   tau: Tau,
-  i: { job: OverdubJob; asset: OverdubAsset; speakerId: string; mintId: () => string; reuse?: MediaRef },
+  i: { job: OverdubJob; asset: OverdubAsset; speakerId: string; mintId: () => string; reuse?: OverdubRef },
 ): MediaRef {
   let ref = i.reuse;
   if (!ref) {
@@ -194,7 +197,7 @@ export function attachOverdub(
     doc.rootMediaFolder ??= { id: i.mintId(), items: [] } as unknown as NonNullable<DescriptDocument["rootMediaFolder"]>;
     (doc.rootMediaFolder.items as unknown[]).push(transcript.id);
   }
-  const duration = ref.audio!.duration;
+  const duration = ref.audio.duration;
   tau.audioSegment = { mediaRefId: ref.id, offset: asRef(0), duration, gain: 1, suppressAutoMerge: false, speed: 1, effects: [] };
   tau.isScriptClip = false;
   tau.ignoreAlignment = false;

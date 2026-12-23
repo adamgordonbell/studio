@@ -309,20 +309,20 @@ export function detectFillers(tracks: TrackLabeling[], opts: FillerOpts = {}): F
       let dispStartDb = startDb;
       let dispEndDb = endDb;
       if (i === j && a.imprintOk && category === "near") {
-        const sR = a.startR != null && a.startDbR != null ? a.startDbR : Infinity;
-        const eR = a.endR != null && a.endDbR != null ? a.endDbR : Infinity;
-        if (Math.max(Math.min(startLvl, sR), Math.min(endLvl, eR)) < freeDb) {
+        const dipAt = (t: TrackT | undefined, db: number | undefined) => (t != null && db != null ? { t, db } : null);
+        const startDip = dipAt(a.startR, a.startDbR), endDip = dipAt(a.endR, a.endDbR);
+        if (Math.max(Math.min(startLvl, startDip?.db ?? Infinity), Math.min(endLvl, endDip?.db ?? Infinity)) < freeDb) {
           category = "free";
           const bits: string[] = [];
-          if (sR < startLvl) {
-            cutFrom = a.startR!;
-            dispStartDb = a.startDbR!;
-            bits.push(`start dip ${Math.round((a.startR! - a.start) * 1000)}ms ${startDb.toFixed(0)}→${sR.toFixed(0)}dB`);
+          if (startDip && startDip.db < startLvl) {
+            cutFrom = startDip.t;
+            dispStartDb = startDip.db;
+            bits.push(`start dip ${Math.round((startDip.t - a.start) * 1000)}ms ${startDb.toFixed(0)}→${startDip.db.toFixed(0)}dB`);
           }
-          if (eR < endLvl) {
-            tailFrom = a.endR!;
-            dispEndDb = a.endDbR!;
-            bits.push(`end dip ${Math.round((a.endR! - a.end) * 1000)}ms ${endDb.toFixed(0)}→${eR.toFixed(0)}dB`);
+          if (endDip && endDip.db < endLvl) {
+            tailFrom = endDip.t;
+            dispEndDb = endDip.db;
+            bits.push(`end dip ${Math.round((endDip.t - a.end) * 1000)}ms ${endDb.toFixed(0)}→${endDip.db.toFixed(0)}dB`);
           }
           confWhy = `two-signal upgrade: imprint ${a.imprint?.toFixed(3)} + ${bits.join(", ")}${conf !== "high" ? ` — was: ${confWhy}` : ""}`;
           conf = "rescued";

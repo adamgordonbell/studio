@@ -241,8 +241,8 @@ export function toMappedSegments(
   const result: MappedSegment[] = [];
 
   for (const slice of slices) {
-    if (slice.hasHeading) {
-      const markerText = markers.get(slice.tau.id)!;
+    const markerText = slice.hasHeading ? markers.get(slice.tau.id) : undefined;
+    if (markerText !== undefined) {
       const headingMatch = markerText.match(/^(#{1,6})\s+(.*)/);
       const level = headingMatch ? headingMatch[1].length : 1;
       const hText = headingMatch ? headingMatch[2] : markerText;

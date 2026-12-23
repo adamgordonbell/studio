@@ -41,13 +41,14 @@ afterAll(() => {
   app.close();
 });
 
-interface Ran { code: number; out: string[]; err: string[] }
+interface Ran { code: number; out: string[]; err: string[]; stdout: string[] }
 /** Run a command in this process: what it printed on each stream, and its exit code. */
 async function run(name: "fst-ops" | "problems" | "revert", args: string[]): Promise<Ran> {
-  const out: string[] = [], err: string[] = [];
+  const out: string[] = [], err: string[] = [], stdout: string[] = [];
   const { argv, exitCode } = process;
   const spies = [
     vi.spyOn(console, "log").mockImplementation((...a) => void out.push(a.join(" "))),
+    vi.spyOn(process.stdout, "write").mockImplementation((s) => (stdout.push(String(s)), true)),
     vi.spyOn(console, "error").mockImplementation((...a) => void err.push(a.join(" "))),
   ];
   process.argv = ["node", "", ...args];
@@ -55,19 +56,18 @@ async function run(name: "fst-ops" | "problems" | "revert", args: string[]): Pro
   try {
     const { main } = (await COMMANDS.load(name)) as { main: () => Promise<void> };
     const code = await main().then(() => Number(process.exitCode ?? 0), (e: Error) => (err.push(e.message), codeOf(e)));
-    return { code, out, err };
+    return { code, out, err, stdout };
   } finally {
     process.argv = argv;
     process.exitCode = exitCode;
     for (const s of spies) s.mockRestore();
   }
 }
-/** What --json printed. The server is in this process and logs on the same streams; the command itself
- *  prints one line. */
-function receiptOf({ out }: Ran): Receipt {
-  const said = out.filter((l) => !/^\s/.test(l));
-  expect(said).toHaveLength(1);
-  return JSON.parse(said[0]) as Receipt;
+/** What --json left on stdout: the receipt and nothing else. (The server, in this process, logs through
+ *  console, which `run` reads apart.) */
+function receiptOf({ stdout }: Ran): Receipt {
+  expect(stdout).toHaveLength(1);
+  return JSON.parse(stdout[0]) as Receipt;
 }
 /** Each clip of the composition: where it plays, what of, and its words. */
 const clips = async () => {

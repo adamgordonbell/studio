@@ -36,3 +36,15 @@ export function episodeComposition(ptr: EpisodePointers, wanted: string | undefi
   console.error(names ? `${ptr.dataToml} names ${ptr.compositions.length} compositions (${names}): pass --composition <name>` : `${ptr.dataToml} names no composition`);
   process.exit(2);
 }
+
+/** The episode the project is cut in: its data.toml, and the compositions with a draft; undefined when
+ *  none names it. For a command that has already written: a broken one is said, and stops nothing. */
+export function episodeOf(projectId: string): { dataToml: string; compositions: string[] } | undefined {
+  try {
+    const dataToml = dataTomlForProject(projectId);
+    return dataToml ? { dataToml, compositions: loadEpisodePointers(dataToml).compositions.map((c) => c.name) } : undefined;
+  } catch (e) {
+    console.warn(`  (${(e as Error).message})`);
+    return undefined;
+  }
+}

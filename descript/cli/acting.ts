@@ -10,13 +10,14 @@
  * The reads after a write that a caller would make next (is the row fixed, did it make another, what is
  * to be carried into the episode, how is it undone) are made here, once.
  */
-import { dataTomlForProject, loadEpisodePointers } from "../lib/episode/pointers.js";
 import type { StatusResponse } from "../lib/fst/routes.js";
 import { rowKey } from "../lib/lint/finding-time.js";
 import { knownOf, saidOf, seenOf, stateOf, type IdRow } from "../lib/problem-loop.js";
-import { carrySteps, heardChanges, receiptLines, type PlaceChange, type Receipt, type RowSaid, type RowsAfter, type Step } from "../lib/receipt.js";
+import { carrySteps, heardChanges, type PlaceChange, type Receipt, type RowSaid, type RowsAfter, type Step } from "../lib/receipt.js";
 import { EXIT, exitFor } from "./exit.js";
 import { compClips, editState, forgetClips, get, headName, onlyIfHead, outcome, projectRead, takeTickets, UNKNOWN } from "./fst-client.js";
+import { episodeOf } from "./open-episode.js";
+import { keepStdout, sayReceipt } from "./say-receipt.js";
 import { listRows, rowAt, spotNow } from "./problem-rows.js";
 
 /** What the edit came to, where it was several: parts done and not, and the rows it was asked for. */
@@ -61,17 +62,6 @@ const rowsOf = async (comp: string): Promise<IdRow[] | Error> => {
   }
 };
 
-/** The episode the project is cut in: its data.toml, and the compositions with a draft. */
-export function episodeOf(projectId: string): { dataToml: string; compositions: string[] } | undefined {
-  try {
-    const dataToml = dataTomlForProject(projectId);
-    return dataToml ? { dataToml, compositions: loadEpisodePointers(dataToml).compositions.map((c) => c.name) } : undefined;
-  } catch (e) {
-    console.warn(`  (${(e as Error).message})`);
-    return undefined;
-  }
-}
-
 /** The other compositions that play what was changed: their rows were not looked at. */
 const unchecked = (heard: readonly PlaceChange[], comp: string): Step[] =>
   heard.flatMap((h) => (h.composition !== undefined && h.composition !== comp && h.clips?.length ? [{ run: `descript problems list --tier fix --comp "${h.composition}"`, why: "it plays what changed too, and its rows were not rechecked" }] : []));
@@ -79,8 +69,7 @@ const unchecked = (heard: readonly PlaceChange[], comp: string): Step[] =>
 /** Make an edit in `comp` and say what it did. What `edit` throws after it has written something is said
  *  with the receipt of what it wrote. */
 export async function acting(comp: string, flags: ReceiptFlags, edit: () => Promise<Did | void>): Promise<void> {
-  const { log } = console;
-  if ("json" in flags) console.log = console.error;
+  const giveBack = keepStdout();
   try {
     const status = await get<Partial<StatusResponse>>("/status");
     const { head } = await editState();
@@ -131,13 +120,12 @@ export async function acting(comp: string, flags: ReceiptFlags, edit: () => Prom
         : rows?.asked.some((a) => a.state === "ignored") ? { noUndo: "an ignore is no edit: take it back in the Problems panel" }
         : {}),
     };
-    if ("json" in flags) log(JSON.stringify(receipt));
-    else for (const l of receiptLines(receipt)) log(l);
+    sayReceipt(receipt);
     if (lost !== undefined) console.error(`NOT saved: ${lost}`);
     if (failed) console.error(`the rest was NOT done: ${failed.message}`);
     // `failed` here is after something was written, or may have been
     process.exitCode = failed || !known || (lost !== undefined && kept > 0) ? EXIT.partial : lost !== undefined ? EXIT.refused : exitFor({ done: did.done ?? 1, not: did.not ?? 0 });
   } finally {
-    console.log = log;
+    giveBack();
   }
 }

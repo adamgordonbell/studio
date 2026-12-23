@@ -68,10 +68,10 @@ const PROJECT_FIXES = new Set<RuleName>(["doc-duplicate-effect-id", "doc-duplica
 const NO_REWRITE = { rebuild: "none" } as FixOp;
 import { dataTomlOfProject } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
-import { followEpisode } from "../lib/episode/follow.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { runMain } from "./exit.js";
 
 /** The rules a `--rule a,b` names, each by its current name (a category of a rule means the rule);
  *  every rule without one. Any name that is not a rule: the unknown ones instead. */
@@ -293,11 +293,10 @@ export async function main(): Promise<void> {
     note: { ops: rewrote ? ["lint-fix", "seq-rewrite"] : ["lint-fix"] },
     // what makes a fix undoable later (FST's History, `descript revert`)
     history: applied.map((r) => ({ what: r.op, rows: () => stampRun(manualEntriesForEdits(r.pre, r.edits, { op: r.op }), r.pre) })),
+    // a fix can change the sequence's words or what a composition plays
+    ...(episodeToml ? { follow: { dataToml: episodeToml, inStep: inStepBefore } } : {}),
   });
   if (!saved) return;
-
-  // A fix can change the sequence's words or what a composition plays: the episode's files follow.
-  if (episodeToml) followEpisode(episodeToml, inStepBefore);
 
   console.log(`\nDone. Re-run lint to confirm.`);
 }
@@ -331,8 +330,5 @@ export function describeEdit(edit: Edit, project: ResolvedProject): string {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

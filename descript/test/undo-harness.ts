@@ -26,6 +26,7 @@ import { anchoredTauIds, contiguousRuns } from "../lib/merge-contiguous-edits.js
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import { isAudioTau, type AudioTau, type ResolvedProject, type Tau } from "../lib/types.js";
+import { listMarkers, setMarkerTextEdits } from "../lib/markers.js";
 
 /** The document's bytes, but for the one flag every edit clears: `isAlignmentValid`,
  *  which tells the app to pair its texts with the audio again when it opens the project. */
@@ -141,6 +142,11 @@ export const WRITES = {
     const end = compPlaces(c.timeline.superTau.taus).at(-1)?.end ?? 0;
     const t0 = rnd() * end;
     return buildCompRangeDeleteEdits(p, { comp: c.name!, t0: asComp(t0), t1: asComp(Math.min(end, t0 + 0.1 + rnd() * 6)) });
+  },
+  "name headings": (p, rnd) => {
+    const { composition: c } = compOf(p, rnd);
+    const at = listMarkers(p, c.name!);
+    return at.length ? setMarkerTextEdits(p, c.name!, at.map((m) => ({ id: m.id, text: `${m.text} ${Math.floor(rnd() * 1e6)}` }))) : null;
   },
   "remove clips": onClip((p, comp, t) => op(p, { op: "remove-taus", comp, tauIds: [t.id] })),
   merge: (p, rnd) => {

@@ -7,6 +7,7 @@
 
 import { freeze } from "immer";
 import { notBefore } from "../no-new.js";
+import { Refused } from "../refused.js";
 import { fetchCommitLog, fetchStageLog, type CommitLog } from "../transport/history.js";
 import type { CommitNote } from "../commit-note.js";
 import { createBackup, packageBackup } from "../transport/fetch.js";
@@ -93,6 +94,13 @@ export class ProjectStore {
     return saveFindings(snapshot.originalDoc, project.doc, opts);
   }
 
+  /** The project as it was loaded, for a receipt of the save that is about to be made: a copy of its own. */
+  loaded(projectId: string): { project: ResolvedProject; name: string; headRef: string } {
+    const snapshot = this.snapshots.get(projectId);
+    if (!snapshot) throw new Error(`No snapshot for project ${projectId} — call load() first`);
+    return { project: resolveProject(structuredClone(snapshot.originalDoc)), name: snapshot.projectInfo.name, headRef: snapshot.headRef };
+  }
+
   /** Structural errors the loaded document already had — reported, never a save blocker. */
   preexisting(projectId: string): string[] {
     const snapshot = this.snapshots.get(projectId);
@@ -124,7 +132,7 @@ export class ProjectStore {
         for (const e of errors) console.warn(`   ${e}`);
       } else {
         this.snapshots.delete(projectId);
-        throw new Error(`Validation failed: ${errors.join("; ")}`);
+        throw new Refused(`Validation failed: ${errors.join("; ")}`);
       }
     }
 

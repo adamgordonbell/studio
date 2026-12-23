@@ -30,9 +30,11 @@ import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown } from "../lib/markers.js";
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
+import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { formatTime } from "../lib/utils.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** Published headings are Title Case and capped by the TOC preprocessor. */
 const MAX_HEADING_LEN = 51;
@@ -58,7 +60,7 @@ export async function main(): Promise<void> {
 
   if (positional.length === 0) {
     console.error("Usage: descript markers <project> --comp <name> [--from headings.md | --set-from transcript.md] [--dry-run]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   if (fromPath && setFromPath) {
@@ -125,7 +127,7 @@ export async function main(): Promise<void> {
       console.log(`\nNothing to change — the composition already carries exactly these headings.`);
       return;
     }
-    if (await finishLiveEdit({ store, projectId, project: updated, ...ending })) console.log(`\nSaved.`);
+    if (await finishLiveEdit({ store, projectId, project: updated, ...ending, wayBack: "a replaced set is written again from a transcript carrying the old headings; the pre-save backup has them" })) console.log(`\nSaved.`);
     return;
   }
 
@@ -151,13 +153,10 @@ export async function main(): Promise<void> {
     console.log(`\nNothing to change — every label already matches.`);
     return;
   }
-  if (!(await finishLiveEdit({ store, projectId, project: applyEdits(project, edits), ...ending }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: applyEdits(project, edits), ...ending, wholeOnly: true, history: [{ what: "the labels", rows: () => manualEntriesForEdits(project, edits, { op: "markers", comp: compName }) }] }))) return;
   console.log(`\nSaved. Anchors untouched — only labels changed.`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

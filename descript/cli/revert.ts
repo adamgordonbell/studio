@@ -67,15 +67,16 @@
  * tracks, the sequence text, each composition no refused row is on), held to the same rule,
  * and its line says it was partial.
  *
- * Exit 0 when every chosen row was (or would be) undone; 1 when some were refused (with
- * --apply the rows that could be undone are still saved), the self-check failed (not saved
- * without --force-inexact) or the save gate failed (not saved); 2 on usage or a crash; 4 when
- * the return gate stops it (nothing written). docs/fix-runs.md has the table.
+ * Exit codes (cli/exit.ts): 0 every chosen row was (or would be) undone; 3 some were and some were
+ * refused; 1 nothing was: all refused, the self-check failed (without --force-inexact) or the save gate
+ * did; 2 on usage or a crash; 4 when the return gate stops it. docs/fix-runs.md has the table.
+ *
+ * It ends in a receipt, as every write does (lib/receipt.ts).
  */
 
 import { commandFlags, flagAs, GATE_FLAGS, orFlagExit } from "./flags.js";
 import { acting, RECEIPT_FLAGS, type ReceiptFlags } from "./acting.js";
-import { EXIT, runMain } from "./exit.js";
+import { EXIT, exitFor, runMain } from "./exit.js";
 import { compToEdit, get, readingProject } from "./fst-client.js";
 import { make } from "./fst-ops.js";
 import { Refused } from "../lib/refused.js";
@@ -88,7 +89,6 @@ import { revertGuards } from "../lib/fst/revert-since.js";
 import { describeSelfCheck, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
 import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
-import { followEpisode } from "../lib/episode/follow.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -105,13 +105,14 @@ export interface Run {
   id?: string;
 }
 
-/** Group the log into runs: rows sharing a run id; for rows without one, neighbouring rows of
+/** Group the log into runs: rows sharing a run id, whatever each did (`edit-comp` trims and removes in
+ *  one save); for rows without one, neighbouring rows of
  *  one operation, each within RUN_GAP of the last. */
 export function runsOf(entries: ActionEntry[]): Run[] {
   const runs: Run[] = [];
   for (const e of entries) {
     const last = runs[runs.length - 1];
-    const same = last && last.op === e.op && (e.runStamp?.id || last.id ? e.runStamp?.id === last.id : Date.parse(e.at) - Date.parse(last.to) <= RUN_GAP_MS);
+    const same = last && (e.runStamp?.id || last.id ? e.runStamp?.id === last.id : last.op === e.op && Date.parse(e.at) - Date.parse(last.to) <= RUN_GAP_MS);
     if (last && same) {
       last.rows.push(e);
       last.to = e.at;
@@ -123,7 +124,8 @@ export function runsOf(entries: ActionEntry[]): Run[] {
 /** The runs of fix type `op` that still have rows in effect, newest first: what `--op` undoes. */
 export function runsToUndo(forward: ActionEntry[], live: Set<string | undefined>, op: string): Run[] {
   return runsOf(forward)
-    .filter((r) => r.op === op && r.rows.some((e) => e.id && live.has(e.id)))
+    .map((r) => ({ ...r, rows: r.rows.filter((e) => e.op === op) }))
+    .filter((r) => r.rows.some((e) => e.id && live.has(e.id)))
     .reverse();
 }
 
@@ -216,6 +218,8 @@ export const rowLines = (rows: ActionEntry[], live: Set<string | undefined>): st
 
 const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
+const UNDONE = "an undo is taken back in the editor (redo, or its row in History)";
+
 type OpenFlags = { row?: string; op?: string; run?: string; since?: string; apply?: string } & ReceiptFlags;
 
 /** `--open`: the undo the editor's History makes, row by row, newest first, each planned by the server
@@ -246,7 +250,7 @@ async function revertOpen(projectRef: string, options: OpenFlags): Promise<void>
         console.log(`NOT undone: ${rowLines([e], live)[0]}: ${err.message}`);
       }
     }
-    return { done, not: rows.length - done, noUndo: "an undo is taken back in the editor (redo, or its row in History)" };
+    return { done, not: rows.length - done, noUndo: UNDONE };
   });
 }
 
@@ -256,7 +260,7 @@ const refuseChoice = (why: string): never => {
 };
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["run", "since", "row", "op", "sequence", ...RECEIPT_FLAGS.values], booleans: ["apply", "rows", "open", "json", "built-on-ok", "past-rebuild", "force-inexact", "no-sync", "no-batch", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["run", "since", "row", "op", "sequence", ...RECEIPT_FLAGS.values], booleans: ["apply", "rows", "open", "built-on-ok", "past-rebuild", "force-inexact", "no-sync", "no-batch", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const [input] = positional;
   if (!input) {
@@ -357,7 +361,7 @@ export async function main(): Promise<void> {
 
   if (done.length === 0) {
     store.discard(projectId);
-    process.exit(refused.length ? 1 : 0);
+    process.exit(exitFor({ done: 0, not: refused.length }));
   }
   const inexact = checks.filter((c) => c.check.status === "mismatch");
   // What the commit says of itself decides whether a later rebuild is still safe
@@ -370,10 +374,11 @@ export async function main(): Promise<void> {
     note: { ops: comps.length ? ops.map((o) => `revert:${o}`) : ["revert:sequence"] },
     refusals: inexact.length && !("force-inexact" in options) ? [`the self-check found the text not back as it was before ${inexact.map((c) => c.label).join(", ")} (--force-inexact saves anyway)`] : [],
     history: [{ what: "the undo", rows: () => done.map((d) => d.entry) }],
+    wayBack: UNDONE,
+    ...(dataToml ? { follow: { dataToml, inStep } } : {}),
   });
-
-  if (saved && dataToml) followEpisode(dataToml, inStep);
-  process.exit(refused.length || inexact.length ? 1 : 0);
+  // a dry run says what the save would: some of the rows would stay
+  process.exitCode = saved || !refused.length ? exitFor({ done: done.length, not: refused.length }) : EXIT.partial;
 }
 
 if (process.argv[1]?.endsWith("revert.ts")) {

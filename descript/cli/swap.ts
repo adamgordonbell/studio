@@ -51,6 +51,8 @@ import { downloadMediaAudio } from "../lib/descript-api.js";
 import { ensureLabels, labelsNeedPython } from "./ensure-labels.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
+import { orRefused } from "../lib/refused.js";
 
 const USAGE =
   'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--skip-narration] [--llm-match] [--no-label] [--apply] [--force]';
@@ -96,7 +98,7 @@ async function main(): Promise<void> {
   });
   if (!input || !compName || !sel || !options.draft) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Offline first: the draft must validate (as for build) and the line must resolve.
@@ -166,7 +168,7 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n4. Swap in "${comp}"`);
-  const plan = planSwap(project, comp, clips, lineSegs);
+  const plan = orRefused(() => planSwap(project, comp, clips, lineSegs));
   for (const l of plan.describe) console.log(`   ${l}`);
   if (plan.unchanged) {
     store.discard(projectId);
@@ -208,8 +210,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

@@ -65,6 +65,8 @@ import {
 } from "../lib/comp-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
+import { orRefused } from "../lib/refused.js";
 
 const USAGE =
   "Usage: descript edit-comp <project> --comp <name> <edits.json> [--by-index] [--expect <comp.json>] [--apply] [--force]\n" +
@@ -86,7 +88,7 @@ async function main(): Promise<void> {
   const editsPath = edits && inputPath(edits);
   if (!input || (!editsPath && !list)) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Parse the file before touching the network — a typo in the spec should fail in a millisecond.
@@ -102,7 +104,7 @@ async function main(): Promise<void> {
     gate: !!editsPath, // a listing writes nothing, so nor may the gate
     resolve: (project, { name }) => {
       const found = compositionOrExit(project.compositions, options.comp, name);
-      return { rc: found, comp: cname(found), plan: planCompEdits(project, cname(found), specs, { byIndex: "by-index" in options }) };
+      return { rc: found, comp: cname(found), plan: orRefused(() => planCompEdits(project, cname(found), specs, { byIndex: "by-index" in options })) };
     },
   });
   console.log(`   Project: "${projectInfo.name}"`);
@@ -146,7 +148,4 @@ async function main(): Promise<void> {
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

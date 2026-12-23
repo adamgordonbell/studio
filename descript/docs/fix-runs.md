@@ -36,7 +36,7 @@ The run never does a full rebuild. An op whose batch re-merges the sequence beyo
 
 **Output.** A line as each op starts (`[2/3] remove-fillers: started 14:02:11 (95 s in)`), the op's own report, and at the end the table: one line per op with its verdict, row count, the chain before and after, whether following into the files would go through, the timing check (`ok` or how many words are off), lint errors, and each regression rule's count. Verdicts: `applied` (kept), `undone` (made it worse, taken back), `nothing` (no change), `refused` (not run, or not kept for a reason other than worse; the reason is printed), `failed` (its undo did not give the document back; the run stopped). The store's "Text validation warning" lines are counted, not printed; `--verbose` prints them.
 
-**Exit codes** (`FIX_RUN_EXIT`): `0` every op asked for was kept or had nothing to do; `3` some op was undone or refused; `1` the run stopped (an undo failed) or crashed; `2` usage. A script can tell "all kept" from "something was taken back or left out" by 0 versus 3.
+**Exit codes** (`FIX_RUN_EXIT`): `0` every op asked for was kept or had nothing to do; `3` some op was undone or refused; `2` the run stopped (an undo failed), crashed, or could not be read. A script can tell "all kept" from "something was taken back or left out" by 0 versus 3.
 
 With `--apply`, each kept op's rows are recorded with the time they were saved, so `revert`'s list shows each run at its own time.
 
@@ -111,13 +111,14 @@ The comparison is only fair when nothing done after the run is still in effect. 
 | code | when | saved? |
 |---|---|---|
 | `0` | every chosen row was undone (a dry run: could be) | yes, with `--apply` |
-| `1` | some rows were refused | yes: the rows that could be undone are saved, with `--apply` |
+| `3` | some rows were undone, some refused | yes: the rows that could be undone are saved, with `--apply` |
+| `1` | every row was refused | no |
 | `1` | the self-check failed | no, unless `--force-inexact` |
 | `1` | the save gate failed | no |
 | `2` | usage, or the command crashed | no |
 | `4` | the return gate stopped it | no |
 
-A refusal is not all or nothing: with `--apply`, the rows that could be undone are saved and recorded, the refused ones stay applied, and the command exits 1. Listing the runs (`descript revert <project>`) shows what is still applied.
+A refusal is not all or nothing: with `--apply`, the rows that could be undone are saved and recorded, the refused ones stay applied, and the command exits 3. Listing the runs (`descript revert <project>`) shows what is still applied.
 
 **The rewrite barrier.** An undo re-merges only the spans around the words it restores. Words that a later full rebuild or span repair re-merged elsewhere stay as that rewrite left them, so the stored text cannot come back exactly. `revert` therefore refuses a run if a later commit's note is one of the `SEQUENCE_REWRITE_NOTES` (`lib/fst/fix-ops.ts`, the list): the repair commands that rewrite the sequence text, `seq-rewrite` (which `lint --fix` adds to its note when a fixed rule rewrites stored text, `seq-stored-vs-rebuilt`), and `adopt-rollup`'s `rollup-<version>`.
 

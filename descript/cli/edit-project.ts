@@ -115,7 +115,6 @@ import { computeTrimSilenceEdits } from "../lib/audio/compute-trim-edits.js";
 import { trimSilenceToFixpoint } from "../lib/audio/trim-fixpoint.js";
 import { computeSpeedSilenceEdits } from "../lib/audio/compute-speed-edits.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
-import { followEpisode } from "../lib/episode/follow.js";
 import { dataTomlOfProject } from "./open-episode.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { computeAdoptRollupEdits, computeResetBreakEdits } from "../lib/sequence-breaks.js";
@@ -124,6 +123,7 @@ import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { runMain, EXIT } from "./exit.js";
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
@@ -542,13 +542,13 @@ export async function main(): Promise<void> {
     console.error("");
     console.error("All edits are live. If you need safety, run `descript clone` first.");
     console.error("If no project ID is given, shows a picker of recent projects.");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const run = orFlagExit(() => planEditRun(positional, options));
   if ("error" in run) {
     for (const line of run.error) console.error(line);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const { ops: sortedOps, input, notes, options: namedOptions, needsReturnGate } = run.plan;
   for (const note of notes) console.log(note);
@@ -652,7 +652,9 @@ export async function main(): Promise<void> {
     return;
   }
 
-  // Before the save, while the loaded document is still in hand: which of the episode's
+  // An edit can change the sequence's words (a spread brings talked-over words back), so an episode whose
+  // data.toml names this project has its transcript and drafts carried after the save. Asked before it,
+  // while the loaded document is still in hand: which of the episode's
   // drafts say what their compositions play (lib/episode/follow.ts runs `pull` for those after).
   const inStepBefore = episodeToml && !dryRun ? compositionsInStep(episodeToml, loadedProject.doc) : [];
   // The commit says which passes made it and which composition they were aimed at: that note
@@ -663,6 +665,7 @@ export async function main(): Promise<void> {
     store, projectId, project, apply: !dryRun, step: 4, forcePastGate: force, toSave: "run without --dry-run to save",
     note: { ops: noteOps },
     history: [{ what: "the removals", rows: () => historyEntries }],
+    ...(episodeToml ? { follow: { dataToml: episodeToml, inStep: inStepBefore } } : {}),
   });
   if (!saved) return;
   recordDismissed();
@@ -670,17 +673,8 @@ export async function main(): Promise<void> {
   const url = `https://web.descript.com/${projectId}`;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: ${url}`);
-
-  // An edit can change the sequence's words (a spread brings talked-over words back). When
-  // an episode's data.toml names this project, bring its transcript and drafts back in step.
-  // A separate program on purpose: this command edits audio and knows nothing of those files.
-  // Best-effort: the edit is saved either way, and `descript check` shows a sync that is owed.
-  if (episodeToml) followEpisode(episodeToml, inStepBefore);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

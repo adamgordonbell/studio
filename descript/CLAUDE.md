@@ -30,9 +30,19 @@ just descript clone <project>    ·    just descript backup <project>          #
 
 **Saving.** Dry run is opt-in: most commands save unless given `--dry-run`. The ones listed above with `[--apply]` are the other way round. Flags are strict, so a mistyped `--dry-run` stops the command instead of saving: an unknown flag exits 2 with the nearest name. `--comp`/`--composition` and `--seq`/`--sequence` are the same flag on every command. A command that writes in one composition refuses when none is named and the project has several; that includes `lint --fix`, `edit merge-contiguous` and `edit redact-bleeds`.
 
-**The receipt.** `edge`, `mute`, `cut`, `spread`, `problems resolve|fix` and `revert --open` end by printing one (`lib/receipt.ts`): the head before and after, the run id, what is heard differently (each clip by its id), the Problems rows fixed, not fixed and new, what is owed to the episode's files, and the command that undoes it. `--json` prints it as one value on stdout. The edit is refused when the editor has since loaded another project; `--if-head <head>` (a receipt's `after`) also refuses when anything was written since.
+**The receipt.** A command that saves an edit ends by printing one (`lib/receipt.ts`): the head before and after, the run id, what is heard differently (each clip by its id), what is owed to the episode's files, and the command that undoes it. `--json` prints it as one value on stdout, and the rest on stderr. The undo is named only when undoing the rows, tried in memory, gives everything back (`lib/fst/gives-back.ts`); otherwise the receipt says it is not, and what the way back is (`build`, a moved clip, a new layer, a replaced heading set).
 
-**Exit codes.** `lint` and `validate` exit 1 on an error (`lint` warnings alone exit 0), a dry run exits 1 when the save would be refused (not because there is something to change), and a usage error exits 2.
+Through the editor (`edge`, `mute`, `cut`, `spread`, `problems resolve|fix`, `revert --open`) it also has the Problems rows: those asked for as fixed or not fixed, and the new ones. Such an edit is refused when the editor has since loaded another project; `--if-head <head>` (a receipt's `after`) refuses when anything was written since. `fix-run` prints its own table, with each run's id.
+
+**Exit codes** (`cli/exit.ts`; end a command with `runMain`, refuse with `Refused`):
+
+| code | |
+|---|---|
+| 0 | done, or nothing to do |
+| 1 | refused, nothing written; a dry run whose save would be refused; `lint`, `validate`, `check` found an error |
+| 2 | the command line could not be read (a name that matches nothing too), or something failed |
+| 3 | partly: some of it was done, or nobody can say; the output says which |
+| 4 | the return gate stopped it |
 
 `build` places lines without an LLM; `--llm-match` turns on the paid tier for lines that paraphrase the tape ([docs/match-pipeline.md](docs/match-pipeline.md)).
 

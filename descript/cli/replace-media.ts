@@ -58,6 +58,7 @@ import {
 import type { DescriptDocument, MediaRef, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import { openLive } from "./open-live.js";
 import { minutesAndSeconds } from "../lib/utils.js";
+import { runMain, EXIT } from "./exit.js";
 
 /** Stands in for the new asset until there is one, so the gate can be asked first. */
 const NOT_UPLOADED = "not-uploaded";
@@ -134,13 +135,13 @@ async function main(): Promise<void> {
   const currentFile = options.current;
   if (currentFile && !fs.existsSync(currentFile)) {
     console.error(`--current file not found: ${currentFile}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const newFile = inputPath(newFileArg);
   if (!fs.existsSync(newFile)) {
     console.error(`New file not found: ${newFile}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Shared resolver: full id/URL, id prefix, or name fragment (one read-only list call).
@@ -274,8 +275,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

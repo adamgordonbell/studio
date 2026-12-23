@@ -47,6 +47,8 @@ import { planPatchWord, applyPatchWordPlan, describePatchWord, type PatchWordSpe
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { formatTimeHundredths, parseSpan, parseTime } from "../lib/utils.js";
+import { EXIT, runMain } from "./exit.js";
+import { orRefused } from "../lib/refused.js";
 
 const USAGE =
   "Usage: descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word <w>]\n" +
@@ -67,7 +69,7 @@ export async function main(): Promise<void> {
   }));
   if (!input || at === undefined || !donor) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
@@ -89,7 +91,7 @@ export async function main(): Promise<void> {
         fade: fadeMs === undefined ? undefined : fadeMs / 1000,
         name: options.name,
       };
-      return { rc: found, comp: cname(found), plan: planPatchWord(project, spec) };
+      return { rc: found, comp: cname(found), plan: orRefused(() => planPatchWord(project, spec)) };
     },
   });
   console.log(`   Project: "${projectInfo.name}"`);
@@ -111,8 +113,5 @@ export async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

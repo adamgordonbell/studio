@@ -234,18 +234,22 @@ export function heardChanges(pre: ResolvedProject, after: ResolvedProject): Plac
 // ── what is owed ──────────────────────────────────────────────
 
 /** The commands that carry a saved change into the episode's files. `episode`: its data.toml and the
- *  compositions with a draft; undefined when none is known to name the project. */
-export function carrySteps(heard: readonly PlaceChange[], episode?: { dataToml: string; compositions: readonly string[] }): Step[] {
+ *  compositions with a draft; undefined when none is known to name the project. `carried`: what the
+ *  command did of it itself. */
+export function carrySteps(heard: readonly PlaceChange[], episode?: { dataToml: string; compositions: readonly string[] }, carried: { synced: boolean; pulled: readonly string[] } = { synced: false, pulled: [] }): Step[] {
   const file = episode?.dataToml ?? "<episode>";
   const steps: Step[] = [];
-  if (heard.some((h) => h.sequence !== undefined && (h.words || h.length[0] !== h.length[1]))) steps.push({ run: `descript sync ${file}`, why: "the sequence's words changed: the transcript and the drafts cut from it do not say so yet" });
+  if (!carried.synced && heard.some((h) => h.sequence !== undefined && (h.words || h.length[0] !== h.length[1]))) steps.push({ run: `descript sync ${file}`, why: "the sequence's words changed: the transcript and the drafts cut from it do not say so yet" });
   for (const h of heard) {
     const { composition: c } = h;
-    if (c === undefined || (episode && !episode.compositions.includes(c))) continue;
+    if (c === undefined || carried.pulled.includes(c) || (episode && !episode.compositions.includes(c))) continue;
     if (h.words) steps.push({ run: `descript pull ${file} --composition "${c}"`, why: "its draft no longer says what it plays" });
   }
   return steps.length ? [...steps, { run: `descript check ${file}`, why: "after the above: do the files and the project agree" }] : [];
 }
+
+/** Was the command asked for its receipt as JSON? Then stdout is the receipt's alone. */
+export const asJson = (): boolean => process.argv.includes("--json");
 
 // ── as lines ──────────────────────────────────────────────────
 

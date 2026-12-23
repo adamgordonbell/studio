@@ -14,7 +14,7 @@
 
 import { asRef, between, earlier, later, plus, refAsSeq, refAsTrack, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
-import type { ResolvedProject, ResolvedTrack, Tau, TrackTau } from "../types.js";
+import { isMarkerComponent, type ResolvedProject, type ResolvedTrack, type Tau, type TrackTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { invertTrailings, isRecordingSpec } from "../store/types.js";
 import { storedTrailingFor } from "../store/partial-rebuild.js";
@@ -521,6 +521,11 @@ export function computeInverseEdits(preProject: ResolvedProject, edits: Edit[]):
       // record and must not alias a doc node a later apply can replace under it.
       const prev = (preProject.doc.sequenceScenes ?? []).find((s) => s.id === ed.sceneId)?.effects ?? [];
       out.push({ type: "setSceneEffects", sceneId: ed.sceneId, effects: structuredClone(prev) });
+    } else if (ed.type === "setMarkerTexts") {
+      const comp = preProject.doc.compositions.find((c) => c.id === ed.compositionId);
+      const was = new Map((comp?.timeline.noAudioTrack?.components ?? []).flatMap((c) => (isMarkerComponent(c) ? [[c.id, c.text] as const] : [])));
+      const texts = ed.texts.flatMap(({ id, text }) => { const old = was.get(id); return old === undefined ? [] : [{ id, text: old, from: text }]; });
+      if (texts.length) out.push({ type: "setMarkerTexts", compositionId: ed.compositionId, texts });
     } else if (ed.type === "addComposition") {
       out.push({ type: "deleteComposition", compositionName: ed.name });
     } else if (ed.type === "setSequenceBreaks") {

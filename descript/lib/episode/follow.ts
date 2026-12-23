@@ -14,16 +14,29 @@
 
 import { spawnSync } from "node:child_process";
 import path from "node:path";
+import { asJson } from "../receipt.js";
 
-export function followEpisode(dataToml: string, inStepBefore: string[]): void {
+/** What was carried, so that it is not owed any more. */
+export interface Carried {
+  synced: boolean;
+  pulled: string[];
+}
+
+export function followEpisode(dataToml: string, inStepBefore: string[]): Carried {
   console.log(`\nEpisode files (descript sync, then descript pull; --no-sync skips)...`);
-  const r = spawnSync("npx", ["tsx", path.join("cli", "sync-episode.ts"), dataToml], { stdio: "inherit" });
+  // stdout is the receipt's when the command was asked for JSON
+  const stdio: ("inherit" | number)[] = ["inherit", asJson() ? 2 : "inherit", "inherit"];
+  const carried: Carried = { synced: false, pulled: [] };
+  const r = spawnSync("npx", ["tsx", path.join("cli", "sync-episode.ts"), dataToml], { stdio });
   if (r.status !== 0) {
     console.warn(`   sync did not finish clean (exit ${r.status}): run \`descript sync\` and \`descript check\` on the episode`);
-    return;
+    return carried;
   }
+  carried.synced = true;
   for (const comp of inStepBefore) {
-    const p = spawnSync("npx", ["tsx", path.join("cli", "pull-draft.ts"), dataToml, "--composition", comp, "--after-edit", "--quiet-in-step"], { stdio: "inherit" });
+    const p = spawnSync("npx", ["tsx", path.join("cli", "pull-draft.ts"), dataToml, "--composition", comp, "--after-edit", "--quiet-in-step"], { stdio });
     if (p.status !== 0) console.warn(`   pull "${comp}" did not finish clean (exit ${p.status}): run \`descript check\``);
+    else carried.pulled.push(comp);
   }
+  return carried;
 }

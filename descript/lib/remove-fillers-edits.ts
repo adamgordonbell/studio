@@ -30,7 +30,7 @@ import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT } from "./la
 import { localProjectId } from "./project-local-id.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "./filler-detect.js";
 import { holdsSpan } from "./coordinate-clock.js";
-import { asRef, earlier, type RefT, type TrackT } from "./clock-types.js";
+import { earlier, plus, type RefT, type TrackT } from "./clock-types.js";
 import { keptPiecesAfterCuts, buildTrackRedactBatchEdits, MIN_TRIM_DUR } from "./fst/edits.js";
 import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
@@ -145,7 +145,7 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
     });
     if (!tau) continue;
     const a = tau.audioSegment!;
-    const span = { s0: h.cutStart, s1: earlier(h.cutEnd, asRef(a.offset + a.duration)) };
+    const span = { s0: h.cutStart, s1: earlier(h.cutEnd, plus(a.offset, a.duration)) };
     const spans = byTau.get(tau.id) ?? [];
     spans.push(span);
     byTau.set(tau.id, spans);

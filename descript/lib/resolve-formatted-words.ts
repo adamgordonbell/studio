@@ -8,7 +8,7 @@
  * active-words.
  */
 
-import { asSeq, asTrack, plus, type RefT, type SeqT, type TrackT } from "./clock-types.js";
+import { asSeq, plus, refAsSeq, refAsTrack, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau, TrackTau } from "./types.js";
 import { resolvedAlignmentForTrack } from "./active-words.js";
@@ -170,10 +170,10 @@ export type SeqWindowSlice = { /** seconds into the window */ outStart: number; 
 export function seqWindowSlices(s0: RefT, s1: RefT, taus: TrackTau[]): SeqWindowSlice[] {
   if (s1 <= s0) return [];
   const segs = trackSegs(taus);
-  if (segs.length === 0) return [{ outStart: 0, srcStart: asTrack(s0), srcEnd: asTrack(s1) }]; // identity: a standalone ref's window is on its recording's own clock
+  if (segs.length === 0) return [{ outStart: 0, srcStart: refAsTrack(s0), srcEnd: refAsTrack(s1) }]; // identity: a standalone ref's window is on its recording's own clock
   // clip re-bases outStart to (a - s0) and scales source by speed — same as the old
   // inline fold; drop refId/speed to match the SeqWindowSlice shape.
-  return clip(segs, asSeq(s0), asSeq(s1)).map(s => ({ outStart: s.outStart, srcStart: s.srcStart, srcEnd: s.srcEnd })); // a track of a sequence: the window is on the sequence
+  return clip(segs, refAsSeq(s0), refAsSeq(s1)).map(s => ({ outStart: s.outStart, srcStart: s.srcStart, srcEnd: s.srcEnd })); // a track of a sequence: the window is on the sequence
 }
 
 /** A word after remapToSequenceTime: the same word, its times now on the sequence clock. */

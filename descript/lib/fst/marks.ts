@@ -33,7 +33,7 @@
  * nothing needs it: the Problems panel is where questions are answered. Docs: docs/questions.md.
  */
 
-import { asTrack, type TrackT } from "../clock-types.js";
+import { plus, type TrackT } from "../clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fstStateDir, writeStateFile } from "./state-dir.js";
@@ -252,9 +252,9 @@ export function markLabels(projectId: string, track: TrackName): TileLabel[] {
   for (const s of listMarkSets(projectId)) {
     for (const m of s.marks) {
       if (!isPointMark(m) || m.track !== track) continue;
-      const end = m.end != null && m.end > m.start ? m.end : m.start + 0.02;
+      const end = m.end != null && m.end > m.start ? m.end : plus(m.start, 0.02);
       // a mark is placed on one speaker's recording: track time
-      out.push({ kind: markKind(s.set), w: m.text, start: m.start, end: asTrack(end) });
+      out.push({ kind: markKind(s.set), w: m.text, start: m.start, end });
     }
   }
   return out.sort((a, b) => a.start - b.start);

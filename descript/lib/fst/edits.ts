@@ -23,7 +23,7 @@
  * Pure and server-free — applyEdits + ProjectStore live one layer up (fst-serve).
  */
 
-import { asComp, asRef, asSeq, asTrack, earlier, later, plus } from "../clock-types.js";
+import { asComp, asRef, asSeq, earlier, later, plus, refAsSeq, refAsTrack } from "../clock-types.js";
 import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
 import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
@@ -405,8 +405,8 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     }
     tau = hit.tau;
     const a = tau.audioSegment!;
-    s0 = later(a.offset, clipSrc(a, hit.seqStart, asSeq(spec.s0)));
-    s1 = earlier(plus(a.offset, a.duration), clipSrc(a, hit.seqStart, asSeq(spec.s1)));
+    s0 = later(a.offset, clipSrc(a, hit.seqStart, refAsSeq(spec.s0)));
+    s1 = earlier(plus(a.offset, a.duration), clipSrc(a, hit.seqStart, refAsSeq(spec.s1)));
   } else {
     // SOURCE-coordinate span (a lint mute row). The audio tau whose source range
     // contains the span. (Ambiguous if spacers make a source time repeat — callers with
@@ -417,8 +417,8 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     }
     tau = found;
     const a = tau.audioSegment!;
-    s0 = later(a.offset, asTrack(spec.s0));
-    s1 = earlier(plus(a.offset, a.duration), asTrack(spec.s1));
+    s0 = later(a.offset, refAsTrack(spec.s0));
+    s1 = earlier(plus(a.offset, a.duration), refAsTrack(spec.s1));
   }
 
   const a = tau.audioSegment!;

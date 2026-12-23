@@ -10,6 +10,24 @@ const WIDGET_LEAVES = [
 ];
 const SOURCE = ["lib/**/*.ts", "cli/**/*.ts", "client/**/*.ts"];
 
+/** Where a number may be said to be on a clock (studio/mint-clock). A file that no longer does comes off. */
+const CLOCK_EDGES = [
+  "lib/clock-types.ts",
+  // read from outside: a request, a flag, a stored or a computed file
+  "cli/fst/read-routes.ts", "cli/fst/review-routes.ts", "cli/insert-words.ts", "cli/questions.ts", "lib/fst/read-body.ts",
+  "lib/audio/resolve-energy.ts", "lib/music-beds.ts",
+  // a finding's or a row's span, whose clock is a tag beside it (lib/lint/finding-span.ts)
+  "lib/fst/{action-log,finding-id,ignores,panel-rows,row-span,silence-preview,silence-row,write-record}.ts",
+  // measured in the sound: a frame of a level, a rendered buffer, an edge found in it
+  "cli/edge-sources.ts", "lib/audio/{speed-silence,trim-silence}.ts", "lib/build/place-edges.ts", "lib/filler-detect.ts",
+  "lib/remove-continuers.ts", "lib/remove-continuers-edits.ts", "lib/spread-edits.ts",
+  // a time moved from one clock to the other by a shift
+  "lib/label-lift.ts", "lib/resolve-formatted-words.ts", "lib/sequence-words.ts",
+  // still to do: plain numbers passed between functions on one side of the marker
+  "cli/fst/audio-windows.ts", "cli/problems.ts", "lib/lint/rules/*.ts",
+  "client/{edits-controller,main,transport-tick}.ts", "client/widgets/{fold,marquee,source-lane,transport}.ts",
+];
+
 export default tseslint.config(
   { ignores: ["reference/**", "client/dist/**"] },   // client/dist holds the built app.js bundle, not source
   { files: ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts", "client/**/*.ts"] },
@@ -59,6 +77,8 @@ export default tseslint.config(
   { files: SOURCE, ignores: ["lib/text-layer.ts", "lib/resolve-project.ts", "lib/store/clip-text.ts"], rules: { "studio/mint-raw-words": "error" } },
   { files: SOURCE, ignores: ["lib/text-layer.ts", "lib/comp-words.ts"], rules: { "studio/mint-comp-words": "error" } },
   { files: SOURCE, ignores: ["lib/text-layer.ts"], rules: { "studio/cast-words": "error" } },
+  { files: SOURCE, ignores: CLOCK_EDGES, rules: { "studio/mint-clock": "error" } },
+  { files: SOURCE, ignores: ["lib/clock-types.ts", "lib/coordinate-clock.ts"], rules: { "studio/cast-clock": "error" } },
   { files: [...SOURCE, "test/**/*.ts"], ignores: ["lib/recording-words.ts"], rules: { "studio/set-track-words-literal": "error" } },
   { files: SOURCE, ignores: ["lib/resolve-formatted-words.ts"], rules: { "studio/app-energy-layout": "error" } },
   // code that serves more than one text layer says which at the call; none is left marked as undecided

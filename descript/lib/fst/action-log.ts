@@ -13,7 +13,7 @@
  * range delete, redact, restore, trim) produced, the recorded bands are what applied.
  */
 
-import { asRef, asSeq, later, plus, refAsTrack, type RefT, type SeqT, type TrackT } from "../clock-types.js";
+import { asRef, later, plus, refAsTrack, between, refAsSeq, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
 import type { ResolvedProject, Tau, TrackTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
@@ -229,7 +229,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
     if (a?.mediaRefId && a.offset != null && a.duration != null) {
       // Old tau is an audio clip: removed = old coverage − new same-ref coverage,
       // restored = new − old.
-      const old: Band = [a.offset, asRef(a.offset + a.duration)]; // a clip's span on its own clock
+      const old: Band = [a.offset, plus(a.offset, a.duration)]; // a clip's span on its own clock
       const sameRef = newTaus.filter((n) => n.mediaRefId === a.mediaRefId && n.offset != null && n.duration != null);
       // A BLOCKED piece still occupies its source coverage — it is muted, not removed — so it
       // counts as surviving audio here exactly like an audible one. Treating it as removed
@@ -507,14 +507,14 @@ function seqToTrackInset(segs: TrackSeg[], seqT: SeqT, insetSign: number): Track
 function sourceAnchor(clocks: Map<TrackName, TrackSeg[]>, bands: Band[]): { track: TrackName; bands: TrackBand[] } | null {
   if (bands.length === 0) return null;
   // `bands` are comp-cut bands: spans on the cut clips' ref clock, the sequence.
-  const mid0 = asSeq((bands[0][0] + bands[0][1]) / 2);
+  const mid0 = refAsSeq(between(bands[0][0], bands[0][1]));
   for (const [track, segs] of clocks) {
     if (seqToTrack(segs, mid0) == null) continue;
     const out: TrackBand[] = [];
     let ok = true;
     for (const [a, b] of bands) {
-      const sa = seqToTrackInset(segs, asSeq(a), +1);
-      const sb = seqToTrackInset(segs, asSeq(b), -1);
+      const sa = seqToTrackInset(segs, refAsSeq(a), +1);
+      const sb = seqToTrackInset(segs, refAsSeq(b), -1);
       if (sa == null || sb == null || sb - sa < MIN_BAND) {
         ok = false;
         break;

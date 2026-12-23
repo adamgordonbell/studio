@@ -39,7 +39,9 @@ refuses when they are not as the row left them. Then the pieces are joined into 
 
 ## What History shows
 
-Every edit has a row, made by the editor or by a command, and so has a dismissal (ignore). The log is
+Every edit has a row, made by the editor or by a command, and so has a dismissal (ignore). The exceptions
+are the ones `lib/fst/fix-ops.ts` marks `history: none`: `adopt-rollup` and most lint repairs
+([lints.md](lints.md)). The log is
 append-only and has no length limit: a later write reads it, and an old row can still be undone. A write
 whose save failed has no row. What cannot be undone from the log is still in Descript's own commit history.
 

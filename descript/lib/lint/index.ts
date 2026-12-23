@@ -9,7 +9,7 @@ import type { Rule, Issue } from "./types.js";
 import { ruleAsked, type LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import { appProblems } from "../app-validate.js";
+import { appProblems, newAppProblems } from "../app-validate.js";
 import { layersOf } from "./types.js";
 import { repairEdits, repairOf } from "./repairs.js";
 import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
@@ -139,15 +139,6 @@ function gateId({ rule, subject, data }: { rule: GateRule; subject: Subject; dat
   return { key: `${rule}:${subjectKey(subject)}`, ...(data && "occurrences" in data && typeof data.occurrences === "number" ? { count: data.occurrences } : {}), app };
 }
 
-/** What the app would reject the document for (lib/app-validate.ts), but for what the rules have
- *  said (`said`: their keys). No-new, like the rules above: a project the app rejects today can
- *  still be repaired one save at a time. */
-function newAppProblems(doc: DescriptDocument, baseline: DescriptDocument | undefined, said: ReadonlySet<string | undefined>): string[] {
-  const problems = appProblems(doc).filter((p) => !said.has(p.key));
-  if (problems.length === 0) return [];
-  return notBefore(problems, baseline ? appProblems(baseline) : [], (p) => p).map((p) => `app would reject: ${p.message}`);
-}
-
 export interface SaveLintOptions {
   /** A finding of `saveGateRules` that the baseline has too is not reported. They
    *  are refused even when old because most edits name their clip by id, and a doubled id sends the
@@ -170,7 +161,8 @@ export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument, 
   };
   check(saveGateRules, opts.oldFindingsOk ? baseline : undefined);
   check(saveGateNoNewRules, baseline);
-  return [...out, ...newAppProblems(doc, baseline, said)];
+  const app = newAppProblems(doc, baseline ? appProblems(baseline) : []).filter((p) => !said.has(p.key)); // a rule has said it
+  return [...out, ...app.map((p) => `app would reject: ${p.message}`)];
 }
 
 /** What a run may be given besides the document (lint/inputs.ts). */

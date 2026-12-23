@@ -14,6 +14,7 @@
 import { afterAll, afterEach, expect } from "vitest";
 import { made } from "../applied-edits.js";
 import { appProblems, type AppProblem } from "../../lib/app-validate.js";
+import { notBefore } from "../../lib/no-new.js";
 import type { DescriptDocument } from "../../lib/types.js";
 
 const known = new WeakMap<DescriptDocument, AppProblem[]>();
@@ -34,8 +35,7 @@ afterEach(async () => {
   const added = new Set<string>();
   const accepted: string[] = [];
   for (const { before, after, rejecting } of made.splice(0)) {
-    const had = new Set(problems(before).map((p) => p.key));
-    const fresh = problems(after).filter((p) => !had.has(p.key));
+    const fresh = notBefore(problems(after), problems(before), (p) => p);
     if (!rejecting) for (const p of fresh) added.add(p.message);
     else if (fresh.length === 0) accepted.push(rejecting);
     await new Promise((r) => setImmediate(r)); // test/tick.ts

@@ -1,6 +1,6 @@
 /** The open project's head, and its views over sequence twins (cli/fst/session.ts). */
 import { describe, expect, it } from "vitest";
-import { headNumbers, Session } from "../cli/fst/session.js";
+import { filesOfTracks, headNumbers, Session } from "../cli/fst/session.js";
 import { asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { buildFstEdits } from "../lib/fst/edits.js";
@@ -99,4 +99,11 @@ describe("over sequence twins", () => {
     expect(other.project.doc).toBe(s.doc);
     expect(other.project.sequences).toHaveLength(1);
   });
+});
+
+it("--source: a file goes to the track of its name; the others in the order given", () => {
+  expect(filesOfTracks(["/t/don.wav", "/t/adam.wav"], ["adam", "Don.wav"])).toEqual([1, 0]);
+  expect(filesOfTracks(["/t/adam-room.wav", "/t/adam-lav.wav"], ["adam-lav", "adam-room"]), "alike at the start").toEqual([1, 0]);
+  expect(filesOfTracks(["/t/a.wav", "/t/don.wav"], ["adam", "don", ""])).toEqual([0, 1, null]);
+  expect(filesOfTracks([], ["adam"])).toEqual([null]);
 });

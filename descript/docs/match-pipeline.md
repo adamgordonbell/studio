@@ -92,7 +92,9 @@ A draft line may end in `{@t}` — seconds (`{@754.3}`), `m:ss` (`{@12:34.5}`) o
 
 Scope `anchoredWindow` slices the speaker's words to `[anchor − 120s, anchor + 120s]` (`ANCHOR_WINDOW_SECONDS`); strategy `nearestToAnchor` lists every place there that says the line and takes the one that starts **nearest the anchor**. A place is anything a free step below would accept: word for word, other word breaks, a misheard word, a few extra words (`allPlaces` in `near-verbatim.ts`). So the pin decides between takes, and how closely each matches does not. With no such place in the window the line falls through to the normal cascade. Anchored lines skip the LLM prewarm. Unanchored lines never enter this Step.
 
-An anchored narration line keeps the take Step 0 chose: the narration retake preference (`preferImmediateRetake`, "a line said twice back-to-back means the second one") still trims a restart inside the match but never hops to a later take.
+**On a line split by ` ... ` the pin names the first piece**, and the later pieces follow on from it: each is the first place after the piece before it. A later piece that has to come from another take is made a line of its own, with its own pin.
+
+An anchored narration line keeps the take Step 0 chose, and so do its later pieces: the narration retake preference (`preferImmediateRetake`, "a line said twice back-to-back means the second one") still trims a restart inside the match but never hops to a later take.
 
 `descript pin <draft> <line> <time|take<N>>` writes the anchor without hand-editing (takes = the places Step 0 chooses from, over the whole recording, in time order); `descript swap <project> <comp> --draft <draft> <line>` then re-runs the build's plan and replaces only that line's clips in an existing comp (`lib/build/swap-line.ts`).
 

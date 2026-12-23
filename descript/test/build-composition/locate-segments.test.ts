@@ -281,6 +281,12 @@ describe.each([["an interview line", "> Sam: ", "sam"], ["a narration line", "",
       expect(await at(`she wants to change standup {@${t}}`, joined)).toEqual([t]);
     }
   });
+
+  it("names the first piece of a ` ... ` line, and the later pieces follow on from it", async () => {
+    // the whole line is said three times over, the last piece twice in a row each time
+    const tape = recording(...[10, 100, 200].flatMap((t) => [say(voice, t, "we started with one server"), say(voice, t + 5, "and it fell over"), say(voice, t + 8, "and it fell over")]));
+    for (const t of [10, 100, 200]) expect(await at(`we started with one server ... and it fell over {@${t}}`, tape), `{@${t}}`).toEqual([t, t + 5]);
+  });
 });
 
 describe("locateSegments: a line that joins separate stretches of tape", () => {

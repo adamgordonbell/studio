@@ -60,6 +60,9 @@ export async function placeLines(
 
   /** Where each speaker's last placed line ended, since the last heading. */
   const minTimes = new Map<string, number>();
+  /** Whether a `{@t}` placed the first piece of the line being read, and whether that line goes on. */
+  let linePinned = false;
+  let lineGoesOn = false;
 
   for (const seg of segments) {
     if (seg.type === "heading") {
@@ -71,6 +74,8 @@ export async function placeLines(
       continue;
     }
     if (seg.type !== "speech") continue;
+    if (!lineGoesOn) linePinned = false;
+    lineGoesOn = !!seg.continuesAsParagraph;
 
     const speaker = speakerKey(seg);
     const route = routes.get(speaker);
@@ -123,10 +128,11 @@ export async function placeLines(
     }
 
     // Narration recorded with retakes: a line said twice back-to-back means the second one —
-    // unless the line's {@t} anchor picked the take (Step 0), which it then keeps.
+    // unless the line's {@t} picked the take (Step 0): it keeps that, and its later pieces follow on.
+    linePinned ||= located.path === "time-anchor";
     const match = isQuote(seg)
       ? located.match
-      : preferImmediateRetake(located.match, speakerWords as AlignmentWord<RefT>[], undefined, { hop: located.path !== "time-anchor", line: query.text });
+      : preferImmediateRetake(located.match, speakerWords as AlignmentWord<RefT>[], undefined, { hop: !linePinned, line: query.text });
     if (match !== located.match) {
       say(`   [RETAKE] narrator: later take at ${formatTime(match.startTime)} (was ${formatTime(located.match.startTime)})`);
     }

@@ -74,7 +74,7 @@ import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, tra
 import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, wordsOf, type Lbl } from "../lib/edit-points.js";
 import { movesIn } from "../lib/offer.js";
-import { suggest, planFix, whyNone, flagOptions, muteFlag, spreadFlag, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type IdRow, type Seen } from "../lib/problem-loop.js";
+import { suggest, planFix, whyNone, noRow, pausesIn, severalRows, withIds, muteFlag, spreadFlag, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type IdRow, type Seen } from "../lib/problem-loop.js";
 import { mustGet } from "../lib/maps.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
@@ -108,16 +108,12 @@ async function rows(comp: string | undefined, opts: { rule?: string; tier?: stri
   await get("/edit-state?settled=1"); // a write still relinting: wait for its rows
   const d = await get<LintResponse>(`/lint${q}`);
   const asked = opts.rule ? ruleOf(opts.rule) : undefined;
-  // Ids are numbered over EVERY row before any filter: the same stretch of tape played twice in
-  // a composition is two rows with one identity, the later ones get -2, -3. Numbered after the
-  // filter, an id named a different row under `--tier fix` than in the full list.
-  const every: IdRow[] = d.issues.filter((r): r is FindingRow => !r.mark).map((r) => ({ ...r, id: rowId(r) })).sort((a, b) => (a.compTime ?? a.srcStart ?? 0) - (b.compTime ?? b.srcStart ?? 0));
-  const seen = new Map<string, number>();
-  for (const r of every) {
-    const n = (seen.get(r.id) ?? 0) + 1;
-    seen.set(r.id, n);
-    if (n > 1) r.id = `${r.id}-${n}`;
-  }
+  // Ids are given over EVERY row before any filter, so that one names the same row under `--tier fix` as in the full list.
+  const found = d.issues.filter((r): r is FindingRow => !r.mark).sort((a, b) => (a.compTime ?? a.srcStart ?? 0) - (b.compTime ?? b.srcStart ?? 0));
+  const several = severalRows(found, rowId, Object.keys(loadSeen()[d.comp] ?? {}));
+  const clips = several.size ? (await compClips(d.comp)).clips : [];
+  const clipOf = (r: FindingRow) => r.tauId ?? clips.find((c) => r.compTime != null && c.outStart <= r.compTime && r.compTime < c.outEnd)?.tauId;
+  const every = withIds(found, rowId, several, clipOf);
   remember(d.comp, every);
   const list = every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!asked || (r.rule === asked.rule && (!asked.category || r.category === asked.category))) && (!opts.tier || (r.tier ?? "check") === opts.tier));
   return { comp: d.comp, rows: list, every };
@@ -473,8 +469,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   else if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
   if (r.rule === "tau-suspect-gap") {
     // a long pause inside a kept clip usually has a silence row of its own: that row is the fix
-    const sil = (await rows(comp, { rule: "silence" })).rows.filter((x) => x.compTime != null && r.compTime != null && x.compTime < (r.compTimeEnd ?? r.compTime) && (x.compTimeEnd ?? x.compTime) > r.compTime);
-    for (const x of sil) opt(`the pause in it is silence row ${x.id}: trimming it takes ${(x.savedS ?? 0).toFixed(2)} s out`, `descript problems resolve ${x.id} --trim --rule silence ${cq}`);
+    for (const x of pausesIn(r, (await rows(comp, {})).every)) opt(`the pause in it is silence row ${x.id}: trimming it takes ${(x.savedS ?? 0).toFixed(2)} s out`, `descript problems resolve ${x.id} --trim --rule silence ${cq}`);
   }
   if (seam) {
     const [e, s] = seam;
@@ -490,7 +485,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
 // ── review ────────────────────────────────────────────────────
 
 /** Every open row of the filter as one markdown sheet: its view, the suggested option, a line for the verdict. */
-async function review(comp: string, list: IdRow[], filterText: string, pad: number): Promise<string> {
+async function review(comp: string, list: IdRow[], every: readonly IdRow[], filterText: string, pad: number): Promise<string> {
   const out: string[] = [`# Problems to review: ${filterText} in "${comp}"`, "", `${list.length} open row(s). For each: the view, a suggested option, and a verdict line. Apply with \`descript problems resolve <id> [<id> …] <option> --comp "${comp}"\`.`, ""];
   const log = console.log;
   let n = 0;
@@ -504,10 +499,10 @@ async function review(comp: string, list: IdRow[], filterText: string, pad: numb
     } finally {
       console.log = log;
     }
-    let sg = suggest(r, CLI);
+    let sg: { flag: string; why: string } | undefined = suggest(r, CLI);
     // a gap whose pause has its own silence row: that row's trim is the suggestion
-    const sil = r.rule === "tau-suspect-gap" ? buf.map((l) => /silence row (\S+): .* takes ([\d.]+) s/.exec(l)).filter((m): m is RegExpExecArray => !!m) : [];
-    if (!sg && sil.length) sg = { flag: `resolve ${sil.map((m) => m[1]).join(" ")} --trim --rule silence`, why: `tighten the pause inside it (−${sil.reduce((x, m) => x + Number(m[2]), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
+    const sil = pausesIn(r, every);
+    if (!sg && sil.length) sg = { flag: `resolve ${sil.map((x) => x.id).join(" ")} --trim --rule silence`, why: `tighten the pause inside it (−${sil.reduce((n, x) => n + (x.savedS ?? 0), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
     out.push(`## ${++n}. ${r.id} · ${at(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : whyNone(r, CLI)}`, "", "Verdict:", "");
   }
   return out.join("\n");
@@ -644,7 +639,7 @@ export async function main(): Promise<void> {
   if (verb === "fix") return fix(comp, filter, "list" in options);
   const open = await rows(comp, filter);
   if (verb === "review") {
-    const text = await review(open.comp, open.rows, [filter.rule ?? "every rule", filter.tier ? `tier ${filter.tier}` : ""].filter(Boolean).join(", "), options.pad != null ? secondsOf("pad", options.pad) : 1.5);
+    const text = await review(open.comp, open.rows, open.every, [filter.rule ?? "every rule", filter.tier ? `tier ${filter.tier}` : ""].filter(Boolean).join(", "), options.pad != null ? secondsOf("pad", options.pad) : 1.5);
     if (options.out) {
       fs.writeFileSync(options.out, text);
       console.log(`${open.rows.length} row(s) → ${options.out}`);
@@ -662,7 +657,7 @@ export async function main(): Promise<void> {
     if (batchable) {
       const todo = picked.filter((r): r is IdRow => !!r && has(r));
       for (const [k, id] of positional.entries()) {
-        if (!picked[k]) console.log(`${id}: not an open row, skipped`);
+        if (!picked[k]) console.log(`${noRow(id, open.rows)}: not an open one, skipped`);
         else if (!has(picked[k])) console.log(`${id}: no ${"move-edge" in options ? "edge move" : "spread"} on offer for this row, skipped`);
       }
       if (options.spread) todo.sort((a, b) => (b.spreadOut?.s0 ?? 0) - (a.spreadOut?.s0 ?? 0));
@@ -692,7 +687,7 @@ export async function main(): Promise<void> {
     for (const id of positional) {
       const now = await rows(comp, filter);
       const r = now.rows.find((x) => x.id === id);
-      if (!r) { console.log(`${id}: not an open row any more, skipped`); continue; }
+      if (!r) { console.log(`${noRow(id, now.rows)}: not an open one any more, skipped`); continue; }
       try {
         await resolve(r, now.comp, options);
         done++;
@@ -716,7 +711,7 @@ export async function main(): Promise<void> {
     const was = known?.[open.comp]?.[want];
     const near = options.near ? parseTime(options.near, asComp) : was ? await spotNow(open.comp, was) : null;
     if (!r && near == null) {
-      console.error(`no row ${want} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
+      console.error(`${noRow(want, open.every)} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
       process.exit(1);
     }
     if (was) console.log(`${want} was: ${short(was)} at comp ${was.compTime != null ? formatTimeHundredths(was.compTime) : "?"} · ${was.message}`);
@@ -724,7 +719,7 @@ export async function main(): Promise<void> {
     return;
   }
   if (!r) {
-    console.error(want && want !== "next" ? `no row ${want} in "${open.comp}" (project ${status.projectId ?? "?"}): \`descript problems\` lists them` : `no open rows in "${open.comp}"`);
+    console.error(want && want !== "next" ? `${noRow(want, open.every)} in "${open.comp}" (project ${status.projectId ?? "?"}): \`descript problems\` lists them` : `no open rows in "${open.comp}"`);
     process.exit(1);
   }
   if (verb === "resolve") {
@@ -777,7 +772,7 @@ async function fix(comp: string | undefined, filter: { rule?: string; tier?: str
     if (!s || s.flag !== a.flag) { console.log(`${a.id}: its option changed after an earlier fix (${s?.flag ?? "none now"}), skipped: show it`); continue; }
     try {
       console.log(`${a.id}: ${a.flag}`);
-      await resolve(r, now.comp, flagOptions(a.flag));
+      await resolve(r, now.comp, a.option);
       done++;
       // a move too small to clear the sound leaves the same problem at the same edge under a new id
       const same = stillThere(r.rule, r.compTime ?? null, (await rows(comp, filter)).rows, r.id);

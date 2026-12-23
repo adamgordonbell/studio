@@ -45,9 +45,11 @@ const FIELD: Record<Keys<AppliedLane>, (x: unknown) => boolean> = {
   said: isStr,
   before: (x) => x === null || isStr(x),
   ahead: listOf(isStr),
+  wentWith: (x) => isObj(x) && isObj(x.components) && [...Object.values(x.components), x.layerOrder ?? [], x.cues ?? [], x.pinScenes ?? []].every(listOf((t) => isObj(t) && (isStr(t.was) || (isObj(t.was) && isStr(t.was.id))) && (t.before === null || isStr(t.before)))),
   text: listOf(isStr),
   split: listOf((x) => isObj(x) && isNum(x.at) && isStr(x.text)),
   storedTrailing: listOf(isObj),
+  parted: listOf((x) => isObj(x) && isNum(x.at) && isStr(x.was) && isStr(x.left)),
   storedAround: isObj,
   silences: listOf((x) => isObj(x) && [x.from, x.to].every((t) => t === undefined || isNum(t)) && [x.before, x.after].every((t) => t === undefined || (isObj(t) && isStr(t.id) && isNum(t.duration) && typeof t.ends === "string")) && listOf((c) => isClip(c) && isSpan((c as { audioSegment?: unknown }).audioSegment))(x.silences)),
 };
@@ -58,14 +60,14 @@ type OnA<Home extends "comp" | "track", K> = Home extends "track" ? Extract<Appl
 /** What each kind of lane holds, by whose clip it was made on; checked against the types both ways. */
 const HOLDS: { [Home in "comp" | "track"]: { [K in LaneKind]: Record<Holds<OnA<Home, K>>, true> } } = {
   comp: {
-    cut: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true },
-    mute: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true },
+    cut: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
+    mute: { comp: true, trim: true, src: true, host: true, clip: true, anchors: true, said: true, before: true, ahead: true, wentWith: true },
     unmute: { comp: true, trim: true, src: true },
     restore: { comp: true, trim: true, host: true, clip: true, said: true },
     silence: { comp: true, trim: true },
   },
   track: {
-    silence: { track: true, host: true, clip: true, text: true, split: true, storedTrailing: true, storedAround: true, silences: true },
+    silence: { track: true, host: true, clip: true, text: true, split: true, storedTrailing: true, parted: true, storedAround: true, silences: true },
     cut: { track: true },
     restore: { track: true, storedAround: true, silences: true },
     mute: { track: true },

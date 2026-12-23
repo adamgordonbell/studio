@@ -22,17 +22,18 @@ import { storedAroundFor } from "../store/stored-around.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackClipWordsOrSlice } from "../resolve-formatted-words.js";
 import { MIN_TRIM_DUR } from "./edits.js";
-import { anchoredComponents, anchorsMovedOff, type StoodAt } from "../store/anchors.js";
+import { anchoredComponents, anchorsMovedOff, goesWithLastClip, type StoodAt, type WentWith } from "../store/anchors.js";
 import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
 import { sequencesOf } from "../audio/sequence-of.js";
 import type { OneTimeline } from "../place.js";
 import { seqToTrack } from "../audio/track-clock.js";
-import { asTrackTau, outOf, playsInstant, renderedDuration, segAt, srcOf, trackPlaces, trackSlots, type TrackSeg } from "../coordinate-clock.js";
+import { asTrackTau, outOf, playsInstant, renderedDuration, SAME, segAt, srcOf, trackPlaces, trackSlots, type TrackSeg } from "../coordinate-clock.js";
 import type { TrackWord } from "../text-layer.js";
 import { isSpacer } from "../spacer.js";
 import { endingOf, isBlank } from "../text-of-clip.js";
+import { laneTrack } from "./lane-home.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { None } from "../none.js";
 import { asTrackName, type TrackName } from "../id-types.js";
@@ -85,6 +86,9 @@ interface AroundCut {
   /** The clips between those two, which the same write took: undone a row at a time, it stands before the
    *  first of them that is back. Absent when there are none, and on rows recorded before 2026-12-24. */
   ahead?: string[];
+  /** Taken with the composition's last clip: what stood on any of them. On one lane of the write. Absent on
+   *  rows recorded before 2026-12-24, whose undo gives back the clips alone. */
+  wentWith?: WentWith;
 }
 
 /** Made on a track's clip. */
@@ -140,6 +144,10 @@ interface SilencedWords {
    *  before 2026-12-19, whose undo takes the track's trailing for them (the self-check reports the
    *  difference). */
   storedTrailing?: StoredTrailing[];
+  /** On an undo's row: what stood between a silence and the word before it (`was`), where putting back the
+   *  clip there gave that word another ending (`left`). A redo makes it `was` again while it is still `left`:
+   *  a break set since is not its to take. Absent when the undo changed none, and before 2026-12-24. */
+  parted?: { at: TrackT; was: string; left: string }[];
 }
 
 /** A clip beside a silence, as it was. `ends`: what followed its last word. */
@@ -388,6 +396,25 @@ function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: Trac
   return { said, gone };
 }
 
+/** Note on the silences an undo makes the endings it changes beside them (`parted`): it gives the clip before a
+ *  silence the one the row being undone recorded (`SilentRun.before`). `lanes`: the undo's own, on `project`. */
+export function notePartings(project: ResolvedProject, lanes: readonly AppliedLane[], undone: readonly AppliedLane[]): void {
+  for (const lane of lanes) {
+    if (lane.kind !== "silence" || lane.track === undefined || !lane.host) continue;
+    const track = laneTrack(project, lane), { host, clip } = lane;
+    const tau = track?.scene.timeline.superTau.taus.find((t) => t.id === clip?.id);
+    if (!track || !tau) continue;
+    const words = trackClipWordsOrSlice(tau, track.formattedWords);
+    const runs = undone.flatMap((l) => (l.track === lane.track && l.refId === lane.refId && l.silences) || []);
+    const parted = lane.bands.flatMap(([at]) => {
+      const left = runs.find((r) => r.from !== undefined && Math.abs(r.from - at) < SAME)?.before?.ends;
+      const was = at > host.offset ? sliceFormattedWords(words, host.offset, at - host.offset).at(-1)?.trailing : undefined;
+      return left !== undefined && was !== undefined && left !== was ? [{ at, was, left }] : [];
+    });
+    if (parted.length > 0) lane.parted = parted;
+  }
+}
+
 export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): AppliedLane[] {
   // A contiguous-run MERGE has no lanes, and must not be given fake ones. Coverage diffing
   // sees the surviving tau's span grow (reads as `restore`) and the absorbed taus' spans
@@ -400,6 +427,8 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
   if (invertContiguousMerge(project, edits)) return [];
   const out: AppliedLane[] = [];
   const changed = new Set(edits.flatMap((e) => (e.type === "replaceTau" ? [e.tauId] : [])));
+  /** of a composition that loses clips whole: the lane of the last of them */
+  const whole = new Map<string, CompCutLane>();
   const taken = new Set(edits.flatMap((e) => (e.type === "replaceTau" && e.newTaus.length === 0 ? [e.tauId] : [])));
   // A track whose silences grew by what its clips lost plays as long as before: nothing was cut out of it.
   const grown = new Map<string, { all: number; gaps: number }>();
@@ -456,7 +485,12 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
         const around = moved.length > 0 ? { anchors: moved } : {};
         const after = clip.taus.slice(clip.index + 1), stays = after.findIndex((t) => !taken.has(t.id)), ahead = after.slice(0, stays < 0 ? undefined : stays).map((t) => t.id);
         const gone = newTaus.length === 0 && { before: after[stays]?.id ?? null, ...(ahead.length > 0 ? { ahead } : {}) };
-        if (removed.length > 0) out.push(c.silenced ? { refId, ...lane, kind: "silence", bands: removed } : { refId, ...lane, kind: "cut", bands: removed, host, clip: recordClip(tau), said: tau.text.string, ...around, ...gone });
+        if (removed.length > 0 && c.silenced) out.push({ refId, ...lane, kind: "silence", bands: removed });
+        else if (removed.length > 0) {
+          const cut: CompCutLane = { refId, ...lane, kind: "cut", bands: removed, host, clip: recordClip(tau), said: tau.text.string, ...around, ...gone };
+          out.push(cut);
+          if (gone && ahead.length <= (whole.get(addr.id)?.ahead?.length ?? Infinity)) whole.set(addr.id, cut);
+        }
         if (restored.length > 0) out.push({ refId, ...lane, kind: "restore", bands: restored, host, clip: recordClip(tau), said: tau.text.string });
         // a strike mutes part of a composition clip and splits it there: the undo unmutes the
         // pieces and joins them into the clip as it was, as for a cut
@@ -486,6 +520,11 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
         out.push(!track || !onTrack ? { refId, comp: clip.name, ...(ed.trim !== undefined ? { trim: ed.trim } : {}), kind: "restore", bands } : { refId, ...onTrack, kind: "restore", bands: bands.map(([x, y]) => [refAsTrack(x), refAsTrack(y)]), ...aroundSilence(project, track, clip.index, changed, refId) });
       }
     }
+  }
+  for (const [id, lane] of whole) {
+    const comp = project.doc.compositions.find((x) => x.id === id);
+    const wentWith = comp?.timeline.superTau.taus.every((t) => taken.has(t.id)) ? goesWithLastClip(project.doc, comp) : undefined;
+    if (wentWith) lane.wentWith = wentWith;
   }
   return out;
 }

@@ -7,7 +7,7 @@
 import { findSpreadSpacers, type SpreadPlan, type SpreadRecord } from "../spread-edits.js";
 import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
-import { attachSourceAnchors, computeAppliedLanes, computeInverseEdits, uninvertibleReason, warnUninvertible, type AppliedLane } from "./action-log.js";
+import { attachSourceAnchors, computeAppliedLanes, computeInverseEdits, notePartings, uninvertibleReason, warnUninvertible, type AppliedLane } from "./action-log.js";
 import { buildActionRow, reversalOf, type ActionEntry, type ManualEntry, type Reversal } from "./resolved.js";
 
 /** One write: the project it was computed on, its edits, and the project after them. */
@@ -61,5 +61,6 @@ export function reversingRow(
     was.by === "spread" ? { by: "respread", plan: was.plan }
     : was.by === "respread" ? { by: "spread", plan: spreadRecordOf(was.plan, write.after) }
     : undefined);
+  notePartings(write.pre, lanes, target.applied ?? []);
   return buildActionRow({ op, at: at.at, lanes, by, comp: lanes.find((l) => l.comp)?.comp ?? at.comp, sequence: at.sequence }, null, { reverts: target.id, via: at.via });
 }

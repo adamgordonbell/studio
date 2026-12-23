@@ -18,6 +18,7 @@ import { isSpacer } from "../../spacer.js";
 import { eachEffect } from "../../effects.js";
 import { carveAttributes, carveSource, carveText, rawAlignmentOf } from "../carve.js";
 import { warnOfOtherWords } from "../clip-text.js";
+import { bringBack, pinStartCard } from "../anchors.js";
 import { makeTau } from "../make.js";
 import { plus } from "../../clock-types.js";
 import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
@@ -244,6 +245,11 @@ export const restoreTaus: Handler<"restoreTaus"> = (ctx, edit) => {
   });
   giveRepeatedEffectsNewIds(doc, undefined, back);
   taus.splice(index, 0, ...back);
+  if (index === 0) pinStartCard(comp.timeline); // or the next card would be taken for it
+  if (edit.wentWith && back[0]) {
+    bringBack(doc, comp, edit.wentWith, back[0]);
+    ids.reread();
+  }
   invalidateAlignment(doc);
   ctx.stale();
 };

@@ -11,7 +11,7 @@
  * across clip boundaries and existing silences without changing any length.
  */
 
-import { asComp, asRef, asSeq } from "../lib/clock-types";
+import { asComp, asRef, asSeq, type RefT } from "../lib/clock-types";
 import { describe, it, expect, beforeAll } from "vitest";
 import { buildCompRangeDeleteEdits, buildRemoveTausEdits, buildTrackRedactRangeEdits, buildTrackRedactEdit, buildAbsorbSliverEdits, MIN_TRIM_DUR } from "../lib/fst/edits";
 import { applyEdits } from "../lib/store/apply-edits";
@@ -19,6 +19,9 @@ import { computeResolveSliverEdits } from "../lib/resolve-slivers-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
 import { trackLabel } from "../lib/labels";
+import type { LabelsByRef } from "../lib/label-lift.js";
+import type { Tiling } from "../lib/tiling.js";
+import { tilingTo } from "./tiling-fixture.js";
 import { asTrackName, trackById, trackByName } from "../lib/id-types";
 import { backupWithComp } from "./fixture-docs";
 
@@ -297,9 +300,9 @@ describe("buildAbsorbSliverEdits", () => {
  */
 describe("computeResolveSliverEdits", () => {
   /** Every span silent, on every ref — isolates the batch loop from the gates. */
-  function allSilent(project: ResolvedProject): Record<string, { kind: string; start: number; end: number; w: string }[]> {
-    const out: Record<string, { kind: string; start: number; end: number; w: string }[]> = {};
-    const tile = [{ kind: "silence", w: "", start: 0, end: 1e9 }];
+  function allSilent(project: ResolvedProject): LabelsByRef {
+    const out: Record<string, Tiling<RefT>> = {};
+    const tile = tilingTo<RefT>(1e9);
     for (const s of project.sequences) out[s.mediaRef.id] = tile;
     for (const t of project.tracks) out[t.mediaRef.id] = tile;
     return out;
@@ -363,8 +366,8 @@ describe("computeResolveSliverEdits", () => {
     // Silence only over the sliver itself: no neighbour can grow into silence, so the plan keeps it.
     const staged = withSlivers(base, 1);
     const sliver = compClips(staged).clips.find((c) => c.src1 - c.src0 < 0.3)!;
-    const tiles: Record<string, { kind: string; start: number; end: number; w: string }[]> = {};
-    for (const s of staged.sequences) tiles[s.mediaRef.id] = [{ kind: "silence", w: "", start: sliver.src0 - 0.001, end: sliver.src1 + 0.001 }];
+    const tiles: Record<string, Tiling<RefT>> = {};
+    for (const s of staged.sequences) tiles[s.mediaRef.id] = tilingTo<RefT>(1e9, ["word", 0, sliver.src0 - 0.001], ["word", sliver.src1 + 0.001, 1e9]);
     const unjudged = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles });
     expect(unjudged.stats.kept).toBe(1);
     expect(unjudged.keeps).toHaveLength(1); // no labels for a verdict: dismissed, as before

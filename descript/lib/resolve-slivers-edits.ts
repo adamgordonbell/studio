@@ -33,7 +33,7 @@ import { findingText } from "./lint/finding-time.js";
 import type { RefT } from "./clock-types.js";
 import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
-import type { SilenceTile } from "./fst/absorb.js";
+import type { LabelsByRef } from "./label-lift.js";
 import { planSliver, type SliverAction } from "./fst/sliver-plan.js";
 import { buildAbsorbSliverEdits, buildRemoveTausEdits } from "./fst/edits.js";
 import { begin } from "./store/txn.js";
@@ -80,7 +80,7 @@ export function computeResolveSliverEdits(
   project: ResolvedProject,
   opts: {
     compositionName?: string;
-    tiles: Readonly<Record<string, readonly SilenceTile[]>>;
+    tiles: LabelsByRef;
     /** A sliver the editor already dismissed (FST Ignore = "keep this one"): left alone. */
     isIgnored?: (srcStart: number, srcEnd: number) => boolean;
     /** A track's word labels (null when it has none), for the rule's pause verdict. */

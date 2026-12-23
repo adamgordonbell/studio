@@ -14,7 +14,7 @@
 import { asSeq, plus } from "../lib/clock-types.js";
 import type { CompT, SeqT } from "../lib/clock-types.js";
 import { coverageSlack } from "../lib/label-coverage.js";
-import type { SeqLabel } from "../lib/labels.js";
+import type { MarkLabel, SeqLabel } from "../lib/labels.js";
 import { trackById, type TrackRefId } from "../lib/id-types.js";
 import { dragIntoGap, LANE_GAP_MIN_S, type GapKind, type LaneGap } from "../lib/fst/lane-gaps.js";
 import { compToX, type LaidOut } from "../lib/fst/layout.js";
@@ -90,6 +90,8 @@ export interface SourceInputs {
   showLabels: boolean;
   /** each lane's labels; null while they are on their way or not wanted */
   labels: readonly (readonly SeqLabel[] | null)[];
+  /** each lane's review marks */
+  marks: readonly (readonly MarkLabel<SeqT>[])[];
   edit: boolean;
   measure: Measure;
   /** what a silence would cut; null when the edit would refuse it */
@@ -148,6 +150,7 @@ export interface SourcePanel extends Sized {
   bright: { t0: number; t1: number } | null;
   words: { strip: boolean; items: WordPaint[] } | null;
   labels: { lane: number; show: readonly SeqLabel[] | string }[];
+  marks: readonly (readonly MarkLabel<SeqT>[])[];
   freedom: { lanes: { lane: number; labels: readonly SeqLabel[] }[]; levels: boolean } | null;
   /** layers that are on but need a closer zoom */
   hidden: { words: boolean; labels: boolean; freedom: boolean };
@@ -353,6 +356,7 @@ export function sourceFrame(inp: SourceInputs): SourceFrame {
     bright: kept && b1 > b0 ? { t0: b0, t1: b1 } : null,
     words: wantWords && close ? wordsInView(inp, p, words) : null,
     labels: inp.showLabels && close ? laneLabels(inp, p) : [],
+    marks: inp.showLabels && close ? inp.marks : [],
     freedom: layers.s_free && close ? { levels: pxps > 90, lanes: inp.labels.flatMap((labels, lane) => (labels ? [{ lane, labels }] : [])) } : null,
     hidden: { words: wantWords && !close, labels: inp.showLabels && !close, freedom: !!layers.s_free && !close },
     finding: inp.finding && { x0: x(inp.finding[0]), x1: x(inp.finding[1]) },

@@ -21,7 +21,7 @@ import { spreadSeqPos, type SpreadRecord } from "../spread-edits.js";
 import { tightSeamInComp } from "../tight-seam-in-comp.js";
 import { turnDirection } from "../turn-direction.js";
 import type { ResolvedComposition, ResolvedProject } from "../types.js";
-import type { SilenceTile } from "./absorb.js";
+import type { LabelsByRef } from "../label-lift.js";
 import { deriveViewSegments } from "./derive-segments.js";
 import { durableSpans, probeOfRow, recordedSeqSpan, sameFinding, stamped, type FindingId } from "./finding-id.js";
 import type { IgnoreEntry } from "./ignores.js";
@@ -53,11 +53,11 @@ export interface LintRowsInput extends PanelInput {
   issues: readonly Issue[];
   /** Silence map for the absorb offer, keyed by the mediaRefId comp taus actually cite. Comp clips
    *  normally reference the COMBINED sequence ref, so the honest question for them is "is the
-   *  combined audio silent here", which is combineLabelings' silence INTERSECTION (silent only
-   *  where every covering track is). Per-track refs are keyed too, for the duplicate-audio-tracks
+   *  combined audio silent here", which is `Tiling.combine`'s answer (silent only
+   *  where every track that plays is). Per-track refs are keyed too, for the duplicate-audio-tracks
    *  case where comp taus cite a track directly. The lift is not free: empty when no finding is a
    *  sliver. */
-  absorbTiles: Record<string, SilenceTile[]>;
+  absorbTiles: LabelsByRef;
   /** the question sets with their answers; null leaves questions out of the reply */
   questions: { set: MarkSet; answers: ReturnType<typeof readFeedback> }[] | null;
 }

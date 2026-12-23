@@ -17,7 +17,7 @@ import { computeResolveSliverEdits } from "../resolve-slivers-edits.js";
 import { computeSpreadEdits, type SpreadPlan } from "../spread-edits.js";
 import type { Edit } from "../store/types.js";
 import type { ResolvedProject } from "../types.js";
-import type { SilenceTile } from "./absorb.js";
+import type { LabelsByRef } from "../label-lift.js";
 import { buildCompRangeDeleteEdits, buildFstEdits, buildTrackRedactRangeEdits } from "./edits.js";
 import { rawForFinding } from "./finding-stamp.js";
 import { ignoredIn, type IgnoreEntry } from "./ignores.js";
@@ -32,7 +32,7 @@ import { opLabel, type OpLabel, type WriteRequest } from "./write-request.js";
 /** What takes a while to work out and only some writes read. */
 export interface SlowInputs {
   /** where each ref is silent, by its labels */
-  tiles?: Record<string, SilenceTile[]>;
+  tiles?: LabelsByRef;
   mix?: EnergyMap | null;
 }
 

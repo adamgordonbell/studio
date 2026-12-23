@@ -84,6 +84,7 @@ import { ensureLabels } from "./ensure-labels.js";
 import { localProjectId } from "../lib/project-local-id.js";
 import { readTrackLabels, labelsDirFor } from "../lib/labels.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
+import { Tiling } from "../lib/tiling.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { computeResolveSliverEdits, type SliverKeep } from "../lib/resolve-slivers-edits.js";
 import { addIgnore, ignoredIn, readIgnores } from "../lib/fst/ignores.js";
@@ -470,7 +471,7 @@ export const OPERATIONS: OperationMap = {
       if (unlabelled.length > 0) {
         console.log(`   ⚠ no labeling for ${unlabelled.join(", ")} — absorb makes no offers without it; run \`just descript label <project>\``);
       }
-      const tiles = silenceTilesByRef(project, tracks);
+      const tiles = silenceTilesByRef(project, tracks.map((t) => ({ track: t.track, tiling: t.labels.length ? Tiling.of(t.labels) : null })));
       const ignores = readIgnores(ctx.projectId);
       const labelsByName = new Map<string, (typeof tracks)[number]["labels"]>(tracks.map((t) => [t.track.name, t.labels]));
       const { edits, stats, keeps } = computeResolveSliverEdits(project, {

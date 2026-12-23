@@ -5,10 +5,11 @@ import { planWrite, type PlanInputs } from "../lib/fst/write-plan.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
 import { buildTrackRedactBatchEdits, buildTrackRedactEdit, buildTrackRedactRangeEdits, keptPiecesAfterCuts } from "../lib/fst/edits.js";
 import { absorbOfferFor } from "../lib/fst/absorb.js";
-import { asRef, asSeq, asTrack } from "../lib/clock-types.js";
+import { asRef, asSeq, asTrack, type RefT } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
+import { tilingTo } from "./tiling-fixture.js";
 import { clipsOf, CUT, FIXTURES } from "./edit-table-fixtures.js";
 
 const at = (doc: DescriptDocument): PlanInputs => ({ projectId: "p", project: resolveProject(doc), comp: CUT, log: () => [], ignores: () => [], labelsFor: () => null });
@@ -78,6 +79,6 @@ it("the sweeps the server lets through count a sped clip's own seconds", () => {
   // a sliver before it: it gives back the time the sliver took, which is twice that of its recording
   const ref = sped.audioSegment!.mediaRefId!;
   const sliver = { ...a, audioSegment: { ...a.audioSegment!, offset: asRef(12), duration: 0.25 } };
-  const quiet = { [ref]: [{ kind: "silence" as const, start: asRef(4), end: asRef(5) }, { kind: "silence" as const, start: asRef(12), end: asRef(13) }] };
+  const quiet = { [ref]: tilingTo<RefT>(13, ["word", 0, 4], ["word", 5, 12]) };
   expect(absorbOfferFor([sliver, sped], sliver.id, quiet)).toMatchObject({ edge: "start", toSrcTime: 4.5, gainS: 0.25 });
 });

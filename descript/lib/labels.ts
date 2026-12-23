@@ -22,56 +22,28 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { isCoverageShort as isShort } from "./label-coverage.js";
 import { getOrMake } from "./maps.js";
+import type { Tile, WordFacts } from "./tiling.js";
 
-/** One tile of a track labeling. Full format doc (incl. the tile-fields vs
- *  sidecar-diagnostics distinction): docs/labels-format.md. */
-export interface TileLabel {
-  kind: string; // word | silence | noise (open vocab)
-  w: string; // word text (word kind only; "" otherwise)
-  /** TRACK time — the labeller reads one speaker's file; these never move with edits. */
-  start: TrackT;
-  end: TrackT;
-  // edge freedom — word entries only
-  startKind?: string; // neighbour-tile kind before this word: silence|noise|clip = free, word = embedded
-  endKind?: string;
-  startDb?: number; // floor-margin at the start boundary (dB above noise floor; ~0 = free)
-  endDb?: number;
-  // label-time STT agreement (tile-v9, python/tile.py _stt_ok): does the input
-  // Descript mark structure corroborate this word tile 1-to-1 (duration, exactly
-  // one overlapping mark, same text, IoU)? The single-word case of
-  // filler-detect's wordConfidence, precomputed. Absent on pre-v9 labels.
-  sttOk?: boolean;
-  sttWhy?: string; // the failed check, when sttOk === false
-  // voice-imprint verification — filler-lexicon words only (python/imprint_fill.py):
-  // DTW match distance against the episode's own free+high-conf exemplars of the
-  // same word (lower = more like a real freestanding instance), and whether it
-  // clears the word's strict zero-false-accept threshold (imprintCal in the file).
-  imprint?: number;
-  imprintOk?: boolean;
-  // wide-dip seam refinement (same pass): the true silence dip near each boundary
-  // when a wider search (±120ms, bounded by neighbour words) beats the raw ±20ms
-  // edge margin — position (centre of the quietest 20ms window) + dB above floor.
-  // Consumers act on these ONLY two-signal style (imprintOk must also hold).
-  startR?: TrackT;
-  startDbR?: number;
-  endR?: TrackT;
-  endDbR?: number;
+/** One tile of a track's labeling. TRACK time: the labeller reads one speaker's file, and these never
+ *  move with edits. */
+export type TileLabel = Tile<TrackT>;
+/** A tile where the sequence plays it (label-lift.ts): a type of its own, so one cannot be handed to
+ *  code that expects the other. */
+export type SeqLabel = Tile<SeqT>;
+
+/** A hand-written tile whose times are track times (fixtures). */
+export function trackLabel(l: { kind: string; w?: string; start: number; end: number; startR?: number; endR?: number } & WordFacts): TileLabel {
+  return { w: "", ...l } as TileLabel;
 }
 
-/** A hand-written label whose times are track times (fixtures, review marks). */
-export function trackLabel(l: Omit<TileLabel, "start" | "end" | "startR" | "endR"> & { start: number; end: number; startR?: number; endR?: number }): TileLabel {
-  return l as TileLabel;
+/** A review mark (lib/fst/marks.ts), drawn on the lane it was put on. Not a tile: marks cover nothing,
+ *  may overlap, and are for a person to look at, so no rule or edit is ever handed one. */
+export interface MarkLabel<C extends TrackT | SeqT> {
+  kind: `mark:${string}`;
+  w: string;
+  start: C;
+  end: C;
 }
-
-/** A label lifted onto the SEQUENCE clock (label-lift.ts) — same fields, different clock, so
- *  its own type: a lifted label cannot be handed to code that expects a track-time one, or
- *  the reverse. `startR`/`endR` are left off: they are track times and are not lifted. */
-export type SeqLabel = Omit<TileLabel, "start" | "end" | "startR" | "endR"> & { start: SeqT; end: SeqT };
-
-/** A label on the clock of the media ref it is filed under — what a composition tau citing
- *  that ref measures its `offset` in: sequence time under a combined sequence ref, track time
- *  under a track ref (duplicate-audio compositions). */
-export type RefLabel = SeqLabel | TileLabel;
 
 /** Root of the labeling store. Each project's labels live in their own folder under it
  *  (`labelsDirFor`), keyed by project id: track files were once named by speaker slug alone

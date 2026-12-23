@@ -9,13 +9,14 @@ import { apiGet } from "./api.js";
 import { labelColour, labelKey, LON } from "./layers.js";
 import type { LabelsReply } from "./peaks.js";
 import { store } from "./store.js";
-import type { SeqLabel } from "../lib/labels.js";
+import type { MarkLabel, SeqLabel } from "../lib/labels.js";
+import type { SeqT } from "../lib/clock-types.js";
 
 type Ctx2D = CanvasRenderingContext2D;
 /** The part of a lane labels are drawn on: time to device x, the visible times, top and bottom. */
 export interface LabelBand { xOf: (t: number) => number; from: number; to: number; y0: number; y1: number }
 
-const visible = (labels: readonly SeqLabel[], { from, to }: LabelBand): SeqLabel[] => labels.filter((t) => t.end >= from && t.start <= to);
+const visible = <L extends { start: number; end: number }>(labels: readonly L[], { from, to }: LabelBand): L[] => labels.filter((t) => t.end >= from && t.start <= to);
 
 /** Does speech fall to the noise floor at this word edge? Taken from what it borders when that is
  *  known, else from its level over the floor. */
@@ -24,7 +25,7 @@ export function edgeFree(borders?: string, db?: number): boolean {
 }
 
 /** The kinds whose layer is on for this lane: a filled span with a tick at each end. */
-export function drawLabels(ctx: Ctx2D, lane: string, labels: readonly SeqLabel[], band: LabelBand): void {
+export function drawLabels(ctx: Ctx2D, lane: string, labels: readonly (SeqLabel | MarkLabel<SeqT>)[], band: LabelBand): void {
   const { xOf, y0, y1 } = band;
   for (const t of visible(labels, band)) {
     if (!LON(labelKey(lane, t.kind))) continue;

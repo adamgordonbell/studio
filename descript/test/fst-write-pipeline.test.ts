@@ -16,7 +16,8 @@ import type { WriteRequest } from "../lib/fst/write-request.js";
 import type { Issue } from "../lib/lint/types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
-import { asRef, asSeq } from "../lib/clock-types.js";
+import { asRef, asSeq, type RefT } from "../lib/clock-types.js";
+import { tilingTo } from "./tiling-fixture.js";
 import { CUT as COMP, FIXTURES } from "./edit-table-fixtures.js";
 
 const start = FIXTURES.plain();
@@ -213,7 +214,7 @@ describe("a finding a batch decides to leave as it is", () => {
   const taus = doc.compositions.find((c) => c.name === COMP)!.timeline.superTau.taus;
   const like = taus[2];
   taus.splice(3, 0, { ...like, id: "sliver", text: { string: "", attributes: [] }, audioSegment: { ...like.audioSegment!, offset: asRef(13.2), duration: 0.25 } });
-  const tiles = async () => ({ seq: [{ kind: "silence", w: "", start: 13.2, end: 13.45 }] }) as never;
+  const tiles = async () => ({ seq: tilingTo<RefT>(20, ["word", 0, 13.2], ["word", 13.45, 20]) });
   const sweep: WriteRequest = { kind: "resolve-slivers", comp: COMP };
 
   it("is on record at once when nothing waits to be saved", async () => {

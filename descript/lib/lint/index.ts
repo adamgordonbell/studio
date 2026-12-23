@@ -336,9 +336,12 @@ export function anyRuleReads(layer: LayerName, rules: Rule[] = allRules): boolea
   return rules.some((r) => layersOf(r).includes(layer));
 }
 
+/** Is the layer worked out from the document alone? A new layer has to say. */
+const FROM_DOC: Record<LayerName, boolean> = { project: true, clocks: true, tracks: false, mix: false, labels: false, drafts: false, transcripts: false, trimCandidates: false };
+
 /** A rule that reads only the document and what is derived from it — safe to re-run on an
  *  edited document without re-resolving audio. */
-export const isDocOnly = (rule: Rule): boolean => !layersOf(rule).some((l) => l === "tracks" || l === "mix" || l === "labels" || l === "drafts" || l === "transcripts" || l === "trimCandidates");
+export const isDocOnly = (rule: Rule): boolean => layersOf(rule).every((l) => FROM_DOC[l]);
 
 export type { Rule, Issue, IssueData, Severity } from "./types.js";
 export { issuesOf, defineRule, layersOf } from "./types.js";

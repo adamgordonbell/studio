@@ -1,6 +1,6 @@
 /** comp-to-draft — an edit made on the composition, carried back into its draft. */
 import { describe, it, expect } from "vitest";
-import { compToDraft, takesWords, type SeqWord, type ClipSpan } from "../lib/episode/comp-to-draft.js";
+import { compToDraft, onlyPins, takesWords, type SeqWord, type ClipSpan } from "../lib/episode/comp-to-draft.js";
 
 const md = (...lines: string[]) => lines.join("\n\n") + "\n";
 
@@ -134,3 +134,13 @@ describe("compToDraft reads the draft as the build does", () => {
   });
 });
 
+describe("onlyPins", () => {
+  it.each<[string, string, string[], boolean]>([
+    ["a pin added", "> sam: Yeah.", ["> sam: Yeah. {@12.50}"], true],
+    ["a pin changed", "> sam: Yeah. {@12.50}", ["> sam: Yeah. {@80.00}"], true],
+    ["a word gone as well", "> sam: Yeah, right.", ["> sam: Yeah. {@12.50}"], false],
+    ["a line added after", "> sam: Yeah.", ["> sam: Yeah.", "> lee: No."], false],
+  ])("%s", (_, before, after, only) => {
+    expect(onlyPins([{ line: 3, before, after }])).toBe(only);
+  });
+});

@@ -45,6 +45,7 @@ import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
 import { legalCut, pullDecision } from "../lib/episode/legal-cut.js";
 import { inStep, pullComposition, sourceTexts } from "../lib/episode/comp-plays.js";
+import { onlyPins } from "../lib/episode/comp-to-draft.js";
 import { pullNotes } from "./check-rows.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -107,7 +108,8 @@ async function main() {
   const stage = compositionStage(log, pair.name);
   // --after-edit: the caller just changed the project under a draft that was in step
   // (lib/episode/follow.ts), so the difference is that edit's and the draft follows.
-  const draftLed = stage.state === "rebuildable" && !("after-edit" in options);
+  // A pull that only writes pins undoes nothing: the words are the draft's own.
+  const draftLed = stage.state === "rebuildable" && !("after-edit" in options) && !(onlyPins(r.changes) && r.headings.length === 0);
   if (draftLed) console.log(`\n"${pair.name}" has not been edited since it was built, so these are edits to the draft, not to the composition.\nTo apply them: descript build --draft ${rel(pair.draft)} --name ${pair.name} --replace`);
   if (dryRun) {
     console.log(`\n--dry-run: nothing written`);

@@ -226,3 +226,10 @@ export const takesWords = (r: PullResult): PullChange[] =>
     let from = 0;
     return wordKeys(before).some((w) => (from = left.indexOf(w, from) + 1) === 0);
   });
+
+/** Do the changes only say which place a line means? A `{@t}` added, changed or taken off a line
+ *  whose words stay as they are takes nothing a writer put in the draft. */
+export const onlyPins = (changes: readonly PullChange[]): boolean => {
+  const words = (text: string) => wordKeys(text.replace(/\s*\{@[\d.:]+\}/g, "")).join(" ");
+  return changes.every(({ before, after }) => words(before) === words(after.join(" ")));
+};

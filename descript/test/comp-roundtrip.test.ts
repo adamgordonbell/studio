@@ -12,7 +12,7 @@ import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
 import { pullComp } from "../lib/comp-roundtrip/pull.js";
-import { timesAcross, seamView, matchAcross, checkSourceOrder } from "../lib/comp-roundtrip/across.js";
+import { timesAcross, seamView, matchAcross, twinCopies } from "../lib/comp-roundtrip/across.js";
 import { planPush, applyPush, newlyDoubled } from "../lib/comp-roundtrip/push.js";
 import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
 import type { AlignmentWord, Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScene, Transcript } from "../lib/types.js";
@@ -335,7 +335,7 @@ describe("seamView", () => {
   });
 });
 
-describe("matchAcross / checkSourceOrder", () => {
+describe("matchAcross / twinCopies", () => {
   const mk = (ws: [string, number, string?][]) => ws.map(([t, s, sp]) => ({ t, n: t, tau: "x", ti: 0, s: asRef(s), e: asRef(s + 0.2), sp: sp ?? "Adam" }));
   const pm = (words: ReturnType<typeof mk>) => ({ version: 1 as const, comp: "Cut", taus: [], words, lines: [] });
   // a cold open plays "big idea" (source 50–51) before the body, which plays it again
@@ -350,21 +350,10 @@ describe("matchAcross / checkSourceOrder", () => {
     expect(matchAcross(older, pm(older.words.slice(2)))).toEqual([2, 3, 4, 5, 6]);
   });
 
-  it("an unchanged cut with a teaser is in source order", () => {
-    expect(checkSourceOrder(older, older).backward).toEqual([]);
-  });
-
-  it("flags a word matched from earlier in the recording, unless it's in a planned move", () => {
-    const m = pm(mk([["a", 1], ["b", 2], ["c", 3], ["d", 4]]));
-    const after = pm([m.words[0], m.words[2], m.words[1], m.words[3]]);
-    expect(checkSourceOrder(m, after).backward.map((b) => b.words)).toEqual(["c b"]);
-    expect(checkSourceOrder(m, after, new Set([2])).backward).toEqual([]);
-  });
-
   it("warns when a kept 2-word run has a twin right before where the tape resumes", () => {
     // "they have" kept from the first sentence; the cut resumes right after the second "they have"
     const m = pm(mk([["they", 1], ["have", 2], ["this", 3], ["they", 4], ["have", 5], ["it", 6]]));
     const after = pm([m.words[0], m.words[1], m.words[5]]);
-    expect(checkSourceOrder(m, after).twins.map((t) => t.words)).toEqual(["they have"]);
+    expect(twinCopies(m, after).map((t) => t.words)).toEqual(["they have"]);
   });
 });

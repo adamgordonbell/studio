@@ -41,6 +41,7 @@
  *            composition does not play, with nothing else different around it, is left out.
  */
 
+import { heaviestChain } from "../heaviest-chain.js";
 import { diffWords } from "../text/word-diff.js";
 import { pieceKey } from "../episode/takes.js";
 import { tokenKey } from "../word-key.js";
@@ -134,10 +135,11 @@ const TILE = 6;
 
 /**
  * For each draft word, the composition word it is (or -1: the composition does not play it).
- * Long shared runs first, in any order; then, between the runs that kept their order, the
- * short matches a plain diff finds.
+ * The lines played whole first, so no neighbour takes a word of one; then long shared runs, in any
+ * order; then, between the runs that kept their order, the short matches a plain diff finds.
+ * `line`: per draft word, the line it is on.
  */
-function mapWords(dk: string[], ck: string[], lineStart: boolean[]): Int32Array {
+function mapWords(dk: string[], ck: string[], line: readonly unknown[], lineStart: boolean[]): Int32Array {
   const m = new Int32Array(dk.length).fill(-1);
   const usedC = new Uint8Array(ck.length);
   // every maximal shared run of TILE or more words
@@ -146,9 +148,32 @@ function mapWords(dk: string[], ck: string[], lineStart: boolean[]): Int32Array 
     const g = ck.slice(p, p + TILE).join(" ");
     pushTo(where, g, p);
   }
-  const runs: { d: number; c: number; len: number }[] = [];
+  const placesOf = (i: number) => where.get(dk.slice(i, i + TILE).join(" ")) ?? [];
+  type Run = { d: number; c: number; len: number };
+  const tiles: Run[] = [];
+  /** the stretches of a run that are free on both sides */
+  const claim = (r: Run) => {
+    for (let a = 0, b: number; a < r.len; a = b + 1) {
+      for (b = a; b < r.len && m[r.d + b] < 0 && !usedC[r.c + b]; b++);
+      if (b - a < TILE) continue;
+      for (let k = a; k < b; k++) {
+        m[r.d + k] = r.c + k;
+        usedC[r.c + k] = 1;
+      }
+      tiles.push({ d: r.d + a, c: r.c + a, len: b - a });
+    }
+  };
+  // a line played whole, in one place; one the draft has twice is told apart by what is around it
+  const whole = new Map<number, Run[]>();
+  for (let i = 0, end: number; i < dk.length; i = end) {
+    for (end = i + 1; end < dk.length && line[end] === line[i]; end++);
+    const len = end - i, at = len < TILE ? [] : placesOf(i).filter((p) => dk.slice(i, end).every((w, k) => ck[p + k] === w));
+    if (at.length === 1) pushTo(whole, at[0], { d: i, c: at[0], len });
+  }
+  for (const [r, twin] of whole.values()) if (!twin) claim(r);
+  const runs: Run[] = [];
   for (let i = 0; i + TILE <= dk.length; i++) {
-    for (const p of where.get(dk.slice(i, i + TILE).join(" ")) ?? []) {
+    for (const p of placesOf(i)) {
       if (i > 0 && p > 0 && dk[i - 1] === ck[p - 1]) continue; // not where this run starts
       let len = TILE;
       while (i + len < dk.length && p + len < ck.length && dk[i + len] === ck[p + len]) len++;
@@ -157,31 +182,10 @@ function mapWords(dk: string[], ck: string[], lineStart: boolean[]): Int32Array 
   }
   // longest first; on a tie the one that stays nearest its place
   runs.sort((x, y) => y.len - x.len || Math.abs(x.d - x.c) - Math.abs(y.d - y.c));
-  const tiles: { d: number; c: number; len: number }[] = [];
-  for (const r of runs) {
-    // trim to what is still free on both sides
-    let a = 0, b = r.len;
-    while (a < b && (m[r.d + a] >= 0 || usedC[r.c + a])) a++;
-    while (b > a && (m[r.d + b - 1] >= 0 || usedC[r.c + b - 1])) b--;
-    let free = true;
-    for (let k = a; k < b && free; k++) free = m[r.d + k] < 0 && !usedC[r.c + k];
-    if (!free || b - a < TILE) continue;
-    for (let k = a; k < b; k++) {
-      m[r.d + k] = r.c + k;
-      usedC[r.c + k] = 1;
-    }
-    tiles.push({ d: r.d + a, c: r.c + a, len: b - a });
-  }
-  // the tiles that keep their order (the heaviest increasing chain) are the text in place
+  runs.forEach(claim);
+  // the tiles that keep their order are the text in place
   tiles.sort((x, y) => x.d - y.d);
-  const best = tiles.map((t) => t.len), prev = tiles.map(() => -1);
-  let end = -1;
-  tiles.forEach((t, i) => {
-    for (let j = 0; j < i; j++) if (tiles[j].c + tiles[j].len <= t.c && best[j] + t.len > best[i]) { best[i] = best[j] + t.len; prev[i] = j; }
-    if (end < 0 || best[i] > best[end]) end = i;
-  });
-  const chain: { d: number; c: number; len: number }[] = [];
-  for (let i = end; i >= 0; i = prev[i]) chain.unshift(tiles[i]);
+  const chain = heaviestChain(tiles, (t, before) => before.c + before.len <= t.c, (t) => t.len).map((i) => tiles[i]);
   // the short matches, by a plain diff over what no tile claimed, inside a window of each side
   const fill = (d0: number, d1: number, c0: number, c1: number, atMost = Infinity) => {
     const di: number[] = [], ci: number[] = [];
@@ -244,7 +248,7 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
   const unknown = new Set<string>();
   const dw = draftWords(draft, name, unknown, meant?.narrator).filter((w) => !apart.lines.has(w.line ?? 0));
   const key = (w: Tok) => `${w.sp.toLowerCase()}|${w.n}`;
-  const m = mapWords(dw.map(key), comp.map((w, i) => (apart.words.has(i) ? "" : key(w))), comp.map((w) => w.first));
+  const m = mapWords(dw.map(key), comp.map((w, i) => (apart.words.has(i) ? "" : key(w))), dw.map((w) => w.dl), comp.map((w) => w.first));
 
   // the draft's headings, by the word each stands before
   const headAt = new Map<number, string[]>();

@@ -4,6 +4,7 @@
  * change with an edit, the taus do, so it is built again after every edit from the same paths.
  */
 import type { ResolvedProject, Tau } from "../types.js";
+import { mustGet } from "../maps.js";
 
 /** Per-track PCM path paired with that track's tau list for sequence↔source remapping. */
 export interface TrackSource {
@@ -38,7 +39,7 @@ export function requireTrackTaus(tr: ResolvedProject["tracks"][number], where: s
 /** The model for `project` as it now is. `pcmById`: a track's mediaRef id → its decoded file. */
 export function sourceModel(project: ResolvedProject, pcmById: ReadonlyMap<string, string>, where: string): SourceModel {
   const playing = (tracks: ResolvedProject["tracks"]) => tracks.filter((tr) => pcmById.has(tr.mediaRef.id));
-  const source = (tr: ResolvedProject["tracks"][number]): TrackSource => ({ path: pcmById.get(tr.mediaRef.id)!, taus: requireTrackTaus(tr, where) });
+  const source = (tr: ResolvedProject["tracks"][number]): TrackSource => ({ path: mustGet(pcmById, tr.mediaRef.id, "decoded audio"), taus: requireTrackTaus(tr, where) });
   const refSources = new Map<string, TrackSource[]>();
   for (const seq of project.sequences) {
     const tracks = playing(seq.tracks);

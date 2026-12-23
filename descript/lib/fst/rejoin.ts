@@ -19,7 +19,7 @@ import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../li
 import { wordsInSpan } from "../word-slice.js";
 import type { AlignmentWord, Effect, ResolvedProject, Tau, AudioSegment, AudioTau } from "../types.js";
 import { audioTauAt, isAudioTau } from "../types.js";
-import type { Edit, TauSpec } from "../store/types.js";
+import { isRecordingSpec, type Edit, type TauSpec } from "../store/types.js";
 import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
 import { laneComp } from "./lane-home.js";
 import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
@@ -174,7 +174,7 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
           if (was) n.duration = was.duration;
           // …and, when it is the clip the row recorded whole, every field it had
           const rec = was && mine.find((r) => r.host === was && r.clip && r.clip.audioSegment?.mediaRefId === ref)?.clip;
-          if (source) n.effects = withIdsOf(effectsOfPiece(source.audioSegment, n.offset!, n.duration!), (chosen[0].audioSegment.effects?.length ? chosen[0] : carrying).audioSegment.effects);
+          if (source && isRecordingSpec(n)) n.effects = withIdsOf(effectsOfPiece(source.audioSegment, n.offset, n.duration), (chosen[0].audioSegment.effects?.length ? chosen[0] : carrying).audioSegment.effects);
           if (rec) n.clip = rec;
           else if (was) {
             // the last of several silences in one clip, undone out of order: another row recorded it whole

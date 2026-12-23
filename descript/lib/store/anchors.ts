@@ -227,7 +227,7 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
   return saved;
 }
 
-const clipNow = (t: Tau): SavedSourceAnchor["addedOn"] => ({ text: t.text?.string ?? "", offset: t.audioSegment?.offset, duration: t.audioSegment?.duration });
+const clipNow = (t: Tau): NonNullable<SavedSourceAnchor["addedOn"]> => ({ text: t.text?.string ?? "", offset: t.audioSegment?.offset, duration: t.audioSegment?.duration });
 
 /** The anchors of components that are not among `saved`: those the batch has added since. */
 export function saveNewAnchors(project: ResolvedProject, saved: readonly SavedSourceAnchor[]): SavedSourceAnchor[] {
@@ -402,7 +402,7 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
     if (!newIndex) indexes.set(s.timeline, (newIndex = new Map(taus.map((t, i) => [t.id, i]))));
     const original: Tau | undefined = taus[newIndex.get(s.originalTauId) ?? -1];
     if (s.addedOn && original) {
-      const { text, offset, duration } = clipNow(original)!;
+      const { text, offset, duration } = clipNow(original);
       if (text === s.addedOn.text && offset === s.addedOn.offset && duration === s.addedOn.duration) continue;
     }
 
@@ -480,7 +480,7 @@ function forgetComponents(doc: DescriptDocument, gone: readonly AnchoredComponen
     if (pin) for (const id of [pin.id, ...pinnedSceneIds(doc, pin)]) played.add(id);
   }
   const unplayed = unplayedPinScenes(doc, played);
-  if (unplayed.size > 0) doc.pinScenes = doc.pinScenes!.filter((p) => !unplayed.has(p.id));
+  if (unplayed.size > 0) doc.pinScenes = doc.pinScenes?.filter((p) => !unplayed.has(p.id));
 }
 
 /**

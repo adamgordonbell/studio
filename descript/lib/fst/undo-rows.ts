@@ -72,7 +72,7 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
   const settle = (p: ResolvedProject): ResolvedProject => {
     if (owed.size === 0) return p;
     // join the clips the silences had split, so the rebuild sees the track as it was laid out
-    const rejoin = opts.log ? rejoinEdits(p, restoredBands, joinOpts!) : rejoinRestoredEdits(p, restoredBands);
+    const rejoin = joinOpts ? rejoinEdits(p, restoredBands, joinOpts) : rejoinRestoredEdits(p, restoredBands);
     const joined = rejoin.length ? applyEdits(p, rejoin, { rebuildLater: true }) : p;
     const out = applyEdits(joined, [...owed.values()], { rebuildBases: bases ?? undefined });
     owed.clear();

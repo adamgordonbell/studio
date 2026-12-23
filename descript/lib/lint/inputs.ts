@@ -191,14 +191,15 @@ export function duplicateIds(inp: DocInputs & { readonly stage?: Stage }, stage:
 export type AllInputs = LintInputs<LayerName>;
 
 /** The layers that come from the caller, with the test for "was it supplied". */
-const SUPPLIED: Partial<Record<LayerName, (s: LintSources) => boolean>> = {
-  tracks: (s) => !!s.tracks && s.tracks.length > 0,
-  mix: (s) => !!s.mix && s.mix.size > 0,
-};
+const SUPPLIED = {
+  tracks: (s: LintSources) => !!s.tracks && s.tracks.length > 0,
+  mix: (s: LintSources) => !!s.mix && s.mix.size > 0,
+} satisfies Partial<Record<LayerName, (s: LintSources) => boolean>>;
+const isSupplied = (l: LayerName): l is keyof typeof SUPPLIED => l in SUPPLIED;
 
 /** Which of `needs` these sources cannot provide. Empty = the rule can run. */
 export function missingLayers(src: LintSources, needs: readonly LayerName[] = []): LayerName[] {
-  return needs.filter((l) => SUPPLIED[l] && !SUPPLIED[l](src));
+  return needs.filter((l) => isSupplied(l) && !SUPPLIED[l](src));
 }
 
 /** Build the inputs for one lint run. Nothing is computed until a rule reads it. Reading a
@@ -275,8 +276,8 @@ export function lintInputs(src: LintSources): AllInputs {
       return (clocks ??= sceneClocks(inp.project));
     },
     // absent sources read as undefined; see the function comment
-    tracks: (SUPPLIED.tracks!(src) ? src.tracks : undefined) as TrackEnergy[],
-    mix: (SUPPLIED.mix!(src) ? src.mix : undefined) as EnergyMap,
+    tracks: (SUPPLIED.tracks(src) ? src.tracks : undefined) as TrackEnergy[],
+    mix: (SUPPLIED.mix(src) ? src.mix : undefined) as EnergyMap,
     labels,
     drafts,
     transcripts,

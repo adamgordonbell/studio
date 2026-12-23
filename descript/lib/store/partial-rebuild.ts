@@ -208,7 +208,8 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
   for (let i = 0; i < out.length; i++) {
     const next = out[i + 1];
     if (!next) { out[i].trailing = ""; break; }
-    const change = !!out[i].speaker?.speakerId && !!next.speaker?.speakerId && out[i].speaker!.speakerId !== next.speaker.speakerId;
+    const [who, whoNext] = [out[i].speaker?.speakerId, next.speaker?.speakerId];
+    const change = !!who && !!whoNext && who !== whoNext;
     // A freshly merged word that is a stored word the batch did not touch, beside the same
     // neighbour as before, keeps the stored trailing: it is in the span only for being near a
     // change. The stored text need not be what a full rebuild writes (a project's older roll-up

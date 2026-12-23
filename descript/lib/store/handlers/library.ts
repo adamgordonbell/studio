@@ -62,9 +62,9 @@ export const addSequence: Handler<"addSequence"> = (ctx, edit) => {
   const fileFolder = doc.rootMediaFileFolder as { items?: Array<{ id?: string; items?: unknown[] }> } | undefined;
   if (fileFolder) {
     const items = (fileFolder.items ??= []);
-    const seqFolder = items.find((it) => it.id === "sequences" && Array.isArray(it.items));
+    const seqFolder = items.find((it) => it.id === "sequences" && Array.isArray(it.items))?.items;
     const entry = { id: edit.mediaRef.id, type: "media_reference" };
-    if (seqFolder) seqFolder.items!.push(entry);
+    if (seqFolder) seqFolder.push(entry);
     else items.unshift({ id: "sequences", name: "Sequences", items: [entry], type: "folder" } as { id: string; items: unknown[] });
   }
   const mediaFolder = doc.rootMediaFolder as { items?: unknown[] } | undefined;

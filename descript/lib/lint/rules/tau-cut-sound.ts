@@ -357,12 +357,13 @@ export const tauCutSoundRule = defineRule({
           // The NEAREST tile of that word: a repeated word ("it it") has two within reach, and
           // taking the far one made the near one look like a stranger's (or the reverse).
           const edgeWordOn = (f: (typeof faces)[number]): TileLabel | undefined => {
-            if (f.t == null || !tok) return undefined;
-            const off = (l: TileLabel) => Math.abs((edge === "start" ? l.start : l.end) - f.t!);
+            const { t } = f;
+            if (t == null || !tok) return undefined;
+            const off = (l: TileLabel) => Math.abs((edge === "start" ? l.start : l.end) - t);
             let best: TileLabel | undefined;
             // only tiles whose edge is within reach can qualify: scan that index range, a hair wide
             const T = tiles(f.tr);
-            const [k0, k1] = edge === "start" ? valueRange(T, "start", tileStart, f.t - OWNER_REACH - 1e-6, f.t + OWNER_REACH + 1e-6) : valueRange(T, "end", tileEnd, f.t - OWNER_REACH - 1e-6, f.t + OWNER_REACH + 1e-6);
+            const [k0, k1] = edge === "start" ? valueRange(T, "start", tileStart, t - OWNER_REACH - 1e-6, t + OWNER_REACH + 1e-6) : valueRange(T, "end", tileEnd, t - OWNER_REACH - 1e-6, t + OWNER_REACH + 1e-6);
             for (let k = k0; k < k1; k++) {
               const l = T[k];
               if (l.kind === "word" && plain(l.w) === tok && off(l) < OWNER_REACH && (!best || off(l) < off(best))) best = l;
@@ -581,7 +582,8 @@ export const tauCutSoundRule = defineRule({
             // …clamped to the stretch of their track that plays at the cut: past it the track is
             // already silent (a spacer or cut), and a redact acts within one clip, so a span
             // reaching across a gap is refused outright
-            const seg = clockOf(loud.tr).find((s) => loud.t! >= s.srcStart - 1e-6 && loud.t! < s.srcEnd);
+            const cut = loud.t;
+            const seg = clockOf(loud.tr).find((s) => cut >= s.srcStart - 1e-6 && cut < s.srcEnd);
             const s0 = asTrack(Math.max(seg?.srcStart ?? -Infinity, Math.min(tile.start, aw?.t ?? Infinity)));
             const s1 = asTrack(Math.min(seg?.srcEnd ?? Infinity, Math.max(tile.end, aw?.e ?? -Infinity)));
             const others = trs.filter((tr) => tr !== loud.tr);

@@ -32,6 +32,7 @@ import JSZip from "jszip";
 import { fileURLToPath } from "node:url";
 import { replayCommits, validateDocumentDeep } from "./validate-project-lib.js";
 import type { DescriptDocument, Commit, MediaRef, SequenceScene, AlignmentWord } from "../types.js";
+import { jsonIn } from "../zip-json.js";
 
 // --- Delta encoding (matches deobfuscated/chunk-5007/48908.js:102-122) ---
 
@@ -365,7 +366,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 
     const buf = fs.readFileSync(inputPath);
     const zip = await JSZip.loadAsync(buf);
-    let doc = JSON.parse(await zip.file("document.json")!.async("string")) as DescriptDocument;
+    let doc = await jsonIn<DescriptDocument>(zip, "document.json");
 
     // Merge alignment assets from backup (document.json is a "light" snapshot)
     const { alignmentAssets, assetJsons } = await readAlignmentAssetsFromZip(zip);

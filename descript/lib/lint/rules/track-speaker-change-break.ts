@@ -163,9 +163,9 @@ export function scanSpeakerChangeBreaks(project: ResolvedProject): TrackBreakSca
       const where = new Map<string, ClipWord | null>();
       let innerBreaks = 0, clipFinalBreaks = 0;
       for (const c of clips) {
-        if (!c.words) continue;
-        c.words.forEach((w, i) => {
-          const last = i === c.words!.length - 1;
+        const { words } = c;
+        words?.forEach((w, i) => {
+          const last = i === words.length - 1;
           if (w.trailing.includes("\n")) {
             if (last) clipFinalBreaks++;
             else innerBreaks++;

@@ -36,7 +36,7 @@
 
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import type { ActionEntry } from "./resolved.js";
+import { newActionId, type ActionEntry } from "./resolved.js";
 import { FIX_OPS, REGRESSION_RULES, fixOp, rewritesStoredText, type FixOp } from "./fix-ops.js";
 import { describeSelfCheck, selfCheckRun, stampRun, textPrints, type SelfCheck } from "./run-check.js";
 import { undoRows } from "./undo-rows.js";
@@ -168,7 +168,8 @@ export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Pro
       Object.assign(step, changed ? { verdict: "refused", why: "changed the document but recorded nothing to undo it with: not kept" } : { verdict: "nothing" });
       continue;
     }
-    const rows = stampRun(r.rows, cur);
+    const runId = newActionId();
+    const rows = stampRun(r.rows, cur, runId);
     step.rows = rows.length;
     const after = opts.checker.evaluate(r.project, cur);
     step.after = after;
@@ -184,7 +185,7 @@ export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Pro
     }
     // Worse: take the run back with the revert engine, and check that it did.
     step.why = worse.join("; ");
-    const runId = rows[0].runStamp!.id;
+
     const u = undoRows(r.project, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
     if (u.refused.length) {
       Object.assign(step, { verdict: "failed", why: `${step.why}; the undo refused ${u.refused.length} row(s): ${u.refused[0].why}` });

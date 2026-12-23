@@ -183,8 +183,8 @@ export const addMusicLayer: Handler<"addMusicLayer"> = (ctx, edit) => {
   const text = spanText(mediaWords(project, edit.mediaRefId), edit.offset, edit.duration, "");
 
   const effects: unknown[] = [];
-  if ((edit.keyframes ?? []).length > 0) {
-    const keyframes = [...edit.keyframes!].sort((a, b) => a.offset - b.offset).map((k) => ({ offset: edit.offset + k.offset, value: k.value }));
+  if (edit.keyframes?.length) {
+    const keyframes = [...edit.keyframes].sort((a, b) => a.offset - b.offset).map((k) => ({ offset: edit.offset + k.offset, value: k.value }));
     effects.push({ id: id("volume"), type: "volume", keyframes, isDisabled: false });
   }
   const tau = {

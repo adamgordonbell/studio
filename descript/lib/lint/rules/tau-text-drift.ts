@@ -56,6 +56,7 @@ import { wordSliceIndex, wordsInSpan } from "../../word-slice.js";
 import { formatTime } from "../../utils.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
 import { playsNoWords, scenesBelowCompositions, textIsChecked, type CheckedScene } from "../../checked-clips.js";
+import { getOrMake } from "../../maps.js";
 
 export interface TauTextDriftPayload {
   layer: string;
@@ -122,11 +123,8 @@ function tokenizeNormalized(text: string): string[] {
 function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { layer: string; scenes: CheckedScene[] }[]): Issue<"tau-text-drift">[] {
   const issues: Issue<"tau-text-drift">[] = [];
   const slices = new Map<string, (start: number, end: number) => AlignmentWord[]>();
-  const slicesOf = (ref: MediaRef) => {
-    let s = slices.get(ref.id);
-    if (!s) slices.set(ref.id, (s = wordSliceIndex(ref.voiceover!.metadata!.alignment!)));
-    return s;
-  };
+  const slicesOf = (ref: MediaRef | undefined) =>
+    getOrMake(slices, ref?.id ?? "", () => wordSliceIndex(ref?.voiceover?.metadata?.alignment ?? []));
   for (const { layer, scenes } of scenesByLayer) {
     for (const scene of scenes) {
       const taus = scene.timeline?.superTau?.taus ?? [];
@@ -136,7 +134,7 @@ function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { laye
         const ref = refById.get(tau.audioSegment?.mediaRefId ?? "");
         if (!textIsChecked(tau, ref)) continue;
         const seg = tau.audioSegment;
-        const slice = playsNoWords(tau) ? [] : slicesOf(ref!)(seg.offset, seg.offset + seg.duration);
+        const slice = playsNoWords(tau) ? [] : slicesOf(ref)(seg.offset, seg.offset + seg.duration);
         const alignWords = slice.map((aw) => driftNormalize(aw.word)).filter(Boolean);
         const tauWords = tokenizeNormalized(tau.text?.string ?? "");
 
@@ -190,7 +188,7 @@ export const tauTextDriftRule = defineRule({
         const tau = tr?.timeline?.superTau?.taus?.find((t) => t.id === p.tauId);
         const align = project.mediaRefById.get(p.mediaRefId)?.voiceover?.metadata?.alignment;
         if (!tau || !align) continue;
-        edits.push({ type: "setTranscriptTauText", tauId: p.tauId!, text: insertMissingWords(tau.text?.string ?? "", wordsInSpan(align, p.offset, p.offset + p.duration)) });
+        edits.push({ type: "setTranscriptTauText", tauId: tau.id, text: insertMissingWords(tau.text?.string ?? "", wordsInSpan(align, p.offset, p.offset + p.duration)) });
         continue;
       }
       const track = project.tracks.find((t) => t.scene.id === p.sceneId);

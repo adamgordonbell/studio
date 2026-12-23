@@ -38,7 +38,8 @@ export function writeStateFile(target: string, text: string): string {
   const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
     fs.writeFileSync(tmp, text);
-    const stamp = stampOfState(tmp)!;
+    const stamp = stampOfState(tmp);
+    if (!stamp) throw new Error(`${tmp} is gone before it could be put in place`);
     fs.renameSync(tmp, target);
     return stamp;
   } catch (err) {

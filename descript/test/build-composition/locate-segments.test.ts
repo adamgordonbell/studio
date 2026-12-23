@@ -44,7 +44,7 @@ const say = (speaker: string, start: number, text: string): AlignmentWord<RefT>[
 
 const recording = (...runs: AlignmentWord<RefT>[][]) => runs.flat().sort((a, b) => a.startTime - b.startTime);
 
-const VOICES = { voices: ["sam", "pat"].map((n) => ({ id: `id-${n}`, name: n })), byId: new Map() } as unknown as ResolvedVoiceMap;
+const VOICES = { voices: ["sam", "pat", "nat"].map((n) => ({ id: `id-${n}`, name: n })), byId: new Map() } as unknown as ResolvedVoiceMap;
 
 const sequence = (alignment: AlignmentWord<RefT>[], id = "seq-1") =>
   ({ mediaRef: { id }, transcript: { name: id }, alignment, tracks: [], formattedWords: [] }) as unknown as ResolvedSequence;
@@ -61,7 +61,7 @@ async function locate(
   const segments = buildSegments(draft);
   const located = await locateSegments(
     segments, [sequence(alignment)], opts.tracks ?? [], [], VOICES,
-    new Map([["sam", "sam"], ["pat", "pat"]]), { cascadeDebug: opts.cascadeDebug, findPassages: llm.size ? findPassages : undefined },
+    new Map([["sam", "sam"], ["pat", "pat"], ["narrator", "nat"]]), { cascadeDebug: opts.cascadeDebug, findPassages: llm.size ? findPassages : undefined },
   );
   const lines = segments
     .filter((s) => s.type === "speech")
@@ -257,6 +257,29 @@ describe("locateSegments: tape that is not word for word the draft, with no LLM"
     const start = say("sam", 100, "we started");
     expect((await placed(draft, start, say("sam", 110, "like a I")))[1]).toEqual(["glued-words", [110, 111.2]]);
     expect((await placed(draft, start, say("sam", 10, "like a I")))[1]).toEqual(["unplaced", null]);
+  });
+});
+
+describe.each([["an interview line", "> Sam: ", "sam"], ["a narration line", "", "nat"]])("locateSegments: a pin on %s", (_, label, voice) => {
+  const at = async (line: string, tape: AlignmentWord<RefT>[]) => (await locate(`${label}${line}`, tape)).lines.map((l) => l?.[0][0]);
+
+  it("goes to the take nearest it, though the tape is not word for word the line and another take scores the same or better", async () => {
+    const tape = recording(
+      say(voice, 10, "their next project after red dog was something fun"),
+      say(voice, 14, "their next project after red dog was something fun"),
+      say(voice, 40, "the next project after red dog was something fun"),
+    );
+    const line = "the next project after red dog was something fun";
+    for (const t of [10, 14, 40]) expect(await at(`${line} {@${t + 0.3}}`, tape), `{@${t}}`).toEqual([t]);
+  });
+
+  it("chooses between takes with an extra word, and between takes with other word breaks", async () => {
+    const extra = recording(say(voice, 10, "it is like this double layer thing"), say(voice, 20, "it is like this double layer thing"));
+    const joined = recording(say(voice, 10, "she wants to change stand up"), say(voice, 20, "she wants to change stand up"));
+    for (const t of [10, 20]) {
+      expect(await at(`it is this double layer thing {@${t}}`, extra)).toEqual([t]);
+      expect(await at(`she wants to change standup {@${t}}`, joined)).toEqual([t]);
+    }
   });
 });
 

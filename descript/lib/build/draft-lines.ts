@@ -17,10 +17,11 @@ import { routeWords } from "./route-words.js";
 import { getActiveWindows, filterAlignmentByWindows, struckIn } from "./active-windows.js";
 import { discoverSpeakerMapping } from "./speaker-route.js";
 import { ANCHOR_RE, parseAnchorTime } from "./draft-model.js";
-import { passageToTimestamps, NEXT_LINE_FUZZY_THRESHOLD, type GapOccupancy } from "./match-quote.js";
+import type { GapOccupancy } from "./match-quote.js";
+import { allPlaces } from "./near-verbatim.js";
 import { speakerKey, type ScriptSegment } from "../script.js";
 import { draftModel, matchText } from "./draft-model.js";
-import { asSpeakerAlignment, type AlignmentWord, type ResolvedProject } from "../types.js";
+import type { AlignmentWord, ResolvedProject } from "../types.js";
 
 export interface DraftLine {
   /** 1-based file lines the line occupies (inclusive). The anchor lives on `last`. */
@@ -106,28 +107,13 @@ export interface Take {
 }
 
 /**
- * Every take of `text` in `alignment` (one speaker's words, source clock), in time order: the
- * matcher's own passage search (`passageToTimestamps`: exact substring, else Smith-Waterman), kept
- * at the Tier 0 / time-anchor threshold (0.95), then searched again either side of each hit until
- * no more clear it. A long pause inside a take is judged as the build judges it, by `gapOccupied`
- * (`RouteWords.occupied`: does anyone talk in it?). Takes never overlap. A broken-off retake that doesn't reach 0.95 isn't a take.
+ * Every take of `text` in `alignment` (one speaker's words, source clock), in time order: the places
+ * a `{@t}` chooses from (`allPlaces`), so a pin on any of them lands there. A long pause inside a take
+ * is judged as the build judges it, by `gapOccupied` (`RouteWords.occupied`: does anyone talk in it?).
+ * A broken-off start is no take.
  */
-export function findTakes(text: string, alignment: AlignmentWord<RefT>[], gapOccupied: GapOccupancy): Take[] {
-  const out: Take[] = [];
-  const nWords = text.split(/\s+/).filter(Boolean).length;
-  const search = (words: AlignmentWord<RefT>[], depth: number): void => {
-    if (words.length === 0 || depth > 64) return;
-    const r = passageToTimestamps(text, asSpeakerAlignment(words), undefined, gapOccupied);
-    if (!r || r.confidence < NEXT_LINE_FUZZY_THRESHOLD) return;
-    out.push({ start: r.startTime, end: r.endTime, confidence: r.confidence });
-    const before = words.filter((w) => w.endTime <= r.startTime + 1e-3);
-    const after = words.filter((w) => w.startTime >= r.endTime - 1e-3);
-    // Only recurse where a whole line could still fit.
-    if (before.length >= nWords * 0.5) search(before, depth + 1);
-    if (after.length >= nWords * 0.5) search(after, depth + 1);
-  };
-  search(alignment, 0);
-  return out.sort((a, b) => a.start - b.start);
+export function findTakes(text: string, alignment: readonly AlignmentWord<RefT>[], gapOccupied: GapOccupancy): Take[] {
+  return allPlaces(text, alignment, gapOccupied).map((r) => ({ start: r.startTime, end: r.endTime, confidence: r.confidence }));
 }
 
 /** The pieces' segments of a line, from the whole-draft parse. */

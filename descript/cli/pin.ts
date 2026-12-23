@@ -14,11 +14,10 @@
  * SOURCE clock the matcher searches (match-pipeline.md, Step 0), written as seconds.
  *
  * Takes (`take<N>`, also `t<N>` or `#<N>`) need the project: they are the occurrences of the line's
- * first piece in its speaker's alignment, in time order, found with the build's own passage search
- * (exact substring, else Smith-Waterman) at the time-anchor threshold (0.95) — so a broken-off
- * retake that never finishes the line is not a take. `--speakers` / `--one-speaker` as for build
- * (with --speakers no embedding call is made). The anchor written is the take's start. pin then
- * checks what Step 0 would pick from that anchor and warns when it lands on a different take.
+ * first piece in its speaker's alignment, in time order: the places the build's Step 0 chooses from
+ * (word for word, or nearly), so a broken-off retake that never finishes the line is not a take.
+ * `--speakers` / `--one-speaker` as for build (with --speakers no embedding call is made). The anchor
+ * written is the take's start, which is where the build then puts the line.
  *
  * Writes only the draft file. Then `descript swap` puts the new take in an existing composition.
  */
@@ -97,12 +96,6 @@ async function main(): Promise<void> {
     if (n < 1 || n > takes.length) throw new Error(`take${n}: the line has ${takes.length} take(s)`);
     const take = takes[n - 1];
     t = take.start;
-    // Step 0 takes the nearest EXACT occurrence; fuzzy takes go to the best-scoring one in ±120 s.
-    // Say so when the anchor would not land on the take asked for.
-    const others = takes.filter((k) => k !== take && Math.abs(k.start - take.start) <= 120);
-    if (take.confidence < 1 && others.some((k) => k.confidence > take.confidence)) {
-      console.log(`   ⚠ take${n} is a fuzzy match and a better-scoring take sits within 120 s — Step 0 may pick that one; check the build/swap dry run`);
-    }
   } else {
     t = parseTimeArg(what);
     if (t === null) throw new Error(`"${what}" is not a time (seconds, m:ss or h:mm:ss) or take<N>`);

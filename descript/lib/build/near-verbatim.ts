@@ -3,13 +3,14 @@
  *
  * Three searches, each for one way a transcript differs from a draft that quotes it: the tape has
  * words the draft left out, a word is misheard, or words are joined up differently. Each returns
- * EVERY place it finds, so the caller can refuse to choose between two.
+ * EVERY place it finds, so the caller can refuse to choose between two. `allPlaces` is the three
+ * and the exact search together: what a `{@t}` chooses from.
  */
 
 import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, MatchResult, SpeakerAlignment } from "../types.js";
 import { asConfidence } from "../types.js";
-import { hasInternalGap, keysOf, normalizeWord, passageToTimestamps, type GapOccupancy } from "./match-quote.js";
+import { hasInternalGap, keysOf, NEXT_LINE_FUZZY_THRESHOLD, normalizeWord, passageToTimestamps, wordRuns, type GapOccupancy } from "./match-quote.js";
 
 /** A shorter line has too few words to say where it is, once it need not be word for word. */
 export const PLACE_MIN_WORDS = 4;
@@ -107,4 +108,42 @@ export function compactRuns(text: string, words: readonly AlignmentWord<RefT>[],
     }
   }
   return out;
+}
+
+/**
+ * The share of the line's words the matched span must have. The fuzzy search can score a part of a
+ * line highly; words cut out of the middle only add to the span, so they cannot fail this.
+ */
+const MIN_COVERAGE = 0.8;
+
+/** What a fuzzy match has to pass wherever one is accepted: the score, and spanning the line. */
+export function nearVerbatim(r: MatchResult, text: string, words: readonly AlignmentWord<RefT>[]): boolean {
+  const wanted = text.split(/\s+/).filter(Boolean).length;
+  const spanned = words.filter((w) => w.startTime >= r.startTime - 0.01 && w.startTime < r.endTime + 0.01).length;
+  return r.confidence >= NEXT_LINE_FUZZY_THRESHOLD && spanned >= MIN_COVERAGE * wanted;
+}
+
+/** Every place the matcher's own search (exact, else fuzzy) accepts: the best one, then those either side of it. */
+function everyFuzzyPlace(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
+  if (words.length < text.split(/\s+/).filter(Boolean).length * 0.5) return []; // no whole line fits
+  const r = passageToTimestamps(text, words as SpeakerAlignment, undefined, gapOccupied);
+  if (!r || !nearVerbatim(r, text, words)) return [];
+  const rest = [words.filter((w) => w.endTime <= r.startTime + 1e-3), words.filter((w) => w.startTime >= r.endTime - 1e-3)];
+  return [r, ...rest.filter((ws) => ws.length < words.length).flatMap((ws) => everyFuzzyPlace(text, ws, gapOccupied))];
+}
+
+/**
+ * Every place the words say the line, however a free step of the cascade would accept it, in time
+ * order. Where two readings overlap the closer one stands: word for word, then other word breaks,
+ * then a misheard word, then extra words.
+ */
+export function allPlaces(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
+  const exact = wordRuns(text.split(/\s+/).map(normalizeWord), keysOf(words))
+    .filter(([first, last]) => !hasInternalGap(words, first, last, gapOccupied))
+    .map(([first, last]) => placeOf(words, first, last, 1));
+  const out = [...exact];
+  for (const search of [compactRuns, everyFuzzyPlace, extraWordPlaces]) {
+    for (const m of search(text, words, gapOccupied)) if (!out.some((o) => m.startTime < o.endTime && m.endTime > o.startTime)) out.push(m);
+  }
+  return out.sort((a, b) => a.startTime - b.startTime);
 }

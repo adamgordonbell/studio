@@ -25,7 +25,7 @@ locateOne(query, ctx, cascadeWith(findPassages?)):
 Today's cascade (Step 0 only fires on anchored lines):
    ┌───────────────────────────────────────────────────────────────────────┐
    │ Step 0 — nearest-to-anchor  on anchored-window (anchor ±120s)         │
-   │   fuzzy, occurrence nearest the anchor; acceptIf confidence ≥ 0.95    │
+   │   every place that says the line; the one nearest the anchor          │
    ├───────────────────────────────────────────────────────────────────────┤
    │ Tier 0 — fuzzy-substring    on forward-from-priorEnd (60s)            │
    │   substring → SW fuzzy; acceptIf confidence ≥ 0.95                    │
@@ -90,11 +90,11 @@ A line `--skip-narration` leaves as text is not in the list: it was asked for.
 
 A draft line may end in `{@t}` — seconds (`{@754.3}`), `m:ss` (`{@12:34.5}`) or `h:mm:ss` — naming *where in the source* its take is. `parseDraft` lifts it into `segment.anchor` and strips it from the text; only the first piece of an ellipsis split keeps it. The time is on the **source clock** (the mediaRef alignment the matcher searches), not sequence or composition time.
 
-Scope `anchoredWindow` slices the speaker's words to `[anchor − 120s, anchor + 120s]` (`ANCHOR_WINDOW_SECONDS`); strategy `nearestToAnchor` runs the fuzzy passage match there and, among occurrences, takes the one **nearest the anchor** — not the first. That is the point: for word-identical takes (a phrase said verbatim twice), text alone can't choose, and the anchor does. Accepted at the Tier 0 threshold; a miss falls through to the normal cascade. Anchored lines skip the LLM prewarm. Unanchored lines never enter this Step, so drafts without `{@t}` behave exactly as before.
+Scope `anchoredWindow` slices the speaker's words to `[anchor − 120s, anchor + 120s]` (`ANCHOR_WINDOW_SECONDS`); strategy `nearestToAnchor` lists every place there that says the line and takes the one that starts **nearest the anchor**. A place is anything a free step below would accept: word for word, other word breaks, a misheard word, a few extra words (`allPlaces` in `near-verbatim.ts`). So the pin decides between takes, and how closely each matches does not. With no such place in the window the line falls through to the normal cascade. Anchored lines skip the LLM prewarm. Unanchored lines never enter this Step.
 
-An anchored narration line keeps the take Step 0 chose: the narration retake preference (`preferImmediateRetake`, "a line said twice back-to-back means the second one") still trims a restart inside the match but never hops to a later take when the path is `time-anchor`. Exact beats fuzzy inside the window, though: an anchor on a fuzzy take (one that differs by a word) loses to an exact occurrence within ±120 s — `descript pin … take<N>` warns when that can happen.
+An anchored narration line keeps the take Step 0 chose: the narration retake preference (`preferImmediateRetake`, "a line said twice back-to-back means the second one") still trims a restart inside the match but never hops to a later take.
 
-`descript pin <draft> <line> <time|take<N>>` writes the anchor without hand-editing (takes = the line's complete occurrences in its speaker's alignment, in time order, at the 0.95 threshold); `descript swap <project> <comp> --draft <draft> <line>` then re-runs the build's plan and replaces only that line's clips in an existing comp (`lib/build/swap-line.ts`).
+`descript pin <draft> <line> <time|take<N>>` writes the anchor without hand-editing (takes = the places Step 0 chooses from, over the whole recording, in time order); `descript swap <project> <comp> --draft <draft> <line>` then re-runs the build's plan and replaces only that line's clips in an existing comp (`lib/build/swap-line.ts`).
 
 The intended writer is a take picker: transcript → choose takes → a verbatim draft whose lines carry `{@t}`. Evidence (`test/build-composition/verbatim.test.ts`): verbatim drafts already place lines with distinct wordings on the right take without anchors (different wordings disambiguate themselves); anchors are what gets the word-identical lines right.
 

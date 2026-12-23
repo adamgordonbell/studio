@@ -437,6 +437,7 @@ async function main(): Promise<void> {
   const w: Walk = {
     ...asked, dir, draft: path.join(dir, asked.name), logs: asked.log ?? path.join(dir, "logs"), stage: "create", deadline: 0,
   };
+  fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(w.logs, { recursive: true });
   if (!asked.dir) fs.copyFileSync(asked.draft, w.draft);
   else if (!fs.existsSync(w.draft)) throw new Error(`no ${asked.name} in ${dir}`);

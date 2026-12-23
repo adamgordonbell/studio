@@ -110,9 +110,10 @@ export interface TauSpec {
    * A clip as it once was, without its text (an undo's re-join, lib/fst/rejoin.ts): the new
    * tau takes every field of it (the mute flag, effects, speaker, the audio segment's other
    * fields, the text's attributes) but its id, its text and its span, which come from this
-   * spec as usual. The fields above are ignored when it is given.
+   * spec as usual. The fields above are ignored when it is given. `blank`: the text it had, when it
+   * had no words; the new tau takes it when it has none either.
    */
-  clip?: Omit<import("../types.js").Tau, "text"> & { attributes?: import("../types.js").Tau["text"]["attributes"] };
+  clip?: Omit<import("../types.js").Tau, "text"> & { attributes?: import("../types.js").Tau["text"]["attributes"]; blank?: string };
 }
 
 /** A `TauSpec` by kind. What reads one gets its kind from `isRecordingSpec` or from its maker;

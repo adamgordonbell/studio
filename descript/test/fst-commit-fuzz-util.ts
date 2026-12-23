@@ -9,6 +9,7 @@
  *      (both consume the same UUID sequence when reset between runs).
  */
 
+import { vi } from "vitest";
 import { asRef, asTrack } from "../lib/clock-types";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -42,15 +43,12 @@ const pick = <T>(rng: () => number, xs: T[]): T => xs[Math.floor(rng() * xs.leng
 
 // ─── deterministic UUIDs (so OLD and NEW paths agree on generated IDs) ───────────
 let uuidCounter = 0;
-let installed = false;
+/** A spy, so the file's end puts the real one back (test/setup/globals-as-found.ts). */
 export function installUuidMock(): void {
-  if (installed) return;
-  installed = true;
   // apply-edits.ts and doc-helpers.ts both call `globalThis.crypto.randomUUID()` (the Web
   // Crypto global, per the browser-clean crypto shim, migration-research/12 A0) — patch that
   // one instance and it covers every makeTau/randomUUID in the edit path.
-  (globalThis.crypto as unknown as { randomUUID: () => string }).randomUUID = () =>
-    `00000000-0000-4000-8000-${String(uuidCounter++).padStart(12, "0")}`;
+  vi.spyOn(globalThis.crypto, "randomUUID").mockImplementation(() => `00000000-0000-4000-8000-${String(uuidCounter++).padStart(12, "0")}`);
 }
 export function resetUuid(): void {
   uuidCounter = 0;

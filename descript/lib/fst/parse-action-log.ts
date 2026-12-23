@@ -25,6 +25,8 @@ const isStr = (x: unknown): boolean => typeof x === "string";
 const isNum = (x: unknown): boolean => Number.isFinite(x);
 const isPair = (x: unknown): boolean => Array.isArray(x) && x.length === 2 && x.every(isNum);
 const listOf = (is: (x: unknown) => boolean) => (x: unknown): boolean => Array.isArray(x) && x.every(is);
+/** A clip without its text; `blank`, when there, is what a clip with no words held: never a word. */
+const isClip = (x: unknown): boolean => isObj(x) && isStr(x.id) && (x.blank === undefined || (typeof x.blank === "string" && x.blank.trim() === ""));
 const isSpan = (x: unknown): boolean => isObj(x) && isNum(x.offset) && isNum(x.duration);
 
 type Keys<L> = L extends unknown ? keyof L : never;
@@ -39,7 +41,7 @@ const FIELD: Record<Keys<AppliedLane>, (x: unknown) => boolean> = {
   trim: (x) => typeof x === "boolean",
   src: (x) => isObj(x) && isStr(x.track) && listOf(isPair)(x.bands),
   host: isSpan,
-  clip: (x) => isObj(x) && isStr(x.id),
+  clip: isClip,
   text: listOf(isStr),
   storedTrailing: listOf(isObj),
   storedAround: isObj,

@@ -13,12 +13,14 @@
  * that reads back as itself (lib/clip-edge.ts `settledEdge`), and the gap's end is the next
  * clip's offset (lib/fst/revert.ts `mapSpacers`), so the redo's clips are the silence's to the
  * bit. Silences are laid where asked (no grid), so their edges are arbitrary floats.
+ *
+ * The whole episode (the exact tier) takes the command line's undo and the first random seed.
  */
 import { plus } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
 import { mulberry32 } from "./fst-commit-fuzz-util.js";
-import { rolledUp } from "./exact-fixtures.js";
+import { EPISODES } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -41,11 +43,11 @@ function undo(p: ResolvedProject, rows: ActionEntry[], log: ActionEntry[]) {
   return { project: u.project, entries: u.done.map((d) => d.entry) };
 }
 
-describe("a silence with many bands: undo, redo, undo", () => {
+describe.each(EPISODES)("a silence with many bands, on %s: undo, redo, undo", (_, on) => {
   let run: { p0: ResolvedProject; p1: ResolvedProject; rows: ActionEntry[] } | undefined;
   const setup = () => {
     if (run) return run;
-    const p0 = rolledUp();
+    const p0 = on.rolledUp();
     // word-edge silences, several per track, edges a little off the words
     const rnd = mulberry32(4242);
     const specs = p0.tracks.flatMap((t) =>
@@ -54,7 +56,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
     const { edits } = buildTrackRedactBatchEdits(p0, specs);
     const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });
     expect(Math.max(...rows.flatMap((r) => (r.applied ?? []).map((l) => l.bands.length)))).toBeGreaterThan(5);
-    run = { p0, p1: applyEdits(p0, edits), rows };
+    run = { p0, p1: applyEdits(p0, edits, { share: true }), rows };
     return run;
   };
 
@@ -72,7 +74,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
     expect(layers(u2.project)).toStrictEqual(layers(p0));
   }, 240_000);
 
-  it("the editor's redo of each reverting row: the silence again", async () => {
+  on.sliceOnly("the editor's redo of each reverting row: the silence again", async () => {
     const { p1, rows } = setup();
     const u1 = undo(p1, rows, rows);
     const log1 = [...rows, ...u1.entries];
@@ -81,14 +83,14 @@ describe("a silence with many bands: undo, redo, undo", () => {
       await tick();
       const plan = computeEditorRevert(q, row, log1);
       if (!plan.ok) throw new Error(plan.reason);
-      q = applyEdits(q, plan.edits);
+      q = applyEdits(q, plan.edits, { share: true });
     }
     expect(layers(q)).toStrictEqual(layers(p1));
   }, 240_000);
 
   it("random off-grid edges, several seeds: undo then redo is the silence to the bit", async () => {
-    const p0 = rolledUp();
-    for (let seed = 1; seed <= 4; seed++) {
+    const p0 = on.rolledUp();
+    for (let seed = 1; seed <= (on.whole ? 1 : 4); seed++) {
       await tick();
       // seed 1 lays a cut whose read-back start and end were each a few ulps off before the fix
       const rnd = mulberry32(seed * 31);
@@ -97,7 +99,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
       );
       const { edits } = buildTrackRedactBatchEdits(p0, specs);
       const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });
-      const p1 = applyEdits(p0, edits);
+      const p1 = applyEdits(p0, edits, { share: true });
       const u1 = undo(p1, rows, rows);
       await tick();
       const redo = undo(u1.project, u1.entries, [...rows, ...u1.entries]);

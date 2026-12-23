@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { episode, shared } from "./exact-fixtures.js";
-import { tierRolledUp, WHOLE } from "./ui-edit-slice.js";
+import { sliceRolledUp, tierRolledUp, WHOLE } from "./ui-edit-slice.js";
 import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
@@ -50,7 +50,7 @@ function putBack(p: ResolvedProject, clean = (md: string) => md): ResolvedProjec
   return applyEdits(p, [
     ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.track, u.words)),
     { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id } as Edit,
-  ]);
+  ], { share: true });
 }
 
 // episode 112 in the exact tier, the ui-edit slice by default (SLICED_TESTS, vitest.config.ts)
@@ -105,7 +105,7 @@ function silenceThree(p0: ResolvedProject) {
 }
 
 const withRebuild = (p: ResolvedProject, edits: Edit[]) =>
-  applyEdits(p, [...edits, { type: "rebuildSequenceAlignment", sequenceMediaRefId: p.sequences[0].mediaRef.id } as Edit]);
+  applyEdits(p, [...edits, { type: "rebuildSequenceAlignment", sequenceMediaRefId: p.sequences[0].mediaRef.id } as Edit], { share: true });
 
 /** Six words of a track, played, crammed into a tenth of a second: what repair-timings heals. */
 function packed(p: ResolvedProject, trackIndex: number): ResolvedProject {
@@ -153,8 +153,9 @@ describe("a stretch silenced, the recording's words rewritten, the silence resto
       },
     },
   ];
-  it.each(commands)("$name gives the words back", ({ prepare, run }) => {
-    const start0 = tierRolledUp();
+  // each on the slice, and in the exact tier the first, which writes every word, on the whole episode
+  it.each([...commands.map((c) => ({ ...c, on: "the slice" })), ...(WHOLE ? [{ ...commands[0], on: "the whole episode" }] : [])])("$name gives the words back, on $on", ({ prepare, run, on }) => {
+    const start0 = on === "the slice" ? sliceRolledUp() : tierRolledUp();
     const p0 = prepare ? prepare(start0) : start0;
     const s = silenceThree(p0);
     const p2 = run(s.redacted, s);
@@ -167,7 +168,7 @@ describe("a stretch silenced, the recording's words rewritten, the silence resto
   }, 120_000);
 
   it("insert-words puts no word on top of a silenced one", () => {
-    const s = silenceThree(tierRolledUp());
+    const s = silenceThree(sliceRolledUp());
     const [w] = s.run;
     const r = withInsertedWords(recordingWords(trackOf(s.redacted, s.id)), [{ word: "zebra", start: w.startTime, end: w.endTime }]);
     expect(r.placed).toEqual([]);

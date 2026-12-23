@@ -12,11 +12,13 @@
  *   - the undo (command line `undoRows`, and the editor's row-at-a-time undo) gives every track
  *     clip back to the bit and the stored sequence text byte for byte, and the run's self-check
  *     says ok.
+ *
+ * The whole episode (the exact tier) takes one batch as each op and one editor silence.
  */
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
 import { mulberry32 } from "./fst-commit-fuzz-util.js";
-import { rolledUp } from "./exact-fixtures.js";
+import { EPISODES } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -43,9 +45,11 @@ function randomSpans(p: ResolvedProject, rnd: () => number, n: number): Spec[] {
     const t = p.tracks[Math.floor(rnd() * p.tracks.length)];
     const audio = t.scene.timeline.superTau.taus.filter((x) => x.audioSegment?.mediaRefId && (x.audioSegment.duration ?? 0) > 2);
     if (!audio.length) continue;
-    const a = audio[Math.floor(rnd() * audio.length)].audioSegment!;
+    const clip = audio[Math.floor(rnd() * audio.length)];
+    const a = clip.audioSegment!;
     const s0 = a.offset + 0.05 + rnd() * (a.duration - 1.2);
-    out.push({ track: trackById(t.mediaRef.id), s0, s1: s0 + 0.05 + rnd() * 0.9 } as Spec);
+    const s1 = s0 + 0.05 + rnd() * 0.9;
+    out.push({ track: trackById(t.mediaRef.id), s0, s1 } as Spec);
   }
   return out;
 }
@@ -78,7 +82,7 @@ async function editorUndo(p1: ResolvedProject, rows: ActionEntry[]): Promise<Res
 /** Silence, check, undo both ways, check. */
 async function roundTrip(p0: ResolvedProject, edits: Edit[], op: string) {
   await tick();
-  const p1 = applyEdits(p0, edits);
+  const p1 = applyEdits(p0, edits, { share: true });
   const rows = stampRun(manualEntriesForEdits(p0, edits, { op }), p0);
   const timing = checkTiming(p0, p1, { rows });
   expect(timing.ok, describeTiming(timing)).toBe(true);
@@ -93,11 +97,11 @@ async function roundTrip(p0: ResolvedProject, edits: Edit[], op: string) {
   expect(clips(await editorUndo(p1, rows))).toStrictEqual(clips(p0));
 }
 
-describe("track silences off the grid: laid where asked, undone exactly", () => {
+describe.each(EPISODES)("track silences off the grid, on %s: laid where asked, undone exactly", (_, on) => {
   it("batch silences (silence-fillers, redact-bleeds) at random off-grid spans", async () => {
-    const p0 = rolledUp();
+    const p0 = on.rolledUp();
     let batches = 0, off = 0;
-    for (let seed = 1; seed <= 5; seed++) {
+    for (let seed = 1; seed <= (on.whole ? 2 : 5); seed++) {
       const { edits } = buildTrackRedactBatchEdits(p0, randomSpans(p0, mulberry32(seed * 7919), 6));
       if (!edits.some((e) => e.type === "replaceTau")) continue;
       batches++;
@@ -106,14 +110,14 @@ describe("track silences off the grid: laid where asked, undone exactly", () => 
       off += pc.off;
       await roundTrip(p0, edits, seed % 2 ? "silence-fillers" : "redact-bleeds");
     }
-    expect(batches).toBeGreaterThanOrEqual(4);
+    expect(batches).toBeGreaterThanOrEqual(on.whole ? 2 : 4);
     expect(off, "pieces off the 0.1 s grid").toBeGreaterThan(batches);
   }, 240_000);
 
   it("the editor's one-clip redact at random off-grid spans", async () => {
-    const p0 = rolledUp();
+    const p0 = on.rolledUp();
     let ran = 0;
-    for (let seed = 101; seed <= 104; seed++) {
+    for (let seed = 101; seed <= (on.whole ? 101 : 104); seed++) {
       const [sp] = randomSpans(p0, mulberry32(seed), 1);
       if (!sp) continue;
       const edits = buildFstEdits(p0, { op: "redact", clock: "track", track: sp.track, s0: sp.s0, s1: sp.s1 } as Parameters<typeof buildFstEdits>[1]);
@@ -123,6 +127,6 @@ describe("track silences off the grid: laid where asked, undone exactly", () => 
       await roundTrip(p0, edits, "redact");
       ran++;
     }
-    expect(ran).toBeGreaterThanOrEqual(3);
+    expect(ran).toBeGreaterThanOrEqual(on.whole ? 1 : 3);
   }, 240_000);
 });

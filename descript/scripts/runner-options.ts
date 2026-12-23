@@ -24,8 +24,8 @@ const POOL_NOT_RESULT = new Set(["maxThreads", "minThreads", "maxForks", "minFor
 const SPEC_NOT_RESULT = new Set(["testMatch", "testDir", "workers", "reporter", "outputDir"]);
 /** The plugin that writes durations down (scripts/test-times-record.ts). */
 const NOT_RESULT_PLUGINS = new Set(["record-test-times"]);
-/** What the config imports that only that plugin, or the choice of a file's pool, comes from: the pool chosen counts. */
-const NOT_RESULT_CODE = new Set(["scripts/test-times-record.ts", "test/setup/patches-globals.ts"]);
+/** What the config imports for that plugin, for which files run, and for the choice of a file's pool: the pool chosen counts. */
+const NOT_RESULT_CODE = new Set(["scripts/test-times-record.ts", "scripts/test-tiers.ts", "test/setup/patches-globals.ts"]);
 
 type Options = Record<string, unknown>;
 const without = (o: Options, drop: Set<string>): Options => Object.fromEntries(Object.entries(o).filter(([k]) => !drop.has(k)));

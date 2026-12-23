@@ -11,7 +11,7 @@
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
 import { mulberry32 } from "./fst-commit-fuzz-util.js";
-import { uiEdit } from "./exact-fixtures.js";
+import { EPISODES } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { previewTrackSilence, trackSilenceEdits, type TrackSilenceGesture } from "../lib/fst/silence-preview.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -66,14 +66,15 @@ function audioClips(p: ResolvedProject, ref: string): { s: number; e: number }[]
   return out;
 }
 
-describe("the lane's silence preview is the range the edit applies", () => {
+describe.each(EPISODES)("the lane's silence preview is the range the edit applies, on %s", (_, on) => {
+  const GESTURES = on.whole ? 3 : 12; // of each kind
   for (const op of ["silence-range", "redact"] as const) {
     it(`${op}: previewed spans === the spacers the applied edit added`, async () => {
-      const p = uiEdit();
+      const p = on.edit();
       const rng = mulberry32(op === "redact" ? 0x51e : 0x5e1);
       let ran = 0;
       let exact = 0;
-      for (let i = 0; i < 40 && ran < 12; i++) {
+      for (let i = 0; i < 40 && ran < GESTURES; i++) {
         await tick();
         const track = p.tracks[Math.floor(rng() * p.tracks.length)];
         const ref = track.mediaRef.id as TrackRefId;
@@ -98,13 +99,13 @@ describe("the lane's silence preview is the range the edit applies", () => {
         if (pv.length === 1 && Math.abs(pv[0].s0 - s0) < 1e-9 && Math.abs(pv[0].s1 - s1) < 1e-9) exact++;
         ran++;
       }
-      expect(ran, "enough real gestures").toBeGreaterThanOrEqual(8);
+      expect(ran, "enough real gestures").toBeGreaterThanOrEqual((GESTURES * 2) / 3);
       expect(exact, "most silences land exactly where asked (no snap)").toBeGreaterThanOrEqual(ran / 2);
     }, 120_000);
   }
 
-  it("a kept sliver under a frame folds into the silence, and the preview shows it", () => {
-    const p = uiEdit();
+  on.sliceOnly("a kept sliver under a frame folds into the silence, and the preview shows it", () => {
+    const p = on.edit();
     const ref = p.tracks[0].mediaRef.id as TrackRefId;
     const c = audioClips(p, ref)[0];
     const g: TrackSilenceGesture = { op: "silence-range", track: trackById(ref), s0: c.e - 1.003, s1: c.e - 0.01 };
@@ -118,8 +119,8 @@ describe("the lane's silence preview is the range the edit applies", () => {
     expect(got[0][1]).toBeCloseTo(pv[0].s1, 9);
   });
 
-  it("an edit that would refuse previews nothing", () => {
-    const p = uiEdit();
+  on.sliceOnly("an edit that would refuse previews nothing", () => {
+    const p = on.edit();
     const ref = p.tracks[0].mediaRef.id as TrackRefId;
     expect(previewTrackSilence(p, { op: "silence-range", track: trackById(ref), s0: 5, s1: 5 })).toBeNull();
   });

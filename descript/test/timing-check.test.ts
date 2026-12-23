@@ -20,7 +20,7 @@ import { describe, it, expect } from "vitest";
 import { backup } from "./exact-fixtures.js";
 import { join } from "node:path";
 import { specs, silence, tick } from "./fix-run-helpers.js";
-import { tierRolledUp as start } from "./ui-edit-slice.js";
+import { sliceRolledUp, tierRolledUp as start } from "./ui-edit-slice.js"; // the edits that hold, on the whole episode in the exact tier; the broken ones on the slice
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -76,7 +76,7 @@ describe("track silences keep every other word where it was", () => {
 });
 
 describe("edits broken on purpose fail it", () => {
-  const p0 = start();
+  const p0 = sliceRolledUp();
 
   it("a clip whose offset into the recording moved 0.5 s, duration and text unchanged: the right words over the wrong audio", async () => {
     await tick();

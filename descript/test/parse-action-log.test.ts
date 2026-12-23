@@ -7,10 +7,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asSeq, asTrack } from "../lib/clock-types.js";
-import type { AppliedLane, CompCutLane, TrackBand } from "../lib/fst/action-log.js";
+import { recordClip, type AppliedLane, type CompCutLane, type TrackBand } from "../lib/fst/action-log.js";
 import { LOG_VERSION, parseActionLog } from "../lib/fst/parse-action-log.js";
 import { addResolved, newestUndoable, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { asTrackName } from "../lib/id-types.js";
+import type { Tau } from "../lib/types.js";
 
 const AT = "2026-07-18T00:00:00.000Z";
 /** Rows as each build wrote them, oldest first: the shapes the undo tests hold (revert.test.ts, resolved.test.ts,
@@ -28,12 +29,21 @@ const OLD = [
 const row = (over: object) => ({ manual: true, op: "x", at: AT, id: "x", ...over });
 const lane = (over: object) => row({ applied: [{ refId: "A", track: "adam", kind: "silence", bands: [[1, 2]], ...over }] });
 
+const CLIP = { id: "t-1", audioSegment: { mediaRefId: "A", offset: 0, duration: 5 } };
+
 describe("parseActionLog", () => {
   it("rows of every age load as they are, from a file with no version", () => {
     expect(parseActionLog({ resolved: OLD })).toEqual({ rows: OLD, skipped: [] });
   });
 
+  it("a clip recorded before its blank was, and one with it, load as they are", () => {
+    const rows = [lane({ host: { offset: 0, duration: 5 }, clip: CLIP }), lane({ host: { offset: 0, duration: 5 }, clip: { ...CLIP, blank: " " } })];
+    expect(parseActionLog({ version: 1, resolved: rows })).toEqual({ rows, skipped: [] });
+  });
+
   it.each<[string, object, RegExp]>([
+    ["a clip's blank that is no text", lane({ clip: { ...CLIP, blank: 1 } }), /clip cannot be read/],
+    ["a clip's blank with words in it", lane({ clip: { ...CLIP, blank: "um" } }), /clip cannot be read/],
     ["a composition's anchor on a track's silence", lane({ src: { track: "adam", bands: [[1, 2]] } }), /track's silence has no src/],
     ["a clip to join on a composition's restore", lane({ track: undefined, comp: "main", kind: "restore", host: { offset: 0, duration: 1 } }), /composition's restore has no host/],
     ["a lane of both", lane({ comp: "main" }), /track's silence has no comp/],
@@ -70,6 +80,16 @@ describe("the file", () => {
     expect(newestUndoable(readResolved("p", dir))?.id).toBe("f-1");
     addResolved("p", [next], dir);
     expect(JSON.parse(fs.readFileSync(file(), "utf8"))).toMatchObject({ version: LOG_VERSION, resolved: [...OLD, { id: "next" }] });
+  });
+
+  it("a wordless clip's blank is there after a write and a read", () => {
+    const text = { string: " ", attributes: [] };
+    const clip = recordClip({ ...CLIP, text } as unknown as Tau);
+    expect(clip.blank).toBe(" ");
+    const made = lane({ host: { offset: 0, duration: 5 }, clip }) as unknown as ActionEntry;
+    write({ resolved: OLD });
+    addResolved("p", [made], dir);
+    expect(readResolved("p", dir).at(-1)).toEqual(made);
   });
 
   it("a row that could not be read is said, and still in the file after a write", () => {

@@ -18,7 +18,7 @@ import { describe, it, expect } from "vitest";
 import { asSeq, asComp, asRef, plus } from "../lib/clock-types";
 import { randomFstEdit, mulberry32, installUuidMock, resetUuid, cloneJson, COMP } from "./fst-commit-fuzz-util.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { uiEdit } from "./exact-fixtures.js"; // the fixture, loaded once for the file and never changed
+import { EPISODES, sliceEdit } from "./ui-edit-slice.js"; // the fixture, loaded once for the worker and never changed
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildCompCutBatchEdits, buildTrackRedactRangeEdits, MIN_TRIM_DUR, type FstEdit } from "../lib/fst/edits.js";
 import { computeAppliedLanes, attachSourceAnchors, computeInverseEdits, uninvertibleReason, type AppliedLane, type TrackBand } from "../lib/fst/action-log.js";
@@ -126,13 +126,13 @@ function pickEdit(p: ResolvedProject, kind: "trim" | "cut" | "redact", seed = 7)
   throw new Error(`no valid ${kind} edit found in the fixture`);
 }
 
-describe("revert round-trip — is each op class revertible? (plan criterion 1)", () => {
+describe.each(EPISODES)("revert round-trip — is each op class revertible? (plan criterion 1), on %s", (_, on) => {
   installUuidMock();
 
   for (const kind of ["redact", "cut", "trim"] as const) {
     it(`${kind}: clocks(doc0) === clocks(revert(apply(${kind}, doc0)))`, () => {
       resetUuid();
-      const p0 = uiEdit();
+      const p0 = on.edit();
       const before = observable(p0);
       const { p1, entry } = applyOp(p0, pickEdit(p0, kind));
 
@@ -167,9 +167,9 @@ describe("revert round-trip — is each op class revertible? (plan criterion 1)"
     ["sub-frame drift still reverts", MIN_TRIM_DUR / 2, true],
     ["supra-frame drift greys out", MIN_TRIM_DUR * 4, false],
   ] as const) {
-    it(`cut: ${label} (${drift}s)`, () => {
+    on.sliceOnly(`cut: ${label} (${drift}s)`, () => {
       resetUuid();
-      const p0 = uiEdit();
+      const p0 = on.edit();
       const before = observable(p0);
       const { p1, entry } = applyOp(p0, pickEdit(p0, "cut"));
       expect(observable(p1)).not.toEqual(before);
@@ -205,13 +205,13 @@ describe("revert round-trip — is each op class revertible? (plan criterion 1)"
  *            so the revert row was unrevertible by construction (plan 6b; fixed in
  *            action-log.ts). Independent of 6a: fixing only the verb would not have helped.
  */
-describe("redo round-trip — revert of revert (plan criterion 2)", () => {
+describe.each(EPISODES)("redo round-trip — revert of revert (plan criterion 2), on %s", (_, on) => {
   installUuidMock();
 
   for (const kind of ["redact", "cut"] as const) {
     it(`${kind}: clocks(apply) === clocks(revert(revert(apply)))`, () => {
       resetUuid();
-      const p0 = uiEdit();
+      const p0 = on.edit();
       const { p1, entry } = applyOp(p0, pickEdit(p0, kind));
       const afterEdit = observable(p1);
 
@@ -238,7 +238,7 @@ describe("redo round-trip — revert of revert (plan criterion 2)", () => {
  * (spreadRec is stamped only on the spread path), so its inverse has to come from lanes.
  */
 // whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
-describe("spread — revert and redo (plan item 7)", { timeout: 90_000 }, () => {
+describe.each(EPISODES)("spread — revert and redo (plan item 7), on %s", { timeout: 90_000 }, (_, on) => {
   installUuidMock();
 
   const applySpread = (p0: ResolvedProject) => {
@@ -256,9 +256,9 @@ describe("spread — revert and redo (plan item 7)", { timeout: 90_000 }, () => 
     return { p1, entry, d: stats.plan.d };
   };
 
-  it("revert: clocks(doc0) === clocks(revert(apply(spread, doc0)))", () => {
+  on.sliceOnly("revert: clocks(doc0) === clocks(revert(apply(spread, doc0)))", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = on.edit();
     const before = observable(p0);
     const { p1, entry, d } = applySpread(p0);
 
@@ -272,7 +272,7 @@ describe("spread — revert and redo (plan item 7)", { timeout: 90_000 }, () => 
 
   it("redo: clocks(apply) === clocks(revert(revert(apply)))", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = on.edit();
     const { p1, entry } = applySpread(p0);
     const afterSpread = observable(p1);
 
@@ -306,7 +306,7 @@ describe("remaining edit endpoints", () => {
 
   it("restore: re-silencing a restored span returns the redacted state", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const e = pickEdit(p0, "redact") as Extract<FstEdit, { op: "redact" }>;
     const redacted = apply(p0, buildFstEdits(p0, e)); // restore needs a spacer to act on
     const before = observable(redacted);
@@ -325,7 +325,7 @@ describe("remaining edit endpoints", () => {
 
   it("delete-range (comp): revert restores the deleted composition range", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const before = observable(p0);
     const edits = buildCompRangeDeleteEdits(p0, { comp: COMP, t0: asComp(2.0), t1: asComp(3.0) });
     const lanes = computeAppliedLanes(p0, edits);
@@ -353,7 +353,7 @@ describe("remaining edit endpoints", () => {
    */
   it("cut: several bands sharing one gap restore together", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const before = observable(p0);
     const edits = buildCompRangeDeleteEdits(p0, { comp: COMP, t0: asComp(2.0), t1: asComp(6.0) });
     const p1 = apply(p0, edits);
@@ -397,7 +397,7 @@ describe("remaining edit endpoints", () => {
    */
   it("cut: a two-band comp cut in one clip undoes and redoes whole", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const before = observable(p0);
 
     // Two disjoint spans inside ONE comp clip — the case a per-span builder loop cannot do
@@ -440,7 +440,7 @@ describe("remaining edit endpoints", () => {
 
   it("delete-range (track): revert un-silences the deleted track range", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const before = observable(p0);
     const edits = buildTrackRedactRangeEdits(p0, { track: trackByName(asTrackName("adam")), s0: asSeq(100.0), s1: asSeq(101.0) }).edits;
     const lanes = computeAppliedLanes(p0, edits);
@@ -496,7 +496,7 @@ describe("apply-strikes: muted material is recorded and revertible (plan revised
 
   it("the oracle sees mutedness — the same clips, one flag apart, are not the same thing", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const p1 = apply(p0, strike(p0).edits);
     expect(mutedSec(p1)).toBeGreaterThan(0);
 
@@ -512,7 +512,7 @@ describe("apply-strikes: muted material is recorded and revertible (plan revised
 
   it("the row records the struck material AND the collateral gaps", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const { edits, blockedSeconds } = strike(p0);
     const lanes = computeAppliedLanes(p0, edits);
     attachSourceAnchors(p0, lanes);
@@ -534,7 +534,7 @@ describe("apply-strikes: muted material is recorded and revertible (plan revised
 
   it("revert unmutes the struck spans and restores the gaps; redo re-mutes", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const { edits } = strike(p0);
     const lanes = computeAppliedLanes(p0, edits);
     attachSourceAnchors(p0, lanes);
@@ -588,7 +588,7 @@ describe("apply-strikes: muted material is recorded and revertible (plan revised
 
   it("refuses cleanly when a later edit lifted the strike itself (class B)", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const { edits } = strike(p0);
     const lanes = computeAppliedLanes(p0, edits);
     attachSourceAnchors(p0, lanes);
@@ -624,7 +624,7 @@ describe("CLI ≡ interactive in History (plan criterion 5)", () => {
 
   it("the same edit reverts to the same clocks through either row shape", () => {
     resetUuid();
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const before = observable(p0);
     const edits = buildCompRangeDeleteEdits(p0, { comp: COMP, t0: asComp(2.0), t1: asComp(6.0) });
     const p1 = apply(p0, edits);
@@ -673,7 +673,7 @@ describe("ops that move no taus revert through a stored inverse (blocker 2)", ()
     (p.doc.compositions ?? []).map((c) => c.name);
 
   it("still yields no lanes — the inverse is a different mechanism, not a lane in disguise", () => {
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     for (const type of ["setSceneEffects", "addComposition"] as const) {
       const lanes = computeAppliedLanes(p0, [{ type } as unknown as Parameters<typeof computeAppliedLanes>[1][number]]);
       expect(lanes).toEqual([]);
@@ -681,7 +681,7 @@ describe("ops that move no taus revert through a stored inverse (blocker 2)", ()
   });
 
   it("setSceneEffects round-trips: the previous effects list comes back", () => {
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const sceneId = (p0.doc.sequenceScenes ?? [])[0]?.id;
     expect(sceneId, "fixture must have a sequence scene").toBeTruthy();
     const before = cloneJson(sceneEffects(p0, sceneId!));
@@ -701,7 +701,7 @@ describe("ops that move no taus revert through a stored inverse (blocker 2)", ()
     // The whole justification for storing this inverse rather than recomputing it: nothing a
     // later edit does to the timeline can make `sceneId` mean something else. Cut a range in
     // between, then revert the effects row anyway.
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const sceneId = (p0.doc.sequenceScenes ?? [])[0]!.id;
     const before = cloneJson(sceneEffects(p0, sceneId));
     const inverse = computeInverseEdits(p0, [{ type: "setSceneEffects", sceneId, effects: [] }]);
@@ -714,7 +714,7 @@ describe("ops that move no taus revert through a stored inverse (blocker 2)", ()
   });
 
   it("addComposition round-trips: reverting deletes the composition it created", () => {
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const refId = p0.sequences[0].mediaRef.id;
     const edits: Edit[] = [
       { type: "addComposition", name: "rt-new-comp", specs: [{ mediaRefId: refId, offset: asRef(0), duration: 8 }] },
@@ -732,7 +732,7 @@ describe("ops that move no taus revert through a stored inverse (blocker 2)", ()
     // Reverting the revert would mean re-creating the composition, which needs its whole
     // payload back. The log is rewritten whole on every append, so it is not stored; the row
     // declares the hole instead of guessing or carrying megabytes.
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const created: Edit[] = [
       { type: "addComposition", name: "rt-new-comp", specs: [{ mediaRefId: p0.sequences[0].mediaRef.id, offset: asRef(0), duration: 8 }] },
     ];
@@ -752,7 +752,7 @@ describe("ops that move no taus revert through a stored inverse (blocker 2)", ()
   });
 
   it("the CLI records an inverse-bearing row where it used to record nothing", () => {
-    const p0 = uiEdit();
+    const p0 = sliceEdit();
     const sceneId = (p0.doc.sequenceScenes ?? [])[0]!.id;
     const rows = manualEntriesForEdits(p0, [{ type: "setSceneEffects", sceneId, effects: [] }], { op: "apply-effects" });
     expect(rows.length).toBe(1);

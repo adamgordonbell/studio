@@ -244,7 +244,9 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     await expect(page.locator("#redoBtn")).toBeEnabled();
 
     // redo → redact re-applied, the row gone again
-    const redoResp = page.waitForResponse((r) => r.url().includes("/redo"));
+    // The answer comes once the redo's turn does, behind the undo's relint: seconds, more on a busy machine.
+    // No limit of its own (it would take the 20 s a click has); the test's still ends it.
+    const redoResp = page.waitForResponse((r) => r.url().includes("/redo"), { timeout: 0 });
     await page.locator("#redoBtn").click();
     expect((await redoResp).ok()).toBeTruthy();
     await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(0);

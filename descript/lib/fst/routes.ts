@@ -44,12 +44,10 @@ export interface BannerNote {
 
 /** The JSON body of a refused request (4xx/5xx). Which extra fields ride along depends on
  *  the refusal: the edit routes' 409/422 carry the head, /marks/feedback says ok:false. */
-export interface ApiErrorBody {
+export interface ApiErrorBody extends Partial<HeadRef> {
+  /** with the current head (HeadRef) on a 409 "head moved" / 422 "did not apply" from an edit route */
   error: string;
   ok?: false;
-  /** current head, on a 409 "head moved" / 422 "did not apply" from an edit route */
-  seq?: number;
-  hash?: string;
   /** the head the client applied against, on a compare-and-set 409 */
   baseSeq?: number;
   /** why the server has no project loaded (the degraded 503) */
@@ -256,6 +254,8 @@ export type LintRow = FindingRow | PanelMarkRow;
 
 export interface LintResponse {
   comp: string;
+  /** the head the findings are of, or an earlier one if it moved while the rows were made */
+  head: HeadRef;
   /** open findings shown (not resolved, not marks, not ignored) */
   count: number;
   ignored: number;
@@ -331,6 +331,8 @@ export interface StatusResponse {
 }
 
 export interface EditStateResponse extends StackDepths {
+  /** with that write in it */
+  head: HeadRef;
   avail: EditAvail;
   /** the latest write's outcome; with `?write=<ticket>`, that write's (null: no such ticket, or long ago) */
   last: LastWrite | null;
@@ -630,26 +632,33 @@ export type EditPath = { [P in RoutePath]: Routes[P] extends { response: EditRep
 
 // ── /events (Server-Sent Events) ──────────────────────────────
 
-/** Every named event on the /events stream, and its payload. */
+/** Which document is the head. The number only grows within a project, over its loads too (cli/fst/session.ts). */
+export interface HeadRef {
+  projectId: string;
+  seq: number;
+  hash: string;
+}
+
+/** Every named event on the /events stream, and its payload. The page has a handler for each (client/api.ts
+ *  `listen`): one added here does not compile there until it says what it does with it. */
 export interface SseEvents {
   /** on every (re)connect: re-baselines the tab */
-  hello: {
+  hello: HeadRef & {
     serverSession: string;
     engineVersion: string;
-    seq: number;
-    hash: string;
     stackDepths: StackDepths;
     avail: EditAvail;
     health: Health;
     stale: StaleInfo | null;
   };
   /** the in-memory head advanced (a write applied) */
-  applied: { seq: number; hash: string; op: OpLabel; stackDepths: StackDepths; lastWrite: LastWrite | null };
+  applied: HeadRef & { op: OpLabel; stackDepths: StackDepths; lastWrite: LastWrite | null };
   /** what ⌘Z/⌘⇧Z can reach, after the write's History row landed */
   avail: EditAvail;
   /** a persist landed; failures arrive as persist-failed instead */
   settled: { seq: number; ok: true };
-  "persist-failed": { seq: number; revertedToSeq: number; hash: string; error: string | undefined; why?: string; avail: EditAvail };
+  /** the head is now what the backend holds; `failedSeq` is the edit it would not take */
+  "persist-failed": HeadRef & { failedSeq: number; error: string | undefined; why?: string; avail: EditAvail };
   "record-failed": { op: OpLabel; seq: number; error: string };
   "lint-ready": { seq: number; lintGen: number };
   "server-stale": StaleInfo;
@@ -657,7 +666,7 @@ export interface SseEvents {
   "client-changed": { file: string };
   /** `by`: the page whose /load or /reload it was, as it named itself. `changed`: what the foreign commits
    *  touched, when the log says (lib/fst/head-poll.ts foreignChange) */
-  "head-moved": { seq: number; hash: string; source: "external" | "tab"; by?: string; changed?: "tracks-or-sequence" | "compositions-only" | "unknown" };
+  "head-moved": HeadRef & { source: "external" | "tab"; by?: string; changed?: "tracks-or-sequence" | "compositions-only" | "unknown" };
   health: Health;
   reload: Record<string, never>;
 }

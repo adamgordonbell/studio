@@ -26,8 +26,10 @@ const DB_VERSION = 1;
 /** Bump when the stored shape changes: older records are ignored, then overwritten. */
 const FORMAT = 1;
 export const MAX_PROJECTS = 3;
-/** How long boot waits for IndexedDB to say which hash it holds before asking without one. */
-const HEAD_TIMEOUT_MS = 250;
+/** When IndexedDB is taken to hang. It says so itself when it cannot open; this is for the browser that never
+ *  answers. Not a guess at how fast it is: a machine under load takes longer than one, and the copy it then
+ *  passes over saves the download, which is over a second on an episode. */
+const HANGS_MS = 3_000;
 
 /** The small per-project record read first: which version the cache holds. */
 interface HeadRec { projectId: string; hash: string; at: number; v: number }
@@ -85,7 +87,7 @@ export function readCachedDoc(projectId: string): CachedDoc {
   }).catch(() => null);
   const headHash = opened.then((o) => (o ? o.head : undefined))
     .then((h) => (h && h.v === FORMAT ? h.hash : null)).catch(() => null);
-  const hash = Promise.race([headHash, new Promise<null>((r) => setTimeout(() => r(null), HEAD_TIMEOUT_MS))]);
+  const hash = Promise.race([headHash, new Promise<null>((r) => setTimeout(() => r(null), HANGS_MS))]);
   const text = () => Promise.all([hash, opened.then((o) => (o ? o.doc : undefined))])
     .then(([h, rec]) => (h && rec && rec.v === FORMAT && rec.hash === h ? rec.text : null))
     .catch(() => null);

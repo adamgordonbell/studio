@@ -216,8 +216,8 @@ export class WritePipeline {
     // which has not their edits. A forward edit reads no log.
     const reversal = reversalOf(w.request);
     const stale = reversal && staleHeadRefusal(reversal, this.o.diverged());
-    if (stale) return refuse(stale, { seq: s.seq, hash: s.hash() });
-    if (w.baseSeq !== undefined && w.baseSeq !== s.seq) return refuse(MOVED, { seq: s.seq, hash: s.hash(), baseSeq: w.baseSeq });
+    if (stale) return refuse(stale, s.head());
+    if (w.baseSeq !== undefined && w.baseSeq !== s.seq) return refuse(MOVED, { ...s.head(), baseSeq: w.baseSeq });
 
     const ticket = `w${++this.tickets}`;
     const op = opLabel(w.request);
@@ -331,7 +331,7 @@ export class WritePipeline {
       console.error(`[edit] ${op}`, err);
     }
     this.report(at.ticket, last);
-    if (did && this.o.watched()) this.o.tell("applied", { seq: s.seq, hash: s.hash(), op, stackDepths: { undo: this.undoDepth }, lastWrite: last });
+    if (did && this.o.watched()) this.o.tell("applied", { ...s.head(), op, stackDepths: { undo: this.undoDepth }, lastWrite: last });
     const outcome: Outcome = did
       ? { did, op, seq: s.seq, hash: hash(), undo: this.undoDepth }
       : { did: false, conflict: false, error: last.error ?? "edit did not apply", seq: s.seq, hash: hash() };
@@ -467,7 +467,7 @@ export class WritePipeline {
       this.report(r.ticket, { ok: false, op: r.op, ...said });
     }
     this.latest = { ok: false, op: culprit.op, ...said };
-    this.o.tell("persist-failed", { seq: culprit.seq, revertedToSeq: at.session.seq, hash: at.session.hash(), ...said, avail: this.avail() });
+    this.o.tell("persist-failed", { ...at.session.head(), failedSeq: culprit.seq, ...said, avail: this.avail() });
   }
 
   /** Write a state file beside a save: a disk that refuses it must not stop the save, or the undoing. */

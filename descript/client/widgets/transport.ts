@@ -37,6 +37,7 @@
 import { later, earlier } from "../../lib/clock-types.js";
 import type { CompT, SeqT } from "../../lib/clock-types.js";
 import { store } from "../store.js";
+import { once } from "../page-sync.js";
 import { asComp, asSeq } from "../time.js";
 import { type Widget, type Ctx, type AudArmArg } from "../registry.js";
 import { fmt } from "../util.js";
@@ -73,7 +74,7 @@ export interface TransportWidget {
   dropAudioWindows: () => () => void;
   /** source-panel status readout — the source lane's drawSrc opens with this */
   updateStatus: () => void;
-  /** seek + play the comp transport at comp-time c (fold nav + autoRefresh resume) */
+  /** seek + play the comp transport at comp-time c (fold nav + the resume after a refetch) */
   startAt: (c: CompT) => void;
   /** fire-and-forget /audition of [s0,s1] on ref (dblclick handlers + passed to preview-ab) */
   audition: (s0: number, s1: number, ref?: string | null, track?: number) => void;
@@ -319,19 +320,13 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function playElement(el: HTMLAudioElement | null, at: number){ if(!el) return;
     el.currentTime=at; applyRate(el); el.play().catch(()=>{}); }
   function setPlayBtn(){ A("#play").innerHTML=(PB.going?.on==="comp"?"&#10073;&#10073; pause":"&#9654; play"); A("#play").classList.toggle("on",PB.going?.on==="comp"); }
-  // An optimistic edit is applied LOCALLY at 0 ms, but /audio windows are rendered by the
-  // SERVER from ITS head — inside the confirm gap (~0.7s apply on a big doc) a fetch returns
-  // PRE-edit audio: the removed span still sounds and everything after the seam is offset
-  // (the "first play after Remove wasn't adjusted" race). So a play that starts while
-  // sync.pending is set waits for the confirm first. The confirm handler clears pending and
-  // drops the stale windows in the SAME synchronous branch, so once a timer sees pending
-  // null the drop has already happened — the resumed start loads a fresh post-apply window.
-  // Bounded: the 12s pending watchdog clears a hung op. /audition (immutable source audio)
-  // is exempt. Rare double-wait (two Spaces mid-gap) resolves via the gen guard.
+  // An edit is on screen at 0 ms, but /audio windows are rendered by the SERVER from ITS head: until it has
+  // answered, they have the removed span in them. So a play that needs one waits for that answer, which
+  // drops the old windows before anybody waiting goes on. /audition (immutable source audio) is exempt.
+  // Rare double-wait (two Spaces mid-gap) resolves via the gen guard.
   function awaitServerTruth(): Promise<void> {
-    if(!SY.pending) return Promise.resolve();
-    alog("deferWin");
-    return new Promise(res=>{ const tick=()=>{ if(!SY.pending) res(); else setTimeout(tick,50); }; tick(); });
+    if(SY.page.at==="ahead") alog("deferWin");
+    return once((p)=>p.at!=="ahead");
   }
   function startAt(c: CompT){ PB.headC=c; PB.loadingNext=false;
     // SY.audioStale marks BOTH cached windows (comp + source) pre-edit — drop both, not just

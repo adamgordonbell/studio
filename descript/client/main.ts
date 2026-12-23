@@ -38,11 +38,13 @@ import { showHint } from "./hint.js";
 import { FINDING_KEYS, findingCommand, type FindingKey, type FindingState } from "./finding-keys.js";
 import { changesAudio } from "./edit-effects.js";
 import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
-import { apiGet, apiPostQuery, apiUrl, ApiError, PAGE_ID, sseData } from "./api.js";
-import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
+import { apiGet, apiPostQuery, apiUrl, ApiError, listen, PAGE_ID, type SseHandlers } from "./api.js";
+import type { ResolvedProject, DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
-import { isWriteOf } from "../lib/fst/write-request.js";
 import { isSourced, type KeptSegment } from "../lib/fst/types.js";
+import { answered, atRest, type Held, type Origin, type SyncEvent, type Touched } from "../lib/fst/page-sync.js";
+import type { HeadRef } from "../lib/fst/routes.js";
+import { dispatch, once, type Page } from "./page-sync.js";
 // GET /doc (whole doc + seq + hash, gzip auto-gunzipped), resolveProject, stash into the
 // store's doc plane. `?comp=` makes the server source that comp's standalone refs (A7/R1) so
 // /peaks//audio//audition work. Returns the payload (doc always filled) for callers that want
@@ -52,7 +54,7 @@ import { isSourced, type KeptSegment } from "../lib/fst/types.js";
 /** `from`: where the bytes came from; `rewrite`: the cache vouched for bytes it could not read. */
 type DocReply = RouteResponse<"/doc"> & { doc: DescriptDocument; from: "network" | "cache"; rewrite?: boolean };
 function fetchDoc(): Promise<DocReply> {
-  const pid=curProjectId, cached=readCachedDoc(pid);
+  const pid=SY.page.project, cached=readCachedDoc(pid);
   const full=(rewrite?: boolean): Promise<DocReply> => apiGet("/doc", { comp: V.comp }).then((dd) => {
     if (!dd.doc) throw new Error("/doc sent no document");
     return { ...dd, doc: dd.doc, from: "network", rewrite };
@@ -73,7 +75,9 @@ function fetchDoc(): Promise<DocReply> {
     });
   });
 }
-function loadDoc(): Promise<DocReply> {
+/** The server's document, resolved for the composition on screen. Whether it is shown is the sync state's to say. */
+function loadDoc(): Promise<{ project: string; held: Held<ResolvedProject> }> {
+  const pid=SY.page.project;
   bootMark("doc-start");
   return fetchDoc()
     .then((dd) => {
@@ -82,29 +86,26 @@ function loadDoc(): Promise<DocReply> {
       // as the server does, so the lanes, words and local edits are that twin's alone.
       const rp = resolveProject(dd.doc, dd.scope ? { scope: dd.scope } : undefined);
       bootMark("doc-resolved");
+      const project = dd.projectId ?? pid;
       // over twins the banner's notices and the return gate are the open sequence's own
-      if (dd.notices !== undefined) { renderWarnings(shownWarnings, dd.notices); blockOnReturnGate(dd.returnGate ?? null); }
-      store.update("doc", (s) => {
-        s.raw = rp.doc;
-        s.resolved = rp;
-        s.seq = dd.seq;
-        s.hash = dd.hash;
-      });
-      store.update("session", (s) => {
-        s.projectId = curProjectId;
-        s.comp = V.comp;
-        s.allowWrite = ALLOWWRITE;
-      });
+      if (dd.notices !== undefined && project === SY.page.project) { renderWarnings(shownWarnings, dd.notices); blockOnReturnGate(dd.returnGate ?? null); }
       // A downloaded doc goes into the cache once the tab is idle — only if it is STILL the
       // doc on screen then (no edit or refresh has replaced it), so the stored bytes always
       // match the hash they are filed under.
       if (dd.from === "network") {
-        const doc = dd.doc, hash = dd.hash, pid = dd.projectId ?? curProjectId, rewrite = dd.rewrite === true;
-        whenIdle(() => { void writeCachedDoc(pid, hash, doc,
-          () => store.state.doc.raw === doc && store.state.doc.hash === hash && !store.state.sync.pending, { rewrite }); });
+        const { doc, hash } = dd, rewrite = dd.rewrite === true;
+        whenIdle(() => { void writeCachedDoc(project, hash, doc,
+          () => SY.page.at === "level" && SY.page.base.doc.doc === doc && SY.page.base.hash === hash, { rewrite }); });
       }
-      return dd;
+      return { project, held: { seq: dd.seq, hash: dd.hash, doc: rp } };
     });
+}
+/** Have the document fetched (again) and wait until it is on the screen; false: it did not come. */
+async function fetched(e: SyncEvent<ResolvedProject>): Promise<boolean> {
+  dispatch(e);
+  await once(atRest);
+  await edits.drawn();
+  return SY.page.at !== "behind";
 }
 // A standalone-ref comp (narration/overdub) draws its audio from a ref that is NOT one of the
 // combined sequences sourced at boot. The client's local deriveView no longer triggers
@@ -129,8 +130,7 @@ function switchComp(){
   try{ fetch(apiUrl("/last-comp",{comp:V.comp}),{method:"POST"}).catch(()=>{}); }catch(e){}
   const rp=store.state.doc.resolved, rc=rp?pickCompByName(rp.compositions,V.comp):null;
   // over sequence twins the comp may play the other twin: refetch so the server re-scopes and says which
-  if(rp&&rp.doc&&twinGroups(rp.doc).length>0) return loadDoc().then(()=>loadSegs());
-  if(rc&&compNeedsSourcing(rc)) return loadDoc().then(()=>loadSegs());
+  if(rp&&rp.doc&&(twinGroups(rp.doc).length>0||(rc&&compNeedsSourcing(rc)))) return fetched({ev:"refetch"});
   return loadSegs();
 }
 window.addEventListener("error",e=>{ showHint("JS error: "+(e.message||e.error)+" @"+(e.lineno||"?"),true); });
@@ -144,10 +144,7 @@ const PF=store.state.prefs;   // PREFS-family module globals (display preference
 const IX=store.state.interaction;   // INTERACTION-family module globals (transient pointer gestures + their guards: the fold-lane trim drag, edge/marquee hovers, marquee drag, source-lane edge drag, click-swallow guards, the rAF draw-pending flag, and the source lane's on-screen window srcW0/srcW1) live in store.state.interaction; mutated in place — no subscribers. All plain + serializable (so __state() shows the live gesture). The per-frame lane cache (ux.laneInfo) and the preview-audio handles (pv.*) stay OUT of the store as module holders (the remove-arm timer moved into widgets/problems.ts). Time-ish fields (drag.previewSrc, selDrag.anchor, srcEdge.cut/pos, srcW0/srcW1) are kept plain — branded only where they enter SEL/PB/an edit.
 const SEL=store.state.selection;   // SELECTION-family module globals (marquee selections: foldSel = comp-clock {t0,t1}; laneSel = sequence-clock {lane,name,ref,s0,s1} — name/ref frozen at creation so a reseat can't silence the wrong track) live in store.state.selection; mutated in place — the imperative path, no subscribers. foldSel.t0/t1 are branded CompT, laneSel.s0/s1 SeqT (asComp/asSeq at the fresh-literal write sites). Defaults (null/null) match initialState(). __fst() reads SEL.foldSel/SEL.laneSel — hook shape unchanged.
 const PROJECT=BOOT.project, COMPS=BOOT.comps, DEFAULT=BOOT.defaultComp, PROJECTS=BOOT.projects, PROJECTID=BOOT.projectId;
-// The CURRENTLY loaded project id. Boots at PROJECTID but the project picker swaps projects live
-// (POST /load, no reload), so this is the live truth — loadDoc stamps it into the session slice and
-// the Problems fixture-locator reads it through a getter, both instead of the frozen boot const.
-let curProjectId=PROJECTID;
+// PROJECTID is the one at boot; the picker swaps projects live, and SY.page.project is the one now.
 const ALLOWWRITE=BOOT.allowWrite;
 const WARNINGS=BOOT.warnings;
 const NOTICES=BOOT.notices;
@@ -311,7 +308,7 @@ apiGet("/vocab",{comp:V.comp}).then(d=>{ PF.vocab=d.kinds||[];
 // segs/layout/sel retired into V.* (store.state.view; initialState seeds []/[]/-1).
 // Optimistic edit state: findings the user just applied (hidden from renderProbs until
 // the next authoritative /lint). Whether the next reconcile must dump peak tiles
-// (track-level edits / undo — comp-level cuts keep them; see loadSegs) is SY.pendingPeakInvalidate.
+// (track-level edits / undo — comp-level cuts keep them) is `touched` on the page's sync effects.
 // pendingCleared (findings the user just applied) retired into PR.pendingCleared (store.state.problems; initialState seeds an empty Set()).
 // viewSig/words/srcWords/refTracks/refClips/srcRef retired into V.* (store.state.view):
 //   viewSig   — signature of the last-rendered derived view (see loadSegs)
@@ -363,7 +360,10 @@ function clearSel(){ marquee.clear(); }
 function setBusy(msg?: string){ A("#busymsg").textContent=msg||"loading\u2026"; A("#busy").classList.add("on"); }
 function clearBusy(){ A("#busy").classList.remove("on"); }
 
-function loadSegs(quiet?: boolean){
+/** the composition the view was last derived for: another draw of it keeps the user's place */
+let drawnFor="";
+const viewOf=()=>SY.page.project+"|"+V.comp;
+function loadSegs(quiet=false, touched: Touched=null){
   if(!quiet) setBusy("loading composition \u2014 fetching audio if needed\u2026");
   // On a QUIET (post-edit) refresh, keep the user's place: which clip is selected and the
   // source-panel focus/scroll. A redact is length-preserving and keeps the comp tau ids, so
@@ -379,13 +379,14 @@ function loadSegs(quiet?: boolean){
     // state, so when the post-confirm refetch derives the SAME view (the normal case), skip
     // the destructive rebuild entirely — no sel reset, no relayout, no redraw, no srcFocus
     // blank. The screen only changes when the server actually disagreed with what's shown.
-    // (SY.pendingPeakInvalidate forces the full path: the pixels need repainting even if the
-    // segment geometry is unchanged, e.g. undo of a redact.)
+    // (`touched` forces the full path: the pixels need repainting even if the segment geometry
+    // is unchanged, e.g. undo of a redact.)
     // refScenes is in the no-op sig: a track redact changes NO comp geometry, but the lane
     // scene (and the reality play schedule derived from it) moved — that must reach V,
     // not early-return.
     const sig=JSON.stringify(d.segments)+"§"+d.total+"§"+((d.words||[]).length)+"§"+(d.srcRef||"")+"§"+JSON.stringify(d.refScenes||{});
-    if(quiet&&!SY.pendingPeakInvalidate&&sig===V.viewSig){
+    drawnFor=viewOf();
+    if(quiet&&!touched&&sig===V.viewSig){
       clearBusy();
       if(PR.rows.length){ problems.buildChips(); problems.renderProbs(); }
       problems.loadLint();
@@ -397,16 +398,9 @@ function loadSegs(quiet?: boolean){
     // don't change source audio, so their tiles stay valid — keeping them kills the
     // full-canvas blank+repaint on every reconcile. Track-level edits (redact/spread/
     // restore) and undo/redo change sequence audio → those flag a real clear.
-    // comp-level edits keep source-clock tiles; a fresh load or a track-level edit
-    // (SY.pendingPeakInvalidate, set from the op type in the SSE handlers) drops them (A5/R5).
-    // A quiet refresh that carries a span (a length-preserving track edit on the sequence
-    // clock) drops only the tiles over it — the rest of the canvas keeps its pixels instead
-    // of blanking and re-streaming. A non-quiet load, or any op that didn't record a span,
-    // still drops everything.
     if(!quiet){ peaksInvalidate("all"); }
-    else if(SY.pendingPeakInvalidate){ peaksInvalidate(SY.pendingPeakSpan?{s0:SY.pendingPeakSpan.s0,s1:SY.pendingPeakSpan.s1}:"all"); }
+    else if(touched){ peaksInvalidate(touched); }
     else { resetInflight(); clearFetchQueue(); }   // keep tiles; abandon stale in-flight/queued jobs
-    SY.pendingPeakInvalidate=false; SY.pendingPeakSpan=null;
     transport.resetSrcPanel();   // pause + clear source-panel play/focus/window (media holder lives in widgets/transport.ts now)
     if(keep){ // restore selection + source focus across the edit refresh
       let i=keep.tauId!=null?V.segs.findIndex(s=>s.type==="kept"&&s.tauId===keep.tauId):-1;
@@ -423,7 +417,7 @@ function loadSegs(quiet?: boolean){
     problems.loadLint();
   };
   // Synchronous local derive off store.doc.resolved — no network. Kept Promise-returning so
-  // callers (applyHash, picker, autoRefresh, threshold buttons) are untouched (A2).
+  // callers (applyHash, picker, redraw, threshold buttons) are untouched (A2).
   const rp=store.state.doc.resolved, rc=rp?pickCompByName(rp.compositions,V.comp):null;
   const d=rp&&rc?deriveView(rp,rc,{threshold:V.thr}):{comp:V.comp,total:0,segments:[],words:[],srcWords:[],srcWordsByRef:{},refTracks:{},refTrackIds:{},refClips:{},srcRef:null,refScenes:{},removedSpans:{},gapKinds:{}};
   return Promise.resolve().then(()=>apply(d)).catch(e=>{ clearBusy(); A("#hdr").textContent="derive failed: "+e; });
@@ -592,16 +586,16 @@ const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc,
 // takes its queueRow. Its widget-sourced deps that don't exist yet
 // (problems renderProbs/buildChips, preview pvRecheckHint) ride in as late-
 // binding closures — the same trick fold uses for sourceFrame (only invoked during gestures/edits, well
-// after boot). Its main-resident deps are hoisted functions (loadSegs/loadDoc/renderWarnings) + the fold forwarders + the EDIT flag (fmt is imported from util.ts by the controller).
+// after boot). Its main-resident deps are hoisted functions (loadDoc/renderWarnings/blockPage) + the fold forwarders + the EDIT flag (fmt is imported from util.ts by the controller).
 const edits = createEditsController({
-  loadSegs, loadDoc, renderWarnings, EDIT,
+  fetchDoc: loadDoc, redraw: (touched) => loadSegs(drawnFor===viewOf(), touched), neverLoaded, block: blockPage, renderWarnings, EDIT,
   clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
   dropAudioWindows,
   renderProbs: () => problems.renderProbs(),
   buildChips: () => problems.buildChips(),
   pvRecheckHint: (op) => preview.pvRecheckHint(op),
 });
-const { setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow } = edits;
+const { setEditDepths, setHealth, queueRow } = edits;
 // __optimisticStats stays exposed FROM main.ts (frozen hook shape) off the controller's stats object.
 try{ window.__optimisticStats=edits.optimisticStats; }catch(_){}
 try{ window.__docCache=docCacheStats; }catch(_){}
@@ -618,7 +612,7 @@ const sourceLane = createSourceLane({ updateStatus, toggleSolo, focusSrc, srcSta
 // tombstone row, and calls back into the still-here edit/fold code via the command stubs
 // registered below (edit.* / fold.showRange). Its non-command, non-slice needs ride in on this
 // deps object (queueRow, the EDIT flag, the project id, the boot hesitation lexicon; fmt is imported from util.ts).
-const problems = createProblems({ queueRow, EDIT, projectId: () => curProjectId, hesitations: BOOT.hesitations });
+const problems = createProblems({ queueRow, EDIT, projectId: () => SY.page.project, hesitations: BOOT.hesitations });
 // The A/B redact-audition mixer is a real widget now: it owns the pv holder + the a/s/d
 // keyboard and registers preview.addABButton itself. main.ts drives it through the returned methods
 // (pvRecheckHint from onOptimisticConfirm; the __previewAB hook below). Its main-resident needs ride
@@ -743,7 +737,7 @@ ppick.onchange=()=>{ void loadProjectById(ppick.value); };
 syncChainLink();   // boot: V.projName is seeded from the boot constants above
 // Reflect "where I am" in the URL bar (#project=<id>&comp=<name>) so the address is always
 // copy-pasteable. replaceState — no history entry spam, and it never fires hashchange.
-function syncHash(){ try{ history.replaceState(null,"","#project="+encodeURIComponent(curProjectId)+"&comp="+encodeURIComponent(V.comp)); }catch(e){} }
+function syncHash(){ try{ history.replaceState(null,"","#project="+encodeURIComponent(SY.page.project)+"&comp="+encodeURIComponent(V.comp)); }catch(e){} }
 // The picker's project switch, callable — the #project= deep link routes here too.
 function loadProjectById(id: string): Promise<void>{
   ppick.disabled=true; pick.disabled=true;
@@ -752,26 +746,28 @@ function loadProjectById(id: string): Promise<void>{
   transport.pauseComp();   // pause the comp transport (media holder lives in widgets/transport.ts now)
   exec("aud.disarm");   // a project switch invalidates the armed audition range (audition-design.md)
   PB.winC0=PB.winC1=null;
-  return apiPostQuery("/load",{project:id,by:PAGE_ID}).then(d=>{   // POST: state-swapping, not a plain read
-    curProjectId=id;   // the live project is now `id` — loadDoc/copyLocator pick it up (not the boot PROJECTID)
+  // The writes out first: the server would make them, and this page would no longer be there to hear of it.
+  const was=SY.page.project;
+  return once(answered).then(()=>{ dispatch({ev:"opening",project:id}); return apiPostQuery("/load",{project:id,by:PAGE_ID}); }).then(d=>{   // POST: state-swapping, not a plain read
     V.projName=d.project; V.srcNames=d.srcNames||[]; renderWarnings(d.warnings,d.notices); blockOnReturnGate(d.returnGate);   // notices are per-project too — the switched-to project has its own labelings
     const o=ppick.querySelector("option[value=\""+id+"\"]"); if(o)o.textContent=d.project;
     syncChainLink();   // the episode changed with the project
-    fillComps(d.comps,d.defaultComp); ppick.disabled=false; pick.disabled=false; V.scrollX=0; syncHash(); return loadDoc().then(()=>loadSegs());   // new project: fetch its /doc, then derive (A4)
-  }).catch(e=>{ clearBusy(); A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:e); ppick.disabled=false; pick.disabled=false; });
+    fillComps(d.comps,d.defaultComp); V.scrollX=0; syncHash(); return fetched({ev:"opened",project:id});   // new project: fetch its /doc, then derive (A4)
+  }).catch(async e=>{ if(SY.page.at==="opening"){ for(const o of ppick.options) o.selected=(o.value===was); await fetched({ev:"opened",project:was}); }
+    clearBusy(); A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:e); })
+    .then(()=>{ ppick.disabled=false; pick.disabled=false; });
 }
 
 // refresh: re-fetch the edited doc + re-run lint. Retries through a server restart
 // (tsx watch bounces the process on rule-code saves), so this also picks up rule edits.
-A("#relintBtn").onclick=async ()=>{ const b=A("#relintBtn"); b.disabled=true; b.textContent="\u21bb refreshing\u2026";
+A("#relintBtn").onclick=async ()=>{ await once(answered); const b=A("#relintBtn"); b.disabled=true; b.textContent="\u21bb refreshing\u2026";
   // POST /reload re-fetches the edited doc + re-runs lint server-side; its `reload` SSE
   // poke hard-reloads every tab. If SSE is unavailable, fall back to an in-place re-derive.
   // The old 30x400ms restart-retry loop is gone: EventSource auto-reconnect + the hello
   // nonce now handle a dev-server bounce (the stale-tab reload).
   let failed="";
   try{ await apiPostQuery("/reload",{by:PAGE_ID}); }catch(e){ failed="\u26a0 refresh failed: "+(e instanceof Error?e.message:String(e)); }
-  exec("aud.disarm"); loadDoc().then(()=>loadSegs()).then(()=>{ if(failed) A("#hdr").textContent=failed; }).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
-  b.disabled=false; b.textContent="↻ refresh"; };
+  exec("aud.disarm"); await fetched({ev:"refetch"}); if(failed) A("#hdr").textContent=failed; };
 document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ const key=th.dataset.sort; if(!key)return;
   th.onclick=()=>{ if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.buildChips(); problems.renderProbs(); }; });   // the chips too: Done says how it is sorted
 // #undoBtn/#redoBtn wiring + the boot edit-badge/depths moved into the edits controller's mount.
@@ -834,161 +830,85 @@ function applyHash(){ const h=new URLSearchParams(location.hash.replace(/^#/,"")
       for(const o of pick.options){ o.selected=(o.value===hc); }
       return switchComp().then(go); }
     return Promise.resolve().then(go); };
-  if(hp&&hp!==curProjectId&&PROJECTS.some(p=>p.id===hp)) return loadProjectById(hp).then(applyComp);
+  if(hp&&hp!==SY.page.project&&PROJECTS.some(p=>p.id===hp)) return loadProjectById(hp).then(applyComp);
   return applyComp(); }
 window.addEventListener("hashchange",()=>{ applyHash().catch(e=>{ A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:e); }); });
-// ── SSE sync plane (migration-research/12 A3) ───────────────────────
-// One EventSource("/events") replaces the /edit-state poll, the settled watcher, the
-// two-phase reconcile, and the live-reload tmp-file handshake all at once. Server events
-// are all NAMED, so each gets its own addEventListener (onmessage only catches unnamed
-// frames). EventSource auto-reconnects; `hello` re-baselines depths/health on every connect.
-function startSSE(){
-  let es;
-  try{ es=new EventSource(u("/events")); }catch(_){ return; }   // no SSE (old browser) -> stay on manual refresh
-  // hello: first connect baselines depths/health + stashes the serverSession nonce. A
-  // RECONNECT carrying a DIFFERENT nonce = the server restarted under us -> hard reload
-  // (replaces the live-reload tmp-file dance and closes the stale-tab hole).
-  es.addEventListener("hello",function(e){ const d=sseData("hello",e);
-    setEditDepths({...(d.stackDepths||{}),avail:d.avail}); setHealth(d.health);
+// ── /events ─────────────────────────────────────────────────────────
+// What the page does with each event of the stream (client/api.ts `listen`: every one has its line). What
+// they say of the head goes to the sync state (docs/editor-sync.md), which works out what it means;
+// EventSource reconnects by itself, and `hello` then says where the head is, whatever was missed.
+/** The head is there now. A server started before heads named their project means the one open here. */
+function heard(d: HeadRef, origin: Origin, audio: boolean, changed?: string){
+  dispatch({ev:"head",head:{projectId:d.projectId||SY.page.project,seq:d.seq,hash:d.hash},origin,audio,changed}); }
+const RELOAD_QUIET_MS=120_000;
+const onEvent: SseHandlers = {
+  hello(d){
+    // Another process: the page and it may not speak alike any more.
+    if(SY.serverSession!==null&&d.serverSession!==SY.serverSession){ location.reload(); return; }
+    SY.serverSession=d.serverSession;
+    setEditDepths({...d.stackDepths,avail:d.avail}); setHealth(d.health);
     renderStale(d.stale);   // a page that connected AFTER the change missed the one-shot poke
-    const prev=store.state.sync.serverSession;
-    if(prev===null){ store.update("sync",function(sy){ sy.serverSession=d.serverSession??null; }); return; }
-    if(d.serverSession&&d.serverSession!==prev){ location.reload(); return; }
-    // Same-session RECONNECT: EventSource dropped (background-tab throttle, sleep/wake, a
-    // transient localhost blip) and any `applied` poke that fired during the gap is lost —
-    // it is fire-and-forget with no server replay buffer. hello re-baselines seq on every
-    // connect, so catch the view up if the head advanced while we were disconnected. This is
-    // the recovery path the deleted /edit-state poll used to provide.
-    if(typeof d.seq==="number"&&d.seq!==store.state.doc.seq){ void autoRefresh(); } });
-  // applied: the in-memory head advanced (our own POST, another tab, or an external commit).
-  // Refetch /doc + re-derive whenever it is a seq we don't already hold. Depths ride along;
-  // a remove-pool batch's removed/seconds count surfaces from lastWrite here (its POST is now
-  // fire-and-forget — the old /edit-state read that fetched the count is gone).
-  es.addEventListener("applied",function(e){ const d=sseData("applied",e);
-    if(d.stackDepths) setEditDepths(d.stackDepths);
-    // Optimistic in-flight (Chunk 2): the poke at seq baseSeq+1 is either OUR own edit (the
-    // write-POST response owns the confirm — a matching refetch here would negate the zero-
-    // repaint) or the external edit that will 409 our POST (the 409 handler refetches). Either
-    // way the write-POST path resolves it, so swallow exactly that one seq. Depths already rode.
-    // Op-aware swallow: only eat the poke when it's plausibly OUR pending op (same op type
-    // at exactly baseSeq+1). An undo/other-op poke arriving while an op dangles must NOT be
-    // swallowed — that made "hit undo, nothing happens" whenever a pending confirm hung.
-    const p=store.state.sync.pending;
-    if(p&&d.op&&d.seq===p.baseSeq+1&&isWriteOf(d.op,p.op)) return;   // a ⌘Z comes back as revert:<op>
-    const lw=d.lastWrite;
-    if(lw&&isWriteOf(lw.op,"remove-pool")&&lw.removed!=null){
-      showHint("removed "+lw.removed+" fillers ("+(lw.seconds!=null?lw.seconds.toFixed(1):"?")+"s) — one undo reverts the batch"); }
-    if(d.seq!==store.state.doc.seq){ if(changesAudio(d.op??"")) SY.pendingPeakInvalidate=true; void autoRefresh(); } });
-  // avail: what ⌘Z/⌘⇧Z can reach now, re-derived from the action log AFTER the write's row was
-  // appended. Its own frame because the `applied` poke fires in the apply finally, one step before
-  // the row exists — riding along there would report the pre-write answer and leave ⌘⇧Z dark
-  // immediately after the ⌘Z that enabled it.
-  es.addEventListener("avail",function(e){ setEditDepths({avail:sseData("avail",e)}); });
-  // settled: durable-persist ack. Success is a no-op (the view is already fresh); a failure
-  // is reported on persist-failed. Guard ok===false defensively regardless.
-  // The server only ever sends ok:true here (failures come as persist-failed); the guard is defensive.
-  es.addEventListener("settled",function(e){ const d: { ok?: boolean; error?: string }=sseData("settled",e);
-    if(d.ok===false){ showHint("save failed: "+(d.error||"persist error"),true); void autoRefresh(); } });
-  // persist-failed: the background save failed; the server reverted its head and cleared the
-  // undo stack. Resync to the reverted truth + surface the banner.
-  es.addEventListener("persist-failed",function(e){ const d=sseData("persist-failed",e);
-    // The stack really is empty now; availability is whatever the log says once the abandoned
-    // lineage's rows were removed — the server sends it rather than letting us assume 0/0.
+    heard(d,"server",true); },
+  applied(d){ setEditDepths(d.stackDepths); heard(d,"server",changesAudio(d.op)); },
+  // its own event: it is known only once the write's History row is there, after `applied`
+  avail(d){ setEditDepths({avail:d}); },
+  settled(){},   // saved; the view has it already, and a save that fails is persist-failed
+  "persist-failed"(d){
     setEditDepths({undo:0,avail:d.avail});
-    showHint(d.error||"save to Descript failed — timeline reverted",true,d.why);
-    SY.pendingPeakInvalidate=true; void autoRefresh(); });
-  // record-failed: the write landed in the document but its History row did not. Everything
-  // reversible about that edit lived in that row, so ⌘Z and ↩ simply cannot reach it — a
-  // silent one, which is what this event exists to stop. Sticky error line; the fix is human.
-  es.addEventListener("record-failed",function(e){ const d=sseData("record-failed",e);
-    showHint("⚠ "+(d.op||"edit")+" applied but was NOT recorded in History — it cannot be undone"
-      +(d.error?" ("+d.error+")":""),true); });
-  // lint-ready: a stable relint finished — pull the authoritative rows (replaces the client's
-  // post-edit lint-refetch guesswork).
-  es.addEventListener("lint-ready",function(_e){ problems.loadLint(); });
-  // server-stale: a cli//lib/ source file changed on disk. Unlike client/ this CANNOT be
-  // picked up by reloading the page — the process has to restart — and unlike the old
-  // `tsx watch` setup the server will not do that to you mid-edit. Raise the banner and
-  // leave the decision (button, or `POST /restart`) to whoever is editing.
-  es.addEventListener("server-stale",function(e){ renderStale(sseData("server-stale",e)); });
-  // restarting: the drain has begun. The socket dies when the process exits; EventSource
-  // reconnects on its own and the new serverSession in `hello` reloads the page.
-  es.addEventListener("restarting",function(e){ const d=sseData("restarting",e); renderStale({restarting:true,inflight:d.inflight}); });
-  // client-changed: a client/ source file changed on disk (live-reload; the bundle is
-  // rebuilt per request, so reloading IS deploying). Wait out any pending optimistic edit
-  // first — a reload mid-confirm would drop the optimism bookkeeping. Server-side changes
-  // can't be picked up this way at all — see server-stale above.
-  // NEVER out from under someone who is working. A reload costs the whole working position —
-  // selection, scroll, the armed range, the problems cursor, the source focus — and none of it
-  // is in the hash, so it does not come back. That is the same reason the SERVER half refuses
-  // to auto-restart on save ("auto-restart-on-save meant anyone editing the code interrupted
-  // whoever was using the app"); the client half reloaded anyway because a browser refresh was
-  // assumed to be free. It isn't. So: idle tab → reload as before (that IS the dev loop); tab a
-  // human has touched in the last two minutes → offer it and let them take it.
-  const RELOAD_QUIET_MS=120_000;
-  es.addEventListener("client-changed",function(_e){
-    const go=function(){ if(SY.pending){ setTimeout(go,300); return; } location.reload(); };
-    if(Date.now()-lastInteractionAt<RELOAD_QUIET_MS){ renderClientStale(go); return; }
-    go(); });
-  // A foreign commit means our whole in-memory document is a fork. Freeze the UI behind an
-  // undismissable overlay — no ✕, no click-through, no Escape — because every affordance
-  // behind it now operates on a base Descript has moved past. Reload is the only exit, and
-  // it is the correct one: the server re-fetches the live head and rebuilds from it.
-  // Amber, not red: red/green carries no meaning for this user (colorblind-safe chrome).
-  function blockOnForeignHead(changed?: "tracks-or-sequence" | "compositions-only" | "unknown"){
-    if(document.getElementById("foreignhead")) return;   // already up — one modal, not a stack
-    const o=document.createElement("div"); o.id="foreignhead";
-    o.setAttribute("style","position:fixed;inset:0;z-index:9998;background:rgba(8,10,14,.86);"
-      +"display:flex;align-items:center;justify-content:center;font:13px/1.5 system-ui,sans-serif");
-    o.innerHTML='<div style="max-width:520px;background:#12161e;border:1px solid #d08b2c;'
-      +'border-radius:9px;padding:20px 22px;color:#e6e8ec;box-shadow:0 10px 40px rgba(0,0,0,.6)">'
-      +'<div style="font-weight:600;margin-bottom:8px;color:#f0b357">\u26a0 This project changed in Descript</div>'
-      +'<p style="margin:0 0 10px">Someone else committed to this project \u2014 the Descript app, or a '
-      +'<code>descript edit</code> run. What you are looking at is now a fork of the live document, so '
-      +'editing further would compute changes against a base the server has moved past.</p>'
-      +(changed==="tracks-or-sequence"?'<p style="margin:0 0 10px"><b>What changed: the tracks or the sequence.</b> The app re-rolls the sequence text from the tracks; on reload the return gate resets it to ours (History rows) if so.</p>'
-        :changed==="compositions-only"?'<p style="margin:0 0 10px"><b>What changed: compositions only.</b> The tracks and the sequence are as they were.</p>'
-        :changed==="unknown"?'<p style="margin:0 0 10px;opacity:.8">What changed could not be read from the log.</p>':'')
-      +'<p style="margin:0 0 14px;opacity:.8">Any unconfirmed edit of yours was not saved. Reload to pick up the current document.</p>'
-      +'<button id="fhreload" style="background:#d08b2c;color:#12161e;border:0;border-radius:6px;'
-      +'padding:8px 16px;font-weight:600;cursor:pointer">Reload</button></div>';
-    document.body.appendChild(o);
-    // POST /reload, don't just location.reload(). Reloading the PAGE re-fetches /doc from a
-    // server that still holds the pre-divergence document — measured 2026-07-29: the modal
-    // cleared, the editor came back fully usable, and the doc served was the stale one, with
-    // the server's divergence flag latched so the poll never warned again. Strictly worse than
-    // the banner this replaced. POST /reload makes the SERVER re-fetch the live head; it then
-    // broadcasts `reload` to every tab, which reloads this page as a side effect.
-    const b=document.getElementById("fhreload");
-    if(b) b.addEventListener("click",function(){
-      const btn=b;
-      btn.textContent="Reloading\u2026"; btn.setAttribute("disabled","");
-      fetch(apiUrl("/reload",{by:PAGE_ID}),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
-  }
-  // head-moved: the project moved on the server (another tab's /load-/reload, or an external
-  // writer). Chunk 2 (B5): freeze writes, DROP all pending optimism (roll back to the last
-  // confirmed doc — never rebase onto a foreign head), resync to server truth + relint, raise
-  // the merge-alarm banner; un-freeze once consistent. Colorblind-safe amber banner.
-  es.addEventListener("head-moved",function(e){ const d=sseData("head-moved",e);
-    // Our own /load or /reload is told to every page, this one too: no merge alarm, no freeze, we are
-    // already resyncing via loadDoc(). Known by its name; counting them once ate somebody else's move.
-    if(d.by===PAGE_ID) return;
-    // An EXTERNAL move is not recoverable by resyncing in place (plan criterion 4). Our
-    // in-memory doc is now a fork of a document someone else advanced, and every view,
-    // lint result and pending edit is computed from it. A banner leaves the editor usable
-    // and invites exactly the thing that must not happen — more work on a stale base. So
-    // external gets a BLOCKING modal whose only exit is a reload; another tab's /load or
-    // /reload is benign (same document, we just lag) and keeps the in-place resync.
-    if(d.source==="external"){ blockOnForeignHead(d.changed); return; }
-    void dropOptimismAndResync("the project moved on the server (another tab)"
-      +" — refreshing to the latest. Re-check before editing; run track-sync lint if speakers drifted."); });
-  // health: Descript session up/down toggles the write freeze (replaces the 30s /edit-state
-  // health poll + the visibilitychange wake).
-  es.addEventListener("health",function(e){ setHealth(sseData("health",e)); });
-  // reload: the server asks every tab to hard-reload (e.g. after a /reload re-fetch).
-  es.addEventListener("reload",function(){ location.reload(); });
+    heard(d,"server",true);
+    showHint(d.error||"save to Descript failed — timeline reverted",true,d.why); },
+  // The write landed in the document but its History row did not: ⌘Z and ↩ cannot reach it. A sticky
+  // line; the fix is human.
+  "record-failed"(d){ showHint("⚠ "+(d.op||"edit")+" applied but was NOT recorded in History — it cannot be undone"+(d.error?" ("+d.error+")":""),true); },
+  "lint-ready"(){ problems.loadLint(); },
+  // A cli//lib/ source file changed on disk: the process has to restart for it, and unlike `tsx watch` it
+  // will not do that mid-edit. The banner leaves it to whoever is editing.
+  "server-stale"(d){ renderStale(d); },
+  restarting(d){ renderStale({restarting:true,inflight:d.inflight}); },
+  // A client/ source file changed: reloading IS deploying. Never out from under someone who is working: a
+  // reload costs the selection, scroll, armed range and cursor, and none of it is in the hash. An idle tab
+  // reloads; one touched in the last two minutes offers it. Writes out are answered first.
+  "client-changed"(){
+    const go=function(){ void once(answered).then(()=>{ location.reload(); }); };
+    if(Date.now()-lastInteractionAt<RELOAD_QUIET_MS) renderClientStale(go); else go(); },
+  // This page's own load is told to it too, and may come with merge warnings: it is already on it.
+  "head-moved"(d){ heard(d,d.by===PAGE_ID?"me":d.source==="external"?"descript":"server",true,d.changed); },
+  health(d){ setHealth(d); },
+  reload(){ location.reload(); },
+};
+/** What a page that has to be loaded again says, and the ways out of it: no ✕, no click-through, no Escape,
+ *  because everything behind it works on a document that is not the one being edited. Amber, not red. */
+function blockPage(p: Page){
+  const id="foreignhead", up=A("#"+id);
+  if(p.at!=="forked"&&p.at!=="elsewhere"){ if(up) up.remove(); return; }
+  if(up) return;
+  const say=(t: string, dim=false)=>'<p style="margin:0 0 10px'+(dim?";opacity:.8":"")+'">'+t+'</p>';
+  const [title,body,ways]: [string,string,[string,()=>unknown][]]=p.at==="forked" ? ["This project changed in Descript",
+      say("Someone else committed to this project — the Descript app, or a <code>descript edit</code> run. What you are looking at is now a fork of the live document, so "
+        +"editing further would compute changes against a base the server has moved past.")
+      +(p.changed==="tracks-or-sequence"?say("<b>What changed: the tracks or the sequence.</b> The app re-rolls the sequence text from the tracks; on reload the return gate resets it to ours (History rows) if so.")
+        :p.changed==="compositions-only"?say("<b>What changed: compositions only.</b> The tracks and the sequence are as they were.")
+        :p.changed==="unknown"?say("What changed could not be read from the log.",true):"")
+      +say("Any unconfirmed edit of yours was not saved. Reload to pick up the current document.",true),
+      // The SERVER has to fetch the live head: reloading only the page shows the old document again, with
+      // the server's divergence flag set so that it never warns a second time.
+      [["Reload",()=>fetch(apiUrl("/reload",{by:PAGE_ID}),{method:"POST"}).then(()=>{ location.reload(); },()=>{ location.reload(); })]]]
+    : ["Another project is open in the editor",
+      say("Another tab, or a tool, opened a different project, and the editor works on one at a time. What you see here is "+escapeHtml(V.projName)+", as it was."),
+      [["Open "+escapeHtml(V.projName)+" again",()=>loadProjectById(p.project)],["Go to the other project",()=>{ history.replaceState(null,"",location.pathname+location.search); location.reload(); }]]];
+  const o=document.createElement("div"); o.id=id;
+  o.setAttribute("style","position:fixed;inset:0;z-index:9998;background:rgba(8,10,14,.86);"
+    +"display:flex;align-items:center;justify-content:center;font:13px/1.5 system-ui,sans-serif");
+  o.innerHTML='<div style="max-width:520px;background:#12161e;border:1px solid #d08b2c;'
+    +'border-radius:9px;padding:20px 22px;color:#e6e8ec;box-shadow:0 10px 40px rgba(0,0,0,.6)">'
+    +'<div style="font-weight:600;margin-bottom:8px;color:#f0b357">⚠ '+title+'</div>'+body
+    +ways.map(([name],i)=>'<button data-way="'+i+'" style="background:#d08b2c;color:#12161e;border:0;border-radius:6px;'
+      +'padding:8px 16px;margin:4px 8px 0 0;font-weight:600;cursor:pointer">'+name+'</button>').join("")+'</div>';
+  document.body.appendChild(o);
+  o.querySelectorAll("button").forEach((b,i)=>{ b.onclick=()=>{ b.textContent="Loading…"; o.querySelectorAll("button").forEach(x=>{ x.disabled=true; }); void ways[i][1](); }; });
 }
-startSSE();
-// Boot: fetch the whole doc once (A2), resolveProject into the store, then derive the first
-// view locally. Everything downstream (loadSegs, applyHash) renders from the client-held doc.
-loadDoc().then(()=>loadSegs()).then(()=>{ if(location.hash) return applyHash(); else syncHash(); }).catch(e=>{ clearBusy(); A("#hdr").textContent="doc load failed: "+e; });
+function neverLoaded(error: string){ clearBusy(); A("#hdr").textContent="doc load failed: "+error; }
+try{ listen(new EventSource(u("/events")),onEvent); }catch(_){}   // no EventSource (old browser): the ↻ button is what there is
+// Boot: fetch the whole doc once (A2), then derive the first view locally. Everything downstream (loadSegs,
+// applyHash) renders from the client-held doc.
+void fetched({ev:"opened",project:PROJECTID}).then((ok)=>{ if(!ok) return; if(location.hash) return applyHash(); else syncHash(); });

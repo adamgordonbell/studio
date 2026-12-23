@@ -52,7 +52,7 @@ export function testRoutes(o: {
       await o.check.probe(); // the worker has read it
       await o.lint.issues(s.shown.view);
       x.sendJson("/test/reset", { ok: true, seq: s.seq, ms: Date.now() - t0 });
-      o.tell("head-moved", { seq: s.seq, hash: s.hash(), source: "tab" });
+      o.tell("head-moved", { ...s.head(), source: "tab" });
       o.tell("reload", {});
     }),
     "/test/inject": offline(async (x, local) => {

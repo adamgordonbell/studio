@@ -140,7 +140,7 @@ describe("an edit and its save", () => {
     await p.settled();
     expect(session.doc).toBe(doc);
     expect([rows(), p.undoDepth, p.saveFailures]).toEqual([0, 0, 1]);
-    expect(told.filter((e) => e.event === "persist-failed")).toEqual([{ event: "persist-failed", data: expect.objectContaining({ error: "no network", revertedToSeq: session.seq, avail: expect.objectContaining({ undo: false, redo: false }) }) }]);
+    expect(told.filter((e) => e.event === "persist-failed")).toEqual([{ event: "persist-failed", data: expect.objectContaining({ error: "no network", seq: session.seq, avail: expect.objectContaining({ undo: false, redo: false }) }) }]);
     // each of the two is told of its own loss, though one of them was not in the batch that failed
     for (const t of [a, b]) expect(p.outcomeOf(t.ticket)?.last).toMatchObject({ ok: false });
   });

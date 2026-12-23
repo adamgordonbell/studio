@@ -10,26 +10,22 @@
 //
 // It sends writes; it does not work out what a Problems row's write is. That is lib/fst/row-command.ts,
 // which the panel calls so a refusal leaves the row alone, and which hands over a finished command
-// (edit.row, `run` below). What is here: the POSTs, the round trip and its refusal, the optimistic
-// driver (optimisticEdit + confirm / drop / resync), the write freeze, undo/redo, and the edits that
+// (edit.row, `run` below). What is here: the POSTs, what each effect of the page's sync state takes
+// (`carryOut`; the state is lib/fst/page-sync.ts, docs/editor-sync.md), undo/redo, and the edits that
 // start from a selection rather than a row.
 //
 // Commands: edit.* and sel.deleteOrSilence (the foldSel-vs-laneSel choice stays inside the body — it
 // is the action, not a guard); arg shapes in registry.ts. edit.redo/edit.deleteSel/edit.silenceSel
 // have no exec caller today; they exist so any surface can invoke them.
 //
-// Inbound (main.ts calls these via the returned object): the SSE handlers call
-// setEditDepths/setHealth/autoRefresh/dropOptimismAndResync; the boot editbadge+depths and
-// the #undoBtn/#redoBtn wiring run in the widget's mount(); queueRow rides into createProblems;
-// window.__optimisticStats stays assigned FROM main.ts off the exported
-// `optimisticStats` object (same reference → hook shape byte-identical). onOptimisticConfirm/Dropped,
-// applyFreeze, logConfirm, tripwireBanner, reseatAtSeam, run and the do-family are controller-internal.
+// Inbound (main.ts calls these via the returned object): the /events handlers call setEditDepths and
+// setHealth, and `dispatch` what they hear of the head; the boot editbadge+depths and the
+// #undoBtn/#redoBtn wiring run in the widget's mount(); queueRow rides into createProblems;
+// window.__optimisticStats is the exported tally.
 //
-// Outbound (via the typed `deps`): loadSegs/loadDoc (autoRefresh + the optimistic rollbacks re-derive
-// through them), renderWarnings (the merge banner), the EDIT flag, the fold forwarders clearSel/draw/
-// drawSrc/segAtBiasAfter/ensureVisible, the transport method dropAudioWindows, the
-// problems methods renderProbs/buildChips, and the preview pvRecheckHint.
-// peaksInvalidate is imported directly (shared with main.ts's loadSegs).
+// Outbound (via the typed `deps`): fetchDoc (GET /doc), redraw (re-derive the view), the banners, the EDIT
+// flag, the fold forwarders clearSel/draw/drawSrc/segAtBiasAfter/ensureVisible, the transport method
+// dropAudioWindows, the problems methods renderProbs/buildChips, and the preview pvRecheckHint.
 //
 // This module joins the STRICT tsconfig program (client/tsconfig.check.json). Server calls go
 // through client/api.ts, so request bodies and replies are typed by the route contract
@@ -39,24 +35,27 @@ import { between, earlier, later, plus } from "../lib/clock-types.js";
 import type { CompT, SeqT } from "../lib/clock-types.js";
 import { store } from "./store.js";
 import type { KeptSegment, ViewSegment } from "../lib/fst/types.js";
-import { editPathNow, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
+import { carriedOutBy, dispatch, once, type Page } from "./page-sync.js";
+import { atRest, planFor, shown, whyNotNow, type Effect, type Held, type Touched } from "../lib/fst/page-sync.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import type { Edit } from "../lib/store/types.js";
+import { hashDocAsync } from "../lib/hash-doc.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, type CompRangeDeleteSpec, type FstEdit, type TrackRedactRangeSpec } from "../lib/fst/edits.js";
 import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
 import type { WriteName } from "../lib/fst/write-request.js";
-import { invalidate as peaksInvalidate, type InvalidationLevel } from "./peaks.js";
+import { invalidate as peaksInvalidate } from "./peaks.js";
 import { fmt } from "./util.js";
 import { asComp, asRef, asTrack } from "./time.js";
 import { rearmSpan } from "./aud-rearm.js";
 import { seamCompForCut } from "../lib/fst/cut-seam.js";
 import { deleteCommand, ignoreBody, trimCommand, type After, type RowCommand } from "../lib/fst/row-command.js";
-import { dropAction, undoPlanFor } from "../lib/fst/optimistic.js";
 import { ownEdgeAfterSpread } from "../lib/fst/spread-follow.js";
 import { setIgnored } from "../lib/fst/row-state.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
 import { exec, type IgnoreArg, type RedactTrackArg, type RemovePoolArg, type RestoreTrackArg, type RevertArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
-import type { EditAvail, EditConfirmed, EditPath, EditQueued, EditReply, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
+import type { EditAvail, EditConfirmed, EditPath, EditQueued, EditReply, HeadRef, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
 import { showHint } from "./hint.js";
 import { changesAudio } from "./edit-effects.js";
@@ -65,10 +64,14 @@ import { trackById } from "../lib/id-types.js";
 import { NO_TRACK } from "./source-frame.js";
 
 export interface EditsDeps {
-  /** re-derive the current comp view (quiet = post-edit, place-preserving) — main.ts, stays there */
-  loadSegs: (quiet?: boolean) => Promise<unknown>;
-  /** GET /doc → resolveProject → store — main.ts, stays there */
-  loadDoc: () => Promise<unknown>;
+  /** GET /doc, resolved for the composition on screen — main.ts */
+  fetchDoc: () => Promise<{ project: string; held: Held<ResolvedProject> }>;
+  /** derive the view from the store's document and paint it; `touched`: what of the audio is new — main.ts */
+  redraw: (touched: Touched) => Promise<unknown>;
+  /** the project's first document did not come — main.ts */
+  neverLoaded: (error: string) => void;
+  /** put up, or take down, the notice of a page that has to be loaded again — main.ts */
+  block: (page: Page) => void;
   /** render the amber merge-desync banner list (main.ts renderWarnings) */
   renderWarnings: (list: { message: string }[]) => void;
   /** --allow-write is on (main.ts EDIT = ALLOWWRITE); fixed at boot */
@@ -113,10 +116,8 @@ export interface EditsController {
   setEditDepths: (d?: EditDepthsIn | EditQueued | null) => void;
   /** Descript-session health → the write freeze (SSE) */
   setHealth: (h: { ok?: boolean; reason?: string; why?: string } | null | undefined) => void;
-  /** eventually-consistent post-edit refresh (SSE pokes drive it) */
-  autoRefresh: () => Promise<unknown>;
-  /** drop all pending optimism + resync to server truth (SSE head-moved) */
-  dropOptimismAndResync: (msg: string) => Promise<void>;
+  /** the last redraw, done */
+  drawn: () => Promise<unknown>;
   /** mark a row queued + disable its buttons while an edit is in flight (into problems) */
   queueRow: (tr: HTMLElement | null) => void;
   /** the session optimistic-confirm tally, exposed on window from main.ts */
@@ -129,14 +130,24 @@ type LocalEdit =
   | Extract<FstEdit, { op: "trim" | "cut" | "redact" | "restore" | "remove-taus" }>
   | ({ op: "delete-range" } & CompRangeDeleteSpec)
   | ({ op: "silence-range" } & TrackRedactRangeSpec);
-function buildLocal(w: ResolvedProject, e: LocalEdit): ReturnType<EditBuilder> {
+function buildLocal(w: ResolvedProject, e: LocalEdit): Edit[] {
   if(e.op==="delete-range") return buildCompRangeDeleteEdits(w,e);
   if(e.op==="silence-range") return trackSilenceEdits(w,e);   // the call the lane's preview reads back (silence-preview.ts)
   return buildFstEdits(w,e);
 }
 
+/** How long an edit shown here may go without an answer before it is taken back. */
+const GIVE_UP_MS = 12_000;
+
+/** The head a refusal carries. */
+function headOf(err: unknown): HeadRef | undefined {
+  if(!(err instanceof ApiError)) return undefined;
+  const { projectId, seq, hash }=err.payload;
+  return projectId!==undefined&&seq!==undefined&&hash!==undefined ? { projectId, seq, hash } : undefined;
+}
+
 export function createEditsController(deps: EditsDeps): EditsController {
-  const { loadSegs, loadDoc, renderWarnings, EDIT,
+  const { fetchDoc, redraw, neverLoaded, block, renderWarnings, EDIT,
     clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
     dropAudioWindows, renderProbs, buildChips, pvRecheckHint } = deps;
   const SY = store.state.sync;
@@ -150,14 +161,11 @@ export function createEditsController(deps: EditsDeps): EditsController {
   type PagePath = EditPath | "/ignore" | "/unignore";
   type PageBody<P extends PagePath> = RouteBody<P> & (P extends `/edit/${string}` | "/ignore" ? { comp: string } : object);
   type PageWrite<O extends WriteName> = WriteBody<O> & PageBody<(typeof WRITES)[O]["path"]>;
-  const post=<P extends PagePath>(path: P, body: PageBody<P>): Promise<RouteResponse<P>> => apiPost(path,{...body,projectId:store.state.session.projectId??undefined});
-  // Optimistic-write POST (Chunk 2): on a non-2xx it rejects with an ApiError carrying the status
-  // + parsed body (a 409 head-moved reply carries {seq,hash}) so the caller can drop pending
-  // optimism and refetch, instead of only seeing an error string. A body with baseSeq is answered
-  // after apply with the new head; anything else here is a server that did not take the write as
-  // optimistic.
+  const post=<P extends PagePath>(path: P, body: PageBody<P>, giveUpMs?: number): Promise<RouteResponse<P>> => apiPost(path,{...body,projectId:SY.page.project},giveUpMs);
+  // An edit made here: a body with baseSeq is answered after apply, with the new head. Anything else is a
+  // server that did not take the write as optimistic.
   function postEdit<P extends EditPath>(path: P, body: PageBody<P>): Promise<EditConfirmed> {
-    return post(path,body).then(function(d: EditReply){
+    return post(path,body,GIVE_UP_MS).then(function(d: EditReply){
       if(!("hash" in d)) throw new Error("the server queued an optimistic write instead of confirming it");
       return d; }); }
   // The permanent hash-confirm tripwire banner (B3): distinct BLUE bar (the merge alarm is
@@ -192,117 +200,103 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const ub=A("#undoBtn"), rb=A("#redoBtn");
     if(ub){ ub.style.display="inline-block"; ub.disabled=!SY.editAvail.undo; }
     if(rb){ rb.style.display="inline-block"; rb.disabled=!SY.editAvail.redo; } }
-  // Eventually-consistent refresh. The edit already committed server-side; the relint runs
-  // in the background. The SSE `applied` poke (not a poll) drives autoRefresh, which pulls the
-  // fresh composition + lint. The ↻ button shows progress and flips back when ready.
-  // The loaded audio windows (comp playback + source-panel play) are pre-edit renders —
-  // without dropping them, play after an edit reuses the stale blob and the removed audio
-  // still sounds (and comp times have shifted under the edit anyway).
-  // dropAudioWindows moved into widgets/transport.ts — it owns the `media` holder.
-  // main.ts drives it through the exported method (transport.dropAudioWindows, aliased below).
   // Descript-session health: while the server can't persist (JWT expired / app
   // closed) it 503s all writes — mirror that here by disabling the edit
   // affordances, so the freeze is visible BEFORE a click. Ignore buttons stay
   // live (they're local review state, no Descript involved). An idle poll keeps
   // the verdict current even when no edits are flowing.
-  // Descript-session health + server-merge freeze. Writes gate on an effective SY.frozen
-  // flag (toggles body.frozen + the #fold/#src mousedown guards) fed by two independent
-  // causes: health.ok===false (the Descript session can't persist) and SY.mergeFrozen (an SSE
-  // head-moved landed — resynced to server truth but write-frozen until consistent again).
-  // SY.frozen (effective) / SY.healthFrozen / SY.mergeFrozen (the two causes) live in store.state.sync.
-  function applyFreeze(){ const f=SY.healthFrozen||SY.mergeFrozen; if(f===SY.frozen) return; SY.frozen=f;
-    document.body.classList.toggle("frozen",f); }
+  // The session's health is one of the two things that turn edits off; the other is a page that has to be
+  // loaded again. `SY.frozen` is both (body.frozen, the #fold/#src mousedown guards, the row actions).
+  function repaint(page: Page){ const off=page.at==="forked"||page.at==="elsewhere", f=SY.healthFrozen||off;
+    if(f!==SY.frozen){ SY.frozen=f; document.body.classList.toggle("frozen",f); }
+    const fetching=page.at==="behind"&&page.fetch!=="failed";
+    const rb=A("#relintBtn"); if(rb){ rb.disabled=fetching; rb.textContent=fetching?"↻ refreshing…":"↻ refresh"; }
+    if(!fetching&&resume){ const go=resume; resume=null; if(!off) void drawn.then(go); }
+    block(page); }
   function setHealth(h: { ok?: boolean; reason?: string; why?: string } | null | undefined){ if(!h||!EDIT) return; const was=SY.healthFrozen; SY.healthFrozen=(h.ok===false);
-    if(SY.healthFrozen===was) return; applyFreeze();
+    if(SY.healthFrozen===was) return; repaint(SY.page);
     showHint(SY.healthFrozen?"editing frozen — "+(h.reason||"Descript session unavailable")
             :"editing re-enabled",SY.healthFrozen,h.why); }
-  /** How much of the waveform cache `opType` invalidates. A span only when THIS op is the one
-   *  that recorded it (SY.pendingPeakSpan is op-tagged, so a stale span from an earlier edit
-   *  can never be applied to a different one); "all" otherwise, which is every op whose extent
-   *  we can't prove — spread changes length, undo/redo replay something we didn't build. The
-   *  span is consumed here: one write, one narrowing. */
-  function peakLevelFor(opType: string): InvalidationLevel {
-    const p=SY.pendingPeakSpan; SY.pendingPeakSpan=null;
-    return p&&p.op===opType ? {s0:p.s0,s1:p.s1} : "all"; }
   function queueRow(tr: HTMLElement | null){ if(!tr)return; tr.classList.add("queued");
     tr.querySelectorAll("button").forEach(function(x){ x.disabled=true; }); }
-  // Poke-driven view refresh (SSE `applied`, migration-research/12 A3) — replaces the
-  // /edit-state poll + the two-phase reconcile + the settled watcher. The edit already
-  // committed server-side; the applied poke says the in-memory head advanced, so refetch
-  // /doc, re-derive, relint. No client polling. Coalesced: overlapping pokes fold into ONE
-  // trailing pass (loadDoc always fetches the current head, so a single pass catches up to
-  // the newest seq). Mid-listen the PLAYING window is left alone (a pre-edit render) and just
-  // marked stale; pause or any window reload drops it.
-  // SY.audioStale / SY.refreshing / SY.refreshAgain live in store.state.sync.
-  // The in-flight refresh chain. autoRefresh COALESCES overlapping calls; the coalesced
-  // branch returns THIS chain (not an instant resolve), so every awaiter — the ⌘Z re-arm,
-  // dropOptimismAndResync's un-freeze — resolves only when the refresh (including its
-  // trailing rerun, which the chain's recursive tail extends into) has actually settled.
-  let refreshInFlight: Promise<unknown> | null = null;
-  function autoRefresh(): Promise<unknown> {
-    if(SY.refreshing){ SY.refreshAgain=true; return refreshInFlight||Promise.resolve(); }
-    SY.refreshing=true;
-    const rb=A("#relintBtn"); if(rb){ rb.disabled=true; rb.textContent="↻ refreshing…"; }
-    clearSel();   // any structural change invalidates a marquee's times
-    let resume=function(){};   // a play still waiting for its audio waits for the refreshed one
-    if(PB.going?.sounding) SY.audioStale=true; else resume=dropAudioWindows();
-    refreshInFlight = loadDoc().then(function(){ return loadSegs(true); })
-      .then(function(v){ resume(); return v; })
-      // the view on screen is now older than the document: say so, the ↻ button retries
-      .catch(function(err){ showHint("refresh failed: "+(err instanceof Error?err.message:String(err))+" — the view may be stale",true); })
-      .then(function(){ if(rb){ rb.disabled=false; rb.textContent="↻ refresh"; }
-        SY.refreshing=false; if(SY.refreshAgain){ SY.refreshAgain=false; return autoRefresh(); } });
-    return refreshInFlight; }
-  // Deterministic own-write refresh. A round-trip write POST answers {queued:true} at
-  // ENQUEUE — the visual update used to ride solely on the SSE `applied` poke, so one
-  // swallowed/dropped frame left the UI silently stale (the "undo did nothing / remove
-  // didn't repaint" class). GET /edit-state awaits the server's applied barrier, then one
-  // coalesced autoRefresh pulls truth. The poke doubling this is folded by `refreshing`.
-  // It also carries the ANSWER. A queued write is answered {queued:true} at enqueue, so the POST
-  // resolving says only "accepted" — a write that then REFUSED (⌘Z on a row the document has moved
-  // under: "can't re-cut this span…") left the caller on its success path, so a refused undo said
-  // "undone" and changed nothing. /edit-state's `last` is where the server reports that outcome;
-  // read it here, once, for every round-trip op rather than in each do-function. Asked for by the
-  // write's ticket: the plain `last` is anyone's last write, and another tab's of the same kind
-  // (a second delete, refused) once read as ours.
-  // Resolves with whether it was refused, so a caller that reports success afterwards
-  // (doUndo/doRedo) can stay quiet instead of overwriting the reason with "undone", and with what
-  // the server says the write did. `okOf` words that for the status line.
-  function awaitAppliedRefresh(op: WriteName, ticket: string, okOf?: (did: LastWrite | null) => string): Promise<{ refused: boolean; did: LastWrite | null }> {
-    let refused = false, did: LastWrite | null = null;
-    return apiGet("/edit-state",{write:ticket}).catch(function(){ return null; })
-      .then(function(d){ if(d) setEditDepths(d);
-        const o = writeOutcome(d?.last,op);
-        if("refused" in o){ refused = true; showHint(op+" refused: "+o.refused,true); }
-        else { did = "did" in o ? o.did : null; if(okOf) showHint(okOf(did)); }
-        if(changesAudio(op)) SY.pendingPeakInvalidate=true;
-        // Drop a span this op didn't record, so loadSegs can't narrow on someone else's numbers.
-        if(SY.pendingPeakSpan&&SY.pendingPeakSpan.op!==op) SY.pendingPeakSpan=null;
-        return autoRefresh(); })
-      .then(function(){ return { refused, did }; }); }
-  function writeFailed(op: WriteName){ return function(err: unknown){ showHint(WRITES[op].fail+": "+errText(err),true); }; }
-  // Post a write and wait for it to be applied: `okMsg` shows once it is accepted (or, as a function
-  // of what the write did, once it is applied), and a refusal replaces it. Rejects when the POST
-  // itself failed.
-  function roundTrip<O extends WriteName>(op: O, body: PageWrite<O>, okMsg?: string | ((did: LastWrite | null) => string)): Promise<{ refused: boolean; did: LastWrite | null }> {
-    return post(WRITES[op].path as (typeof WRITES)[O]["path"],body)
-      .then(function(rs){ if(typeof okMsg==="string") showHint(okMsg); setEditDepths(rs); return awaitAppliedRefresh(op,rs.ticket,typeof okMsg==="function"?okMsg:undefined); }); }
-  /** What an edit's caller is told: `after` once it is on the timeline, `failed` when it did not happen. */
+  /** What a write's caller is told: `after` once it is on the timeline, `failed` when it did not happen. */
   interface Outcome { after?: (did: LastWrite | null) => unknown; failed?: () => void }
+  /** A write not answered yet: how it is sent, and who waits for it. */
+  interface Out { send: (base: number | null) => void; failed?: () => void; made?: () => void }
+  const out=new Map<number, Out>();
+  let ids=0;
+  /** the last redraw, done */
+  let drawn: Promise<unknown>=Promise.resolve();
+  /** starts again the play that a refetch stopped while it still waited for its audio */
+  let resume: (() => void) | null=null;
+  // The loaded audio windows are renders of the document before: play after an edit would reuse them, with
+  // the removed audio in it. A window that is sounding is left alone and dropped on the next pause or load.
+  function audioIsOld(): () => void { if(PB.going?.sounding){ SY.audioStale=true; return function(){}; } return dropAudioWindows(); }
+
+  /** Do what the page's sync state asks for. */
+  function carryOut(e: Effect<ResolvedProject>): void {
+    switch(e.do){
+      case "draw": drawn=redraw(e.touched); return;
+      case "send": out.get(e.id)?.send(e.base); return;
+      case "fetch":
+        if(!resume&&shown(SY.page)){ clearSel(); resume=audioIsOld(); }   // a structural change invalidates a marquee's times
+        fetchDoc().then(function(d){ dispatch({ev:"doc",n:e.n,...d}); },function(err){ dispatch({ev:"no-doc",n:e.n,error:errText(err)}); });
+        return;
+      case "no-doc":   // the view on screen is older than the document: the ↻ button retries
+        if(shown(SY.page)) showHint("refresh failed: "+e.error+" — the view may be stale",true); else neverLoaded(e.error);
+        return;
+      case "confirmed": {
+        const w=e.write, o=out.get(w.id); out.delete(w.id); tally(w.op,"match"); o?.made?.();
+        // a track edit's true waveform, now that the server has the audio of it
+        if(w.touched){ peaksInvalidate(w.touched); draw(); drawSrc(); }
+        audioIsOld()();   // a play still loading starts over on the new audio
+        return; }
+      case "dropped": {
+        for(const id of e.ids){ out.get(id)?.failed?.(); out.delete(id); tally("write "+id,"dropped"); }
+        const also=e.ids.length>1 ? " (and "+(e.ids.length-1)+" more made after it)" : "";
+        showHint(e.text+also,true);
+        if(e.moved) renderWarnings([{message:"the project moved on the server — your last edit lost the race. Refreshed to the latest; re-check before editing, "
+          +"and run track-sync lint if speakers drifted. Your unconfirmed edit was dropped"+also+" — re-check and re-apply."}]);
+        return; }
+      case "diverged":
+        store.update("sync",function(s){ s.optimistic[e.op]=false; });
+        tally(e.op,"mismatch"); tripwireBanner(e.op); return; } }
+  carriedOutBy({ carryOut, repaint });
+
+  // A write the server works out. It is answered at once with a ticket, and /edit-state tells what became of
+  // that ticket once it is applied: a refusal is not an accepted write (⌘Z on a row the document has moved
+  // under once said "undone" and changed nothing). `okMsg` shows once it is accepted or, as a function of
+  // what the write did, once it is applied. Resolves when the page shows it, or with why not said.
+  function roundTrip<O extends WriteName>(op: O, body: PageWrite<O>, okMsg?: string | ((did: LastWrite | null) => string)): Promise<{ refused: boolean; did: LastWrite | null }> {
+    const id=++ids;
+    return new Promise(function(resolve){
+      const refused=function(text: string, head?: HeadRef){ dispatch({ev:"refused",id,why:"failed",text,head}); };
+      const send=function(){
+        post(WRITES[op].path as (typeof WRITES)[O]["path"],body).then(function(rs){
+          if(typeof okMsg==="string") showHint(okMsg);
+          setEditDepths(rs);
+          return apiGet("/edit-state",{write:rs.ticket}).catch(function(){ return null; }); }).then(function(d){
+          if(d) setEditDepths({undo:d.undo,avail:d.avail});
+          const o=writeOutcome(d?.last,op);
+          if("refused" in o){ refused(op+" refused: "+o.refused,d?.head); return; }
+          const did="did" in o ? o.did : null;
+          if(!out.delete(id)) return;   // given up meanwhile, and said
+          if(typeof okMsg==="function") showHint(okMsg(did));
+          dispatch({ev:"done",id,head:d?.head??null});
+          void once(atRest).then(function(){ return drawn; }).then(function(){ resolve({refused:false,did}); });
+        },function(err){ refused(WRITES[op].fail+": "+errText(err),headOf(err)); }); };
+      out.set(id,{ send, failed:function(){ resolve({refused:true,did:null}); } });
+      dispatch({ev:"ask",ask:{id,op,audio:changesAudio(op)}}); }); }
   function tellRoundTrip<O extends WriteName>(op: O, body: PageWrite<O>, okMsg: string, tell: Outcome){
-    roundTrip(op,body,okMsg).then(function(r){ return r.refused ? tell.failed?.() : tell.after?.(r.did); })
-      .catch(function(err){ writeFailed(op)(err); tell.failed?.(); }); }
-  // Make an edit this client can build itself: applied here at 0 ms and confirmed by hash, or by
-  // round trip when it can't be (frozen, switched off, another in flight). `after` runs on the
-  // edited timeline either way — optimistic: after loadSegs(true)'s microtask re-derive.
-  function commitEdit<E extends LocalEdit>(edit: E, body: PageWrite<E["op"]>, okMsg: string, tell: Outcome = {}){
-    const op: E["op"]=edit.op;
-    const path=editPathNow(op);
-    if("local" in path){
-      optimisticEdit(op,function(w){ return buildLocal(w,edit); },edit,body,okMsg,tell);
-      return; }
-    logSkip(op,path.wait);
-    tellRoundTrip(op,body,okMsg,tell); }
+    void roundTrip(op,body,okMsg).then(function(r){ return r.refused ? tell.failed?.() : tell.after?.(r.did); }); }
+  // Make an edit this client can build itself: applied here at 0 ms and confirmed by hash, or by the server
+  // when this kind is off (a mismatch) or edits are (it says why). `touched`: the audio it changes, when that
+  // is less than all of it. `after` runs on the edited timeline either way.
+  function commitEdit<E extends LocalEdit>(edit: E, body: PageWrite<E["op"]>, okMsg: string, tell: Outcome = {}, touched?: Touched){
+    const op: E["op"]=edit.op, why=whyNotNow(SY.page);
+    if(why!==null){ showHint(op+" not made: "+why,true); tell.failed?.(); return; }
+    if(SY.frozen||!SY.optimistic[op]){ logSkip(op,SY.frozen?"write-frozen":"op disabled for the session (tripwire latched after a mismatch)"); tellRoundTrip(op,body,okMsg,tell); return; }
+    editHere(op,function(w){ return buildLocal(w,edit); },body,okMsg,tell,touched); }
   // Make a planned write (lib/fst/row-command.ts): a Problems row's action, a trim drag's commit or a
   // deleted range. The four this client can build itself go the optimistic way; the server owns the
   // rest — an absorb is two coupled edits, a merge re-derives its run, a spread moves everything after it.
@@ -315,7 +309,6 @@ export function createEditsController(deps: EditsDeps): EditsController {
       case "cut": commitEdit({op:"cut",...c.body,s0:asRef(c.body.s0),s1:asRef(c.body.s1)},c.body,c.ok,tell); return;
       case "delete-range": commitEdit({op:"delete-range",...c.body,t0:asComp(c.body.t0),t1:asComp(c.body.t1)},c.body,c.ok,tell); return;
       case "redact":   // that speaker's track time, a different axis from the waveform tiles': all of them drop
-        SY.pendingPeakSpan=null;
         commitEdit({op:"redact",clock:"track",track:c.body.track,s0:asTrack(c.body.s0),s1:asTrack(c.body.s1)},c.body,c.ok,tell); return;
       case "spread": case "merge": case "absorb": case "trim-silence": tellRoundTrip(c.write,c.body,c.ok,tell); } }
   /** What a planned write asked for once it is on the timeline. */
@@ -348,13 +341,12 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // silence ONE track over [s0,s1], sequence time: the source-panel cut-line drag. A row's mute is `run`'s.
   function redactTrack({label,track,s0,s1,okMsg}: RedactTrackArg){ showHint("redacting "+label+"…");
     const params={clock:"seq" as const,comp:V.comp,track,s0:s0,s1:s1};
-    // Length-preserving AND already on the sequence clock → the waveform only has to drop the
-    // tiles over [s0,s1] instead of the whole canvas.
-    SY.pendingPeakSpan = {op:"redact",s0:s0,s1:s1};
     const ok=okMsg||("redacted "+label);
     // Optimistic (B1): redact is track-level — it splits the track scene with a gain:0 spacer,
     // changing the sequence audio → the waveform refreshes on confirm.
-    commitEdit({op:"redact",clock:"seq",track,s0:s0,s1:s1},params,ok); }
+    // Length-preserving AND already on the sequence clock → the waveform only has to drop the
+    // tiles over [s0,s1] instead of the whole canvas.
+    commitEdit({op:"redact",clock:"seq",track,s0:s0,s1:s1},params,ok,{},{s0,s1}); }
   const clipNow=(id: string): KeptSegment | null => V.segs.find((x): x is KeptSegment=>x.type==="kept"&&x.tauId===id)||null;
   // After a spread made to clear a cut, the cut's own clip gets its edge back (lib/fst/spread-follow.ts):
   // a second write, its own History row.
@@ -365,8 +357,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     if("fine" in next){ hear(); return; }
     if("left" in next){ showHint("spread is in (+"+a.d.toFixed(2)+"s), but "+next.left,true); return; }
     return roundTrip("trim",{comp:V.comp,...next.trim}).then(function(r){ if(r.refused) return;
-        showHint("spread (+"+a.d.toFixed(2)+"s)"+(next.trim.edge==="start" ? " and moved the clip's start onto "+a.second+"'s word" : " and moved the clip's end back to where it was")); hear(); })
-      .catch(writeFailed("trim")); }
+        showHint("spread (+"+a.d.toFixed(2)+"s)"+(next.trim.edge==="start" ? " and moved the clip's start onto "+a.second+"'s word" : " and moved the clip's end back to where it was")); hear(); }); }
   // Post-resolve confirmation listen for a crosstalk resolve (the widened band the Silence /
   // Redact row actions arm, produced here for the ops whose window has to be recomputed).
   // widen:true routes through aud-policy.widenSpan — edges ± AUD_ROLL, the exact span kept as
@@ -378,12 +369,11 @@ export function createEditsController(deps: EditsDeps): EditsController {
     ensureVisible(a); draw(); drawSrc(); }
   // inverse of redact — bring back [s0,s1] (sequence time) of a silenced span on ONE track.
   function restoreTrack({label,track,s0,s1,okMsg}: RestoreTrackArg){ showHint("restoring "+label+"…");
-    SY.pendingPeakSpan = {op:"restore",s0:s0,s1:s1};   // length-preserving, sequence clock — see redactTrack
     const params={comp:V.comp,track,s0:s0,s1:s1};
     const ok=okMsg||("restored "+label);
     // Optimistic (B1): restore is track-level — the inverse of redact (a gain:0 spacer shrinks,
     // the neighbouring audio grows back), changing the sequence audio → waveform refreshes on confirm.
-    commitEdit({op:"restore",track,s0:s0,s1:s1},params,ok); }
+    commitEdit({op:"restore",track,s0:s0,s1:s1},params,ok,{},{s0,s1}); }
   // After a filler cut, reseat the view at the SPLICE: everything left of the cut keeps its
   // comp time, so the seam sits exactly at the cut's pre-edit comp position. Park the playhead
   // there and select the clip just before it — the comp-locked source lane then frames the
@@ -397,132 +387,53 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // Post-edit re-arm (docs/audition-design.md producer 3): arm the audition band ON the
     // splice — a point, which aud.arm widens to splice ± AUD_ROLL — so the first Space after
     // Remove is the confirmation listen. aud.arm parks the head at the band start. This runs after the
-    // post-edit re-derive (optimistic: the 0 ms local apply; round-trip: awaitAppliedRefresh),
+    // post-edit re-derive (optimistic: the 0 ms local apply; round-trip: once the page shows it),
     // and the seam's comp time is stable under the ripple (everything left of the cut keeps
     // its comp time) — never pre-edit numbers.
     exec("aud.arm",{c0:t,c1:t,source:"splice"});
     ensureVisible(t);
     draw(); drawSrc(); }
-  // ── Optimistic-write driver (Chunk 2, B1-B5), shared by every optimistic op ──────────
-  // Permanent lightweight confirm log (B3): one line per optimistic confirm — a live proof of
-  // client/server engine parity on the real docs. "match" is the expected case; "mismatch" is the
-  // tripwire firing (that op drops to round-trip for the session). window.__optimisticStats is a
-  // session tally the console / a test can read to assert zero mismatches across a run.
-  const __optimisticStats: Record<string, number> = {applied:0,match:0,mismatch:0,stale:0,dropped:0};
-  // Why this write is taking the slow path — logged at EVERY silent drop to round-trip.
-  // On a big doc that's the whole difference between a 0 ms apply and a ~1s wait, so the
-  // reason must be one console line away, never a guess (2026-07-18: a session round-
-  // tripped every edit for hours and the stats showed only zeros).
-  function logSkip(op: string, why: string){
-    __optimisticStats.skipped=(__optimisticStats.skipped||0)+1;
-    console.log("[optimistic] "+op+" round-trip: "+why); }
-  function logConfirm(op: string, verdict: string, seq: number | null){ __optimisticStats[verdict]=(__optimisticStats[verdict]||0)+1;
-    console.log("[optimistic] "+op+" "+verdict+(seq!=null?" @seq"+seq:"")); }
-  // Apply one op locally via the SAME builder the server runs (buildEdits), render at 0 ms, POST
-  // {baseSeq}, confirm the server's post-apply hash. Only reached when the caller has already
-  // checked editPathNow(opType). opType keys sync.optimistic + the
-  // peak-invalidation decision; editRecord is logged on divergence; okMsg is the success status.
-  function optimisticEdit<O extends WriteName>(opType: O, buildEdits: EditBuilder, editRecord: unknown, params: PageWrite<O>, okMsg: string, tell: Outcome = {}){
-    let edited: ResolvedProject, id: number, baseSeq: number;
-    try{ ({edited,id,baseSeq}=applyLocalEdit(opType,buildEdits,editRecord)); }
-    catch(err){ // the client builder rejected it — fall back to the round-trip (the server may differ)
-      __optimisticStats.fallback=(__optimisticStats.fallback||0)+1;
-      console.log("[optimistic] "+opType+" builder-fallback: "+((err as Error)?.message||String(err)));
-      tellRoundTrip(opType,params,okMsg,tell); return; }
+  // One console line per edit made here: "match" is the expected end, a live proof that the page and the
+  // server make the same document of it. window.__optimisticStats is the session's tally.
+  const __optimisticStats: Record<string, number> = {applied:0,match:0,mismatch:0,dropped:0};
+  function tally(op: string, what: string){ __optimisticStats[what]=(__optimisticStats[what]||0)+1; console.log("[optimistic] "+op+" "+what); }
+  // Why this write goes through the server: on a big doc the whole difference between 0 ms and ~1 s, so the
+  // reason must be one console line away, never a guess.
+  function logSkip(op: string, why: string){ tally(op,"skipped"); console.log("[optimistic] "+op+" round-trip: "+why); }
+  // Apply one edit here through the same builder and engine the server runs, on the document on screen: same
+  // key order, same new ids, so the two hashes match. Shown at once; the page's sync state says when it is
+  // sent. A track edit's tiles stay until the server has the audio (`confirmed`).
+  function editHere<O extends WriteName>(op: O, build: (w: ResolvedProject) => Edit[], params: PageWrite<O>, okMsg: string, tell: Outcome = {}, touched?: Touched){
+    const id=++ids, on=shown(SY.page);
+    let doc: ResolvedProject;
+    try{ if(!on) throw new Error("no document"); doc=applyEdits(on,build(on),{share:true}); }
+    catch(err){ // the builder rejected it here — the server may differ, and says why
+      logSkip(op,"builder: "+errText(err));
+      tellRoundTrip(op,params,okMsg,tell); return; }
     __optimisticStats.applied++;
-    // `id` guards every deferred step below: each asks isPending(id) before acting
-
-    // 0 ms render from the locally-applied doc. Peak tiles are KEPT here (SY.pendingPeakInvalidate
-    // stays false): comp-level ops (trim/cut/delete-range) never touch source audio; track-level
-    // ops (redact/restore/silence-range) refresh the waveform on the confirm, once the server has
-    // applied — invalidating now would only refetch the pre-apply peaks (A5/R5).
-    void loadSegs(true);
-    const { after }=tell; if(after) setTimeout(function(){ after(null); },0);   // once that re-derive has run
-    // Watchdog: a hung write POST (half-dead connection — fetch neither resolves nor rejects)
-    // used to leave sync.pending set FOREVER: the FIFO stayed occupied (every later op silently
-    // round-tripped) and the applied-poke swallow ate refreshes. Bound it: after 12s with no
-    // confirm, drop the op, revert, resync. A late confirm reads as "stale" and is ignored.
-    const watchdog=setTimeout(function(){
-      if(!isPending(id)) return;
-      logConfirm(opType,"dropped",null);
-      rollbackPending(); tell.failed?.(); void loadSegs(true);
-      showHint("no confirmation from the server in 12s — reverted; re-check and retry",true);
-      SY.pendingPeakInvalidate=true; void autoRefresh(); },12000);
-    finalizePendingHash(edited,id)
-      .then(function(posting){
-        // A head-moved SSE during the finalize await can drop this pending op via
-        // dropOptimismAndResync (sync.pending cleared/replaced; finalizePendingHash then reports false). Firing the POST now would 409 on
-        // the stale baseSeq and trigger a redundant second resync — skip it if we're no longer
-        // the current pending op (B4/B5).
-        if(!posting) return;
-        return postEdit(WRITES[opType].path as (typeof WRITES)[O]["path"],{baseSeq:baseSeq,...params})
-          .then(function(res){ clearTimeout(watchdog);
-            if(!isPending(id)) return; // watchdog already reverted — server truth refetched
-            onOptimisticConfirm(opType,res,okMsg); }); })
-      .catch(function(err){ clearTimeout(watchdog);
-        if(!isPending(id)) return;
-        tell.failed?.(); onOptimisticDropped(opType,err); }); }
-  // Write-POST confirm (B3): match -> zero-repaint confirm (a track-level op refreshes its
-  // waveform now the server has applied); mismatch -> the permanent tripwire (banner, refetch
-  // server truth, drop this op to round-trip for the session); stale -> already dropped by a
-  // 409/head-moved, ignore.
-  function onOptimisticConfirm(opType: string, res: EditConfirmed, okMsg: string){
-    const v=confirmPending(res); logConfirm(opType,v,res.seq);
-    if(v==="match"){ showHint(okMsg+pvRecheckHint(opType)); setEditDepths(res);
-      // track-level edit changed the sequence audio: pull the true post-edit waveform now (the
-      // fold + source lanes both draw from sequence-clock peaks). Comp-level ops keep their tiles.
-      if(changesAudio(opType)){ peaksInvalidate(peakLevelFor(opType)); draw(); drawSrc(); }
-      // the served audio window predates the edit — same staleness rule as autoRefresh, which
-      // this zero-repaint path deliberately skips (census F4: old client staled audio on EVERY edit)
-      if(PB.going?.sounding) SY.audioStale=true; else dropAudioWindows()();   // a play still loading starts over on the new audio
-      return; }
-    if(v==="mismatch"){
-      tripwireBanner(opType);
-      showHint(okMsg+" — client render diverged, refreshed from server",false);
-      setEditDepths(res);
-      SY.pendingPeakInvalidate=changesAudio(opType); void autoRefresh(); }
-  }
-  // A dropped optimistic write (B4/B5): 409 (the head moved under us — CAS lost) routes through
-  // the merge-freeze resync; 422 (apply-diverged) / network error just reverts + refetches. No
-  // retry, no rebase (replaying onto a foreign head is the merge-desync class).
-  function onOptimisticDropped(opType: string, err: unknown){
-    __optimisticStats.dropped++;
-    const then=dropAction(err instanceof ApiError?err.status:undefined);
-    if(then.do==="resync"){
-      void dropOptimismAndResync("the project moved on the server — your last edit lost the race. "
-        +"Refreshed to the latest; re-check before editing, and run track-sync lint if speakers drifted.");
-      return; }
-    // the server could not make an edit this page could: off for the session, as a hash mismatch is,
-    // or every edit of this kind would be shown and taken back
-    if(then.diverged){
-      store.update("sync",function(s){ s.optimistic[opType]=false; });
-      tripwireBanner(opType); }
-    rollbackPending();
-    void loadSegs(true); // immediate visual rollback; autoRefresh then overwrites with server truth
-    showHint("edit didn’t apply ("+errText(err)+") — reverted",true);
-    SY.pendingPeakInvalidate=changesAudio(opType); void autoRefresh(); }
-  // Drop all pending optimism + resync to server truth (B5), shared by head-moved (external/tab)
-  // and a 409 (our POST lost the compare-and-set). Both mean the head moved under us, so we never
-  // rebase: freeze writes (before any further click), roll the doc plane back to the last confirmed
-  // base, refetch /doc + relint, raise the merge alarm. Writes un-freeze at the clean resync point
-  // (autoRefresh settled on the server's current {seq,hash}).
-  function dropOptimismAndResync(msg: string){
-    const dropped=rollbackPending();               // null if nothing was pending
-    SY.mergeFrozen=true; applyFreeze();               // visible freeze BEFORE any click (B5.1)
-    void loadSegs(true);                                // immediate visual rollback to the confirmed base
-    renderWarnings([{message: msg + (dropped ? " Your last unconfirmed edit was dropped — re-check and re-apply." : "")}]);
-    SY.pendingPeakInvalidate=true;
-    return autoRefresh().then(function(){ SY.mergeFrozen=false; applyFreeze(); }); }
+    let answer: EditConfirmed | null=null;
+    const send=function(base: number | null){
+      Promise.all([postEdit(WRITES[op].path as (typeof WRITES)[O]["path"],{baseSeq:base??undefined,...params}),hashDocAsync(doc.doc)]).then(function([r,ours]){
+        answer=r; dispatch({ev:"made",id,seq:r.seq,hash:r.hash,ours}); },function(err: unknown){
+        const status=err instanceof ApiError?err.status:undefined;
+        const text=err instanceof DOMException&&err.name==="TimeoutError" ? "no confirmation from the server in "+GIVE_UP_MS/1000+"s — reverted; re-check and retry" : "edit didn’t apply ("+errText(err)+") — reverted";
+        dispatch({ev:"refused",id,why:status===409?"moved":status===422?"cannot":"failed",text,head:headOf(err)}); }); };
+    out.set(id,{ send, failed:tell.failed, made:function(){ showHint(okMsg+pvRecheckHint(op)); setEditDepths(answer);
+      // Its History row comes after the relint, seconds later, and `avail` with it. An undo sent before that
+      // waits for the row in the server's line, so there is one to have from now on.
+      if(op!=="undo"&&op!=="redo") setEditDepths({avail:{undo:true,redo:SY.editAvail.redo}}); } });
+    dispatch({ev:"edit",write:{id,op,doc,touched:changesAudio(op) ? (touched??"all") : null}});
+    if(tell.after) void drawn.then(function(){ tell.after?.(null); }); }
   // ↩ unresolve (edit-history slice 3): server-computed compensating edit for one
   // action-log entry. Round-trip only (the guard+builder consult the server's live head;
   // no client-side twin to run optimistically). The revert is an ordinary forward edit —
   // relint re-opens the finding, and ⌘Z undoes the revert itself.
   function doRevert(a: RevertArg){ if(!a||!a.id){ showHint("no revert handle on this row",true); return; }
     showHint("reverting "+(a.op||"edit")+"…");
-    roundTrip("revert",{comp:V.comp,id:a.id},"reverted — the finding re-opens (⌘Z undoes the revert)").then(function(r){ if(r.refused) a.failed?.(); })
-      .catch(function(err){ writeFailed("revert")(err); a.failed?.(); }); }
+    void roundTrip("revert",{comp:V.comp,id:a.id},"reverted — the finding re-opens (⌘Z undoes the revert)").then(function(r){ if(r.refused) a.failed?.(); }); }
   function doRemovePool({pool,n,conf}: RemovePoolArg){ showHint("removing "+n+" fillers…");
-    roundTrip("remove-pool",{comp:V.comp,pool,conf}).catch(writeFailed("remove-pool")); }
+    void roundTrip("remove-pool",{comp:V.comp,pool,conf},function(did){
+      return "removed "+(did?.removed??"the")+" fillers ("+(did?.seconds!=null?did.seconds.toFixed(1):"?")+"s) — one undo reverts the batch"; }); }
   // persist / retract a dismissal for this finding (rule + speaker + source span). The row
   // stays in LINT with its ignored flag flipped — it moves between the live chips and the
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
@@ -556,24 +467,18 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // is used only while `planSeq` still names the head this client holds; a keypress against a
   // moved head round-trips, as does a plan the server refused to compute or judged too big.
   function doUndoRedo(dir: "undo"|"redo"){
-    if(dir==="undo"?!SY.editAvail.undo:!SY.editAvail.redo) return;
+    if(dir==="undo"?!SY.editAvail.undo&&SY.page.at!=="ahead":!SY.editAvail.redo) return;
     showHint(dir==="undo"?"undoing…":"redoing…");
-    // pre-undo layout + lane spans for the ⌘Z re-arm diff (loadSegs replaces both wholesale,
+    // pre-undo layout + lane spans for the ⌘Z re-arm diff (a redraw replaces both wholesale,
     // so holding the references keeps the pre-undo values)
     const before=V.segs.slice(), beforeClips=V.refClips;
     PR.pendingCleared.clear(); PR.recheck=true;
     const okMsg=dir==="undo"?"undone":"redone";
-    const got=undoPlanFor(dir==="undo"?SY.undoPlan:SY.redoPlan,SY.planSeq,store.state.doc.seq), path=editPathNow(dir);
-    if("plan" in got && "local" in path){
-      optimisticEdit(dir,function(){ return got.plan; },{op:dir},{},okMsg,{after:function(){ rearmChanged(before,beforeClips); }});
-      return; }
-    logSkip(dir,"wait" in path ? path.wait : "wait" in got ? got.wait : "?");
-    post(WRITES[dir].path,{}).then(function(d){ setEditDepths(d);
-        if(!("queued" in d)){ showHint("nothing to "+dir,false); return; }
-        // awaitAppliedRefresh's promise settles only after the refresh chain (incl. any
-        // coalesced trailing rerun) — so the diff below reads post-refresh truth.
-        return awaitAppliedRefresh(dir,d.ticket).then(function(r){ if(r.refused) return; showHint(okMsg); rearmChanged(before,beforeClips); }); })
-      .catch(writeFailed(dir)); }
+    const tell: Outcome={ after:function(){ rearmChanged(before,beforeClips); }, failed:function(){ PR.recheck=false; renderProbs(); } };
+    const got=planFor(SY.page,dir==="undo"?SY.undoPlan:SY.redoPlan,SY.planSeq);
+    if("plan" in got && !SY.frozen && SY.optimistic[dir]){ editHere(dir,function(){ return got.plan; },{},okMsg,tell); return; }
+    logSkip(dir,"wait" in got ? got.wait : SY.frozen ? "write-frozen" : "op disabled for the session");
+    void roundTrip(dir,{}).then(function(r){ if(r.refused){ tell.failed?.(); return; } showHint(okMsg); tell.after?.(r.did); }); }
   function doUndo(){ doUndoRedo("undo"); }
   // Stays a cheap silent no-op when there is nothing to redo — ⌘⇧Z is a keystroke, not a request.
   function doRedo(){ doUndoRedo("redo"); }
@@ -614,15 +519,13 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // labeling, which lives server-side.
       { id:"edit.resolveSlivers", run(){
           showHint("resolving slivers…");
-          roundTrip("resolve-slivers",{comp:V.comp},function(did){ const v=did?.slivers;
-            return v?("slivers: "+v.absorbed+" absorbed · "+v.deleted+" deleted · "+v.kept+" kept"+(v.listen?" · "+v.listen+" left to listen":"")+" — one undo"):"slivers resolved"; })
-            .catch(writeFailed("resolve-slivers")); } },
+          void roundTrip("resolve-slivers",{comp:V.comp},function(did){ const v=did?.slivers;
+            return v?("slivers: "+v.absorbed+" absorbed · "+v.deleted+" deleted · "+v.kept+" kept"+(v.listen?" · "+v.listen+" left to listen":"")+" — one undo"):"slivers resolved"; }); } },
       // Trim silences — the batch of every un-dismissed tau-silence row in the comp, one commit.
       { id:"edit.trimSilence", run(){
           showHint("trimming silences…");
-          roundTrip("trim-silence",{comp:V.comp,scope:"all"},function(did){ const v=did?.silence;
-            return v?("silences: "+v.applied+" cut · "+v.saved.toFixed(1)+"s removed — one undo"):"silences trimmed"; })
-            .catch(writeFailed("trim-silence")); } },
+          void roundTrip("trim-silence",{comp:V.comp,scope:"all"},function(did){ const v=did?.silence;
+            return v?("silences: "+v.applied+" cut · "+v.saved.toFixed(1)+"s removed — one undo"):"silences trimmed"; }); } },
       { id:"edit.ignore", run(arg){ doIgnore(arg); } },
       { id:"edit.undo", run(){ doUndo(); } },
       // edit.redo/edit.deleteSel/edit.silenceSel — no surface exec's them today (redo rides #redoBtn, delete/silence ride sel.deleteOrSilence), but
@@ -656,5 +559,5 @@ export function createEditsController(deps: EditsDeps): EditsController {
           deleteRange(g.outStart,g.outEnd); } },
     ],
   };
-  return { widget, setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow, optimisticStats: __optimisticStats };
+  return { widget, setEditDepths, setHealth, queueRow, drawn: function(){ return drawn; }, optimisticStats: __optimisticStats };
 }

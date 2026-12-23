@@ -30,7 +30,8 @@ import { PANEL } from "../../lib/fst/row-policy.js";
 import { batchOffer, chipModel, panelRows, placeOf, probKey, questionsOf, rowTier, typeLabel, type BatchOffer, type BatchWrite } from "../../lib/fst/row-list.js";
 import { twoPress } from "../../lib/fst/two-press.js";
 import { reanchor, sameFinding, stepTarget } from "../../lib/fst/row-cursor.js";
-import { historyFailed, lintFailed, lintReply, type Asked, type Shown } from "../../lib/fst/lint-reply.js";
+import { lintIsCurrent } from "../../lib/fst/page-sync.js";
+import { historyFailed, lintFailed, lintReplies, type Asked, type Shown } from "../../lib/fst/lint-reply.js";
 import { historyRowModel, rowModel, tombstoneModel, type RowModel } from "../../lib/fst/row-model.js";
 
 /**
@@ -88,7 +89,7 @@ export interface ProblemsDeps {
   EDIT: boolean;
   /** CURRENT project id, for the fixture-locator copy — a getter (not a frozen string):
    *  the project picker swaps projects live via POST /load without a reload, so a boot-time
-   *  const would stamp the OLD id after a switch (main.ts curProjectId). */
+   *  const would stamp the OLD id after a switch (the sync state has it). */
   projectId: () => string;
   /** the build-time hesitation lexicon (BOOT.hesitations) */
   hesitations: string[];
@@ -209,19 +210,19 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   let shown: Shown={view:"",n:0}, asks=0;
   function loadLint(){
     const open=()=>projectId()+"|"+V.comp;
-    const asked: Asked={view:open(),n:++asks,writing:!!SY.pending,hidden:new Set(PR.pendingCleared)};
+    const asked: Asked={view:open(),n:++asks};
     fetch(u("/lint?marks=1&comp="+encodeURIComponent(V.comp))).then(async r=>{
       const d=await r.json().catch(()=>null) as (Partial<LintResponse> & {error?: string}) | null;
       if(!r.ok||!d||!Array.isArray(d.issues)) throw new Error(d?.error||"HTTP "+r.status);
       return {...d,issues:d.issues};
     }).then(d=>{
-      const go=lintReply(asked,open(),shown,PR.pendingCleared);
-      if(!go.apply) return;
+      if(!lintReplies(asked,open(),shown)||(d.head&&d.head.projectId!==projectId())) return;
       shown={view:asked.view,n:asked.n};
       PR.rows=d.issues; PR.ignored=d.ignored||0; PR.questionSets=d.questions||[]; PR.lintError=null;
       if(PR.qSet&&!PR.questionSets.some(x=>x.set===PR.qSet)){ PR.qSet=""; PR.qOnly=false; }   // its set was cleared
-      PR.pendingCleared.clear(); for(const k of go.keep) PR.pendingCleared.add(k);
-      if(!asked.writing) PR.recheck=false;   // what an undo was waiting on
+      // Rows that do not know of an edit made here have what it cleared still in them: it stays hidden, and
+      // an undo stays "re-checking". (No head: a server from before it said so.)
+      if(!d.head||lintIsCurrent(SY.page,d.head.seq)){ PR.pendingCleared.clear(); PR.recheck=false; }
       buildChips(); renderProbs();
       bootMark("lint");
     }).catch(err=>{

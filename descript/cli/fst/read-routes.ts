@@ -25,7 +25,7 @@ import { historyRows, lintRows, type PanelInput } from "../../lib/fst/panel-rows
 import { dirStamp, fileStamp, gzipOnly } from "../../lib/fst/reply-cache.js";
 import { resolvedDir } from "../../lib/fst/resolved.js";
 import { revertPlanOf } from "../../lib/fst/revert-memo.js";
-import type { RouteResponse } from "../../lib/fst/routes.js";
+import type { LintResponse, RouteResponse } from "../../lib/fst/routes.js";
 import { seqMappers } from "../../lib/fst/seq-mappers.js";
 import { combineLabelings, labelsToSequence } from "../../lib/label-lift.js";
 import { cname, CompositionNameError, requireComposition } from "../../lib/pick-comp.js";
@@ -95,6 +95,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     const { s, place, comp } = at;
     const { view, name } = place;
     const issues = await lint.issues(view);
+    const head = s.head();
     // The reply is made from these and nothing else, so it is kept until one of them changes.
     const withMarks = x.query("/lint", "marks") === "1";
     const made = [view.project, issues];
@@ -111,14 +112,13 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     const kept = view.replies.get(slot, made, files);
     if (kept) return x.sendBody(kept);
     const absorbTiles = issues.some((i) => i.rule === "tau-suspect-sliver") ? await lint.tiles(view) : {}; // not free, and most lints have no sliver
-    const json = JSON.stringify(
-      lintRows({
-        ...panel(s, place, view.comp(name) ?? comp),
-        issues,
-        absorbTiles,
-        questions: withMarks ? listMarkSets(s.projectId).map((set) => ({ set, answers: readFeedback(s.projectId, set.set) })) : null,
-      }),
-    );
+    const rows = lintRows({
+      ...panel(s, place, view.comp(name) ?? comp),
+      issues,
+      absorbTiles,
+      questions: withMarks ? listMarkSets(s.projectId).map((set) => ({ set, answers: readFeedback(s.projectId, set.set) })) : null,
+    });
+    const json = JSON.stringify({ ...rows, head } satisfies LintResponse);
     const still = view.project === made[0] && lint.cached(view) === issues && stamp() === files; // nothing moved in the waits above
     x.sendBody(still ? view.replies.set(slot, made, files, json) : { json });
   };

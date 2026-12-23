@@ -54,8 +54,9 @@ export const seqTranscriptDriftRule = defineRule({
       const file = transcripts.forSequence(label);
       if (!file) continue;
       const subject = { is: "sequence", id: seq.mediaRef.id } as const;
-      // a narration's transcript is written bare (lib/episode/sources.ts): one voice, nobody to compare
-      const labelled = file.turns.some((t) => t.speaker);
+      // one voice, nobody to compare: a narration's transcript is written bare (lib/episode/sources.ts),
+      // and a label left on some line of it, or on every line, says nothing
+      const labelled = new Set(seq.formattedWords.map((w) => w.speaker?.speakerId ?? "")).size > 1;
       // the sequence's words as `speaker:word`, each with its time
       const have: string[] = [];
       const at: SeqT[] = [];
@@ -68,7 +69,7 @@ export const seqTranscriptDriftRule = defineRule({
         }
       }
       const want: string[] = [];
-      for (const turn of file.turns) for (const t of compareWords(turn.text)) want.push(`${(turn.speaker ?? "").toLowerCase()}:${t}`);
+      for (const turn of file.turns) for (const t of compareWords(turn.text)) want.push(`${labelled ? (turn.speaker ?? "").toLowerCase() : ""}:${t}`);
       const hunks = diffWords(want, have, Math.ceil(Math.max(want.length, have.length) * UNRELATED));
       const end = at.length ? at[at.length - 1] : asSeq(0);
       if (!hunks) {

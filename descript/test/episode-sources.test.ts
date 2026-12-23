@@ -1,5 +1,9 @@
 /** An episode's sources: who says a line, a narration's transcript, takes, and clips of no source. */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { sequenceTranscriptDrift } from "../lib/episode/sequence-check.js";
 import { draftModel } from "../lib/build/draft-model.js";
 import { NARRATOR, SPEAKER_LINE_RE, speakerLabelFor } from "../lib/script.js";
 import { draftReader, interviewOnly, type Sources } from "../lib/episode/sources.js";
@@ -38,6 +42,15 @@ describe("a narration's own transcript", () => {
     const as = (label: string) => bare.replace(/^(?=\S)/gm, label);
     expect(syncText(as("> Adam Narration: "), bare, undefined, "narration").differences).toBe(0);
     expect(syncText(as("> Adam narration: "), bare, undefined, "narration").transcript.trim()).toBe(bare.trim());
+  });
+  it("with a label on some lines and none on others, `check` still takes it as the sequence's text", async () => {
+    const { doc, sources } = await episode125();
+    const bare = sourceMarkdown(doc, sources.narration!);
+    let n = 0;
+    const mixed = bare.replace(/^(?=\S)/gm, () => (n++ % 3 ? "> Adam Narration: " : ""));
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "narr-mixed-")), "narration.md");
+    fs.writeFileSync(file, mixed);
+    expect(sequenceTranscriptDrift(structuredClone(doc), sources.narration!.sequence, file).issues).toEqual([]);
   });
 });
 

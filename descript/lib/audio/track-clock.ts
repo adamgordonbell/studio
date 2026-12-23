@@ -29,23 +29,32 @@ export function trackClock(t: Pick<ResolvedTrack, "scene">): TrackSeg[] {
   return trackSlots(t.scene.timeline?.superTau?.taus ?? []).flatMap((slot) => (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0 ? [slot.seg] : []));
 }
 
+/** A clock is found by its track's name, so a name on tracks of two sequences would silently give one
+ *  sequence's clock for the other's. Throws, saying what to do about it. Two tracks of ONE sequence can
+ *  share a name (one speaker on two cameras). */
+function refuseSharedName(project: ResolvedProject, name: TrackName, a: ResolvedTrack, b: ResolvedTrack): void {
+  const [ofA, ofB] = [a, b].map((t) => project.sequences.filter((sq) => sq.tracks.includes(t)).map((sq) => sq.mediaRef.id));
+  if (!ofA.length || !ofB.length || ofA.some((id) => ofB.includes(id))) return;
+  // Twins (lib/sequence-twins.ts) are read within one of the two (resolveProject's `scope`).
+  const twins = twinGroups(project.doc).some((g) => ofA.some((id) => g.includes(id)) && ofB.some((id) => g.includes(id)));
+  throw new Error(
+    twins
+      ? `track clocks: two sequences over the same recordings both have a track "${name}" — resolve the project within one sequence (--sequence <name>) before reading track clocks`
+      : `track clocks: two sequences with different recordings both have a speaker named "${name}", so a time on one cannot be told from a time on the other — rename the speaker in one of them in Descript (a narration's "Narrator", say)`,
+  );
+}
+
 /** Per-track audible scene maps, keyed by track name (= `TrackEnergy.name`).
  *  A key present with an EMPTY array is a real clock (everything cut / silent) and
  *  maps every instant to null; an ABSENT key is corruption, not "no scene info" —
  *  see `requireClock`. A track that carries audio taus but resolves no `trackMeta`
  *  (no speaker) throws here rather than being silently dropped from the map: a
  *  dropped real track is exactly what displaced the guest ~10s in a real bug, because
- *  every consumer's `clocks.get(name)` then fell back to identity. */
+ *  every consumer's `clocks.get(name)` then fell back to identity. So does a name that tracks of two
+ *  sequences have. */
 export function sceneClocks(project: ResolvedProject): Map<TrackName, TrackSeg[]> {
   const clocks = new Map<TrackName, TrackSeg[]>();
-  // Two sequences over the same recordings (lib/sequence-twins.ts) have tracks with the same
-  // names; keyed by name, one twin's clock would silently stand for the other's. Such a project
-  // is read within one sequence (resolveProject's `scope`); unscoped, refuse.
-  const twinOf = new Map<string, { group: number; seq: string }>(); // track scene id → its twin group and sequence
-  twinGroups(project.doc).forEach((g, group) => {
-    for (const sq of project.sequences) if (g.includes(sq.mediaRef.id)) for (const tr of sq.tracks) twinOf.set(tr.scene.id, { group, seq: sq.mediaRef.id });
-  });
-  const keyedBy = new Map<TrackName, string>(); // name → the scene id that set it
+  const keyedBy = new Map<TrackName, ResolvedTrack>();
   project.tracks.forEach((t, idx) => {
     const taus = t.scene.timeline?.superTau?.taus ?? [];
     const meta = trackMeta(project, t, idx);
@@ -64,15 +73,9 @@ export function sceneClocks(project: ResolvedProject): Map<TrackName, TrackSeg[]
       }
       return;
     }
-    const prev = keyedBy.get(meta.name);
-    const was = prev === undefined ? undefined : twinOf.get(prev);
-    const now = twinOf.get(t.scene.id);
-    if (was && now && was.group === now.group && was.seq !== now.seq) {
-      throw new Error(
-        `sceneClocks: two sequences over the same recordings both have a track "${meta.name}" — resolve the project within one sequence (--sequence <name>) before reading track clocks`,
-      );
-    }
-    keyedBy.set(meta.name, t.scene.id);
+    const had = keyedBy.get(meta.name);
+    if (had) refuseSharedName(project, meta.name, had, t);
+    keyedBy.set(meta.name, t);
     clocks.set(meta.name, trackClock(t));
   });
   return clocks;
@@ -81,14 +84,18 @@ export function sceneClocks(project: ResolvedProject): Map<TrackName, TrackSeg[]
 /** What a composition plays of each track's recording, keyed as `sceneClocks`: through the sequence a clip
  *  cites, or straight from a clip that cites the recording itself (the duplicate-audio comps). A clip plays
  *  the tracks of the sequence IT cites, so two sequences over the same recordings do not mix here, and a
- *  composition of both has every place each plays. */
+ *  composition of both has every place each plays. One name on two recordings of two sequences throws. */
 export function compClocks(project: ResolvedProject, comp: { taus: Tau[] }): Map<TrackName, Seg<CompT, TrackT>[]> {
   const byRef = new Map<string, CompSeg[]>();
   for (const s of compSegs(comp.taus)) byRef.set(s.refId, [...(byRef.get(s.refId) ?? []), s]);
   const out = new Map<TrackName, Seg<CompT, TrackT>[]>();
+  const keyedBy = new Map<TrackName, ResolvedTrack>();
   project.tracks.forEach((t, idx) => {
     const name = trackMeta(project, t, idx)?.name;
     if (!name) return;
+    const other = keyedBy.get(name);
+    if (other && other.mediaRef.id !== t.mediaRef.id) refuseSharedName(project, name, other, t);
+    keyedBy.set(name, t);
     const direct = byRef.get(t.mediaRef.id) ?? [];
     const through = project.sequences.filter((sq) => sq.tracks.includes(t)).flatMap((sq) => byRef.get(sq.mediaRef.id) ?? []);
     const plays = [...compose<CompT, RefT, TrackT>(through, trackClock(t)), ...compose<CompT, RefT, TrackT>(direct, DIRECT_CLOCK)];

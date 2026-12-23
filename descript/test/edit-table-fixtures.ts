@@ -44,9 +44,14 @@ export const GUEST = "rec-guest";
 export const SEQ = "seq";
 export const TWIN = "seq-twin";
 export const MUSIC = "music";
+export const NARRATOR = "rec-narrator";
+export const NARRATION = "seq-narration";
 export const CUT = "cut";
 
-const heardOn = (ref: string): Said[] => SAID.filter((w) => (ref === HOST ? w.speaker === "v-host" : ref === GUEST ? w.speaker === "v-guest" : ref !== MUSIC));
+/** What the narrator says, on a recording of its own. */
+const NARRATED: Said[] = Array.from({ length: LENGTH / 5 }, (_, i) => turn("v-narrator", i * 5, "Uniform victor, whiskey xray yankee.")).flat();
+
+const heardOn = (ref: string): Said[] => ref === NARRATOR || ref === NARRATION ? NARRATED : SAID.filter((w) => (ref === HOST ? w.speaker === "v-host" : ref === GUEST ? w.speaker === "v-guest" : ref !== MUSIC));
 /** The text of the words of `ref` that start in the span. */
 const textOf = (ref: string, offset: number, duration: number): string =>
   heardOn(ref).filter((w) => w.start >= offset && w.start < offset + duration).map((w) => w.text).join("");
@@ -83,25 +88,27 @@ export const pin = (id: string, tauId: string, sceneId: string, tiebreaker: numb
 const mix = { gain: 1, pan: 0, isMuted: false, isSoloed: false, effects: [], suppressRoomtone: false };
 const composition = (id: string, tl: Timeline): Composition => ({ ...mix, id, name: id, type: "composition", isVideo: false, timeline: tl });
 export const pinScene = (id: string, tau: Tau): PinScene => ({ ...mix, id, name: id, type: "pin", timeline: timeline(id, [tau]) });
+const SCENE_NAME: Record<string, string> = { [HOST]: "Host", [GUEST]: "Guest", [NARRATOR]: "Narration" };
 const track = (id: string, ref: string, tauId: string): SequenceScene =>
-  ({ ...mix, id, name: ref === HOST ? "Host" : "Guest", type: "sequence", includeTranscript: true, timeline: timeline(id, [clip(tauId, ref, 0, LENGTH)]) });
+  ({ ...mix, id, name: SCENE_NAME[ref], type: "sequence", includeTranscript: true, timeline: timeline(id, [clip(tauId, ref, 0, LENGTH)]) });
 const transcript = (ref: string): Transcript =>
   ({ ...mix, id: `script-${ref}`, name: ref, type: "transcript", transcriptVoiceoverRefId: ref, timeline: timeline(`script-${ref}`, [clip(`script-${ref}-clip`, ref, 0, LENGTH)]) });
 const recording = (id: string): MediaRef =>
   ({ id, displayName: `${id}.wav`, audio: { duration: LENGTH }, voiceover: { metadata: { alignment: alignmentOf(id) } } });
 
-/** A sequence over both recordings: its tracks, its combined ref and its combined transcript. */
-function addSequenceTo(doc: DescriptDocument, id: string): void {
-  const [host, guest] = [`${id}-host`, `${id}-guest`];
-  doc.sequenceScenes!.push(track(host, HOST, `${host}-clip`), track(guest, GUEST, `${guest}-clip`));
+/** A sequence over the recordings (both speakers', if not said): its tracks, its combined ref and its
+ *  combined transcript. The recordings take turns of five seconds. */
+function addSequenceTo(doc: DescriptDocument, id: string, recordings: readonly string[] = [HOST, GUEST]): void {
+  const scenes = recordings.map((ref) => `${id}-${ref.replace("rec-", "")}`);
+  doc.sequenceScenes!.push(...scenes.map((scene, i) => track(scene, recordings[i], `${scene}-clip`)));
   doc.mediaLibrary.mediaRefs.push({
     id,
     displayName: id,
-    audio: { duration: LENGTH, trackSceneIds: [host, guest] },
+    audio: { duration: LENGTH, trackSceneIds: scenes },
     voiceover: {
       metadata: {
         alignment: alignmentOf(id),
-        alignmentSource: [host, guest, host, guest].map((sceneId, i) => ({ offset: i * 5, duration: 5, sceneId, tauId: `${sceneId}-clip` })),
+        alignmentSource: [0, 1, 2, 3].map((i) => scenes[i % scenes.length]).map((sceneId, i) => ({ offset: i * 5, duration: 5, sceneId, tauId: `${sceneId}-clip` })),
       },
     },
   });
@@ -188,6 +195,22 @@ function twins(): DescriptDocument {
   addSequenceTo(doc, TWIN);
   doc.compositions.push(cutOf("twin-cut", [TWIN, TWIN, TWIN, TWIN]));
   doc.rootCompositionFolder!.items.push({ id: "twin-cut", type: "composition" });
+  return doc;
+}
+
+/** A narrated episode: the interview, and a sequence of the narrator alone. The composition goes from one to
+ *  the other, playing the same seconds of both. Not in FIXTURES: two of the episode backups have this shape (112, 116),
+ *  and what an edit does to it is the same as to `plain`. `voice` is the narrator's name in Descript. */
+export function narrated(voice = "Narrator"): DescriptDocument {
+  const doc = plain([NARRATION, SEQ, NARRATION, SEQ]);
+  doc.voices!.push({ id: "v-narrator", name: voice, type: "voice" });
+  doc.mediaLibrary.mediaRefs.push(recording(NARRATOR));
+  doc.transcripts.push(transcript(NARRATOR));
+  doc.rootMediaFileFolder!.items.push({ id: NARRATOR, type: "media_reference" });
+  (doc.rootMediaFolder!.items as unknown[]).push(`script-${NARRATOR}`);
+  addSequenceTo(doc, NARRATION, [NARRATOR]);
+  const taus = clipsOf(doc);
+  taus.push(...([[SEQ, 0, 5], [NARRATION, 5, 5], [NARRATION, 15, 5]] as const).map(([ref, at, len], i) => clip(`${CUT}-${i + 5}`, ref, at, len)));
   return doc;
 }
 

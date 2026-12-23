@@ -30,7 +30,8 @@ import type { CompT, RefT } from "../clock-types.js";
 import { atComp, findingText } from "../lint/finding-time.js";
 import path from "node:path";
 import crypto from "node:crypto";
-import { fstStateDir, objectsUnder, readStateFile, stampOfState, writeStateFile } from "./state-dir.js";
+import { actionLogText, parseActionLog, type ActionLog } from "./parse-action-log.js";
+import { fstStateDir, readStateFile, stampOfState, writeStateFile } from "./state-dir.js";
 import { sameFinding, type FindingId, type RawSpans } from "./finding-id.js";
 import { lanesOfFinding, type AppliedLane } from "./action-log.js";
 import type { Edit } from "../store/types.js";
@@ -242,30 +243,32 @@ export function newActionId(): string {
 /** The log last read or written, good for as long as the file on disk is that one. A write asks for
  *  the log three or four times (its target, its row, what can be undone next, the two lists) and a
  *  long project's takes tens of milliseconds to parse. One log: one project is open at a time. */
-let known: { file: string; stamp: string; list: readonly ActionEntry[] } | null = null;
+let known: { file: string; stamp: string; log: Readonly<ActionLog> } | null = null;
+
+function readLog(projectId: string, dir: string): Readonly<ActionLog> {
+  const file = fileFor(projectId, dir);
+  const stamp = stampOfState(file); // before the read: a file replaced in between is read again next time
+  if (stamp && known?.file === file && known.stamp === stamp) return known.log;
+  const log = readStateFile(file, parseActionLog, "undo history from before this point is unavailable (undo, redo, History, resolved rows).") ?? { rows: [], skipped: [] };
+  if (log.skipped.length)
+    console.warn(`[log-skip] ${file}: ${log.skipped.length} row(s) could not be read and cannot be undone; they are kept in the file. First: ${log.skipped[0].why}`);
+  known = stamp ? { file, stamp, log } : null;
+  return log;
+}
 
 /** Read a project's action log ([] if none yet; a corrupt file is set aside, see
  *  readStateFile), oldest first. The array is the caller's own; its rows are shared and not to be
  *  changed: a row is written once. */
 export function readResolved(projectId: string, dir: string = resolvedDir()): ActionEntry[] {
-  const file = fileFor(projectId, dir);
-  const stamp = stampOfState(file); // before the read: a file replaced in between is read again next time
-  if (stamp && known?.file === file && known.stamp === stamp) return [...known.list];
-  const list =
-    readStateFile(
-      file,
-      (json) => objectsUnder<ActionEntry>(json, "resolved"),
-      "undo history from before this point is unavailable (undo, redo, History, resolved rows).",
-    ) ?? [];
-  known = stamp ? { file, stamp, list } : null;
-  return [...list];
+  return [...readLog(projectId, dir).rows];
 }
 
-/** The log is rewritten whole on every append, so the write is atomic: state-dir.ts writeStateFile. */
-function writeAll(projectId: string, list: ActionEntry[], dir: string): void {
+/** The log is rewritten whole on every append, so the write is atomic: state-dir.ts writeStateFile.
+ *  The rows that could not be read go back with it. */
+function writeAll(projectId: string, rows: ActionEntry[], dir: string): void {
   const file = fileFor(projectId, dir);
-  const stamp = writeStateFile(file, JSON.stringify({ resolved: list }, null, 2) + "\n");
-  known = { file, stamp, list: [...list] };
+  const log = { rows: [...rows], skipped: readLog(projectId, dir).skipped };
+  known = { file, stamp: writeStateFile(file, actionLogText(log)), log };
 }
 
 /** How many times a read-modify-write re-reads after noticing the file moved under it. */

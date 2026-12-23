@@ -67,7 +67,8 @@ function corruptName(target: string): string {
  *  the only copy of what was there. It is reported once, since the next read finds no file.
  *  `lost` says what being without it means, for that report.
  *
- *  A file that cannot be read at all (permissions, too many open files) throws: it may be sound. */
+ *  A file that cannot be read at all (permissions, too many open files) throws, and so does what `pick`
+ *  throws: the file may be sound. */
 export function readStateFile<T>(target: string, pick: (json: unknown) => T | undefined, lost: string): T | undefined {
   let text: string;
   try {
@@ -77,12 +78,14 @@ export function readStateFile<T>(target: string, pick: (json: unknown) => T | un
     throw err;
   }
   let why = "it does not have the expected shape";
+  let json: unknown;
   try {
-    const got = pick(JSON.parse(text));
-    if (got !== undefined) return got;
+    json = JSON.parse(text);
   } catch (err) {
     why = (err as Error).message;
   }
+  const got = json === undefined ? undefined : pick(json);
+  if (got !== undefined) return got;
   const aside = corruptName(target);
   fs.renameSync(target, aside); // a failure here throws: going on from empty would overwrite the file
   console.warn(`✖✖ CORRUPT STATE FILE: ${target} could not be read (${why}). It is kept as ${aside}, and this starts again from empty: ${lost}`);

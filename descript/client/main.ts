@@ -8,6 +8,7 @@
 // Chunk 1 (migration-research/12 A2): the client now holds the whole doc and derives the
 // view locally instead of fetching /segments. resolveProject + deriveView run off the
 // shared lib/ engine (crypto-shimmed browser-clean); the store holds the doc plane.
+import type { CompT, SeqT } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { twinGroups } from "../lib/sequence-twins.js";
 import { deriveView, type DerivedView } from "./derive.js";
@@ -347,10 +348,10 @@ apiGet("/vocab",{comp:V.comp}).then(d=>{ PF.vocab=d.kinds||[];
 // (first paint is loadDoc().then(loadSegs) at the very end), so `fold` is live. Forwarders whose sole
 // caller was a POST-fold construction (the sourceLane deps) were dropped — those deps reference
 // fold.* directly.
-function compToX(t: number){ return fold.compToX(t); }
-function segAtBiasAfter(t: number){ return fold.segAtBiasAfter(t); }
-function ensureVisible(t: number){ fold.ensureVisible(t); }
-function jumpTo(t: number){ fold.jumpTo(t); }
+function compToX(t: CompT){ return fold.compToX(t); }
+function segAtBiasAfter(t: CompT){ return fold.segAtBiasAfter(t); }
+function ensureVisible(t: CompT){ fold.ensureVisible(t); }
+function jumpTo(t: CompT){ fold.jumpTo(t); }
 function relayout(){ fold.relayout(); }
 function clampScroll(){ fold.clampScroll(); }
 function draw(){ fold.draw(); }
@@ -445,7 +446,7 @@ document.querySelectorAll<HTMLElement>(".thr").forEach(b=>b.onclick=()=>{V.thr=+
 A("#collapse").classList.toggle("on",V.collapse); A("#thrgrp").style.opacity=V.collapse?0.4:1; // reflect default-on
 A("#collapse").onclick=()=>{ V.collapse=!V.collapse; A("#collapse").classList.toggle("on",V.collapse);
   A("#thrgrp").style.opacity=V.collapse?0.4:1;
-  const anchor=PB.playing?PB.headC:(V.sel>=0&&V.segs[V.sel]&&V.segs[V.sel].outStart!==undefined?V.segs[V.sel].outStart:0);
+  const anchor=PB.playing?PB.headC:(V.sel>=0&&V.segs[V.sel]&&V.segs[V.sel].outStart!==undefined?V.segs[V.sel].outStart:asComp(0));
   relayout(); const W=A("#fold").clientWidth, px=compToX(anchor!); if(px>=0){ V.scrollX=px-W/2; clampScroll(); } draw();
 };
 
@@ -649,9 +650,9 @@ for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 // wins (client/keymap.ts). Only the action goes through exec(); adding a key = adding one row.
 /** The armed finding's stretch on the sequence clock, padded 1.5 s each side: what keys 1/2
  *  play from one track. Null when nothing is armed or the row's span is on another clock. */
-function soloSpan(): [number, number] | null { const f=PB.audFinding;
+function soloSpan(): [SeqT, SeqT] | null { const f=PB.audFinding;
   if(!f||f.spanClock!=="seq"||f.srcStart==null||f.srcEnd==null) return null;
-  return [Math.max(0,f.srcStart-1.5), f.srcEnd+1.5]; }
+  return [asSeq(Math.max(0,f.srcStart-1.5)), asSeq(f.srcEnd+1.5)]; }
 const findingState=(): FindingState=>({ armed:problems.armedOffer(), question:problems.hasQuestion(), solo:soloSpan()?V.srcNames.slice(0,2):[], frozen:SY.frozen });
 function findingKey(k: FindingKey): KeyBinding { return { key:k.key, hint:()=>k.hint(findingState()), when:()=>k.lit(findingState()), not:takesLetters,
   match:e=>findingCommand(k,e,findingState())!==null, run:e=>{ const c=findingCommand(k,e,findingState()); if(!c) return;
@@ -816,14 +817,14 @@ window.__srcFocusAt=function(t,px){ PB.srcFocus=true; A("#src").classList.add("f
 // running viewer. Comp validity reads the LIVE dropdown (pick.options, refilled by fillComps
 // on every project switch) — the boot COMPS constant goes stale after a /load.
 function applyHash(){ const h=new URLSearchParams(location.hash.replace(/^#/,""));
-  const hp=h.get("project"), hc=h.get("comp"), ht=parseFloat(h.get("t")||""), hq=h.get("q");
+  const hp=h.get("project"), hc=h.get("comp"), ht=asComp(parseFloat(h.get("t")||"")), hq=h.get("q");
   // &q=<set>: open the problems panel on that question set (once its /lint has landed)
   const showQ=()=>{ if(hq==null) return; let n=0; const tryQ=()=>{ if(store.state.problems.questionSets.length||++n>40){ exec("problems.showQuestions",hq); return; } setTimeout(tryQ,250); }; tryQ(); };
   const go=()=>{ showQ(); if(isNaN(ht)) return;
     exec("aud.disarm");   // a deep-link retarget is a manual seek — a stale armed range must not survive it
     for(let i=0;i<V.segs.length;i++){ const s=V.segs[i];
       if(s.outStart!==undefined&&s.outEnd!==undefined&&ht>=s.outStart&&ht<s.outEnd){ V.sel=i; break; } }
-    PB.headC=asComp(ht); relayout(); V.scrollX=Math.max(0,compToX(ht)-A("#fold").getBoundingClientRect().width/2);
+    PB.headC=ht; relayout(); V.scrollX=Math.max(0,compToX(ht)-A("#fold").getBoundingClientRect().width/2);
     clampScroll(); draw(); drawSrc(); };
   const hasComp=(n: string)=>{ for(const o of pick.options){ if(o.value===n) return true; } return false; };
   const applyComp=()=>{

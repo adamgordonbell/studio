@@ -6,13 +6,13 @@ import { describe, it, expect } from "vitest";
 import { DPR } from "../client/paint.js";
 import { OVERVIEW, RULER, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, xAt, type SourceInputs, type SourcePanel, type SourceTarget } from "../client/source-frame.js";
 import type { SegLike } from "../client/store.js";
-import { asSeq } from "../lib/clock-types.js";
+import { asSeq, asRef, asComp } from "../lib/clock-types.js";
 import type { TrackRefId } from "../lib/id-types.js";
 import type { SeqLabel } from "../lib/labels.js";
 import { layoutSegments } from "../lib/fst/layout.js";
 
 const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<SegLike> = {}): SegLike => ({
-  type: "kept", playable: true, tauId: `t${sourceStart}`, sourceId: "seq", sourceStart, sourceEnd, outStart, outEnd: outStart + (sourceEnd - sourceStart) / (o.speed ?? 1), ...o,
+  type: "kept", playable: true, tauId: `t${sourceStart}`, sourceId: "seq", sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd), outStart: asComp(outStart), outEnd: asComp(outStart + (sourceEnd - sourceStart) / (o.speed ?? 1)), ...o,
 });
 const SEGS = [clip(10, 20, 0), clip(20, 24, 10)];
 // adam: a removed band [12,14] and a spacer [16,18]; don: one unbroken span
@@ -26,7 +26,7 @@ const frameOf = (segs: SegLike[], { view, play, ...o }: Over = {}) => sourceFram
     gapKinds: { seq: [["redact", "insert"], []] }, removedSpans: { seq: [[{ seq: [12, 14], raw: [2, 4] }], []] },
     srcRef: "seq", srcWords: [], srcWordsByRef: {}, ...view,
   },
-  play: { srcFocus: true, srcPxps: 100, srcCenter: 15, srcHead: 11, srcPlaying: false, soloTrack: null, spectroLane: -1, headC: 0, ...play },
+  play: { srcFocus: true, srcPxps: 100, srcCenter: asSeq(15), srcHead: asSeq(11), srcPlaying: false, soloTrack: null, spectroLane: -1, headC: asComp(0), ...play },
   width: 1000, laneH: 150, edge: null, hoverEdge: null, hoverBand: null, selection: null, finding: null, layers: {}, showLabels: false, labels: [], edit: true,
   measure: (_font, text) => text.length * 10, silence: () => null, ...o,
 });
@@ -39,7 +39,7 @@ const BAND = { lane: 0, gl: 12, gr: 14 };
 describe("a panel with no lanes to show", () => {
   it.each([
     ["an empty composition", [], "nothingSelected"],
-    ["a silence", [{ type: "silence", playable: true, outStart: 0, outEnd: 2, dur: 2 }], "silence"],
+    ["a silence", [{ type: "silence", playable: true, outStart: asComp(0), outEnd: asComp(2), dur: 2 }], "silence"],
     ["a marker", [{ type: "jump", playable: false }], "marker"],
   ])("%s says why, and has nothing to hit", (_name, segs: SegLike[], why) => {
     const f = frameOf(segs);
@@ -59,7 +59,7 @@ describe("what is on screen", () => {
     expect(f.caption).toBe("2 mics · 1 clip in view · current 0:10.00–0:20.00 (10.00s)");
   });
   it("following the fold lane, the two playheads share an x", () => {
-    const f = panel({ play: { srcFocus: false, headC: 3 }, view: { scrollX: 100 } });
+    const f = panel({ play: { srcFocus: false, headC: asComp(3) }, view: { scrollX: 100 } });
     expect(f.head).toEqual({ x: (300 - 100) * DPR, focused: false });
     expect(f.focusNote).toBe("");
   });
@@ -120,7 +120,7 @@ describe("gaps", () => {
     expect(g).toMatchObject({ says: { kind: "locked" }, reveal: null });
   });
   it("part of a band off screen reveals only the part on it", () => {
-    const [g] = panel({ hoverBand: BAND, play: { srcCenter: 18 } }).gaps;   // [13, 23]
+    const [g] = panel({ hoverBand: BAND, play: { srcCenter: asSeq(18) } }).gaps;   // [13, 23]
     expect(g.reveal?.wave).toEqual({ t0: 3, t1: 4, x: 0, w: 200 });
   });
 });

@@ -470,7 +470,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
     } else {
       const lanes = e.applied ?? [];
       const secs = lanes.reduce((s, l) => s + l.bands.reduce((x, b) => x + (b[1] - b[0]), 0), 0);
-      let compTime: number | null = spreadJump(e); // legacy spread rows: jump by spacer, not lanes
+      let compTime: CompT | null = spreadJump(e); // legacy spread rows: jump by spacer, not lanes
       for (const l of lanes) {
         if (compTime != null) break;
         const b = l.bands[0];

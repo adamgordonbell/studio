@@ -20,7 +20,7 @@ describe("the span", () => {
 });
 
 describe("the bar", () => {
-  const segs = [{ type: "kept", playable: true, sourceStart: 0, sourceEnd: 10, outStart: 0, outEnd: 10 }];
+  const segs = [{ type: "kept", playable: true, sourceStart: asSeq(0), sourceEnd: asSeq(10), outStart: asComp(0), outEnd: asComp(10) }];
   const view = { segs, layout: layoutSegments(segs, { pxps: 100, collapse: false }).layout, pxps: 100, scrollX: 50 };
   const fold = { view } as unknown as FoldFrame;
   // two 100 px lanes under a 40 px ruler, showing [10, 20] across 1000 CSS px

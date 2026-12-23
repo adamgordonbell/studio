@@ -5,16 +5,18 @@
 // the cut lines of each lane, and the edge or removed band under the pointer with the range a
 // drag may cover.
 //
-// Must not know: the canvas, mouse events, the store, or what a gesture commits. Every time is
-// sequence time as a plain number; source-lane.ts brands it where it enters an edit.
+// Must not know: the canvas, mouse events, the store, or what a gesture commits. The window is
+// sequence time; cut lines and spans on it are that as plain numbers.
 
+import { between, earlier, later, plus, asSeq, refAsSeq } from "../lib/clock-types.js";
+import type { CompT, RefT, SeqT } from "../lib/clock-types.js";
 import { laneGaps, LANE_GAP_MIN_S, type GapKind, type LaneGap } from "../lib/fst/lane-gaps.js";
 import { roomAround, spedInSource } from "../lib/fst/sped-clips.js";
 import type { LaidOut } from "../lib/fst/layout.js";
 import type { SegLike, SrcEdgeHit } from "./store.js";
 
 type Span = [number, number];
-export interface Win { w0: number; w1: number }
+export interface Win { w0: SeqT; w1: SeqT }
 
 /** Hit radius (CSS px) of a cut line or a selection edge. */
 export const SRC_HANDLE_PX = 7;
@@ -23,7 +25,7 @@ export const SRC_MIN = 0.03;
 /** Two times this close are one cut line. */
 const SAME = 1e-3;
 
-export const timeAtX = (w: Win, x: number, width: number): number => w.w0 + (x / width) * (w.w1 - w.w0);
+export const timeAtX = (w: Win, x: number, width: number): SeqT => plus(w.w0, (x / width) * (w.w1 - w.w0));
 /** How much time `px` spans, for hit radii. */
 export const pxToSec = (w: Win, px: number, width: number): number => (px / width) * (w.w1 - w.w0);
 
@@ -33,14 +35,14 @@ export const pxToSec = (w: Win, px: number, width: number): number => (px / widt
  * armed band parks the head one roll-in before the finding, which can be in the previous clip.
  * The window and the playhead both read this, so they agree.
  */
-export function srcAnchor(segs: readonly SegLike[], s: SegLike, head: number): number {
-  if (s.outStart !== undefined && head >= s.outStart && head <= s.outEnd!) return s.sourceStart! + (head - s.outStart);
+export function srcAnchor(segs: readonly SegLike[], s: SegLike, head: CompT): RefT {
+  if (s.outStart !== undefined && head >= s.outStart && head <= s.outEnd!) return plus(s.sourceStart!, head - s.outStart);
   for (const k of segs) {
     if (k.type !== "kept" || k.sourceId !== s.sourceId || k.outStart == null || k.outEnd == null || k.sourceStart == null) continue;
-    if (head >= k.outStart && head <= k.outEnd) return k.sourceStart + (head - k.outStart);
+    if (head >= k.outStart && head <= k.outEnd) return plus(k.sourceStart, head - k.outStart);
   }
-  if (s.outStart === undefined) return (s.sourceStart! + s.sourceEnd!) / 2;
-  return Math.max(s.sourceStart!, Math.min(s.sourceEnd!, s.sourceStart! + (head - s.outStart)));
+  if (s.outStart === undefined) return between(s.sourceStart!, s.sourceEnd!);
+  return later(s.sourceStart!, earlier(s.sourceEnd!, plus(s.sourceStart!, head - s.outStart)));
 }
 
 /**
@@ -50,26 +52,26 @@ export function srcAnchor(segs: readonly SegLike[], s: SegLike, head: number): n
  * middle of the view, or the nearest one on screen, preferring the selected clip's recording.
  */
 export function lockedWindow(
-  v: LaidOut<SegLike> & { pxps: number; scrollX: number }, s: SegLike, head: number, headX: number, width: number,
+  v: LaidOut<SegLike> & { pxps: number; scrollX: number }, s: SegLike, head: CompT, headX: number, width: number,
 ): Win {
   const span = Math.max(0.5, width / v.pxps), anchor = srcAnchor(v.segs, s, head), topX = headX - v.scrollX;
-  const from = (w0: number): Win => ({ w0: Math.max(0, w0), w1: Math.max(0, w0) + span });
-  if (topX >= 0 && topX <= width) return from(anchor - topX / v.pxps);
+  const from = (at: RefT): Win => { const w0 = later(asSeq(0), refAsSeq(at)); return { w0, w1: plus(w0, span) }; };
+  if (topX >= 0 && topX <= width) return from(plus(anchor, -topX / v.pxps));
   const midX = v.scrollX + width / 2;
-  let best: { src: number; x: number } | null = null, bestD = Infinity;
+  let best: { src: RefT; x: number } | null = null, bestD = Infinity;
   for (let i = 0; i < v.layout.length; i++) {
     const L = v.layout[i], k = v.segs[i];
     if (!k || k.type !== "kept" || k.sourceStart == null || L.w <= 0 || L.x + L.w < v.scrollX || L.x > v.scrollX + width) continue;
     const x = Math.max(L.x, Math.min(L.x + L.w, midX)), d = Math.abs(x - midX) + (k.sourceId === s.sourceId ? 0 : 1e9);
-    if (d < bestD) { bestD = d; best = { src: k.sourceStart + (x - L.x) / v.pxps, x: x - v.scrollX }; }
+    if (d < bestD) { bestD = d; best = { src: plus(k.sourceStart, (x - L.x) / v.pxps), x: x - v.scrollX }; }
   }
-  return from(best ? best.src - best.x / v.pxps : anchor - width / 2 / v.pxps);
+  return from(best ? plus(best.src, -best.x / v.pxps) : plus(anchor, -width / 2 / v.pxps));
 }
 
 /** The window of a focused panel, centred on `center` at its own zoom. */
-export function focusedWindow(center: number, pxps: number, width: number): Win {
-  const span = Math.max(0.5, width / pxps), w0 = Math.max(0, center - span / 2);
-  return { w0, w1: w0 + span };
+export function focusedWindow(center: SeqT, pxps: number, width: number): Win {
+  const span = Math.max(0.5, width / pxps), w0 = later(asSeq(0), plus(center, -span / 2));
+  return { w0, w1: plus(w0, span) };
 }
 
 /** The times in the window, sorted, one per millisecond. */

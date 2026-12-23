@@ -2,18 +2,19 @@
  * client-lane-geometry.test.ts — the source panel's window, cut lines and grab targets. The rule
  * that matters most: nothing lets a drag into a spacer or a sped clip.
  */
+import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { bandAt, clipCuts, edgeAt, edgeRange, focusedWindow, labelsInView, laneAtY, laneCuts, lockedWindow, rawUnderGap, srcAnchor, srcRulerStep, timeAtX, type Lanes } from "../client/lane-geometry.js";
 import { layoutSegments } from "../lib/fst/layout.js";
 import type { SegLike } from "../client/store.js";
 
 const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<SegLike> = {}): SegLike => ({
-  type: "kept", playable: true, sourceId: "seq", sourceStart, sourceEnd, outStart, outEnd: outStart + sourceEnd - sourceStart, ...o,
+  type: "kept", playable: true, sourceId: "seq", sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd), outStart: asComp(outStart), outEnd: asComp(outStart + sourceEnd - sourceStart), ...o,
 });
 const WIDTH = 1000;   // over 10 s: 100 px a second
 /** Two lanes of 100 px under a 50 px ruler, showing 0-10 s. Lane 0 has audio 0-4, 5-7 and 8-10. */
 const lanes = (o: Partial<Lanes> = {}): Lanes => ({
-  NT: 2, cssH: 250, rulerCss: 50, win: { w0: 0, w1: 10 }, sped: [],
+  NT: 2, cssH: 250, rulerCss: 50, win: { w0: asSeq(0), w1: asSeq(10) }, sped: [],
   taus: [[[0, 4], [5, 7], [8, 10]], [[0, 10]]], gapKinds: [["redact", "insert"], []],
   laneCuts: [[4, 5, 7, 8], []], ...o,
 });
@@ -23,28 +24,28 @@ describe("the window", () => {
   const fold = (scrollX: number) => ({ segs, layout: layoutSegments(segs, { pxps: 100, collapse: false }).layout, pxps: 100, scrollX });
 
   it("puts both playheads at the same x while the fold lane shows its own", () => {
-    const v = fold(200), w = lockedWindow(v, segs[0], 5, 500, WIDTH);
+    const v = fold(200), w = lockedWindow(v, segs[0], asComp(5), 500, WIDTH);
     expect(w).toEqual({ w0: 102, w1: 112 });
-    expect(timeAtX(w, 500 - v.scrollX, WIDTH)).toBe(srcAnchor(segs, segs[0], 5));
+    expect(timeAtX(w, 500 - v.scrollX, WIDTH)).toBe(srcAnchor(segs, segs[0], asComp(5)));
   });
 
   it("follows what the fold lane shows when the playhead is off screen", () => {
-    expect(lockedWindow(fold(1000), segs[1], 1, 100, WIDTH).w0).toBe(200);
+    expect(lockedWindow(fold(1000), segs[1], asComp(1), 100, WIDTH).w0).toBe(200);
   });
 
   it("falls back to the playhead when no clip is on screen", () => {
-    expect(lockedWindow(fold(9000), segs[0], 5, 500, WIDTH)).toEqual({ w0: 100, w1: 110 });
+    expect(lockedWindow(fold(9000), segs[0], asComp(5), 500, WIDTH)).toEqual({ w0: 100, w1: 110 });
   });
 
   it("focused, is centred at its own zoom and never starts before zero", () => {
-    expect(focusedWindow(50, 100, WIDTH)).toEqual({ w0: 45, w1: 55 });
-    expect(focusedWindow(1, 100, WIDTH)).toEqual({ w0: 0, w1: 10 });
+    expect(focusedWindow(asSeq(50), 100, WIDTH)).toEqual({ w0: 45, w1: 55 });
+    expect(focusedWindow(asSeq(1), 100, WIDTH)).toEqual({ w0: 0, w1: 10 });
   });
 
   it("the playhead's source time comes from whichever clip holds it", () => {
-    expect(srcAnchor(segs, segs[1], 3)).toBe(103);
-    expect(srcAnchor(segs, segs[0], 99)).toBe(110);   // in none: held to the selected clip
-    expect(srcAnchor([segs[0], clip(5, 9, 10, { sourceId: "other" })], segs[0], 12)).toBe(110);
+    expect(srcAnchor(segs, segs[1], asComp(3))).toBe(103);
+    expect(srcAnchor(segs, segs[0], asComp(99))).toBe(110);   // in none: held to the selected clip
+    expect(srcAnchor([segs[0], clip(5, 9, 10, { sourceId: "other" })], segs[0], asComp(12))).toBe(110);
   });
 
   it("ruler steps grow with the window", () => {
@@ -53,13 +54,13 @@ describe("the window", () => {
 
   it("knows whether a label shows", () => {
     const at = [{ start: 1, end: 2 }, { start: 8, end: 9 }];
-    expect([labelsInView(at, { w0: 2, w1: 3 }), labelsInView(at, { w0: 3, w1: 7 }), labelsInView([], { w0: 0, w1: 9 })]).toEqual([true, false, false]);
+    expect([labelsInView(at, { w0: asSeq(2), w1: asSeq(3) }), labelsInView(at, { w0: asSeq(3), w1: asSeq(7) }), labelsInView([], { w0: asSeq(0), w1: asSeq(9) })]).toEqual([true, false, false]);
   });
 });
 
 describe("cut lines", () => {
   const segs = [clip(1, 4, 0), clip(4, 6, 3), clip(2, 3, 9, { sourceId: "other" })];
-  const win = { w0: 0, w1: 5 };
+  const win = { w0: asSeq(0), w1: asSeq(5) };
 
   it("are the clip edges of this recording in the window, each once", () => {
     expect(clipCuts(segs, "seq", win)).toEqual([1, 4]);

@@ -21,6 +21,7 @@
  * sound clean), not this module's.
  */
 
+import type { CompT, RefT } from "./clock-types.js";
 import { SAME_EDGE_S } from "./close-seam.js";
 import { QUIET_DB } from "./energy-db.js";
 import { DIP_DB } from "./lint/rules/tau-cut-sound.js";
@@ -66,10 +67,10 @@ export function parseTo(s: string, now: number): number {
 export interface ClipLike {
   tauId: string;
   sourceId: string;
-  sourceStart: number;
-  sourceEnd: number;
-  outStart: number;
-  outEnd: number;
+  sourceStart: RefT;
+  sourceEnd: RefT;
+  outStart: CompT;
+  outEnd: CompT;
   text: string;
 }
 

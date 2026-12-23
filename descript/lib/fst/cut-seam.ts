@@ -17,15 +17,17 @@
 // segments. Pure and DOM-free so the burst case unit-tests (test/client-seam.test.ts)
 // instead of resting on someone noticing the view drift.
 
+import type { CompT, RefT } from "../clock-types.js";
+
 /** The fields of a derived segment this needs. Structurally satisfied by store.SegLike. */
 export interface SeamSeg {
   type: string;
   tauId?: string;
   sourceId?: string;
-  sourceStart?: number;
-  sourceEnd?: number;
-  outStart?: number;
-  outEnd?: number;
+  sourceStart?: RefT;
+  sourceEnd?: RefT;
+  outStart?: CompT;
+  outEnd?: CompT;
 }
 
 /** Source-clock equality. Segment edges are carried as floats through the derive, so the
@@ -52,7 +54,7 @@ export function seamCompForCut(
   s0: number,
   s1: number,
   sourceId?: string,
-): number | null {
+): CompT | null {
   const ok = (s: SeamSeg): boolean => s.type === "kept" && (sourceId == null || s.sourceId === sourceId);
   // The piece LEFT of the cut now ends where the cut began — its out edge IS the splice.
   for (const s of segs) if (ok(s) && near(s.sourceEnd, s0) && s.outEnd != null) return s.outEnd;

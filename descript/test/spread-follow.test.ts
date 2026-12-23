@@ -4,10 +4,11 @@
  * Adam talks to 10, don from 9.6; adam goes first, so the gap goes in at 10 on adam's track and at 9.6
  * on don's: don's words from 9.6 on play 0.5 s later, and a clip that crossed 10 is 0.5 s longer.
  */
+import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { edgesAfterSpread, ownEdgeAfterSpread, type FollowClip, type TrackWords } from "../lib/fst/spread-follow.js";
 
-const src = (sourceStart: number, sourceEnd: number) => ({ sourceStart, sourceEnd });
+const src = (sourceStart: number, sourceEnd: number) => ({ sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd) });
 
 describe("ownEdgeAfterSpread", () => {
   it("a start moves on by what the clip grew, onto its speaker's moved word", () => {
@@ -30,9 +31,9 @@ describe("edgesAfterSpread", () => {
     { name: "adam", words: [{ w: "done", start: 9.5, end: 10 }, { w: "both", start: 9.65, end: 9.9 }] },
     { name: "don", words: [{ w: "right", start: 9.7, end: 9.9 }, { w: "both", start: 9.65, end: 9.9 }] },
   ];
-  const clip = (s0: number, s1: number, text: string): FollowClip => ({ tauId: "c", ...src(s0, s1), outStart: 60, outEnd: 60 + s1 - s0, text });
+  const clip = (s0: number, s1: number, text: string): FollowClip => ({ tauId: "c", ...src(s0, s1), outStart: asComp(60), outEnd: asComp(60 + s1 - s0), text });
   const follow = (before: FollowClip, grew: number) =>
-    edgesAfterSpread([before], [{ ...before, sourceEnd: before.sourceEnd + grew }], tracks, plan).map((e) => (e.trim ? [e.trim.edge, +e.trim.toSrcTime.toFixed(2)] : e.said));
+    edgesAfterSpread([before], [{ ...before, sourceEnd: asRef(before.sourceEnd + grew) }], tracks, plan).map((e) => (e.trim ? [e.trim.edge, +e.trim.toSrcTime.toFixed(2)] : e.said));
 
   it("an edge on the second speaker's word follows it", () => {
     expect(follow(clip(9.7, 15, "Right, so"), 0.5)).toEqual([["start", 10.2]]);

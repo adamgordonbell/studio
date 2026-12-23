@@ -30,7 +30,7 @@ export interface CompInputs extends CompState {
   audRange: readonly [CompT, CompT] | null;
   audLoop: boolean;
   /** the fold lane's window when it follows the head (CSS px; `x` is a content x, -1 for none) */
-  follow: { width: number; scrollX: number; x: (t: number) => number } | null;
+  follow: { width: number; scrollX: number; x: (t: CompT) => number } | null;
 }
 export type CompEffect =
   | { kind: "stop" }

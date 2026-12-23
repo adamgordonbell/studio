@@ -35,6 +35,8 @@
 // through client/api.ts, so request bodies and replies are typed by the route contract
 // (lib/fst/routes.ts); command args are typed by registry.ts CommandArgs.
 
+import { between, earlier, later, plus } from "../lib/clock-types.js";
+import type { CompT } from "../lib/clock-types.js";
 import { store, type SegLike } from "./store.js";
 import { editPathNow, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, type CompRangeDeleteSpec, type FstEdit, type TrackRedactRangeSpec } from "../lib/fst/edits.js";
@@ -75,13 +77,13 @@ export interface EditsDeps {
   /** source-lane repaint (fold forwarder → sourceLane) */
   drawSrc: () => void;
   /** the clip ending at/just before comp-time t (fold forwarder) */
-  segAtBiasAfter: (t: number) => number;
+  segAtBiasAfter: (t: CompT) => number;
   /** scroll only if comp-time t is off-screen (fold forwarder) */
-  ensureVisible: (t: number) => void;
+  ensureVisible: (t: CompT) => void;
   /** seek + play the comp transport at comp-time c (transport) */
-  startAt: (c: number) => void;
+  startAt: (c: CompT) => void;
   /** drop BOTH cached audio windows, returning the resume point (transport) */
-  dropAudioWindows: () => { wasPlaying: boolean; resumeAt: number };
+  dropAudioWindows: () => { wasPlaying: boolean; resumeAt: CompT };
   /** re-render the Problems table body (problems widget) */
   renderProbs: () => void;
   /** rebuild the Problems filter chips (problems widget) */
@@ -246,10 +248,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
     SY.refreshing=true;
     const rb=A("#relintBtn"); if(rb){ rb.disabled=true; rb.textContent="↻ refreshing…"; }
     clearSel();   // any structural change invalidates a marquee's times
-    let p={wasPlaying:false,resumeAt:0};
+    let p={wasPlaying:false,resumeAt:asComp(0)};
     if(PB.playing||PB.srcPlaying) SY.audioStale=true; else p=dropAudioWindows();
     refreshInFlight = loadDoc().then(function(){ return loadSegs(true); })
-      .then(function(v){ if(p.wasPlaying) startAt(Math.min(V.total,p.resumeAt)); return v; })
+      .then(function(v){ if(p.wasPlaying) startAt(earlier(V.total,p.resumeAt)); return v; })
       // the view on screen is now older than the document: say so, the ↻ button retries
       .catch(function(err){ showHint("refresh failed: "+(err instanceof Error?err.message:String(err))+" — the view may be stale",true); })
       .then(function(){ if(rb){ rb.disabled=false; rb.textContent="↻ refresh"; }
@@ -324,10 +326,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
   function landed(a: After, own: SegLike | null): unknown {
     switch(a.kind){
       case "none": return;
-      case "listen": armResolveListen(a.c0,a.c1); return;
+      case "listen": armResolveListen(asComp(a.c0),asComp(a.c1)); return;
       case "splice": reseatAtSeam(seamCompForCut(V.segs,a.s0,a.s1,a.sourceId)); return;
-      case "reseat": reseatAtSeam(a.t); return;
-      case "show": ensureVisible(a.t); draw(); drawSrc(); return;
+      case "reseat": reseatAtSeam(asComp(a.t)); return;
+      case "show": ensureVisible(asComp(a.t)); draw(); drawSrc(); return;
       case "follow-spread": return followSpread(a,own); } }
   // ── marquee selection (both lanes) ──
   // The marquee and its floating bar are widgets/marquee.ts; both its button and ⌫ dispatch
@@ -366,7 +368,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // After a spread made to clear a cut, the cut's own clip gets its edge back (lib/fst/spread-follow.ts):
   // a second write, its own History row.
   function followSpread(a: Extract<After, { kind: "follow-spread" }>, before: SegLike | null): unknown {
-    const hear=function(){ if(a.listen) armResolveListen(a.listen.c0,a.listen.c1); };
+    const hear=function(){ if(a.listen) armResolveListen(asComp(a.listen.c0),asComp(a.listen.c1)); };
     const src=(s: SegLike)=>({sourceStart:s.sourceStart!,sourceEnd:s.sourceEnd!}), now=a.own&&clipNow(a.own.tauId);
     const next=a.own&&before ? ownEdgeAfterSpread(a.own,src(before),now?src(now):null,a.d) : { fine:true as const };
     if("fine" in next){ hear(); return; }
@@ -378,9 +380,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // Redact row actions arm, produced here for the ops whose window has to be recomputed).
   // widen:true routes through aud-policy.widenSpan — edges ± AUD_ROLL, the exact span kept as
   // the bright core — so the first Space plays the seam in context.
-  function armResolveListen(c0: number | null | undefined, c1: number | null | undefined){
+  function armResolveListen(c0: CompT | null | undefined, c1: CompT | null | undefined){
     if(c0==null) return;
-    const a=Math.max(0,Math.min(V.total,c0)), b=(c1!=null&&c1>c0)?Math.max(0,Math.min(V.total,c1)):a;
+    const a=later(asComp(0),earlier(V.total,c0)), b=(c1!=null&&c1>c0)?later(asComp(0),earlier(V.total,c1)):a;
     exec("aud.arm",{c0:a,c1:b,source:"splice",widen:true});
     ensureVisible(a); draw(); drawSrc(); }
   // inverse of redact — bring back [s0,s1] (sequence time) of a silenced span on ONE track.
@@ -396,10 +398,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // there and select the clip just before it — the comp-locked source lane then frames the
   // seam, instead of drifting onto whatever shifted content landed under the old playhead
   // (the removed span's comp position no longer exists after the ripple).
-  function reseatAtSeam(cutComp: number | null){
+  function reseatAtSeam(cutComp: CompT | null){
     if(cutComp==null) return;
-    const t=Math.max(0,Math.min(V.total,cutComp));
-    const i=segAtBiasAfter(Math.max(0,t-0.01));   // the clip ENDING at the seam (just before it)
+    const t=later(asComp(0),earlier(V.total,cutComp));
+    const i=segAtBiasAfter(later(asComp(0),plus(t,-0.01)));   // the clip ENDING at the seam (just before it)
     if(i>=0) V.sel=i;
     // Post-edit re-arm (docs/audition-design.md producer 3): arm the audition band ON the
     // splice — a point, which aud.arm widens to splice ± AUD_ROLL — so the first Space after
@@ -545,12 +547,12 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // before/after interval diff — kept comp intervals + refClips lane spans, mapped through
   // the shared splice rule) lives PURE in client/aud-rearm.ts (unit-tested there); this
   // wrapper only actuates: arm, keep in view, repaint.
-  function rearmChanged(before: SegLike[], beforeClips: Record<string,[number,number][][]>){
+  function rearmChanged(before: SegLike[], beforeClips: Record<string,[SeqT,SeqT][][]>){
     const span=rearmSpan(V.segs,V.refClips,before,beforeClips);
     if(!span) return;   // nothing mappable changed in this comp — keep whatever range is armed
     const [c0,c1]=span;
     exec("aud.arm",{c0:c0,c1:c1,source:"zundo"});
-    ensureVisible(Math.max(0,Math.min(V.total,(c0+c1)/2)));
+    ensureVisible(later(asComp(0),earlier(V.total,between(c0,c1))));
     draw(); drawSrc(); }
   // ⌘Z / ⌘⇧Z — one body, because they differ only in direction. Both take the OPTIMISTIC path
   // when the server has advertised a plan for the head we are actually holding.

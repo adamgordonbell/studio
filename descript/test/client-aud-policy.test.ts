@@ -6,6 +6,7 @@
  * The model: the armed band IS the whole play region; rolls exist only to widen point-ish
  * arms into a band. Small on purpose: each rule as one assert.
  */
+import { asComp } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { AUD_ROLL, POINT_EPS, widenPoint, widenSpan, atBound, playFrom, findingListen } from "../client/aud-policy.js";
 
@@ -35,10 +36,10 @@ describe("aud-policy", () => {
   });
 
   it("playFrom: resume mid-band; replay from the start at the end (or a stray head)", () => {
-    expect(playFrom([10, 20], 14, false)).toBe(14);   // paused mid-band → resume
-    expect(playFrom([10, 20], 20, false)).toBe(10);   // at the end → replay
-    expect(playFrom([10, 20], 14, true)).toBe(10);    // stoppedAtEnd → replay
-    expect(playFrom([10, 20], 3, false)).toBe(10);    // stray head outside → band start
+    expect(playFrom([asComp(10), asComp(20)], asComp(14), false)).toBe(14);   // paused mid-band → resume
+    expect(playFrom([asComp(10), asComp(20)], asComp(20), false)).toBe(10);   // at the end → replay
+    expect(playFrom([asComp(10), asComp(20)], asComp(14), true)).toBe(10);    // stoppedAtEnd → replay
+    expect(playFrom([asComp(10), asComp(20)], asComp(3), false)).toBe(10);    // stray head outside → band start
   });
 });
 

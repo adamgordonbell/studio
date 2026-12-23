@@ -1,6 +1,7 @@
 /**
  * client-fold-frame.test.ts — the fold lane's frame: what is where, and what a press there means.
  */
+import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { contentX, foldFrame, foldHitAt, MARKB, OVERB, overviewPx, RB, segmentAt, timeHeldAt, trimEdgeAt, type ClipBody, type FoldInputs, type FoldTarget } from "../client/fold-frame.js";
 import { DPR } from "../client/paint.js";
@@ -8,9 +9,9 @@ import type { SegLike } from "../client/store.js";
 import { layoutSegments } from "../lib/fst/layout.js";
 
 const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<SegLike> = {}): SegLike => ({
-  type: "kept", playable: true, tauId: `t${sourceStart}@${outStart}`, sourceId: "seq", sourceStart, sourceEnd, outStart, outEnd: outStart + (sourceEnd - sourceStart) / (o.speed ?? 1), ...o,
+  type: "kept", playable: true, tauId: `t${sourceStart}@${outStart}`, sourceId: "seq", sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd), outStart: asComp(outStart), outEnd: asComp(outStart + (sourceEnd - sourceStart) / (o.speed ?? 1)), ...o,
 });
-const cut = (sourceStart: number, sourceEnd: number): SegLike => ({ type: "visible-cut", playable: false, sourceId: "seq", sourceStart, sourceEnd });
+const cut = (sourceStart: number, sourceEnd: number): SegLike => ({ type: "visible-cut", playable: false, sourceId: "seq", sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd) });
 
 // [10,12) kept, 1 s removed, [13,15) kept, at 100 px/s: content x 0..200, 200..300, 300..500
 const GAP = [clip(10, 12, 0), cut(12, 13), clip(13, 15, 2)];
@@ -20,14 +21,14 @@ const inputs = (segs: SegLike[], { view, ...o }: Over = {}): FoldInputs => {
   const opts = { pxps: 100, collapse: false, ...view }, { layout, totalPx } = layoutSegments(segs, opts);
   return {
     view: { segs, layout, totalPx, words: [], refClips: {}, scrollX: 0, sel: -1, pick: null, ...opts },
-    size: { w: 1200, h: H }, drag: null, hoverEdge: null, head: 0, band: null, markers: [], cursor: -1, selection: null,
+    size: { w: 1200, h: H }, drag: null, hoverEdge: null, head: asComp(0), band: null, markers: [], cursor: -1, selection: null,
     layers: { f_lints: true, f_words: true, f_wordlines: true, f_raw: true }, edit: true, measure: (_font, text) => text.length * 10, ...o,
   };
 };
 const frame = (segs: SegLike[], o?: Over) => foldFrame(inputs(segs, o));
 const kinds = (f: ReturnType<typeof frame>, y: number, ...px: number[]) => px.map((x) => foldHitAt(f, x * DPR, y).kind);
 const kept = (b: ClipBody) => { if (b.kind !== "kept") throw new Error(b.kind); return b; };
-const marker = (t: number, nav: number, o = {}) => ({ t, nav, err: false, label: "gap", ...o });
+const marker = (t: number, nav: number, o = {}) => ({ t: asComp(t), nav, err: false, label: "gap", ...o });
 
 describe("where clips are", () => {
   it("in canvas px, less the scroll, leaving out what is off screen", () => {
@@ -42,20 +43,20 @@ describe("where clips are", () => {
     expect(frame(GAP, { view: { collapse: true } }).clips[1]).toMatchObject({ w: 0, body: { kind: "cut", wave: null } });
   });
   it("a stretch played twice is two clips with the same wave and the same words", () => {
-    const f = frame([clip(10, 12, 0), clip(10, 12, 2)], { view: { words: [{ t: 11, e: 11.4, w: "hello" }] } });
+    const f = frame([clip(10, 12, 0), clip(10, 12, 2)], { view: { words: [{ t: asRef(11), e: asRef(11.4), w: "hello" }] } });
     const [a, b] = f.clips.map((c) => kept(c.body));
     expect([a.wave?.t0, a.wave?.t1]).toEqual([b.wave?.t0, b.wave?.t1]);
     expect([a.wordLines, b.wordLines]).toEqual([[200], [600]]);
     expect([a.words, b.words]).toEqual([[{ x: 202, text: "hello" }], [{ x: 602, text: "hello" }]]);
   });
   it("a word that would run into the one before it is left out, and a line still marks it", () => {
-    const words = [{ t: 10, e: 10.1, w: "aaaa" }, { t: 10.1, e: 10.2, w: "b" }, { t: 11, e: 11.2, w: "c" }];
+    const words = [{ t: asRef(10), e: asRef(10.1), w: "aaaa" }, { t: asRef(10.1), e: asRef(10.2), w: "b" }, { t: asRef(11), e: asRef(11.2), w: "c" }];
     const b = kept(frame([clip(10, 12, 0)], { view: { words } }).clips[0].body);
     expect(b.words?.map((w) => w.text)).toEqual(["aaaa", "c"]);
     expect(b.wordLines).toHaveLength(3);
   });
   it("marks a word edge the snap moved, inside the clip or out", () => {
-    const b = kept(frame([clip(10, 12, 0, { rawStart: 10.1, rawEnd: 12.2 })]).clips[0].body);
+    const b = kept(frame([clip(10, 12, 0, { rawStart: asRef(10.1), rawEnd: asRef(12.2) })]).clips[0].body);
     expect(b.raw).toEqual([{ x: expect.closeTo(20), edge: 0, start: true }, { x: expect.closeTo(440), edge: 400, start: false }]);
   });
 });
@@ -68,7 +69,7 @@ describe("zoom and empty extremes", () => {
     expect(timeHeldAt(f, 300)).toBe(0);
   });
   it("too far out for words, labels and edges, and says so", () => {
-    const f = frame(GAP, { view: { pxps: 10, words: [{ t: 11, e: 11.4, w: "hello" }] }, selection: { t0: 0, t1: 1 } });
+    const f = frame(GAP, { view: { pxps: 10, words: [{ t: asRef(11), e: asRef(11.4), w: "hello" }] }, selection: { t0: asComp(0), t1: asComp(1) } });
     expect(f).toMatchObject({ wordsHidden: true, handles: [], selection: null });
     expect(kept(f.clips[0].body)).toMatchObject({ wordLines: [], labels: null });
     expect(kinds(f, BODY, 0, 20)).toEqual(["clip", "clip"]);
@@ -97,7 +98,7 @@ describe("what is under the pointer", () => {
     expect(f.handles.filter((h) => h.x === x).map((h) => [h.edge, h.half])).toEqual([["end", "top"], ["start", "bottom"]]);
   });
   it("read-only, no edge, ✕ or selection", () => {
-    const f = frame(GAP, { edit: false, selection: { t0: 0.5, t1: 1 }, view: { pick: "t10@0" } });
+    const f = frame(GAP, { edit: false, selection: { t0: asComp(0.5), t1: asComp(1) }, view: { pick: "t10@0" } });
     expect(f).toMatchObject({ handles: [], selection: null, clips: [{ picked: null }, {}, {}] });
     expect(kinds(f, BODY, 0, 50, 200)).toEqual(["clip", "clip", "clip"]);
   });
@@ -118,13 +119,13 @@ describe("what is under the pointer", () => {
     expect(foldHitAt(frame(GAP), cross!.x + 14, cross!.y).kind).toBe("trim");
   });
   it("a selection's ends win over a clip edge under them", () => {
-    const f = frame(GAP, { selection: { t0: 0, t1: 1 } });
+    const f = frame(GAP, { selection: { t0: asComp(0), t1: asComp(1) } });
     expect(f.selection).toMatchObject({ x0: 0, x1: 200, text: "1.00s selected" });
     expect(foldHitAt(f, 98 * DPR, BODY)).toEqual({ kind: "selectionEdge", end: "t1", fixed: 0 });
     expect(kinds(f, BODY, 2, 50, 98)).toEqual(["selectionEdge", "clip", "selectionEdge"]);
   });
   it("a click's composition time, and the playhead's over removed material", () => {
-    const f = frame(GAP, { head: 1.25, view: { scrollX: 100 } });
+    const f = frame(GAP, { head: asComp(1.25), view: { scrollX: 100 } });
     expect(contentX(f, 100)).toBe(150);
     expect(segmentAt(f, 100)).toEqual({ segIdx: 0, comp: 1.5 });
     expect(segmentAt(f, 300)).toEqual({ segIdx: 1, comp: 1.25 });
@@ -134,7 +135,7 @@ describe("what is under the pointer", () => {
 });
 
 describe("the armed range", () => {
-  const band = (a: number, b: number, core: [number, number] | null = null) => ({ range: [a, b] as const, core, loop: false });
+  const band = (a: number, b: number, core: [number, number] | null = null) => ({ range: [asComp(a), asComp(b)] as const, core: core && [asComp(core[0]), asComp(core[1])] as const, loop: false });
   it("is grabbed by its ends in the gutter, and nowhere else", () => {
     const f = frame(GAP, { band: band(0.5, 1.5, [0.9, 1]) });
     expect(f.band).toMatchObject({ x0: 100, x1: 300, core: [180, 200] });
@@ -170,7 +171,7 @@ describe("findings", () => {
 });
 
 describe("while an edge is dragged", () => {
-  const drag = (edge: "start" | "end", segIdx: number, previewSrc: number) => ({ tauId: "x", edge, segIdx, previewSrc });
+  const drag = (edge: "start" | "end", segIdx: number, previewSrc: number) => ({ tauId: "x", edge, segIdx, previewSrc: asRef(previewSrc) });
   it("the frame shows the clip at its new length and the rest moved along; the view given is untouched", () => {
     const given = inputs(GAP, { drag: drag("end", 0, 11) }), before = structuredClone(given.view), f = foldFrame(given);
     expect(f.clips.map((c) => [c.x, c.w])).toEqual([[0, 200], [200, 400], [600, 400]]);
@@ -188,7 +189,7 @@ describe("while an edge is dragged", () => {
 });
 
 it("a point on the canvas always has a target", () => {
-  const f = frame(GAP, { markers: [marker(1, 0)], selection: { t0: 0.5, t1: 1 }, view: { pick: "t10@0" } });
+  const f = frame(GAP, { markers: [marker(1, 0)], selection: { t0: asComp(0.5), t1: asComp(1) }, view: { pick: "t10@0" } });
   const seen = new Set<FoldTarget["kind"]>();
   for (let x = 0; x < f.w; x += 7) for (let y = 0; y < f.h; y += 7) seen.add(foldHitAt(f, x, y).kind);
   expect([...seen].sort()).toEqual(["clip", "empty", "flag", "gutter", "markerLane", "overview", "remove", "selectionEdge", "trim"]);

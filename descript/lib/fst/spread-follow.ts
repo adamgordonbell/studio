@@ -7,11 +7,12 @@
  * gap was. Out: the trims that put edges back, or why one is left. Which clips are looked at is
  * row-policy.ts `afterSpread`. It must not know the server or who prints.
  */
+import type { CompT, RefT } from "../clock-types.js";
 import { formatTime } from "../utils.js";
 
 type Edge = "start" | "end";
 export interface EdgeTrim { tauId: string; edge: Edge; toSrcTime: number }
-interface Source { sourceStart: number; sourceEnd: number }
+interface Source { sourceStart: RefT; sourceEnd: RefT }
 
 /** The cut's own clip, after a spread made to clear that cut (`spreadOut`). Their sound is at the
  *  cut. At a clip's START it is the tail of what came before, so they go first: the clip's start sits
@@ -29,7 +30,7 @@ export function ownEdgeAfterSpread(own: { tauId: string; edge: Edge }, before: S
   return { trim: { tauId, edge, toSrcTime: edge === "start" ? after.sourceStart + grew : after.sourceEnd - grew } };
 }
 
-export interface FollowClip extends Source { tauId: string; outStart: number; outEnd: number; text: string }
+export interface FollowClip extends Source { tauId: string; outStart: CompT; outEnd: CompT; text: string }
 /** Each track's words, as they were before the spread. */
 export type TrackWords = { name: string; words: { w: string; start: number; end: number }[] }[];
 export const plainWord = (w: string): string => w.toLowerCase().replace(/[^a-z0-9']/g, "");

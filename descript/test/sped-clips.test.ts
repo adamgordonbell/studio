@@ -1,12 +1,13 @@
+import { asComp, asSeq } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { isSped, roomAround, spedClipOf, spedInComp, spedInSource } from "../lib/fst/sped-clips";
 
 const segs = [
-  { type: "kept", tauId: "a", sourceId: "r", outStart: 0, outEnd: 10, sourceStart: 100, sourceEnd: 110, speed: 1 },
-  { type: "visible-cut", sourceId: "r", sourceStart: 110, sourceEnd: 112 },
+  { type: "kept", tauId: "a", sourceId: "r", outStart: asComp(0), outEnd: asComp(10), sourceStart: asSeq(100), sourceEnd: asSeq(110), speed: 1 },
+  { type: "visible-cut", sourceId: "r", sourceStart: asSeq(110), sourceEnd: asSeq(112) },
   // 12 source seconds at 1.5x: 8 seconds of composition
-  { type: "kept", tauId: "b", sourceId: "r", outStart: 10, outEnd: 18, sourceStart: 112, sourceEnd: 124, speed: 1.5 },
-  { type: "kept", tauId: "c", sourceId: "r", outStart: 18, outEnd: 20, sourceStart: 130, sourceEnd: 132 },
+  { type: "kept", tauId: "b", sourceId: "r", outStart: asComp(10), outEnd: asComp(18), sourceStart: asSeq(112), sourceEnd: asSeq(124), speed: 1.5 },
+  { type: "kept", tauId: "c", sourceId: "r", outStart: asComp(18), outEnd: asComp(20), sourceStart: asSeq(130), sourceEnd: asSeq(132) },
 ];
 
 describe("sped clips", () => {

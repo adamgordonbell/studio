@@ -14,6 +14,8 @@
 // window. A lint arm is the finding's span exactly — the wider-band-around-a-lint variant
 // ("wider lint auditions") is a possible future feature, deliberately not built.
 
+import type { CompT } from "../lib/clock-types.js";
+
 /** seconds each side used to widen a POINT-ish arm into a listenable band (the post-Remove
  *  splice window; also zero-width lint point findings). Not a play-time roll. */
 export const AUD_ROLL = 1.5;
@@ -46,7 +48,7 @@ export function atBound(loop: boolean, armed: boolean): "loop" | "stop" { return
 /** Where the next Space starts playing from: resume from the head when it sits mid-band;
  *  replay from the band start when the last pass ran to the end (or the head is at/outside
  *  an edge — defensive; producers park the head inside). */
-export function playFrom(range: [number, number], headC: number, stoppedAtEnd: boolean): number {
+export function playFrom(range: [CompT, CompT], headC: CompT, stoppedAtEnd: boolean): CompT {
   const [a, b] = range;
   if (stoppedAtEnd || headC < a || headC >= b - 0.01) return a;
   return headC;

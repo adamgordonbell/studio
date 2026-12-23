@@ -6,6 +6,7 @@
  * derive, which counts rendered durations. So the refusal is per clip: a gesture may run up to
  * a sped clip's edge and never into it.
  */
+import type { CompT, RefT } from "../clock-types.js";
 import { isSpedSegment } from "../coordinate-clock.js";
 
 /** The fields of a view segment this module reads (client SegLike / derive ViewSegment). */
@@ -14,10 +15,10 @@ export interface ClipLike {
   tauId?: string;
   sourceId?: string;
   speed?: number;
-  outStart?: number;
-  outEnd?: number;
-  sourceStart?: number;
-  sourceEnd?: number;
+  outStart?: CompT;
+  outEnd?: CompT;
+  sourceStart?: RefT;
+  sourceEnd?: RefT;
 }
 
 /** What the editor's hover says on a sped clip. */

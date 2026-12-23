@@ -58,7 +58,7 @@ export interface DerivedView {
    *  edit spec (trackMediaRefId) so the server never re-resolves a display name. */
   refTrackIds: Record<string, TrackRefId[]>;
   srcRef: string | null;
-  refClips: Record<string, [number, number][][]>;
+  refClips: Record<string, [SeqT, SeqT][][]>;
   /** per-ref, per-lane resolved scene segs (the seq→raw mapping substrate for raw
    *  immutable pages — reality-schedule.ts mapWindowToRaw). `null` lane = identity
    *  (standalone-ref convention, empty taus); `[]` = all-blocked (plays nothing).
@@ -171,7 +171,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
     const refWords = resolved.sequenceWordsById.get(s.sourceId);
     if (!refWords) continue;
     const EPS = 0.01;
-    let rs: number | undefined, re: number | undefined;
+    let rs: RefT | undefined, re: RefT | undefined;
     for (const w of refWords) {
       if (w.endTime <= s.sourceStart || w.startTime >= s.sourceEnd) continue; // no overlap
       if (w.startTime >= s.sourceStart - EPS && (rs === undefined || w.startTime < rs)) rs = w.startTime;
@@ -189,14 +189,14 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
   // scene.name ?? mediaRef.name ?? `track${globalIdx}`.
   const refTracks: Record<string, string[]> = {};
   const refTrackIds: Record<string, TrackRefId[]> = {};
-  const refClips: Record<string, [number, number][][]> = {};
+  const refClips: Record<string, [SeqT, SeqT][][]> = {};
   const refScenes: RefScenes = {};
   const removedSpans: Record<string, RemovedSpan[][]> = {};
   const gapKinds: Record<string, GapKind[][]> = {};
   for (const seq of resolved.sequences) {
     const names: string[] = [];
     const trackIds: TrackRefId[] = [];
-    const clips: [number, number][][] = [];
+    const clips: [SeqT, SeqT][][] = [];
     const scenes: RefScenes[string] = [];
     const removed: RemovedSpan[][] = [];
     const kinds: GapKind[][] = [];
@@ -206,7 +206,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
       trackIds.push(tr.mediaRef.id);
       const taus = trackTaus(tr);
       const segs = trackSegs(taus);
-      clips.push(segs.map((sg): [number, number] => [sg.outStart, outEnd(sg)]));
+      clips.push(segs.map((sg): [SeqT, SeqT] => [sg.outStart, outEnd(sg)]));
       // The seq→raw mapping substrate: the resolved play instructions ARE what
       // readSeqWindow renders. Empty taus = identity (standalone-ref convention,
       // encoded null); a real track resolving to zero segs plays NOTHING ([]).

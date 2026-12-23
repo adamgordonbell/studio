@@ -11,6 +11,8 @@
 //
 // Must not know: the canvas, mouse events, the store's live state, or what a press does.
 
+import { asSeq, plus } from "../lib/clock-types.js";
+import type { CompT, SeqT } from "../lib/clock-types.js";
 import { coverageSlack } from "../lib/label-coverage.js";
 import type { SeqLabel } from "../lib/labels.js";
 import type { TrackRefId } from "../lib/id-types.js";
@@ -64,8 +66,8 @@ export interface LaneSet { ref: string | null; names: string[]; trackIds: TrackR
 
 /** The panel's own transport (the store's playback slice is one). */
 export interface SourcePlayback {
-  srcFocus: boolean; srcPxps: number; srcCenter: number; srcHead: number; srcPlaying: boolean;
-  soloTrack: number | null; spectroLane: number; headC: number;
+  srcFocus: boolean; srcPxps: number; srcCenter: SeqT; srcHead: SeqT; srcPlaying: boolean;
+  soloTrack: number | null; spectroLane: number; headC: CompT;
 }
 
 export interface SourceInputs {
@@ -158,14 +160,14 @@ export type SourceFrame = SourceNotice | SourcePanel;
 /** What is under a point. `t` is the sequence time a click there means. */
 export type SourceTarget =
   /** the whole-sequence strip */
-  | { kind: "overview"; t: number }
-  | { kind: "solo"; lane: number; t: number }
+  | { kind: "overview"; t: SeqT }
+  | { kind: "solo"; lane: number; t: SeqT }
   /** the ✕ of a removed band */
-  | { kind: "restore"; lane: number; gl: number; gr: number; t: number }
-  | { kind: "selectionEdge"; track: LaneTrack; lane: number; end: "s0" | "s1"; /** its other end */ fixed: number; t: number }
-  | { kind: "cut"; edge: SrcEdgeHit; t: number }
-  | { kind: "lane"; lane: number; sped: boolean; t: number }
-  | { kind: "ruler"; t: number };
+  | { kind: "restore"; lane: number; gl: number; gr: number; t: SeqT }
+  | { kind: "selectionEdge"; track: LaneTrack; lane: number; end: "s0" | "s1"; /** its other end */ fixed: number; t: SeqT }
+  | { kind: "cut"; edge: SrcEdgeHit; t: SeqT }
+  | { kind: "lane"; lane: number; sped: boolean; t: SeqT }
+  | { kind: "ruler"; t: SeqT };
 
 /** A combined clip shows every microphone; a narration clip its own single track. */
 export function laneSet(v: Pick<SourceView, "segs" | "sel" | "srcNames" | "refTracks" | "refTrackIds">): LaneSet {
@@ -181,7 +183,7 @@ export const trackOf = (f: SourcePanel, lane: number): LaneTrack =>
 /** Sequence time to canvas x. */
 export const xAt = (f: Pick<SourcePanel, "win" | "w">, t: number): number => ((t - f.win.w0) / (f.win.w1 - f.win.w0)) * f.w;
 /** Canvas x to sequence time. */
-export const timeAt = (f: SourcePanel, x: number): number => timeAtX(f.win, x, f.w);
+export const timeAt = (f: SourcePanel, x: number): SeqT => timeAtX(f.win, x, f.w);
 
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-3;
 
@@ -363,7 +365,7 @@ export function sourceHoverAt(f: SourcePanel, x: number, y: number): { edge: Src
 /** What is under the point, the topmost first; null on a notice. */
 export function sourceHitAt(f: SourceFrame, x: number, y: number): SourceTarget | null {
   if (f.kind === "notice") return null;
-  if (f.overview && y < OVERVIEW) return { kind: "overview", t: Math.max(0, Math.min(1, x / f.w)) * f.overview.end };
+  if (f.overview && y < OVERVIEW) return { kind: "overview", t: plus(asSeq(0), Math.max(0, Math.min(1, x / f.w)) * f.overview.end) };
   const t = timeAt(f, x), lane = laneAtY(f.lanes, y / DPR);
   if (lane < 0) return { kind: "ruler", t };
   const solo = f.rows.findIndex(({ solo: b }) => b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);

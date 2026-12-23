@@ -7,15 +7,17 @@
 // Must not know: the canvas, mouse events, the store, or how a trim is saved. fold.ts turns the
 // pointer into content px and dispatches the edit.
 
+import { earlier, later, plus } from "../lib/clock-types.js";
+import type { RefT, SeqT } from "../lib/clock-types.js";
 import { edgeX, layoutSegments, srcAtX, type LaidOut, type LayoutOptions, type Slot } from "../lib/fst/layout.js";
 import { isSped } from "../lib/fst/sped-clips.js";
 import type { SegLike } from "./store.js";
 
 /** What the drag reads of the view (the store's view slice is one). */
 export interface TrimView extends LaidOut<SegLike>, LayoutOptions {
-  words: readonly { t: number; e: number }[];
+  words: readonly { t: RefT; e: RefT }[];
   /** ref -> lanes -> recorded [start, end] spans */
-  refClips: Readonly<Record<string, readonly (readonly [number, number][])[]>>;
+  refClips: Readonly<Record<string, readonly (readonly [SeqT, SeqT][])[]>>;
 }
 
 export type Edge = "start" | "end";
@@ -70,7 +72,7 @@ export function handleHalf({ segs, layout }: LaidOut<SegLike>, i: number, edge: 
 }
 
 /** `src` moved to the nearest word edge inside [lo, hi], if one is in reach. */
-export function snapToWord(words: TrimView["words"], pxps: number, lo: number, hi: number, src: number): number {
+export function snapToWord(words: TrimView["words"], pxps: number, lo: RefT, hi: RefT, src: RefT): RefT {
   let best = src, bd = Math.min(SNAP_SEC, SNAP_PX / Math.max(1, pxps));
   for (const w of words) {
     if (w.e < lo || w.t > hi) continue;
@@ -92,9 +94,9 @@ export function outwardGapIdx({ segs, collapse }: Pick<TrimView, "segs" | "colla
 
 /** The nearest clip on the same source in SOURCE order: an extension past it would replay
  *  material the composition plays somewhere else. */
-function sourceOrderBound(segs: readonly SegLike[], i: number, edge: Edge): number | null {
+function sourceOrderBound(segs: readonly SegLike[], i: number, edge: Edge): RefT | null {
   const s = segs[i];
-  let best: number | null = null;
+  let best: RefT | null = null;
   segs.forEach((n, j) => {
     if (j === i || n.type !== "kept" || n.sourceId !== s.sourceId || n.sourceStart == null || n.sourceEnd == null) return;
     if (edge === "start") { if (n.sourceEnd <= s.sourceStart! + 1e-6 && (best == null || n.sourceEnd > best)) best = n.sourceEnd; }
@@ -104,8 +106,8 @@ function sourceOrderBound(segs: readonly SegLike[], i: number, edge: Edge): numb
 }
 
 /** Where the recording around `at` begins or ends, the widest across the lanes. */
-function recordingBound(refClips: TrimView["refClips"], refId: string | undefined, at: number, edge: Edge): number | null {
-  let best: number | null = null;
+function recordingBound(refClips: TrimView["refClips"], refId: string | undefined, at: RefT, edge: Edge): SeqT | null {
+  let best: SeqT | null = null;
   for (const lane of (refId && refClips[refId]) || []) for (const cl of lane) {
     if (at < cl[0] - 1e-6 || at > cl[1] + 1e-6) continue;
     const b = edge === "start" ? cl[0] : cl[1];
@@ -123,7 +125,7 @@ function recordingBound(refClips: TrimView["refClips"], refId: string | undefine
  * in lib/fst/edits.ts), so the bound is then the nearest clip in source order, then the extent of
  * the recording, then the edge itself.
  */
-export function outwardRoom(v: Pick<TrimView, "segs" | "collapse" | "refClips">, i: number, edge: Edge): number {
+export function outwardRoom(v: Pick<TrimView, "segs" | "collapse" | "refClips">, i: number, edge: Edge): RefT {
   const s = v.segs[i], step = edge === "end" ? 1 : -1;
   const at = edge === "end" ? s.sourceEnd! : s.sourceStart!;
   for (let j = i + step; j >= 0 && j < v.segs.length; j += step) {
@@ -148,16 +150,16 @@ export function outwardRoom(v: Pick<TrimView, "segs" | "collapse" | "refClips">,
  * marker shows 30 s in 100 px, and mapping through it made 5 px move the edge 1.5 s. Held to
  * outwardRoom on one side and TRIM_MIN on the other. `free` turns word snapping off.
  */
-export function dragSource(v: TrimView, at: EdgeAt, cx: number, free: boolean): number {
+export function dragSource(v: TrimView, at: EdgeAt, cx: number, free: boolean): RefT {
   const s = v.segs[at.segIdx], past = cx - edgeX(v.layout, at.segIdx, at.edge);
   const room = outwardRoom(v, at.segIdx, at.edge);
-  const snap = (lo: number, hi: number, t: number): number => (free ? t : snapToWord(v.words, v.pxps, lo, hi, t));
+  const snap = (lo: RefT, hi: RefT, t: RefT): RefT => (free ? t : snapToWord(v.words, v.pxps, lo, hi, t));
   if (at.edge === "end") {
-    const src = past > 0 ? s.sourceEnd! + past / v.pxps : srcAtX(v, at.segIdx, cx);
-    return Math.max(s.sourceStart! + TRIM_MIN, Math.min(room, snap(s.sourceStart!, room, src)));
+    const src = past > 0 ? plus(s.sourceEnd!, past / v.pxps) : srcAtX(v, at.segIdx, cx);
+    return later(plus(s.sourceStart!, TRIM_MIN), earlier(room, snap(s.sourceStart!, room, src)));
   }
-  const src = past < 0 ? s.sourceStart! + past / v.pxps : srcAtX(v, at.segIdx, cx);
-  return Math.min(s.sourceEnd! - TRIM_MIN, Math.max(room, snap(room, s.sourceEnd!, src)));
+  const src = past < 0 ? plus(s.sourceStart!, past / v.pxps) : srcAtX(v, at.segIdx, cx);
+  return earlier(plus(s.sourceEnd!, -TRIM_MIN), later(room, snap(room, s.sourceEnd!, src)));
 }
 
 /** Dragged all the way across: the release removes the clip instead of leaving a TRIM_MIN stub. */
@@ -176,19 +178,19 @@ export interface FoldView { segs: SegLike[]; layout: Slot[]; scrollX: number }
  * Only for drawing. Pointer x must keep mapping through the settled view, or the drag would
  * feed back into itself.
  */
-export function dragPreview(v: TrimView & { scrollX: number }, at: EdgeAt, to: number): FoldView | null {
+export function dragPreview(v: TrimView & { scrollX: number }, at: EdgeAt, to: RefT): FoldView | null {
   const s = v.segs[at.segIdx];
   if (!s || s.sourceStart == null || s.sourceEnd == null || s.outStart == null || s.outEnd == null) return null;
   const segs = v.segs.slice();
   const speed = Math.max(1e-9, (s.sourceEnd - s.sourceStart) / Math.max(1e-9, s.outEnd - s.outStart));
   segs[at.segIdx] = at.edge === "end"
-    ? { ...s, sourceEnd: to, outEnd: s.outStart + (to - s.sourceStart) / speed }
-    : { ...s, sourceStart: to, outStart: s.outEnd - (s.sourceEnd - to) / speed };
+    ? { ...s, sourceEnd: to, outEnd: plus(s.outStart, (to - s.sourceStart) / speed) }
+    : { ...s, sourceStart: to, outStart: plus(s.outEnd, -(s.sourceEnd - to) / speed) };
   const gj = outwardGapIdx(v, at.segIdx, at.edge);
   if (gj != null) {
     const g = { ...v.segs[gj] };
-    if (at.edge === "end") g.sourceStart = Math.min(to, g.sourceEnd!);
-    else g.sourceEnd = Math.max(to, g.sourceStart!);
+    if (at.edge === "end") g.sourceStart = earlier(to, g.sourceEnd!);
+    else g.sourceEnd = later(to, g.sourceStart!);
     g.duration = Math.max(0, g.sourceEnd! - g.sourceStart!);
     segs[gj] = g;
   }

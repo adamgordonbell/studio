@@ -9,6 +9,8 @@
 // to, with its <tr>) and the tombstone <tr>. main.ts calls loadLint / renderProbs / buildChips.
 // Everything outside the panel goes through exec() (../registry.js): edits, the fold, the A/B preview.
 
+import { plus } from "../../lib/clock-types.js";
+import type { CompT } from "../../lib/clock-types.js";
 import { store } from "../store.js";
 import { rowClipSpan, type LintRowLike, type FindingRowLike } from "../store.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
@@ -57,7 +59,7 @@ import { historyRowModel, rowModel, tombstoneModel, type RowModel } from "../../
  * Returns null when there is no id, or the clip is no longer in the timeline (removed,
  * merged away). Every caller then falls back to the stored compTime.
  */
-function liveCompTime(i: LintRowLike, end = false): number | null {
+function liveCompTime(i: LintRowLike, end = false): CompT | null {
   if(!i.tauId) return null;
   const s=store.state.view.segs.find(g=>g.tauId===i.tauId&&g.type==="kept");
   if(!s||s.outStart==null||s.outEnd==null) return null;
@@ -72,7 +74,7 @@ function liveCompTime(i: LintRowLike, end = false): number | null {
   // clip's end is not at its start.
   if(src==null||s.sourceStart==null||s.sourceEnd==null||src<s.sourceStart||src>s.sourceEnd)
     return (i.cutEdge ? i.cutEdge==="end" : end) ? s.outEnd : s.outStart;
-  return s.outStart+(src-s.sourceStart)/(s.speed??1);
+  return plus(s.outStart,(src-s.sourceStart)/(s.speed??1));
 }
 
 export interface ProblemsDeps {
@@ -402,7 +404,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   }
   /** ↩ on a resolved row or a History entry. The view goes to the spot first, so the change is seen
    *  where it lands; nothing is armed, since the revert would move an armed range. */
-  function revert(tr: HTMLTableRowElement, i: { entryId?: string; compTime?: number | null }, op?: string){
+  function revert(tr: HTMLTableRowElement, i: { entryId?: string; compTime?: CompT | null }, op?: string){
     if(SY.frozen){ showHint("editing is frozen — nothing was sent",true); return; }
     queueRow(tr);
     if(i.compTime!=null) exec("fold.showRange",{t:i.compTime,arm:false});
@@ -444,7 +446,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   // jump from the Problems table: zoom both timelines in + center on the problem. The
   // geometry+draw body (compToX/relayout/segAtBiasAfter/draw/drawSrc — all owned by widgets/fold.ts)
   // lives behind the fold.showRange command; this widget only fires it with the {t,tEnd} it holds.
-  function jumpToProblem(t: number | null | undefined, tEnd: number | null | undefined, finding?: LintRowLike){
+  function jumpToProblem(t: CompT | null | undefined, tEnd: CompT | null | undefined, finding?: LintRowLike){
     // Positions come from the LIVE timeline, not the row's stored compTime — see liveCompTime.
     if(finding){ const lt=liveCompTime(finding); if(lt!=null){ const le=liveCompTime(finding,true); t=lt; tEnd=le??tEnd; } }
     if(t==null) return;   // PROBNAV entries always carry a compTime (only jumpable rows are pushed) — narrow for the typed ShowRangeArg; behaviour-neutral

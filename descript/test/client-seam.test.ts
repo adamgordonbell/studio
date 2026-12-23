@@ -8,6 +8,7 @@
  * correct either way — only the view is wrong — so no edit-correctness test can catch it.
  */
 
+import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { seamCompForCut, type SeamSeg } from "../lib/fst/cut-seam.js";
 
@@ -15,10 +16,10 @@ import { seamCompForCut, type SeamSeg } from "../lib/fst/cut-seam.js";
 const clip = (sourceStart: number, sourceEnd: number, outStart: number, sourceId = "adam"): SeamSeg => ({
   type: "kept",
   sourceId,
-  sourceStart,
-  sourceEnd,
-  outStart,
-  outEnd: outStart + (sourceEnd - sourceStart),
+  sourceStart: asRef(sourceStart),
+  sourceEnd: asRef(sourceEnd),
+  outStart: asComp(outStart),
+  outEnd: asComp(outStart + (sourceEnd - sourceStart)),
 });
 
 describe("seamCompForCut", () => {

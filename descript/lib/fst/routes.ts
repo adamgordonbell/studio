@@ -269,7 +269,7 @@ export interface HistoryRow {
   message: string;
   rule?: RuleName;
   speaker?: string;
-  compTime: number | null;
+  compTime: CompT | null;
   entryId?: string;
   revert?: { ok: boolean; reason?: string };
   s0?: number;

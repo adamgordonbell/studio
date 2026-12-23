@@ -7,10 +7,10 @@
  * second, each word 0.6 s long and 0.2 s into its second. The two recordings run the full twenty
  * seconds, so a recording's clock and the sequence's agree until an edit moves something.
  */
-import { asRef } from "../lib/clock-types.js";
+import { asTrack, type RefT, type TrackT } from "../lib/clock-types.js";
 import { makeTau } from "../lib/doc-helpers.js";
 import { videoCardLayer } from "../lib/script-convert.js";
-import type { AlignmentWord, CardBoundaryComponent, Composition, DescriptDocument, MarkerComponent, MediaRef, PinComponent, PinScene, SequenceScene, Tau, Timeline, TrackComponent, Transcript } from "../lib/types.js";
+import type { AlignmentWord, CardBoundaryComponent, Composition, DescriptDocument, MarkerComponent, MediaRef, PinComponent, PinScene, SequenceScene, Tau, Timeline, TrackComponent, Transcript, TrackTau } from "../lib/types.js";
 
 // ─── The words ──────────────────────────────────────────────────────────────
 
@@ -55,10 +55,10 @@ const alignmentOf = (ref: string): AlignmentWord[] =>
 
 // ─── The parts ──────────────────────────────────────────────────────────────
 
-const clip = (id: string, ref: string, offset: number, duration: number, more: Partial<Tau> = {}): Tau =>
-  ({ ...makeTau({ text: textOf(ref, offset, duration), mediaRefId: ref, offset, duration }), id, ...more });
+const clip = (id: string, ref: string, offset: number, duration: number, more: Partial<TrackTau> = {}): TrackTau =>
+  ({ ...makeTau({ text: textOf(ref, offset, duration), mediaRefId: ref, offset: asTrack(offset), duration }), id, ...more });
 
-export function timeline(id: string, taus: Tau[], on: { markers?: MarkerComponent[]; pins?: PinComponent[]; cards?: CardBoundaryComponent[] } = {}): Timeline {
+export function timeline<C extends RefT>(id: string, taus: Tau<C>[], on: { markers?: MarkerComponent[]; pins?: PinComponent[]; cards?: CardBoundaryComponent[] } = {}): Timeline<C> {
   const list = (type: string, components: TrackComponent["components"] = []): TrackComponent => ({ type, id: `${id}-${type}`, components });
   return {
     id: `${id}-timeline`,
@@ -246,7 +246,7 @@ export function silenceInPlace(doc: DescriptDocument, sceneId: string, from: num
   const taus = doc.sequenceScenes!.find((s) => s.id === sceneId)!.timeline.superTau.taus;
   const { id, audioSegment } = taus[0];
   const ref = audioSegment!.mediaRefId!;
-  taus.splice(0, 1, clip(id, ref, 0, from), { ...makeTau({ text: "\n", duration: to - from }), id: `${id}-gap` }, clip(`${id}-rest`, ref, to, LENGTH - to));
+  taus.splice(0, 1, clip(id, ref, 0, from), { ...makeTau<TrackT>({ text: "\n", duration: to - from }), id: `${id}-gap` }, clip(`${id}-rest`, ref, to, LENGTH - to));
   // the sequence as a rebuild leaves it: without the word
   for (const r of doc.mediaLibrary.mediaRefs) {
     if (!r.audio?.trackSceneIds?.includes(sceneId)) continue;
@@ -265,7 +265,7 @@ export function silenceInPlace(doc: DescriptDocument, sceneId: string, from: num
 
 /** Point a clip at another ref and span, its text the words there. */
 export function recite(tau: Tau, ref: string, offset: number, duration: number): void {
-  Object.assign(tau.audioSegment!, { mediaRefId: ref, offset: asRef(offset), duration });
+  Object.assign(tau.audioSegment!, { mediaRefId: ref, offset: asTrack(offset), duration });
   tau.text.string = textOf(ref, offset, duration);
 }
 

@@ -4,6 +4,8 @@
  * verdict (live-edit.test.ts), the flags (cli-flags.test.ts), `edit`'s plan (edit-plan.test.ts),
  * lint's rules and report (lint-command.test.ts), names (pick-comp.test.ts, choose-sequence.test.ts).
  */
+import { asRef } from "../lib/clock-types.js";
+import type { RefT } from "../lib/clock-types.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
@@ -148,8 +150,8 @@ async function splitClips(...names: string[]): Promise<Project> {
     const { mediaRefId, offset, duration, gain, speed } = tau.audioSegment!;
     const words = project.sequenceWordsById.get(mediaRefId!)!.filter((w) => w.startTime > offset && w.startTime < offset + duration);
     const at = words[words.length >> 1].startTime;
-    const piece = (from: number, to: number) => ({ mediaRefId: mediaRefId!, offset: from, duration: to - from, gain, speed, suppressAutoMerge: true });
-    project = applyEdits(project, [{ type: "replaceTau", tauId: tau.id, newTaus: [piece(offset, at), piece(at, offset + duration)] }]);
+    const piece = (from: RefT, to: RefT) => ({ mediaRefId: mediaRefId!, offset: from, duration: to - from, gain, speed, suppressAutoMerge: true });
+    project = applyEdits(project, [{ type: "replaceTau", tauId: tau.id, newTaus: [piece(offset, at), piece(at, asRef(offset + duration))] }]);
   }
   store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
   fetched.mockResolvedValue({ doc: structuredClone(project.doc), project: { name: "fixture" } });

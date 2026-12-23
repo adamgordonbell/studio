@@ -7,6 +7,8 @@
  * lines around it: whether two clips play as one is merge-clips.ts, where a cut lands place-edges.ts.
  */
 
+import { asRef, later, plus } from "../clock-types.js";
+import type { RefT } from "../clock-types.js";
 import { isQuote, type ScriptSegment } from "../script.js";
 import { passagesOf, type AlignmentWord } from "../types.js";
 import type { AudioClip } from "./build-clip.js";
@@ -21,13 +23,13 @@ const EDGE_SLACK = 0.001;
 /** Indices into the words of the match, both inclusive. */
 type Run = { first: number; last: number };
 
-export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips: AudioClip[]; asked: AlignmentWord[] } {
+export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips: AudioClip[]; asked: AlignmentWord<RefT>[] } {
   const { alignment, mediaRefId } = route;
   const common = { kind: "audio", lines: [seg], headings: [], mediaRefId, end: "cut" } as const;
   // A match can place one draft segment across disjoint source spans; its start and end are the
   // first one's only.
   const passages = passagesOf(match);
-  const passageOf = (w: AlignmentWord): number =>
+  const passageOf = (w: AlignmentWord<RefT>): number =>
     passages.findIndex((p) => w.startTime >= p.startTime - EDGE_SLACK && w.endTime <= p.endTime + EDGE_SLACK);
   // The whole recording is gone through for every line: most of it is outside the match altogether.
   const from = Math.min(...passages.map((p) => p.startTime)) - EDGE_SLACK;
@@ -39,7 +41,7 @@ export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips:
     // dropped, or a match on nothing (rare). It plays the match's own span, whose ends stand in for
     // the edges of its words: without them the merge would take the lines around it for a cut with
     // unspoken sound between, and the edge placement would take this line back out.
-    const offset = Math.max(0, match.startTime - PRE_ROLL);
+    const offset = later(asRef(0), plus(match.startTime, -PRE_ROLL));
     const clip: AudioClip = {
       ...common,
       offset,
@@ -59,7 +61,7 @@ export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips:
   const starts = runs.map(({ first }) => {
     const at = alignment.indexOf(words[first]);
     const gapBefore = at > 0 ? words[first].startTime - alignment[at - 1].endTime : words[first].startTime;
-    return words[first].startTime - Math.min(PRE_ROLL, gapBefore);
+    return plus(words[first].startTime, -Math.min(PRE_ROLL, gapBefore));
   });
 
   const clips = runs.map((run, i): AudioClip => {
@@ -72,9 +74,9 @@ export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips:
     // pause turns it into a real cut). Final run — or a run ending its passage (extending to the
     // next run's start would play the skipped between-passage audio) → extend to just shy of the
     // next source word.
-    let end: number;
+    let end: RefT;
     if (!isLastRun && passageOf(words[runs[i + 1].first]) === passageOf(last)) end = starts[i + 1];
-    else end = nextSrcWord ? nextSrcWord.startTime - Math.min(PRE_ROLL, nextSrcWord.startTime - last.endTime) : last.endTime;
+    else end = nextSrcWord ? plus(nextSrcWord.startTime, -Math.min(PRE_ROLL, nextSrcWord.startTime - last.endTime)) : last.endTime;
 
     return {
       ...common,
@@ -100,7 +102,7 @@ export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips:
  * and real quotes top out at ~31 s. A run over it splits at its *longest* internal silence. Splitting
  * at every gap over SPLIT_GAP stays available by that environment variable (default off).
  */
-function splitRuns(words: readonly AlignmentWord[], passageOf: (w: AlignmentWord) => number): Run[] {
+function splitRuns(words: readonly AlignmentWord<RefT>[], passageOf: (w: AlignmentWord<RefT>) => number): Run[] {
   const maxLength = process.env.MAX_TAU_LEN ? parseFloat(process.env.MAX_TAU_LEN) : 180;
   const splitGap = process.env.SPLIT_GAP ? parseFloat(process.env.SPLIT_GAP) : Infinity;
   const gapBefore = (i: number) => words[i].startTime - words[i - 1].endTime;

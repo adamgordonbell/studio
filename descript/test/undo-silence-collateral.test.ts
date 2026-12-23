@@ -17,6 +17,7 @@
  * app-written fixtures a silence used to rewrite 1,726 composition clips (112) and hundreds of
  * `alignmentSource` entries far from the edit, and drop the restored word's flags.
  */
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { backupProject } from "./fixture-docs.js";
 import { freshProject } from "./fst-commit-fuzz-util.js";
@@ -89,7 +90,7 @@ describe.each(FIXTURES)("one track silence on %s, no full rebuild first", { time
     const p0 = applyEdits(await load(name), []); // any apply settles the composition's card boundary
     const before = docJson(p0.doc);
     const { seq, w } = pickWord(p0);
-    const { edits, skipped } = buildTrackRedactBatchEdits(p0, [{ trackMediaRefId: w.ref, s0: w.s0, s1: w.s1 }]);
+    const { edits, skipped } = buildTrackRedactBatchEdits(p0, [{ trackMediaRefId: w.ref, s0: asTrack(w.s0), s1: asTrack(w.s1) }]);
     expect(skipped).toEqual([]);
     const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });
     const p1 = applyEdits(p0, edits, { share: true });

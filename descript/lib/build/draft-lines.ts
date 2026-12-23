@@ -12,6 +12,7 @@
  * Pure except `lineTakes`, which reads the project's speaker routing (no network with --speakers).
  */
 
+import type { RefT } from "../clock-types.js";
 import { routeWords } from "./route-words.js";
 import { getActiveWindows, filterAlignmentByWindows, struckIn } from "./active-windows.js";
 import { discoverSpeakerMapping } from "./speaker-route.js";
@@ -111,10 +112,10 @@ export interface Take {
  * no more clear it. A long pause inside a take is judged as the build judges it, by `gapOccupied`
  * (`RouteWords.occupied`: does anyone talk in it?). Takes never overlap. A broken-off retake that doesn't reach 0.95 isn't a take.
  */
-export function findTakes(text: string, alignment: AlignmentWord[], gapOccupied: GapOccupancy): Take[] {
+export function findTakes(text: string, alignment: AlignmentWord<RefT>[], gapOccupied: GapOccupancy): Take[] {
   const out: Take[] = [];
   const nWords = text.split(/\s+/).filter(Boolean).length;
-  const search = (words: AlignmentWord[], depth: number): void => {
+  const search = (words: AlignmentWord<RefT>[], depth: number): void => {
     if (words.length === 0 || depth > 64) return;
     const r = passageToTimestamps(text, asSpeakerAlignment(words), undefined, gapOccupied);
     if (!r || r.confidence < NEXT_LINE_FUZZY_THRESHOLD) return;

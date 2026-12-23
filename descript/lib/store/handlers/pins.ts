@@ -7,7 +7,6 @@
  *           on each kind of layer
  *   not     the composition's own clips
  */
-import { asRef } from "../../clock-types.js";
 import type { Tau, Composition, DescriptDocument, PinScene, PinComponent, TrackComponent } from "../../types.js";
 import { invalidateAlignment } from "../../doc-helpers.js";
 import { refLookup } from "../../app-clips.js";
@@ -76,7 +75,7 @@ export const addAudioPin: Handler<"addAudioPin"> = (ctx, edit) => {
     text: { string: text, attributes: [] },
     audioSegment: {
       mediaRefId: edit.mediaRefId,
-      offset: asRef(edit.offset),
+      offset: edit.offset,
       duration: edit.duration,
       gain: edit.gain ?? 1,
       suppressAutoMerge: false,

@@ -8,6 +8,7 @@
  * Knows nothing of where a line is on the tape, or of clips.
  */
 
+import type { RefT } from "../clock-types.js";
 import { cosineSim, embedTexts } from "../embed-utils.js";
 import { isQuote, speakerKey, type ScriptSegment } from "../script.js";
 import { asSpeakerId } from "../types.js";
@@ -24,7 +25,7 @@ const PAUSE_THRESHOLD = 0.5; // seconds
  * Breaks at: speaker changes, sentence boundaries (.?!), natural pauses (>0.5s gap),
  * and hard limit of MAX_CHUNK_WORDS.
  */
-export function chunkAlignment(words: AlignmentWord[]): AlignmentChunk[] {
+export function chunkAlignment(words: AlignmentWord<RefT>[]): AlignmentChunk[] {
   if (!words || words.length === 0) return [];
 
   const chunks: AlignmentChunk[] = [];

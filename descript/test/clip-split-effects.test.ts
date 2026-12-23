@@ -6,6 +6,7 @@
  * Two effect objects with one id make Descript refuse every edit in the project
  * (lib/effects.ts).
  */
+import { plus } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { COMP } from "./fst-commit-fuzz-util.js";
 import { shared } from "./exact-fixtures.js";
@@ -55,7 +56,7 @@ function thirds(p: ResolvedProject) {
   const tauIndex = taus.reduce((best, t, i) => ((t.audioSegment?.mediaRefId ? t.audioSegment.duration : 0) > (taus[best].audioSegment?.duration ?? 0) ? i : best), 0);
   const a = taus[tauIndex].audioSegment!;
   const d = a.duration / 3;
-  return { taus, tauIndex, pieces: [0, 1, 2].map((k) => ({ offset: a.offset + k * d, duration: d })) };
+  return { taus, tauIndex, pieces: [0, 1, 2].map((k) => ({ offset: plus(a.offset, k * d), duration: d })) };
 }
 
 describe("a split clip's effects go to every piece", () => {

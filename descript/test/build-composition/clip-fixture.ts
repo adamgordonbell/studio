@@ -1,4 +1,5 @@
 /** clip-fixture.ts — a clip of the build made by hand: two words long, on a recording "tape". */
+import { asRef } from "../../lib/clock-types.js";
 import type { AudioClip } from "../../lib/build/build-clip.js";
 import type { ScriptSegment } from "../../lib/script.js";
 
@@ -10,7 +11,7 @@ export function audioClip(from: number, to: number, more: Partial<AudioClip> = {
     lines: [line],
     headings: [],
     mediaRefId: "tape",
-    offset: from,
+    offset: asRef(from),
     duration: to - from,
     first: { speaker: "sam", onset: from, prevEnd: null },
     last: { speaker: "sam", onset: (from + to) / 2, end: to, nextOnset: null },

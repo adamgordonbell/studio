@@ -9,6 +9,7 @@
  * the take its anchor chose (preferImmediateRetake hop:false).
  */
 
+import { asTrack, type RefT, asRef } from "../lib/clock-types.js";
 import { makeGapOccupancy } from "../lib/build/match-quote.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
@@ -88,7 +89,7 @@ describe("draftLines / findDraftLine", () => {
   });
 });
 
-const w = (word: string, start: number, end = start + 0.4): AlignmentWord => ({ word, startTime: start, endTime: end });
+const w = (word: string, start: number, end = start + 0.4): AlignmentWord<RefT> => ({ word, startTime: asRef(start), endTime: asRef(end) });
 
 describe("findTakes", () => {
   it("lists the line's complete takes in time order, skipping a broken-off one", () => {
@@ -142,7 +143,7 @@ function makeComp(taus: { id: string; text: string; offset: number; duration: nu
       superTau: {
         id: crypto.randomUUID(),
         type: "superTau",
-        taus: taus.map((t) => Object.assign(makeTau({ text: t.text, mediaRefId: "combined-1", offset: t.offset, duration: t.duration }), { id: t.id })),
+        taus: taus.map((t) => Object.assign(makeTau({ text: t.text, mediaRefId: "combined-1", offset: asTrack(t.offset), duration: t.duration }), { id: t.id })),
         effects: [],
         gain: 1,
         pan: 0,
@@ -160,7 +161,7 @@ const transcript = (mediaRefId: string): Transcript => ({
   name: "Transcript",
   type: "transcript",
   transcriptVoiceoverRefId: mediaRefId,
-  timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text: TEXT, mediaRefId, offset: 0, duration: 100 })] } },
+  timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text: TEXT, mediaRefId, offset: asTrack(0), duration: 100 })] } },
 });
 const mediaRef = (id: string, trackSceneIds?: string[]): MediaRef => ({
   id,
@@ -173,7 +174,7 @@ function project(comp: Composition): ResolvedProject {
     id: "scene-1",
     name: "Track",
     type: "sequence",
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text: TEXT, mediaRefId: "track-1", offset: 0, duration: 10 })] } },
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text: TEXT, mediaRefId: "track-1", offset: asTrack(0), duration: 10 })] } },
   };
   const doc: DescriptDocument = {
     documentVersion: 1,

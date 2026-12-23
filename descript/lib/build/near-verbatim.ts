@@ -6,8 +6,9 @@
  * EVERY place it finds, so the caller can refuse to choose between two.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, MatchResult, SpeakerAlignment } from "../types.js";
-import { asAudioTime, asConfidence } from "../types.js";
+import { asConfidence } from "../types.js";
 import { hasInternalGap, keysOf, normalizeWord, passageToTimestamps, type GapOccupancy } from "./match-quote.js";
 
 /** A shorter line has too few words to say where it is, once it need not be word for word. */
@@ -15,9 +16,9 @@ export const PLACE_MIN_WORDS = 4;
 /** Extra tape words allowed, as a share of the line; one is always allowed. */
 export const EXTRA_WORDS_SHARE = 0.2;
 
-const placeOf = (words: readonly AlignmentWord[], first: number, last: number, confidence: number): MatchResult => ({
-  startTime: asAudioTime(words[first].startTime),
-  endTime: asAudioTime(words[last].endTime),
+const placeOf = (words: readonly AlignmentWord<RefT>[], first: number, last: number, confidence: number): MatchResult => ({
+  startTime: words[first].startTime,
+  endTime: words[last].endTime,
   confidence: asConfidence(confidence),
 });
 
@@ -27,7 +28,7 @@ const placeOf = (words: readonly AlignmentWord[], first: number, last: number, c
  * starts): the one with fewest extra words stands for it, and two that tie are two places. The
  * confidence is the line's share of the words that play.
  */
-export function extraWordPlaces(text: string, words: readonly AlignmentWord[], gapOccupied?: GapOccupancy): MatchResult[] {
+export function extraWordPlaces(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
   const want = text.split(/\s+/).map(normalizeWord).filter(Boolean);
   if (want.length < PLACE_MIN_WORDS) return [];
   const allowed = Math.max(1, Math.floor(want.length * EXTRA_WORDS_SHARE));
@@ -70,11 +71,11 @@ export function extraWordPlaces(text: string, words: readonly AlignmentWord[], g
  */
 export function fuzzyPlaces(
   text: string,
-  words: readonly AlignmentWord[],
+  words: readonly AlignmentWord<RefT>[],
   accept: (r: MatchResult) => boolean,
   gapOccupied?: GapOccupancy,
 ): MatchResult[] {
-  const search = (ws: readonly AlignmentWord[]): MatchResult | null => {
+  const search = (ws: readonly AlignmentWord<RefT>[]): MatchResult | null => {
     const r = passageToTimestamps(text, ws as SpeakerAlignment, undefined, gapOccupied);
     return r && accept(r) ? r : null;
   };
@@ -92,7 +93,7 @@ const letters = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
  * Every run of whole tape words with the line's letters, however either side joins or splits its
  * words ("tictactoe" for "tic-tac-toe", "threestep" for "three step").
  */
-export function compactRuns(text: string, words: readonly AlignmentWord[], gapOccupied?: GapOccupancy): MatchResult[] {
+export function compactRuns(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
   const want = letters(text);
   if (!want) return [];
   const said = keysOf(words).map((k) => k.replaceAll("'", ""));

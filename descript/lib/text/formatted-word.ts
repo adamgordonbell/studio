@@ -7,10 +7,10 @@
 // importing from ../types.js (architecture: text layer cannot import
 // document model). The source of truth is lib/types.ts.
 
-interface AlignmentWord {
+interface AlignmentWord<C extends number = number> {
   word: string;
-  startTime: number;
-  endTime: number;
+  startTime: C;
+  endTime: C;
   speaker?: { speakerId: string };
   attrs?: number;
   tag?: string;
@@ -31,11 +31,11 @@ export function wordFlags(w: AlignmentWord): WordFlags | undefined {
   return { ...(w.attrs !== undefined ? { attrs: w.attrs } : {}), ...(w.tag !== undefined ? { tag: w.tag } : {}), ...(w.extra !== undefined ? { extra: w.extra } : {}) };
 }
 
-export interface FormattedWord {
+export interface FormattedWord<C extends number = number> {
   bare: string;
   formatted: string;
-  startTime: number;
-  endTime: number;
+  startTime: C;
+  endTime: C;
   speaker?: { speakerId: string };
   trailing: string;
   /** The alignment word's own flags (lib/types.ts FormattedWord.flags). */
@@ -78,11 +78,11 @@ export function extractWords(text: string): string[] {
  * Punctuation-only tokens are absorbed into the previous word's trailing.
  * Throws on any mismatch with a diagnostic identifying the position and words.
  */
-export function pairTextWithAlignment(
+export function pairTextWithAlignment<C extends number>(
   formattedText: string,
-  alignment: AlignmentWord[],
-): FormattedWord[] {
-  const result: FormattedWord[] = [];
+  alignment: AlignmentWord<C>[],
+): FormattedWord<C>[] {
+  const result: FormattedWord<C>[] = [];
   let alignCursor = 0;
 
   // Split into tokens preserving trailing whitespace.

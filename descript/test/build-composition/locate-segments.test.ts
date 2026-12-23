@@ -4,6 +4,7 @@
  * are routed by `--speakers` overrides, except where a test routes them by their words: an
  * embedding is then a count of each word.
  */
+import type { RefT } from "../../lib/clock-types.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 /** Draft text → the passages the LLM tier returns for it. A line not listed is "not in the audio". */
@@ -33,28 +34,28 @@ import { passagesOf, type AlignmentWord, type ResolvedComposition, type Resolved
 
 const WORD_S = 0.4;
 /** `text` said by `speaker` from `start`, one word every 0.4 s. */
-const say = (speaker: string, start: number, text: string): AlignmentWord[] =>
+const say = (speaker: string, start: number, text: string): AlignmentWord<RefT>[] =>
   text.split(" ").map((word, i) => ({
     word,
     startTime: start + i * WORD_S,
     endTime: start + (i + 1) * WORD_S,
     speaker: { speakerId: `id-${speaker}` },
-  })) as AlignmentWord[];
+  })) as AlignmentWord<RefT>[];
 
-const recording = (...runs: AlignmentWord[][]) => runs.flat().sort((a, b) => a.startTime - b.startTime);
+const recording = (...runs: AlignmentWord<RefT>[][]) => runs.flat().sort((a, b) => a.startTime - b.startTime);
 
 const VOICES = { voices: ["sam", "pat"].map((n) => ({ id: `id-${n}`, name: n })), byId: new Map() } as unknown as ResolvedVoiceMap;
 
-const sequence = (alignment: AlignmentWord[], id = "seq-1") =>
+const sequence = (alignment: AlignmentWord<RefT>[], id = "seq-1") =>
   ({ mediaRef: { id }, transcript: { name: id }, alignment, tracks: [], formattedWords: [] }) as unknown as ResolvedSequence;
 
 /** A track that plays its whole recording from 0. */
-const track = (alignment: AlignmentWord[]) =>
+const track = (alignment: AlignmentWord<RefT>[]) =>
   ({ alignment, scene: { timeline: { superTau: { taus: [{ audioSegment: { mediaRefId: "t", offset: 0, duration: 1000 } }] } } } }) as unknown as ResolvedTrack;
 
 async function locate(
   draft: string,
-  alignment: AlignmentWord[],
+  alignment: AlignmentWord<RefT>[],
   opts: { tracks?: ResolvedTrack[]; cascadeDebug?: boolean } = {},
 ) {
   const segments = buildSegments(draft);
@@ -187,7 +188,7 @@ describe("locateSegments: words are exact, punctuation is flexible", () => {
 });
 
 describe("locateSegments: tape that is not word for word the draft, with no LLM", () => {
-  const placed = async (draft: string, ...runs: AlignmentWord[][]) => {
+  const placed = async (draft: string, ...runs: AlignmentWord<RefT>[][]) => {
     const { lines, report } = await locate(draft, recording(...runs));
     return report.map((r, i) => [r.path ?? "unplaced", lines[i]?.[0] ?? null]);
   };
@@ -431,7 +432,7 @@ it("says so when a voice named in --speakers talks in two sequences", async () =
 
 describe("locateSegments: two speakers, each in his own recording", () => {
   // both recordings start at 0, so the same time in the two is two different moments
-  const locateApart = async (draft: string, sam: AlignmentWord[], pat: AlignmentWord[]) => {
+  const locateApart = async (draft: string, sam: AlignmentWord<RefT>[], pat: AlignmentWord<RefT>[]) => {
     const segments = buildSegments(draft);
     const { outcomes, stats } = await locateSegments(
       segments, [sequence(sam, "seq-1"), sequence(pat, "seq-2")], [], [], VOICES, new Map([["sam", "sam"], ["pat", "pat"]]),

@@ -3,6 +3,7 @@
  * track's own words fill: which tracks are read, and how the hole's times print.
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers.js";
 import { isSpacer } from "../lib/spacer.js";
@@ -12,7 +13,7 @@ import { alignmentSuspectGapRule } from "../lib/lint/rules/alignment-suspect-gap
 import type { DescriptDocument, Tau } from "../lib/types.js";
 
 const word = (w: string, startTime: number) => ({ word: w, startTime, endTime: startTime + 0.4 });
-const clip = (offset: number, duration: number): Tau => makeTau({ text: "", mediaRefId: "guest-ref", offset, duration });
+const clip = (offset: number, duration: number): Tau => makeTau({ text: "", mediaRefId: "guest-ref", offset: asRef(offset), duration });
 const spacer = (duration: number): Tau => makeTau({ text: "", duration, gain: 0 });
 
 /** One guest track, and a combined alignment that has only the words in `combined`. */

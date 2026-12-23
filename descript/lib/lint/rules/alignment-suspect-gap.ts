@@ -21,7 +21,7 @@
 import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { MediaRef } from "../../types.js";
-import { isActiveAudioTau, resolveAll, type Seg } from "../../coordinate-clock.js";
+import { isActiveAudioTau, trackSlots, type TrackSeg } from "../../coordinate-clock.js";
 import { asSeq, asTrack, type SeqT } from "../../clock-types.js";
 import { trackToSeq } from "../../audio/track-clock.js";
 import { asSeqRefId, type SeqRefId } from "../../id-types.js";
@@ -71,8 +71,8 @@ export const alignmentSuspectGapRule = defineRule({
         if (!trackRefId) continue;
         const ref = refById.get(trackRefId);
         if (!ref) continue;
-        const segs: Seg[] = [];
-        for (const slot of resolveAll(taus)) {
+        const segs: TrackSeg[] = [];
+        for (const slot of trackSlots(taus)) {
           if (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0) segs.push(slot.seg);
         }
         const starts = (ref.voiceover?.metadata?.alignment ?? [])

@@ -24,6 +24,7 @@
  * itself: every line is queried as the guest, and the host's words are in the corpus only with
  * the flag on.
  */
+import type { RefT } from "../../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -46,13 +47,13 @@ interface Line { text: string; start: number; end: number; tag: string; takes: [
 const fixture = (f: string): Line[] => JSON.parse(fs.readFileSync(path.join(dir, f), "utf-8")).lines;
 
 /** The recording's words with their diarized speakers, unsplit (fixture indexes refer to these). */
-const recording: AlignmentWord[] = raw.combined.map((w: { word: string; startTime: number; endTime: number; speakerId?: string }) => ({
+const recording: AlignmentWord<RefT>[] = raw.combined.map((w: { word: string; startTime: number; endTime: number; speakerId?: string }) => ({
   word: w.word, startTime: asAudioTime(w.startTime), endTime: asAudioTime(w.endTime),
   speaker: w.speakerId ? { speakerId: w.speakerId as SpeakerId } : undefined,
 }));
 
 /** Matching corpus the way locateSegments builds it: speaker map (or whole alignment), then hyphen split. */
-function corpus(oneSpeaker: boolean): AlignmentWord[] {
+function corpus(oneSpeaker: boolean): AlignmentWord<RefT>[] {
   const bySpeaker = buildAlignmentBySpeaker([{ speakerId: SPEAKER, alignment: recording }], { oneSpeaker });
   return splitHyphenatedWords(bySpeaker.get(SPEAKER)!);
 }

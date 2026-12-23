@@ -5,13 +5,14 @@
  * move the anchor whenever a batch re-speeds a clip before it.
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { reanchorSourceAnchors, saveSourceAnchors } from "../lib/store/anchors.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
 
 const clip = (id: string, offset: number, duration: number, speed: number, blocked = false): Tau =>
-  ({ ...makeTau({ text: "ten chars.", mediaRefId: "ref", offset, duration, speed }), id, isBlocked: blocked });
+  ({ ...makeTau({ text: "ten chars.", mediaRefId: "ref", offset: asRef(offset), duration, speed }), id, isBlocked: blocked });
 
 /** Where a marker in the middle of the blocked clip lands after the clips are replaced. */
 function carried(before: Tau[], after: Tau[]) {

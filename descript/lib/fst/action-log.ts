@@ -13,9 +13,9 @@
  * range delete, redact, restore, trim) produced, the recorded bands are what applied.
  */
 
-import { asRef, asSeq, later, plus, type RefT, type SeqT, type TrackT } from "../clock-types.js";
+import { asRef, asSeq, later, plus, refAsTrack, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
-import type { ResolvedProject, Tau } from "../types.js";
+import type { ResolvedProject, Tau, TrackTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { invertTrailings } from "../store/types.js";
 import { storedTrailingFor } from "../store/partial-rebuild.js";
@@ -26,7 +26,7 @@ import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
-import { renderedDuration, type Seg } from "../coordinate-clock.js";
+import { renderedDuration, type TrackSeg } from "../coordinate-clock.js";
 import { isSpacer } from "../spacer.js";
 import type { RuleName } from "../lint/rule-names.js";
 import { asTrackName, type TrackName } from "../id-types.js";
@@ -74,7 +74,7 @@ export interface AppliedLane {
    *  a second to lay out its energy, so one clip a hair short moves every later energy sample
    *  on the track by 0.1 s there, and the self-check (lib/fst/run-check.ts) compares durations
    *  bit for bit. The undo gives the joined clip THIS duration back. */
-  host?: { offset: number; duration: number };
+  host?: { offset: RefT; duration: number };
   /** A track `silence` lane only: what the sequence's STORED combined text had after each word
    *  the silence removed and after the stored word just before them (lib/store/types.ts,
    *  StoredTrailing). The undo's rebuild gives those words this trailing back, not the track's:
@@ -149,11 +149,7 @@ function subtractBands(a: Band, bs: Band[]): Band[] {
   return keep.filter((k) => k[1] - k[0] >= MIN_BAND);
 }
 
-interface TauLoc {
-  tau: Tau;
-  comp?: string;
-  track?: TrackName;
-}
+type TauLoc = { tau: Tau; comp?: string; track?: undefined } | { tau: TrackTau; comp?: undefined; track: TrackName };
 
 /** Find a tau by id among composition clips and track-scene clips (the only places the
  *  FST edit builders target). Null for taus elsewhere (nothing to record). */
@@ -295,7 +291,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
           // checks this text against. A start-time rule left out a word that began a hair before
           // a snapped edge; the undo then found other words than recorded, fell back to the bare
           // words ending in "\n", and the re-joined clip kept that break mid-sentence.
-          const sliced = removedSig.map(([b0, b1]) => sliceFormattedWords(words, b0, b1 - b0));
+          const sliced = removedSig.map(([b0, b1]) => sliceFormattedWords(words, refAsTrack(b0), b1 - b0)); // a track's clip
           removedLane.text = sliced.map((ws) => ws.map((w) => w.formatted + w.trailing).join(""));
           const track = project.tracks.find((t) => t.mediaRef.id === a.mediaRefId);
           const seq = track && project.sequences.find((sq) => sq.tracks.some((t) => t.mediaRef.id === a.mediaRefId));
@@ -334,7 +330,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
       const byRef = new Map<string, Band[]>();
       for (const n of newTaus) {
         if (!n.mediaRefId || n.offset == null || n.duration == null) continue;
-        byRef.set(n.mediaRefId, [...(byRef.get(n.mediaRefId) ?? []), [asRef(n.offset), asRef(n.offset + n.duration)] as Band]);
+        byRef.set(n.mediaRefId, [...(byRef.get(n.mediaRefId) ?? []), [n.offset, plus(n.offset, n.duration)] as Band]);
       }
       for (const [refId, bands] of byRef) {
         out.push({ refId, ...lane, kind: "restore", bands: bands.sort((x, y) => x[0] - y[0]) });
@@ -496,7 +492,7 @@ export function warnUninvertible(op: string, edits: Edit[]): void {
 /** Map a sequence time to a track's source time, nudging inward off a seg boundary
  *  (a removed span's endpoint sits exactly at a cut edge, where `toSource` can read
  *  null). `insetSign` points toward the span's interior. */
-function seqToTrackInset(segs: Seg[], seqT: SeqT, insetSign: number): TrackT | null {
+function seqToTrackInset(segs: TrackSeg[], seqT: SeqT, insetSign: number): TrackT | null {
   for (const t of [seqT, plus(seqT, insetSign * 1e-3), plus(seqT, insetSign * 1e-2)]) {
     const s = seqToTrack(segs, t);
     if (s != null) return s;
@@ -508,7 +504,7 @@ function seqToTrackInset(segs: Seg[], seqT: SeqT, insetSign: number): TrackT | n
  *  midpoint, and every band mapped onto its raw-source clock. Null unless one track maps
  *  all of them (a band spanning a speaker turn, or unmappable edge — falls back to the
  *  sequence-coordinate locator). */
-function sourceAnchor(clocks: Map<TrackName, Seg[]>, bands: Band[]): { track: TrackName; bands: TrackBand[] } | null {
+function sourceAnchor(clocks: Map<TrackName, TrackSeg[]>, bands: Band[]): { track: TrackName; bands: TrackBand[] } | null {
   if (bands.length === 0) return null;
   // `bands` are comp-cut bands: spans on the cut clips' ref clock, the sequence.
   const mid0 = asSeq((bands[0][0] + bands[0][1]) / 2);
@@ -551,7 +547,7 @@ export function attachSourceAnchors(project: ResolvedProject, lanes: AppliedLane
   // only, so a cut on the second sequence got no anchor and drifted under a later spread.)
   const seqRefIds = new Set<string>(project.sequences.map((sq) => sq.mediaRef.id));
   if (seqRefIds.size === 0) return;
-  let clocks: Map<TrackName, Seg[]> | null = null;
+  let clocks: Map<TrackName, TrackSeg[]> | null = null;
   let namesByRef: Map<string, Set<TrackName>> | null = null;
   for (const lane of lanes) {
     if (!SOURCE_ANCHORED.has(lane.kind) || !seqRefIds.has(lane.refId)) continue;

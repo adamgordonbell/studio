@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { asSeq, asComp } from "../lib/clock-types";
+import { asSeq, asComp, asRef, plus } from "../lib/clock-types";
 import { randomFstEdit, mulberry32, installUuidMock, resetUuid, cloneJson, COMP } from "./fst-commit-fuzz-util.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { uiEdit } from "./exact-fixtures.js"; // the fixture, loaded once for the file and never changed
@@ -407,8 +407,8 @@ describe("remaining edit endpoints", () => {
     if (!host) throw new Error("fixture has no comp clip longer than 4s");
     const lo = host.audioSegment!.offset!;
     const spans = [
-      { s0: lo + 0.5, s1: lo + 1.0 },
-      { s0: lo + 2.5, s1: lo + 3.0 },
+      { s0: plus(lo, 0.5), s1: plus(lo, 1.0) },
+      { s0: plus(lo, 2.5), s1: plus(lo, 3.0) },
     ];
 
     const cut = buildCompCutBatchEdits(p0, COMP, spans);
@@ -716,7 +716,7 @@ describe("ops that move no taus revert through a stored inverse (blocker 2)", ()
     const p0 = uiEdit();
     const refId = p0.sequences[0].mediaRef.id;
     const edits: Edit[] = [
-      { type: "addComposition", name: "rt-new-comp", specs: [{ mediaRefId: refId, offset: 0, duration: 8 }] },
+      { type: "addComposition", name: "rt-new-comp", specs: [{ mediaRefId: refId, offset: asRef(0), duration: 8 }] },
     ];
     const inverse = computeInverseEdits(p0, edits);
     const p1 = apply(p0, edits);
@@ -733,7 +733,7 @@ describe("ops that move no taus revert through a stored inverse (blocker 2)", ()
     // declares the hole instead of guessing or carrying megabytes.
     const p0 = uiEdit();
     const created: Edit[] = [
-      { type: "addComposition", name: "rt-new-comp", specs: [{ mediaRefId: p0.sequences[0].mediaRef.id, offset: 0, duration: 8 }] },
+      { type: "addComposition", name: "rt-new-comp", specs: [{ mediaRefId: p0.sequences[0].mediaRef.id, offset: asRef(0), duration: 8 }] },
     ];
     const p1 = apply(p0, created);
     const revertEdits = computeInverseEdits(p0, created); // what the revert applies: deleteComposition

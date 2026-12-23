@@ -6,9 +6,10 @@
  * means is llm-match.ts, behind the `FindPassages` seam in match-cascade.ts.
  */
 
+import type { RefT } from "../clock-types.js";
 import { splitHyphens, wordKey } from "../word-key.js";
 import type { AlignmentWord, AudioTime, MatchResult, SpeakerAlignment } from "../types.js";
-import { asAudioTime, asConfidence, passagesOf, withFirstPassage } from "../types.js";
+import { asConfidence, passagesOf, withFirstPassage } from "../types.js";
 
 /**
  * Textual adjacency in a speaker-filtered corpus is NOT temporal adjacency:
@@ -88,7 +89,7 @@ export function computeGapBreaks(
  * empty gap exceeds MAX_UNOCCUPIED_GAP_SECONDS (dead air / distinct takes).
  */
 export function hasInternalGap(
-  alignment: readonly AlignmentWord[],
+  alignment: readonly AlignmentWord<RefT>[],
   startIdx: number,
   endIdx: number,
   gapOccupied?: GapOccupancy,
@@ -302,9 +303,9 @@ export function normalizeWord(w: string): string {
 
 export { splitHyphens };
 
-const keyCache = new WeakMap<readonly AlignmentWord[], readonly string[]>();
+const keyCache = new WeakMap<readonly AlignmentWord<RefT>[], readonly string[]>();
 /** Each word's key, in order; kept per word list, which every step searches again for every line. */
-export function keysOf(words: readonly AlignmentWord[]): readonly string[] {
+export function keysOf(words: readonly AlignmentWord<RefT>[]): readonly string[] {
   let keys = keyCache.get(words);
   if (!keys) keyCache.set(words, (keys = words.map((w) => normalizeWord(w.word))));
   return keys;
@@ -326,7 +327,7 @@ function passageWords(passage: string): string[] {
  */
 export function findExactSubstring(
   passage: string,
-  alignment: AlignmentWord[],
+  alignment: AlignmentWord<RefT>[],
   preferredTime?: AudioTime,
   gapOccupied?: GapOccupancy,
 ): MatchResult | null {
@@ -354,8 +355,8 @@ export function findExactSubstring(
   }
 
   return {
-    startTime: asAudioTime(alignment[chosen.startWordIdx].startTime),
-    endTime: asAudioTime(alignment[chosen.endWordIdx].endTime),
+    startTime: alignment[chosen.startWordIdx].startTime,
+    endTime: alignment[chosen.endWordIdx].endTime,
     confidence: asConfidence(1.0),
   };
 }
@@ -375,7 +376,7 @@ export function findExactSubstring(
  */
 export function smithWatermanFuzzy(
   passage: string,
-  alignment: AlignmentWord[],
+  alignment: AlignmentWord<RefT>[],
   gapOccupied?: GapOccupancy,
 ): MatchResult | null {
   if (!passage || alignment.length === 0) return null;
@@ -469,8 +470,8 @@ export function smithWatermanFuzzy(
   if (hasInternalGap(alignment, startWordIdx, endWordIdx, gapOccupied)) return null;
 
   return {
-    startTime: asAudioTime(alignment[startWordIdx].startTime),
-    endTime: asAudioTime(alignment[endWordIdx].endTime),
+    startTime: alignment[startWordIdx].startTime,
+    endTime: alignment[endWordIdx].endTime,
     confidence: asConfidence(confidence),
   };
 }
@@ -511,7 +512,7 @@ export const NEXT_LINE_FUZZY_THRESHOLD = 0.95;
  */
 export function preferImmediateRetake(
   match: MatchResult,
-  alignment: AlignmentWord[],
+  alignment: AlignmentWord<RefT>[],
   windowSec = 6,
   opts?: { hop?: boolean },
 ): MatchResult {
@@ -532,7 +533,7 @@ export function preferImmediateRetake(
       if (norm.slice(j, j + P).join(" ") === head) restart = j;
     }
     if (restart !== idx) {
-      const startTime = alignment[restart].startTime as AudioTime;
+      const startTime = alignment[restart].startTime;
       return withFirstPassage(match, { startTime });
     }
   }
@@ -564,7 +565,7 @@ export function preferImmediateRetake(
     cur = { start: next, end: nextEnd };
   }
   if (cur.start === idx) return match;
-  const startTime = alignment[cur.start].startTime as AudioTime;
-  const endTime = alignment[cur.end - 1].endTime as AudioTime;
+  const startTime = alignment[cur.start].startTime;
+  const endTime = alignment[cur.end - 1].endTime;
   return withFirstPassage(match, { startTime, endTime });
 }

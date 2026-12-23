@@ -4,6 +4,7 @@
  * In: every line's trace and the steps they ran through. Out: printed text. Changes nothing.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, MatchResult } from "../types.js";
 import { formatTime } from "../utils.js";
 import type { LocateOneTrace, Step } from "./match-cascade.js";
@@ -14,7 +15,7 @@ export interface CascadeTrace {
   speaker: string;
   preview: string;
   /** The words it was searched in, so a disagreement can show what each step picked. */
-  alignment: AlignmentWord[];
+  alignment: AlignmentWord<RefT>[];
 }
 
 /**
@@ -50,7 +51,7 @@ export function printCascadeDebugSummary(
   const pairSame: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
   const TOL = 0.1;
   // Disagreement detail: per pair (i,j), list of {preview, speaker, ri, rj, alignment}.
-  type DisagreementCase = { preview: string; speaker: string; ri: MatchResult; rj: MatchResult; alignment: AlignmentWord[] };
+  type DisagreementCase = { preview: string; speaker: string; ri: MatchResult; rj: MatchResult; alignment: AlignmentWord<RefT>[] };
   const pairDisagreements: DisagreementCase[][][] = Array.from({ length: n }, () =>
     Array.from({ length: n }, () => [] as DisagreementCase[]),
   );
@@ -173,7 +174,7 @@ export function printCascadeDebugSummary(
   if (anyDisagreements) {
     console.log(``);
     console.log(`   Disagreement detail (Δstart, Δend in seconds — large = wrong audio occurrence; small = boundary slop):`);
-    const wordsInRange = (alignment: AlignmentWord[], start: number, end: number, padWords = 2): string => {
+    const wordsInRange = (alignment: AlignmentWord<RefT>[], start: number, end: number, padWords = 2): string => {
       // Words strictly inside [start, end], with up to padWords on each side bracketed.
       const inside: string[] = [];
       const before: string[] = [];

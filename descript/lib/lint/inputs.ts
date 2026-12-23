@@ -41,7 +41,7 @@ import type { LiveRule } from "./rule-names.js";
 import { resolveProject } from "../doc-helpers.js";
 import { duplicatesIn, idPlaces, type EachWithId } from "../duplicate-ids.js";
 import { sceneClocks } from "../audio/track-clock.js";
-import type { Seg } from "../coordinate-clock.js";
+import type { TrackSeg } from "../coordinate-clock.js";
 import { readTrackLabelsByName, labelsDirFor, type TileLabel } from "../labels.js";
 import { localProjectId } from "../project-local-id.js";
 import fs from "node:fs";
@@ -107,7 +107,7 @@ function readTrimCandidates(dir: string): TrimCandidateFile[] {
 
 export interface LintLayers {
   project: ResolvedProject;
-  clocks: Map<TrackName, Seg[]>;
+  clocks: Map<TrackName, TrackSeg[]>;
   tracks: TrackEnergy[];
   mix: EnergyMap;
   labels: TrackLabels;
@@ -207,7 +207,7 @@ export function missingLayers(src: LintSources, needs: readonly LayerName[] = []
 export function lintInputs(src: LintSources): AllInputs {
   const pid = src.projectId ?? localProjectId(src.doc);
   let project: ResolvedProject | undefined;
-  let clocks: Map<TrackName, Seg[]> | undefined;
+  let clocks: Map<TrackName, TrackSeg[]> | undefined;
   const labelCache = new Map<TrackName, TileLabel[] | null>();
   const labels: TrackLabels = {
     forTrack(name) {

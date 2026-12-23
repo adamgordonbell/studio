@@ -22,7 +22,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { applyEdits, musicLayerSceneId } from "../lib/store/apply-edits.js";
-import { asComp } from "../lib/clock-types.js";
+import { asComp, asRef, type RefT } from "../lib/clock-types.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { validateDocumentDeep } from "../lib/validate-project-lib.js";
 import { findComp } from "../lib/comp-edits.js";
@@ -35,7 +35,7 @@ import type { Edit } from "../lib/store/types.js";
 /** Synthetic composition words: `texts[i]` at `i * step` seconds, every one anchorable. */
 function synthWords(texts: string[], step = 1): CompWord[] {
   return texts.map((t, i) => {
-    const word: FormattedWord = { bare: t, formatted: t, startTime: i * step, endTime: i * step + 0.5, trailing: " " };
+    const word: FormattedWord<RefT> = { bare: t, formatted: t, startTime: asRef(i * step), endTime: asRef(i * step + 0.5), trailing: " " };
     return { word, time: asComp(i * step), tauIndex: 0, point: { tauId: "tau", tauIndex: 0, location: i * 10, time: asComp(i * step), word } };
   });
 }

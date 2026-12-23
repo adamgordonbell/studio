@@ -27,6 +27,7 @@
  * *which tier placed each line*, never *where*.
  */
 
+import type { RefT } from "../../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -50,7 +51,7 @@ import type { AlignmentWord, SpeakerAlignment, SpeakerId } from "../../lib/types
 // ─── Fixture loading ─────────────────────────────────────────────────────────
 
 interface AlignmentFile {
-  combined: { word: string; startTime: number; endTime: number; speakerId: string | undefined }[];
+  combined: { word: string; startTime: RefT; endTime: RefT; speakerId: string | undefined }[];
   speakerMapping: Record<string, { speakerId: string | undefined; mediaRefId: string }>;
 }
 
@@ -62,7 +63,7 @@ function loadAlignment(name: string): AlignmentFile {
 }
 
 /** Flat `speakerId` in the capture → the nested `speaker` the matcher expects. */
-function toAlignmentWords(raw: AlignmentFile["combined"]): AlignmentWord[] {
+function toAlignmentWords(raw: AlignmentFile["combined"]): AlignmentWord<RefT>[] {
   return raw.map((w) => ({
     word: w.word,
     startTime: w.startTime,

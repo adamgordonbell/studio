@@ -30,7 +30,7 @@
 
 import type { ResolvedProject, Tau } from "../types.js";
 import type { ActionEntry } from "./resolved.js";
-import { resolveAll } from "../coordinate-clock.js";
+import { trackSlots } from "../coordinate-clock.js";
 import { trackMeta } from "../audio/resolve-energy.js";
 import { formatTimeHundredths } from "../utils.js";
 
@@ -117,7 +117,7 @@ export function trackWordPlacements(p: ResolvedProject): Map<string, TrackWords>
     const words: Placed[] = [];
     const seen = new Map<string, number>();
     let hasAudio = false;
-    for (const slot of resolveAll(track.scene.timeline?.superTau?.taus ?? [])) {
+    for (const slot of trackSlots(track.scene.timeline?.superTau?.taus ?? [])) {
       if (slot.kind !== "audio" || !plays(slot.tau)) continue;
       hasAudio = true;
       const { seg } = slot;

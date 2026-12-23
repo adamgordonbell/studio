@@ -25,7 +25,7 @@ import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import { trackMeta } from "../lib/audio/resolve-energy";
 import { resolveAll } from "../lib/coordinate-clock";
 import type { ResolvedProject, Tau } from "../lib/types";
-import { asTrack as T, asSeq } from "../lib/clock-types";
+import { asTrack as T, asSeq, asRef } from "../lib/clock-types";
 import { backupWithComp } from "./fixture-docs";
 
 /** ORACLE: the pre-2026-10-23 spread form, one replaceTau per touched clip. It is what the
@@ -52,7 +52,7 @@ function stretchCompReferencesPerClipEdits(
         effects: a.effects,
         isBlocked: tau.isBlocked,
       };
-      if (a.offset >= at - STRETCH_EPS) edits.push({ type: "replaceTau", tauId: tau.id, newTaus: [{ ...spec, offset: a.offset + delta }] });
+      if (a.offset >= at - STRETCH_EPS) edits.push({ type: "replaceTau", tauId: tau.id, newTaus: [{ ...spec, offset: asRef(a.offset + delta) }] });
       else if (a.offset + a.duration > at + STRETCH_EPS) edits.push({ type: "replaceTau", tauId: tau.id, newTaus: [{ ...spec, duration: a.duration + delta }] });
     }
   }
@@ -396,8 +396,8 @@ describe("spread: stretchCompReferences (one edit) ≡ per-clip replaceTaus", ()
     const { offset: o, duration: d } = only.audioSegment!;
     const project = applyEdits(fresh, [{ type: "replaceTau", tauId: only.id, newTaus: [
       { mediaRefId: seqId, offset: o, duration: d / 3 },
-      { mediaRefId: seqId, offset: o + d / 3, duration: d / 3 },
-      { mediaRefId: seqId, offset: o + (2 * d) / 3, duration: d - (2 * d) / 3 },
+      { mediaRefId: seqId, offset: asRef(o + d / 3), duration: d / 3 },
+      { mediaRefId: seqId, offset: asRef(o + (2 * d) / 3), duration: d - (2 * d) / 3 },
     ] }]);
     const comp = project.compositions.find((c) => c.composition.name === COMP_NAME)!;
     const clips = comp.taus.filter((t: Tau) => t.audioSegment?.mediaRefId === seqId);
@@ -405,7 +405,7 @@ describe("spread: stretchCompReferences (one edit) ≡ per-clip replaceTaus", ()
     const pivotClip = clips[Math.floor(clips.length / 2)];
     const at = pivotClip.audioSegment!.offset + pivotClip.audioSegment!.duration / 2;
     const before = new Map(comp.taus.map((t: Tau) => [t.id, { seg: structuredClone(t.audioSegment), text: t.text.string, attrs: JSON.stringify(t.text.attributes) }]));
-    const out = applyEdits(project, [{ type: "stretchCompReferences", sequenceMediaRefIds: [seqId], at, delta: 1.5 }]);
+    const out = applyEdits(project, [{ type: "stretchCompReferences", sequenceMediaRefIds: [seqId], at: asSeq(at), delta: 1.5 }]);
     const after = out.compositions.find((c) => c.composition.name === COMP_NAME)!;
     for (const t of after.taus) {
       const b = before.get(t.id)!;

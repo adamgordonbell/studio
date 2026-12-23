@@ -2,6 +2,7 @@
  * lint-tau-trim-candidate.test.ts — the candidates come from the project's own label folder, the
  * one every lint cache stamps, wherever the command was run from.
  */
+import { asRef } from "../lib/clock-types.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,7 +17,7 @@ import type { DescriptDocument } from "../lib/types.js";
 const DOC = {
   projectId: "doc-id",
   mediaLibrary: { mediaRefs: [{ id: "r" }] },
-  compositions: [{ id: "c", name: "draft", timeline: { superTau: { taus: [0, 20, 40, 60, 80].map((t) => makeTau({ text: "so like yeah", offset: t, duration: 5, mediaRefId: "r" })) } } }],
+  compositions: [{ id: "c", name: "draft", timeline: { superTau: { taus: [0, 20, 40, 60, 80].map((t) => makeTau({ text: "so like yeah", offset: asRef(t), duration: 5, mediaRefId: "r" })) } } }],
 } as unknown as DescriptDocument;
 const write = (dir: string, text: string, projectId?: string) =>
   fs.writeFileSync(path.join(dir, `trim-candidates-${text}.json`), JSON.stringify({ projectId, candidates: [{ text, srcStart: 21, srcEnd: 21.2 }] }));

@@ -1,10 +1,11 @@
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers.js";
 import { extractKeepsFromComposition } from "../lib/extract-edits.js";
 import { spacerSpec } from "../lib/spacer.js";
 import type { ResolvedComposition, Tau } from "../lib/types.js";
 
-const clip = (offset: number, duration: number, more: Partial<Tau> = {}): Tau => ({ ...makeTau({ text: "words ", mediaRefId: "rec", offset, duration }), ...more });
+const clip = (offset: number, duration: number, more: Partial<Tau> = {}): Tau => ({ ...makeTau({ text: "words ", mediaRefId: "rec", offset: asRef(offset), duration }), ...more });
 const spacer = (duration: number): Tau => ({ ...makeTau({ text: " ", duration }), audioSegment: spacerSpec(duration) }) as Tau;
 const keeps = (...taus: Tau[]) => extractKeepsFromComposition({ taus } as unknown as ResolvedComposition).map((k) => [k.sourceStartMs, k.sourceEndMs]);
 

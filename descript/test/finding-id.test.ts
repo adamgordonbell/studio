@@ -12,25 +12,25 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveAll, type Seg } from "../lib/coordinate-clock.js";
+import { trackSlots, type TrackSeg } from "../lib/coordinate-clock.js";
 import { rawSpansOf, sameFinding, MATCH_EPS, type FindingId } from "../lib/fst/finding-id.js";
 import { addIgnore, isIgnored, readIgnores } from "../lib/fst/ignores.js";
 import { addResolved, readResolved } from "../lib/fst/resolved.js";
-import type { Tau } from "../lib/types.js";
+import type { TrackTau } from "../lib/types.js";
 import { asTrackName, type TrackName } from "../lib/id-types";
 
-const audio = (offset: number, duration: number, gain?: number): Tau =>
+const audio = (offset: number, duration: number, gain?: number): TrackTau =>
   ({
     id: `t${offset}`,
     audioSegment: { mediaRefId: "ref1", offset, duration, ...(gain != null ? { gain } : {}) },
     text: { string: "" },
-  }) as unknown as Tau;
-const spacer = (duration: number): Tau =>
-  ({ id: `sp${duration}`, audioSegment: { offset: 0, duration }, text: { string: "" } }) as unknown as Tau;
+  }) as unknown as TrackTau;
+const spacer = (duration: number): TrackTau =>
+  ({ id: `sp${duration}`, audioSegment: { offset: 0, duration }, text: { string: "" } }) as unknown as TrackTau;
 
-const segsOf = (taus: Tau[]): Seg[] => {
-  const out: Seg[] = [];
-  for (const s of resolveAll(taus)) {
+const segsOf = (taus: TrackTau[]): TrackSeg[] => {
+  const out: TrackSeg[] = [];
+  for (const s of trackSlots(taus)) {
     if (s.kind === "audio" && (s.tau.audioSegment?.gain ?? 1) > 0) out.push(s.seg);
   }
   return out;
@@ -76,14 +76,14 @@ describe("rawSpansOf — a span whose ends sit in a spread's inserted silence", 
     expect(raw[asTrackName("don")][1]).toBeCloseTo(49.5, 2);
   });
   it("so the finding is still the same one after a spread upstream moves it", () => {
-    const f = (s0: number, clocks: Map<TrackName, Seg[]>) => ({ rule: "tau-tight-seam" as const, speaker: "both", s0, s1: s0 + 2, raw: rawSpansOf(clocks, asSeq(s0), asSeq(s0 + 2)) });
+    const f = (s0: number, clocks: Map<TrackName, TrackSeg[]>) => ({ rule: "tau-tight-seam" as const, speaker: "both", s0, s1: s0 + 2, raw: rawSpansOf(clocks, asSeq(s0), asSeq(s0 + 2)) });
     expect(sameFinding(f(49.5, turn(0)), f(52.5, turn(3)))).toBe(true);
     expect(sameFinding(f(49.5, turn(0)), f(49.5, turn(3)))).toBe(false); // the same numbers, other audio
   });
 });
 
 describe("sameFinding", () => {
-  const f = (s0: number, s1: number, clocks: Map<TrackName, Seg[]>) => ({
+  const f = (s0: number, s1: number, clocks: Map<TrackName, TrackSeg[]>) => ({
     rule: "tau-crosstalk" as const,
     speaker: "both",
     s0,

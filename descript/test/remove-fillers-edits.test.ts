@@ -56,7 +56,7 @@ describe("keptPiecesAfterCuts", () => {
   const clip = { audioSegment: { mediaRefId: "A", offset: asRef(10.0), duration: 5.0 } };
 
   it("single interior span → before/after pieces", () => {
-    const pieces = keptPiecesAfterCuts(clip, [{ s0: 11.0, s1: 11.5 }]);
+    const pieces = keptPiecesAfterCuts(clip, [{ s0: asRef(11.0), s1: asRef(11.5) }]);
     expect(pieces.map((p) => [p.offset, p.duration])).toEqual([
       [10.0, 1.0],
       [11.5, 15.0 - 11.5],
@@ -66,8 +66,8 @@ describe("keptPiecesAfterCuts", () => {
 
   it("multiple spans in one clip, given out of order", () => {
     const pieces = keptPiecesAfterCuts(clip, [
-      { s0: 13.0, s1: 13.4 },
-      { s0: 11.0, s1: 11.5 },
+      { s0: asRef(13.0), s1: asRef(13.4) },
+      { s0: asRef(11.0), s1: asRef(11.5) },
     ]);
     expect(pieces.map((p) => [p.offset, p.duration])).toEqual([
       [10.0, 1.0],
@@ -78,8 +78,8 @@ describe("keptPiecesAfterCuts", () => {
 
   it("overlapping/adjacent spans merge into one cut", () => {
     const pieces = keptPiecesAfterCuts(clip, [
-      { s0: 11.0, s1: 11.5 },
-      { s0: 11.4, s1: 12.0 },
+      { s0: asRef(11.0), s1: asRef(11.5) },
+      { s0: asRef(11.4), s1: asRef(12.0) },
     ]);
     expect(pieces.map((p) => [p.offset, p.duration])).toEqual([
       [10.0, 1.0],
@@ -89,24 +89,24 @@ describe("keptPiecesAfterCuts", () => {
 
   it("edge span degenerates to a trim; kept slivers fold into the cut", () => {
     // span starts exactly at the clip start → no leading piece
-    expect(keptPiecesAfterCuts(clip, [{ s0: 10.0, s1: 11.0 }]).map((p) => [p.offset, p.duration])).toEqual([
+    expect(keptPiecesAfterCuts(clip, [{ s0: asRef(10.0), s1: asRef(11.0) }]).map((p) => [p.offset, p.duration])).toEqual([
       [11.0, 4.0],
     ]);
     // leading sliver under MIN_TRIM_DUR is dropped, not kept
-    const sliver = keptPiecesAfterCuts(clip, [{ s0: 10.0 + MIN_TRIM_DUR / 2, s1: 11.0 }]);
+    const sliver = keptPiecesAfterCuts(clip, [{ s0: asRef(10.0 + MIN_TRIM_DUR / 2), s1: asRef(11.0) }]);
     expect(sliver.map((p) => [p.offset, p.duration])).toEqual([[11.0, 4.0]]);
   });
 
   it("spans clamp to the clip; sub-minimum spans are dropped", () => {
-    expect(keptPiecesAfterCuts(clip, [{ s0: 9.0, s1: 10.8 }]).map((p) => [p.offset, p.duration])).toEqual([
+    expect(keptPiecesAfterCuts(clip, [{ s0: asRef(9.0), s1: asRef(10.8) }]).map((p) => [p.offset, p.duration])).toEqual([
       [10.8, 15.0 - 10.8],
     ]);
-    expect(keptPiecesAfterCuts(clip, [{ s0: 12.0, s1: 12.0 + MIN_TRIM_DUR / 2 }])).toHaveLength(1);
-    expect(keptPiecesAfterCuts(clip, [{ s0: 12.0, s1: 12.0 + MIN_TRIM_DUR / 2 }])[0].duration).toBe(5.0);
+    expect(keptPiecesAfterCuts(clip, [{ s0: asRef(12.0), s1: asRef(12.0 + MIN_TRIM_DUR / 2) }])).toHaveLength(1);
+    expect(keptPiecesAfterCuts(clip, [{ s0: asRef(12.0), s1: asRef(12.0 + MIN_TRIM_DUR / 2) }])[0].duration).toBe(5.0);
   });
 
   it("cuts consuming the whole clip → [] (replaceTau removal)", () => {
-    expect(keptPiecesAfterCuts(clip, [{ s0: 10.0, s1: 15.0 }])).toEqual([]);
+    expect(keptPiecesAfterCuts(clip, [{ s0: asRef(10.0), s1: asRef(15.0) }])).toEqual([]);
   });
 });
 

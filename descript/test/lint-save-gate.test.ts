@@ -8,6 +8,7 @@
  * and a save that passes the gate reaches editProjectInPlace while one that fails never does.
  */
 
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { lintForSave, saveGateRules, saveGateNoNewRules, isDocOnly } from "../lib/lint/index.js";
 import { docDuplicateSceneIdRule } from "../lib/lint/rules/doc-duplicate-scene-id.js";
@@ -30,7 +31,7 @@ const effect = (id: string) => ({
 });
 
 function comp(id: string, layerIds: string[]): Composition {
-  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 });
+  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: asTrack(0) });
   return {
     id,
     name: id,
@@ -170,7 +171,7 @@ describe("save gate — what the project already had", () => {
 
   it("a track clip that already drifted is the same finding when its words change", () => {
     const loaded = driftDoc(["hello world\n"]);
-    const t = makeTau({ text: "hello there\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 });
+    const t = makeTau({ text: "hello there\n", duration: 1.0, mediaRefId: "ref-1", offset: asTrack(0) });
     loaded.sequenceScenes![0].timeline.superTau.taus = [t];
     const edited = structuredClone(loaded);
     edited.sequenceScenes![0].timeline.superTau.taus[0].text.string = "hello again there\n";

@@ -16,9 +16,9 @@
  */
 
 import { asSeq } from "./clock-types.js";
-import type { ResolvedProject, Tau } from "./types.js";
+import type { ResolvedProject, TrackTau } from "./types.js";
 import type { TileLabel, SeqLabel, RefLabel } from "./labels.js";
-import { resolve, toOutput } from "./coordinate-clock.js";
+import { trackSegs, toOutput, clockShift } from "./coordinate-clock.js";
 
 /** Identifies which project track a labeling belongs to. Satisfied by TrackEnergy. */
 export interface LabeledTrack {
@@ -26,7 +26,7 @@ export interface LabeledTrack {
   speakerId: string;
 }
 
-function trackTaus(tr: ResolvedProject["tracks"][number], where: string): Tau[] {
+function trackTaus(tr: ResolvedProject["tracks"][number], where: string): TrackTau[] {
   const taus = tr.scene.timeline?.superTau?.taus;
   if (!taus || taus.length === 0) {
     const name = tr.scene.name ?? tr.mediaRef.name ?? tr.mediaRef.id;
@@ -56,13 +56,13 @@ export function labelsToSequence(
     );
   }
   const taus = trackTaus(t, "labelsToSequence");
-  const segs = resolve(taus);
+  const segs = trackSegs(taus);
   const refId = t.mediaRef.id;
   const out: SeqLabel[] = [];
   for (const l of labels) {
     const occ = toOutput(segs, refId, l.start);
     if (occ.length === 0) continue;
-    const shift = occ[0] - l.start;
+    const shift = clockShift(occ[0], l.start);
     const rest: Omit<TileLabel, "start" | "end"> = { ...l };
     delete rest.startR; // track-time fields; not lifted
     delete rest.endR;

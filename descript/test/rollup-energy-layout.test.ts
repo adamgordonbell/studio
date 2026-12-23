@@ -10,11 +10,13 @@
  *   - The roll-up's word clock and remapToSequenceTime disagree for a blocked clip and for
  *     speed ≠ 1: documented, skipped (see each case).
  */
+import { asTrack, type TrackT } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers.js";
+import type { MakeTauOpts } from "../lib/store/make.js";
 import { asRawWords } from "../lib/text-layer.js";
 import { sequenceRollup, rollupInputs, formattedWordsForTrack, remapToSequenceTime } from "../lib/resolve-formatted-words.js";
-import type { AudioEnergies, Tau } from "../lib/types.js";
+import type { AudioEnergies, TrackTau } from "../lib/types.js";
 
 const HZ = 10;
 
@@ -35,9 +37,9 @@ function encode(values: ArrayLike<number>): AudioEnergies {
   return { hz: HZ, rmsValuesEncoded: [{ offset: 0, length: u16.length, rmsValuesEncoded: Buffer.from(u16.buffer).toString("base64") }] };
 }
 
-const clip = (offset: number, duration: number, extra: Partial<Parameters<typeof makeTau>[0]> = {}, text = ""): Tau =>
-  makeTau({ text, mediaRefId: "rec", offset, duration, ...extra });
-const spacer = (duration: number): Tau => makeTau({ text: "", offset: 0, duration, gain: 0 });
+const clip = (offset: number, duration: number, extra: Partial<MakeTauOpts<TrackT>> = {}, text = ""): TrackTau =>
+  makeTau({ text, mediaRefId: "rec", offset: asTrack(offset), duration, ...extra });
+const spacer = (duration: number): TrackTau => makeTau({ text: "", offset: asTrack(0), duration, gain: 0 });
 
 describe("energy layout: on the grid, ours is the app's, byte for byte", () => {
   it("random on-grid layouts (clips, spacers, gains, blocked clips, the source's end)", () => {
@@ -45,7 +47,7 @@ describe("energy layout: on the grid, ours is the app's, byte for byte", () => {
       const r = rng(seed);
       const sourceSamples = 200 + Math.floor(r() * 2000); // up to ~220 s, well inside trunc's exact range
       const energies = encode(Array.from({ length: sourceSamples }, () => Math.floor(r() * 30000)));
-      const taus: Tau[] = [];
+      const taus: TrackTau[] = [];
       const n = 1 + Math.floor(r() * 25);
       for (let i = 0; i < n; i++) {
         const kind = r();
@@ -130,8 +132,8 @@ describe("a track cut into many off-grid clips, nothing removed, rolls up as the
 // Known to fail, and not skipped: a change that makes either pass is reported, and its line comes off.
 describe("the roll-up's word clock against remapToSequenceTime (one clock, not yet)", () => {
   const alignment = asRawWords([{ word: "after", startTime: 10.2, endTime: 10.6, speaker: { speakerId: "a" } }]);
-  const rolled = (taus: Tau[]) => rollupInputs([{ taus, alignment }])[0].alignment.find((w) => !w.placeholder)!.startTime;
-  const remapped = (taus: Tau[]) => remapToSequenceTime(formattedWordsForTrack(taus, alignment), taus)[0].startTime;
+  const rolled = (taus: TrackTau[]) => rollupInputs([{ taus, alignment }])[0].alignment.find((w) => !w.placeholder)!.startTime;
+  const remapped = (taus: TrackTau[]) => remapToSequenceTime(formattedWordsForTrack(taus, alignment), taus)[0].startTime;
 
   // A blocked track clip: the roll-up gives it no time (the app's input builder skips it,
   // `if (s.isBlocked) continue`), while coordinate-clock's resolveAll — and so

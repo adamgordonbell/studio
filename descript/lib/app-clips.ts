@@ -12,6 +12,7 @@
  * PURE and browser-clean.
  */
 
+import { playedLen, type RecDur } from "./clock-types.js";
 import { plainOf } from "./plain.js";
 import type { AlignmentWord, DescriptDocument, MediaRef, Tau } from "./types.js";
 
@@ -26,7 +27,7 @@ export type RawRef = MediaRef & { image?: unknown };
 export interface RawComponent {
   id?: string;
   tauAnchor: { tauId: string; location: number };
-  offsetFromBaseTime: number;
+  offsetFromBaseTime: RecDur;
   offsetFromAnchor: number;
   sortTiebreaker: number;
   layers?: Raw[];
@@ -325,6 +326,6 @@ export function timeAtText(clip: AppClip, location: number): number {
 /** [283234 `OQ`] A component's time on the scene's clock. */
 export function componentTime(clip: AppClip, c: Pick<RawComponent, "tauAnchor" | "offsetFromBaseTime">): number {
   if (clip.tau.isBlocked) return clip.start;
-  const t = clip.start + timeAtText(clip, c.tauAnchor.location) + c.offsetFromBaseTime / (clip.tau.audioSegment?.speed ?? 1);
+  const t = clip.start + timeAtText(clip, c.tauAnchor.location) + playedLen(c.offsetFromBaseTime, clip.tau.audioSegment?.speed);
   return t < 0 ? 0 : t;
 }

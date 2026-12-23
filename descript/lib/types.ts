@@ -3,7 +3,7 @@
  * and the audio/composition pipeline.
  */
 
-import { asRef, type RefT, type SeqT, type TrackT } from "./clock-types.js";
+import { asRef, type PlayDur, type RecDur, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import type { SeqRefId, TrackRefId } from "./id-types.js";
 import type { ScriptSegment } from "./script.js";
 import type { CompWord, RawWord, RefWords, TrackWord, SeqWord } from "./text-layer.js";
@@ -170,7 +170,7 @@ export interface Effect {
 export interface AudioSegment<C extends RefT = RefT> {
   mediaRefId?: string;
   offset: C;
-  duration: number;
+  duration: RecDur;
   gain?: number;
   speed?: number;
   suppressAutoMerge?: boolean;
@@ -263,7 +263,7 @@ export interface MarkerComponent {
   id: string;
   text: string;
   tauAnchor: TauAnchor;
-  offsetFromBaseTime?: number;
+  offsetFromBaseTime?: RecDur;
   offsetFromAnchor?: number;
   sortTiebreaker?: number;
   isBlocked?: boolean;
@@ -284,7 +284,7 @@ export interface CardBoundaryComponent {
   type: "cardBoundaryComponent";
   id: string;
   tauAnchor: TauAnchor;
-  offsetFromBaseTime?: number;
+  offsetFromBaseTime?: RecDur;
   offsetFromAnchor?: number;
   sortTiebreaker?: number;
   isBlocked?: boolean;
@@ -308,7 +308,7 @@ export interface CardBoundaryComponent {
 export interface PinComponent {
   type: "sceneComponent";
   id: string;
-  offsetFromBaseTime?: number;
+  offsetFromBaseTime?: RecDur;
   offsetFromAnchor?: number;
   tauAnchor: TauAnchor;
   sortTiebreaker?: number;
@@ -779,7 +779,7 @@ export interface ResolvedVoiceMap {
 export interface ResolvedComposition {
   composition: Composition;
   taus: Tau[];                           // shortcut: composition.timeline.superTau.taus
-  duration: number;                      // rendered (output-clock) duration: Σ duration/speed
+  duration: PlayDur;                     // rendered (output-clock) duration: Σ duration/speed
   sourceRefs: Map<string, MediaRef>;     // mediaRefId → MediaRef used by taus
   formattedWords: CompWord[];       // layer 4 (lib/text-layer.ts): each clip's text paired from its ref's words; times match audioSegment.offset coordinates (sequence time for combined refs, source time for per-track refs)
 }
@@ -901,7 +901,7 @@ export interface SpeakerRoute {
 export interface RenderedAudio {
   samples: Float64Array;  // energy values at regular intervals
   sampleRate: number;     // samples per second
-  duration: number;       // total seconds
+  duration: PlayDur;      // total seconds
 }
 
 /** Parallel mapping from each sample back to the tau that owns it. */
@@ -915,14 +915,14 @@ export interface TauMapping {
 export interface SilentRegion {
   start: number;    // seconds into composition
   end: number;      // seconds into composition
-  duration: number; // end - start
+  duration: PlayDur; // end - start
 }
 
 // ─── Tau edits ──────────────────────────────────────────────────────────────
 
 export type TauEdit =
-  | { type: "shrink"; tauIndex: number; newOffset: RefT; newDuration: number }
-  | { type: "split"; tauIndex: number; keeps: { offset: RefT; duration: number }[] }
+  | { type: "shrink"; tauIndex: number; newOffset: RefT; newDuration: RecDur }
+  | { type: "split"; tauIndex: number; keeps: { offset: RefT; duration: RecDur }[] }
   | { type: "remove"; tauIndex: number };
 
 // ─── Golden fixture types ───────────────────────────────────────────────────

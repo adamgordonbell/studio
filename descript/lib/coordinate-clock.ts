@@ -19,7 +19,7 @@
  */
 
 import type { Tau, AudioTau, TrackTau } from "./types.js";
-import { earlier, later, plus, type CompT, type RefT, type SeqT, type TrackT } from "./clock-types.js";
+import { earlier, later, playedLen, plus, type CompT, type PlayDur, type RecDur, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 
 const EPS = 0.001;
 
@@ -157,8 +157,8 @@ export type Slot<Out extends number = number, Src extends number = number> =
  * the audio segment, not the tau, so a `TauSpec` an edit is about to write measures the same
  * way as a stored clip. No segment (a text-only tau) or no duration = 0; no speed = 1.
  */
-export function renderedDuration(a: { duration?: number; speed?: number } | undefined): number {
-  return (a?.duration ?? 0) / (a?.speed || 1);
+export function renderedDuration(a: { duration?: RecDur; speed?: number } | undefined): PlayDur {
+  return playedLen(a?.duration ?? 0, a?.speed);
 }
 
 /**

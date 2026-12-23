@@ -12,7 +12,7 @@
  * test/fixtures/music-layer/app-made-layer.slim.json.
  */
 // No node:* import: the FST client bundles this module.
-import { zero, type RefT } from "../clock-types.js";
+import { zero, type RecDur, type RefT } from "../clock-types.js";
 import { uuid } from "../doc-ids.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
 import type { CardBoundaryComponent, Composition, Effect, FormattedWord, MarkerComponent, PinComponent, PinScene, Tau, Timeline, TrackComponent, TimedTau } from "../types.js";
@@ -202,7 +202,7 @@ export function makePin(o: {
   sceneId: string;
   tauId: string;
   location?: number;
-  nudge?: number;
+  nudge?: RecDur;
   endAnchor?: PinComponent["endAnchor"];
   id: string;
 }): PinComponent {

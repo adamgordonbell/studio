@@ -2,7 +2,7 @@
  * store/types.ts — Edit description types for applyEdits.
  */
 
-import type { RefT, SeqT, TrackT } from "../clock-types.js";
+import type { RecDur, RefT, SeqT, TrackT } from "../clock-types.js";
 import type { SeqRefId, TrackRefId } from "../id-types.js";
 import type { TrackWord } from "../text-layer.js";
 
@@ -71,13 +71,13 @@ export interface StoredTrailing {
 export interface StoredAround {
   source: import("./alignment-source.js").AlignmentSourceEntry[];
   words: string;
-  comps: { tauId: string; offset: RefT; duration: number; text: string }[];
+  comps: { tauId: string; offset: RefT; duration: RecDur; text: string }[];
 }
 
 export interface TauSpec {
   mediaRefId?: string;  // undefined for spacer taus / text-only taus
   offset?: RefT;        // on the clock of what it cites; omit for text-only taus (no audioSegment)
-  duration?: number;    // omit for text-only taus (no audioSegment)
+  duration?: RecDur;    // omit for text-only taus (no audioSegment)
   isBlocked?: boolean;
   speed?: number;
   gain?: number;
@@ -117,9 +117,9 @@ export interface TauSpec {
 
 /** A `TauSpec` by kind. What reads one gets its kind from `isRecordingSpec` or from its maker;
  *  `replaceTau` holds the open `TauSpec`, because a stored action log row does. */
-export type RecordingSpec = TauSpec & { mediaRefId: string; offset: RefT; duration: number };
+export type RecordingSpec = TauSpec & { mediaRefId: string; offset: RefT; duration: RecDur };
 /** Silence that holds time open (lib/spacer.ts). */
-export type SpacerSpec = TauSpec & { mediaRefId?: undefined; offset: RefT; duration: number };
+export type SpacerSpec = TauSpec & { mediaRefId?: undefined; offset: RefT; duration: RecDur };
 /** A line with no audio: an unmatched narration line, a script clip. */
 export type TextSpec = Pick<TauSpec, "text" | "isBlocked" | "isScriptClip" | "defaultSpeakerId"> & { mediaRefId?: undefined; offset?: undefined; duration?: undefined };
 
@@ -345,7 +345,7 @@ export type Edit =
       mediaRefId: string;
       /** Source seconds in the ref's own clock (audioSegment.offset space). */
       offset: RefT;
-      duration: number;
+      duration: RecDur;
       /** Layer name in the app's timeline; defaults to the media's display name. */
       name?: string;
       gain?: number;
@@ -371,12 +371,12 @@ export type Edit =
       anchorTauId: string;
       /** Character index into the anchor tau's `text.string` (an integer caret position). */
       location: number;
-      /** Seconds added to the anchor's time; signed. */
-      offsetFromBaseTime: number;
+      /** How far from the anchor it starts, in seconds of the anchor clip's recording; signed. */
+      offsetFromBaseTime: RecDur;
       mediaRefId: string;
       /** Source seconds of the ref (audioSegment.offset space). */
       offset: RefT;
-      duration: number;
+      duration: RecDur;
       name?: string;
       /** audioSegment.gain (linear). Default 1. */
       gain?: number;

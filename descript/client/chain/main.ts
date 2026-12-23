@@ -518,7 +518,7 @@ async function labelsFor(speaker: string, s0: number, s1: number): Promise<Label
   const to = Math.min(duration, s1 + pad);
   try {
     const r = (await (
-      await fetch(u(`/chain/${EP}/labels?speaker=${speaker}&s0=${from}&s1=${to}`))
+      await fetch(u(`/chain/${EP}/labels?speaker=${encodeURIComponent(speaker)}&s0=${from}&s1=${to}`))
     ).json()) as { words?: LabelWord[] };
     const words = r.words ?? [];
     labelCache.set(speaker, { from, to, words });

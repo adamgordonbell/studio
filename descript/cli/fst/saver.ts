@@ -38,8 +38,8 @@ export interface Saved {
   cursor: Cursor;
   /** how many of the batch the backend now holds */
   saved: number;
-  /** the app would refuse the next one. `text`: what to say when `undone` edits go with it */
-  refused?: { text: (undone: number) => Said };
+  /** the app would refuse `edit`, one of the batch. `text`: what to say when `undone` edits go with it */
+  refused?: { edit: ToSave; text: (undone: number) => Said };
 }
 
 /** Nothing of the batch was saved. */
@@ -95,12 +95,13 @@ export function saver(backend: FstBackend, check: Pick<SaveCheck, "check">): Sav
         }
         const saved = good ? good.at + 1 : 0;
         if (!bad) return { cursor, saved };
-        const { op, seq, doc } = batch[bad.at];
+        const edit = batch[bad.at];
+        const { op, seq, doc } = edit;
         const { problems } = bad.verdict;
         console.error(
           `[save-refused] ${op} (seq ${seq}): the app would refuse the document; not sent\n   problems:\n${problems.map((p) => `     ${p.message}`).join("\n")}\n   changed since the last save:\n${deltaPlaces(diff(cursor.doc, doc)).map((x) => `     ${x}`).join("\n")}`,
         );
-        return { cursor, saved, refused: { text: (undone) => refusalText(problems, doc, undone) } };
+        return { cursor, saved, refused: { edit, text: (undone) => refusalText(problems, doc, undone) } };
       } catch (err) {
         console.error(`[persist] ${last.op}:`, err);
         if (err instanceof CheckUnavailable) throw new SaveFailed({ error: "⚠ edit undone: the save check is not running", why: noCheckText(err.message) });

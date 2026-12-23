@@ -34,6 +34,8 @@ interface Save {
   /** saved, all of it or the first `n`; the next one is then refused */
   ok: (n?: number) => void;
   fail: (staleBase?: boolean) => void;
+  /** the first `n` saved, and the first one refused */
+  refuse: (n: number) => void;
 }
 
 function setup(o: { findings?: Partial<Findings> } = {}) {
@@ -50,8 +52,9 @@ function setup(o: { findings?: Partial<Findings> } = {}) {
             done({
               cursor: n > 0 ? { doc: batch[n - 1].doc, headRef: `${projectId}-${batch[n - 1].seq}`, serverIndex: from.serverIndex + 1 } : from,
               saved: n,
-              ...(n < batch.length ? { refused: { text: (undone: number) => ({ error: `refused, ${undone} undone` }) } } : {}),
+              ...(n < batch.length ? { refused: { edit: batch[n], text: (undone: number) => ({ error: `refused, ${undone} undone` }) } } : {}),
             }),
+          refuse: (n) => done({ cursor: { ...from, doc: batch[n - 1].doc }, saved: n, refused: { edit: batch[0], text: () => ({ error: "refused" }) } }),
           fail: (staleBase) => failed(new SaveFailed({ error: "no network" }, staleBase)),
         });
       }),
@@ -147,6 +150,21 @@ describe("an edit and its save", () => {
     expect(p.outcomeOf(good.ticket)?.last).toMatchObject({ ok: true });
     expect(p.outcomeOf(bad.ticket)?.last).toMatchObject({ ok: false, error: "refused, 1 undone" });
     expect(p.last).toMatchObject({ ok: false, error: "refused, 1 undone" });
+  });
+
+  it("a refusal that comes with the whole batch saved, or with nothing to undo on disk, still ends the save", async () => {
+    const { p, save, write } = setup();
+    write(mute(1));
+    const first = await save(0);
+    const { FST_STATE_DIR } = process.env;
+    process.env.FST_STATE_DIR = "/dev/null/no-such-folder";
+    first.refuse(1);
+    await p.settled();
+    process.env.FST_STATE_DIR = FST_STATE_DIR;
+    expect(p.last).toMatchObject({ ok: false, op: "redact", error: "refused" });
+    expect(await write(mute(2)).applied).toMatchObject({ did: true });
+    (await save(1)).ok();
+    await p.settled();
   });
 
   it("a write waiting behind one that is undone is not made on the timeline without it", async () => {

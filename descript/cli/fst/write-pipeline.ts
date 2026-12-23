@@ -11,7 +11,7 @@
  * waits by then. A save that fails undoes every edit not saved: they were made on top of each other.
  */
 import type { Broadcast } from "./tabs.js";
-import { SaveFailed, type Cursor, type Said, type Saver } from "./saver.js";
+import { SaveFailed, type Cursor, type Said, type Saver, type ToSave } from "./saver.js";
 import type { LintPlane } from "./lint-plane.js";
 import type { Place, Session, View } from "./session.js";
 import { availOf } from "../../lib/fst/avail.js";
@@ -427,7 +427,7 @@ export class WritePipeline {
         at.saved = r.cursor;
         this.unsaved.splice(0, r.saved);
         if (r.saved > 0) this.o.tell("settled", { seq: batch[r.saved - 1].seq, ok: true });
-        if (r.refused) this.undoUnsaved(at, batch[r.saved], r.refused.text(this.unsaved.length));
+        if (r.refused) this.undoUnsaved(at, r.refused.edit, r.refused.text(this.unsaved.length));
       } catch (err) {
         const said = err instanceof SaveFailed ? err.said : { error: `save to Descript failed (${String((err as Error).message)}) — timeline reverted to the last saved state` };
         this.undoUnsaved(at, batch[batch.length - 1], said);
@@ -438,19 +438,28 @@ export class WritePipeline {
 
   /** Back to what the backend holds, and say so. Undoing is enough: that document was saved, and the next
    *  edit's is checked in its turn. */
-  private undoUnsaved(at: Opening, culprit: Revision, said: Said): void {
+  private undoUnsaved(at: Opening, culprit: Pick<ToSave, "op" | "seq">, said: Said): void {
     const lost = this.unsaved;
     this.unsaved = [];
     this.failures++;
     at.snapshots = []; // of a timeline that is no more
     at.session.move(at.saved.doc);
-    removeActions(at.session.projectId, lost.flatMap((r) => r.rows));
+    this.quietly("the undone edits' History rows", () => removeActions(at.session.projectId, lost.flatMap((r) => r.rows)));
     for (const r of lost) {
       r.lost = true;
       this.report(r.ticket, { ok: false, op: r.op, ...said });
     }
     this.latest = { ok: false, op: culprit.op, ...said };
     this.o.tell("persist-failed", { seq: culprit.seq, revertedToSeq: at.session.seq, hash: at.session.hash(), ...said, avail: this.avail() });
+  }
+
+  /** Write a state file beside a save: a disk that refuses it must not stop the save, or the undoing. */
+  private quietly(what: string, write: () => void): void {
+    try {
+      write();
+    } catch (err) {
+      console.error(`[state] ${what} could not be written:`, err);
+    }
   }
 
   private report(ticket: string, last: LastWrite): void {

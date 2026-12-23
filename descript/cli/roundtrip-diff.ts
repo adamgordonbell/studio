@@ -13,6 +13,7 @@ import fs from "node:fs";
 import { formatTime } from "../lib/utils.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import type { GoldenQuote } from "../lib/types.js";
+import { must } from "../lib/maps.js";
 
 function main() {
   const [fixturePath, draftPath] = process.argv.slice(2);
@@ -61,7 +62,7 @@ function main() {
           });
         }
       } else {
-        const gt = q.ground_truth!;
+        const gt = must(q.ground_truth, `ground truth for ${q.quote_id}`);
         const time = `${formatTime(gt.start_time_sec)}-${formatTime(gt.end_time_sec)}`;
         results.push({
           type: "matched",

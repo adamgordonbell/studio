@@ -17,7 +17,10 @@ import type {
   TauMapping,
   RenderedAudio,
 } from "../types.js";
+import { audioTauAt } from "../types.js";
 import { renderedDuration, tauCompStarts, clipSrc } from "../coordinate-clock.js";
+import { pushTo } from "../maps.js";
+import { isHeard } from "../heard.js";
 
 // --- Speed edit planning ---
 
@@ -73,7 +76,9 @@ export function planSpeedEdits(
 
     for (const ti of touchedTaus) {
       const tau = taus[ti];
-      if (!tau.audioSegment?.mediaRefId) continue; // skip spacers
+      // Not a spacer, nor a clip that plays nothing: a struck one saves no time, and a muted one is
+      // silent on purpose (a patched word, whose new take is laid over it at this length).
+      if (!isHeard(tau)) continue;
 
       const as = tau.audioSegment;
       const renderStart = tauStarts[ti];
@@ -85,8 +90,7 @@ export function planSpeedEdits(
       const srcEnd = clipSrc(as, renderStart, earlier(asComp(cutEnd), renderEnd));
       if (srcEnd <= srcStart) continue;
 
-      if (!cutsByTau.has(ti)) cutsByTau.set(ti, []);
-      cutsByTau.get(ti)!.push({ start: srcStart, end: srcEnd });
+      pushTo(cutsByTau, ti, { start: srcStart, end: srcEnd });
     }
   }
 
@@ -94,7 +98,7 @@ export function planSpeedEdits(
   const edits: SpeedEdit[] = [];
 
   for (const [ti, cuts] of cutsByTau) {
-    const as = taus[ti].audioSegment!;
+    const as = audioTauAt(taus, ti).audioSegment;
     const tauStart = as.offset;
     const tauEnd = plus(as.offset, as.duration);
     // A tau that's already sped keeps its speed on audible segments; silent

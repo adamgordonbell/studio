@@ -241,7 +241,7 @@ export function deriveView(resolved: ResolvedProject, comp: ResolvedComposition,
     refTracks,
     refTrackIds,
     // Over sequence twins the doc is resolved within one (lib/sequence-twins.ts): that one's.
-    srcRef: (resolved.scope ? resolved.sequences.find((s) => resolved.scope!.sequenceRefIds.includes(s.mediaRef.id)) : undefined)?.mediaRef.id ?? resolved.sequences[0]?.mediaRef.id ?? null,
+    srcRef: resolved.sequences.find((s) => resolved.scope?.sequenceRefIds.includes(s.mediaRef.id))?.mediaRef.id ?? resolved.sequences[0]?.mediaRef.id ?? null,
     refClips,
     refScenes,
     removedSpans,

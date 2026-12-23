@@ -12,6 +12,7 @@
 import { asSeq, between, earlier, later, plus, type SeqT } from "../clock-types.js";
 import { outEnd, trackSlots } from "../coordinate-clock.js";
 import { remapToSequenceTime } from "../resolve-formatted-words.js";
+import { plainOf } from "../plain.js";
 import type { AlignmentWord } from "../types.js";
 import type { TrackReads } from "./track-reads.js";
 
@@ -32,7 +33,9 @@ export function alignmentSourceFor(
   words: readonly AlignmentWord<SeqT>[],
   mediaDuration: number = words.length ? words[words.length - 1].endTime : 0,
 ): AlignmentSourceEntry[] {
-  return spliceEntries(tracks, stored.entries, stored.words, words, buildEntries(tracks, words, plus(asSeq(0), mediaDuration)));
+  // read plain: the stored entries are searched once per word, and through a draft every step of a
+  // search is a proxy trap
+  return spliceEntries(tracks, plainOf(stored.entries), stored.words, words, buildEntries(tracks, words, plus(asSeq(0), mediaDuration)));
 }
 
 /** The span of a run of alignmentSource entries. */
@@ -91,13 +94,21 @@ function spliceEntries(
     return lo;
   };
   const wk = (w: AlignmentWord<SeqT>) => `${w.word}|${w.startTime}|${w.endTime}|${w.speaker?.speakerId ?? ""}`;
-  const prevKeys = new Set(prevWords.map(wk));
-  const nextKeys = new Set(nextWords.map(wk));
+  // A word object in both lists neither came nor went: writeSequenceAlignment keeps the stored
+  // objects away from a change. Only the rest are compared by key, against the words that start
+  // when one of them does (the key holds the start).
+  const [was, is] = [new Set(prevWords), new Set(nextWords)];
+  const came = nextWords.filter((w) => !was.has(w));
+  const went = prevWords.filter((w) => !is.has(w));
+  const starts = new Set([...came, ...went].map((w) => w.startTime));
+  const keysOf = (ws: readonly AlignmentWord<SeqT>[]) => new Set(ws.filter((w) => starts.has(w.startTime)).map(wk));
+  const prevKeys = keysOf(prevWords);
+  const nextKeys = keysOf(nextWords);
   const replace = new Array<boolean>(old.length).fill(false);
   const touch = (a: SeqT, b: SeqT) => { for (let i = entryAt(a); i <= entryAt(b); i++) replace[i] = true; };
   // a word that came or went
-  for (const w of nextWords) if (!prevKeys.has(wk(w))) touch(w.startTime, w.endTime);
-  for (const w of prevWords) if (!nextKeys.has(wk(w))) touch(w.startTime, w.endTime);
+  for (const w of came) if (!prevKeys.has(wk(w))) touch(w.startTime, w.endTime);
+  for (const w of went) if (!nextKeys.has(wk(w))) touch(w.startTime, w.endTime);
   // a word whose stored entry names a clip that no longer plays it (the silence split it off)
   for (const w of nextWords) {
     const m = between(w.startTime, w.endTime);

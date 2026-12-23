@@ -117,6 +117,16 @@ describe("clock equivalence at speed=1 (gate 1 — must never change)", () => {
       },
     ]);
   });
+
+  it("speed: a struck or muted clip is left alone", () => {
+    const energyMap: EnergyMap = new Map([["A", rms([10, 0.5], [20, 0], [20, 0.5])]]);
+    const plan = (t: Tau) => { const { audio, mapping, regions } = pipeline([t], energyMap); return planSpeedEdits(regions, mapping, audio, 2, 0.2); };
+    const muted = tau("t1", "A", 0, 5.0);
+    muted.audioSegment!.gain = 0;
+    expect(plan(tau("t1", "A", 0, 5.0))).toHaveLength(1);
+    expect(plan({ ...tau("t1", "A", 0, 5.0), isBlocked: true })).toEqual([]);
+    expect(plan(muted)).toEqual([]);
+  });
 });
 
 // --- Gate 2: speed=2 divergence (the clock's output pinned as correct) ---

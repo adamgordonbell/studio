@@ -26,6 +26,7 @@ import type { AlignmentWord } from "../types.js";
 import { normalizeWord } from "./match-quote.js";
 import { EDGE_EPS, spanShowsWord } from "./word-coverage.js";
 import { formatTime } from "../utils.js";
+import { pushTo } from "../maps.js";
 
 const FILLERS = new Set(["um", "uh", "erm", "hmm", "mm"]);
 
@@ -120,8 +121,7 @@ export function verifyAssembly(
   };
   const spansByRef = new Map<string, { t0: number; t1: number }[]>();
   for (const s of finalSpans) {
-    if (!spansByRef.has(s.mediaRefId)) spansByRef.set(s.mediaRefId, []);
-    spansByRef.get(s.mediaRefId)!.push(s);
+    pushTo(spansByRef, s.mediaRefId, s);
   }
   // Composition clock: finalSpans are in comp (playback) order, so a word's comp
   // time is the running sum of prior span durations plus its offset into the span
@@ -146,8 +146,7 @@ export function verifyAssembly(
   };
   const devsByRef = new Map<string, AssemblyDeviation[]>();
   for (const d of deviations) {
-    if (!devsByRef.has(d.mediaRefId)) devsByRef.set(d.mediaRefId, []);
-    devsByRef.get(d.mediaRefId)!.push(d);
+    pushTo(devsByRef, d.mediaRefId, d);
   }
 
   for (const [refId, intent] of intents) {
@@ -273,10 +272,10 @@ export function printAssemblySummary(s: AssemblySummary): void {
     );
     // Comp-time seek targets so a re-added word can be auditioned in the comp.
     const fills = s.findings
-      .filter((f) => f.cause === "refine-loud-cuts" && f.compTime != null)
-      .sort((a, b) => (a.compTime ?? 0) - (b.compTime ?? 0));
+      .flatMap((f) => (f.cause === "refine-loud-cuts" && f.compTime != null ? [{ ...f, compTime: f.compTime }] : []))
+      .sort((a, b) => a.compTime - b.compTime);
     for (const f of fills.slice(0, 20)) {
-      console.log(`       comp ${formatTime(f.compTime!)}  [${f.refineSide ?? "?"}]  "${f.word}"`);
+      console.log(`       comp ${formatTime(f.compTime)}  [${f.refineSide ?? "?"}]  "${f.word}"`);
     }
     if (fills.length > 20) console.log(`       … ${fills.length - 20} more (see assembly report)`);
   }

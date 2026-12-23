@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { nextComp, nextSrc, scheduleClock, type Clock, type CompInputs } from "../client/transport-tick.js";
 import { asComp, asSeq } from "../lib/clock-types.js";
 
-const SEGS = [{ playable: true, outStart: asComp(0), outEnd: asComp(50) }, { playable: false }, { playable: true, outStart: asComp(50), outEnd: asComp(200) }];
+const SEGS: CompInputs["segs"] = [{ playable: true, outStart: asComp(0), outEnd: asComp(50) }, { playable: false }, { playable: true, outStart: asComp(50), outEnd: asComp(200) }];
 const at = (head: number, ended = false): Clock => ({ head, pos: head, ended });
 /** A 60 s window from 0 of a 200 s composition. */
 const frame = (now: Clock, o: Partial<CompInputs> = {}) => nextComp({

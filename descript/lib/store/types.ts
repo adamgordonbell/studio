@@ -115,6 +115,18 @@ export interface TauSpec {
   clip?: Omit<import("../types.js").Tau, "text"> & { attributes?: import("../types.js").Tau["text"]["attributes"] };
 }
 
+/** A `TauSpec` by kind. What reads one gets its kind from `isRecordingSpec` or from its maker;
+ *  `replaceTau` holds the open `TauSpec`, because a stored action log row does. */
+export type RecordingSpec = TauSpec & { mediaRefId: string; offset: RefT; duration: number };
+/** Silence that holds time open (lib/spacer.ts). */
+export type SpacerSpec = TauSpec & { mediaRefId?: undefined; offset: RefT; duration: number };
+/** A line with no audio: an unmatched narration line, a script clip. */
+export type TextSpec = Pick<TauSpec, "text" | "isBlocked" | "isScriptClip" | "defaultSpeakerId"> & { mediaRefId?: undefined; offset?: undefined; duration?: undefined };
+
+/** Does this spec play a span of a recording (of `mediaRefId`, when given)? */
+export const isRecordingSpec = (s: TauSpec, mediaRefId: string | undefined = s.mediaRefId): s is RecordingSpec =>
+  !!mediaRefId && s.mediaRefId === mediaRefId && s.offset !== undefined && s.duration !== undefined;
+
 /** Marker anchored to a tau (appears on noAudioTrack as a heading label). */
 export interface MarkerSpec {
   text: string;         // e.g. "## Introduction"
@@ -139,7 +151,7 @@ export type Edit =
   | {
       type: "addComposition";
       name: string;
-      specs: TauSpec[];
+      specs: (RecordingSpec | TextSpec)[];
       registerInFolder?: boolean;    // add to rootCompositionFolder.items
       addCardBoundary?: boolean;     // add cardBoundaryComponent anchored to first tau
       markers?: MarkerSpec[];        // heading markers on noAudioTrack

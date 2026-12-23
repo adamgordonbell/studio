@@ -78,10 +78,10 @@ export function newSequenceEdit(project: ResolvedProject, spec: NewSequenceSpec)
   const refs = spec.tracks.map((t) => {
     const ref = project.doc.mediaLibrary.mediaRefs.find((r) => r.id === t.mediaRefId);
     if (!ref?.audio) throw new Error(`add-sequence: media ref ${t.mediaRefId} is not an audio recording in this project`);
-    return ref;
+    return { t, duration: ref.audio.duration };
   });
 
-  const scenes = spec.tracks.map((t, i): SequenceScene => {
+  const scenes = refs.map(({ t, duration }): SequenceScene => {
     const id = mintId();
     const timelineId = mintId();
     const superTauId = mintId();
@@ -104,7 +104,7 @@ export function newSequenceEdit(project: ResolvedProject, spec: NewSequenceSpec)
               audioSegment: {
                 mediaRefId: t.mediaRefId,
                 offset: 0,
-                duration: refs[i].audio!.duration,
+                duration,
                 gain: 1,
                 suppressAutoMerge: false,
                 speed: 1,
@@ -129,7 +129,7 @@ export function newSequenceEdit(project: ResolvedProject, spec: NewSequenceSpec)
     } as unknown as SequenceScene;
   });
 
-  const duration = spec.duration ?? Math.max(...refs.map((r) => r.audio!.duration));
+  const duration = spec.duration ?? Math.max(...refs.map((r) => r.duration));
   const refId = mintId();
   const mediaRef = {
     id: refId,
@@ -266,7 +266,8 @@ export function addSequence(project: ResolvedProject, spec: NewSequenceSpec, opt
     text,
   });
   const after = applyEdits(withSeq, compEdits);
-  const sequence = after.sequences.find((s) => s.mediaRef.id === seqRefId)!;
+  const sequence = after.sequences.find((s) => s.mediaRef.id === seqRefId);
+  if (!sequence) throw new Error(`add-sequence: the new sequence ${seqRefId} did not resolve once its composition was made`);
 
   // Everything that was there must still be exactly as it was, measured against the project as
   // any save leaves it (an empty edit list applied), since that much is not ours to avoid.
@@ -339,7 +340,8 @@ export function planAddSequenceFrom(project: ResolvedProject, opts: { name: stri
   const seen = new Set<string>();
   const tracks: FromTrack[] = [];
   for (const sceneId of order) {
-    const t = from.tracks.find((x) => x.scene.id === sceneId)!;
+    const t = from.tracks.find((x) => x.scene.id === sceneId);
+    if (!t) throw new Error(`sequence "${sequenceLabel(from)}": track ${sceneId} does not resolve to a recording with words: refusing to drop a speaker`);
     const ref = t.mediaRef;
     if (seen.has(ref.id)) continue; // two tracks of one recording: one fresh track plays it
     seen.add(ref.id);

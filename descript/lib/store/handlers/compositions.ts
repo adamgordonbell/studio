@@ -29,7 +29,7 @@ export const addComposition: Handler<"addComposition"> = (ctx, edit) => {
 
   const taus: Tau[] = edit.specs.map((spec) => {
     // Text-only tau (script clip or unmatched narration) — no audioSegment
-    if (spec.duration === undefined || spec.offset === undefined) {
+    if (spec.offset === undefined) {
       return makeTextTau({
         id: ids.fresh(),
         text: spec.text ?? "\n",
@@ -189,7 +189,7 @@ export const deleteComposition: Handler<"deleteComposition"> = (ctx, edit) => {
 
   const gone = layersOnlyOn(doc, target.id);
   doc.compositions = doc.compositions.filter(c => c.id !== target.id);
-  if (gone.size > 0) doc.pinScenes = doc.pinScenes!.filter((s) => !gone.has(s.id));
+  if (gone.size > 0) doc.pinScenes = doc.pinScenes?.filter((s) => !gone.has(s.id));
   // Copies made before 2026-09-26 have card layers that name the composition they were copied from.
   // Such a layer is its own composition's; the track scene it shows stays as it was.
   for (const { scene } of documentScenes(doc, ["composition", "pin"])) {

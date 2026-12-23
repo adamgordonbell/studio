@@ -49,3 +49,21 @@ export type ViewSegment =
   | { type: "jump"; sourceId: string; fromSourceTime: RefT; toSourceTime: RefT; playable: false };
 
 export type PlayableSegment = Extract<ViewSegment, { playable: true }>;
+/** A clip of a recording. */
+export type KeptSegment = Extract<ViewSegment, { type: "kept" }>;
+/** Removed material between two clips, drawn as grey waveform or as a skip marker. */
+export type RemovedSegment = Extract<ViewSegment, { type: "visible-cut" | "collapsed-skip" }>;
+/** The kinds that are a stretch of a recording: only these have `sourceStart` and `sourceEnd`. */
+export type SourcedSegment = KeptSegment | RemovedSegment;
+
+export const isSourced = (s: ViewSegment): s is SourcedSegment => s.type === "kept" || s.type === "visible-cut" || s.type === "collapsed-skip";
+
+/** The clip at `i`, for a gesture that began on one. */
+export function keptAt(segs: readonly ViewSegment[], i: number): KeptSegment {
+  const s = segs[i];
+  if (s?.type !== "kept") throw new Error(`segment #${i} of ${segs.length} is not a clip`);
+  return s;
+}
+
+/** The recording a segment is on; null for a silence, a source change, or no segment. */
+export const segRef = (s: ViewSegment | undefined): string | null => (s && "sourceId" in s ? s.sourceId : null);

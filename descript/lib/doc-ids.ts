@@ -15,6 +15,7 @@
 import { plainOf } from "./plain.js";
 import { WHOLE_DOCUMENT, entitiesOnly, walkIds, type Decl } from "./doc-references.js";
 import type { Composition, DescriptDocument, PinScene } from "./types.js";
+import { must } from "./maps.js";
 
 /** crypto.randomUUID where available, spec-shaped v4 via getRandomValues elsewhere.
  *  `crypto.randomUUID` is SECURE-CONTEXT-ONLY in browsers: absent on plain-HTTP custom hosts like
@@ -72,7 +73,7 @@ export function uniqueId(seed: string, taken: Set<string>): string {
   return id;
 }
 
-const ENTITIES = entitiesOnly(WHOLE_DOCUMENT)!;
+const ENTITIES = must(entitiesOnly(WHOLE_DOCUMENT), "object in the document's shape");
 
 /** The id of every object in the document, whatever kind it is. */
 export function idsInUse(doc: DescriptDocument): Set<string> {

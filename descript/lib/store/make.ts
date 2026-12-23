@@ -15,7 +15,7 @@
 import { zero, type RefT } from "../clock-types.js";
 import { uuid } from "../doc-ids.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
-import type { CardBoundaryComponent, Composition, Effect, FormattedWord, MarkerComponent, PinComponent, PinScene, Tau, Timeline, TrackComponent } from "../types.js";
+import type { CardBoundaryComponent, Composition, Effect, FormattedWord, MarkerComponent, PinComponent, PinScene, Tau, Timeline, TrackComponent, TimedTau } from "../types.js";
 
 /** Gives the id of the part a tag names; `DocIds.fresh` ignores the tag. */
 export type Mint = (tag: string) => string;
@@ -34,26 +34,23 @@ export interface MakeTauOpts<C extends RefT = RefT> {
 }
 
 /** A clip that plays a span of a recording or a sequence (or silence, without `mediaRefId`). */
-export function makeTau<C extends RefT = RefT>(opts: MakeTauOpts<C>): Tau<C> {
-  const tau: Tau<C> = {
+export function makeTau<C extends RefT = RefT>(opts: MakeTauOpts<C>): TimedTau<Tau<C>> {
+  return {
     id: uuid(),
     text: { string: opts.text, attributes: [] },
     ignoreAlignment: false,
     isBlocked: false,
     isScriptClip: opts.isScriptClip ?? false,
+    audioSegment: {
+      offset: opts.offset ?? zero<C>(),
+      duration: opts.duration,
+      gain: opts.gain ?? 1,
+      speed: opts.speed ?? 1,
+      suppressAutoMerge: opts.suppressAutoMerge ?? false,
+      effects: opts.effects ?? [],
+      ...(opts.mediaRefId ? { mediaRefId: opts.mediaRefId } : {}),
+    },
   };
-
-  tau.audioSegment = {
-    offset: opts.offset ?? zero<C>(),
-    duration: opts.duration,
-    gain: opts.gain ?? 1,
-    speed: opts.speed ?? 1,
-    suppressAutoMerge: opts.suppressAutoMerge ?? false,
-    effects: opts.effects ?? [],
-    ...(opts.mediaRefId ? { mediaRefId: opts.mediaRefId } : {}),
-  };
-
-  return tau;
 }
 
 /** The clip that plays `words`: its text, offset and duration are theirs. */

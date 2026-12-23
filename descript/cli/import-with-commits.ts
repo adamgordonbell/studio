@@ -36,6 +36,7 @@ import {
 } from "../lib/descript-api.js";
 import { appWarnings, validateDocumentDeep } from "../lib/validate-project-lib.js";
 import type { DescriptDocument, Commit, ProjectInfo, SignedUploadUrlResponse } from "../lib/types.js";
+import { jsonIn } from "../lib/zip-json.js";
 import { commandFlags } from "./flags.js";
 
 // --- S3 document upload fallback (unique to this file) ---
@@ -176,8 +177,8 @@ async function main(): Promise<void> {
   const buf = fs.readFileSync(inputPath);
   const zip = await JSZip.loadAsync(buf);
 
-  const doc = JSON.parse(await zip.file("document.json")!.async("string")) as DescriptDocument;
-  const proj = JSON.parse(await zip.file("project.json")!.async("string")) as ProjectInfo;
+  const doc = await jsonIn<DescriptDocument>(zip, "document.json");
+  const proj = await jsonIn<ProjectInfo>(zip, "project.json");
 
   const commitsFile = zip.file("commits.json");
   const commits: Commit[] | null = commitsFile

@@ -21,7 +21,7 @@ import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, Tau, TextAttribute } from "../types.js";
 import { wordsInSpan } from "../word-slice.js";
 import { mediaWords, spanText } from "./clip-text.js";
-import type { TauSpec } from "./types.js";
+import { isRecordingSpec, type RecordingSpec, type TauSpec } from "./types.js";
 
 /**
  * Look up source words (sequence or track) for the tau's mediaRefId.
@@ -117,7 +117,7 @@ export function carveText(from: CarveSource, originalTau: Tau, specs: TauSpec[])
  */
 export function carveAttributes(from: CarveSource, clip: Tau, specs: TauSpec[], texts: string[], trim: boolean | undefined): TextAttribute[][] {
   const a = clip.audioSegment;
-  const isPiece = (s: TauSpec) => !!a?.mediaRefId && s.mediaRefId === a.mediaRefId && s.offset !== undefined && s.duration !== undefined;
+  const isPiece = (s: TauSpec): s is RecordingSpec => !!a?.mediaRefId && isRecordingSpec(s, a.mediaRefId);
   const pieces = specs.filter(isPiece);
   if (!a || !clip.text?.attributes?.length || pieces.length === 0) return specs.map(() => []);
   const textOf = (span: TauSpec) => carveText(from, clip, [span])[0];
@@ -126,14 +126,14 @@ export function carveAttributes(from: CarveSource, clip: Tau, specs: TauSpec[], 
   let whole: Tau["text"] = clip.text;
   let end: RefT = plus(a.offset, a.duration);
   if (trim) {
-    const from = pieces.map((s) => s.offset!).reduce(earlier), to = pieces.map((s) => plus(s.offset!, s.duration!)).reduce(later);
+    const from = pieces.map((s) => s.offset).reduce(earlier), to = pieces.map((s) => plus(s.offset, s.duration)).reduce(later);
     const string = textOf(span(from, to));
     whole = { string, attributes: attributesOfPiece(whole, string, near(to, end) ? "end" : "start") };
     end = to;
   }
   return specs.map((spec, i) => {
     if (!isPiece(spec)) return [];
-    const rest = near(spec.offset! + spec.duration!, end) ? texts[i] : textOf(span(spec.offset!, later(end, plus(spec.offset!, spec.duration!))));
+    const rest = near(spec.offset + spec.duration, end) ? texts[i] : textOf(span(spec.offset, later(end, plus(spec.offset, spec.duration))));
     const left = { string: rest, attributes: attributesOfPiece(whole, rest, "end") };
     return attributesOfPiece(left, spec.text ?? texts[i], "start");
   });

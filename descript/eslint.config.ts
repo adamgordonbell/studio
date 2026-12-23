@@ -55,7 +55,19 @@ export default tseslint.config(
       "@typescript-eslint/no-base-to-string": "error",
       "@typescript-eslint/switch-exhaustiveness-check": "error",
       "@typescript-eslint/no-unnecessary-type-assertion": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/restrict-plus-operands": "error",
+      "@typescript-eslint/restrict-template-expressions": "error",
     },
+  },
+  // No `!`: a type that says what is there (AudioTau, ViewSegment by kind, RecordingSpec), a check that
+  // keeps what it found, or `must` / `mustGet` (lib/maps.ts), which say what was missing.
+  {
+    files: SOURCE,
+    ignores: ["lib/fst/action-log.ts", "lib/fst/row-list.ts"],   // the last 7: a spec's offset and duration, a row's tauId
+    rules: { "@typescript-eslint/no-non-null-assertion": "error" },
   },
   // An unawaited promise in a test is a test that can pass wrongly.
   {
@@ -155,6 +167,31 @@ export default tseslint.config(
         patterns: [{
           group: ["../transport/*", "../transport"],
           message: "Only project-store.ts may import transport. Other store files must be pure.",
+        }],
+      }],
+    },
+  },
+  // A lint rule's file is the rule and what only it needs. What an edit or a route shares with it has a
+  // home in lib/, so a rule can change without an edit changing with it. (The typescript-eslint rule of
+  // the same name: a second block with the plain one would replace a folder's own above.)
+  {
+    files: SOURCE,
+    ignores: [
+      "lib/lint/**",
+      // The list can only shrink. The first five run a rule, or its scan, as their own detector:
+      // what they edit is what it finds.
+      "lib/redact-bleeds-edits.ts", // tauCutSoundRule
+      "lib/resolve-slivers-edits.ts", // computeSlivers
+      "lib/spread-crosstalk-edits.ts", // tauCrosstalkRule
+      "lib/spread-tight-seam-edits.ts", // computeTightSeams
+      "lib/add-sequence.ts", // scanSpeakerChangeBreaks, stripEdit
+      "lib/remove-continuers.ts", // turnReach, clearsGuard and two thresholds of tau-crosstalk's turn test
+    ],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["**/lint/rules/*"],
+          message: "Only lib/lint imports a rule's file. Move what you need out of the rule into lib/, or take the findings from runLint (lib/lint/index.ts).",
         }],
       }],
     },

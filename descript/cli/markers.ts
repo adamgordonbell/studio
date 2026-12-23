@@ -67,8 +67,9 @@ export async function main(): Promise<void> {
     process.exit(2);
   }
   // the file first: a heading it cannot take is refused before anything is read or saved
-  const writes = fromPath !== undefined || setFromPath !== undefined;
-  const md = writes ? readFileSync((setFromPath ?? fromPath)!, "utf-8") : "";
+  const headingsPath = setFromPath ?? fromPath;
+  const writes = headingsPath !== undefined;
+  const md = writes ? readFileSync(headingsPath, "utf-8") : "";
   const headings = headingsFromMarkdown(md);
   const long = headings.filter((h) => h.length > MAX_HEADING_LEN);
   if (long.length > 0) {

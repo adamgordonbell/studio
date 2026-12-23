@@ -45,7 +45,7 @@ export function validateDrift(project: ResolvedProject): string[] {
     for (const scene of scenes) {
       for (const tau of scene.timeline?.superTau?.taus ?? []) {
         const ref = project.mediaRefById.get(tau.audioSegment?.mediaRefId ?? "");
-        if (textIsChecked(tau, ref)) check(scene, tau, rawWords(ref!, tau.audioSegment.offset, tau.audioSegment.duration));
+        if (ref && textIsChecked(tau, ref)) check(scene, tau, rawWords(ref, tau.audioSegment.offset, tau.audioSegment.duration));
       }
     }
   }
@@ -56,14 +56,14 @@ export function validateDrift(project: ResolvedProject): string[] {
   for (const comp of project.compositions) {
     for (const tau of comp.taus) {
       const ref = project.mediaRefById.get(tau.audioSegment?.mediaRefId ?? "");
-      if (!textIsChecked(tau, ref)) continue;
+      if (!ref || !textIsChecked(tau, ref)) continue;
       const { offset, duration, mediaRefId } = tau.audioSegment;
 
       // formattedWords by the tau's mediaRefId (combined→seq time, per-track→source time); media
       // that is neither a sequence's nor a track's has only its own words
       const seqWords = project.sequenceWordsById.get(mediaRefId);
       if (!seqWords) {
-        check(comp.composition, tau, rawWords(ref!, offset, duration));
+        check(comp.composition, tau, rawWords(ref, offset, duration));
         continue;
       }
       // Use the same render path apply-edits uses to derive tau.text.string

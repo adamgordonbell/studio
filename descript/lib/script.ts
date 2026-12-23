@@ -56,13 +56,13 @@ export interface ScriptSegment {
 export const NARRATOR = asSpeakerKey("narrator");
 
 /** A line somebody named says: speech with a speaker. */
-export const isQuote = (s: ScriptSegment): boolean => s.type === "speech" && !!s.speaker;
+export const isQuote = (s: ScriptSegment): s is ScriptSegment & { type: "speech"; speaker: string } => s.type === "speech" && !!s.speaker;
 
 /** Speech with no speaker. */
 export const isNarration = (s: ScriptSegment): boolean => s.type === "speech" && !s.speaker;
 
 /** The key a segment's recording is looked up by: the speaker's name in lower case, or `NARRATOR`. */
-export const speakerKey = (s: ScriptSegment): SpeakerKey => (isQuote(s) ? asSpeakerKey(s.speaker!.toLowerCase()) : NARRATOR);
+export const speakerKey = (s: ScriptSegment): SpeakerKey => (isQuote(s) ? asSpeakerKey(s.speaker.toLowerCase()) : NARRATOR);
 
 export interface Script {
   segments: ScriptSegment[];
@@ -130,8 +130,14 @@ const QUOTE_LINE_RE = /^>\s*(.*)/d;
 
 /** The text of a match group, sliced out of `src` so it keeps its source offsets. */
 function group(src: Tracked, m: RegExpExecArray, i: number): Tracked {
-  const [start, end] = m.indices![i];
+  const [start, end] = groupAt(m, i);
   return slice(src, start, end);
+}
+/** Where a match group of a `d` pattern is. */
+function groupAt(m: RegExpExecArray, i: number): [start: number, end: number] {
+  const at = m.indices?.[i];
+  if (!at) throw new Error(`the pattern gave no place for group ${i}: it needs the d flag`);
+  return at;
 }
 
 /**
@@ -191,7 +197,7 @@ export function scanScript(source: Tracked, opts: { labelStartsSegment?: boolean
         continue;
       }
       flush();
-      const label = trimEnd(slice(trimmed, 0, quoteWithSpeaker.indices![3][0]));
+      const label = trimEnd(slice(trimmed, 0, groupAt(quoteWithSpeaker, 3)[0]));
       current = { segment: { type: "speech", speaker, text: "" }, text: EMPTY, lines: [trimmed], label };
       parts = [body];
       continue;

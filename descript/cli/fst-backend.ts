@@ -26,6 +26,7 @@ import { fetchCommitLog, serverMergeWarnings, type CommitLog, type MergeWarning 
 import { AUDIO_CACHE_DIR, noteCacheUse } from "../lib/audio-cache-dir.js";
 import type { Delta } from "../lib/transport/fst-differ.js";
 import type { DescriptDocument, ProjectInfo } from "../lib/types.js";
+import { must } from "../lib/maps.js";
 
 export interface LoadedDoc {
   doc: DescriptDocument;
@@ -215,7 +216,7 @@ export class LocalBackend implements FstBackend {
     if (this.breakSaves <= 0) return doc;
     this.breakSaves--;
     const broken = structuredClone(doc);
-    const clip = broken.compositions.flatMap((c) => c.timeline.superTau.taus).find((t) => t.audioSegment && /\w/.test(t.text.string))!;
+    const clip = must(broken.compositions.flatMap((c) => c.timeline.superTau.taus).find((t) => t.audioSegment && /\w/.test(t.text.string)), "clip with words to break the save with");
     clip.text.string += " injected words";
     return broken;
   }

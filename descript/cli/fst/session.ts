@@ -197,8 +197,9 @@ export class Session {
    *  there, else another. A ref no view has, or none: the first. */
   viewOf(ref: string | null | undefined, comp?: string | null): View {
     const own = this.at(comp).view;
-    const has = (v: View) => v.sources.refSources.has(ref!);
-    if (!ref || has(own)) return own;
+    if (!ref) return own;
+    const has = (v: View) => v.sources.refSources.has(ref);
+    if (has(own)) return own;
     return [...this.views.values()].find(has) ?? own;
   }
 
@@ -317,7 +318,7 @@ function localFor(files: string[], trackName: string, i: number): string | null 
   const track = stem(trackName);
   return (
     files.find((f) => {
-      const base = stem(f.split("/").pop()!);
+      const base = stem(f.slice(f.lastIndexOf("/") + 1));
       return base.startsWith(track.slice(0, 5)) || track.startsWith(base.slice(0, 5));
     }) ??
     files[i] ??

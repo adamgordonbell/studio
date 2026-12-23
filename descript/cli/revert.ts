@@ -149,10 +149,11 @@ export function unitsToUndo(
 ): { units: Unit[] } | { error: string } | { nothing: string } {
   const runs = runsOf(forward).reverse();
   const runUnit = (r: Run): Unit => ({ label: `run ${runNumber(runs, r)} (${when(r.from)})`, run: r, rows: r.rows });
-  if (choice.row) {
-    const chosen = forward.filter((e) => e.id?.startsWith(choice.row!));
+  const { row } = choice;
+  if (row) {
+    const chosen = forward.filter((e): e is ActionEntry & { id: string } => !!e.id?.startsWith(row));
     if (chosen.length !== 1) return { error: chosen.length ? `"${choice.row}" matches ${chosen.length} rows: give more of the id` : `No row with id ${choice.row}` };
-    return { units: [{ label: `row ${chosen[0].id!.slice(0, 10)}`, run: runs.find((r) => r.rows.includes(chosen[0])), rows: chosen }] };
+    return { units: [{ label: `row ${chosen[0].id.slice(0, 10)}`, run: runs.find((r) => r.rows.includes(chosen[0])), rows: chosen }] };
   }
   if (choice.op) {
     const byType = runsToUndo(forward, live, choice.op);

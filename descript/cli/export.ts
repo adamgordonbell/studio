@@ -121,7 +121,7 @@ export function mediaTypeFor(target: ExportTarget, args: Pick<ExportArgs, "audio
 }
 
 /** The exact body sent to POST /jobs/publish. access_level is pinned to "private". */
-export function buildPublishRequest(target: ExportTarget, args: Pick<ExportArgs, "audio" | "resolution">): PublishRequest {
+export function buildPublishRequest(target: ExportTarget, args: Pick<ExportArgs, "audio" | "resolution">): PublishRequest & Required<Pick<PublishRequest, "media_type">> {
   const media_type = mediaTypeFor(target, args);
   return {
     project_id: target.projectId,
@@ -211,7 +211,7 @@ export async function runExport(target: ExportTarget, args: ExportArgs, io: Expo
   const cwd = io.cwd ?? process.cwd();
   const log = io.log ?? ((l: string) => console.log(l));
   const req = buildPublishRequest(target, args);
-  const mediaType = req.media_type!;
+  const mediaType = req.media_type;
   const defaultPath = defaultOutPath(target, mediaType, cwd);
   const plannedOut = args.out ? path.resolve(cwd, args.out) : defaultPath;
 

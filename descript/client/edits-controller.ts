@@ -37,7 +37,8 @@
 
 import { between, earlier, later, plus } from "../lib/clock-types.js";
 import type { CompT } from "../lib/clock-types.js";
-import { store, type SegLike } from "./store.js";
+import { store } from "./store.js";
+import type { KeptSegment, ViewSegment } from "../lib/fst/types.js";
 import { editPathNow, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, type CompRangeDeleteSpec, type FstEdit, type TrackRedactRangeSpec } from "../lib/fst/edits.js";
 import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
@@ -323,7 +324,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
         commitEdit({op:"redact",speaker:c.body.speaker,s0:asTrack(c.body.s0),s1:asTrack(c.body.s1),seqCoord:false},c.body,c.ok,tell); return;
       case "spread": case "merge": case "absorb": case "trim-silence": tellRoundTrip(c.write,c.body,c.ok,tell); } }
   /** What a planned write asked for once it is on the timeline. */
-  function landed(a: After, own: SegLike | null): unknown {
+  function landed(a: After, own: KeptSegment | null): unknown {
     switch(a.kind){
       case "none": return;
       case "listen": armResolveListen(asComp(a.c0),asComp(a.c1)); return;
@@ -364,12 +365,12 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // `ref` (the lane's track mediaRef id, frozen at gesture time) is the stable identity;
     // speaker is the display/fallback name (lint rows still send only the voice name).
     commitEdit({op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:coord==="sequence"},params,ok); }
-  const clipNow=(id: string): SegLike | null => V.segs.find(x=>x.tauId===id&&x.type==="kept"&&x.sourceStart!=null&&x.sourceEnd!=null)||null;
+  const clipNow=(id: string): KeptSegment | null => V.segs.find((x): x is KeptSegment=>x.type==="kept"&&x.tauId===id)||null;
   // After a spread made to clear a cut, the cut's own clip gets its edge back (lib/fst/spread-follow.ts):
   // a second write, its own History row.
-  function followSpread(a: Extract<After, { kind: "follow-spread" }>, before: SegLike | null): unknown {
+  function followSpread(a: Extract<After, { kind: "follow-spread" }>, before: KeptSegment | null): unknown {
     const hear=function(){ if(a.listen) armResolveListen(asComp(a.listen.c0),asComp(a.listen.c1)); };
-    const src=(s: SegLike)=>({sourceStart:s.sourceStart!,sourceEnd:s.sourceEnd!}), now=a.own&&clipNow(a.own.tauId);
+    const src=({sourceStart,sourceEnd}: KeptSegment)=>({sourceStart,sourceEnd}), now=a.own&&clipNow(a.own.tauId);
     const next=a.own&&before ? ownEdgeAfterSpread(a.own,src(before),now?src(now):null,a.d) : { fine:true as const };
     if("fine" in next){ hear(); return; }
     if("left" in next){ showHint("spread is in (+"+a.d.toFixed(2)+"s), but "+next.left,true); return; }
@@ -432,21 +433,21 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // checked editPathNow(opType). opType keys sync.optimistic + the
   // peak-invalidation decision; editRecord is logged on divergence; okMsg is the success status.
   function optimisticEdit<O extends WriteName>(opType: O, buildEdits: EditBuilder, editRecord: unknown, params: WriteBody<O>, okMsg: string, tell: Outcome = {}){
-    let edited: ResolvedProject, id: number;
-    try{ ({edited,id}=applyLocalEdit(opType,buildEdits,editRecord)); }
+    let edited: ResolvedProject, id: number, baseSeq: number;
+    try{ ({edited,id,baseSeq}=applyLocalEdit(opType,buildEdits,editRecord)); }
     catch(err){ // the client builder rejected it — fall back to the round-trip (the server may differ)
       __optimisticStats.fallback=(__optimisticStats.fallback||0)+1;
       console.log("[optimistic] "+opType+" builder-fallback: "+((err as Error)?.message||String(err)));
       tellRoundTrip(opType,params,okMsg,tell); return; }
     __optimisticStats.applied++;
     // `id` guards every deferred step below: each asks isPending(id) before acting
-    const baseSeq=store.state.sync.pending!.baseSeq;
+
     // 0 ms render from the locally-applied doc. Peak tiles are KEPT here (SY.pendingPeakInvalidate
     // stays false): comp-level ops (trim/cut/delete-range) never touch source audio; track-level
     // ops (redact/restore/silence-range) refresh the waveform on the confirm, once the server has
     // applied — invalidating now would only refetch the pre-apply peaks (A5/R5).
     void loadSegs(true);
-    if(tell.after) setTimeout(function(){ tell.after!(null); },0);   // once that re-derive has run
+    const { after }=tell; if(after) setTimeout(function(){ after(null); },0);   // once that re-derive has run
     // Watchdog: a hung write POST (half-dead connection — fetch neither resolves nor rejects)
     // used to leave sync.pending set FOREVER: the FIFO stayed occupied (every later op silently
     // round-tripped) and the applied-poke swallow ate refreshes. Bound it: after 12s with no
@@ -547,7 +548,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // before/after interval diff — kept comp intervals + refClips lane spans, mapped through
   // the shared splice rule) lives PURE in client/aud-rearm.ts (unit-tested there); this
   // wrapper only actuates: arm, keep in view, repaint.
-  function rearmChanged(before: SegLike[], beforeClips: Record<string,[SeqT,SeqT][][]>){
+  function rearmChanged(before: ViewSegment[], beforeClips: Record<string,[SeqT,SeqT][][]>){
     const span=rearmSpan(V.segs,V.refClips,before,beforeClips);
     if(!span) return;   // nothing mappable changed in this comp — keep whatever range is armed
     const [c0,c1]=span;
@@ -659,8 +660,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // when the segment carries no id (nothing else to go on), and still re-reads live
       // geometry either way, so no stale span is ever sent.
       { id:"edit.removeClip", run(arg){
-          const g=arg?.tauId?V.segs.find(s=>s.tauId===arg.tauId&&s.type==="kept"):V.segs[V.sel];
-          if(!g||g.outStart==null||g.outEnd==null||!(g.outEnd>g.outStart)){
+          const g=arg?.tauId?V.segs.find(s=>s.type==="kept"&&s.tauId===arg.tauId):V.segs[V.sel];
+          if(!g?.playable||!(g.outEnd>g.outStart)){
             showHint("that clip is no longer in the timeline",true); V.sel=-1; return; }
           V.sel=-1; V.pick=null;
           deleteRange(g.outStart,g.outEnd); } },

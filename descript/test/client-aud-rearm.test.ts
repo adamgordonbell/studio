@@ -14,7 +14,7 @@ import type { SrcCompSeg } from "../lib/fst/layout.js";
 
 // a kept comp segment: [s0,s1] of source `ref` landing at comp [o0,o1]
 const kept = (ref: string, s0: number, s1: number, o0: number): SrcCompSeg =>
-  ({ type: "kept", sourceId: ref, sourceStart: asRef(s0), sourceEnd: asRef(s1), outStart: asComp(o0), outEnd: asComp(o0 + (s1 - s0)) });
+  ({ type: "kept", speed: 1, sourceId: ref, sourceStart: asRef(s0), sourceEnd: asRef(s1), outStart: asComp(o0), outEnd: asComp(o0 + (s1 - s0)) });
 const iv = (id: string, s0: number, s1: number, ref = id): SrcIv => ({ id, ref, s0: asRef(s0), s1: asRef(s1) });
 
 describe("subIvs — per-id interval subtraction", () => {
@@ -34,7 +34,7 @@ describe("subIvs — per-id interval subtraction", () => {
 
 describe("keptIvs / clipIvs — the two interval extractions", () => {
   it("keptIvs takes only kept segments with source coords", () => {
-    const segs: SrcCompSeg[] = [kept("a", 0, 5, 0), { type: "removed", sourceId: "a", sourceStart: asRef(5), sourceEnd: asRef(7) }, kept("a", 7, 9, 5)];
+    const segs: SrcCompSeg[] = [kept("a", 0, 5, 0), { type: "visible-cut" }, kept("a", 7, 9, 5)];
     expect(keptIvs(segs)).toEqual([iv("a", 0, 5), iv("a", 7, 9)]);
   });
   it("clipIvs keys per (ref, lane) so overlapping lanes cannot cancel in the diff", () => {

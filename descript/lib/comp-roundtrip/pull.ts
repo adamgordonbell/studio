@@ -166,7 +166,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
   };
   rc.taus.forEach((tau, ti) => {
     const heads = [...(markers.get(tau.id) ?? [])];
-    const tw = tauWords(tau, refToWords);
+    const tw = tauWords(tau, refToWords), seg = tau.audioSegment;
     const locs = wordLocations(tau, tw);
     tw.forEach((w, wi) => {
       const n = tokenKey(w.formatted);
@@ -177,7 +177,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
         pending = [];
         for (const d of due) heads.splice(heads.indexOf(d), 1);
       }
-      if (!n) return;
+      if (!n || !seg) return;
       const sp = speakerOf(project, w);
       const prev = words[words.length - 1];
       const splice = prev && (w.startTime < prev.s - 1e-3 || w.startTime - prev.e > SPLICE_GAP);
@@ -186,7 +186,6 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
         lineStart = words.length;
         lineSp = sp;
       }
-      const seg = tau.audioSegment!;
       const c = clipOut(seg, clock, later<RefT>(w.startTime, seg.offset)); // a word its clip starts partway into is heard from the clip's start
       words.push({ t: w.formatted, n, tau: tau.id, ti, s: w.startTime, e: w.endTime, sp, c: Math.round(c * 100) / 100 });
       wordAt.push(c);

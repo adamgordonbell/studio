@@ -6,14 +6,11 @@ import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { layoutSegments } from "../lib/fst/layout.js";
 import { atTrimFloor, dragPreview, dragSource, edgeCands, handleHalf, outwardRoom, pickEdge, TRIM_MIN, type TrimView } from "../client/trim-drag.js";
-import type { SegLike } from "../client/store.js";
+import type { ViewSegment } from "../lib/fst/types.js";
+import { keptSeg as clip, removedSeg as cut } from "./view-segments.js";
 
 const PXPS = 100;
-const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<SegLike> = {}): SegLike => ({
-  type: "kept", playable: true, tauId: `t${sourceStart}`, sourceId: "seq", sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd), outStart: asComp(outStart), outEnd: asComp(outStart + sourceEnd - sourceStart), ...o,
-});
-const cut = (sourceStart: number, sourceEnd: number, type = "visible-cut"): SegLike => ({ type, playable: false, sourceId: "seq", sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd), duration: sourceEnd - sourceStart });
-const view = (segs: SegLike[], o: Partial<TrimView> = {}): TrimView & { scrollX: number } => {
+const view = (segs: ViewSegment[], o: Partial<TrimView> = {}): TrimView & { scrollX: number } => {
   const opts = { pxps: PXPS, collapse: false, ...o };
   return { segs, words: [], refClips: {}, scrollX: 0, ...opts, layout: layoutSegments(segs, opts).layout };
 };
@@ -61,7 +58,7 @@ describe("how far an edge may be pulled out", () => {
   });
 
   it("across a backward jump, to the nearest clip in source order", () => {
-    const v = view([clip(50, 52, 0), { type: "jump", playable: false }, clip(20, 22, 2), clip(5, 8, 4)]);
+    const v = view([clip(50, 52, 0), { type: "jump", sourceId: "seq", fromSourceTime: asRef(52), toSourceTime: asRef(20), playable: false }, clip(20, 22, 2), clip(5, 8, 4)]);
     expect(outwardRoom(v, 2, "start")).toBe(8);
     expect(outwardRoom(v, 2, "end")).toBe(50);
   });
@@ -137,6 +134,6 @@ describe("the view drawn during a drag", () => {
   });
 
   it("has nothing to draw for a segment with no source", () => {
-    expect(dragPreview(view([{ type: "silence", playable: true, outStart: asComp(0), outEnd: asComp(1) }]), { segIdx: 0, edge: "end" }, asRef(1))).toBeNull();
+    expect(dragPreview(view([{ type: "silence", playable: true, outStart: asComp(0), outEnd: asComp(1), dur: 1 }]), { segIdx: 0, edge: "end" }, asRef(1))).toBeNull();
   });
 });

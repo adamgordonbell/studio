@@ -152,8 +152,9 @@ export function writeSequenceAlignment(
   const combinedTranscriptTaus = seq.transcript.timeline?.superTau?.taus ?? [];
   for (const tau of combinedTranscriptTaus) {
     const a = tau.audioSegment;
-    if (combinedTranscriptTaus.length > 1 && !a?.mediaRefId) continue; // a silence has no words
-    const string = combinedTranscriptTaus.length > 1 ? spanText(merged, a!.offset, a!.duration, "\n") : renderFormattedWords(merged);
+    const several = combinedTranscriptTaus.length > 1;
+    if (several && !a?.mediaRefId) continue; // a silence has no words
+    const string = several && a ? spanText(merged, a.offset, a.duration, "\n") : renderFormattedWords(merged);
     tau.text = { ...tau.text, string };
   }
 

@@ -95,12 +95,22 @@ function textWords(text: string): TextWord[] {
   if (CJK.test(text)) return cjkWords(text);
   const out: TextWord[] = [];
   for (const m of text.matchAll(TOKEN)) {
-    const parts = OUTER_PUNCTUATION.exec(m[0]);
-    if (!parts) continue;
-    const canonical = canonicalWord(parts[2]);
-    if (canonical) out.push({ word: parts[2], canonical, location: m.index + parts[1].length });
+    let t = tokenCache.get(m[0]);
+    if (t === undefined) {
+      if (tokenCache.size >= 50_000) tokenCache.clear();
+      tokenCache.set(m[0], (t = tokenWord(m[0])));
+    }
+    if (t) out.push({ word: t.word, canonical: t.canonical, location: m.index + t.lead });
   }
   return out;
+}
+
+const tokenCache = new Map<string, ReturnType<typeof tokenWord>>();
+/** The word in a token, and how much punctuation leads it; null when it holds none. */
+function tokenWord(token: string): { word: string; canonical: string; lead: number } | null {
+  const parts = OUTER_PUNCTUATION.exec(token);
+  const canonical = parts && canonicalWord(parts[2]);
+  return canonical ? { word: parts[2], canonical, lead: parts[1].length } : null;
 }
 
 /** [583977 `chineseJapaneseEnumerateWords`] Each Han or kana character is a word of its own. */

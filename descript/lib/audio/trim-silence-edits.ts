@@ -7,6 +7,7 @@
 
 import type { Edit, TauSpec } from "../store/types.js";
 import type { Tau, TauEdit } from "../types.js";
+import { audioTauAt } from "../types.js";
 
 /**
  * Convert trim-silence's internal TauEdit[] to store-layer Edit[].
@@ -17,8 +18,8 @@ import type { Tau, TauEdit } from "../types.js";
  */
 export function trimEditsToStoreEdits(tauEdits: TauEdit[], taus: Tau[]): Edit[] {
   return tauEdits.map((edit): Edit => {
-    const tau = taus[edit.tauIndex];
-    const as = tau.audioSegment!;
+    const tau = audioTauAt(taus, edit.tauIndex);
+    const as = tau.audioSegment;
     const mute = tau.isBlocked ? { isBlocked: true } : {}; // a muted clip's pieces stay muted
 
     switch (edit.type) {

@@ -116,7 +116,7 @@ export function findOrderViolations(
  * (nothing is reassigned when already in order, so an immer draft stays clean).
  */
 export function sortTrackComponents({ timeline }: OrderedScene, track: OrderedTrack, clips: ClipIndex): number {
-  const components = timeline[track]?.components;
+  const held = timeline[track], components = held?.components;
   if (!components || components.length < 2) return 0;
   const keyed: { c: TrackComponentEntry; key: OrderKey; slot: number }[] = [];
   components.forEach((c, slot) => {
@@ -129,6 +129,6 @@ export function sortTrackComponents({ timeline }: OrderedScene, track: OrderedTr
   if (moved === 0) return 0;
   const next = [...components];
   for (let i = 0; i < sorted.length; i++) next[keyed[i].slot] = sorted[i].c;
-  timeline[track]!.components = next;
+  held.components = next;
   return moved;
 }

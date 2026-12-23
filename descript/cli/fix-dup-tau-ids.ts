@@ -89,8 +89,9 @@ export function remintDuplicateTauIds(doc: DescriptDocument): { old: string; new
     for (const track of Object.values(s.scene.timeline) as { components?: { tauAnchor?: TauAnchor }[] }[]) {
       if (!Array.isArray(track?.components)) continue;
       for (const c of track.components) {
-        const to = c.tauAnchor && moved.get(c.tauAnchor.tauId);
-        if (to) c.tauAnchor!.tauId = to;
+        const { tauAnchor } = c;
+        const to = tauAnchor && moved.get(tauAnchor.tauId);
+        if (to) tauAnchor.tauId = to;
       }
     }
   }

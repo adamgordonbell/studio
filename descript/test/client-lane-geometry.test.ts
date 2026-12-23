@@ -2,15 +2,12 @@
  * client-lane-geometry.test.ts — the source panel's window, cut lines and grab targets. The rule
  * that matters most: nothing lets a drag into a spacer or a sped clip.
  */
-import { asComp, asRef, asSeq } from "../lib/clock-types.js";
+import { asComp, asSeq } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { bandAt, clipCuts, edgeAt, edgeRange, focusedWindow, labelsInView, laneAtY, laneCuts, lockedWindow, rawUnderGap, srcAnchor, srcRulerStep, timeAtX, type Lanes } from "../client/lane-geometry.js";
 import { layoutSegments } from "../lib/fst/layout.js";
-import type { SegLike } from "../client/store.js";
+import { keptSeg as clip } from "./view-segments.js";
 
-const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<SegLike> = {}): SegLike => ({
-  type: "kept", playable: true, sourceId: "seq", sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd), outStart: asComp(outStart), outEnd: asComp(outStart + sourceEnd - sourceStart), ...o,
-});
 const WIDTH = 1000;   // over 10 s: 100 px a second
 /** Two lanes of 100 px under a 50 px ruler, showing 0-10 s. Lane 0 has audio 0-4, 5-7 and 8-10. */
 const lanes = (o: Partial<Lanes> = {}): Lanes => ({

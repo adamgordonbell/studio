@@ -37,6 +37,7 @@ import path from "node:path";
 import { normalizeWord } from "./text/formatted-word.js";
 import { formatTimeHundredths } from "./utils.js";
 import { layoutClips, type AnchorPoint, type BedAsset, type BedClipSpec, type BedSpec, type BedsPlanSpec, type CompWord, type Keyframe } from "./music-beds.js";
+import { mustGet } from "./maps.js";
 
 // ─── Kit ──────────────────────────────────────────────────────────────────────
 
@@ -131,8 +132,14 @@ export function loadKit(file?: string): Kit {
 /** `note`: a bracket that is not a known cue — descriptive, compiled to nothing, warned about. */
 export type CueKind = "start" | "space" | "louder" | "quieter" | "ending" | "stops" | "loop" | "builds" | "note";
 
-export interface Cue {
-  kind: CueKind;
+/** `[space ~N s]` always has its length. */
+export type SpaceCue = CueAt & { kind: "space"; gap: number };
+export type Cue = (CueAt & { kind: Exclude<CueKind, "space"> }) | SpaceCue;
+
+/** A cue as its bracket reads, before it has its place among the words. */
+type UnplacedCue = Omit<CueAt & { kind: Exclude<CueKind, "space"> }, "wordIndex"> | Omit<SpaceCue, "wordIndex">;
+
+interface CueAt {
   /** The bracket text as written. */
   text: string;
   /** 1-based line in the score file. */
@@ -165,7 +172,7 @@ export interface ParsedScore {
 const SECONDS = /(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds)?\b/;
 
 /** One bracket's text → its cue (position filled in by the caller). */
-export function parseCue(text: string, line: number): Omit<Cue, "wordIndex"> {
+export function parseCue(text: string, line: number): UnplacedCue {
   const t = text.trim().toLowerCase().replace(/\s+/g, " ");
   const num = SECONDS.exec(t);
   const n = num ? Number(num[1]) : undefined;
@@ -389,7 +396,7 @@ export function stopLayout(kit: Kit, stopAt: number, name: string): { clips: Bed
     clips.push({
       asset: p.asset,
       ...(p.offset > 0 ? { offset: r3(p.offset) } : {}),
-      ...(Math.abs(p.dur - assets.get(p.asset)!.duration + p.offset) > EPS ? { duration: r3(p.dur) } : {}),
+      ...(Math.abs(p.dur - mustGet(assets, p.asset, "music file").duration + p.offset) > EPS ? { duration: r3(p.dur) } : {}),
       crossfade: kit.crossfade,
       gain: kit.gain,
       ...(last ? { fadeOut: fade(p.dur) } : {}),
@@ -482,7 +489,7 @@ export function compileScore(score: ParsedScore, words: CompWord[], kit: Kit = D
       notes.push(`line ${c.line}: [${c.text}] is after the last word — no gap opened; music runs ~${c.gap} s past the last word`);
       return;
     }
-    if (c.kind === "space") gaps.push({ index: c.wordIndex, gap: c.gap!, k });
+    if (c.kind === "space") gaps.push({ index: c.wordIndex, gap: c.gap, k });
     if (c.kind === "start" && (c.gap !== undefined || c.alone)) gaps.push({ index: c.wordIndex, gap: c.gap ?? kit.leadGap, k });
   });
   const gapAt = (i: number): number => gaps.filter((g) => g.index === i).reduce((n, g) => n + g.gap, 0);
@@ -498,8 +505,8 @@ export function compileScore(score: ParsedScore, words: CompWord[], kit: Kit = D
   // gapBefore). A space right after [music stops] is the ring-out; any other is a pause.
   const spaceIdx = [...new Set(gaps.filter((g) => !startIdx.has(g.index)).map((g) => g.index))];
   for (const i of spaceIdx) {
-    const c = score.cues.find((x) => x.kind === "space" && x.wordIndex === i)!;
-    beds.push({ index: i, bed: { at: wordSpec(c, true), gapBefore: r3(gapAt(i)), clips: [] } });
+    const c = score.cues.find((x) => x.kind === "space" && x.wordIndex === i);
+    if (c) beds.push({ index: i, bed: { at: wordSpec(c, true), gapBefore: r3(gapAt(i)), clips: [] } });
   }
 
   // Music beds: each start owns the cues up to the next start.
@@ -563,7 +570,7 @@ export function compileScore(score: ParsedScore, words: CompWord[], kit: Kit = D
       const k = score.cues.indexOf(stop);
       const R = relAt(stop.wordIndex, k);
       if (!(R > 0)) throw new Error(`line ${stop.line}: [${stop.text}] is at the bed's start`);
-      const ring = own.find((c) => c.kind === "space" && c.wordIndex === stop.wordIndex && score.cues.indexOf(c) > k);
+      const ring = own.find((c): c is SpaceCue => c.kind === "space" && c.wordIndex === stop.wordIndex && score.cues.indexOf(c) > k);
       const shortest = endingLayout(kit, -Infinity, name);
       if (shortest.endingAt + kit.ringAt > R + kit.tolerance + EPS) {
         // Too short for any ending: a hard stop at the word, with a short fade.
@@ -592,7 +599,7 @@ export function compileScore(score: ParsedScore, words: CompWord[], kit: Kit = D
         if (ring && trailing(ring)) {
           notes.push(`${name}: the ending rings ${(lay.endingAt + kit.endingLength - R).toFixed(2)} s past the resolve at the end (the score asks ~${ring.gap} s, line ${ring.line}); nothing is stretched`);
         } else if (ring) {
-          notes.push(`${name}: ring-out ${resolve.toFixed(2)}–${(lay.endingAt + kit.endingLength).toFixed(2)} s, ring-out space ${R.toFixed(2)}–${(R + ring.gap!).toFixed(2)} s (line ${ring.line})`);
+          notes.push(`${name}: ring-out ${resolve.toFixed(2)}–${(lay.endingAt + kit.endingLength).toFixed(2)} s, ring-out space ${R.toFixed(2)}–${(R + ring.gap).toFixed(2)} s (line ${ring.line})`);
         }
         segmentCheck(lay.endingAt, "ending");
       }

@@ -19,7 +19,7 @@
 
 import type { CompT, RefT } from "../clock-types.js";
 
-/** The fields of a derived segment this needs. Structurally satisfied by store.SegLike. */
+/** The fields of a derived segment this needs. A ViewSegment is one. */
 export interface SeamSeg {
   type: string;
   tauId?: string;

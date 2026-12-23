@@ -5,8 +5,9 @@ import { asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { compToX, compToXClamped, edgeX, layoutSegments, segAtBiasAfter, segAtX, segForJump, srcAtX, srcToCompAt, xToComp, xToCompHeld, type LayoutSeg } from "../lib/fst/layout.js";
 
-const kept = (outStart: number, outEnd: number, sourceStart = outStart): LayoutSeg => ({ type: "kept", playable: true, outStart: asComp(outStart), outEnd: asComp(outEnd), sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceStart + outEnd - outStart) });
-const removed = (type: string, sourceStart = 0, sourceEnd = 0): LayoutSeg => ({ type, playable: false, sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd) });
+const kept = (outStart: number, outEnd: number, sourceStart = outStart) => ({ type: "kept" as const, playable: true as const, speed: 1, outStart: asComp(outStart), outEnd: asComp(outEnd), sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceStart + outEnd - outStart) });
+const removed = (type: "visible-cut" | "collapsed-skip", sourceStart = 0, sourceEnd = 0): LayoutSeg => ({ type, playable: false, sourceStart: asRef(sourceStart), sourceEnd: asRef(sourceEnd) });
+const mark = (type: "source-change" | "jump"): LayoutSeg => ({ type, playable: false });
 const lay = (segs: LayoutSeg[], pxps = 10, collapse = false) => ({ segs, ...layoutSegments(segs, { pxps, collapse }) });
 
 // x: 0..20 kept, 20..30 removed, 30..50 kept
@@ -25,11 +26,11 @@ describe("widths", () => {
   });
 
   it("a source change or jump is 44 px at every zoom", () => {
-    expect(lay([removed("source-change"), removed("jump")], 500).totalPx).toBe(88);
+    expect(lay([mark("source-change"), mark("jump")], 500).totalPx).toBe(88);
   });
 
   it("collapsed, removed material takes no width", () => {
-    expect(lay([kept(0, 2), removed("visible-cut", 2, 3), removed("jump"), kept(2, 4)], 10, true).layout.map((l) => l.w)).toEqual([20, 0, 0, 20]);
+    expect(lay([kept(0, 2), removed("visible-cut", 2, 3), mark("jump"), kept(2, 4)], 10, true).layout.map((l) => l.w)).toEqual([20, 0, 0, 20]);
   });
 });
 
@@ -42,7 +43,7 @@ describe("composition time to x", () => {
     expect(compToX(v, asComp(9))).toBe(-1);
     expect(compToXClamped(v, asComp(9))).toBe(50);
     expect(compToXClamped(v, asComp(-1))).toBe(0);
-    expect(compToXClamped(lay([removed("jump")]), asComp(1))).toBe(-1);
+    expect(compToXClamped(lay([mark("jump")]), asComp(1))).toBe(-1);
   });
 });
 
@@ -86,12 +87,13 @@ describe("which segment", () => {
 
   it("a jump off the end selects the clip that starts nearest, and none when nothing plays", () => {
     expect(segForJump(v.segs, asComp(9))).toBe(2);
-    expect(segForJump([removed("jump")], asComp(1))).toBe(-1);
+    expect(segForJump([mark("jump")], asComp(1))).toBe(-1);
   });
 
   it("has edges and source times", () => {
     expect([edgeX(v.layout, 2, "start"), edgeX(v.layout, 2, "end")]).toEqual([30, 50]);
-    expect(srcAtX(v, 2, 40)).toBeCloseTo(4);
-    expect(srcAtX(v, 2, 99)).toBe(5);
+    const at = (px: number) => srcAtX({ sourceStart: asRef(3), sourceEnd: asRef(5) }, v.layout[2], px);
+    expect(at(40)).toBeCloseTo(4);
+    expect(at(99)).toBe(5);
   });
 });

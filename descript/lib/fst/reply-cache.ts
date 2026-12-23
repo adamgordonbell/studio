@@ -20,6 +20,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { dropOldest } from "../maps.js";
 
 /** A file's identity for cache keys: mtime (ns), size and inode; "-" when absent. A rewrite
  *  in place changes mtime, an atomic temp-file + rename changes the inode too. */
@@ -83,7 +84,7 @@ export class ReplyCache {
     const body: Body = typeof json === "string" ? { json } : json;
     this.slots.delete(slot); // re-insert at the end: the Map's order is least-recently-set first
     this.slots.set(slot, { refs: [...refs], stamp, body });
-    while (this.slots.size > this.maxSlots) this.slots.delete(this.slots.keys().next().value!);
+    dropOldest(this.slots, this.maxSlots);
     return body;
   }
 

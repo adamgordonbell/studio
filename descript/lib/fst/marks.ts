@@ -270,7 +270,8 @@ export interface MarkRow extends PointMark {
   feedback?: MarkFeedback;
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ESCAPES[c]);
 
 /** The review page. Plain HTML + a little inline JS; it talks to the same server
  *  (`marks/feedback`, `audition`) and retargets the viewer tab through its `#…&t=` deep link. */

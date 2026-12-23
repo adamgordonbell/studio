@@ -27,7 +27,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getDescriptJWT, fetchDocument, parseProjectId } from "../lib/descript-api.js";
-import { isActiveAudioTau } from "../lib/coordinate-clock.js";
+import { isHeard } from "../lib/heard.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
 import { formatProjectYaml } from "./export-edits.js";
@@ -47,6 +47,7 @@ import {
   wordsFileAction,
   type TimedWord,
 } from "../lib/pull-take.js";
+import { must } from "../lib/maps.js";
 
 /** Studio's videoHash (src/lib/cache.ts): sha256 of the whole file. */
 function fileHash(file: string): string {
@@ -100,7 +101,7 @@ async function main(): Promise<void> {
   const syncedAt = new Date().toISOString();
   const videos: { name: string; file: string; edits: string }[] = [];
   for (const w of wanted.tracks) {
-    const t = tracks.find((d) => d.descriptName === w.track)!;
+    const t = must(tracks.find((d) => d.descriptName === w.track), `download of track "${w.track}"`);
     const editsFile = `${t.descriptName.replace(/[^a-zA-Z0-9._-]/g, "-")}.edits.msm`;
     fs.writeFileSync(
       path.join(takeDir, editsFile),
@@ -184,7 +185,7 @@ async function main(): Promise<void> {
     headed.script,
     draftLines(
       composition.taus
-        .filter((t) => isActiveAudioTau(t) && (t.audioSegment.gain ?? 1) > 0)
+        .filter((t) => isHeard(t))
         .map((t) => t.text?.string ?? "")
         .join(" "),
     ),

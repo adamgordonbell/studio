@@ -5,6 +5,7 @@ import { marqueeSpan, selectionBar } from "../client/marquee-drag.js";
 import type { SourceFrame } from "../client/source-frame.js";
 import { asComp, asSeq } from "../lib/clock-types.js";
 import { layoutSegments } from "../lib/fst/layout.js";
+import { keptSeg } from "./view-segments.js";
 
 describe("the span", () => {
   it("runs from the end that stays to the pointer, whichever is first", () => {
@@ -20,7 +21,7 @@ describe("the span", () => {
 });
 
 describe("the bar", () => {
-  const segs = [{ type: "kept", playable: true, sourceStart: asSeq(0), sourceEnd: asSeq(10), outStart: asComp(0), outEnd: asComp(10) }];
+  const segs = [keptSeg(0, 10, 0)];
   const view = { segs, layout: layoutSegments(segs, { pxps: 100, collapse: false }).layout, pxps: 100, scrollX: 50 };
   const fold = { view } as unknown as FoldFrame;
   // two 100 px lanes under a 40 px ruler, showing [10, 20] across 1000 CSS px

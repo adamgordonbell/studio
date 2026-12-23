@@ -100,7 +100,7 @@ export function bridgeFragments(
     const raw = rawBySpeaker.get(route.speakerId);
     if (!raw) continue;
     // The passages either side of the fragment: the previous line's last, the next line's first.
-    const before = { startTime: passagesOf(prev).at(-1)!.startTime, endTime: matchEnd(prev) };
+    const before = { startTime: (passagesOf(prev).at(-1) ?? prev).startTime, endTime: matchEnd(prev) };
     const b = bridgeDominatedFragment(matchText(seg), raw, before, next);
     if (!b) continue;
     const frag = `${formatTime(b.fragment.startTime)}-${formatTime(b.fragment.endTime)}`;

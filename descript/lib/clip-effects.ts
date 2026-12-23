@@ -50,7 +50,8 @@ function cropCurve(ks: Keyframe[], [lo, hi]: Span): Keyframe[] {
   const before = ks.filter((k) => k.offset < lo && !near(k.offset, lo)).at(-1);
   const after = ks.find((k) => k.offset > hi && !near(k.offset, hi));
   if (inside.length === 0 && (!before || !after || same(before.value, after.value))) {
-    return before ? [{ ...before, offset: lo }] : [{ ...after!, offset: hi }];
+    if (before) return [{ ...before, offset: lo }];
+    if (after) return [{ ...after, offset: hi }];
   }
   const next = inside[0] ?? after;
   const last = inside.at(-1) ?? before;

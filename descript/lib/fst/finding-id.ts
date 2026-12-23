@@ -214,9 +214,10 @@ function insideHeld(old: FindingProbe, cur: FindingProbe): boolean {
   return t >= old.s0 - MATCH_EPS && t <= old.s1 + MATCH_EPS;
 }
 
-/** The tracks two sequence-clock findings both know their place on. */
-const sharedTracks = (a: FindingProbe, b: FindingProbe): TrackName[] =>
-  a.raw && b.raw ? rawEntries(a.raw).map(([name]) => name).filter((name) => b.raw![name]) : [];
+type Place = RawSpans[TrackName];
+/** The two places of two sequence-clock findings on each track where both know theirs. */
+const sharedPlaces = ({ raw: a }: FindingProbe, { raw: b }: FindingProbe): [Place, Place][] =>
+  a && b ? rawEntries(a).flatMap(([name, at]): [Place, Place][] => (b[name] ? [[at, b[name]]] : [])) : [];
 
 /** Two sequence-clock findings whose word runs cannot be the same words, whatever their
  *  sequence times say: a finding lies inside its run, so two in one run start no further apart
@@ -224,8 +225,8 @@ const sharedTracks = (a: FindingProbe, b: FindingProbe): TrackName[] =>
 function runElsewhere(a: FindingProbe, b: FindingProbe): boolean {
   const run = a.run ?? b.run;
   if (!run || spanClockOfRule(a.rule) === "track") return false;
-  const shared = sharedTracks(a, b);
-  return shared.length > 0 && shared.every((name) => Math.abs(a.raw![name][0] - b.raw![name][0]) > run[1] - run[0] + MATCH_EPS);
+  const shared = sharedPlaces(a, b);
+  return shared.length > 0 && shared.every(([p, q]) => Math.abs(p[0] - q[0]) > run[1] - run[0] + MATCH_EPS);
 }
 
 /** Same finding? rule + speaker (`identitySpeaker`) must match; then the word-run span (cut-span-drift
@@ -244,9 +245,8 @@ export function sameFinding(a: FindingProbe, b: FindingProbe): boolean {
     // start (cutStart == run start before any upgrade), so bridge on that stable
     // endpoint — the cut end (s1) isn't a run coordinate. Distinct filler runs for
     // one speaker start >0.1s apart, well outside MATCH_EPS, so start alone is safe.
-    const run = (a.run ?? b.run)!;
-    const legacyS0 = a.run ? b.s0 : a.s0;
-    if (near(run[0], legacyS0)) return true;
+    if (a.run && near(a.run[0], b.s0)) return true;
+    if (b.run && near(b.run[0], a.s0)) return true;
   }
   const plain = near(a.s0, b.s0) && near(a.s1, b.s1);
   // A track-clock rule's plain span is already the durable one; any `raw` it carries is the
@@ -255,7 +255,7 @@ export function sameFinding(a: FindingProbe, b: FindingProbe): boolean {
   // A sequence-clock rule: where both sides know their place on a shared track, that
   // decides. Their sequence times were read at two different moments, and a spacer inserted
   // in between slides one finding onto the numbers another used to have.
-  const shared = sharedTracks(a, b);
-  if (shared.length > 0) return shared.some((name) => near(a.raw![name][0], b.raw![name][0]) && near(a.raw![name][1], b.raw![name][1]));
+  const shared = sharedPlaces(a, b);
+  if (shared.length > 0) return shared.some(([p, q]) => near(p[0], q[0]) && near(p[1], q[1]));
   return plain;
 }

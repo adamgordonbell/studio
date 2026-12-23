@@ -9,7 +9,7 @@
 import type { CompT, RefT } from "../clock-types.js";
 import { isSpedSegment } from "../coordinate-clock.js";
 
-/** The fields of a view segment this module reads (client SegLike / derive ViewSegment). */
+/** The fields of a view segment this module reads (derive's ViewSegment, or a clip of the CLI's). */
 export interface ClipLike {
   type: string;
   tauId?: string;

@@ -17,6 +17,7 @@ import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-wo
 import { clip, isActiveAudioTau, outOf, playsInPlace, toSource, trackSegs, clockShift, outEnd, type TrackSeg } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
 import { formattedWordsForTau, sliceFormattedWords } from "./text/resolve-formatted-words.js";
+import { must } from "./maps.js";
 
 /** Once per clip per process: the resolver runs on every load and relint, so a drifted clip
  *  would otherwise log on each. Silent under vitest (fixtures drift on purpose). */
@@ -342,7 +343,7 @@ export function sequenceRollup(
   // The app-written fixtures replay under the app's whole rule: its energy layout and its silence that swallows words.
   const picks = appRollup(rollupInputs(tracks, layout), { hz: ROLLUP_HZ, silenceSwallows: layout === "app-truncating" });
   if (clipsOut) for (const { word } of picks) clipsOut.push(word.clip ?? "");
-  const out: FormattedWord[] = picks.map(({ word }) => ({ ...word.fw!, startTime: word.startTime, endTime: word.endTime }));
+  const out: FormattedWord[] = picks.map(({ word }) => ({ ...must(word.fw, "word behind a rolled-up word"), startTime: word.startTime, endTime: word.endTime }));
   for (let i = 0; i < out.length; i++) out[i].trailing = ourSeparator(out[i], out[i + 1]);
   return asSeqWords(out); // the roll-up: track words → sequence words
 }
@@ -370,7 +371,7 @@ export function trackClipWords(tau: TrackTau, trackWords: TrackWord[]): TrackWor
 /** A track clip's words, or — when its text does not pair — the track's words for its span.
  *  Callers check the clip has an audio segment. */
 export function trackClipWordsOrSlice(tau: TrackTau, trackWords: TrackWord[]): TrackWord[] {
-  const a = tau.audioSegment!;
+  const a = must(tau.audioSegment, `audio on clip ${tau.id}`);
   return trackClipWords(tau, trackWords) ?? sliceFormattedWords(trackWords, a.offset, a.duration);
 }
 

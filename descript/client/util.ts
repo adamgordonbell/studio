@@ -8,7 +8,7 @@
 /** Text for innerHTML, in an element or a quoted attribute. */
 export function escapeHtml(s: string): string { return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"} as Record<string,string>)[c]); }
 /** m:ss.dd time formatter (was main.ts fmt). Seconds that round up to 60 carry, as in
- *  lib/utils.ts formatTimeHundredths; this leaf imports nothing, so it keeps its own. */
+ *  lib/utils.ts formatTimeHundredths; this leaf imports only types, so it keeps its own. */
 export function fmt(s: number){s=Math.max(0,s);const m=Math.floor(s/60),x=(s-m*60).toFixed(2);return Number(x)>=60?(m+1)+":00.00":m+":"+x.padStart(5,"0");}
 /** m:ss ruler-label formatter, no decimals (was main.ts fmtR) */
 export function fmtR(s: number){s=Math.max(0,Math.round(s));const m=Math.floor(s/60),x=s-m*60;return m+":"+(x<10?"0":"")+x;}

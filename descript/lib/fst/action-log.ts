@@ -27,10 +27,11 @@ import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
-import { asTrackTau, outOf, playsInstant, renderedDuration, segAt, srcOf, trackPlaces, trackSlots, type TrackSeg } from "../coordinate-clock.js";
+import { asTrackTau, outOf, playsInstant, renderedDuration, SAME, segAt, srcOf, trackPlaces, trackSlots, type TrackSeg } from "../coordinate-clock.js";
 import type { TrackWord } from "../text-layer.js";
 import { isSpacer } from "../spacer.js";
 import { endingOf, isBlank } from "../text-of-clip.js";
+import { laneTrack } from "./lane-home.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { None } from "../none.js";
 import { asTrackName, type TrackName } from "../id-types.js";
@@ -141,6 +142,10 @@ interface SilencedWords {
    *  before 2026-12-19, whose undo takes the track's trailing for them (the self-check reports the
    *  difference). */
   storedTrailing?: StoredTrailing[];
+  /** On an undo's row: what stood between a silence and the word before it (`was`), where putting back the
+   *  clip there gave that word another ending (`left`). A redo makes it `was` again while it is still `left`:
+   *  a break set since is not its to take. Absent when the undo changed none, and before 2026-12-24. */
+  parted?: { at: TrackT; was: string; left: string }[];
 }
 
 /** A clip beside a silence, as it was. `ends`: what followed its last word. */
@@ -387,6 +392,25 @@ function silencedWords(project: ResolvedProject, track: ResolvedTrack, tau: Trac
     ...(pins.length > 0 ? { storedTrailing: pins } : {}),
   };
   return { said, gone };
+}
+
+/** Note on the silences an undo makes the endings it changes beside them (`parted`): it gives the clip before a
+ *  silence the one the row being undone recorded (`SilentRun.before`). `lanes`: the undo's own, on `project`. */
+export function notePartings(project: ResolvedProject, lanes: readonly AppliedLane[], undone: readonly AppliedLane[]): void {
+  for (const lane of lanes) {
+    if (lane.kind !== "silence" || lane.track === undefined || !lane.host) continue;
+    const track = laneTrack(project, lane), { host, clip } = lane;
+    const tau = track?.scene.timeline.superTau.taus.find((t) => t.id === clip?.id);
+    if (!track || !tau) continue;
+    const words = trackClipWordsOrSlice(tau, track.formattedWords);
+    const runs = undone.flatMap((l) => (l.track === lane.track && l.refId === lane.refId && l.silences) || []);
+    const parted = lane.bands.flatMap(([at]) => {
+      const left = runs.find((r) => r.from !== undefined && Math.abs(r.from - at) < SAME)?.before?.ends;
+      const was = at > host.offset ? sliceFormattedWords(words, host.offset, at - host.offset).at(-1)?.trailing : undefined;
+      return left !== undefined && was !== undefined && left !== was ? [{ at, was, left }] : [];
+    });
+    if (parted.length > 0) lane.parted = parted;
+  }
 }
 
 export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): AppliedLane[] {

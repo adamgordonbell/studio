@@ -16,6 +16,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { FIXTURES, SEQ, type FixtureName } from "./edit-table-fixtures.js";
+import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { must } from "../lib/maps.js";
 import { halved, history, one, parting, press, revert, settled, uneven } from "./undo-harness.js";
 
@@ -119,6 +120,21 @@ describe("a silence", () => {
   });
   it("given back in part, and that undone, leaves the clip beside it its paragraph's end (it became a space)", () =>
     void backAndOn(on("plain"), silence(GUEST, 15.2, 16.8), op({ op: "restore", track: GUEST, s0: asSeq(15.2), s1: asSeq(16) })));
+  it("given back in part, undone and done again, has the space it had there, but not in place of a break set since", () => {
+    const given = op({ op: "restore", track: GUEST, s0: asSeq(15.2), s1: asSeq(16) });
+    const [, , p] = backAndOn(on("plain"), silence(GUEST, 15.2, 19.9), given);
+    const said = (q: ResolvedProject) => q.tracks[1].scene.timeline.superTau.taus[0].text.string;
+    expect(said(p)).toContain("juliet. papa");
+    const p0 = on("plain"), log: ActionEntry[] = [];
+    const wrote = (pre: ResolvedProject, make: (p: ResolvedProject) => Edit[]) => { const edits = make(pre), after = applyEdits(pre, edits); log.push(...rowsForWrite({ op: "test" as never, at: "2026-01-01T00:00:00.000Z", pre, edits, after })); return after; };
+    const undone = press(wrote(wrote(p0, silence(GUEST, 15.2, 19.9)), given), log, "undo");
+    const t = undone.tracks[1].scene.timeline.superTau.taus[0];
+    expect(t.text.string).toMatch(/juliet\.\n$/);
+    const a = must(t.audioSegment, "audio");
+    const since = applyEdits(undone, [{ type: "replaceTau", tauId: t.id, newTaus: [{ ...pieceOf(a, a.offset, a.duration, t), text: t.text.string.replace("\n", "\n\n") }] }, ...rebuildsForTracks(undone, new Set([undone.tracks[1].mediaRef.id]))]);
+    expect(said(since)).toMatch(/juliet\.\n\n$/);
+    expect(said(press(since, log, "redo"))).toContain("juliet.\n\npapa");
+  });
   it("of every word there is gives the transcript back (it stayed empty, with the words on the tracks)", () => {
     const [, gone] = backAndOn(on("plain"), (p) => buildTrackRedactBatchEdits(p, [HOST, GUEST].map((track) => ({ track, s0: asTrack(0.1), s1: asTrack(19.9) }))).edits);
     expect(gone.sequences.map((s) => s.formattedWords.length)).toEqual([0]);
@@ -162,6 +178,7 @@ describe("two clips a command deleted with a range, undone", () => {
 });
 
 describe("the places a wide sweep of seeds found", () => {
+  it("a break the undo of audio given back made is a space again when it is done again", () => history(on("cards"), "cards 206411", 2 + (206411 % 3)));
   const halvesOf = (f: FixtureName) => settled(halved(on(f)));
   it("a silenced clip redone is as long as it was, to the last bit", () => {
     history(halvesOf("trackRef"), "trackRef 2436", 2);

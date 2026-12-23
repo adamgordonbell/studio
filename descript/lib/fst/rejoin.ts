@@ -51,6 +51,8 @@ export interface RestoredBands {
   clip?: RecordedClip;
   /** Words the silence cut through (`AppliedLane.split`). */
   split?: TrackSilenceLane["split"];
+  /** What stood beside the silence (`AppliedLane.parted`). */
+  parted?: TrackSilenceLane["parted"];
 }
 
 export interface RejoinOptions {
@@ -180,7 +182,7 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
       });
       if (carrying && !source) continue;
       const split = [...mine, ...(opts.hosts ?? []).filter((h) => h.refId === ref)].flatMap((r) => r.split ?? []);
-      const text = joinedText(chosen, project.mediaRefById.get(ref)?.voiceover?.metadata?.alignment ?? [], split);
+      const text = joinedText(chosen, project.mediaRefById.get(ref)?.voiceover?.metadata?.alignment ?? [], split, mine.flatMap((r) => r.parted ?? []));
       for (const p of chosen) joined.add(p.id);
       const bare = chosen.map((p) => plain[taus.indexOf(p)]);
       // the pieces that go, then the clip: it takes the id it had, which one of them can have
@@ -236,9 +238,10 @@ function byClip(restored: readonly RestoredBands[]): Band[][] {
  * from the transcript, the undo plays it again, and the joined clip, which holds it whole,
  * must say it: without it the clip's text is a word short of its alignment (tau-text-drift).
  * It goes back where it falls among the pieces, as the row has it (`split`), else bare. A word
- * cut in its very middle is in both pieces that meet there (wordsInSpan), and is said once.
+ * cut in its very middle is in both pieces that meet there (wordsInSpan), and is said once. A break the undo being
+ * redone made there is what it was (`parted`), if nobody changed it since.
  */
-function joinedText(pieces: AudioTau[], alignment: AlignmentWord[], split: NonNullable<TrackSilenceLane["split"]>): string {
+function joinedText(pieces: AudioTau[], alignment: AlignmentWord[], split: NonNullable<TrackSilenceLane["split"]>, parted: NonNullable<TrackSilenceLane["parted"]>): string {
   const spans = pieces.map(spanOf);
   const key = (w: AlignmentWord) => `${w.startTime}:${w.endTime}`;
   const words = spans.map(([a, b]) => wordsInSpan(alignment, a, b).map(key));
@@ -249,7 +252,9 @@ function joinedText(pieces: AudioTau[], alignment: AlignmentWord[], split: NonNu
   let k = 0;
   pieces.forEach((p, i) => {
     const again = i > 0 && words[i].length > 0 && words[i][0] === words[i - 1].at(-1);
-    texts.push(again ? p.text.string.replace(/^\s*\S+\s*/, "") : p.text.string);
+    const text = again ? p.text.string.replace(/^\s*\S+\s*/, "") : p.text.string, ends = endingOf(text);
+    const was = parted.find((x) => Math.abs(x.at - spans[i][1]) < SAME && x.left === ends)?.was;
+    texts.push(was === undefined ? text : text.slice(0, text.length - ends.length) + was);
     const next = i + 1 < pieces.length ? spans[i + 1][0] : Infinity;
     for (; k < lost.length && (lost[k].startTime + lost[k].endTime) / 2 < next; k++) texts.push(asRecorded(lost[k]));
   });

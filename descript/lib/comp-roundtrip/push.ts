@@ -548,6 +548,8 @@ const DOUBLE_TOL = 0.002;
  * Audio played twice in a row that was not before: two clips next to each other in the result
  * that overlap in the recording (a restored span over audio the clip beside it already plays —
  * a stutter). Repeats further apart (a teaser, a line said again on purpose) are not doubling.
+ * A struck clip plays nothing. One muted to gain 0 counts all the same: it is a patched word
+ * (patch-word-edits.ts), and audio over its span would say the word beside its new take.
  */
 export function newlyDoubled(before: Tau[], after: Tau[]): { ref: string; s: RefT; e: RefT }[] {
   const playing = (ts: Tau[]) => ts.filter((t) => t.audioSegment?.mediaRefId && !t.isBlocked && t.audioSegment.duration > 0);

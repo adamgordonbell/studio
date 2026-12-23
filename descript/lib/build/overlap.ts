@@ -9,7 +9,7 @@
 import type { SpeakerKey } from "../id-types.js";
 import { speakerKey, type ScriptSegment } from "../script.js";
 import { asAudioTime, passagesOf, withFirstPassage } from "../types.js";
-import type { LineOutcome, Placed } from "./line-outcome.js";
+import type { Outcomes, Placed } from "./line-outcome.js";
 
 export interface OverlapInterval {
   id: string;
@@ -146,10 +146,11 @@ export function reconcileOverlaps(intervals: OverlapInterval[]): OverlapReconcil
 }
 
 /**
- * Run the rules over every placed line and change the outcomes to match: a dropped line keeps what
+ * Run the rules over every placed line and return the outcomes they make: a dropped line keeps what
  * it was, a trimmed one gets a later start, a flagged one is marked. Prints what it did.
  */
-export function resolveOverlaps(outcomes: Map<ScriptSegment, LineOutcome>): OverlapReconcileResult["stats"] {
+export function resolveOverlaps(before: Outcomes): { outcomes: Outcomes; stats: OverlapReconcileResult["stats"] } {
+  const outcomes = new Map(before); // read as it fills: a line can be trimmed and flagged
   const placed: { seg: ScriptSegment; at: Placed }[] = [];
   for (const [seg, at] of outcomes) if (at.kind === "placed") placed.push({ seg, at });
   const { actions, stats } = reconcileOverlaps(
@@ -203,5 +204,5 @@ export function resolveOverlaps(outcomes: Map<ScriptSegment, LineOutcome>): Over
     );
     for (const line of [...flags, ...drops]) console.log(line);
   }
-  return stats;
+  return { outcomes, stats };
 }

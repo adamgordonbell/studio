@@ -12,7 +12,7 @@ import { matchEnd } from "../types.js";
 import type { ScriptSegment } from "../script.js";
 import { splitHyphens } from "../word-key.js";
 import { matchText } from "./draft-model.js";
-import { judgedUnsaid, type LineOutcome } from "./line-outcome.js";
+import { judgedUnsaid, type Outcomes } from "./line-outcome.js";
 import type { RouteWords } from "./route-words.js";
 import { hasInternalGap, keysOf, NEXT_LINE_WINDOW_SECONDS, normalizeWord, type GapOccupancy } from "./match-quote.js";
 import { PLACE_MIN_WORDS } from "./near-verbatim.js";
@@ -99,9 +99,10 @@ export function joinedStretches(
  */
 export function explainJoinedLines(
   lines: readonly ScriptSegment[],
-  outcomes: Map<ScriptSegment, LineOutcome>,
+  outcomes: Outcomes,
   words: RouteWords,
-): void {
+): Outcomes {
+  const out = new Map(outcomes);
   const lastEnd = new Map<string, number>(); // by recording
   for (const seg of lines) {
     const outcome = outcomes.get(seg);
@@ -110,6 +111,7 @@ export function explainJoinedLines(
     const { why, route } = outcome;
     if (why.kind !== "not-found" && !judgedUnsaid(why)) continue;
     const stretches = joinedStretches(splitHyphens(matchText(seg)), words.of(route), lastEnd.get(route.mediaRefId), words.occupied(route));
-    if (stretches) outcomes.set(seg, { kind: "unplaced", why: { kind: "joined", stretches }, route });
+    if (stretches) out.set(seg, { kind: "unplaced", why: { kind: "joined", stretches }, route });
   }
+  return out;
 }

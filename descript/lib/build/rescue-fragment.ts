@@ -8,14 +8,15 @@
  * docs/match-pipeline-design-axes.md, as a pass after the cascade, so it only touches lines that got
  * NOTHING from it.
  *
- * In: the draft's lines, their outcomes so far (changed in place), the routes' words.
+ * In: the draft's lines, their outcomes so far, the routes' words. Out: the outcomes with those
+ * lines placed.
  */
 
 import type { ScriptSegment } from "../script.js";
 import { asAudioTime, asSpeakerAlignment, matchEnd, type MatchResult } from "../types.js";
 import { formatTime } from "../utils.js";
 import { matchText } from "./draft-model.js";
-import { placedAt, type LineOutcome } from "./line-outcome.js";
+import { placedAt, type Outcomes } from "./line-outcome.js";
 import { NEXT_LINE_FUZZY_THRESHOLD, passageToTimestamps } from "./match-quote.js";
 import type { RouteWords } from "./route-words.js";
 
@@ -26,9 +27,10 @@ const RESCUE_FWD_S = 10;
 
 export function rescueFragments(
   lines: readonly ScriptSegment[],
-  outcomes: Map<ScriptSegment, LineOutcome>,
+  before: Outcomes,
   words: RouteWords,
-): void {
+): Outcomes {
+  const outcomes = new Map(before); // read as it fills: a fragment placed bounds the next one
   lines.forEach((seg, at) => {
     const outcome = outcomes.get(seg);
     if (outcome?.kind !== "unplaced" || !outcome.route) return;
@@ -70,4 +72,5 @@ export function rescueFragments(
       `"${seg.text.substring(0, 60)}" (${how}, ${r.confidence.toFixed(3)})`,
     );
   });
+  return outcomes;
 }

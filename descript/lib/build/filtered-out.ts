@@ -10,7 +10,7 @@ import type { RefT } from "../clock-types.js";
 import type { ScriptSegment } from "../script.js";
 import { asSpeakerAlignment, type AlignmentWord, type SpeakerRoute } from "../types.js";
 import { matchText } from "./draft-model.js";
-import type { LineOutcome } from "./line-outcome.js";
+import type { Outcomes } from "./line-outcome.js";
 import { NEXT_LINE_FUZZY_THRESHOLD, makeGapOccupancy, passageToTimestamps } from "./match-quote.js";
 import { routeAlignment } from "./route-words.js";
 
@@ -23,10 +23,11 @@ export interface Narrowed {
 
 export function explainFilteredOut(
   lines: readonly ScriptSegment[],
-  outcomes: Map<ScriptSegment, LineOutcome>,
+  outcomes: Outcomes,
   narrowed: ReadonlyMap<SpeakerRoute, Narrowed>,
   oneSpeaker?: boolean,
-): void {
+): Outcomes {
+  const out = new Map(outcomes);
   for (const [route, { whole, by }] of narrowed) {
     const words = asSpeakerAlignment(routeAlignment({ ...route, alignment: whole }, oneSpeaker));
     const occupied = makeGapOccupancy(whole);
@@ -35,7 +36,8 @@ export function explainFilteredOut(
       if (o?.kind !== "unplaced" || o.route !== route || o.why.kind === "covered" || o.why.kind === "ambiguous") continue;
       const found = passageToTimestamps(matchText(seg), words, undefined, occupied);
       if (!found || found.confidence < NEXT_LINE_FUZZY_THRESHOLD) continue;
-      outcomes.set(seg, { ...o, why: { kind: "filtered-out", at: found.startTime, by } });
+      out.set(seg, { ...o, why: { kind: "filtered-out", at: found.startTime, by } });
     }
   }
+  return out;
 }

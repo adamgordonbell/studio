@@ -3,7 +3,7 @@
  *
  * In: the parsed draft (draft-model.ts) and the project's recordings. Out: one `LineOutcome` per
  * line, the speakers' routes, and the counts and report read off the outcomes. Each pass is its own
- * module, which takes the outcomes and replaces some. Knows nothing of clips: turning the outcomes
+ * module, which takes the outcomes and returns them with some replaced. Knows nothing of clips: turning the outcomes
  * into an edit is build-composition-edits.ts. See docs/match-pipeline.md.
  */
 
@@ -111,31 +111,22 @@ export async function locateSegments(
 
   console.log(`\n   Stage 2: Matching`);
   if (opts?.findPassages) await prewarmPassages(opts.findPassages, matchSegments, speakerMapping, words, opts);
-  // One value per line (line-outcome.ts): each pass below replaces it, and the report, the counts
-  // and the emitted clips are read off it at the end.
+  // One value per line (line-outcome.ts): the report, the counts and the emitted clips are read off
+  // what the last pass returns.
   const traces: CascadeTrace[] | undefined = opts?.cascadeDebug ? [] : undefined;
-  const outcomes = await placeLines(segments, speakerMapping, words, cascade, { skipNarration: opts?.skipNarration, traces });
+  const placed = await placeLines(segments, speakerMapping, words, cascade, { skipNarration: opts?.skipNarration, traces });
 
   opts?.stageDone?.("matching");
 
-  // ── Stage 2b½: Anchor-bounded rescue ──
-  rescueFragments(matchSegments, outcomes, words);
+  // Each pass reads what the one before it returned; the order is this list's.
+  const rescued = rescueFragments(matchSegments, placed, words);
+  const bridged = sequences.length > 0 ? bridgeFragments(matchSegments, rescued, rawWordsBySpeaker(tracks)) : rescued;
+  const closest = moveToClosestTakes(matchSegments, bridged, words);
+  const joined = explainJoinedLines(matchSegments, closest.outcomes, words);
+  const explained = explainFilteredOut(matchSegments, joined, narrowed, opts?.oneSpeaker);
+  const { outcomes, stats: overlapReconcile } = resolveOverlaps(explained);
 
-  // ── Stage 2b¾: Gap bridge for dominated cross-talk fragments ──
-  if (sequences.length > 0) bridgeFragments(matchSegments, outcomes, rawWordsBySpeaker(tracks));
-
-  // ── Stage 2b⅞: Closest takes for ellipsis pieces ──
-  const closestTakeWarnings = moveToClosestTakes(matchSegments, outcomes, words);
-
-  // ── Stage 2b⅞ (cont.): Joined lines ──
-  explainJoinedLines(matchSegments, outcomes, words);
-
-  explainFilteredOut(matchSegments, outcomes, narrowed, opts?.oneSpeaker);
-
-  // ── Stage 2c: Reconcile overlapping matches (Step B) ──
-  const overlapReconcile = resolveOverlaps(outcomes);
-
-  // ── Stage 2d: Roundtrip verify — draft text vs placed span text ──
+  // ── Roundtrip verify — draft text vs placed span text ──
   // Runs on the post-reconcile spans so trims are reflected. Dropped-nested
   // segments are skipped (their audio plays inside the container's tau).
   const report: BuildReportEntry[] = [];
@@ -176,7 +167,7 @@ export async function locateSegments(
     matchPaths: counts.matchPaths,
     overlapReconcile,
     ellipsisShortPieces: shortEllipsisWarnings.length,
-    closestTakeWarnings,
+    closestTakeWarnings: closest.warnings,
     textOnlyTaus: 0, // counted from the clips, once there are any (planBuild)
     report,
   };

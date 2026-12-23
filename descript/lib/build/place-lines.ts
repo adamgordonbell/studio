@@ -15,7 +15,7 @@ import type { AlignmentWord, SpeakerRoute } from "../types.js";
 import { formatTime } from "../utils.js";
 import type { CascadeTrace } from "./cascade-debug.js";
 import { matchText } from "./draft-model.js";
-import { HIGH_CONFIDENCE, judgedUnsaid, placedAt, type LineOutcome } from "./line-outcome.js";
+import { HIGH_CONFIDENCE, judgedUnsaid, placedAt, type LineOutcome, type Outcomes } from "./line-outcome.js";
 import { locateOne, locateOneWithTrace, type LocateOneResult, type MatchContext, type MatchQuery, type Step } from "./match-cascade.js";
 import { preferImmediateRetake } from "./match-quote.js";
 import type { RouteWords } from "./route-words.js";
@@ -42,7 +42,7 @@ export async function placeLines(
     /** Filled (when given) with every line's run through every step: `--cascade-debug`. */
     traces?: CascadeTrace[];
   } = {},
-): Promise<Map<ScriptSegment, LineOutcome>> {
+): Promise<Outcomes> {
   const outcomes = new Map<ScriptSegment, LineOutcome>();
 
   /** No audio for this line: it goes into the composition as text, and into the report with why. */

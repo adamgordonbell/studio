@@ -5,7 +5,6 @@
 
 import { asRef, type PlayDur, type RecDur, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import type { SeqRefId, TrackRefId } from "./id-types.js";
-import type { ScriptSegment } from "./script.js";
 import type { CompWord, RawWord, RefWords, TrackWord, SeqWord } from "./text-layer.js";
 import type { MatchPath } from "./build/match-quote.js";
 
@@ -898,7 +897,7 @@ export function withFirstPassage(m: MatchResult, change: Partial<Passage>): Matc
 /** Result of locating all draft segments against recording sources. */
 export interface LocateResult {
   /** What became of each speech segment, keyed by segment identity (same order as input). */
-  outcomes: Map<ScriptSegment, import("./build/line-outcome.js").LineOutcome>;
+  outcomes: import("./build/line-outcome.js").Outcomes;
   /** Speaker → source routing discovered during matching. */
   speakerMapping: Map<string, SpeakerRoute>;
   /** Aggregate stats. */

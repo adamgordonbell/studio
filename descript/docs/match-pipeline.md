@@ -180,7 +180,7 @@ Two routes can share a `speakerId`: one voice in two recordings, say an intervie
 
 ## Step B: overlap reconciliation
 
-**Location**: `lib/build/overlap.ts` (`reconcileOverlaps`, and `resolveOverlaps`, which applies it to the outcomes). Called from `locateSegments` Stage 2c, after the per-segment match loop completes.
+**Location**: `lib/build/overlap.ts` (`reconcileOverlaps`, and `resolveOverlaps`, which applies it to the outcomes). Called from `locateSegments` as its last pass.
 
 **Why it exists**: compositions are 1D timelines. When two matched taus reference overlapping audio time ranges, the overlap REPLAYS in the comp output — each tau plays its slice of the combined audio mix in sequence, regardless of who was speaking. So overlapping matches need to be reconciled before composition assembly.
 

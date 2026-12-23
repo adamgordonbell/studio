@@ -78,8 +78,6 @@ export interface SyncSlice {
    *  derives): the Descript session can't persist / an SSE head-moved landed. */
   healthFrozen: boolean;
   mergeFrozen: boolean;
-  /** head-moved pokes this tab caused via its own /load|/reload — swallowed on arrival. */
-  selfHeadMoves: number;
   /** autoRefresh coalescing: one pass in flight + one trailing rerun flag. */
   refreshing: boolean;
   refreshAgain: boolean;
@@ -411,7 +409,7 @@ function initialState(): ClientState {
   return {
     doc: { raw: null, resolved: null, seq: -1, hash: "" },
     sync: { frozen: false, serverSession: null, editDepths: { undo: 0 }, editAvail: { undo: false, redo: false }, audioStale: false, pending: null,
-      healthFrozen: false, mergeFrozen: false, selfHeadMoves: 0, refreshing: false, refreshAgain: false, pendingPeakInvalidate: false, pendingPeakSpan: null,
+      healthFrozen: false, mergeFrozen: false, refreshing: false, refreshAgain: false, pendingPeakInvalidate: false, pendingPeakSpan: null,
       undoPlan: null, redoPlan: null, planSeq: -1,
       // Per-op optimistic switch (B2). The spec's optimistic set: trim, cut, redact, restore,
       // delete-range(comp), silence-range(delete-range track), remove-taus, undo/redo with a plan.

@@ -16,7 +16,7 @@ let last: { op: WriteName; ok: boolean; error?: string };
 vi.stubGlobal("document", { querySelector: (q: string) => (q === "#hint" ? hint : null) });
 vi.stubGlobal("fetch", (url: string) => {
   asked.push(url);
-  return Promise.resolve(new Response(JSON.stringify(url === "/edit-state" ? { last } : { queued: true })));
+  return Promise.resolve(new Response(JSON.stringify(url === "/edit-state?write=w7" ? { last } : { queued: true, ticket: "w7" })));
 });
 const nothing = (): void => {};
 const deps: EditsDeps = {
@@ -67,5 +67,5 @@ it("a batch asks how it went once, and says what it did or why not", async () =>
   last = { op: "trim-silence", ok: false, error: "head moved" };
   exec("edit.trimSilence"); await settled();
   expect(hint.textContent).toBe("trim-silence refused: head moved");
-  expect(asked.filter((a) => a === "/edit-state")).toHaveLength(1);
+  expect(asked.filter((a) => a.startsWith("/edit-state"))).toEqual(["/edit-state?write=w7"]);
 });

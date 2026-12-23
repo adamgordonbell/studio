@@ -36,7 +36,7 @@ import { showHint } from "./hint.js";
 import { FINDING_KEYS, findingCommand, type FindingKey, type FindingState } from "./finding-keys.js";
 import { changesAudio } from "./edit-effects.js";
 import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
-import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
+import { apiGet, apiPostQuery, apiUrl, ApiError, PAGE_ID, sseData } from "./api.js";
 import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
 import { isWriteOf } from "../lib/fst/write-request.js";
@@ -197,7 +197,7 @@ function blockOnReturnGate(g: { action: "stop" | "alarm"; message: string } | nu
   document.body.appendChild(o);
   const b=document.getElementById("rgreload");
   if(b) b.addEventListener("click",function(){ b.textContent="Reloading\u2026"; b.setAttribute("disabled","");
-    fetch(apiUrl("/reload"),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
+    fetch(apiUrl("/reload",{by:PAGE_ID}),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
 }
 blockOnReturnGate(BOOT.returnGate);
 // ── "this server is running stale code" banner ──────────────────────────────
@@ -747,14 +747,13 @@ function loadProjectById(id: string): Promise<void>{
   transport.pauseComp();   // pause the comp transport (media holder lives in widgets/transport.ts now)
   exec("aud.disarm");   // a project switch invalidates the armed audition range (audition-design.md)
   PB.winC0=PB.winC1=null;
-  SY.selfHeadMoves++;   // our own /load echoes head-moved back to us — swallow it (not a foreign move)
-  return apiPostQuery("/load",{project:id}).then(d=>{   // POST: state-swapping, not a plain read
+  return apiPostQuery("/load",{project:id,by:PAGE_ID}).then(d=>{   // POST: state-swapping, not a plain read
     curProjectId=id;   // the live project is now `id` — loadDoc/copyLocator pick it up (not the boot PROJECTID)
     V.projName=d.project; V.srcNames=d.srcNames||[]; renderWarnings(d.warnings,d.notices); blockOnReturnGate(d.returnGate);   // notices are per-project too — the switched-to project has its own labelings
     const o=ppick.querySelector("option[value=\""+id+"\"]"); if(o)o.textContent=d.project;
     syncChainLink();   // the episode changed with the project
     fillComps(d.comps,d.defaultComp); ppick.disabled=false; pick.disabled=false; V.scrollX=0; syncHash(); return loadDoc().then(()=>loadSegs());   // new project: fetch its /doc, then derive (A4)
-  }).catch(e=>{ SY.selfHeadMoves=Math.max(0,SY.selfHeadMoves-1); clearBusy(); A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:e); ppick.disabled=false; pick.disabled=false; });   // /load failed → no head-moved broadcast; undo the reservation
+  }).catch(e=>{ clearBusy(); A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:e); ppick.disabled=false; pick.disabled=false; });
 }
 
 // refresh: re-fetch the edited doc + re-run lint. Retries through a server restart
@@ -764,9 +763,8 @@ A("#relintBtn").onclick=async ()=>{ const b=A("#relintBtn"); b.disabled=true; b.
   // poke hard-reloads every tab. If SSE is unavailable, fall back to an in-place re-derive.
   // The old 30x400ms restart-retry loop is gone: EventSource auto-reconnect + the hello
   // nonce now handle a dev-server bounce (the stale-tab reload).
-  SY.selfHeadMoves++;   // /reload also echoes head-moved back to us — swallow our own
   let failed="";
-  try{ await apiPostQuery("/reload"); }catch(e){ SY.selfHeadMoves=Math.max(0,SY.selfHeadMoves-1); failed="\u26a0 refresh failed: "+(e instanceof Error?e.message:String(e)); }   // refused or unreachable: no head-moved comes back
+  try{ await apiPostQuery("/reload",{by:PAGE_ID}); }catch(e){ failed="\u26a0 refresh failed: "+(e instanceof Error?e.message:String(e)); }
   exec("aud.disarm"); loadDoc().then(()=>loadSegs()).then(()=>{ if(failed) A("#hdr").textContent=failed; }).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
   b.disabled=false; b.textContent="↻ refresh"; };
 document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ if(!th.dataset.sort)return;
@@ -960,17 +958,16 @@ function startSSE(){
     if(b) b.addEventListener("click",function(){
       const btn=b;
       btn.textContent="Reloading\u2026"; btn.setAttribute("disabled","");
-      fetch(apiUrl("/reload"),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
+      fetch(apiUrl("/reload",{by:PAGE_ID}),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
   }
   // head-moved: the project moved on the server (another tab's /load-/reload, or an external
   // writer). Chunk 2 (B5): freeze writes, DROP all pending optimism (roll back to the last
   // confirmed doc — never rebase onto a foreign head), resync to server truth + relint, raise
   // the merge-alarm banner; un-freeze once consistent. Colorblind-safe amber banner.
   es.addEventListener("head-moved",function(e){ const d=sseData("head-moved",e);
-    // Our own /load or /reload echoes head-moved back to us (the server can't exclude the
-    // originating tab). Swallow exactly those — no merge alarm, no freeze: we are already
-    // resyncing locally via loadDoc(). Only a move THIS tab didn't cause is a real merge event.
-    if(SY.selfHeadMoves>0){ SY.selfHeadMoves--; return; }
+    // Our own /load or /reload is told to every page, this one too: no merge alarm, no freeze, we are
+    // already resyncing via loadDoc(). Known by its name; counting them once ate somebody else's move.
+    if(d.by===PAGE_ID) return;
     // An EXTERNAL move is not recoverable by resyncing in place (plan criterion 4). Our
     // in-memory doc is now a fork of a document someone else advanced, and every view,
     // lint result and pending edit is computed from it. A banner leaves the editor usable

@@ -402,6 +402,13 @@ describe("FST write path", () => {
     expect(await last(made)).toMatchObject({ ok: true, did: true });
   });
 
+  test("the notice of a load names the page that asked for it, and only that one", async ({ request }) => {
+    const heard = app.listen();
+    await request.post("/reload?by=mine");
+    await request.post("/reload");
+    expect(heard.filter((e) => e.event === "head-moved").map((e) => e.data.by)).toEqual(["mine", undefined]);
+  });
+
   // An undo picks its row from the log, which has the other writer's; it must stay refused until a reload.
   test("a page that connects does not lift the refusal to undo a project that has moved in Descript", async ({ request }) => {
     await mute(request, 5665);

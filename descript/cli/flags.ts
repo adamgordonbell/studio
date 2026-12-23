@@ -8,7 +8,8 @@
  *   --name           a boolean flag; read it as `"name" in options`
  *   --name file      a value flag that names a file (`reads`, `writes`, `readLists`): in `options` it is
  *                    absolute, from where the command was typed (cli/typed-path.ts)
- *   --name [value]   an optional-value flag: "" in `options` when the value is left out
+ *   --name [value]   an optional-value flag: "" in `options` when the value is left out. It takes the
+ *                    word after it, so a command that has one takes a name before it
  *
  * `options` is typed by the declaration, so reading `options.x` of a flag not declared does not compile.
  */
@@ -85,6 +86,7 @@ export function parseFlags<const S extends FlagSpec>(argv: readonly string[], sp
 
   const options: Record<string, string> = {};
   const positional: string[] = [];
+  let taken: { flag: string; word: string } | undefined; // the first word an optional-value flag took
   for (let i = 0; i < argv.length; i++) {
     const word = argv[i];
     if (!word.startsWith("--")) {
@@ -101,11 +103,16 @@ export function parseFlags<const S extends FlagSpec>(argv: readonly string[], sp
       if (given !== undefined) throw new FlagError(`--${typed} takes no value (got "${given}")`);
       options[name] = "true";
     } else if (values.has(name) || optional.has(name)) {
-      if (given === undefined && i + 1 < argv.length && !argv[i + 1].startsWith("--")) given = argv[++i];
+      if (given === undefined && i + 1 < argv.length && !argv[i + 1].startsWith("--")) {
+        given = argv[++i];
+        if (optional.has(name)) taken ??= { flag: typed, word: given };
+      }
       if (given === "" || (given === undefined && values.has(name))) throw new FlagError(`--${typed} needs a value`);
       options[name] = files.get(name)?.(given ?? "") ?? given ?? "";
     } else throw unknown(`--${typed}`, typed);
   }
+  // Such a flag may stand without its value, so the word after it can have been meant for the command.
+  if (taken && positional.length === 0) throw new FlagError(`--${taken.flag} took "${taken.word}" as its value, and nothing is left for the command: put --${taken.flag} last`);
   return { positional, options: options as Options<S> };
 }
 

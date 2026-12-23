@@ -187,7 +187,9 @@ describe("parseFlags", () => {
   });
   it("an optional value may be left out", () => {
     expect(parse("--replay", "--apply").options).toEqual({ replay: "", apply: "true" });
-    expect(parse("--replay", "5").options).toEqual({ replay: "5" });
+    expect(parse("p", "--replay", "5").options).toEqual({ replay: "5" });
+    expect(() => parse("--replay", "my project")).toThrow(/--replay took "my project" as its value.*put --replay last/);
+    expect(parse("--replay=5").options).toEqual({ replay: "5" }); // the command says what it lacks
   });
   it.each([
     ["--dry-rnu", /unknown flag --dry-rnu: did you mean --dry-run\?/],

@@ -19,11 +19,12 @@
  * shortening the composition by the filler plus its TAIL (labels.ts word-tail
  * concept — the trailing silence to the next onset, minus a lead-in), so cadence
  * holds without a silence re-pass. Hits landing in the same clip are merged into
- * one replaceTau. Hits whose span is no longer inside any kept clip (already
- * trimmed away) are skipped and counted.
+ * one replaceTau. Hits whose span is no longer inside any clip that is heard (trimmed
+ * away, struck or muted) are skipped and counted.
  */
 
 import { findComposition } from "./audio/audio-energy.js";
+import { isHeard } from "./heard.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock } from "./audio/track-clock.js";
 import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT } from "./labels.js";
@@ -120,7 +121,7 @@ export interface RemoveFillersOptions {
   conf?: "high" | "rescued" | "low";
 }
 
-/** Group covered hits by the kept clip that contains them (pure — the testable
+/** Group covered hits by the heard clip (lib/heard.ts) that contains them (pure — the testable
  *  core). The WORD RUN must sit wholly inside one clip's source span (a run no
  *  longer inside any kept clip was already edited away); the TAIL is silence and
  *  may cross the clip's end, so the cut span clamps to the clip. Returns the
@@ -141,7 +142,7 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
     const refs = refsFor?.(h);
     const tau = taus.find((t) => {
       const a = t.audioSegment;
-      return holdsSpan(a, h.cutStart, h.end, EPS) && (!refs || refs.has(a.mediaRefId));
+      return isHeard(t) && holdsSpan(a, h.cutStart, h.end, EPS) && (!refs || refs.has(a.mediaRefId));
     });
     if (!tau) continue;
     const a = tau.audioSegment!;

@@ -509,12 +509,13 @@ export const NEXT_LINE_FUZZY_THRESHOLD = 0.95;
  * unchanged when there is no immediate retake. Also trims a restart inside the match (see below).
  * `hop: false` keeps the trim but never moves to a later take — for a `{@t}`-anchored line, whose
  * anchor already says which take it is (`descript pin`).
+ * `line` is the draft's own text: one that says its opening twice is not a restart.
  */
 export function preferImmediateRetake(
   match: MatchResult,
   alignment: AlignmentWord<RefT>[],
   windowSec = 6,
-  opts?: { hop?: boolean },
+  opts?: { hop?: boolean; line?: string },
 ): MatchResult {
   if (passagesOf(match).length > 1) return match;
   const norm = keysOf(alignment);
@@ -532,7 +533,9 @@ export function preferImmediateRetake(
     for (let j = idx + P; j + P <= end && alignment[j].startTime - alignment[idx].startTime <= windowSec * 2; j++) {
       if (norm.slice(j, j + P).join(" ") === head) restart = j;
     }
-    if (restart !== idx) {
+    const said = ` ${passageWords(opts?.line ?? "").join(" ")} `;
+    const meant = said.split(` ${head} `).length > 2;
+    if (restart !== idx && !meant) {
       const startTime = alignment[restart].startTime;
       return withFirstPassage(match, { startTime });
     }

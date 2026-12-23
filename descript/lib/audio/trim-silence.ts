@@ -13,8 +13,8 @@
 /** Per-mediaRefId word timing for snapping cut boundaries to word edges. */
 export type WordTimingMap = Map<string, { startTime: RefT; endTime: RefT }[]>;
 export { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
-import { asComp, earlier, later, plus, asRef } from "../clock-types.js";
-import type { RefT } from "../clock-types.js";
+import { asComp, earlier, later, plus, asRef, recordedLen } from "../clock-types.js";
+import type { PlayDur, RecDur, RefT } from "../clock-types.js";
 import type {
   RenderedAudio,
   TauMapping,
@@ -27,8 +27,9 @@ import { candidates } from "../span-index.js";
 import { pushTo } from "../maps.js";
 
 // --- Constants ---
-const FRONT_PAD = 0.35;          // 350ms after previous sound
-const BACK_PAD = 0.15;           // 150ms before next sound
+const FRONT_PAD: PlayDur = 0.35;          // 350ms after previous sound
+const BACK_PAD: PlayDur = 0.15;           // 150ms before next sound
+const MIN_KEEP: PlayDur = 0.05;           // a shorter piece than this is not kept
 
 type Timed = { startTime: RefT; endTime: RefT };
 const startOf = (w: Timed) => w.startTime;
@@ -66,14 +67,14 @@ function wordsOverlapping(words: Timed[], start: RefT, end: RefT): Timed[] {
  * keep), so a silence pass can only shorten source coverage, never duplicate it.
  */
 export function snapKeepsToWords(
-  keeps: { offset: RefT; duration: number }[],
+  keeps: { offset: RefT; duration: RecDur }[],
   alignWords: Timed[] | undefined,
   tauStart?: RefT,
   tauEnd?: RefT,
-): { offset: RefT; duration: number }[] {
+): { offset: RefT; duration: RecDur }[] {
   if (!alignWords || alignWords.length === 0) return keeps;
 
-  const out: { offset: RefT; duration: number }[] = [];
+  const out: { offset: RefT; duration: RecDur }[] = [];
   let prevEnd = asRef(-Infinity); // previous keep's snapped end (source time)
 
   for (const k of keeps) {
@@ -146,8 +147,8 @@ export function placeCut(
   taus: TauMapping["taus"],
   tauStarts: number[],
   sampleRate: number,
-  frontPad: number,
-  backPad: number,
+  frontPad: PlayDur,
+  backPad: PlayDur,
 ): { cutStart: number; cutEnd: number } | null {
   const r0 = region.start;
   const r1 = region.end;
@@ -194,8 +195,8 @@ export function planEdits(
   mapping: TauMapping,
   audio: RenderedAudio,
   wordTimingMap: WordTimingMap,
-  frontPad: number = FRONT_PAD,
-  backPad: number = BACK_PAD,
+  frontPad: PlayDur = FRONT_PAD,
+  backPad: PlayDur = BACK_PAD,
 ): TauEdit[] {
   const { tauIndex, taus } = mapping;
   const { sampleRate } = audio;
@@ -284,7 +285,7 @@ export function planEdits(
     // effective rule "aligned word gap > frontPad+backPad+MIN_REMOVAL (0.75s)
     // → shorten to 0.5s" — the same shape as Descript's shorten-word-gaps
     // defaults (>0.8s → 0.5s).
-    const MIN_REMOVAL = 0.25;
+    const MIN_REMOVAL: PlayDur = 0.25;
     const clamped: { start: RefT; end: RefT }[] = [];
     for (const cut of merged) {
       let start = cut.start;
@@ -296,17 +297,17 @@ export function planEdits(
           if (w.startTime < cut.start && (lastWordEnd === undefined || w.endTime > lastWordEnd)) lastWordEnd = w.endTime;
           if (w.endTime > cut.end && (nextWordStart === undefined || w.startTime < nextWordStart)) nextWordStart = w.startTime;
         }
-        if (lastWordEnd !== undefined) start = later(start, plus(lastWordEnd, frontPad * speed));
-        if (nextWordStart !== undefined) end = earlier(end, plus(nextWordStart, -(backPad * speed)));
+        if (lastWordEnd !== undefined) start = later(start, plus(lastWordEnd, recordedLen(frontPad, speed)));
+        if (nextWordStart !== undefined) end = earlier(end, plus(nextWordStart, -recordedLen(backPad, speed)));
       }
-      if (end - start >= MIN_REMOVAL * speed) clamped.push({ start, end });
+      if (end - start >= recordedLen(MIN_REMOVAL, speed)) clamped.push({ start, end });
     }
     if (clamped.length === 0) continue;
     merged.length = 0;
     merged.push(...clamped);
 
     // Build "keep" regions: the inverse of cuts within [as.offset, as.offset + as.duration]
-    let keeps: { offset: RefT; duration: number }[] = [];
+    let keeps: { offset: RefT; duration: RecDur }[] = [];
     let cursor: RefT = as.offset;
     for (const cut of merged) {
       if (cut.start > cursor) {
@@ -323,8 +324,7 @@ export function planEdits(
     // Every edge is inside the clip, so a word over one is among the clip's.
     keeps = snapKeepsToWords(keeps, wordsForClamp?.length ? wordsForClamp : refWordsAll, as.offset, clipEnd);
 
-    // Filter out tiny keeps (< 50ms as played)
-    const meaningfulKeeps = keeps.filter(k => k.duration >= 0.05 * speed);
+    const meaningfulKeeps = keeps.filter(k => k.duration >= recordedLen(MIN_KEEP, speed));
 
     if (meaningfulKeeps.length === 0) {
       edits.push({ type: "remove", tauIndex: ti });
@@ -352,7 +352,7 @@ export interface TrimStats {
   audioTaus: number;
   renderedDuration: number;
   silentRegions: number;
-  totalSilence: number;
+  totalSilence: PlayDur;
   edits: { shrinks: number; splits: number; removes: number };
   tausAfter: number;
   totalTimeSaved: number;

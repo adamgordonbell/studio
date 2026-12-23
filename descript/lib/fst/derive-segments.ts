@@ -16,7 +16,7 @@
  * Pure and offline — no audio, no network. Unit-tested against fixtures.
  */
 
-import type { CompT, RefT } from "../clock-types.js";
+import type { CompT, PlayDur, RefT } from "../clock-types.js";
 import { SAME_EDGE_S } from "../close-seam.js";
 import type { ResolvedComposition } from "../types.js";
 import type { ViewSegment } from "./types.js";
@@ -31,14 +31,14 @@ type Loaded =
       sourceId: string;
       sourceStart: RefT;
       sourceEnd: RefT;
-      dur: number;
+      dur: PlayDur;
       gain: number;
       speed: number;
       text: string;
       outStart: CompT;
       outEnd: CompT;
     }
-  | { kind: "silence"; dur: number; outStart: CompT; outEnd: CompT };
+  | { kind: "silence"; dur: PlayDur; outStart: CompT; outEnd: CompT };
 
 /**
  * The composition's per-tau timeline. Exported for tests / the source-context lane.

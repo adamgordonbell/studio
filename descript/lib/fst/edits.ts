@@ -23,8 +23,8 @@
  * Pure and server-free — applyEdits + ProjectStore live one layer up (fst-serve).
  */
 
-import { asComp, asRef, asSeq, earlier, later, plus, refAsSeq, refAsTrack } from "../clock-types.js";
-import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
+import { asComp, asRef, asSeq, earlier, later, playedLen, plus, refAsSeq, refAsTrack } from "../clock-types.js";
+import type { CompT, PlayDur, RecDur, RefT, SeqT, TrackT } from "../clock-types.js";
 import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
@@ -41,7 +41,8 @@ import { buildMergeContiguousEdits, anchoredTauIds } from "../merge-contiguous-e
 import { requireComposition } from "../pick-comp.js";
 
 /** A clip can't be trimmed to less than this (no inverting / zeroing). */
-export const MIN_TRIM_DUR = 0.02; // s — ~ one frame
+/** The least of a recording a clip is made of, about one frame. */
+export const MIN_TRIM_DUR: RecDur = 0.02;
 
 export interface TrimSpec {
   op: "trim";
@@ -509,7 +510,7 @@ export function buildCompRangeDeleteEdits(project: ResolvedProject, spec: CompRa
     const end = plus(pos, rendered);
     const ov0 = later(pos, spec.t0);
     const ov1 = earlier(end, spec.t1);
-    if (rendered > 0 && ov1 - ov0 >= MIN_TRIM_DUR) {
+    if (rendered > 0 && ov1 - ov0 >= playedLen(MIN_TRIM_DUR, a?.speed)) {
       if (a?.mediaRefId && a.offset != null && a.duration != null) {
         const s0 = clipSrc(a, pos, ov0), s1 = clipSrc(a, pos, ov1);
         // [] = clip fully covered → replaceTau removes it
@@ -518,8 +519,8 @@ export function buildCompRangeDeleteEdits(project: ResolvedProject, spec: CompRa
         // comp spacer — keep the uncovered head/tail, drop the covered middle
         const spacer = (dur: number): TauSpec => ({ mediaRefId: undefined, offset: asRef(0), duration: dur, gain: a.gain ?? 0, suppressAutoMerge: true });
         const newTaus: TauSpec[] = [];
-        if (ov0 - pos >= MIN_TRIM_DUR) newTaus.push(spacer(ov0 - pos));
-        if (end - ov1 >= MIN_TRIM_DUR) newTaus.push(spacer(end - ov1));
+        if (ov0 - pos >= playedLen(MIN_TRIM_DUR, 1)) newTaus.push(spacer(ov0 - pos));
+        if (end - ov1 >= playedLen(MIN_TRIM_DUR, 1)) newTaus.push(spacer(end - ov1));
         edits.push({ type: "replaceTau", tauId: tau.id, newTaus });
       }
     }
@@ -587,7 +588,7 @@ export interface InsertSilenceSpec {
   /** Insertion point on the SEQUENCE clock (the track scene's timeline position). */
   atSeq: SeqT;
   /** Seconds of silence to insert. */
-  duration: number;
+  duration: PlayDur;
 }
 
 /** Insert `duration` seconds of silence into a track scene at sequence point
@@ -617,7 +618,7 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
       const spacer = spacerSpec(spec.duration);
       if (!a?.mediaRefId) {
         // already silence here — stretch the existing spacer
-        return { type: "replaceTau", tauId: tau.id, newTaus: [{ ...spacer, duration: (a?.duration ?? 0) + spec.duration }] };
+        return { type: "replaceTau", tauId: tau.id, newTaus: [{ ...spacer, duration: renderedDuration(a) + spec.duration }] };
       }
       // onGrid: a spread insert placed on the 0.1 s grid stays exactly there through the clock
       // arithmetic, so on an on-grid clip the two pieces are whole tenths (TRACK_GRID).
@@ -681,7 +682,7 @@ export function buildTrackRemoveSilenceEdit(
       if (!isSpacer(a)) {
         return { reason: "the inserted silence is gone (audio here now — a later edit changed it) — use undo" };
       }
-      const have = a?.duration ?? 0;
+      const have = renderedDuration(a);
       if (have < spec.duration - 1e-3) {
         return { reason: "the inserted silence was shortened by a later edit — use undo" };
       }

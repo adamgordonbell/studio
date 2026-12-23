@@ -10,7 +10,7 @@
  * See docs/folded-source-timeline.md.
  */
 
-import type { CompT, RefT } from "../clock-types.js";
+import type { CompT, PlayDur, RefT } from "../clock-types.js";
 
 export type ViewSegment =
   | {
@@ -29,13 +29,13 @@ export type ViewSegment =
       rawEnd?: RefT;
       outStart: CompT;
       outEnd: CompT;
-      dur: number;
+      dur: PlayDur;
       gain: number;
       speed: number;
       text: string;
       playable: true;
     }
-  | { type: "silence"; outStart: CompT; outEnd: CompT; dur: number; playable: true }
+  | { type: "silence"; outStart: CompT; outEnd: CompT; dur: PlayDur; playable: true }
   | { type: "visible-cut"; sourceId: string; sourceStart: RefT; sourceEnd: RefT; playable: false }
   | {
       type: "collapsed-skip";

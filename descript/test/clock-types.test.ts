@@ -5,10 +5,11 @@
  * reporting an empty file.
  */
 import { expect, it } from "vitest";
-import { earlier, plus, type CompT, type RefT, type SeqT, type TrackT } from "../lib/clock-types.js";
+import { earlier, playedLen, plus, type CompT, type PlayDur, type RecDur, type RefT, type SeqT, type TrackT } from "../lib/clock-types.js";
 import { clipOut, clipSrc, compSegs, outOf, srcOf, tauCompStarts, toOutput, toSource, trackSegs, trackTauStarts, type CompSeg, type TrackSeg } from "../lib/coordinate-clock.js";
 import type { AlignmentWord, FormattedWord, Tau, Timeline, TrackTau } from "../lib/types.js";
 import type { TauSpec } from "../lib/store/types.js";
+import { spacerSpec } from "../lib/spacer.js";
 import type { SeqWord, TrackWord } from "../lib/text-layer.js";
 
 declare const n: number;
@@ -71,9 +72,17 @@ function mixes(): void {
   // @ts-expect-error a recording's words are not a sequence's
   const o: AlignmentWord<SeqT> = {} as AlignmentWord<TrackT>;
 
+  const recorded: RecDur = 4, played: PlayDur = 2;
+  // @ts-expect-error seconds of a recording are not seconds as played
+  playedLen(played, 2);
+  // @ts-expect-error a silence is as long as it plays
+  spacerSpec(recorded);
+  // @ts-expect-error a clip takes seconds of its recording
+  const q: TauSpec = { offset: track, duration: played };
+
   // what each is for
   const ok: [RefT, RefT, SeqT, RefT, CompT, Tau[]] = [track, seq, trackTauStarts(onTrack)[0], toSource(compSegs(onComp), comp)!.t, plus(comp, n), onTrack];
-  void [a, b, c, d, e, f, g, h, i, j, k, l, m, o, ok];
+  void [a, b, c, d, e, f, g, h, i, j, k, l, m, o, q, ok];
 }
 
 it("the clocks are distinct types (checked by tsc, see the @ts-expect-error lines)", () => {

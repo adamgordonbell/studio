@@ -4,6 +4,8 @@
  * and put back. Texts in, answers out; nothing here reads a file or starts a command.
  */
 import { draftModel, parseAnchorTime, type DraftModelLine } from "../build/draft-model.js";
+import { HESITATIONS } from "../filler-detect.js";
+import { getOrMake } from "../maps.js";
 import { wordKeys } from "../word-key.js";
 import { bareLines, labelledLines } from "./sources.js";
 
@@ -28,8 +30,12 @@ export const STAGES = [
   { name: "label", runs: "label --no-imprint", asserts: "every track has its labels", minutes: 30 },
   { name: "build", runs: "build --draft", asserts: "saved, and the composition is in data.toml", minutes: 30 },
   { name: "in-step", runs: "pull --force, check, pull, apply (dry)", asserts: "check holds; the second pull and apply have nothing to do", minutes: 15 },
-  { name: "cut-narration", runs: "apply --apply on a draft without its first and last narration paragraph; check", asserts: "saved, and check holds", minutes: 15 },
-  { name: "add-narration", runs: "apply with the two paragraphs back, each given a {@t} if it fits several takes; check; pull", asserts: "they go in as new narration, check holds, pull has nothing to do", minutes: 20 },
+  { name: "cut-narration", runs: "apply --apply on a draft without its first and last narration paragraph; check", asserts: "saved with no clip moved, and check holds", minutes: 15 },
+  { name: "add-narration", runs: "apply with the two paragraphs back, each given a {@t} if it fits several takes; check; pull", asserts: "they go in as new narration with no clip moved, check holds, pull has nothing to do", minutes: 20 },
+  { name: "headings", runs: "apply --apply on a draft with its first heading reworded, one added and one taken out; check; pull", asserts: "the plan lists those three headings and moves no clip, check holds, pull has nothing to do", minutes: 15 },
+  { name: "pick-take", runs: "apply (dry) with a paragraph the narration says more than once; apply --apply with the {@t} of the last take offered; check; pull", asserts: "the dry run refuses it and offers the takes; then no clip is moved, check holds, and pull has nothing to do and leaves the {@t}. Skipped when nothing is said twice", minutes: 15 },
+  { name: "pin-interview", runs: "apply (dry) with a new interview line pinned to no place; apply --apply --restore with it unpinned; pull; apply --apply --restore with its {@t} changed to another place; check; pull", asserts: "the dry run names the places; the pull writes a {@t} on that line alone; no clip is moved, check holds, pull has nothing to do. Skipped when nothing is said twice", minutes: 30 },
+  { name: "reorder", runs: "apply --apply on a draft whose first interview line is its last; check; pull; comp-pull", asserts: "check holds, pull has nothing to do. How many moves and clips there are is only told", minutes: 20 },
   { name: "teardown", runs: "delete, after reading the project's title", asserts: "the title says sandbox; the project is deleted", minutes: 5 },
 ] as const satisfies readonly StageRow[];
 
@@ -81,17 +87,54 @@ export function checkHolds({ code, out }: { code: number | null; out: string }):
   return { holds: labels, labels, broken };
 }
 
-/** The takes `descript apply` offers for each narration line that fits several: its line in the draft,
- *  and the times in seconds. `others`: lines it could not place for another reason. */
+/** The places `descript apply` offers for each new line that fits several, of the narration or an
+ *  interview: its line in the draft, and the times in seconds. `others`: lines it could not place for
+ *  another reason. */
 export function offeredTakes(stderr: string): { offers: { line: number; takes: number[] }[]; others: string[] } {
   const offers: { line: number; takes: number[] }[] = [], others: string[] = [];
-  const list = stderr.split(/with no one take on the narration's tape:\n/)[1] ?? "";
+  const list = stderr.split(/with no one place on the tape:\n/)[1] ?? "";
   for (const [, line, why] of list.matchAll(/^\s*line (\d+): ".*"\n\s*(.+)$/gm)) {
     const times = /^fits more than one place \(([^)]*)\)/.exec(why)?.[1].match(/\d+(?::\d+)*\.\d+/g);
     if (times) offers.push({ line: Number(line), takes: times.map(parseAnchorTime) });
     else others.push(`line ${line}: ${why}`);
   }
   return { offers, others };
+}
+
+/** What an apply says it does to the clips. */
+export interface AppliedPlan {
+  /** words */
+  deleted: number;
+  /** stretches of the recording */
+  restored: number;
+  /** clips, each of these */
+  moves: number;
+  recut: number;
+  removed: number;
+  created: number;
+}
+
+/** The plan line of `descript apply`; undefined when it printed none. */
+export function appliedPlan(out: string): AppliedPlan | undefined {
+  const m = /^\s*(\d+) word\(s\) deleted · (\d+) restored span\(s\) · (\d+) move\(s\) · (\d+) clip\(s\) re-cut · (\d+) removed · (\d+) created$/m.exec(out);
+  if (!m) return undefined;
+  const [deleted, restored, moves, recut, removed, created] = m.slice(1).map(Number);
+  return { deleted, restored, moves, recut, removed, created };
+}
+
+export const describePlan = (p: AppliedPlan): string =>
+  `${p.deleted} words deleted, ${p.restored} restored spans, ${p.moves} moves, ${p.recut} re-cut, ${p.removed} removed, ${p.created} created`;
+
+/** The headings an apply says it changes, in its own words, one a line. Empty when it lists none. */
+export function headingChanges(out: string): string[] {
+  const list = /^\s*\d+ heading\(s\) made the draft's:\n((?:\s*heading ".*\n)*)/m.exec(out)?.[1] ?? "";
+  return list.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/** How many clips `descript comp-pull` found in the composition. */
+export function clipsPulled(out: string): number | undefined {
+  const n = /^Pulled ".*" from ".*": \d+ words, \d+ lines, (\d+) clips$/m.exec(out)?.[1];
+  return n === undefined ? undefined : Number(n);
 }
 
 // ─── the episode's files ─────────────────────────────────────────────────────
@@ -152,16 +195,19 @@ export interface Cut {
 
 const narrationLines = (draft: string): DraftModelLine[] => draftModel(draft).lines.filter((l) => bareLines(l) !== undefined && l.pieces.length > 0);
 
+/** A line of the draft as whole lines of the file: with a comment that opens or ends beside it, and the
+ *  blank lines after it. */
+function wholeLines(draft: string, l: Pick<DraftModelLine, "range" | "comments">): { start: number; end: number; text: string } {
+  const start = draft.lastIndexOf("\n", Math.min(l.range.start, ...l.comments.map((c) => c.start)) - 1) + 1;
+  const last = Math.max(l.range.end, ...l.comments.map((c) => c.end));
+  const end = last + (/^[^\n]*\n?(?:[ \t]*\n)*/.exec(draft.slice(last))?.[0].length ?? 0);
+  return { start, end, text: draft.slice(start, end) };
+}
+
 export function removeEnds(draft: string): Cut {
   const lines = narrationLines(draft);
   if (lines.length < 2) throw new Error(`the draft has ${lines.length} narration paragraph(s), and the walk takes out the first and the last`);
-  const [a, b] = [lines[0], lines[lines.length - 1]].map((l) => {
-    // whole lines, with a comment that opens or ends beside the paragraph
-    const start = draft.lastIndexOf("\n", Math.min(l.range.start, ...l.comments.map((c) => c.start)) - 1) + 1;
-    const rest = /^[^\n]*\n?(?:[ \t]*\n)*/.exec(draft.slice(Math.max(l.range.end, ...l.comments.map((c) => c.end))));
-    const end = Math.max(l.range.end, ...l.comments.map((c) => c.end)) + (rest?.[0].length ?? 0);
-    return { start, end, text: draft.slice(start, end) };
-  });
+  const [a, b] = [lines[0], lines[lines.length - 1]].map((l) => wholeLines(draft, l));
   const cut = draft.slice(0, a.start) + draft.slice(a.end, b.start) + draft.slice(b.end);
   const [was, is] = [lineKinds(draft), lineKinds(cut)];
   if (narrationLines(cut).length !== lines.length - 2 || is.labelled !== was.labelled) throw new Error("the first and last narration paragraphs do not come out on their own: put a blank line around each");
@@ -175,12 +221,187 @@ export function restoreEnds(draft: string, { draft: cut, removed: [first, last] 
   return putIn(putIn(draft, last), first);
 }
 
-/** The draft with a `{@t}` at the end of the paragraph that starts on `line` (from 1). */
-export function pinTake(draft: string, line: number, seconds: number): string {
+const lineAt = (draft: string, line: number): DraftModelLine => {
   const l = draftModel(draft).lines.find((x) => x.first === line);
   if (!l) throw new Error(`no paragraph starts on line ${line} of the draft`);
+  return l;
+};
+
+/** The draft with a `{@t}` at the end of the paragraph that starts on `line` (from 1). */
+export function pinTake(draft: string, line: number, seconds: number): string {
+  const l = lineAt(draft, line);
   if (l.anchor) throw new Error(`line ${line} of the draft has a {@t} already`);
   return `${draft.slice(0, l.range.end)} {@${seconds.toFixed(2)}}${draft.slice(l.range.end)}`;
+}
+
+/** The time the `{@t}` on `line` names; undefined when it has none. */
+export const pinOn = (draft: string, line: number): number | undefined => lineAt(draft, line).anchor?.seconds;
+
+/** The draft with the `{@t}` on `line` naming another time. */
+export function changePin(draft: string, line: number, seconds: number): string {
+  const { anchor } = lineAt(draft, line);
+  if (!anchor) throw new Error(`line ${line} of the draft has no {@t} to change`);
+  return `${draft.slice(0, anchor.range.start)}{@${seconds.toFixed(2)}}${draft.slice(anchor.range.end)}`;
+}
+
+// ─── the draft's headings ────────────────────────────────────────────────────
+
+const saidLines = (draft: string): DraftModelLine[] => draftModel(draft).lines.filter((l) => l.pieces.length > 0);
+
+/** So many words are on the tape once, whatever line is before them. */
+const PLAIN_WORDS = 8;
+
+/** A draft with three edits of its headings, and the texts of the headings they are about. */
+export interface HeadingEdits {
+  draft: string;
+  reworded: { from: string; to: string };
+  /** `before`: the words it stands before */
+  added: { text: string; before: string };
+  removed: string;
+}
+
+/**
+ * The first heading reworded, one added before the line nearest the middle that can take it, one other
+ * taken out. A heading makes the build forget where the interview's speakers were, so one goes in or out
+ * only where the next line of each speaker is found without that: a long one, or one with a `{@t}`.
+ */
+export function editHeadings(draft: string): HeadingEdits {
+  const { headings } = draftModel(draft), lines = saidLines(draft);
+  // a heading's place is how many lines come before it
+  const places = headings.map((h) => lines.filter((l) => l.first < h.line).length);
+  const plain = (from: number): boolean => {
+    const next = places.find((p) => p > from) ?? lines.length;
+    const heard = new Set<string>();
+    return lines.slice(from, next).every((l) => {
+      const who = labelledLines(l);
+      if (who === undefined || heard.has(who)) return true;
+      heard.add(who);
+      return l.anchor !== undefined || l.pieces[0].words.length >= PLAIN_WORDS;
+    });
+  };
+  if (headings.length < 2) throw new Error(`the draft has ${headings.length} heading(s), and the walk rewords the first and takes out another`);
+  const out = headings.findIndex((_, i) => i > 0 && places[i] < lines.length && places.filter((p) => p === places[i]).length === 1 && plain(places[i]));
+  if (out < 0) throw new Error("the draft has no heading but the first that stands alone before a line the walk can find without it");
+  const middle = lines.length / 2;
+  const [into] = lines.map((_, i) => i).filter((i) => i > 0 && !places.includes(i) && plain(i)).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+  if (into === undefined) throw new Error("the draft has no line without a heading that the walk could put one before");
+
+  const [first] = headings, gone = headings[out], line = lines[into];
+  const reworded = { from: first.text, to: `${first.text}, reworded` };
+  const added = { text: "A heading of the live walk", before: line.pieces[0].words.slice(0, 6).map((w) => w.text).join(" ") };
+  const cut = wholeLines(draft, { range: gone.range, comments: [] });
+  const at = wholeLines(draft, line).start;
+  const edits = [
+    { start: first.range.start, end: first.range.end, text: reworded.to },
+    { start: cut.start, end: cut.end, text: "" },
+    { start: at, end: at, text: `## ${added.text}\n\n` },
+  ].sort((a, b) => b.start - a.start);
+  const edited = edits.reduce((text, e) => text.slice(0, e.start) + e.text + text.slice(e.end), draft);
+
+  const want = headings.flatMap((h, i) => (i === 0 ? [reworded.to] : i === out ? [] : [h.text]));
+  want.splice(places.filter((p, i) => i !== out && p <= into).length, 0, added.text);
+  const words = (text: string): string => saidLines(text).map((l) => l.pieces.map((p) => p.text).join(" ")).join("\n");
+  if (draftModel(edited).headings.map((h) => h.text).join("\n") !== want.join("\n") || words(edited) !== words(draft)) {
+    throw new Error("the draft's headings cannot be edited on their own: put a blank line around each");
+  }
+  return { draft: edited, reworded, added, removed: gone.text };
+}
+
+// ─── words said more than once ───────────────────────────────────────────────
+
+/** Words a transcript has more than once, as it has them the first time. */
+export interface SaidAgain {
+  words: string;
+  /** as the transcript's label has it; undefined in a narration's */
+  speaker?: string;
+  times: number;
+  /** the draft says them already */
+  inDraft: boolean;
+}
+
+/** More words than are said in the minute after a line, where the build looks first and takes the first
+ *  place it finds. */
+const MINUTE = 250;
+/** Two places nearer than this are one passage said over. */
+const APART = 40;
+/** apply names four places at most */
+const PLACES = 4;
+
+/**
+ * A run of `least` to `most` words one speaker says two to four times, the longest there is: inside one
+ * sentence, with no hesitation in it, and no time of it in the minute after a speaker's last line in the
+ * draft, for there the build would take it without asking. One the draft does not say yet comes before
+ * one it does. Undefined when there is none.
+ */
+export function saidAgain(transcript: string, draft: string, { least, most }: { least: number; most: number }): SaidAgain | undefined {
+  const interview = lineKinds(transcript).labelled > 0;
+  const pieces: { who: string; speaker?: string; words: { norm: string; text: string; start: number; end: number; at: number }[] }[] = [];
+  let count = 0;
+  for (const l of saidLines(transcript)) {
+    for (const p of l.pieces) {
+      pieces.push({ who: labelledLines(l) ?? "", ...(l.speaker === undefined ? {} : { speaker: l.speaker }), words: p.words.map((w) => ({ norm: w.norm, text: w.text, ...w.range, at: count++ })) });
+    }
+  }
+
+  // where the speakers' last lines in the draft end, in words of the transcript
+  const last = new Map(saidLines(draft).filter((l) => (labelledLines(l) !== undefined) === interview).map((l) => [labelledLines(l) ?? "", l.pieces[l.pieces.length - 1].words.slice(-6).map((w) => w.norm)]));
+  const ends = pieces.flatMap(({ who, words }) => {
+    const tail = last.get(who);
+    return tail?.length ? words.filter((_, i) => tail.every((n, k) => words[i - tail.length + 1 + k]?.norm === n)).map((w) => w.at) : [];
+  });
+  const followsLast = (at: number): boolean => ends.some((e) => at > e - APART && at < e + MINUTE);
+
+  let said: SaidAgain | undefined;
+  for (let n = most; n >= least; n--) {
+    const runs = new Map<string, { at: number; words: string; speaker?: string }[]>();
+    for (const { who, speaker, words } of pieces) {
+      for (let i = 0; i + n <= words.length; i++) {
+        const run = words.slice(i, i + n);
+        if (run.some((w, k) => HESITATIONS.has(w.norm) || (k < n - 1 && /[.?!…]["”’')]*$/.test(w.text)))) continue;
+        getOrMake(runs, `${who}|${run.map((w) => w.norm).join(" ")}`, () => []).push({ at: run[0].at, words: transcript.slice(run[0].start, run[n - 1].end), ...(speaker === undefined ? {} : { speaker }) });
+      }
+    }
+    for (const of of runs.values()) {
+      if (of.length < 2 || of.length > PLACES || of.some((r, i) => followsLast(r.at) || (i > 0 && r.at - of[i - 1].at < APART))) continue;
+      const { words, speaker } = of[0];
+      const found: SaidAgain = { words: words.replace(/\s+/g, " "), ...(speaker === undefined ? {} : { speaker }), times: of.length, inDraft: timesSaid(draft, words) > 0 };
+      if (!found.inDraft) return found;
+      said ??= found;
+    }
+  }
+  return said;
+}
+
+/** A draft with one line more, and the file line it is on (from 1). */
+export interface Added {
+  draft: string;
+  line: number;
+}
+
+const putLine = (draft: string, at: number, text: string): Added => {
+  const before = draft.slice(0, at).trimEnd(), after = draft.slice(at).trimStart();
+  return { draft: `${before}\n\n${text}\n${after && `\n${after}`}`, line: before.split("\n").length + 2 };
+};
+
+/** The words as a bare paragraph at the end of the draft. */
+export const addParagraph = (draft: string, words: string): Added => putLine(draft, draft.length, words);
+
+/** The words as a line of `speaker`, after the last interview line of the draft. */
+export function addInterviewLine(draft: string, speaker: string, words: string): Added {
+  const last = saidLines(draft).filter((l) => labelledLines(l) !== undefined).at(-1);
+  if (!last) throw new Error("the draft has no interview line");
+  return putLine(draft, wholeLines(draft, last).end, `> ${speaker}: ${words}`);
+}
+
+/** The draft with its first interview line at the very end, and that line's words. */
+export function firstToEnd(draft: string): { draft: string; words: string } {
+  const lines = saidLines(draft), first = lines.find((l) => labelledLines(l) !== undefined);
+  if (!first) throw new Error("the draft has no interview line");
+  const { start, end, text } = wholeLines(draft, first);
+  const moved = putLine(draft.slice(0, start) + draft.slice(end), draft.length, text.trimEnd()).draft;
+  const words = (ls: readonly DraftModelLine[]): string => ls.map((l) => l.pieces.map((p) => p.text).join(" ")).join("\n");
+  if (words(saidLines(moved)) !== words([...lines.filter((l) => l !== first), first])) throw new Error("the first interview line does not come out on its own: put a blank line around it");
+  return { draft: moved, words: first.pieces.map((p) => p.text).join(" ... ") };
 }
 
 // ─── what may be deleted ─────────────────────────────────────────────────────

@@ -118,8 +118,18 @@ descript live-walk --source <project id> --draft <draft.md> \
   --narration narration_enhanced.auph.wav --narrator "Adam narration"
 ```
 
-It makes a project from the source project's recordings, spreads it, dumps and corrects the transcripts, labels, builds the draft, and asks `check`, `pull` and `apply` whether they agree. Then it takes the first and last narration paragraphs out of the finished composition and puts them back. The stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`.
+It makes a project from the source project's recordings, spreads it, dumps and corrects the transcripts, labels, builds the draft, and asks `check`, `pull` and `apply` whether they agree. Then it edits the finished composition through the draft, a stage for each kind of edit, and asks `check` and `pull` again after each:
+
+| Stage | The edit |
+|---|---|
+| `cut-narration`, `add-narration` | the first and last narration paragraphs taken out, and put back |
+| `headings` | the first heading reworded, one added, one taken out |
+| `pick-take` | a paragraph the narration says more than once: `apply` refuses it and offers the takes, and the last one is pinned |
+| `pin-interview` | an interview line that is said more than once: `pull` writes its `{@t}`, which is then changed to another place |
+| `reorder` | the first interview line moved to the end |
+
+All but the last must move no clip. `reorder` only tells how many moves it took. `pick-take` and `pin-interview` are skipped, with the reason, when the recordings have nothing said twice that would do. All the stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`.
 
 On Descript it writes only to the project it makes. The source project is read. The project is deleted at the end, after a failure or a Ctrl-C too, if its title still says "sandbox". The episode's files and each stage's output stay in a folder in the temp folder, whose path is printed first. Labels, backups and downloaded audio stay in this package's own caches, as after any command.
 
-`--until <stage>` stops after a stage and keeps the project. It prints what to add to the command to go on from there (`--from-stage`, `--project`, `--dir`). `--keep` keeps the project after a whole run.
+`--until <stage>` stops after a stage and keeps the project. It prints what to add to the command to go on from there (`--from-stage`, `--project`, `--dir`). A stage that edits the draft and is gone on with first takes back what it had done: the draft as it found it, applied. `--keep` keeps the project after a whole run.

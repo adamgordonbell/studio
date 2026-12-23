@@ -8,8 +8,8 @@ import { driftVerdict, finishLiveEdit, liveEditVerdict, type LiveEdit } from "..
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject } from "../lib/types.js";
 
-const project = {} as ResolvedProject;
-const row = { op: "x" } as unknown as ActionEntry;
+const project = { tracks: [], sequences: [], compositions: [], doc: {} } as unknown as ResolvedProject;
+const row = { op: "x", runStamp: { id: "r" } } as unknown as ActionEntry;
 const store = { gate: vi.fn(), preexisting: vi.fn(), loaded: vi.fn(), save: vi.fn(), discard: vi.fn() };
 let printed: string[];
 
@@ -65,7 +65,7 @@ describe("a dry run", () => {
 describe("--apply", () => {
   it("saves, with the note, then records the rows", async () => {
     addResolved.mockImplementation(() => expect(store.save).toHaveBeenCalled());
-    expect(await end({ apply: true, step: 4, note: { ops: ["swap"] }, history: [{ what: "a", rows: () => [row] }] })).toBe(true);
+    expect(await end({ apply: true, step: 4, note: { ops: ["swap"] }, history: [{ op: "a", pre: project, rows: () => [row] }] })).toBe(true);
     // a command whose --force is not about the gate never sends force to the save
     expect(store.save).toHaveBeenCalledExactlyOnceWith("p", project, { note: { ops: ["swap"] } });
     expect(addResolved).toHaveBeenCalledExactlyOnceWith("p", [row]);
@@ -74,7 +74,7 @@ describe("--apply", () => {
 
   it("refused by the gate: exit 1, not saved, no rows", async () => {
     store.gate.mockReturnValue(["two clips have one id"]);
-    await expect(end({ apply: true, forcePastGate: false, refusedNote: "The upload stays.", history: [{ what: "a", rows: () => [row] }] })).rejects.toThrow("exit 1");
+    await expect(end({ apply: true, forcePastGate: false, refusedNote: "The upload stays.", history: [{ op: "a", pre: project, rows: () => [row] }] })).rejects.toThrow("exit 1");
     expect(store.save).not.toHaveBeenCalled();
     expect(addResolved).not.toHaveBeenCalled();
     expect(out()).toContain("Not saved: the save gate failed. The upload stays.");
@@ -100,19 +100,19 @@ describe("--apply", () => {
 
   it("a log that cannot be written does not fail the edit", async () => {
     addResolved.mockImplementation(() => { throw new Error("disk full"); });
-    expect(await end({ apply: true, history: [{ what: "a", rows: () => [row] }] })).toBe(true);
+    expect(await end({ apply: true, history: [{ op: "a", pre: project, rows: () => [row] }] })).toBe(true);
     expect(out()).toMatch(/the edit is saved, but its 1 row\(s\) could not be recorded: disk full/);
   });
 
   it("one step whose rows cannot be worked out does not lose the others'", async () => {
-    expect(await end({ apply: true, history: [{ what: "the cut", rows: () => { throw new Error("no lane"); } }, { what: "b", rows: () => [row] }] })).toBe(true);
+    expect(await end({ apply: true, history: [{ op: "the cut", pre: project, rows: () => { throw new Error("no lane"); } }, { op: "b", pre: project, rows: () => [row] }] })).toBe(true);
     expect(addResolved).toHaveBeenCalledExactlyOnceWith("p", [row]);
     expect(out()).toMatch(/rows for the cut could not be worked out: no lane/);
   });
 
   it("a save that fails is the command's failure, and records nothing", async () => {
     store.save.mockRejectedValue(new Error("stale base"));
-    await expect(end({ apply: true, history: [{ what: "a", rows: () => [row] }] })).rejects.toThrow("stale base");
+    await expect(end({ apply: true, history: [{ op: "a", pre: project, rows: () => [row] }] })).rejects.toThrow("stale base");
     expect(addResolved).not.toHaveBeenCalled();
   });
 });

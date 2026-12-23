@@ -204,7 +204,7 @@ async function main(): Promise<void> {
     else if (a.tau !== b.tau) console.log(`   marker "${b.text}" re-anchored to another clip`);
   }
 
-  if (!(await finishLiveEdit({ store, projectId, project: result, apply, step: 5, note: { ops: ["swap"] }, history: [{ what: "the swap", rows: () => [swapRow(comp, line, plan)] }] }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: result, apply, step: 5, note: { ops: ["swap"] }, history: [{ op: "swap", pre: project, rows: () => [swapRow(comp, line, plan)] }] }))) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: https://web.descript.com/${projectId}`);
 }

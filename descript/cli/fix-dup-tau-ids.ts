@@ -150,7 +150,7 @@ async function main(): Promise<void> {
   }
 
   // the doubled ids it cannot help finding in the project are what it is here to repair
-  if (!(await finishLiveEdit({ store, projectId: project, project: resolveProject(loaded.doc), apply: true, forcePastGate: force, oldFindingsOk: true }))) return;
+  if (!(await finishLiveEdit({ store, projectId: project, project: resolveProject(loaded.doc), apply: true, forcePastGate: force, oldFindingsOk: true, inPlace: ["clips that shared an id have one each"] }))) return;
   console.log(`\n--- Repair complete ---`);
   console.log(`Re-run lint (tau-id-unique should be clean) before further edits.`);
 }

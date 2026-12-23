@@ -13,7 +13,6 @@
  *
  * `options` is typed by the declaration, so reading `options.x` of a flag not declared does not compile.
  */
-import { keepStdout } from "./say-receipt.js";
 import { inputPath, inputPaths, outputPath } from "./typed-path.js";
 
 export interface FlagSpec {
@@ -165,10 +164,16 @@ export function orFlagExit<T>(read: () => T): T {
   }
 }
 
+/** What the command line said of `--json`: whether it is there, and whether what it asks for is the
+ *  receipt of a save, which then has stdout to itself (cli/say-receipt.ts). */
+let json: "no" | "yes" | "receipt" = "no";
+export const asJson = (): boolean => json !== "no";
+export const receiptOnly = (): boolean => json === "receipt";
+
 /** A command's own command line, read by its declaration, or exit 2. */
 export const commandFlags = <const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } => {
   const read = orFlagExit(() => parseFlags(argv, spec));
-  if (spec.booleans?.includes("json") && spec.booleans.includes(GATE_FLAGS[0])) keepStdout();
+  json = !("json" in read.options) ? "no" : spec.booleans?.includes(GATE_FLAGS[0]) ? "receipt" : "yes";
   return read;
 };
 

@@ -128,9 +128,10 @@ export async function main(): Promise<void> {
   console.log(`   Project: "${projectInfo.name}"`);
 
   console.log(`\n2. ${dims ? `Stamping video ${dims.width}x${dims.height} @ ${dims.framerateNumerator}/${dims.framerateDenominator}` : "Stripping video"}...`);
-  for (const l of applyVideoFlags(project.doc, dims, options.scene)) console.log(`   ${l}`);
+  const lines = applyVideoFlags(project.doc, dims, options.scene);
+  for (const l of lines) console.log(`   ${l}`);
 
-  if (!(await finishLiveEdit({ store, projectId, project: resolveProject(project.doc), apply: !dryRun, step: 3, toSave: "run without --dry-run to save" }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: resolveProject(project.doc), apply: !dryRun, step: 3, toSave: "run without --dry-run to save", inPlace: lines }))) return;
   console.log(`\n--- Done ---\nURL: https://web.descript.com/${projectId}`);
 }
 

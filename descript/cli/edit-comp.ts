@@ -51,7 +51,6 @@ import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { cname } from "../lib/pick-comp.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import {
   parseCompEditSpecs,
   planCompEdits,
@@ -141,7 +140,7 @@ async function main(): Promise<void> {
     note: { ops: ["edit-comp"] },
     ...(result.applied.length === 0 ? { nothing: "Nothing to change — no edit given." } : {}),
     // rows for every removal, derived per step against the project that step saw
-    history: result.applied.map((a) => ({ what: a.step.spec.op, rows: () => manualEntriesForEdits(a.pre, a.edits, { op: `edit-comp ${a.step.spec.op}`, comp }) })),
+    history: result.applied.map(({ pre, edits, step }) => ({ op: `edit-comp ${step.spec.op}`, comp, pre, edits })),
   });
   if (!saved) return;
   console.log(`\n--- Done (live edit) ---`);

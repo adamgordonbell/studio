@@ -25,7 +25,7 @@
 
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import { recordOfWrite } from "./recorded-row.js";
+import { notHeld, recordOfWrite } from "./recorded-row.js";
 import { buildActionRow, type ManualEntry } from "./resolved.js";
 
 /** One manual action-log entry per removed band in `edits`, tagged `op` — or a single
@@ -37,7 +37,8 @@ export function manualEntriesForEdits(
   edits: Edit[],
   opts: { op: string; comp?: string },
 ): ManualEntry[] {
-  const { lanes, by } = recordOfWrite(opts.op, { pre: preProject, edits });
+  const record = recordOfWrite(opts.op, { pre: preProject, edits });
+  const { lanes, by } = record;
   const at = new Date().toISOString();
   if (lanes.length === 0) {
     const core = { op: opts.op, at, comp: opts.comp };
@@ -60,7 +61,7 @@ export function manualEntriesForEdits(
   // The rows below record the clip changes (and the sequence rebuild that follows a track
   // one). Anything else that rode in the same batch, such as a text or word fix, is not in
   // them and will not be undone with them: say so, or the gap is silent.
-  const unrecorded = [...new Set(edits.map((e) => e.type))].filter((t) => t !== "replaceTau" && t !== "rebuildSequenceAlignment");
+  const unrecorded = notHeld(edits, record);
   if (unrecorded.length) {
     console.warn(`[partly recorded] ${opts.op}: History can undo the clip changes of this batch but not the rest of it (edit types: ${unrecorded.join(", ")})`);
   }

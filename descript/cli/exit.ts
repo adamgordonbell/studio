@@ -9,6 +9,8 @@
  *   4  gate       the return gate stopped it, nothing written (cli/return-gate.ts)
  */
 import { Refused } from "../lib/refused.js";
+import { receiptOnly } from "./flags.js";
+import { keepingStdout } from "./say-receipt.js";
 
 export const EXIT = { done: 0, refused: 1, error: 2, partial: 3, gate: 4 } as const;
 export type Exit = (typeof EXIT)[keyof typeof EXIT];
@@ -21,7 +23,7 @@ export const exitOf = (e: unknown): Exit => (e instanceof Refused ? EXIT.refused
 
 /** Run a command to its end: what it throws is printed, and says the code. */
 export function runMain(main: () => Promise<unknown>): void {
-  main().catch((e: unknown) => {
+  keepingStdout(main, receiptOnly).catch((e: unknown) => {
     console.error(e instanceof Error ? e.message : e);
     process.exit(exitOf(e));
   });

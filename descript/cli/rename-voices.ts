@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   }
 
   // names no clip by its id: what the project already had does not stop it
-  if (!(await finishLiveEdit({ store, projectId, project: resolveProject(doc), apply: !("dry-run" in options), toSave: "run without --dry-run to save", forcePastGate: force, oldFindingsOk: true }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: resolveProject(doc), apply: !("dry-run" in options), toSave: "run without --dry-run to save", forcePastGate: force, oldFindingsOk: true, inPlace: [`${changed} voice(s) renamed`] }))) return;
   console.log(`Saved. ${changed} voice(s) renamed.`);
 }
 

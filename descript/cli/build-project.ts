@@ -80,7 +80,7 @@ import type { BuildCompositionStats, DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { isQuote, type ScriptSegment } from "../lib/script.js";
 import { quoteLimit, readAndPlan, resolveRefineOpts } from "./plan-build.js";
-import { afterSave, loadedIn } from "./live-edit.js";
+import { afterSave } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { NO_LIMIT, timeLimit, type TimeLimit } from "../lib/time-limit.js";
 import { EXIT, runMain } from "./exit.js";
@@ -325,7 +325,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   const result = applyEdits(project, edits, { share: true });
   console.log(`\n5. Saving live edit...`);
   console.log(`Project: ${projectInfo.name}`);
-  const before = loadedIn(store, projectId);
+  const before = store.loaded(projectId);
   const saved = await time.saving(() => store.save(projectId, result, { force, note: { ops: ["build"] } }));
   time.done();
   // Record the pairing: this draft is what the composition is held to from here on

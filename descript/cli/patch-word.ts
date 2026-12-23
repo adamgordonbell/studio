@@ -41,7 +41,6 @@ import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS, flagAs, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { cname } from "../lib/pick-comp.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { audioTaus } from "../lib/comp-edits.js";
 import { planPatchWord, applyPatchWordPlan, describePatchWord, type PatchWordSpec } from "../lib/patch-word-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
@@ -104,7 +103,7 @@ export async function main(): Promise<void> {
   const saved = await finishLiveEdit({
     store, projectId, project: result.project, apply, step: 4,
     // the split's rows (a gain change yields no lane of its own); the pin has no lane, so only the line below names it
-    history: [{ what: "the mute", rows: () => manualEntriesForEdits(result.split.pre, result.split.edits, { op: "patch-word mute", comp }) }],
+    history: [{ op: "patch-word mute", comp, ...result.split }],
   });
   if (!saved) return;
   console.log(`\n--- Done (live edit) ---`);

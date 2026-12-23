@@ -58,7 +58,6 @@ import { musicMediaRefEdit } from "../lib/media-ref.js";
 import { probeAudioFile, findExistingMediaRef, registerAudioMediaRef, type LocalAudioFile } from "../lib/register-media.js";
 import { parseBedsPlan, planBeds, applyBedsPlan, describeBeds, compWords, type BedAsset, type BedsPlanSpec } from "../lib/music-beds.js";
 import { parseScore, compileScore, loadKit, type Kit, type ParsedScore } from "../lib/score.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { finishLiveEdit, gateLiveEdit, saveLiveEdit, type LiveEdit } from "./live-edit.js";
@@ -210,10 +209,7 @@ async function main(): Promise<void> {
     store, projectId, project: result.project, apply, step, refusedNote,
     toSave: "nothing uploaded; pass --apply to upload and save",
     // rows for the gap splits; layers have no lane
-    history: result.applied.flatMap((ab) => {
-      const split = ab.split;
-      return split ? [{ what: `bed ${ab.bed.index}'s gap`, rows: () => manualEntriesForEdits(split.pre, split.edits, { op: "beds gap", comp }) }] : [];
-    }),
+    history: result.applied.flatMap(({ split }) => (split ? [{ op: "beds gap", comp, pre: split.pre, edits: split.edits }] : [])),
   });
   // before anything is uploaded
   if (!gateLiveEdit(ending(4, "Nothing uploaded."))) return;

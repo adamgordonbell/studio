@@ -59,8 +59,6 @@ import { currentRule } from "../lib/lint/rule-names.js";
 import { repairOf } from "../lib/lint/repairs.js";
 import { subjectLabel } from "../lib/lint/subject.js";
 import type { Edit } from "../lib/store/types.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
-import { stampRun } from "../lib/fst/run-check.js";
 import { fixOp, rewritesStoredText, type FixOp } from "../lib/fst/fix-ops.js";
 
 const NO_REWRITE = { rebuild: "none" } as FixOp;
@@ -288,7 +286,7 @@ export async function main(): Promise<void> {
     store, projectId, project: updated, apply: !dryRun, forcePastGate: force, toSave: "run with --fix to save",
     note: { ops: rewrote ? ["lint-fix", "seq-rewrite"] : ["lint-fix"] },
     // what makes a fix undoable later (FST's History, `descript revert`)
-    history: applied.map((r) => ({ what: r.op, rows: () => stampRun(manualEntriesForEdits(r.pre, r.edits, { op: r.op }), r.pre) })),
+    history: applied.map(({ op, pre, edits }, i) => ({ op, pre, edits, run: `${i}` })),
     // a fix can change the sequence's words or what a composition plays
     ...(episodeToml ? { follow: { dataToml: episodeToml, inStep: inStepBefore } } : {}),
   });

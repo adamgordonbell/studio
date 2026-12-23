@@ -38,6 +38,22 @@ export function recordOfWrite(op: string, { pre, edits }: Pick<AppliedWrite, "pr
   return { lanes, ...(reason ? { by: { by: "none", reason } } : {}) };
 }
 
+/** Kinds of edit a row takes back by its stored inverse (`computeInverseEdits`). */
+const INVERTED: ReadonlySet<Edit["type"]> = new Set(["setTrackTrailings", "setSceneEffects", "setMarkerTexts", "addComposition", "setSequenceBreaks", "setSequenceWords"]);
+/** The kinds of edit in a write that its record does not hold: undone, those stay. */
+export function notHeld(edits: readonly Edit[], { lanes, by }: WriteRecord): Edit["type"][] {
+  if (by?.by === "spread" || by?.by === "respread") return [];
+  const clips = lanes.length > 0 || by?.by === "edits" && !by.edits.every((e) => INVERTED.has(e.type));
+  return [...new Set(edits.map((e) => e.type))].filter((t) => t !== "rebuildSequenceAlignment" && (t === "replaceTau" || t === "setMarkerAnchors" ? !clips : lanes.length > 0 || !by || !INVERTED.has(t)));
+}
+
+/** Why the rows of a write take none of it back; undefined when they do. */
+export function noWayBack(rows: readonly ActionEntry[]): string | undefined {
+  if (!rows.length) return "nothing was recorded of it";
+  const ways = rows.map(reversalOf), none = ways.find((w) => w.by === "none");
+  return none && ways.every((w) => w.by === "none") ? none.reason : undefined;
+}
+
 /** A spread's plan as its row keeps it, with the two silences it put into `after`. */
 export function spreadRecordOf(plan: SpreadPlan, after: ResolvedProject): SpreadRecord {
   const { first, second, pFirst, pSecond, d } = plan;

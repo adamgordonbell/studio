@@ -245,6 +245,7 @@ async function main(): Promise<void> {
     toSave: "nothing uploaded; run without --dry-run to upload and save",
     refusedNote: assetGuid === NOT_UPLOADED ? "Nothing uploaded." : "The uploaded asset is in the project's storage but nothing plays it.",
     forcePastGate: force, oldFindingsOk: true,
+    inPlace: [`the track "${track.scene.name}" plays ${newFilename}`],
   });
   // before anything is uploaded
   if (!gateLiveEdit(ending(NOT_UPLOADED, 4))) return;

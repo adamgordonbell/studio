@@ -14,7 +14,6 @@
 
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { asJson } from "../receipt.js";
 
 /** What was carried, so that it is not owed any more. */
 export interface Carried {
@@ -22,10 +21,10 @@ export interface Carried {
   pulled: string[];
 }
 
-export function followEpisode(dataToml: string, inStepBefore: string[]): Carried {
+/** `quiet`: stdout is the receipt's, and the two commands print on stderr. */
+export function followEpisode(dataToml: string, inStepBefore: string[], quiet = false): Carried {
   console.log(`\nEpisode files (descript sync, then descript pull; --no-sync skips)...`);
-  // stdout is the receipt's when the command was asked for JSON
-  const stdio: ("inherit" | number)[] = ["inherit", asJson() ? 2 : "inherit", "inherit"];
+  const stdio: ("inherit" | number)[] = ["inherit", quiet ? 2 : "inherit", "inherit"];
   const carried: Carried = { synced: false, pulled: [] };
   const r = spawnSync("npx", ["tsx", path.join("cli", "sync-episode.ts"), dataToml], { stdio });
   if (r.status !== 0) {

@@ -61,7 +61,6 @@ import type { ResolvedProject } from "../lib/types.js";
 import { planPush, applyPush, firstDiff, type PushPlan, type PushResult } from "../lib/comp-roundtrip/push.js";
 import { timesAcross, seamView, checkSourceOrder, type SourceOrder } from "../lib/comp-roundtrip/across.js";
 import { formatTimeTenths as fmt } from "../lib/utils.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { EXIT, runMain } from "./exit.js";
@@ -231,7 +230,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
     note: { ops: [op] },
     refusals: verdict.refusals,
     // trims, cuts and restored spans have rows; a clip moved to another place has none, and then nor has the push
-    history: res.steps.map((s) => ({ what: "the push", rows: () => manualEntriesForEdits(s.pre, s.edits, { op, comp: map.comp }) })),
+    history: res.steps.map(({ pre, edits }) => ({ op, comp: map.comp, pre, edits })),
     wholeOnly: true,
     ...(verdict.unchanged ? { nothing: "Nothing to change." } : {}),
     // the would-be cut's joins for /splice-judge, judged before --apply. Written only for a push that

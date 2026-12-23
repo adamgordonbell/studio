@@ -95,7 +95,6 @@ import { computeMergeContiguousEdits } from "../lib/merge-contiguous-edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { ManualEntry } from "../lib/fst/resolved.js";
 import { type ActionEntry } from "../lib/fst/resolved.js";
-import { stampRun } from "../lib/fst/run-check.js";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits.js";
 import { computeRemoveFillerEdits, computeSilenceFillerEdits } from "../lib/remove-fillers-edits.js";
 import { computeRedactBleedEdits } from "../lib/redact-bleeds-edits.js";
@@ -120,7 +119,7 @@ import { computeAdoptRollupEdits, computeResetBreakEdits } from "../lib/sequence
 import { rollupNoteOp } from "../lib/episode/rollup-version.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
-import { finishLiveEdit } from "./live-edit.js";
+import { finishLiveEdit, type HistoryPart } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { runMain, EXIT } from "./exit.js";
 
@@ -593,7 +592,7 @@ export async function main(): Promise<void> {
   // lands (below), so a failed persist leaves no orphan History rows. Each op's lanes
   // are derived from its edits against the doc it saw (preProject), so per-op capture
   // is exact even across a multi-op pipeline.
-  const historyEntries: ActionEntry[] = [];
+  const history: HistoryPart[] = [];
   // resolve-slivers' harmless silences: dismissals for the FST ignore store, recorded once
   // the run is real. Not edits, so they land even when nothing else changed.
   const keeps: SliverKeep[] = [];
@@ -621,16 +620,8 @@ export async function main(): Promise<void> {
         `${workCounters.fullResolves} full resolve(s)${workCounters.lightResolves ? ` · ${workCounters.lightResolves} light` : ""}`,
     );
     if (result.keeps) keeps.push(...result.keeps);
-    // Best-effort: a recording failure must never fail the edit itself.
-    if (!dryRun) {
-      try {
-        const rows = historyRowsFor(result, preProject, opName, namedOptions.compositionName);
-        // one run per op, with the text as it stood before it (the undo self-check, lib/fst/run-check.ts)
-        historyEntries.push(...stampRun(rows, preProject));
-      } catch (err) {
-        console.warn(`   (history: couldn't record ${opName}: ${(err as Error).message})`);
-      }
-    }
+    const { historyEntries: made, edits = [] } = result;
+    if (made?.length || edits.length) history.push({ op: opName, comp: namedOptions.compositionName, run: opName, pre: preProject, ...(made?.length ? { rows: () => made } : { edits }) });
   }
 
   // Dismissals only touch local review state (.fst-ignores/), never the project, so they are recorded
@@ -664,7 +655,7 @@ export async function main(): Promise<void> {
   const saved = await finishLiveEdit({
     store, projectId, project, apply: !dryRun, step: 4, forcePastGate: force, toSave: "run without --dry-run to save",
     note: { ops: noteOps },
-    history: [{ what: "the removals", rows: () => historyEntries }],
+    history,
     ...(episodeToml ? { follow: { dataToml: episodeToml, inStep: inStepBefore } } : {}),
   });
   if (!saved) return;

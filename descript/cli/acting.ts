@@ -4,7 +4,8 @@
  *   in      the composition worked in, and the edit
  *   out     the receipt (lib/receipt.ts), printed as lines, or with --json as one value on stdout with
  *           everything else on stderr; and the exit code
- *   owns    what is looked at before and after: the head, what plays, the Problems rows
+ *   owns    what is looked at before and after: the head and the Problems rows. What the edit did is the
+ *           server's record of its writes, whatever others wrote in between
  *   not     the edit itself (cli/fst-ops.ts, cli/problems.ts, cli/revert.ts)
  *
  * The reads after a write that a caller would make next (is the row fixed, did it make another, what is
@@ -14,11 +15,12 @@ import type { StatusResponse } from "../lib/fst/routes.js";
 import { clipName } from "../lib/clip-name.js";
 import { probKey } from "../lib/fst/row-list.js";
 import { isKnown, knownOf, saidOf, seenOf, stateOf, type IdRow } from "../lib/problem-loop.js";
-import { carrySteps, heardChanges, type PlaceChange, type Receipt, type RowSaid, type RowsAfter, type Step } from "../lib/receipt.js";
+import { together, type Did as Heard, type PlaceChange } from "../lib/fst/did.js";
+import { carrySteps, receiptOf, type RowSaid, type RowsAfter, type Step } from "../lib/receipt.js";
 import { EXIT, exitFor } from "./exit.js";
-import { compClips, editState, forgetClips, get, headName, onlyIfHead, outcome, projectRead, takeTickets, UNKNOWN } from "./fst-client.js";
+import { anyHead, editState, forgetClips, get, onlyIfHead, outcome, projectRead, takeTickets, UNKNOWN } from "./fst-client.js";
 import { episodeOf } from "./open-episode.js";
-import { keepStdout, sayReceipt } from "./say-receipt.js";
+import { keepingStdout, sayReceipt } from "./say-receipt.js";
 import { listRows, rowAt, spotNow } from "./problem-rows.js";
 
 /** What the edit came to, where it was several: parts done and not, and the rows it was asked for. */
@@ -26,8 +28,6 @@ export interface Did {
   rows?: readonly IdRow[];
   done?: number;
   not?: number;
-  /** why no command takes it back, where that is so though it was saved */
-  noUndo?: string;
 }
 
 /** The flags every command here takes. */
@@ -72,64 +72,56 @@ const unchecked = (heard: readonly PlaceChange[], comp: string): Step[] =>
 
 /** Make an edit in `comp` and say what it did. What `edit` throws after it has written something is said
  *  with the receipt of what it wrote. */
-export async function acting(comp: string, flags: ReceiptFlags, edit: () => Promise<Did | void>): Promise<void> {
-  const giveBack = keepStdout();
+export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Did | void>): Promise<void> => keepingStdout(async () => {
+  const { project: name } = await get<Partial<StatusResponse>>("/status");
+  const { head, saved: before } = await editState();
+  if (flags["if-head"]) onlyIfHead(flags["if-head"], { seq: head.seq, saved: before });
+  const rowsBefore = await rowsOf(comp);
+  takeTickets();
+
+  let did: Did = {}, failed: Error | undefined;
   try {
-    const status = await get<Partial<StatusResponse>>("/status");
-    const { head } = await editState();
-    if (flags["if-head"]) onlyIfHead(flags["if-head"], head);
-    const pre = (await compClips(comp)).project;
-    const before = await rowsOf(comp);
-    takeTickets();
-
-    let did: Did = {}, failed: Error | undefined;
-    try {
-      did = (await edit()) ?? {};
-    } catch (e) {
-      failed = e as Error;
-    }
-
-    const { head: now } = await editState(); // and all of it is saved, or undone
-    const runs: string[] = [];
-    let known = true, lost: string | undefined, kept = 0;
-    for (const t of takeTickets()) {
-      const last = await outcome(t, true);
-      if (last?.ok) kept++;
-      if (last?.run) runs.push(last.run);
-      if (last === null) known = false;
-      else if (!last.ok) lost ??= last.error ?? "no reason given";
-    }
-    if (failed && kept === 0 && known) throw failed;
-
-    forgetClips();
-    const after = (await compClips(comp)).project;
-    const heard = head.hash === now.hash ? [] : heardChanges(pre, after);
-    const every = await rowsOf(comp);
-    const id = projectRead() ?? "";
-    // the write is made by now: a recheck that fails is said, and the receipt still comes
-    const unread = before instanceof Error ? before : every instanceof Error ? every : undefined;
-    const rows = before instanceof Error || every instanceof Error ? undefined : await rowsAfter(comp, before, every, did.rows ?? []);
-    const receipt: Receipt = {
-      project: { id, ...(status.project ? { name: status.project } : {}) },
-      head: { before: headName(head), after: headName(now) },
-      saved: known,
-      runs,
-      heard,
-      ...(rows ? { rows } : {}),
-      ...(unread ? { rowsUnread: unread.message.split("\n")[0] } : {}),
-      then: heard.length ? [...unchecked(heard, comp), ...carrySteps(heard, episodeOf(id))] : [],
-      ...(runs.length ? { undo: `descript revert ${id} --open --run ${runs.map((r) => r.slice(0, 8)).join(",")} --apply` }
-        : !known ? { noUndo: `${UNKNOWN}; \`descript revert ${id}\` lists what was recorded` }
-        : did.noUndo ? { noUndo: did.noUndo }
-        : rows?.asked.some((a) => a.state === "ignored") ? { noUndo: "an ignore is no edit: take it back in the Problems panel" }
-        : {}),
-    };
-    sayReceipt(receipt);
-    if (lost !== undefined) console.error(`NOT saved: ${lost}`);
-    if (failed) console.error(`the rest was NOT done: ${failed.message}`);
-    // `failed` here is after something was written, or may have been
-    process.exitCode = failed || !known || (lost !== undefined && kept > 0) ? EXIT.partial : lost !== undefined ? EXIT.refused : exitFor({ done: did.done ?? 1, not: did.not ?? 0 });
+    did = (await edit()) ?? {};
+  } catch (e) {
+    failed = e as Error;
   } finally {
-    giveBack();
+    anyHead();
   }
-}
+
+  const { saved: after } = await editState(); // and all of it is saved, or undone
+  const runs: string[] = [], wrote: Heard[] = [], left: string[] = [];
+  let known = true, lost: string | undefined, noUndo: string | undefined, kept = 0;
+  for (const t of takeTickets()) {
+    const last = await outcome(t, true);
+    if (last === null) known = false;
+    else if (!last.ok) lost ??= last.error ?? "no reason given";
+    else {
+      kept++;
+      if (last.run) runs.push(last.run);
+      if (last.receipt) wrote.push(last.receipt.did);
+      left.push(...(last.receipt?.left ?? []));
+      noUndo ??= last.receipt ? last.receipt.noUndo : "its History row could not be written";
+    }
+  }
+  if (failed && kept === 0 && known) throw failed;
+
+  forgetClips();
+  const all = together(wrote);
+  const rowsNow = await rowsOf(comp);
+  const id = projectRead() ?? "";
+  // the write is made by now: a recheck that fails is said, and the receipt still comes
+  const unread = rowsBefore instanceof Error ? rowsBefore : rowsNow instanceof Error ? rowsNow : undefined;
+  const rows = rowsBefore instanceof Error || rowsNow instanceof Error ? undefined : await rowsAfter(comp, rowsBefore, rowsNow, did.rows ?? []);
+  sayReceipt(receiptOf({
+    project: { id, ...(name ? { name } : {}) },
+    head: { before, after }, saved: known, runs, did: all, open: true, left: [...new Set(left)],
+    noUndo: known ? noUndo : `${UNKNOWN}; \`descript revert ${id}\` lists what was recorded`,
+    ...(rows ? { rows } : {}),
+    ...(unread ? { rowsUnread: unread.message.split("\n")[0] } : {}),
+    then: [...unchecked(all.heard, comp), ...carrySteps(all.heard, episodeOf(id))],
+  }));
+  if (lost !== undefined) console.error(`NOT saved: ${lost}`);
+  if (failed) console.error(`the rest was NOT done: ${failed.message}`);
+  // `failed` here is after something was written, or may have been
+  process.exitCode = failed || !known || (lost !== undefined && kept > 0) ? EXIT.partial : lost !== undefined ? EXIT.refused : exitFor({ done: did.done ?? 1, not: did.not ?? 0 });
+});

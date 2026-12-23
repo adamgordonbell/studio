@@ -79,6 +79,7 @@ import { acting, RECEIPT_FLAGS, type ReceiptFlags } from "./acting.js";
 import { EXIT, exitFor, runMain } from "./exit.js";
 import { compToEdit, get, readingProject } from "./fst-client.js";
 import { make } from "./fst-ops.js";
+import { UNDONE } from "../lib/receipt.js";
 import { Refused } from "../lib/refused.js";
 import { resolveProjectId } from "./shared.js";
 import { compsOf, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
@@ -218,8 +219,6 @@ export const rowLines = (rows: ActionEntry[], live: Set<string | undefined>): st
 
 const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
-const UNDONE = "an undo is taken back in the editor (redo, or its row in History)";
-
 type OpenFlags = { row?: string; op?: string; run?: string; since?: string; apply?: string } & ReceiptFlags;
 
 /** `--open`: the undo the editor's History makes, row by row, newest first, each planned by the server
@@ -261,7 +260,7 @@ async function revertOpen(projectRef: string, options: OpenFlags): Promise<void>
         console.log(`NOT undone: ${rowLines([e], live)[0]}: ${err.message}`);
       }
     }
-    return { done, not: rows.length - done, noUndo: UNDONE };
+    return { done, not: rows.length - done };
   });
 }
 
@@ -384,8 +383,8 @@ export async function main(): Promise<void> {
     store, projectId, project, apply,
     note: { ops: comps.length ? ops.map((o) => `revert:${o}`) : ["revert:sequence"] },
     refusals: inexact.length && !("force-inexact" in options) ? [`the self-check found the text not back as it was before ${inexact.map((c) => c.label).join(", ")} (--force-inexact saves anyway)`] : [],
-    history: [{ what: "the undo", rows: () => done.map((d) => d.entry) }],
-    wayBack: UNDONE,
+    history: [{ op: "revert", pre: loaded, rows: () => done.map((d) => d.entry) }],
+    noUndo: UNDONE,
     ...(dataToml ? { follow: { dataToml, inStep } } : {}),
   });
   // a dry run says what the save would: some of the rows would stay

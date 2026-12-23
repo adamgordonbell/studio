@@ -221,7 +221,7 @@ async function main(): Promise<void> {
     process.exit(EXIT.error);
   }
 
-  if (!(await finishLiveEdit({ store, projectId, project, apply: !dryRun, step: 5, toSave: "run without --dry-run to generate and save" }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project, apply: !dryRun, step: 5, toSave: "run without --dry-run to generate and save", inPlace: [`${generated + reused} line(s) of "${options.comp}" are spoken now`] }))) return;
   const silent = textClips(rc.taus).narration.length;
   console.log(`\n--- add-narration complete --- ${generated} generated, ${reused} reused, ${failed} failed, ${silent} still silent`);
   if (failed > 0) process.exit(EXIT.partial);

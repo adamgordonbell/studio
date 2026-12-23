@@ -214,7 +214,7 @@ const EPS = 1e-6;
 const MIN_BAND = 0.001;
 
 /** a − bs (interval subtraction), bs sorted or not. */
-function subtractBands<T extends RefT>(a: Band<T>, bs: Band<T>[]): Band<T>[] {
+export function subtractBands<T extends RefT>(a: Band<T>, bs: Band<T>[]): Band<T>[] {
   let keep: Band<T>[] = [a];
   for (const b of bs) {
     const next: Band<T>[] = [];

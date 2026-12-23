@@ -30,7 +30,6 @@ import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown } from "../lib/markers.js";
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { formatTime } from "../lib/utils.js";
@@ -153,7 +152,7 @@ export async function main(): Promise<void> {
     console.log(`\nNothing to change — every label already matches.`);
     return;
   }
-  if (!(await finishLiveEdit({ store, projectId, project: applyEdits(project, edits), ...ending, wholeOnly: true, history: [{ what: "the labels", rows: () => manualEntriesForEdits(project, edits, { op: "markers", comp: compName }) }] }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: applyEdits(project, edits), ...ending, wholeOnly: true, history: [{ op: "markers", comp: compName, pre: project, edits }] }))) return;
   console.log(`\nSaved. Anchors untouched — only labels changed.`);
 }
 

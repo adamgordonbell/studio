@@ -61,7 +61,7 @@ import type {
 import { commandFlags } from "./flags.js";
 import { mustGet } from "../lib/maps.js";
 import { EXIT, runMain } from "./exit.js";
-import { afterSave, loadedIn } from "./live-edit.js";
+import { afterSave } from "./live-edit.js";
 
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 const wc = (s?: string) => (s ? s.trim().split(/\s+/).filter(Boolean).length : 0);
@@ -218,9 +218,9 @@ async function main(): Promise<void> {
   console.log(`\nGATE: ${clean ? "PASS" : "FAIL"}`);
   if (dryRun) { store.discard(target.id); console.log("Dry-run — nothing saved."); return; }
   if (!clean) { store.discard(target.id); console.error("Gate failed — discarded, nothing saved."); process.exit(EXIT.refused); }
-  const before = loadedIn(store, target.id);
+  const before = store.loaded(target.id);
   const saved = await store.save(target.id, result); // no force → hard validateDocumentDeep gate
-  afterSave({ projectId: target.id, project: result }, before, saved);
+  afterSave({ projectId: target.id, project: result, inPlace: ["word times put back from the backup, and the compositions' texts paired with them"] }, before, saved);
   console.log(`Saved. https://web.descript.com/${target.id}`);
   console.log("Reminder: ears-check the refilled regions (restored times vs the live audio).");
 }

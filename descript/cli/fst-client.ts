@@ -71,15 +71,18 @@ export function readingProject(id: string | undefined): void {
 }
 export const projectRead = (): string | undefined => project;
 
-/** A head as a receipt prints it, and `--if-head` takes it. */
-export const headName = (h: { seq: number; hash: string }): string => `${h.seq}:${h.hash.slice(0, 8)}`;
-/** The head the next write is to be made on, and no other; it is asked of that write alone. */
+/** The head the next write is to be made on, and no other (`--if-head`): each write moves it to its own. */
 let onHead: number | undefined;
-/** `--if-head <seq>:<hash>`: refuse the command's first write when the project is not where a receipt left it. */
-export function onlyIfHead(typed: string, head: HeadRef): void {
-  const now = headName(head);
-  if (typed !== now) throw new Refused(`--if-head ${typed}: the project is at ${now}. Nothing was written; look again`);
-  onHead = head.seq;
+export const anyHead = (): void => void (onHead = undefined);
+export const headAsked = (): { baseSeq?: number } => (onHead === undefined ? {} : { baseSeq: onHead });
+/** `--if-head <revision>`, as a receipt gives it or the start of it: until `anyHead`, every write of this
+ *  command is refused when somebody else's got in before it. */
+export function onlyIfHead(typed: string, now: { seq: number; saved: string }): void {
+  isHead(typed, now.saved);
+  onHead = now.seq;
+}
+export function isHead(typed: string, now: string): void {
+  if (typed.length < 8 || !now.startsWith(typed)) throw new Refused(`--if-head ${typed}: the project is at ${now}. Nothing was written; look again`);
 }
 export const editState = async (): Promise<EditStateResponse> => {
   const s = await get<EditStateResponse>("/edit-state?settled=1");
@@ -95,12 +98,11 @@ export const takeTickets = (): string[] => tickets.splice(0);
  *  one, whatever others were made after it; null when the server no longer knows (it has restarted). */
 export async function write(path: EditPath, body: object): Promise<LastWrite | null> {
   if (!project) throw new Error("a write before its project was read"); // compToEdit and compClips read it
-  const baseSeq = onHead;
-  onHead = undefined;
-  const { ticket } = await post<{ ticket: string }>(path, { ...body, projectId: project, ...(baseSeq === undefined ? {} : { baseSeq }) });
+  const { ticket } = await post<{ ticket: string }>(path, { ...body, projectId: project, ...headAsked() });
   tickets.push(ticket);
   const last = await outcome(ticket, !batch);
   if (last?.ok !== false) batch?.at(-1)?.push(ticket);
+  if (onHead !== undefined && last?.ok) onHead = last.seq;
   forgetClips();
   return last;
 }

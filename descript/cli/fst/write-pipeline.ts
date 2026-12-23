@@ -15,9 +15,12 @@ import { SaveFailed, type Cursor, type Said, type Saver, type ToSave } from "./s
 import type { LintPlane } from "./lint-plane.js";
 import type { Place, Session, View } from "./session.js";
 import { availOf } from "../../lib/fst/avail.js";
+import { didOf } from "../../lib/fst/did.js";
 import { addIgnore, readIgnores, type IgnoreEntry } from "../../lib/fst/ignores.js";
-import { addResolved, newActionId, readResolved, removeActions, staleHeadRefusal, type ActionEntry } from "../../lib/fst/resolved.js";
+import { addResolved, newActionId, readResolved, removeActions, reversalOf as reversedBy, staleHeadRefusal, type ActionEntry } from "../../lib/fst/resolved.js";
+import { noWayBack, notHeld } from "../../lib/fst/recorded-row.js";
 import type { RefusedReply } from "../../lib/fst/refusal.js";
+import { UNDONE } from "../../lib/receipt.js";
 import type { EditAvail, LastWrite } from "../../lib/fst/routes.js";
 import { describeSelfCheck, selfCheckRun } from "../../lib/fst/run-check.js";
 import { WriteChain } from "../../lib/fst/write-chain.js";
@@ -291,7 +294,7 @@ export class WritePipeline {
     let view = w.place.view;
     let op = at.op;
     let last: LastWrite;
-    let made: Pick<Made, "write" | "rev" | "before"> = {};
+    let made: Pick<Made, "write" | "edits" | "rev" | "before"> = {};
     let did = false;
     if (w.baseSeq !== undefined && w.baseSeq !== s.seq) {
       this.noteOutcome(at.ticket, { ok: false, op, error: MOVED });
@@ -318,12 +321,12 @@ export class WritePipeline {
       if (!("snapshot" in plan)) {
         if (did) {
           this.apply(view, plan.edits);
-          made = { before, write: recorded(plan, { pre, after: view.project, comp: w.comp }) };
+          made = { before, write: recorded(plan, { pre, after: view.project, comp: w.comp }), edits: plan.edits };
         }
       }
       if (did) made.rev = this.queueSave(view, op, at.ticket);
       if (!("snapshot" in plan)) this.dismiss(s.projectId, plan.dismiss);
-      last = { ok: true, op, did, ...("snapshot" in plan ? {} : plan.stats), undo: this.undoDepth };
+      last = { ok: true, op, did, seq: s.seq, ...("snapshot" in plan ? {} : plan.stats), undo: this.undoDepth };
     } catch (err) {
       did = false;
       if (err instanceof NotPlanned) op = err.op;
@@ -355,7 +358,7 @@ export class WritePipeline {
 
   /** What follows the answer, before the next write's turn: its rows, then the relint. The rows come first:
    *  they are the only record of the write, and a lint can be worked out again. */
-  private async after(w: WriteOrder, { op, view, write, rev, before }: Made): Promise<void> {
+  private async after(w: WriteOrder, { op, view, write, edits = [], rev, before }: Made): Promise<void> {
     if (!rev) return;
     let relinted = false;
     try {
@@ -378,7 +381,11 @@ export class WritePipeline {
         if (run) for (const r of rows) r.runStamp = { id: run };
         this.record(view, rev, rows, write.reversed);
         const last = this.outcomes.get(rev.ticket)?.last;
-        if (run && last?.ok) last.run = run;
+        if (last?.ok) {
+          if (run) last.run = run;
+          const noUndo = write.reversed ? UNDONE : noWayBack(rows);
+          last.receipt = { did: didOf({ ...write, edits }), left: notHeld(edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: reversedBy(rows[0]) }), ...(noUndo ? { noUndo } : {}) };
+        }
       }
     } catch (err) {
       // The document changed and the log does not know: the one failure here nothing can make good.
@@ -508,6 +515,8 @@ interface Made {
   view: View;
   outcome: Outcome;
   write?: RecordedWrite;
+  /** all it did: a row is recorded from the part that is its own (`write.edits`) */
+  edits?: Edit[];
   rev?: Revision;
   before?: ReturnType<Findings["cached"]>;
 }

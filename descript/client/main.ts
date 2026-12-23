@@ -82,7 +82,7 @@ function loadDoc(): Promise<DocReply> {
       // over twins the banner's notices and the return gate are the open sequence's own
       if (dd.notices !== undefined) { renderWarnings(shownWarnings, dd.notices); blockOnReturnGate(dd.returnGate ?? null); }
       store.update("doc", (s) => {
-        s.raw = dd.doc;
+        s.raw = rp.doc;
         s.resolved = rp;
         s.seq = dd.seq;
         s.hash = dd.hash;

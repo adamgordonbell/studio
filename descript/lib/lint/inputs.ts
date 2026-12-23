@@ -23,10 +23,9 @@
  * it; a rule that `needs` an absent one is not run, and the runner says so (LintResult.skipped)
  * rather than reporting no findings.
  *
- * Every layer is built on first read and then shared by every rule in the run. That matters
- * for `project`: resolving clamps degenerate alignment in place, so a rule that inspects the
- * RAW document first (tau-overhang) must read `inp.project` only after
- * it has — take `inp`, not a destructured `{ project }`, in such a rule.
+ * Every layer is built on first read and then shared by every rule in the run. `project` is resolved
+ * from a repaired copy of `doc` where it needs repair (lib/load-heals.ts): a rule about the
+ * document as stored reads `doc`, in any order.
  */
 
 import type { Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScope } from "../types.js";

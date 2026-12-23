@@ -1,12 +1,13 @@
 /** What a load may cut short in a word list (lib/load-heals.ts). */
 import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
-import { lateEnds, safeEnds } from "../lib/load-heals.js";
+import { healDocument, healed, lateEnds, safeEnds } from "../lib/load-heals.js";
 import { resolveProject } from "../lib/resolve-project.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
+import { allRules, runLint } from "../lib/lint/index.js";
 import { makeTau } from "../lib/store/make.js";
 import { wordsInSpan } from "../lib/word-slice.js";
-import { FIXTURES, clipsOf } from "./edit-table-fixtures.js";
+import { FIXTURES, HOST, clipsOf } from "./edit-table-fixtures.js";
 
 const w = (startTime: number, endTime: number) => ({ startTime, endTime });
 
@@ -59,4 +60,41 @@ it("an edit that makes a word safe to cut leaves the document it started from al
   expect(ends(cloned)).toEqual([2, 7]);
   expect(ends(shared)).toEqual([2, 7]);
   expect(ends(project.doc)).toEqual([5, 7]);
+});
+
+/** A document that needs both repairs: a word that ends too late, and a marker between two letters. */
+function damaged() {
+  const doc = FIXTURES.plain();
+  const ref = doc.mediaLibrary.mediaRefs.find((r) => r.id === HOST)!;
+  ref.voiceover!.metadata!.alignment!.at(-1)!.endTime = 19.9;
+  const marker = doc.compositions[0].timeline.noAudioTrack!.components![0] as { tauAnchor: { location: number } };
+  marker.tauAnchor.location = 0.5;
+  return doc;
+}
+
+describe("a resolve leaves the document it is given alone", () => {
+  it("and hands back a repaired one, the same as a repair in place makes", () => {
+    const doc = damaged(), stored = structuredClone(doc), inPlace = damaged();
+    const { doc: repaired } = resolveProject(doc);
+    healDocument(inPlace);
+    expect(doc).toEqual(stored);
+    expect(JSON.stringify(repaired)).toBe(JSON.stringify(inPlace));
+    expect(JSON.stringify(repaired)).not.toBe(JSON.stringify(stored));
+    expect(repaired.sequenceScenes).toBe(doc.sequenceScenes);
+  });
+  it("that very one, where nothing needs repair", () => {
+    const doc = FIXTURES.plain();
+    expect(healed(doc)).toBe(doc);
+    expect(resolveProject(doc).doc).toBe(doc);
+  });
+  it("so a lint after it finds the damage a lint of the one rule finds", () => {
+    const doc = damaged();
+    const of = (name: string) => runLint(damaged(), allRules.filter((r) => r.name === name)).issuesByRule.get(name as "tau-silence");
+    resolveProject(doc); // as `descript lint` does for a rule that needs the audio
+    const all = runLint(doc, [...allRules].reverse());
+    for (const name of ["alignment-word-overlong", "anchor-location-fractional"] as const) {
+      expect(of(name)).toHaveLength(1);
+      expect(all.issuesByRule.get(name)).toEqual(of(name));
+    }
+  });
 });

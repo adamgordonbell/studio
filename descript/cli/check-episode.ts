@@ -119,7 +119,7 @@ async function main() {
     // The sequence data.toml names, picked as `descript sync` picks it (sequence-check.ts). Over
     // sequence twins (lib/sequence-twins.ts) with no name, "the multi-track sequence" is two:
     // that refuses rather than take the first.
-    const whole = resolveProject(structuredClone(doc));
+    const whole = resolveProject(doc);
     let named: ReturnType<typeof namedSequence> | undefined;
     let notNamed = "";
     try {
@@ -142,12 +142,12 @@ async function main() {
     const log = await fetchStageLog(jwt, projectId);
     // the return gate's verdict, as an applying command would reach it (nothing is written here)
     // about the named sequence: over twins, the project within it (the other twin's text is not this episode's)
-    const judged = returnGateOn(named?.scope ? resolveProject(structuredClone(doc), { scope: named.scope }) : whole, returnLogState(log), { full: options.full === "true" });
+    const judged = returnGateOn(named?.scope ? resolveProject(doc, { scope: named.scope }) : whole, returnLogState(log), { full: options.full === "true" });
     gate = gateRow(judged.verdict, judged.comparison !== "skipped");
     // the tracks' labels (word edges, silences): what build places cuts by and what the audio
     // lints and label-reading fixes judge with. Missing or made from older words, they are wrong quietly.
     {
-      const scoped = named?.scope ? resolveProject(structuredClone(doc), { scope: named.scope }) : whole;
+      const scoped = named?.scope ? resolveProject(doc, { scope: named.scope }) : whole;
       const stale = labelsNeedPython(scoped, { projectId });
       labels = labelsRow(stale, scoped.tracks.length, projectId);
     }

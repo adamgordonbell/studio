@@ -84,7 +84,7 @@ Rule: any operation that splits track audio must iterate over each audio-bearing
 
 These never violate the invariant on their own:
 
-- **Clamping word `endTime`** (our load-time `clampWordEnds`, `lib/load-heals.ts`). Word count and content are unchanged, and a word whose clip would change by it is left as long as it was, so all paired text still matches. Validated by running `pairTextWithAlignment` on per-track transcripts after clamp — passes 100%.
+- **Clamping word `endTime`** (our load-time `safeEnds`, `lib/load-heals.ts`). Word count and content are unchanged, and a word whose clip would change by it is left as long as it was, so all paired text still matches. Validated by running `pairTextWithAlignment` on per-track transcripts after clamp — passes 100%.
 - **Adding/removing a track tau** that splits an existing tau into two with concatenated text. The `rebuildSequenceAlignment` that must follow it in the batch keeps the sequence and the comp text in sync.
 - **Setting `audioSegment.duration` smaller** (subtractive). Range shrinks; if old text still pairs against the smaller slice (because the original text was a prefix of the words), the clip's text is carved to the words it still holds.
 

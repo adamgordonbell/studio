@@ -143,9 +143,8 @@ export async function main(): Promise<void> {
   // the return gate, before --fix writes: is the stored sequence text still ours? (cli/return-gate.ts)
   if (fix) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
 
-  // Phase 1: check phase reads RAW server state (pre-clamp). We use
-  // createBackup so resolveProject's in-place mutations don't hide the
-  // corruption we want to surface.
+  // Phase 1: the check reads the project as the server has it. (A resolve works on a repaired copy:
+  // the rules get `doc`, never `project.doc`.)
   console.log("\n2. Fetching project (raw, pre-clamp)...");
   const { doc: rawDoc, project: projectInfo, headRef } = await createBackup(jwt, projectId, { force });
 
@@ -181,8 +180,7 @@ export async function main(): Promise<void> {
       console.error(`\n--transcript: no such file: ${options.transcript}`);
       process.exit(2);
     }
-    // on a copy: resolving clamps the doc in place, and the rules must see it as stored
-    const seqs = resolveProject(structuredClone(rawDoc)).sequences;
+    const seqs = resolveProject(rawDoc).sequences;
     const labels = seqs.map(sequenceLabel);
     const label = options.sequence ?? sequenceLabel(seqs.find((q) => q.tracks.length >= 2) ?? seqs[0]);
     if (!labels.includes(label)) {

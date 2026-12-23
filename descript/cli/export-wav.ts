@@ -106,7 +106,7 @@ async function main(): Promise<void> {
   const backup = await createBackup(jwt, projectId, { force: options.force === "true" });
   const resolved = resolveProject(backup.doc);
   const comp = pickExportComp(resolved.compositions, options.comp, backup.project.name);
-  const tl = buildMixTimeline(backup.doc, comp.composition);
+  const tl = buildMixTimeline(resolved.doc, comp.composition);
   const total = totalFrames(tl);
   const [f0, f1] = orFlagExit(() => rangeFrames(range, total));
   const out = path.resolve(options.out ?? `${safeFileStem(tl.compName)}.wav`);

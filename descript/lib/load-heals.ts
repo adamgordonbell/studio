@@ -1,15 +1,16 @@
 /**
- * load-heals.ts — what reading a document repairs in it, in place.
+ * load-heals.ts — what reading a document repairs: a copy of it (`healed`), or in place the one a
+ * batch of edits is writing (`healDocument`).
  *
  *   in      a raw document, as the app or an older build of ours left it
- *   out     the same document, two kinds of bad value written over: words that end too late, and
+ *   out     the document with two kinds of bad value replaced: words that end too late, and
  *           places in a clip's text that are not whole numbers
- *   owns    the only writes a resolve makes
+ *   owns    which values those are
  *   not     anything the app would refuse for: a document it accepts, it still accepts
  *
  * Running it again changes nothing.
  */
-import type { DescriptDocument } from "./types.js";
+import type { Composition, DescriptDocument } from "./types.js";
 import { ANCHOR_TRACK_NAMES } from "./component-order.js";
 import { PLAYING_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js";
 import { plainOf } from "./plain.js";
@@ -70,15 +71,25 @@ export function safeEnds(alignment: readonly Timed[], spans: readonly { start: n
 
 const SPOKEN_SCENES: readonly SceneKind[] = [...PLAYING_SCENES, "transcript", "track"];
 
-/** Cut the words of every recording and sequence that end too late, where no clip's words change. */
-export function clampWordEnds(doc: DescriptDocument): void {
+/** The repairs a document needs, by place: media ref → word → its end; composition → track →
+ *  component → its place in the text. Empty for nearly every document. */
+interface Repairs {
+  ends: Map<number, Map<number, number>>;
+  places: Map<number, Map<AnchorTrack, Map<number, number>>>;
+}
+
+/** The words of every recording and sequence that end too late, where no clip's words change. */
+function endRepairs(doc: DescriptDocument): Repairs["ends"] {
+  const out: Repairs["ends"] = new Map();
   let spans: Map<string, { start: number; end: number }[]> | undefined;
-  for (const ref of doc.mediaLibrary?.mediaRefs ?? []) {
+  for (const [i, ref] of (doc.mediaLibrary?.mediaRefs ?? []).entries()) {
     const alignment = ref.voiceover?.metadata?.alignment;
     if (!alignment || lateEnds(plainOf(alignment)).size === 0) continue;
     spans ??= clipSpans(doc);
-    for (const [i, end] of safeEnds(plainOf(alignment), spans.get(ref.id) ?? [])) alignment[i].endTime = end;
+    const ends = safeEnds(plainOf(alignment), spans.get(ref.id) ?? []);
+    if (ends.size > 0) out.set(i, ends);
   }
+  return out;
 }
 
 /** Every span of every recording and sequence that a clip plays. */
@@ -95,43 +106,91 @@ function clipSpans(doc: DescriptDocument): Map<string, { start: number; end: num
   return spans;
 }
 
-/** Convert any non-integer `tauAnchor.location` values to integer character
+/** The non-integer `tauAnchor.location` values, as integer character
  *  offsets. Descript asserts integer locations (chunk-5007/76768 →
  *  ../143948 `j` comparator → `getTimeOffsetForTextOffset`). Pre-fix,
  *  `reanchorPositions` wrote time fractions in 0..1 — this clamp recovers
- *  those by treating the fractional value as a fraction of textLen.
- *  Returns the number of components fixed. */
-function clampComponentLocations(doc: DescriptDocument): number {
-  let fixed = 0;
-  const comps = doc.compositions || [];
-  for (const comp of comps) {
+ *  those by treating the fractional value as a fraction of textLen. */
+function placeRepairs(doc: DescriptDocument): Repairs["places"] {
+  const out: Repairs["places"] = new Map();
+  for (const [ci, comp] of (doc.compositions ?? []).entries()) {
     const tl = comp.timeline;
     if (!tl) continue;
-    const taus = tl.superTau?.taus || [];
     const tauTextLen = new Map<string, number>();
-    for (const t of taus) tauTextLen.set(t.id, t.text?.string?.length ?? 0);
+    for (const t of tl.superTau?.taus ?? []) tauTextLen.set(t.id, t.text?.string?.length ?? 0);
 
     for (const trackName of ANCHOR_TRACK_NAMES) {
-      const track = (tl as unknown as Record<string, unknown>)[trackName];
-      if (!track || typeof track !== "object" || Array.isArray(track)) continue;
-      const components = (track as { components?: unknown[] }).components;
-      if (!Array.isArray(components)) continue;
-      for (const c of components) {
-        const anchor = (c as { tauAnchor?: { tauId: string; location: number } }).tauAnchor;
-        if (!anchor || typeof anchor.location !== "number") continue;
-        if (Number.isInteger(anchor.location)) continue;
+      const places = new Map<number, number>();
+      for (const [i, c] of componentsOf(comp, trackName).entries()) {
+        const anchor = c.tauAnchor;
+        if (!anchor || typeof anchor.location !== "number" || Number.isInteger(anchor.location)) continue;
         const textLen = tauTextLen.get(anchor.tauId) ?? 0;
         // Treat the legacy fractional value as a fraction of textLen.
-        anchor.location = Math.max(0, Math.min(textLen, Math.round(anchor.location * textLen)));
-        fixed++;
+        places.set(i, Math.max(0, Math.min(textLen, Math.round(anchor.location * textLen))));
+      }
+      if (places.size === 0) continue;
+      const of = out.get(ci) ?? new Map<AnchorTrack, Map<number, number>>();
+      out.set(ci, of.set(trackName, places));
+    }
+  }
+  return out;
+}
+
+type AnchorTrack = (typeof ANCHOR_TRACK_NAMES)[number];
+interface Anchored { tauAnchor?: { tauId: string; location: number } }
+
+const componentsOf = (comp: Composition, track: AnchorTrack): Anchored[] => {
+  const components = (comp.timeline as unknown as Partial<Record<AnchorTrack, { components?: unknown }>>)[track]?.components;
+  return Array.isArray(components) ? (components as Anchored[]) : [];
+};
+
+const repairsOf = (doc: DescriptDocument): Repairs => ({ ends: endRepairs(doc), places: placeRepairs(doc) });
+
+/** Every repair, in place: only for a document that is the caller's own to write. */
+export function healDocument(doc: DescriptDocument): void {
+  const { ends, places } = repairsOf(doc);
+  for (const [r, words] of ends) {
+    const alignment = doc.mediaLibrary.mediaRefs[r].voiceover?.metadata?.alignment;
+    if (alignment) for (const [i, end] of words) alignment[i].endTime = end;
+  }
+  for (const [c, tracks] of places) {
+    for (const [track, at] of tracks) {
+      const components = componentsOf(doc.compositions[c], track);
+      for (const [i, location] of at) {
+        const anchor = components[i].tauAnchor;
+        if (anchor) anchor.location = location;
       }
     }
   }
-  return fixed;
 }
 
-/** Every repair, in place. */
-export function healDocument(doc: DescriptDocument): void {
-  clampWordEnds(doc);
-  clampComponentLocations(doc);
+/** The document repaired: the same object when it needs nothing, else one that shares with it all
+ *  but what was repaired. `doc` itself is left as it is. */
+export function healed(doc: DescriptDocument): DescriptDocument {
+  const { ends, places } = repairsOf(doc);
+  if (ends.size === 0 && places.size === 0) return doc;
+  // copy the way down to each thing healDocument will write, then let it write there
+  const out = { ...doc };
+  if (ends.size > 0) {
+    out.mediaLibrary = { ...doc.mediaLibrary, mediaRefs: doc.mediaLibrary.mediaRefs.map((ref, r) => {
+      const words = ends.get(r), { voiceover } = ref;
+      if (!words || !voiceover?.metadata) return ref;
+      const { metadata } = voiceover;
+      return { ...ref, voiceover: { ...voiceover, metadata: { ...metadata, alignment: metadata.alignment?.map((w, i) => (words.has(i) ? { ...w } : w)) } } };
+    }) };
+  }
+  if (places.size > 0) {
+    out.compositions = doc.compositions.map((comp, c) => {
+      const tracks = places.get(c);
+      if (!tracks) return comp;
+      const timeline = { ...comp.timeline };
+      for (const [track, at] of tracks) {
+        const components = componentsOf(comp, track).map((x, i) => (at.has(i) ? { ...x, tauAnchor: x.tauAnchor && { ...x.tauAnchor } } : x));
+        Object.assign(timeline, { [track]: { ...timeline[track as keyof typeof timeline] as object, components } });
+      }
+      return { ...comp, timeline };
+    });
+  }
+  healDocument(out);
+  return out;
 }

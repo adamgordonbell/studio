@@ -80,9 +80,9 @@ export class View {
     this.judged = g;
   }
 
-  /** `doc` as this view would hold it. Throws when it cannot be drawn (a track without a timeline). */
+  /** `doc` as this view would hold it (the `doc` that comes back may be a repaired copy). Throws when it cannot be drawn (a track without a timeline). */
   resolve(doc: DescriptDocument, project = resolveProject(doc, this.scope ? { scope: this.scope } : undefined)) {
-    return { doc, project, sources: sourceModel(project, this.session.pcmByTrack, "the open project") };
+    return { doc: project.doc, project, sources: sourceModel(project, this.session.pcmByTrack, "the open project") };
   }
 
   /** The session's head is now `next`. */
@@ -186,7 +186,7 @@ export class Session {
    *  hold throws before anything has changed; the others follow when asked. */
   move(target: DescriptDocument, by: View = this.open.view): void {
     const next = by.resolve(target);
-    this.doc = target;
+    this.doc = next.doc;
     this.seq = this.number();
     this.headHash = null;
     for (const v of this.views.values()) v.replies.clear();
@@ -272,8 +272,8 @@ export async function openSession(
   const start =
     (on.remembered ? pickCompByName(all, on.remembered) : null) ??
     (on.typed ? requireCompByName(all, on.typed) : (pickCompByName(all, undefined) ?? all[0]));
-  const { scope, problem } = start ? compositionScope(doc, cname(start)) : {};
-  const project = scope ? resolveProject(doc, { scope }) : whole;
+  const { scope, problem } = start ? compositionScope(whole.doc, cname(start)) : {};
+  const project = scope ? resolveProject(whole.doc, { scope }) : whole;
   const t2 = Date.now();
   console.log(`   ⏱ load: resolve ${t1 - t0}ms · scoped resolve ${t2 - t1}ms`);
   const warnings = await o.backend.mergeWarnings(projectId, readMergeAcks(projectId));
@@ -290,7 +290,7 @@ export async function openSession(
   }
   console.log(`   ⏱ load: merge warnings ${t3 - t2}ms · track audio ${Date.now() - t3}ms`);
 
-  const session = new Session(doc, o.numbers(projectId), {
+  const session = new Session(whole.doc, o.numbers(projectId), {
     projectId,
     name: info.name,
     compNames: all.map(cname),

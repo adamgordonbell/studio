@@ -55,6 +55,8 @@ interface IdUse {
 function idUses(doc: unknown): Map<string, IdUse> {
   const uses = new Map<string, IdUse>();
   const seenRefs = new Set<string>();
+  // most references are a word's speaker: the same few ids at the same place in the table
+  const seenAt = new Map<object, Set<string>>();
   const useOf = (id: string): IdUse => {
     let u = uses.get(id);
     if (!u) uses.set(id, (u = { entities: [], refs: [] }));
@@ -65,6 +67,10 @@ function idUses(doc: unknown): Map<string, IdUse> {
       useOf(id).entities.push({ type: decl.type, sharedOk: decl.sharedOk });
       return;
     }
+    let at = seenAt.get(decl);
+    if (!at) seenAt.set(decl, (at = new Set()));
+    if (at.has(id)) return;
+    at.add(id);
     const key = `${id}\0${decl.types.join("|")}\0${decl.weak}`;
     if (seenRefs.has(key)) return;
     seenRefs.add(key);

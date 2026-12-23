@@ -54,6 +54,18 @@ export interface FormattedWord {
  *  smart quotes → ASCII, strip punctuation (preserve mid-word apostrophes),
  *  strip leading/trailing quotes, lowercase. */
 export function normalizeWord(word: string): string {
+  let norm = normalized.get(word);
+  if (norm === undefined) {
+    if (normalized.size >= 50_000) normalized.clear();
+    normalized.set(word, (norm = normalize(word)));
+  }
+  return norm;
+}
+
+/** A project says the same few thousand words over and over, and every resolve pairs all of them. */
+const normalized = new Map<string, string>();
+
+function normalize(word: string): string {
   let w = word
     .replace(/\u2019/g, "'")
     .replace(/[^\w']/g, "")

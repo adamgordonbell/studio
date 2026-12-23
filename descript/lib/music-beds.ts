@@ -197,6 +197,7 @@ export function wordToAnchor(project: ResolvedProject, rc: ResolvedComposition, 
 export function anchorToCompTime(project: ResolvedProject, rc: ResolvedComposition, a: { tauId: string; location: number; offsetFromBaseTime?: RecDur }, points = compAnchorPoints(project, rc)): CompT {
   const i = rc.taus.findIndex((t) => t.id === a.tauId);
   if (i < 0) throw new Error(`anchor tau ${a.tauId} is not in "${rc.composition.name}"`);
+  if (rc.taus[i].isBlocked) return tauCompStarts(rc.taus)[i]; // as the app: `componentTime`, lib/app-clips.ts
   const nudge = playedLen(a.offsetFromBaseTime ?? 0, rc.taus[i].audioSegment?.speed);
   const hit = points.find((p) => p.tauId === a.tauId && p.location === a.location);
   if (hit) return plus(hit.time, nudge);

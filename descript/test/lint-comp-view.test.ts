@@ -51,12 +51,12 @@ describe("a composition as the rules read it", () => {
   });
 
   it("a clip's place counts a sped-up clip before it at the length it plays", () => {
-    expect(runRule(tauPertrackSourceRule, DOC)[0].data.seqOffset).toBe(2 + 4 + 4);
+    expect(runRule(tauPertrackSourceRule, DOC)[0].data.seqOffset).toBe(2 + 4); // and the struck one after it at nothing
   });
 
   it("a seam is between two clips of one recording that play side by side; its gap is what was removed", () => {
     const [view] = compViews(DOC);
-    expect(view.starts).toEqual([0, 2, 6, 10, 14]);
+    expect(view.starts).toEqual([0, 2, 2, 6, 10]);
     expect(view.isCut).toBe(true);
     // "b" is struck: the first clip runs on into the third
     expect(view.heard.map((c) => c.index)).toEqual([0, 2, 3, 4]);

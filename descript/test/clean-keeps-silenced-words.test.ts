@@ -14,7 +14,7 @@ import { tierRolledUp, WHOLE } from "./ui-edit-slice.js";
 import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
-import { resolveAll } from "../lib/coordinate-clock.js";
+import { trackSlots } from "../lib/coordinate-clock.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { Edit } from "../lib/store/types.js";
@@ -92,7 +92,7 @@ function silenceThree(p0: ResolvedProject) {
   const redacted = applyFstEdit(p0, { op: "redact", trackMediaRefId: id, s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
   expect(played(redacted)).toEqual([]);
   const restore = (p: ResolvedProject): ResolvedProject => {
-    const slots = resolveAll(trackOf(p, id).scene.timeline.superTau.taus);
+    const slots = trackSlots(trackOf(p, id).scene.timeline.superTau.taus);
     const k = slots.findIndex((s, j) => s.kind !== "audio" && slots[j - 1]?.kind === "audio" && Math.abs((slots[j - 1] as { seg: { srcEnd: number } }).seg.srcEnd - run[0].startTime) < 0.01);
     expect(k).toBeGreaterThan(0);
     const prev = slots[k - 1], next = slots[k + 1];

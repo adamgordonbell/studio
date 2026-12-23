@@ -18,7 +18,7 @@ import type {
   RenderedAudio,
 } from "../types.js";
 import { audioTauAt } from "../types.js";
-import { renderedDuration, tauCompStarts, clipSrc } from "../coordinate-clock.js";
+import { tauCompStarts, clipSrc, playsFor } from "../coordinate-clock.js";
 import { pushTo } from "../maps.js";
 import { isHeard } from "../heard.js";
 
@@ -76,13 +76,13 @@ export function planSpeedEdits(
 
     for (const ti of touchedTaus) {
       const tau = taus[ti];
-      // Not a spacer, nor a clip that plays nothing: a struck one saves no time, and a muted one is
+      // Not a spacer, nor a clip that plays nothing: a struck one takes no time, and a muted one is
       // silent on purpose (a patched word, whose new take is laid over it at this length).
       if (!isHeard(tau)) continue;
 
       const as = tau.audioSegment;
       const renderStart = tauStarts[ti];
-      const renderEnd = plus(renderStart, renderedDuration(as));
+      const renderEnd = plus(renderStart, playsFor(tau));
 
       // Output clock → source time: srcT = offset + (outT - outStart) * speed
       // (coordinate-clock `clip`'s formula, applied per tau).

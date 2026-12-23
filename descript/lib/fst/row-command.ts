@@ -155,7 +155,7 @@ export function seamNeighbour(clips: readonly ClipLike[], k: number, edge: Edge,
   const same = (c: ClipLike): boolean => c.sourceId === clips[k].sourceId;
   for (let j = k + step; j >= 0 && j < clips.length; j += step) {
     const c = clips[j];
-    if (rule === "beside" && c.type === "silence") return null;
+    if (rule === "beside" && (c.type === "silence" || c.type === "struck")) return null; // nor across a struck clip: taking the strike back is how that material returns
     if (c.type !== "kept") continue; // a marker between two clips plays nothing
     if (rule === "nearest-same-recording" && !same(c)) continue;
     return rule === "beside" && !same(c) ? null : c;

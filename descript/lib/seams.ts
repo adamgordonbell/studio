@@ -24,7 +24,7 @@
  */
 
 import type { ResolvedComposition, ResolvedProject, Tau } from "./types.js";
-import { isActiveAudioTau, renderedDuration, type ActiveAudioTau } from "./coordinate-clock.js";
+import { isActiveAudioTau, type ActiveAudioTau, playsFor } from "./coordinate-clock.js";
 import { formatTime, formatTimeTenths, parseTime } from "./utils.js";
 
 export type SeamKind = "spacer" | "skip" | "jump" | "source" | "insert";
@@ -154,8 +154,8 @@ export function extractSeams(project: ResolvedProject, comp: ResolvedComposition
 
   for (const tau of comp.taus) {
     if (!isPiece(tau)) {
-      if (!tau.isBlocked) silenceS += renderedDuration(tau.audioSegment);
-      compS += renderedDuration(tau.audioSegment);
+      silenceS += playsFor(tau);
+      compS += playsFor(tau);
       continue;
     }
     const seg = tau.audioSegment;
@@ -207,7 +207,7 @@ export function extractSeams(project: ResolvedProject, comp: ResolvedComposition
       prev = { mediaId: seg.mediaRefId, startS, endS, compStartS: compS, text };
     }
     silenceS = 0;
-    compS += renderedDuration(tau.audioSegment);
+    compS += playsFor(tau);
   }
   return seams;
 }

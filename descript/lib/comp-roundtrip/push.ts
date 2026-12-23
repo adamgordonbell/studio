@@ -29,7 +29,7 @@ import { isAudioTau } from "../types.js";
 import type { RefWords } from "../text-layer.js";
 import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
-import { renderedDuration } from "../coordinate-clock.js";
+import { playsFor } from "../coordinate-clock.js";
 import { pieceOf } from "../clip-piece.js";
 import { tokenKey } from "../word-key.js";
 import { MIN_TRIM_DUR } from "../fst/edits.js";
@@ -848,7 +848,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   let clock = 0;
   for (let i = 0; i < final.length; i++) {
     const t = final[i], n = final[i + 1];
-    clock += renderedDuration(t.audioSegment);
+    clock += playsFor(t);
     if (!n || wasNext.get(t.id) === n.id) continue;
     let bi = i; while (bi >= 0 && !wordsOf(final[bi]).length) bi--;
     let ai = i + 1; while (ai < final.length && !wordsOf(final[ai]).length) ai++;

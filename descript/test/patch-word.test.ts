@@ -180,9 +180,6 @@ describe("planPatchWord — the word under --at", () => {
     const muted = defaultComp();
     muted.timeline.superTau.taus[1].audioSegment!.gain = 0;
     expect(() => planPatchWord(buildProject(muted), spec({ at: asComp(3.5) }))).toThrow(/already muted/);
-    const ignored = defaultComp();
-    ignored.timeline.superTau.taus[1].isBlocked = true;
-    expect(() => planPatchWord(buildProject(ignored), spec({ at: asComp(3.5) }))).toThrow(/ignored/);
   });
 
   it("names the compositions when the comp is missing", () => {

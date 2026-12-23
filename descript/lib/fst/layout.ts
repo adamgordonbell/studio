@@ -10,7 +10,8 @@
  * Must not know: the canvas, the scroll position, device pixels, the store or the playhead. A
  * lookup that can miss says so (null / -1) and the caller picks its own fallback.
  *
- * Kept, silence and visible-cut segments are as wide as they are long. The other markers stand
+ * Kept, silence and visible-cut segments are as wide as they are long. A struck clip is as wide as it
+ * would be if it played, in either view, though no composition time falls in it. The other markers stand
  * for a stretch of any length, so they get a small width of their own. See
  * docs/folded-source-timeline.md.
  */
@@ -26,6 +27,7 @@ export type LayoutSeg =
   | Pick<KeptSegment, "type" | "playable" | OutSpan | SourceSpan | "speed">
   | Pick<Extract<ViewSegment, { type: "silence" }>, "type" | "playable" | OutSpan>
   | Pick<RemovedSegment, "type" | "playable" | SourceSpan>
+  | Pick<Extract<ViewSegment, { type: "struck" }>, "type" | "playable" | "drawn">
   | Pick<Extract<ViewSegment, { type: "source-change" | "jump" }>, "type" | "playable">;
 
 export interface Slot {
@@ -55,6 +57,7 @@ const SKIP_MAX = 150;
 
 export function segWidth(s: LayoutSeg, { pxps, collapse }: LayoutOptions): number {
   if (s.type === "kept" || s.type === "silence") return (s.outEnd - s.outStart) * pxps;
+  if (s.type === "struck") return s.drawn * pxps; // room on screen, not time: it has none
   if (collapse) return 0;
   if (s.type === "visible-cut") return (s.sourceEnd - s.sourceStart) * pxps;
   if (s.type === "collapsed-skip") return Math.max(SKIP_MIN, Math.min(SKIP_MAX, SKIP_SEC * pxps));

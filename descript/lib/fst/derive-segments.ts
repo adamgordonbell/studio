@@ -20,7 +20,7 @@ import type { CompT, PlayDur, RefT } from "../clock-types.js";
 import { SAME_EDGE_S } from "../close-seam.js";
 import type { ResolvedComposition } from "../types.js";
 import type { ViewSegment } from "./types.js";
-import { compSlots, outEnd } from "../coordinate-clock.js";
+import { compSlots, outEnd, renderedDuration } from "../coordinate-clock.js";
 
 const GAP_BACK = -0.06; // source goes backwards past this → a jump (re-take / reorder)
 
@@ -31,20 +31,20 @@ type Loaded =
       sourceId: string;
       sourceStart: RefT;
       sourceEnd: RefT;
-      dur: PlayDur;
       gain: number;
       speed: number;
       text: string;
       outStart: CompT;
       outEnd: CompT;
     }
-  | { kind: "silence"; dur: PlayDur; outStart: CompT; outEnd: CompT };
+  | { kind: "silence"; dur: PlayDur; outStart: CompT; outEnd: CompT }
+  | { kind: "struck"; tauId: string; at: CompT; drawn: PlayDur; text: string };
 
 /**
  * The composition's per-tau timeline. Exported for tests / the source-context lane.
  *
  * Delegates the coordinate math to `compSlots` (the shared clock), so output time
- * is speed-correct (`duration/speed`) and a blocked/struck tau is silence, not kept
+ * is speed-correct (`duration/speed`) and a struck tau takes no time and is not kept
  * audio — fixing the two latent bugs the hand-rolled accumulator carried. Audio
  * slots recover their tau's text/gain/id; gaps become silence bands.
  */
@@ -53,8 +53,12 @@ export function loadCompSegments(comp: ResolvedComposition): Loaded[] {
     compSlots(comp.taus)
       // step-0: a zero-duration audio tau is a structural anchor, not a clip — drop it.
       // (compSlots, like resolve, still emits a zero-length seg for it; gaps are already > 0.)
-      .filter((slot) => slot.kind === "gap" || slot.seg.srcEnd > slot.seg.srcStart)
+      .filter((slot) => slot.kind === "gap" || (slot.kind === "struck" ? renderedDuration(slot.tau.audioSegment) > 0 : slot.seg.srcEnd > slot.seg.srcStart))
       .map((slot): Loaded => {
+        if (slot.kind === "struck") {
+          const { tau, at } = slot;
+          return { kind: "struck", tauId: tau.id, at, drawn: renderedDuration(tau.audioSegment), text: (tau.text?.string ?? "").trim() };
+        }
         if (slot.kind === "gap") {
           return { kind: "silence", dur: slot.outEnd - slot.outStart, outStart: slot.outStart, outEnd: slot.outEnd };
         }
@@ -65,7 +69,6 @@ export function loadCompSegments(comp: ResolvedComposition): Loaded[] {
           sourceId: seg.refId,
           sourceStart: seg.srcStart,
           sourceEnd: seg.srcEnd,
-          dur: seg.srcEnd - seg.srcStart, // source duration (unchanged semantics)
           gain: tau.audioSegment?.gain ?? 1,
           speed: seg.speed,
           text: (tau.text?.string ?? "").trim(),
@@ -92,6 +95,8 @@ export function deriveViewSegments(comp: ResolvedComposition, opts: DeriveOption
     const seg = segs[i];
     if (seg.kind === "silence") {
       vs.push({ type: "silence", dur: seg.dur, outStart: seg.outStart, outEnd: seg.outEnd, playable: true });
+    } else if (seg.kind === "struck") {
+      vs.push({ type: "struck", tauId: seg.tauId, at: seg.at, drawn: seg.drawn, text: seg.text, playable: false });
     } else {
       vs.push({
         type: "kept",
@@ -102,7 +107,6 @@ export function deriveViewSegments(comp: ResolvedComposition, opts: DeriveOption
         sourceEnd: seg.sourceEnd,
         outStart: seg.outStart,
         outEnd: seg.outEnd,
-        dur: seg.dur,
         gain: seg.gain,
         speed: seg.speed,
         text: seg.text,

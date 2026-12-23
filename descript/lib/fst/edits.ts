@@ -28,7 +28,7 @@ import type { CompT, PlayDur, RecDur, RefT, SeqT, TrackT } from "../clock-types.
 import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
-import { holdsSpan, renderedDuration, trackTauStarts, clipSrc } from "../coordinate-clock.js";
+import { holdsSpan, renderedDuration, trackTauStarts, clipSrc, playsFor } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
 import { playsSped, SPED_WHY } from "./sped-clips.js";
 import { pieceOf } from "../clip-piece.js";
@@ -506,8 +506,10 @@ export function buildCompRangeDeleteEdits(project: ResolvedProject, spec: CompRa
   let pos = asComp(0);
   for (const tau of rc.composition.timeline.superTau.taus) {
     const a = tau.audioSegment;
-    const rendered = renderedDuration(a);
+    const rendered = playsFor(tau);
     const end = plus(pos, rendered);
+    // struck material the selection goes across goes with it; at an edge of it, it stays
+    if (tau.isBlocked && a && pos > spec.t0 + 1e-6 && pos < spec.t1 - 1e-6) edits.push({ type: "replaceTau", tauId: tau.id, newTaus: [] });
     const ov0 = later(pos, spec.t0);
     const ov1 = earlier(end, spec.t1);
     if (rendered > 0 && ov1 - ov0 >= playedLen(MIN_TRIM_DUR, a?.speed)) {

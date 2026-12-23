@@ -30,6 +30,7 @@ export const RULE_NAMES = [
   "tau-cut-sound",
   "tau-filler",
   "tau-id-unique",
+  "track-clip-unproven",
   "track-duration-drift",
   "track-speaker-change-break",
   "tau-overhang",

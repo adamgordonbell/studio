@@ -30,11 +30,9 @@ const THRESH = { threshold: 5 };
 describe("loadCompSegments — step-0 filter + comp-time accumulation", () => {
   it("drops text-only and zero-duration taus", () => {
     const segs = loadCompSegments(comp([kept("A", 0, 1), textOnly(), zeroDur("A"), kept("A", 1, 2)]));
+    // accumulates over kept only; dropped taus don't advance the clock
+    expect(segs).toMatchObject([{ outStart: 0, outEnd: 1 }, { outStart: 1, outEnd: 3 }]);
     expect(segs.length).toBe(2);
-    expect(segs[0].outStart).toBe(0);
-    expect(segs[0].outEnd).toBe(1);
-    expect(segs[1].outStart).toBe(1); // accumulates over kept only; dropped taus don't advance the clock
-    expect(segs[1].outEnd).toBe(3);
   });
 
   it("classifies a mediaRef-less audioSegment as silence", () => {

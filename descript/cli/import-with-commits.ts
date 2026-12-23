@@ -36,7 +36,7 @@ import {
 } from "../lib/descript-api.js";
 import { appWarnings, validateDocumentDeep } from "../lib/validate-project-lib.js";
 import type { DescriptDocument, Commit, ProjectInfo, SignedUploadUrlResponse } from "../lib/types.js";
-import { renderedDuration } from "../lib/coordinate-clock.js";
+import { playsFor } from "../lib/coordinate-clock.js";
 import { jsonIn } from "../lib/zip-json.js";
 import { commandFlags } from "./flags.js";
 
@@ -72,7 +72,7 @@ export const compositionSummaries = (doc: DescriptDocument) =>
   doc.compositions.map((c) => ({
     id: c.id,
     name: c.name || "Untitled",
-    duration: c.timeline.superTau.taus.reduce((sum, t) => sum + renderedDuration(t.audioSegment), 0),
+    duration: c.timeline.superTau.taus.reduce((sum, t) => sum + playsFor(t), 0),
     media_type: "audio",
   }));
 

@@ -129,7 +129,7 @@ describe("a strike is a cut", () => {
     const doc = strike(0);
     const copy = { ...structuredClone(clipsOf(doc)[0]), id: "again", isBlocked: false };
     clipsOf(doc).push(copy);
-    expect(runRule(tauTrimCandidateRule, doc, { labelsDir: labels }).map((r) => r.data.compTime)).toEqual([expect.closeTo(18 + 1.5, 6)]);
+    expect(runRule(tauTrimCandidateRule, doc, { labelsDir: labels }).map((r) => r.data.compTime)).toEqual([expect.closeTo(13 + 1.5, 6)]);
   });
 });
 

@@ -66,6 +66,23 @@ describe("where clips are", () => {
   });
 });
 
+describe("a struck clip", () => {
+  // 2 s kept, 3 s struck, 4 s kept: content x 0..200, 200..500, 500..900
+  const segs: ViewSegment[] = [clip(10, 12, 0), { type: "struck", tauId: "s", at: asComp(2), drawn: 3, text: "not this", playable: false }, clip(15, 19, 2)];
+
+  it("has a band that says so, and a click in it means the moment it was struck from", () => {
+    const f = frame(segs, { head: asComp(2.5) });
+    expect(f.clips.map((c) => [c.x / DPR, c.w / DPR])).toEqual([[0, 200], [200, 300], [500, 400]]);
+    expect(f.clips[1].body).toEqual({ kind: "silence", label: "struck" });
+    expect(segmentAt(f, 300 * DPR)).toEqual({ segIdx: 1, comp: 2 });
+    expect(f.head).toBe(550 * DPR);
+  });
+  it("the ruler still runs when the screen starts inside one, wherever the head is", () => {
+    const f = frame(segs, { head: asComp(5), view: { scrollX: 300 } });
+    expect(f.ruler.map((r) => [r.x / DPR, r.label])).toEqual([[300, expect.stringContaining("3")], [400, expect.stringContaining("4")], [500, expect.stringContaining("5")], [600, expect.stringContaining("6")]]);
+  });
+});
+
 describe("zoom and empty extremes", () => {
   it("nothing to draw in an empty composition, and nothing to hit but the strips", () => {
     const f = frame([], { markers: [marker(1, 0)] });

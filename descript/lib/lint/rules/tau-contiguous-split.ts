@@ -65,7 +65,7 @@ interface Container {
   taus: Tau[];
   /** Where each clip starts. In a composition that IS comp time. In a track scene it's the
    *  SEQUENCE clock — a scene's concatenated taus are the track's timeline, which is what
-   *  sceneClocks/resolveAll build their segs from. The two are different clocks and must be
+   *  sceneClocks/trackSlots build their segs from. The two are different clocks and must be
    *  reported under different keys (see below). */
   starts: number[];
 }

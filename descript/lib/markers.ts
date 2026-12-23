@@ -25,7 +25,7 @@
  */
 
 import { wordKeys } from "./word-key.js";
-import { renderedDuration } from "./coordinate-clock.js";
+import { playsFor } from "./coordinate-clock.js";
 import type { ResolvedProject, Composition, MarkerComponent } from "./types.js";
 import { isMarkerComponent } from "./types.js";
 import type { Edit } from "./store/types.js";
@@ -79,8 +79,8 @@ export function listMarkers(project: ResolvedProject, compositionName?: string):
   let at = 0;
   for (const tau of comp.timeline?.superTau?.taus ?? []) {
     startOf.set(tau.id, at);
-    tauOf.set(tau.id, { lengthS: renderedDuration(tau.audioSegment), chars: tau.text?.string?.length ?? 0 });
-    at += renderedDuration(tau.audioSegment);
+    tauOf.set(tau.id, { lengthS: playsFor(tau), chars: tau.text?.string?.length ?? 0 });
+    at += playsFor(tau);
   }
   const total = at;
 

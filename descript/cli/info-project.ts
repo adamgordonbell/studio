@@ -13,7 +13,7 @@ import JSZip from "jszip";
 import { api, assertSparseGraph } from "../lib/descript-api.js";
 import { applyDelta } from "../lib/validate-project-lib.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { renderedDuration } from "../lib/coordinate-clock.js";
+import { playsFor } from "../lib/coordinate-clock.js";
 import { minutesAndSeconds } from "../lib/utils.js";
 import type {
   DescriptDocument,
@@ -32,7 +32,7 @@ function fmt(seconds: number): string {
 }
 
 function tauDuration(taus: Tau[]): number {
-  return taus.reduce((sum, t) => sum + renderedDuration(t.audioSegment), 0);
+  return taus.reduce((sum, t) => sum + playsFor(t), 0);
 }
 
 /** Get unique speakers from alignment, resolved to voice names. */

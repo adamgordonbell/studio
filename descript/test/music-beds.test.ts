@@ -19,7 +19,7 @@ import { join } from "path";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { validateDocumentDeep } from "../lib/validate-project-lib.js";
-import { resolve as resolveClock, toOutput } from "../lib/coordinate-clock.js";
+import { compSegs as resolveClock, toOutput, type Seg } from "../lib/coordinate-clock.js";
 import { findComp } from "../lib/comp-edits.js";
 import { musicMediaRefEdit, buildMediaTranscript } from "../lib/media-ref.js";
 import {
@@ -72,7 +72,7 @@ describe("anchor math on fixture 120 (composition clock)", () => {
     const rc = findComp(base, COMP);
     const points = compAnchorPoints(base, rc);
     expect(points.length).toBeGreaterThan(100);
-    const segs = resolveClock(rc.taus);
+    const segs: Seg[] = resolveClock(rc.taus);
     for (const p of points.slice(0, 400)) {
       const tau = rc.taus[p.tauIndex];
       expect(tau.text.string.slice(p.location, p.location + p.word.formatted.length)).toBe(p.word.formatted);

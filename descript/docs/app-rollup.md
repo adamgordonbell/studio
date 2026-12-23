@@ -184,16 +184,16 @@ source touched them. The return gate reads it through `returnLogState` (`docs/fi
 ## Still open
 
 - **One clock.** The roll-up's word clock gives a blocked track clip no time and ignores speed, as
-  the app's builder does. `resolveAll` (`remapToSequenceTime`, `trackWordsInSeqTime`, the lints, the
-  partial rebuild's spans) gives a blocked clip its length and divides by speed. They disagree for
-  a blocked track clip (a later word at 0.2 s against 4.2 s) and for speed ≠ 1 (4.2 s against
-  2.2 s). For a blocked clip the evidence is with the roll-up: in a composition, ignoring a clip
-  shortened the export by its length (live test 2026-09-27, `lib/patch-word-edits.ts`), and the
-  app's own clip length is 0 when blocked (`rendered`, `lib/app-clips.ts`). So `resolveAll` is
-  probably wrong there, and correcting it moves every time after an ignored clip. For speed the
-  app's parts disagree with each other: `rendered` divides by it, the roll-up's builder does not.
-  No fixture has either case on a track. Pinned as known failures in
-  `test/rollup-energy-layout.test.ts`.
+  the app's builder does. Our track clock (`trackSlots`, `trackTauStarts`, and what reads them:
+  `remapToSequenceTime`, `trackWordsInSeqTime`, the lints, the partial rebuild's spans) gives a blocked
+  clip its length and divides by speed. They disagree for a blocked track clip (a later word at 0.2 s
+  against 4.2 s) and for speed ≠ 1 (4.2 s against 2.2 s). On a COMPOSITION a blocked clip takes no
+  time, by observation (live test 2026-09-27, `lib/patch-word-edits.ts`) and by the app's own clip
+  length (`rendered`, `lib/app-clips.ts`), and our composition clock says so. On a track nobody has
+  looked: the choice is one constant (`STRUCK_ON`, `lib/coordinate-clock.ts`), and the lint
+  `track-clip-unproven` reports a document that holds either case. For speed the app's parts disagree
+  with each other: `rendered` divides by it, the roll-up's builder does not. Pinned as known
+  failures in `test/rollup-energy-layout.test.ts`.
 
 - **A live check.** Edit a track on a throwaway clone in the app, back it up, and compare. The port
   should be exact. So far it has been verified on one app-written two-speaker state, plus three

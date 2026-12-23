@@ -120,7 +120,8 @@ export function holdsRecordedText<T extends TauFlags>(tau: T): tau is ActiveAudi
  * The words under a track's active audio taus are its active words (`resolvedAlignmentForTrack`).
  *
  * Two questions it does not answer: whether the clip is loud enough to hear (one with `gain: 0`
- * is still active), and whether it advances the clock (`resolveAll` advances through every tau).
+ * is still active), and whether it advances the clock (`layout`: a spacer does, a composition's struck clip
+ * does not).
  */
 export function isActiveAudioTau<T extends TauFlags>(tau: T): tau is ActiveAudioTau<T> {
   return !!tau.audioSegment?.mediaRefId && !tau.isBlocked && !tau.isScriptClip;
@@ -142,14 +143,36 @@ export function holdsSpan(
 }
 
 /**
- * A slot in the full per-tau timeline partition: either an audio play-instruction
- * or a gap (spacer / blocked / script-clip) that occupies output time but plays no
- * source. Both carry the originating `tau` so viewers can recover identity (id,
- * text, gain) — the query ops (`clip`/`toSource`/`toOutput`) stay on bare `Seg`.
+ * What a clip's place on a timeline does there: plays a piece of a recording (`audio`), holds time
+ * and plays nothing (`gap`: a spacer, a script clip), or holds no time at all (`struck`: the point
+ * `at` is where it would come back if it were un-struck). Each carries its `tau`, so a viewer can
+ * say which clip it is; the queries (`clip`/`toSource`/`toOutput`) take the bare `Seg`.
  */
-export type Slot<Out extends number = number, Src extends number = number> =
+export type Slot<Out extends number = number, Src extends number = number> = HeldSlot<Out, Src> | StruckSlot<Out>;
+/** A slot that holds time. A track's clips have no other kind (`STRUCK_ON`). */
+export type HeldSlot<Out extends number = number, Src extends number = number> =
   | { kind: "audio"; seg: Seg<Out, Src>; tau: Tau }
   | { kind: "gap"; outStart: Out; outEnd: Out; tau: Tau };
+export interface StruckSlot<Out extends number = number> {
+  kind: "struck";
+  at: Out;
+  tau: Tau;
+}
+
+/**
+ * What a struck clip does to the time after it, by what holds the clip.
+ *
+ * On a composition it takes none: what follows starts where the struck clip would have. Seen in the
+ * app 2026-09-27 (lib/patch-word-edits.ts: an export came out shorter by exactly the struck
+ * clip's length), and the app's own clip clock says the same (`AppClip.rendered`, lib/app-clips.ts).
+ *
+ * On a track NOBODY HAS LOOKED. The app strikes clips of a composition; no document we have holds a
+ * struck track clip. This keeps the arithmetic we had, and the lint reports such a clip
+ * (track-clip-unproven) so that the day one turns up it is seen. The app's roll-up gives it no time
+ * (`rollupInputs`, lib/resolve-formatted-words.ts), so "skipped" is the likely answer.
+ */
+const STRUCK_ON = { composition: "skipped", track: "holds its time" } as const;
+type Container = keyof typeof STRUCK_ON;
 
 /**
  * How long a clip takes to play: `duration / speed`, in seconds on its container's OUTPUT
@@ -162,75 +185,41 @@ export function renderedDuration(a: { duration?: RecDur; speed?: number } | unde
 }
 
 /**
- * Translate a whole container into the FULL per-tau timeline — audio slots AND
- * gaps, in order, each tagged with its tau. This is the partition a viewer wants
- * (it needs to draw silence bands and label clips); the query surface wants
- * `resolve` (audio only). `resolve` is derived from this, so the coordinate math
- * lives in exactly one place.
- *
- * An active audio tau (`isActiveAudioTau`) is an audio slot; everything else that
- * occupies time is a gap (so a blocked/struck tau is a gap, not kept audio).
+ * How long a composition's clip holds its timeline: `renderedDuration`, and nothing when it is
+ * struck. Whatever adds up a composition's clips adds this. (`renderedDuration` is how long the clip
+ * would play; a report on a struck clip wants that one.)
  */
-export function resolveAll(taus: Tau[]): Slot[] {
-  const out: Slot[] = [];
+export const playsFor = (tau: { audioSegment?: { duration?: RecDur; speed?: number }; isBlocked?: boolean }): PlayDur =>
+  tau.isBlocked ? 0 : renderedDuration(tau.audioSegment);
+
+/**
+ * THE LAYOUT: a container's clips in order, each where it stands on the container's own clock. Every
+ * clip advances it by the time it holds (spacers and speed counted; a struck clip by `STRUCK_ON`),
+ * and everything else here is read off this one walk.
+ */
+function layout(taus: readonly Tau[], on: Container): { tau: Tau; start: number; end: number; struck: boolean }[] {
   let pos = 0;
-  for (const tau of taus) {
-    const as = tau.audioSegment;
-    const speed = as?.speed || 1;
-    const rendered = renderedDuration(as);
-    const outStart = pos;
+  return taus.map((tau) => {
+    const struck = !!tau.isBlocked && STRUCK_ON[on] === "skipped";
+    const start = pos;
+    pos += struck ? 0 : renderedDuration(tau.audioSegment);
+    return { tau, start, end: pos, struck };
+  });
+}
+
+/** The layout as slots. A clip that holds no time and is not struck (text with no media) has none. */
+function slots(taus: readonly Tau[], on: Container): Slot[] {
+  return layout(taus, on).flatMap(({ tau, start, end, struck }): Slot[] => {
+    if (struck) return [{ kind: "struck", at: start, tau }];
     if (isActiveAudioTau(tau)) {
-      const { mediaRefId, offset, duration } = tau.audioSegment;
-      out.push({
-        kind: "audio",
-        seg: { outStart, refId: mediaRefId, srcStart: offset, srcEnd: offset + duration, speed },
-        tau,
-      });
-    } else if (rendered > 0) {
-      out.push({ kind: "gap", outStart, outEnd: outStart + rendered, tau });
+      const { mediaRefId, offset, duration, speed } = tau.audioSegment;
+      return [{ kind: "audio", seg: { outStart: start, refId: mediaRefId, srcStart: offset, srcEnd: offset + duration, speed: speed || 1 }, tau }];
     }
-    pos += rendered;
-  }
-  return out;
+    return end > start ? [{ kind: "gap", outStart: start, outEnd: end, tau }] : [];
+  });
 }
 
-/**
- * Per-tau start on the OUTPUT clock, aligned 1:1 to `taus` — the cumulative
- * rendered position BEFORE each tau. Advances through EVERY tau (spacers /
- * silence / blocked included; rendered = `duration / speed`), so a marker derived
- * from `starts[i]` accounts for silence and speed. `starts[i]` is tau i's
- * `outStart`; `starts[i] + duration/speed` is its `outEnd`.
- *
- * The per-tau comp/sequence clock the lint rules + seam analysis need — same
- * arithmetic as `resolveAll`, kept index-aligned for callers that walk the raw
- * tau list with prev/next. (Skipping a silence tau's advance under-counts comp
- * time; dropping `/speed` mis-places markers in a sped clip — both are why the
- * hand-rolled `compT += duration` accumulators were wrong.)
- */
-function clipStarts(taus: Tau[]): number[] {
-  const starts: number[] = [];
-  let pos = 0;
-  for (const tau of taus) {
-    starts.push(pos);
-    pos += renderedDuration(tau.audioSegment);
-  }
-  return starts;
-}
-
-/**
- * Translate a whole container into the play-instruction timeline (audio only).
- *
- * One `Seg` per audio tau; spacers / blocked / script-clip taus emit no `Seg` but
- * still advance the output clock (their rendered duration is a gap). Derived from
- * `resolveAll` — same arithmetic, just the audio slots. (Was `buildTauPositionMap`.)
- */
-export function resolve(taus: Tau[]): Seg[] {
-  const segs: Seg[] = [];
-  for (const slot of resolveAll(taus)) {
-    if (slot.kind === "audio") segs.push(slot.seg);
-  }
-  return segs;
-}
+const playing = (all: readonly Slot[]): Seg[] => all.flatMap((s) => (s.kind === "audio" ? [s.seg] : []));
 
 // The walk above does not know what holds the clips; the caller does, and says so by which of these
 // it calls. That is where a stored clip list first gets its clocks.
@@ -241,18 +230,18 @@ export const asTrackTau = (tau: Tau): TrackTau => tau as TrackTau;
 /** A clip list not known to be a track scene's: one that is has `trackSlots`, `trackSegs`, `trackTauStarts`. */
 type NotTrack<C extends RefT> = [C] extends [TrackT] ? never : Tau<C>[];
 
-/** A track scene's clips: `resolveAll`, on sequence time ← track time. */
-export const trackSlots = (taus: TrackTau[]): Slot<SeqT, TrackT>[] => resolveAll(taus) as Slot<SeqT, TrackT>[];
-/** A track scene's playing pieces: `resolve`, on sequence time ← track time. */
-export const trackSegs = (taus: TrackTau[]): TrackSeg[] => resolve(taus) as TrackSeg[];
-/** Where each clip of a track scene starts, on the sequence. */
-export const trackTauStarts = (taus: TrackTau[]): SeqT[] => clipStarts(taus) as SeqT[];
-/** A composition's clips: `resolveAll`, on composition time ← each clip's own clock. */
-export const compSlots = <C extends RefT>(taus: NotTrack<C>): Slot<CompT, RefT>[] => resolveAll(taus) as Slot<CompT, RefT>[];
-/** A composition's playing pieces: `resolve`, on composition time ← each clip's own clock. */
-export const compSegs = <C extends RefT>(taus: NotTrack<C>): CompSeg[] => resolve(taus) as CompSeg[];
-/** Where each clip of a composition starts, on its timeline. */
-export const tauCompStarts = <C extends RefT>(taus: NotTrack<C>): CompT[] => clipStarts(taus) as CompT[];
+/** A track scene's clips, on sequence time ← track time. */
+export const trackSlots = (taus: TrackTau[]): HeldSlot<SeqT, TrackT>[] => slots(taus, "track") as HeldSlot<SeqT, TrackT>[];
+/** A track scene's playing pieces, one per audio clip. */
+export const trackSegs = (taus: TrackTau[]): TrackSeg[] => playing(slots(taus, "track")) as TrackSeg[];
+/** Where each clip of a track scene starts, on the sequence: one per clip. */
+export const trackTauStarts = (taus: TrackTau[]): SeqT[] => layout(taus, "track").map((c) => c.start) as SeqT[];
+/** A composition's clips, on composition time ← each clip's own clock. */
+export const compSlots = <C extends RefT>(taus: NotTrack<C>): Slot<CompT, RefT>[] => slots(taus, "composition") as Slot<CompT, RefT>[];
+/** A composition's playing pieces, one per audio clip. */
+export const compSegs = <C extends RefT>(taus: NotTrack<C>): CompSeg[] => playing(slots(taus, "composition")) as CompSeg[];
+/** Where each clip of a composition starts, on its timeline: one per clip. A struck clip starts where the next does. */
+export const tauCompStarts = <C extends RefT>(taus: NotTrack<C>): CompT[] => layout(taus, "composition").map((c) => c.start) as CompT[];
 
 /**
  * Take an output-time range `[a, b)` of the timeline — a pure slice of the
@@ -336,7 +325,7 @@ export function seqToCompMapper(
   const toComp = (t: SeqT): CompT | null => {
     for (let i = 0; i < taus.length; i++) {
       const a = taus[i].audioSegment;
-      if (!a?.mediaRefId || a.mediaRefId !== seqRefId || a.offset == null || a.duration == null) continue;
+      if (taus[i].isBlocked || !a?.mediaRefId || a.mediaRefId !== seqRefId || a.offset == null || a.duration == null) continue;
       if (t >= a.offset && t < a.offset + a.duration) return clipOut(a, starts[i], t);
     }
     return null;
@@ -349,6 +338,12 @@ export function seqToCompMapper(
       const a = taus[i].audioSegment;
       if (!a?.mediaRefId || a.mediaRefId !== seqRefId || a.offset == null || a.duration == null) continue;
       const lo = a.offset, hi = plus(a.offset, a.duration);
+      // a struck clip is the one point of the timeline its audio was struck from
+      if (taus[i].isBlocked) {
+        const dist = Math.max(lo - seqT, seqT - hi, 0);
+        if (!best || dist < best.dist) best = { compTime: starts[i], dist };
+        continue;
+      }
       const edgeSeq = seqT < lo ? lo : hi;
       const dist = Math.abs(seqT - edgeSeq);
       if (!best || dist < best.dist) best = { compTime: clipOut(a, starts[i], edgeSeq), dist };
@@ -360,7 +355,7 @@ export function seqToCompMapper(
     let last: { seq: RefT; comp: CompT } | null = null;
     for (let i = 0; i < taus.length; i++) {
       const a = taus[i].audioSegment;
-      if (!a?.mediaRefId || a.mediaRefId !== seqRefId || a.offset == null || a.duration == null) continue;
+      if (taus[i].isBlocked || !a?.mediaRefId || a.mediaRefId !== seqRefId || a.offset == null || a.duration == null) continue;
       const lo = later<RefT>(a.offset, s0), hi = earlier<RefT>(plus(a.offset, a.duration), s1);
       if (hi <= lo) continue;
       if (!first || lo < first.seq) first = { seq: lo, comp: clipOut(a, starts[i], lo) };

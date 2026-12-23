@@ -573,7 +573,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
 /** The composition as the planner reads it: its clips with the silences between them. */
 async function timeline(comp: string): Promise<ClipLike[]> {
   const cc = await compClips(comp);
-  return loadCompSegments(requireComposition(cc.project.compositions, cc.comp)).map((s) => (s.kind === "audio" ? { ...s, type: "kept" } : { type: "silence", outStart: s.outStart, outEnd: s.outEnd }));
+  return loadCompSegments(requireComposition(cc.project.compositions, cc.comp)).map((s) => (s.kind === "audio" ? { ...s, type: "kept" } : s.kind === "struck" ? { type: "struck" } : { type: "silence", outStart: s.outStart, outEnd: s.outEnd }));
 }
 /** The filler silenced on its speaker's own track, everyone else playing on. */
 const silenceHint = (r: Row): string =>

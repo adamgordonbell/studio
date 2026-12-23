@@ -13,7 +13,7 @@
  * land on the wrong words. Nothing caught it. This does.
  *
  * Cheap by construction — the offset comes from each track's scene clock
- * (sceneClocks / resolveAll, the same tau math playback uses), NO audio decode —
+ * (sceneClocks / trackSlots, the same tau math playback uses), NO audio decode —
  * so it runs in every lint pass and at fst-serve load. ERROR severity, assertion
  * class: a sustained >0.25s relative offset is a deterministic defect, not a
  * listen-first suspicion. Never auto-fixed — the repair is upstream (re-sync in
@@ -43,7 +43,7 @@
  * "insert ⇒ add back" masks real displacement, and three spacers there are neither
  * kind (the source jumps by something other than 0 or the spacer's length).
  *
- * There is nothing to add back in any case: `resolveAll` emits a gap for every tau
+ * There is nothing to add back in any case: `trackSlots` emits a gap for every tau
  * without a `mediaRefId` whatever its gain, so a spacer is a HOLE in both directions
  * and `seqToTrack` returns null inside one. The raw REL sampled here IS the true
  * physical displacement.

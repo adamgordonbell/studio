@@ -25,7 +25,7 @@ import { wordKeys } from "../../word-key.js";
 import { asComp } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import { isActiveAudioTau, renderedDuration } from "../../coordinate-clock.js";
+import { isActiveAudioTau, playsFor } from "../../coordinate-clock.js";
 import { diffWords } from "../../text/word-diff.js";
 import { HESITATIONS } from "../../filler-detect.js";
 
@@ -111,7 +111,7 @@ export const compDraftMissingRule = defineRule({
           tauId = taus[taus.length - 1]?.id;
         } else {
           const tau = taus[p.tau];
-          const dur = renderedDuration(tau.audioSegment);
+          const dur = playsFor(tau);
           compTime = starts[p.tau] + (p.i / p.n) * dur;
           tauId = tau.id;
         }

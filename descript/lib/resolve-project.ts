@@ -15,7 +15,7 @@ import { scopeDrops } from "./sequence-twins.js";
 import { healDocument } from "./load-heals.js";
 import { plainOf } from "./plain.js";
 import { recordingWords } from "./recording-words.js";
-import { renderedDuration } from "./coordinate-clock.js";
+import { playsFor } from "./coordinate-clock.js";
 import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored } from "./resolve-formatted-words.js";
 import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
 import { formattedWordsForComposition } from "./comp-words.js";
@@ -211,7 +211,7 @@ export function resolveProject(
     let duration = 0;
     const sourceRefs = new Map<string, MediaRef>();
     for (const tau of taus) {
-      duration += renderedDuration(tau.audioSegment);
+      duration += playsFor(tau);
       const mrid = tau.audioSegment?.mediaRefId;
       if (mrid && !sourceRefs.has(mrid)) {
         const ref = mediaRefById.get(mrid);

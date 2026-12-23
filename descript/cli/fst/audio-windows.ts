@@ -82,9 +82,7 @@ export function renderCompWindow(sourcesFor: (refId: string | undefined) => Trac
       //
       // The `* s.speed` is the outer (comp→ref) hop of the coordinate clock: an output
       // offset `(a - outStart)` becomes a ref offset by scaling at the clip's speed —
-      // identical to clip()'s `srcStart + (lo - outStart) * speed`. With derive-segments
-      // now on resolveAll, outStart/speed are speed-correct, so a sped (speed≠1) clip
-      // reads the right source samples instead of running ~speed× too slow. The inner
+      // identical to clip()'s `srcStart + (lo - outStart) * speed`. The inner
       // ref→source hop is readMixWindowRemapped (already on the clock via seqWindowSlices).
       const ss = asRef(s.sourceStart + (a - s.outStart) * s.speed); // the segment's own clock
       const se = asRef(s.sourceStart + (b - s.outStart) * s.speed);

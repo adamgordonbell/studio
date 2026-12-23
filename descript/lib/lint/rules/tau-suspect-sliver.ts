@@ -86,7 +86,6 @@ export type TauSuspectSliverPayload = {
   compTimeEnd: number;
   tauId: string;
   durationS: PlayDur;
-  muted: boolean;
   /** lib/pause-piece.ts's verdict: true = a piece of a pause (info), false = not (check, with
    *  `pauseWhy`). Absent when there was nothing to judge by (no labels). */
   pause?: boolean;
@@ -110,9 +109,11 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
     return j;
   };
   for (const { name, taus, recorded } of comps) {
-    // Struck and muted clips too (`muted` in the row): this is about what a trim left in the list,
-    // not about what is heard. Text with no recording is a script clip, not trim residue.
+    // Muted clips too: this is about what a trim left in the list, not about what is heard. Not a
+    // struck one, which takes no time, so there is nothing to remove or grow over. Text with no
+    // recording is a script clip, not trim residue.
     for (const { tau, a, index: ti, start } of recorded) {
+      if (tau.isBlocked) continue;
       const dur = renderedDuration(a);
       if (!(dur > 0)) continue;
       if (!isWordless(tau)) continue;
@@ -151,7 +152,6 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
           ...seqSpan(asSeq(a.offset), asSeq(a.offset + a.duration)), // the clip's own offsets
           tauId: tau.id,
           durationS: dur,
-          muted: Boolean(tau.isBlocked),
           ...(verdict ? { pause: verdict.pause, ...(verdict.pause ? {} : { pauseWhy: verdict.why }) } : {}),
         },
       });

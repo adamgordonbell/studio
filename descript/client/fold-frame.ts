@@ -73,7 +73,7 @@ export interface Wave { ref: string; t0: RefT; t1: RefT; x: number; w: number }
 export interface Word { x: number; text: string }
 
 export type ClipBody =
-  | { kind: "silence" }
+  | { kind: "silence"; label: "silence" | "struck" }
   | { kind: "cut"; wave: Wave | null }
   | { kind: "mark"; look: "source-change" | "collapsed-skip" | "jump"; label: string }
   | {
@@ -198,7 +198,8 @@ function keptBody(s: KeptSegment, x: number, w: number, { view: v, size, layers,
 
 function clipBody(s: ViewSegment, x: number, w: number, inp: FoldInputs): ClipBody {
   switch (s.type) {
-    case "silence": return { kind: "silence" };
+    case "silence": return { kind: "silence", label: "silence" };
+    case "struck": return { kind: "silence", label: "struck" };
     case "kept": return keptBody(s, x, w, inp);
     case "visible-cut": return { kind: "cut", wave: waveOnScreen(s, x, w, inp.size.w) };
     case "collapsed-skip": return { kind: "mark", look: "collapsed-skip", label: "⋯ " + fmtDur(s.duration) + " ⋯" };
@@ -233,8 +234,8 @@ function clipsOnScreen(inp: FoldInputs, canvasX: (px: number) => number): ClipPa
 }
 
 /** Even composition times. They land unevenly: the lane is not linear in time across cuts. */
-function rulerTicks(v: FoldCamera, width: number, head: CompT, canvasX: (px: number) => number): FoldFrame["ruler"] {
-  const a = xToComp(v, v.scrollX) ?? head, b = xToComp(v, v.scrollX + width / DPR) ?? head;
+function rulerTicks(v: FoldCamera, width: number, canvasX: (px: number) => number): FoldFrame["ruler"] {
+  const a = xToCompHeld(v, v.scrollX), b = xToCompHeld(v, v.scrollX + width / DPR);
   const from = Math.min(a, b), to = Math.max(a, b), step = niceStep(96 / Math.max(1, v.pxps)), out = [];
   for (let t = plus(zero<CompT>(), Math.ceil(from / step) * step); t <= to + step; t = plus(t, step)) {
     const px = compToX(v, t), x = canvasX(px);
@@ -310,7 +311,7 @@ export function foldFrame(settled: FoldInputs): FoldFrame {
     w: size.w, h: size.h, edit, headC: head, bucket: zoomBucket(v.pxps),
     view: { segs: v.segs, layout: v.layout, scrollX: v.scrollX, pxps: v.pxps, totalPx: v.totalPx },
     clips: clipsOnScreen(inp, canvasX),
-    ruler: rulerTicks(v, size.w, head, canvasX),
+    ruler: rulerTicks(v, size.w, canvasX),
     band: armed && band && { x0: band[0], x1: band[1], loop: armed.loop, core: armed.core && ends(compToXClamped, armed.core) },
     flags: lints ? namedFlags(markerFlags(markers, flagX, size.w), measure) : [],
     cursorX: under ? flagX(under.t) : null,
@@ -331,8 +332,8 @@ export const contentX = (f: FoldFrame, x: number): number => x / DPR + f.view.sc
 export const timeHeldAt = (f: FoldFrame, x: number): CompT => xToCompHeld(f.view, contentX(f, x));
 /** The segment at x and the composition time a click there means. */
 export function segmentAt(f: FoldFrame, x: number): { segIdx: number; comp: CompT } | null {
-  const px = contentX(f, x), segIdx = segAtX(f.view.layout, px);
-  return segIdx < 0 ? null : { segIdx, comp: xToComp(f.view, px) ?? f.headC };
+  const px = contentX(f, x), segIdx = segAtX(f.view.layout, px), s = f.view.segs[segIdx];
+  return segIdx < 0 ? null : { segIdx, comp: xToComp(f.view, px) ?? (s?.type === "struck" ? s.at : f.headC) };
 }
 /** The content x the overview strip stands for at x, held to the composition. */
 export const overviewPx = (f: FoldFrame, x: number): number => Math.max(0, Math.min(1, x / f.w)) * f.view.totalPx;

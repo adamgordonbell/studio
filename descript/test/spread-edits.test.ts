@@ -23,7 +23,7 @@ import { STRETCH_EPS } from "../lib/store/apply-edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import { trackMeta } from "../lib/audio/resolve-energy";
-import { resolveAll } from "../lib/coordinate-clock";
+import { trackSlots } from "../lib/coordinate-clock";
 import type { ResolvedProject, Tau } from "../lib/types";
 import { asTrack as T, asSeq, asRef } from "../lib/clock-types";
 import { backupWithComp } from "./fixture-docs";
@@ -80,7 +80,7 @@ function sceneLength(project: ResolvedProject, name: string): number {
     const meta = trackMeta(project, t, idx);
     if (meta?.name !== name) continue;
     let end = 0;
-    for (const slot of resolveAll(t.scene.timeline.superTau.taus)) {
+    for (const slot of trackSlots(t.scene.timeline.superTau.taus)) {
       end = slot.kind === "audio" ? Math.max(end, slot.seg.outStart + (slot.seg.srcEnd - slot.seg.srcStart) / slot.seg.speed) : Math.max(end, slot.outEnd);
     }
     return end;

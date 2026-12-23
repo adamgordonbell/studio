@@ -29,13 +29,15 @@ export type ViewSegment =
       rawEnd?: RefT;
       outStart: CompT;
       outEnd: CompT;
-      dur: PlayDur;
       gain: number;
       speed: number;
       text: string;
       playable: true;
     }
   | { type: "silence"; outStart: CompT; outEnd: CompT; dur: PlayDur; playable: true }
+  /** A struck clip. It takes no composition time (`at` is the point it was struck from), so nothing
+   *  maps a time into it; `drawn` is the seconds of room it is given on screen, what it would play. */
+  | { type: "struck"; tauId: string; at: CompT; drawn: PlayDur; text: string; playable: false }
   | { type: "visible-cut"; sourceId: string; sourceStart: RefT; sourceEnd: RefT; playable: false }
   | {
       type: "collapsed-skip";

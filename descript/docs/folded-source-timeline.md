@@ -37,6 +37,7 @@ After filtering, genuine backward jumps in a normal edited episode are ~0.
 ```ts
 type ViewSegment =
   | { type: "kept";          tauId; sourceId; sourceStart; sourceEnd; outStart; outEnd; gain; speed; text; playable: true }
+  | { type: "struck";        tauId; at; drawn; text; playable: false }           // struck clip: no composition time; `drawn` is only its room on screen
   | { type: "silence";       outStart; outEnd; playable: true }                 // gain===0 spacer: plays as silence, no waveform
   | { type: "visible-cut";   sourceId; sourceStart; sourceEnd; playable: false } // small removed gap, shown as grey waveform
   | { type: "collapsed-skip";sourceId; sourceStart; sourceEnd; duration; playable: false }
@@ -68,13 +69,14 @@ xToCompHeld(view, px): number             // every x maps; holds over removed ma
 segAtX(layout, px): number                // which segment, or -1
 ```
 
-`view` is anything with `segs` and `layout`; the editor passes its view slice. Kept / silence / visible-cut are `durationSeconds * pxps` wide. A collapsed-skip scales with zoom between 22 and 150 px; source-change / jump are 44 px. With collapse on, everything removed has no width. Accumulate left→right.
+`view` is anything with `segs` and `layout`; the editor passes its view slice. Kept / silence / visible-cut are `durationSeconds * pxps` wide, and a struck clip `drawn * pxps`, in either view. A collapsed-skip scales with zoom between 22 and 150 px; source-change / jump are 44 px. With collapse on, everything removed has no width. Accumulate left→right.
 
 ## Rendering
 
 **Top — Folded Source View** (composition, with cuts re-inserted):
 - `kept`: normal waveform, full opacity (tinted by speaker, like the crosstalk viz).
 - `silence`: flat lane, faint, duration-width.
+- `struck`: as `silence`, labelled so, as wide as the clip would be if it played. The playhead steps over it.
 - `visible-cut`: waveform of the *removed* source region, greyed/muted — **selectable, not a blank gap**.
 - `collapsed-skip`: fixed-width marker `⋯ 2m41s skipped ⋯`.
 - `source-change`: fixed-width marker labeled with the target source (e.g. `narration.wav`).

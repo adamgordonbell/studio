@@ -50,7 +50,7 @@ export const tauStrikeRule = defineRule({
           fixable: false,
           data: {
             compName,
-            compTime: compStart + Math.min(0.05, dur / 2), // jump inside the strike
+            compTime: compStart, // the splice: a struck clip takes no time
             text,
             duration: dur,
             ...seqSpan(asSeq(a.offset), asSeq(a.offset + a.duration)), // the clip's own offsets

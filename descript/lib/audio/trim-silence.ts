@@ -21,7 +21,7 @@ import type {
   SilentRegion,
   TauEdit,
 } from "../types.js";
-import { renderedDuration, tauCompStarts, clipSrc } from "../coordinate-clock.js";
+import { tauCompStarts, clipSrc, playsFor } from "../coordinate-clock.js";
 import { isHeard } from "../heard.js";
 import { candidates } from "../span-index.js";
 import { pushTo } from "../maps.js";
@@ -156,7 +156,7 @@ export function placeCut(
   const cutEnd = r1 - backPad;
   if (cutEnd <= cutStart) return null;
   const len = cutEnd - cutStart;
-  const tauEnd = (ti: number) => tauStarts[ti] + renderedDuration(taus[ti].audioSegment);
+  const tauEnd = (ti: number) => tauStarts[ti] + playsFor(taus[ti]);
   // The clip holding the last sample before the region, and the one holding the first after
   // it. At the composition's start or end there is no such clip, and no limit on that side.
   const s0 = Math.round(r0 * sampleRate) - 1;
@@ -236,7 +236,7 @@ export function planEdits(
 
     const speed = as.speed || 1;
     const renderStart = tauStarts[ti];
-    const renderEnd = plus(renderStart, renderedDuration(as));
+    const renderEnd = plus(renderStart, playsFor(tau));
 
     // Output clock → source time: srcT = offset + (outT - outStart) * speed
     // (coordinate-clock `clip`'s formula, applied per tau).

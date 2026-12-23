@@ -113,7 +113,8 @@ describe("a piece of a muted clip keeps the clip's own text", () => {
 describe("a piece of a muted clip is muted", () => {
   const muted = () => clipOf(withClip("muted-clip", (t) => (t.isBlocked = true)));
 
-  it.each(OPS)("$name", ({ pieces, edits }) => {
+  // no stretch of composition time is inside a struck clip, so a range cannot take a piece of one
+  it.each(OPS.filter((o) => o.name !== "range delete"))("$name", ({ pieces, edits }) => {
     const c = muted();
     expect(piecesAfter(c, edits(c)).map((t) => t.isBlocked)).toEqual(Array(pieces).fill(true));
   });

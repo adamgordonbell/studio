@@ -40,7 +40,7 @@ import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef
 import { isAudioTau } from "./types.js";
 import type { Edit, RecordingSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
-import { renderedDuration, clipOut, clipSrc } from "./coordinate-clock.js";
+import { clipOut, clipSrc, playsFor } from "./coordinate-clock.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord } from "./text-layer.js";
@@ -169,8 +169,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   let pos = asComp(0);
   let hit: { tau: TimedTau; index: number; compStart: CompT } | undefined;
   for (let i = 0; i < taus.length; i++) {
-    const a = taus[i].audioSegment;
-    const rendered = renderedDuration(a);
+    const rendered = playsFor(taus[i]);
     if (spec.at >= pos && spec.at < pos + rendered) {
       hit = { tau: taus[i], index: i, compStart: pos };
       break;
@@ -181,7 +180,6 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   const { tau, index, compStart } = hit;
   if (!isAudioTau(tau)) throw new Error(`--at ${formatTimeHundredths(spec.at)} falls in a silence spacer (#${index}), not a kept clip`);
   const a = tau.audioSegment;
-  if (tau.isBlocked) throw new Error(`clip #${index} under ${formatTimeHundredths(spec.at)} is ignored (struck through) — nothing plays there to patch`);
   if ((a.gain ?? 1) === 0) throw new Error(`clip #${index} under ${formatTimeHundredths(spec.at)} is already muted — patch applied once already?`);
   const speed = a.speed || 1;
   const src = clipSrc(a, compStart, spec.at);
@@ -338,7 +336,7 @@ export function describePatchWord(plan: PatchWordPlan, result?: PatchWordResult)
   if (result) {
     const after = audioTaus(findComp(result.project, plan.comp));
     const before = audioTaus(findComp(result.split.pre, plan.comp));
-    const total = (ts: TimedTau[]) => ts.reduce((n, x) => n + renderedDuration(x.audioSegment), 0);
+    const total = (ts: TimedTau[]) => ts.reduce((n, x) => n + playsFor(x), 0);
     lines.push("");
     lines.push(`taus ${before.length} → ${after.length}; length ${total(before).toFixed(3)} → ${total(after).toFixed(3)} s`);
     const mi = after.findIndex((x) => x.id === result.muted.id);

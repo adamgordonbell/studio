@@ -64,7 +64,7 @@ function paintBody(ctx: Ctx2D, f: FoldFrame, c: ClipPaint, ink: FoldInk, gain: n
     case "silence":
       ctx.fillStyle = "#2a2014"; ctx.fillRect(x, RB, Math.max(3, w), h - RB - 4);
       ctx.fillStyle = COL.silence; ctx.fillRect(x, (h + RB) / 2 - 1, Math.max(3, w), 3);
-      if (w > 44) { ctx.font = "15px sans-serif"; ctx.textAlign = "center"; ctx.fillText("silence", x + w / 2, RB + 20); ctx.textAlign = "left"; }
+      if (w > 44) { ctx.font = "15px sans-serif"; ctx.textAlign = "center"; ctx.fillText(b.label, x + w / 2, RB + 20); ctx.textAlign = "left"; }
       return;
     case "mark": {
       const source = b.look === "source-change";

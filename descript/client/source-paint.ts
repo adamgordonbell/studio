@@ -73,6 +73,11 @@ function paintNotice(ctx: Ctx2D, { w, h, why }: SourceNotice): void {
       ctx.fillStyle = COL.silence; ctx.font = "26px sans-serif"; ctx.textAlign = "center";
       ctx.fillText("SILENCE — " + why.secs.toFixed(2) + "s (plays as blank, no source)", w / 2, h / 2); ctx.textAlign = "left";
       return;
+    case "struck":
+      ctx.fillStyle = "#2a2014"; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = COL.silence; ctx.font = "26px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("STRUCK — " + why.secs.toFixed(2) + "s, not played" + (why.text ? ": “" + why.text.slice(0, 60) + "”" : ""), w / 2, h / 2); ctx.textAlign = "left";
+      return;
     case "marker": ctx.fillText("(marker — no source waveform)", 20, h / 2); return;
     case "noAudio": ctx.fillText("no source audio for this ref", 20, h / 2);
   }

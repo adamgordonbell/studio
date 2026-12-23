@@ -124,7 +124,7 @@ interface Sized { w: number; h: number; cssH: number }
 export interface SourceNotice extends Sized {
   kind: "notice";
   NT: number;
-  why: { kind: "nothingSelected" } | { kind: "silence"; secs: number } | { kind: "marker" } | { kind: "noAudio" };
+  why: { kind: "nothingSelected" } | { kind: "silence"; secs: number } | { kind: "struck"; secs: number; text: string } | { kind: "marker" } | { kind: "noAudio" };
   caption: string | null;
 }
 export interface SourcePanel extends Sized {
@@ -301,6 +301,7 @@ function laneSelection(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "la
 function shownClip(s: ViewSegment | undefined, names: readonly string[]): { clip: SourcedSegment } | Pick<SourceNotice, "why" | "caption"> {
   if (!s) return { why: { kind: "nothingSelected" }, caption: "click a clip in the fold lane above" };
   if (s.type === "silence") return { why: { kind: "silence", secs: s.dur }, caption: "inserted silence — no source" };
+  if (s.type === "struck") return { why: { kind: "struck", secs: s.drawn, text: s.text }, caption: "struck out — takes no time" };
   if (!isSourced(s)) return { why: { kind: "marker" }, caption: null };
   return names.length ? { clip: s } : { why: { kind: "noAudio" }, caption: null };
 }

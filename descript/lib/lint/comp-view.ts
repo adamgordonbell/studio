@@ -9,7 +9,7 @@
 
 import type { Composition, DescriptDocument, Tau } from "../types.js";
 import { plus, type CompT } from "../clock-types.js";
-import { holdsRecordedText, renderedDuration, tauCompStarts, type ActiveAudioTau } from "../coordinate-clock.js";
+import { holdsRecordedText, tauCompStarts, type ActiveAudioTau, playsFor } from "../coordinate-clock.js";
 import { isCutComp } from "../cut-comp.js";
 import { isHeard, type HeardTau } from "../heard.js";
 import { seamBeside, type Seam } from "../close-seam.js";
@@ -76,7 +76,7 @@ export class CompView {
     return (this.#recorded ??= this.taus.flatMap((tau, index) => {
       if (!holdsRecordedText(tau) || tau.audioSegment.offset == null || tau.audioSegment.duration == null) return [];
       const start = this.starts[index];
-      return [{ tau, a: tau.audioSegment, index, start, end: plus(start, renderedDuration(tau.audioSegment)) }];
+      return [{ tau, a: tau.audioSegment, index, start, end: plus(start, playsFor(tau)) }];
     }));
   }
 

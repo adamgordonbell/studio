@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolve, resolveAll, clip, toSource, toOutput, outEnd, seqToCompMapper, clipOut, clipSrc, isSpedSegment, type TrackSeg } from "../lib/coordinate-clock";
+import { compSegs, compSlots, type Seg, clip, toSource, toOutput, outEnd, seqToCompMapper, clipOut, clipSrc, isSpedSegment, type TrackSeg } from "../lib/coordinate-clock";
 import { makeTau } from "../lib/doc-helpers";
 import type { Tau } from "../lib/types";
 import { asSeq, asRef, asTrack, asComp } from "../lib/clock-types";
@@ -25,19 +25,22 @@ const seg = (outStart: number, refId: string, srcStart: number, srcEnd: number, 
   speed,
 });
 
+/** A composition's pieces, on plain seconds: these cases are about the arithmetic. */
+const resolve = (taus: Tau[]): Seg[] => compSegs(taus);
+
 // ─── resolve ──────────────────────────────────────────────────────────────────
 
 describe("resolve", () => {
   it("maps a single tau to identity coordinates", () => {
-    expect(resolve([audio("R", 0, 10)])).toEqual([seg(0, "R", 0, 10)]);
+    expect(compSegs([audio("R", 0, 10)])).toEqual([seg(0, "R", 0, 10)]);
   });
 
   it("keeps the source offset (output starts at 0, source at offset)", () => {
-    expect(resolve([audio("R", 5, 10)])).toEqual([seg(0, "R", 5, 15)]);
+    expect(compSegs([audio("R", 5, 10)])).toEqual([seg(0, "R", 5, 15)]);
   });
 
   it("a spacer advances the output clock and emits no seg", () => {
-    expect(resolve([audio("R", 0, 2), spacer(1), audio("A", 1, 3)])).toEqual([
+    expect(compSegs([audio("R", 0, 2), spacer(1), audio("A", 1, 3)])).toEqual([
       seg(0, "R", 0, 2),
       seg(3, "A", 1, 4), // output starts at 2 (R) + 1 (spacer) = 3
     ]);
@@ -45,28 +48,26 @@ describe("resolve", () => {
 
   it("speed shortens output but keeps the full source span", () => {
     // R plays source 0..10 at 2x → 5s of output; A then starts at output 5
-    expect(resolve([audio("R", 0, 10, 2), audio("A", 100, 4)])).toEqual([seg(0, "R", 0, 10, 2), seg(5, "A", 100, 104)]);
+    expect(compSegs([audio("R", 0, 10, 2), audio("A", 100, 4)])).toEqual([seg(0, "R", 0, 10, 2), seg(5, "A", 100, 104)]);
   });
 
-  it("blocked taus emit no seg but still advance the clock", () => {
-    expect(resolve([blocked("B", 0, 5), audio("R", 0, 3)])).toEqual([
-      seg(5, "R", 0, 3), // B (blocked) ate output 0..5
-    ]);
+  it("a struck clip emits no seg and takes no time", () => {
+    expect(compSegs([blocked("B", 0, 5), audio("R", 0, 3)])).toEqual([seg(0, "R", 0, 3)]);
   });
 });
 
-// ─── resolveAll (full per-tau partition) ──────────────────────────────────────
+// ─── compSlots (full per-tau partition) ──────────────────────────────────────
 
-describe("resolveAll", () => {
-  it("derives resolve exactly — audio slots' segs equal resolve()", () => {
+describe("compSlots", () => {
+  it("derives resolve exactly — audio slots' segs equal compSegs()", () => {
     const taus = [audio("R", 0, 2), spacer(1), blocked("B", 0, 5), audio("A", 1, 3)];
-    const audioSegs = resolveAll(taus).flatMap((s) => (s.kind === "audio" ? [s.seg] : []));
-    expect(audioSegs).toEqual(resolve(taus));
+    const audioSegs = compSlots(taus).flatMap((s) => (s.kind === "audio" ? [s.seg] : []));
+    expect(audioSegs).toEqual(compSegs(taus));
   });
 
   it("emits a gap slot for a spacer, tagged with its tau", () => {
     const sp = spacer(1);
-    const slots = resolveAll([audio("R", 0, 2), sp, audio("A", 1, 3)]);
+    const slots = compSlots([audio("R", 0, 2), sp, audio("A", 1, 3)]);
     expect(slots).toEqual([
       { kind: "audio", seg: seg(0, "R", 0, 2), tau: expect.anything() },
       { kind: "gap", outStart: 2, outEnd: 3, tau: sp },
@@ -74,23 +75,23 @@ describe("resolveAll", () => {
     ]);
   });
 
-  it("a blocked tau becomes a GAP, not kept audio (the FST blocked bug)", () => {
+  it("a struck clip is a point, not kept audio (the FST blocked bug)", () => {
     const b = blocked("B", 0, 5);
-    const slots = resolveAll([b, audio("R", 0, 3)]);
-    expect(slots[0]).toEqual({ kind: "gap", outStart: 0, outEnd: 5, tau: b });
-    expect(slots[1]).toMatchObject({ kind: "audio", seg: seg(5, "R", 0, 3) });
+    const slots = compSlots([b, audio("R", 0, 3)]);
+    expect(slots[0]).toEqual({ kind: "struck", at: 0, tau: b });
+    expect(slots[1]).toMatchObject({ kind: "audio", seg: seg(0, "R", 0, 3) });
   });
 
   it("speed shrinks the gap a sped spacer occupies", () => {
     // a 4s spacer at 2x occupies 2s of output (gaps obey /speed too)
     const sp = makeTau({ text: "\n", duration: 4, speed: 2, gain: 0 });
-    const slots = resolveAll([sp, audio("R", 0, 3)]);
+    const slots = compSlots([sp, audio("R", 0, 3)]);
     expect(slots[0]).toMatchObject({ kind: "gap", outStart: 0, outEnd: 2 });
     expect(slots[1]).toMatchObject({ kind: "audio", seg: seg(2, "R", 0, 3) });
   });
 
   it("a zero-duration tau emits no slot", () => {
-    expect(resolveAll([makeTau({ text: "x", duration: 0 })])).toEqual([]);
+    expect(compSlots([makeTau({ text: "x", duration: 0 })])).toEqual([]);
   });
 });
 

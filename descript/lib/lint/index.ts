@@ -36,6 +36,7 @@ import { compComponentsUnorderedRule } from "./rules/comp-components-unordered.j
 import { trackSyncRule } from "./rules/track-sync.js";
 import { tauIdUniqueRule } from "./rules/tau-id-unique.js";
 import { trackDurationDriftRule } from "./rules/track-duration-drift.js";
+import { trackClipUnprovenRule } from "./rules/track-clip-unproven.js";
 import { trackSpeakerChangeBreakRule } from "./rules/track-speaker-change-break.js";
 import { tauContiguousSplitRule } from "./rules/tau-contiguous-split.js";
 import { tauSuspectSliverRule } from "./rules/tau-suspect-sliver.js";
@@ -80,6 +81,7 @@ export const allRules: Rule[] = [
   compComponentsUnorderedRule,
   trackSyncRule,
   trackDurationDriftRule,
+  trackClipUnprovenRule,
   trackSpeakerChangeBreakRule,
   tauIdUniqueRule,
   tauContiguousSplitRule,

@@ -1,29 +1,30 @@
 #!/usr/bin/env tsx
 /**
- * Create a new Descript project from scratch with video files.
- *
- * Strategy:
- *   1. Probe videos with ffprobe for metadata
- *   2. Create the project
- *   3. Upload assets directly to it
- *   4. Build a document with the real assetGuids
- *   5. Generate and post CRDT commits
+ * Create a new Descript project from recordings: media files, or recordings of another project.
  *
  * Usage:
- *   tsx cli/create-project.ts <name> <video1.mp4> [video2.mp4 ...]
+ *   descript create <name> [--speakers name1,name2] <file1> [file2 ...]
+ *   descript create <name> --from <source project> [--speakers name1,name2] <recording name> [...]
+ *   (either with --into <projectId>: into that project, as `descript add-media` does)
+ *
+ * A file is uploaded and transcribed. With --from, nothing is: Descript copies each recording's sound
+ * from the source project, which is only read, and its words, speaker and loudness come from that
+ * project's document. A name means the recording with exactly that name, else the only one containing it.
+ *
+ * Either way a recording has then arrived with its words (lib/arrived-recording.ts), and the rest is
+ * the same: one sequence over the recordings, and its full-sequence composition.
  */
 
-import { asTrack, type TrackT } from "../lib/clock-types.js";
+import { asTrack } from "../lib/clock-types.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { makeTrack, resolveProject, storeWords } from "../lib/doc-helpers.js";
-import { sourceTranscriptText } from "../lib/resolve-formatted-words.js";
-import { BLANK } from "../lib/text-of-clip.js";
-import { addSequence } from "../lib/add-sequence.js";
+import { addArrivedRecordings, listRecording, listTranscript, stemOf, type ArrivedRecording, type RecordingWords } from "../lib/arrived-recording.js";
+import { copiedRecording, pickRecordings, speakersOf } from "../lib/copied-recording.js";
+import { makeTrack } from "../lib/doc-helpers.js";
 import { energiesForFile } from "../lib/audio/audio-energy.js";
 import { seedAudioSlot } from "../lib/audio-cache-dir.js";
 import { buildAudioMediaRef, buildMediaTranscript } from "../lib/media-ref.js";
@@ -41,18 +42,20 @@ import {
   postCommitsInBatches,
   editProjectInPlace,
   uploadAsset,
+  copyMediaAssets,
 } from "../lib/descript-api.js";
 import type { AssetUploadResult } from "../lib/descript-api.js";
 import { fetchDocument } from "../lib/transport/fetch.js";
 import type {
   ProjectInfo,
-  VoiceoverMetadata,
   DescriptDocument,
 } from "../lib/types.js";
 import { saveFindings, writePreSaveBackup } from "../lib/store/project-store.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { EXIT, runMain } from "./exit.js";
+import { resolveProjectId } from "./shared.js";
+import { Refused } from "../lib/refused.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -297,27 +300,18 @@ export async function waitForPipeline(
   }
 }
 
-/** One file of a run and everything made for it. What is known of a file is kept on it, never in lists
- *  side by side: a file that got no words left one such list shorter, and every file after it took the
- *  next one's text. */
-interface Recording {
-  video: VideoInfo;
-  upload: AssetUploadResult;
-  mediaRefId: string;
-  receiptId: string;
-}
-
 /** What a finished transcription says of one recording: its words, and its text (empty when nobody speaks). */
-export function heardIn(result: PipelineResult, voiceId: string | undefined): { alignment: { word: string; startTime: TrackT; endTime: TrackT; speaker?: { speakerId: string; confidence: number } }[]; text: string } {
+export function heardIn(result: PipelineResult): RecordingWords {
+  const chunkBoundaries = result.chunk_boundaries || [];
   // Columnar format: first row is header, rest are data
   const [header, ...rows] = result.alignment ?? [];
-  if (!header) return { alignment: [], text: "" };
+  if (!header) return { alignment: [], text: "", chunkBoundaries };
   const [word, start, end] = ["word", "startTime", "endTime"].map((c) => header.indexOf(c));
   if (word < 0 || start < 0 || end < 0) throw new Error("its words have no word/startTime/endTime columns");
-  const speaker = voiceId ? { speakerId: voiceId, confidence: 1 } : undefined;
   return {
-    alignment: rows.map((row) => ({ word: row[word] as string, startTime: asTrack(row[start] as number), endTime: asTrack(row[end] as number), ...(speaker ? { speaker } : {}) })),
+    alignment: rows.map((row) => ({ word: row[word] as string, startTime: asTrack(row[start] as number), endTime: asTrack(row[end] as number) })),
     text: result.formatted_text ?? "",
+    chunkBoundaries,
   };
 }
 
@@ -339,36 +333,38 @@ export const AFTER_FAILURE: Record<Holds, { remove: boolean; say: (url: string, 
   sequence: { remove: false, say: (url) => [`The project is made, its sequence and composition in it: ${url}`] },
 };
 
-// ─── Main ────────────────────────────────────────────────────────────────────
+// ─── Where the recordings come from ──────────────────────────────────────────
 
-export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["into", "speakers", "timeout"] });
-  const timeoutMin = orFlagExit(() => numFlag(options, "timeout", { above: 0 })) ?? TRANSCRIBE_TIMEOUT_MIN;
-  const [projectName, ...typedPaths] = positional;
-  const videoPaths = typedPaths.map(inputPath);
-  const intoProjectId = options.into;
-  const speakerNames = options.speakers?.split(",").map((s) => s.trim()) ?? [];
+/** The project the recordings go into. */
+interface Destination {
+  projectId: string;
+  /** Someone's already (--into), or made by this run. */
+  existing: boolean;
+  holds: Holds;
+  /** The token, renewed when it is about to run out. */
+  jwt: () => string;
+}
 
-  if (!projectName) {
-    console.error(
-      "Usage: tsx cli/create-project.ts <name> [--speakers name1,name2] [--into <projectId>] [--timeout <minutes>] <file1> [file2 ...]\n" +
-        "  --into: add the files to an EXISTING project as their own sequence + composition\n" +
-        "          (<name> then names that composition; existing tracks/comps are untouched).\n" +
-        "          Backs the project up first; a step the save gate refuses is not sent (exit 1)\n" +
-        `  --timeout: how long to wait for the transcription, in minutes (default ${TRANSCRIBE_TIMEOUT_MIN})`,
-    );
-    process.exit(EXIT.error);
-  }
+/** The document at a revision, which the next commit is made on. */
+interface Head {
+  doc: DescriptDocument;
+  ref: string;
+  index: number;
+}
 
-  for (const p of videoPaths) {
-    if (!fs.existsSync(p)) {
-      console.error(`File not found: ${p}`);
-      process.exit(EXIT.error);
-    }
-  }
+/** What brings a run's recordings into the project. There are two: `uploads` and `copies`. */
+interface RecordingSource {
+  count: number;
+  /** Step 4: their sound. The document lists nothing yet. */
+  sendSound(to: Destination): Promise<void>;
+  /** Steps 6 to 8: the recordings, with their words. */
+  arrive(to: Destination, head: Head): Promise<ArrivedRecording[]>;
+}
 
+/** Files on disk, uploaded and transcribed. */
+function uploads(paths: string[], speakerNames: string[], timeoutMin: number): RecordingSource {
   // 1. Probe videos (if any)
-  const videos = videoPaths.map((p) => {
+  const videos = paths.map((p) => {
     const info = probeVideo(p);
     console.log(
       `   ${info.filename}: ${info.width}x${info.height} ${info.duration.toFixed(1)}s ${(info.fileSize / 1e6).toFixed(0)}MB`,
@@ -379,163 +375,67 @@ export async function main(): Promise<void> {
     console.log(`1. Probed ${videos.length} file(s)`);
   }
 
-  // 2. Auth
-  console.log("\n2. Authenticating...");
-  let jwt = getDescriptJWT();
-  console.log(`   JWT acquired (expires in ${jwtTimeRemaining(jwt)}s)`);
+  /** One file and everything made for it. What is known of a file is kept on it, never in lists side by
+   *  side: a file that got no words left one such list shorter, and every file after it took the next
+   *  one's text. */
+  const files: { video: VideoInfo; upload: AssetUploadResult; mediaRefId: string; receiptId: string }[] = [];
 
-  // 3. Create project (or target an existing one with --into)
-  const projectId = intoProjectId ?? crypto.randomUUID();
-  if (intoProjectId) {
-    console.log(`\n3. Adding into existing project ${projectId} (no project created)`);
-  } else {
-  console.log("\n3. Creating project...");
-  const project = await api<ProjectInfo>(
-    "POST",
-    "/projects",
-    {
-      id: projectId,
-      name: projectName,
-      drive_id: await getDriveId(jwt),
-      is_live_collab_enabled: true,
-      is_storyboard_enabled: true,
-    },
-    jwt,
-  );
-  assertProjectInfo(project, "POST /projects");
-  console.log(`   Created: ${projectId} — "${project.name}"`);
-  }
+  return {
+    count: videos.length,
 
-  let holds: Holds = "nothing";
-  const url = `https://web.descript.com/${projectId}`;
-  try {
-    // 4. Upload assets (if any)
-    const recordings: Recording[] = [];
-    if (videos.length > 0) {
+    async sendSound(to) {
       console.log("\n4. Uploading video assets...");
       for (const video of videos) {
-        jwt = ensureFreshJwt(jwt);
-        const result = await uploadAsset(jwt, projectId, video);
-        recordings.push({ video, upload: result, mediaRefId: crypto.randomUUID(), receiptId: crypto.randomUUID() });
+        const upload = await uploadAsset(to.jwt(), to.projectId, video);
+        files.push({ video, upload, mediaRefId: crypto.randomUUID(), receiptId: crypto.randomUUID() });
         // The file just uploaded IS this asset: link it where a download would go, so the
         // tiler, the build and the lints read it in place and never pull it back down.
-        if (/^(wav|flac|m4a|mp3|aiff?)$/i.test(video.ext)) seedAudioSlot(result.assetGuid, video.path);
+        if (/^(wav|flac|m4a|mp3|aiff?)$/i.test(video.ext)) seedAudioSlot(upload.assetGuid, video.path);
       }
-    }
+    },
 
-    // 5. Build and post blank document (--into: start from the live document instead)
-    let doc: DescriptDocument;
-    let intoHead: { ref: string; index: number } | undefined;
-    if (intoProjectId) {
-      console.log("\n5. Fetching live document...");
-      const live = await fetchDocument(jwt, projectId);
-      if (!live.headRef) throw new Error("No headRef from live document");
-      doc = live.doc as unknown as DescriptDocument;
-      console.log(`   Pre-save backup: ${await writePreSaveBackup(doc, live.project)}`);
-      intoHead = { ref: live.headRef, index: live.serverIndex };
-      console.log(`   ${doc.mediaLibrary.mediaRefs.length} media refs, ${doc.compositions.length} compositions`);
-    } else {
-    console.log("\n5. Building blank document...");
-    doc = buildBlankDocument(projectName, projectId);
-    const commits = generateCommits(doc);
-    console.log(`   Generated ${commits.length} commits`);
-
-    const replay = replayCommits(commits);
-    if (replay.errors.length > 0) {
-      throw new Error(`Replay errors: ${replay.errors.join("; ")}`);
-    }
-    const deepResult = validateDocumentDeep(replay.doc);
-    if (deepResult.errors.length > 0) {
-      throw new Error(`Validation errors: ${deepResult.errors.join("; ")}`);
-    }
-    if (deepResult.warnings.length > 0) {
-      deepResult.warnings.forEach((w) => console.log(`   WARN: ${w}`));
-    }
-
-    jwt = ensureFreshJwt(jwt);
-    cleanCommitMetadata(commits);
-    await postCommitsInBatches(jwt, projectId, commits);
-    const lastCommit = commits[commits.length - 1];
-    if (!lastCommit.ref) throw new Error("No headRef from posted commits");
-    intoHead = { ref: lastCommit.ref, index: commits.length };
-    }
-
-    // 6. Add media refs via incremental edit (if files were uploaded)
-    if (recordings.length > 0) {
+    async arrive(to, head) {
+      const { projectId } = to;
       console.log("\n6. Adding media refs...");
 
-      let headRef: string = intoHead.ref;
-      let serverIndex = intoHead.index;
-
       // Phase 1: Add media refs + voices (matching UPSERT_MEDIA_REFERENCES + ADD_SPEAKER)
-      const originalDoc = JSON.parse(JSON.stringify(doc));
-      const editedDoc = JSON.parse(JSON.stringify(doc));
-
-      const voiceColors = ["lime", "grape", "sky", "amber", "rose", "teal"];
-      for (const [i, { video, upload, mediaRefId }] of recordings.entries()) {
-        // Create voice for this track
-        const voiceId = crypto.randomUUID();
-        const baseName = video.filename.replace(/\.[^.]+$/, "");
-        const voiceName = speakerNames[i] || baseName;
-        editedDoc.voices.push({
-          type: "voice",
-          id: voiceId,
-          name: voiceName,
-          color: voiceColors[(i + (intoProjectId ? (doc.voices?.length ?? 0) : 0)) % voiceColors.length],
-        });
-
-        editedDoc.mediaLibrary.mediaRefs.push(
-          buildAudioMediaRef({
-            id: mediaRefId,
-            assetKey: crypto.randomUUID(),
-            displayName: video.filename,
-            duration: video.duration,
-            channelCount: video.audioChannels,
-            defaultVoiceId: voiceId,
-            // Loudness for cross-talk dominance, computed from the local file.
-            // Descript posts its own energies minutes later, but the sequence is
-            // derived in step 9 of THIS run — without these, the dedup falls back
-            // to comparing word durations instead of loudness, and the combined
-            // alignment gets built by a rule the project never uses again.
-            energies: energiesForFile(video.path),
-            alignmentAssetHex: crypto.randomUUID().replace(/-/g, ""),
-            assetLocalId: upload.assetGuid,
-            assetGuid: upload.assetGuid,
-          }),
-        );
-
-        editedDoc.rootMediaFileFolder.items.push({
+      const listed = structuredClone(head.doc);
+      for (const [i, { video, upload, mediaRefId }] of files.entries()) {
+        const voice = { id: crypto.randomUUID(), name: speakerNames[i] || stemOf(video.filename) };
+        const ref = buildAudioMediaRef({
           id: mediaRefId,
-          type: "media_reference",
+          assetKey: crypto.randomUUID(),
+          displayName: video.filename,
+          duration: video.duration,
+          channelCount: video.audioChannels,
+          defaultVoiceId: voice.id,
+          // Loudness for cross-talk dominance, computed from the local file.
+          // Descript posts its own energies minutes later, but the sequence is
+          // derived in step 9 of THIS run — without these, the dedup falls back
+          // to comparing word durations instead of loudness, and the combined
+          // alignment gets built by a rule the project never uses again.
+          energies: energiesForFile(video.path),
+          alignmentAssetHex: crypto.randomUUID().replace(/-/g, ""),
+          assetLocalId: upload.assetGuid,
+          assetGuid: upload.assetGuid,
         });
-
-        console.log(`   Added: ${video.filename} → speaker "${voiceName}" (ref ${mediaRefId.substring(0, 8)})`);
+        listRecording(listed, { voice, ref });
+        console.log(`   Added: ${video.filename} → speaker "${voice.name}" (ref ${mediaRefId.substring(0, 8)})`);
       }
 
-      jwt = ensureFreshJwt(jwt);
-      gateStep("media refs", originalDoc, editedDoc, !!intoProjectId);
-      holds = "files"; // before it is sent: a reply that is lost does not say the commit was
-      const editResult = await editProjectInPlace(jwt, {
-        projectId,
-        originalDoc,
-        editedDoc,
-        headRef,
-        serverIndex,
-      });
-      headRef = editResult.newHeadRef;
-      serverIndex = editResult.newServerIndex;
+      gateStep("media refs", head.doc, listed, to.existing);
+      to.holds = "files"; // before it is sent: a reply that is lost does not say the commit was
+      const { newHeadRef, newServerIndex } = await editProjectInPlace(to.jwt(), { projectId, originalDoc: head.doc, editedDoc: listed, headRef: head.ref, serverIndex: head.index });
       console.log("   Media refs committed");
 
       // Phase 2: Trigger transcription via REST API + add transcript receipts
       console.log("\n7. Triggering transcription...");
-      const phase2Original = JSON.parse(JSON.stringify(editedDoc));
-      const phase2Edited = JSON.parse(JSON.stringify(editedDoc));
-
-      for (const { video, upload, mediaRefId, receiptId } of recordings) {
-        const baseName = video.filename.replace(/\.[^.]+$/, "");
+      const receipted = structuredClone(listed);
+      for (const { video, upload, mediaRefId, receiptId } of files) {
+        const baseName = stemOf(video.filename);
 
         // REST API call 1: Pre-authorize transcript receipt
-        jwt = ensureFreshJwt(jwt);
+        const jwt = to.jwt();
         await api<unknown>("POST", "/users/me/transcript_receipt/pre_authorization", {
           id: receiptId,
           audio_filename: video.filename,
@@ -568,7 +468,7 @@ export async function main(): Promise<void> {
         console.log(`   ${baseName}: speech pipeline started`);
 
         // Add voiceover to mediaRef in the document
-        const ref = phase2Edited.mediaLibrary.mediaRefs.find((r: { id: string }) => r.id === mediaRefId);
+        const ref = receipted.mediaLibrary.mediaRefs.find((r) => r.id === mediaRefId);
         if (ref) {
           ref.voiceover = {
             transcriptReceiptId: receiptId,
@@ -580,141 +480,210 @@ export async function main(): Promise<void> {
         }
 
         // Add transcript
-        const transcript = buildMediaTranscript({
-          name: baseName,
-          mediaRefId,
-          duration: video.duration,
-          mintId: () => crypto.randomUUID(),
-          style: "create-project",
-        });
-        const transcriptId = transcript.id;
-        phase2Edited.transcripts.push(transcript);
-        phase2Edited.rootMediaFolder.items.push(transcriptId);
-
-        console.log(`   ${baseName}: transcript ${transcriptId.substring(0, 8)} added`);
+        const transcript = buildMediaTranscript({ name: baseName, mediaRefId, duration: video.duration, mintId: () => crypto.randomUUID(), style: "create-project" });
+        listTranscript(receipted, transcript);
+        console.log(`   ${baseName}: transcript ${transcript.id.substring(0, 8)} added`);
       }
 
       // Post the transcript receipt commit
-      jwt = ensureFreshJwt(jwt);
-      gateStep("transcript receipts", phase2Original, phase2Edited, !!intoProjectId);
-      await editProjectInPlace(jwt, {
-        projectId,
-        originalDoc: phase2Original,
-        editedDoc: phase2Edited,
-        headRef,
-        serverIndex,
-      });
+      gateStep("transcript receipts", listed, receipted, to.existing);
+      await editProjectInPlace(to.jwt(), { projectId, originalDoc: listed, editedDoc: receipted, headRef: newHeadRef, serverIndex: newServerIndex });
       console.log("   Transcript receipts committed");
-    }
 
-    // 8. Wait for transcription and capture alignment data
-    if (recordings.length > 0) {
+      // 8. Wait for transcription and capture alignment data
       console.log("\n8. Waiting for transcription...");
-
       const deadline = Date.now() + timeoutMin * 60_000;
-      const transcribed: { recording: Recording; result: PipelineResult }[] = [];
-      for (const recording of recordings) {
-        const { receiptId } = recording;
+      const arrived: ArrivedRecording[] = [];
+      for (const { video, mediaRefId, receiptId } of files) {
         const short = receiptId.substring(0, 8);
         const result = await waitForPipeline(
-          async () => {
-            jwt = ensureFreshJwt(jwt);
-            return api<PipelineResult>("GET", `/speech_pipelines/${receiptId}`, null, jwt);
-          },
+          () => api<PipelineResult>("GET", `/speech_pipelines/${receiptId}`, null, to.jwt()),
           { name: `Pipeline ${short}`, deadline, onWait: (state) => process.stdout.write(`\r   Pipeline ${short}: ${state}...`) },
         );
         console.log(`   Pipeline ${short}: completed (alignment: ${result.alignment?.length || 0} rows)`);
-        transcribed.push({ recording, result });
-      }
-
-      // 9. Create sequence with alignment data
-      console.log("\n9. Creating sequence...");
-      jwt = ensureFreshJwt(jwt);
-      const fetched = await fetchDocument(jwt, projectId);
-      const serverDoc = fetched.doc as unknown as Record<string, unknown>;
-      const fetchedHeadRef = fetched.headRef;
-      const fetchedServerIndex = fetched.serverIndex;
-      if (!fetchedHeadRef) throw new Error("No headRef from fetched document");
-
-      const seqOriginal = JSON.parse(JSON.stringify(serverDoc));
-      const seqEdited = JSON.parse(JSON.stringify(serverDoc));
-      const seqMediaRefs = (seqEdited.mediaLibrary as { mediaRefs: Array<Record<string, unknown>> }).mediaRefs;
-      const seqVoices = seqEdited.voices as Array<{ id: string; name: string }>;
-
-      // Each recording's words go into its ref, and its text, paired with them, into its transcript
-      // (created empty in step 7: Descript's validity check refuses an empty text over real words).
-      const tracks = transcribed.map(({ recording: { video, mediaRefId }, result }) => {
-        const sourceRef = seqMediaRefs.find((r) => r.id === mediaRefId) as { audio?: { defaultVoiceId?: string }; voiceover?: { metadata?: VoiceoverMetadata } } | undefined;
-        if (!sourceRef) throw new Error(`Source ref ${mediaRefId} not found in fetched document`);
-        const voiceId = sourceRef.audio?.defaultVoiceId;
-        // the voice this run gave the file (with --into the project already has others)
-        const name = seqVoices.find((v) => v.id === voiceId)?.name ?? video.filename.replace(/\.[^.]+$/, "");
-
-        let heard: ReturnType<typeof heardIn>;
+        let words: RecordingWords;
         try {
-          heard = heardIn(result, voiceId);
+          words = heardIn(result);
         } catch (e) {
           throw new Error(`the transcription of ${video.filename} cannot be read: ${(e as Error).message}`);
         }
-        const metadata = sourceRef.voiceover?.metadata;
-        if (heard.alignment.length > 0 && metadata) {
-          storeWords(metadata, { alignment: heard.alignment });
-          metadata.recognitionChunkBoundaries = result.chunk_boundaries || [];
-        }
-        const { text: paired, drifted, err } = sourceTranscriptText(heard.text, heard.alignment);
-        const text = paired || BLANK;
-        if (drifted) console.warn(`[create-project] ${name}: text/alignment mismatch, raw words stand in: ${(err as Error)?.message}`);
-        console.log(`   ${name}: ${heard.alignment.length ? `${heard.alignment.length} alignment words` : "no words heard in it"}`);
+        arrived.push({ mediaRefId, fileName: video.filename, duration: video.duration, words });
+      }
+      return arrived;
+    },
+  };
+}
 
-        const sourceTranscript = (seqEdited.transcripts as Array<{ transcriptVoiceoverRefId?: string; timeline: { superTau: { taus: Array<{ text: { string: string } }> } } }>)
-          .find((t) => t.transcriptVoiceoverRefId === mediaRefId);
-        const clip = sourceTranscript?.timeline?.superTau?.taus?.[0];
-        if (clip) clip.text.string = text;
-        return { mediaRefId, name, text };
+/** Recordings of another project, which is only read: their sound copied by Descript, their words taken
+ *  from its document. */
+async function copies(from: string, names: string[], speakerNames: string[]): Promise<RecordingSource> {
+  const { jwt, projectId: sourceId } = await resolveProjectId(from); // prints step 1
+  console.log("   Reading the source project...");
+  const { doc: source, project } = await fetchDocument(jwt, sourceId, { readOnly: true });
+  const picked = pickRecordings(source, names);
+
+  return {
+    count: picked.length,
+
+    async sendSound(to) {
+      if (to.projectId === sourceId) throw new Refused("--from is the project itself. For another sequence of its recordings: descript add-sequence");
+      console.log(`\n4. Copying ${picked.length} recording(s) from "${project.name}" (${sourceId})...`);
+      for (const { name, ref } of picked) {
+        console.log(`   ${name}: asset ${ref.assetGuid}`);
+        const { failed } = await copyMediaAssets(to.jwt(), to.projectId, sourceId, [ref]);
+        if (failed > 0) throw new Error(`the sound of "${name}" could not be copied`);
+      }
+    },
+
+    async arrive() {
+      console.log(`\n6. Taking their words from "${project.name}" (no transcription)...`);
+      return picked.map((recording, i) => {
+        const arrived = copiedRecording(source, recording, { speaker: speakerNames[i], mintId: () => crypto.randomUUID() });
+        const { ref, voice } = arrived.unlisted;
+        console.log(`   ${recording.name} → speaker "${voice.name}" (ref ${ref.id.substring(0, 8)}, ${arrived.duration.toFixed(1)}s, ${arrived.words.alignment.length} words)`);
+        const speakers = speakersOf(source, recording.ref);
+        if (speakers.length > 1) console.log(`      its words there are given to ${speakers.join(", ")}; here they are all "${voice.name}"`);
+        if (!ref.audio?.energies) console.log("      no loudness is stored for it there: where two people talk at once, the longer word is kept, not the louder");
+        return arrived;
       });
-      const combinedName = intoProjectId ? projectName : tracks.map((t) => t.name).join(" and ");
+    },
+  };
+}
 
-      // The sequence (one whole-file track per recording, the combined ref + transcript rolled
-      // up from them by rebuildSequenceFromTracks) and its full-sequence composition: the same
-      // code `descript add-sequence` runs (lib/add-sequence.ts).
-      const added = addSequence(resolveProject(seqEdited as unknown as DescriptDocument), {
-        name: combinedName,
-        tracks,
-        duration: Math.max(...videos.map((v) => v.duration)),
-        mintId: () => crypto.randomUUID(),
-      });
-      for (const t of added.sequence.tracks) console.log(`   Scene: "${t.scene.name}" (${t.scene.id.substring(0, 8)})`);
-      console.log(`   Combined ref: "${combinedName}" (${added.sequence.mediaRef.id.substring(0, 8)})`);
-      console.log(`   Composition: "${added.composition.compositionName}" (${added.composition.duration.toFixed(0)}s)`);
-      const seqDoc = added.project.doc;
+// ─── Main ────────────────────────────────────────────────────────────────────
 
-      // Remove the original blank composition and its folder entry (never with --into)
-      const oldCompId = intoProjectId ? undefined : (seqEdited as unknown as DescriptDocument).compositions[0]?.id;
-      seqDoc.compositions = seqDoc.compositions.filter((c) => c.id !== oldCompId);
-      if (seqDoc.rootCompositionFolder) {
-        seqDoc.rootCompositionFolder.items = seqDoc.rootCompositionFolder.items.filter(
-          (item) => (typeof item === "object" && "id" in item ? item.id : item) !== oldCompId,
-        );
+export async function main(): Promise<void> {
+  const { positional, options } = commandFlags({ values: ["into", "from", "speakers", "timeout"] });
+  const timeoutMin = orFlagExit(() => numFlag(options, "timeout", { above: 0 })) ?? TRANSCRIBE_TIMEOUT_MIN;
+  const [projectName, ...typed] = positional;
+  const intoProjectId = options.into;
+  const speakerNames = options.speakers?.split(",").map((s) => s.trim()) ?? [];
+
+  if (!projectName || (options.from !== undefined && typed.length === 0)) {
+    console.error(
+      "Usage: tsx cli/create-project.ts <name> [--speakers name1,name2] [--into <projectId>] [--timeout <minutes>] <file1> [file2 ...]\n" +
+        "       tsx cli/create-project.ts <name> --from <source project> [--speakers name1,name2] [--into <projectId>] <recording name> [...]\n" +
+        "  --from: take recordings of another project, by name, with the words they have there:\n" +
+        "          no upload, no transcription; the source project is only read\n" +
+        "  --into: add the files to an EXISTING project as their own sequence + composition\n" +
+        "          (<name> then names that composition; existing tracks/comps are untouched).\n" +
+        "          Backs the project up first; a step the save gate refuses is not sent (exit 1)\n" +
+        `  --timeout: how long to wait for the transcription, in minutes (default ${TRANSCRIBE_TIMEOUT_MIN})`,
+    );
+    process.exit(EXIT.error);
+  }
+
+  let source: RecordingSource;
+  if (options.from !== undefined) {
+    source = await copies(options.from, typed, speakerNames);
+  } else {
+    const paths = typed.map(inputPath);
+    for (const p of paths) {
+      if (!fs.existsSync(p)) {
+        console.error(`File not found: ${p}`);
+        process.exit(EXIT.error);
+      }
+    }
+    source = uploads(paths, speakerNames, timeoutMin);
+  }
+
+  // 2. Auth
+  console.log("\n2. Authenticating...");
+  let token = getDescriptJWT();
+  console.log(`   JWT acquired (expires in ${jwtTimeRemaining(token)}s)`);
+
+  // 3. Create project (or target an existing one with --into)
+  const projectId = intoProjectId ?? crypto.randomUUID();
+  if (intoProjectId) {
+    console.log(`\n3. Adding into existing project ${projectId} (no project created)`);
+  } else {
+    console.log("\n3. Creating project...");
+    const project = await api<ProjectInfo>(
+      "POST",
+      "/projects",
+      {
+        id: projectId,
+        name: projectName,
+        drive_id: await getDriveId(token),
+        is_live_collab_enabled: true,
+        is_storyboard_enabled: true,
+      },
+      token,
+    );
+    assertProjectInfo(project, "POST /projects");
+    console.log(`   Created: ${projectId} — "${project.name}"`);
+  }
+
+  const to: Destination = { projectId, existing: !!intoProjectId, holds: "nothing", jwt: () => (token = ensureFreshJwt(token)) };
+  const url = `https://web.descript.com/${projectId}`;
+  try {
+    // 4. The recordings' sound (if any)
+    if (source.count > 0) await source.sendSound(to);
+
+    // 5. Build and post blank document (--into: start from the live document instead)
+    let head: Head;
+    if (intoProjectId) {
+      console.log("\n5. Fetching live document...");
+      const live = await fetchDocument(to.jwt(), projectId);
+      if (!live.headRef) throw new Error("No headRef from live document");
+      console.log(`   Pre-save backup: ${await writePreSaveBackup(live.doc, live.project)}`);
+      head = { doc: live.doc, ref: live.headRef, index: live.serverIndex };
+      console.log(`   ${live.doc.mediaLibrary.mediaRefs.length} media refs, ${live.doc.compositions.length} compositions`);
+    } else {
+      console.log("\n5. Building blank document...");
+      const doc = buildBlankDocument(projectName, projectId);
+      const commits = generateCommits(doc);
+      console.log(`   Generated ${commits.length} commits`);
+
+      const replay = replayCommits(commits);
+      if (replay.errors.length > 0) {
+        throw new Error(`Replay errors: ${replay.errors.join("; ")}`);
+      }
+      const deepResult = validateDocumentDeep(replay.doc);
+      if (deepResult.errors.length > 0) {
+        throw new Error(`Validation errors: ${deepResult.errors.join("; ")}`);
+      }
+      if (deepResult.warnings.length > 0) {
+        deepResult.warnings.forEach((w) => console.log(`   WARN: ${w}`));
       }
 
-      // Post the sequence edit
-      jwt = ensureFreshJwt(jwt);
-      gateStep("sequence and composition", seqOriginal as DescriptDocument, seqDoc, !!intoProjectId);
-      await editProjectInPlace(jwt, {
-        projectId,
-        originalDoc: seqOriginal as DescriptDocument,
-        editedDoc: seqDoc,
-        headRef: fetchedHeadRef,
-        serverIndex: fetchedServerIndex,
+      cleanCommitMetadata(commits);
+      await postCommitsInBatches(to.jwt(), projectId, commits);
+      const lastCommit = commits[commits.length - 1];
+      if (!lastCommit.ref) throw new Error("No headRef from posted commits");
+      head = { doc, ref: lastCommit.ref, index: commits.length };
+    }
+
+    if (source.count > 0) {
+      const arrived = await source.arrive(to, head);
+
+      // 9. Their words, the sequence and its composition
+      console.log("\n9. Creating sequence...");
+      const { doc: original, headRef, serverIndex } = await fetchDocument(to.jwt(), projectId);
+      if (!headRef) throw new Error("No headRef from fetched document");
+      const { doc: edited, name, added } = addArrivedRecordings(original, arrived, {
+        sequenceName: intoProjectId ? projectName : undefined,
+        replaces: intoProjectId ? undefined : original.compositions[0]?.id, // the blank one
+        mintId: () => crypto.randomUUID(),
+        onPlaced: (r) => {
+          if (r.unpaired) console.warn(`[create-project] ${r.name}: text/alignment mismatch, raw words stand in: ${r.unpaired.message}`);
+          console.log(`   ${r.name}: ${r.wordCount ? `${r.wordCount} alignment words` : "no words heard in it"}`);
+        },
       });
+      for (const t of added.sequence.tracks) console.log(`   Scene: "${t.scene.name}" (${t.scene.id.substring(0, 8)})`);
+      console.log(`   Combined ref: "${name}" (${added.sequence.mediaRef.id.substring(0, 8)})`);
+      console.log(`   Composition: "${added.composition.compositionName}" (${added.composition.duration.toFixed(0)}s)`);
+
+      // Post the sequence edit
+      gateStep("sequence and composition", original, edited, to.existing);
+      await editProjectInPlace(to.jwt(), { projectId, originalDoc: original, editedDoc: edited, headRef, serverIndex });
       console.log("   Sequence committed");
     }
-    holds = "sequence";
+    to.holds = "sequence";
 
     // 10. Mark as viewed: it only puts the project among the recent ones, so a failure is a note
     try {
-      jwt = ensureFreshJwt(jwt);
-      await api<void>("POST", `/users/me/projects/${projectId}/view`, {}, jwt);
+      await api<void>("POST", `/users/me/projects/${projectId}/view`, {}, to.jwt());
     } catch (e) {
       console.warn(`   (not marked as viewed: ${(e as Error).message})`);
     }
@@ -729,12 +698,12 @@ export async function main(): Promise<void> {
       console.log("   --into: steps already committed stay in the project; the backup above is the project before any of them");
       throw err;
     }
-    const { remove, say } = AFTER_FAILURE[holds];
+    const { remove, say } = AFTER_FAILURE[to.holds];
     for (const line of say(url, projectId)) console.log(`   ${line}`);
     if (!remove) throw err;
     console.log("   Cleaning up project...");
     try {
-      await api<void>("DELETE", `/projects/${projectId}`, null, jwt);
+      await api<void>("DELETE", `/projects/${projectId}`, null, to.jwt());
       console.log("   Project deleted.");
     } catch (e) {
       console.error(`   Failed to delete: ${(e as Error).message}`);

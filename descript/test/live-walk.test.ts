@@ -3,15 +3,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { headingLines, planLine, pulledLine, unplacedLines } from "../cli/comp-roundtrip.js";
 import { checkExit, formatCheck, labelsRow, row, type CheckRow } from "../cli/check-rows.js";
 import { draftModel } from "../lib/build/draft-model.js";
 import { whyUnplaced } from "../lib/build/unplaced.js";
 import {
-  checkHolds, createdProject, dataToml, fixWords, lastLines, lineKinds, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds,
-  stagesBetween, STAGES, timesSaid, withoutSecrets,
+  addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, editHeadings, firstToEnd, fixWords,
+  headingChanges, lastLines, lineKinds, notOurs, offeredTakes, pinOn, pinTake, removeEnds, restoreEnds, saidAgain, stagesBetween, STAGES, timesSaid,
+  withoutSecrets,
 } from "../lib/episode/live-walk.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 
+const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.dirname, "fixtures", "125", name), "utf8");
 const ID = "0f0e0d0c-1111-4222-8333-444455556666";
 
 describe("the stages", () => {
@@ -62,7 +65,7 @@ describe("does check hold", () => {
 
 describe("the takes apply offers", () => {
   const refused = (...lines: [number, string][]) =>
-    `${lines.length} narration paragraph(s) with no one take on the narration's tape:\n${lines.map(([n, why]) => `   line ${n}: "so (this is) it"\n      ${why}`).join("\n")}\nNothing written. Fix the words, or end the line in the {@t} of the take you want.\n`;
+    `${unplacedLines(lines.map(([line, why]) => ({ line, words: ["so", "(this", "is)", "it"], why }))).join("\n")}\n`;
   it("each line's times, those past an hour and a shortened list too", () => {
     const text = refused([3, whyUnplaced({ kind: "ambiguous", at: [625.14, 1127.72] })], [90, whyUnplaced({ kind: "ambiguous", at: [1, 2, 3, 4000.5, 5] })]);
     expect(offeredTakes(text)).toEqual({ offers: [{ line: 3, takes: [625.14, 1127.72] }, { line: 90, takes: [1, 2, 3, 4000.5] }], others: [] });
@@ -73,6 +76,27 @@ describe("the takes apply offers", () => {
     expect(others).toEqual([expect.stringMatching(/^line 3: its words are not/)]);
   });
   it("any other failure offers none", () => expect(offeredTakes('The draft has 1 stretch(es)\n   Adam: "x"\n')).toEqual({ offers: [], others: [] }));
+});
+
+describe("what apply and comp-pull say of a plan", () => {
+  const nothing = { moves: 0, touched: new Set<string>(), removed: [], created: [] };
+  const span = { ln: 1, sp: "Sam", words: ["x"], s: 1, e: 2 } as unknown as Parameters<typeof planLine>[0]["restored"][number];
+  it("each of the plan's numbers", () => {
+    const line = planLine({ deleted: 1, restored: [span, span] }, { moves: 3, touched: new Set(["a", "b", "c", "d"]), removed: ["a", "b", "c", "d", "e"], created: ["a", "b", "c", "d", "e", "f"] });
+    expect(appliedPlan(`3. Planning...\n${line}\n   restore line\n`)).toEqual({ deleted: 1, restored: 2, moves: 3, recut: 4, removed: 5, created: 6 });
+    expect(appliedPlan("In step already: nothing\n")).toBeUndefined();
+  });
+  it("the headings it changes, and none when it lists none", () => {
+    const lines = headingLines([{ kind: "reworded", text: "New", line: 3, to: "Old" }, { kind: "not in composition", text: "Added", line: 9 }, { kind: "not in draft", text: "Gone", before: "so it" }]);
+    const out = [planLine({ deleted: 0, restored: [] }, nothing), ...lines, "", "4. Verify (in memory)...", '   heading "x"'].join("\n");
+    expect(headingChanges(out)).toEqual(['heading "New" (line 3) is "Old" in the composition', 'heading "Added" (line 9) is in the draft only', 'heading "Gone" is in the composition only, before "so it"']);
+    expect(headingChanges(planLine({ deleted: 0, restored: [] }, nothing))).toEqual([]);
+  });
+  it("how many clips there are", () => {
+    const map = { words: [], lines: [], taus: ["a", "b"] } as unknown as Parameters<typeof pulledLine>[2];
+    expect(clipsPulled(`\n${pulledLine("draft6", "sandbox", map)}\n   base.md\n`)).toBe(2);
+    expect(clipsPulled("")).toBeUndefined();
+  });
 });
 
 describe("the episode's files", () => {
@@ -121,6 +145,80 @@ describe("the first and last narration paragraph, out and back in", () => {
     expect(draftModel(pinned).lines[1].anchor?.seconds).toBe(1127.72);
     expect(() => pinTake(pinned, 3, 1)).toThrow(/already/);
     expect(() => pinTake(pinned, 4, 1)).toThrow(/no paragraph/);
+  });
+  it("a pin is read, and changed in its place", () => {
+    const draft = "> Sam: Tape. {@17:01.9} <!-- why -->\n\nOne.\n";
+    expect([pinOn(draft, 1), pinOn(draft, 3)]).toEqual([1021.9, undefined]);
+    expect(changePin(draft, 1, 4265.64)).toBe("> Sam: Tape. {@4265.64} <!-- why -->\n\nOne.\n");
+    expect(() => changePin(draft, 3, 1)).toThrow(/no \{@t\}/);
+  });
+});
+
+const LONG = "one two three four five six seven eight";
+describe("the three edits of the headings", () => {
+  it("the first reworded, one added near the middle, another taken out; no line changes", () => {
+    const draft = `# One\n\n> Sam: ${LONG}.\n\n## Two\n\nA.\n\nB.\n\nC.\n\n# Three\n\nD.\n`;
+    const e = editHeadings(draft);
+    expect(e).toMatchObject({ reworded: { from: "One", to: "One, reworded" }, added: { before: "B." }, removed: "Two" });
+    expect(e.draft).toBe(`# One, reworded\n\n> Sam: ${LONG}.\n\nA.\n\n## ${e.added.text}\n\nB.\n\nC.\n\n# Three\n\nD.\n`);
+  });
+  it("none goes in or out where a short interview line comes next, or beside another heading", () => {
+    const e = editHeadings(`# One\n\n> Sam: ${LONG}.\n\n## Two\n\n> Sam: Yes.\n\n> Kim: ${LONG}\n\n> Sam: No.\n\n> Sam: ${LONG} {@5}\n\n# Three\n\n## Four\n\nA.\n\n# Five\n\nB.\n`);
+    expect([e.removed, e.added.before]).toEqual(["Five", "one two three four five six"]);
+    expect(e.draft).toContain(`> Sam: No.\n\n## ${e.added.text}\n\n> Sam: ${LONG} {@5}`);
+  });
+  it.each([["none", "A.\n\nB.\n", /0 heading/], ["one", "# One\n\nA.\n\nB.\n", /1 heading/], ["two on one line", "# One\n\nA.\n\n# Two\n\n## Three\n\nB.\n", /stands alone/], ["one on every line", "# One\n\nA.\n\n# Two\n\nB.\n", /no line without/]])("a draft with %s is refused", (_, draft, why) => expect(() => editHeadings(draft)).toThrow(why));
+  it.each(["draft6.md", "live-walk-draft6.md"])("episode 125's %s takes them", (name) => {
+    const draft = fixture(name), e = editHeadings(draft);
+    expect(draftModel(e.draft).headings).toHaveLength(draftModel(draft).headings.length);
+    expect(draftModel(e.draft).lines.map((l) => l.pieces.map((p) => p.text))).toEqual(draftModel(draft).lines.map((l) => l.pieces.map((p) => p.text)));
+  });
+});
+
+describe("words said more than once", () => {
+  /** so many words said once */
+  const other = (name: string, n = 60) => Array.from({ length: n }, (_, i) => `${name}${i}`).join(" ");
+  const RUN = { least: 6, most: 20 }, SHORT = { least: 3, most: 8 };
+  it("the longest run, as it is written the first time", () => {
+    const tape = `${other("a")}. She Leaned on him, in the end.\n\n${other("b")}. she leaned on him in the end; ${other("c")}\n`;
+    expect(saidAgain(tape, "Else.\n", RUN)).toEqual({ words: "She Leaned on him, in the end.", times: 2, inDraft: false });
+    expect(saidAgain(tape, "She leaned on him in the end.\n\nElse.\n", RUN)).toMatchObject({ inDraft: true });
+  });
+  it.each([
+    ["too short a run", `we go up ${other("a")} we go up`],
+    ["one passage said over", `now we go up the hill, now we go up the hill ${other("a")}`],
+    ["across the end of a sentence", `we go up. The hill is high ${other("a")} we go up. The hill is high`],
+    ["with a hesitation in it", `we go up um the hill ${other("a")} we go up um the hill`],
+    ["more often than apply names", Array.from({ length: 5 }, (_, i) => `now we go up the hill ${other(`x${i}y`)}`).join(" ")],
+  ])("%s is none", (_, tape) => expect(saidAgain(`${tape}\n`, "Else.\n", RUN)).toBeUndefined());
+  it("none that is said in the minute after the draft's last line, where the build takes the first it finds", () => {
+    const tape = `now we go up the hill ${other("a")} the last line of it ${other("b")} now we go up the hill\n`;
+    expect(saidAgain(tape, "The last line of it.\n", RUN)).toBeUndefined();
+    expect(saidAgain(tape, "The last line of it.\n\nb58 b59\n", RUN)).toBeUndefined();
+    expect(saidAgain(tape, "Else.\n", RUN)?.times).toBe(2);
+  });
+  it("in an interview, by one speaker, under the name the transcript has", () => {
+    const tape = (second: string) => `> Sam: And I was like ${other("a")}\n\n> Kim: ${other("b")}\n\n> ${second}: and I was like, ${other("c")}\n`;
+    expect(saidAgain(tape("Sam"), "Else.\n", SHORT)).toEqual({ words: "And I was like", speaker: "Sam", times: 2, inDraft: false });
+    expect(saidAgain(tape("Kim"), "Else.\n", SHORT)).toBeUndefined();
+  });
+});
+
+describe("a line put in, and one moved", () => {
+  const draft = "# One\n\n> Sam: Tape. {@5}\n\nA.\n\n> Kim: More.\n\n# End\n\nB.\n";
+  it("a paragraph at the end, whatever the draft ends in", () => {
+    expect(addParagraph(draft, "New words")).toEqual({ draft: `${draft}\nNew words\n`, line: 13 });
+    expect(addParagraph("A.", "New words")).toEqual({ draft: "A.\n\nNew words\n", line: 3 });
+  });
+  it("an interview line after the last one", () => {
+    const added = addInterviewLine(draft, "Sam", "New words");
+    expect(added).toEqual({ draft: draft.replace("More.\n", "More.\n\n> Sam: New words\n"), line: 9 });
+    expect(pinOn(pinTake(added.draft, added.line, 7), 9)).toBe(7);
+    expect(() => addInterviewLine("A.\n", "Sam", "x")).toThrow(/no interview line/);
+  });
+  it("the first interview line to the end, its {@t} with it", () => {
+    expect(firstToEnd(draft)).toEqual({ draft: "# One\n\nA.\n\n> Kim: More.\n\n# End\n\nB.\n\n> Sam: Tape. {@5}\n", words: "Tape." });
+    expect(() => firstToEnd("A.\n")).toThrow(/no interview line/);
   });
 });
 

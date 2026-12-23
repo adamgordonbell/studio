@@ -97,6 +97,27 @@ export function pullPaths(out: string, isDirectory: boolean): { out: string; map
   return { out: file, mapPath: `${stem}.map.json`, timedPath: `${stem}.timed.md` };
 }
 
+/** What a pull says it read. `descript live-walk` reads this line, and those of the next three. */
+export const pulledLine = (comp: string, project: string, map: Pick<PullMap, "words" | "lines" | "taus">): string =>
+  `Pulled "${comp}" from "${project}": ${map.words.length} words, ${map.lines.filter((l) => "sp" in l).length} lines, ${map.taus.length} clips`;
+
+/** What a push does to the clips. */
+export const planLine = (plan: Pick<PushPlan, "deleted" | "restored">, res: Pick<PushResult, "moves" | "touched" | "removed" | "created">): string =>
+  `   ${plan.deleted} word(s) deleted · ${plan.restored.length} restored span(s) · ${res.moves} move(s) · ${res.touched.size} clip(s) re-cut · ${res.removed.length} removed · ${res.created.length} created`;
+
+/** The headings a push changes. */
+export const headingLines = (headings: PushResult["headings"]): string[] =>
+  headings.length ? [`   ${headings.length} heading(s) made the draft's:`, ...headings.map((h) => `     ${describeHeading(h)}`)] : [];
+
+const saidOn = (l: { line: number; words: string[] }): string => `line ${l.line}: "${l.words.join(" ").slice(0, 110)}"`;
+
+/** The refusal of a draft with new or pinned lines that no one place on the tape is meant by. */
+export const unplacedLines = (unplaced: DraftPlan["asPush"]["unplaced"]): string[] => [
+  `\n${unplaced.length} line(s) with no one place on the tape:`,
+  ...unplaced.map((u) => `   ${saidOn(u)}\n      ${u.why}`),
+  `Nothing written. Fix the words, or end the line in the {@t} of the take you want.`,
+];
+
 async function pull(rest: string[]): Promise<void> {
   const { positional, options } = commandFlags({ values: ["comp"], writes: ["out"] }, rest);
   const [input] = positional;
@@ -118,8 +139,7 @@ async function pull(rest: string[]): Promise<void> {
   writeFileSync(out, r.markdown);
   writeFileSync(mapPath, JSON.stringify(r.map));
   writeFileSync(timedPath, r.timed);
-  const lines = r.map.lines.filter((l) => "sp" in l).length;
-  console.log(`\nPulled "${comp}" from "${projectInfo.name}": ${r.map.words.length} words, ${lines} lines, ${r.map.taus.length} clips`);
+  console.log(`\n${pulledLine(comp, projectInfo.name, r.map)}`);
   console.log(`   ${out}\n   ${mapPath}\n   ${timedPath} (comp times, read-only)`);
 }
 
@@ -219,11 +239,10 @@ export function pushVerdict(
 async function planVerifySave({ jwt, projectId, store, project, map, plan, apply, allowRefused, seams, seamsBase, op, ofResult, afterSave }: PushRun): Promise<boolean> {
   console.log(`\n3. Planning...`);
   const res = applyPush(project, map, plan, { share: true });
-  console.log(`   ${plan.deleted} word(s) deleted · ${plan.restored.length} restored span(s) · ${res.moves} move(s) · ${res.touched.size} clip(s) re-cut · ${res.removed.length} removed · ${res.created.length} created`);
+  console.log(planLine(plan, res));
   for (const r of plan.restored) console.log(`   restore ${r.adjacent ? "edge   " : r.inGap ? "in-line" : "line   "} ${r.sp}: "${r.words.join(" ")}" (source ${fmt(r.s)}–${fmt(r.e)})`);
   if (plan.dropTexts.length) console.log(`   ${plan.dropTexts.length} text clip(s) replaced by their recording`);
-  if (res.headings.length) console.log(`   ${res.headings.length} heading(s) made the draft's:`);
-  for (const h of res.headings) console.log(`     ${describeHeading(h)}`);
+  for (const line of headingLines(res.headings)) console.log(line);
   if (plan.refusals.length) {
     console.log(`   ✗ ${plan.refusals.length} refused (not applied):`);
     for (const r of plan.refusals) console.log(`     line ${r.ln} ${r.sp}: "${r.words.join(" ")}" — ${r.why}`);
@@ -312,14 +331,11 @@ async function applyDraft(rest: string[]): Promise<void> {
   if (asPush.unknownSpeakers.length) console.log(`   ⚠ speaker(s) the composition has no words from: ${asPush.unknownSpeakers.join(", ")} (their lines are matched as written)`);
   if (asPush.fillersLeft) console.log(`   ${asPush.fillersLeft} place(s) where the draft keeps fillers the composition has cut: left cut`);
 
-  const said = (l: { line: number; words: string[] }) => `line ${l.line}: "${l.words.join(" ").slice(0, 110)}"`;
-  for (const a of asPush.added) console.log(`   + new narration, ${said(a)} (take at ${fmt(a.at)})`);
-  for (const a of asPush.retakes) console.log(`   another take for ${said(a)} (at ${fmt(a.at)}, as its {@t} says)`);
+  for (const a of asPush.added) console.log(`   + new narration, ${saidOn(a)} (take at ${fmt(a.at)})`);
+  for (const a of asPush.retakes) console.log(`   another take for ${saidOn(a)} (at ${fmt(a.at)}, as its {@t} says)`);
   if (asPush.unplaced.length) {
     store.discard(projectId);
-    console.error(`\n${asPush.unplaced.length} line(s) with no one place on the tape:`);
-    for (const u of asPush.unplaced) console.error(`   ${said(u)}\n      ${u.why}`);
-    console.error(`Nothing written. Fix the words, or end the line in the {@t} of the take you want.`);
+    for (const line of unplacedLines(asPush.unplaced)) console.error(line);
     process.exit(EXIT.refused);
   }
 

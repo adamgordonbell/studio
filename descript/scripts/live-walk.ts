@@ -23,7 +23,7 @@
  * The project is deleted whatever happens, a failure and Ctrl-C too, unless --keep or --until is
  * given; and only when its title says "sandbox" and it is not the source.
  *
- * Exit code 0 when every stage held, 1 when one did not, 2 when the command line could not be read,
+ * Exit code 0 when every stage held or had nothing to try, 1 when one did not, 2 when the command line could not be read,
  * 3 when the project should have been deleted and was not.
  */
 import { spawn } from "node:child_process";
@@ -38,8 +38,9 @@ import { EXIT, runMain } from "../cli/exit.js";
 import { api, getDescriptJWT, parseProjectId } from "../lib/descript-api.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import {
-  checkHolds, createdProject, dataToml, fixWords, lastLines, lineKinds, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds,
-  STAGES, stagesBetween, timesSaid, TRANSCRIPT, withoutSecrets, type Cut, type Fix, type StageName, type WalkStage,
+  addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, describePlan, editHeadings, firstToEnd,
+  fixWords, headingChanges, lastLines, lineKinds, NARRATION, notOurs, offeredTakes, pinOn, pinTake, removeEnds, restoreEnds, saidAgain,
+  STAGES, stagesBetween, timesSaid, TRANSCRIPT, withoutSecrets, type AppliedPlan, type Cut, type Fix, type SaidAgain, type StageName, type WalkStage,
 } from "../lib/episode/live-walk.js";
 import type { ProjectInfo } from "../lib/types.js";
 
@@ -47,6 +48,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TSX = path.join(ROOT, "node_modules", ".bin", "tsx");
 const NARRATION_SEQUENCE = "Narration";
 const IN_STEP = /^In step already:/m;
+/** what `apply --apply` ends with when the draft is then in step; and when it asks for a pull first */
+const PLAYS_DRAFT = /^The composition now plays the draft\./m;
+const PLAYS_DRAFT_OR_PULL = /^(The composition now plays the draft\.|Run `descript pull` now:)/m;
+/** seconds: past the end of any recording */
+const NO_PLACE = 99_999;
 
 const say = (line: string): void => console.log(withoutSecrets(line));
 const minutesFor = (stage: StageName): number => STAGES.find((s) => s.name === stage)?.minutes ?? 5;
@@ -55,8 +61,8 @@ const minutesFor = (stage: StageName): number => STAGES.find((s) => s.name === s
 interface Memory {
   interview?: string;
   cut?: Cut;
-  /** the two paragraphs are in the draft again */
-  back?: boolean;
+  /** the draft as each stage that edits it found it */
+  before?: Partial<Record<StageName, string>>;
 }
 
 interface Walk {
@@ -72,6 +78,8 @@ interface Walk {
   narration: string;
   narrator: string;
   fixes: Fix[];
+  /** the stage a kept walk goes on from: a run before may have stopped in it */
+  resumed?: WalkStage;
   stage: StageName;
   /** when the stage has to be over, epoch ms */
   deadline: number;
@@ -94,18 +102,28 @@ class StageFailed extends Error {
   }
 }
 
+/** There is nothing in this episode for the stage to try. Thrown before it edits anything. */
+class StageSkipped extends Error {}
+
 let interrupted: string | undefined;
 /** Stop the command that is running; undefined when none is. */
 let stopRunning: (() => void) | undefined;
+
+/** Add a line to the stage's log, unless it may hold a credential. */
+function writeLog(w: Walk, line: string): void {
+  const index = STAGES.findIndex((s) => s.name === w.stage) + 1;
+  fs.appendFileSync(path.join(w.logs, `${String(index).padStart(2, "0")}-${w.stage}.log`), line === "" ? "\n" : withoutSecrets(line) && `${line}\n`);
+}
+
+/** Say in the stage's log what the walk itself found or chose. */
+const note = (w: Walk, text: string): void => writeLog(w, `# ${text}`);
 
 /** Run one command of cli/ to its end or the stage's limit. Its output goes to the stage's log, without
  *  the lines that may hold a credential, and comes back whole. */
 async function run(w: Walk, file: string, ...args: string[]): Promise<Ran> {
   if (interrupted && w.stage !== "teardown") throw new StageFailed(`stopped by ${interrupted}`);
   const command = ["npx tsx", `cli/${file}`, ...args.map((a) => (/^[\w./:@-]+$/.test(a) ? a : JSON.stringify(a)))].join(" ");
-  const index = STAGES.findIndex((s) => s.name === w.stage) + 1;
-  const log = path.join(w.logs, `${String(index).padStart(2, "0")}-${w.stage}.log`);
-  const write = (line: string): void => fs.appendFileSync(log, line === "" ? "\n" : withoutSecrets(line) && `${line}\n`);
+  const write = (line: string): void => writeLog(w, line);
   write(`$ ${command}`);
 
   const child = spawn(TSX, [path.join("cli", file), ...args], {
@@ -188,6 +206,47 @@ async function check(w: Walk): Promise<string> {
   expect(ran, c.holds, `every link of check to hold${c.broken.length ? `, not: ${c.broken.join(", ")}` : ""}`);
   return c.labels ? "check holds but for the labels" : "check holds";
 }
+
+/** The draft, for a stage that edits it. A stage that is gone on with starts from where it started before:
+ *  the draft as it was then, and a composition made to play it. */
+async function draftBefore(w: Walk): Promise<string> {
+  const { before = {} } = memory(w), was = before[w.stage];
+  if (w.stage === w.resumed && was !== undefined) {
+    note(w, "a run before began this stage: its edits of the draft are taken back, and applied");
+    fs.writeFileSync(w.draft, was);
+    await done(w, undefined, "comp-roundtrip.ts", "apply", w.dir, "--apply", "--restore");
+    await done(w, undefined, "pull-draft.ts", w.dir);
+  }
+  const draft = read(w.draft);
+  remember(w, { before: { ...before, [w.stage]: draft } });
+  return draft;
+}
+
+/** `descript apply --apply`, saved, and what its plan was. */
+async function applyDraft(w: Walk, saved = PLAYS_DRAFT, ...flags: string[]): Promise<{ ran: Ran; plan: AppliedPlan }> {
+  const ran = await done(w, saved, "comp-roundtrip.ts", "apply", w.dir, "--apply", ...flags);
+  const plan = appliedPlan(ran.out);
+  if (!plan) throw new StageFailed("expected the plan's line (… word(s) deleted · … move(s) · …)", ran);
+  note(w, `the plan: ${describePlan(plan)}`);
+  return { ran, plan };
+}
+
+/** The same, for an edit that is no move: the clips it is not about stay where they are. */
+async function applyInPlace(w: Walk, saved?: RegExp, ...flags: string[]): Promise<Ran> {
+  const { ran, plan } = await applyDraft(w, saved, ...flags);
+  expect(ran, plan.moves === 0, `a plan that moves no clip, not ${plan.moves} (${describePlan(plan)})`);
+  return ran;
+}
+
+/** `check` holds and `pull` has nothing to do, so the draft is still byte for byte what it was. */
+async function inStep(w: Walk): Promise<string> {
+  const held = await check(w);
+  await done(w, IN_STEP, "pull-draft.ts", w.dir);
+  return held;
+}
+
+const describeFound = (f: SaidAgain): string => `"${f.words}"${f.speaker ? `, by ${f.speaker}` : ""}, said ${f.times} times${f.inDraft ? " (the draft has it already)" : ""}`;
+const seconds = (times: readonly number[]): string => times.map((t) => t.toFixed(2)).join(", ");
 
 // ─── the stages ──────────────────────────────────────────────────────────────
 
@@ -292,24 +351,17 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
   },
 
   async "cut-narration"(w) {
-    const { cut, back } = memory(w);
-    if (!cut || back) {
-      const now = removeEnds(read(w.draft));
-      remember(w, { cut: now, back: false });
-      fs.writeFileSync(w.draft, now.draft);
-    } // else: a run that stopped in this stage has cut them already
-    await done(w, /^The composition now plays the draft\./m, "comp-roundtrip.ts", "apply", w.dir, "--apply");
+    const cut = removeEnds(await draftBefore(w));
+    remember(w, { cut });
+    fs.writeFileSync(w.draft, cut.draft);
+    await applyInPlace(w);
     return `two paragraphs out; ${await check(w)}`;
   },
 
   async "add-narration"(w) {
-    const { cut, back } = memory(w);
+    const { cut } = memory(w);
     if (!cut) throw new StageFailed("no paragraphs were taken out: run cut-narration first");
-    if (!back) {
-      const whole = restoreEnds(read(w.draft), cut);
-      fs.writeFileSync(w.draft, whole);
-      remember(w, { back: true });
-    }
+    fs.writeFileSync(w.draft, restoreEnds(await draftBefore(w), cut));
     let pinned = 0;
     for (;;) {
       const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
@@ -324,10 +376,85 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
       fs.writeFileSync(w.draft, draft);
       pinned += offers.length;
     }
-    await done(w, /^The composition now plays the draft\./m, "comp-roundtrip.ts", "apply", w.dir, "--apply");
-    const held = await check(w);
-    await done(w, IN_STEP, "pull-draft.ts", w.dir);
-    return `two paragraphs back, ${pinned} given a {@t}; ${held}`;
+    await applyInPlace(w);
+    return `two paragraphs back, ${pinned} given a {@t}; ${await inStep(w)}`;
+  },
+
+  async headings(w) {
+    const { draft, reworded, added, removed } = editHeadings(await draftBefore(w));
+    note(w, `"${reworded.from}" is now "${reworded.to}"; "${added.text}" added before "${added.before}"; "${removed}" taken out`);
+    fs.writeFileSync(w.draft, draft);
+    const ran = await applyInPlace(w);
+    const changes = headingChanges(ran.out);
+    const of = [`heading "${reworded.to}" (line `, `heading "${added.text}" (line `, `heading "${removed}" is in the composition only`];
+    expect(ran, changes.length === 3 && of.every((start) => changes.some((c) => c.startsWith(start))), `the plan to list those three headings, and no other of the ${changes.length} it has`);
+    return `one reworded, one added, one taken out; ${await inStep(w)}`;
+  },
+
+  async "pick-take"(w) {
+    const before = await draftBefore(w);
+    const found = saidAgain(read(path.join(w.dir, NARRATION)), before, { least: 6, most: 20 });
+    if (!found) throw new StageSkipped(`${NARRATION} has no run of 6 words that is said more than once, away from the draft's last paragraph`);
+    note(w, `the narration has ${describeFound(found)}`);
+    const { draft, line } = addParagraph(before, found.words);
+    fs.writeFileSync(w.draft, draft);
+    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
+    const { offers, others } = offeredTakes(dry.stderr);
+    const takes = offers.find((o) => o.line === line)?.takes ?? [];
+    expect(dry, dry.code !== 0 && takes.length > 1 && offers.length === 1 && others.length === 0, `line ${line} alone refused, with its takes`);
+    const take = takes[takes.length - 1];
+    note(w, `line ${line}: takes at ${seconds(takes)}; the last is pinned`);
+    fs.writeFileSync(w.draft, pinTake(draft, line, take));
+    await applyInPlace(w);
+    return `"${found.words}" from ${take.toFixed(2)}, the last of ${takes.length} takes; ${await inStep(w)}`;
+  },
+
+  async "pin-interview"(w) {
+    const before = await draftBefore(w);
+    const found = saidAgain(read(path.join(w.dir, TRANSCRIPT)), before, { least: 3, most: 8 });
+    if (!found?.speaker) throw new StageSkipped(`${TRANSCRIPT} has no run of 3 to 8 words that one speaker says more than once, away from the draft's last lines`);
+    note(w, `the interview has ${describeFound(found)}`);
+    const { draft, line } = addInterviewLine(before, found.speaker, found.words);
+
+    // the places are named only for a line that is new, so they are asked for before it goes in
+    fs.writeFileSync(w.draft, pinTake(draft, line, NO_PLACE));
+    const dry = await run(w, "comp-roundtrip.ts", "apply", w.dir);
+    const places = offeredTakes(dry.stderr).offers.find((o) => o.line === line)?.takes ?? [];
+    expect(dry, places.length > 0 || /^The draft has \d+ stretch\(es\) the composition does not play:/m.test(dry.stderr), `line ${line} refused with its places, or taken as a line with one place`);
+    note(w, `line ${line}: ${places.length ? `places at ${seconds(places)}` : "apply finds one place for it"}`);
+
+    fs.writeFileSync(w.draft, draft);
+    await applyInPlace(w, PLAYS_DRAFT_OR_PULL, "--restore");
+    const pulled = await done(w, undefined, "pull-draft.ts", w.dir);
+    const now = read(w.draft);
+    if (now === draft) {
+      expect(pulled, IN_STEP.test(pulled.out), "nothing for the pull to do, or a {@t} from it");
+      note(w, "the pull wrote no {@t}: by the build's rule the words mean one place there");
+      return `"${found.words}" means one place where it stands, so the pull wrote no {@t} and there is none to change; ${await check(w)}`;
+    }
+    const pin = pinOn(now, line);
+    if (pin === undefined || now !== pinTake(draft, line, pin)) throw new StageFailed(`expected the pull to write a {@t} on line ${line} and nothing else`, pulled);
+    const other = [...places].sort((a, b) => Math.abs(b - pin) - Math.abs(a - pin)).at(0);
+    note(w, `the pull pinned line ${line} to ${pin.toFixed(2)}; the place farthest from it is ${other?.toFixed(2) ?? "not known"}`);
+    if (other === undefined || Math.abs(other - pin) < 1) throw new StageFailed(`expected apply to name another place than ${pin.toFixed(2)}; it named ${seconds(places) || "none"}`, dry);
+
+    fs.writeFileSync(w.draft, changePin(now, line, other));
+    const moved = await applyInPlace(w, PLAYS_DRAFT, "--restore");
+    expect(moved, new RegExp(`^\\s*another take for line ${line}: `, "m").test(moved.out), `line ${line} planned as another take`);
+    return `"${found.words}" pinned to ${pin.toFixed(2)} by the pull, then played from ${other.toFixed(2)}; ${await inStep(w)}`;
+  },
+
+  async reorder(w) {
+    const { draft, words } = firstToEnd(await draftBefore(w));
+    note(w, `moved to the end: "${words}"`);
+    fs.writeFileSync(w.draft, draft);
+    const { plan } = await applyDraft(w);
+    const held = await inStep(w);
+    const [{ name }] = loadEpisodePointers(path.join(w.dir, "data.toml")).compositions;
+    const pulled = await done(w, undefined, "comp-roundtrip.ts", "pull", projectOf(w), "--comp", name, "--out", path.join(w.dir, "comp-pull"));
+    const clips = clipsPulled(pulled.out);
+    note(w, `${plan.moves} move(s) for one line, in a composition of ${clips ?? "?"} clips`);
+    return `the first interview line is the last: ${plan.moves} move(s), of ${clips ?? "?"} clips; ${held}`;
   },
 };
 
@@ -348,7 +475,7 @@ async function teardown(w: Walk): Promise<string> {
   return `deleted "${title}"`;
 }
 
-/** Run one stage and print its line. False when it failed, with what the command said last. */
+/** Run one stage and print its line. A stage with nothing to try is skipped, and holds. False when it failed, with what the command said last. */
 async function stage(w: Walk, name: StageName, act: (w: Walk) => Promise<string>): Promise<boolean> {
   const start = Date.now();
   w.stage = name;
@@ -358,6 +485,11 @@ async function stage(w: Walk, name: StageName, act: (w: Walk) => Promise<string>
     line("ok  ", await act(w));
     return true;
   } catch (e) {
+    if (e instanceof StageSkipped) {
+      note(w, `skipped: ${e.message}`);
+      line("skip", e.message);
+      return true;
+    }
     line("FAIL", e instanceof Error ? e.message : String(e));
     if (e instanceof StageFailed && e.ran) {
       say(`      stage    ${name}: ${STAGES.find((s) => s.name === name)?.asserts}\n      command  ${e.ran.command}\n      its last lines:`);
@@ -409,7 +541,11 @@ function readCommandLine() {
     if ([TRANSCRIPT, NARRATION, "narration.clean.md"].includes(name)) throw bad(`--draft: ${name} is the name of another file of the walk`);
     if (!options.dir) {
       try {
-        removeEnds(fs.readFileSync(options.draft, "utf8")); // before anything is made: can its narration be taken out?
+        // before anything is made: can its narration be taken out, and its headings and first line edited?
+        const draft = fs.readFileSync(options.draft, "utf8");
+        removeEnds(draft);
+        if (stages.includes("headings")) editHeadings(draft);
+        if (stages.includes("reorder")) firstToEnd(draft);
       } catch (e) {
         throw bad(`--draft: ${(e as Error).message}`);
       }
@@ -436,6 +572,7 @@ async function main(): Promise<void> {
   const dir = asked.dir ?? path.join(fs.mkdtempSync(path.join(os.tmpdir(), "live-walk-")), "900");
   const w: Walk = {
     ...asked, dir, draft: path.join(dir, asked.name), logs: asked.log ?? path.join(dir, "logs"), stage: "create", deadline: 0,
+    ...(asked.dir ? { resumed: asked.stages[0] } : {}),
   };
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(w.logs, { recursive: true });

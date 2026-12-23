@@ -85,6 +85,14 @@ export interface TrimCandidateFile {
   candidates: { text: string; srcStart: number; srcEnd: number; mediaRefId?: string }[];
 }
 
+/** Files said to be unreadable already, with what was wrong: the editor lints after every edit. */
+const saidUnreadable = new Map<string, string>();
+function sayUnreadable(file: string, why: string): void {
+  if (saidUnreadable.get(file) === why) return;
+  saidUnreadable.set(file, why);
+  console.warn(`   (trim candidates not read, so none of them is in the findings: ${file}: ${why})`);
+}
+
 function readTrimCandidates(dir: string): TrimCandidateFile[] {
   let names: string[];
   try {
@@ -97,8 +105,9 @@ function readTrimCandidates(dir: string): TrimCandidateFile[] {
     try {
       const parsed = JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")) as Partial<TrimCandidateFile> | null;
       if (Array.isArray(parsed?.candidates)) out.push(parsed as TrimCandidateFile);
-    } catch {
-      /* unreadable file — skip */
+      else sayUnreadable(path.join(dir, n), "it has no list of candidates");
+    } catch (e) {
+      sayUnreadable(path.join(dir, n), (e as Error).message);
     }
   }
   return out;

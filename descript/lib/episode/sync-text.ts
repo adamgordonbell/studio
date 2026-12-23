@@ -26,7 +26,8 @@
  * a piece, or the whole piece, or the whole line when nothing of it is left (`gone` lists
  * those). The draft cannot keep what the sequence no longer plays.
  *
- * Both files are read the way the build reads a draft (`draftModel`): a `> Name:` line is tape, its
+ * Both files are read the way the build reads a draft (`draftModel`); which of its lines are tape,
+ * and whose, is lib/episode/sources.ts's (`LineReader`). A tape line's
  * words are its kept pieces' words, so a `~~struck~~` trim, a comment and a `{@t}` anchor are not
  * words, and a tape line inside a comment is not tape. A draft line that changes is rewritten in
  * place (`spliceLine`): only its pieces' text changes, and its label, leading `...`, trims,
@@ -39,8 +40,9 @@
  */
 
 import { diffWords, type DiffHunk } from "../text/word-diff.js";
-import { draftModel, type QuoteLine } from "../build/draft-model.js";
-import { wordKey, wordKeys } from "../word-key.js";
+import { draftModel, type DraftModelLine, type Range } from "../build/draft-model.js";
+import { labelledLines, linesOf, transcriptReader, type LineReader, type SourceRole } from "./sources.js";
+import { wordKey } from "../word-key.js";
 import { mustGet, pushTo } from "../maps.js";
 
 const NEAR = 60; // words: how far from its neighbours an ambiguous piece may sit (as the legal check)
@@ -48,6 +50,9 @@ const NEAR = 60; // words: how far from its neighbours an ambiguous piece may si
 export interface Tok {
   /** index into the file's lines */
   line: number;
+  /** the stretch one kept piece can run through: a line of an interview (a turn), all of a
+   *  narration (one voice, whose paragraphs are only where the transcriber broke it) */
+  turn: number;
   /** the chunk's place in the line */
   c0: number;
   c1: number;
@@ -59,7 +64,10 @@ export interface Parsed {
   toks: Tok[];
   /** per line: [first token, one past last) — absent for a line with no spoken words */
   span: Map<number, [number, number]>;
-  /** per tape line (index into `lines`): its label as written, then one space (`> Sam: `) */
+  /** the same, per turn */
+  turns: Map<number, [number, number]>;
+  /** per tape line (index into `lines`): its label as written, then one space (`> Sam: `); "" for a
+   *  narration's bare line */
   labels: Map<number, string>;
 }
 
@@ -86,20 +94,26 @@ function lineAt(starts: number[], offset: number): number {
  *  of a piece can be read off its range without the words of a comment inside it. */
 const blankComments = (markdown: string) => markdown.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, " "));
 
-/** The tape lines of a file as the build reads them: `> Name:` lines, not commented out. */
-const tapeLines = (markdown: string): QuoteLine[] => draftModel(markdown).lines.filter((l) => l.kind === "quote");
+/** The tape lines of a file, each with who says it. */
+const tapeLines = (markdown: string, read: LineReader): { l: DraftModelLine; spk: string }[] =>
+  draftModel(markdown).lines.flatMap((l) => {
+    const spk = read(l);
+    return spk === undefined ? [] : [{ l, spk }];
+  });
 
-/** A tape file (a transcript, the sequence's text) as words: every kept piece's words, in order. */
-export function parse(markdown: string): Parsed {
+/** A line's label as a new line is written with it: `> Sam: `, or nothing on a bare line. */
+const labelOf = (l: DraftModelLine): string => (l.label ? `${l.label.text} ` : "");
+
+/** A tape file (a source's transcript, the sequence's text) as words: every kept piece's words, in order. */
+export function parse(markdown: string, role: SourceRole = "interview"): Parsed {
   const lines = markdown.split("\n");
   const starts = lineStarts(markdown);
   const blank = blankComments(markdown);
   const toks: Tok[] = [];
   const span = new Map<number, [number, number]>();
   const labels = new Map<number, string>();
-  for (const l of tapeLines(markdown)) {
-    const spk = l.speaker.toLowerCase();
-    for (let i = l.first - 1; i < l.last; i++) labels.set(i, `${l.label.text} `);
+  for (const { l, spk } of tapeLines(markdown, transcriptReader(role))) {
+    for (let i = l.first - 1; i < l.last; i++) labels.set(i, labelOf(l));
     for (const p of l.pieces) {
       // a word is a run between white space and dashes, as wordKeys splits
       for (const m of blank.slice(p.range.start, p.range.end).matchAll(/[^\s\-–—]+/g)) {
@@ -107,16 +121,31 @@ export function parse(markdown: string): Parsed {
         if (!norm) continue;
         const at = p.range.start + m.index;
         const line = lineAt(starts, at);
-        toks.push({ line, c0: at - starts[line], c1: at - starts[line] + m[0].length, norm, spk });
+        toks.push({ line, turn: role === "narration" ? 0 : line, c0: at - starts[line], c1: at - starts[line] + m[0].length, norm, spk });
       }
     }
   }
+  const turns = new Map<number, [number, number]>();
   toks.forEach((t, i) => {
-    const s = span.get(t.line);
-    if (s) s[1] = i + 1;
-    else span.set(t.line, [i, i + 1]);
+    for (const [of, at] of [[span, t.line], [turns, t.turn]] as const) {
+      const s = of.get(at);
+      if (s) s[1] = i + 1;
+      else of.set(at, [i, i + 1]);
+    }
   });
-  return { lines, toks, span, labels };
+  return { lines, toks, span, turns, labels };
+}
+
+/** The text of tokens a..z (inclusive, of one turn) as the file has it, a paragraph break as a space. */
+export function textOf({ lines, toks }: Pick<Parsed, "lines" | "toks">, a: number, z: number): string {
+  const out: string[] = [];
+  for (let s = a; s <= z; ) {
+    let e = s;
+    while (e < z && toks[e + 1].line === toks[s].line) e++;
+    out.push(lines[toks[s].line].slice(toks[s].c0, toks[e].c1));
+    s = e + 1;
+  }
+  return out.join(" ");
 }
 
 const key = (t: Tok) => `${t.spk}|${t.norm}`;
@@ -213,15 +242,17 @@ export interface Piece {
   text: string;
   spk: string;
   norms: string[];
+  /** where its words are in the draft, one range per norm */
+  ranges: Range[];
   /** its first word's index in the transcript's tokens; undefined when it cannot be placed */
   at?: number;
 }
 export interface DraftLine {
-  /** the label as written, then one space (`> Sam: `) */
+  /** the label as written, then one space (`> Sam: `); "" on a bare line */
   label: string;
   pieces: Piece[];
   /** where everything on the line is */
-  model: QuoteLine;
+  model: DraftModelLine;
 }
 export interface PlacedDraft {
   markdown: string;
@@ -235,16 +266,15 @@ export interface PlacedDraft {
 /** Read a draft's kept lines into pieces and find where each sits in the transcript: a piece
  *  that occurs once is there; any other is taken at the occurrence nearest its neighbours
  *  (the legal check's rule). */
-export function placeDraft(old: Parsed, draft: string): PlacedDraft {
+export function placeDraft(old: Pick<Parsed, "toks" | "turns">, draft: string, read: LineReader = labelledLines): PlacedDraft {
   const dLines = draft.split("\n");
   const pieces: Piece[] = [];
   const perLine = new Map<number, DraftLine>();
-  for (const l of tapeLines(draft)) {
+  for (const { l, spk } of tapeLines(draft, read)) {
     if (!l.pieces.length) continue; // struck out whole: nothing kept
     const line = l.first - 1;
-    const spk = l.speaker.toLowerCase();
-    const ps = l.pieces.map((p, k): Piece => ({ line, k, text: p.text, spk, norms: wordKeys(p.text) }));
-    perLine.set(line, { label: `${l.label.text} `, pieces: ps, model: l });
+    const ps = l.pieces.map((p, k): Piece => ({ line, k, text: p.text, spk, norms: p.words.map((w) => w.norm), ranges: p.words.map((w) => w.range) }));
+    perLine.set(line, { label: labelOf(l), pieces: ps, model: l });
     pieces.push(...ps);
   }
 
@@ -253,7 +283,7 @@ export function placeDraft(old: Parsed, draft: string): PlacedDraft {
   old.toks.forEach((t, i) => pushTo(starts, key(t), i));
   const occurrences = (p: Piece): number[] =>
     p.norms.length === 0 ? [] : (starts.get(`${p.spk}|${p.norms[0]}`) ?? []).filter((i) => {
-      const end = mustGet(old.span, old.toks[i].line, "words")[1];
+      const end = mustGet(old.turns, old.toks[i].turn, "words")[1];
       return i + p.norms.length <= end && p.norms.every((n, j) => old.toks[i + j].norm === n);
     });
   const occ = pieces.map(occurrences);
@@ -297,8 +327,10 @@ export function spliceLine(placed: PlacedDraft, line: number, parts: LinePart[],
   const lineStart = md.lastIndexOf("\n", l.range.start - 1) + 1;
   const nl = md.indexOf("\n", l.range.end);
   const lineEnd = nl < 0 ? md.length : nl;
-  const labelEnd = l.label.range.end;
-  let out = label === undefined ? md.slice(lineStart, ps[0].range.start) : md.slice(lineStart, l.label.range.start) + label.trimEnd() + md.slice(labelEnd, ps[0].range.start);
+  // a bare line's label is the empty place at its start; a `~~` before the first piece stays a trim's
+  const at = l.label?.range ?? { start: l.range.start, end: l.range.start };
+  const lead = md.slice(at.end, ps[0].range.start);
+  let out = label === undefined ? md.slice(lineStart, ps[0].range.start) : md.slice(lineStart, at.start) + label + lead.trimStart();
   parts.forEach((p, n) => {
     if (n > 0) {
       const prev = parts[n - 1];
@@ -326,11 +358,12 @@ function matchedRuns(hunks: Span[], oldLen: number): { a: number; b: number; len
   return runs;
 }
 
-export function syncText(oldTranscript: string, sequenceMarkdown: string): SyncResult;
-export function syncText(oldTranscript: string, sequenceMarkdown: string, draft: string): SyncResult & { draft: string };
-export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: string): SyncResult {
-  const old = parse(oldTranscript);
-  const neu = parse(sequenceMarkdown);
+/** `role`: the source the two texts are of. A draft's lines of the other sources are not touched. */
+export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: undefined, role?: SourceRole): SyncResult;
+export function syncText(oldTranscript: string, sequenceMarkdown: string, draft: string, role?: SourceRole): SyncResult & { draft: string };
+export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: string, role: SourceRole = "interview"): SyncResult {
+  const old = parse(oldTranscript, role);
+  const neu = parse(sequenceMarkdown, role);
   const hunks = diffWords(old.toks.map(key), neu.toks.map(key)) ?? [];
   // paragraph breaks: words both texts have, where one starts a line and the other does not
   let breaks = 0;
@@ -388,7 +421,7 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
   if (draft === undefined) return result;
 
   // ── draft: place every piece in the old transcript, then re-cut the ones a hunk touches ──
-  const placed = placeDraft(old, draft);
+  const placed = placeDraft(old, draft, linesOf(role));
   const { lines: dLines, pieces, perLine, occ } = placed;
 
   const wordHunks: Span[] = diffWords(old.toks.map((t) => t.norm), neu.toks.map((t) => t.norm)) ?? hunks;
@@ -411,21 +444,21 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
     }
     const b0 = map.start(a), b1 = map.end(z);
     // a paragraph break now inside it (no word changed): it is re-cut, one piece per line
-    const split = b1 > b0 && b1 <= neu.toks.length && neu.toks[b0].line !== neu.toks[b1 - 1].line;
+    const split = b1 > b0 && b1 <= neu.toks.length && neu.toks[b0].turn !== neu.toks[b1 - 1].turn;
     if (!overlaps(hunks, a, z) && !overlaps(wordHunks, a, z) && !split) continue; // untouched
     if (b1 <= b0) {
       // every word of it left this spot. Moved a little (a spread reorders a turn)?
       const from = Math.max(0, b0 - NEAR), to = Math.min(neu.toks.length, b0 + NEAR);
       let found = -1;
       for (let s = from; s + p.norms.length <= to && found < 0; s++) {
-        if (neu.toks[s].line === neu.toks[s + p.norms.length - 1].line && p.norms.every((n, j) => neu.toks[s + j].norm === n)) found = s;
+        if (neu.toks[s].turn === neu.toks[s + p.norms.length - 1].turn && p.norms.every((n, j) => neu.toks[s + j].norm === n)) found = s;
       }
       if (found < 0) {
         // Not near. Still somewhere in the sequence, said by the same speaker in one line? Then
         // the words moved, they were not muted: the piece stays as written and is reported.
         let elsewhere = false;
         for (let s = 0; s + p.norms.length <= neu.toks.length && !elsewhere; s++) {
-          elsewhere = neu.toks[s].line === neu.toks[s + p.norms.length - 1].line && p.norms.every((n, j) => neu.toks[s + j].norm === n);
+          elsewhere = neu.toks[s].turn === neu.toks[s + p.norms.length - 1].turn && p.norms.every((n, j) => neu.toks[s + j].norm === n);
         }
         if (elsewhere) {
           result.unplaced.push({ line: p.line + 1, piece: p.text, note: "its words moved a long way in the sequence; left as written, check where it now belongs" });
@@ -435,17 +468,16 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
         result.gone.push({ line: p.line + 1, piece: p.text, note: "its words are no longer in the sequence (muted or removed); taken out of the draft" });
         continue;
       }
-      const t0 = neu.toks[found], t1 = neu.toks[found + p.norms.length - 1];
-      const line = neu.lines[t0.line];
-      if (!line.includes(p.text) || t0.spk !== p.spk) newPieces.set(p, [{ spk: t0.spk, label: mustGet(neu.labels, t0.line, "label"), text: line.slice(t0.c0, t1.c1) }]);
+      const t0 = neu.toks[found];
+      const text = textOf(neu, found, found + p.norms.length - 1);
+      if (!text.includes(p.text) || t0.spk !== p.spk) newPieces.set(p, [{ spk: t0.spk, label: mustGet(neu.labels, t0.line, "label"), text }]);
       continue; // still a cut of the transcript as written
     }
     const parts: { spk: string; label: string; text: string }[] = [];
     for (let s = b0; s < b1; ) {
       let e = s;
-      while (e + 1 < b1 && neu.toks[e + 1].line === neu.toks[s].line) e++;
-      const line = neu.lines[neu.toks[s].line];
-      parts.push({ spk: neu.toks[s].spk, label: mustGet(neu.labels, neu.toks[s].line, "label"), text: line.slice(neu.toks[s].c0, neu.toks[e].c1) });
+      while (e + 1 < b1 && neu.toks[e + 1].turn === neu.toks[s].turn) e++;
+      parts.push({ spk: neu.toks[s].spk, label: mustGet(neu.labels, neu.toks[s].line, "label"), text: textOf(neu, s, e) });
       s = e + 1;
     }
     newPieces.set(p, parts);

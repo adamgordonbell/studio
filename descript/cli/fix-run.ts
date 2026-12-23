@@ -52,7 +52,7 @@ import { allRules, isDocOnly, runLint } from "../lib/lint/index.js";
 import { addResolved } from "../lib/fst/resolved.js";
 import { FIX_RUN_EXIT, fixRunExitCode, fixRunTable, planFixRun, runFixes, type CheckState, type Checker } from "../lib/fst/fix-run.js";
 import { chainLinks, followFilesChecked, type ChainFiles } from "../lib/episode/chain-check.js";
-import { legalCutText } from "../lib/episode/legal-cut.js";
+import { legalCut } from "../lib/episode/legal-cut.js";
 import { REGRESSION_RULES } from "../lib/fst/fix-ops.js";
 import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
@@ -137,7 +137,7 @@ export async function main() {
   const within = (p: ResolvedProject) => scopedProject(p, scope);
   const loaded = within(whole);
   if (scope) console.log(`Sequence: ${describeScope(whole, scope)} (sequences over the same recordings left out)`);
-  const inStep = dataToml ? compositionsInStep(dataToml, loaded.doc) : [];
+  const inStep = dataToml ? await compositionsInStep(dataToml, loaded.doc) : [];
 
   // Preflight, before any op runs: an op that labels the project first needs the labels' Python
   // environment for every track whose labeling is not current. Without it the op died mid-run
@@ -154,15 +154,15 @@ export async function main() {
   let files: ChainFiles | null = dataToml ? episodeFiles(dataToml) : null;
   let followed: { to: ResolvedProject; files: ChainFiles } | null = null;
   const checker: Checker = {
-    evaluate: (p, from) => {
+    evaluate: async (p, from) => {
       if (!files) return { links: [], lint: lintCounts(p.doc) };
-      if (!from) return { links: chainLinks(p.doc, files), lint: lintCounts(p.doc) };
-      const f = followFilesChecked(files, from.doc, p.doc, legalCutText);
+      if (!from) return { links: await chainLinks(p.doc, files), lint: lintCounts(p.doc) };
+      const f = await followFilesChecked(files, from.doc, p.doc, legalCut);
       followed = { to: p, files: f.files };
-      return { links: chainLinks(p.doc, f.files), lint: lintCounts(p.doc), follow: f.refused };
+      return { links: await chainLinks(p.doc, f.files), lint: lintCounts(p.doc), follow: f.refused };
     },
-    accept: (from, to) => {
-      if (files) files = followed?.to === to ? followed.files : followFilesChecked(files, from.doc, to.doc).files;
+    accept: async (from, to) => {
+      if (files) files = followed?.to === to ? followed.files : (await followFilesChecked(files, from.doc, to.doc)).files;
     },
   };
 

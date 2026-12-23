@@ -9,7 +9,8 @@
  * now is and patches the files the episode's data.toml names (lib/episode/pointers.ts), only
  * where the text changed (lib/episode/sync-text.ts):
  *
- *   the transcript   touched lines are swapped for the sequence's own; the rest is untouched
+ *   each transcript  touched lines are swapped for the sequence's own; the rest is untouched
+ *                    (a narration's is written bare, lib/episode/sources.ts)
  *   each draft       a kept piece the change falls inside is re-cut over the same stretch of
  *                    the new text; every other piece is untouched
  *
@@ -28,7 +29,6 @@
  */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,13 +36,15 @@ import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { openEpisode } from "./open-episode.js";
-import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { cutFromSources } from "../lib/episode/pointers.js";
+import { allSources, mapTranscripts } from "../lib/episode/sources.js";
+import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { syncSource } from "../lib/episode/chain-check.js";
+import { pullComposition, saidApart } from "../lib/episode/comp-plays.js";
 import { syncText } from "../lib/episode/sync-text.js";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
-import { legalCutFiles } from "../lib/episode/legal-cut.js";
+import { legalCut } from "../lib/episode/legal-cut.js";
 import { EXIT, runMain } from "./exit.js";
-
-const legal = legalCutFiles;
 
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
@@ -72,101 +74,118 @@ async function main() {
 
   const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
-  if (!ptr.sequenceTranscript) {
+  const named = allSources(ptr.sources);
+  if (named.some((s) => !s.transcript)) {
     console.error(`${ptr.dataToml}: no [descript.sequence] transcript to sync`);
     process.exit(EXIT.error);
   }
-  const transcriptPath = ptr.sequenceTranscript;
-  // only drafts cut from the sequence's own transcript move with it
-  const drafts = ptr.compositions.filter((c) => c.transcript === transcriptPath);
-  for (const p of [transcriptPath, ...drafts.map((d) => d.draft)]) {
+  // only drafts cut from the sequences' own transcripts move with them
+  const drafts = ptr.compositions.filter((c) => cutFromSources(ptr, c));
+  for (const p of [...named.map((s) => s.transcript ?? ""), ...drafts.map((d) => d.draft)]) {
     if (!fs.existsSync(p)) {
       console.error(`No such file (named in ${ptr.dataToml}): ${p}`);
       process.exit(EXIT.error);
     }
   }
+  const before = mapTranscripts(ptr.sources, (t) => fs.readFileSync(t ?? "", "utf8"));
 
   console.log(`Episode: ${ptr.dataToml}`);
   const { jwt, projectId } = await resolveProjectId(ptr.projectId);
   const { doc, project: info } = await createBackup(jwt, projectId, {});
   console.log(`Project: "${info.name}"`);
-  const seqMd = sequenceMarkdown(doc, ptr.sequenceName, {});
-  const oldTranscript = fs.readFileSync(transcriptPath, "utf8");
+  const seqMds = named.map((s) => sourceMarkdown(doc, s));
 
-  const first = syncText(oldTranscript, seqMd);
-  if (first.differences === 0 && first.breaks === 0) {
-    console.log(`\nIn step already: the sequence's text is ${rel(transcriptPath)}, word for word and break for break.`);
+  // each source against its own sequence, one after the other: a draft takes every one's changes
+  let sources = before;
+  let texts = drafts.map((d) => fs.readFileSync(d.draft, "utf8"));
+  const original = [...texts];
+  const steps = named.map((_, i) => {
+    const r = syncSource(sources, allSources(sources)[i], seqMds[i], texts);
+    ({ sources } = r);
+    texts = r.cut.map((c) => c.draft);
+    return { path: named[i].transcript ?? "", seqMd: seqMds[i], role: named[i].role, ...r };
+  });
+  const moved = steps.filter((s) => s.own.differences > 0 || s.own.breaks > 0);
+  const files = named.map((s) => rel(s.transcript ?? ""));
+  if (moved.length === 0) {
+    console.log(`\nIn step already: ${files.length === 1 ? `the sequence's text is ${files[0]}` : `each sequence's text is its transcript (${files.join(", ")})`}, word for word and break for break.`);
     return;
   }
 
-  // the pairing this starts from
-  for (const d of drafts) {
-    const v = legal(d.draft, transcriptPath);
-    if (!v.ok) {
-      console.log(`\n${rel(d.draft)} is not a clean cut of ${rel(transcriptPath)} as it stands:\n  ${v.line}`);
-      if (!force) {
-        console.error(`Fix the draft first (\`descript check --offline\` lists what is wrong), or pass --force to patch anyway.`);
-        process.exit(EXIT.error);
-      }
+  // Lines heard from a clip of no source (a voice's patch) are on no transcript. Known only while the
+  // transcripts are the sequences' text, which after the patch they are.
+  const said = await Promise.all(drafts.map(async (d, i) => {
+    try {
+      return saidApart(await pullComposition(doc, sources, d.name, texts[i]));
+    } catch {
+      return []; // the project has no such composition (yet)
     }
-  }
+  }));
 
-  const synced = drafts.map((d) => ({ d, r: syncText(oldTranscript, seqMd, fs.readFileSync(d.draft, "utf8")) }));
+  // the pairing this starts from
+  drafts.forEach((d, i) => {
+    const v = legalCut(original[i], before, said[i]);
+    if (v.ok) return;
+    console.log(`\n${rel(d.draft)} is not a clean cut of ${files.join(" and ")} as it stands:\n  ${v.line}`);
+    if (!force) {
+      console.error(`Fix the draft first (\`descript check --offline\` lists what is wrong), or pass --force to patch anyway.`);
+      process.exit(EXIT.error);
+    }
+  });
 
-  console.log(`\n${rel(transcriptPath)}: ${first.differences} place(s) where the sequence's words differ, ${first.breaks} paragraph break(s) added or removed, ${first.transcriptChanges.length} stretch(es) of lines swapped`);
-  for (const c of first.transcriptChanges) {
-    console.log(`  line ${c.from}${c.to > c.from ? `-${c.to}` : ""}`);
-    for (const l of c.before) console.log(`    - ${clip(l)}`);
-    for (const l of c.after) console.log(`    + ${clip(l)}`);
-  }
-  for (const { d, r } of synced) {
-    console.log(`\n${rel(d.draft)} ("${d.name}"): ${r.draftChanges.length} line(s) re-cut`);
-    for (const c of r.draftChanges) {
-      console.log(`  line ${c.line}`);
-      console.log(`    - ${clip(c.before)}`);
+  for (const { path: p, own, cut } of moved) {
+    console.log(`\n${rel(p)}: ${own.differences} place(s) where the sequence's words differ, ${own.breaks} paragraph break(s) added or removed, ${own.transcriptChanges.length} stretch(es) of lines swapped`);
+    for (const c of own.transcriptChanges) {
+      console.log(`  line ${c.from}${c.to > c.from ? `-${c.to}` : ""}`);
+      for (const l of c.before) console.log(`    - ${clip(l)}`);
       for (const l of c.after) console.log(`    + ${clip(l)}`);
     }
-    const notes: [string, typeof r.edges][] = [
-      ["new words at the edge of a kept piece (not taken in: grow the cut if you want them)", r.edges],
-      ["pieces that could not be placed, near a change (left alone)", r.unplaced],
-      ["pieces taken out: their words are no longer in the sequence", r.gone],
-    ];
-    for (const [title, list] of notes) {
-      if (!list.length) continue;
-      console.log(`  ${list.length} ${title}:`);
-      for (const n of list) console.log(`    line ${n.line} ${JSON.stringify(clip(n.piece, 70))} — ${n.note}`);
-    }
+    cut.forEach((r, i) => {
+      const d = drafts[i];
+      console.log(`\n${rel(d.draft)} ("${d.name}"): ${r.draftChanges.length} line(s) re-cut`);
+      for (const c of r.draftChanges) {
+        console.log(`  line ${c.line}`);
+        console.log(`    - ${clip(c.before)}`);
+        for (const l of c.after) console.log(`    + ${clip(l)}`);
+      }
+      const notes: [string, typeof r.edges][] = [
+        ["new words at the edge of a kept piece (not taken in: grow the cut if you want them)", r.edges],
+        ["pieces that could not be placed, near a change (left alone)", r.unplaced],
+        ["pieces taken out: their words are no longer in the sequence", r.gone],
+      ];
+      for (const [title, list] of notes) {
+        if (!list.length) continue;
+        console.log(`  ${list.length} ${title}:`);
+        for (const n of list) console.log(`    line ${n.line} ${JSON.stringify(clip(n.piece, 70))} — ${n.note}`);
+      }
+    });
   }
 
-  const after = syncText(first.transcript, seqMd);
-  const left = after.differences + after.breaks;
+  const left = steps.reduce((n, { own, seqMd, role }) => {
+    const after = syncText(own.transcript, seqMd, undefined, role);
+    return n + after.differences + after.breaks;
+  }, 0);
   // Judge the result before anything is written: a patched draft that is not a clean cut of
-  // the patched transcript must not replace one that was (the files on disk are the only copy).
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "descript-sync-"));
-  const tmpTranscript = path.join(tmp, "transcript.md");
-  fs.writeFileSync(tmpTranscript, first.transcript);
-  const judged = synced.map(({ d, r }, i) => {
-    const f = path.join(tmp, `draft-${i}.md`);
-    fs.writeFileSync(f, r.draft);
-    return { d, r, verdict: legal(f, tmpTranscript) };
-  });
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // the patched transcripts must not replace one that was (the files on disk are the only copy).
+  const judged = drafts.map((d, i) => ({ d, text: texts[i], changed: texts[i] !== original[i], verdict: legalCut(texts[i], sources, said[i]) }));
   const broken = judged.filter((j) => !j.verdict.ok);
   const v = syncVerdict(
-    { differences: first.differences + first.breaks, left, broken: broken.map(({ d, verdict }) => ({ draft: rel(d.draft), line: verdict.line })) },
+    { differences: moved.reduce((n, { own }) => n + own.differences + own.breaks, 0), left, broken: broken.map(({ d, verdict }) => ({ draft: rel(d.draft), line: verdict.line })) },
     { dryRun, force },
   );
   for (const line of v.refusals) console.error(`\n${line}`);
   if (v.note) console.log(`\n${v.note}`);
   if (!v.write) process.exit(v.exit);
 
-  fs.writeFileSync(transcriptPath, first.transcript);
-  writeSequenceSyncMarker(transcriptPath, first.transcript, { project: projectId, projectName: info.name, op: "sync" });
-  for (const { d, r } of synced) if (r.draftChanges.length) fs.writeFileSync(d.draft, r.draft);
-  console.log(`\nWritten. ${rel(transcriptPath)} against the sequence: ${left === 0 ? "word for word and break for break" : `${left} difference(s) LEFT (a bug: report it)`}`);
-  for (const { d, r, verdict } of judged) {
+  for (const { path: p, own } of moved) {
+    fs.writeFileSync(p, own.transcript);
+    writeSequenceSyncMarker(p, own.transcript, { project: projectId, projectName: info.name, op: "sync" });
+  }
+  for (const { d, text, changed } of judged) if (changed) fs.writeFileSync(d.draft, text);
+  console.log(`\nWritten. ${moved.map((m) => rel(m.path)).join(", ")} against the sequence: ${left === 0 ? "word for word and break for break" : `${left} difference(s) LEFT (a bug: report it)`}`);
+  for (const { d, changed, verdict } of judged) {
     console.log(`${rel(d.draft)}: ${verdict.line.split(" — ")[0]}`);
-    if (r.draftChanges.length > 0) console.log(`  its composition is still the old cut until the change is applied to it`);
+    if (changed) console.log(`  its composition is still the old cut until the change is applied to it`);
   }
   process.exit(v.exit);
 }

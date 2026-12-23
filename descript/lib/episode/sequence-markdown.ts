@@ -1,7 +1,8 @@
 /**
  * lib/episode/sequence-markdown.ts — a sequence's combined transcript as `> speaker:` markdown,
  * exactly as stored. What `descript dump --sequence` prints, and the text `descript sync`
- * carries into the episode's transcript file.
+ * carries into the episode's transcript file. A narration's is written bare: it has one voice, and
+ * the draft writes it bare too (lib/episode/sources.ts).
  */
 
 import { twinGroups } from "../sequence-twins.js";
@@ -9,6 +10,7 @@ import { resolveProject, sequenceLabel } from "../doc-helpers.js";
 import { sequenceToScript } from "../script-convert.js";
 import { coalesceScript, flattenInternalParagraphs, scriptToMarkdown } from "../script.js";
 import type { DescriptDocument, ResolvedProject, ResolvedSequence } from "../types.js";
+import type { Source } from "./sources.js";
 
 /** Pick a sequence: by name, else the multi-track one, else the first. */
 export function pickSequence(resolved: ResolvedProject, name?: string): ResolvedSequence {
@@ -49,7 +51,8 @@ export function pickSequence(resolved: ResolvedProject, name?: string): Resolved
 export function sequenceMarkdown(
   doc: DescriptDocument,
   seqName: string | undefined,
-  opts: { coalesce?: boolean },
+  /** `bare`: no labels, as a narration's transcript is written */
+  opts: { coalesce?: boolean; bare?: boolean },
 ): string {
   const resolved = resolveProject(doc);
   const seq = pickSequence(resolved, seqName);
@@ -66,5 +69,9 @@ export function sequenceMarkdown(
   }
   const raw = sequenceToScript(seq, resolved.voiceMap);
   const script = flattenInternalParagraphs(opts.coalesce === false ? raw : coalesceScript(raw));
-  return scriptToMarkdown(script);
+  return scriptToMarkdown(opts.bare ? { ...script, segments: script.segments.map(({ speaker: _, ...s }) => s) } : script);
 }
+
+/** A source's sequence as its transcript file is written. */
+export const sourceMarkdown = (doc: DescriptDocument, source: Pick<Source<unknown>, "role" | "sequence">): string =>
+  sequenceMarkdown(doc, source.sequence, { bare: source.role === "narration" });

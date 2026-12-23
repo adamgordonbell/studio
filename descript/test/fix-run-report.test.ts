@@ -10,6 +10,7 @@ import { REGRESSION_RULES } from "../lib/fst/fix-ops.js";
 import { followFilesChecked, chainLinks, type ChainFiles } from "../lib/episode/chain-check.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
+import { interviewOnly } from "../lib/episode/sources.js";
 import { silence, tick, type Spec } from "./fix-run-helpers.js";
 import { sliceRolledUp as start } from "./ui-edit-slice.js";
 import { trackById } from "../lib/id-types.js";
@@ -86,8 +87,8 @@ describe("the simulated follow refuses where the real sync would", () => {
     const p0 = start();
     const transcript = sequenceMarkdown(structuredClone(p0.doc), undefined, {});
     const name = p0.compositions[0].composition.name!;
-    const draft = pullComposition(structuredClone(p0.doc), undefined, name, transcript, transcript).draft;
-    const files: ChainFiles = { transcript, comps: [{ name, draft }] };
+    const draft = (await pullComposition(structuredClone(p0.doc), interviewOnly(transcript), name, transcript)).draft;
+    const files: ChainFiles = { sources: interviewOnly(transcript), comps: [{ name, draft }] };
     const cw = p0.compositions[0].formattedWords[40];
     const t = p0.tracks.find((tr) => tr.formattedWords.some((w) => w.bare === cw.bare && Math.abs(w.startTime - cw.startTime) < 0.05)) ?? p0.tracks[0];
     const w = t.formattedWords.find((x) => x.bare === cw.bare && Math.abs(x.startTime - cw.startTime) < 0.05) ?? t.formattedWords[40];
@@ -95,13 +96,13 @@ describe("the simulated follow refuses where the real sync would", () => {
     await tick();
     // the episode-format check stood in for: clean before, out of place after the patch
     const legal = (d: string) => (d === draft ? { ok: true, line: "legal" } : { ok: false, line: "1 piece(s) out of place" });
-    const f = followFilesChecked(files, p0.doc, p1.doc, legal);
+    const f = await followFilesChecked(files, p0.doc, p1.doc, legal);
     expect(f.refused).toEqual([`sync: the draft of "${name}" would not be a clean cut after the patch (1 piece(s) out of place)`]);
     expect(f.files).toBe(files);
-    expect(chainLinks(p1.doc, f.files)[0].verdict).toBe("fail");
+    expect((await chainLinks(p1.doc, f.files))[0].verdict).toBe("fail");
     // with the check passing, it follows and refuses nothing
-    const ok = followFilesChecked(files, p0.doc, p1.doc, () => ({ ok: true, line: "legal" }));
+    const ok = await followFilesChecked(files, p0.doc, p1.doc, () => ({ ok: true, line: "legal" }));
     expect(ok.refused).toEqual([]);
-    expect(chainLinks(p1.doc, ok.files).map((l) => l.verdict)).toEqual(["ok", "ok"]);
+    expect((await chainLinks(p1.doc, ok.files)).map((l) => l.verdict)).toEqual(["ok", "ok"]);
   }, 180_000);
 });

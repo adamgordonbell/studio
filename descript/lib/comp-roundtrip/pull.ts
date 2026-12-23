@@ -22,6 +22,7 @@ import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { compClipWords } from "../comp-words.js";
 import { tokenKey } from "../word-key.js";
 import { findComp } from "../comp-edits.js";
+import { speakerLabelFor } from "../script.js";
 import { formatTime } from "../utils.js";
 
 /** A source jump bigger than this (or any backwards jump) between consecutive words starts a new line. */
@@ -64,9 +65,9 @@ export interface PullResult {
   timed: string;
 }
 
-/** Speaker display name: the voice name, title-cased ("host" → "Host"). */
+/** Speaker display name: the voice name, title-cased ("host" → "Host"), as a label can hold it. */
 function displayName(raw: string): string {
-  return raw ? raw[0].toUpperCase() + raw.slice(1) : "Unknown";
+  return raw ? speakerLabelFor(raw[0].toUpperCase() + raw.slice(1)) : "Unknown";
 }
 
 /** Words → speaker refs for a comp: the same registration toMappedSegments does (combined ref + per-track refs). */

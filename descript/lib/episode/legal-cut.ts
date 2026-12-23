@@ -5,6 +5,12 @@
  *
  * The tool's exit status is not the verdict: it is 0 for a draft whose words are all in the
  * transcript but with pieces OUT OF PLACE (which a build cannot place). The gate refuses those.
+ *
+ * An episode's draft is held to each of its sources (`legalCut`): the labelled lines to the
+ * interviews' transcripts, and the bare paragraphs, once there is a narration recording, to its
+ * transcript. The narration goes through the same tool, written as the tool reads tape (one voice,
+ * one long line). Its order in the draft is free and it is full of retakes, so no piece of it is
+ * out of place: which take is meant is lib/episode/takes.ts's.
  */
 
 import fs from "node:fs";
@@ -12,6 +18,9 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+
+import { draftModel } from "../build/draft-model.js";
+import { allSources, bareLines, transcriptReader, type SourceRole, type Sources } from "./sources.js";
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -58,8 +67,9 @@ export interface LegalVerdict {
 }
 
 /** The legal check on two files: passed with nothing out of place. */
-export function legalCutFiles(draftPath: string, transcriptPath: string, spawn?: Spawn): LegalVerdict {
-  const r = runLegalCheck(draftPath, transcriptPath, spawn);
+export const legalCutFiles = (draftPath: string, transcriptPath: string, spawn?: Spawn): LegalVerdict => verdictOf(runLegalCheck(draftPath, transcriptPath, spawn));
+
+function verdictOf(r: LegalRun): LegalVerdict {
   if (!r.ran) return { ok: false, ran: false, line: r.why, misplaced: [] };
   const misplaced = outOfPlace(r.stdout);
   const head = r.stdout.split("\n").find((l) => l.trim()) ?? "";
@@ -76,15 +86,67 @@ export function pullDecision(v: LegalVerdict, force: boolean, names: { draft: st
 }
 
 /** The same on texts, through a temp folder. */
-export function legalCutText(draft: string, transcript: string, spawn?: Spawn): LegalVerdict {
+export const legalCutText = (draft: string, transcript: string, spawn?: Spawn): LegalVerdict => verdictOf(runOnText(draft, transcript, spawn));
+
+function runOnText(draft: string, transcript: string, spawn?: Spawn): LegalRun {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "descript-legal-"));
   try {
     const t = path.join(tmp, "transcript.md");
     const d = path.join(tmp, "draft.md");
     fs.writeFileSync(t, transcript);
     fs.writeFileSync(d, draft);
-    return legalCutFiles(d, t, spawn);
+    return runLegalCheck(d, t, spawn);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** `text` with only the lines `keep` gives a text for (1-based), each still on its own line. */
+function onlyLines(text: string, keep: ReadonlyMap<number, string>): string {
+  return text.split("\n").map((_, i) => keep.get(i + 1) ?? "").join("\n");
+}
+
+const LABEL = "> Narrator: ";
+
+/** A draft's bare paragraphs as the tool reads tape: a label on each, everything else blank. */
+function narrationAsTape(draft: string): string {
+  const keep = new Map<number, string>();
+  for (const l of draftModel(draft).lines) {
+    if (bareLines(l) !== undefined && l.pieces.length) keep.set(l.first, LABEL + draft.slice(l.range.start, l.range.end).replace(/\s*\n\s*/g, " "));
+  }
+  return onlyLines(draft, keep);
+}
+
+/** A narration transcript as one line of tape: a paragraph may be cut across its breaks. */
+function narrationTape(transcript: string): string {
+  const read = transcriptReader("narration");
+  return `${LABEL}${draftModel(transcript).lines.filter((l) => read(l) !== undefined).flatMap((l) => l.pieces.map((p) => p.text)).join(" ")}\n`;
+}
+
+/** The legal check of a draft on each kind of source it is cut from. `said`: lines (1-based) that are
+ *  heard from a clip of no source (comp-plays.ts `saidApart`): no transcript has them, and none is asked. */
+export function legalRuns(draft: string, sources: Sources<string>, said: readonly number[] = [], spawn?: Spawn): { role: SourceRole; run: LegalRun }[] {
+  const skip = new Set(said.flatMap((first) => {
+    const l = draftModel(draft).lines.find((x) => x.first === first);
+    return l ? Array.from({ length: l.last - l.first + 1 }, (_, i) => first + i) : [];
+  }));
+  const asked = skip.size ? draft.split("\n").map((l, i) => (skip.has(i + 1) ? "" : l)).join("\n") : draft;
+  const interviews = allSources(sources).filter((s) => s.role === "interview").map((s) => s.transcript);
+  return [
+    ...(interviews.length ? [{ role: "interview" as const, run: runOnText(asked, interviews.join("\n\n"), spawn) }] : []),
+    ...(sources.narration ? [{ role: "narration" as const, run: runOnText(narrationAsTape(asked), narrationTape(sources.narration.transcript), spawn) }] : []),
+  ];
+}
+
+/** The pieces out of place, for a kind of source that has places (see the header). */
+export const misplacedIn = (role: SourceRole, stdout: string): string[] => (role === "narration" ? [] : outOfPlace(stdout));
+
+/** Is a draft a clean cut of all its sources? One verdict: the first that is not, or the interview's. */
+export function legalCut(draft: string, sources: Sources<string>, said: readonly number[] = [], spawn?: Spawn): LegalVerdict {
+  const verdicts = legalRuns(draft, sources, said, spawn).map(({ role, run }): LegalVerdict => {
+    const v = verdictOf(run);
+    if (role === "interview") return v;
+    return { ...v, ok: v.ran && run.ran && run.status === 0, line: `narration: ${v.line.replace(/; \d+ piece\(s\) out of place$/, "")}`, misplaced: [] };
+  });
+  return verdicts.find((v) => !v.ok) ?? verdicts[0];
 }

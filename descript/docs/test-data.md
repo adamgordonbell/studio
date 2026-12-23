@@ -9,6 +9,7 @@ What every fixture is, which parts are in DVC and how tests skip without them: [
 | `remove-continuers` | `120` | has the expected output (`golden-rc.json`) |
 | `build` | `116` | a draft, 123 known quotes (`test/build-composition/golden-116.json`) and their alignment |
 | text on a long, much-edited project | `112` | 90 minutes of interview, 39,360 words, seven compositions |
+| an episode with its narration as a second sequence, retakes and all | `125` | small enough to build, edit and check in a second |
 | a composition that plays several sequences | `112` (draft2), `116` (draft1) | the usual shape of a narrated episode. 112 cites the narration's sequence; 116 also plays the narrator's recordings directly |
 | the same, small | `narrated()` in `test/edit-table-fixtures.ts` | built in memory |
 | a rule or an edit in one small case | a document built in the test | no file needed |

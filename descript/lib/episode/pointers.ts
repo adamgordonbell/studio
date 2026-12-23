@@ -12,11 +12,20 @@
  *   name = "adam and don"                 # optional: default is the multi-track sequence
  *   transcript = "rebuild/transcript.md"  # the file the sequence's text must equal
  *
+ *                                         # an episode with a second recording lists its sequences:
+ *   [[descript.sequence]]
+ *   name = "Adam and Gwyn"
+ *   transcript = "transcript.md"
+ *   [[descript.sequence]]
+ *   name = "Narration"
+ *   transcript = "narration.md"
+ *   narration = true                      # its words are the draft's bare paragraphs
+ *
  *   [[descript.composition]]
  *   name = "draft6"
  *   draft = "rebuild/draft6.md"           # the file the composition must play
- *   transcript = "rebuild/transcript.md"  # optional: what the draft is a legal edit of
- *                                         # (default: the sequence's transcript)
+ *   transcript = "rebuild/transcript.md"  # optional: a draft cut from some other file than the
+ *                                         # sequences' transcripts (default: cut from those)
  *
  *   [[descript.retired]]                  # earlier projects, kept so nobody mistakes one
  *   project_id = "<uuid>"                 # for the current project
@@ -32,23 +41,24 @@ import path from "node:path";
 
 import { parse as parseToml } from "smol-toml";
 
+import { allSources, interviewOnly, type Source, type Sources } from "./sources.js";
+
 export interface CompositionPointer {
   name: string;
   /** absolute */
   draft: string;
-  /** absolute: the transcript the draft is a legal edit of */
+  /** absolute: the transcript the draft's tape lines are a legal edit of. The first sequence's,
+   *  unless the table names another (`cutFromSources` says which). */
   transcript: string;
 }
-
 
 export interface EpisodePointers {
   dataToml: string;
   episodeDir: string;
   projectId: string;
-  /** undefined = the multi-track sequence */
-  sequenceName?: string;
-  /** absolute; undefined when the table names no sequence transcript */
-  sequenceTranscript?: string;
+  /** the episode's recordings, each with its transcript file (absolute). Only a single
+   *  `[descript.sequence]` table, or none, can leave the file out (undefined). */
+  sources: Sources<string | undefined>;
   compositions: CompositionPointer[];
   /** absolute: the files the project was made from (`source_audio`); empty when not named.
    *  Build reads them where it would download (`seedSourceAudio`), checked by size and MD5. */
@@ -139,13 +149,13 @@ export function loadEpisodePointers(dataToml: string): EpisodePointers {
   if (!projectId) {
     throw new Error(`${dataToml} has no [descript] table with a project_id.\nAdd:\n  [descript]\n  project_id = "<uuid>"\n  [descript.sequence]\n  transcript = "transcript.md"\n  [[descript.composition]]\n  name = "draft1"\n  draft = "draft1.md"`);
   }
-  const seq = table(d.sequence);
   /** a path given in the file, from the episode's folder */
   const pathAt = (v: unknown): string | undefined => {
     const given = str(v);
     return given ? at(given) : undefined;
   };
-  const sequenceTranscript = pathAt(seq.transcript);
+  const sources = readSources(dataToml, d.sequence, pathAt);
+  const sequenceTranscript = allSources(sources)[0].transcript;
   const compositions = list(d.composition).map((c, i) => {
     const name = str(c.name);
     const draft = str(c.draft);
@@ -159,8 +169,39 @@ export function loadEpisodePointers(dataToml: string): EpisodePointers {
     return projectId ? [{ projectId, note: str(r.note) }] : [];
   });
   const sourceAudio = (Array.isArray(d.source_audio) ? d.source_audio : []).flatMap((f) => pathAt(f) ?? []);
-  return { dataToml: path.resolve(dataToml), episodeDir, projectId, sequenceName: str(seq.name), sequenceTranscript, compositions, sourceAudio, retired };
+  return { dataToml: path.resolve(dataToml), episodeDir, projectId, sources, compositions, sourceAudio, retired };
 }
+
+/** `[descript.sequence]` (one interview) or `[[descript.sequence]]` (each with a name and a transcript,
+ *  one of them `narration = true` when the narration has a recording of its own). */
+function readSources(dataToml: string, given: unknown, pathAt: (v: unknown) => string | undefined): Sources<string | undefined> {
+  if (!Array.isArray(given)) {
+    const one = table(given);
+    return interviewOnly(pathAt(one.transcript), str(one.name));
+  }
+  const bad = (why: string) => new Error(`${dataToml}: [[descript.sequence]]: ${why}`);
+  const all = given.map(table).map((t, i): Source => {
+    const sequence = str(t.name), transcript = pathAt(t.transcript);
+    if (!sequence || !transcript) throw bad(`#${i + 1} needs both name and transcript`);
+    if (t.narration !== undefined && typeof t.narration !== "boolean") throw bad(`"${sequence}": narration is true or false`);
+    return { role: t.narration ? "narration" : "interview", sequence, transcript };
+  });
+  if (all.length === 0) throw bad("the list is empty");
+  for (const [what, of] of [["is named", (s: Source) => s.sequence], ["is the transcript", (s: Source) => s.transcript]] as const) {
+    const seen = new Set<string | undefined>();
+    for (const s of all) {
+      if (seen.has(of(s))) throw bad(`"${of(s)}" ${what} twice`);
+      seen.add(of(s));
+    }
+  }
+  const [narration, second] = all.filter((s) => s.role === "narration");
+  if (second) throw bad(`two sequences are the narration ("${narration.sequence}" and "${second.sequence}"): a bare paragraph can be a cut of one only`);
+  return { interviews: all.filter((s) => s.role === "interview"), ...(narration ? { narration } : {}) };
+}
+
+/** Is a composition's draft cut from the episode's sources (the usual case), or from some other
+ *  file its table names? The words of a composition can only be compared with the first kind. */
+export const cutFromSources = (ptr: EpisodePointers, c: CompositionPointer): boolean => c.transcript === allSources(ptr.sources)[0].transcript;
 
 /**
  * The episode an argument that may also be a project means, or null when it names no data.toml:
@@ -243,7 +284,7 @@ export function recordComposition(dataToml: string, projectId: string, name: str
     lines[at] = `${lines[at].slice(0, lines[at].search(/\S/))}draft = ${quote(shown)}${comment}`;
   } else {
     const after = comps.length ? bodyEnd(comps[comps.length - 1])
-      : bodyEnd(headers(/^\s*\[descript\.sequence\]/)[0] ?? headers(/^\s*\[descript\]/)[0] ?? -1);
+      : bodyEnd(headers(/^\s*\[{1,2}descript\.sequence\]{1,2}/).at(-1) ?? headers(/^\s*\[descript\]/)[0] ?? -1);
     if (after < 0) throw new Error(`${dataToml}: could not find the [descript] table to add composition "${name}" to`);
     lines.splice(after + 1, 0, "", "[[descript.composition]]", `name = ${quote(name)}`, `draft = ${quote(shown)}`);
   }

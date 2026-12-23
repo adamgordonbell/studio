@@ -57,8 +57,8 @@ export interface CheckState {
  *  they would be after following the edit `from` → `p` (chain-check.ts `followFiles`);
  *  `accept(from, p)` makes that follow the files' state for the next op. */
 export interface Checker {
-  evaluate(p: ResolvedProject, from?: ResolvedProject): CheckState;
-  accept(from: ResolvedProject, to: ResolvedProject): void;
+  evaluate(p: ResolvedProject, from?: ResolvedProject): CheckState | Promise<CheckState>;
+  accept(from: ResolvedProject, to: ResolvedProject): void | Promise<void>;
 }
 
 export interface AppliedOp {
@@ -153,7 +153,7 @@ export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Pro
   const { order, refused } = planFixRun(opts.ops, opts.allowUnproven, opts.unavailable);
   const steps: FixRunStep[] = refused.map((r) => ({ op: r.op, verdict: "refused", rows: 0, why: r.why }));
   let cur = start;
-  let before = opts.checker.evaluate(cur);
+  let before = await opts.checker.evaluate(cur);
   for (const op of order) {
     const unproven = op.undoExact !== "proven";
     const step: FixRunStep = { op: op.name, verdict: "nothing", rows: 0, before, ...(unproven ? { unproven } : {}) };
@@ -171,13 +171,13 @@ export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Pro
     const runId = newActionId();
     const rows = stampRun(r.rows, cur, runId);
     step.rows = rows.length;
-    const after = opts.checker.evaluate(r.project, cur);
+    const after = await opts.checker.evaluate(r.project, cur);
     step.after = after;
     step.timing = checkTiming(cur, r.project, { rows, shifts: op.shiftsTime ? declaredShifts(cur, rows) : [] });
     const worse = [...checkWorse(before, after), ...(step.timing.ok ? [] : [describeTiming(step.timing)])];
     if (worse.length === 0) {
       const next = opts.commit ? await opts.commit(op, r.project, rows) : r.project;
-      opts.checker.accept(cur, r.project);
+      await opts.checker.accept(cur, r.project);
       cur = next;
       before = after;
       step.verdict = "applied";
@@ -198,7 +198,7 @@ export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Pro
       return { project: cur, steps, stopped: `${op.name}: the undo did not give the text back` };
     }
     step.verdict = "undone";
-    step.after = opts.checker.evaluate(u.project, cur);
+    step.after = await opts.checker.evaluate(u.project, cur);
   }
   return { project: cur, steps };
 }

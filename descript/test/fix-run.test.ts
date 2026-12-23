@@ -12,6 +12,7 @@ import { checkWorse, planFixRun, runFixes, type Checker, type CheckState } from 
 import { chainLinks, chainWorse, followFiles, type ChainFiles } from "../lib/episode/chain-check.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
+import { interviewOnly } from "../lib/episode/sources.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { trackById } from "../lib/id-types.js";
 
@@ -104,9 +105,9 @@ describe("the chain check in memory", () => {
     const transcript = sequenceMarkdown(structuredClone(p0.doc), undefined, {});
     const name = p0.compositions[0].composition.name!;
     // a draft that says what the composition plays: its own pull from the transcript
-    const draft = pullComposition(structuredClone(p0.doc), undefined, name, transcript, transcript).draft;
-    const files: ChainFiles = { transcript, comps: [{ name, draft }] };
-    const l0 = chainLinks(p0.doc, files);
+    const draft = (await pullComposition(structuredClone(p0.doc), interviewOnly(transcript), name, transcript)).draft;
+    const files: ChainFiles = { sources: interviewOnly(transcript), comps: [{ name, draft }] };
+    const l0 = await chainLinks(p0.doc, files);
     expect(l0.map((l) => l.verdict)).toEqual(["ok", "ok"]);
 
     // silence a word the composition plays
@@ -115,11 +116,11 @@ describe("the chain check in memory", () => {
     const w = t.formattedWords.find((x) => x.bare === cw.bare && Math.abs(x.startTime - cw.startTime) < 0.05) ?? t.formattedWords[40];
     const p1 = silence(p0, "redact-bleeds", [{ track: trackById(t.mediaRef.id), s0: w.startTime, s1: w.endTime } as Spec]).project;
     await tick();
-    const stale = chainLinks(p1.doc, files);
+    const stale = await chainLinks(p1.doc, files);
     await tick();
     expect(stale[0].verdict).toBe("fail");
     expect(chainWorse(l0, stale).length).toBeGreaterThan(0);
-    const followed = chainLinks(p1.doc, followFiles(files, p0.doc, p1.doc));
+    const followed = await chainLinks(p1.doc, await followFiles(files, p0.doc, p1.doc));
     expect(followed.map((l) => l.verdict)).toEqual(["ok", "ok"]);
     expect(chainWorse(l0, followed)).toEqual([]);
   }, 180_000);

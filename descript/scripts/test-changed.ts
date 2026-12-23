@@ -43,7 +43,7 @@ const naming = tests.filter((t) => {
   return names.some((n) => c.includes(`/${n}"`) || c.includes(`"${n}"`));
 });
 
-const hashed = new TestInputs(ROOT, [], "");
+const hashed = new TestInputs(ROOT);
 const reading = tests.filter((t) => hashed.reads(t, changed));
 
 const isSource = (f: string): boolean => /\.tsx?$/.test(f);

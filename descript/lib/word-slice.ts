@@ -17,8 +17,9 @@ export const WORD_OCCUPANCY = 0.5;
  * The words a span `[start, end]` holds. `words` is in time order. A word wholly inside is
  * held; a word the span's edge cuts through is held when at least half of it is inside, and
  * on an exact half it goes to the LATER span (`<` at the start edge, `<=` at the end edge), so
- * a word straddling two adjacent spans is in exactly one of them. A span inside a single word
- * holds it when it covers at least half of the word.
+ * a word straddling two adjacent spans is in exactly one of them. A span that meets one word only
+ * holds it when it covers at least half of the word, an exact half included, on either side: of two
+ * such spans that meet in the middle of the word both hold it. The app does the same.
  */
 export function wordsInSpan<W extends { startTime: number; endTime: number }>(words: W[], start: number, end: number): W[] {
   if (words.length === 0) return [];

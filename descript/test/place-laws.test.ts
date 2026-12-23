@@ -13,17 +13,20 @@ import { CUT, FIXTURES, GUEST, HOST, LENGTH, SEQ, clipsOf, silenceInPlace, type 
 import { mulberry32 } from "./seeded-rng.js";
 import { rowId } from "../cli/problems.js";
 import { compClocks, sceneClocks } from "../lib/audio/track-clock.js";
-import { asComp, asRef, asTrack, type CompT, type SeqT } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq, asTrack, plus, type CompT, type SeqT } from "../lib/clock-types.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { probeOfRow, sameFinding } from "../lib/fst/finding-id.js";
 import { rawForFinding } from "../lib/fst/finding-stamp.js";
+import { buildFstEdits } from "../lib/fst/edits.js";
 import { historyRows } from "../lib/fst/panel-rows.js";
 import { rowNow } from "../lib/fst/row-cursor.js";
 import { probKey } from "../lib/fst/row-list.js";
 import type { FindingRow } from "../lib/fst/routes.js";
-import { asTrackName, type TrackName } from "../lib/id-types.js";
+import { asTrackName, trackByName, type TrackName } from "../lib/id-types.js";
 import { must } from "../lib/maps.js";
 import { goTo, heard, placeAt, placeEntries, samePlace, type Clocks, type Place } from "../lib/place.js";
+import { isSpacer, spacerSpec } from "../lib/spacer.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
 
 const rng = mulberry32(20261223);
@@ -93,6 +96,11 @@ function spread(doc: DescriptDocument, at: number, by: number): void {
     else if (a.offset + a.duration > at) a.duration += by;
   }
 }
+/** One to four lengths that make up `whole`. */
+function pieces(whole: number): number[] {
+  const at = [0, ...Array.from({ length: Math.floor(rng() * 4) }, () => rng() * whole).sort((a, b) => a - b), whole];
+  return at.slice(1).map((b, i) => b - at[i]);
+}
 /** The clip at `i`, taken out between `from` and `to` seconds of its media. */
 function cutOut(doc: DescriptDocument, i: number, from: number, to: number): void {
   const taus = clipsOf(doc), a = taus[i].audioSegment!;
@@ -104,6 +112,10 @@ function cutOut(doc: DescriptDocument, i: number, from: number, to: number): voi
 const ELSEWHERE: Record<string, (doc: DescriptDocument, place: Place) => void> = {
   "a spread before it": (d, p) => spread(d, some(0, placeEntries(p)[0][1][0] - 0.5), some(0.5, 2)),
   "a spread after it": (d) => spread(d, some(11, 12), 1),
+  "a spread before it, its silence in several clips": (d, p) => {
+    spread(d, some(0, placeEntries(p)[0][1][0] - 0.5), some(0.5, 2));
+    for (const { timeline: { superTau } } of d.sequenceScenes!) superTau.taus = superTau.taus.flatMap((t) => (t.audioSegment!.mediaRefId ? [t] : (pieces(t.audioSegment!.duration).map(silence) as typeof superTau.taus)));
+  },
   "a cut before it": (d) => cutOut(d, 0, 1.003, some(1.1, 2)),
   "a clip after it struck": (d) => void (clipsOf(d)[2].isBlocked = true),
   "a clip after it moved to the front": (d) => void clipsOf(d).unshift(...clipsOf(d).splice(3, 1)),
@@ -161,6 +173,27 @@ describe("a place on a timeline", () => {
     expect(on((d) => cutOut(d, 1, 5.5, 7))).toEqual([]);
     expect(on((d) => silenceInPlace(d, `${SEQ}-guest`, 5.5, 7))).toEqual([]);
     expect(on((d) => { clipsOf(d)[1].isBlocked = true; clipsOf(d)[1].isBlocked = false; })).toEqual(whole);
+  });
+
+  always("SILENCED on its track and restored, all of it or a part from either edge, it is heard where it was, however many clips the silence is", () => {
+    const start = load(FIXTURES.plain()), place = somePlace(GUEST, 5.3, 9.5), [a, b] = placeEntries(place)[0][1];
+    const track = trackByName(NAME[GUEST]), on = (p: ResolvedProject) => heard(compClocks(p, compOf(p)), place);
+    const gone = applyEdits(start, buildFstEdits(start, { op: "redact", clock: "track", track, s0: a, s1: b }));
+    expect(on(gone)).toEqual([]);
+    const { taus } = must(gone.tracks.find((t) => t.mediaRef.id === GUEST), "the guest").scene.timeline.superTau;
+    const gap = must(taus.find((t) => isSpacer(t.audioSegment)), "the silence");
+    const run = applyEdits(gone, [{ type: "replaceTau", tauId: gap.id, newTaus: pieces(b - a).map((d) => spacerSpec(d)) }]);
+    expect(on(run)).toEqual([]);
+    // sound for it, or a shorter silence, changes the sequence's words or where they are: a rebuild is owed
+    for (const newTaus of [[{ mediaRefId: GUEST, offset: asRef(a), duration: b - a }], [spacerSpec((b - a) / 2)], []]) {
+      expect(() => applyEdits(gone, [{ type: "replaceTau", tauId: gap.id, newTaus }])).toThrow(/no rebuildSequenceAlignment/);
+    }
+    // the fixture's track plays its recording second for second, so the span is the same on the sequence
+    const from = asSeq(a), to = asSeq(b), part = (b - a) * (0.2 + 0.6 * rng());
+    const [s0, s1] = pick([[from, to], [from, plus(from, part)], [plus(to, -part), to]] as const);
+    const [back, ...more] = on(applyEdits(run, buildFstEdits(run, { op: "restore", track, s0, s1 })));
+    expect(more).toEqual([]);
+    expect([back.start, back.end].map((t) => t.toFixed(4))).toEqual([s0, s1].map((t) => t.toFixed(4)));
   });
 
   it("not heard, it is shown at what is left next to it; nothing near it left, nowhere", () => {

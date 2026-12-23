@@ -11,7 +11,9 @@ import type { Tau, DescriptDocument, Effect, TextAttribute, TimedTau } from "../
 import { invalidateAlignment, sequenceLabel } from "../../doc-helpers.js";
 import { keptByPieces, type KeptFields } from "../../clip-piece.js";
 import { clipAt, found } from "../../address.js";
+import { renderedDuration } from "../../coordinate-clock.js";
 import { uniqueId } from "../../doc-ids.js";
+import { isSpacer } from "../../spacer.js";
 import { eachEffect } from "../../effects.js";
 import { carveAttributes, carveSource, carveText } from "../carve.js";
 import { warnOfOtherWords } from "../clip-text.js";
@@ -19,11 +21,17 @@ import { makeTau } from "../make.js";
 import type { Handler } from "../apply-context.js";
 import type { TauSpec } from "../types.js";
 
+/** Silence for as long as before, in however many clips: a sequence's stored words and their sources name
+ *  no silent clip, so nothing about it changes. Sound for silence, or a shorter one, does change it. */
+const sameSilence = (was: Tau, now: TauSpec[]): boolean =>
+  isSpacer(was.audioSegment) && now.every(isSpacer) &&
+  Math.abs(now.reduce((s, n) => s + (n.duration ?? 0) / (n.speed || 1), 0) - renderedDuration(was.audioSegment)) < 1e-6;
+
 export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
   const { doc, ids } = ctx;
   const project = ctx.project();
   const { taus, index, addr, tau: originalTau } = found("replaceTau", clipAt(project, edit.tauId));
-  if (addr.on === "track") {
+  if (addr.on === "track" && !sameSilence(originalTau, edit.newTaus)) {
     const stale = project.sequences.filter((s) => s.tracks.some((t) => t.scene.id === addr.id) && !ctx.willRebuild(s.mediaRef.id));
     if (stale.length > 0) {
       throw new Error(`replaceTau: ${edit.tauId} is a track clip, and the batch has no rebuildSequenceAlignment after it for ${stale.map((s) => `"${sequenceLabel(s) || s.mediaRef.id}"`).join(", ")}: the words of the sequence and its compositions would no longer match (lib/track-sequences.ts makes the rebuilds)`);

@@ -117,8 +117,12 @@ function spliceEntries(
     const sp = spans.get(`${e.sceneId}|${e.tauId}`);
     if (!sp || m < sp[0] - 1e-6 || m > sp[1] + 1e-6) touch(w.startTime, w.endTime);
   }
-  // an entry naming a clip that is gone
-  old.forEach((e, i) => { if (!spans.has(`${e.sceneId}|${e.tauId}`)) replace[i] = true; });
+  // an entry, with a word or without, naming a clip that is gone or that plays elsewhere now: left, the write
+  // that takes that clip would change it, far from its own place
+  old.forEach((e, i) => {
+    const sp = spans.get(`${e.sceneId}|${e.tauId}`);
+    if (!sp || e.offset >= sp[1] || plus(e.offset, e.duration) <= sp[0]) replace[i] = true;
+  });
   if (!replace.some(Boolean)) return old;
   const out: AlignmentSourceEntry[] = [];
   for (let i = 0; i < old.length; ) {

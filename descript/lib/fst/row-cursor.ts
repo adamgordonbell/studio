@@ -6,25 +6,32 @@
  * would come to mean another finding. In: that finding, and the rows as they are now. Out: an index or
  * a row. It must not know the DOM, the keys, or the store.
  */
+import { probeOfRow, sameFinding, type FindingProbe } from "./finding-id.js";
 import type { LintRow } from "./routes.js";
 import { placeOf, probKey, type ListFilter } from "./row-list.js";
 
-/** The row that is this finding now. A stretch that plays twice gives two rows one key, so among those
- *  the one nearest where it was. */
-export function sameFinding(rows: readonly LintRow[], was: LintRow): LintRow | null {
+const probe = (i: LintRow): FindingProbe | null => (i.mark ? null : probeOfRow({ ...i, raw: i.raw }));
+
+/** The row that is this finding now, matched as a dismissal is (`sameFinding`), so an edit upstream does
+ *  not lose it. A stretch that plays twice is two rows, so among those the one nearest where it was. */
+export function rowNow(rows: readonly LintRow[], was: LintRow): LintRow | null {
   if (rows.includes(was)) return was;
-  const key = probKey(was), far = (i: LintRow): number => Math.abs((i.compTime ?? Infinity) - (was.compTime ?? 0));
+  const me = probe(was), key = probKey(was), far = (i: LintRow): number => Math.abs((i.compTime ?? Infinity) - (was.compTime ?? 0));
+  const isIt = (i: LintRow): boolean => {
+    const p = me && probe(i);
+    return p ? sameFinding(p, me) : probKey(i) === key;
+  };
   let best: LintRow | null = null;
-  for (const i of rows) if (probKey(i) === key && (!best || far(i) < far(best))) best = i;
+  for (const i of rows) if (isIt(i) && (!best || far(i) < far(best))) best = i;
   return best;
 }
 
 /** What the cursor is on after a rebuild. `listed` = the rows it can walk, `rows` = every row. `gone` =
  *  just handled: hold its place. `off` = only filtered out: it comes back with the filter. */
 export function reanchor(cur: LintRow, listed: readonly LintRow[], rows: readonly LintRow[], hidden: ReadonlySet<string>): { at: number } | { gone: "ignored" | "resolved" } | { off: true } {
-  const here = sameFinding(listed, cur);
+  const here = rowNow(listed, cur);
   if (here) return { at: listed.indexOf(here) };
-  const now = sameFinding(rows, cur);
+  const now = rowNow(rows, cur);
   if (now?.ignored) return { gone: "ignored" };
   return !now || hidden.has(probKey(cur)) ? { gone: "resolved" } : { off: true };
 }

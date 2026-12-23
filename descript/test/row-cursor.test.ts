@@ -1,6 +1,6 @@
 /** row-cursor.test.ts — the cursor after the list is rebuilt under it (lib/fst/row-cursor.ts). */
 import { describe, it, expect } from "vitest";
-import { reanchor, sameFinding, stepTarget } from "../lib/fst/row-cursor.js";
+import { reanchor, rowNow, stepTarget } from "../lib/fst/row-cursor.js";
 import { placeOf, probKey } from "../lib/fst/row-list.js";
 import type { LintRow } from "../lib/fst/routes.js";
 
@@ -8,16 +8,16 @@ const words = new Set<string>(), NONE = new Set<string>();
 const row = (src: number, compTime: number | undefined, more: object = {}): LintRow => ({ rule: "tau-filler", message: "m", speaker: "adam", srcStart: src, srcEnd: src + 1, compTime, ...more }) as unknown as LintRow;
 const [a, b, c, d] = [row(1, 10), row(2, 20), row(3, 30), row(4, 40)];
 
-describe("sameFinding", () => {
+describe("rowNow", () => {
   it("finds the finding in a fresh list, and nothing once it is gone", () => {
     const fresh = [row(1, 9), row(2, 19)];
-    expect(sameFinding(fresh, b)).toBe(fresh[1]);
-    expect(sameFinding([a], b)).toBeNull();
+    expect(rowNow(fresh, b)).toBe(fresh[1]);
+    expect(rowNow([a], b)).toBeNull();
   });
   it("a stretch that plays twice: the one nearest where it was", () => {
     const [first, second] = [row(1, 10), row(1, 200)];
-    expect(sameFinding([first, second], row(1, 198))).toBe(second);
-    expect(sameFinding([first, second], second)).toBe(second);
+    expect(rowNow([first, second], row(1, 198))).toBe(second);
+    expect(rowNow([first, second], second)).toBe(second);
   });
 });
 

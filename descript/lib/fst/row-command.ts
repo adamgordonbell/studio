@@ -295,5 +295,5 @@ export function clearedWith<R extends { rule: string; seamFrom?: number; seamTo?
 /** What an ignore (or its return) sends to know the finding by again; the caller adds its composition. */
 export function ignoreBody(r: FindingRow, policy: RowPolicy): IgnoreBody | Refusal {
   if (!r.spanClock) return refuse("no-span", "no span on this finding");
-  return { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: runOf(r), text: r.text || (policy.ignoreText === "text-or-message" ? r.message : r.text) };
+  return { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw, text: r.text || (policy.ignoreText === "text-or-message" ? r.message : r.text) };
 }

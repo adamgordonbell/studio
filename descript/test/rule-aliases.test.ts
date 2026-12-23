@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import { asRef, asComp } from "../lib/clock-types.js";
 import { dedupeFindings, type ResolvedEntry } from "../lib/fst/resolved.js";
 import { isIgnored, type IgnoreEntry } from "../lib/fst/ignores.js";
-import { unignoreProbe } from "../lib/fst/ignore-row.js";
 import { rowKey } from "../lib/lint/finding-time.js";
 import { spanClockOfRule } from "../lib/lint/finding-span.js";
 import { currentRule, RETIRED_RULE_NAMES, RULE_NAMES } from "../lib/lint/rule-names.js";
@@ -29,7 +28,7 @@ describe("the names of rules that are gone", () => {
 
   it("an ignore stored under one still ignores, and Unignore on its History row still finds it", () => {
     expect(isIgnored([oldCut], cut(100.1))).toBe(true);
-    expect(unignoreProbe([], [oldCut], { rule: "tau-cut-sound", speaker: "don", s0: 100, s1: 100.4 })).toBe(oldCut);
+    expect(isIgnored([oldCut], { rule: "tau-cut-sound", speaker: "don", s0: 100, s1: 100.4 })).toBe(true);
   });
 
   it("two resolved rows of one finding, one under each name, are drawn once", () => {

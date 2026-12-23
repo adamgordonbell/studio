@@ -22,6 +22,7 @@ export function rowOfDismissal(e: Extract<HistoryRow, { kind: "ignore" }>): Find
     message: e.message,
     ...spanAs(e.rule, e.s0, e.s1),
     ...(e.run ? { runStart: asRef(e.run[0]), runEnd: asRef(e.run[1]) } : {}),
+    ...(e.raw ? { raw: e.raw } : {}),
     ignored: true,
     ...(e.at ? { ignoredAt: e.at } : {}),
   };

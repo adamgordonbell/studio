@@ -13,7 +13,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { trackSlots, type TrackSeg } from "../lib/coordinate-clock.js";
-import { rawSpansOf, sameFinding, MATCH_EPS, type FindingId } from "../lib/fst/finding-id.js";
+import { sameFinding, type FindingId } from "../lib/fst/finding-id.js";
+import { placeAt, MATCH_EPS } from "../lib/place.js";
 import { addIgnore, isIgnored, readIgnores } from "../lib/fst/ignores.js";
 import { addResolved, readResolved } from "../lib/fst/resolved.js";
 import type { TrackTau } from "../lib/types.js";
@@ -48,20 +49,20 @@ const SPREAD = new Map([
   [asTrackName("don"), segsOf([audio(0, 50), spacer(2), audio(50, 50)])],
 ]);
 
-describe("rawSpansOf", () => {
+describe("placeAt", () => {
   it("maps a span onto every track that plays it", () => {
-    const raw = rawSpansOf(IDENTITY, asSeq(60), asSeq(61))!;
+    const raw = placeAt(IDENTITY, asSeq(60), asSeq(61))!;
     expect(raw[asTrackName("adam")][0]).toBeCloseTo(60, 2);
     expect(raw[asTrackName("adam")][1]).toBeCloseTo(61, 2);
     expect(raw[asTrackName("don")][0]).toBeCloseTo(60, 2);
   });
   it("is undefined when no track plays the span (fully redacted)", () => {
     const MUTED = new Map([[asTrackName("adam"), segsOf([audio(0, 60), audio(60, 2, 0), audio(62, 38)])]]);
-    expect(rawSpansOf(MUTED, asSeq(60.5), asSeq(61.5))).toBeUndefined();
+    expect(placeAt(MUTED, asSeq(60.5), asSeq(61.5))).toBeUndefined();
   });
 });
 
-describe("rawSpansOf — a span whose ends sit in a spread's inserted silence", () => {
+describe("placeAt — a span whose ends sit in a spread's inserted silence", () => {
   // a tight turn at an earlier spread: each track has its spacer at one end of the span
   const turn = (lead: number) =>
     new Map([
@@ -69,14 +70,14 @@ describe("rawSpansOf — a span whose ends sit in a spread's inserted silence", 
       [asTrackName("don"), segsOf([...(lead ? [spacer(lead)] : []), audio(0, 49), spacer(2), audio(49, 51)])],
     ]);
   it("takes each track's played part of the span", () => {
-    const raw = rawSpansOf(turn(0), asSeq(49.5), asSeq(51.5))!;
+    const raw = placeAt(turn(0), asSeq(49.5), asSeq(51.5))!;
     expect(raw[asTrackName("adam")][0]).toBeCloseTo(49.5, 2);
     expect(raw[asTrackName("adam")][1]).toBeCloseTo(50, 2);
     expect(raw[asTrackName("don")][0]).toBeCloseTo(49, 2);
     expect(raw[asTrackName("don")][1]).toBeCloseTo(49.5, 2);
   });
   it("so the finding is still the same one after a spread upstream moves it", () => {
-    const f = (s0: number, clocks: Map<TrackName, TrackSeg[]>) => ({ rule: "tau-tight-seam" as const, speaker: "both", s0, s1: s0 + 2, raw: rawSpansOf(clocks, asSeq(s0), asSeq(s0 + 2)) });
+    const f = (s0: number, clocks: Map<TrackName, TrackSeg[]>) => ({ rule: "tau-tight-seam" as const, speaker: "both", s0, s1: s0 + 2, raw: placeAt(clocks, asSeq(s0), asSeq(s0 + 2)) });
     expect(sameFinding(f(49.5, turn(0)), f(52.5, turn(3)))).toBe(true);
     expect(sameFinding(f(49.5, turn(0)), f(49.5, turn(3)))).toBe(false); // the same numbers, other audio
   });
@@ -88,7 +89,7 @@ describe("sameFinding", () => {
     speaker: "both",
     s0,
     s1,
-    raw: rawSpansOf(clocks, asSeq(s0), asSeq(s1)),
+    raw: placeAt(clocks, asSeq(s0), asSeq(s1)),
   });
   it("matches on the plain span (raw-clock rules, legacy entries)", () => {
     expect(sameFinding({ rule: "tau-filler", speaker: "adam", s0: 12.3, s1: 12.9 }, { rule: "tau-filler", speaker: "adam", s0: 12.3, s1: 12.9 })).toBe(true);
@@ -136,9 +137,9 @@ describe("ignore + resolved stores with raw identity", () => {
   const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "fst-id-"));
   it("an ignore recorded pre-spread still matches the shifted finding", () => {
     const dir = tmp();
-    addIgnore("p1", { rule: "tau-crosstalk", speaker: "both", s0: asRef(60), s1: asRef(61), raw: rawSpansOf(IDENTITY, asSeq(60), asSeq(61)) }, dir);
+    addIgnore("p1", { rule: "tau-crosstalk", speaker: "both", s0: asRef(60), s1: asRef(61), raw: placeAt(IDENTITY, asSeq(60), asSeq(61)) }, dir);
     const list = readIgnores("p1", dir);
-    expect(isIgnored(list, { rule: "tau-crosstalk", speaker: "both", s0: 62, s1: 63, raw: rawSpansOf(SPREAD, asSeq(62), asSeq(63)) })).toBe(true);
+    expect(isIgnored(list, { rule: "tau-crosstalk", speaker: "both", s0: 62, s1: 63, raw: placeAt(SPREAD, asSeq(62), asSeq(63)) })).toBe(true);
     expect(isIgnored(list, { rule: "tau-crosstalk", speaker: "both", s0: 62, s1: 63 })).toBe(false); // no raw → legacy only
   });
   it("resolved log: re-resolving the same identity APPENDS — the older row is not replaced", () => {
@@ -147,9 +148,9 @@ describe("ignore + resolved stores with raw identity", () => {
     // two edits happened, both are individually revertible, and deleting the first is what ate a
     // revert row and 38 of 40 fixture runs (see resolved.test.ts, "append-only action log").
     const dir = tmp();
-    const id = { rule: "tau-crosstalk" as const, speaker: "both", s0: asSeq(60), s1: asSeq(61), raw: rawSpansOf(IDENTITY, asSeq(60), asSeq(61)) };
+    const id = { rule: "tau-crosstalk" as const, speaker: "both", s0: asSeq(60), s1: asSeq(61), raw: placeAt(IDENTITY, asSeq(60), asSeq(61)) };
     const first = { ...id, message: "m", op: "redact", at: "2026-07-15T00:00:00Z" };
-    const second = { ...id, s0: asSeq(62), s1: asSeq(63), raw: rawSpansOf(SPREAD, asSeq(62), asSeq(63)), message: "m", op: "spread:adam→don", at: "2026-07-15T01:00:00Z" };
+    const second = { ...id, s0: asSeq(62), s1: asSeq(63), raw: placeAt(SPREAD, asSeq(62), asSeq(63)), message: "m", op: "spread:adam→don", at: "2026-07-15T01:00:00Z" };
     addResolved("p1", [first], dir);
     addResolved("p1", [second], dir);
     const list = readResolved("p1", dir);

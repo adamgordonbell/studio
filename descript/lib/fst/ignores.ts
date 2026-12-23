@@ -17,7 +17,8 @@
 import type { RefT } from "../clock-types.js";
 import path from "node:path";
 import { fstStateDir, objectsUnder, readStateFile, writeStateFile } from "./state-dir.js";
-import { probeOfRow, rawSpansOf, sameFinding, type FindingProbe, type RawSpans } from "./finding-id.js";
+import { probeOfRow, sameFinding, type FindingProbe } from "./finding-id.js";
+import { placeAt, type Place } from "../place.js";
 import type { RuleName } from "../lint/rule-names.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
 import { sceneClocks } from "../audio/track-clock.js";
@@ -36,7 +37,7 @@ export interface IgnoreEntry {
   run?: [RefT, RefT];
   /** per-track raw-clock spans (see finding-id.ts) — the shift-stable identity
    *  for sequence-clock rules; entries recorded before this field match on s0/s1 */
-  raw?: RawSpans;
+  raw?: Place;
   text?: string; // display only — what the ignored finding said
   at?: string; // ISO date the ignore was recorded (display only)
   /** comp the user was working in when they ignored (display scoping only — the
@@ -72,7 +73,7 @@ export function addIgnore(projectId: string, entry: IgnoreEntry, dir: string = i
  *  Returns the updated list. */
 export function removeIgnore(
   projectId: string,
-  f: { rule: RuleName; speaker?: string; s0: number; s1: number; run?: [number, number]; raw?: RawSpans },
+  f: { rule: RuleName; speaker?: string; s0: number; s1: number; run?: [number, number]; raw?: Place },
   dir: string = ignoresDir(),
 ): IgnoreEntry[] {
   const list = readIgnores(projectId, dir).filter((e) => !isIgnored([e], f));
@@ -97,7 +98,7 @@ export function ignoredIn(project: ResolvedProject, rule: RuleName, list: Ignore
   if (list.length === 0) return () => false;
   const clocks = spanClockOfRule(rule) === "seq" ? sceneClocks(project) : undefined;
   return (s0, s1, run) => {
-    const raw = clocks && rawSpansOf(clocks, asSeq(s0), asSeq(s1));
+    const raw = clocks && placeAt(clocks, asSeq(s0), asSeq(s1));
     const probe = probeOfRow({ rule, srcStart: s0, srcEnd: s1, runStart: run?.[0], runEnd: run?.[1], raw });
     return probe !== null && isIgnored(list, probe);
   };

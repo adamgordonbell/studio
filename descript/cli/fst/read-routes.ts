@@ -15,9 +15,9 @@ import type { Exchange, RouteTable } from "./router.js";
 import { pcmOf, type Place, type Session } from "./session.js";
 import path from "node:path";
 import { spectroFromArray } from "../../lib/audio/spectro.js";
-import { rawSpanToComp, sceneClocks, trackToSeq } from "../../lib/audio/track-clock.js";
+import { compClocks } from "../../lib/audio/track-clock.js";
 import { blendPeaksFromArrays, encodeWav16, PEAKS_CACHE_SR as SR, peaksFromArray, readMixWindow, type PeakMode } from "../../lib/audio/wav-peaks.js";
-import { asRef, between, type RefT } from "../../lib/clock-types.js";
+import { asRef, type RefT } from "../../lib/clock-types.js";
 import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
 import { ignoresDir, type IgnoreEntry } from "../../lib/fst/ignores.js";
 import { isPointMark, listMarkSets, markKind, markLabels, marksDir, readFeedback, readMarkSet, renderMarksHtml, type MarkRow } from "../../lib/fst/marks.js";
@@ -26,7 +26,7 @@ import { dirStamp, fileStamp, gzipOnly } from "../../lib/fst/reply-cache.js";
 import { resolvedDir } from "../../lib/fst/resolved.js";
 import { revertPlanOf } from "../../lib/fst/revert-memo.js";
 import type { RouteResponse } from "../../lib/fst/routes.js";
-import { seqMappers } from "../../lib/fst/seq-mappers.js";
+import { goTo, heard, type Place as TapePlace } from "../../lib/place.js";
 import { combineLabelings, labelsToSequence } from "../../lib/label-lift.js";
 import { cname, CompositionNameError, requireComposition } from "../../lib/pick-comp.js";
 import type { ResolvedComposition, ResolvedProject } from "../../lib/types.js";
@@ -132,19 +132,14 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     const set = readMarkSet(s.projectId, x.query(route, "set") ?? sets[0]?.set ?? "") ?? null;
     const lanes = await lint.tracks(place.view);
     const { project } = place.view;
-    const mappers = seqMappers(project, (place.view.comp(place.name) ?? comp).taus);
-    const clocks = sceneClocks(project);
+    const clocks = compClocks(project, place.view.comp(place.name) ?? comp);
     const answers = set ? readFeedback(s.projectId, set.set) : {};
     const rows: MarkRow[] = (set?.marks ?? []).filter(isPointMark).map((m) => {
-      const { toComp } = mappers.forTrack(m.track);
-      const end = m.end ?? m.start;
-      const clock = clocks.get(m.track);
-      const middle = clock ? trackToSeq(clock, between(m.start, end)) : null;
-      const exact = middle === null ? null : toComp(middle);
+      const at: TapePlace = { [m.track]: [m.start, m.end ?? m.start] };
       return {
         ...m,
-        compT: exact ?? rawSpanToComp(clocks, m.track, toComp, m.start, end),
-        inComp: exact !== null,
+        compT: goTo(clocks, at)?.start ?? null,
+        inComp: heard(clocks, at).length > 0,
         lane: lanes.findIndex((t) => t.name === m.track),
         feedback: answers[m.id],
       };

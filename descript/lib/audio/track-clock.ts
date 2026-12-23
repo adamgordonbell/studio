@@ -17,10 +17,10 @@
  * `trackMeta` name, matching `TrackEnergy.name`.
  */
 
-import { identitySeg, isActiveAudioTau, outEnd, outOf, segAt, srcOf, toSource, trackSlots, type TrackSeg, AT_EDGE, SAME, holds, playsInstant } from "../coordinate-clock.js";
+import { identitySeg, isActiveAudioTau, outEnd, outOf, segAt, srcOf, toSource, trackSlots, compSegs, compose, type CompSeg, type Seg, type TrackSeg, AT_EDGE, SAME, holds, playsInstant } from "../coordinate-clock.js";
 import { trackMeta } from "./resolve-energy.js";
-import type { ResolvedProject, ResolvedTrack } from "../types.js";
-import { between, earlier, playedLen, later, plus, type CompT, type SeqT, type TrackT } from "../clock-types.js";
+import type { ResolvedProject, ResolvedTrack, Tau } from "../types.js";
+import { between, earlier, playedLen, later, plus, type CompT, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
 import { twinGroups } from "../sequence-twins.js";
 
@@ -76,6 +76,27 @@ export function sceneClocks(project: ResolvedProject): Map<TrackName, TrackSeg[]
     clocks.set(meta.name, trackClock(t));
   });
   return clocks;
+}
+
+/** What a composition plays of each track's recording, keyed as `sceneClocks`: through the sequence a clip
+ *  cites, or straight from a clip that cites the recording itself (the duplicate-audio comps). A clip plays
+ *  the tracks of the sequence IT cites, so two sequences over the same recordings do not mix here, and a
+ *  composition of both has every place each plays. */
+export function compClocks(project: ResolvedProject, comp: { taus: Tau[] }): Map<TrackName, Seg<CompT, TrackT>[]> {
+  const byRef = new Map<string, CompSeg[]>();
+  for (const s of compSegs(comp.taus)) byRef.set(s.refId, [...(byRef.get(s.refId) ?? []), s]);
+  const out = new Map<TrackName, Seg<CompT, TrackT>[]>();
+  project.tracks.forEach((t, idx) => {
+    const name = trackMeta(project, t, idx)?.name;
+    if (!name) return;
+    const direct = byRef.get(t.mediaRef.id) ?? [];
+    const through = project.sequences.filter((sq) => sq.tracks.includes(t)).flatMap((sq) => byRef.get(sq.mediaRef.id) ?? []);
+    const plays = [...compose<CompT, RefT, TrackT>(through, trackClock(t)), ...compose<CompT, RefT, TrackT>(direct, DIRECT_CLOCK)];
+    // twins read unscoped: two tracks of one name, both of the same recording; it is direct for each
+    const had = out.get(name) ?? [];
+    out.set(name, [...had, ...plays].sort((a, b) => a.outStart - b.outStart));
+  });
+  return out;
 }
 
 /** Look up a track's scene clock, REQUIRING the key to exist. An absent key means
@@ -238,39 +259,6 @@ export function requireSeqSpanToTrack(segs: TrackSeg[], s0: SeqT, s1: SeqT, wher
   const span = seqSpanToTrack(segs, s0, s1);
   if (!span) throw new Error(`${where}: nothing of sequence ${s0.toFixed(2)}–${s1.toFixed(2)}s plays on this track (spacer or cut material) — refusing to guess a track time`);
   return span;
-}
-
-/** The outward probe offsets rawSpanToComp tries, in order: the span itself, then just
- *  before/after, then wider — landing NEAR a silenced gap when the exact point doesn't map. */
-const RAW_PROBE = [0, -0.25, 0.25, -1, 1, -3, 3] as const;
-
-/**
- * A raw/source span → composition time (spread-proof), for the history/jump feed. Maps the
- * source point through the track's scene clock to sequence time (`trackToSeq`), then hands it to
- * the injected `seqToComp` (comp-clock lives in coordinate-clock.ts — kept as a callback so
- * this module doesn't depend on it). Silenced spans don't map (their source plays nowhere),
- * so it probes OUTWARD from `[r0,r1]` — before it, after it, then wider — landing near the gap
- * (its edge is where the listener wants to be). `null` if nothing on `name`'s clock maps.
- * The single home for the inline `rawJump` that lived in cli/fst-serve.ts (/history).
- */
-export function rawSpanToComp(
-  clocks: Map<TrackName, TrackSeg[]>,
-  name: TrackName,
-  seqToComp: (seqT: SeqT) => CompT | null,
-  r0: TrackT,
-  r1: TrackT = r0,
-): CompT | null {
-  const segs = clocks.get(name);
-  if (!segs) return null;
-  for (const off of RAW_PROBE) {
-    const t = off <= 0 ? plus(r0, off) : plus(r1, off); // ≤0 probes from the start, >0 from the end
-    const m = trackToSeq(segs, t);
-    if (m != null) {
-      const ct = seqToComp(m);
-      if (ct != null) return ct;
-    }
-  }
-  return null;
 }
 
 /** Which tracks a composition clip may be judged against, keyed by the clip's mediaRefId.

@@ -15,6 +15,7 @@ import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
 import type { LintRow } from "./routes.js";
 import type { RowQuestion } from "./marks.js";
 import type { Tier } from "./tier.js";
+import { namedBy } from "../place.js";
 import { rowKey } from "../lint/finding-time.js";
 import { identitySpeaker } from "../lint/rule-names.js";
 
@@ -34,10 +35,14 @@ type Lexicon = ReadonlySet<string>;
 
 // ── one row ───────────────────────────────────────────────────
 
-/** The finding a row is, from one lint to the next: its rule, speaker and span (a row with no span:
- *  its rule and what it says). Two rows share one when the same stretch of tape plays twice. */
-export const probKey = (i: LintRow): string =>
-  i.srcStart != null && i.srcEnd != null ? `${i.rule}|${identitySpeaker(i)}|${i.srcStart.toFixed(3)}|${i.srcEnd.toFixed(3)}` : rowKey(i);
+/** The finding a row is, from one lint to the next, as one string: its rule, speaker and place (a row with
+ *  no place: its rule and what it says). Two rows share one when the same stretch of tape plays twice.
+ *  Which row IS a finding is `rowNow`'s to say (row-cursor.ts): a place found again can be a hair off. */
+export function probKey(i: LintRow): string {
+  const on = i.raw && namedBy(i.raw);
+  const [where, s0, s1] = on ? [`${on[0]}:`, ...on[1]] : ["", i.srcStart, i.srcEnd];
+  return s0 != null && s1 != null ? `${i.rule}|${identitySpeaker(i)}|${where}${s0.toFixed(3)}|${s1.toFixed(3)}` : rowKey(i);
+}
 
 /** A cut through the other speaker's sound with a mute on offer (a "bleed"): its own kind, split out
  *  of the cut-sound rule so the mute candidates can be listed alone. */

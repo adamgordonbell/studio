@@ -29,7 +29,7 @@ import { clearedWith, onSpedClip, rowCommand } from "../../lib/fst/row-command.j
 import { PANEL } from "../../lib/fst/row-policy.js";
 import { batchOffer, chipModel, panelRows, placeOf, probKey, questionsOf, rowTier, typeLabel, type BatchOffer, type BatchWrite } from "../../lib/fst/row-list.js";
 import { twoPress } from "../../lib/fst/two-press.js";
-import { reanchor, sameFinding, stepTarget } from "../../lib/fst/row-cursor.js";
+import { reanchor, rowNow, stepTarget } from "../../lib/fst/row-cursor.js";
 import { historyFailed, lintFailed, lintReply, type Asked, type Shown } from "../../lib/fst/lint-reply.js";
 import { historyRowModel, rowModel, tombstoneModel, type RowModel } from "../../lib/fst/row-model.js";
 
@@ -494,7 +494,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
 
   /** The armed finding as the list has it NOW (null = nothing armed, or it has gone). The band keeps
    *  the row it was armed with, and an edit since then may have resolved or moved it. */
-  function armedRow(): LintRowLike | null { return PB.audFinding&&sameFinding(PR.rows,PB.audFinding); }
+  function armedRow(): LintRowLike | null { return PB.audFinding&&rowNow(PR.rows,PB.audFinding); }
   function trOf(i: LintRowLike): HTMLTableRowElement | null {
     const k=probKey(i); const hit=PROBNAV.find(e=>probKey(e.i)===k); return hit?hit.tr:null;
   }

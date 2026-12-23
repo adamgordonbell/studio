@@ -12,7 +12,7 @@
  *              still unmatched is REFUSED — text that isn't on tape is never guessed.
  *   3. COMPILE the target word order into clip edits:
  *              A. each touched clip → its kept pieces (`replaceTau`; cut point = gap midpoint),
- *              B. restored spans → new clips (`replaceTau` on a clean anchor, then moved),
+ *              B. restored spans → new clips (`insertTaus`), each put in where it goes,
  *              C. clip order → `moveTaus` for every run not on the longest already-ordered chain,
  *              D. headings → the composition's markers are the md's (headings.ts): added, taken out,
  *                 moved and reworded.
@@ -40,7 +40,7 @@ import { findComp } from "../comp-edits.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../merge-contiguous-edits.js";
 import { refWordsFor, speakerOf, compWordStream, pullComp, tauWords, wordLocations, type PullMap } from "./pull.js";
 import { describeHeading, headingEdits, headingText, matchHeadings, type HeadingDiff, type HeadingSides } from "./headings.js";
-import { mustGet } from "../maps.js";
+import { must, mustGet } from "../maps.js";
 
 // ─── Parse ────────────────────────────────────────────────────────────────────
 
@@ -756,11 +756,12 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     if (j !== after.length) throw new Error(`piece walk mismatch: ${j} pieces vs ${after.length} taus`);
   }
 
-  // B. restored spans → new clips on a clean anchor
+  // B. restored spans → new clips
   const created: string[] = [];
   if (plan.restored.length) {
-    // Each restored span goes in right after the clip that precedes it in the target (so nothing
-    // near an unrelated marker is disturbed), falling back to the first clean clip.
+    // Each goes in right after the clip that precedes it in the target, whatever that plays, or in
+    // front of the first when none does. Anywhere else, inside a run, it would break that run in two,
+    // and every clip of the run would be moved to mend it.
     for (let ri = 0; ri < runs.length; ri++) {
       const run = runs[ri];
       if (run.kind !== "r") continue;
@@ -770,15 +771,13 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
       const curTaus = findComp(p1, map.comp).taus;
       const byId = new Map(curTaus.map((t) => [t.id, t]));
       let pi = ri - 1; while (pi >= 0 && !runTaus[pi].length) pi--;
-      const before = pi >= 0 ? [...runTaus[pi]].reverse().map((id) => byId.get(id)) : [];
-      const like = before.find(isClean) ?? curTaus.find(isClean); // a clip of the same recording: its gain and speed
-      // Beside a clip of its own recording when the one before it is that; else straight after the one
-      // before it, whatever that plays, so the clips around are not moved.
-      const anchor = before.find(isClean) ?? before[0] ?? like ?? curTaus[0];
-      if (!anchor) throw new Error("no clip to insert restored audio next to");
-      p1 = step(p1, [{ type: "insertTaus", afterTauId: anchor.id, newTaus: [{ ...pieceOf(like?.audioSegment ?? { mediaRefId: r.ref }, r.s, r.e - r.s), mediaRefId: r.ref }] }]);
-      const t2 = findComp(p1, map.comp).taus;
-      const id = t2[t2.findIndex((t) => t.id === anchor.id) + 1].id;
+      const before = pi >= 0 ? [...runTaus[pi]].reverse() : [];
+      const like = before.map((id) => byId.get(id)).find(isClean) ?? curTaus.find(isClean); // a clip of the same recording: its gain and speed
+      const [last] = before, first = runTaus.slice(ri + 1).find((ids) => ids.length)?.[0];
+      const place = last !== undefined ? { afterTauId: last } : first !== undefined ? { beforeTauId: first } : undefined;
+      if (!place) throw new Error("no clip to insert restored audio next to");
+      p1 = step(p1, [{ type: "insertTaus", ...place, newTaus: [{ ...pieceOf(like?.audioSegment ?? { mediaRefId: r.ref }, r.s, r.e - r.s), mediaRefId: r.ref }] }]);
+      const { id } = must(findComp(p1, map.comp).taus.find((t) => !byId.has(t.id)), "the clip put in");
       runTaus[ri].push(id);
       created.push(id);
     }

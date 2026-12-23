@@ -185,7 +185,7 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
         else silencedIn.add(at.addr.id);
         break;
       }
-      case "insertTaus": cut(compOfClip(e.afterTauId)); break;
+      case "insertTaus": cut(compOfClip(e.afterTauId ?? e.beforeTauId)); break;
       case "restoreTaus":
         cut(e.compositionId);
         // what stood on the last clip comes back with it

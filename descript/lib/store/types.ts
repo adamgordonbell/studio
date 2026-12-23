@@ -465,15 +465,15 @@ export type Edit =
       tauIds: string[];
       beforeTauId: string | null;
     }
-  | {
-      /** Insert new composition clips right after `afterTauId`, leaving that tau untouched. Text
+  | ({
+      /** Insert new composition clips right after `afterTauId`, or right before `beforeTauId` (the only
+       *  way to the front), leaving that tau untouched. Text
        *  is carved from the source alignment for each spec's own span (as replaceTau does), or is
        *  the words of the recording it names when that is not the anchor's; ids
        *  are deterministic off the anchor. Restores audio a cut removed (comp-push). */
       type: "insertTaus";
-      afterTauId: string;
       newTaus: TauSpec[];
-    }
+    } & ({ afterTauId: string; beforeTauId?: undefined } | { beforeTauId: string; afterTauId?: undefined }))
   | {
       /** Put clips that were taken out of a composition back, before the clip they stood before
        *  (null = the end): each spec holds the clip as it was (`clip`) and its text. The undo of a

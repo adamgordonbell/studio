@@ -14,47 +14,15 @@
 import { spedClipOf, SPED_WHY, type ClipLike } from "./sped-clips.js";
 import { fillerCutTarget } from "./cut-seam.js";
 import { rowClipSpan, rowTrackSpan } from "./row-span.js";
-import type { AbsorbOffer } from "./absorb.js";
-import type { RawSpans } from "./finding-id.js";
 import type { RowActionSpec } from "./row-offer.js";
 import type { RowPolicy } from "./row-policy.js";
 import { trackByName, type TrackTarget } from "../id-types.js";
-import type { AbsorbBody, CutBody, DeleteRangeCompBody, IgnoreBody, MergeBody, RedactBody, SpreadBody, TrimBody, TrimSilenceBody } from "./routes.js";
+import type { AbsorbBody, CutBody, DeleteRangeCompBody, FindingRow, IgnoreBody, LintRow, MergeBody, RedactBody, SpreadBody, TrimBody, TrimSilenceBody } from "./routes.js";
 import { runOf } from "../lint/finding-span.js";
-import { CLOSE_SEAM_MAX_S, movedFrom, type MoveEdgeOffer, type SpreadOutOffer } from "../offer.js";
+import { CLOSE_SEAM_MAX_S, movedFrom } from "../offer.js";
 import { formatTimeHundredths } from "../utils.js";
 
 type Edge = "start" | "end";
-
-/** What a command reads off a row. The panel's LintRow and the command line's Row both fit. */
-export interface CommandRow {
-  rule: string;
-  message?: string;
-  text?: string;
-  speaker?: string;
-  otherTalking?: boolean;
-  compTime?: number | null;
-  compTimeEnd?: number | null;
-  srcStart?: number | null;
-  srcEnd?: number | null;
-  spanClock?: string | null;
-  seqStart?: number | null;
-  seqEnd?: number | null;
-  runStart?: number | null;
-  runEnd?: number | null;
-  raw?: RawSpans;
-  savedS?: number;
-  overlap?: number;
-  gap?: number;
-  tauId?: string;
-  refId?: string;
-  headTauId?: string;
-  cutEdge?: Edge;
-  seamEdge?: Edge;
-  moveEdge?: MoveEdgeOffer;
-  spreadOut?: SpreadOutOffer;
-  absorb?: AbsorbOffer;
-}
 
 /** What to do once the write has landed. Every time here is a composition time. */
 export type After =
@@ -112,12 +80,12 @@ const NONE: After = { kind: "none" };
 const secs = (n: number): string => n.toFixed(2) + "s";
 
 /** The row's own stretch, to listen to after an edit that leaves it where it is. */
-function ownStretch(r: CommandRow, longer = 0): { c0: number; c1: number } | null {
+function ownStretch(r: LintRow, longer = 0): { c0: number; c1: number } | null {
   if (r.compTime == null) return null;
   const end = r.compTimeEnd ?? r.compTime;
   return { c0: r.compTime, c1: Math.max(r.compTime, end + longer) };
 }
-const listen = (r: CommandRow): After => {
+const listen = (r: LintRow): After => {
   const s = ownStretch(r);
   return s ? { kind: "listen", ...s } : NONE;
 };
@@ -164,7 +132,7 @@ export function seamNeighbour(clips: readonly ClipLike[], k: number, edge: Edge,
   return null;
 }
 
-function closeSeam(r: CommandRow, clips: readonly ClipLike[], comp: string, policy: RowPolicy): RowCommand | Refusal {
+function closeSeam(r: LintRow, clips: readonly ClipLike[], comp: string, policy: RowPolicy): RowCommand | Refusal {
   const edge = r.seamEdge;
   if (!r.tauId || !edge) return refuse("no-offer", "this row has no seam to close");
   const k = kept(clips, r.tauId);
@@ -181,11 +149,11 @@ function closeSeam(r: CommandRow, clips: readonly ClipLike[], comp: string, poli
 }
 
 /** The row is on a clip that plays at another speed: the clip it names, else the one under its time. */
-export const onSpedClip = (r: CommandRow, clips: readonly ClipLike[]): boolean =>
+export const onSpedClip = (r: LintRow, clips: readonly ClipLike[]): boolean =>
   spedClipOf(clips, { tauIds: [r.tauId, r.headTauId, r.moveEdge?.tauId], t0: r.compTime, t1: r.compTimeEnd }) !== null;
 
 /** What this action on this row writes, or why it can't be done. */
-export function rowCommand(r: CommandRow, action: RowActionSpec, clips: readonly ClipLike[], comp: string, policy: RowPolicy): RowCommand | Refusal {
+export function rowCommand(r: LintRow, action: RowActionSpec, clips: readonly ClipLike[], comp: string, policy: RowPolicy): RowCommand | Refusal {
   if (policy.spedClip === "refuse" && onSpedClip(r, clips)) return refuse("sped-clip", SPED_WHY);
   switch (action.kind) {
     case "mute": {
@@ -279,7 +247,7 @@ export function rowCommand(r: CommandRow, action: RowActionSpec, clips: readonly
       return deleteCommand(c.outStart, c.outEnd, comp);
     }
     case "trim-silence":
-      if (r.srcStart == null || r.srcEnd == null) return refuse("no-span", `this row has no span — ${AGAIN}`);
+      if (r.spanClock !== "seq") return refuse("no-span", `this row has no span — ${AGAIN}`);
       return {
         write: "trim-silence",
         body: { comp, scope: "span", s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw },
@@ -322,7 +290,7 @@ export function clearedWith<R extends { rule: string; seamFrom?: number; seamTo?
 }
 
 /** What an ignore (or its return) sends to know the finding by again; the caller adds its composition. */
-export function ignoreBody(r: CommandRow & { rule: IgnoreBody["rule"] }, policy: RowPolicy): IgnoreBody | Refusal {
-  if (r.srcStart == null || r.srcEnd == null) return refuse("no-span", "no span on this finding");
+export function ignoreBody(r: FindingRow, policy: RowPolicy): IgnoreBody | Refusal {
+  if (!r.spanClock) return refuse("no-span", "no span on this finding");
   return { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: runOf(r), text: r.text || (policy.ignoreText === "text-or-message" ? r.message : r.text) };
 }

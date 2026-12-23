@@ -6,6 +6,8 @@
 import { describe, it, expect } from "vitest";
 import type { RedactSpec } from "../lib/fst/edits.js";
 import type { WriteBody } from "../lib/fst/write-path.js";
+import type { FindingRow, HistoryRow } from "../lib/fst/routes.js";
+import { rowOfDismissal, setIgnored } from "../lib/fst/row-state.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
 import { asSeq, asTrack } from "../lib/clock-types.js";
 import { asTrackName, trackByName, type TrackRefId, type TrackTarget } from "../lib/id-types.js";
@@ -57,6 +59,44 @@ function illegal(): void {
   const ok: WriteBody<"trim">[] = [{ comp, tauId: "t", edge: "end", toSrcTime: 1 }, { comp, tauId: "t", edge: "end", toCompTime: 1 }];
   void [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, ok];
 }
+
+function illegalRows(): void {
+  const row = { rule: "tau-filler", message: "m" } as const, done = { resolved: true, resolvedOp: "cut", resolvedAt: "t", entryId: "e", revert: { ok: true } } as const;
+  // @ts-expect-error a span names its clock
+  const a: FindingRow = { ...row, srcStart: asTrack(1), srcEnd: asTrack(2) };
+  // @ts-expect-error a span has both ends
+  const b: FindingRow = { ...row, spanClock: "track", srcStart: asTrack(1) };
+  // @ts-expect-error a span is on the clock it names
+  const c: FindingRow = { ...row, spanClock: "track", srcStart: asSeq(1), srcEnd: asSeq(2) };
+  // @ts-expect-error an edit's row has the log entry that takes it back
+  const d: FindingRow = { ...row, resolved: true };
+  // @ts-expect-error a row an edit cleared is not dismissed as well
+  const e: FindingRow = { ...row, ...done, ignored: true };
+  // @ts-expect-error an open row has no time it was dismissed
+  const f: FindingRow = { ...row, ignoredAt: "t" };
+  // @ts-expect-error there is no such rule
+  const g: FindingRow = { rule: "filler", message: "m" };
+  // @ts-expect-error a dismissal in History says which finding
+  const h: HistoryRow = { at: "t", op: "ignore", kind: "ignore", message: "m", compTime: null };
+  // @ts-expect-error only a dismissal is a finding to un-ignore
+  const i = (e: HistoryRow): FindingRow => rowOfDismissal(e);
+  const ok: FindingRow[] = [row, { ...row, ...done }, { ...row, ignored: true }, { ...row, spanClock: "seq", srcStart: asSeq(1), srcEnd: asSeq(2) }];
+  void [a, b, c, d, e, f, g, h, i, ok];
+}
+
+describe("a row's state", () => {
+  it("a row brought back is open: it keeps no time of dismissal", () => {
+    const r: FindingRow = { rule: "tau-filler", message: "m", ignored: true, ignoredAt: "t" };
+    setIgnored(r, false);
+    expect(r).toEqual({ rule: "tau-filler", message: "m", ignored: false });
+  });
+  it("a dismissal in History is a row with its span on its rule's clock", () => {
+    const e = { at: "t", op: "ignore", kind: "ignore", message: "m", compTime: null, s0: 1, s1: 2, run: [1, 3] as [number, number] } as const;
+    expect(rowOfDismissal({ ...e, rule: "tau-filler", speaker: "don" })).toMatchObject({ spanClock: "track", srcStart: 1, srcEnd: 2, runStart: 1, runEnd: 3, ignored: true });
+    expect(rowOfDismissal({ ...e, rule: "tau-silence" })).toMatchObject({ spanClock: "seq" });
+  });
+  it("cannot be two at once (checked by tsc)", () => expect(typeof illegalRows).toBe("function"));
+});
 
 describe("write requests", () => {
   it("cannot leave out what they edit (checked by tsc, see the @ts-expect-error lines)", () => {

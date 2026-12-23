@@ -26,6 +26,7 @@ import type { FindingTime } from "../lint/finding-time.js";
 import type { SliverAction } from "./sliver-plan.js";
 import type { Tier } from "./tier.js";
 import type { MarkRow, RowQuestion } from "./marks.js";
+import type { FindingSpan, NoSpan, SeqSpan } from "../lint/finding-span.js";
 import type { Turn, TurnSub } from "../lint/rules/tau-crosstalk.js";
 import type { SilenceKind } from "../audio/silence-plan.js";
 import type { SpreadPlan } from "../spread-edits.js";
@@ -115,7 +116,7 @@ export interface StaleInfo {
 interface RowCommon {
   severity?: string;
   /** the row as one line: its time (`at`), then what it says (`said`) */
-  message?: string;
+  message: string;
   /** `message` without the time. Absent on a row that has none (a review mark) and on a resolved
    *  row recorded before the two were kept apart: there the text is the message as it was. */
   said?: string;
@@ -127,20 +128,30 @@ interface RowCommon {
   text?: string;
   compTime?: CompT | null;
   compTimeEnd?: CompT | null;
-  /** the finding's span — on the clock `spanClock` names, so never read without it */
-  srcStart?: RefT | null;
-  srcEnd?: RefT | null;
-  /** which clock srcStart/srcEnd are on: one speaker's track, or the clip's ref (sequence) clock */
-  spanClock?: "track" | "seq" | null;
   /** fix | check | info — stamped by the server from lib/fst/tier.ts (absent on resolved rows) */
   tier?: Tier;
   /** questions asked about this row (lib/fst/marks.ts; only on /lint?marks=1) */
   questions?: RowQuestion[];
 }
 
-/** A lint finding's row. Only a finding can be ignored, resolved or reverted, and only it
- *  carries its rule's fields. */
-export interface FindingRow extends RowCommon {
+/** Whether a logged row's edit can be taken back, and why not. */
+export interface RevertOffer { ok: boolean; reason?: string }
+
+type None<K extends string> = { [P in K]?: undefined };
+type Resolution = { resolvedOp: string; resolvedAt: string; entryId: string; revert: RevertOffer };
+/** What became of a finding: it is open; an edit cleared it (the log's row, which can be reverted by its
+ *  `entryId`); or it was dismissed. Never two of them. */
+export type RowState =
+  | ({ resolved?: false; ignored?: false } & None<keyof Resolution | "ignoredAt">)
+  | ({ resolved: true; ignored?: false; ignoredAt?: undefined } & Resolution)
+  | ({ resolved?: false; ignored: true; /** absent on a dismissal from before it was kept */ ignoredAt?: string } & None<keyof Resolution>);
+
+/** A lint finding's row: what the panel and `descript problems` both read. Its span, where it has one,
+ *  is a pair on the clock it names. */
+export type FindingRow = FindingFields & (FindingSpan | NoSpan) & RowState;
+
+/** Only a finding can be ignored, resolved or reverted, and only it carries its rule's fields. */
+interface FindingFields extends RowCommon {
   rule: RuleName;
   mark?: undefined;
   /** tau-filler: its removal tier; tau-crosstalk: "crosstalk" or "continuer" */
@@ -156,13 +167,6 @@ export interface FindingRow extends RowCommon {
   refId?: string;
   runStart?: RefT | null;
   runEnd?: RefT | null;
-  ignored?: boolean;
-  ignoredAt?: string;
-  resolved?: boolean;
-  resolvedOp?: string;
-  resolvedAt?: string;
-  entryId?: string;
-  revert?: { ok: boolean; reason?: string };
   conf?: string;
   confWhy?: string;
   /** tau-cut-sound: a mute of the other speaker's sound is on offer (in `mutes`) */
@@ -231,10 +235,10 @@ export interface FindingRow extends RowCommon {
 /** A question item with no finding row to sit on (lib/fst/marks.ts), riding the panel as a row
  *  of its own at its track point. `mark` is that question (also in `questions`, which is what
  *  the panel renders). It has a place and nothing else of a finding's. */
-export type PanelMarkRow = RowCommon & {
+export type PanelMarkRow = RowCommon & SeqSpan & {
   rule: `mark-${string}`;
   mark: RowQuestion;
-} & { [K in Exclude<keyof FindingRow, keyof RowCommon | "rule" | "mark">]?: undefined };
+} & { [K in Exclude<keyof FindingRow, keyof RowCommon | keyof SeqSpan | "rule" | "mark">]?: undefined };
 
 /** One question set's tally for the panel's question chip. `placed` = items that have a row in
  *  this comp (the rest are not in it, or their finding is gone and they have no track point). */
@@ -262,22 +266,27 @@ export interface LintResponse {
 
 // ── /history ──────────────────────────────────────────────────
 
-export interface HistoryRow {
+/** The finding a log entry or a dismissal is about, by what tells it from another. Its span is on the
+ *  clock its rule files on (lint/finding-span.ts `spanClockOfRule`). */
+export interface RecordedFinding {
+  rule: RuleName;
+  speaker?: string;
+  s0: number;
+  s1: number;
+  run?: [number, number];
+}
+/** One thing done, and which record says so: an edit that cleared a finding, an edit that cleared none,
+ *  a dismissal. */
+export type HistoryRow = {
   at: string;
   op: string;
-  /** provenance: which store + which entry shape */
-  kind: "resolve" | "manual" | "ignore";
   message: string;
-  rule?: RuleName;
-  speaker?: string;
   compTime: number | null;
-  entryId?: string;
-  revert?: { ok: boolean; reason?: string };
-  s0?: number;
-  s1?: number;
-  run?: [number, number];
-  seconds?: number;
-}
+} & (
+  | ({ kind: "resolve"; entryId: string; revert: RevertOffer } & RecordedFinding)
+  | { kind: "manual"; entryId: string; revert: RevertOffer; seconds: number }
+  | ({ kind: "ignore"; entryId?: undefined; revert?: undefined } & RecordedFinding)
+);
 
 // ── project load / status ─────────────────────────────────────
 

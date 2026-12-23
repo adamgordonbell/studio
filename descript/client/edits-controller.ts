@@ -48,6 +48,7 @@ import { seamCompForCut } from "../lib/fst/cut-seam.js";
 import { deleteCommand, ignoreBody, trimCommand, type After, type RowCommand } from "../lib/fst/row-command.js";
 import { dropAction, undoPlanFor } from "../lib/fst/optimistic.js";
 import { ownEdgeAfterSpread } from "../lib/fst/spread-follow.js";
+import { setIgnored } from "../lib/fst/row-state.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
 import { exec, type IgnoreArg, type RedactTrackArg, type RemovePoolArg, type RestoreTrackArg, type RevertArg, type Widget } from "./registry.js";
@@ -530,7 +531,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
   function doIgnore({i,on,done}: IgnoreArg){ const body=ignoreBody(i,PANEL); if("refused" in body){ showHint(body.why,true); return; }
     post(on?"/ignore":"/unignore",{...body,comp:V.comp})
-      .then(function(){ i.ignored=on; PR.ignored+=on?1:-1;
+      .then(function(){ setIgnored(i,on); PR.ignored+=on?1:-1;
         showHint(on?"ignored — it is under Done":"unignored — back in the list"); buildChips(); renderProbs(); done?.(); })
       .catch(function(err){ showHint("ignore failed: "+err.message,true); }); }
   // ── ⌘Z audition symmetry (docs/audition-design.md producer 3) ─────────────────────

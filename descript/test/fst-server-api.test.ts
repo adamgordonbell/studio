@@ -160,6 +160,10 @@ describe("FST write path", () => {
     await refusal("/edit/revert", { id: "no-such-row" }, "revert");
   });
 
+  test("a track that is no number is refused, not answered with every track's sound", async ({ request }) => {
+    for (const route of ["peaks", "audition"]) expect((await request.get(`/${route}?comp=${COMP}&track=abc&s0=0&s1=1`)).status(), route).toBe(400);
+  });
+
   // What a browser sends for a time it worked out as NaN is null (lib/fst/read-body.ts).
   test("a redact with a null time is refused with the reason, and the document stays as it was", async ({ request }) => {
     const head = async () => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;

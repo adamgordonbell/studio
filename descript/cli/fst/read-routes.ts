@@ -203,8 +203,8 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
   /** One track's samples, when the request names a track there is. `raw`: the recording itself, whatever the
    *  edits did to it (the page shows it under a mute, and lays the edits on it itself). */
   const oneTrack = (x: Exchange, route: Exclude<Windowed, "/blendpeaks">, s0: RefT, s1: RefT): Float32Array | null => {
-    const track = x.query(route, "track");
-    const source = track === null ? undefined : tracksOf(x, route)[+track];
+    const track = x.query(route, "track") === null ? undefined : x.number(route, "track", 0, "index");
+    const source = track === undefined ? undefined : tracksOf(x, route)[track];
     if (!source) return null;
     return x.query(route, "raw") ? readMixWindow([source.path], s0, s1, SR) : readSeqWindow(source.path, source.taus, s0, s1, SR);
   };

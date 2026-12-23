@@ -24,7 +24,7 @@ it("labels and the sequence", () => {
 
 describe("compositionRow", () => {
   const facts: CompositionFacts = { comp: "d1", draft: "d1.md", inProject: ["d1"], missing: [], fix: "FIX" };
-  const pulled = { changes: [], waiting: [], unplaced: [], unpinned: [], apart: [], headings: [] };
+  const pulled = { changes: [], waiting: [], unplaced: [], unpinned: [], playsOnce: [], apart: [], headings: [] };
   const changes = [{ line: 4, before: "old", after: ["new", "er"] }];
   it.each<[string, Verdict, Partial<CompositionFacts>, string]>([
     ["agrees", "ok", { pull: pulled }, '"d1" ↔ d1.md'],

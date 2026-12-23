@@ -34,6 +34,8 @@ export interface Pull extends PullResult {
   pins: Pinned["pins"];
   /** lines whose place no pin can name */
   unpinned: Pinned["unpinned"];
+  /** lines a build would cut short, though the two are in step: another line near plays the same audio */
+  playsOnce: Pinned["playsOnce"];
   /** every clip with words that are not the tape's, in playing order */
   apart: ApartClip[];
   /** draft lines (1-based) of narration that is recorded but still text in the composition: `apply`
@@ -131,9 +133,9 @@ export async function pullComposition(doc: DescriptDocument, sources: Sources<st
   const { draft: headed, diffs } = followHeadings(placeHeadings(project, rc, words.draft, read, said));
   const [was, now] = [draft, words.draft].map((d) => draftModel(d).headings.map((h) => h.line));
   const headings = diffs.map((d) => (d.kind === "not in draft" ? d : { ...d, line: was[now.indexOf(d.line)] ?? d.line }));
-  const { draft: pinned, pins, unpinned } = await pinTakes(tape, headed, played, read);
+  const { draft: pinned, pins, unpinned, playsOnce } = await pinTakes(tape, headed, played, read);
   const heardIn = (d: string) => (apart.some(isHeard) ? saidApart(stream(readTape(project, sources), plays, d, sources)) : []);
-  const rest = { apart, waiting, unplaced, headings, pins, unpinned, draft: pinned, saidInDraft: heardIn(pinned) };
+  const rest = { apart, waiting, unplaced, headings, pins, unpinned, playsOnce, draft: pinned, saidInDraft: heardIn(pinned) };
   if (pinned === headed) return { ...words, ...rest };
   // the lines that only got a pin, beside those whose words changed
   const before = headed.split("\n");

@@ -19,7 +19,7 @@ import { headingText, matchHeadings, type Anchor, type HeadingDiff, type Heading
 import { markersByTau, refWordsFor, tauWords, wordLocations } from "../comp-roundtrip/pull.js";
 import { HESITATIONS } from "../filler-detect.js";
 import { mustGet } from "../maps.js";
-import { diffWords } from "../text/word-diff.js";
+import { diffLines } from "../text/word-diff.js";
 import type { ResolvedComposition, ResolvedProject, Tau } from "../types.js";
 import { wordKeys } from "../word-key.js";
 import type { LineReader } from "./sources.js";
@@ -68,7 +68,7 @@ export function placeHeadings(project: ResolvedProject, rc: ResolvedComposition,
   // pair the words
   const toComp = new Map<number, number>(), toDraft = new Map<number, number>();
   let d = 0, c = 0;
-  const hunks = diffWords(words.map((x) => `${speakerOfLine(read, x.line)}|${x.norm}`), said.map((x) => `${x.spk}|${x.norm}`)) ?? [];
+  const hunks = diffLines(words.map((x) => `${speakerOfLine(read, x.line)}|${x.norm}`), said.map((x) => `${x.spk}|${x.norm}`), words.map((x) => (HESITATIONS.has(x.norm) ? undefined : x.seg)));
   for (const h of [...hunks, { a0: words.length, a1: words.length, b1: said.length }]) {
     for (; d < h.a0; d++, c++) { toComp.set(d, c); toDraft.set(c, d); }
     d = h.a1;

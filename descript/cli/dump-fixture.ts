@@ -25,6 +25,7 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import type { FormattedWord, ResolvedSequence } from "../lib/types.js";
+import { runMain } from "./exit.js";
 
 /** Kill float-repr noise (0.8660000000000001 → 0.866) without losing real precision. */
 const t6 = (n: number) => Number(n.toFixed(6));
@@ -111,4 +112,4 @@ async function main() {
   tracks.forEach((t) => console.log(`  track    ${t.sceneName ?? t.name}  ${t.mediaRefId}  spk=${t.speaker}  (${t.words} words → ${t.file})`));
 }
 
-main().catch((e: Error) => { console.error(`Fatal: ${e.message}`); process.exit(1); });
+runMain(main);

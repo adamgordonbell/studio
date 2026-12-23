@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { episode } from "./exact-fixtures.js";
-import { rowId } from "../cli/problems.js";
+import { rowId } from "../cli/problem-rows.js";
 import { sequencesOf } from "../lib/audio/sequence-of.js";
 import { compClocks } from "../lib/audio/track-clock.js";
 import { asSeq, plus, type SeqT } from "../lib/clock-types.js";

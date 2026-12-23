@@ -20,7 +20,7 @@ const EXACT = !!process.env.RUN_EXACT;
 const split = !process.env.RUN_HEAVY;
 const TIER_FILES = EXACT ? [...EXACT_TESTS, ...SLICED_TESTS] : testFilesUnder(TEST_DIR).map((f) => path.relative(__dirname, f));
 const alone = split ? TIER_FILES.filter((f) => patchesGlobals(path.join(__dirname, f))) : [];
-const SETUP = ["test/setup/yield-between-tests.ts", "test/setup/shared-docs-unchanged.ts"];
+const SETUP = ["test/setup/no-real-editor.ts", "test/setup/yield-between-tests.ts", "test/setup/shared-docs-unchanged.ts"];
 const RUN = process.env.RUN_HEAVY ? HEAVY_TESTS : EXACT ? TIER_FILES : ["test/**/*.test.ts"];
 const NOT_RUN = [
   ...configDefaults.exclude,

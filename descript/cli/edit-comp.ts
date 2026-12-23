@@ -1,26 +1,28 @@
 #!/usr/bin/env tsx
 /**
- * edit-comp.ts — apply a JSON list of composition clip edits, by clip index. DRY RUN unless --apply.
+ * edit-comp.ts — apply a JSON list of composition clip edits, each clip by its id. DRY RUN unless --apply.
  *
  *   descript edit-comp <project> --comp <name> <edits.json>                 # plan + save-gate report, saves nothing
  *   descript edit-comp <project> --comp <name> <edits.json> --apply         # the same, then saves (live edit)
  *   descript edit-comp <project> --comp <name> <edits.json> --expect comp.json   # also diff the result against a tau list
- *   descript edit-comp <project> --comp <name> --list [--range 20-40]       # the clips with their indexes (read-only)
+ *   descript edit-comp <project> --comp <name> --list [--range 20-40]       # the clips with their ids (read-only)
  *   descript edit comp …                                                    # same command, spelled as an edit op
  *
  * edits.json is one array, applied in order (full spec: lib/comp-edits.ts):
  *
- *   [{"op":"remove", "idx":[21,22,23]},
- *    {"op":"trim",   "idx":24, "edge":"start", "to":2009.2},
- *    {"op":"merge",  "idx":130},
- *    {"op":"cut",    "s0":1804.4, "s1":1804.9},
- *    {"op":"set",    "idx":7, "pieces":[[371.2, 374.9]]},
- *    {"op":"move",   "idx":[40,41], "before":36}]
+ *   [{"op":"remove", "clip":["838b7c13","1c3626e0"]},
+ *    {"op":"trim",   "clip":"3ac1870b", "edge":"start", "to":"33:29.20"},
+ *    {"op":"merge",  "clip":"9277b6f5"},
+ *    {"op":"cut",    "s0":"30:04.40", "s1":"30:04.90"},
+ *    {"op":"set",    "clip":"f5215a10", "pieces":[["6:11.20", "6:14.90"]]},
+ *    {"op":"move",   "clip":["d145e99b"], "before":"3ac1870b"}]
  *
- * `idx` counts the composition's audio taus (spacers included) BEFORE any edit — every index is
- * resolved to a tau id up front, so a remove never shifts the indexes after it. `--list` prints
- * them (with `--range a-b` to narrow); a `--list` run with an edits file prints both. Times are
- * SOURCE seconds (audioSegment.offset space, the span column of `--list`). `cut` takes a source
+ * A clip is named by its id, as `--list`, `problems show` and every receipt print it; an edit does not
+ * change it. `--list` prints them (with `--range a-b`, places in the list, to narrow); a `--list` run
+ * with an edits file prints both. A number (`"idx":24`) is the clip's place in `--list`, counted from 0
+ * with the spacers and before any edit; `problems` counted otherwise, so it is refused unless
+ * `--by-index` says that is what is meant. Times are SOURCE times (audioSegment.offset space, the span
+ * column of `--list`): seconds, or m:ss.ss as printed. `cut` takes a source
  * span and lands on whichever clip holds it at apply time. A comp that plays from two sequences
  * has two clocks, so `--list` then tags each clip `[sequence]`, and a span held by clips of both
  * needs `"ref": "<sequence name or ref id>"` (refused without it); a span
@@ -49,7 +51,6 @@ import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { cname } from "../lib/pick-comp.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import {
   parseCompEditSpecs,
   planCompEdits,
@@ -63,20 +64,22 @@ import {
 } from "../lib/comp-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
+import { orRefused } from "../lib/refused.js";
 
 const USAGE =
-  "Usage: descript edit-comp <project> --comp <name> <edits.json> [--expect <comp.json>] [--apply] [--force]\n" +
-  "       descript edit-comp <project> --comp <name> --list [--range 20-40]     # the clips with their indexes (read-only)";
+  "Usage: descript edit-comp <project> --comp <name> <edits.json> [--by-index] [--expect <comp.json>] [--apply] [--force]\n" +
+  "       descript edit-comp <project> --comp <name> --list [--range 20-40]     # the clips with their ids (read-only)";
 
 function parseRange(s: string | undefined): [number, number] | undefined {
   if (!s) return undefined;
   const m = /^(\d+)-(\d+)$/.exec(s);
-  if (!m) throw new Error(`--range wants a-b (clip indexes), got "${s}"`);
+  if (!m) throw new Error(`--range wants a-b (places in the list), got "${s}"`);
   return [Number(m[1]), Number(m[2])];
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "range"], reads: ["expect"], booleans: ["apply", "force", "list", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["comp", "range"], reads: ["expect"], booleans: ["apply", "force", "list", "by-index", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const list = "list" in options;
@@ -84,7 +87,7 @@ async function main(): Promise<void> {
   const editsPath = edits && inputPath(edits);
   if (!input || (!editsPath && !list)) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Parse the file before touching the network — a typo in the spec should fail in a millisecond.
@@ -100,7 +103,7 @@ async function main(): Promise<void> {
     gate: !!editsPath, // a listing writes nothing, so nor may the gate
     resolve: (project, { name }) => {
       const found = compositionOrExit(project.compositions, options.comp, name);
-      return { rc: found, comp: cname(found), plan: planCompEdits(project, cname(found), specs) };
+      return { rc: found, comp: cname(found), plan: orRefused(() => planCompEdits(project, cname(found), specs, { byIndex: "by-index" in options })) };
     },
   });
   console.log(`   Project: "${projectInfo.name}"`);
@@ -108,7 +111,7 @@ async function main(): Promise<void> {
   console.log(`   Composition: "${comp}" (${audioTaus(rc).length} audio taus)`);
 
   if (list) {
-    console.log(`\n   #idx  comp time  source span        dur     words   (idx is what edits.json addresses)`);
+    console.log(`\n   #     clip      comp time  source span        dur     words   (the clip is what edits.json names)`);
     // [sequence] column only when the comp plays from more than one (a cut's "ref" names it)
     for (const line of listCompTaus(rc, range, sequenceTagger(loaded, rc))) console.log(`   ${line}`);
     if (!editsPath) {
@@ -137,14 +140,11 @@ async function main(): Promise<void> {
     note: { ops: ["edit-comp"] },
     ...(result.applied.length === 0 ? { nothing: "Nothing to change — no edit given." } : {}),
     // rows for every removal, derived per step against the project that step saw
-    history: result.applied.map((a) => ({ what: a.step.spec.op, rows: () => manualEntriesForEdits(a.pre, a.edits, { op: `edit-comp ${a.step.spec.op}`, comp }) })),
+    history: result.applied.map(({ pre, edits, step }) => ({ op: `edit-comp ${step.spec.op}`, comp, pre, edits })),
   });
   if (!saved) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

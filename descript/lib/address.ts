@@ -12,6 +12,7 @@
  */
 import { ALL_SCENES, documentScenes } from "./doc-scenes.js";
 import { asTrackName, trackSaid, type TrackName, type TrackTarget } from "./id-types.js";
+import { Refused } from "./refused.js";
 import type { ResolvedProject, ResolvedTrack, Tau, Timeline } from "./types.js";
 
 /** One list of clips: a composition's, or a track's in ONE sequence (the id is its track scene's). */
@@ -24,7 +25,7 @@ export interface Refusal {
 
 /** What an address resolved to, or an error that says `what` could not be done and why. */
 export function found<T extends object>(what: string, r: T | Refusal): T {
-  if ("reason" in r) throw new Error(`${what}: ${r.reason}`);
+  if ("reason" in r) throw new Refused(`${what}: ${r.reason}`);
   return r;
 }
 

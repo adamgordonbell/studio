@@ -34,6 +34,7 @@ import { deleteSequence, planDeleteSequence } from "../lib/delete-sequence.js";
 import { finishLiveEdit, orRefuse } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { formatTimeTenths } from "../lib/utils.js";
+import { EXIT, runMain } from "./exit.js";
 
 const USAGE = "Usage: descript delete-sequence <project> <sequence name> [--apply] [--force]";
 
@@ -45,7 +46,7 @@ async function main(): Promise<void> {
   const name = rest.join(" ");
   if (!input || !name) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
@@ -59,7 +60,7 @@ async function main(): Promise<void> {
         console.error(`   Refused: the sequence "${found.sequence.label}" is still used by:`);
         for (const c of found.citers) console.error(`     ${c.kind} "${c.name || c.id}" (${c.id}) — ${c.clips} clip(s)${c.cardLayers > 0 ? `, ${c.cardLayers} card layer(s) showing one of its tracks` : ""}`);
         console.error(`   Delete those first (descript delete-composition), then run this again.`);
-        process.exit(1);
+        process.exit(EXIT.refused);
       }
       return found;
     },
@@ -103,7 +104,4 @@ async function main(): Promise<void> {
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

@@ -58,12 +58,13 @@ import { musicMediaRefEdit } from "../lib/media-ref.js";
 import { probeAudioFile, findExistingMediaRef, registerAudioMediaRef, type LocalAudioFile } from "../lib/register-media.js";
 import { parseBedsPlan, planBeds, applyBedsPlan, describeBeds, compWords, type BedAsset, type BedsPlanSpec } from "../lib/music-beds.js";
 import { parseScore, compileScore, loadKit, type Kit, type ParsedScore } from "../lib/score.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { finishLiveEdit, gateLiveEdit, saveLiveEdit, type LiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { mustGet } from "../lib/maps.js";
+import { EXIT, runMain } from "./exit.js";
+import { orRefused } from "../lib/refused.js";
 
 const USAGE = "Usage: descript beds <project> --comp <name> (<plan.json> | --score <score.md> [--kit kit.json]) [--apply] [--force]";
 
@@ -109,7 +110,7 @@ function assetsFor(files: Map<string, PlanFile>, registered: Map<string, AddMedi
 function build(loaded: ResolvedProject, comp: string, spec: BedsPlanSpec, files: Map<string, PlanFile>, registered: Map<string, AddMediaRef>) {
   const { edits, assets } = assetsFor(files, registered);
   const withRefs = edits.length > 0 ? applyEdits(loaded, edits, { share: true }) : loaded;
-  const plan = planBeds(withRefs, comp, spec, assets);
+  const plan = orRefused(() => planBeds(withRefs, comp, spec, assets));
   const result = applyBedsPlan(withRefs, plan, { share: true });
   return { plan, result, withRefs };
 }
@@ -123,7 +124,7 @@ async function main(): Promise<void> {
   const scorePath = options.score;
   if (!input || (!planPath && !scorePath) || (planPath && scorePath)) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Parse before touching the network — a typo should fail in a millisecond.
@@ -208,10 +209,7 @@ async function main(): Promise<void> {
     store, projectId, project: result.project, apply, step, refusedNote,
     toSave: "nothing uploaded; pass --apply to upload and save",
     // rows for the gap splits; layers have no lane
-    history: result.applied.flatMap((ab) => {
-      const split = ab.split;
-      return split ? [{ what: `bed ${ab.bed.index}'s gap`, rows: () => manualEntriesForEdits(split.pre, split.edits, { op: "beds gap", comp }) }] : [];
-    }),
+    history: result.applied.flatMap(({ split }) => (split ? [{ op: "beds gap", comp, pre: split.pre, edits: split.edits }] : [])),
   });
   // before anything is uploaded
   if (!gateLiveEdit(ending(4, "Nothing uploaded."))) return;
@@ -233,7 +231,4 @@ async function main(): Promise<void> {
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

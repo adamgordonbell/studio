@@ -25,6 +25,7 @@ import { inputPath } from "./typed-path.js";
 import { assetGuidOf } from "../lib/composition-source.js";
 import { must } from "../lib/maps.js";
 import type { MediaRef } from "../lib/types.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** A ref as a backup stores it, with the name its speaker was given. */
 type NamedRef = MediaRef & { voiceover?: { speakerIdentity?: { displayName?: string } } };
@@ -39,12 +40,12 @@ async function main(): Promise<void> {
     console.error("Usage: descript pull-sources <path-to-debackup> [--video] [--filter <name>]");
     console.error("Example: descript pull-sources test/fixtures/112/112.debackup");
     console.error("         descript pull-sources path/to/project.debackup --video --filter wide-with-head");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   if (!fs.existsSync(backupPath)) {
     console.error(`File not found: ${backupPath}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Load the backup
@@ -55,7 +56,7 @@ async function main(): Promise<void> {
   const docJson = await zip.file("document.json")?.async("string");
   if (!docJson) {
     console.error("No document.json in backup");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const doc = JSON.parse(docJson);
 
@@ -65,7 +66,7 @@ async function main(): Promise<void> {
 
   if (!projectId) {
     console.error("Cannot determine project ID from backup");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   console.log(`   Project: ${project.name || "(unnamed)"}`);
@@ -90,7 +91,7 @@ async function main(): Promise<void> {
 
   if (trackRefs.length === 0) {
     console.log("   No downloadable track refs found");
-    process.exit(0);
+    process.exit(EXIT.done);
   }
 
   console.log(`\n2. Found ${trackRefs.length} track refs with alignment:`);
@@ -142,7 +143,4 @@ async function main(): Promise<void> {
   console.log(`Downloaded ${downloaded} source files to ${sourcesDir}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

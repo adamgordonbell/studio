@@ -9,6 +9,7 @@ import { requireComposition } from "./pick-comp.js";
 import { coalesceScript, flattenInternalParagraphs, scriptToMarkdown, scriptToPublishMarkdown } from "./script.js";
 import { toScript, trackToScript } from "./script-convert.js";
 import type { DescriptDocument } from "./types.js";
+import { clipName } from "./clip-name.js";
 import { formatTimeTenths } from "./utils.js";
 
 /** One highlighted stretch: `time` is its clip's start on the composition clock. */
@@ -79,7 +80,7 @@ export function renderHighlights(hits: Highlight[]): string {
       comp = h.comp;
       lines.push(`\n## ${comp}\n`);
     }
-    lines.push(`- **${formatTimeTenths(h.time)}** · ${h.colour} · \`${h.tauId.slice(0, 8)}\``);
+    lines.push(`- **${formatTimeTenths(h.time)}** · ${h.colour} · \`${clipName(h.tauId)}\``);
     lines.push(`  > ${h.text.replace(/\s+/g, " ").trim()}`);
     lines.push(`  <sub>${h.context}</sub>`);
   }

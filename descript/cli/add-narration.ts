@@ -36,6 +36,7 @@ import { textClips, ensureAiVoice, findExistingOverdub, generatedAudio, attachOv
 import type { Tau } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
 
 const USAGE = "Usage: descript add-narration <project> --comp <name> [--voice <name|id>] [--model <tts model>] [--limit N] [--dry-run]";
 
@@ -127,7 +128,7 @@ async function main(): Promise<void> {
   const [input] = positional;
   if (!input) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const dryRun = "dry-run" in options;
   const limit = orFlagExit(() => numFlag(options, "limit", { min: 1, int: true })) ?? Infinity;
@@ -217,16 +218,13 @@ async function main(): Promise<void> {
   if (!dryRun && generated + reused === 0) {
     store.discard(projectId);
     console.error("Nothing to save.");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
-  if (!(await finishLiveEdit({ store, projectId, project, apply: !dryRun, step: 5, toSave: "run without --dry-run to generate and save" }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project, apply: !dryRun, step: 5, toSave: "run without --dry-run to generate and save", inPlace: [`${generated + reused} line(s) of "${options.comp}" are spoken now`] }))) return;
   const silent = textClips(rc.taus).narration.length;
   console.log(`\n--- add-narration complete --- ${generated} generated, ${reused} reused, ${failed} failed, ${silent} still silent`);
-  if (failed > 0) process.exit(2);
+  if (failed > 0) process.exit(EXIT.partial);
 }
 
-main().catch((e) => {
-  console.error(`Fatal: ${(e as Error).message}`);
-  process.exit(1);
-});
+runMain(main);

@@ -14,8 +14,8 @@
  * Cheap when nothing changed: project.yaml records the project's history head at the last sync,
  * and an unmoved head skips the full fetch. --force compares anyway (e.g. after a hand edit).
  *
- * Exit codes: 0 synced or unchanged · 2 couldn't reach Descript (the edits on disk stand) ·
- * 3 a track's media was replaced in Descript (studio pull again to download it).
+ * Exit codes (cli/exit.ts): 0 synced or unchanged · 2 no Descript to ask (the edits on disk stand) ·
+ * 1 a track's media was replaced in Descript (studio pull again to download it).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -37,6 +37,7 @@ import {
 } from "../lib/composition-source.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { EXIT, runMain, type Exit } from "./exit.js";
 
 interface ProjectYaml {
   descript?: {
@@ -75,16 +76,16 @@ export function setSyncedHead(yaml: string, ref: string): string {
   return yaml.replace(/^descript:\n/m, `descript:\n  syncedHead: ${ref}\n`);
 }
 
-export async function syncEdits(dir: string, verbose = false, force = false): Promise<number> {
+export async function syncEdits(dir: string, verbose = false, force = false): Promise<Exit> {
   const yamlPath = path.join(dir, "project.yaml");
   if (!fs.existsSync(yamlPath)) {
     console.error(`No project.yaml in ${dir}: not a Descript-backed project`);
-    return 1;
+    return EXIT.error;
   }
   const meta = (parseYaml(fs.readFileSync(yamlPath, "utf-8")) as ProjectYaml).descript;
   if (!meta?.projectId || !meta.compositionName) {
     console.error(`${yamlPath} has no descript.projectId / compositionName`);
-    return 1;
+    return EXIT.error;
   }
 
   // Descript keeps a history: if its head hasn't moved since the last sync, nothing in the project
@@ -100,14 +101,14 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
       const { headRef } = await fetchLiveHead(jwt, meta.projectId);
       if (headRef === meta.syncedHead) {
         console.log(`Descript: "${meta.compositionName}" unchanged`);
-        return 0;
+        return EXIT.done;
       }
     }
   } catch (err) {
     console.warn(
       `⚠ Descript: couldn't check "${meta.compositionName}" (${(err as Error).message}); using the cut on disk`,
     );
-    return 2;
+    return EXIT.error;
   }
 
   let composition, plays: CompositionCuts, headRef: string | undefined;
@@ -128,7 +129,7 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
     console.warn(
       `⚠ Descript: couldn't check "${meta.compositionName}" (${(err as Error).message}); using the cut on disk`,
     );
-    return 2;
+    return EXIT.error;
   } finally {
     console.log = log;
   }
@@ -149,7 +150,7 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
       `⚠ Descript: the media for ${replaced.map((t) => t.name).join(", ")} changed in "${meta.compositionName}". ` +
         `Run studio pull again to download it; keeping the cut on disk.`,
     );
-    return 3;
+    return EXIT.refused;
   }
 
   const syncedAt = new Date().toISOString();
@@ -185,20 +186,16 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
     console.log(`Descript: composition renamed "${meta.compositionName}" → "${liveName}"`);
   }
   fs.writeFileSync(yamlPath, yaml);
-  return 0;
+  return EXIT.done;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { positional: [dir], options } = commandFlags({ booleans: ["verbose", "force"] });
   if (!dir) {
     console.error("Usage: just descript sync-edits <dir>");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
-  syncEdits(inputPath(dir), "verbose" in options, "force" in options).then(
-    (code) => process.exit(code),
-    (err: Error) => {
-      console.error(`Fatal: ${err.message}`);
-      process.exit(1);
-    },
-  );
+  runMain(async () => {
+    process.exit(await syncEdits(inputPath(dir), "verbose" in options, "force" in options));
+  });
 }

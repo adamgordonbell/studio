@@ -19,6 +19,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { keptSeconds } from "../lib/extract-edits.js";
 import { compositionCuts, cutFile, findCompositionByIdOrName, notCarried, recordedTrack, type SourceCut } from "../lib/composition-source.js";
 import { commandFlags } from "./flags.js";
+import { EXIT, runMain } from "./exit.js";
 
 interface TrackConfig {
   name: string;
@@ -137,7 +138,7 @@ async function main(): Promise<void> {
     console.error("Usage: just descript sync-motion <project-dir> [--regenerate]");
     console.error("  e.g.: just descript sync-motion examples/experiment-loop/long2-descript");
     console.error("  --regenerate  Re-draft script.md from updated transcript");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Resolve to studio root
@@ -148,7 +149,7 @@ async function main(): Promise<void> {
   const yamlPath = path.join(absProjectDir, "project.yaml");
   if (!fs.existsSync(yamlPath)) {
     console.error(`No project.yaml found at ${yamlPath}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const config = parseProjectYaml(fs.readFileSync(yamlPath, "utf-8"));
@@ -292,8 +293,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

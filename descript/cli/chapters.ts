@@ -46,6 +46,7 @@ import { mediaDurationS, writeMp3Chapters } from "../lib/chapters-mp3.js";
 import { cname } from "../lib/pick-comp.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { formatTime } from "../lib/utils.js";
+import { EXIT, runMain } from "./exit.js";
 
 const FORMATS = ["podcast", "toc", "ffmetadata"] as const;
 type Format = (typeof FORMATS)[number];
@@ -55,7 +56,7 @@ const note = (s: string) => console.error(s);
 
 function fail(msg: string): never {
   console.error(msg);
-  process.exit(1);
+  process.exit(EXIT.error);
 }
 
 /** Run `load` with what it says on stdout sent to stderr: stdout is for the document. */
@@ -96,7 +97,7 @@ async function main(): Promise<void> {
     const markers = listMarkers(project, compName);
     if (markers.length === 0) {
       console.error(`No markers in composition "${compName}" of "${projectInfo.name}"`);
-      process.exit(2);
+      process.exit(EXIT.error);
     }
     const last = markers[markers.length - 1];
     compDurationS = last.compTime + last.spanS;
@@ -154,7 +155,4 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

@@ -1,24 +1,42 @@
 /**
  * cli/live-edit.ts — how a command that edits a live project ends, once the edited project is in
  * hand: ask the store's save gate and print its verdict; on a dry run stop there, exit 1 if the
- * save would be refused; otherwise refuse (exit 1) or save, then write the History rows.
+ * save would be refused; otherwise refuse (exit 1) or save, then write the History rows, carry the change
+ * into the episode's files where the command does, and end with the receipt (lib/receipt.ts).
  */
 
 import type { CommitNote } from "../lib/commit-note.js";
-import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
+import { followEpisode } from "../lib/episode/follow.js";
+import { didOf, together, type Did } from "../lib/fst/did.js";
+import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
+import { notHeld, noWayBack, type AppliedWrite } from "../lib/fst/recorded-row.js";
+import { addResolved, reversalOf, type ActionEntry } from "../lib/fst/resolved.js";
+import { describeSelfCheck, selfCheckRun, stampRun } from "../lib/fst/run-check.js";
+import { undoRows } from "../lib/fst/undo-rows.js";
+import { carrySteps, receiptOf } from "../lib/receipt.js";
+import { getOrMake } from "../lib/maps.js";
 import type { ProjectStore } from "../lib/store/project-store.js";
-import type { ResolvedProject } from "../lib/types.js";
+import { stepsBetween } from "../lib/store/steps.js";
+import type { Edit } from "../lib/store/types.js";
+import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { newDrift, validateDrift, type NewDrift } from "../lib/validate-drift.js";
+import { EXIT, type Exit } from "./exit.js";
+import { asJson } from "./flags.js";
+import { episodeOf } from "./open-episode.js";
+import { sayReceipt } from "./say-receipt.js";
 
 /** The part of the store an ending uses. */
-export type LiveStore = Pick<ProjectStore, "gate" | "preexisting" | "save" | "discard">;
+export type LiveStore = Pick<ProjectStore, "gate" | "preexisting" | "loaded" | "save" | "discard">;
 
-/** The History rows of one step of an edit, worked out only after the save. */
-export interface HistoryPart {
-  /** the step, for the warning when its rows cannot be worked out */
-  what: string;
-  rows: () => ActionEntry[];
-}
+/** One step of an edit, as History is to hold it: its rows are worked out from its edits after the save,
+ *  or are given ready made. */
+export type HistoryPart = {
+  op: string;
+  comp?: string;
+  pre: ResolvedProject;
+  /** parts with one name are undone together; left out, all of the command is one run */
+  run?: string;
+} & ({ edits: Edit[]; rows?: undefined } | { edits?: undefined; rows: () => ActionEntry[] });
 
 export interface LiveEdit {
   store: LiveStore;
@@ -47,6 +65,18 @@ export interface LiveEdit {
   nothing?: string;
   note?: CommitNote;
   history?: HistoryPart[];
+  /** Its rows are kept only when undoing them gives everything back: for an edit whose steps are not all
+   *  of a kind a row can hold, so that History never offers half an undo. */
+  wholeOnly?: boolean;
+  /** what it did, by a command that changes the document itself and not through edits */
+  inPlace?: string[];
+  /** what was asked for and is not in it, each with the reason */
+  notDone?: string[];
+  /** why no undo is named, and the way back where `descript revert` is not it */
+  noUndo?: string;
+  wayBack?: string;
+  /** the episode whose files follow the save, and the compositions whose drafts said what they play */
+  follow?: { dataToml: string; inStep: string[] };
 }
 
 const heading = (step: number | undefined, text: string) => `\n${step === undefined ? "" : `${step}. `}${text}`;
@@ -57,7 +87,7 @@ export function orRefuse<T>(plan: () => T): T {
     return plan();
   } catch (e) {
     console.error(`   Refused: ${(e as Error).message}`);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 }
 
@@ -68,7 +98,7 @@ export interface Verdict {
   refused: boolean;
   /** the last line of a run that ends here, on stderr for an --apply; undefined when the save goes on */
   ending?: string;
-  exit: 0 | 1;
+  exit: Exit;
 }
 
 /** The verdict on an edit. `findings` is what the save gate found, null when it was not asked (a
@@ -87,14 +117,15 @@ export function liveEditVerdict(e: Pick<LiveEdit, "apply" | "toSave" | "step" | 
   lines.push(...refusals.map((r) => `   ✗ ${r}`));
   const gateFailed = !!findings?.length && !forcePastGate;
   const refused = refusals.length > 0 || gateFailed;
-  const exit = refused ? 1 : 0;
+  const exit = refused ? EXIT.refused : EXIT.done;
   if (!e.apply) return { lines, refused, exit, ending: `\n(dry run: nothing saved${refused ? ", and the save would be refused (above)" : `; ${e.toSave ?? "pass --apply to save"}`})` };
   if (!refused) return { lines, refused, exit };
   return { lines, refused, exit, ending: `\nNot saved: ${[...(gateFailed ? ["the save gate failed"] : []), ...refusals].join("; ")}.${e.refusedNote ? ` ${e.refusedNote}` : ""}` };
 }
 
 /** The gate half: true when an --apply may go on. A dry run ends here (false; exit 1 when the
- *  save would be refused), and so does an --apply that is refused (exit 1). */
+ *  save would be refused), and so does an --apply that is refused (exit 1); with --json, with what it
+ *  would have done. */
 export function gateLiveEdit(e: LiveEdit): boolean {
   const { store, projectId } = e;
   const findings = e.apply && e.forcePastGate ? null : store.gate(projectId, e.project, ...(e.oldFindingsOk ? [{ oldFindingsOk: true }] : []));
@@ -102,24 +133,78 @@ export function gateLiveEdit(e: LiveEdit): boolean {
   for (const l of v.lines) console.log(l);
   e.onVerdict?.(v.refused);
   if (v.ending === undefined) return true;
+  sayPlan(e, v.refused ? [...(e.forcePastGate ? [] : (findings ?? [])), ...(e.refusals ?? [])] : []);
   store.discard(projectId);
   (e.apply ? console.error : console.log)(v.ending);
   if (v.exit) process.exit(v.exit);
   return false;
 }
 
+/** The receipt of an edit that is not saved, for a caller that reads JSON. */
+function sayPlan(e: LiveEdit, refused: string[]): void {
+  if (!asJson()) return;
+  const { doc, name, headRef } = e.store.loaded(e.projectId);
+  const did = e.nothing === undefined ? didInSteps(e, doc).did : { heard: [], also: [] };
+  const carried = carrySteps(did.heard, episodeOf(e.projectId));
+  sayReceipt({ applied: false, project: { id: e.projectId, name }, head: { before: headRef, after: headRef }, saved: false, runs: [], ...did, ...(refused.length ? { refused } : {}), ...(e.notDone?.length ? { notDone: e.notDone } : {}), then: carried });
+}
+
 /** The save half: true when something was saved. */
 export async function saveLiveEdit(e: LiveEdit): Promise<boolean> {
   if (e.nothing !== undefined) {
+    sayPlan(e, []);
     e.store.discard(e.projectId);
     console.log(`\n${e.nothing}`);
     return false;
   }
   console.log(heading(e.step === undefined ? undefined : e.step + 1, "Saving live edit..."));
   const opts = { ...(e.forcePastGate === undefined ? {} : { force: e.forcePastGate }), ...(e.oldFindingsOk ? { oldFindingsOk: true } : {}), ...(e.note ? { note: e.note } : {}) };
-  await e.store.save(e.projectId, e.project, opts);
-  recordHistory(e.projectId, e.history ?? []);
+  const before = e.store.loaded(e.projectId);
+  const saved = await e.store.save(e.projectId, e.project, opts);
+  afterSave(e, before, saved);
   return true;
+}
+
+type Saved = Pick<LiveEdit, "projectId" | "project" | "history" | "wholeOnly" | "inPlace" | "notDone" | "noUndo" | "wayBack" | "follow">;
+
+/** What the edits from `from` to the edited project did, and those edits. */
+function didInSteps(e: Pick<LiveEdit, "project" | "inPlace">, from: DescriptDocument): { did: Did; steps: AppliedWrite[] } {
+  const steps = stepsBetween(from, e.project.doc);
+  const { heard, also } = together((steps ?? []).map(didOf));
+  return { steps: steps ?? [], did: { heard, also: [...also, ...(e.inPlace ?? (steps ? [] : ["what changed is not listed here: it was not made by edits"]))] } };
+}
+
+/** What comes after a save: the rows, the episode's files, the receipt. The edit is saved by now, so
+ *  nothing here fails it. */
+export function afterSave(e: Saved, before: ReturnType<ProjectStore["loaded"]>, saved: { headRef: string }): void {
+  const { projectId } = e;
+  const { rows, left, edits } = rowsOfParts(e.history ?? []);
+  const half = e.wholeOnly && rows.length ? (left.length ? `no row holds ${left.join(", ")}` : notWhollyUndone(e.project, rows)) : undefined;
+  const kept = half ? [] : rows;
+  const lost = recordRows(projectId, kept);
+  const carried = e.follow && followEpisode(e.follow.dataToml, e.follow.inStep, asJson());
+  try {
+    const { did, steps } = didInSteps(e, before.doc);
+    if (e.history && !e.history.some((p) => p.rows)) left.push(...steps.filter((s) => !edits.includes(s.edits)).flatMap((s) => s.edits.map((x) => x.type)));
+    if (e.inPlace) left.push("what it changed besides");
+    const runs = lost ? [] : [...new Set(kept.flatMap((r) => (r.runStamp && !r.reverts ? [r.runStamp.id] : [])))];
+    const noUndo = e.noUndo ?? (lost ? `its History rows were not recorded (${lost})` : half ? `not in History (${half})` : runs.length ? noWayBack(kept) : undefined);
+    const wayBack = e.wayBack ?? (e.noUndo ? undefined : "the pre-save backup named above has the project as it was");
+    sayReceipt(receiptOf({
+      project: { id: projectId, name: before.name }, head: { before: before.headRef, after: saved.headRef }, saved: true,
+      runs, did, left: [...new Set(left)], noUndo, wayBack, notDone: e.notDone, then: carrySteps(did.heard, episodeOf(projectId), carried),
+    }));
+  } catch (err) {
+    console.warn(`   (the edit is saved, but its receipt could not be worked out: ${(err as Error).message})`);
+  }
+}
+
+/** Undone in memory, do the rows give the text and the clips back? Why not. */
+export function notWhollyUndone(after: ResolvedProject, rows: ActionEntry[]): string | undefined {
+  const { project, done, refused } = undoRows(after, rows, { live: new Set(rows.map((r) => r.id)), log: rows });
+  if (refused.length) return [...new Set(refused.map((r) => r.why))].join("; ");
+  const check = selfCheckRun(project, [...rows, ...done.map((d) => d.entry)], rows[0].runStamp?.id ?? "");
+  return check.status === "ok" ? undefined : describeSelfCheck(check);
 }
 
 /** Gate, then save. True when something was saved; false after a clean dry run or when there was
@@ -147,23 +232,41 @@ export async function finishWordsEdit(e: Pick<LiveEdit, "store" | "projectId" | 
   return finishLiveEdit({ ...edit, refusals, forcePastGate: force, oldFindingsOk: true });
 }
 
-/** Write a saved edit's rows to the action log (FST's History, `descript revert`). The edit is
- *  saved by now, so nothing here fails it: a step whose rows cannot be worked out, or a log that
- *  cannot be written, is a warning. */
-export function recordHistory(projectId: string, parts: HistoryPart[]): void {
-  const rows: ActionEntry[] = [];
+/** The rows of each part, `left`: the kinds of edit they do not hold, and the edits they were made from. A
+ *  step whose rows cannot be worked out is a warning: the edit is saved. */
+function rowsOfParts(parts: HistoryPart[]): { rows: ActionEntry[]; left: string[]; edits: Edit[][] } {
+  const left: string[] = [], runs = new Map<string, { pre: ResolvedProject; rows: ActionEntry[] }>();
   for (const p of parts) {
+    let rows: ActionEntry[] = [];
     try {
-      rows.push(...p.rows());
+      rows = p.rows ? p.rows() : manualEntriesForEdits(p.pre, p.edits, { op: p.op, comp: p.comp });
+      if (p.edits) left.push(...notHeld(p.edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: rows.length ? reversalOf(rows[0]) : undefined }));
     } catch (e) {
-      console.warn(`   (history: the edit is saved, but its rows for ${p.what} could not be worked out: ${(e as Error).message})`);
+      console.warn(`   (history: the edit is saved, but its rows for ${p.op} could not be worked out: ${(e as Error).message})`);
+      left.push(p.op);
+    }
+    getOrMake(runs, p.run ?? "", () => ({ pre: p.pre, rows: [] })).rows.push(...rows);
+  }
+  for (const { pre, rows } of runs.values()) {
+    try {
+      stampRun(rows.filter((r) => !r.reverts), pre);
+    } catch (e) {
+      console.warn(`   (history: the edit is saved, but its rows could not be made one run: ${(e as Error).message})`);
     }
   }
-  if (rows.length === 0) return;
+  return { rows: [...runs.values()].flatMap((r) => r.rows), left: [...new Set(left)], edits: parts.flatMap((p) => (p.edits ? [p.edits] : [])) };
+}
+
+/** Write a saved edit's rows to the action log (FST's History, `descript revert`). A log that cannot be
+ *  written is a warning, and is given back as the reason. */
+export function recordRows(projectId: string, rows: ActionEntry[]): string | undefined {
+  if (rows.length === 0) return undefined;
   try {
     addResolved(projectId, rows);
     console.log(`   Recorded ${rows.length} History ${rows.length === 1 ? "row" : "rows"}.`);
+    return undefined;
   } catch (e) {
     console.warn(`   (history: the edit is saved, but its ${rows.length} row(s) could not be recorded: ${(e as Error).message})`);
+    return (e as Error).message;
   }
 }

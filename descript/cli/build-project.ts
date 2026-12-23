@@ -80,8 +80,10 @@ import type { BuildCompositionStats, DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { isQuote, type ScriptSegment } from "../lib/script.js";
 import { quoteLimit, readAndPlan, resolveRefineOpts } from "./plan-build.js";
+import { afterSave } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { NO_LIMIT, timeLimit, type TimeLimit } from "../lib/time-limit.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** The draft's text, once the pre-flight checks pass: CriticMarkup and collapsed speaker turns stop the
  *  build here, before anything is asked of the network. `skip`: --skip-draft-validation. */
@@ -94,7 +96,7 @@ function readDraft(draft: string, skip: boolean): string {
   const violations = validateDraft(markdown);
   if (violations.length > 0) {
     console.error(formatDraftViolations(violations, draft));
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
   const warned = formatDraftWarnings(draftWarnings(markdown), draft);
   if (warned) console.warn(warned);
@@ -207,7 +209,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
     console.error("Build a composition from a markdown draft (live edit).");
     console.error("The draft is validated first (CriticMarkup / collapsed speaker turns);");
     console.error("--skip-draft-validation bypasses that guard (not recommended).");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   // Default name comes from the draft filename (e.g. draft2.md → "draft2").
   const name = options.name || path.basename(draft, path.extname(draft)) || "composition";
@@ -229,7 +231,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   if (episode && retired && !("allow-retired" in options)) {
     console.error(`\n${episode.dataToml} lists this project as retired${retired.note ? ` (${retired.note})` : ""}.`);
     console.error(`The episode's current project is ${episode.projectId}. Build there, or pass --allow-retired to build here anyway.`);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   // 2. Load the project
@@ -323,7 +325,8 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   const result = applyEdits(project, edits, { share: true });
   console.log(`\n5. Saving live edit...`);
   console.log(`Project: ${projectInfo.name}`);
-  await time.saving(() => store.save(projectId, result, { force, note: { ops: ["build"] } }));
+  const before = store.loaded(projectId);
+  const saved = await time.saving(() => store.save(projectId, result, { force, note: { ops: ["build"] } }));
   time.done();
   // Record the pairing: this draft is what the composition is held to from here on
   // (the comp-draft-missing lint).
@@ -334,6 +337,12 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
     const named = seeded > 0 && sourceAudio ? expandSourceFiles(sourceAudio) : [];
     recordInEpisode(episode, { projectId, name, draft, sourceFiles: named.length === seeded ? named : [], doc: result.doc, markdown });
   }
+
+  // No row: undone from History a build would take with it every edit made in the composition since.
+  afterSave({
+    projectId, project: result,
+    wayBack: replaces ? "the composition it replaced is only in the pre-save backup named above" : `delete what was built, while nothing else has been done to it: descript delete-composition ${projectId} "${name}"`,
+  }, before, saved);
 
   printUnplaced(stats.report);
   const url = `https://web.descript.com/${projectId}`;
@@ -395,13 +404,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const limit = timeLimit(MINUTES * 60_000, {
     stop: () => {
       console.error(`Fatal: build stopped after ${MINUTES} minutes, before the composition was saved: it is not in the project. Downloads and labels made so far are kept, so a second run is shorter.`);
-      process.exit(2);
+      process.exit(EXIT.error);
     },
     late: () => console.warn(`   Over ${MINUTES} minutes and still saving. The build is left to finish: stopped during a save, it could not say whether the project was written.`),
   });
 
-  main(limit).finally(() => limit.done()).catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(() => main(limit).finally(() => limit.done()));
 }

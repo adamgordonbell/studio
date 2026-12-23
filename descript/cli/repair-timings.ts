@@ -29,6 +29,7 @@ import { setTrackWordsEdit, unplayedWords } from "../lib/recording-words.js";
 import type { ResolvedSequence, ResolvedTrack } from "../lib/types.js";
 import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { formatTimeHundredths } from "../lib/utils.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** Each track's packed runs repaired: source time, and a track is one speaker, so its neighbours
  *  bound the window. Tracks with nothing to repair are left out. */
@@ -59,7 +60,7 @@ async function main() {
   const [input] = positional;
   if (!input) {
     console.error("usage: repair-timings <project|uuid> [--sequence <name>] [--dry-run] [--force]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const dryRun = options["dry-run"] === "true";
 
@@ -103,8 +104,5 @@ async function main() {
 }
 
 if (process.argv[1]?.endsWith("repair-timings.ts")) {
-  main().catch((e: Error) => {
-    console.error(`Fatal: ${e.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

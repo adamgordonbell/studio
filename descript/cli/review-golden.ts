@@ -19,6 +19,7 @@ import type { GoldenQuote } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { must } from "../lib/maps.js";
+import { EXIT } from "./exit.js";
 
 function wordCount(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
@@ -64,7 +65,7 @@ function main() {
   const fixturePath = typed && inputPath(typed);
   if (!fixturePath) {
     console.error("Usage: npx tsx descript/cli/review-golden.ts <fixture.json> [--issues-only]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const fixture = JSON.parse(fs.readFileSync(fixturePath, "utf-8"));

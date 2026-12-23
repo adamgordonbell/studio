@@ -39,6 +39,7 @@ import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
 import { legalCutFiles, pullDecision } from "../lib/episode/legal-cut.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
+import { EXIT, runMain } from "./exit.js";
 
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
@@ -52,7 +53,7 @@ async function main() {
   const transcriptPath = pair.transcript ?? ptr.sequenceTranscript;
   if (!transcriptPath || !fs.existsSync(transcriptPath) || !fs.existsSync(pair.draft)) {
     console.error(`Missing the draft or its transcript (named in ${ptr.dataToml})`);
-    process.exit(2);
+    process.exit(EXIT.error);
   }
 
   console.log(`Episode: ${ptr.dataToml}`);
@@ -63,7 +64,7 @@ async function main() {
   const transcript = fs.readFileSync(transcriptPath, "utf8");
   if (syncText(transcript, sequenceMarkdown(doc, ptr.sequenceName, {})).differences > 0) {
     console.error(`${rel(transcriptPath)} is not the sequence's text any more: run \`descript sync\` first.`);
-    process.exit(2);
+    process.exit(EXIT.error);
   }
   const draft = fs.readFileSync(pair.draft, "utf8");
   let r;
@@ -71,7 +72,7 @@ async function main() {
     r = pullComposition(doc, ptr.sequenceName, pair.name, transcript, draft);
   } catch (e) {
     console.error((e as Error).message);
-    process.exit(2);
+    process.exit(EXIT.error);
   }
   if (r.changes.length === 0) {
     if ("quiet-in-step" in options) return;
@@ -103,7 +104,7 @@ async function main() {
   }
   if (draftLed && !("force" in options)) {
     console.error(`\nNot written: a pull would undo those draft edits. --force writes the composition's words over them anyway.`);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
   // Judge the result before it replaces the draft: a moved or repeated clip can come out as a
   // line the draft format has no legal way to write, and the draft on disk is the only copy.
@@ -118,7 +119,4 @@ async function main() {
   process.exit(d.exit);
 }
 
-main().catch((e) => {
-  console.error((e as Error).message);
-  process.exit(2);
-});
+runMain(main);

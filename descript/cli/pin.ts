@@ -40,6 +40,7 @@ import {
   type Take,
 } from "../lib/build/draft-lines.js";
 import { formatTime } from "../lib/utils.js";
+import { EXIT, runMain } from "./exit.js";
 
 const USAGE =
   "Usage: descript pin <draft.md> <line-no|fragment> <time | take<N> | --clear> [--dry-run]\n" +
@@ -68,7 +69,7 @@ async function main(): Promise<void> {
   const dryRun = "dry-run" in options;
   if (!draftPath || !sel || (!what && !clear && !listOnly)) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const md = fs.readFileSync(draftPath, "utf8");
@@ -125,7 +126,4 @@ async function main(): Promise<void> {
   console.log(`   written: ${draftPath}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

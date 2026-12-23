@@ -16,6 +16,7 @@ import { readMergeAcks } from "../lib/fst/merge-acks.js";
 import { sequenceLabel } from "../lib/doc-helpers.js";
 import { CompositionNameError, requireComposition, selectComposition, soleComposition } from "../lib/pick-comp.js";
 import type { ProjectInfo, ResolvedSequence } from "../lib/types.js";
+import { EXIT } from "./exit.js";
 
 // ─── Interactive picker ──────────────────────────────────────────────────────
 
@@ -45,7 +46,7 @@ export async function pickProject(jwt: string, say: (line: string) => void = con
 
   if (projects.length === 0) {
     console.error("No projects found.");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const maxNameLen = Math.min(50, Math.max(...projects.map((p) => (p.name || "Untitled").length)));
@@ -64,7 +65,7 @@ export async function pickProject(jwt: string, say: (line: string) => void = con
 
   if (!Number.isInteger(idx) || idx < 0 || idx >= projects.length) {
     console.error("Invalid selection.");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const picked = projects[idx];
@@ -186,13 +187,13 @@ export async function resolveProjectId(input: string | null | undefined, say: (l
             ? `No project matches "${input}" (by id prefix or name). \`descript list\` shows recent ones.`
             : `"${input}" is ambiguous — ${candidates.length} projects match:\n${rows}`,
         );
-        process.exit(1);
+        process.exit(EXIT.error);
       }
       say(`   Project "${match.name}" (${match.id}) ← "${input}"`);
       projectId = match.id;
     } else {
       console.error(`Cannot parse project ID from: ${input} (an id prefix or name fragment needs ${MIN_SELECTOR_LEN}+ chars)`);
-      process.exit(1);
+      process.exit(EXIT.error);
     }
   } else {
     projectId = await pickProject(jwt, say);

@@ -17,7 +17,7 @@
 import fs from "node:fs";
 
 import type { ProjectStore } from "../lib/store/project-store.js";
-import { recordHistory } from "./live-edit.js";
+import { recordRows } from "./live-edit.js";
 import { returnLogState, type ReturnLogState } from "../lib/episode/rollup-version.js";
 import { needsComparison, returnGateOn, returnGateNoteOps, returnGateRows } from "../lib/episode/return-gate.js";
 import { chainLinks, type ChainFiles } from "../lib/episode/chain-check.js";
@@ -99,7 +99,7 @@ export async function returnGateBeforeEdit(
   const { project, steps } = r.reset;
   await (opts.saving ?? NO_LIMIT.saving)(() => store.save(projectId, project, { force: opts.force, note: { ops: returnGateNoteOps(steps) } }));
   console.log(`   Return gate: reset saved (${steps.map((s) => s.op).join(", ")}).`);
-  recordHistory(projectId, [{ what: "the reset", rows: () => returnGateRows(steps) }]);
+  recordRows(projectId, returnGateRows(steps));
   printChainAfterReset(projectId, project.doc);
   return { reset: true };
 }

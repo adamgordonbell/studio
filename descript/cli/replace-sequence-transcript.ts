@@ -39,6 +39,7 @@ import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { rebuildsForTracks, sequencesWithTrack } from "../lib/track-sequences.js";
 import { minutesAndSeconds } from "../lib/utils.js";
 import { must } from "../lib/maps.js";
+import { EXIT, runMain } from "./exit.js";
 
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
 
@@ -56,7 +57,7 @@ export async function main() {
         "--report writes EVERY unanchorable spot (not the console's first-N sample) with timestamps,\n" +
         "which is what you need to reconcile an out-of-date clean against a re-transcribed project.",
     );
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const dryRun = options["dry-run"] === "true";
   const allowDiscourse = options["allow-discourse"] === "true";
@@ -173,7 +174,7 @@ export async function main() {
   if (!s.ok) {
     for (const e of s.errors) console.error(`✗ ${e}`);
     store.discard(projectId);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   // T3 — route each cleaned word to its origin track (throws on a cross-speaker cell).
@@ -183,7 +184,7 @@ export async function main() {
   } catch (e) {
     console.error(`✗ distribute: ${(e as Error).message}\n  (a cleaned cell's audio spans both speakers — not a clean. Fix the transcript or re-dump.)`);
     store.discard(projectId);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   // T4 + T5 — write each track wholesale, then roll up EVERY sequence built on an edited source.
@@ -220,8 +221,5 @@ export async function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e: Error) => {
-    console.error(`Fatal: ${e.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

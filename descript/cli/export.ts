@@ -72,6 +72,7 @@ import {
   type Resolution,
 } from "../lib/transport/public-api.js";
 import type { ResolvedComposition } from "../lib/types.js";
+import { runMain } from "./exit.js";
 
 const USAGE =
   "Usage: descript export <project> [--comp <name>] [--audio] [--res 1080p] [--out <file>] [--dry-run] [--timeout 30m] [--force]\n" +
@@ -339,8 +340,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

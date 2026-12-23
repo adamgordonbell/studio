@@ -2,13 +2,14 @@
 /**
  * problems.ts — the editor's Problems panel from the command line, one row at a time.
  *
+ *   descript problems list --tier fix [--comp <name>]      start here: what the panel lists first
  *   descript problems [list] [--comp <name>] [--rule crosstalk|continuer|cut-sound|seam|tight-seam|gap|filler|silence] [--tier fix|check|info] [--all]
  *   descript problems next   [--comp <name>] [--rule crosstalk]
  *   descript problems show <id|next> [--comp <name>] [--pad <seconds>] [--near <comp time>]
  *   descript problems show --at <sequence time> [--span <seconds>]      any spot, row or not
  *   descript problems review [--rule <r>] [--tier <t>] [--out <file.md>]   every open row's view + a suggested option, as one sheet
- *   descript problems resolve <id> [<id> …] --spread <speaker>-first | --mute <speaker> | --move-edge | --close-seam | --trim | --cut | --ignore  [--comp <name>]
- *   descript problems resolve <id> --edge-to <seq time|+s|-s|seam> | --edge-to-word "<words>" [--before|--after]  [--comp <name>]
+ *   descript problems resolve <id> [<id> …] --spread <speaker>-first | --mute <speaker> | --move-edge | --close-seam | --trim | --cut | --ignore | --unignore  [--comp <name>]
+ *   descript problems resolve <id> --edge-to <seq time|+s|-s|seam> | --edge-to-word "<words>" [--before|--after] [--word-at <seq time>]  [--comp <name>]
  *   descript problems fix [--rule cut-sound] [--comp <name>] [--list]
  *
  * A client of the running FST server (`fst-serve`, $FST_URL or http://127.0.0.1:8772): the rows
@@ -45,22 +46,24 @@
  *
  * An id is five hex characters from the rule and where the row sits on its own track, so it
  * outlives a spread made earlier in the episode. `next` is the first open row.
+ *
+ * `resolve` and `fix` end in a receipt (lib/receipt.ts, cli/acting.ts): each row asked for, fixed or not
+ * fixed (and as which row it is still there); the NEW rows the change made; what is heard differently;
+ * what is to be carried into the episode's files; the command that undoes it. `--json` prints that as one
+ * value (`fix --list` too: the commands it would run). `--if-head <head>` (the `after` of the last receipt)
+ * refuses when the project has moved since. An ignore is no edit: `--unignore` takes it back.
+ * Exit codes: cli/exit.ts (3: some of the rows were done and some not).
  */
 import { pieceIn } from "../lib/fst/layout.js";
 import { srcOf } from "../lib/coordinate-clock.js";
-import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFlags, type Options } from "./flags.js";
-import { asComp, asSeq, refAsSeq, type CompT } from "../lib/clock-types.js";
+import { asComp, asSeq, refAsSeq } from "../lib/clock-types.js";
 import { seqSpan, type SeqSpan } from "../lib/lint/finding-span.js";
-import type { FindingRow, LintResponse } from "../lib/fst/routes.js";
+import type { FindingRow } from "../lib/fst/routes.js";
 import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
-import { startLabel } from "../lib/lint/finding-time.js";
-import { namedBy } from "../lib/place.js";
-import { identitySpeaker, isRuleName, ruleAsked, RULE_NAMES, storedCategory } from "../lib/lint/rule-names.js";
+import { isRuleName, ruleAsked, RULE_NAMES, storedCategory } from "../lib/lint/rule-names.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import { ignoreBody, onSpedClip, rowCommand } from "../lib/fst/row-command.js";
 import type { RowActionSpec } from "../lib/fst/row-offer.js";
@@ -69,12 +72,16 @@ import { edgesAfterSpread, ownEdgeAfterSpread, plainWord, type EdgeTrim, type Tr
 import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
-import { updateStateFile } from "../lib/fst/state-dir.js";
-import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
+import { clipName } from "../lib/clip-name.js";
+import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, projectRead, readingProject, trackLabels, trackLevel, headAsked, type Clip } from "./fst-client.js";
+import { acting, planned, RECEIPT_FLAGS, type Did } from "./acting.js";
+import { runMain } from "./exit.js";
 import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
+import { knownRows, listRows, rowAt, spotNow } from "./problem-rows.js";
+import { Refused } from "../lib/refused.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, wordsOf, type Lbl } from "../lib/edit-points.js";
 import { movesIn } from "../lib/offer.js";
-import { suggest, planFix, whyNone, noRow, pausesIn, severalRows, withIds, muteFlag, spreadFlag, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type IdRow, type Seen } from "../lib/problem-loop.js";
+import { suggest, planFix, whyNone, noRow, pausesIn, muteFlag, spreadFlag, rowEdge, recheck, saidOf, knownBefore, knownOf, type IdRow } from "../lib/problem-loop.js";
 import { mustGet } from "../lib/maps.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
@@ -92,67 +99,19 @@ function ruleOf(name: string): { rule: string; category?: string } {
 const TIERS: readonly string[] = ["fix", "check", "info"];
 const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rule === "tau-crosstalk" ? (storedCategory(r) ?? r.rule) : (Object.entries(RULES).find(([, v]) => v === r.rule)?.[0] ?? r.rule));
 
-/** Short and lasting: made from the row's place on the recordings, which no edit moves. */
-export function rowId(r: FindingRow): string {
-  const on = r.raw && namedBy(r.raw);
-  const at = on
-    ? `${on[0]}:${on[1][0].toFixed(2)}`
-    : r.srcStart == null && r.tauId
-      ? `${r.tauId}:${((r.compTimeEnd ?? r.compTime ?? 0) - (r.compTime ?? 0)).toFixed(1)}` // only a composition time (it moves with every edit upstream): the clip and the stretch's length
-      : `${r.spanClock ?? ""}:${(r.srcStart ?? r.compTime ?? 0).toFixed(2)}:${(r.srcEnd ?? 0).toFixed(2)}`;
-  return crypto.createHash("sha1").update(`${r.rule}|${at}|${identitySpeaker(r)}`).digest("hex").slice(0, 5);
-}
-
 async function rows(comp: string | undefined, opts: { rule?: string; tier?: string; all?: boolean }): Promise<{ comp: string; rows: IdRow[]; every: IdRow[] }> {
-  const q = comp ? `?comp=${encodeURIComponent(comp)}` : "";
-  await get("/edit-state?settled=1"); // a write still relinting: wait for its rows
-  const d = await get<LintResponse>(`/lint${q}`);
+  const listed = await listRows(comp);
   const asked = opts.rule ? ruleOf(opts.rule) : undefined;
-  // Ids are given over EVERY row before any filter, so that one names the same row under `--tier fix` as in the full list.
-  const found = d.issues.filter((r): r is FindingRow => !r.mark).sort((a, b) => (a.compTime ?? a.srcStart ?? 0) - (b.compTime ?? b.srcStart ?? 0));
-  const several = severalRows(found, rowId, Object.keys(loadSeen()[d.comp] ?? {}));
-  const clips = several.size ? (await compClips(d.comp)).clips : [];
-  const clipOf = (r: FindingRow) => r.tauId ?? clips.find((c) => r.compTime != null && c.outStart <= r.compTime && r.compTime < c.outEnd)?.tauId;
-  const every = withIds(found, rowId, several, clipOf);
-  remember(d.comp, every);
-  const list = every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!asked || (r.rule === asked.rule && (!asked.category || r.category === asked.category))) && (!opts.tier || (r.tier ?? "check") === opts.tier));
-  return { comp: d.comp, rows: list, every };
+  const list = listed.every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!asked || (r.rule === asked.rule && (!asked.category || r.category === asked.category))) && (!opts.tier || (r.tier ?? "check") === opts.tier));
+  return { ...listed, rows: list };
 }
 
-// ── where rows were: found again once a change has made one go ──
-
-let PROJECT = "";
-const seenFile = () => path.join(os.homedir(), ".cache", "studio", "descript", "problems-seen", `${PROJECT || "unknown"}.json`);
-type SeenStore = Record<string, Record<string, Seen>>;
-function loadSeen(): SeenStore {
-  try {
-    return JSON.parse(fs.readFileSync(seenFile(), "utf8")) as SeenStore;
-  } catch {
-    return {};
-  }
-}
-/** the ids seen before this run, per comp (rows a change made are the ones not in it) */
-let known: SeenStore | undefined;
-function remember(comp: string, list: IdRow[]): void {
-  known ??= loadSeen();
-  const now = Date.now();
-  try {
-    updateStateFile(seenFile(), { read: loadSeen, text: (store) => JSON.stringify(store) }, (store) => {
-      const m = store[comp] ?? {};
-      return { ...store, [comp]: { ...m, ...Object.fromEntries(list.map((r) => [r.id, seenOf(r, m[r.id], now)])) } };
-    });
-  } catch {
-    /* a cache: losing it only loses the recheck of a row that is gone */
-  }
-}
-
-const at = (r: FindingRow) => (r.at ? startLabel(r.at) : r.compTime != null ? formatTime(r.compTime) : r.srcStart != null ? `seq ${formatTime(r.srcStart)}` : "—");
 
 function printList(comp: string, list: IdRow[]): void {
   console.log(`${list.length} row(s) in "${comp}"`);
   for (const r of list) {
     const state = r.resolved ? " (resolved)" : r.ignored ? " (ignored)" : "";
-    console.log(`  ${r.id}  ${at(r).padStart(9)}  ${short(r).padEnd(10)} ${(r.tier ?? "check").padEnd(5)} ${saidOf(r)}${state}`);
+    console.log(`  ${r.id}  ${rowAt(r).padStart(9)}  ${short(r).padEnd(10)} ${(r.tier ?? "check").padEnd(5)} ${saidOf(r)}${state}`);
   }
 }
 
@@ -217,17 +176,16 @@ const dbOf = (v: number) => (v > 0 ? `${(20 * Math.log10(v)).toFixed(0)} dB` : "
 const clipLine = (c: Clip | undefined, tag: string) => {
   if (!c) return;
   const t = c.text.replace(/\s+/g, " ").trim();
-  console.log(`  ${tag.padEnd(9)} comp ${formatTimeHundredths(c.outStart)}–${formatTimeHundredths(c.outEnd)}  seq ${formatTimeHundredths(c.sourceStart)}–${formatTimeHundredths(c.sourceEnd)}  “${t.length > 150 ? `${t.slice(0, 70)} … ${t.slice(-70)}` : t}”`);
+  console.log(`  ${tag.padEnd(9)} ${clipName(c.tauId)}  comp ${formatTimeHundredths(c.outStart)}–${formatTimeHundredths(c.outEnd)}  seq ${formatTimeHundredths(c.sourceStart)}–${formatTimeHundredths(c.sourceEnd)}  “${t.length > 150 ? `${t.slice(0, 70)} … ${t.slice(-70)}` : t}”`);
 };
 async function wordsAround(s0: number, s1: number): Promise<TrackWords> {
   return (await trackLabels(s0, s1)).map((t) => ({ name: t.name, words: t.labels.filter((x) => x.kind === "word" && x.w).map((x) => ({ w: plainWord(x.w ?? ""), start: x.start, end: x.end })) }));
 }
 /** After a spread: put back the clip edges it left on the wrong audio (lib/fst/spread-follow.ts), by
  *  CLI.afterSpread the cut's own clip or every clip in the turn. An edge left where the spread put it
- *  is printed with the command that moves it. Then every clip whose text changed. */
+ *  is printed with the command that moves it. */
 async function followSpread(comp: string, before: Clip[], tracks: TrackWords, plan: { second: string; pFirst: number; pSecond: number; d: number }, own: { tauId: string; edge: "start" | "end" } | null): Promise<void> {
   const trim = (t: EdgeTrim) => make("trim", { tauId: t.tauId, edge: t.edge, toSrcTime: t.toSrcTime, comp }, `the spread is in, but moving a clip's ${t.edge} was`);
-  console.log("  the sequence's words moved: `descript sync <episode>` carries it into the transcript and drafts");
   const mine = own && before.find((c) => c.tauId === own.tauId);
   if (CLI.afterSpread === "own-clip" && own && mine) {
     const next = ownEdgeAfterSpread(own, mine, (await compClips(comp)).clips.find((c) => c.tauId === own.tauId) ?? null, plan.d);
@@ -240,17 +198,10 @@ async function followSpread(comp: string, before: Clip[], tracks: TrackWords, pl
     else if (CLI.afterSpread === "every-clip") { await trim(e.trim); console.log(`  ${e.said}`); }
     else {
       const { edge, by } = e.trim;
-      console.log(`  NOT moved (only the row's own clip follows a spread now): ${e.said}\n      descript edge --comp "${comp}" --at ${formatTimeHundredths(edge === "start" ? e.clip.outStart : e.clip.outEnd)} --edge ${edge} --to ${by > 0 ? "+" : "-"}${Math.abs(by).toFixed(2)}`);
+      console.log(`  NOT moved (only the row's own clip follows a spread now): ${e.said}\n      descript edge --comp "${comp}" --clip ${clipName(e.clip.tauId)} --edge ${edge} --to ${by > 0 ? "+" : "-"}${Math.abs(by).toFixed(2)}`);
     }
   }
   if (!edges.length) console.log(own ? "  no other clip had an edge in the turn" : "  no clip had an edge in the turn");
-  forgetClips();
-  const old = new Map(before.map((c) => [c.tauId, c]));
-  const flat = (t: string) => t.replace(/\s+/g, " ").trim();
-  for (const c of (await compClips(comp)).clips) {
-    const b = old.get(c.tauId);
-    if (b && flat(b.text) !== flat(c.text)) console.log(`  text changed at ${formatTime(c.outStart)}:\n    was “${clip60(flat(b.text))}”\n    now “${clip60(flat(c.text))}”`);
-  }
 }
 const clip60 = (t: string) => (t.length > 60 ? `${t.slice(0, 28)} … ${t.slice(-28)}` : t);
 
@@ -260,13 +211,13 @@ async function showCut(r: IdRow, comp: string, pad: number): Promise<void> {
   const edge = r.cutEdge;
   const around = r.tauId ? await clipAround(comp, r.tauId) : undefined;
   if (!around || !r.spanSeq || !edge) {
-    console.log(`${r.id} · ${at(r)} · ${short(r)} · ${saidOf(r)}`);
+    console.log(`${r.id} · ${rowAt(r)} · ${short(r)} · ${saidOf(r)}`);
     console.log("(the clip this row names is not in the composition any more: list again)");
     return;
   }
   const { me, prev, next } = around;
   const t = edge === "start" ? me.sourceStart : me.sourceEnd;
-  console.log(`cut through a sound ${r.id} · "${comp}" at ${at(r)} · the ${edge} of clip ${around.n} of ${around.of} (comp ${formatTimeHundredths(edge === "start" ? me.outStart : me.outEnd)}, sequence ${formatTimeHundredths(t)})`);
+  console.log(`cut through a sound ${r.id} · "${comp}" at ${rowAt(r)} · the ${edge} of clip ${clipName(me.tauId)} (${around.n} of ${around.of}; comp ${formatTimeHundredths(edge === "start" ? me.outStart : me.outEnd)}, sequence ${formatTimeHundredths(t)})`);
   console.log(`  ${saidOf(r)}`);
   console.log(`\nIn the composition`);
   const other = edge === "start" ? prev : next;
@@ -314,7 +265,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
     }
   }
   if (r.spanClock !== "seq") {
-    console.log(`${r.id} · ${at(r)} · ${short(r)} · ${saidOf(r)}`);
+    console.log(`${r.id} · ${rowAt(r)} · ${short(r)} · ${saidOf(r)}`);
     console.log("(no two-track view for this kind of row yet)");
     return;
   }
@@ -331,7 +282,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   } else if (r.rule === "spot") console.log(`sequence ${formatTime(r.srcStart)} to ${formatTime(r.srcEnd)} (the marked span is the stretch asked for, not a finding)`);
   else {
     const what: Record<string, string> = { "tau-crosstalk": "both voiced", "tau-suspect-seam": "removed between two clips (the marked span is what was cut)", "tau-tight-seam": "around the seam", "tau-suspect-gap": "plays with no words in the transcript", "tau-silence": "silence", "tau-filler": "filler" };
-    console.log(`${short(r)} ${r.id} · "${comp}" at ${at(r)} (sequence ${formatTime(r.srcStart)}) · ${(r.srcEnd - r.srcStart).toFixed(2)} s ${what[r.rule] ?? ""}${turn ? ` · ${turn}` : ""}`);
+    console.log(`${short(r)} ${r.id} · "${comp}" at ${rowAt(r)} (sequence ${formatTime(r.srcStart)}) · ${(r.srcEnd - r.srcStart).toFixed(2)} s ${what[r.rule] ?? ""}${turn ? ` · ${turn}` : ""}`);
     console.log(`  ${saidOf(r)}`);
     // where it sits in the composition: the clip it is in, or the two clips a seam joins
     const cc = await compClips(comp);
@@ -410,7 +361,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   const resolveCmd = (flag: string) => `descript problems resolve ${r.id} ${flag} ${cq}`;
   if (face) {
     const { me, edge } = face;
-    const edgeAt = `${cq} --at ${formatTimeHundredths(edge === "start" ? me.outStart : me.outEnd)} --edge ${edge}`;
+    const edgeAt = `${cq} --clip ${clipName(me.tauId)} --edge ${edge}`;
     console.log(`\nWord tiles at the edge (the tiler's, sequence time; ‖pause‖; ✂ the edge at ${formatTimeHundredths(face.t)})`);
     for (const t of wideTracks) console.log(`  ${t.name.padEnd(6)} ${tileLine(t.labels, face.t, 2)}`);
 
@@ -473,9 +424,9 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   }
   if (seam) {
     const [e, s] = seam;
-    opt(`move the end of the clip before the seam (in sequence time, or a shift)`, `descript edge ${cq} --at ${formatTimeHundredths(e.outEnd)} --edge end --to <seq time|+s|-s>`);
-    opt(`move the start of the clip after it`, `descript edge ${cq} --at ${formatTimeHundredths(s.outStart)} --edge start --to <seq time|+s|-s>`);
-    if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, `descript edge ${cq} --at ${formatTimeHundredths(e.outEnd)} --edge end --to seam`);
+    opt(`move the end of the clip before the seam (in sequence time, or a shift)`, `descript edge ${cq} --clip ${clipName(e.tauId)} --edge end --to <seq time|+s|-s>`);
+    opt(`move the start of the clip after it`, `descript edge ${cq} --clip ${clipName(s.tauId)} --edge start --to <seq time|+s|-s>`);
+    if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, `descript edge ${cq} --clip ${clipName(e.tauId)} --edge end --to seam`);
   }
   if (r.rule === "tau-suspect-gap") console.log(`  (no one-step fix: audio with no words is either speech the transcript missed or a pause; \`descript problems show --at ${formatTime(r.srcStart)} --span ${(r.srcEnd - r.srcStart).toFixed(1)}\` is the same view; \`descript cut ${cq} --from <comp time> --to <comp time>\` removes a stretch)`);
   for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${m.speaker} for ${(m.s1 - m.s0).toFixed(2)} s on their own track`, resolveCmd(muteFlag(m.speaker)));
@@ -503,7 +454,7 @@ async function review(comp: string, list: IdRow[], every: readonly IdRow[], filt
     // a gap whose pause has its own silence row: that row's trim is the suggestion
     const sil = pausesIn(r, every);
     if (!sg && sil.length) sg = { flag: `resolve ${sil.map((x) => x.id).join(" ")} --trim --rule silence`, why: `tighten the pause inside it (−${sil.reduce((n, x) => n + (x.savedS ?? 0), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
-    out.push(`## ${++n}. ${r.id} · ${at(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : whyNone(r, CLI)}`, "", "Verdict:", "");
+    out.push(`## ${++n}. ${r.id} · ${rowAt(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : whyNone(r, CLI)}`, "", "Verdict:", "");
   }
   return out.join("\n");
 }
@@ -512,26 +463,28 @@ async function review(comp: string, list: IdRow[], every: readonly IdRow[], filt
 
 async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): Promise<void> {
   if (options["edge-to"] || options["edge-to-word"]) {
-    if (CLI.spedClip === "refuse" && onSpedClip(r, await timeline(comp))) throw new Error(SPED_WHY);
+    if (CLI.spedClip === "refuse" && onSpedClip(r, await timeline(comp))) throw new Refused(SPED_WHY);
     // the row's clip edge, anywhere: the generic edge move with the row's clip
     const e = rowEdge(r);
-    if (!e) throw new Error("this row names no clip edge: use `descript edge --comp <name> --at <comp time> --edge start|end --to …`");
-    await moveEdge({ comp, ...e, ...edgeToOf(options["edge-to"], options["edge-to-word"], options) });
+    if (!e) throw new Refused("this row names no clip edge: use `descript edge --comp <name> --at <comp time> --edge start|end --to …`");
+    await moveEdge({ comp, clip: e.tauId, edge: e.edge, ...edgeToOf(options["edge-to"], options["edge-to-word"], options) });
     return;
   }
-  if ("ignore" in options) {
+  const path = "ignore" in options ? "/ignore" : "unignore" in options ? "/unignore" : undefined;
+  if (path) {
+    if (!!r.ignored === (path === "/ignore")) throw new Refused(`${r.id} is ${r.ignored ? "ignored already" : "not ignored"}`);
     const body = ignoreBody(r, CLI);
-    if ("refused" in body) throw new Error(body.why);
-    const rep = await post<{ ignored: number }>("/ignore", { ...body, comp, projectId: PROJECT });
-    console.log(`ignored ${r.id} (${rep.ignored} ignored in all)`);
+    if ("refused" in body) throw new Refused(body.why);
+    const rep = await post<{ ignored: number }>(path, { ...body, comp, projectId: projectRead(), ...headAsked() });
+    console.log(`${path === "/ignore" ? "ignored" : "no longer ignored:"} ${r.id} (${rep.ignored} ignored in all)`);
     return;
   }
   const action = askedAction(r, options);
   const { clips } = await compClips(comp);
   const cmd = rowCommand(r, action, await timeline(comp), comp, CLI);
   if ("refused" in cmd) {
-    if (cmd.refused === "under-speech") throw new Error(`${cmd.why}; ${silenceHint(r)}`);
-    if (!cmd.done) throw new Error(cmd.why);
+    if (cmd.refused === "under-speech") throw new Refused(`${cmd.why}; ${silenceHint(r)}`);
+    if (!cmd.done) throw new Refused(cmd.why);
     console.log(cmd.why);
     return;
   }
@@ -539,7 +492,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
     case "trim": {
       const { tauId, edge, toSrcTime } = cmd.body;
       if (r.moveEdge && action.kind === "move-edge") console.log(`${r.id}: the ${edge} ${r.moveEdge.why}`);
-      await moveEdge({ comp, tauId, edge, to: action.kind === "close-seam" ? "seam" : toSrcTime });
+      await moveEdge({ comp, clip: tauId, edge, to: action.kind === "close-seam" ? "seam" : toSrcTime });
       return;
     }
     case "redact":
@@ -578,38 +531,38 @@ const silenceHint = (r: FindingRow): string =>
 function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSpec {
   if ("move-edge" in options) return { kind: "move-edge" };
   if ("trim" in options) {
-    if (r.rule !== "tau-silence") throw new Error("--trim is for a silence row");
+    if (r.rule !== "tau-silence") throw new Refused("--trim is for a silence row");
     return { kind: "trim-silence" };
   }
   if ("cut" in options) {
-    if (r.rule !== "tau-filler") throw new Error("--cut is for a filler row");
+    if (r.rule !== "tau-filler") throw new Refused("--cut is for a filler row");
     return { kind: "remove-filler" };
   }
   if (options.spread) {
     const first = options.spread.replace(/-first$/, "");
     if (r.spreadOut) {
-      if (first !== r.spreadOut.first) throw new Error(`the spread here is ${r.spreadOut.first}-first`);
+      if (first !== r.spreadOut.first) throw new Refused(`the spread here is ${r.spreadOut.first}-first`);
       return { kind: "spread-out" };
     }
     const spread = (r.spreads ?? []).find((x) => x.first === first);
-    if (!spread) throw new Error(`no spread with ${first} first on this row (offers: ${(r.spreads ?? []).map((x) => `${x.first}-first`).join(", ") || "none"})`);
+    if (!spread) throw new Refused(`no spread with ${first} first on this row (offers: ${(r.spreads ?? []).map((x) => `${x.first}-first`).join(", ") || "none"})`);
     return { kind: "spread", spread };
   }
   if ("close-seam" in options) {
-    if (r.rule !== "tau-cut-sound" || r.seamGap == null) throw new Error("this row has no seam to close");
+    if (r.rule !== "tau-cut-sound" || r.seamGap == null) throw new Refused("this row has no seam to close");
     return { kind: "close-seam" };
   }
   if (options.mute) {
     const mute = (r.mutes ?? []).find((x) => x.speaker === options.mute);
-    if (!mute) throw new Error(`no mute for ${options.mute} on this row (speakers: ${(r.mutes ?? []).map((x) => x.speaker).join(", ") || "none"})`);
+    if (!mute) throw new Refused(`no mute for ${options.mute} on this row (speakers: ${(r.mutes ?? []).map((x) => x.speaker).join(", ") || "none"})`);
     return { kind: "mute", mute };
   }
-  throw new Error("give one of --spread <speaker>-first, --mute <speaker>, --move-edge, --close-seam, --edge-to <seq time|+s|-s|seam>, --edge-to-word \"<words>\" [--before|--after], --trim, --cut, --ignore");
+  throw new Error("give one of --spread <speaker>-first, --mute <speaker>, --move-edge, --close-seam, --edge-to <seq time|+s|-s|seam>, --edge-to-word \"<words>\" [--before|--after], --trim, --cut, --ignore, --unignore");
 }
 
 const FLAGS = {
-  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "speaker", "near"], writes: ["out"],
-  booleans: ["all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "before", "after"],
+  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near", ...RECEIPT_FLAGS.values], writes: ["out"],
+  booleans: [...RECEIPT_FLAGS.booleans, "all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "unignore", "before", "after"],
 } as const;
 
 export async function main(): Promise<void> {
@@ -619,9 +572,10 @@ export async function main(): Promise<void> {
   if (options.tier != null && !TIERS.includes(options.tier)) throw new Error(`--tier is one of ${TIERS.join(", ")}, not "${options.tier}"`);
   const filter = { rule: options.rule, tier: options.tier };
   const status = await get<{ projectId?: string }>("/status");
-  PROJECT = status.projectId ?? "";
+  readingProject(status.projectId);
   // reading takes the composition the server has open when none is named, and says which; a write needs it named
   const writes = verb === "resolve" || (verb === "fix" && !("list" in options));
+  if (!writes && options["if-head"]) throw new Error("--if-head goes with a write: this only reads");
   const comp = options.comp ?? (writes ? await compToEdit(undefined) : undefined);
   if (verb === "list") {
     const l = await rows(comp, { ...filter, all: "all" in options });
@@ -636,7 +590,7 @@ export async function main(): Promise<void> {
     await show(here, comp ?? "(sequence)", options.pad != null ? secondsOf("pad", options.pad) : 1.5);
     return;
   }
-  if (verb === "fix") return fix(comp, filter, "list" in options);
+  if (verb === "fix") return fix(comp, filter, options);
   const open = await rows(comp, filter);
   if (verb === "review") {
     const text = await review(open.comp, open.rows, open.every, [filter.rule ?? "every rule", filter.tier ? `tier ${filter.tier}` : ""].filter(Boolean).join(", "), options.pad != null ? secondsOf("pad", options.pad) : 1.5);
@@ -646,59 +600,12 @@ export async function main(): Promise<void> {
     } else console.log(text);
     return;
   }
-  if (verb === "resolve" && positional.length > 1) {
-    // An edge move is planned in clip-and-recording terms and a cut's spread in sequence time:
-    // both can be read once, from this listing, and applied as a batch with one relint at the
-    // end. Spreads go last to first, so one never shifts a span still to come; a row within a
-    // few seconds of the spread just applied is held back (its span may have moved).
-    const picked = positional.map((id) => open.rows.find((x) => x.id === id));
-    const has = (r: FindingRow) => ("move-edge" in options ? !!r.moveEdge : !!r.spreadOut);
-    const batchable = "move-edge" in options || (!!options.spread && picked.some((r) => r?.spreadOut));
-    if (batchable) {
-      const todo = picked.filter((r): r is IdRow => !!r && has(r));
-      for (const [k, id] of positional.entries()) {
-        if (!picked[k]) console.log(`${noRow(id, open.rows)}: not an open one, skipped`);
-        else if (!has(picked[k])) console.log(`${id}: no ${"move-edge" in options ? "edge move" : "spread"} on offer for this row, skipped`);
-      }
-      if (options.spread) todo.sort((a, b) => (b.spreadOut?.s0 ?? 0) - (a.spreadOut?.s0 ?? 0));
-      const held: string[] = [];
-      let floor = Infinity;
-      const went = await inBatch(todo, async (r) => {
-        if (options.spread && r.spreadOut && r.spreadOut.s1 > floor - 3) return void held.push(r.id);
-        await resolve(r, open.comp, options.spread && r.spreadOut ? { ...options, spread: `${r.spreadOut.first}-first` } : options);
-        if (options.spread && r.spreadOut) floor = Math.min(floor, r.spreadOut.s0 - 1);
-      });
-      for (const [i, { refused, lost }] of went.entries()) {
-        if (refused !== undefined) console.log(`${todo[i].id}: NOT done: ${refused}`);
-        if (lost !== undefined) console.log(`${todo[i].id}: NOT saved: ${lost}`);
-      }
-      const lost = went.filter((w) => w.lost !== undefined).length;
-      const done = went.filter((w) => w.refused === undefined && w.lost === undefined).length - held.length;
-      const after = await rows(comp, filter);
-      const still = todo.filter((r) => !held.includes(r.id) && after.rows.some((x) => x.id === r.id)).map((r) => r.id);
-      console.log(`batch: ${done} applied and saved${lost ? `, ${lost} NOT saved` : ""}, relinted once; ${after.rows.length} row(s) now open under this filter`);
-      if (still.length) console.log(`  still listed after the edit: ${still.join(" ")}`);
-      if (held.length) console.log(`  held back (within 3 s of another spread in this batch, so its span moved): ${held.join(" ")}: list again and resolve`);
-      if (done <= 0) process.exitCode = 1;
-      return;
-    }
-    // several rows, one option: each is found again by id after the one before it (ids outlive an edit)
-    let done = 0;
-    for (const id of positional) {
-      const now = await rows(comp, filter);
-      const r = now.rows.find((x) => x.id === id);
-      if (!r) { console.log(`${noRow(id, now.rows)}: not an open one any more, skipped`); continue; }
-      try {
-        await resolve(r, now.comp, options);
-        done++;
-      } catch (e) {
-        console.log(`${id}: NOT done: ${(e as Error).message}`);
-      }
-      forgetClips();
-    }
-    if (!done) process.exitCode = 1;
-    return;
-  }
+  /** An ignore is no edit of the project, and is not in History: the other command takes it back. */
+  const back = (done: readonly IdRow[]): Pick<Did, "undo"> => {
+    const other = "ignore" in options ? "--unignore" : "unignore" in options ? "--ignore" : undefined;
+    return other && done.length ? { undo: `descript problems resolve ${done.map((r) => r.id).join(" ")} ${other} --comp "${open.comp}"` } : {};
+  };
+  if (verb === "resolve" && positional.length > 1) return acting(open.comp, options, async () => { const did = await resolveSeveral(positional, open, filter, options); return { ...did, ...back(did.rows ?? []) }; });
   const pick = (id: string | undefined) => {
     if (!id || id === "next") return open.rows[0];
     return open.rows.find((r) => r.id === id);
@@ -708,92 +615,122 @@ export async function main(): Promise<void> {
   if (!r && want && want !== "next") r = open.every.find((x) => x.id === want);
   if (verb === "show" && want && want !== "next" && (!r || r.resolved || r.ignored)) {
     // a row a change has fixed (or moved): say so, and what is near its spot now
-    const was = known?.[open.comp]?.[want];
+    const was = knownRows(open.comp)[want];
     const near = options.near ? parseTime(options.near, asComp) : was ? await spotNow(open.comp, was) : null;
     if (!r && near == null) {
-      console.error(`${noRow(want, open.every)} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
-      process.exit(1);
+      throw new Refused(`${noRow(want, open.every)} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
     }
     if (was) console.log(`${want} was: ${short(was)} at comp ${was.compTime != null ? formatTimeHundredths(was.compTime) : "?"} · ${was.message}`);
-    for (const l of recheck(want, near, open.every, knownBefore(known?.[open.comp] ?? {}, want), was?.rule ?? r?.rule)) console.log(l);
+    for (const l of recheck(want, near, open.every, knownBefore(knownRows(open.comp), want), was?.rule ?? r?.rule)) console.log(l);
     return;
   }
   if (!r) {
-    console.error(want && want !== "next" ? `${noRow(want, open.every)} in "${open.comp}" (project ${status.projectId ?? "?"}): \`descript problems\` lists them` : `no open rows in "${open.comp}"`);
-    process.exit(1);
+    throw new Refused(want && want !== "next" ? `${noRow(want, open.every)} in "${open.comp}" (project ${status.projectId ?? "?"}): \`descript problems\` lists them` : `no open rows in "${open.comp}"`);
   }
   if (verb === "resolve") {
-    await resolve(r, open.comp, options);
-    const after = await rows(comp, { all: true });
-    const same = after.rows.find((x) => x.id === r.id);
-    console.log(!same ? `after: ${r.id} is no longer a row; \`descript problems show ${r.id} --comp "${open.comp}"\` rechecks the spot` : same.resolved ? `after: ${r.id} is in the resolved log` : same.ignored ? `after: ${r.id} is ignored` : `after: ${r.id} is STILL an open row: ${same.message}`);
-    return;
+    const row = r;
+    return acting(open.comp, options, async () => {
+      await resolve(row, open.comp, options);
+      return { rows: [row], ...back([row]) };
+    });
   }
   await show(r, open.comp, options.pad != null ? secondsOf("pad", options.pad) : 1.5);
   // the other open rows around it: a NEW one is what an earlier change here made
   if (r.compTime != null) {
-    const near = recheck(r.id, r.compTime, open.every, knownOf(Object.entries(known?.[open.comp] ?? {})));
+    const near = recheck(r.id, r.compTime, open.every, knownOf(Object.entries(knownRows(open.comp))));
     console.log(`\nNear it (±3 s)`);
     for (const l of near) console.log(l.startsWith("  ") ? l : `  ${l}`);
   }
 }
 
-/** Where a remembered row's spot plays now: its clip edge if the clip is still there, else where it was. */
-async function spotNow(comp: string, was: Seen): Promise<CompT | null> {
-  if (was.tauId && was.edge) {
-    const c = (await compClips(comp))?.clips.find((x) => x.tauId === was.tauId);
-    if (c) return was.edge === "start" ? c.outStart : c.outEnd;
-  }
-  return was.compTime;
-}
-
 // ── fix ───────────────────────────────────────────────────────
+
+type Listed = Awaited<ReturnType<typeof rows>>;
+type Filter = { rule?: string; tier?: string };
+
+/** Several rows, one option. */
+async function resolveSeveral(ids: string[], open: Listed, filter: Filter, options: Options<typeof FLAGS>): Promise<Did> {
+  // An edge move is planned in clip-and-recording terms and a cut's spread in sequence time:
+  // both can be read once, from this listing, and applied as a batch with one relint at the
+  // end. Spreads go last to first, so one never shifts a span still to come; a row within a
+  // few seconds of the spread just applied is held back (its span may have moved).
+  const notDone: string[] = [];
+  const not = (id: string, why: string) => { notDone.push(`${id}: ${why}`); console.log(`${id}: NOT done: ${why}`); };
+  const picked = ids.map((id) => open.rows.find((x) => x.id === id));
+  const has = (r: FindingRow) => ("move-edge" in options ? !!r.moveEdge : !!r.spreadOut);
+  if ("move-edge" in options || (!!options.spread && picked.some((r) => r?.spreadOut))) {
+    const todo = picked.filter((r): r is IdRow => !!r && has(r));
+    for (const [k, id] of ids.entries()) {
+      if (!picked[k]) not(id, `${noRow(id, open.rows)}: not an open one`);
+      else if (!has(picked[k])) not(id, `no ${"move-edge" in options ? "edge move" : "spread"} on offer for this row`);
+    }
+    if (options.spread) todo.sort((a, b) => (b.spreadOut?.s0 ?? 0) - (a.spreadOut?.s0 ?? 0));
+    const held: string[] = [];
+    let floor = Infinity;
+    const went = await inBatch(todo, async (r) => {
+      if (options.spread && r.spreadOut && r.spreadOut.s1 > floor - 3) return void held.push(r.id);
+      await resolve(r, open.comp, options.spread && r.spreadOut ? { ...options, spread: `${r.spreadOut.first}-first` } : options);
+      if (options.spread && r.spreadOut) floor = Math.min(floor, r.spreadOut.s0 - 1);
+    });
+    for (const [i, { refused, lost }] of went.entries()) {
+      if (refused !== undefined || lost !== undefined) not(todo[i].id, refused ?? `not saved: ${lost}`);
+    }
+    for (const id of held) not(id, "within 3 s of another spread in this batch, so its span moved: list again and resolve");
+    const done = todo.filter((r, i) => went[i].refused === undefined && went[i].lost === undefined && !held.includes(r.id));
+    return { rows: done, done: done.length, notDone };
+  }
+  // each is found again by id after the one before it (ids outlive an edit)
+  const done: IdRow[] = [];
+  for (const id of ids) {
+    const now = await rows(open.comp, filter);
+    const r = ("unignore" in options ? now.every : now.rows).find((x) => x.id === id);
+    if (!r) { not(id, `${noRow(id, now.rows)}: not an open one any more`); continue; }
+    try {
+      await resolve(r, now.comp, options);
+      done.push(r);
+    } catch (e) {
+      not(id, (e as Error).message);
+    }
+    forgetClips();
+  }
+  return { rows: done, done: done.length, notDone };
+}
 
 /** Every open row whose own suggestion is one mechanical step, applied one save each (found again
  *  by id after each write: an earlier spread moves the spans after it, ids outlive it). */
-async function fix(comp: string | undefined, filter: { rule?: string; tier?: string }, list: boolean): Promise<void> {
+async function fix(comp: string | undefined, filter: Filter, options: Options<typeof FLAGS>): Promise<void> {
+  const list = "list" in options;
   const open = await rows(comp, filter);
   const plan = planFix(open.rows, CLI, await timeline(open.comp));
   console.log(`${open.rows.length} open row(s) in "${open.comp}"${filter.rule ? ` (${filter.rule})` : ""}: ${plan.apply.length} with a one-step fix, ${plan.skip.length} to read`);
   const byId = new Map(open.rows.map((r) => [r.id, r]));
   const row = (id: string) => mustGet(byId, id, "open row");
-  for (const a of plan.apply) console.log(`  ${list ? "would" : "will "}  ${a.id}  ${at(row(a.id)).padStart(9)}  ${a.flag.padEnd(20)} ${a.why}`);
+  for (const a of plan.apply) console.log(`  ${list ? "would" : "will "}  ${a.id}  ${rowAt(row(a.id)).padStart(9)}  ${a.flag.padEnd(20)} ${a.why}`);
   if (plan.skip.length > 20) console.log(`  ${plan.skip.length} rows to read: \`descript problems list\` (narrow with --rule / --tier)`);
-  else for (const k of plan.skip) console.log(`  read   ${k.id}  ${at(row(k.id)).padStart(9)}  ${short(row(k.id)).padEnd(20)} ${k.why}`);
+  else for (const k of plan.skip) console.log(`  read   ${k.id}  ${rowAt(row(k.id)).padStart(9)}  ${short(row(k.id)).padEnd(20)} ${k.why}`);
   if (plan.picks) console.log(`  ${plan.picks} of them \`fix\` used to spread by itself; it no longer picks who gives way: \`descript problems resolve <id> --spread <speaker>-first\``);
-  if (list || !plan.apply.length) return;
-  let done = 0;
-  const stuck: string[] = [];
-  for (const a of plan.apply) {
-    const now = await rows(comp, filter);
-    const r = now.rows.find((x) => x.id === a.id);
-    const s = r && suggest(r, CLI);
-    if (!r) { console.log(`${a.id}: no longer open (an earlier fix took it), skipped`); continue; }
-    if (!s || s.flag !== a.flag) { console.log(`${a.id}: its option changed after an earlier fix (${s?.flag ?? "none now"}), skipped: show it`); continue; }
-    try {
-      console.log(`${a.id}: ${a.flag}`);
-      await resolve(r, now.comp, a.option);
-      done++;
-      // a move too small to clear the sound leaves the same problem at the same edge under a new id
-      const same = stillThere(r.rule, r.compTime ?? null, (await rows(comp, filter)).rows, r.id);
-      if (same) {
-        stuck.push(same.id);
-        console.log(`${a.id}: NOT cleared: ${same.id} is the same problem at this spot now: ${saidOf(same)}`);
+  if (list || !plan.apply.length) return planned(plan.apply.map((a) => ({ run: `descript problems resolve ${a.id} ${a.flag} --comp "${open.comp}"`, why: a.why })));
+  await acting(open.comp, options, async () => {
+    const done: IdRow[] = [];
+    const notDone: string[] = [];
+    const not = (id: string, why: string) => { notDone.push(`${id}: ${why}`); console.log(`${id}: NOT done: ${why}`); };
+    for (const a of plan.apply) {
+      const now = await rows(comp, filter);
+      const r = now.rows.find((x) => x.id === a.id);
+      const s = r && suggest(r, CLI);
+      if (!r) { console.log(`${a.id}: no longer open (an earlier fix took it), skipped`); continue; }
+      if (!s || s.flag !== a.flag) { not(a.id, `its option changed after an earlier fix (${s?.flag ?? "none now"}): show it`); continue; }
+      try {
+        console.log(`${a.id}: ${a.flag}`);
+        await resolve(r, now.comp, a.option);
+        done.push(r);
+      } catch (e) {
+        not(a.id, (e as Error).message);
       }
-    } catch (e) {
-      console.log(`${a.id}: NOT done: ${(e as Error).message}`);
+      forgetClips();
     }
-    forgetClips();
-  }
-  const after = await rows(comp, filter);
-  const still = [...plan.apply.filter((a) => after.rows.some((x) => x.id === a.id)).map((a) => a.id), ...stuck.filter((id) => after.rows.some((x) => x.id === id))];
-  console.log(`fix: ${done} applied, one save each, ${done - stuck.length} cleared; ${after.rows.length} row(s) open now${still.length ? `; still to read: ${still.join(" ")} (show them)` : ""}`);
-  if (!done) process.exitCode = 1;
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e) => {
-    console.error((e as Error).message);
-    process.exit(2);
+    return { rows: done, done: done.length, notDone };
   });
 }
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) runMain(main);

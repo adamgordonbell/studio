@@ -25,6 +25,7 @@ import * as repair from "./handlers/repair.js";
 import * as sequence from "./handlers/sequence.js";
 import * as trackText from "./handlers/track-text.js";
 import { partialRebuildBase, type PartialRebuildBase } from "./partial-rebuild.js";
+import { noteStep } from "./steps.js";
 import type { Edit } from "./types.js";
 
 export { resetWorkCounters, workCounters } from "./apply-context.js";
@@ -158,6 +159,7 @@ export function applyEdits(
   }
   const out = resolveCounted(doc, how);
   inheritOpenedAs(project.doc, out.doc);
+  noteStep({ pre: project, edits, after: out });
   return out;
 }
 

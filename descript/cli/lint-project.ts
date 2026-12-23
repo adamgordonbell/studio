@@ -59,17 +59,15 @@ import { currentRule } from "../lib/lint/rule-names.js";
 import { repairOf } from "../lib/lint/repairs.js";
 import { subjectLabel } from "../lib/lint/subject.js";
 import type { Edit } from "../lib/store/types.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
-import { stampRun } from "../lib/fst/run-check.js";
 import { fixOp, rewritesStoredText, type FixOp } from "../lib/fst/fix-ops.js";
 
 const NO_REWRITE = { rebuild: "none" } as FixOp;
 import { dataTomlOfProject } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
-import { followEpisode } from "../lib/episode/follow.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** The rules a `--rule a,b` names, each by its current name (a category of a rule means the rule);
  *  every rule without one. Any name that is not a rule: the unknown ones instead. */
@@ -123,14 +121,14 @@ export async function main(): Promise<void> {
     console.error("--fix works in one composition: name it with --composition where the project has several.");
     console.error("\nAvailable rules:");
     for (const r of allRules) console.error(`  ${r.name} — ${r.description}`);
-    process.exit(2);
+    process.exit(EXIT.error);
   }
 
   const selected = selectRules(allRules, options.rule);
   if ("unknown" in selected) {
     console.error(`Unknown rule: "${selected.unknown.join(", ")}"`);
     console.error("Available rules: " + allRules.map((r) => r.name).join(", "));
-    process.exit(2);
+    process.exit(EXIT.error);
   }
   const { rules, named, typed } = selected;
 
@@ -172,7 +170,7 @@ export async function main(): Promise<void> {
     const comp = options.composition ?? path.basename(options.draft, path.extname(options.draft));
     if (!fs.existsSync(options.draft)) {
       console.error(`\n--draft: no such file: ${options.draft}`);
-      process.exit(2);
+      process.exit(EXIT.error);
     }
     if (dryRun) paired.drafts = pairedWith(projectId, rawDoc.compositions.flatMap((c) => c.name ?? []), { name: comp, file: options.draft }, draftPathFor);
     else registerDraft(projectId, comp, options.draft);
@@ -184,13 +182,13 @@ export async function main(): Promise<void> {
   if (options.transcript) {
     if (!fs.existsSync(options.transcript)) {
       console.error(`\n--transcript: no such file: ${options.transcript}`);
-      process.exit(2);
+      process.exit(EXIT.error);
     }
     const seqs = resolveProject(rawDoc).sequences;
     const picked = transcriptSequence(seqs, options.sequence);
     if ("error" in picked) {
       console.error(`\n${picked.error}`);
-      process.exit(2);
+      process.exit(EXIT.error);
     }
     const { label } = picked;
     if (dryRun) paired.transcripts = pairedWith(projectId, seqs.map(sequenceLabel), { name: label, file: options.transcript }, transcriptPathFor);
@@ -288,12 +286,11 @@ export async function main(): Promise<void> {
     store, projectId, project: updated, apply: !dryRun, forcePastGate: force, toSave: "run with --fix to save",
     note: { ops: rewrote ? ["lint-fix", "seq-rewrite"] : ["lint-fix"] },
     // what makes a fix undoable later (FST's History, `descript revert`)
-    history: applied.map((r) => ({ what: r.op, rows: () => stampRun(manualEntriesForEdits(r.pre, r.edits, { op: r.op }), r.pre) })),
+    history: applied.map(({ op, pre, edits }, i) => ({ op, pre, edits, run: `${i}` })),
+    // a fix can change the sequence's words or what a composition plays
+    ...(episodeToml ? { follow: { dataToml: episodeToml, inStep: inStepBefore } } : {}),
   });
   if (!saved) return;
-
-  // A fix can change the sequence's words or what a composition plays: the episode's files follow.
-  if (episodeToml) followEpisode(episodeToml, inStepBefore);
 
   console.log(`\nDone. Re-run lint to confirm.`);
 }
@@ -327,8 +324,5 @@ export function describeEdit(edit: Edit, project: ResolvedProject): string {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

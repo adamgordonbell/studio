@@ -119,6 +119,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
         bootedAt: self.bootedAt,
         uptimeMs: Date.now() - self.bootedAt,
         projectId: pipeline.session.projectId,
+        project: pipeline.session.name,
         allowWrite: o.allowWrite,
         inflightWrites: pipeline.inflight,
         restarting: life.restarting(),
@@ -172,6 +173,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
       else await (one ? one.applied : pipeline.applied());
       x.sendJson("/edit-state", {
         head: pipeline.session.head(),
+        saved: pipeline.saved.headRef,
         undo: pipeline.undoDepth,
         avail: pipeline.avail(),
         last: ticket ? (one?.last ?? null) : pipeline.last,

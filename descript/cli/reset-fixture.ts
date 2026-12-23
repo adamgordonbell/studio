@@ -36,6 +36,7 @@ import { fileURLToPath } from "node:url";
 import { getDescriptJWT, jwtTimeRemaining, createBackup, editProjectInPlace } from "../lib/descript-api.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
+import { EXIT, runMain } from "./exit.js";
 
 // The live UI-edit fixture — the same variable playwright.live.config.ts serves.
 const DEFAULT_PROJECT = process.env.DESCRIPT_FIXTURE_PROJECT;
@@ -71,13 +72,13 @@ async function main(): Promise<void> {
     console.error(
       "No fixture project. Set DESCRIPT_FIXTURE_PROJECT to the id of your imported ui-edit fixture, or pass --project <id>.",
     );
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // 1. Load the canonical snapshot.
   if (!fs.existsSync(CANONICAL_GZ)) {
     console.error(`Canonical fixture not found: ${CANONICAL_GZ}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const canonical = JSON.parse(zlib.gunzipSync(fs.readFileSync(CANONICAL_GZ)).toString("utf8")) as DescriptDocument;
   const canonicalProjectId = canonical.projectId;
@@ -113,7 +114,7 @@ async function main(): Promise<void> {
       `\nABORT: live doc.projectId (${liveDoc.projectId}) != canonical projectId (${canonicalProjectId}).\n` +
         `   The project at ${project} is not the ui-edit fixture. Refusing to overwrite it.`,
     );
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   // 5. Align the internal projectId so the diff carries no spurious projectId change (they are
@@ -142,7 +143,7 @@ async function main(): Promise<void> {
     console.log(
       `\n--check: ${identical ? "no drift — nothing to reset." : "DRIFT DETECTED — run without --check to reset."}`,
     );
-    process.exit(identical ? 0 : 1);
+    process.exit(identical ? EXIT.done : EXIT.refused);
   }
 
   if (identical) {
@@ -168,7 +169,4 @@ async function main(): Promise<void> {
   console.log(`\nThe fixture now matches test/fixtures/ui-edit/document.json.gz. Re-run the suite.`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

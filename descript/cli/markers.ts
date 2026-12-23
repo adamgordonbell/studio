@@ -33,6 +33,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { formatTime } from "../lib/utils.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** Published headings are Title Case and capped by the TOC preprocessor. */
 const MAX_HEADING_LEN = 51;
@@ -58,12 +59,12 @@ export async function main(): Promise<void> {
 
   if (positional.length === 0) {
     console.error("Usage: descript markers <project> --comp <name> [--from headings.md | --set-from transcript.md] [--dry-run]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   if (fromPath && setFromPath) {
     console.error("--from relabels the headings there are, --set-from replaces the set: give one of them");
-    process.exit(2);
+    process.exit(EXIT.error);
   }
   // the file first: a heading it cannot take is refused before anything is read or saved
   const headingsPath = setFromPath ?? fromPath;
@@ -74,7 +75,7 @@ export async function main(): Promise<void> {
   if (long.length > 0) {
     console.error(`${long.length} heading(s) over ${MAX_HEADING_LEN} chars — the TOC preprocessor enforces this:`);
     for (const h of long) console.error(`  ${h.length}  ${h}`);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   const { jwt, projectId } = await resolveProjectId(positional[0]);
@@ -89,7 +90,7 @@ export async function main(): Promise<void> {
       if (setFromPath) return { compName: name, markers: now };
       if (now.length === 0) {
         console.error(`No markers in composition "${name}" of "${info.name}"`);
-        process.exit(2);
+        process.exit(EXIT.error);
       }
       if (fromPath && headings.length !== now.length) {
         // Positional pairing is the only sane mapping (the new text shares no words with the
@@ -100,7 +101,7 @@ export async function main(): Promise<void> {
             `Markers are positions the edit pipeline preserved; headings added or merged since then have no marker to land on.\n` +
             `Fix the file to one heading per marker (list them with --comp ${name} and no --from).`,
         );
-        process.exit(1);
+        process.exit(EXIT.refused);
       }
       return { compName: name, markers: now };
     },
@@ -125,7 +126,7 @@ export async function main(): Promise<void> {
       console.log(`\nNothing to change — the composition already carries exactly these headings.`);
       return;
     }
-    if (await finishLiveEdit({ store, projectId, project: updated, ...ending })) console.log(`\nSaved.`);
+    if (await finishLiveEdit({ store, projectId, project: updated, ...ending, wayBack: "a replaced set is written again from a transcript carrying the old headings; the pre-save backup has them" })) console.log(`\nSaved.`);
     return;
   }
 
@@ -151,13 +152,10 @@ export async function main(): Promise<void> {
     console.log(`\nNothing to change — every label already matches.`);
     return;
   }
-  if (!(await finishLiveEdit({ store, projectId, project: applyEdits(project, edits), ...ending }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: applyEdits(project, edits), ...ending, wholeOnly: true, history: [{ op: "markers", comp: compName, pre: project, edits }] }))) return;
   console.log(`\nSaved. Anchors untouched — only labels changed.`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

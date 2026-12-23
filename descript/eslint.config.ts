@@ -244,6 +244,15 @@ export default tseslint.config(
       }],
     },
   },
+  // What an exit code means is said in one table.
+  {
+    files: ["cli/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...["CallExpression[callee.object.name='process'][callee.property.name='exit']", "AssignmentExpression[left.object.name='process'][left.property.name='exitCode']"]
+        .flatMap((of) => [`${of} > Literal`, `${of} > ConditionalExpression > Literal`])
+        .map((selector) => ({ selector, message: "Name the code: EXIT.refused, EXIT.error, … (cli/exit.ts)." }))],
+    },
+  },
   {
     files: ["test/**/*.spec.ts"],
     rules: {

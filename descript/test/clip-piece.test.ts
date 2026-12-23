@@ -131,7 +131,7 @@ describe("a piece of a muted clip is muted", () => {
 
   it("edit-comp set", () => {
     const c = muted();
-    const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[asRef(c.lo), asRef(c.lo + 1)], [asRef(c.lo + 2), asRef(c.lo + 3)]] }]);
+    const plan = planCompEdits(c.p0, COMP, [{ op: "set", clip: c.index, pieces: [[asRef(c.lo), asRef(c.lo + 1)], [asRef(c.lo + 2), asRef(c.lo + 3)]] }], { byIndex: true });
     expect(compTaus(applyCompEditPlan(c.p0, plan).project).slice(c.index, c.index + 2).map((t) => t.isBlocked)).toEqual([true, true]);
   });
 
@@ -229,7 +229,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
 
   it("edit-comp set", () => {
     const c = withEffect();
-    const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[asRef(c.lo), asRef(c.lo + 1)], [asRef(c.lo + 2), asRef(c.lo + 3)]] }]);
+    const plan = planCompEdits(c.p0, COMP, [{ op: "set", clip: c.index, pieces: [[asRef(c.lo), asRef(c.lo + 1)], [asRef(c.lo + 2), asRef(c.lo + 3)]] }], { byIndex: true });
     expectCropped(c, compTaus(applyCompEditPlan(c.p0, plan).project).slice(c.index, c.index + 2));
   });
 

@@ -18,6 +18,7 @@ import { formatTimeMillis } from "../lib/utils.js";
 import { compositionOrExit } from "./shared.js";
 import { commandFlags } from "./flags.js";
 import { pushTo } from "../lib/maps.js";
+import { EXIT, runMain } from "./exit.js";
 
 const SLACK = 0.5;
 const TAIL_PAD = 0.05;
@@ -38,7 +39,7 @@ async function main() {
 
   if (!projectId) {
     console.error("Usage: tsx descript/cli/find-drift.ts <project-id> [--ref <id-prefix>] [--comp <name>]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const jwt = getDescriptJWT();
@@ -141,4 +142,4 @@ async function main() {
   console.log(`\nTotal: ${hits.length} drift hit(s).`);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+runMain(main);

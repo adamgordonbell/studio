@@ -24,7 +24,7 @@ it("a --project it cannot read is refused by name, and Descript is asked for not
   vi.spyOn(process, "exit").mockImplementation(((c: number) => { throw new Error(`exit ${c}`); }) as never);
   process.argv = ["node", fileURLToPath(new URL("./compare-project.test.ts", import.meta.url)), draft, "--project", "ep12", "--comp", "Cut"];
   const { main } = await import("../cli/compare-composition.js");
-  await expect(main()).rejects.toThrow("exit 1");
+  await expect(main()).rejects.toThrow("exit 2");
   expect(asked).toEqual([]);
   expect(said.join("\n")).toContain("Cannot parse project ID from: ep12");
   fs.rmSync(dir, { recursive: true });

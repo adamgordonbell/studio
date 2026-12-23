@@ -40,6 +40,7 @@ import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { legalCutFiles } from "../lib/episode/legal-cut.js";
+import { EXIT, runMain } from "./exit.js";
 
 const legal = legalCutFiles;
 
@@ -73,7 +74,7 @@ async function main() {
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
   if (!ptr.sequenceTranscript) {
     console.error(`${ptr.dataToml}: no [descript.sequence] transcript to sync`);
-    process.exit(2);
+    process.exit(EXIT.error);
   }
   const transcriptPath = ptr.sequenceTranscript;
   // only drafts cut from the sequence's own transcript move with it
@@ -81,7 +82,7 @@ async function main() {
   for (const p of [transcriptPath, ...drafts.map((d) => d.draft)]) {
     if (!fs.existsSync(p)) {
       console.error(`No such file (named in ${ptr.dataToml}): ${p}`);
-      process.exit(2);
+      process.exit(EXIT.error);
     }
   }
 
@@ -105,7 +106,7 @@ async function main() {
       console.log(`\n${rel(d.draft)} is not a clean cut of ${rel(transcriptPath)} as it stands:\n  ${v.line}`);
       if (!force) {
         console.error(`Fix the draft first (\`descript check --offline\` lists what is wrong), or pass --force to patch anyway.`);
-        process.exit(2);
+        process.exit(EXIT.error);
       }
     }
   }
@@ -171,8 +172,5 @@ async function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e) => {
-    console.error((e as Error).message);
-    process.exit(2);
-  });
+  runMain(main);
 }

@@ -7,6 +7,7 @@
  */
 import type { Exchange, RouteTable } from "./router.js";
 import { elsewhere, type Session } from "./session.js";
+import { MOVED } from "./write-pipeline.js";
 import { asRef } from "../../lib/clock-types.js";
 import { addIgnore, removeIgnore } from "../../lib/fst/ignores.js";
 import { archiveSet, setFeedback } from "../../lib/fst/marks.js";
@@ -24,6 +25,7 @@ export function reviewRoutes(o: { session: () => Session }): Pick<RouteTable, Re
     const s = o.session();
     const other = elsewhere(s, of.projectId, "this");
     if (other) return x.sendError(409, other);
+    if (of.baseSeq !== undefined && of.baseSeq !== s.seq) return x.sendError(409, { error: MOVED });
     try {
       act(x, s, body);
     } catch (e) {

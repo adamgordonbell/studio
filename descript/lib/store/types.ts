@@ -215,7 +215,8 @@ export type Edit =
        *  them and just the published wording is updated. */
       type: "setMarkerTexts";
       compositionId: string;
-      texts: { id: string; text: string }[];
+      /** `from`: the label it must have now, or the edit is refused (what an undo names) */
+      texts: { id: string; text: string; from?: string }[];
     }
   | {
       /** Replace the text of one tau in a standalone Transcript (doc.transcripts) — the

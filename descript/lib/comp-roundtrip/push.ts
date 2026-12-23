@@ -534,6 +534,8 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
 
 export interface PushResult {
   project: ResolvedProject;
+  /** the batches it was made in, each with the project that one was made on */
+  steps: { pre: ResolvedProject; edits: Edit[] }[];
   /** Ids of clips whose span changed or that were created/removed. */
   touched: Set<string>;
   removed: string[];
@@ -669,7 +671,12 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     if (ps.length === 0) removed.push(tau.id);
     edits.push({ type: "replaceTau", tauId: tau.id, newTaus: ps.map((p) => pieceOf(a, p.s0, p.s1 - p.s0, tau)) });
   }
-  let p1 = edits.length ? applyEdits(project, edits, opts) : project;
+  const steps: PushResult["steps"] = [];
+  const step = (pre: ResolvedProject, es: Edit[]): ResolvedProject => {
+    steps.push({ pre, edits: es });
+    return applyEdits(pre, es, opts);
+  };
+  let p1 = edits.length ? step(project, edits) : project;
 
   // map pieces → ids by walking the new tau list in order
   const after = findComp(p1, map.comp).taus;
@@ -704,7 +711,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
       const pred = pi >= 0 ? [...runTaus[pi]].reverse().map((id) => byId.get(id)).find(isClean) : undefined;
       const anchor = pred ?? curTaus.find(isClean);
       if (!anchor) throw new Error("no clean clip to insert restored audio next to");
-      p1 = applyEdits(p1, [{ type: "insertTaus", afterTauId: anchor.id, newTaus: [{ ...pieceOf(anchor.audioSegment, r.s, r.e - r.s), mediaRefId: r.ref }] }], opts);
+      p1 = step(p1, [{ type: "insertTaus", afterTauId: anchor.id, newTaus: [{ ...pieceOf(anchor.audioSegment, r.s, r.e - r.s), mediaRefId: r.ref }] }]);
       const t2 = findComp(p1, map.comp).taus;
       const id = t2[t2.findIndex((t) => t.id === anchor.id) + 1].id;
       runTaus[ri].push(id);
@@ -740,7 +747,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     let n = i + 1; while (n < runTaus.length && !runTaus[n].length) n++;
     moveEdits.push({ type: "moveTaus", tauIds: runTaus[i], beforeTauId: n < runTaus.length ? runTaus[n][0] : null });
   }
-  if (moveEdits.length) p1 = applyEdits(p1, moveEdits, opts);
+  if (moveEdits.length) p1 = step(p1, moveEdits);
   const moved = new Set<number>();
   runOf.forEach((r, g) => { if (movedRuns.has(r)) moved.add(g); });
 
@@ -783,13 +790,13 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
         }
       }
     });
-    if (trims.length) p1 = applyEdits(p1, trims, opts);
+    if (trims.length) p1 = step(p1, trims);
     const fc = findComp(p1, map.comp);
     const { runs: flush } = contiguousRuns(fc.taus, anchoredTauIds(fc.composition.timeline));
     const mine = flush.filter((r) => r.tauIds.some((id) => isNew.has(id)));
     if (mine.length) {
       for (const r of mine) for (const id of r.tauIds) if (!isNew.has(id)) rejoined.push(id);
-      p1 = applyEdits(p1, buildMergeContiguousEdits(fc.taus, anchoredTauIds(fc.composition.timeline), mine.map((r) => r.tauIds[0])), opts);
+      p1 = step(p1, buildMergeContiguousEdits(fc.taus, anchoredTauIds(fc.composition.timeline), mine.map((r) => r.tauIds[0])));
     }
   }
 
@@ -810,7 +817,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
       const k = tw.findIndex((x) => Math.abs(x.startTime - w.s) < 1e-6);
       anchors.push({ markerId: h.markerId, tauId: tau.id, location: k >= 0 ? wordLocations(tau, tw)[k] : 0 });
     }
-    if (anchors.length) { p1 = applyEdits(p1, [{ type: "setMarkerAnchors", compositionId: fc.composition.id, anchors }], opts); markerMoves = anchors.length; }
+    if (anchors.length) { p1 = step(p1, [{ type: "setMarkerAnchors", compositionId: fc.composition.id, anchors }]); markerMoves = anchors.length; }
   }
 
   // verify
@@ -857,7 +864,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   }
 
   return {
-    project: p1, touched, removed, created, moves: moveEdits.length, moved, listenAt, markerMoves, pulled: after3,
+    project: p1, steps, touched, removed, created, moves: moveEdits.length, moved, listenAt, markerMoves, pulled: after3,
     verify: { streamEqual, firstDiff: fd, ctxGot: ctx(got), ctxWant: ctx(plan.expect), preservedOk: preservedBad.length === 0, preservedBad, headingsOk: headBad.length === 0, headingsBad: headBad, doubled: newlyDoubled(taus, final) },
   };
 }

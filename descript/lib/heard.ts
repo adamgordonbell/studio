@@ -6,7 +6,8 @@
  * plays a clip whose gain is 0 or less. Whatever judges what a composition sounds like walks the
  * heard clips; whatever judges the document (its text, its ids, its leftovers) walks them all.
  */
-import { isActiveAudioTau, type ActiveAudioTau } from "./coordinate-clock.js";
+import { plus, type RefT } from "./clock-types.js";
+import { isActiveAudioTau, type ActiveAudioTau, type PlacedClip } from "./coordinate-clock.js";
 import type { Tau } from "./types.js";
 
 declare const HEARD: unique symbol;
@@ -26,3 +27,13 @@ export type HeardTau<T extends HeardFlags = Tau> = ActiveAudioTau<T> & { readonl
 export function isHeard<T extends HeardFlags>(tau: T): tau is HeardTau<T> {
   return isActiveAudioTau(tau) && (tau.audioSegment.gain ?? 1) > 0;
 }
+
+/** A clip that is heard: when it plays, and which stretch of which recording. */
+export interface HeardClip { tau: Tau; start: number; end: number; ref: string; source: [RefT, RefT] }
+/** The heard clips of a timeline, in order (`compPlaces`, `trackPlaces`). */
+export const heardClips = (places: readonly PlacedClip<number, Tau>[]): HeardClip[] =>
+  places.flatMap(({ tau, start, end }) => {
+    if (!isHeard(tau) || end <= start) return [];
+    const { mediaRefId: ref, offset, duration } = tau.audioSegment;
+    return [{ tau, start, end, ref, source: [offset, plus(offset, duration)] }];
+  });

@@ -23,30 +23,31 @@ and is undone there. Pass `--comp <name>` every time. Touch no row outside that 
      Otherwise pick the option that leaves the composition reading sensibly and sounding clean.
      You may drop or keep a whole phrase: move the edge N words (`descript edge … --to-word`).
    - Apply the printed command exactly as `show` gives it.
-   - Recheck with `descript problems show <id> --comp <c>`. It should say `fixed: no row at this edge
-     now` or `fixed: … resolved log`. A `NEW` row near the spot means the problem moved: show that
-     row and handle it.
-3. After moves that change the clip's words: `descript pull <episode> --composition <c>`. After mutes
-   or spreads that change the sequence's words: `descript sync <episode>`.
+   - Read the receipt it ends with; nothing needs reading again. `rows` says `<id> fixed`, or `not
+     fixed: still there, as <new id>`, and lists each `NEW` row the edit made: show that row and handle
+     it. `undo` is the command that takes this one edit back.
+3. The receipts' `then` lines are what is owed to the episode's files (`descript sync`, `descript
+   pull`). Run them once, after the last edit.
 4. At the end, run `descript check <episode>`.
 
 ## The generic edits (any row kind, or none)
 
 | Need | Command |
 | --- | --- |
-| move a clip edge | `descript edge --comp <c> --at <comp time> --edge start\|end --to <seq time\|+s\|-s>` |
-| edge to a word boundary (drop or keep words) | `… --to-word "<words>" --before\|--after` (lands in the pause, else the quietest point within 120 ms) |
+| move a clip edge | `descript edge --comp <c> --clip <id> --edge start\|end --to <seq time\|+s\|-s>` |
+| edge to a word boundary (drop or keep words) | `… --to-word "<words>" --before\|--after` (lands in the pause, else the quietest point within 120 ms; words said twice near the edge are refused and listed, `--word-at <seq time>` picks one) |
 | close a seam (the removed sliver plays again) | `… --to seam` |
 | silence one speaker | `descript mute --comp <c> --at <seq time> --span <s> --speaker <name>` |
 | remove composition time | `descript cut --comp <c> --from <comp time> --to <comp time>` |
 | part overlapping speakers | `descript spread --comp <c> --at <seq time> --first <speaker> [--span 1]` |
 | a row's own offer | `descript problems resolve <id> --move-edge\|--mute <s>\|--close-seam\|--spread <s>-first\|--ignore --comp <c>` |
 | a row's edge, anywhere | `descript problems resolve <id> --edge-to <…> \| --edge-to-word "<w>" --comp <c>` |
+| find a place, or read a stretch | `descript plays --comp <c> --quote "<words>"` \| `--from <t> --to <t>` |
 | put back words not next to any clip | edit the draft, then `descript apply --restore` |
 
 Composition times are what `list` shows. Sequence times are what `show`'s timeline and word tiles show.
 `--to <time>` gives full control when no word boundary fits.
 
 When nothing above fits, the escape hatch is `descript edit-comp <project> --comp <c> <edits.json>`
-(index-based ops from `--list`, dry run and save gate first, `--apply` to save). Never run ad-hoc
+(each clip by its id, from `--list` or a receipt; dry run and save gate first, `--apply` to save). Never run ad-hoc
 scripts against the document.

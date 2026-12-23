@@ -47,7 +47,7 @@ const source = CLI.text;
 const files = CLI.names;
 
 /** Not commands: modules commands are made of. */
-const MODULES = new Set(["flags", "shared", "commands", "live-edit", "check-rows", "edit-plan", "edit-report", "return-gate", "open-live", "fst-client", "fst-backend", "fst-html", "ensure-labels", "open-episode", "sse", "fst-save-check", "fst-save-check-worker", "fst-save-checker", "plan-build", "edge-sources", "typed-path"]);
+const MODULES = new Set(["acting", "exit", "problem-rows", "say-receipt", "flags", "shared", "commands", "live-edit", "check-rows", "edit-plan", "edit-report", "return-gate", "open-live", "fst-client", "fst-backend", "fst-html", "ensure-labels", "open-episode", "sse", "fst-save-check", "fst-save-check-worker", "fst-save-checker", "plan-build", "edge-sources", "typed-path"]);
 /** Commands that take no flags of their own, or hand them to another program's parser. All read-only on Descript. */
 const NO_SPEC = new Set(["help", "clock-audit", "gen-backup-with-commits", "roundtrip-diff", "pull-take", "questions"]);
 
@@ -80,6 +80,7 @@ const BAD: [string, string[], Record<string, string>][] = [
   ["list-projects", [], { limit: "ten" }],
   ["patch-word", ["p"], { at: "noon", donor: "2-1", mute: "1", gain: "-1", fade: "12ms" }],
   ["pin", ["d.md", "1", "--takes"], { speakers: "host:Adam,guest" }],
+  ["plays", [], { from: "noon", to: "1:75" }],
   ["project-history", ["p"], { replay: "last" }],
   ["prune-audio", [], { days: "abc", "max-gb": "abc" }],
   ["prune-cache", [], { days: "-1" }],

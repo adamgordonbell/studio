@@ -21,6 +21,7 @@ import { compositionOrExit, resolveProjectId } from "./shared.js";
 import type { ScriptSegment } from "../lib/script.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { EXIT, runMain } from "./exit.js";
 
 // ─── Parse round-trip markdown ──────────────────────────────────────────────
 
@@ -283,7 +284,7 @@ export async function main(): Promise<void> {
   if (!draftPath) {
     console.error("Usage: descript compare <draft.md> <roundtrip.md>");
     console.error("       descript compare <draft.md> --project <id> --comp <name>");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const draftMd = fs.readFileSync(draftPath, "utf8");
@@ -300,26 +301,23 @@ export async function main(): Promise<void> {
 
     if (!compName) {
       console.error("Error: --comp <name> required when using --project");
-      process.exit(1);
+      process.exit(EXIT.error);
     }
 
     const { markdown } = dumpComposition(backup.doc, compositionOrExit(backup.doc.compositions ?? [], compName).name ?? compName);
     rtMd = markdown;
   } else {
     console.error("Need either a round-trip file or --project + --comp");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const results = compareComposition(draftMd, rtMd);
   const issues = printResults(results);
-  process.exit(issues > 0 ? 1 : 0);
+  process.exit(issues > 0 ? EXIT.refused : EXIT.done);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }
 
 export { compareComposition, printResults };

@@ -7,6 +7,7 @@
 
 import { freeze } from "immer";
 import { notBefore } from "../no-new.js";
+import { Refused } from "../refused.js";
 import { fetchCommitLog, fetchStageLog, type CommitLog } from "../transport/history.js";
 import type { CommitNote } from "../commit-note.js";
 import { createBackup, packageBackup } from "../transport/fetch.js";
@@ -18,11 +19,14 @@ import { validateDocumentDeep } from "../transport/validate-project-lib.js";
 import { validateDrift } from "../validate-drift.js";
 import { lintForSave, type SaveLintOptions } from "../lint/index.js";
 import { leftOutLines, resolveProject } from "../doc-helpers.js";
+import { keepSteps } from "./steps.js";
 import { noteOpenedAs } from "../project-local-id.js";
 import type { ProjectInfo, ResolvedProject, DescriptDocument } from "../types.js";
 
 interface LoadSnapshot {
   originalDoc: DescriptDocument;
+  /** the document `load` gave out: a command's edits start from it */
+  given: DescriptDocument;
   projectInfo: ProjectInfo;
   headRef: string;
   serverIndex: number;
@@ -71,8 +75,10 @@ export class ProjectStore {
     const originalDoc = cloned ?? freeze(project.doc, true);
     for (const line of leftOutLines(project)) console.warn(`   ⚠ ${line}`);
 
+    keepSteps();
     this.snapshots.set(projectId, {
       originalDoc,
+      given: project.doc,
       projectInfo: backup.project,
       headRef: backup.headRef,
       serverIndex: backup.serverIndex,
@@ -91,6 +97,13 @@ export class ProjectStore {
       throw new Error(`No snapshot for project ${projectId} — call load() first`);
     }
     return saveFindings(snapshot.originalDoc, project.doc, opts);
+  }
+
+  /** What a receipt names of the project that was loaded, and the document the command was given. */
+  loaded(projectId: string): { doc: DescriptDocument; name: string; headRef: string } {
+    const snapshot = this.snapshots.get(projectId);
+    if (!snapshot) throw new Error(`No snapshot for project ${projectId} — call load() first`);
+    return { doc: snapshot.given, name: snapshot.projectInfo.name, headRef: snapshot.headRef };
   }
 
   /** Structural errors the loaded document already had — reported, never a save blocker. */
@@ -124,7 +137,7 @@ export class ProjectStore {
         for (const e of errors) console.warn(`   ${e}`);
       } else {
         this.snapshots.delete(projectId);
-        throw new Error(`Validation failed: ${errors.join("; ")}`);
+        throw new Refused(`Validation failed: ${errors.join("; ")}`);
       }
     }
 

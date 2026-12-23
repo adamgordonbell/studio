@@ -48,6 +48,7 @@ import {
   type TimedWord,
 } from "../lib/pull-take.js";
 import { must } from "../lib/maps.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** Studio's videoHash (src/lib/cache.ts): sha256 of the whole file. */
 function fileHash(file: string): string {
@@ -67,7 +68,7 @@ async function main(): Promise<void> {
   const wanted = parsePullArgs(rest);
   if (!root || !script || !input || !compositionName || !wanted.tracks.length) {
     console.error(`Usage: ${USAGE}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const projectId = parseProjectId(input);
   if (!projectId) throw new Error(`Cannot parse a Descript project id from: ${input}`);
@@ -201,7 +202,4 @@ async function main(): Promise<void> {
   console.log(`Not in DVC yet: dvc add ${videos.map((v) => `media/${script}/${v.file}`).join(" ")}`);
 }
 
-main().catch((err) => {
-  console.error(`✗ ${(err as Error).message}`);
-  process.exit(1);
-});
+runMain(main);

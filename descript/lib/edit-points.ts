@@ -7,8 +7,8 @@
  * rms) and the composition's clips, and gets back times.
  *
  *   findEdge         the clip edge at a composition time (refuses two without `edge`)
- *   wordTarget       `--to-word "<words>" [--before|--after]`: the occurrence nearest the edge,
- *                    and where the edge lands at that word boundary (in the pause there, else
+ *   wordTarget       `--to-word "<words>" [--before|--after]`: the one occurrence near the edge
+ *                    (refuses several without `--word-at`), and where the edge lands at that word boundary (in the pause there, else
  *                    at the quietest point within 120 ms of it: the tiler's tiles and the
  *                    track's level, never Descript's alignment times, which are stretched)
  *   cleanPoints      the clean cut points each way from an edge (a pause, or a clear dip between
@@ -24,7 +24,7 @@
 import type { CompT, RefT } from "./clock-types.js";
 import { SAME_EDGE_S } from "./close-seam.js";
 import { DIP_DB, QUIET_DB } from "./energy-db.js";
-import { parseTime } from "./utils.js";
+import { formatTimeHundredths, parseTime } from "./utils.js";
 
 /** s — a silence this long between two words is a pause a cut can sit in. */
 export const MIN_PAUSE = 0.1;
@@ -78,8 +78,8 @@ export const AT_TOL = 0.25;
 
 /** The clip edge at composition time `at`: the clip starting or ending there. Where two clips meet
  *  (one ends, the next starts) `edge` picks one; without it that is refused, naming both. */
-export function findEdge(clips: readonly ClipLike[], at: number, edge?: Edge): { clip: ClipLike; i: number; edge: Edge } {
-  const hits: { clip: ClipLike; i: number; edge: Edge; d: number }[] = [];
+export function findEdge<C extends ClipLike>(clips: readonly C[], at: number, edge?: Edge): { clip: C; i: number; edge: Edge } {
+  const hits: { clip: C; i: number; edge: Edge; d: number }[] = [];
   clips.forEach((c, i) => {
     if (edge !== "end" && Math.abs(c.outStart - at) <= AT_TOL) hits.push({ clip: c, i, edge: "start", d: Math.abs(c.outStart - at) });
     if (edge !== "start" && Math.abs(c.outEnd - at) <= AT_TOL) hits.push({ clip: c, i, edge: "end", d: Math.abs(c.outEnd - at) });
@@ -167,26 +167,33 @@ type WordLbl = Lbl & { w: string };
 /** The words of a track's labels that have their text, in time order. */
 export const wordsOf = (labels: readonly Lbl[]): WordLbl[] => labels.filter((l): l is WordLbl => l.kind === "word" && !!l.w).sort((x, y) => x.start - y.start);
 
+/** s — a time typed back as it was printed (hundredths) is this close to the word it was printed for. */
+const PRINTED_S = 0.02;
+
 /** `--to-word "<words>" [--before|--after]`: the occurrence of these words (consecutive, on this
- *  track) nearest the edge at x, within WORD_REACH, and where the edge then lands. `after`
+ *  track) within WORD_REACH of the edge at x, and where the edge then lands. Several are refused,
+ *  each listed with its time and the words around it; `wordAt` (`--word-at`) is the one meant. `after`
  *  (default for an end) keeps through the last word; `before` (default for a start) begins at, or
  *  ends just before, the first. */
-export function wordTarget(labels: readonly Lbl[], x: number, edge: Edge, phrase: string, side?: "before" | "after", level?: Level): Landing & { from: number; until: number; nth: number; of: number } {
+export function wordTarget(labels: readonly Lbl[], x: number, edge: Edge, phrase: string, side?: "before" | "after", level?: Level, wordAt?: number): Landing & { from: number; until: number } {
   const want = phrase.split(/\s+/).map(plain).filter(Boolean);
   if (!want.length) throw new Error("--to-word needs a word");
   const W = wordsOf(labels);
   const s = side ?? (edge === "end" ? "after" : "before");
-  const hits: { j: number; d: number }[] = [];
+  const hits: number[] = [];
   for (let j = 0; j + want.length <= W.length; j++) {
     if (!want.every((w, k) => plain(W[j + k].w) === w)) continue;
     const t = s === "after" ? W[j + want.length - 1].end : W[j].start;
-    if (Math.abs(t - x) <= WORD_REACH) hits.push({ j, d: Math.abs(t - x) });
+    if (Math.abs(t - x) <= WORD_REACH) hits.push(j);
   }
   if (!hits.length) throw new Error(`no “${phrase}” on this track within ${WORD_REACH} s of the edge`);
-  hits.sort((p, q) => p.d - q.d);
-  const j = hits[0].j, k = j + want.length - 1;
+  const list = () => hits.map((h) => `\n  --word-at ${formatTimeHundredths(W[h].start)}   ${[...W.slice(Math.max(0, h - 4), h).map((w) => w.w), `[${W.slice(h, h + want.length).map((w) => w.w).join(" ")}]`, ...W.slice(h + want.length, h + want.length + 4).map((w) => w.w)].join(" ")}`).join("");
+  const meant = wordAt === undefined ? hits : hits.filter((h) => Math.abs(W[h].start - wordAt) <= PRINTED_S);
+  if (!meant.length) throw new Error(`no “${phrase}” starts at ${formatTimeHundredths(wordAt ?? 0)}. It is at:${list()}`);
+  if (meant.length > 1) throw new Error(`“${phrase}” is said ${hits.length} times within ${WORD_REACH} s of the edge. Say which, or give more of the words:${list()}`);
+  const j = meant[0], k = j + want.length - 1;
   const land = s === "after" ? landBetween(labels, W[k], W[k + 1], edge, level) : landBetween(labels, W[j - 1], W[j], edge, level);
-  return { ...land, from: W[j].start, until: W[k].end, nth: 1, of: hits.length };
+  return { ...land, from: W[j].start, until: W[k].end };
 }
 
 /** One clean cut point near an edge. */
@@ -267,17 +274,17 @@ export function cleanPoints(inp: CleanPointsInput): CleanPoint[] {
   return out;
 }
 
-/** The shortest `--to-word` phrase (up to three words) that `wordTarget` maps back to this boundary. */
+/** The shortest `--to-word` phrase (up to six words) that `wordTarget` maps back to this boundary. */
 function phraseFor(own: readonly Lbl[], W: WordLbl[], i: number, edge: Edge, x: number, to: number, level?: Level): string | undefined {
   const side = edge === "end" ? "after" : "before";
-  for (let n = 1; n <= 3; n++) {
+  for (let n = 1; n <= 6; n++) {
     const ws = side === "after" ? W.slice(Math.max(0, i - n + 1), i + 1) : W.slice(i + 1, i + 1 + n);
     if (ws.length < n) break;
     const phrase = ws.map((w) => w.w.replace(/"/g, "")).join(" ");
     try {
       if (Math.abs(wordTarget(own, x, edge, phrase, side, level).to - to) < 0.005) return `--to-word "${phrase}" --${side}`;
     } catch {
-      /* not found from here: no phrase */
+      /* said more than once: try a longer one */
     }
   }
   return undefined;

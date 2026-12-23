@@ -41,6 +41,7 @@ import type { Edit } from "../lib/store/types.js";
 import { recordingWords, setTrackWordsEdit } from "../lib/recording-words.js";
 import { asTrack } from "../lib/clock-types.js";
 import type { DescriptDocument, ResolvedProject, ResolvedTrack } from "../lib/types.js";
+import { EXIT, runMain } from "./exit.js";
 
 type TrackWord = ResolvedTrack["formattedWords"][number];
 interface PlanWord { word: string; start: number; end: number }
@@ -109,7 +110,7 @@ export async function main(): Promise<void> {
   const planPath = plannedIn && inputPath(plannedIn);
   if (!input || (!planPath && !options["breaks-from"])) {
     console.error("Usage: descript insert-words <project> <plan.json> [--apply] [--force]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const apply = "apply" in options;
   const plan = planPath ? (JSON.parse(fs.readFileSync(planPath, "utf8")) as Record<string, PlanWord[]>) : {};
@@ -134,7 +135,7 @@ export async function main(): Promise<void> {
     for (const p of problems) console.error(`✗ ${p}`);
     console.error("Nothing placed: the plan is taken whole or not at all.");
     store.discard(projectId);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
   for (const line of placed) console.log(line);
   // each track copy keeps its own breaks: what it had before, or what the saved document holds
@@ -160,8 +161,5 @@ export async function main(): Promise<void> {
 }
 
 if (process.argv[1]?.endsWith("insert-words.ts")) {
-  main().catch((e: Error) => {
-    console.error(`Fatal: ${e.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

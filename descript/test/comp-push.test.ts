@@ -69,7 +69,7 @@ it.each([
   vi.spyOn(process, "exit").mockImplementation(((c: unknown) => void exits.push(c)) as never);
   process.argv = ["node", fileURLToPath(new URL("../cli/comp-roundtrip.ts", import.meta.url)), "push", "p", path.join(dir, "e.md"), "--apply", ...args];
   await import("../cli/comp-roundtrip.js");
-  await vi.waitFor(() => expect(exits).toEqual([1]), { timeout: 20_000 });
+  await vi.waitFor(() => expect(exits).toEqual([2]), { timeout: 20_000 });
   expect(printed.join("\n")).toContain(says);
   expect(h.gate).not.toHaveBeenCalled();
 }, 60_000);

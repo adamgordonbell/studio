@@ -95,7 +95,6 @@ import { computeMergeContiguousEdits } from "../lib/merge-contiguous-edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { ManualEntry } from "../lib/fst/resolved.js";
 import { type ActionEntry } from "../lib/fst/resolved.js";
-import { stampRun } from "../lib/fst/run-check.js";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits.js";
 import { computeRemoveFillerEdits, computeSilenceFillerEdits } from "../lib/remove-fillers-edits.js";
 import { computeRedactBleedEdits } from "../lib/redact-bleeds-edits.js";
@@ -114,15 +113,15 @@ import { computeTrimSilenceEdits } from "../lib/audio/compute-trim-edits.js";
 import { trimSilenceToFixpoint } from "../lib/audio/trim-fixpoint.js";
 import { computeSpeedSilenceEdits } from "../lib/audio/compute-speed-edits.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
-import { followEpisode } from "../lib/episode/follow.js";
 import { dataTomlOfProject } from "./open-episode.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { computeAdoptRollupEdits, computeResetBreakEdits } from "../lib/sequence-breaks.js";
 import { rollupNoteOp } from "../lib/episode/rollup-version.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
-import { finishLiveEdit } from "./live-edit.js";
+import { finishLiveEdit, type HistoryPart } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { runMain, EXIT } from "./exit.js";
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
@@ -542,13 +541,13 @@ export async function main(): Promise<void> {
     console.error("");
     console.error("All edits are live. If you need safety, run `descript clone` first.");
     console.error("If no project ID is given, shows a picker of recent projects.");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const run = orFlagExit(() => planEditRun(positional, options));
   if ("error" in run) {
     for (const line of run.error) console.error(line);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const { ops: sortedOps, input, notes, options: namedOptions, needsReturnGate } = run.plan;
   for (const note of notes) console.log(note);
@@ -593,7 +592,7 @@ export async function main(): Promise<void> {
   // lands (below), so a failed persist leaves no orphan History rows. Each op's lanes
   // are derived from its edits against the doc it saw (preProject), so per-op capture
   // is exact even across a multi-op pipeline.
-  const historyEntries: ActionEntry[] = [];
+  const history: HistoryPart[] = [];
   // resolve-slivers' harmless silences: dismissals for the FST ignore store, recorded once
   // the run is real. Not edits, so they land even when nothing else changed.
   const keeps: SliverKeep[] = [];
@@ -621,16 +620,8 @@ export async function main(): Promise<void> {
         `${workCounters.fullResolves} full resolve(s)${workCounters.lightResolves ? ` · ${workCounters.lightResolves} light` : ""}`,
     );
     if (result.keeps) keeps.push(...result.keeps);
-    // Best-effort: a recording failure must never fail the edit itself.
-    if (!dryRun) {
-      try {
-        const rows = historyRowsFor(result, preProject, opName, namedOptions.compositionName);
-        // one run per op, with the text as it stood before it (the undo self-check, lib/fst/run-check.ts)
-        historyEntries.push(...stampRun(rows, preProject));
-      } catch (err) {
-        console.warn(`   (history: couldn't record ${opName}: ${(err as Error).message})`);
-      }
-    }
+    const { historyEntries: made, edits = [] } = result;
+    if (made?.length || edits.length) history.push({ op: opName, comp: namedOptions.compositionName, run: opName, pre: preProject, ...(made?.length ? { rows: () => made } : { edits }) });
   }
 
   // Dismissals only touch local review state (.fst-ignores/), never the project, so they are recorded
@@ -652,7 +643,9 @@ export async function main(): Promise<void> {
     return;
   }
 
-  // Before the save, while the loaded document is still in hand: which of the episode's
+  // An edit can change the sequence's words (a spread brings talked-over words back), so an episode whose
+  // data.toml names this project has its transcript and drafts carried after the save. Asked before it,
+  // while the loaded document is still in hand: which of the episode's
   // drafts say what their compositions play (lib/episode/follow.ts runs `pull` for those after).
   const inStepBefore = episodeToml && !dryRun ? compositionsInStep(episodeToml, loadedProject.doc) : [];
   // The commit says which passes made it and which composition they were aimed at: that note
@@ -662,7 +655,8 @@ export async function main(): Promise<void> {
   const saved = await finishLiveEdit({
     store, projectId, project, apply: !dryRun, step: 4, forcePastGate: force, toSave: "run without --dry-run to save",
     note: { ops: noteOps },
-    history: [{ what: "the removals", rows: () => historyEntries }],
+    history,
+    ...(episodeToml ? { follow: { dataToml: episodeToml, inStep: inStepBefore } } : {}),
   });
   if (!saved) return;
   recordDismissed();
@@ -670,17 +664,8 @@ export async function main(): Promise<void> {
   const url = `https://web.descript.com/${projectId}`;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: ${url}`);
-
-  // An edit can change the sequence's words (a spread brings talked-over words back). When
-  // an episode's data.toml names this project, bring its transcript and drafts back in step.
-  // A separate program on purpose: this command edits audio and knows nothing of those files.
-  // Best-effort: the edit is saved either way, and `descript check` shows a sync that is owed.
-  if (episodeToml) followEpisode(episodeToml, inStepBefore);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

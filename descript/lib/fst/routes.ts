@@ -12,6 +12,7 @@
  * Times on lint rows carry the clock brands (lib/clock-types.ts). Request bodies carry
  * plain numbers; each body field's comment names the clock the server reads it on.
  */
+import type { Did } from "./did.js";
 import type { CompT, RefT, SeqT } from "../clock-types.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { Edit } from "../store/types.js";
@@ -88,6 +89,12 @@ export interface LastWrite {
   undo?: number;
   redo?: number;
   error?: string;
+  /** its History rows' run id (`runStamp`), once they are written: what `descript revert --run` takes */
+  run?: string;
+  /** the head it left: what the next write of the same command is made on (`--if-head`) */
+  seq?: number;
+  /** what it did, as heard, and whether its rows take it back: once they are written */
+  receipt?: { did: Did; left: string[]; noUndo?: string };
   /** the error in full, when `error` is the short of it */
   why?: string;
   /** remove-pool outcome: hits applied + output seconds removed. A spread's `seconds` is the
@@ -322,6 +329,8 @@ export interface StatusResponse {
   bootedAt: number;
   uptimeMs: number;
   projectId: string;
+  /** the open project's name */
+  project?: string;
   allowWrite: boolean;
   inflightWrites: number;
   restarting: boolean;
@@ -339,6 +348,8 @@ export interface StatusResponse {
 export interface EditStateResponse extends StackDepths {
   /** with that write in it */
   head: HeadRef;
+  /** the revision of Descript's that holds everything saved so far */
+  saved: string;
   avail: EditAvail;
   /** the latest write's outcome; with `?write=<ticket>`, that write's (null: no such ticket, or long ago) */
   last: LastWrite | null;
@@ -504,6 +515,8 @@ type Write<B> = { method: "POST"; body: B; response: EditReply };
  *  has one project open, and a page can still show the one before it. Refused (409) when they differ. */
 export interface OnProject {
   projectId: string;
+  /** the head it is to be made on, and no other (`--if-head`) */
+  baseSeq?: number;
 }
 
 export interface IgnoreBody {

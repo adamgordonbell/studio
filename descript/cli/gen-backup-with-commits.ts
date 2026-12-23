@@ -9,6 +9,7 @@ import { generateCommits } from "../lib/split-doc-for-commits.js";
 import { cleanCommitMetadata } from "../lib/descript-api.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { jsonIn } from "../lib/zip-json.js";
+import { runMain } from "./exit.js";
 
 async function main() {
   const input = process.argv[2];
@@ -36,4 +37,4 @@ async function main() {
   console.log(`Written: ${output} (${(outBuf.length / 1e6).toFixed(1)} MB)`);
 }
 
-main().catch((e) => { console.error(e.message); process.exit(1); });
+runMain(main);

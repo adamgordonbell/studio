@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { getDescriptJWT, api, listProjects } from "../lib/descript-api.js";
 import type { ProjectInfo } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
+import { EXIT, runMain } from "./exit.js";
 
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
@@ -41,7 +42,7 @@ async function main(): Promise<void> {
 
   if (!input || !newName) {
     console.error("Usage: descript rename-project <project-id-or-url-or-name> <new-name> [--dry-run]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const jwt = getDescriptJWT();
@@ -69,13 +70,10 @@ async function main(): Promise<void> {
     console.log(`Renamed. https://web.descript.com/${projectId}`);
   } else {
     console.error(`WARNING: read-back shows name "${after?.name}" — rename may not have applied.`);
-    process.exit(1);
+    process.exit(EXIT.partial);
   }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

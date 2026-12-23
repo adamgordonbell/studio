@@ -40,6 +40,7 @@ import { resolveProjectId } from "./shared.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
 
 interface VideoDims { width: number; height: number; framerateNumerator: number; framerateDenominator: number }
 
@@ -109,7 +110,7 @@ export async function main(): Promise<void> {
   const dryRun = "dry-run" in options;
   if (!input) {
     console.error("Usage: tsx cli/set-video.ts <project> [--from <file.mp4>] [--width W --height H --fps N[/D]] [--scene <name>] [--dry-run] [--off]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   let dims: VideoDims | null = null;
   if (!("off" in options)) {
@@ -127,12 +128,13 @@ export async function main(): Promise<void> {
   console.log(`   Project: "${projectInfo.name}"`);
 
   console.log(`\n2. ${dims ? `Stamping video ${dims.width}x${dims.height} @ ${dims.framerateNumerator}/${dims.framerateDenominator}` : "Stripping video"}...`);
-  for (const l of applyVideoFlags(project.doc, dims, options.scene)) console.log(`   ${l}`);
+  const lines = applyVideoFlags(project.doc, dims, options.scene);
+  for (const l of lines) console.log(`   ${l}`);
 
-  if (!(await finishLiveEdit({ store, projectId, project: resolveProject(project.doc), apply: !dryRun, step: 3, toSave: "run without --dry-run to save" }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: resolveProject(project.doc), apply: !dryRun, step: 3, toSave: "run without --dry-run to save", inPlace: lines }))) return;
   console.log(`\n--- Done ---\nURL: https://web.descript.com/${projectId}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+  runMain(main);
 }

@@ -40,6 +40,7 @@ import { compLength } from "../lib/coordinate-clock.js";
 import { jsonIn } from "../lib/zip-json.js";
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { EXIT, runMain } from "./exit.js";
 
 // --- S3 document upload fallback (unique to this file) ---
 
@@ -162,7 +163,7 @@ async function main(): Promise<void> {
 
   if (!typed) {
     console.error("Usage: descript import <input.debackup> [--flatten]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const backupPath = inputPath(typed);
@@ -213,7 +214,7 @@ async function main(): Promise<void> {
     console.error("\n   Document validation FAILED — aborting import:");
     for (const err of validation.errors) console.error(`     ERROR: ${err}`);
     for (const warn of validation.warnings) console.warn(`     WARN: ${warn}`);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
   validation.warnings.push(...appWarnings(doc)); // a backup of a broken project may be imported to repair it
   if (validation.warnings.length > 0) {
@@ -281,13 +282,10 @@ async function main(): Promise<void> {
     } catch (e) {
       console.error(`Failed to delete project: ${(e as Error).message}`);
     }
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

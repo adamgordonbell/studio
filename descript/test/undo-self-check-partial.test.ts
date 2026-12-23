@@ -1,7 +1,7 @@
 /**
  * undo-self-check-partial.test.ts — the self-check of a run that an undo leaves partly applied.
  *
- * `descript revert` undoes what it can and refuses the rest (exit 1, the undone rows saved). Its
+ * `descript revert` undoes what it can and refuses the rest (exit 3, the undone rows saved). Its
  * self-check used to drop a run that was not wholly undone without a word, so nothing compared
  * the layers the undo did give back. Now (`selfCheckRun`'s `partial`, cli/revert.ts `selfChecks`)
  * such a run is compared where that is well defined: when every row still applied is on

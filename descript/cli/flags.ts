@@ -37,8 +37,9 @@ export type Options<S extends FlagSpec> = { [K in NamesIn<S["values"]> | NamesIn
 /** Two spellings of one flag: a command that takes either takes both. */
 const SPELLINGS: readonly (readonly [string, string])[] = [["seq", "sequence"], ["comp", "composition"]];
 
-/** The return gate's own flags (`gateFlags`, cli/return-gate.ts): every command that runs the gate takes them. */
-export const GATE_FLAGS = ["no-return-gate", "full"] as const;
+/** What every command that saves to a project takes: the return gate's own flags (`gateFlags`,
+ *  cli/return-gate.ts), and `--json` for its receipt (cli/say-receipt.ts). */
+export const GATE_FLAGS = ["no-return-gate", "full", "json"] as const;
 
 /** Exit code of a command whose command line it cannot read. */
 export const FLAG_EXIT = 2;
@@ -163,9 +164,18 @@ export function orFlagExit<T>(read: () => T): T {
   }
 }
 
+/** What the command line said of `--json`: whether it is there, and whether what it asks for is the
+ *  receipt of a save, which then has stdout to itself (cli/say-receipt.ts). */
+let json: "no" | "yes" | "receipt" = "no";
+export const asJson = (): boolean => json !== "no";
+export const receiptOnly = (): boolean => json === "receipt";
+
 /** A command's own command line, read by its declaration, or exit 2. */
-export const commandFlags = <const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } =>
-  orFlagExit(() => parseFlags(argv, spec));
+export const commandFlags = <const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } => {
+  const read = orFlagExit(() => parseFlags(argv, spec));
+  json = !("json" in read.options) ? "no" : spec.booleans?.includes(GATE_FLAGS[0]) ? "receipt" : "yes";
+  return read;
+};
 
 /** `--speakers host:Host,guest:Guest` as the name in the text (lowercased) → the name it stands for.
  *  Throws FlagError on a piece that is not one pair: dropped, its lines would go to no one, silently. */

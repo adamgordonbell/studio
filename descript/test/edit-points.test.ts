@@ -60,7 +60,7 @@ describe("--to-word", () => {
     expect([t.at, +t.to.toFixed(2)]).toEqual(["pause", 11.35]);
   });
   it("touching words: the quietest point within 120 ms of the boundary, a dip when clean", () => {
-    const t = wordTarget(OWN, 11.0, "end", "he", "after", level()); // the nearest "he" to 11.0 is the first one (ends 10.4, vs 12.5)
+    const t = wordTarget(OWN, 11.0, "end", "so he", "after", level());
     expect(t.at).toBe("dip");
     expect(t.to).toBeCloseTo(10.4, 1);
   });
@@ -70,10 +70,12 @@ describe("--to-word", () => {
     expect(t.at).toBe("boundary");
     expect(Math.abs(t.to - 10.7)).toBeLessThanOrEqual(0.12);
   });
-  it("a phrase picks one occurrence of a repeated word; the nearest wins and the count is said", () => {
-    const t = wordTarget(OWN, 12.0, "end", "he", "after", level());
-    expect(t.from).toBeCloseTo(12.3); // the second "he" is nearer
-    expect(t.of).toBe(2);
+  it("words said twice near the edge are refused, each with its time and what is said around it; the time or a longer phrase says which", () => {
+    const he = (at?: number) => wordTarget(OWN, 12.0, "end", "he", "after", level(), at);
+    expect(() => he()).toThrow(/“he” is said 2 times[\s\S]*--word-at 0:10.20 {3}so \[he\] does it and then\n {2}--word-at 0:12.30 {3}does it and then \[he\] left/);
+    expect(he(10.2).from).toBeCloseTo(10.2);
+    expect(he(12.3).from).toBeCloseTo(12.3);
+    expect(() => he(11)).toThrow(/no “he” starts at 0:11.00/);
     expect(wordTarget(OWN, 12.0, "end", "so he", "after", level()).from).toBeCloseTo(10.0);
   });
   it("a word not on the track is refused", () => {
@@ -118,6 +120,8 @@ describe("the generic edit commands' flags", () => {
   it("edge: --at in composition time, --to or --to-word with a side", () => {
     expect(opFromArgs("edge", { comp: "c", at: "1:02.5", edge: "end", to: "+0.2" }).args).toMatchObject({ at: 62.5, edge: "end", to: "+0.2" });
     expect(opFromArgs("edge", { comp: "c", at: "62", "to-word": "so he", before: "true" }).args).toMatchObject({ toWord: "so he", side: "before" });
+    expect(opFromArgs("edge", { comp: "c", clip: "838b7c13", edge: "end", to: "+0.2" }).args).toEqual({ clip: "838b7c13", edge: "end", to: "+0.2" });
+    expect(() => opFromArgs("edge", { comp: "c", clip: "838b7c13", to: "+0.2" })).toThrow(/--edge/);
     expect(() => opFromArgs("edge", { comp: "c", at: "62" })).toThrow(/--to/);
     expect(() => opFromArgs("edge", { comp: "c", at: "62", to: "1", edge: "middle" })).toThrow(/start or end/);
     expect(() => opFromArgs("edge", { at: "62", to: "1" })).toThrow(/--comp/);

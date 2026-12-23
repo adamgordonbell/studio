@@ -41,12 +41,13 @@ import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS, flagAs, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { cname } from "../lib/pick-comp.js";
-import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { audioTaus } from "../lib/comp-edits.js";
 import { planPatchWord, applyPatchWordPlan, describePatchWord, type PatchWordSpec } from "../lib/patch-word-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { formatTimeHundredths, parseSpan, parseTime } from "../lib/utils.js";
+import { EXIT, runMain } from "./exit.js";
+import { orRefused } from "../lib/refused.js";
 
 const USAGE =
   "Usage: descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word <w>]\n" +
@@ -67,7 +68,7 @@ export async function main(): Promise<void> {
   }));
   if (!input || at === undefined || !donor) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
@@ -89,7 +90,7 @@ export async function main(): Promise<void> {
         fade: fadeMs === undefined ? undefined : fadeMs / 1000,
         name: options.name,
       };
-      return { rc: found, comp: cname(found), plan: planPatchWord(project, spec) };
+      return { rc: found, comp: cname(found), plan: orRefused(() => planPatchWord(project, spec)) };
     },
   });
   console.log(`   Project: "${projectInfo.name}"`);
@@ -102,7 +103,7 @@ export async function main(): Promise<void> {
   const saved = await finishLiveEdit({
     store, projectId, project: result.project, apply, step: 4,
     // the split's rows (a gain change yields no lane of its own); the pin has no lane, so only the line below names it
-    history: [{ what: "the mute", rows: () => manualEntriesForEdits(result.split.pre, result.split.edits, { op: "patch-word mute", comp }) }],
+    history: [{ op: "patch-word mute", comp, ...result.split }],
   });
   if (!saved) return;
   console.log(`\n--- Done (live edit) ---`);
@@ -111,8 +112,5 @@ export async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

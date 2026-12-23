@@ -19,12 +19,14 @@
 import { asRef, asSeq, asTrack } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { CUT, FIXTURES, GUEST, HOST, LENGTH, MUSIC, SEQ, clipsOf, compOf, idsIn, marker, pin, pinScene, recite, silenceInPlace, stringsIn, timeline, volume, type FixtureName } from "./edit-table-fixtures.js";
+import { untold } from "./heard-diff.js";
 import { newSequenceEdit } from "../lib/add-sequence.js";
 import { appProblems } from "../lib/app-validate.js";
 import { ORDERED_TRACKS } from "../lib/component-order.js";
 import { pieceOf } from "../lib/clip-piece.js";
 import { makeTau, resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
+import { didOf } from "../lib/fst/did.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { serializeDoc } from "../lib/hash-doc.js";
@@ -106,6 +108,12 @@ function findings(p: ResolvedProject, edits: Edit[], ids: Row["ids"]): string[] 
     ...(serializeDoc(p.doc) === doc ? [] : ["the input document changed"]),
     ...(JSON.stringify(edits) === given ? [] : ["the edit object changed"]),
   ];
+}
+/** Not told by the receipt, or told and not so (test/heard-diff.ts). */
+function untoldBy(p: ResolvedProject, edits: Edit[]): string[] {
+  const after = applyEdits(p, edits);
+  const put = edits.find((e) => e.type === "stretchCompReferences");
+  return untold(p, after, didOf({ pre: p, edits, after }), put && { ruler: put.sequenceMediaRefIds[0], at: put.at, by: put.delta });
 }
 function shareFindings(p: ResolvedProject, edits: Edit[], ids: Row["ids"]): string[] {
   const doc = serializeDoc(p.doc);
@@ -356,6 +364,7 @@ describe("the fixtures", () => {
 describe.each([
   ["every edit on every fixture", KNOWN, findings],
   ["every edit on the share path", SHARE_KNOWN, shareFindings],
+  ["what is told of every edit", {} as Record<string, Known>, untoldBy],
 ] as const)("%s", (_, known, check) => {
   for (const { type, batch, fixture, ids, key } of cells) {
     holds(`${key}: ${fixture}`, known[key]?.on.includes(fixture) ? known[key].bug : undefined, () => {

@@ -59,13 +59,14 @@ export const setMarkerTexts: Handler<"setMarkerTexts"> = (ctx, edit) => {
   const { doc } = ctx;
   const comp = (doc.compositions ?? []).find((c) => c.id === edit.compositionId);
   if (!comp) throw new Error(`setMarkerTexts: composition ${edit.compositionId} not found`);
-  const byId = new Map(edit.texts.map((t) => [t.id, t.text]));
+  const byId = new Map(edit.texts.map((t) => [t.id, t]));
   let hit = 0;
   for (const c of comp.timeline?.noAudioTrack?.components ?? []) {
     if (!isMarkerComponent(c)) continue;
     const next = byId.get(c.id);
     if (next == null) continue;
-    c.text = next;
+    if (next.from !== undefined && next.from !== c.text) throw new Error(`setMarkerTexts: the heading is "${c.text}" now, not "${next.from}"`);
+    c.text = next.text;
     hit++;
   }
   if (hit !== byId.size) {

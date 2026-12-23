@@ -58,6 +58,7 @@ import {
 import type { DescriptDocument, MediaRef, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import { openLive } from "./open-live.js";
 import { minutesAndSeconds } from "../lib/utils.js";
+import { runMain, EXIT } from "./exit.js";
 
 /** Stands in for the new asset until there is one, so the gate can be asked first. */
 const NOT_UPLOADED = "not-uploaded";
@@ -129,18 +130,18 @@ async function main(): Promise<void> {
     console.error(
       "Usage: descript replace-media <project> <track> <new-file.wav|.mp4> [--current <local copy of the current media>] [--dry-run] [--tolerance-ms N] [--force]",
     );
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const currentFile = options.current;
   if (currentFile && !fs.existsSync(currentFile)) {
     console.error(`--current file not found: ${currentFile}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const newFile = inputPath(newFileArg);
   if (!fs.existsSync(newFile)) {
     console.error(`New file not found: ${newFile}`);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Shared resolver: full id/URL, id prefix, or name fragment (one read-only list call).
@@ -197,7 +198,7 @@ async function main(): Promise<void> {
       console.error(`\n   REFUSED: new file is not the same audio length.`);
       console.error(`   ${verdict.reason}`);
       console.error(`   No changes made.`);
-      process.exit(1);
+      process.exit(EXIT.refused);
     }
     console.log(`   OK (${verdict.rule}): ${verdict.reason}`);
   };
@@ -244,6 +245,7 @@ async function main(): Promise<void> {
     toSave: "nothing uploaded; run without --dry-run to upload and save",
     refusedNote: assetGuid === NOT_UPLOADED ? "Nothing uploaded." : "The uploaded asset is in the project's storage but nothing plays it.",
     forcePastGate: force, oldFindingsOk: true,
+    inPlace: [`the track "${track.scene.name}" plays ${newFilename}`],
   });
   // before anything is uploaded
   if (!gateLiveEdit(ending(NOT_UPLOADED, 4))) return;
@@ -274,8 +276,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

@@ -89,6 +89,7 @@ import {
   type SeamKind,
 } from "../lib/seams.js";
 import { checkDuration, probeVideo, visualScores } from "../lib/seam-visual.js";
+import { EXIT, runMain } from "./exit.js";
 
 const USAGE =
   "Usage: descript seams <project> [--comp <name>] [--min 2s] [--max 10s] [--kind jump,source] [--from 1:00 --to 3:00] [--json] [--video export.mp4] [--force]\n" +
@@ -158,7 +159,7 @@ async function main(): Promise<void> {
 
   if (positional.length === 0) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const filter: SeamFilter = {};
@@ -228,8 +229,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

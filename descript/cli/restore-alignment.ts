@@ -60,6 +60,8 @@ import type {
 } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
 import { mustGet } from "../lib/maps.js";
+import { EXIT, runMain } from "./exit.js";
+import { afterSave } from "./live-edit.js";
 
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 const wc = (s?: string) => (s ? s.trim().split(/\s+/).filter(Boolean).length : 0);
@@ -149,7 +151,7 @@ async function main(): Promise<void> {
 
   if (!input || !backupPath) {
     console.error("Usage: descript restore-alignment <project-id-or-url-or-name> --from <backup.debackup> [--tracks a,b] [--all-tracks] [--dry-run]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   if (!fs.existsSync(backupPath)) throw new Error(`Backup not found: ${backupPath}`);
 
@@ -215,15 +217,14 @@ async function main(): Promise<void> {
   const clean = deep.errors.length === 0 && !driftOnDeliverable;
   console.log(`\nGATE: ${clean ? "PASS" : "FAIL"}`);
   if (dryRun) { store.discard(target.id); console.log("Dry-run — nothing saved."); return; }
-  if (!clean) { store.discard(target.id); console.error("Gate failed — discarded, nothing saved."); process.exit(1); }
-  await store.save(target.id, result); // no force → hard validateDocumentDeep gate
+  if (!clean) { store.discard(target.id); console.error("Gate failed — discarded, nothing saved."); process.exit(EXIT.refused); }
+  const before = store.loaded(target.id);
+  const saved = await store.save(target.id, result); // no force → hard validateDocumentDeep gate
+  afterSave({ projectId: target.id, project: result, inPlace: ["word times put back from the backup, and the compositions' texts paired with them"] }, before, saved);
   console.log(`Saved. https://web.descript.com/${target.id}`);
   console.log("Reminder: ears-check the refilled regions (restored times vs the live audio).");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

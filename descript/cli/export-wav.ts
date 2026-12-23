@@ -47,6 +47,7 @@ import { renderMix, totalFrames, wavHeader, SAMPLE_RATE, placeClip, type MediaSo
 import { FragmentMedia, OriginalMedia, prepareOriginal, type SegmentFiles } from "../lib/audio/mixdown-media.js";
 import { downloadMediaArtifact, ensureFreshJwt, fetchAudioPlaylist, MtsSegments } from "../lib/descript-api.js";
 import { mustGet } from "../lib/maps.js";
+import { runMain } from "./exit.js";
 
 const USAGE = "Usage: descript export-wav <project> [--comp <name>] [--out <file.wav>] [--range <a>-<b>] [--source original|app-proxy] [--force]";
 const SOURCES = ["original", "app-proxy"] as const;
@@ -172,8 +173,5 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

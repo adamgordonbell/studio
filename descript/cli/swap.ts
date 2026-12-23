@@ -51,6 +51,8 @@ import { downloadMediaAudio } from "../lib/descript-api.js";
 import { ensureLabels, labelsNeedPython } from "./ensure-labels.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
+import { orRefused } from "../lib/refused.js";
 
 const USAGE =
   'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--skip-narration] [--llm-match] [--no-label] [--apply] [--force]';
@@ -96,7 +98,7 @@ async function main(): Promise<void> {
   });
   if (!input || !compName || !sel || !options.draft) {
     console.error(USAGE);
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Offline first: the draft must validate (as for build) and the line must resolve.
@@ -104,7 +106,7 @@ async function main(): Promise<void> {
   const violations = validateDraft(markdown);
   if (violations.length > 0) {
     console.error(formatDraftViolations(violations, options.draft));
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
   const warned = formatDraftWarnings(draftWarnings(markdown), options.draft);
   if (warned) console.warn(warned);
@@ -166,7 +168,7 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n4. Swap in "${comp}"`);
-  const plan = planSwap(project, comp, clips, lineSegs);
+  const plan = orRefused(() => planSwap(project, comp, clips, lineSegs));
   for (const l of plan.describe) console.log(`   ${l}`);
   if (plan.unchanged) {
     store.discard(projectId);
@@ -180,7 +182,7 @@ async function main(): Promise<void> {
         ? `\nRefused: only ${(plan.overlap * 100).toFixed(0)}% of the line's words are in the region found — the neighbouring lines are not where the plan puts them (comp built from another draft or flags?). --force to swap anyway.`
         : `\nRefused: only ${(plan.purity * 100).toFixed(0)}% of the region's words are this line's — it also holds another line (a neighbour whose take in the comp differs from the draft? swap that one first). --force to swap anyway.`,
     );
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   const result = applyEdits(project, plan.edits, { share: true });
@@ -202,14 +204,11 @@ async function main(): Promise<void> {
     else if (a.tau !== b.tau) console.log(`   marker "${b.text}" re-anchored to another clip`);
   }
 
-  if (!(await finishLiveEdit({ store, projectId, project: result, apply, step: 5, note: { ops: ["swap"] }, history: [{ what: "the swap", rows: () => [swapRow(comp, line, plan)] }] }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: result, apply, step: 5, note: { ops: ["swap"] }, history: [{ op: "swap", pre: project, rows: () => [swapRow(comp, line, plan)] }] }))) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Fatal: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

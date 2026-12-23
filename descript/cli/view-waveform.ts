@@ -24,6 +24,7 @@ import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { jsonIn } from "../lib/zip-json.js";
 import { clipOut, renderedDuration, trackTauStarts } from "../lib/coordinate-clock.js";
 import { commandFlags } from "./flags.js";
+import { EXIT, runMain } from "./exit.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = join(__dir, "../test/fixtures/120");
@@ -91,14 +92,14 @@ async function buildTrackViews(
   const seqScenes = project.doc.sequenceScenes || [];
   if (seqScenes.length === 0) {
     console.error("No sequence scenes found in project");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   // Group scenes by sequence (via trackSceneIds on combined mediaRefs)
   const sequences = project.sequences;
   if (sequences.length === 0) {
     console.error("No sequences found in project");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   let seq = sequences[0];
@@ -110,7 +111,7 @@ async function buildTrackViews(
     else {
       console.error(`No sequence matching "${sequenceName}". Available:`);
       for (const s of sequences) console.error(`  ${sequenceLabel(s) || s.mediaRef.id}`);
-      process.exit(1);
+      process.exit(EXIT.error);
     }
   } else if (sequences.length > 1) {
     console.log("Multiple sequences found:");
@@ -566,4 +567,4 @@ resize();
 </html>`;
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+runMain(main);

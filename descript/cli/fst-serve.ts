@@ -14,9 +14,8 @@
  */
 import { commandFlags, FlagError, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { startServer } from "./fst/server.js";
-
-/** The port when neither --port nor FST_PORT says otherwise. */
-const DEFAULT_FST_PORT = 8772;
+import { DEFAULT_FST_PORT } from "../lib/fst/port.js";
+import { EXIT } from "./exit.js";
 
 const argv = process.argv.slice(2);
 const { positional, options } = commandFlags(
@@ -53,5 +52,5 @@ startServer({
   fullGate: "full" in options,
 }).catch((err: Error) => {
   console.error(`Fatal: ${err.message}`);
-  process.exit(1);
+  process.exit(EXIT.error);
 });

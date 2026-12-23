@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import { CUT, FIXTURES, GUEST, HOST, LENGTH, SEQ, clipsOf, silenceInPlace, type FixtureName } from "./edit-table-fixtures.js";
 import { mulberry32 } from "./seeded-rng.js";
-import { rowId } from "../cli/problems.js";
+import { rowId } from "../cli/problem-rows.js";
 import { sequencesOf } from "../lib/audio/sequence-of.js";
 import { compClocks } from "../lib/audio/track-clock.js";
 import { asComp, asRef, asSeq, asTrack, plus, type CompT, type SeqT } from "../lib/clock-types.js";

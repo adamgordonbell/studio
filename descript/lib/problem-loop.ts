@@ -175,6 +175,8 @@ export function knownBefore(seen: Record<string, Seen>, id: string): Set<string>
 export function knownOf(seen: [string, Seen][]): Set<string> {
   return new Set(seen.flatMap(([k, v]) => [k, v.key ?? rowKey({ rule: v.rule, message: v.message })]));
 }
+/** Is a row one of those, or about what one of them was about? (`rowKey`: in a record of the old form) */
+export const isKnown = (known: ReadonlySet<string>, r: IdRow): boolean => [r.id, probKey(r), rowKey(r)].some((k) => known.has(k));
 /** What a row says, for a line that gives its place some other way. */
 export const saidOf = (r: { said?: string; message: string }): string => r.said ?? r.message;
 
@@ -195,13 +197,24 @@ export function stillThere(rule: string, at: CompT | null, all: readonly IdRow[]
 /** s — rows this close (composition time) to a rechecked spot are listed with it. */
 export const NEAR_S = 3;
 
+/** What became of a row's problem after a change. `at` is where its spot plays now; `key` its `probKey`,
+ *  which finds a row that has no place in the composition. */
+export function stateOf(id: string, at: CompT | null, all: readonly IdRow[], rule?: string, key?: string): { state: "fixed" | "not fixed" | "ignored"; now?: IdRow } {
+  const me = all.find((r) => r.id === id);
+  if (me?.ignored) return { state: "ignored" };
+  if (me && !me.resolved) return { state: "not fixed", now: me };
+  const was = me?.rule ?? rule;
+  const same = (key === undefined ? undefined : all.find((r) => r.id !== id && !r.resolved && !r.ignored && probKey(r) === key)) ?? (was ? stillThere(was, at, all, id) : undefined);
+  return same ? { state: "not fixed", now: same } : { state: "fixed" };
+}
+
 /** After a change: the row's state and the open rows around its spot (`known` = ids seen before,
  *  so a row the change made is marked new). `at` is where the spot plays now. */
 export function recheck(id: string, at: CompT | null, all: readonly IdRow[], known: ReadonlySet<string>, rule?: string): string[] {
   const me = all.find((r) => r.id === id);
   const out: string[] = [];
-  const was = me?.rule ?? rule;
-  const same = (!me || me.resolved) && was ? stillThere(was, at, all, id) : undefined;
+  const { now } = stateOf(id, at, all, rule);
+  const same = now && now !== me && isPlaced(now) ? now : undefined;
   const moved = (r: PlacedRow, digits: number) => { const d = r.compTime - (at ?? 0); return (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(digits); };
   if (same) out.push(`NOT fixed: ${same.id} is the same problem at this spot now (the change moved it ${moved(same, 2)} s): ${saidOf(same)}`);
   else if (!me) out.push(`fixed: no row at this edge now (${id} is gone from the lint)`);
@@ -210,8 +223,8 @@ export function recheck(id: string, at: CompT | null, all: readonly IdRow[], kno
   if (at == null) return out;
   const near = all.filter(isPlaced).filter((r) => r.id !== id && r !== same && !r.resolved && !r.ignored && Math.abs(r.compTime - at) <= NEAR_S);
   if (!near.length) out.push(`no other open row within ${NEAR_S} s of it`);
-  // nothing remembered yet: nothing can be called new; a row about what a seen row was about is not new (`rowKey`: in a record of the old form)
-  const isNew = (r: IdRow) => known.size > 0 && ![r.id, probKey(r), rowKey(r)].some((k) => known.has(k));
+  // nothing remembered yet: nothing can be called new
+  const isNew = (r: IdRow) => known.size > 0 && !isKnown(known, r);
   for (const r of near) out.push(`  ${isNew(r) ? "NEW " : "near"}  ${r.id}  ${moved(r, 1)} s  ${saidOf(r)}`);
   if (near.some(isNew)) out.push(`a NEW row is one the change made (the problem moved): \`problems show <id>\` it`);
   return out;

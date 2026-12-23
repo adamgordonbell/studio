@@ -5,7 +5,7 @@
 import { asRef } from "../lib/clock-types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), preexisting: vi.fn(), save: vi.fn(), discard: vi.fn() }));
+const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), preexisting: vi.fn(), save: vi.fn(), loaded: vi.fn(), discard: vi.fn() }));
 const returnGate = vi.hoisted(() => vi.fn());
 vi.mock("../lib/store/project-store.js", async (orig) => ({ ...(await orig<typeof import("../lib/store/project-store.js")>()), ProjectStore: function ProjectStore() { return store; } }));
 vi.mock("../cli/return-gate.js", () => ({ gateFlags: () => ({}), returnGateBeforeEdit: returnGate }));

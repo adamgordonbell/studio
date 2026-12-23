@@ -12,6 +12,7 @@
  * a reset to a live project and then failed. Nothing else may call the gate (studio/gate-by-open-live),
  * and no name is looked up after this (studio/names-before-gate).
  */
+import { refuseUnlessHead } from "../lib/receipt.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import type { TimeLimit } from "../lib/time-limit.js";
 import type { DescriptDocument, ProjectInfo, ResolvedProject } from "../lib/types.js";
@@ -34,6 +35,8 @@ export interface Opening<T> {
   apply: boolean | ((target: T) => boolean);
   /** false for a run the gate has no part in: a listing, an op that reads no sequence text */
   gate?: boolean;
+  /** `--if-head`: refused before the gate can write, when the project is at another revision */
+  ifHead?: string;
   /** `ProjectStore.load`'s */
   force?: boolean;
   share?: boolean;
@@ -51,6 +54,7 @@ export async function openLive<T>(jwt: string, projectId: string, o: Opening<T>)
     return { store, projectId, project, projectInfo, stored, target: await o.resolve(project, projectInfo) };
   };
   const opened = await load();
+  if (o.ifHead !== undefined) refuseUnlessHead(o.ifHead, store.loaded(projectId).headRef);
   if (o.gate === false) return opened;
   const apply = typeof o.apply === "function" ? o.apply(opened.target) : o.apply;
   const { reset } = await returnGateBeforeEdit(opened, { ...gateFlags(), dryRun: !apply, force: o.force, saving: o.saving });

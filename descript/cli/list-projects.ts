@@ -5,6 +5,7 @@
  */
 import { getDescriptJWT, listProjects } from "../lib/descript-api.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
+import { runMain } from "./exit.js";
 
 async function main(): Promise<void> {
   const { options } = commandFlags({ values: ["limit"], booleans: ["all"] });
@@ -17,7 +18,4 @@ async function main(): Promise<void> {
   });
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

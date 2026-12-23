@@ -63,6 +63,7 @@ import { timesAcross, seamView, checkSourceOrder, type SourceOrder } from "../li
 import { formatTimeTenths as fmt } from "../lib/utils.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** A file (a map, a data.toml) says which composition an edit goes to: that very name, ignoring
  *  case at most. A name nobody typed is not matched by part: after a rename it could mean another. */
@@ -94,7 +95,7 @@ async function pull(rest: string[]): Promise<void> {
   const [input] = positional;
   if (!input || !options.out) {
     console.error("Usage: descript comp-pull <project> --comp <name> --out <dir|file.md>");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const { jwt, projectId } = await resolveProjectId(input);
   const store = new ProjectStore(jwt);
@@ -130,7 +131,7 @@ async function push(rest: string[]): Promise<void> {
   const edited = typed && inputPath(typed);
   if (!input || !edited) {
     console.error("Usage: descript comp-push <project> --comp <name> <edited.md> [--map <file.map.json>] [--seams <dir> [--seams-base <map>]] [--apply] [--allow-refused]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const map = readMap(findMap(edited, options.map));
   const md = readFileSync(edited, "utf8");
@@ -228,6 +229,9 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
     store, projectId, project: res.project, apply,
     note: { ops: [op] },
     refusals: verdict.refusals,
+    // trims, cuts and restored spans have rows; a clip moved to another place has none, and then nor has the push
+    history: res.steps.map(({ pre, edits }) => ({ op, comp: map.comp, pre, edits })),
+    wholeOnly: true,
     ...(verdict.unchanged ? { nothing: "Nothing to change." } : {}),
     // the would-be cut's joins for /splice-judge, judged before --apply. Written only for a push that
     // could save, so the ledger never describes a cut that can't happen. The base (default: this
@@ -250,7 +254,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
   console.log(`   ${ok ? "✓ live composition reads back as the edited markdown" : `✗ live comp diverges at word ${fd}`}`);
   if (afterSave) afterSave();
   else console.log(`\nPull again before the next push (the map is now stale).`);
-  if (!ok) process.exit(1);
+  if (!ok) process.exit(EXIT.partial);
   return true;
 }
 
@@ -292,7 +296,7 @@ async function applyDraft(rest: string[]): Promise<void> {
     for (const r of asPush.restores.slice(0, 12)) console.error(`   ${r.sp}: "${r.words.join(" ").slice(0, 110)}"`);
     if (asPush.restores.length > 12) console.error(`   … and ${asPush.restores.length - 12} more`);
     console.error(`If they were cut from the composition (by ear, in FST): \`descript pull\` first, so the draft knows, then make your draft edit again.\nIf you are bringing them back from the recording: pass --restore.`);
-    process.exit(1);
+    process.exit(EXIT.refused);
   }
 
   // No --allow-refused here: a draft only partly applied leaves the two out of step again.
@@ -307,7 +311,7 @@ function times(rest: string[]): void {
   const [olderPath, newerPath] = positional.map(inputPath);
   if (!olderPath || !newerPath) {
     console.error("Usage: descript comp-times <older.map.json> <newer.map.json> [--out file.md]");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const older = readMap(olderPath), newer = readMap(newerPath);
   if (older.words.every((w) => w.c === undefined)) throw new Error(`${olderPath} has no comp times — re-pull it (comp-pull writes them since 2026-10-24)`);
@@ -319,7 +323,7 @@ function seams(rest: string[]): void {
   const [older, newer, outDir] = commandFlags({}, rest).positional;
   if (!older || !newer || !outDir) {
     console.error("Usage: descript comp-seams <older.map.json> <newer.map.json> <out-dir>");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
   const dest = writeSeams(outputPath(outDir), readMap(inputPath(older)), readMap(inputPath(newer)));
   console.log(`wrote ${dest} + transcript.md — splice-ledger ${dest} sync`);
@@ -333,8 +337,5 @@ async function main([verb = "", ...rest]: string[]): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
-  });
+  runMain(() => main(process.argv.slice(2)));
 }

@@ -102,7 +102,7 @@ just motion face-jumps <example>   # jump cuts in the source (face moves, or the
 just descript build <project> --draft <path>          # composition from draft
 just descript edit silence <project> <composition>    # trim/speed silence
 just descript edit remove-continuers <project>        # remove backchannels
-just descript edit-comp <project> --comp <name> edits.json [--apply]   # clip edits by index from JSON; dry run + save gate first
+just descript edit-comp <project> --comp <name> edits.json [--apply]   # clip edits from JSON, each clip by its id; dry run + save gate first
 just descript clone <project>                         # copy project
 just descript backup <project>                        # create .debackup
 just descript list                                    # list recent projects

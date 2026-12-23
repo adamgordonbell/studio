@@ -52,6 +52,7 @@ import type {
 import { saveFindings, writePreSaveBackup } from "../lib/store/project-store.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { inputPath } from "./typed-path.js";
+import { EXIT, runMain } from "./exit.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -356,13 +357,13 @@ export async function main(): Promise<void> {
         "          Backs the project up first; a step the save gate refuses is not sent (exit 1)\n" +
         `  --timeout: how long to wait for the transcription, in minutes (default ${TRANSCRIBE_TIMEOUT_MIN})`,
     );
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   for (const p of videoPaths) {
     if (!fs.existsSync(p)) {
       console.error(`File not found: ${p}`);
-      process.exit(1);
+      process.exit(EXIT.error);
     }
   }
 
@@ -744,8 +745,5 @@ export async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: Error) => {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  });
+  runMain(main);
 }

@@ -72,7 +72,7 @@ describe("highlights", () => {
     expect(collectHighlights(doc, "another")).toEqual([]);
   });
   it("reports them by composition; nothing for none", () => {
-    const hit = { comp: "A", time: 61.2, colour: "Rose", tauId: "0123456789", text: "two\nthree", context: "ctx" };
+    const hit = { comp: "A", time: 61.2, colour: "Rose", tauId: "01234567-89ab-4cde-8f01-23456789abcd", text: "two\nthree", context: "ctx" };
     expect(renderHighlights([hit, { ...hit, comp: "B" }])).toBe(
       ["## A\n", "- **1:01.2** · Rose · `01234567`", "  > two three", "  <sub>ctx</sub>", "\n## B\n", "- **1:01.2** · Rose · `01234567`", "  > two three", "  <sub>ctx</sub>"].join("\n") + "\n",
     );

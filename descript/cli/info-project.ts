@@ -26,6 +26,7 @@ import type {
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { resolveProjectId } from "./shared.js";
+import { EXIT, runMain } from "./exit.js";
 
 function fmt(seconds: number): string {
   const [m, s] = minutesAndSeconds(seconds, 1);
@@ -97,7 +98,7 @@ async function main(): Promise<void> {
 
   if (!input) {
     console.error("Usage: descript info <project | path.debackup>");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   let doc: DescriptDocument;
@@ -244,7 +245,4 @@ function printComposition(rc: ResolvedComposition): void {
   if (details.length > 0) console.log(`    ${details.join(", ")}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

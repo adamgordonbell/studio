@@ -12,7 +12,9 @@ import { compositionOrExit, projectAndComposition, resolveProjectId } from "./sh
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
+import { afterSave } from "./live-edit.js";
 import { openLive } from "./open-live.js";
+import { EXIT, runMain } from "./exit.js";
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
@@ -24,7 +26,7 @@ async function main(): Promise<void> {
   if (positional.length === 0) {
     console.error("Usage: descript copy-composition <project> <composition-name> [--name \"new name\"]");
     console.error("       descript copy-composition <composition-name>  (interactive project picker)");
-    process.exit(1);
+    process.exit(EXIT.error);
   }
 
   const { projectInput, compositionName } = projectAndComposition(positional);
@@ -55,13 +57,12 @@ async function main(): Promise<void> {
 
   // 4. Save via ProjectStore
   console.log(`\n4. Saving...`);
-  await store.save(projectId, updated, { force, note: { ops: ["copy-composition"] } });
+  const before = store.loaded(projectId);
+  const saved = await store.save(projectId, updated, { force, note: { ops: ["copy-composition"] } });
+  afterSave({ projectId, project: updated, wayBack: `delete the copy: descript delete-composition ${projectId} "${stats.newComposition}"` }, before, saved);
 
   console.log(`Project: ${projectInfo.name}`);
   console.log(`Composition "${stats.newComposition}" created`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+runMain(main);

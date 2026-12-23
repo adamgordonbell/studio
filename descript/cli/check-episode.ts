@@ -61,6 +61,7 @@ import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn } from "../lib/episode/return-gate.js";
 import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, labelsRow, row, SEQUENCE_LINK, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
 import { mustGet } from "../lib/maps.js";
+import { EXIT, runMain } from "./exit.js";
 
 /** episode-format's legal check on one draft: is it a cut of the transcript, and is each piece in place. */
 function draftChecks(draft: string, transcript: string, rel: (p: string) => string): CheckRow[] {
@@ -100,7 +101,7 @@ async function main() {
   const missing = [ptr.sequenceTranscript, ...ptr.compositions.flatMap((c) => [c.draft, c.transcript])].filter((p): p is string => !!p && !fs.existsSync(p));
   if (missing.length) {
     console.error(`\nFiles named in data.toml that do not exist:\n${[...new Set(missing)].map((p) => `  ${p}`).join("\n")}`);
-    process.exit(2);
+    process.exit(EXIT.error);
   }
 
   // ── on Descript: the sequence and the compositions ──
@@ -223,7 +224,4 @@ async function main() {
   process.exit(checkExit(rows, offline));
 }
 
-main().catch((e) => {
-  console.error((e as Error).message);
-  process.exit(2);
-});
+runMain(main);

@@ -230,7 +230,7 @@ export async function main(): Promise<void> {
   }
 
   console.log(`\n3. Running ${rules.length} rule(s)...`);
-  const full = runLint(doc, rules, { mix: audio, tracks, projectId, ...paired });
+  const full = runLint(doc, rules, { whole: rawDoc, mix: audio, tracks, projectId, ...paired });
   const result = typed ? onlyAsked(full, typed) : full;
 
   for (const line of lintReportLines(result, rules)) console.log(line);
@@ -271,7 +271,7 @@ export async function main(): Promise<void> {
     // What the repaired document would lint as: the same rules on the same composition, but only the
     // doc-only ones (the audio arrays were computed for the original taus, and a fix can change them).
     const again = rules.filter(isDocOnly);
-    const relint = runLint(narrowTo(updated.doc, compId), again, { projectId, ...paired });
+    const relint = runLint(narrowTo(updated.doc, compId), again, { whole: updated.doc, projectId, ...paired });
     const after = typed ? onlyAsked(relint, typed) : relint;
     const before = again.reduce((n, r) => n + (result.issuesByRule.get(r.name)?.length ?? 0), 0);
     console.log(`\n5. Re-check of the repaired document (doc-only rules): ${after.total} issue(s), ${before} before`);

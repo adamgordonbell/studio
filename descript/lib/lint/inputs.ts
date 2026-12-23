@@ -8,6 +8,8 @@
  *   layer     what it is                                             comes from
  *   -------   ----------------------------------------------------   -------------------------
  *   doc       the raw document                                       always present
+ *   whole     the document `doc` is a part of, where one composition  always present
+ *             or sequence is linted; else `doc`
  *   comps     its compositions: name, clips, starts, seams           derived from doc, always present
  *   refById   its media refs, by id                                  derived from doc, always present
  *   project   the document resolved (tracks, sequences, comps)       derived from doc, once
@@ -128,6 +130,8 @@ export type LayerName = keyof LintLayers;
 /** What the caller has in hand. Everything but `doc` is optional. */
 export interface LintSources {
   doc: DescriptDocument;
+  /** The project's document, where `doc` is it with only some of its compositions. */
+  whole?: DescriptDocument;
   /** `doc` already resolved, within `scope`: the editor holds its head so. It is used only when it is
    *  of this very document and scope object, and the document is then as a resolve leaves it
    *  (word ends clamped), so a caller with an unread document leaves it out. */
@@ -157,10 +161,12 @@ export interface LintSources {
  *  (lint/reuse.ts docBaseHash). */
 export type LintDocument = Omit<DescriptDocument, "validity">;
 
-/** What every rule is given: the raw document, and the two ways into it the rules share. Neither
+/** What every rule is given: the raw document, and the ways into it the rules share. Neither
  *  resolves the project, so a rule may read them while it still needs the document as stored. */
 export interface DocInputs {
   readonly doc: LintDocument;
+  /** The whole project's, which a repair works on: for what a finding here would have mended. */
+  readonly whole: DescriptDocument;
   readonly comps: readonly CompView[];
   readonly refById: ReadonlyMap<string, MediaRef>;
 }
@@ -271,6 +277,7 @@ export function lintInputs(src: LintSources): AllInputs {
   let trimCandidates: TrimCandidateFile[] | undefined;
   const inp: AllInputs = {
     doc,
+    whole: src.whole ?? src.doc,
     get comps() {
       return (comps ??= compViews(doc));
     },
@@ -372,6 +379,7 @@ export function compositionView(inp: AllInputs, comp: Composition): AllInputs {
   let project: ResolvedProject | undefined;
   const view: AllInputs = {
     doc,
+    whole: inp.whole,
     comps: inp.comps.filter((c) => c.comp === comp),
     get refById() {
       return inp.refById;

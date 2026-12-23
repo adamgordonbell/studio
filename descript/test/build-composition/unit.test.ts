@@ -802,6 +802,15 @@ describe("temporal-contiguity guard (ep122 rt24 'X's and O's')", () => {
     expect(r).toBeNull();
   });
 
+  it("a line stitched across a gap in one take is found whole in the other, a letter off", () => {
+    const say = (at: number, text: string) => text.split(" ").map((word, i) => ({ word, startTime: asRef(at + i * 0.3), endTime: asRef(at + i * 0.3 + 0.25) }));
+    const clean = say(300, "we have built the thing three times over and it never once did what we want it to do");
+    const split = [...say(100, "we have built the thing three times"), ...say(110, "over and it never once did what we wanted it to do")];
+    const line = "we have built the thing three times over and it never once did what we wanted it to do";
+    expect(smithWatermanFuzzy(line, [...split, ...clean])).toMatchObject({ startTime: 300 });
+    expect(smithWatermanFuzzy(line, [...split, ...say(300, "it never once did what we wanted")])).toBeNull(); // half of it is not it
+  });
+
   it("computeGapBreaks marks indices followed by a discontinuity", () => {
     const breaks = computeGapBreaks(sparseDonAlignment());
     // gap after "it" (idx 2) and after "o's" (idx 5); "or→something" is tight

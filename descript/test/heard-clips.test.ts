@@ -15,6 +15,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { isHeard } from "../lib/heard.js";
 import { runRule, type Rule } from "../lib/lint/index.js";
 import type { LintSources } from "../lib/lint/inputs.js";
+import { tauCrosstalkRule } from "../lib/lint/rules/tau-crosstalk.js";
 import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
 import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
 import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
@@ -77,6 +78,8 @@ function findings({ rule, clip = 0, defect, sources }: Case, how: How): number {
 
 const CASES: Case[] = [
   { rule: tauFillerRule as Rule, sources: (doc) => ({ tracks: tracks(doc, [[1.2, 1.8]], []), labelsDir: labels }) },
+  // both talk from 1 to 2 s
+  { rule: tauCrosstalkRule as Rule, sources: (doc) => ({ tracks: tracks(doc, [[0, 5]], [[1, 2]]) }) },
   // the words at 1, 2 and 3 s are gone, and the audio plays on
   { rule: tauSuspectGapRule as Rule, defect: (doc) => void words(doc).splice(1, 3) },
   // the clip's last word runs on to 9 s

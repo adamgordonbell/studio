@@ -13,6 +13,9 @@ import { isCutComp } from "../cut-comp.js";
 import { isHeard, type HeardTau } from "../heard.js";
 import { seamBeside, type Seam } from "../close-seam.js";
 
+/** s — one clip this long on a sequence is the sequence itself, not a piece of it. */
+const WHOLE_SEQUENCE_MIN = 60;
+
 /** A clip that cites a recording, and where the composition has it. */
 export interface RecordedClip<T extends ActiveAudioTau = ActiveAudioTau> {
   readonly tau: T;
@@ -47,7 +50,6 @@ export class CompView {
   #recorded?: RecordedClip[];
   #byIndex?: Map<number, HeardClip>;
   #isCut?: boolean;
-  #seams?: (Seam | null)[];
 
   constructor(readonly comp: Composition) {
     this.name = comp.name ?? "?";
@@ -86,6 +88,12 @@ export class CompView {
     return (this.#isCut ??= isCutComp(this.taus));
   }
 
+  /** It plays a sequence from end to end, as the composition an import makes for the sequence does:
+   *  it holds one clip that long on a sequence's own audio. Not cut, but not a lone recording. */
+  isWholeSequence(isSequence: (mediaRefId: string) => boolean): boolean {
+    return this.heard.some(({ a }) => a.duration >= WHOLE_SEQUENCE_MIN && isSequence(a.mediaRefId));
+  }
+
   /** The seam at one edge of a heard clip, null where what plays there is not the same recording. A
    *  struck clip takes no time in the app, so the seam runs over it to the next clip that plays; a
    *  silence is heard as one, so it ends the search. How small a `gap` counts as no cut is the
@@ -98,14 +106,6 @@ export class CompView {
     if (!this.taus[j]) return null;
     const seam = edge === "start" ? seamBeside([this.taus[j], clip.tau], 1, edge) : seamBeside([clip.tau, this.taus[j]], 0, edge);
     return seam && { ...seam, beside: this.#heardAt.get(j) ?? null, overStruck: j !== clip.index + step };
-  }
-
-  /** `seams[i]` is the seam from clip i to clip i + 1, null where the two do not play the same
-   *  recording back to back. How small a `gap` counts as no cut is the rule's to say: a merge
-   *  loses nothing up to 1 ms (tau-contiguous-split), and a cut is heard from 20 ms
-   *  (tau-suspect-seam, tau-cut-sound), so a seam between the two is nobody's finding. */
-  get seams(): readonly (Seam | null)[] {
-    return (this.#seams ??= this.taus.slice(1).map((_, i) => seamBeside(this.taus, i, "end")));
   }
 }
 

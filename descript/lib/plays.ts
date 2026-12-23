@@ -11,22 +11,18 @@ import { clipName } from "./clip-name.js";
 import { compPlaces } from "./coordinate-clock.js";
 import { findComp } from "./comp-edits.js";
 import { pullComp } from "./comp-roundtrip/pull.js";
-import { isHeard } from "./heard.js";
+import { heardClips, type HeardClip } from "./heard.js";
 import { Refused } from "./refused.js";
 import { tokenKey } from "./word-key.js";
 import type { ResolvedProject } from "./types.js";
 import { formatTimeHundredths } from "./utils.js";
 
 export interface HeardWord { text: string; key: string; speaker: string; clip: string; start: number; end: number }
-export interface HeardClip { id: string; start: number; end: number; source: [number, number] }
-export interface Heard { words: HeardWord[]; clips: HeardClip[] }
+export interface Heard { words: HeardWord[]; clips: Pick<HeardClip, "tau" | "start" | "end" | "source">[] }
 
 export function heardIn(project: ResolvedProject, comp: string): Heard {
-  const clips = compPlaces(findComp(project, comp).taus).flatMap(({ tau, start, end }): HeardClip[] => {
-    const a = tau.audioSegment;
-    return a && isHeard(tau) && end > start ? [{ id: tau.id, start, end, source: [a.offset, a.offset + a.duration] }] : [];
-  });
-  const byId = new Map(clips.map((c) => [c.id, c]));
+  const clips = heardClips(compPlaces(findComp(project, comp).taus));
+  const byId = new Map(clips.map((c) => [c.tau.id, c]));
   const words = pullComp(project, comp).map.words.flatMap((w): HeardWord[] => {
     const clip = byId.get(w.tau);
     if (!clip || w.c === undefined) return [];
@@ -40,10 +36,10 @@ const t = formatTimeHundredths;
 /** The clips that play in [from, to], each with its words there, whole. */
 export function playsBetween({ words, clips }: Heard, from: number, to: number): string[] {
   return clips.filter((c) => c.end > from && c.start < to).flatMap((c) => {
-    const lines: string[] = [`${clipName(c.id)}  ${t(c.start)}–${t(c.end)}  source ${t(c.source[0])}–${t(c.source[1])}`];
+    const lines: string[] = [`${clipName(c.tau.id)}  ${t(c.start)}–${t(c.end)}  source ${t(c.source[0])}–${t(c.source[1])}`];
     let speaker: string | undefined;
     for (const w of words) {
-      if (w.clip !== c.id || w.end <= from || w.start >= to) continue;
+      if (w.clip !== c.tau.id || w.end <= from || w.start >= to) continue;
       if (w.speaker === speaker) lines[lines.length - 1] += ` ${w.text}`;
       else lines.push(`  ${t(w.start)}  ${w.speaker}: ${w.text}`);
       ({ speaker } = w);

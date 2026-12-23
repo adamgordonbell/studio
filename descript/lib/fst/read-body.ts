@@ -304,7 +304,7 @@ export const isEditPath = (p: string): p is EditPath => p === "/undo" || p === "
 /** Whose review files a body is about. */
 export const readOnProject = (b: Raw<OnProject>): OnProject | Refusal => {
   const projectId = nonEmpty(b.projectId);
-  return projectId ? { projectId } : { error: "this needs the projectId it is about" };
+  return projectId ? { projectId, baseSeq: finite(b.baseSeq) } : { error: "this needs the projectId it is about" };
 };
 
 /** /ignore, /unignore. `rule` must be a lint rule (a review mark's `mark-<set>` is refused). */

@@ -515,6 +515,8 @@ type Write<B> = { method: "POST"; body: B; response: EditReply };
  *  has one project open, and a page can still show the one before it. Refused (409) when they differ. */
 export interface OnProject {
   projectId: string;
+  /** the head it is to be made on, and no other (`--if-head`) */
+  baseSeq?: number;
 }
 
 export interface IgnoreBody {

@@ -38,6 +38,12 @@ it.each<[string, Parameters<typeof unitsToUndo>[2], unknown]>([
   ["a type with nothing left", { op: "merge" }, { nothing: 'Nothing of type "merge" is still applied (types in the log: silence, redact).' }],
 ])("unitsToUndo: %s", (_, choice, want) => expect(chosen(choice)).toEqual(want));
 
+it("two writers' rows between each other in the log are two runs, not three", () => {
+  const log = [entry("a1", "cut", 1, "r1"), entry("b1", "cut", 1, "r2"), entry("a2", "cut", 2, "r1")];
+  expect(runsOf(log).map((r) => [r.id, r.rows.length])).toEqual([["r1", 2], ["r2", 1]]);
+  expect(unitsToUndo(log, new Set(["a1", "a2", "b1"]), { run: "r1" })).toMatchObject({ units: [{ rows: [{ id: "a1" }, { id: "a2" }] }] });
+});
+
 it("lists runs and rows with what is undone", () => {
   const runs = runsOf(LOG).reverse();
   expect(runLines(runs, live)).toEqual([

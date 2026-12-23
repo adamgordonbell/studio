@@ -110,10 +110,10 @@ The comparison is only fair when nothing done after the run is still in effect. 
 
 | code | when | saved? |
 |---|---|---|
-| `0` | every chosen row was undone (a dry run: could be) | yes, with `--apply` |
-| `3` | some rows were undone, some refused | yes: the rows that could be undone are saved, with `--apply` |
+| `0` | every chosen row was undone; or a dry run in which at least one could be (it lists the refused ones); or `--force-inexact` saved past a failed self-check | yes, with `--apply` |
+| `3` | some rows were undone, some refused | yes: the rows that could be undone are saved (only with `--apply`) |
 | `1` | every row was refused | no |
-| `1` | the self-check failed | no, unless `--force-inexact` |
+| `1` | the self-check failed, without `--force-inexact` | no |
 | `1` | the save gate failed | no |
 | `2` | usage, or the command crashed | no |
 | `4` | the return gate stopped it | no |

@@ -12,6 +12,7 @@ import type { DescriptDocument, SequenceScope } from "../lib/types.js";
 import type { Lbl, Level } from "../lib/edit-points.js";
 import type { EditPath, EditStateResponse, HeadRef, LastWrite } from "../lib/fst/routes.js";
 import { DEFAULT_FST_PORT } from "../lib/fst/port.js";
+import { refuseUnlessHead } from "../lib/receipt.js";
 import { Refused } from "../lib/refused.js";
 
 /** The editor server, asked for at each request. A test names its own: the default is the editor somebody
@@ -78,11 +79,8 @@ export const headAsked = (): { baseSeq?: number } => (onHead === undefined ? {} 
 /** `--if-head <revision>`, as a receipt gives it or the start of it: until `anyHead`, every write of this
  *  command is refused when somebody else's got in before it. */
 export function onlyIfHead(typed: string, now: { seq: number; saved: string }): void {
-  isHead(typed, now.saved);
+  refuseUnlessHead(typed, now.saved);
   onHead = now.seq;
-}
-export function isHead(typed: string, now: string): void {
-  if (typed.length < 8 || !now.startsWith(typed)) throw new Refused(`--if-head ${typed}: the project is at ${now}. Nothing was written; look again`);
 }
 export const editState = async (): Promise<EditStateResponse> => {
   const s = await get<EditStateResponse>("/edit-state?settled=1");

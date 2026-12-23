@@ -7,6 +7,7 @@
  *   not     how it was saved or undone, nor the findings (their rows come in ready made)
  */
 import { saysOther, type ClipChange, type Did, type PlaceChange, type Span, type Stretch } from "./fst/did.js";
+import { Refused } from "./refused.js";
 import { formatTimeHundredths } from "./utils.js";
 
 /** A Problems row, as a receipt names it. */
@@ -27,7 +28,7 @@ export interface RowSaid {
 export interface RowsAfter {
   /** each row the command was given: is its problem gone? `now`: the row that is the same problem still there.
    *  And any other row whose problem only moved with the edit, always `not fixed` */
-  asked: { id: string; state: "fixed" | "not fixed" | "ignored"; now?: RowSaid }[];
+  asked: { id: string; state: "fixed" | "not fixed" | "ignored" | "open again"; now?: RowSaid }[];
   /** open rows that were not there before: the write made them */
   new: RowSaid[];
   /** other rows it cleared */
@@ -56,6 +57,8 @@ export interface Receipt extends Did {
   rowsUnread?: string;
   /** why it is not saved, or would not be */
   refused?: string[];
+  /** what was asked for and is not done, each with the reason */
+  notDone?: string[];
   /** what is owed after it, in order */
   then: Step[];
   /** the command that takes back this write and nothing else */
@@ -67,7 +70,7 @@ export interface Receipt extends Did {
 export const UNDONE = "an undo is taken back in the editor (redo, or its row in History)";
 
 /** What is known of a command's writes when it ends. */
-export interface Written extends Pick<Receipt, "project" | "head" | "saved" | "runs" | "rows" | "rowsUnread"> {
+export interface Written extends Pick<Receipt, "project" | "head" | "saved" | "runs" | "rows" | "rowsUnread" | "notDone"> {
   did: Did;
   /** through the editor, whose undo it then is */
   open?: boolean;
@@ -77,15 +80,22 @@ export interface Written extends Pick<Receipt, "project" | "head" | "saved" | "r
   noUndo?: string;
   /** what to do instead of `descript revert` */
   wayBack?: string;
+  /** the command that takes back what is no edit of the project (an ignore) */
+  undo?: string;
   then?: readonly Step[];
 }
 
 /** The receipt of what was written. An undo is offered only when it takes back all of it. */
-export function receiptOf({ did, open = false, left = [], noUndo, wayBack, then = [], ...of }: Written): Receipt {
-  const undo = `descript revert ${of.project.id} ${open ? "--open " : ""}--run ${of.runs.map((r) => r.slice(0, 8)).join(",")} --apply`;
+export function receiptOf({ did, open = false, left = [], noUndo, wayBack, then = [], undo: given, notDone, ...of }: Written): Receipt {
+  const undo = given ?? `descript revert ${of.project.id} ${open ? "--open " : ""}--run ${of.runs.map((r) => r.slice(0, 8)).join(",")} --apply`;
   const why = of.head.before === of.head.after ? undefined
     : noUndo ?? (!of.runs.length ? "not in History: nothing was recorded of it" : left.length ? `\`${undo}\` takes back only part of it (not ${left.join(", ")})` : undefined);
-  return { applied: true, ...of, ...did, then: [...then], ...(why !== undefined ? { noUndo: [why, ...(wayBack ? [wayBack] : [])].join("; ") } : of.runs.length ? { undo } : {}) };
+  return { applied: true, ...of, ...did, then: [...then], ...(why !== undefined ? { noUndo: [why, ...(wayBack ? [wayBack] : [])].join("; ") } : of.runs.length || given ? { undo } : {}), ...(notDone?.length ? { notDone } : {}) };
+}
+
+/** `--if-head <revision>`: a receipt's `after`, or the start of it. Refuses when the project is elsewhere. */
+export function refuseUnlessHead(typed: string | undefined, now: string): void {
+  if (typed !== undefined && typed !== now && (typed.length < 8 || !now.startsWith(typed))) throw new Refused(`--if-head ${typed}: the project is at ${now}. Nothing was written; look again`);
 }
 
 // ── what is owed ──────────────────────────────────────────────
@@ -149,6 +159,7 @@ export function receiptLines(r: Receipt): string[] {
     ...head("heard", r.heard.length ? r.heard.flatMap(changeLines) : r.applied && r.head.before !== r.head.after && !r.also.length ? ["nothing plays differently"] : []),
     ...head("also", few(r.also, "changes")),
     ...head("refused", r.refused ?? []),
+    ...head("not done", few(r.notDone ?? [], "reasons")),
     ...(rows ? head("rows", [
       ...rows.asked.map((a) => `${a.id} ${a.state}${a.now ? `: still ${a.now.id === a.id ? "" : "there, as "}${rowLine(a.now)}` : ""}`),
       ...few(toRead(rows.new).map((n) => `NEW ${rowLine(n)}`), "new rows"),

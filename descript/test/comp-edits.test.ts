@@ -174,6 +174,8 @@ describe("planCompEdits — index → tau id", () => {
     const p = buildProject();
     const byId = applyCompEditPlan(p, planCompEdits(p, "Cut", [{ op: "remove", clip: ["tau-2"] }]));
     expect(compTaus(byId.project).map((t) => t.id)).toEqual(compTaus(run(p, [{ op: "remove", clip: [1] }]).project).map((t) => t.id));
+    // an id of digits alone, which JSON takes for a number, is an id and not a place
+    expect(() => planCompEdits(p, "Cut", [{ op: "remove", clip: [12345678] }])).toThrow(/no clip "12345678" here/);
     expect(() => planCompEdits(p, "Cut", [{ op: "remove", clip: [1] }])).toThrow(/1 is a place in a list.*tau-2 \(counting every clip from 0\) or tau-1 \(counting the heard ones from 1\)/);
     expect(() => planCompEdits(p, "Cut", [{ op: "remove", clip: ["tau-9"] }])).toThrow(/no clip "tau-9" here/);
   });

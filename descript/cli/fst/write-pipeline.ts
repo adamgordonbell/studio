@@ -507,7 +507,7 @@ export class WritePipeline {
   }
 }
 
-const MOVED = "head moved";
+export const MOVED = "head moved";
 
 /** A write after its turn. `rev` only when it changed the document, `write` only when that leaves a row. */
 interface Made {

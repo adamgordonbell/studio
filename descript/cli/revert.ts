@@ -67,22 +67,27 @@
  * tracks, the sequence text, each composition no refused row is on), held to the same rule,
  * and its line says it was partial.
  *
- * Exit codes (cli/exit.ts): 0 every chosen row was (or would be) undone; 3 some were and some were
+ * Exit codes (cli/exit.ts): 0 every chosen row was undone, or a dry run that would undo some (it lists
+ * those refused), or --force-inexact saved past a mismatch, which is printed; 3 some were undone and some
  * refused; 1 nothing was: all refused, the self-check failed (without --force-inexact) or the save gate
  * did; 2 on usage or a crash; 4 when the return gate stops it. docs/fix-runs.md has the table.
  *
- * It ends in a receipt, as every write does (lib/receipt.ts).
+ * It ends in a receipt, as every write does (lib/receipt.ts). `--if-head <revision>` (a receipt's `after`)
+ * refuses when the project is at another. Listing needs no login where the project is named by its id.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { commandFlags, flagAs, GATE_FLAGS, orFlagExit } from "./flags.js";
-import { acting, RECEIPT_FLAGS, type ReceiptFlags } from "./acting.js";
+import { acting, planned, RECEIPT_FLAGS, type ReceiptFlags } from "./acting.js";
 import { EXIT, exitFor, runMain } from "./exit.js";
 import { compToEdit, get, readingProject } from "./fst-client.js";
 import { make } from "./fst-ops.js";
 import { UNDONE } from "../lib/receipt.js";
 import { Refused } from "../lib/refused.js";
-import { resolveProjectId } from "./shared.js";
-import { compsOf, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
+import { MIN_SELECTOR_LEN, resolveProjectId } from "./shared.js";
+import { parseProjectId } from "../lib/descript-api.js";
+import { compsOf, liveActions, readResolved, resolvedDir, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { cname, selectComposition } from "../lib/pick-comp.js";
@@ -113,11 +118,13 @@ export function runsOf(entries: ActionEntry[]): Run[] {
   const runs: Run[] = [];
   for (const e of entries) {
     const last = runs[runs.length - 1];
-    const same = last && (e.runStamp?.id || last.id ? e.runStamp?.id === last.id : last.op === e.op && Date.parse(e.at) - Date.parse(last.to) <= RUN_GAP_MS);
-    if (last && same) {
-      last.rows.push(e);
-      last.to = e.at;
-    } else runs.push({ op: e.op, rows: [e], from: e.at, to: e.at, ...(e.runStamp?.id ? { id: e.runStamp.id } : {}) });
+    const id = e.runStamp?.id;
+    // two writers' rows can lie between each other in the log: a run is all the rows with its id
+    const run = id ? runs.find((r) => r.id === id) : last && !last.id && last.op === e.op && Date.parse(e.at) - Date.parse(last.to) <= RUN_GAP_MS ? last : undefined;
+    if (run) {
+      run.rows.push(e);
+      run.to = e.at;
+    } else runs.push({ op: e.op, rows: [e], from: e.at, to: e.at, ...(id ? { id } : {}) });
   }
   return runs;
 }
@@ -219,7 +226,7 @@ export const rowLines = (rows: ActionEntry[], live: Set<string | undefined>): st
 
 const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
-type OpenFlags = { row?: string; op?: string; run?: string; since?: string; apply?: string } & ReceiptFlags;
+type OpenFlags = { rows?: string; row?: string; op?: string; run?: string; since?: string; apply?: string } & ReceiptFlags;
 
 /** `--open`: the undo the editor's History makes, row by row, newest first, each planned by the server
  *  on the document as the one before it left it. */
@@ -230,20 +237,20 @@ async function revertOpen(projectRef: string, options: OpenFlags): Promise<void>
   const log = readResolved(projectId);
   const live = new Set(liveActions(log).map((e) => e.id));
   const forward = log.filter((e) => !e.reverts);
-  if (!options.row && !options.op && !options.run && !options.since) {
-    for (const line of runLines(runsOf(forward).reverse(), live)) console.log(line);
-    return;
-  }
+  if (!options.row && !options.op && !options.since && (!options.run || "rows" in options)) return listRuns(projectId, options);
   const chosen = unitsToUndo(forward, live, options);
   if ("error" in chosen) throw new Refused(chosen.error);
   if ("nothing" in chosen) return void console.log(chosen.nothing);
   const rows = chosen.units.flatMap((u) => [...u.rows].reverse());
   if (!("apply" in options)) {
     for (const line of rowLines(rows, live)) console.log(line);
-    return void console.log(`\n(nothing undone: pass --apply to undo ${rows.length === 1 ? "this row" : `these ${rows.length} rows`})`);
+    console.log(`\n(nothing undone: pass --apply to undo ${rows.length === 1 ? "this row" : `these ${rows.length} rows`})`);
+    const which = (["row", "op", "since", "run"] as const).flatMap((k) => (options[k] ? [`--${k} ${options[k]}`] : []))[0];
+    return planned([{ run: `descript revert ${projectId} ${which} --open --apply`, why: `undoes ${rows.length} row(s)` }]);
   }
   await acting(await compToEdit(rows.find((e) => e.comp)?.comp), options, async () => {
     let done = 0;
+    const notDone: string[] = [];
     const applied = (id: string | undefined) => liveActions(readResolved(projectId)).some((e) => e.id === id);
     for (const e of rows) {
       // the rows of one write go together: the undo of the first took this one with it
@@ -257,11 +264,36 @@ async function revertOpen(projectRef: string, options: OpenFlags): Promise<void>
         done++;
       } catch (err) {
         if (!(err instanceof Refused)) throw err;
+        notDone.push(`row ${e.id?.slice(0, 10) ?? e.op}: ${err.message}`);
         console.log(`NOT undone: ${rowLines([e], live)[0]}: ${err.message}`);
       }
     }
-    return { done, not: rows.length - done };
+    return { done, notDone };
   });
+}
+
+/** The project an id, or the start of one, names among those with a log on this machine: no login. */
+function recordedProject(typed: string): string | undefined {
+  const id = parseProjectId(typed);
+  if (id) return id;
+  const logs = typed.length >= MIN_SELECTOR_LEN && fs.existsSync(resolvedDir()) ? fs.readdirSync(resolvedDir()).filter((f) => f.endsWith(".json") && f.startsWith(typed)) : [];
+  return logs.length === 1 ? path.basename(logs[0], ".json") : undefined;
+}
+
+/** The runs of a project, or the rows of one: reads the log on this machine and nothing else. */
+function listRuns(projectId: string, options: { rows?: string; run?: string }): void {
+  const log = readResolved(projectId);
+  const live = new Set(liveActions(log).map((e) => e.id));
+  const forward = log.filter((e) => !e.reverts);
+  if (!("rows" in options)) {
+    if (forward.length === 0) console.log(`No recorded edits for this project on this machine (${projectId}).`);
+    for (const line of runLines(runsOf(forward).reverse(), live)) console.log(line);
+    return;
+  }
+  const one = options.run === undefined ? undefined : unitsToUndo(forward, live, { run: options.run });
+  if (one && !("units" in one)) return void refuseChoice("error" in one ? one.error : one.nothing);
+  for (const line of rowLines(one ? one.units.flatMap((u) => u.rows) : forward.slice(-60), live)) console.log(line);
+  if (!one && forward.length > 60) console.log(`… the newest 60 of ${forward.length}; --run <id> --rows lists one run`);
 }
 
 const refuseChoice = (why: string): never => {
@@ -280,11 +312,15 @@ export async function main(): Promise<void> {
   // an episode (number, folder, data.toml) or a project
   for (const f of ["run", "since"] as const) orFlagExit(() => flagAs(options, f, runRef));
   const projectRef = openEpisodeIfNamed(input)?.projectId ?? input;
-  if ("open" in options) return revertOpen(projectRef, options);
-  const { jwt, projectId } = await resolveProjectId(projectRef);
   const listing = !options.row && !options.op && !options.since && (!options.run || "rows" in options);
+  if (listing && options["if-head"]) throw new Error("--if-head goes with an undo: this only reads");
+  if ("open" in options) return revertOpen(projectRef, options);
+  const recorded = listing ? recordedProject(projectRef) : undefined;
+  if (recorded) return listRuns(recorded, options);
+  const { jwt, projectId } = await resolveProjectId(projectRef);
+  if (listing) return listRuns(projectId, options);
   // the episode whose files follow the undo, asked before anything is written
-  const dataToml = listing || "no-sync" in options ? null : dataTomlOfProject(projectId);
+  const dataToml = "no-sync" in options ? null : dataTomlOfProject(projectId);
 
   // What to undo is chosen from the log as it was listed, before the return gate: a reset the gate
   // saves records runs of its own, which would move every run's number.
@@ -292,21 +328,6 @@ export async function main(): Promise<void> {
   const liveBefore = new Set(liveActions(listed).map((e) => e.id));
   // forward rows only: a reverting row is undone by redoing in FST, not from here
   const forward = listed.filter((e) => !e.reverts);
-  const runs = runsOf(forward).reverse();
-  if (listing) { // reads the log on this machine and nothing else
-    if ("rows" in options) {
-      const one = options.run === undefined ? undefined : unitsToUndo(forward, liveBefore, { run: options.run });
-      if (one && !("units" in one)) return void refuseChoice("error" in one ? one.error : one.nothing);
-      const rows = one ? one.units.flatMap((u) => u.rows) : forward.slice(-60);
-      for (const line of rowLines(rows, liveBefore)) console.log(line);
-      if (!one && forward.length > 60) console.log(`… the newest 60 of ${forward.length}; --run <id> --rows lists one run`);
-    } else {
-      if (runs.length === 0) console.log(`No recorded edits for this project on this machine (${projectId}).`);
-      for (const line of runLines(runs, liveBefore)) console.log(line);
-    }
-    return;
-  }
-
   const chosen = unitsToUndo(forward, liveBefore, { row: options.row, op: options.op, run: options.run, since: options.since });
   if ("error" in chosen) return refuseChoice(chosen.error);
   if ("nothing" in chosen) {
@@ -320,6 +341,7 @@ export async function main(): Promise<void> {
   const rowComps = [...new Set(units.flatMap((u) => u.rows.flatMap(compsOf)))];
   const { store, project: loaded, projectInfo, target: scope } = await openLive(jwt, projectId, {
     apply,
+    ifHead: options["if-head"],
     resolve: (p) => {
       // (a composition the rows name that is no longer there says nothing about the sequence)
       const rowComp = rowComps.length === 1 ? selectComposition(p.compositions, rowComps[0]) : undefined;
@@ -384,11 +406,12 @@ export async function main(): Promise<void> {
     note: { ops: comps.length ? ops.map((o) => `revert:${o}`) : ["revert:sequence"] },
     refusals: inexact.length && !("force-inexact" in options) ? [`the self-check found the text not back as it was before ${inexact.map((c) => c.label).join(", ")} (--force-inexact saves anyway)`] : [],
     history: [{ op: "revert", pre: loaded, rows: () => done.map((d) => d.entry) }],
+    notDone: refused.map((r) => `row ${r.row.id?.slice(0, 10) ?? r.row.op}: ${r.why}`),
     noUndo: UNDONE,
     ...(dataToml ? { follow: { dataToml, inStep } } : {}),
   });
-  // a dry run says what the save would: some of the rows would stay
-  process.exitCode = saved || !refused.length ? exitFor({ done: done.length, not: refused.length }) : EXIT.partial;
+  // a dry run did what it was asked, and lists what would stay
+  if (saved) process.exitCode = exitFor({ done: done.length, not: refused.length });
 }
 
 if (process.argv[1]?.endsWith("revert.ts")) {

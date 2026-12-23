@@ -70,6 +70,8 @@ export interface LiveEdit {
   wholeOnly?: boolean;
   /** what it did, by a command that changes the document itself and not through edits */
   inPlace?: string[];
+  /** what was asked for and is not in it, each with the reason */
+  notDone?: string[];
   /** why no undo is named, and the way back where `descript revert` is not it */
   noUndo?: string;
   wayBack?: string;
@@ -144,7 +146,7 @@ function sayPlan(e: LiveEdit, refused: string[]): void {
   const { doc, name, headRef } = e.store.loaded(e.projectId);
   const did = e.nothing === undefined ? didInSteps(e, doc).did : { heard: [], also: [] };
   const carried = carrySteps(did.heard, episodeOf(e.projectId));
-  sayReceipt({ applied: false, project: { id: e.projectId, name }, head: { before: headRef, after: headRef }, saved: false, runs: [], ...did, ...(refused.length ? { refused } : {}), then: carried });
+  sayReceipt({ applied: false, project: { id: e.projectId, name }, head: { before: headRef, after: headRef }, saved: false, runs: [], ...did, ...(refused.length ? { refused } : {}), ...(e.notDone?.length ? { notDone: e.notDone } : {}), then: carried });
 }
 
 /** The save half: true when something was saved. */
@@ -163,7 +165,7 @@ export async function saveLiveEdit(e: LiveEdit): Promise<boolean> {
   return true;
 }
 
-type Saved = Pick<LiveEdit, "projectId" | "project" | "history" | "wholeOnly" | "inPlace" | "noUndo" | "wayBack" | "follow">;
+type Saved = Pick<LiveEdit, "projectId" | "project" | "history" | "wholeOnly" | "inPlace" | "notDone" | "noUndo" | "wayBack" | "follow">;
 
 /** What the edits from `from` to the edited project did, and those edits. */
 function didInSteps(e: Pick<LiveEdit, "project" | "inPlace">, from: DescriptDocument): { did: Did; steps: AppliedWrite[] } {
@@ -190,7 +192,7 @@ export function afterSave(e: Saved, before: ReturnType<ProjectStore["loaded"]>, 
     const wayBack = e.wayBack ?? (e.noUndo ? undefined : "the pre-save backup named above has the project as it was");
     sayReceipt(receiptOf({
       project: { id: projectId, name: before.name }, head: { before: before.headRef, after: saved.headRef }, saved: true,
-      runs, did, left: [...new Set(left)], noUndo, wayBack, then: carrySteps(did.heard, episodeOf(projectId), carried),
+      runs, did, left: [...new Set(left)], noUndo, wayBack, notDone: e.notDone, then: carrySteps(did.heard, episodeOf(projectId), carried),
     }));
   } catch (err) {
     console.warn(`   (the edit is saved, but its receipt could not be worked out: ${(err as Error).message})`);

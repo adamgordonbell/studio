@@ -18,16 +18,20 @@ import { isKnown, knownOf, saidOf, seenOf, stateOf, type IdRow } from "../lib/pr
 import { together, type Did as Heard, type PlaceChange } from "../lib/fst/did.js";
 import { carrySteps, receiptOf, type RowSaid, type RowsAfter, type Step } from "../lib/receipt.js";
 import { EXIT, exitFor } from "./exit.js";
+import { asJson } from "./flags.js";
 import { anyHead, editState, forgetClips, get, onlyIfHead, outcome, projectRead, takeTickets, UNKNOWN } from "./fst-client.js";
 import { episodeOf } from "./open-episode.js";
 import { keepingStdout, sayReceipt } from "./say-receipt.js";
 import { listRows, rowAt, spotNow } from "./problem-rows.js";
 
-/** What the edit came to, where it was several: parts done and not, and the rows it was asked for. */
+/** What the edit came to, where it was several: parts done, those not with the reason, and the rows it was
+ *  asked for. */
 export interface Did {
   rows?: readonly IdRow[];
   done?: number;
-  not?: number;
+  notDone?: string[];
+  /** the command that takes back what is no edit */
+  undo?: string;
 }
 
 /** The flags every command here takes. */
@@ -47,7 +51,7 @@ async function rowsAfter(comp: string, before: readonly IdRow[], after: readonly
   const gone = before.filter((r) => isOpen(r) && r.tier !== "info" && !meant.has(r.id) && !still.has(r.id));
   for (const r of [...asked, ...gone]) {
     const { state, now } = stateOf(r.id, await spotNow(comp, seenOf(r, undefined, 0)), after, r.rule, probKey(r));
-    if (meant.has(r.id) || state === "not fixed") states.push({ id: r.id, state, ...(now ? { now: saidRow(now) } : {}) });
+    if (meant.has(r.id) || state === "not fixed") states.push({ id: r.id, state: r.ignored && now?.id === r.id ? "open again" : state, ...(now ? { now: saidRow(now) } : {}) });
   }
   const told = new Set([...states.map((s) => s.id), ...states.flatMap((s) => (s.now ? [s.now.id] : []))]);
   return {
@@ -114,7 +118,7 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
   const rows = rowsBefore instanceof Error || rowsNow instanceof Error ? undefined : await rowsAfter(comp, rowsBefore, rowsNow, did.rows ?? []);
   sayReceipt(receiptOf({
     project: { id, ...(name ? { name } : {}) },
-    head: { before, after }, saved: known, runs, did: all, open: true, left: [...new Set(left)],
+    head: { before, after }, saved: known, runs, did: all, open: true, left: [...new Set(left)], undo: did.undo, notDone: did.notDone,
     noUndo: known ? noUndo : `${UNKNOWN}; \`descript revert ${id}\` lists what was recorded`,
     ...(rows ? { rows } : {}),
     ...(unread ? { rowsUnread: unread.message.split("\n")[0] } : {}),
@@ -123,5 +127,13 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
   if (lost !== undefined) console.error(`NOT saved: ${lost}`);
   if (failed) console.error(`the rest was NOT done: ${failed.message}`);
   // `failed` here is after something was written, or may have been
-  process.exitCode = failed || !known || (lost !== undefined && kept > 0) ? EXIT.partial : lost !== undefined ? EXIT.refused : exitFor({ done: did.done ?? 1, not: did.not ?? 0 });
+  process.exitCode = failed || !known || (lost !== undefined && kept > 0) ? EXIT.partial : lost !== undefined ? EXIT.refused : exitFor({ done: did.done ?? 1, not: did.notDone?.length ?? 0 });
 });
+
+/** What a command would do, each step as the command that does it, for a caller that reads JSON. */
+export async function planned(then: Step[]): Promise<void> {
+  if (!asJson()) return;
+  const { project: name } = await get<Partial<StatusResponse>>("/status");
+  const { head, saved } = await editState();
+  sayReceipt({ applied: false, project: { id: head.projectId, ...(name ? { name } : {}) }, head: { before: saved, after: saved }, saved: false, runs: [], heard: [], also: [], then });
+}

@@ -13,9 +13,8 @@
 import { clipAt, trackOfScene, trackSpeakerName } from "../address.js";
 import { clipName } from "../clip-name.js";
 import { compLength, compPlaces, trackPlaces, type PlacedClip } from "../coordinate-clock.js";
-import { plus } from "../clock-types.js";
 import { sequenceLabel } from "../doc-helpers.js";
-import { isHeard } from "../heard.js";
+import { heardClips, type HeardClip } from "../heard.js";
 import { getOrMake, must, pushTo } from "../maps.js";
 import { cname } from "../pick-comp.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
@@ -69,8 +68,6 @@ export interface Did {
   also: string[];
 }
 
-type Heard = PlacedClip<number, Tau> & { ref: string; source: Band };
-
 /** More words than this apart, and the whole stretch is given as one change. */
 const MAX_EDITS = 400;
 export function wordsChanged(was: string, now: string): WordsChange[] {
@@ -81,23 +78,17 @@ export function wordsChanged(was: string, now: string): WordsChange[] {
 
 const overlap = (a: Span, b: Span): Span | null => (Math.min(a[1], b[1]) - Math.max(a[0], b[0]) > 1e-3 ? [Math.max(a[0], b[0]), Math.min(a[1], b[1])] : null);
 /** What `a` play of their sources and `bs` do not, each with the clip that plays it. */
-const without = (a: readonly Heard[], bs: readonly Heard[]): { clip: Heard; span: Band }[] =>
+const without = (a: readonly HeardClip[], bs: readonly HeardClip[]): { clip: HeardClip; span: Band }[] =>
   a.flatMap((clip) => subtractBands(clip.source, bs.filter((b) => b.ref === clip.ref && overlap(b.source, clip.source)).map((b) => b.source)).map((span) => ({ clip, span })));
 
-/** The clips of a timeline that are heard and play a recording, by id, in order. */
-function heardBy(places: readonly PlacedClip<number, Tau>[]): Map<string, Heard> {
-  return new Map(places.flatMap((p): [string, Heard][] => {
-    const a = p.tau.audioSegment;
-    return a?.mediaRefId && isHeard(p.tau) && p.end > p.start ? [[p.tau.id, { ...p, ref: a.mediaRefId, source: [a.offset, plus(a.offset, a.duration)] }]] : [];
-  }));
-}
-const placed = ({ tau, start, end, source }: Heard): ClipPlace => ({ clip: clipName(tau.id), at: [start, end], source });
+const heardBy = (places: readonly PlacedClip<number, Tau>[]): Map<string, HeardClip> => new Map(heardClips(places).map((h) => [h.tau.id, h]));
+const placed = ({ tau, start, end, source }: HeardClip): ClipPlace => ({ clip: clipName(tau.id), at: [start, end], source });
 /** When a stretch of a clip's source plays. */
-function whenIn({ start, end, source: [a, b] }: Heard, s: Span): Span {
+function whenIn({ start, end, source: [a, b] }: HeardClip, s: Span): Span {
   const rate = (end - start) / (b - a);
   return [start + (s[0] - a) * rate, start + (s[1] - a) * rate];
 }
-const soundsAs = (a: Heard, b: Heard): boolean => (a.tau.audioSegment?.speed ?? 1) === (b.tau.audioSegment?.speed ?? 1) && (a.tau.audioSegment?.gain ?? 1) === (b.tau.audioSegment?.gain ?? 1);
+const soundsAs = (a: HeardClip, b: HeardClip): boolean => (a.tau.audioSegment?.speed ?? 1) === (b.tau.audioSegment?.speed ?? 1) && (a.tau.audioSegment?.gain ?? 1) === (b.tau.audioSegment?.gain ?? 1);
 
 export function didOf({ pre, edits, after }: AppliedWrite): Did {
   const also: string[] = [];
@@ -119,20 +110,20 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
   // said under it comes to light. So the texts are compared, and no stretch gives its words
   const retold = edits.some((e) => e.type === "rebuildSequenceAlignment" || e.type === "setTrackWords" || e.type === "setSequenceWords");
   /** The words in `span` that `a` hold and `b` do not: a word goes with the clip that has most of it. */
-  const said = (a: readonly Heard[], b: readonly Heard[], ref: string, span: Span): { words?: string } => {
+  const said = (a: readonly HeardClip[], b: readonly HeardClip[], ref: string, span: Span): { words?: string } => {
     if (retold) return {};
     const words = pre.sequenceWordsById.get(ref) ?? [];
-    const within = (hs: readonly Heard[]) => new Set(hs.filter((h) => h.ref === ref).flatMap((h) => sliceFormattedWords(words, h.source[0], h.source[1] - h.source[0])));
+    const within = (hs: readonly HeardClip[]) => new Set(hs.filter((h) => h.ref === ref).flatMap((h) => sliceFormattedWords(words, h.source[0], h.source[1] - h.source[0])));
     const stay = within(b);
     const text = [...within(a)].filter((w) => !stay.has(w) && (w.startTime + w.endTime) / 2 >= span[0] - 1e-3 && (w.startTime + w.endTime) / 2 <= span[1] + 1e-3).map((w) => w.formatted + w.trailing).join("").replace(/\s+/g, " ").trim();
     return text ? { words: text } : {};
   };
   /** What `was` played and `now` does not, and the other way round. */
-  const replaced = (was: readonly Heard[], now: readonly Heard[]) => {
+  const replaced = (was: readonly HeardClip[], now: readonly HeardClip[]) => {
     const [lost, gained] = ([[was, now], [now, was]] as const).map(([a, b]) => without(a, b).map(({ clip, span }): Stretch => ({ at: whenIn(clip, span), source: span, ...said(a, b, clip.ref, span) })));
     return { lost, gained };
   };
-  const note = (comp: string, id: string, { lost, gained }: { lost: Stretch[]; gained: Stretch[] }, now: readonly Heard[], what?: "moved" | "changed") => {
+  const note = (comp: string, id: string, { lost, gained }: { lost: Stretch[]; gained: Stretch[] }, now: readonly HeardClip[], what?: "moved" | "changed") => {
     if (!lost.length && !gained.length && !what) return;
     const { clips } = inComp(comp), was = compWas(comp).get(id);
     const c = clips.get(id) ?? { clip: clipName(id), what: "changed", ...(was ? { was: placed(was) } : {}), ...(now.length ? { now: now.map(placed) } : {}) };
@@ -145,7 +136,7 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
    *  the new clips after it that play of what it did. Any other new clip is a new one. */
   const recut = (comp: string, named: ReadonlySet<string>) => {
     const was = compWas(comp), now = compNow(comp), known = new Set(old.get(comp)?.taus.map((t) => t.id));
-    const pieces = new Map<string, Heard[]>([...named].map((id) => [id, []]));
+    const pieces = new Map<string, HeardClip[]>([...named].map((id) => [id, []]));
     let owner: string | undefined;
     for (const { id } of cur.get(comp)?.taus ?? []) {
       if (known.has(id)) owner = named.has(id) ? id : undefined;
@@ -162,7 +153,7 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
   /** The text of the compositions that play `ref`, compared: it was written anew. */
   const rewritten = (ref: string) => {
     const text = (s: ResolvedSequence | undefined) => (s?.formattedWords ?? []).map((w) => w.formatted + w.trailing).join("");
-    const heard = (places: Map<string, Heard>) => [...places.values()].map((h) => h.tau.text.string).join(" ");
+    const heard = (places: Map<string, HeardClip>) => [...places.values()].map((h) => h.tau.text.string).join(" ");
     const words = wordsChanged(text(seqIn(pre, ref)), text(seqIn(after, ref)));
     if (words.length) inSeq(ref).words = words;
     for (const [id, c] of old) {

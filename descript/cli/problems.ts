@@ -2,12 +2,13 @@
 /**
  * problems.ts — the editor's Problems panel from the command line, one row at a time.
  *
+ *   descript problems list --tier fix [--comp <name>]      start here: what the panel lists first
  *   descript problems [list] [--comp <name>] [--rule crosstalk|continuer|cut-sound|seam|tight-seam|gap|filler|silence] [--tier fix|check|info] [--all]
  *   descript problems next   [--comp <name>] [--rule crosstalk]
  *   descript problems show <id|next> [--comp <name>] [--pad <seconds>] [--near <comp time>]
  *   descript problems show --at <sequence time> [--span <seconds>]      any spot, row or not
  *   descript problems review [--rule <r>] [--tier <t>] [--out <file.md>]   every open row's view + a suggested option, as one sheet
- *   descript problems resolve <id> [<id> …] --spread <speaker>-first | --mute <speaker> | --move-edge | --close-seam | --trim | --cut | --ignore  [--comp <name>]
+ *   descript problems resolve <id> [<id> …] --spread <speaker>-first | --mute <speaker> | --move-edge | --close-seam | --trim | --cut | --ignore | --unignore  [--comp <name>]
  *   descript problems resolve <id> --edge-to <seq time|+s|-s|seam> | --edge-to-word "<words>" [--before|--after] [--word-at <seq time>]  [--comp <name>]
  *   descript problems fix [--rule cut-sound] [--comp <name>] [--list]
  *
@@ -49,7 +50,8 @@
  * `resolve` and `fix` end in a receipt (lib/receipt.ts, cli/acting.ts): each row asked for, fixed or not
  * fixed (and as which row it is still there); the NEW rows the change made; what is heard differently;
  * what is to be carried into the episode's files; the command that undoes it. `--json` prints that as one
- * value. `--if-head <head>` (the `after` of the last receipt) refuses when the project has moved since.
+ * value (`fix --list` too: the commands it would run). `--if-head <head>` (the `after` of the last receipt)
+ * refuses when the project has moved since. An ignore is no edit: `--unignore` takes it back.
  * Exit codes: cli/exit.ts (3: some of the rows were done and some not).
  */
 import { pieceIn } from "../lib/fst/layout.js";
@@ -71,8 +73,8 @@ import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipName } from "../lib/clip-name.js";
-import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, projectRead, readingProject, trackLabels, trackLevel, type Clip } from "./fst-client.js";
-import { acting, RECEIPT_FLAGS, type Did } from "./acting.js";
+import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, projectRead, readingProject, trackLabels, trackLevel, headAsked, type Clip } from "./fst-client.js";
+import { acting, planned, RECEIPT_FLAGS, type Did } from "./acting.js";
 import { runMain } from "./exit.js";
 import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
 import { knownRows, listRows, rowAt, spotNow } from "./problem-rows.js";
@@ -468,11 +470,13 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
     await moveEdge({ comp, clip: e.tauId, edge: e.edge, ...edgeToOf(options["edge-to"], options["edge-to-word"], options) });
     return;
   }
-  if ("ignore" in options) {
+  const path = "ignore" in options ? "/ignore" : "unignore" in options ? "/unignore" : undefined;
+  if (path) {
+    if (!!r.ignored === (path === "/ignore")) throw new Refused(`${r.id} is ${r.ignored ? "ignored already" : "not ignored"}`);
     const body = ignoreBody(r, CLI);
     if ("refused" in body) throw new Refused(body.why);
-    const rep = await post<{ ignored: number }>("/ignore", { ...body, comp, projectId: projectRead() });
-    console.log(`ignored ${r.id} (${rep.ignored} ignored in all)`);
+    const rep = await post<{ ignored: number }>(path, { ...body, comp, projectId: projectRead(), ...headAsked() });
+    console.log(`${path === "/ignore" ? "ignored" : "no longer ignored:"} ${r.id} (${rep.ignored} ignored in all)`);
     return;
   }
   const action = askedAction(r, options);
@@ -553,12 +557,12 @@ function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSp
     if (!mute) throw new Refused(`no mute for ${options.mute} on this row (speakers: ${(r.mutes ?? []).map((x) => x.speaker).join(", ") || "none"})`);
     return { kind: "mute", mute };
   }
-  throw new Error("give one of --spread <speaker>-first, --mute <speaker>, --move-edge, --close-seam, --edge-to <seq time|+s|-s|seam>, --edge-to-word \"<words>\" [--before|--after], --trim, --cut, --ignore");
+  throw new Error("give one of --spread <speaker>-first, --mute <speaker>, --move-edge, --close-seam, --edge-to <seq time|+s|-s|seam>, --edge-to-word \"<words>\" [--before|--after], --trim, --cut, --ignore, --unignore");
 }
 
 const FLAGS = {
   values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near", ...RECEIPT_FLAGS.values], writes: ["out"],
-  booleans: [...RECEIPT_FLAGS.booleans, "all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "before", "after"],
+  booleans: [...RECEIPT_FLAGS.booleans, "all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "unignore", "before", "after"],
 } as const;
 
 export async function main(): Promise<void> {
@@ -571,6 +575,7 @@ export async function main(): Promise<void> {
   readingProject(status.projectId);
   // reading takes the composition the server has open when none is named, and says which; a write needs it named
   const writes = verb === "resolve" || (verb === "fix" && !("list" in options));
+  if (!writes && options["if-head"]) throw new Error("--if-head goes with a write: this only reads");
   const comp = options.comp ?? (writes ? await compToEdit(undefined) : undefined);
   if (verb === "list") {
     const l = await rows(comp, { ...filter, all: "all" in options });
@@ -595,7 +600,12 @@ export async function main(): Promise<void> {
     } else console.log(text);
     return;
   }
-  if (verb === "resolve" && positional.length > 1) return acting(open.comp, options, () => resolveSeveral(positional, open, filter, options));
+  /** An ignore is no edit of the project, and is not in History: the other command takes it back. */
+  const back = (done: readonly IdRow[]): Pick<Did, "undo"> => {
+    const other = "ignore" in options ? "--unignore" : "unignore" in options ? "--ignore" : undefined;
+    return other && done.length ? { undo: `descript problems resolve ${done.map((r) => r.id).join(" ")} ${other} --comp "${open.comp}"` } : {};
+  };
+  if (verb === "resolve" && positional.length > 1) return acting(open.comp, options, async () => { const did = await resolveSeveral(positional, open, filter, options); return { ...did, ...back(did.rows ?? []) }; });
   const pick = (id: string | undefined) => {
     if (!id || id === "next") return open.rows[0];
     return open.rows.find((r) => r.id === id);
@@ -621,7 +631,7 @@ export async function main(): Promise<void> {
     const row = r;
     return acting(open.comp, options, async () => {
       await resolve(row, open.comp, options);
-      return { rows: [row] };
+      return { rows: [row], ...back([row]) };
     });
   }
   await show(r, open.comp, options.pad != null ? secondsOf("pad", options.pad) : 1.5);
@@ -644,13 +654,15 @@ async function resolveSeveral(ids: string[], open: Listed, filter: Filter, optio
   // both can be read once, from this listing, and applied as a batch with one relint at the
   // end. Spreads go last to first, so one never shifts a span still to come; a row within a
   // few seconds of the spread just applied is held back (its span may have moved).
+  const notDone: string[] = [];
+  const not = (id: string, why: string) => { notDone.push(`${id}: ${why}`); console.log(`${id}: NOT done: ${why}`); };
   const picked = ids.map((id) => open.rows.find((x) => x.id === id));
   const has = (r: FindingRow) => ("move-edge" in options ? !!r.moveEdge : !!r.spreadOut);
   if ("move-edge" in options || (!!options.spread && picked.some((r) => r?.spreadOut))) {
     const todo = picked.filter((r): r is IdRow => !!r && has(r));
     for (const [k, id] of ids.entries()) {
-      if (!picked[k]) console.log(`${noRow(id, open.rows)}: not an open one, skipped`);
-      else if (!has(picked[k])) console.log(`${id}: no ${"move-edge" in options ? "edge move" : "spread"} on offer for this row, skipped`);
+      if (!picked[k]) not(id, `${noRow(id, open.rows)}: not an open one`);
+      else if (!has(picked[k])) not(id, `no ${"move-edge" in options ? "edge move" : "spread"} on offer for this row`);
     }
     if (options.spread) todo.sort((a, b) => (b.spreadOut?.s0 ?? 0) - (a.spreadOut?.s0 ?? 0));
     const held: string[] = [];
@@ -661,28 +673,27 @@ async function resolveSeveral(ids: string[], open: Listed, filter: Filter, optio
       if (options.spread && r.spreadOut) floor = Math.min(floor, r.spreadOut.s0 - 1);
     });
     for (const [i, { refused, lost }] of went.entries()) {
-      if (refused !== undefined) console.log(`${todo[i].id}: NOT done: ${refused}`);
-      if (lost !== undefined) console.log(`${todo[i].id}: NOT saved: ${lost}`);
+      if (refused !== undefined || lost !== undefined) not(todo[i].id, refused ?? `not saved: ${lost}`);
     }
-    if (held.length) console.log(`held back (within 3 s of another spread in this batch, so its span moved): ${held.join(" ")}: list again and resolve`);
+    for (const id of held) not(id, "within 3 s of another spread in this batch, so its span moved: list again and resolve");
     const done = todo.filter((r, i) => went[i].refused === undefined && went[i].lost === undefined && !held.includes(r.id));
-    return { rows: done, done: done.length, not: ids.length - done.length };
+    return { rows: done, done: done.length, notDone };
   }
   // each is found again by id after the one before it (ids outlive an edit)
   const done: IdRow[] = [];
   for (const id of ids) {
     const now = await rows(open.comp, filter);
-    const r = now.rows.find((x) => x.id === id);
-    if (!r) { console.log(`${noRow(id, now.rows)}: not an open one any more, skipped`); continue; }
+    const r = ("unignore" in options ? now.every : now.rows).find((x) => x.id === id);
+    if (!r) { not(id, `${noRow(id, now.rows)}: not an open one any more`); continue; }
     try {
       await resolve(r, now.comp, options);
       done.push(r);
     } catch (e) {
-      console.log(`${id}: NOT done: ${(e as Error).message}`);
+      not(id, (e as Error).message);
     }
     forgetClips();
   }
-  return { rows: done, done: done.length, not: ids.length - done.length };
+  return { rows: done, done: done.length, notDone };
 }
 
 /** Every open row whose own suggestion is one mechanical step, applied one save each (found again
@@ -698,27 +709,27 @@ async function fix(comp: string | undefined, filter: Filter, options: Options<ty
   if (plan.skip.length > 20) console.log(`  ${plan.skip.length} rows to read: \`descript problems list\` (narrow with --rule / --tier)`);
   else for (const k of plan.skip) console.log(`  read   ${k.id}  ${rowAt(row(k.id)).padStart(9)}  ${short(row(k.id)).padEnd(20)} ${k.why}`);
   if (plan.picks) console.log(`  ${plan.picks} of them \`fix\` used to spread by itself; it no longer picks who gives way: \`descript problems resolve <id> --spread <speaker>-first\``);
-  if (list || !plan.apply.length) return;
+  if (list || !plan.apply.length) return planned(plan.apply.map((a) => ({ run: `descript problems resolve ${a.id} ${a.flag} --comp "${open.comp}"`, why: a.why })));
   await acting(open.comp, options, async () => {
     const done: IdRow[] = [];
-    let not = 0;
+    const notDone: string[] = [];
+    const not = (id: string, why: string) => { notDone.push(`${id}: ${why}`); console.log(`${id}: NOT done: ${why}`); };
     for (const a of plan.apply) {
       const now = await rows(comp, filter);
       const r = now.rows.find((x) => x.id === a.id);
       const s = r && suggest(r, CLI);
       if (!r) { console.log(`${a.id}: no longer open (an earlier fix took it), skipped`); continue; }
-      if (!s || s.flag !== a.flag) { not++; console.log(`${a.id}: its option changed after an earlier fix (${s?.flag ?? "none now"}), skipped: show it`); continue; }
+      if (!s || s.flag !== a.flag) { not(a.id, `its option changed after an earlier fix (${s?.flag ?? "none now"}): show it`); continue; }
       try {
         console.log(`${a.id}: ${a.flag}`);
         await resolve(r, now.comp, a.option);
         done.push(r);
       } catch (e) {
-        not++;
-        console.log(`${a.id}: NOT done: ${(e as Error).message}`);
+        not(a.id, (e as Error).message);
       }
       forgetClips();
     }
-    return { rows: done, done: done.length, not };
+    return { rows: done, done: done.length, notDone };
   });
 }
 

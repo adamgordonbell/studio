@@ -1,5 +1,7 @@
 /** plays.test.ts — what plays between two times, and the one place a quote is said (lib/plays.ts). */
 import { describe, expect, it } from "vitest";
+import { asRef } from "../lib/clock-types.js";
+import type { Tau } from "../lib/types.js";
 import { heardIn, placeOf, playsBetween, type Heard } from "../lib/plays.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
 import { clipName } from "../lib/clip-name.js";
@@ -8,7 +10,7 @@ import { sliceEdit } from "./ui-edit-slice.js";
 
 const word = (text: string, start: number, clip = "c1", speaker = "Don") => ({ text, key: text.toLowerCase().replace(/\W/g, ""), speaker, clip, start, end: start + 0.4 });
 const heard: Heard = {
-  clips: [{ id: "c1", start: 0, end: 4, source: [100, 104] }, { id: "c2", start: 4, end: 6, source: [200, 202] }],
+  clips: [{ tau: { id: "c1" } as Tau, start: 0, end: 4, source: [asRef(100), asRef(104)] }, { tau: { id: "c2" } as Tau, start: 4, end: 6, source: [asRef(200), asRef(202)] }],
   words: [word("So,", 0), word("the", 0.5), word("first", 1), word("Right.", 1.5, "c1", "Adam"), word("the", 3.7), word("second", 4, "c2")],
 };
 
@@ -31,7 +33,7 @@ describe("plays", () => {
   it("on a project: every heard clip, at the time it is heard, and no word past its clip", () => {
     const h = heardIn(sliceEdit(), COMP);
     expect(h.clips.length).toBeGreaterThan(3);
-    expect(h.words.every((w) => h.clips.some((c) => c.id === w.clip && w.start >= c.start - 0.01 && w.end <= c.end + 0.01))).toBe(true);
+    expect(h.words.every((w) => h.clips.some((c) => c.tau.id === w.clip && w.start >= c.start - 0.01 && w.end <= c.end + 0.01))).toBe(true);
     const [first] = audioTaus(findComp(sliceEdit(), COMP));
     expect(playsBetween(h, 0, 0.5)[0]).toContain(clipName(first.id));
   });

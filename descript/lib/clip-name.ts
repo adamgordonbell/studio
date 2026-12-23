@@ -21,7 +21,8 @@ export const clipName = (id: string): string => (UUID.test(id) ? id.slice(0, 8) 
 /** What names a clip in a file or a flag: its name, or its place in a list. */
 export type ClipRef = string | number;
 
-const placeOf = (ref: ClipRef): number | undefined => (typeof ref === "number" ? ref : new RegExp(`^\\d{1,${MIN_PREFIX - 1}}$`).test(ref) ? Number(ref) : undefined);
+/** An id can be all digits, and JSON takes one for a number: it is a place only when too short to be an id. */
+const placeOf = (ref: ClipRef): number | undefined => (new RegExp(`^\\d{1,${MIN_PREFIX - 1}}$`).test(String(ref)) ? Number(ref) : undefined);
 
 /** Which of `clips` is meant, by index. `byIndex`: a number is a place in `clips`, from 0; without it a
  *  number is refused, naming the clips it could have meant (`heard`: the ones `problems` counts). */

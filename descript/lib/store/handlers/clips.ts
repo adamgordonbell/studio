@@ -209,13 +209,14 @@ export const moveTaus: Handler<"moveTaus"> = (ctx, edit) => {
   ctx.stale();
 };
 
-/** New composition clips after an anchor tau. The anchor is a place, and the carving context of a
+/** New composition clips after an anchor tau, or before it. The anchor is a place, and the carving context of a
  *  clip of its own recording; it is not modified. A clip of another recording has that one's words. */
 export const insertTaus: Handler<"insertTaus"> = (ctx, edit) => {
   const { doc, ids } = ctx;
   const project = ctx.project();
-  const { taus, index, addr, tau: anchor } = found("insertTaus", clipAt(project, edit.afterTauId));
+  const { taus, index, addr, tau: anchor } = found("insertTaus", clipAt(project, edit.afterTauId ?? edit.beforeTauId));
   if (addr.on !== "comp") throw new Error("insertTaus: only composition clips can be inserted");
+  const before = edit.beforeTauId !== undefined;
   const carved = carveText(carveSource(project, addr, anchor), anchor, edit.newTaus);
   const inserted = edit.newTaus.map((spec, i) => {
     if (!hasSpan(spec)) throw new Error("insertTaus: offset and duration are required");
@@ -223,11 +224,11 @@ export const insertTaus: Handler<"insertTaus"> = (ctx, edit) => {
     const elsewhere = mediaRefId && mediaRefId !== anchor.audioSegment?.mediaRefId;
     if (elsewhere && !mediaWords(project, mediaRefId).length) throw new Error(`insertTaus: recording ${mediaRefId} has no words`);
     const tau = clipOf(spec, spec.text ?? (elsewhere ? buildSpecText(project, { ...spec, mediaRefId }) : carved[i]));
-    tau.id = ids.mint(anchor.id + "|insert" + i);
+    tau.id = ids.mint(`${anchor.id}|${before ? "before" : "insert"}${i}`);
     return tau;
   });
   giveRepeatedEffectsNewIds(doc, undefined, inserted);
-  taus.splice(index + 1, 0, ...inserted);
+  taus.splice(before ? index : index + 1, 0, ...inserted);
   invalidateAlignment(doc);
   ctx.stale();
 };

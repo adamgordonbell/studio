@@ -14,6 +14,7 @@ import { tapePlayed } from "../lib/episode/plays.js";
 import { draftReader } from "../lib/episode/sources.js";
 import { placeDraft } from "../lib/episode/sync-text.js";
 import { readTape } from "../lib/episode/tape.js";
+import { didOf } from "../lib/fst/did.js";
 import { wordKeys } from "../lib/word-key.js";
 import { apply, build, clipSaying, episode125, expectInStep, expectOthersSame, planOf, editClips, editMarkers, pull, retime, saidAt, tausOf, type Episode } from "./episode-walk-harness.js";
 
@@ -162,6 +163,28 @@ describe("an interview line whose words are said twice", () => {
     expect(after.draft).toMatch(/\n\n> Gwyn: I woke up,(?: \{@[\d.]+\})?\n\n> Gwyn: I worked all day \{@[\d.]+\}\n\n/);
     await expectInStep(after);
     await expectPinsBuild(after);
+  });
+
+  /** What the edits of an apply say of each clip they are about; a new clip's place is not one. */
+  const told = async (ep: Episode) => {
+    const { after, result } = await apply(ep);
+    await expectInStep(after);
+    const writes = result.steps.map(({ pre, edits }, i) => ({ pre, edits, after: result.steps[i + 1]?.pre ?? result.project }));
+    const was = tausOf(ep.doc).map((t) => t.id);
+    expectOthersSame(ep.doc, after.doc, new Set(result.removed));
+    expect(result.moves).toBe(0);
+    return { after, was, result, clips: writes.flatMap((w) => didOf(w).heard.flatMap((h) => h.clips ?? [])).map((c) => c.what), at: tausOf(after.doc).findIndex((t) => t.id === result.created[0]) };
+  };
+  it.each([[FAR.at[0], FAR.at[1]], [FAR.at[1], FAR.at[0]]])("a line near the end pinned from %d to %d: the edits are of the clip that goes and the one that comes, and no other", async (from, to) => {
+    const ep = await playing(FAR.words, from, "I still think computers");
+    const gone = clipSaying(ep.doc, FAR.words).id;
+    const { was, result, clips, at } = await told({ ...ep, draft: ep.draft.replace(`{@${from}}`, `{@${to}}`) });
+    expect([result.removed, clips, at]).toEqual([[gone], ["gone", "new"], was.indexOf(gone)]);
+  });
+  it.each([`> Gwyn: ${FAR.words} {@${FAR.at[0]}}`, "But yeah, I'm starting this new job at Temporal and I'm excited"])("a new line in front of all others is put in there, and no clip is moved: %s", async (line) => {
+    const { after, clips, at } = await told(withLine(start, "# Intro", line));
+    expect([clips, at]).toEqual([["new"], 0]);
+    expect(after.draft).toContain(`# Intro\n\n${line}`);
   });
 
   // "I woke up, I worked all day" is said at 1022 and at 1024. A pin names where a line starts.

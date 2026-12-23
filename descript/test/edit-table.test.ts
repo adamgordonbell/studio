@@ -228,6 +228,7 @@ const TABLE: { [T in EditType]: Row } = {
   } },
   insertTaus: { ids: "fixed", batches: {
     "puts a struck clip with a fade after the first": { edits: (p) => [{ type: "insertTaus", afterTauId: clip(p, 1).id, newTaus: [{ ...specOf(clip(p, 1), 13, 2), isBlocked: true, channels: "audio", audioFades: { fadeInDuration: 0.1 } }] }] },
+    "puts two clips in front of the first": { edits: (p) => [{ type: "insertTaus", beforeTauId: clip(p, 1).id, newTaus: [specOf(clip(p, 1), 1, 2), specOf(clip(p, 1), 13, 2)] }] },
     "puts two clips after the first": { edits: (p) => [{ type: "insertTaus", afterTauId: clip(p, 1).id, newTaus: [specOf(clip(p, 1), 1, 2), specOf(clip(p, 1), 13, 2)] }] },
   } },
   moveTaus: { ids: "fixed", batches: {
@@ -576,6 +577,11 @@ describe("what an edit loses without a word", () => {
     const { doc } = applyEdits(load("cards"), [{ type: "moveTaus", tauIds: ["cut-1"], beforeTauId: null }]);
     const at = (d: Doc) => compOf(d).timeline.cards!.components.map((c) => (c as CardBoundaryComponent).id + " on " + (c as CardBoundaryComponent).tauAnchor.tauId);
     expect(at(doc)).toEqual(at(load("cards").doc).map((s) => s.replace("cut-1", "cut-2")));
+  });
+  it("the first card is on the clip put in front of the first, and the others stay", () => {
+    const p = load("cards"), at = (d: Doc) => compOf(d).timeline.cards!.components.map((c) => (c as CardBoundaryComponent).tauAnchor.tauId);
+    const { doc } = applyEdits(p, [{ type: "insertTaus", beforeTauId: "cut-1", newTaus: [specOf(clip(p, 1), 1, 2)] }]);
+    expect(at(doc)).toEqual([clipsOf(doc)[0].id, ...at(p.doc).slice(1)]);
   });
   it.each([
     ["removes", [], "cut-3", 0],

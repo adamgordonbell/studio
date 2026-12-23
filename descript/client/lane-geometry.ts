@@ -11,7 +11,8 @@
 import { laneGaps, LANE_GAP_MIN_S, type GapKind, type LaneGap } from "../lib/fst/lane-gaps.js";
 import { roomAround, spedInSource } from "../lib/fst/sped-clips.js";
 import type { LaidOut } from "../lib/fst/layout.js";
-import type { SegLike, SrcEdgeHit } from "./store.js";
+import type { SourcedSegment, ViewSegment } from "../lib/fst/types.js";
+import type { SrcEdgeHit } from "./store.js";
 
 type Span = [number, number];
 export interface Win { w0: number; w1: number }
@@ -33,14 +34,14 @@ export const pxToSec = (w: Win, px: number, width: number): number => (px / widt
  * armed band parks the head one roll-in before the finding, which can be in the previous clip.
  * The window and the playhead both read this, so they agree.
  */
-export function srcAnchor(segs: readonly SegLike[], s: SegLike, head: number): number {
-  if (s.outStart !== undefined && head >= s.outStart && head <= s.outEnd!) return s.sourceStart! + (head - s.outStart);
+export function srcAnchor(segs: readonly ViewSegment[], s: SourcedSegment, head: number): number {
+  if (s.type === "kept" && head >= s.outStart && head <= s.outEnd) return s.sourceStart + (head - s.outStart);
   for (const k of segs) {
-    if (k.type !== "kept" || k.sourceId !== s.sourceId || k.outStart == null || k.outEnd == null || k.sourceStart == null) continue;
+    if (k.type !== "kept" || k.sourceId !== s.sourceId) continue;
     if (head >= k.outStart && head <= k.outEnd) return k.sourceStart + (head - k.outStart);
   }
-  if (s.outStart === undefined) return (s.sourceStart! + s.sourceEnd!) / 2;
-  return Math.max(s.sourceStart!, Math.min(s.sourceEnd!, s.sourceStart! + (head - s.outStart)));
+  if (s.type !== "kept") return (s.sourceStart + s.sourceEnd) / 2;
+  return Math.max(s.sourceStart, Math.min(s.sourceEnd, s.sourceStart + (head - s.outStart)));
 }
 
 /**
@@ -50,7 +51,7 @@ export function srcAnchor(segs: readonly SegLike[], s: SegLike, head: number): n
  * middle of the view, or the nearest one on screen, preferring the selected clip's recording.
  */
 export function lockedWindow(
-  v: LaidOut<SegLike> & { pxps: number; scrollX: number }, s: SegLike, head: number, headX: number, width: number,
+  v: LaidOut<ViewSegment> & { pxps: number; scrollX: number }, s: SourcedSegment, head: number, headX: number, width: number,
 ): Win {
   const span = Math.max(0.5, width / v.pxps), anchor = srcAnchor(v.segs, s, head), topX = headX - v.scrollX;
   const from = (w0: number): Win => ({ w0: Math.max(0, w0), w1: Math.max(0, w0) + span });
@@ -59,7 +60,7 @@ export function lockedWindow(
   let best: { src: number; x: number } | null = null, bestD = Infinity;
   for (let i = 0; i < v.layout.length; i++) {
     const L = v.layout[i], k = v.segs[i];
-    if (!k || k.type !== "kept" || k.sourceStart == null || L.w <= 0 || L.x + L.w < v.scrollX || L.x > v.scrollX + width) continue;
+    if (!k || k.type !== "kept" || L.w <= 0 || L.x + L.w < v.scrollX || L.x > v.scrollX + width) continue;
     const x = Math.max(L.x, Math.min(L.x + L.w, midX)), d = Math.abs(x - midX) + (k.sourceId === s.sourceId ? 0 : 1e9);
     if (d < bestD) { bestD = d; best = { src: k.sourceStart + (x - L.x) / v.pxps, x: x - v.scrollX }; }
   }
@@ -73,10 +74,10 @@ export function focusedWindow(center: number, pxps: number, width: number): Win 
 }
 
 /** The times in the window, sorted, one per millisecond. */
-function cutLines(times: Iterable<number | null | undefined>, { w0, w1 }: Win): number[] {
+function cutLines(times: Iterable<number>, { w0, w1 }: Win): number[] {
   const byMs = new Map<string, number>();
   for (const t of times) {
-    if (t == null || t < w0 || t > w1) continue;
+    if (t < w0 || t > w1) continue;
     const key = t.toFixed(3);
     if (!byMs.has(key)) byMs.set(key, t);
   }
@@ -84,13 +85,13 @@ function cutLines(times: Iterable<number | null | undefined>, { w0, w1 }: Win): 
 }
 
 /** Every edge of the composition's clips on recording `ref`. */
-export function clipCuts(segs: readonly SegLike[], ref: string | null, win: Win): number[] {
-  return cutLines(segs.flatMap((k) => (k.type === "kept" && (k.sourceId ?? null) === ref ? [k.sourceStart, k.sourceEnd] : [])), win);
+export function clipCuts(segs: readonly ViewSegment[], ref: string | null, win: Win): number[] {
+  return cutLines(segs.flatMap((k) => (k.type === "kept" && k.sourceId === ref ? [k.sourceStart, k.sourceEnd] : [])), win);
 }
 
 /** The cut lines one lane can grab: the clip edges it has audio at, plus the ends of its own
  *  audio (a silence made on this lane alone shows up only there). None inside a sped clip. */
-export function laneCuts(segs: readonly SegLike[], ref: string | null, spans: readonly Span[], win: Win): number[] {
+export function laneCuts(segs: readonly ViewSegment[], ref: string | null, spans: readonly Span[], win: Win): number[] {
   const hasAudio = (t: number): boolean => spans.some(([a, b]) => a - 1e-6 <= t && t <= b + 1e-6);
   const sped = spedInSource(segs, ref);
   return cutLines([...clipCuts(segs, ref, win).filter(hasAudio), ...spans.flat()].filter((t) => roomAround(sped, t)), win);

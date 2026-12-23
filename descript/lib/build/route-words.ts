@@ -12,6 +12,7 @@ import { asSpeakerAlignment } from "../types.js";
 import type { AlignmentWord, ResolvedTrack, SpeakerAlignment, SpeakerId, SpeakerRoute } from "../types.js";
 import { buildAlignmentBySpeaker } from "./match-cascade.js";
 import { makeGapOccupancy, type GapOccupancy } from "./match-quote.js";
+import { getOrMake } from "../maps.js";
 
 /**
  * Split hyphen-glued alignment tokens ("best-known" → "best", "known") so the
@@ -107,10 +108,7 @@ export function routeWords(routes: Iterable<SpeakerRoute>, oneSpeaker?: boolean)
     [...new Set(all.filter((r) => r.mediaRefId === mediaRefId).map((r) => r.alignment))].flat();
   const once = <K, V>(make: (k: K) => V) => {
     const made = new Map<K, V>();
-    return (k: K): V => {
-      if (!made.has(k)) made.set(k, make(k));
-      return made.get(k)!;
-    };
+    return (k: K): V => getOrMake(made, k, () => make(k));
   };
   const of = once((route: SpeakerRoute) => asSpeakerAlignment(routeAlignment(route, oneSpeaker)));
   const occupied = once((mediaRefId: string) => makeGapOccupancy(wordsIn(mediaRefId)));

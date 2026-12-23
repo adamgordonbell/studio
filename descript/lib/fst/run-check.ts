@@ -22,7 +22,7 @@
  */
 
 import type { ResolvedProject } from "../types.js";
-import { compsOf, liveActions, newActionId, type ActionEntry } from "./resolved.js";
+import { compsOf, liveActions, newActionId, rowsById, type ActionEntry } from "./resolved.js";
 import { SEQUENCE_REWRITE_NOTES } from "./fix-ops.js";
 import { mainLine, type LogView } from "../commit-log.js";
 import { parseCommitNote } from "../commit-note.js";
@@ -151,7 +151,7 @@ export function selfCheckRun(project: ResolvedProject, log: ActionEntry[], runId
   // has itself been wholly undone is not in effect: its rows are dead, and its undo's rows
   // (reverting rows after this run's first) cancel with it, however they were recorded.
   const first = log.indexOf(rows[0]);
-  const byId = new Map(log.filter((e) => e.id).map((e) => [e.id!, e]));
+  const byId = rowsById(log);
   const runIds = new Set(rows.map((r) => r.id));
   const later = live.filter((e) => {
     if (log.indexOf(e) <= first || runIds.has(e.id)) return false;
@@ -168,7 +168,7 @@ export function selfCheckRun(project: ResolvedProject, log: ActionEntry[], runId
   const compsTouched = new Set<string>(stillComps);
   const wide = later.filter(isWide);
   if (wide.length) return { status: "skipped", why: `${describeLater(later, byId)}, on the tracks or the sequence` };
-  for (const e of later) for (const c of compsOf(e)) compsTouched.add(c);
+  for (const c of later.flatMap(compsOf)) compsTouched.add(c);
   const keep = new Set(Object.keys(pre.comps).filter((c) => !compsTouched.has(c)));
   const { differs, checked } = differences(pre, textPrints(project), { tracks: true, seq: true, comps: compsTouched.size ? keep : "all" });
   const note = partial ? { partial } : {};

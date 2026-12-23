@@ -5,10 +5,12 @@
 // are the verbatim main.ts functions; only number/array param annotations were added to
 // satisfy the strict tsconfig program (client/tsconfig.check.json), which this file joins.
 
+import type { KeptSegment, ViewSegment } from "../lib/fst/types.js";
+
 /** Text for innerHTML, in an element or a quoted attribute. */
 export function escapeHtml(s: string): string { return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"} as Record<string,string>)[c]); }
 /** m:ss.dd time formatter (was main.ts fmt). Seconds that round up to 60 carry, as in
- *  lib/utils.ts formatTimeHundredths; this leaf imports nothing, so it keeps its own. */
+ *  lib/utils.ts formatTimeHundredths; this leaf imports only types, so it keeps its own. */
 export function fmt(s: number){s=Math.max(0,s);const m=Math.floor(s/60),x=(s-m*60).toFixed(2);return Number(x)>=60?(m+1)+":00.00":m+":"+x.padStart(5,"0");}
 /** m:ss ruler-label formatter, no decimals (was main.ts fmtR) */
 export function fmtR(s: number){s=Math.max(0,Math.round(s));const m=Math.floor(s/60),x=s-m*60;return m+":"+(x<10?"0":"")+x;}
@@ -29,8 +31,8 @@ export function fmtWhen(at: string | null | undefined, now: Date = new Date()): 
   const hm=p(d.getHours())+":"+p(d.getMinutes());
   return d.toDateString()===now.toDateString()?hm:p(d.getMonth()+1)+"-"+p(d.getDate())+" "+hm;
 }
-/** The minimal derived-segment shape srcToCompAt walks (structural — matches store SegLike). */
-export interface SrcCompSeg { type: string; sourceId?: string; sourceStart?: number; sourceEnd?: number; outStart?: number; outEnd?: number; }
+/** The fields of a view segment srcToCompAt walks. */
+export type SrcCompSeg = Pick<KeptSegment, "type" | "sourceId" | "sourceStart" | "sourceEnd" | "outStart" | "outEnd"> | { type: Exclude<ViewSegment["type"], "kept"> };
 /** Map a SOURCE time on ref `id` to comp time against a derived seg list: exact when the
  *  point is kept; when it falls in removed material, the splice where the last kept material
  *  BEFORE it ends; null = nothing of this ref before t is in the comp. The ONE splice rule —
@@ -39,9 +41,9 @@ export interface SrcCompSeg { type: string; sourceId?: string; sourceStart?: num
 export function srcToCompAt(segs: SrcCompSeg[], ref: string | null | undefined, t: number): number | null {
   const id=ref||""; let best: number|null=null, bestEnd=-1;
   for(const s of segs){
-    if(s.type!=="kept"||(s.sourceId||"")!==id||s.sourceStart==null) continue;
-    if(t>=s.sourceStart-1e-6&&t<=s.sourceEnd!+1e-6) return s.outStart!+(t-s.sourceStart);
-    if(s.sourceEnd!<=t&&s.sourceEnd!>bestEnd){ bestEnd=s.sourceEnd!; best=s.outEnd!; } }
+    if(s.type!=="kept"||s.sourceId!==id) continue;
+    if(t>=s.sourceStart-1e-6&&t<=s.sourceEnd+1e-6) return s.outStart+(t-s.sourceStart);
+    if(s.sourceEnd<=t&&s.sourceEnd>bestEnd){ bestEnd=s.sourceEnd; best=s.outEnd; } }
   return best;
 }
 /** [lo,hi) indices of words in arr with start-time in [a,b); arr is sorted by t (was main.ts rangeIn) */

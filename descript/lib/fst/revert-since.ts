@@ -67,7 +67,7 @@ export function revertGuards(log: LogView<StageCommit>, flags: SinceFlags): Reve
     },
     row(row) {
       const rebuilt = compsOf(row).find((c) => (builtAt.get(c) ?? "") > row.at);
-      if (rebuilt) return `"${rebuilt}" was rebuilt since (${when(builtAt.get(rebuilt)!)}): the clips this row changed are gone`;
+      if (rebuilt) return `"${rebuilt}" was rebuilt since (${when(builtAt.get(rebuilt) ?? "")}): the clips this row changed are gone`;
       const blind = blindSince(row.at);
       if (blind && compsOf(row).length > 0 && !flags.pastRebuild) return `${blind}, so whether ${compsOf(row).map((c) => `"${c}"`).join(", ")} was rebuilt since cannot be told. Pass --past-rebuild to undo anyway`;
       // A fix made under the compositions (a redacted bleed, a silenced backchannel) that a

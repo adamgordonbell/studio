@@ -75,9 +75,12 @@ type Touch = RollupState["appTouchedTracksOrSequenceSince"];
 /** Did an app or server commit among `since` change the tracks or the sequence? */
 function appTouched(since: LogCommit[], partial: boolean): Touch {
   if (partial) return "unknown";
-  const secs = since.map(touchedSections);
-  if (secs.some((x) => x === undefined)) return "unknown";
-  const hit = since.filter((_, i) => secs[i]!.some((s) => TRACK_OR_SEQUENCE.includes(s))).map(classifyCommit);
+  const hit: ReturnType<typeof classifyCommit>[] = [];
+  for (const c of since) {
+    const sections = touchedSections(c);
+    if (!sections) return "unknown";
+    if (sections.some((s) => TRACK_OR_SEQUENCE.includes(s))) hit.push(classifyCommit(c));
+  }
   // a commit with nothing to say who made it (no message, no action) could be either
   return hit.some((src) => src === "app" || src === "server") ? "yes" : hit.includes("unknown") ? "unknown" : "no";
 }

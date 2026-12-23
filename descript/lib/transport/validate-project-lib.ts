@@ -284,9 +284,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
   // These are the ones Descript accesses .voiceover.metadata.alignment on.
   // If metadata is missing, the app will crash on various code paths.
   for (const ref of d.mediaLibrary?.mediaRefs || []) {
-    const isTranscript = ref.voiceover && ref.audio && !ref.audio.trackSceneIds;
-    if (isTranscript) {
-      if (!ref.voiceover!.metadata) {
+    if (ref.voiceover && ref.audio && !ref.audio.trackSceneIds) {
+      if (!ref.voiceover.metadata) {
         errors.push(
           `Transcript mediaRef ${ref.id?.substring(0, 8)}: missing voiceover.metadata — ` +
             `Descript will crash when accessing alignment`,

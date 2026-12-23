@@ -7,7 +7,7 @@
  * a sped clip's edge and never into it.
  */
 
-/** The fields of a view segment this module reads (client SegLike / derive ViewSegment). */
+/** The fields of a view segment this module reads (derive's ViewSegment, or a clip of the CLI's). */
 export interface ClipLike {
   type: string;
   tauId?: string;

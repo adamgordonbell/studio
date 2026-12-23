@@ -445,7 +445,7 @@ export function liveActions(entries: ActionEntry[]): ActionEntry[] {
     const k = sameEditKey(e);
     siblings.set(k, [...(siblings.get(k) ?? []), e.id]);
   }
-  const byId = new Map(entries.filter((e) => e.id).map((e) => [e.id!, e]));
+  const byId = rowsById(entries);
   const dead = new Set<string>();
   const kill = (id: string): void => {
     dead.add(id);
@@ -460,6 +460,9 @@ export function liveActions(entries: ActionEntry[]): ActionEntry[] {
   return entries.filter((e) => !e.id || !dead.has(e.id));
 }
 
+/** The log's rows that have an id, by it. */
+export const rowsById = (log: readonly ActionEntry[]): Map<string, ActionEntry> => new Map(log.flatMap((e) => (e.id ? [[e.id, e] as const] : [])));
+
 /** The ids of rows the LOG says are already reversed — everything `liveActions` dropped.
  *
  *  History greys a row on two independent facts and they are not the same question. The
@@ -470,7 +473,7 @@ export function liveActions(entries: ActionEntry[]): ActionEntry[] {
  *  compensating edit. One notion of "already reversed", the same one `newestUndoable` uses. */
 export function reversedIds(entries: ActionEntry[]): Set<string> {
   const live = new Set(liveActions(entries).map((e) => e.id));
-  return new Set(entries.filter((e) => e.id && !live.has(e.id)).map((e) => e.id!));
+  return new Set([...rowsById(entries).keys()].filter((id) => !live.has(id)));
 }
 
 /** The greying reason for a log-reversed row. Deliberately not a computeRevert refusal string:

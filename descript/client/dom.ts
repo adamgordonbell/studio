@@ -9,14 +9,53 @@
 // nothing, which is what lets it be imported anywhere without dragging a graph along. This is
 // its DOM-touching counterpart — also a leaf, also imports nothing.
 //
-// The `any` return is deliberate and unchanged from the original: the call sites read `.value`,
-// `.textContent`, `.checked`, `.style`, `.clientWidth` off elements they know by id, and typing
-// this `HTMLElement | null` would demand a cast or a null check at ~135 sites for no bug caught.
-// The strict client program (client/tsconfig.check.json) is the real type gate.
+// An id has a type here. One that is always on the page (cli/fst-html.ts writes the shell) needs
+// no null check; one a banner or a row adds may not be there, and its type says so.
+
+/** The page's own elements that are more than an HTMLElement. */
+interface PageElements {
+  "#fold": HTMLCanvasElement;
+  "#src": HTMLCanvasElement;
+  "#goto": HTMLInputElement;
+  "#speed": HTMLSelectElement;
+  "#pickComp": HTMLSelectElement;
+  "#pickProject": HTMLSelectElement;
+  "#chainLink": HTMLAnchorElement;
+  "#relintBtn": HTMLButtonElement;
+  "#removeAllBtn": HTMLButtonElement;
+  "#rmsBtn": HTMLButtonElement;
+  "#undoBtn": HTMLButtonElement;
+  "#redoBtn": HTMLButtonElement;
+}
+/** On the page only at times: a banner while it is up, or a control an older server's shell has. */
+interface PassingElements {
+  "#helpBtn": HTMLElement;
+  "#helpPop": HTMLElement;
+  "#layersBtn": HTMLElement;
+  "#stalewarn": HTMLElement;
+  "#stalego": HTMLButtonElement;
+  "#clientstale": HTMLElement;
+  "#clientgo": HTMLButtonElement;
+  "#clientlater": HTMLButtonElement;
+  "#linterr": HTMLElement;
+  "#tripwarn": HTMLElement;
+  "#tripx": HTMLElement;
+  "#ackmerges": HTMLButtonElement;
+}
+type ElementOf<Q extends string> =
+  Q extends keyof PageElements ? PageElements[Q]
+  : Q extends keyof PassingElements ? PassingElements[Q] | null
+  : Q extends `#${string}` ? HTMLElement : Element | null;
 
 /** `document.querySelector`, for the client's by-id lookups. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped on purpose, see above
-export const A = (q: string): any => document.querySelector(q);
+export const A = <Q extends string>(q: Q) => document.querySelector(q) as ElementOf<Q>;
+
+/** A canvas's 2D context. The browser gives none only to a canvas already used for another kind. */
+export function context2d(c: HTMLCanvasElement): CanvasRenderingContext2D {
+  const ctx = c.getContext("2d");
+  if (!ctx) throw new Error(`no 2D context for canvas #${c.id}`);
+  return ctx;
+}
 
 /** The pointer in canvas px. */
 export function pointIn(c: HTMLCanvasElement, e: MouseEvent): { x: number; y: number } {

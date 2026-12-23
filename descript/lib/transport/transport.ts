@@ -4,6 +4,7 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execSync } from "node:child_process";
 import Database from "better-sqlite3";
@@ -88,7 +89,7 @@ export function assertArtifacts(data: unknown, context: string): asserts data is
 
 export const API_BASE = "https://api.descript.com/v2";
 export const DESCRIPT_DATA = path.join(
-  process.env.HOME!,
+  os.homedir(),
   "Library/Application Support/Descript"
 );
 

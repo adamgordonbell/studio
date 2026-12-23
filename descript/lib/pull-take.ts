@@ -3,6 +3,7 @@
  * Kept apart so they can be tested without Descript.
  */
 import { setVideoEdits } from "./script-video-edits.js";
+import { mustGet } from "./maps.js";
 
 /**
  * The project.yaml for a pulled take: the fresh descript: block, then whatever else the old file had (its take:
@@ -115,9 +116,10 @@ export function scriptWithVideos(
 ): { script: string; aliased: string[]; missing: string[] } {
   let out = script;
   for (const v of videos) out = scriptWithVideo(out, v.name, v.src, v.edits);
+  const cuts = new Map(videos.map((v) => [v.name, v.edits]));
   const set = setVideoEdits(
     out ?? "",
-    aliases.map((a) => ({ name: a.name, edits: videos.find((v) => v.name === a.of)!.edits })),
+    aliases.map((a) => ({ name: a.name, edits: mustGet(cuts, a.of, "pulled cut") })),
   );
   return { script: set.script, aliased: set.updated, missing: set.missing };
 }

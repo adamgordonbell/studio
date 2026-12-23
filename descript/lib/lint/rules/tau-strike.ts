@@ -12,7 +12,7 @@
  * a verdict, never auto-fixed.
  */
 
-import { asComp, asSeq } from "../../clock-types.js";
+import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
@@ -34,20 +34,17 @@ export const tauStrikeRule = defineRule({
 
   check({ comps }) {
     const issues: Issue<"tau-strike">[] = [];
-    for (const { isCut, name: compName, taus, starts } of comps) {
+    for (const { isCut, name: compName, recorded } of comps) {
       if (!isCut) continue;
 
-      taus.forEach((tau, i) => {
-        if (!tau.isBlocked) return;
-        const a = tau.audioSegment;
-        if (!a?.mediaRefId || a.offset == null || a.duration == null) return;
-        const compStart = starts[i];
+      for (const { tau, a, start: compStart } of recorded) {
+        if (!tau.isBlocked) continue;
         const dur = renderedDuration(a);
         const text = (tau.text?.string ?? "").trim() || "(no text)";
         issues.push({
           rule: "tau-strike",
           severity: "warn",
-          at: atComp(asComp(compStart)),
+          at: atComp(compStart),
           message: `struck "${text}" (${dur.toFixed(2)}s muted) — review: keep struck or unblock`,
           location: `composition "${compName}"`,
           fixable: false,
@@ -60,7 +57,7 @@ export const tauStrikeRule = defineRule({
             tauId: tau.id,
           },
         });
-      });
+      }
     }
     return issues;
   },

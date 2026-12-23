@@ -19,6 +19,7 @@ import { u } from "../mount.js";
 import type { HistoryRow, LintResponse } from "../../lib/fst/routes.js";
 import { rowOfDismissal } from "../../lib/fst/row-state.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
+import type { KeptSegment } from "../../lib/fst/types.js";
 import { rowOffer, type RowActionSpec, type RowOffer } from "../../lib/fst/row-offer.js";
 import { clearedWith, onSpedClip, rowCommand } from "../../lib/fst/row-command.js";
 import { PANEL } from "../../lib/fst/row-policy.js";
@@ -60,8 +61,8 @@ import { historyRowModel, rowModel, tombstoneModel, type RowModel } from "../../
  */
 function liveCompTime(i: LintRowLike, end = false): number | null {
   if(!i.tauId) return null;
-  const s=store.state.view.segs.find(g=>g.tauId===i.tauId&&g.type==="kept");
-  if(!s||s.outStart==null||s.outEnd==null) return null;
+  const s=store.state.view.segs.find((g): g is KeptSegment=>g.type==="kept"&&g.tauId===i.tauId);
+  if(!s) return null;
   // The span on the CLIP clock only (rowClipSpan) — a track-time span is a different axis
   // from the clip's sourceStart and gets the clip-edge fallback below, by declared clock
   // rather than by happening to fall outside the clip.
@@ -71,9 +72,9 @@ function liveCompTime(i: LintRowLike, end = false): number | null {
   // different-clock value): fall back to the clip's edges, which are still correct.
   // A row about one EDGE of the clip (tau-cut-sound's cutEdge) is at that edge: a cut at the
   // clip's end is not at its start.
-  if(src==null||s.sourceStart==null||s.sourceEnd==null||src<s.sourceStart||src>s.sourceEnd)
+  if(src==null||src<s.sourceStart||src>s.sourceEnd)
     return (i.cutEdge ? i.cutEdge==="end" : end) ? s.outEnd : s.outStart;
-  return s.outStart+(src-s.sourceStart)/(s.speed??1);
+  return s.outStart+(src-s.sourceStart)/s.speed;
 }
 
 export interface ProblemsDeps {
@@ -283,9 +284,9 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
           sc.dataset.qset=x.set; sc.innerHTML=esc(x.title)+'<span class="cct">'+x.answered+"/"+x.items+"</span>"; sc.title=(x.ask||x.title)+(on?" — click for every set":" — only this set");
           sc.onclick=()=>{ PR.qSet=on?"":x.set; buildChips(); renderProbs(); }; wrap.appendChild(sc); }
         const target=PR.qSet||(sets.length===1?sets[0].set:"");
-        if(target){ const armed=clearPress.isArmed(target); const t=sets.find(x=>x.set===target)!;
+        if(target){ const armed=clearPress.isArmed(target); const title=sets.find(x=>x.set===target)?.title??target;
           const cc=document.createElement("span"); cc.id="qClearChip"; cc.className="chip"+(armed?" onchip":"");
-          cc.textContent=armed?"✕ really clear “"+t.title+"”?":"✕ clear set";
+          cc.textContent=armed?"✕ really clear “"+title+"”?":"✕ clear set";
           cc.title="done with these questions: archive the set and its answers (archive/ beside it — nothing is lost, the agent can still read them) and show the rows as they were";
           cc.onclick=()=>clearPress.press(target,()=>clearSet(target)); wrap.appendChild(cc); }
       }
@@ -429,14 +430,15 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
           // the list behind this view still has it ignored: ask again once it isn't
           ...(e.kind==="ignore"?{ ignore:(on: boolean)=>{ queueRow(tr); exec("edit.ignore",{i:rowOfDismissal(e),on,done:loadLint}); } }:{}),
         });
-        if(e.compTime!=null) tr.onclick=()=>exec("fold.showRange",{t:e.compTime!});
+        const t=e.compTime; if(t!=null) tr.onclick=()=>exec("fold.showRange",{t});
         body.appendChild(tr);
       }
     }).catch((err: unknown)=>{ if(!stale()) say(historyFailed(null,err instanceof Error?err.message:String(err))); });
   }
   // copy a one-line JSON fixture locator for a problem row → feeds scripts/snap-gen-fixtures.ts
   function copyLocator(i: LintRowLike){
-    const loc={project:projectId(), speaker:i.speaker||"", s0:+(+i.srcStart!).toFixed(3), s1:+(+i.srcEnd!).toFixed(3), text:i.text||""};
+    const ms=(t: number|null|undefined)=>t==null?null:Number(t.toFixed(3));
+    const loc={project:projectId(), speaker:i.speaker||"", s0:ms(i.srcStart), s1:ms(i.srcEnd), text:i.text||""};
     const str=JSON.stringify(loc);
     const done=()=>{ const h=A("#hint"); if(h){ h.style.color="#7fd6a0"; h.textContent="copied locator · "+str; setTimeout(()=>{ h.textContent=""; h.style.color=""; },3000); } };
     if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(str).then(done).catch(()=>window.prompt("fixture locator",str));

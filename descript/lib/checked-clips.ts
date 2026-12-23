@@ -7,7 +7,7 @@
  * `tau-text-drift` rule and `validateDrift`). test/checked-clips.test.ts holds the three together.
  */
 
-import type { DescriptDocument, MediaRef, Tau } from "./types.js";
+import type { DescriptDocument, MediaRef, Tau, AudioTau } from "./types.js";
 
 export interface CheckedScene {
   id?: string;
@@ -31,7 +31,7 @@ const GENERATED = new Set(["overdub", "lipSync", "ttsDub"]);
  * voiced by generated speech. Being struck through or marked a script clip does not excuse it,
  * and nor does media whose transcript is empty: any words are then too many.
  */
-export function textIsChecked(tau: Tau, ref: MediaRef | undefined): tau is Tau & { audioSegment: NonNullable<Tau["audioSegment"]> & { mediaRefId: string } } {
+export function textIsChecked(tau: Tau, ref: MediaRef | undefined): tau is AudioTau {
   const seg = tau.audioSegment as (NonNullable<Tau["audioSegment"]> & { isFreezeFrame?: boolean }) | undefined;
   if (!seg?.mediaRefId || !ref?.voiceover?.metadata?.alignment || tau.ignoreAlignment || seg.isFreezeFrame) return false;
   const speech = (tau as { overdubInfo?: { state?: string } }).overdubInfo;

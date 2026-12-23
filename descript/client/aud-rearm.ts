@@ -27,8 +27,8 @@ export type SrcIv = { id: string; ref: string; s0: number; s1: number };
 
 /** kept source-intervals of a derived comp layout, keyed per source ref */
 export function keptIvs(segs: SrcCompSeg[]): SrcIv[] { const out: SrcIv[] = [];
-  for (const s of segs) { if (s.type !== "kept" || s.sourceStart == null || s.sourceEnd == null) continue;
-    out.push({ id: s.sourceId || "", ref: s.sourceId || "", s0: s.sourceStart, s1: s.sourceEnd }); }
+  for (const s of segs) { if (s.type !== "kept") continue;
+    out.push({ id: s.sourceId, ref: s.sourceId, s0: s.sourceStart, s1: s.sourceEnd }); }
   return out; }
 
 /** refClips lane spans flattened to intervals, keyed per (ref, lane) */

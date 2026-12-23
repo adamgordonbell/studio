@@ -14,10 +14,10 @@ import { atComp, findingText, placedIn } from "../lint/finding-time.js";
 import { seqSpan, spanAs } from "../lint/finding-span.js";
 import { setIgnored } from "./row-state.js";
 import { currentRule, storedCategory, type RuleName } from "../lint/rule-names.js";
-import { turnDirection } from "../lint/rules/tau-crosstalk.js";
-import { tightSeamInComp } from "../lint/rules/tau-tight-seam.js";
 import type { Issue } from "../lint/types.js";
 import { spreadSeqPos, type SpreadRecord } from "../spread-edits.js";
+import { tightSeamInComp } from "../tight-seam-in-comp.js";
+import { turnDirection } from "../turn-direction.js";
 import type { ResolvedComposition, ResolvedProject } from "../types.js";
 import type { SilenceTile } from "./absorb.js";
 import { deriveViewSegments } from "./derive-segments.js";
@@ -146,7 +146,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     else scope = "global";
     if (scope === "other") continue;
     let compTime =
-      typeof d.compTime === "number" ? d.compTime : tauHit ? (tauStart.get(d.tauId!) as number) : null;
+      typeof d.compTime === "number" ? d.compTime : typeof d.tauId === "string" ? (tauStart.get(d.tauId) ?? null) : null;
     // end of the flagged range (e.g. the silence span); null for point issues
     let compTimeEnd = typeof d.compTimeEnd === "number" ? d.compTimeEnd : null;
     let at = i.at;
@@ -375,10 +375,10 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         const pts = [pm.start, asTrack((pm.start + mEnd) / 2), mEnd]
           .map((t) => trackToSeq(segs, t))
           .filter((q): q is SeqT => q != null && toComp(q) != null);
-        if (!pts.length) continue;
+        const c0 = pts.length ? toComp(pts[0]) : null;
+        if (c0 == null) continue;
         const q0 = pts[0];
         const q1 = pts[pts.length - 1];
-        const c0 = toComp(q0)!;
         const c1 = toComp(q1);
         sum.placed++;
         markRows.push({
@@ -470,8 +470,8 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
         // A source-anchored cut jumps via its raw span (drift-proof, like a track lane);
         // otherwise a comp lane maps its sequence band, a track lane its raw band.
         const sb = l.src?.bands[0];
-        compTime = sb
-          ? rawJump(l.src!.track, sb[0], sb[1])
+        compTime = l.src && sb
+          ? rawJump(l.src.track, sb[0], sb[1])
           : sm.asSeqRef(l.refId)
             ? (sm.forRef(l.refId).toComp(asSeq(b[0])) ?? sm.forRef(l.refId).toComp(asSeq(b[0] - 0.25)))
             : l.track

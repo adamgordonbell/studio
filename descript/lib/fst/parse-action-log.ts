@@ -127,10 +127,10 @@ export function parseActionLog(json: unknown): ActionLog | undefined {
   if (typeof json.version === "number" && json.version > LOG_VERSION) throw new NewerLog(json.version);
   const log: ActionLog = { rows: [], skipped: [] };
   // rows set apart before may be readable to this build
-  const before = Array.isArray(json.skipped) ? json.skipped.map((s) => (isObj(s) && "row" in s ? s.row : s)) : [];
+  const before = Array.isArray(json.skipped) ? (json.skipped as unknown[]).map((s) => (isObj(s) && "row" in s ? s.row : s)) : [];
   for (const row of [...before, ...(json.resolved as unknown[])]) {
     if (isRow(row)) log.rows.push(row);
-    else log.skipped.push({ why: rowFault(row)!, row });
+    else log.skipped.push({ why: rowFault(row) ?? "", row });
   }
   // back in its place: a row that undoes another comes after it
   if (log.skipped.length < before.length) log.rows.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));

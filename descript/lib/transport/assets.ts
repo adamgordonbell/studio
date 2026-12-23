@@ -71,7 +71,7 @@ export async function copyMediaAssets(
           delayMs = Math.min(delayMs + 200, 1000); // slow down subsequent requests
           continue;
         }
-        console.log(`   Failed to copy asset: ${err instanceof Error ? err.message : err}`);
+        console.log(`   Failed to copy asset: ${err instanceof Error ? err.message : String(err)}`);
         break;
       }
     }

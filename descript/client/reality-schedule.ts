@@ -36,7 +36,7 @@
 import type { TrackWindowSlices, WindowSlice } from "./preview-schedule.js";
 import { bufferKey } from "./preview-schedule.js";
 
-/** The seg fields realityWindow reads — a structural subset of the client's SegLike /
+/** The seg fields realityWindow reads — a structural subset of
  *  the shared ViewSegment. Times: outStart/outEnd comp clock; sourceStart ref clock. */
 export interface RealitySeg {
   type: string;
@@ -82,7 +82,7 @@ function ineligible(reason: string): RealityWindow {
  * schedule. Pure; deterministic; returns eligible=false rather than guessing.
  */
 export function realityWindow(
-  segs: RealitySeg[],
+  segs: readonly RealitySeg[],
   refTracks: Record<string, string[]>,
   c0: number,
   c1: number,

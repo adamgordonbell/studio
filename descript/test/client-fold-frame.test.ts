@@ -4,19 +4,19 @@
 import { describe, it, expect } from "vitest";
 import { contentX, foldFrame, foldHitAt, MARKB, OVERB, overviewPx, RB, segmentAt, timeHeldAt, trimEdgeAt, type ClipBody, type FoldInputs, type FoldTarget } from "../client/fold-frame.js";
 import { DPR } from "../client/paint.js";
-import type { SegLike } from "../client/store.js";
-import { layoutSegments } from "../lib/fst/layout.js";
 
-const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<SegLike> = {}): SegLike => ({
-  type: "kept", playable: true, tauId: `t${sourceStart}@${outStart}`, sourceId: "seq", sourceStart, sourceEnd, outStart, outEnd: outStart + (sourceEnd - sourceStart) / (o.speed ?? 1), ...o,
-});
-const cut = (sourceStart: number, sourceEnd: number): SegLike => ({ type: "visible-cut", playable: false, sourceId: "seq", sourceStart, sourceEnd });
+import { layoutSegments } from "../lib/fst/layout.js";
+import type { KeptSegment, ViewSegment } from "../lib/fst/types.js";
+import { keptSeg, removedSeg } from "./view-segments.js";
+
+const clip = (sourceStart: number, sourceEnd: number, outStart: number, o: Partial<KeptSegment> = {}) => keptSeg(sourceStart, sourceEnd, outStart, { tauId: `t${sourceStart}@${outStart}`, ...o });
+const cut = removedSeg;
 
 // [10,12) kept, 1 s removed, [13,15) kept, at 100 px/s: content x 0..200, 200..300, 300..500
 const GAP = [clip(10, 12, 0), cut(12, 13), clip(13, 15, 2)];
 const H = 520, BODY = RB + 100;
 type Over = Partial<Omit<FoldInputs, "view">> & { view?: Partial<FoldInputs["view"]> };
-const inputs = (segs: SegLike[], { view, ...o }: Over = {}): FoldInputs => {
+const inputs = (segs: ViewSegment[], { view, ...o }: Over = {}): FoldInputs => {
   const opts = { pxps: 100, collapse: false, ...view }, { layout, totalPx } = layoutSegments(segs, opts);
   return {
     view: { segs, layout, totalPx, words: [], refClips: {}, scrollX: 0, sel: -1, pick: null, ...opts },
@@ -24,7 +24,7 @@ const inputs = (segs: SegLike[], { view, ...o }: Over = {}): FoldInputs => {
     layers: { f_lints: true, f_words: true, f_wordlines: true, f_raw: true }, edit: true, measure: (_font, text) => text.length * 10, ...o,
   };
 };
-const frame = (segs: SegLike[], o?: Over) => foldFrame(inputs(segs, o));
+const frame = (segs: ViewSegment[], o?: Over) => foldFrame(inputs(segs, o));
 const kinds = (f: ReturnType<typeof frame>, y: number, ...px: number[]) => px.map((x) => foldHitAt(f, x * DPR, y).kind);
 const kept = (b: ClipBody) => { if (b.kind !== "kept") throw new Error(b.kind); return b; };
 const marker = (t: number, nav: number, o = {}) => ({ t, nav, err: false, label: "gap", ...o });
@@ -170,7 +170,12 @@ describe("findings", () => {
 });
 
 describe("while an edge is dragged", () => {
-  const drag = (edge: "start" | "end", segIdx: number, previewSrc: number) => ({ tauId: "x", edge, segIdx, previewSrc });
+  const drag = (edge: "start" | "end", segIdx: number, previewSrc: number) => ({ tauId: segIdx ? "t13@2" : "t10@0", edge, segIdx, previewSrc });
+  it("a refresh that moves the clip in the list moves the drag with it, and one that removes it ends it", () => {
+    const held = drag("end", 0, 11), more: ViewSegment[] = [{ type: "silence", playable: true, outStart: 0, outEnd: 1, dur: 1 }, clip(10, 12, 1, { tauId: held.tauId })];
+    expect(frame(more, { drag: held }).trim).toMatchObject({ side: "end", x: 400, text: "trim end" });
+    expect(frame(more.slice(0, 1), { drag: held }).trim).toBeNull();
+  });
   it("the frame shows the clip at its new length and the rest moved along; the view given is untouched", () => {
     const given = inputs(GAP, { drag: drag("end", 0, 11) }), before = structuredClone(given.view), f = foldFrame(given);
     expect(f.clips.map((c) => [c.x, c.w])).toEqual([[0, 200], [200, 400], [600, 400]]);

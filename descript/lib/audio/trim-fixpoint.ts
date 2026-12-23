@@ -48,15 +48,17 @@ export async function trimSilenceToFixpoint(
   const log = opts.log ?? (() => {});
   let cur = project;
   let passes = 0;
-  let last: TrimStats | undefined;
+  let saved = 0;   // by the last pass
   let total: TrimStats | undefined;
+  let plan = await opts.plan(cur);
   for (let pass = 1; pass <= maxPasses; pass++) {
     if (pass > 1)
       log(
-        `trim pass ${pass} (previous pass saved ${last!.totalTimeSaved.toFixed(1)}s; re-planning on the edited timeline)`,
+        `trim pass ${pass} (previous pass saved ${saved.toFixed(1)}s; re-planning on the edited timeline)`,
       );
-    const { edits, stats } = await opts.plan(cur);
-    last = stats;
+    if (pass > 1) plan = await opts.plan(cur);
+    const { edits, stats } = plan;
+    saved = stats.totalTimeSaved;
     if (edits.length === 0) break;
     opts.onPass?.(cur, edits, stats, pass);
     cur = opts.apply(cur, edits);
@@ -64,8 +66,9 @@ export async function trimSilenceToFixpoint(
     total = total ? sumTrimStats(total, stats) : stats;
     if (stats.totalTimeSaved < convergedS) break; // converged — applied, now stop
   }
-  if (passes > 1) log(`trim: ${passes} passes, ${total!.totalTimeSaved.toFixed(1)}s saved in total`);
-  return { project: cur, stats: total ?? last!, passes };
+  const stats = total ?? plan.stats;
+  if (passes > 1) log(`trim: ${passes} passes, ${stats.totalTimeSaved.toFixed(1)}s saved in total`);
+  return { project: cur, stats, passes };
 }
 
 /** Stats of two consecutive passes as one: the "before" fields (tau counts, rendered duration)

@@ -36,8 +36,9 @@
 
 import { asComp, earlier, later, plus } from "./clock-types.js";
 import type { RefT, CompT } from "./clock-types.js";
-import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef } from "./types.js";
-import type { Edit, TauSpec } from "./store/types.js";
+import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef, AudioTau, TimedTau } from "./types.js";
+import { isAudioTau } from "./types.js";
+import type { Edit, RecordingSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
 import { renderedDuration, clipOut, clipSrc } from "./coordinate-clock.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
@@ -80,7 +81,7 @@ const NEAR_WORD = 0.35;
 // ─── Plan ─────────────────────────────────────────────────────────────────────
 
 export interface PatchWordTarget {
-  tau: Tau;
+  tau: AudioTau;
   /** Index among the composition's audio taus (what `edit-comp --list` prints). */
   index: number;
   /** Composition-clock start of the clip. */
@@ -108,7 +109,7 @@ export interface PatchWordPlan {
   compositionId: string;
   target: PatchWordTarget;
   /** The replaceTau pieces; `mutedIndex` is the muted one. */
-  pieces: TauSpec[];
+  pieces: RecordingSpec[];
   mutedIndex: number;
   donor: PatchWordDonor;
   gain: number;
@@ -123,8 +124,8 @@ const preview = (ws: FormattedWord[]): string => ws.map((w) => w.formatted).join
 
 /** Words of one composition clip in its ref's clock: the tau's own re-paired words (composition
  *  formatting), else the plain alignment slice for its span. */
-function clipWords(project: ResolvedProject, tau: Tau): CompWord[] {
-  return compClipWordsOrStandIn(tau, project.sequenceWordsById.get(tau.audioSegment!.mediaRefId!) ?? []);
+function clipWords(project: ResolvedProject, tau: AudioTau): CompWord[] {
+  return compClipWordsOrStandIn(tau, project.sequenceWordsById.get(tau.audioSegment.mediaRefId) ?? []);
 }
 
 /** The donor ref: default the target's; else a track scene by name, or a mediaRef by id/prefix. */
@@ -166,9 +167,9 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
 
   // The clip under `at`, on the composition clock.
   let pos = asComp(0);
-  let hit: { tau: Tau; index: number; compStart: CompT } | undefined;
+  let hit: { tau: TimedTau; index: number; compStart: CompT } | undefined;
   for (let i = 0; i < taus.length; i++) {
-    const a = taus[i].audioSegment!;
+    const a = taus[i].audioSegment;
     const rendered = renderedDuration(a);
     if (spec.at >= pos && spec.at < pos + rendered) {
       hit = { tau: taus[i], index: i, compStart: pos };
@@ -178,8 +179,8 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   }
   if (!hit) throw new Error(`--at ${formatTimeHundredths(spec.at)} is past the end of "${comp}" (${formatTimeHundredths(pos)})`);
   const { tau, index, compStart } = hit;
-  const a = tau.audioSegment!;
-  if (!a.mediaRefId) throw new Error(`--at ${formatTimeHundredths(spec.at)} falls in a silence spacer (#${index}), not a kept clip`);
+  if (!isAudioTau(tau)) throw new Error(`--at ${formatTimeHundredths(spec.at)} falls in a silence spacer (#${index}), not a kept clip`);
+  const a = tau.audioSegment;
   if (tau.isBlocked) throw new Error(`clip #${index} under ${formatTimeHundredths(spec.at)} is ignored (struck through) — nothing plays there to patch`);
   if ((a.gain ?? 1) === 0) throw new Error(`clip #${index} under ${formatTimeHundredths(spec.at)} is already muted — patch applied once already?`);
   const speed = a.speed || 1;
@@ -231,7 +232,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   if (clipEnd - s1 < EDGE_SNAP) s1 = clipEnd;
   if (!(s1 - s0 >= EDGE_SNAP)) throw new Error(`"${word.bare}" spans only ${(s1 - s0).toFixed(3)} s inside clip #${index} — too short to mute`);
 
-  const piece = (o: RefT, d: number, muted = false): TauSpec => ({
+  const piece = (o: RefT, d: number, muted = false): RecordingSpec => ({
     mediaRefId: a.mediaRefId,
     offset: o,
     duration: d,
@@ -240,7 +241,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
     suppressAutoMerge: true,
     // text omitted → applyEdits carves each piece's words for its own span
   });
-  const pieces: TauSpec[] = [];
+  const pieces: RecordingSpec[] = [];
   if (s0 > a.offset) pieces.push(piece(a.offset, s0 - a.offset));
   const mutedIndex = pieces.length;
   pieces.push(piece(s0, s1 - s0, true));
@@ -312,7 +313,7 @@ function findMutedPiece(project: ResolvedProject, plan: PatchWordPlan): Tau {
   const eps = 1e-6;
   const t = rc.taus.find((x) => {
     const a = x.audioSegment;
-    return !!a && a.gain === 0 && a.mediaRefId === plan.target.tau.audioSegment!.mediaRefId && Math.abs(a.offset - plan.target.s0) < eps && Math.abs(a.offset + a.duration - plan.target.s1) < eps;
+    return !!a && a.gain === 0 && a.mediaRefId === plan.target.tau.audioSegment.mediaRefId && Math.abs(a.offset - plan.target.s0) < eps && Math.abs(a.offset + a.duration - plan.target.s1) < eps;
   });
   if (!t) throw new Error(`patch-word: the muted piece ${span(plan.target.s0, plan.target.s1)} is not in "${plan.comp}" after the split`);
   return t;
@@ -323,12 +324,12 @@ function findMutedPiece(project: ResolvedProject, plan: PatchWordPlan): Tau {
 /** The dry-run report: target, split, donor, layer, then the touched clips in the AFTER list. */
 export function describePatchWord(plan: PatchWordPlan, result?: PatchWordResult): string[] {
   const { target: t, donor: d } = plan;
-  const a = t.tau.audioSegment!;
+  const a = t.tau.audioSegment;
   const lines: string[] = [];
   lines.push(`target  clip #${t.index} ${span(a.offset, a.offset + a.duration)}  word "${t.word.bare}" ${span(t.word.startTime, t.word.endTime)}  (comp ${formatTimeHundredths(plan.target.compAt)})`);
   lines.push(
     `mute    ${plan.pieces
-      .map((p, i) => `[${span(p.offset!, p.offset! + p.duration!)}${i === plan.mutedIndex ? " MUTED" : ""}]`)
+      .map((p, i) => `[${span(p.offset, p.offset + p.duration)}${i === plan.mutedIndex ? " MUTED" : ""}]`)
       .join(" ")}  — the picture keeps playing`,
   );
   lines.push(`donor   ${d.label} ${span(d.s0, d.s1)} (${(d.s1 - d.s0).toFixed(2)} s)  "${preview(d.words) || "—"}"  gain ${plan.gain.toFixed(2)}  fade ${Math.round(plan.fade * 1000)} ms`);
@@ -337,14 +338,14 @@ export function describePatchWord(plan: PatchWordPlan, result?: PatchWordResult)
   if (result) {
     const after = audioTaus(findComp(result.project, plan.comp));
     const before = audioTaus(findComp(result.split.pre, plan.comp));
-    const total = (ts: Tau[]) => ts.reduce((n, x) => n + renderedDuration(x.audioSegment), 0);
+    const total = (ts: TimedTau[]) => ts.reduce((n, x) => n + renderedDuration(x.audioSegment), 0);
     lines.push("");
     lines.push(`taus ${before.length} → ${after.length}; length ${total(before).toFixed(3)} → ${total(after).toFixed(3)} s`);
     const mi = after.findIndex((x) => x.id === result.muted.id);
     lines.push("after (the split pieces * and their neighbours):");
     for (let i = Math.max(0, mi - 2); i <= Math.min(after.length - 1, mi + 2); i++) {
       const x = after[i];
-      const s = x.audioSegment!;
+      const s = x.audioSegment;
       const words = x.text.string.replace(/\s+/g, " ").trim();
       const star = i >= mi - plan.mutedIndex && i <= mi - plan.mutedIndex + plan.pieces.length - 1 ? "*" : " ";
       lines.push(`  #${String(i).padStart(3)} ${span(s.offset, s.offset + s.duration).padEnd(17)}${x.audioSegment?.gain === 0 && x.audioSegment.mediaRefId ? " MUTED" : x.isBlocked ? " IGNRD" : "      "} ${star}  ${words.length > 60 ? words.slice(0, 59) + "…" : words}`);

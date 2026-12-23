@@ -46,6 +46,7 @@ import {
 } from "../lib/labels.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { localProjectId } from "../lib/project-local-id.js";
+import { must } from "../lib/maps.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PY_DIR = path.join(HERE, "..", "python");
@@ -54,7 +55,7 @@ const TILE = path.join(HERE, "..", "python", "tile.py");
 const SEGMENT_FILL = path.join(HERE, "..", "python", "segment_fill.py");
 const IMPRINT_FILL = path.join(HERE, "..", "python", "imprint_fill.py");
 /** The version of the tiler here: a constant of tile.py, which goes into no file it writes. */
-const TILER_VERSION = /^ALGO_VERSION = "([^"]+)"/m.exec(fs.readFileSync(TILE, "utf8"))![1];
+const TILER_VERSION = must(/^ALGO_VERSION = "([^"]+)"/m.exec(fs.readFileSync(TILE, "utf8")), `ALGO_VERSION in ${TILE}`)[1];
 // Bump to re-run the (optional) LLM logical-segment pass on unchanged tracks —
 // mirrors tile.py's ALGO_VERSION. Change when the skill/prompt materially changes.
 const SEGMENT_VERSION = "seg-v1";
@@ -81,8 +82,8 @@ function trackLabelState(project: ResolvedProject, dir: string, meta: Meta, t: T
   const found = trackLabelFile(project, t, meta, dir);
   const { key } = found;
   const current = found.state === "current" && found.file !== null && !found.file.endsWith(".gz");
-  const out = current ? found.file! : path.join(dir, `${key.stem}.labels.json`);
-  const tx = current ? found.sidecar! : path.join(dir, `${key.stem}.transcript.json`);
+  const out = (current ? found.file : null) ?? path.join(dir, `${key.stem}.labels.json`);
+  const tx = (current ? found.sidecar : null) ?? path.join(dir, `${key.stem}.transcript.json`);
   const words = labelWordList(meta.words);
   const txJson = JSON.stringify({ track: meta.name, words }, null, 2);
   const covered = labelCoverage(current ? readLabelFile(out) : null, t.mediaRef.audio?.duration);

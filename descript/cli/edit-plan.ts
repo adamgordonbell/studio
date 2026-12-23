@@ -23,7 +23,7 @@ export const PIPELINE_ORDER = ["create-composition", "apply-strikes", "resolve-s
 
 export type OperationName = (typeof PIPELINE_ORDER)[number];
 
-const LEGACY_ALIASES: Record<string, { op: OperationName; defaults?: Record<string, string> }> = {
+const LEGACY_ALIASES: Record<string, { op: OperationName; defaults?: OptionTexts }> = {
   "trim-silence": { op: "silence" },
   "speed-silence": { op: "silence", defaults: { speed: "2" } },
   "absorb-slivers": { op: "resolve-slivers" }, // 2026-10-30: absorb is now one of its verdicts
@@ -62,17 +62,91 @@ export interface EditFlags {
   range?: string;
 }
 
+/** Options as text, under the names the ops go by: from the flags, or from edit-defaults.yaml. */
+export interface OptionTexts {
+  compositionName?: string;
+  sequence?: string;
+  draft?: string;
+  name?: string;
+  speed?: string;
+  from?: string;
+  pool?: string;
+  only?: string;
+  maxSpread?: string;
+  range?: string;
+}
+
+interface InComposition { compositionName?: string }
+interface InSequence { sequenceName?: string }
+
+/** What each op is told. */
+export interface OpOptions extends Record<OperationName, object> {
+  "create-composition": InSequence & { compositionName?: string };
+  /** `from`: the struck markdown file. */
+  "apply-strikes": InComposition & { from: string };
+  "resolve-slivers": InComposition;
+  "merge-contiguous": InComposition;
+  "spread-crosstalk": { maxSpread?: number };
+  "spread-tight-seam": object;
+  "remove-continuers": object;
+  "remove-fillers": InComposition & { pool?: FillerPool };
+  "silence-fillers": InComposition & { pool?: FillerPool };
+  "redact-bleeds": InComposition;
+  "apply-effects": object;
+  /** `speed`: 0 is a trim. */
+  "silence": InComposition & { speed: number };
+  "reset-sequence-words": InSequence & { range?: [SeqT, SeqT] };
+  "reset-sequence-breaks": InSequence & { range?: [SeqT, SeqT] };
+  "adopt-rollup": InSequence;
+}
+
+const inComposition = ({ compositionName }: OptionTexts): InComposition => ({ compositionName });
+const filling = (o: OptionTexts) => ({ ...inComposition(o), pool: flagAs(o, "pool", parsePool) });
+const inRange = (o: OptionTexts) => ({ sequenceName: o.sequence, range: rangeFlag(o) });
+
+const READ_OPTIONS: { [K in OperationName]: (o: OptionTexts) => OpOptions[K] } = {
+  "create-composition": (o) => ({ sequenceName: o.sequence, compositionName: o.name }),
+  "apply-strikes": (o) => {
+    if (!o.from) throw new Error("apply-strikes needs --from <struck.md> (produced by: descript dump <project> --comp <name> --strikes)");
+    return { ...inComposition(o), from: o.from };
+  },
+  "resolve-slivers": inComposition,
+  "merge-contiguous": inComposition,
+  "spread-crosstalk": (o) => ({ maxSpread: maxSpreadFlag({ "max-spread": o.maxSpread }) }),
+  "spread-tight-seam": () => ({}),
+  "remove-continuers": () => ({}),
+  "remove-fillers": filling,
+  "silence-fillers": filling,
+  "redact-bleeds": inComposition,
+  "apply-effects": () => ({}),
+  "silence": (o) => ({ ...inComposition(o), speed: speedFlag(o) }),
+  "reset-sequence-words": inRange,
+  "reset-sequence-breaks": inRange,
+  "adopt-rollup": (o) => ({ sequenceName: o.sequence }),
+};
+
+/** One op and its own options. */
+export type PlannedOp<K extends OperationName = OperationName> = { [P in K]: { op: P; options: OpOptions[P] } }[K];
+
+/** What `op` is told, out of the options given. Throws on one it needs and does not get, and on a value
+ *  it cannot take. */
+export function plannedOp<K extends OperationName>(op: K, given: OptionTexts): PlannedOp<K> {
+  return { op, options: READ_OPTIONS[op](given) };
+}
+
 export interface EditPlan {
   /** each once, in the order they run */
   ops: OperationName[];
   /** the project as typed; null asks for a pick */
   input: string | null;
   /** the options given, under the names the ops read */
-  options: Record<string, string>;
+  options: OptionTexts;
   /** said before anything runs */
   notes: string[];
   needsReturnGate: boolean;
 }
+
+const given = (o: OptionTexts): OptionTexts => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 /** Read `edit <op>[,<op>…] [project] [composition]` and its flags. An alias's options give way to
  *  a flag; a composition may be the third word. Returns why there is no plan as lines; throws
@@ -84,14 +158,13 @@ export function planEditRun(positional: readonly string[], flags: EditFlags): { 
   rangeFlag(flags);
   flagAs(flags, "pool", parsePool);
 
-  const options: Record<string, string> = {};
-  for (const [name, value] of Object.entries({ ...flags, compositionName: flags.composition ?? thirdWord, maxSpread: flags["max-spread"], composition: undefined, "max-spread": undefined })) {
-    if (value !== undefined) options[name] = value;
-  }
+  const { composition, "max-spread": maxSpread, ...same } = flags;
+  // only what was given: an option left out must not hide an alias's or a default
+  const options = given({ ...same, compositionName: composition ?? thirdWord, maxSpread });
 
   const notes: string[] = [];
   const asked = new Set<OperationName>();
-  const aliasOptions: Record<string, string> = {};
+  const aliasOptions: OptionTexts = {};
   for (const word of typedOps.split(",")) {
     if (word === "build-composition") return { error: [`"build-composition" is now a separate command: descript build <project> --draft <path>`] };
     const op = PIPELINE_ORDER.find((o) => o === word);

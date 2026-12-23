@@ -57,19 +57,14 @@
  */
 
 import { renderedDuration } from "../../coordinate-clock.js";
-import { asComp, asSeq } from "../../clock-types.js";
+import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { CompView } from "../comp-view.js";
 import type { Tau } from "../../types.js";
-import { pauseJudge, type PauseJudge } from "../../pause-piece.js";
+import { pauseJudge, SLIVER_MAX, type PauseJudge } from "../../pause-piece.js";
 import { formatTime } from "../../utils.js";
-
-/** Longest a wordless clip can be and still read as trim residue rather than a
- *  held beat. What resolve-slivers will absorb or delete stops here too
- *  (lib/fst/sliver-plan.ts): a longer wordless clip needs an ear. */
-export const SLIVER_MAX = 0.5;
 
 /**
  * True when this tau's span holds no transcript text.
@@ -114,12 +109,11 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
     }
     return j;
   };
-  for (const { name, taus, starts } of comps) {
-    for (const [ti, tau] of taus.entries()) {
-      const dur = renderedDuration(tau.audioSegment);
-      const start = starts[ti];
-      // Text-only taus (no audioSegment) are script clips, not trim residue.
-      if (!tau.audioSegment?.mediaRefId) continue;
+  for (const { name, taus, recorded } of comps) {
+    // Struck and muted clips too (`muted` in the row): this is about what a trim left in the list,
+    // not about what is heard. Text with no recording is a script clip, not trim residue.
+    for (const { tau, a, index: ti, start } of recorded) {
+      const dur = renderedDuration(a);
       if (!(dur > 0)) continue;
       if (!isWordless(tau)) continue;
       const long = dur >= SLIVER_MAX;
@@ -136,7 +130,7 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
       issues.push({
         rule: "tau-suspect-sliver",
         severity: "warn",
-        at: atComp(asComp(start)),
+        at: atComp(start),
         message,
         location: `composition "${name}" @ ${formatTime(start)}`,
         // Never auto-fixable: suspicion class, and removal shortens the composition.
@@ -154,7 +148,7 @@ export function computeSlivers(comps: readonly CompView[], judge?: () => PauseJu
           // earlier clip is removed. Working down a list of removals would then change
           // each remaining row's identity underneath the cursor and the ignore store.
           // Source offsets don't move when the composition shortens, so they don't.
-          ...seqSpan(asSeq(tau.audioSegment.offset), asSeq(tau.audioSegment.offset + (tau.audioSegment.duration ?? 0))), // the clip's own offsets
+          ...seqSpan(asSeq(a.offset), asSeq(a.offset + a.duration)), // the clip's own offsets
           tauId: tau.id,
           durationS: dur,
           muted: Boolean(tau.isBlocked),

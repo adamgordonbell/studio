@@ -69,9 +69,10 @@ import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
-import { cleanPoints, clipSpeaker, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
+import { cleanPoints, clipSpeaker, plain, SENTENCE_END, wordsOf, type Lbl } from "../lib/edit-points.js";
 import { movesIn } from "../lib/offer.js";
 import { suggest, planFix, whyNone, flagOptions, muteFlag, spreadFlag, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type IdRow, type Seen } from "../lib/problem-loop.js";
+import { mustGet } from "../lib/maps.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
 interface Face { t: number; edge: "start" | "end"; me: Clip; prev?: Clip; next?: Clip }
@@ -86,7 +87,7 @@ function ruleOf(name: string): { rule: string; category?: string } {
   return ruleAsked(rule);
 }
 const TIERS: readonly string[] = ["fix", "check", "info"];
-const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rule === "tau-crosstalk" ? storedCategory(r)! : (Object.entries(RULES).find(([, v]) => v === r.rule)?.[0] ?? r.rule));
+const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rule === "tau-crosstalk" ? (storedCategory(r) ?? r.rule) : (Object.entries(RULES).find(([, v]) => v === r.rule)?.[0] ?? r.rule));
 
 /** Where the row sits on its own track when it says so (that does not move when an earlier
  *  spread lengthens the sequence), else its span on the rule's clock. */
@@ -189,14 +190,15 @@ async function trackData(s0: number, s1: number, cols: number): Promise<{ name: 
  *  into the next keeps what fits; one with no room at all shows as "·". */
 function wordRow(labels: Label[], s0: number, per: number, cols: number): string {
   const row = Array<string>(cols).fill(" ");
-  const words = labels.filter((l) => l.kind === "word" && l.w).sort((a, b) => a.start - b.start);
+  const words = wordsOf(labels);
   let free = 0;
   for (let i = 0; i < words.length; i++) {
     const c = Math.max(free, Math.round((words[i].start - s0) / per));
     if (c >= cols || c < 0) continue;
     const nextC = i + 1 < words.length ? Math.max(c + 1, Math.round((words[i + 1].start - s0) / per)) : cols;
     const room = Math.max(1, Math.min(cols, nextC) - c - 1);
-    const text = words[i].w!.length <= room ? words[i].w! : room >= 2 ? words[i].w!.slice(0, room - 1) + "…" : "·";
+    const { w } = words[i];
+    const text = w.length <= room ? w : room >= 2 ? w.slice(0, room - 1) + "…" : "·";
     for (let j = 0; j < text.length && c + j < cols; j++) row[c + j] = text[j];
     free = c + text.length + 1;
   }
@@ -314,7 +316,8 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
     // a stretch of composition time inside one clip (a suspect gap): the same stretch of the sequence
     inClip = await clipAround(comp, r.tauId);
     if (inClip) {
-      const q = (ct: number) => asSeq(inClip!.me.sourceStart + (ct - inClip!.me.outStart) * inClip!.me.speed);
+      const { me } = inClip;
+      const q = (ct: number) => asSeq(me.sourceStart + (ct - me.outStart) * me.speed);
       r = { ...r, ...seqSpan(q(r.compTime), q(r.compTimeEnd ?? r.compTime + 1)) };
     }
   }
@@ -323,7 +326,8 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
     console.log("(no two-track view for this kind of row yet)");
     return;
   }
-  const s0 = Math.max(0, r.srcStart - pad), s1 = r.srcEnd + pad;
+  const { srcStart, srcEnd } = r;
+  const s0 = Math.max(0, srcStart - pad), s1 = srcEnd + pad;
   const per = (s1 - s0) / 110 <= 0.05 ? 0.05 : (s1 - s0) / 110 <= 0.1 ? 0.1 : 0.2;
   const cols = Math.ceil((s1 - s0) / per);
   const tracks = await trackData(s0, s0 + cols * per, cols);
@@ -341,13 +345,14 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
     const cc = await compClips(comp);
     if (cc && r.rule !== "tau-crosstalk") {
       const { clips } = cc;
-      const a = clips.findIndex((c) => Math.abs(c.sourceEnd - r.srcStart) < 0.01), b = clips.findIndex((c) => Math.abs(c.sourceStart - r.srcEnd) < 0.01);
+      const a = clips.findIndex((c) => Math.abs(c.sourceEnd - srcStart) < 0.01), b = clips.findIndex((c) => Math.abs(c.sourceStart - srcEnd) < 0.01);
       console.log(`\nIn the composition`);
       if (a >= 0 && b === a + 1) { clipLine(clips[a], "ends ◀"); clipLine(clips[b], "starts ▶"); seam = [clips[a], clips[b]]; }
       else {
-        const me = inClip?.me ?? (r.compTime != null ? clips.find((c) => c.outStart <= r.compTime! + 0.02 && r.compTime! < c.outEnd) : undefined);
+        const { compTime } = r;
+        const me = inClip?.me ?? (compTime != null ? clips.find((c) => c.outStart <= compTime + 0.02 && compTime < c.outEnd) : undefined);
         const i = me ? clips.indexOf(me) : -1;
-        if (i > 0 && r.compTime != null && Math.abs(me!.outStart - r.compTime) < 0.05) clipLine(clips[i - 1], "before");
+        if (me && i > 0 && compTime != null && Math.abs(me.outStart - compTime) < 0.05) clipLine(clips[i - 1], "before");
         clipLine(me, "in clip");
       }
     }
@@ -365,7 +370,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   const flush = () => { if (line) console.log(`  ${who.padEnd(6)} ${line.trim()}`); line = ""; };
   for (const c of ctx) {
     if (c.who !== who) { flush(); who = c.who; }
-    if (!cutMarked && c.t >= face!.t) { line += " ✂"; cutMarked = true; }
+    if (face && !cutMarked && c.t >= face.t) { line += " ✂"; cutMarked = true; }
     line += ` ${c.t >= r.srcStart && c.t < r.srcEnd ? "*" : ""}${c.w}`;
   }
   flush();
@@ -402,9 +407,9 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   for (const t of tracks) {
     const lv = t.level.slice(a, b + 1);
     const rms = lv.length ? Math.sqrt(lv.reduce((x, v) => x + v * v, 0) / lv.length) : 0;
-    const ws = t.labels.filter((l) => l.kind === "word" && l.w && l.start < r.srcEnd && l.end > r.srcStart).map((l) => l.w);
+    const ws = t.labels.filter((l) => l.kind === "word" && l.w && l.start < srcEnd && l.end > srcStart).map((l) => l.w);
     const pause = t.labels.filter((l) => l.kind === "silence" && l.end - l.start >= 0.25).map((l) => `${formatTime(l.start)} (${(l.end - l.start).toFixed(2)} s)`);
-    const inSpan = t.labels.filter((l) => l.kind !== "word" && l.start < r.srcEnd && l.end > r.srcStart).map((l) => `${l.kind} ${(Math.min(l.end, r.srcEnd) - Math.max(l.start, r.srcStart)).toFixed(2)} s`);
+    const inSpan = t.labels.filter((l) => l.kind !== "word" && l.start < srcEnd && l.end > srcStart).map((l) => `${l.kind} ${(Math.min(l.end, srcEnd) - Math.max(l.start, srcStart)).toFixed(2)} s`);
     console.log(`  ${t.name.padEnd(6)} ${dbOf(rms).padStart(7)}  ${ws.length} word(s)${ws.length ? `: ${ws.join(" ")}` : ""}${inSpan.length ? `   tiler: ${inSpan.join(", ")}` : ""}${pause.length ? `   pauses in view: ${pause.slice(0, 4).join(", ")}` : ""}`);
   }
 
@@ -436,7 +441,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
     if (cc && ownT && cc.project.sequences.some((s) => s.mediaRef.id === me.sourceId)) {
       const R = 16;
       const near = await trackLabels(face.t - R, face.t + R);
-      const ownL = near.find((t) => t.name === own)!.labels;
+      const ownL = near.find((t) => t.name === own)?.labels ?? [];
       const level = await trackLevel(ownT.k, face.t - R, face.t + R);
       const seqWords = cc.project.sequenceWordsById.get(me.sourceId) ?? [];
       const sentenceEnd = (l: Label) => {
@@ -618,7 +623,7 @@ const FLAGS = {
 
 export async function main(): Promise<void> {
   const { positional, options } = commandFlags(FLAGS);
-  const verb = ["list", "next", "show", "resolve", "review", "fix"].includes(positional[0]) ? positional.shift()! : "list";
+  const verb = (["list", "next", "show", "resolve", "review", "fix"].includes(positional[0]) ? positional.shift() : undefined) ?? "list";
   if (options.rule != null) ruleOf(options.rule); // an unknown one is a typo, not an empty list
   if (options.tier != null && !TIERS.includes(options.tier)) throw new Error(`--tier is one of ${TIERS.join(", ")}, not "${options.tier}"`);
   const filter = { rule: options.rule, tier: options.tier };
@@ -664,7 +669,7 @@ export async function main(): Promise<void> {
         if (!picked[k]) console.log(`${id}: not an open row, skipped`);
         else if (!has(picked[k])) console.log(`${id}: no ${"move-edge" in options ? "edge move" : "spread"} on offer for this row, skipped`);
       }
-      if (options.spread) todo.sort((a, b) => b.spreadOut!.s0 - a.spreadOut!.s0);
+      if (options.spread) todo.sort((a, b) => (b.spreadOut?.s0 ?? 0) - (a.spreadOut?.s0 ?? 0));
       const held: string[] = [];
       let floor = Infinity;
       const went = await inBatch(todo, async (r) => {
@@ -760,9 +765,10 @@ async function fix(comp: string | undefined, filter: { rule?: string; tier?: str
   const plan = planFix(open.rows, CLI, await timeline(open.comp));
   console.log(`${open.rows.length} open row(s) in "${open.comp}"${filter.rule ? ` (${filter.rule})` : ""}: ${plan.apply.length} with a one-step fix, ${plan.skip.length} to read`);
   const byId = new Map(open.rows.map((r) => [r.id, r]));
-  for (const a of plan.apply) console.log(`  ${list ? "would" : "will "}  ${a.id}  ${at(byId.get(a.id)!).padStart(9)}  ${a.flag.padEnd(20)} ${a.why}`);
+  const row = (id: string) => mustGet(byId, id, "open row");
+  for (const a of plan.apply) console.log(`  ${list ? "would" : "will "}  ${a.id}  ${at(row(a.id)).padStart(9)}  ${a.flag.padEnd(20)} ${a.why}`);
   if (plan.skip.length > 20) console.log(`  ${plan.skip.length} rows to read: \`descript problems list\` (narrow with --rule / --tier)`);
-  else for (const k of plan.skip) console.log(`  read   ${k.id}  ${at(byId.get(k.id)!).padStart(9)}  ${short(byId.get(k.id)!).padEnd(20)} ${k.why}`);
+  else for (const k of plan.skip) console.log(`  read   ${k.id}  ${at(row(k.id)).padStart(9)}  ${short(row(k.id)).padEnd(20)} ${k.why}`);
   if (plan.picks) console.log(`  ${plan.picks} of them \`fix\` used to spread by itself; it no longer picks who gives way: \`descript problems resolve <id> --spread <speaker>-first\``);
   if (list || !plan.apply.length) return;
   let done = 0;

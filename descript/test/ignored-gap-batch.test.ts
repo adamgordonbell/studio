@@ -61,7 +61,7 @@ afterEach(() => {
 
 /** Does the composition still play the middle of the gap after the op? */
 async function playsAfterSilence(p: ResolvedProject, it: SilenceItem): Promise<boolean> {
-  const { doc } = await OPERATIONS.silence.run(p, { projectId: PID, compositionName: p.compositions[0].composition.name, fetchAudio: async () => "" });
+  const { doc } = await OPERATIONS.silence.run(p, { compositionName: p.compositions[0].composition.name, speed: 0 }, { projectId: PID, fetchAudio: async () => "" });
   const mid = (it.srcStart + it.srcEnd) / 2;
   const comp = doc.compositions!.find((c) => c.id === p.compositions[0].composition.id)!;
   return comp.timeline!.superTau!.taus!.some((t) => {

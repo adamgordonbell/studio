@@ -19,11 +19,12 @@
  * shortening the composition by the filler plus its TAIL (labels.ts word-tail
  * concept — the trailing silence to the next onset, minus a lead-in), so cadence
  * holds without a silence re-pass. Hits landing in the same clip are merged into
- * one replaceTau. Hits whose span is no longer inside any kept clip (already
- * trimmed away) are skipped and counted.
+ * one replaceTau. Hits whose span is no longer inside any clip that is heard (trimmed
+ * away, struck or muted) are skipped and counted.
  */
 
 import { findComposition } from "./audio/audio-energy.js";
+import { isHeard, type HeardTau } from "./heard.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock } from "./audio/track-clock.js";
 import { readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT } from "./labels.js";
@@ -34,7 +35,7 @@ import { asRef, earlier, type RefT, type TrackT } from "./clock-types.js";
 import { keptPiecesAfterCuts, buildTrackRedactBatchEdits, MIN_TRIM_DUR } from "./fst/edits.js";
 import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
-import type { ResolvedProject, Tau } from "./types.js";
+import type { ResolvedProject, Tau, AudioTau } from "./types.js";
 import type { Edit } from "./store/types.js";
 import { trackByName, trackSaid, type TrackName } from "./id-types.js";
 import contract from "../labels-contract.json";
@@ -122,7 +123,7 @@ export interface RemoveFillersOptions {
   conf?: "high" | "rescued" | "low";
 }
 
-/** Group covered hits by the kept clip that contains them (pure — the testable
+/** Group covered hits by the heard clip (lib/heard.ts) that contains them (pure — the testable
  *  core). The WORD RUN must sit wholly inside one clip's source span (a run no
  *  longer inside any kept clip was already edited away); the TAIL is silence and
  *  may cross the clip's end, so the cut span clamps to the clip. Returns the
@@ -135,22 +136,19 @@ export function planFillerCutSpans<H extends FillerHit<RefT>>(
    *  Without it, a hit lands on ANY clip covering its time — wrong once a comp plays from two
    *  sequences (e.g. interview fillers cut narration clips at the same seconds). */
   refsFor?: (h: H) => Set<string> | undefined,
-): { byTau: Map<string, { s0: RefT; s1: RefT }[]>; covered: (H & { s0: RefT; s1: RefT })[] } {
-  const byTau = new Map<string, { s0: RefT; s1: RefT }[]>();
+): { byTau: Map<AudioTau, { s0: RefT; s1: RefT }[]>; covered: (H & { s0: RefT; s1: RefT })[] } {
+  const byTau = new Map<AudioTau, { s0: RefT; s1: RefT }[]>();
   const covered: (H & { s0: RefT; s1: RefT })[] = [];
   for (const h of hits) {
     if (h.cutEnd - h.cutStart < MIN_TRIM_DUR) continue;
     const refs = refsFor?.(h);
-    const tau = taus.find((t) => {
-      const a = t.audioSegment;
-      return holdsSpan(a, h.cutStart, h.end, EPS) && (!refs || refs.has(a.mediaRefId));
-    });
+    const tau = taus.find((t): t is HeardTau => isHeard(t) && holdsSpan(t.audioSegment, h.cutStart, h.end, EPS) && (!refs || refs.has(t.audioSegment.mediaRefId)));
     if (!tau) continue;
-    const a = tau.audioSegment!;
+    const a = tau.audioSegment;
     const span = { s0: h.cutStart, s1: earlier(h.cutEnd, asRef(a.offset + a.duration)) };
-    const spans = byTau.get(tau.id) ?? [];
+    const spans = byTau.get(tau) ?? [];
     spans.push(span);
-    byTau.set(tau.id, spans);
+    byTau.set(tau, spans);
     covered.push({ ...h, ...span });
   }
   return { byTau, covered };
@@ -278,13 +276,12 @@ export function computeRemoveFillerEdits(
 
   const edits: Edit[] = [];
   let timeSaved = 0;
-  for (const [tauId, spans] of byTau) {
-    const tau = taus.find((t) => t.id === tauId)!;
-    const a = tau.audioSegment!;
+  for (const [tau, spans] of byTau) {
+    const a = tau.audioSegment;
     const newTaus = keptPiecesAfterCuts(tau, spans);
     const keptDur = newTaus.reduce((s, p) => s + (p.duration ?? 0), 0);
     timeSaved += ((a.duration ?? 0) - keptDur) / (a.speed || 1);
-    edits.push({ type: "replaceTau", tauId, newTaus });
+    edits.push({ type: "replaceTau", tauId: tau.id, newTaus });
   }
 
   const bySpeaker: RemoveFillersStats["bySpeaker"] = {};

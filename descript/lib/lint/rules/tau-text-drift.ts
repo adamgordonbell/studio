@@ -48,7 +48,8 @@
 import { plus } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import { staged } from "../inputs.js";
-import type { AlignmentWord, MediaRef, ResolvedTrack, FormattedWord, TrackTau } from "../../types.js";
+import type { AlignmentWord, MediaRef, ResolvedTrack, FormattedWord, TimedTau, TrackTau } from "../../types.js";
+import { isAudioTau } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
@@ -56,6 +57,7 @@ import { wordSliceIndex, wordsInSpan } from "../../word-slice.js";
 import { formatTime } from "../../utils.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
 import { playsNoWords, scenesBelowCompositions, textIsChecked, type CheckedScene } from "../../checked-clips.js";
+import { getOrMake } from "../../maps.js";
 
 export interface TauTextDriftPayload {
   layer: string;
@@ -122,11 +124,8 @@ function tokenizeNormalized(text: string): string[] {
 function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { layer: string; scenes: CheckedScene[] }[]): Issue<"tau-text-drift">[] {
   const issues: Issue<"tau-text-drift">[] = [];
   const slices = new Map<string, (start: number, end: number) => AlignmentWord[]>();
-  const slicesOf = (ref: MediaRef) => {
-    let s = slices.get(ref.id);
-    if (!s) slices.set(ref.id, (s = wordSliceIndex(ref.voiceover!.metadata!.alignment!)));
-    return s;
-  };
+  const slicesOf = (ref: MediaRef | undefined) =>
+    getOrMake(slices, ref?.id ?? "", () => wordSliceIndex(ref?.voiceover?.metadata?.alignment ?? []));
   for (const { layer, scenes } of scenesByLayer) {
     for (const scene of scenes) {
       const taus = scene.timeline?.superTau?.taus ?? [];
@@ -136,7 +135,7 @@ function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { laye
         const ref = refById.get(tau.audioSegment?.mediaRefId ?? "");
         if (!textIsChecked(tau, ref)) continue;
         const seg = tau.audioSegment;
-        const slice = playsNoWords(tau) ? [] : slicesOf(ref!)(seg.offset, plus(seg.offset, seg.duration));
+        const slice = playsNoWords(tau) ? [] : slicesOf(ref)(seg.offset, plus(seg.offset, seg.duration));
         const alignWords = slice.map((aw) => driftNormalize(aw.word)).filter(Boolean);
         const tauWords = tokenizeNormalized(tau.text?.string ?? "");
 
@@ -190,13 +189,13 @@ export const tauTextDriftRule = defineRule({
         const tau = tr?.timeline?.superTau?.taus?.find((t) => t.id === p.tauId);
         const align = project.mediaRefById.get(p.mediaRefId)?.voiceover?.metadata?.alignment;
         if (!tau || !align) continue;
-        edits.push({ type: "setTranscriptTauText", tauId: p.tauId!, text: insertMissingWords(tau.text?.string ?? "", wordsInSpan(align, p.offset, p.offset + p.duration)) });
+        edits.push({ type: "setTranscriptTauText", tauId: tau.id, text: insertMissingWords(tau.text?.string ?? "", wordsInSpan(align, p.offset, p.offset + p.duration)) });
         continue;
       }
       const track = project.tracks.find((t) => t.scene.id === p.sceneId);
       const tau = track?.scene.timeline.superTau.taus.find((t) => t.id === p.tauId);
-      const seg = tau?.audioSegment;
-      if (!track || !tau || !seg?.mediaRefId) continue;
+      if (!track || !tau || !isAudioTau(tau)) continue;
+      const seg = tau.audioSegment;
       const text = p.blank ? blankClipText(track, tau)
         : insertMissingWords(tau.text?.string ?? "", wordsInSpan(project.mediaRefById.get(seg.mediaRefId)?.voiceover?.metadata?.alignment ?? [], seg.offset, plus(seg.offset, seg.duration)));
       if (!text) continue;
@@ -218,8 +217,8 @@ export const tauTextDriftRule = defineRule({
  *  source (its formatting survives) when it still pairs against the whole alignment; else the
  *  resolver's words for the track, which for the blank clip are the raw spelling. Either way
  *  the clip gets exactly the slice Descript's lJ expects, so the drift clears. */
-function blankClipText(track: ResolvedTrack, tau: TrackTau): string | null {
-  const seg = tau.audioSegment!;
+function blankClipText(track: ResolvedTrack, tau: TimedTau<TrackTau>): string | null {
+  const seg = tau.audioSegment;
   let words: FormattedWord[] | null = null;
   const audioTaus = (track.transcript?.timeline?.superTau?.taus ?? []).filter(isActiveAudioTau);
   try {

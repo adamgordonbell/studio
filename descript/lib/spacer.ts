@@ -10,11 +10,11 @@
  */
 
 import { asRef } from "./clock-types.js";
-import type { TauSpec } from "./store/types.js";
+import type { SpacerSpec } from "./store/types.js";
 
 /** A spacer `duration` seconds long. suppressAutoMerge keeps Descript from folding it into
  *  the clips beside it. */
-export const spacerSpec = (duration: number): TauSpec => ({ mediaRefId: undefined, offset: asRef(0), duration, gain: 0, suppressAutoMerge: true });
+export const spacerSpec = (duration: number): SpacerSpec => ({ mediaRefId: undefined, offset: asRef(0), duration, gain: 0, suppressAutoMerge: true });
 
 /** Is this audio segment (a stored clip's, or a TauSpec) a spacer? No segment at all is not
  *  one, and neither is a no-media segment whose gain is missing (that means 1) or not 0. */

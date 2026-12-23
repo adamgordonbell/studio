@@ -177,10 +177,10 @@ export class AudioParam {
         h = c - u - t;
       }
       const p = Math.min(e - o, h);
-      if (l!.kind === "set") {
+      if (l?.kind !== "ramp") {
         for (let k = 0; k < p; k++) out[o++] = r;
       } else {
-        const g = l!.grow;
+        const g = l.grow;
         for (let k = 0; k < p; k++) {
           out[o++] = r;
           r += g;

@@ -15,6 +15,7 @@ import type { Edit } from "../lib/store/types.js";
 import type { RefScenes } from "./reality-schedule.js";
 import type { RemovedSpan } from "../lib/fst/removed-spans.js";
 import type { GapKind } from "../lib/fst/lane-gaps.js";
+import type { ViewSegment } from "../lib/fst/types.js";
 import type { RowRule } from "../lib/lint/rule-names.js";
 export { rowTrackSpan, rowClipSpan } from "../lib/fst/row-span.js";
 import type { FindingRow, LintRow, QuestionSetSummary } from "../lib/fst/routes.js";
@@ -121,27 +122,6 @@ export interface SessionSlice {
 // OUT of the store: they live in module-level `const` holders in main.ts, so the store
 // stays JSON-ish and `window.__state()` dumpable.
 
-/** One derived view segment as main.ts consumes it (client/derive.ts ViewSegment plus
- *  the fields the render/interaction code reads). Times: outStart/outEnd are CompT;
- *  sourceStart/sourceEnd/rawStart/rawEnd are in the segment's OWN ref clock (SeqT for
- *  combined-sequence refs) — kept plain here because they ride derive output verbatim. */
-export interface SegLike {
-  type: string;
-  playable?: boolean;
-  tauId?: string;
-  sourceId?: string;
-  sourceStart?: number;
-  sourceEnd?: number;
-  outStart?: number;
-  outEnd?: number;
-  rawStart?: number;
-  rawEnd?: number;
-  text?: string;
-  speed?: number;
-  duration?: number;
-  toName?: string;
-  dur?: number;
-}
 
 /** The rendered composition view: which comp, its derived geometry, and the fold-lane
  *  camera (zoom/scroll). One writer: loadSegs/apply (data) + the interaction handlers
@@ -156,7 +136,9 @@ export interface ViewSlice {
   collapse: boolean;
   projName: string;
   srcNames: string[];
-  segs: SegLike[];
+  /** The derived segments. outStart/outEnd are composition time; sourceStart/sourceEnd/rawStart/
+   *  rawEnd are on the segment's OWN recording's clock (sequence time for a combined sequence). */
+  segs: ViewSegment[];
   layout: { x: number; w: number }[];
   sel: number;
   /** The clip the user CLICKED (tau id) — what ⌫ and the corner ✕ remove. Separate from `sel`,

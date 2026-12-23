@@ -20,8 +20,7 @@
  *     word: a pause ends in a word, and a clip that plays on this long after its last one is
  *     one whose end was read off a bad word (tau-overhang). That word is repaired by the next
  *     save, and from then on this row is the only one that shows it.
- *   - Skip comps that look like raw imports (≤3 audio-bearing taus, or a
- *     single tau covering ≥80% of the comp's duration).
+ *   - Skip comps nobody has cut (lib/cut-comp.ts).
  *   - Limit per-comp output to `topN` (default 10) by largest gap.
  *
  * Severity: warn. Never auto-fixable: legitimate cases (deliberate pauses,
@@ -31,7 +30,7 @@
 import { clampedEnd } from "../../load-heals.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Tau, AlignmentWord } from "../../types.js";
+import type { AlignmentWord } from "../../types.js";
 import { asComp, type CompT } from "../../clock-types.js";
 import { spanLookup } from "../../span-index.js";
 
@@ -42,10 +41,6 @@ const MAX_TAU_SEC = 60.0;
 // like one that never gets shorter, every fix promoting the next in), so it sits above any real
 // episode: raised from 10 on 2026-07-31.
 const TOP_N_PER_COMP = 500;
-
-// Seed-comp heuristics
-const MIN_TAUS_FOR_EDITED_COMP = 4;
-const SINGLE_TAU_DOMINANCE = 0.8;
 
 export interface TauSuspectGapPayload {
   compName: string;
@@ -103,15 +98,6 @@ function gapSpans(words: AlignmentWord[], tauStart: number, tauEnd: number): Gap
   return gaps;
 }
 
-function looksLikeSeedComp(taus: readonly Tau[]): boolean {
-  const audioTaus = taus.filter((t) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 0);
-  if (audioTaus.length < MIN_TAUS_FOR_EDITED_COMP) return true;
-  const totalDur = audioTaus.reduce((s, t) => s + (t.audioSegment!.duration ?? 0), 0);
-  const longest = audioTaus.reduce((m, t) => Math.max(m, t.audioSegment!.duration ?? 0), 0);
-  if (totalDur > 0 && longest / totalDur >= SINGLE_TAU_DOMINANCE) return true;
-  return false;
-}
-
 export const tauSuspectGapRule = defineRule({
   name: "tau-suspect-gap",
   description:
@@ -128,18 +114,14 @@ export const tauSuspectGapRule = defineRule({
       maxGap: number;
     }
 
-    for (const { name: compName, taus, starts } of comps) {
-      if (looksLikeSeedComp(taus)) continue;
+    for (const { name: compName, isCut, heard } of comps) {
+      if (!isCut) continue;
 
       const hits: Hit[] = [];
-      let idx = 0;
 
-      for (const tau of taus) {
-        const seq = starts[idx]; // this tau's comp start (silence + speed correct)
-        idx++;
-        const seg = tau.audioSegment;
-        const dur = seg?.duration ?? 0;
-        if (!seg?.mediaRefId || dur <= 0 || dur > MAX_TAU_SEC) continue;
+      for (const { tau, a: seg, index, start: seq } of heard) {
+        const dur = seg.duration;
+        if (dur > MAX_TAU_SEC) continue;
         const ref = refById.get(seg.mediaRefId);
         const alignment = ref?.voiceover?.metadata?.alignment;
         if (!alignment) continue;
@@ -171,7 +153,7 @@ export const tauSuspectGapRule = defineRule({
           payload: {
             compName,
             tauId: tau.id,
-            tauIndex: idx,
+            tauIndex: index + 1,
             seqOffset: seq,
             compTime,
             compTimeEnd,

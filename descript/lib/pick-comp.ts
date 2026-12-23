@@ -18,7 +18,8 @@ export const cname = (c: ResolvedComposition): string => c.composition.name ?? "
 /** What carries a composition's name: a resolved composition, or a raw one (or any `{ name }`). */
 type NamedComposition = { composition: { name?: string } } | { name?: string };
 
-const nameOf = (c: NamedComposition): string => ("composition" in c ? c.composition.name : c.name) ?? "?";
+/** What the rules here go by: its name, "?" when it has none. */
+export const nameOf = (c: NamedComposition): string => ("composition" in c ? c.composition.name : c.name) ?? "?";
 
 export type CompositionMatch<T> =
   | { status: "found"; comp: T }

@@ -21,6 +21,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { isCoverageShort as isShort } from "./label-coverage.js";
+import { getOrMake } from "./maps.js";
 
 /** One tile of a track labeling. Full format doc (incl. the tile-fields vs
  *  sidecar-diagnostics distinction): docs/labels-format.md. */
@@ -219,8 +220,7 @@ function slugRecordings(project: ResolvedProject): Map<string, Set<string>> {
     const meta = trackMeta(project, t, idx);
     if (!meta) return;
     const slug = labelSlug(meta.name);
-    if (!out.has(slug)) out.set(slug, new Set());
-    out.get(slug)!.add(recKey(recordingOf(t.mediaRef)));
+    getOrMake(out, slug, () => new Set()).add(recKey(recordingOf(t.mediaRef)));
   });
   for (const scene of doc?.sequenceScenes ?? []) {
     const refId = scene.timeline?.superTau?.taus?.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
@@ -230,8 +230,7 @@ function slugRecordings(project: ResolvedProject): Map<string, Set<string>> {
     const name = speakerId ? project.voiceMap.byId.get(speakerId) : undefined;
     if (!ref || !name) continue;
     const slug = labelSlug(String(name));
-    if (!out.has(slug)) out.set(slug, new Set());
-    out.get(slug)!.add(recKey(recordingOf(ref)));
+    getOrMake(out, slug, () => new Set()).add(recKey(recordingOf(ref)));
   }
   return out;
 }

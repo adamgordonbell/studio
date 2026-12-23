@@ -30,6 +30,7 @@ import { NO_WORD, clipsOf, componentTime, hasNonBlank, hasWordChar, isScratchTex
 import { ORDERED_TRACKS, inOrder, orderKey } from "./component-order.js";
 import { APP_DOCUMENT, walkIds } from "./doc-references.js";
 import { ALL_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js";
+import { mustGet } from "./maps.js";
 
 /** One reason the app would reject the document. */
 export interface AppProblem {
@@ -55,6 +56,8 @@ interface IdUse {
 function idUses(doc: unknown): Map<string, IdUse> {
   const uses = new Map<string, IdUse>();
   const seenRefs = new Set<string>();
+  // most references are a word's speaker: the same few ids at the same place in the table
+  const seenAt = new Map<object, Set<string>>();
   const useOf = (id: string): IdUse => {
     let u = uses.get(id);
     if (!u) uses.set(id, (u = { entities: [], refs: [] }));
@@ -65,6 +68,10 @@ function idUses(doc: unknown): Map<string, IdUse> {
       useOf(id).entities.push({ type: decl.type, sharedOk: decl.sharedOk });
       return;
     }
+    let at = seenAt.get(decl);
+    if (!at) seenAt.set(decl, (at = new Set()));
+    if (at.has(id)) return;
+    at.add(id);
     const key = `${id}\0${decl.types.join("|")}\0${decl.weak}`;
     if (seenRefs.has(key)) return;
     seenRefs.add(key);
@@ -200,19 +207,20 @@ export function appProblems(doc: DescriptDocument): AppProblem[] {
     const scenesOf = (...kinds: SceneKind[]) => documentScenes(doc, kinds).map((s) => s.scene as unknown as RawScene);
     const scenes = scenesOf(...ALL_SCENES);
     const clips = new Map(scenes.map((s) => [s, clipsOf(s, refs)]));
+    const clipsIn = (s: RawScene) => mustGet(clips, s, "clips");
     const compositions = scenesOf("composition");
     if (doc.isStoryboard) {
       const byId = new Map(compositions.map((c) => [c.id, c]));
       for (const id of folderCompositions(doc)) {
         const c = byId.get(id);
-        if (c) problems.push(...cardProblems(c, clips.get(c)!));
+        if (c) problems.push(...cardProblems(c, clipsIn(c)));
       }
       for (const p of scenesOf("pin")) {
         if (isPlaceholderPin(p, refs)) problems.push(problem("empty pin", p.id, `Placeholder track types are deprecated. Invalid track: ${p.id}`));
       }
     }
-    for (const c of compositions) problems.push(...componentProblems(c, clips.get(c)!));
-    for (const s of scenes) problems.push(...alignmentProblems(s, clips.get(s)!));
+    for (const c of compositions) problems.push(...componentProblems(c, clipsIn(c)));
+    for (const s of scenes) problems.push(...alignmentProblems(s, clipsIn(s)));
     return problems;
   } catch (e) {
     // The app does the same: whatever its check throws, the document is invalid.

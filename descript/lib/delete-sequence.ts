@@ -100,7 +100,8 @@ export interface DeleteSequencePlan {
 export function planDeleteSequence(project: ResolvedProject, query: string): DeleteSequencePlan {
   const doc = project.doc;
   const sequence = findSequenceExact(doc, query);
-  const ref = doc.mediaLibrary.mediaRefs.find((r) => r.id === sequence.refId)!;
+  const ref = doc.mediaLibrary.mediaRefs.find((r) => r.id === sequence.refId);
+  if (!ref) throw new Error(`sequence "${sequence.label}": its media ref ${sequence.refId} is not in the project`);
   const sceneIds = ref.audio?.trackSceneIds ?? [];
   const sceneById = new Map((doc.sequenceScenes ?? []).map((s) => [s.id, s]));
   const scenes: RemovedScene[] = sceneIds.map((id) => {

@@ -22,12 +22,14 @@ import { DPR, WORD_MIN_PXPS } from "../paint.js";
 import { foldFrame, foldHitAt, overviewPx, segmentAt, timeHeldAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
 import { paintFold } from "../fold-paint.js";
 import { SEL_MIN, type Marquee } from "../marquee-drag.js";
-import { A, pointIn } from "../dom.js";
+import { A, context2d, pointIn } from "../dom.js";
 import { foldClicks } from "../click-guard.js";
 import { findingListen } from "../aud-policy.js";
 import * as layout from "../../lib/fst/layout.js";
-import { atTrimFloor, dragSource } from "../trim-drag.js";
+import { atTrimFloor, dragSource, seated } from "../trim-drag.js";
+import { showHint } from "../hint.js";
 import { isSped, SPED_WHY } from "../../lib/fst/sped-clips.js";
+import { isSourced, keptAt } from "../../lib/fst/types.js";
 
 export interface FoldDeps {
   /** seek + play the comp transport at comp-time c (transport.startAt) — #fold click mid-play */
@@ -111,7 +113,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // the buttons have no cursor, so the center is the stable point. Same relayout→re-anchor
     // →clamp→draw order as the wheel handler; drawSrc keeps the follow-top source lane in step.
     const W=A("#fold").clientWidth; const centerPx=V.scrollX+W/2; const f=z/V.pxps;
-    V.pxps=z; document.querySelectorAll<HTMLElement>(".zoom").forEach(x=>x.classList.toggle("on",+x.dataset.z! === z));
+    V.pxps=z; document.querySelectorAll<HTMLElement>(".zoom").forEach(x=>x.classList.toggle("on",Number(x.dataset.z) === z));
     relayout(); V.scrollX=centerPx*f-W/2; clampScroll(); draw(); drawSrc();
   }
   // footer readout: top-lane and source-lane horizontal zoom (source locks to top unless focused)
@@ -141,9 +143,10 @@ export function createFold(deps: FoldDeps): FoldWidget {
     draw();
     // source lane → focus + frame the matching source range (or zoom deep on a point)
     const s=V.segs[V.sel]; let srcT: number|null=null, srcEnd: number|null=null;
-    if(s&&s.sourceStart!=null){ const map=(ct: number)=>Math.max(s.sourceStart!,Math.min(s.sourceEnd!,s.sourceStart!+(ct-s.outStart!)));
-      srcT=(s.outStart!=null)?map(t):(s.sourceStart+s.sourceEnd!)/2;
-      if(end!==null&&s.outStart!=null) srcEnd=map(end); }
+    if(s?.type==="kept"){ const map=(ct: number)=>Math.max(s.sourceStart,Math.min(s.sourceEnd,s.sourceStart+(ct-s.outStart)));
+      srcT=map(t);
+      if(end!==null) srcEnd=map(end); }
+    else if(s&&isSourced(s)) srcT=(s.sourceStart+s.sourceEnd)/2;
     // Stay comp-locked: the unfocused source lane pans/zooms with the top lane
     // (playheads vertically aligned), so the site is framed WITHOUT taking srcFocus —
     // taking it here routed Space onto the bottom track after every lint-row click,
@@ -182,7 +185,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   /** The last frame drawn: what the pointer handlers ask what is under them. */
   let frame: FoldFrame | null = null;
   function draw(){
-    const c=A("#fold") as HTMLCanvasElement; if(!c.width) return; const ctx=c.getContext("2d")!;
+    const c=A("#fold"); if(!c.width) return; const ctx=context2d(c);
     frame=foldFrame({ view:V, size:{w:c.width,h:c.height}, drag:IX.drag, hoverEdge:IX.hoverEdge, head:PB.headC,
       band:PB.audRange&&{range:PB.audRange,core:PB.audCoreC,loop:PB.audLoop}, markers:PR.markers, cursor:PR.probIdx,
       selection:SEL.foldSel, layers:PF.layerOn, edit:EDIT,
@@ -197,14 +200,16 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // edits-controller.ts.
   // Which edge is client/fold-frame.ts; how far and where to is client/trim-drag.ts.
   function clientContentX(e: MouseEvent){ const rect=A("#fold").getBoundingClientRect(); return (e.clientX-rect.left)+V.scrollX; }
-  function winDragMove(e: MouseEvent){ if(!IX.drag)return;
-    IX.drag.previewSrc=dragSource(V,IX.drag,clientContentX(e),e.altKey); draw(); }   // ⌥ = free drag, no word snap
+  function winDragMove(e: MouseEvent){ const d=IX.drag&&seated(V.segs,IX.drag); if(!d)return;
+    IX.drag={...d,previewSrc:dragSource(V,d,clientContentX(e),e.altKey)}; draw(); }   // ⌥ = free drag, no word snap
   function winDragUp(){ window.removeEventListener("mousemove",winDragMove); window.removeEventListener("mouseup",winDragUp);
-    const d=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!d)return;
+    const held=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!held)return;
     foldClicks.released();   // let go past the edge's limit, the pointer is over another clip
-    const s=V.segs[d.segIdx]; const orig=d.edge==="start"?s.sourceStart!:s.sourceEnd!;
+    const d=seated(V.segs,held);
+    if(!d){ showHint("that clip is no longer in the timeline",true); draw(); return; }
+    const s=keptAt(V.segs,d.segIdx), orig=d.edge==="start"?s.sourceStart:s.sourceEnd;
     if(Math.abs(d.previewSrc-orig)<0.02){ draw(); return; }   // negligible move = no-op
-    if(atTrimFloor(s,d.edge,d.previewSrc)&&s.tauId){ exec("edit.removeClip",{tauId:s.tauId}); return; }
+    if(atTrimFloor(s,d.edge,d.previewSrc)){ exec("edit.removeClip",{tauId:s.tauId}); return; }
     // The trim COMMIT (optimistic/round-trip write) lives in edits-controller.ts — dispatch it
     // through the command table. orig rides along for the extended/trimmed message + direction.
     exec("edit.trim",{tauId:d.tauId,edge:d.edge,toSrcTime:d.previewSrc,orig:orig}); }
@@ -265,7 +270,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       case "flag": e.preventDefault(); e.stopPropagation(); foldClicks.pressed(); exec("problems.jump",hit.nav); return;
       case "markerLane": return;
       case "overview": { e.preventDefault(); e.stopPropagation(); foldClicks.pressed(); overviewScroll(hit.px);
-        const mv=(ev: MouseEvent)=>overviewScroll(overviewPx(frame!,at(ev).x));
+        const mv=(ev: MouseEvent)=>{ if(frame) overviewScroll(overviewPx(frame,at(ev).x)); };
         const up=()=>{ window.removeEventListener("mousemove",mv); window.removeEventListener("mouseup",up); };
         follow(mv,up); return; }
       // The gutter arms listening, never an edit, so it works read-only and while frozen.
@@ -306,7 +311,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // drawSrc arrives via the sanctioned Ctx handle; startAt/audition/unfocusSrc via deps.
     mount(ctx: Ctx){
       drawSrc = ctx.drawSrc;   // capture the sanctioned source-lane repaint handle
-      document.querySelectorAll<HTMLElement>(".zoom").forEach(b=>b.onclick=()=>setZoom(+b.dataset.z!));
+      document.querySelectorAll<HTMLElement>(".zoom").forEach(b=>b.onclick=()=>setZoom(Number(b.dataset.z)));
       A("#fold").addEventListener("wheel",(e: WheelEvent)=>{ e.preventDefault();
         if(e.shiftKey||e.ctrlKey||e.metaKey){
           const rect=A("#fold").getBoundingClientRect(); const cssX=e.clientX-rect.left; const contentPx=V.scrollX+cssX;
@@ -315,10 +320,10 @@ export function createFold(deps: FoldDeps): FoldWidget {
           relayout(); V.scrollX=contentPx*f-cssX; clampScroll(); draw(); drawSrc();
         } else { V.scrollX+=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY); clampScroll(); draw(); drawSrc(); }
       },{passive:false});
-      const c=A("#fold") as HTMLCanvasElement;
+      const c=A("#fold");
       c.addEventListener("click",click);
-      c.addEventListener("dblclick",(e)=>{ const on=frame&&segmentAt(frame,at(e).x), s=on&&frame!.view.segs[on.segIdx];
-        if(s&&s.sourceStart!==undefined&&s.sourceEnd!==undefined) audition(s.sourceStart,s.sourceEnd,s.sourceId); });
+      c.addEventListener("dblclick",(e)=>{ if(!frame) return; const on=segmentAt(frame,at(e).x), s=on&&frame.view.segs[on.segIdx];
+        if(s&&isSourced(s)) audition(s.sourceStart,s.sourceEnd,s.sourceId); });
       c.addEventListener("mousemove",hover);
       c.addEventListener("mousedown",press);
     },

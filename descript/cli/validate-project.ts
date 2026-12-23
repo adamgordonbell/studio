@@ -125,17 +125,17 @@ async function main(): Promise<void> {
 
   // --- Replay commits ---
   let replay: { doc: unknown; errors: string[]; warnings: string[]; appliedCount: number };
-  if (sourceDoc && commits!.length === 0) {
+  if (sourceDoc && commits.length === 0) {
     // Snapshot-only (sparse_graph with no additional commits)
     console.log(`\nUsing snapshot directly (no commits to replay)`);
     replay = { doc: sourceDoc, errors: [], warnings: [], appliedCount: 0 };
-  } else if (sourceDoc && commits!.length > 0 && !isFile) {
+  } else if (sourceDoc && commits.length > 0 && !isFile) {
     // Snapshot + linear commits on top (sparse_graph)
-    console.log(`\nApplying ${commits!.length} linear commits on top of snapshot...`);
+    console.log(`\nApplying ${commits.length} linear commits on top of snapshot...`);
     let doc: unknown = sourceDoc;
     const errors: string[] = [];
     let applied = 0;
-    for (const commit of commits!) {
+    for (const commit of commits) {
       try {
         const c = commit as unknown as SparseGraphCommit;
         const delta = c.delta || c.graph?.delta;
@@ -149,11 +149,11 @@ async function main(): Promise<void> {
     replay = { doc, errors, warnings: [], appliedCount: applied };
   } else {
     // .debackup file or fallback: full commit replay
-    console.log(`\nReplaying ${commits!.length} commits...`);
+    console.log(`\nReplaying ${commits.length} commits...`);
     const startTime = Date.now();
-    replay = replayCommits(commits!);
+    replay = replayCommits(commits);
     const elapsed = Date.now() - startTime;
-    console.log(`Replayed ${replay.appliedCount}/${commits!.length} commits in ${elapsed}ms`);
+    console.log(`Replayed ${replay.appliedCount}/${commits.length} commits in ${elapsed}ms`);
   }
 
   if (replay.errors.length > 0) {
@@ -192,8 +192,8 @@ async function main(): Promise<void> {
   const chainOk = replay.errors.length === 0;
 
   console.log(`\n${"=".repeat(50)}`);
-  console.log(`Source: ${source!}`);
-  console.log(`Chain:    ${chainOk ? "OK" : "BROKEN"} (${replay.appliedCount}/${commits!.length} commits)`);
+  console.log(`Source: ${source}`);
+  console.log(`Chain:    ${chainOk ? "OK" : "BROKEN"} (${replay.appliedCount}/${commits.length} commits)`);
   console.log(`Document: ${docOk ? "OK" : "INVALID"}`);
   console.log(
     `Verdict:  ${chainOk && docOk ? "HEALTHY — should open in Descript" : "BROKEN — will likely fail to open"}`

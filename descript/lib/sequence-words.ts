@@ -278,7 +278,9 @@ export function applySetSequenceWords(
     if (!found) failed.push(`composition clip ${c.tauId}: gone`);
   }
   // the alignmentSource block
-  const meta = seq.mediaRef.voiceover!.metadata!;
+  const meta = seq.mediaRef.voiceover?.metadata;
+  const tau = seq.transcript.timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId === seq.mediaRef.id);
+  if (!meta || !tau) throw new Error(`setSequenceWords: sequence ${edit.sequenceMediaRefId} has no stored text`);
   const source = (meta.alignmentSource ?? []) as AlignmentSourceEntry[];
   let sourceAt = -1;
   if (edit.source) {
@@ -289,7 +291,7 @@ export function applySetSequenceWords(
   }
   if (failed.length) throw new Error(`setSequenceWords: not reset, the stored text changed since: ${failed.join("; ")}`);
 
-  const tau = seq.transcript.timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId === seq.mediaRef.id)!;
+
   tau.text = { ...tau.text, string: renderFormattedWords(next.words) };
   meta.alignment = next.alignment;
   if (edit.source) {

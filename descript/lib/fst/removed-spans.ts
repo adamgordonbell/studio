@@ -20,7 +20,7 @@
  * `applyFstEdit` in a unit test — see test/fst-removed-spans.test.ts.
  */
 
-import type { Tau, TrackTau } from "../types.js";
+import { isAudioTau, type AudioTau, type Tau, type TrackTau } from "../types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { isSpacer } from "../spacer.js";
 import type { TrackRefId } from "../id-types.js";
@@ -49,7 +49,14 @@ export interface RemovedSpan {
 }
 
 const seg = (t: Tau) => t.audioSegment;
-const isAudio = (t: Tau): boolean => { const a = seg(t); return !!a && !!a.mediaRefId; };
+/** What the nearest clip that plays a recording plays, going from `k` one way. */
+function nearestAudio(taus: Tau[], k: number, step: 1 | -1): AudioTau["audioSegment"] | null {
+  for (let i = k + step; i >= 0 && i < taus.length; i += step) {
+    const t = taus[i];
+    if (isAudioTau(t)) return t.audioSegment;
+  }
+  return null;
+}
 
 /**
  * Extract every removed (silenced) span from a track's tau timeline — the mirror of
@@ -63,19 +70,17 @@ export function extractRemovedSpans(taus: TrackTau[], trackMediaRefId: TrackRefI
     const t = taus[k];
     const od = renderedDuration(seg(t));
     if (isSpacer(seg(t))) {
-      const dur = seg(t)!.duration ?? 0; // the silenced SOURCE length (builder sets duration = s1−s0)
+      const dur = seg(t)?.duration ?? 0; // the silenced SOURCE length (builder sets duration = s1−s0)
       // nearest AUDIO tau on each side (skip any intervening spacers)
-      let L: Tau | null = null, R: Tau | null = null;
-      for (let i = k - 1; i >= 0; i--) if (isAudio(taus[i])) { L = taus[i]; break; }
-      for (let i = k + 1; i < taus.length; i++) if (isAudio(taus[i])) { R = taus[i]; break; }
-      const fLleft = L ? (seg(L)!.offset ?? 0) + (seg(L)!.duration ?? 0) : null; // left neighbour's source END
-      const fRright = R ? seg(R)!.offset ?? 0 : null;                           // right neighbour's source START
+      const L = nearestAudio(taus, k, -1), R = nearestAudio(taus, k, 1);
+      const fLleft = L ? (L.offset ?? 0) + (L.duration ?? 0) : null; // left neighbour's source END
+      const fRright = R ? R.offset ?? 0 : null;                      // right neighbour's source START
       let raw: [number, number] | null = null;
       let ambiguous = false;
       const contiguous =
         fLleft != null && fRright != null &&
         Math.abs(fLleft + dur - fRright) <= EPS &&
-        seg(L!)!.mediaRefId === seg(R!)!.mediaRefId;
+        L?.mediaRefId === R?.mediaRefId;
       if (contiguous) {
         raw = [fLleft, fRright];                 // mid-clip redact: both neighbours agree
       } else if (fLleft != null) {

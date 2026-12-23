@@ -28,7 +28,7 @@ import type { Tier } from "./tier.js";
 import type { MarkRow, RowQuestion } from "./marks.js";
 import type { FindingSpan, NoSpan, SeqSpan } from "../lint/finding-span.js";
 import type { None } from "../none.js";
-import type { Turn, TurnSub } from "../lint/rules/tau-crosstalk.js";
+import type { Turn, TurnSub } from "../turn-direction.js";
 import type { SilenceKind } from "../audio/silence-plan.js";
 import type { SpreadPlan } from "../spread-edits.js";
 import type { OpLabel } from "./write-request.js";

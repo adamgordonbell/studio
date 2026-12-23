@@ -10,8 +10,8 @@
  */
 import { plus } from "../clock-types.js";
 import type { RefT, TrackT } from "../clock-types.js";
-import type { DescriptDocument, FormattedWord, ResolvedProject, Tau, Transcript } from "../types.js";
-import type { TauSpec } from "./types.js";
+import type { DescriptDocument, FormattedWord, ResolvedProject, Tau, Transcript, AudioTau } from "../types.js";
+import type { RecordingSpec } from "./types.js";
 import { holdsRecordedText } from "../coordinate-clock.js";
 import { PLAYING_SCENES, documentScenes } from "../doc-scenes.js";
 import { plainOf } from "../plain.js";
@@ -20,8 +20,9 @@ import { asRawWords, type RefWords } from "../text-layer.js";
 import { normalizeWord, pairTextWithAlignment, renderFormattedWords } from "../text/formatted-word.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { wordSliceIndex } from "../word-slice.js";
+import { getOrMake, mustGet } from "../maps.js";
 
-type MediaClip = Tau & { audioSegment: NonNullable<Tau["audioSegment"]> & { mediaRefId: string } };
+type MediaClip = AudioTau;
 
 /** Every clip that plays a sequence or recording `cites` names, with its place in its scene. */
 export function* clipsCiting(doc: DescriptDocument, cites: (mediaRefId: string) => boolean): Generator<{ tau: MediaClip; taus: Tau[]; index: number }> {
@@ -77,8 +78,7 @@ export function refreshClips(
   for (const { tau, taus, index } of clipsCiting(doc, (id) => words.has(id))) {
     if (!holdsRecordedText(tau)) continue;
     const { mediaRefId, offset, duration } = tau.audioSegment;
-    let slice = slicers.get(mediaRefId);
-    if (!slice) slicers.set(mediaRefId, (slice = wordSliceIndex(words.get(mediaRefId)!())));
+    const slice = getOrMake(slicers, mediaRefId, () => wordSliceIndex(mustGet(words, mediaRefId, "words")()));
     const now = tau.audioSegment.channels === "video" ? [] : slice(offset, plus(offset, duration));
     if (keeps(tau, now)) continue;
     const old = tau.text.string;
@@ -86,7 +86,7 @@ export function refreshClips(
     if (now.length === 0 && !old.trim()) continue;
     const text = now.length > 0 ? renderFormattedWords(now).trimEnd() : "\n";
     if (text === old.trimEnd()) continue;
-    setClipText(taus, index, now.length > 0 ? text + (old.match(/\s*$/)![0] || " ") : text);
+    setClipText(taus, index, now.length > 0 ? text + (old.slice(old.trimEnd().length) || " ") : text);
   }
 }
 
@@ -116,22 +116,22 @@ export function renderTrackClips(taus: Tau[], words: FormattedWord[]): void {
 }
 
 /**
- * The text addComposition gives an audio tau spec (the build's clips): the spec's own text, or its
+ * The text addComposition gives a recording's clip (the build's clips): the spec's own text, or its
  * formatted words rendered, then the paragraph rule (`continuesAsParagraph` drops the trailing
  * "\n", a paragraph-ending clip gets one) and `prependText`. Exported so a clip spliced into an
  * existing comp from a build plan (`descript swap`) carries exactly the text a rebuild would.
  */
-export function buildSpecText(project: ResolvedProject, spec: TauSpec): string {
+export function buildSpecText(project: ResolvedProject, spec: RecordingSpec): string {
   // Derive text from formatted words when not provided by the caller.
   // sliceFormattedWords + renderFormattedWords produces properly formatted text
   // that matches the underlying alignment (no drift).
-  const words = spec.mediaRefId ? mediaWords(project, spec.mediaRefId) : [];
+  const words = mediaWords(project, spec.mediaRefId);
   let text: string;
   if (spec.text) {
     text = spec.text;
-    warnOfOtherWords(text, words, spec.offset!, spec.duration!);
+    warnOfOtherWords(text, words, spec.offset, spec.duration);
   } else if (words.length > 0) {
-    text = spanText(words, spec.offset!, spec.duration!, "\n");
+    text = spanText(words, spec.offset, spec.duration, "\n");
   } else {
     throw new Error("addComposition: audio tau spec must include text or have formatted words");
   }

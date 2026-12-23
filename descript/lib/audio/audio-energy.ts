@@ -14,6 +14,7 @@ import { identitySeg, outEnd, trackSlots, type TrackSeg } from "../coordinate-cl
 import { kthSmallest, positives } from "./order-stat.js";
 import type { Tau, ResolvedProject, ResolvedComposition, Composition, AudioEnergies } from "../types.js";
 import { requireComposition } from "../pick-comp.js";
+import { dropOldest } from "../maps.js";
 
 /** Downloads audio for an asset and returns the local file path. */
 export type AudioFetcher = (assetGuid: string) => Promise<string>;
@@ -204,7 +205,7 @@ function readRmsFile(rmsPath: string): Float64Array {
   const rms = new Float64Array(buf.buffer, buf.byteOffset + 8, (buf.byteLength - 8) / 8);
   rmsRead.delete(rmsPath);
   rmsRead.set(rmsPath, { size: st.size, mtimeMs: st.mtimeMs, rms });
-  if (rmsRead.size > RMS_READ_MAX) rmsRead.delete(rmsRead.keys().next().value!);
+  dropOldest(rmsRead, RMS_READ_MAX);
   return rms;
 }
 

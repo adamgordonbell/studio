@@ -166,7 +166,7 @@ export const trackSyncRule = defineRule({
   needs: ["project", "clocks"],
   check({ project, clocks }) {
     const issues: Issue<"track-sync">[] = [];
-    const names = [...clocks.keys()];
+    const played = [...clocks];
     // Only tracks of ONE sequence must be co-timed: each sequence has its own clock, so a
     // pair from two sequences (e.g. "host" in the interview vs "host narration" in the
     // solo narration) has no relation to keep and read as a false ERROR. A track in no
@@ -179,12 +179,10 @@ export const trackSyncRule = defineRule({
       if (inA.length === 0 || !groups.some((g) => g.has(B))) return true;
       return inA.some((g) => g.has(B));
     };
-    for (let i = 0; i < names.length; i++) {
-      for (let j = i + 1; j < names.length; j++) {
-        const A = names[i];
-        const B = names[j];
+    for (const [i, [A, segsA]] of played.entries()) {
+      for (const [B, segsB] of played.slice(i + 1)) {
         if (!shareSequence(A, B)) continue;
-        for (const sp of syncSpans(clocks.get(A)!, clocks.get(B)!)) {
+        for (const sp of syncSpans(segsA, segsB)) {
           issues.push({
             rule: "track-sync",
             severity: "error",

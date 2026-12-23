@@ -94,10 +94,10 @@ export function join(parts: Tracked[], sep: string): Tracked {
 
 // `\s` is the set String.prototype.trim removes (WhiteSpace and LineTerminator).
 export function trimStart(t: Tracked): Tracked {
-  return slice(t, /^\s*/.exec(t.text)![0].length);
+  return slice(t, t.text.length - t.text.trimStart().length);
 }
 export function trimEnd(t: Tracked): Tracked {
-  return slice(t, 0, t.text.length - /\s*$/.exec(t.text)![0].length);
+  return slice(t, 0, t.text.trimEnd().length);
 }
 export function trim(t: Tracked): Tracked {
   return trimEnd(trimStart(t));

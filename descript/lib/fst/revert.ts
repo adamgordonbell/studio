@@ -19,6 +19,7 @@
 import { wordKeys } from "../word-key.js";
 import { asRef, later, plus, type RefT, type TrackT } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau, TrackTau } from "../types.js";
+import { isAudioTau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { wordsInSpan } from "../word-slice.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
@@ -202,9 +203,10 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
     const what = wantBlocked ? "restored" : "struck";
     for (const [b0, b1] of lane.bands) {
       const hits = found.taus
-        .map((t) => ({ t, a: t.audioSegment }))
-        .filter((x) => x.a?.mediaRefId === lane.refId && x.a.offset != null && x.a.duration != null)
-        .map((x) => ({ tau: x.t, lo: x.a!.offset, hi: x.a!.offset + x.a!.duration, a: x.a! }))
+        .filter(isAudioTau)
+        .map((tau) => ({ tau, a: tau.audioSegment }))
+        .filter(({ a }) => a.mediaRefId === lane.refId && a.offset != null && a.duration != null)
+        .map(({ tau, a }) => ({ tau, lo: a.offset, hi: a.offset + a.duration, a }))
         .filter((c) => c.lo < b1 - EPS && c.hi > b0 + EPS)
         .sort((x, y) => x.lo - y.lo);
       if (hits.length === 0) {
@@ -365,10 +367,11 @@ function revertCutLane(
   if (!rc) return { reason: `composition "${lane.comp ?? "?"}" no longer in the project` };
   const taus: Tau[] = rc.composition.timeline.superTau.taus;
   // Same-ref kept clips in comp order, with their source coverage.
-  const allClips = taus
-    .map((t, i) => ({ t, i, a: t.audioSegment }))
-    .filter((x) => x.a?.mediaRefId === lane.refId && x.a.offset != null && x.a.duration != null)
-    .map((x) => ({ tau: x.t, order: x.i, lo: x.a!.offset, hi: x.a!.offset + x.a!.duration, a: x.a! }));
+  const allClips = taus.flatMap((tau, order) => {
+    if (!isAudioTau(tau)) return [];
+    const a = tau.audioSegment;
+    return a.mediaRefId === lane.refId && a.offset != null && a.duration != null ? [{ tau, order, lo: a.offset, hi: a.offset + a.duration, a }] : [];
+  });
   if (allClips.length === 0) return { reason: "no clip on this source remains in the composition" };
   // A row that recorded the clip it cut is judged against that clip's own pieces only. A
   // composition can play the same stretch of the recording twice (two clips overlapping in
@@ -511,10 +514,11 @@ function revertCutLane(
  * caller then judges against every clip on the recording, as rows without the record always were.
  */
 function ownPieces<C extends { tau: Tau; lo: number; hi: number }>(clips: C[], lane: CompCutLane): C[] | null {
-  if (!lane.clip?.id || !lane.host) return null;
+  const was = lane.clip?.id;
+  if (!was || !lane.host) return null;
   const w0 = lane.host.offset;
   const w1 = lane.host.offset + lane.host.duration;
-  const k = clips.findIndex((c) => c.tau.id === lane.clip!.id);
+  const k = clips.findIndex((c) => c.tau.id === was);
   if (k < 0) return null;
   const out: C[] = [];
   let end = -Infinity;
@@ -533,6 +537,7 @@ interface SpacerSpan<C extends RefT = RefT> {
   /** the spacer's slice of the lane's SOURCE clock (what its gain:0 gap displaced) */
   src: Band | null; // null = unmappable (neighbour gap disagrees with spacer length)
 }
+type MappedSpacer = SpacerSpan<TrackT> & { src: Band };
 
 /** Assign each gain:0 spacer in a track scene its displaced source range, by
  *  interpolating between the surrounding same-ref audio taus. A run of spacers between
@@ -718,9 +723,9 @@ function revertSilenceLane(
 
   // Map live spacers to source ranges; group this lane's bands by covering spacer.
   const spacers = mapSpacers(taus, lane.refId);
-  const bySpacer = new Map<string, { sp: SpacerSpan<TrackT>; bands: Band[] }>();
+  const bySpacer = new Map<string, { sp: MappedSpacer; bands: Band[] }>();
   for (const band of lane.bands) {
-    const sp = spacers.find((s) => s.src && s.src[0] - EPS <= band[0] && band[1] <= s.src[1] + EPS);
+    const sp = spacers.find((s): s is MappedSpacer => !!s.src && s.src[0] - EPS <= band[0] && band[1] <= s.src[1] + EPS);
     if (!sp) {
       return { reason: "the silenced gap holding this span has changed since — use undo" };
     }
@@ -779,7 +784,7 @@ function revertSilenceLane(
   const was = lane.clip?.audioSegment ? lane.clip : undefined;
   const edits: Edit[] = [];
   for (const { sp, bands } of bySpacer.values()) {
-    const [sL, sR] = sp.src!;
+    const [sL, sR] = sp.src;
     const like = neighbourAudio(sp.tau);
     // Does the recording carry on after this silenced gap (the next clip of the same recording
     // starts where the gap's silence ends)? Then a piece ending at sR is mid-clip.

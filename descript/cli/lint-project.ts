@@ -47,11 +47,11 @@ import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { registerDraft, registerTranscript } from "../lib/build/draft-registry.js";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
-import { compositionOrExit, resolveProjectId } from "./shared.js";
+import { compositionOrExit, resolveProjectId, transcriptSequence } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
+import { resolveProject } from "../lib/doc-helpers.js";
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
@@ -183,12 +183,12 @@ export async function main(): Promise<void> {
     }
     // on a copy: resolving clamps the doc in place, and the rules must see it as stored
     const seqs = resolveProject(structuredClone(rawDoc)).sequences;
-    const labels = seqs.map(sequenceLabel);
-    const label = options.sequence ?? sequenceLabel(seqs.find((q) => q.tracks.length >= 2) ?? seqs[0]);
-    if (!labels.includes(label)) {
-      console.error(`\n--sequence: no sequence "${label}" (have: ${labels.map((l) => JSON.stringify(l)).join(", ")})`);
+    const picked = transcriptSequence(seqs, options.sequence);
+    if ("error" in picked) {
+      console.error(`\n${picked.error}`);
       process.exit(2);
     }
+    const { label } = picked;
     registerTranscript(projectId, label, options.transcript);
     console.log(`   Transcript for sequence "${label}": ${path.resolve(options.transcript)} (recorded)`);
   }

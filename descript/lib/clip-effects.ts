@@ -9,6 +9,7 @@
  *
  * Type-only imports keep this safe for the browser bundle.
  */
+import type { RefT } from "./clock-types.js";
 import type { AudioSegment, Effect } from "./types.js";
 
 type Keyframe = { offset: number; value: unknown; curve?: unknown };
@@ -61,7 +62,7 @@ function cropCurve(ks: Keyframe[], [lo, hi]: Span): Keyframe[] {
 
 /** The clip's effects as a piece playing `[offset, offset + duration]` has them, ids included. A
  *  span the clip has exactly takes them as they are. */
-export function effectsOfPiece(clip: HasEffects, offset: number, duration: number): Effect[] {
+export function effectsOfPiece(clip: HasEffects, offset: RefT, duration: number): Effect[] {
   const effects = clip.effects ?? [];
   if (offset === clip.offset && duration === clip.duration) return effects;
   return effects.map((e) => {

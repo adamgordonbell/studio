@@ -11,27 +11,29 @@
  */
 
 /** Per-mediaRefId word timing for snapping cut boundaries to word edges. */
-export type WordTimingMap = Map<string, { startTime: number; endTime: number }[]>;
+export type WordTimingMap = Map<string, { startTime: RefT; endTime: RefT }[]>;
 export { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
+import { asComp, earlier, later, plus, asRef } from "../clock-types.js";
+import type { RefT } from "../clock-types.js";
 import type {
   RenderedAudio,
   TauMapping,
   SilentRegion,
   TauEdit,
 } from "../types.js";
-import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
+import { renderedDuration, tauCompStarts, clipSrc } from "../coordinate-clock.js";
 import { candidates } from "../span-index.js";
 
 // --- Constants ---
 const FRONT_PAD = 0.35;          // 350ms after previous sound
 const BACK_PAD = 0.15;           // 150ms before next sound
 
-type Timed = { startTime: number; endTime: number };
+type Timed = { startTime: RefT; endTime: RefT };
 const startOf = (w: Timed) => w.startTime;
 const endOf = (w: Timed) => w.endTime;
 
 /** The words with any part inside (start, end), in order, by index: the plan asks once per silence. */
-function wordsOverlapping(words: Timed[], start: number, end: number): Timed[] {
+function wordsOverlapping(words: Timed[], start: RefT, end: RefT): Timed[] {
   const [from, to] = candidates(words, "start-end", startOf, endOf, start, end);
   return words.slice(from, to).filter((w) => w.endTime > start && w.startTime < end);
 }
@@ -62,19 +64,19 @@ function wordsOverlapping(words: Timed[], start: number, end: number): Timed[] {
  * keep), so a silence pass can only shorten source coverage, never duplicate it.
  */
 export function snapKeepsToWords(
-  keeps: { offset: number; duration: number }[],
-  alignWords: { startTime: number; endTime: number }[] | undefined,
-  tauStart?: number,
-  tauEnd?: number,
-): { offset: number; duration: number }[] {
+  keeps: { offset: RefT; duration: number }[],
+  alignWords: Timed[] | undefined,
+  tauStart?: RefT,
+  tauEnd?: RefT,
+): { offset: RefT; duration: number }[] {
   if (!alignWords || alignWords.length === 0) return keeps;
 
-  const out: { offset: number; duration: number }[] = [];
-  let prevEnd = -Infinity; // previous keep's snapped end (source time)
+  const out: { offset: RefT; duration: number }[] = [];
+  let prevEnd = asRef(-Infinity); // previous keep's snapped end (source time)
 
   for (const k of keeps) {
     const kStart = k.offset;
-    const kEnd = k.offset + k.duration;
+    const kEnd = plus(k.offset, k.duration);
 
     let snappedStart = kStart;
     let snappedEnd = kEnd;
@@ -107,7 +109,7 @@ export function snapKeepsToWords(
     if (snappedEnd < snappedStart) snappedEnd = snappedStart; // degenerate → 0-length (planEdits drops <50ms)
 
     out.push({ offset: snappedStart, duration: snappedEnd - snappedStart });
-    prevEnd = Math.max(prevEnd, snappedEnd);
+    prevEnd = later(prevEnd, snappedEnd);
   }
 
   return out;
@@ -230,24 +232,24 @@ export function planEdits(
 
     const speed = as.speed || 1;
     const renderStart = tauStarts[ti];
-    const renderEnd = renderStart + renderedDuration(as);
+    const renderEnd = plus(renderStart, renderedDuration(as));
 
     // Output clock → source time: srcT = offset + (outT - outStart) * speed
     // (coordinate-clock `clip`'s formula, applied per tau).
     const sourceCuts = cuts.map(c => ({
-      start: as.offset + (Math.max(c.cutStart, renderStart) - renderStart) * speed,
-      end: as.offset + (Math.min(c.cutEnd, renderEnd) - renderStart) * speed,
+      start: clipSrc(as, renderStart, later(asComp(c.cutStart), renderStart)),
+      end: clipSrc(as, renderStart, earlier(asComp(c.cutEnd), renderEnd)),
     })).filter(c => c.end > c.start);
 
     if (sourceCuts.length === 0) continue;
 
     // Merge overlapping cuts
     sourceCuts.sort((a, b) => a.start - b.start);
-    const merged: { start: number; end: number }[] = [sourceCuts[0]];
+    const merged: { start: RefT; end: RefT }[] = [sourceCuts[0]];
     for (let i = 1; i < sourceCuts.length; i++) {
       const last = merged[merged.length - 1];
       if (sourceCuts[i].start <= last.end) {
-        last.end = Math.max(last.end, sourceCuts[i].end);
+        last.end = later(last.end, sourceCuts[i].end);
       } else {
         merged.push(sourceCuts[i]);
       }
@@ -272,7 +274,7 @@ export function planEdits(
     // after "I know." — is not heard here; clamping to it pulled a cut that ran to the clip's
     // end back short of it and left the clip's last ~0.1 s as a wordless clip of its own.
     // A cut in the middle of a clip with words on both sides is clamped exactly as before.
-    const clipEnd = as.offset + as.duration;
+    const clipEnd = plus(as.offset, as.duration);
     const refWordsAll = as.mediaRefId ? wordTimingMap.get(as.mediaRefId) : undefined;
     const wordsForClamp = refWordsAll && wordsOverlapping(refWordsAll, as.offset, clipEnd);
     // Smaller cuts aren't worth a seam. With the word-edge pads this makes the
@@ -280,19 +282,19 @@ export function planEdits(
     // → shorten to 0.5s" — the same shape as Descript's shorten-word-gaps
     // defaults (>0.8s → 0.5s).
     const MIN_REMOVAL = 0.25;
-    const clamped: { start: number; end: number }[] = [];
+    const clamped: { start: RefT; end: RefT }[] = [];
     for (const cut of merged) {
       let start = cut.start;
       let end = cut.end;
       if (wordsForClamp) {
-        let lastWordEnd = -Infinity;
-        let nextWordStart = Infinity;
+        let lastWordEnd: RefT | undefined;
+        let nextWordStart: RefT | undefined;
         for (const w of wordsForClamp) {
-          if (w.startTime < cut.start && w.endTime > lastWordEnd) lastWordEnd = w.endTime;
-          if (w.endTime > cut.end && w.startTime < nextWordStart) nextWordStart = w.startTime;
+          if (w.startTime < cut.start && (lastWordEnd === undefined || w.endTime > lastWordEnd)) lastWordEnd = w.endTime;
+          if (w.endTime > cut.end && (nextWordStart === undefined || w.startTime < nextWordStart)) nextWordStart = w.startTime;
         }
-        if (lastWordEnd > -Infinity) start = Math.max(start, lastWordEnd + frontPad * speed);
-        if (nextWordStart < Infinity) end = Math.min(end, nextWordStart - backPad * speed);
+        if (lastWordEnd !== undefined) start = later(start, plus(lastWordEnd, frontPad * speed));
+        if (nextWordStart !== undefined) end = earlier(end, plus(nextWordStart, -(backPad * speed)));
       }
       if (end - start >= MIN_REMOVAL) clamped.push({ start, end });
     }
@@ -301,8 +303,8 @@ export function planEdits(
     merged.push(...clamped);
 
     // Build "keep" regions: the inverse of cuts within [as.offset, as.offset + as.duration]
-    let keeps: { offset: number; duration: number }[] = [];
-    let cursor: number = as.offset;
+    let keeps: { offset: RefT; duration: number }[] = [];
+    let cursor: RefT = as.offset;
     for (const cut of merged) {
       if (cut.start > cursor) {
         keeps.push({ offset: cursor, duration: cut.start - cursor });

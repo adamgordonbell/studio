@@ -1,7 +1,8 @@
+import { asSeq, asTrack } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { trackLabel } from "../lib/labels";
 import { detectFillers, othersAsPlayed, type TrackLabeling } from "../lib/filler-detect.js";
-import type { Seg } from "../lib/coordinate-clock.js";
+import type { TrackSeg } from "../lib/coordinate-clock.js";
 import type { TileLabel } from "../lib/labels.js";
 import { asTrackName } from "../lib/id-types";
 
@@ -121,10 +122,10 @@ describe("detectFillers — the other speaker", () => {
   });
 
   // a spread: don's track has a 2 s spacer at 5 s, so don's track 5+ plays 2 s later than adam's
-  const ident: Seg[] = [{ outStart: 0, refId: "a", srcStart: 0, srcEnd: 100, speed: 1 }];
-  const donShifted: Seg[] = [
-    { outStart: 0, refId: "d", srcStart: 0, srcEnd: 5, speed: 1 },
-    { outStart: 7, refId: "d", srcStart: 5, srcEnd: 100, speed: 1 },
+  const ident: TrackSeg[] = [{ outStart: asSeq(0), refId: "a", srcStart: asTrack(0), srcEnd: asTrack(100), speed: 1 }];
+  const donShifted: TrackSeg[] = [
+    { outStart: asSeq(0), refId: "d", srcStart: asTrack(0), srcEnd: asTrack(5), speed: 1 },
+    { outStart: asSeq(7), refId: "d", srcStart: asTrack(5), srcEnd: asTrack(100), speed: 1 },
   ];
   const clocks = new Map([[asTrackName("adam"), ident], [asTrackName("don"), donShifted]]);
 

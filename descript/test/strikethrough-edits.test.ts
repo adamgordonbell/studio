@@ -1,12 +1,12 @@
-import { asRef } from "../lib/clock-types";
+import { asRef, type RefT } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import { diffStrikethrough } from "../lib/strikethrough-edits.js";
 import { pairTextWithAlignment } from "../lib/text/formatted-word.js";
 import type { Tau, AlignmentWord, FormattedWord } from "../lib/types.js";
 import type { MappedSegment } from "../lib/script-convert.js";
 
-function makeWord(word: string, start: number, end: number): AlignmentWord {
-  return { word, startTime: start, endTime: end };
+function makeWord(word: string, start: number, end: number): AlignmentWord<RefT> {
+  return { word, startTime: asRef(start), endTime: asRef(end) };
 }
 
 function makeTau(id: string, text: string, offset: number, duration: number, mediaRefId = "ref-a"): Tau {
@@ -31,7 +31,7 @@ function mapped(tau: Tau, text: string): MappedSegment {
 }
 
 /** Build formattedWords from alignment and tau text (same as formattedWordsForComposition would). */
-function buildFormattedWords(alignment: AlignmentWord[], tauText: string, offset: number, duration: number): FormattedWord[] {
+function buildFormattedWords(alignment: AlignmentWord<RefT>[], tauText: string, offset: number, duration: number): FormattedWord<RefT>[] {
   const end = offset + duration;
   const words = alignment.filter(w => w.startTime >= offset && w.endTime <= end);
   try {
@@ -42,7 +42,7 @@ function buildFormattedWords(alignment: AlignmentWord[], tauText: string, offset
 }
 
 describe("diffStrikethrough", () => {
-  const alignment: AlignmentWord[] = [
+  const alignment: AlignmentWord<RefT>[] = [
     makeWord("hello", 0, 1),
     makeWord("um", 1, 1.5),
     makeWord("world", 1.5, 2.5),
@@ -50,7 +50,7 @@ describe("diffStrikethrough", () => {
     makeWord("moon", 4, 5),
   ];
   // Per-ref source words (diffStrikethrough slices by the tau's mediaRefId)
-  const compWords = new Map<string, FormattedWord[]>([["ref-a", [
+  const compWords = new Map<string, FormattedWord<RefT>[]>([["ref-a", [
     ...buildFormattedWords(alignment, "hello um world", 0, 2.5),
     ...buildFormattedWords(alignment, "goodbye moon", 3, 2),
   ]]]);
@@ -112,14 +112,14 @@ describe("diffStrikethrough", () => {
   });
 
   it("handles multiple strikethrough regions in one tau", () => {
-    const words: AlignmentWord[] = [
+    const words: AlignmentWord<RefT>[] = [
       makeWord("a", 0, 1),
       makeWord("b", 1, 2),
       makeWord("c", 2, 3),
       makeWord("d", 3, 4),
       makeWord("e", 4, 5),
     ];
-    const abcdeWords = new Map<string, FormattedWord[]>([["ref-a", buildFormattedWords(words, "a b c d e", 0, 5)]]);
+    const abcdeWords = new Map<string, FormattedWord<RefT>[]>([["ref-a", buildFormattedWords(words, "a b c d e", 0, 5)]]);
 
     const tau1 = makeTau("t1", "a b c d e", 0, 5);
     const origMapped: MappedSegment[] = [mapped(tau1, "a b c d e")];

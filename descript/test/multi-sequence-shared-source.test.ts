@@ -6,6 +6,7 @@
  * `setTrackWords` edit to one source ref must (A) re-render EVERY SequenceScene that reads it and
  * (B) be rolled up into EVERY sequence built on it — not just the first / the picked one.
  */
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -26,12 +27,12 @@ function scene(sceneId: string, mediaRefId: string, text: string): SequenceScene
   return {
     id: sceneId, name: sceneId, type: "sequence",
     timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(),
-      taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] } },
+      taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] } },
   };
 }
 function transcript(mediaRefId: string, text: string): Transcript {
   return { id: crypto.randomUUID(), name: mediaRefId, type: "transcript", transcriptVoiceoverRefId: mediaRefId,
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] } } };
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] } } };
 }
 function mediaRef(id: string, alignment: AlignmentWord[], trackSceneIds?: string[]): MediaRef {
   return { id, audio: { duration: 100, ...(trackSceneIds ? { trackSceneIds } : {}) }, voiceover: { metadata: { alignment } } };

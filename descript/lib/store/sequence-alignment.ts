@@ -17,6 +17,8 @@
  * endTime clamp in lib/load-heals.ts which preserves word count/content).
  */
 
+import { plus, refAsSeq, type SeqT } from "../clock-types.js";
+import { storedSequenceAlignment } from "../doc-helpers.js";
 import { recordingWords } from "../recording-words.js";
 import { plainOf } from "../plain.js";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord } from "../types.js";
@@ -108,7 +110,7 @@ export function writeSequenceAlignment(
   }
   // The reconcile base. Its entries, read plain, ARE the committed base's objects, which gives the
   // diff ideal identity reuse.
-  const prevAlignment = plainOf(metadata.alignment ?? []);
+  const prevAlignment = plainOf(storedSequenceAlignment(seq.mediaRef));
   const prevSource = metadata.alignmentSource;
 
   // (1) Combined alignment — merged words as AlignmentWord shape.
@@ -127,7 +129,7 @@ export function writeSequenceAlignment(
   // settled-doc redact). It only swaps object identity for value-equal entries,
   // so the committed VALUE is byte-identical to the fresh array (every
   // equivalence test still holds).
-  const newAlignment: AlignmentWord[] = wordsToAlignment(merged);
+  const newAlignment: AlignmentWord<SeqT>[] = wordsToAlignment(merged);
   metadata.alignment = reconcilePreservingEnds(prevAlignment, newAlignment, wordsEq);
 
   // (2) alignmentSource — contiguous {offset, duration, sceneId, tauId}
@@ -143,7 +145,7 @@ export function writeSequenceAlignment(
   // they were (alignment-source.ts). The app builds its entries from every step of its merge,
   // placeholders included, so its runs are finer than ours, and rebuilding all of them on every
   // edit rewrote hundreds of entries nowhere near it.
-  metadata.alignmentSource = alignmentSourceFor(tracks, { entries: prevSource, words: prevAlignment }, metadata.alignment ?? [], seq.mediaRef.audio?.duration);
+  metadata.alignmentSource = alignmentSourceFor(tracks, { entries: prevSource, words: prevAlignment }, storedSequenceAlignment(seq.mediaRef), seq.mediaRef.audio?.duration);
 
   // (3) Combined transcript tau text — rendered from the same merged source.
   const combinedTranscriptTaus = seq.transcript.timeline?.superTau?.taus ?? [];
@@ -170,7 +172,7 @@ export function writeSequenceAlignment(
     // every edit. It is re-rendered when its words changed or its text no longer pairs.
     const before = opts.prevWords && wordSliceIndex(opts.prevWords);
     refreshClips(project.doc, words, ({ audioSegment: a, text }, now) =>
-      a.mediaRefId === seq.mediaRef.id && !!before && sameSlice(before(a.offset, a.offset + a.duration), now) && pairsWith(text.string, now));
+      a.mediaRefId === seq.mediaRef.id && !!before && sameSlice(before(refAsSeq(a.offset), refAsSeq(plus(a.offset, a.duration))), now) && pairsWith(text.string, now));
   }
   restoreStoredAround(project.doc, seq, merged, opts.storedAround);
 }

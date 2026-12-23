@@ -97,8 +97,8 @@ describe("which piece has which fade", () => {
   const video = { fadeInDuration: 1, headTransitionEffect: { id: "h" }, fadeOutDuration: 2, tailTransitionEffect: { id: "t" } };
   const seg = { mediaRefId: "r", offset: asRef(10), duration: 10, audioFades: FADES, videoFades: video };
   const of = (...specs: TauSpec[]) => keptByPieces({ audioSegment: seg }, specs).map((k) => Object.keys({ ...k.audioFades, ...k.videoFades }).map((f) => f.replace(/Duration|TransitionEffect/, "")).join(" "));
-  const p = (offset: number, duration: number, mediaRefId = "r"): TauSpec => ({ mediaRefId, offset, duration });
-  const silence: TauSpec = { offset: 0, duration: 2, gain: 0 };
+  const p = (offset: number, duration: number, mediaRefId = "r"): TauSpec => ({ mediaRefId, offset: asRef(offset), duration });
+  const silence: TauSpec = { offset: asRef(0), duration: 2, gain: 0 };
   const BOTH = "fadeIn fadeOut head tail", FIRST = "fadeIn head", LAST = "fadeOut tail";
 
   it.each([
@@ -212,8 +212,8 @@ describe("a track clip with a volume curve, silenced in two places", () => {
 
 describe("merging two clips that play through", () => {
   const two = (a: Partial<AudioSegment>, b: Partial<AudioSegment>): Tau[] => [
-    Object.assign(makeTau({ text: "one ", mediaRefId: "r", offset: 0, duration: 2 }), { id: "a" }),
-    Object.assign(makeTau({ text: "two\n", mediaRefId: "r", offset: 2, duration: 2 }), { id: "b" }),
+    Object.assign(makeTau({ text: "one ", mediaRefId: "r", offset: asRef(0), duration: 2 }), { id: "a" }),
+    Object.assign(makeTau({ text: "two\n", mediaRefId: "r", offset: asRef(2), duration: 2 }), { id: "b" }),
   ].map((t, i) => (Object.assign(t.audioSegment!, i === 0 ? a : b), t));
   const merged = (taus: Tau[]) => buildMergeContiguousEdits(taus, new Set()).flatMap((e) => (e.type === "replaceTau" ? e.newTaus : []));
 

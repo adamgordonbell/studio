@@ -13,6 +13,8 @@
  * clip's own pieces (lib/fst/revert.ts, `ownPieces`). The guard still does its job there: a
  * later edit that really did restore the band in the row's own clip still refuses the undo.
  */
+import { asRef } from "../lib/clock-types.js";
+import type { RefT } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { storedBreaks as scenario, shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -42,7 +44,7 @@ function makePlayedTwice() {
     const ws = seq.filter((w) => w.startTime >= a.offset && w.endTime <= a.offset + a.duration);
     const k = ws.findIndex((w, i) => i > 0 && w.startTime - ws[i - 1].endTime > 0.4);
     if (k < 0) continue;
-    const band = { s0: ws[k - 1].endTime + 0.1, s1: ws[k].startTime - 0.1 };
+    const band = { s0: asRef(ws[k - 1].endTime + 0.1), s1: asRef(ws[k].startTime - 0.1) };
     const doc = structuredClone(base.doc);
     const taus = doc.compositions!.find((c) => c.name === base.compositions[0].composition.name)!.timeline!.superTau!.taus!;
     const i = taus.findIndex((x) => x.id === t.id);
@@ -53,7 +55,7 @@ function makePlayedTwice() {
 }
 
 /** Cut `band` out of clip `id` as the silence trim does (keptPiecesAfterCuts), recorded as its rows. */
-function cut(p: ResolvedProject, id: string, band: { s0: number; s1: number }): { project: ResolvedProject; rows: ActionEntry[] } {
+function cut(p: ResolvedProject, id: string, band: { s0: RefT; s1: RefT }): { project: ResolvedProject; rows: ActionEntry[] } {
   const tau = compTaus(p).find((t) => t.id === id)!;
   const edits: Edit[] = [{ type: "replaceTau", tauId: id, newTaus: keptPiecesAfterCuts(tau, [band]) }];
   const name = p.compositions[0].composition.name!;

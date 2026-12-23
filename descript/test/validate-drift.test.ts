@@ -1,3 +1,4 @@
+import { asTrack, type TrackT } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
 import { newDrift, validateDrift } from "../lib/validate-drift";
@@ -13,6 +14,7 @@ import type {
   ResolvedSequence,
   ResolvedTrack,
   Tau,
+  TrackTau,
 } from "../lib/types";
 
 /**
@@ -439,18 +441,18 @@ function aw(word: string, start: number, end: number): AlignmentWord {
   return { word, startTime: start, endTime: end };
 }
 
-function audio(text: string, mediaRefId: string, offset: number, duration: number, speed?: number): Tau {
-  return makeTau({ text, mediaRefId, offset, duration, speed });
+function audio(text: string, mediaRefId: string, offset: number, duration: number, speed?: number): TrackTau {
+  return makeTau({ text, mediaRefId, offset: asTrack(offset), duration, speed });
 }
 
-function spacer(duration: number): Tau {
-  return makeTau({ text: "\n", duration, gain: 0, suppressAutoMerge: true });
+function spacer(duration: number): TrackTau {
+  return makeTau<TrackT>({ text: "\n", duration, gain: 0, suppressAutoMerge: true });
 }
 
 interface TrackDef {
   refId: string;
   sceneName: string;
-  taus: Tau[];
+  taus: TrackTau[];
   alignment: AlignmentWord[];
 }
 

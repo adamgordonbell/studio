@@ -5,6 +5,7 @@
  * Does NOT mutate the project — returns Edit[] for applyEdits to apply.
  */
 
+import { asRef } from "./clock-types.js";
 import type { ResolvedProject, ResolvedSequence, ResolvedTrack } from "./types.js";
 import type { Edit } from "./store/types.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
@@ -86,7 +87,7 @@ export function computeCreateCompositionEdits(
       specs: [
         {
           mediaRefId,
-          offset: 0,
+          offset: asRef(0),
           duration,
           text: transcriptText,
         },

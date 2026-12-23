@@ -15,7 +15,7 @@ import { localProjectId } from "../lib/project-local-id.js";
 import { readTrackLabels, labelsDirFor } from "../lib/labels.js";
 import { trackClock, seqToTrack, trackToSeq, DIRECT_CLOCK } from "../lib/audio/track-clock.js";
 import { asSeq, asTrack, later, type SeqT } from "../lib/clock-types.js";
-import { outEnd, resolveAll, type Seg } from "../lib/coordinate-clock.js";
+import { outEnd, trackSlots, playsInPlace, type TrackSeg } from "../lib/coordinate-clock.js";
 import type { Tau, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import type { TileLabel } from "../lib/labels.js";
 
@@ -53,10 +53,9 @@ function snapThreshold(rms: Float64Array): number {
  * `spread-crosstalk` runs BEFORE the first dump (process v2): a spread inserts silence
  * on both track scenes, so raw time ≠ sequence time from the first spread onward.
  */
-function rmsToSequenceClock(rms: Float64Array, hz: number, segs: Seg[] | undefined): Float64Array {
+function rmsToSequenceClock(rms: Float64Array, hz: number, segs: TrackSeg[] | undefined): Float64Array {
   if (!segs) return rms;
-  const identity = segs.every((g) => Math.abs(g.outStart - g.srcStart) <= 0.01 && g.speed === 1);
-  if (identity) return rms;
+  if (playsInPlace(segs, 0.01)) return rms;
   const seqLen = segs.reduce((m, g) => Math.max(m, outEnd(g)), 0);
   const out = new Float64Array(Math.ceil(seqLen * hz));
   for (let i = 0; i < out.length; i++) {
@@ -82,10 +81,10 @@ function rmsToSequenceClock(rms: Float64Array, hz: number, segs: Seg[] | undefin
 function hasShiftedTrack(project: ResolvedProject): boolean {
   const shifted: string[] = [];
   for (const t of project.tracks) {
-    for (const slot of resolveAll(t.scene.timeline?.superTau?.taus ?? [])) {
+    for (const slot of trackSlots(t.scene.timeline?.superTau?.taus ?? [])) {
       if (slot.kind !== "audio") continue;
       const { outStart, srcStart, srcEnd, speed } = slot.seg;
-      if (Math.abs(outStart - srcStart) > 0.01 || speed !== 1) {
+      if (!playsInPlace([slot.seg], 0.01)) {
         shifted.push(`${t.scene.name ?? t.mediaRef.id}: clip src [${srcStart.toFixed(2)}, ${srcEnd.toFixed(2)}] plays at ${outStart.toFixed(2)} (speed ${speed})`);
       }
     }

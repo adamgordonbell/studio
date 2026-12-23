@@ -12,6 +12,7 @@
  * as before.
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 import { parseCompEditSpecs, planCompEdits, listCompTaus, sequenceTagger, findComp, type CompEditSpec } from "../lib/comp-edits.js";
@@ -48,33 +49,33 @@ const target = (p: ResolvedProject, spec: CompEditSpec): string => {
 
 describe("edit-comp cut — two sequences", () => {
   it("refuses a span held by clips of two sequences, naming both", () => {
-    expect(() => target(TWO, { op: "cut", s0: 5, s1: 5.5 })).toThrow(/held by clips of two sequences \("Narration" and "Adam and Gwyn"\) — add "ref"/);
+    expect(() => target(TWO, { op: "cut", s0: asRef(5), s1: asRef(5.5) })).toThrow(/held by clips of two sequences \("Narration" and "Adam and Gwyn"\) — add "ref"/);
   });
 
   it("ref by sequence name (any case) picks that sequence's clip", () => {
-    expect(target(TWO, { op: "cut", s0: 5, s1: 5.5, ref: "adam and gwyn" })).toBe("int");
-    expect(target(TWO, { op: "cut", s0: 5, s1: 5.5, ref: "Narration" })).toBe("nar");
+    expect(target(TWO, { op: "cut", s0: asRef(5), s1: asRef(5.5), ref: "adam and gwyn" })).toBe("int");
+    expect(target(TWO, { op: "cut", s0: asRef(5), s1: asRef(5.5), ref: "Narration" })).toBe("nar");
   });
 
   it("ref by mediaRef id or prefix", () => {
-    expect(target(TWO, { op: "cut", s0: 5, s1: 5.5, ref: "int-combined" })).toBe("int");
-    expect(target(TWO, { op: "cut", s0: 5, s1: 5.5, ref: "int-co" })).toBe("int");
+    expect(target(TWO, { op: "cut", s0: asRef(5), s1: asRef(5.5), ref: "int-combined" })).toBe("int");
+    expect(target(TWO, { op: "cut", s0: asRef(5), s1: asRef(5.5), ref: "int-co" })).toBe("int");
   });
 
   it("the interior cut carries the clip's ref, so the builder's span fallback stays on it", () => {
     const p = TWO;
-    const { edits } = planCompEdits(p, "C", [{ op: "cut", s0: 5, s1: 5.5, ref: "Adam and Gwyn" }]).steps[0].build(p);
+    const { edits } = planCompEdits(p, "C", [{ op: "cut", s0: asRef(5), s1: asRef(5.5), ref: "Adam and Gwyn" }]).steps[0].build(p);
     expect(edits).toHaveLength(1);
     expect((edits[0] as { newTaus: { mediaRefId: string }[] }).newTaus.every((t) => t.mediaRefId === "int-combined")).toBe(true);
   });
 
   it("a span only one sequence holds needs no ref", () => {
     const p = project([clip("nar", "nar-combined", 0, 4), clip("int", "int-combined", 0, 20)], SEQS);
-    expect(target(p, { op: "cut", s0: 5, s1: 5.5 })).toBe("int");
+    expect(target(p, { op: "cut", s0: asRef(5), s1: asRef(5.5) })).toBe("int");
   });
 
   it("an unknown ref is an error, not a silent first match", () => {
-    expect(() => target(TWO, { op: "cut", s0: 5, s1: 5.5, ref: "nope" })).toThrow(/names no sequence/);
+    expect(() => target(TWO, { op: "cut", s0: asRef(5), s1: asRef(5.5), ref: "nope" })).toThrow(/names no sequence/);
   });
 
   it("parses ref, and rejects a non-string one", () => {
@@ -96,8 +97,8 @@ describe("edit-comp cut — single sequence is unchanged", () => {
   const p = project([clip("w", "wav", 0, 10), clip("a", "seq-combined", 0, 10), clip("b", "seq-combined", 30, 10)], ONE);
 
   it("first clip in comp order, as before — a ref in no sequence is not a rival", () => {
-    expect(target(p, { op: "cut", s0: 5, s1: 5.5 })).toBe("w");
-    expect(target(p, { op: "cut", s0: 32, s1: 32.5 })).toBe("b");
+    expect(target(p, { op: "cut", s0: asRef(5), s1: asRef(5.5) })).toBe("w");
+    expect(target(p, { op: "cut", s0: asRef(32), s1: asRef(32.5) })).toBe("b");
   });
 
   it("--list has no sequence column", () => {

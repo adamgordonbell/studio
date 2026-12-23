@@ -5,6 +5,7 @@
  * by a silence, a time off the track's clock. A word a clip's edge cuts through is written once,
  * whole, for the clip that holds it (lib/word-slice.ts).
  */
+import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
@@ -23,7 +24,7 @@ const HELLO: Said = [["hello", 3.5, 4.0], ["world", 4.2, 5.3]];
 function load(clipStart = 0, clips: [number, number][] = [[clipStart, 5]], gap = 1, said = HELLO): DescriptDocument {
   const w = (word: string, s: number, e: number, spk: string): AlignmentWord => ({ word, startTime: s, endTime: e, speaker: { speakerId: spk } });
   const tau = (text: string, ref: string | undefined, offset: number, duration: number, id: string): Tau => {
-    const t = Object.assign(makeTau({ text, mediaRefId: ref ?? "x", offset, duration }), { id }) as Tau;
+    const t = Object.assign(makeTau({ text, mediaRefId: ref ?? "x", offset: asRef(offset), duration }), { id }) as Tau;
     if (!ref) delete (t.audioSegment as { mediaRefId?: string }).mediaRefId;
     return t;
   };

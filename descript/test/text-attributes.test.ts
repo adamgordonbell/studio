@@ -1,4 +1,5 @@
 /** Which highlights a piece of a clip keeps (lib/text-attributes.ts), and what `replaceTau` makes of them. */
+import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import type { TauSpec } from "../lib/store/types.js";
 import type { Tau } from "../lib/types.js";
@@ -41,7 +42,7 @@ describe("replaceTau", () => {
     const after = applyEdits(resolveProject(doc), [{ type: "replaceTau", tauId: tau.id, newTaus: specs(a), ...(trim ? { trim } : {}) }]);
     return after.doc.compositions.find((c) => c.id === CUT)!.timeline.superTau.taus.slice(0, specs(a).length).map((t) => [t.text.string.trim(), ...shown(t.text.string, t.text.attributes).map((s) => s.trim())]);
   };
-  const span = (a: NonNullable<Tau["audioSegment"]>, from: number, to: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: a.offset + from, duration: to - from });
+  const span = (a: NonNullable<Tau["audioSegment"]>, from: number, to: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: asRef(a.offset + from), duration: to - from });
 
   it("a trim keeps them on the words left at the start or the end", () => {
     for (const [from, to] of [[0, 3], [2, 5]]) {
@@ -61,6 +62,6 @@ describe("replaceTau", () => {
     }
   });
   it("a silence has none", () => {
-    expect(cut(undefined, (a) => [span(a, 0, 2), { offset: 0, duration: 1 }, span(a, 3, 5)]).map(([, ...on]) => on.length)).toEqual([1, 0, 1]);
+    expect(cut(undefined, (a) => [span(a, 0, 2), { offset: asRef(0), duration: 1 }, span(a, 3, 5)]).map(([, ...on]) => on.length)).toEqual([1, 0, 1]);
   });
 });

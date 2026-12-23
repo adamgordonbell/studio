@@ -14,6 +14,8 @@
  * Type-only imports keep this safe for the browser bundle.
  */
 
+import { plus } from "./clock-types.js";
+import type { RefT } from "./clock-types.js";
 import type { TauSpec } from "./store/types.js";
 import type { AudioSegment, Tau } from "./types.js";
 import { effectsOfPiece } from "./clip-effects.js";
@@ -23,7 +25,7 @@ import { effectsOfPiece } from "./clip-effects.js";
  *  clip must be passed; a track clip need not be, since only composition clips are ever muted.
  *  The span may reach past the clip, as when a trim is dragged outward. suppressAutoMerge keeps
  *  Descript from folding the piece into the clips beside it. */
-export const pieceOf = (a: { mediaRefId?: string; speed?: number; gain?: number }, offset: number, duration: number, clip: { isBlocked?: boolean } = {}): TauSpec => ({
+export const pieceOf = (a: { mediaRefId?: string; speed?: number; gain?: number }, offset: RefT, duration: number, clip: { isBlocked?: boolean } = {}): TauSpec => ({
   mediaRefId: a.mediaRefId,
   offset,
   duration,
@@ -71,8 +73,8 @@ export function keptByPieces(clip: Pick<Tau, "audioSegment" | "ignoreAlignment">
   const a = clip.audioSegment;
   const isPiece = (s: TauSpec) => !!a?.mediaRefId && s.mediaRefId === a.mediaRefId && s.offset !== undefined && s.duration !== undefined;
   if (!a || !specs.some(isPiece)) return specs.map(() => ({}));
-  const lo = a.offset, hi = a.offset + a.duration;
-  const holds = (s: TauSpec, t: number) => isPiece(s) && s.offset! <= t + EDGE && s.offset! + s.duration! >= t - EDGE;
+  const lo = a.offset, hi = plus(a.offset, a.duration);
+  const holds = (s: TauSpec, t: RefT) => isPiece(s) && s.offset! <= t + EDGE && s.offset! + s.duration! >= t - EDGE;
   // the first piece to start at the clip's start or run over it, the last to end at its end or run over it
   const starts = specs.findIndex((s) => holds(s, lo) && s.offset! + s.duration! > lo + EDGE);
   const ends = specs.map((s) => holds(s, hi) && s.offset! < hi - EDGE).lastIndexOf(true);

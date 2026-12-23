@@ -7,7 +7,7 @@
  */
 import { plainOf } from "../plain.js";
 import type { RawWord } from "../text-layer.js";
-import type { AudioEnergies, ResolvedSequence, Tau } from "../types.js";
+import type { AudioEnergies, ResolvedSequence, TrackTau } from "../types.js";
 
 /**
  * What a rebuild reads of each track, as plain data (lib/plain.ts): the ~28k-word pairing and
@@ -16,7 +16,7 @@ import type { AudioEnergies, ResolvedSequence, Tau } from "../types.js";
  */
 export interface TrackReads {
   sceneId: string;
-  taus: Tau[];
+  taus: TrackTau[];
   alignment: RawWord[];
   energies?: AudioEnergies;
 }

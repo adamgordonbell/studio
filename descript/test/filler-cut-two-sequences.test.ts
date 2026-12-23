@@ -69,18 +69,18 @@ describe("buildFillerCutEdit — ref filter", () => {
 
 describe("buildCompCutBatchEdits — ref filter (revert/redo of a comp cut)", () => {
   it("refId groups every band onto clips of that ref", () => {
-    const { edits, skipped } = buildCompCutBatchEdits(TWO, "C", [{ s0: 2, s1: 2.5 }, { s0: 8, s1: 8.5 }], "INT");
+    const { edits, skipped } = buildCompCutBatchEdits(TWO, "C", [{ s0: asRef(2), s1: asRef(2.5) }, { s0: asRef(8), s1: asRef(8.5) }], "INT");
     expect(skipped).toEqual([]);
     expect(edits.map((e) => (e as { tauId: string }).tauId)).toEqual(["int"]);
   });
 
   it("without refId: the old behaviour (first clip by span)", () => {
-    const { edits } = buildCompCutBatchEdits(TWO, "C", [{ s0: 2, s1: 2.5 }]);
+    const { edits } = buildCompCutBatchEdits(TWO, "C", [{ s0: asRef(2), s1: asRef(2.5) }]);
     expect(edits.map((e) => (e as { tauId: string }).tauId)).toEqual(["nar"]);
   });
 
   it("single sequence: identical edits with or without the ref", () => {
-    const spans = [{ s0: 2, s1: 2.5 }, { s0: 32, s1: 32.5 }];
+    const spans = [{ s0: asRef(2), s1: asRef(2.5) }, { s0: asRef(32), s1: asRef(32.5) }];
     expect(buildCompCutBatchEdits(ONE, "C", spans, "SEQ")).toEqual(buildCompCutBatchEdits(ONE, "C", spans));
   });
 });

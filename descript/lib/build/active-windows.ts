@@ -5,6 +5,7 @@
  * be matched in, or null for all of it. Knows nothing of the draft.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, ResolvedComposition } from "../types.js";
 
 interface TimeWindow { start: number; end: number }
@@ -73,9 +74,9 @@ export function getActiveWindows(
  * Filter alignment words to only those whose midpoint falls within a time window.
  */
 export function filterAlignmentByWindows(
-  alignment: AlignmentWord[],
+  alignment: AlignmentWord<RefT>[],
   windows: TimeWindow[],
-): AlignmentWord[] {
+): AlignmentWord<RefT>[] {
   return alignment.filter((w) => {
     const mid = (w.startTime + w.endTime) / 2;
     return windows.some((win) => mid >= win.start && mid <= win.end);

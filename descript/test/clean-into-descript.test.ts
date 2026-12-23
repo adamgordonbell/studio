@@ -12,6 +12,7 @@
  * Uses a dedup fixture (Adam wins, Don's overlapping "delta" is dominated) so every scenario
  * also proves the one-way collapse survives a count-changing clean.
  */
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
@@ -33,19 +34,19 @@ function w(word: string, start: number, end: number, spk: string): AlignmentWord
 function scene(sceneId: string, mediaRefId: string, text: string, duration = 12): SequenceScene {
   return { id: sceneId, name: sceneId, type: "sequence",
     timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(),
-      taus: [Object.assign(makeTau({ text, mediaRefId, offset: 0, duration }), { id: `${sceneId}-tau` })] } } };
+      taus: [Object.assign(makeTau({ text, mediaRefId, offset: asTrack(0), duration }), { id: `${sceneId}-tau` })] } } };
 }
 function mediaRef(id: string, alignment: AlignmentWord[], trackSceneIds?: string[]): MediaRef {
   return { id, audio: { duration: 12, ...(trackSceneIds ? { trackSceneIds } : {}) }, voiceover: { metadata: { alignment } } };
 }
 function transcript(mediaRefId: string, text: string): Transcript {
   return { id: crypto.randomUUID(), name: mediaRefId, type: "transcript", transcriptVoiceoverRefId: mediaRefId,
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: 0, duration: 12 })] } } };
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 12 })] } } };
 }
 function fullSpanComp(name: string, combinedRefId: string, text: string): Composition {
   return { id: crypto.randomUUID(), name, type: "composition",
     timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(),
-      taus: [Object.assign(makeTau({ text, mediaRefId: combinedRefId, offset: 0, duration: 12 }), { id: `${name}-tau` })] } } };
+      taus: [Object.assign(makeTau({ text, mediaRefId: combinedRefId, offset: asTrack(0), duration: 12 }), { id: `${name}-tau` })] } } };
 }
 
 /**

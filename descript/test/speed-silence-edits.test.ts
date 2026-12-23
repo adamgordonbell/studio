@@ -1,6 +1,7 @@
 import { asRef } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import { speedEditsToStoreEdits } from "../lib/audio/speed-silence-edits.js";
+import type { SpeedEdit } from "../lib/audio/speed-silence.js";
 import type { Tau } from "../lib/types.js";
 
 function makeTau(id: string, mediaRefId: string, offset: number, duration: number, extra?: { gain?: number; speed?: number }): Tau {
@@ -25,13 +26,13 @@ describe("speedEditsToStoreEdits", () => {
   ];
 
   it("converts a speed edit with mixed segments", () => {
-    const edits = [
+    const edits: SpeedEdit[] = [
       {
         tauIndex: 0,
         segments: [
-          { offset: 0, duration: 3, speed: 1 },
-          { offset: 3, duration: 4, speed: 2 },
-          { offset: 7, duration: 3, speed: 1 },
+          { offset: asRef(0), duration: 3, speed: 1 },
+          { offset: asRef(3), duration: 4, speed: 2 },
+          { offset: asRef(7), duration: 3, speed: 1 },
         ],
       },
     ];
@@ -50,12 +51,12 @@ describe("speedEditsToStoreEdits", () => {
   });
 
   it("preserves gain from original tau", () => {
-    const edits = [
+    const edits: SpeedEdit[] = [
       {
         tauIndex: 1,
         segments: [
-          { offset: 10, duration: 5, speed: 1 },
-          { offset: 15, duration: 3, speed: 3 },
+          { offset: asRef(10), duration: 5, speed: 1 },
+          { offset: asRef(15), duration: 3, speed: 3 },
         ],
       },
     ];
@@ -68,10 +69,10 @@ describe("speedEditsToStoreEdits", () => {
   });
 
   it("omits text on all specs", () => {
-    const edits = [
+    const edits: SpeedEdit[] = [
       {
         tauIndex: 0,
-        segments: [{ offset: 0, duration: 10, speed: 2 }],
+        segments: [{ offset: asRef(0), duration: 10, speed: 2 }],
       },
     ];
     const result = speedEditsToStoreEdits(edits, taus);
@@ -81,13 +82,13 @@ describe("speedEditsToStoreEdits", () => {
   });
 
   it("each segment carries its own speed value", () => {
-    const edits = [
+    const edits: SpeedEdit[] = [
       {
         tauIndex: 2,
         segments: [
-          { offset: 0, duration: 2, speed: 1 },
-          { offset: 2, duration: 2, speed: 4 },
-          { offset: 4, duration: 2, speed: 1 },
+          { offset: asRef(0), duration: 2, speed: 1 },
+          { offset: asRef(2), duration: 2, speed: 4 },
+          { offset: asRef(4), duration: 2, speed: 1 },
         ],
       },
     ];
@@ -100,19 +101,19 @@ describe("speedEditsToStoreEdits", () => {
   });
 
   it("handles multiple edits", () => {
-    const edits = [
+    const edits: SpeedEdit[] = [
       {
         tauIndex: 2,
         segments: [
-          { offset: 0, duration: 3, speed: 1 },
-          { offset: 3, duration: 3, speed: 2 },
+          { offset: asRef(0), duration: 3, speed: 1 },
+          { offset: asRef(3), duration: 3, speed: 2 },
         ],
       },
       {
         tauIndex: 0,
         segments: [
-          { offset: 0, duration: 5, speed: 1 },
-          { offset: 5, duration: 5, speed: 2 },
+          { offset: asRef(0), duration: 5, speed: 1 },
+          { offset: asRef(5), duration: 5, speed: 2 },
         ],
       },
     ];

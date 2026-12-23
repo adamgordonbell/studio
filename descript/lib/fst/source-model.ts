@@ -3,12 +3,12 @@
  * taus. The peaks, the spectrogram and the audition read it (cli/fst/read-routes.ts). The files never
  * change with an edit, the taus do, so it is built again after every edit from the same paths.
  */
-import type { ResolvedProject, Tau } from "../types.js";
+import type { ResolvedProject, TrackTau } from "../types.js";
 
 /** Per-track PCM path paired with that track's tau list for sequence↔source remapping. */
 export interface TrackSource {
   path: string;
-  taus: Tau[];
+  taus: TrackTau[];
 }
 
 export interface SourceModel {
@@ -24,7 +24,7 @@ export interface SourceModel {
  *  track whose timeline went missing would silently render its audio/words at raw
  *  source time (the guest-displacement bug — an in-memory doc lost a scene binding
  *  and every viewer surface played/drew/labelled one speaker ~10s late). Fail loudly. */
-export function requireTrackTaus(tr: ResolvedProject["tracks"][number], where: string): Tau[] {
+export function requireTrackTaus(tr: ResolvedProject["tracks"][number], where: string): TrackTau[] {
   const taus = tr.scene.timeline?.superTau?.taus;
   if (!taus || taus.length === 0) {
     const name = tr.scene.name ?? tr.mediaRef.name ?? tr.mediaRef.id;

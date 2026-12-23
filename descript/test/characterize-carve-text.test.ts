@@ -5,6 +5,7 @@
  * with replaceTau edits that split a tau (specs without explicit text).
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { applyEdits } from "../lib/store/apply-edits";
 import { wordsInSpan } from "../lib/word-slice";
@@ -72,7 +73,7 @@ describe("carveText (via applyEdits replaceTau)", () => {
         tauId: tau!.id,
         newTaus: [
           { mediaRefId: seg.mediaRefId, offset: seg.offset, duration: splitTime - seg.offset },
-          { mediaRefId: seg.mediaRefId, offset: splitTime, duration: seg.offset + seg.duration - splitTime },
+          { mediaRefId: seg.mediaRefId, offset: asRef(splitTime), duration: seg.offset + seg.duration - splitTime },
         ],
       },
     ]);
@@ -125,8 +126,8 @@ describe("carveText (via applyEdits replaceTau)", () => {
         tauId: tau!.id,
         newTaus: [
           { mediaRefId: seg.mediaRefId, offset: seg.offset, duration: split1 - seg.offset },
-          { mediaRefId: seg.mediaRefId, offset: split1, duration: split2 - split1 },
-          { mediaRefId: seg.mediaRefId, offset: split2, duration: seg.offset + seg.duration - split2 },
+          { mediaRefId: seg.mediaRefId, offset: asRef(split1), duration: split2 - split1 },
+          { mediaRefId: seg.mediaRefId, offset: asRef(split2), duration: seg.offset + seg.duration - split2 },
         ],
       },
     ]);
@@ -176,7 +177,7 @@ describe("carveText (via applyEdits replaceTau)", () => {
           tauId: tau!.id,
           newTaus: [
             { mediaRefId: seg.mediaRefId, offset: seg.offset, duration: emptyDuration },
-            { mediaRefId: seg.mediaRefId, offset: seg.offset + emptyDuration, duration: seg.duration - emptyDuration },
+            { mediaRefId: seg.mediaRefId, offset: asRef(seg.offset + emptyDuration), duration: seg.duration - emptyDuration },
           ],
         },
       ]);

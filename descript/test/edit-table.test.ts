@@ -16,6 +16,7 @@
  * red until the line is gone. Below the table are the bugs that need a document or a question of
  * their own, held the same way.
  */
+import { asRef, asSeq, asTrack } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { CUT, FIXTURES, GUEST, HOST, LENGTH, MUSIC, SEQ, clipsOf, compOf, idsIn, marker, pin, pinScene, recite, silenceInPlace, stringsIn, timeline, volume, type FixtureName } from "./edit-table-fixtures.js";
 import { newSequenceEdit } from "../lib/add-sequence.js";
@@ -129,12 +130,12 @@ function holds(name: string, bug: string | undefined, wrong: () => string[]): vo
 
 // ─── Batches ────────────────────────────────────────────────────────────────
 
-const specOf = (t: Tau, offset: number = t.audioSegment!.offset, duration: number = t.audioSegment!.duration): TauSpec => pieceOf(t.audioSegment!, offset, duration, t);
+const specOf = (t: Tau, offset: number = t.audioSegment!.offset, duration: number = t.audioSegment!.duration): TauSpec => pieceOf(t.audioSegment!, asRef(offset), duration, t);
 const clip = (p: ResolvedProject, n: number): Tau => clipsOf(p.doc)[n - 1];
 const seqOf = (p: ResolvedProject) => p.sequences[0];
 const rebuild = (p: ResolvedProject, more: { full?: boolean } = {}): Edit => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seqOf(p).mediaRef.id, ...more });
 const trackOf = (p: ResolvedProject, ref: string) => seqOf(p).tracks.find((t) => t.mediaRef.id === ref)!;
-const gap = (duration: number): TauSpec => ({ offset: 0, duration });
+const gap = (duration: number): TauSpec => ({ offset: asRef(0), duration });
 
 /** `from`–`to` of a track played as silence. */
 function silence(p: ResolvedProject, ref: string, from: number, to: number): Edit {
@@ -150,7 +151,7 @@ function spread(p: ResolvedProject): Edit[] {
       return { type: "replaceTau", tauId: t.id, newTaus: [specOf(t, 0, 5), gap(2), specOf(t, 5, LENGTH - 5)] };
     }),
     { type: "adjustSequenceDuration", sequenceMediaRefId, deltaSeconds: 2 },
-    { type: "stretchCompReferences", sequenceMediaRefIds: [sequenceMediaRefId], at: 5, delta: 2 },
+    { type: "stretchCompReferences", sequenceMediaRefIds: [sequenceMediaRefId], at: asSeq(5), delta: 2 },
     rebuild(p, { full: true }),
   ];
 }
@@ -174,7 +175,7 @@ const newSequence = (p: ResolvedProject): Extract<Edit, { type: "addSequence" }>
 const newRef = (): MediaRef => ({ id: "rec-new", displayName: "new.wav", audio: { duration: 2 }, voiceover: { metadata: { alignment: [{ word: "uniform", startTime: 0.2, endTime: 0.8, speaker: { speakerId: "v-host" } }] } } });
 const newTranscript = (clipId = "script-new-clip"): Transcript => ({
   id: "script-new", name: "new", type: "transcript", transcriptVoiceoverRefId: "rec-new",
-  timeline: timeline("script-new", [{ ...makeTau({ text: "Uniform.\n", mediaRefId: "rec-new", offset: 0, duration: 2 }), id: clipId }]),
+  timeline: timeline("script-new", [{ ...makeTau({ text: "Uniform.\n", mediaRefId: "rec-new", offset: asRef(0), duration: 2 }), id: clipId }]),
 });
 const allBut = (...not: FixtureName[]): FixtureName[] => (Object.keys(FIXTURES) as FixtureName[]).filter((f) => !not.includes(f));
 
@@ -255,10 +256,10 @@ const TABLE: { [T in EditType]: Row } = {
     "a volume effect on a track": { edits: (p) => [{ type: "setSceneEffects", sceneId: seqOf(p).tracks[0].scene.id, effects: [volume("track-fx")] }] },
   } },
   addAudioPin: { ids: "fixed", batches: {
-    "from the sequence and from a recording": { edits: (p) => [SEQ, GUEST].map((mediaRefId) => ({ type: "addAudioPin", compositionId: CUT, anchorTauId: clip(p, 3).id, mediaRefId, offset: 17, duration: 1, fade: 0.05 })) },
+    "from the sequence and from a recording": { edits: (p) => [SEQ, GUEST].map((mediaRefId) => ({ type: "addAudioPin", compositionId: CUT, anchorTauId: clip(p, 3).id, mediaRefId, offset: asRef(17), duration: 1, fade: 0.05 })) },
   } },
   addMusicLayer: { ids: "fixed", batches: {
-    "two on one clip, one nudged": { edits: (p) => [0, -0.3].map((offsetFromBaseTime) => ({ type: "addMusicLayer", compositionId: CUT, anchorTauId: clip(p, 3).id, location: 5, offsetFromBaseTime, mediaRefId: MUSIC, offset: 0, duration: 10, fadeOut: 2, keyframes: [{ offset: 0, value: 1 }, { offset: 4, value: 0.2 }] })) },
+    "two on one clip, one nudged": { edits: (p) => [0, -0.3].map((offsetFromBaseTime) => ({ type: "addMusicLayer", compositionId: CUT, anchorTauId: clip(p, 3).id, location: 5, offsetFromBaseTime, mediaRefId: MUSIC, offset: asRef(0), duration: 10, fadeOut: 2, keyframes: [{ offset: 0, value: 1 }, { offset: 4, value: 0.2 }] })) },
   } },
   addMediaRef: { ids: "fixed", batches: {
     "a sound with no words": { edits: () => [{ type: "addMediaRef", mediaRef: { id: "rec-new", displayName: "new.wav", audio: { duration: 2 } } }] },
@@ -295,7 +296,7 @@ const TABLE: { [T in EditType]: Row } = {
     "a guest word, not rebuilt": { edits: (p) => [correct(p, GUEST, "golf", "gulf")] },
   } },
   setTrackTrailings: { ids: "fixed", batches: {
-    "a paragraph break after a word": { edits: (p) => { const t = trackOf(p, HOST); return [{ type: "setTrackTrailings", trackMediaRefId: t.mediaRef.id, sceneId: t.scene.id, words: [{ startTime: 1.2, bare: "bravo", from: " ", to: "\n" }] }]; } },
+    "a paragraph break after a word": { edits: (p) => { const t = trackOf(p, HOST); return [{ type: "setTrackTrailings", trackMediaRefId: t.mediaRef.id, sceneId: t.scene.id, words: [{ startTime: asTrack(1.2), bare: "bravo", from: " ", to: "\n" }] }]; } },
   } },
   setTranscriptTauText: { ids: "fixed", batches: {
     "other punctuation": { edits: (p) => { const [t] = trackOf(p, HOST).transcript.timeline.superTau.taus; return [{ type: "setTranscriptTauText", tauId: t.id, text: t.text.string.replace(",", ";") }]; } },
@@ -379,14 +380,14 @@ const checked = (p: ResolvedProject): ResolvedProject => {
 
 describe("layers", () => {
   holds("a layer of a recording has every word the recording has there", undefined, () =>
-    newlyWrong(checked(load("plain", cutHostWord)), [{ type: "addAudioPin", compositionId: CUT, anchorTauId: "cut-3", mediaRefId: HOST, offset: 1, duration: 3 }]));
+    newlyWrong(checked(load("plain", cutHostWord)), [{ type: "addAudioPin", compositionId: CUT, anchorTauId: "cut-3", mediaRefId: HOST, offset: asRef(1), duration: 3 }]));
 
   holds("deleting a composition takes its layers' scenes with it", undefined, () =>
     orphanLayers(applyEdits(load("pinned"), [{ type: "deleteComposition", compositionId: CUT }]).doc));
 
   holds("a layer laid on a clip that the same batch removes is not half lost", undefined, () =>
     orphanLayers(applyEdits(load("plain"), [
-      { type: "addAudioPin", compositionId: CUT, anchorTauId: "cut-2", mediaRefId: SEQ, offset: 16, duration: 1 },
+      { type: "addAudioPin", compositionId: CUT, anchorTauId: "cut-2", mediaRefId: SEQ, offset: asRef(16), duration: 1 },
       { type: "replaceTau", tauId: "cut-2", newTaus: [] },
     ]).doc));
 });
@@ -399,7 +400,7 @@ describe("component order", () => {
     comp.timeline.superTau.taus.length = 1;
     recite(clipsOf(doc)[0], HOST, 0, 10);
     comp.timeline.noAudioTrack!.components.length = comp.timeline.cards!.components.length = 1;
-    doc.pinScenes = ["a", "b"].map((id) => pinScene(id, { ...makeTau({ text: "", mediaRefId: MUSIC, offset: 0, duration: 1 }), id: `${id}-clip` }));
+    doc.pinScenes = ["a", "b"].map((id) => pinScene(id, { ...makeTau({ text: "", mediaRefId: MUSIC, offset: asRef(0), duration: 1 }), id: `${id}-clip` }));
     comp.timeline.pins!.components = [pin("pin-b", "cut-1", "b", 1, 26), pin("pin-a", "cut-1", "a", 2, 6, 3.5)];
   };
   holds("layers the app has in order stay in order", undefined, () =>
@@ -412,7 +413,7 @@ describe("component order", () => {
 
 describe("text against the recording", () => {
   holds("a new clip of a recording has every word the recording has there", undefined, () =>
-    newlyWrong(checked(load("trackRef", cutHostWord)), [{ type: "addComposition", name: "new", addCardBoundary: true, specs: [{ mediaRefId: HOST, offset: 0, duration: 5 }] }]));
+    newlyWrong(checked(load("trackRef", cutHostWord)), [{ type: "addComposition", name: "new", addCardBoundary: true, specs: [{ mediaRefId: HOST, offset: asRef(0), duration: 5 }] }]));
 
   holds("silences on both tracks, and their undo, leave a clip of a recording its words", undefined, () => {
     const p = checked(load("trackRef"));

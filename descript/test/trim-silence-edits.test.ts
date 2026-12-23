@@ -38,7 +38,7 @@ describe("trimEditsToStoreEdits", () => {
 
   it("converts a shrink edit to replaceTau with single newTau", () => {
     const edits: TauEdit[] = [
-      { type: "shrink", tauIndex: 1, newOffset: 6, newDuration: 8 },
+      { type: "shrink", tauIndex: 1, newOffset: asRef(6), newDuration: 8 },
     ];
     const result = trimEditsToStoreEdits(edits, taus);
 
@@ -66,8 +66,8 @@ describe("trimEditsToStoreEdits", () => {
         type: "split",
         tauIndex: 2,
         keeps: [
-          { offset: 0, duration: 3 },
-          { offset: 5, duration: 3 },
+          { offset: asRef(0), duration: 3 },
+          { offset: asRef(5), duration: 3 },
         ],
       },
     ];
@@ -86,7 +86,7 @@ describe("trimEditsToStoreEdits", () => {
 
   it("omits text on all specs", () => {
     const edits: TauEdit[] = [
-      { type: "shrink", tauIndex: 0, newOffset: 1, newDuration: 3 },
+      { type: "shrink", tauIndex: 0, newOffset: asRef(1), newDuration: 3 },
     ];
     const result = trimEditsToStoreEdits(edits, taus);
 
@@ -100,8 +100,8 @@ describe("trimEditsToStoreEdits", () => {
         type: "split",
         tauIndex: 1,
         keeps: [
-          { offset: 5, duration: 4 },
-          { offset: 11, duration: 4 },
+          { offset: asRef(5), duration: 4 },
+          { offset: asRef(11), duration: 4 },
         ],
       },
     ];
@@ -117,7 +117,7 @@ describe("trimEditsToStoreEdits", () => {
   it("handles multiple edits in one call", () => {
     const edits: TauEdit[] = [
       { type: "remove", tauIndex: 2 },
-      { type: "shrink", tauIndex: 1, newOffset: 6, newDuration: 7 },
+      { type: "shrink", tauIndex: 1, newOffset: asRef(6), newDuration: 7 },
       { type: "remove", tauIndex: 0 },
     ];
     const result = trimEditsToStoreEdits(edits, taus);

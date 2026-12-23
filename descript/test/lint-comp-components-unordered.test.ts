@@ -8,6 +8,7 @@
  * "6. Alice · plus one"). Descript rejected the document at load.
  */
 
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { compComponentsUnorderedRule } from "../lib/lint/rules/comp-components-unordered.js";
 import { allRules, runLint, collectFixEdits } from "../lib/lint/index.js";
@@ -22,7 +23,7 @@ import { runRule } from "../lib/lint/inputs.js";
 // ─── Fixture ─────────────────────────────────────────────────────────────────
 
 function taus(n: number): Tau[] {
-  return Array.from({ length: n }, (_, i) => makeTau({ text: `word${i}\n`, duration: 1 + (i % 3) * 0.5, mediaRefId: "ref-1", offset: i * 2 }));
+  return Array.from({ length: n }, (_, i) => makeTau({ text: `word${i}\n`, duration: 1 + (i % 3) * 0.5, mediaRefId: "ref-1", offset: asRef(i * 2) }));
 }
 
 function card(id: string, tau: Tau, tb: number, extra: Partial<CardBoundaryComponent> = {}): CardBoundaryComponent {

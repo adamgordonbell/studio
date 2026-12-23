@@ -1,4 +1,4 @@
-import { asRef } from "../lib/clock-types";
+import { asRef, type RefT } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import {
   findSilentRegions,
@@ -263,7 +263,7 @@ describe("applyEdits", () => {
 
   it("shrink edit updates offset and duration", () => {
     const taus_ = [tau("t1", "ref1", 0, 2.0)];
-    const edits: TauEdit[] = [{ type: "shrink", tauIndex: 0, newOffset: 0.5, newDuration: 1.0 }];
+    const edits: TauEdit[] = [{ type: "shrink", tauIndex: 0, newOffset: asRef(0.5), newDuration: 1.0 }];
     const result = applyEdits(taus_, edits);
     expect(result).toHaveLength(1);
     expect(result[0].audioSegment!.offset).toBe(0.5);
@@ -277,8 +277,8 @@ describe("applyEdits", () => {
         type: "split",
         tauIndex: 0,
         keeps: [
-          { offset: 0, duration: 1.0 },
-          { offset: 2.0, duration: 1.0 },
+          { offset: asRef(0), duration: 1.0 },
+          { offset: asRef(2.0), duration: 1.0 },
         ],
       },
     ];
@@ -299,8 +299,8 @@ describe("applyEdits", () => {
         type: "split",
         tauIndex: 0,
         keeps: [
-          { offset: 0, duration: 1.0 },
-          { offset: 2.0, duration: 1.0 },
+          { offset: asRef(0), duration: 1.0 },
+          { offset: asRef(2.0), duration: 1.0 },
         ],
       },
     ];
@@ -326,14 +326,14 @@ describe("applyEdits", () => {
 
 describe("snapKeepsToWords", () => {
   const words = [
-    { startTime: 0.0, endTime: 0.3, word: "hello" },
-    { startTime: 0.4, endTime: 0.7, word: "world" },
-    { startTime: 0.8, endTime: 1.1, word: "foo" },
+    { startTime: asRef(0.0), endTime: asRef(0.3), word: "hello" },
+    { startTime: asRef(0.4), endTime: asRef(0.7), word: "world" },
+    { startTime: asRef(0.8), endTime: asRef(1.1), word: "foo" },
   ];
 
   it("snaps start earlier when word straddles keep start", () => {
     // Keep starts at 0.5 — inside "world" (0.4-0.7)
-    const keeps = [{ offset: 0.5, duration: 0.6 }];
+    const keeps: { offset: RefT; duration: number }[] = [{ offset: asRef(0.5), duration: 0.6 }];
     const result = snapKeepsToWords(keeps, words);
     expect(result[0].offset).toBe(0.4); // snapped to word start
     expect(result[0].duration).toBeCloseTo(0.7); // 0.4 to 1.1
@@ -341,7 +341,7 @@ describe("snapKeepsToWords", () => {
 
   it("snaps end later when word straddles keep end", () => {
     // Keep: 0.0-0.5 → end at 0.5 straddles "world" (0.4-0.7)
-    const keeps = [{ offset: 0.0, duration: 0.5 }];
+    const keeps: { offset: RefT; duration: number }[] = [{ offset: asRef(0.0), duration: 0.5 }];
     const result = snapKeepsToWords(keeps, words);
     expect(result[0].offset).toBe(0.0);
     // end snapped from 0.5 to 0.7
@@ -350,14 +350,14 @@ describe("snapKeepsToWords", () => {
 
   it("keeps unchanged when no words straddle boundaries", () => {
     // Keep: 0.4-0.7 — exactly matches "world"
-    const keeps = [{ offset: 0.4, duration: 0.3 }];
+    const keeps: { offset: RefT; duration: number }[] = [{ offset: asRef(0.4), duration: 0.3 }];
     const result = snapKeepsToWords(keeps, words);
     expect(result[0].offset).toBe(0.4);
     expect(result[0].duration).toBeCloseTo(0.3);
   });
 
   it("returns keeps unchanged with empty alignment", () => {
-    const keeps = [{ offset: 0.5, duration: 0.5 }];
+    const keeps: { offset: RefT; duration: number }[] = [{ offset: asRef(0.5), duration: 0.5 }];
     expect(snapKeepsToWords(keeps, [])).toEqual(keeps);
     expect(snapKeepsToWords(keeps, undefined)).toEqual(keeps);
   });
@@ -369,12 +369,12 @@ describe("snapKeepsToWords", () => {
   // inflated ep122's pre-edit comp by ~52s across 42 seams.
   it("does not duplicate a word straddling the cut between two keeps", () => {
     // Tau [0,2.2] split at a short 'silence' [1.0,1.2]; word [0.9,1.3] straddles both.
-    const keeps = [
-      { offset: 0.0, duration: 1.0 },
-      { offset: 1.2, duration: 1.0 },
+    const keeps: { offset: RefT; duration: number }[] = [
+      { offset: asRef(0.0), duration: 1.0 },
+      { offset: asRef(1.2), duration: 1.0 },
     ];
-    const straddle = [{ startTime: 0.9, endTime: 1.3, word: "operationalized" }];
-    const result = snapKeepsToWords(keeps, straddle, 0.0, 2.2);
+    const straddle = [{ startTime: asRef(0.9), endTime: asRef(1.3), word: "operationalized" }];
+    const result = snapKeepsToWords(keeps, straddle, asRef(0.0), asRef(2.2));
     const aEnd = result[0].offset + result[0].duration;
     const bStart = result[1].offset;
     expect(aEnd).toBeLessThanOrEqual(bStart); // no source overlap
@@ -386,16 +386,16 @@ describe("snapKeepsToWords", () => {
   it("keeps never overlap in source, even across many split seams", () => {
     // Dense keeps with words straddling every seam — output must stay ordered
     // and non-overlapping.
-    const keeps = [
-      { offset: 0.0, duration: 0.5 },
-      { offset: 0.6, duration: 0.5 },
-      { offset: 1.2, duration: 0.5 },
+    const keeps: { offset: RefT; duration: number }[] = [
+      { offset: asRef(0.0), duration: 0.5 },
+      { offset: asRef(0.6), duration: 0.5 },
+      { offset: asRef(1.2), duration: 0.5 },
     ];
     const straddling = [
-      { startTime: 0.45, endTime: 0.65, word: "a" },
-      { startTime: 1.05, endTime: 1.25, word: "b" },
+      { startTime: asRef(0.45), endTime: asRef(0.65), word: "a" },
+      { startTime: asRef(1.05), endTime: asRef(1.25), word: "b" },
     ];
-    const result = snapKeepsToWords(keeps, straddling, 0.0, 1.7);
+    const result = snapKeepsToWords(keeps, straddling, asRef(0.0), asRef(1.7));
     for (let i = 1; i < result.length; i++) {
       const prevEnd = result[i - 1].offset + result[i - 1].duration;
       expect(result[i].offset).toBeGreaterThanOrEqual(prevEnd - 1e-9);
@@ -406,11 +406,11 @@ describe("snapKeepsToWords", () => {
   it("leaves a genuine multi-word gap between keeps untouched", () => {
     // Real silence between well-separated words — no straddle, no clamp: the
     // fix must not alter the normal case.
-    const keeps = [
-      { offset: 0.0, duration: 0.3 }, // "hello"
-      { offset: 0.8, duration: 0.3 }, // "foo", after a real gap
+    const keeps: { offset: RefT; duration: number }[] = [
+      { offset: asRef(0.0), duration: 0.3 }, // "hello"
+      { offset: asRef(0.8), duration: 0.3 }, // "foo", after a real gap
     ];
-    const result = snapKeepsToWords(keeps, words, 0.0, 1.1);
+    const result = snapKeepsToWords(keeps, words, asRef(0.0), asRef(1.1));
     expect(result[0].offset).toBeCloseTo(0.0);
     expect(result[0].duration).toBeCloseTo(0.3);
     expect(result[1].offset).toBeCloseTo(0.8);
@@ -484,7 +484,7 @@ describe("planEdits: pads stay on the clip they adjoin", () => {
   function plan(taus: Tau[], regions: SilentRegion[], words: [number, number][]) {
     const energyMap: EnergyMap = new Map([["ref1", { rms: new Float64Array(20 * HZ), hz: HZ }]]);
     const a = renderAudio(taus, energyMap);
-    const wtm: WordTimingMap = new Map([["ref1", words.map(([startTime, endTime]) => ({ startTime, endTime }))]]);
+    const wtm: WordTimingMap = new Map([["ref1", words.map(([startTime, endTime]) => ({ startTime: asRef(startTime), endTime: asRef(endTime) }))]]);
     return planEdits(regions, buildTauMap(taus, a.sampleRate), a, wtm, 0.35, 0.15);
   }
   const region = (start: number, end: number): SilentRegion => ({ start, end, duration: end - start });

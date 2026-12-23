@@ -25,7 +25,7 @@ import { storedWordKey } from "../lib/store/partial-rebuild.js";
 import { compClipWords } from "../lib/comp-words.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
-import { asSeq } from "../lib/clock-types.js";
+import { asSeq, refAsSeq } from "../lib/clock-types.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import type { DescriptDocument, ResolvedProject, ResolvedSequence } from "../lib/types.js";
 
@@ -89,7 +89,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     for (const st of sts) for (const c of edgeIn(span(st)[0], span(st)[1])) {
       const t = p1.compositions.flatMap((x) => x.composition.timeline.superTau.taus).find((x) => x.id === c.id)!;
       const a = t.audioSegment!;
-      if (sliceFormattedWords(seqOf(p1).formattedWords, a.offset, a.duration).length === 0) expect(t.text.string.trim(), `clip ${c.id} has no words`).toBe("");
+      if (sliceFormattedWords(seqOf(p1).formattedWords, refAsSeq(a.offset), a.duration).length === 0) expect(t.text.string.trim(), `clip ${c.id} has no words`).toBe("");
       else expect(compClipWords(t, seqOf(p1).formattedWords), `clip ${c.id}`).toBeDefined();
     }
   });

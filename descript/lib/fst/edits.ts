@@ -23,15 +23,16 @@
  * Pure and server-free — applyEdits + ProjectStore live one layer up (fst-serve).
  */
 
+import { asComp, asRef, asSeq, asTrack, earlier, later, plus } from "../clock-types.js";
 import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
 import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
-import { holdsSpan, renderedDuration, tauCompStarts } from "../coordinate-clock.js";
+import { holdsSpan, renderedDuration, trackTauStarts, clipSrc } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
 import { pieceOf } from "../clip-piece.js";
 import { rebuildsForTracks } from "../track-sequences.js";
-import type { ResolvedProject, Tau } from "../types.js";
+import type { ResolvedProject, Tau, TrackTau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { buildMergeContiguousEdits, anchoredTauIds } from "../lint/rules/tau-contiguous-split.js";
@@ -158,7 +159,7 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
   }
 
   const lo = a.offset;
-  const hi = a.offset + a.duration;
+  const hi = plus(a.offset, a.duration);
   const t = spec.toSrcTime;
   const EPS = 1e-6;
   // The edge may cross its own old position outward, but never invert the clip.
@@ -198,7 +199,7 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
     }
   }
 
-  let newOffset: number, newDuration: number;
+  let newOffset: RefT, newDuration: number;
   if (spec.edge === "end") {
     newOffset = lo;
     newDuration = t - lo;
@@ -218,15 +219,15 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
 /** The cuts that `spans` make in a clip covering [lo, hi]: clamped to the clip, in time order,
  *  each under MIN_TRIM_DUR dropped, and any two that overlap or leave MIN_TRIM_DUR or less
  *  between them merged into one. */
-function mergedCuts(spans: { s0: number; s1: number }[], lo: number, hi: number): { s0: number; s1: number }[] {
+function mergedCuts<T extends RefT>(spans: { s0: T; s1: T }[], lo: T, hi: T): { s0: T; s1: T }[] {
   const cuts = spans
-    .map((s) => ({ s0: Math.max(lo, s.s0), s1: Math.min(hi, s.s1) }))
+    .map((s) => ({ s0: later(lo, s.s0), s1: earlier(hi, s.s1) }))
     .filter((s) => s.s1 - s.s0 >= MIN_TRIM_DUR)
     .sort((x, y) => x.s0 - y.s0);
-  const merged: { s0: number; s1: number }[] = [];
+  const merged: { s0: T; s1: T }[] = [];
   for (const c of cuts) {
     const last = merged[merged.length - 1];
-    if (last && c.s0 <= last.s1 + MIN_TRIM_DUR) last.s1 = Math.max(last.s1, c.s1);
+    if (last && c.s0 <= last.s1 + MIN_TRIM_DUR) last.s1 = later(last.s1, c.s1);
     else merged.push({ ...c });
   }
   return merged;
@@ -239,14 +240,14 @@ function mergedCuts(spans: { s0: number; s1: number }[], lo: number, hi: number)
  *  cuts consume the whole clip (replaceTau with [] removes the tau). */
 export function keptPiecesAfterCuts(
   tau: Pick<Tau, "audioSegment" | "isBlocked">,
-  spans: { s0: number; s1: number }[],
+  spans: { s0: RefT; s1: RefT }[],
 ): TauSpec[] {
   const a = tau.audioSegment;
   if (!a) return [];
   const lo = a.offset;
-  const hi = lo + a.duration;
+  const hi = plus(lo, a.duration);
   const newTaus: TauSpec[] = [];
-  let cursor: number = lo;
+  let cursor = lo;
   for (const c of mergedCuts(spans, lo, hi)) {
     if (c.s0 - cursor >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, cursor, c.s0 - cursor, tau));
     cursor = c.s1;
@@ -288,9 +289,9 @@ export function buildFillerCutEdit(project: ResolvedProject, spec: CutSpec): Edi
     throw new Error(`cut: tau ${tau.id} is not a kept audio clip`);
   }
   const lo = a.offset;
-  const hi = a.offset + a.duration;
-  const s0 = Math.max(lo, spec.s0);
-  const s1 = Math.min(hi, spec.s1);
+  const hi = plus(a.offset, a.duration);
+  const s0 = later(lo, spec.s0);
+  const s1 = earlier(hi, spec.s1);
   if (!(s1 > s0)) throw new Error(`cut: empty span [${s0.toFixed(3)}, ${s1.toFixed(3)}]`);
   if (s1 - s0 < MIN_TRIM_DUR) throw new Error(`cut: span ${(s1 - s0).toFixed(3)}s < ${MIN_TRIM_DUR}s`);
 
@@ -313,16 +314,16 @@ export function buildFillerCutEdit(project: ResolvedProject, spec: CutSpec): Edi
 export function buildCompCutBatchEdits(
   project: ResolvedProject,
   comp: string,
-  spans: { s0: number; s1: number }[],
+  spans: { s0: RefT; s1: RefT }[],
   /** Only clips playing from this mediaRefId (the spans' clock). Without it a span lands on
    *  ANY clip covering its seconds — wrong once a comp plays from two sequences. */
   refId?: string,
-): { edits: Edit[]; skipped: { spec: { s0: number; s1: number }; reason: string }[] } {
+): { edits: Edit[]; skipped: { spec: { s0: RefT; s1: RefT }; reason: string }[] } {
   const rc = requireComposition(project.compositions, comp);
   const taus = rc.composition.timeline.superTau.taus;
   const EPS = 1e-6;
-  const skipped: { spec: { s0: number; s1: number }; reason: string }[] = [];
-  const byTau = new Map<string, { tau: Tau; spans: { s0: number; s1: number }[] }>();
+  const skipped: { spec: { s0: RefT; s1: RefT }; reason: string }[] = [];
+  const byTau = new Map<string, { tau: Tau; spans: { s0: RefT; s1: RefT }[] }>();
   for (const spec of spans) {
     if (spec.s1 - spec.s0 < MIN_TRIM_DUR) {
       skipped.push({ spec, reason: `span ${(spec.s1 - spec.s0).toFixed(3)}s < ${MIN_TRIM_DUR}s` });
@@ -374,24 +375,24 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   }
   const taus = track.scene.timeline.superTau.taus;
 
-  let tau: Tau;
-  let s0: number;
-  let s1: number;
+  let tau: TrackTau;
+  let s0: TrackT;
+  let s1: TrackT;
   if (spec.seqCoord) {
     // SEQUENCE-time span. Walk the tau sequence positions and find the audio tau whose
     // sequence span contains [s0,s1], then convert into that tau's source coordinate.
     // Correct across length-preserving spacers (source time repeats, so a raw source
     // match is ambiguous) and offset/sped tracks — unlike the source-offset finder below.
-    let pos = 0;
-    let hit: { tau: Tau; seqStart: number; speed: number } | null = null;
+    let pos = asSeq(0);
+    let hit: { tau: TrackTau; seqStart: SeqT } | null = null;
     for (const t of taus) {
       const a = t.audioSegment;
       const seqDur = renderedDuration(a);
       if (a?.mediaRefId && a.offset != null && a.duration != null && pos <= spec.s0 + 1e-6 && pos + seqDur >= spec.s1 - 1e-6) {
-        hit = { tau: t, seqStart: pos, speed: a.speed ?? 1 };
+        hit = { tau: t, seqStart: pos };
         break;
       }
-      pos += seqDur;
+      pos = plus(pos, seqDur);
     }
     if (!hit) {
       throw new Error(
@@ -401,8 +402,8 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     }
     tau = hit.tau;
     const a = tau.audioSegment!;
-    s0 = Math.max(a.offset, a.offset + (spec.s0 - hit.seqStart) * hit.speed);
-    s1 = Math.min(a.offset + a.duration, a.offset + (spec.s1 - hit.seqStart) * hit.speed);
+    s0 = later(a.offset, clipSrc(a, hit.seqStart, asSeq(spec.s0)));
+    s1 = earlier(plus(a.offset, a.duration), clipSrc(a, hit.seqStart, asSeq(spec.s1)));
   } else {
     // SOURCE-coordinate span (a lint mute row). The audio tau whose source range
     // contains the span. (Ambiguous if spacers make a source time repeat — callers with
@@ -413,13 +414,13 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     }
     tau = found;
     const a = tau.audioSegment!;
-    s0 = Math.max(a.offset, spec.s0);
-    s1 = Math.min(a.offset + a.duration, spec.s1);
+    s0 = later(a.offset, asTrack(spec.s0));
+    s1 = earlier(plus(a.offset, a.duration), asTrack(spec.s1));
   }
 
   const a = tau.audioSegment!;
   const lo = a.offset;
-  const hi = a.offset + a.duration;
+  const hi = plus(a.offset, a.duration);
   if (s1 - s0 < MIN_TRIM_DUR) {
     throw new Error(`redact: span [${s0.toFixed(3)}, ${s1.toFixed(3)}] too small`);
   }
@@ -454,7 +455,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   // spacer and the neighbour is dropped. Both replaceTaus target distinct taus and are built
   // against the same pre-edit state, so they compose in the one batch/one undo.
   const idx = taus.indexOf(tau);
-  const renderedOf = (t?: Tau): number => {
+  const renderedOf = (t?: TrackTau): number => {
     const s = t?.audioSegment;
     return s && !s.mediaRefId ? renderedDuration(s) : 0;
   };
@@ -497,23 +498,21 @@ export function buildCompRangeDeleteEdits(project: ResolvedProject, spec: CompRa
   const rc = requireComposition(project.compositions, spec.comp);
   if (!(spec.t1 > spec.t0)) throw new Error(`delete-range: empty span [${spec.t0.toFixed(3)}, ${spec.t1.toFixed(3)}]`);
   const edits: Edit[] = [];
-  let pos = 0;
+  let pos = asComp(0);
   for (const tau of rc.composition.timeline.superTau.taus) {
     const a = tau.audioSegment;
     const rendered = renderedDuration(a);
-    const end = pos + rendered;
-    const ov0 = Math.max(pos, spec.t0);
-    const ov1 = Math.min(end, spec.t1);
+    const end = plus(pos, rendered);
+    const ov0 = later(pos, spec.t0);
+    const ov1 = earlier(end, spec.t1);
     if (rendered > 0 && ov1 - ov0 >= MIN_TRIM_DUR) {
       if (a?.mediaRefId && a.offset != null && a.duration != null) {
-        const speed = a.speed ?? 1;
-        const s0 = a.offset + (ov0 - pos) * speed;
-        const s1 = a.offset + (ov1 - pos) * speed;
+        const s0 = clipSrc(a, pos, ov0), s1 = clipSrc(a, pos, ov1);
         // [] = clip fully covered → replaceTau removes it
         edits.push({ type: "replaceTau", tauId: tau.id, newTaus: keptPiecesAfterCuts(tau, [{ s0, s1 }]) });
       } else if (a) {
         // comp spacer — keep the uncovered head/tail, drop the covered middle
-        const spacer = (dur: number): TauSpec => ({ mediaRefId: undefined, offset: 0, duration: dur, gain: a.gain ?? 0, suppressAutoMerge: true });
+        const spacer = (dur: number): TauSpec => ({ mediaRefId: undefined, offset: asRef(0), duration: dur, gain: a.gain ?? 0, suppressAutoMerge: true });
         const newTaus: TauSpec[] = [];
         if (ov0 - pos >= MIN_TRIM_DUR) newTaus.push(spacer(ov0 - pos));
         if (end - ov1 >= MIN_TRIM_DUR) newTaus.push(spacer(end - ov1));
@@ -548,19 +547,19 @@ export function buildTrackRedactRangeEdits(
   const track = resolveTrack(project, spec);
   if (!track) throw new Error(`silence-range: track not found (${spec.trackMediaRefId ?? spec.speaker ?? "?"})`);
   if (!(spec.s1 > spec.s0)) throw new Error(`silence-range: empty span [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}]`);
-  const spans: { trackMediaRefId: TrackRefId; s0: number; s1: number }[] = [];
+  const spans: { trackMediaRefId: TrackRefId; s0: TrackT; s1: TrackT }[] = [];
   let silenced = 0;
-  let pos = 0;
+  let pos = asSeq(0);
   for (const tau of track.scene.timeline.superTau.taus) {
     const a = tau.audioSegment;
     const seqDur = renderedDuration(a);
-    const end = pos + seqDur;
-    const ov0 = Math.max(pos, spec.s0);
-    const ov1 = Math.min(end, spec.s1);
+    const end = plus(pos, seqDur);
+    const ov0 = later(pos, spec.s0);
+    const ov1 = earlier(end, spec.s1);
     if (a?.mediaRefId && a.offset != null && a.duration != null && ov1 > ov0) {
-      const speed = a.speed ?? 1;
+      const speed = a.speed || 1;
       if ((ov1 - ov0) * speed >= MIN_TRIM_DUR) {
-        spans.push({ trackMediaRefId: track.mediaRef.id, s0: a.offset + (ov0 - pos) * speed, s1: a.offset + (ov1 - pos) * speed });
+        spans.push({ trackMediaRefId: track.mediaRef.id, s0: clipSrc(a, pos, ov0), s1: clipSrc(a, pos, ov1) });
         silenced += ov1 - ov0;
       }
     }
@@ -603,10 +602,10 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
   if (!track) {
     throw new Error(`insert-silence: track not found (${spec.trackMediaRefId ?? spec.speaker ?? "?"})`);
   }
-  const taus: Tau[] = track.scene.timeline.superTau.taus;
+  const taus = track.scene.timeline.superTau.taus;
   const EPS = 1e-6;
 
-  let pos = 0;
+  let pos = asSeq(0);
   for (const tau of taus) {
     const a = tau.audioSegment;
     const rendered = renderedDuration(a);
@@ -616,13 +615,12 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
         // already silence here — stretch the existing spacer
         return { type: "replaceTau", tauId: tau.id, newTaus: [{ ...spacer, duration: (a?.duration ?? 0) + spec.duration }] };
       }
-      const speed = a.speed || 1;
       // onGrid: a spread insert placed on the 0.1 s grid stays exactly there through the clock
       // arithmetic, so on an on-grid clip the two pieces are whole tenths (TRACK_GRID).
-      const src = onGrid(a.offset + (spec.atSeq - pos) * speed);
+      const src = onGrid(clipSrc(a, pos, spec.atSeq));
       const lo = a.offset;
-      const hi = a.offset + a.duration;
-      const audio = (off: number, dur: number): TauSpec => ({
+      const hi = plus(a.offset, a.duration);
+      const audio = (off: TrackT, dur: number): TauSpec => ({
         mediaRefId: a.mediaRefId,
         offset: off,
         duration: dur,
@@ -644,7 +642,7 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
           : [audio(lo, onGrid(src - lo)), spacer, audio(src, onGrid(hi - src))];
       return { type: "replaceTau", tauId: tau.id, newTaus };
     }
-    pos += rendered;
+    pos = plus(pos, rendered);
   }
   throw new Error(
     `insert-silence: sequence point ${spec.atSeq.toFixed(2)}s is past the end of track ${track.mediaRef.id.slice(0, 8)} (${pos.toFixed(2)}s)`,
@@ -667,10 +665,10 @@ export function buildTrackRemoveSilenceEdit(
 ): { edit: Edit } | { reason: string } {
   const track = resolveTrack(project, spec);
   if (!track) return { reason: `remove-silence: track not found (${spec.trackMediaRefId ?? spec.speaker ?? "?"})` };
-  const taus: Tau[] = track.scene.timeline.superTau.taus;
+  const taus = track.scene.timeline.superTau.taus;
   const EPS = 1e-6;
 
-  let pos = 0;
+  let pos = asSeq(0);
   for (const tau of taus) {
     const a = tau.audioSegment;
     const rendered = renderedDuration(a);
@@ -691,7 +689,7 @@ export function buildTrackRemoveSilenceEdit(
       return { edit: { type: "replaceTau", tauId: tau.id, newTaus } };
     }
     if (spec.atSeq < pos - EPS) break; // walked past it without landing on a tau start
-    pos += rendered;
+    pos = plus(pos, rendered);
   }
   return { reason: `remove-silence: no spacer at sequence point ${spec.atSeq.toFixed(2)}s — use undo` };
 }
@@ -706,11 +704,11 @@ export function buildTrackRemoveSilenceEdit(
  *  batch caller reports them. */
 export function buildTrackRedactBatchEdits(
   project: ResolvedProject,
-  specs: { trackMediaRefId?: TrackRefId; speaker?: string; s0: number; s1: number }[],
+  specs: { trackMediaRefId?: TrackRefId; speaker?: string; s0: TrackT; s1: TrackT }[],
 ): { edits: Edit[]; applied: number; skipped: { spec: (typeof specs)[number]; reason: string }[] } {
   const skipped: { spec: (typeof specs)[number]; reason: string }[] = [];
   // spans grouped by track, then by the covering audio tau
-  const byTau = new Map<string, { tau: Tau; trackId: string; spans: { s0: number; s1: number }[] }>();
+  const byTau = new Map<string, { tau: TrackTau; trackId: string; spans: { s0: TrackT; s1: TrackT }[] }>();
   const touchedTracks = new Set<string>();
   for (const spec of specs) {
     const track = resolveTrack(project, spec);
@@ -738,9 +736,9 @@ export function buildTrackRedactBatchEdits(
   for (const { tau, spans } of byTau.values()) {
     const a = tau.audioSegment!;
     const lo = a.offset;
-    const hi = a.offset + a.duration;
+    const hi = plus(a.offset, a.duration);
     const newTaus: TauSpec[] = [];
-    let cursor: number = lo;
+    let cursor = lo;
     for (const c of mergedCuts(spans, lo, hi)) {
       // a kept sliver under MIN_TRIM_DUR folds into the silenced span (its length is
       // preserved by the spacer, so the track stays aligned — same as the single builder)
@@ -787,8 +785,8 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
   // offers a drag across the whole run, and matching one tau at a time refused gestures the UI
   // had legitimately offered: one real sequence's 5624.555–5625.021 is a 0.156 + 0.030 + 0.280 run, and
   // no single member covered the span the user dragged.
-  const starts = tauCompStarts(taus); // each clip's start on the sequence clock
-  let hit: { from: number; to: number; seqStart: number; seqDur: number } | null = null;
+  const starts = trackTauStarts(taus); // each clip's start on the sequence clock
+  let hit: { from: number; to: number; seqStart: SeqT; seqDur: number } | null = null;
   for (let i = 0; i < taus.length; i++) {
     const a = taus[i].audioSegment;
     const pos = starts[i];
@@ -840,7 +838,7 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
   const edits: Edit[] = [];
   if (atLeft && prevOk) {
     // grow the left neighbour rightward into the span: its source continues past its end
-    const speed = prev.speed ?? 1;
+    const speed = prev.speed || 1;
     edits.push({
       type: "replaceTau",
       tauId: taus[hit.from - 1].id,
@@ -848,11 +846,11 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
     });
   } else if (nextOk && Math.abs(spec.s1 - spacerEnd) < 1e-3) {
     // grow the right neighbour leftward into the span: reveal the source just before its start
-    const speed = next.speed ?? 1;
+    const speed = next.speed || 1;
     edits.push({
       type: "replaceTau",
       tauId: taus[hit.to + 1].id,
-      newTaus: [pieceOf(next, next.offset - grow * speed, onGrid(next.duration + grow * speed))],
+      newTaus: [pieceOf(next, plus(next.offset, -(grow * speed)), onGrid(next.duration + grow * speed))],
     });
   } else {
     throw new Error(`restore: span must abut an audio clip on this track (drag from a removed-band edge)`);

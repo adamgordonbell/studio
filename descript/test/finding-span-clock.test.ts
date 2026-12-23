@@ -6,15 +6,15 @@ import { describe, it, expect } from "vitest";
 import { stampRaw, stampSeq, durableSpans, sameFinding } from "../lib/fst/finding-id";
 import { runOf, seqSpan, trackSpan, spanClockOfRule } from "../lib/lint/finding-span";
 import { asSeq, asTrack, type TrackT } from "../lib/clock-types";
-import type { Seg } from "../lib/coordinate-clock";
+import type { TrackSeg } from "../lib/coordinate-clock";
 import type { RuleName } from "../lib/lint/rule-names.js";
 import { asTrackName } from "../lib/id-types";
 import { ourText } from "./our-files.js";
 
 // one track with a 30 s spacer at 100 s: sequence 130 s plays track 100 s
-const segs: Seg[] = [
-  { outStart: 0, refId: "a", srcStart: 0, srcEnd: 100, speed: 1 },
-  { outStart: 130, refId: "a", srcStart: 100, srcEnd: 400, speed: 1 },
+const segs: TrackSeg[] = [
+  { outStart: asSeq(0), refId: "a", srcStart: asTrack(0), srcEnd: asTrack(100), speed: 1 },
+  { outStart: asSeq(130), refId: "a", srcStart: asTrack(100), srcEnd: asTrack(400), speed: 1 },
 ];
 const clocks = new Map([[asTrackName("adam"), segs]]);
 

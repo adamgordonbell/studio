@@ -10,6 +10,9 @@
  * splits). This module is the rule's one home; it imports nothing, so every layer can use it.
  */
 
+/** The clock a list of words is on: a span asked of it must be on the same one. */
+export type TimeOf<W extends { startTime: number }> = W["startTime"];
+
 /** The share of a word that must lie inside a span for the span to hold it. */
 export const WORD_OCCUPANCY = 0.5;
 
@@ -20,7 +23,7 @@ export const WORD_OCCUPANCY = 0.5;
  * a word straddling two adjacent spans is in exactly one of them. A span inside a single word
  * holds it when it covers at least half of the word.
  */
-export function wordsInSpan<W extends { startTime: number; endTime: number }>(words: W[], start: number, end: number): W[] {
+export function wordsInSpan<W extends { startTime: number; endTime: number }>(words: W[], start: TimeOf<W>, end: TimeOf<W>): W[] {
   if (words.length === 0) return [];
   let p = -1;
   for (let i = 0; i < words.length; i++) {
@@ -37,7 +40,7 @@ export function wordsInSpan<W extends { startTime: number; endTime: number }>(wo
 /** The slice's boundary rule once p (first word ending after start) and f (last word from p on
  *  starting before end, -1 for none) are known: a boundary word stays when at least half of it
  *  is inside. */
-function occupancyTrim<W extends { startTime: number; endTime: number }>(words: W[], p: number, f: number, start: number, end: number): W[] {
+function occupancyTrim<W extends { startTime: number; endTime: number }>(words: W[], p: number, f: number, start: TimeOf<W>, end: TimeOf<W>): W[] {
   if (f < 0) return [];
   if (p !== f) {
     const first = words[p];
@@ -68,7 +71,7 @@ function occupancyTrim<W extends { startTime: number; endTime: number }>(words: 
  * Both running extremes are monotone, so they binary-search. A NaN time anywhere makes the
  * extremes meaningless, so such a list keeps the plain scan.
  */
-export function wordSliceIndex<W extends { startTime: number; endTime: number }>(words: W[]): (start: number, end: number) => W[] {
+export function wordSliceIndex<W extends { startTime: number; endTime: number }>(words: W[]): (start: TimeOf<W>, end: TimeOf<W>) => W[] {
   const n = words.length;
   const maxEnd = new Float64Array(n);
   const minStart = new Float64Array(n);

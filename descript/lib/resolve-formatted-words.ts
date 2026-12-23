@@ -8,13 +8,13 @@
  * active-words.
  */
 
-import { asTrack, type RefT, type SeqT, type TrackT } from "./clock-types.js";
+import { asSeq, asTrack, plus, type RefT, type SeqT, type TrackT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
-import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau } from "./types.js";
+import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau, TrackTau } from "./types.js";
 import { resolvedAlignmentForTrack } from "./active-words.js";
 import { wordSliceIndex } from "./word-slice.js";
 import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-word.js";
-import { resolve, clip, outEnd, isActiveAudioTau } from "./coordinate-clock.js";
+import { clip, isActiveAudioTau, outOf, playsInPlace, toSource, trackSegs } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
 import { formattedWordsForTau, sliceFormattedWords } from "./text/resolve-formatted-words.js";
 
@@ -35,14 +35,14 @@ function warnUnpairedOnce(tauId: string | undefined, wordCount: number, err: unk
  *  text is paired with the recording's active words in its span [offset, offset + duration],
  *  and the clips' words are joined in order. One of the two places words are first branded
  *  (lib/text-layer.ts). */
-export function formattedWordsForTrack(taus: Tau[], alignment: RawWord[]): TrackWord[] {
+export function formattedWordsForTrack(taus: TrackTau[], alignment: RawWord[]): TrackWord[] {
   return asTrackWords(pairClipTexts(taus, alignment));
 }
 
 /** A sequence's words as stored: its combined transcript's text paired with the combined
  *  alignment. The other place words are first branded. It pairs exactly as a track does,
  *  including the drift fallback to raw alignment words for a clip whose text does not pair. */
-export function sequenceWordsFromStored(transcriptTaus: Tau[], combinedAlignment: AlignmentWord[]): SeqWord[] {
+export function sequenceWordsFromStored(transcriptTaus: Tau<SeqT>[], combinedAlignment: AlignmentWord<SeqT>[]): SeqWord[] {
   // Strict: a stored combined text that does not pair gives NO words, so the caller derives
   // them from the tracks and marks the sequence (`wordsAreDerived`: the seq-text-unpairable
   // lint, and `dump --sequence` refusing). With a track's fallback to the raw words here, that
@@ -57,7 +57,7 @@ export function sequenceWordsFromStored(transcriptTaus: Tau[], combinedAlignment
  *  auto-correction does when it rewrites a drifted clip from the slice. The stand-ins end the
  *  clip's paragraph, as a clip's text does ("\n" on its last word), so the track words and the
  *  roll-up break where a paired clip would. */
-function pairClip(text: string, words: AlignmentWord[]): { words: FormattedWord[]; drifted: boolean; err?: unknown } {
+function pairClip<C extends RefT>(text: string, words: AlignmentWord<C>[]): { words: FormattedWord<C>[]; drifted: boolean; err?: unknown } {
   try {
     return { words: pairTextWithAlignment(text, words), drifted: false };
   } catch (err) {
@@ -70,29 +70,29 @@ function pairClip(text: string, words: AlignmentWord[]): { words: FormattedWord[
 /** A source transcript's text for a recording: `text` re-rendered against the recording's
  *  words, or — where it does not pair — the raw words standing in (pairClip), so the transcript
  *  is never empty against a real alignment. `err` is the pairing error, for the caller to warn. */
-export function sourceTranscriptText(text: string, alignment: AlignmentWord[]): { text: string; drifted: boolean; err?: unknown } {
+export function sourceTranscriptText(text: string, alignment: AlignmentWord<TrackT>[]): { text: string; drifted: boolean; err?: unknown } {
   const { words, drifted, err } = pairClip(text, alignment);
   return { text: renderFormattedWords(words), drifted, err };
 }
 
 /** Pair each clip's text against the alignment words under it — the layer-free core of the
  *  two above. */
-function pairClipTexts(
-  taus: Tau[],
-  alignment: AlignmentWord[],
+function pairClipTexts<C extends RefT>(
+  taus: Tau<C>[],
+  alignment: AlignmentWord<C>[],
   strict = false,
-): FormattedWord[] {
+): FormattedWord<C>[] {
   const resolved = resolvedAlignmentForTrack(taus, alignment);
   if (resolved.length === 0) return [];
   const wordsIn = wordSliceIndex(resolved);
 
-  const result: FormattedWord[] = [];
+  const result: FormattedWord<C>[] = [];
 
   for (const tau of taus) {
     if (!isActiveAudioTau(tau)) continue;
 
     const { offset, duration } = tau.audioSegment;
-    const words = wordsIn(offset, offset + duration);
+    const words = wordsIn(offset, plus(offset, duration));
     if (words.length === 0) continue;
 
     const { words: paired, drifted, err } = pairClip(tau.text.string, words);
@@ -137,7 +137,7 @@ function pairClipTexts(
  * For the common case (one tau, offset=0, position=0, speed=1), this is
  * identity — no allocation, returns the input array.
  */
-// The tau position map lives in coordinate-clock.ts as `resolve(taus): Seg[]`
+// The tau position map lives in coordinate-clock.ts as `trackSegs(taus): TrackSeg[]`
 // (Seg.outStart = position, srcStart = offset, srcEnd = end, plus speed; posEnd =
 // outEnd(seg)). The three transforms below are thin folds over it.
 
@@ -146,22 +146,13 @@ function pairClipTexts(
  * Inverse of the forward remap: `sourceTime = offset + (seqTime - position) * speed`.
  * Returns null if seqTime falls in a spacer (no audio tau covers it).
  */
-export function seqTimeToSourceTime(seqTime: SeqT, taus: Tau[]): TrackT | null {
-  const EPS = 0.001;
-  const segs = resolve(taus);
-  // Half-open [outStart, outEnd) — mirror the forward remap's `< end - EPS` so a
-  // point sitting exactly on tau N+1's start belongs to N+1, not N. (A `+EPS` on
-  // the high end here let boundary points fall into the *previous* tau, landing
-  // playback up to ~0.9s early at trimmed-cut boundaries on non-co-timed tracks.)
-  const s = segs.find(s => seqTime >= s.outStart - EPS && seqTime < outEnd(s))
-    ?? segs.find(s => Math.abs(seqTime - s.outStart) < EPS);
-  if (!s) return null;
-  return asTrack(s.srcStart + (seqTime - s.outStart) * s.speed);
+export function seqTimeToSourceTime(seqTime: SeqT, taus: TrackTau[]): TrackT | null {
+  return toSource(trackSegs(taus), seqTime)?.t ?? null;
 }
 
 /** A source slice to read for a sequence-time window, placed `outStart` seconds
  * from the window start. */
-export type SeqWindowSlice = { outStart: number; srcStart: TrackT; srcEnd: TrackT };
+export type SeqWindowSlice = { /** seconds into the window */ outStart: number; srcStart: TrackT; srcEnd: TrackT };
 
 /**
  * Decompose a sequence-time window [s0,s1] (for a standalone ref, its own time) into the source slices to read, each
@@ -176,29 +167,22 @@ export type SeqWindowSlice = { outStart: number; srcStart: TrackT; srcEnd: Track
  * a spacer→audio edge. Mapping the whole span instead yields a correctly-placed,
  * silence-padded slice for exactly the audio sub-range.
  */
-export function seqWindowSlices(s0: RefT, s1: RefT, taus: Tau[]): SeqWindowSlice[] {
+export function seqWindowSlices(s0: RefT, s1: RefT, taus: TrackTau[]): SeqWindowSlice[] {
   if (s1 <= s0) return [];
-  const segs = resolve(taus);
+  const segs = trackSegs(taus);
   if (segs.length === 0) return [{ outStart: 0, srcStart: asTrack(s0), srcEnd: asTrack(s1) }]; // identity: a standalone ref's window is on its recording's own clock
   // clip re-bases outStart to (a - s0) and scales source by speed — same as the old
   // inline fold; drop refId/speed to match the SeqWindowSlice shape.
-  return clip(segs, s0, s1).map(s => ({ outStart: s.outStart, srcStart: asTrack(s.srcStart), srcEnd: asTrack(s.srcEnd) })); // a scene's clips cite recordings
+  return clip(segs, asSeq(s0), asSeq(s1)).map(s => ({ outStart: s.outStart, srcStart: s.srcStart, srcEnd: s.srcEnd })); // a track of a sequence: the window is on the sequence
 }
 
 /** A word after remapToSequenceTime: the same word, its times now on the sequence clock. */
 export type Sequenced<T> = Omit<T, "startTime" | "endTime"> & { startTime: SeqT; endTime: SeqT };
 
-export function remapToSequenceTime<T extends { startTime: number; endTime: number }>(words: T[], taus: Tau[]): Sequenced<T>[] {
-  return remapWordsThroughScene(words, taus) as unknown as Sequenced<T>[];
-}
+export function remapToSequenceTime<T extends { startTime: TrackT; endTime: TrackT }>(words: T[], taus: TrackTau[]): Sequenced<T>[] {
+  if (words.length === 0) return [];
 
-function remapWordsThroughScene<T extends { startTime: number; endTime: number }>(
-  words: T[],
-  taus: Tau[],
-): T[] {
-  if (words.length === 0) return words;
-
-  const segs = resolve(taus);
+  const segs = trackSegs(taus);
   const EPS = 0.001;
 
   // Identity: every clip plays at its own source time, at speed 1 — a co-timed track whose audio
@@ -210,8 +194,8 @@ function remapWordsThroughScene<T extends { startTime: number; endTime: number }
   // fixtures relied on: every real track starts at source 0.) Any spacer that doesn't match the
   // source gap, pure cut, reorder or speed change breaks identity the same way (the guest-displacement
   // bug was a pure cut left at source time).
-  if (segs.every(s => s.speed === 1 && Math.abs(s.outStart - s.srcStart) <= EPS)) {
-    return words;
+  if (playsInPlace(segs, EPS)) {
+    return words as unknown as Sequenced<T>[]; // the two clocks are one here
   }
   return words.map(w => {
     // Match word to the seg whose source range contains it.
@@ -225,18 +209,12 @@ function remapWordsThroughScene<T extends { startTime: number; endTime: number }
       // clip's start, as the app does; left at source time it lands wherever the track's shift
       // puts it (observed: "frustrating" 10 s early, inside a spacer).
       const h = segs.find(s => w.startTime < s.srcStart && w.endTime > s.srcStart + EPS);
-      if (!h) return w;
-      return { ...w, startTime: h.outStart, endTime: h.outStart + (w.endTime - h.srcStart) / h.speed };
+      if (!h) return w as unknown as Sequenced<T>;
+      return { ...w, startTime: h.outStart, endTime: outOf(h, w.endTime) };
     }
 
-    const shift = s.outStart - s.srcStart;
-    if (shift === 0 && s.speed === 1) return w;
-
-    return {
-      ...w,
-      startTime: s.outStart + (w.startTime - s.srcStart) / s.speed,
-      endTime: s.outStart + (w.endTime - s.srcStart) / s.speed,
-    };
+    if (playsInPlace([s], 0)) return w as unknown as Sequenced<T>;
+    return { ...w, startTime: outOf(s, w.startTime), endTime: outOf(s, w.endTime) };
   });
 }
 
@@ -246,7 +224,7 @@ function remapWordsThroughScene<T extends { startTime: number; endTime: number }
  * and ignored: the roll-up pairs each clip's text with the timings itself.)
  */
 export function formattedWordsForSequence(
-  tracks: { formattedWords?: TrackWord[]; taus: Tau[]; energies?: AudioEnergies; alignment: RawWord[] }[],
+  tracks: { formattedWords?: TrackWord[]; taus: TrackTau[]; energies?: AudioEnergies; alignment: RawWord[] }[],
 ): SeqWord[] {
   if (tracks.length === 0) return [];
   const missing = tracks.findIndex((t) => !t.alignment);
@@ -364,20 +342,20 @@ export function ourSeparator(w: FormattedWord, next: FormattedWord | undefined):
 /** A track clip's words: its text paired with the slice of its track's words it plays (the
  *  track-layer counterpart of compClipWords). undefined for a spacer, script or blocked clip,
  *  an empty slice, or text that does not pair. */
-export function trackClipWords(tau: Tau, trackWords: TrackWord[]): TrackWord[] | undefined {
+export function trackClipWords(tau: TrackTau, trackWords: TrackWord[]): TrackWord[] | undefined {
   const paired = formattedWordsForTau(tau, trackWords);
   return paired && asTrackWords(paired);
 }
 
 /** A track clip's words, or — when its text does not pair — the track's words for its span.
  *  Callers check the clip has an audio segment. */
-export function trackClipWordsOrSlice(tau: Tau, trackWords: TrackWord[]): TrackWord[] {
+export function trackClipWordsOrSlice(tau: TrackTau, trackWords: TrackWord[]): TrackWord[] {
   const a = tau.audioSegment!;
   return trackClipWords(tau, trackWords) ?? sliceFormattedWords(trackWords, a.offset, a.duration);
 }
 
 /** A roll-up's input, per track: its clips, its recording's words and the recording's energy. */
-export type RollupTrack = { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies };
+export type RollupTrack = { taus: TrackTau[]; alignment: RawWord[]; energies?: AudioEnergies };
 
 /** A sequence's tracks as the roll-up reads them. */
 export const rollupTracksOf = (seq: ResolvedSequence): RollupTrack[] =>
@@ -444,7 +422,7 @@ export function rollupInputs(
         // does. Placeholders only (the old fallback) dropped every word of the clip from the
         // combined transcript: a drifted 96-word clip on one project took ~70 words out of the
         // sequence on each re-roll (2026-10-29).
-        const raw = wordsIn(seg.offset, seg.offset + dur);
+        const raw = wordsIn(seg.offset, plus(seg.offset, dur));
         const paired = pairClip(tau.text.string, raw).words;
         // The Filler flag (ours only), by the raw word each paired word stands on (pairing skips
         // punctuation-only raw words, so by time, not by index). The app's merge reads it too,

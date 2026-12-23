@@ -21,11 +21,12 @@
  * composition clip or the alignmentSource block whose current value is not `from` is refused,
  * naming the words, and nothing is written.
  */
+import { asSeq, earlier, later, refAsSeq } from "./clock-types.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence } from "./types.js";
 import type { Edit, SequenceWordStretch, StoredSequenceWord } from "./store/types.js";
 import type { SeqT } from "./clock-types.js";
 import { lateEnds } from "./load-heals.js";
-import { invalidateAlignment, sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
+import { invalidateAlignment, storedSequenceAlignment, sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf } from "./resolve-formatted-words.js";
 import { alignmentSourceFor, type AlignmentSourceEntry } from "./store/alignment-source.js";
 import { storedWordKey } from "./store/partial-rebuild.js";
@@ -37,10 +38,10 @@ type SetSequenceWords = Extract<Edit, { type: "setSequenceWords" }>;
 
 /** The stored words of a sequence, each with the alignment entry it pairs with (by index), or
  *  why they cannot be changed in place. */
-function storedWords(seq: ResolvedSequence): { words: FormattedWord[]; alignment: AlignmentWord[] } | { reason: string } {
+function storedWords(seq: ResolvedSequence): { words: FormattedWord<SeqT>[]; alignment: AlignmentWord<SeqT>[] } | { reason: string } {
   const tau = seq.transcript.timeline?.superTau?.taus?.find((t) => t.audioSegment?.mediaRefId === seq.mediaRef.id);
   const words = seq.formattedWords;
-  const alignment = seq.mediaRef.voiceover?.metadata?.alignment ?? [];
+  const alignment = storedSequenceAlignment(seq.mediaRef);
   if (!tau || renderFormattedWords(words) !== tau.text.string) return { reason: "the stored sequence text is not its words rendered (several clips or text outside the words)" };
   if (alignment.length !== words.length || words.some((w, i) => storedWordKey(w) !== storedWordKey({ bare: alignment[i].word, startTime: alignment[i].startTime, endTime: alignment[i].endTime }))) {
     return { reason: "the stored sequence text does not pair one to one with its alignment" };
@@ -50,12 +51,13 @@ function storedWords(seq: ResolvedSequence): { words: FormattedWord[]; alignment
 
 /** A deep copy that works on an immer draft too (structuredClone refuses a Proxy) and keeps key order. */
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const entry = (w: FormattedWord, a: AlignmentWord): StoredSequenceWord => ({ align: copy(a), formatted: w.formatted, trailing: w.trailing });
+const entry = (w: FormattedWord<SeqT>, a: AlignmentWord<SeqT>): StoredSequenceWord => ({ align: copy(a), formatted: w.formatted, trailing: w.trailing });
 const sameEntry = (a: StoredSequenceWord, b: StoredSequenceWord) => a.formatted === b.formatted && a.trailing === b.trailing && JSON.stringify(a.align) === JSON.stringify(b.align);
 const said = (ws: readonly StoredSequenceWord[]) => (ws.length ? `"${ws.map((w) => w.formatted).join(" ")}"` : "nothing");
 
+const micros = (t: SeqT): SeqT => asSeq(Math.round(t * 1e6) / 1e6);
 /** An alignment entry with its times rounded to the microsecond (key order kept). */
-const atMicros = (a: AlignmentWord): AlignmentWord => ({ ...a, startTime: Math.round(a.startTime * 1e6) / 1e6, endTime: Math.round(a.endTime * 1e6) / 1e6 });
+const atMicros = (a: AlignmentWord<SeqT>): AlignmentWord<SeqT> => ({ ...a, startTime: micros(a.startTime), endTime: micros(a.endTime) });
 /** JSON with keys sorted: the app and a rebuild write an entry's keys in different orders. */
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
@@ -63,12 +65,12 @@ const canon = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x &
  *  (same word, times, formatting, speaker and flags). A word both have by bare word and times
  *  but not alike (its flags, case or speaker) is a stretch of its own. Throws when the two
  *  orders disagree on a common word (not one sequence of picks). */
-export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA: readonly AlignmentWord[], ours: readonly FormattedWord[], oursA: readonly AlignmentWord[], span?: [SeqT, SeqT], force?: ReadonlySet<string>): SequenceWordStretch[] {
+export function sequenceWordStretches(storedW: readonly FormattedWord<SeqT>[], storedA: readonly AlignmentWord<SeqT>[], ours: readonly FormattedWord<SeqT>[], oursA: readonly AlignmentWord<SeqT>[], span?: [SeqT, SeqT], force?: ReadonlySet<string>): SequenceWordStretch[] {
   // Times to the microsecond: the roll-up's word clock is rounded to it (ROLLUP_VERSION 2), while
   // a stored word can carry the track's own float time (221.62099999999998 for 221.621). A word
   // equal but for that residue is kept as stored, not rewritten.
   const storedKeys = storedW.map(storedWordKey), oursKeys = ours.map(storedWordKey);
-  const sameAlignment = (a: AlignmentWord, b: AlignmentWord) => JSON.stringify(a) === JSON.stringify(b) || canon(a) === canon(b);
+  const sameAlignment = (a: AlignmentWord<SeqT>, b: AlignmentWord<SeqT>) => JSON.stringify(a) === JSON.stringify(b) || canon(a) === canon(b);
   const alike = (i: number, j: number) => !force?.has(storedKeys[i]) && storedW[i].formatted === ours[j].formatted && sameAlignment(atMicros(storedA[i]), atMicros(oursA[j]));
   const sk = new Set(storedKeys), ok = new Set(oursKeys);
   const out: (SequenceWordStretch & { t0: number })[] = [];
@@ -111,7 +113,7 @@ export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA
  * Such a kept word joins the stretch beside it (written as ours, which ends where ours start); a
  * word of ours the clamp would trim is written already trimmed. Repeated until nothing moves.
  */
-function settledStretches(storedW: readonly FormattedWord[], storedA: readonly AlignmentWord[], ours: readonly FormattedWord[], oursA: readonly AlignmentWord[], span?: [SeqT, SeqT]): SequenceWordStretch[] {
+function settledStretches(storedW: readonly FormattedWord<SeqT>[], storedA: readonly AlignmentWord<SeqT>[], ours: readonly FormattedWord<SeqT>[], oursA: readonly AlignmentWord<SeqT>[], span?: [SeqT, SeqT]): SequenceWordStretch[] {
   const force = new Set<string>();
   const storedJson = new Map(storedW.map((w, i) => [storedWordKey(w), JSON.stringify(storedA[i])]));
   for (;;) {
@@ -131,7 +133,7 @@ function settledStretches(storedW: readonly FormattedWord[], storedA: readonly A
 }
 
 /** Apply each stretch to copies of the stored words and alignment; the failures, by words. */
-function applyStretches(words: FormattedWord[], alignment: AlignmentWord[], stretches: SequenceWordStretch[]): { words: FormattedWord[]; alignment: AlignmentWord[]; failed: string[] } {
+function applyStretches(words: FormattedWord<SeqT>[], alignment: AlignmentWord<SeqT>[], stretches: SequenceWordStretch[]): { words: FormattedWord<SeqT>[]; alignment: AlignmentWord<SeqT>[]; failed: string[] } {
   const index = new Map<string, number>();
   words.forEach((w, i) => { if (!index.has(storedWordKey(w))) index.set(storedWordKey(w), i); });
   const failed: string[] = [];
@@ -189,7 +191,7 @@ export function computeResetWordEdits(
   // composition clips over a stretch (both, when a clip edge is inside one): re-rendered from the new words
   const spans = stretches.map((st) => {
     const ts = [...st.from, ...st.to].map((e) => e.align);
-    return [Math.min(...ts.map((a) => a.startTime)), Math.max(...ts.map((a) => a.endTime))] as [number, number];
+    return [ts.map((a) => a.startTime).reduce(earlier), ts.map((a) => a.endTime).reduce(later)] as [SeqT, SeqT];
   });
   const comps: NonNullable<SetSequenceWords["comps"]> = [];
   for (const rc of project.compositions) {
@@ -197,7 +199,7 @@ export function computeResetWordEdits(
       const a = tau.audioSegment;
       if (!a || a.mediaRefId !== seq.mediaRef.id || tau.isScriptClip) continue;
       if (!spans.some(([t0, t1]) => a.offset < t1 && a.offset + a.duration > t0)) continue;
-      const sliced = sliceFormattedWords(next.words, a.offset, a.duration);
+      const sliced = sliceFormattedWords(next.words, refAsSeq(a.offset), a.duration);
       const trailing = tau.text.string.match(/(\s*)$/)?.[1] || " ";
       // a clip left with no words keeps a blank text as it was (" " or "\n"), else gets "\n"
       const to = sliced.length > 0 ? renderFormattedWords(sliced).trimEnd() + trailing : tau.text.string.trim() === "" ? tau.text.string : "\n";

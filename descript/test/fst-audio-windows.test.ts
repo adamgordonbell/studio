@@ -5,10 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { peaksFromPcmRemapped, readMixWindowRemapped, readSeqWindow, renderCompWindow } from "../cli/fst/audio-windows.js";
 import { PEAKS_CACHE_SR as SR } from "../lib/audio/wav-peaks.js";
-import { asRef } from "../lib/clock-types.js";
+import { asTrack } from "../lib/clock-types.js";
 import type { TrackSource } from "../lib/fst/source-model.js";
 import type { ViewSegment } from "../lib/fst/types.js";
-import type { Tau } from "../lib/types.js";
+import type { TrackTau } from "../lib/types.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fst-windows-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -18,12 +18,12 @@ const pcm = (name: string, levels: number[]): string => {
   fs.writeFileSync(file, Buffer.from(Float32Array.from({ length: levels.length * SR }, (_, i) => levels[Math.floor(i / SR)]).buffer));
   return file;
 };
-const clip = (offset: number, duration: number) => ({ id: `c${offset}`, text: { string: "" }, audioSegment: { mediaRefId: "r", offset, duration, gain: 1, speed: 1 } }) as unknown as Tau;
-const spacer = (duration: number) => ({ id: "s", text: { string: "" }, audioSegment: { offset: 0, duration, gain: 0, speed: 1 } }) as unknown as Tau;
+const clip = (offset: number, duration: number) => ({ id: `c${offset}`, text: { string: "" }, audioSegment: { mediaRefId: "r", offset, duration, gain: 1, speed: 1 } }) as unknown as TrackTau;
+const spacer = (duration: number) => ({ id: "s", text: { string: "" }, audioSegment: { offset: 0, duration, gain: 0, speed: 1 } }) as unknown as TrackTau;
 const a = pcm("a", [0.1, 0.2, 0.3, 0.4]);
 const b = pcm("b", [0.5, 0.5, 0.5, 0.5]);
 const at = (x: Float32Array, second: number) => Number(x[Math.round((second + 0.5) * SR)].toFixed(3));
-const s = asRef;
+const s = asTrack;
 
 describe("readSeqWindow", () => {
   it("reads each clip's own stretch of the file, at its place on the sequence", () => {

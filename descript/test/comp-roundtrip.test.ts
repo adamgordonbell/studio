@@ -5,6 +5,7 @@
  * didn't reach are unchanged, the save gate is clean, and text that isn't on tape is refused.
  */
 
+import { asTrack, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
@@ -35,7 +36,7 @@ function makeComp(name: string, taus: { id: string; text: string; offset: number
       superTau: {
         id: crypto.randomUUID(),
         type: "superTau",
-        taus: taus.map((t) => Object.assign(makeTau({ text: t.text, mediaRefId: "combined-1", offset: t.offset, duration: t.duration }), { id: t.id })),
+        taus: taus.map((t) => Object.assign(makeTau({ text: t.text, mediaRefId: "combined-1", offset: asTrack(t.offset), duration: t.duration }), { id: t.id })),
         effects: [],
         gain: 1,
         pan: 0,
@@ -54,7 +55,7 @@ function makeTranscript(mediaRefId: string, text: string): Transcript {
     name: "Transcript",
     type: "transcript",
     transcriptVoiceoverRefId: mediaRefId,
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: 0, duration: 100 })] } },
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId, offset: asTrack(0), duration: 100 })] } },
   };
 }
 
@@ -73,7 +74,7 @@ function buildProject(comp: Composition = defaultComp(), align: AlignmentWord[] 
     id: "scene-1",
     name: "Track",
     type: "sequence",
-    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId: "track-1", offset: 0, duration: align.length })] } },
+    timeline: { id: crypto.randomUUID(), superTau: { id: crypto.randomUUID(), taus: [makeTau({ text, mediaRefId: "track-1", offset: asTrack(0), duration: align.length })] } },
   };
   const doc: DescriptDocument = {
     documentVersion: 1,
@@ -267,7 +268,7 @@ describe("apply --restore: edge words from right against the line's clip", () =>
 });
 
 describe("newlyDoubled", () => {
-  const clip = (id: string, s: number, e: number) => Object.assign(makeTau({ text: "x\n", mediaRefId: "combined-1", offset: s, duration: e - s }), { id });
+  const clip = (id: string, s: number, e: number) => Object.assign(makeTau({ text: "x\n", mediaRefId: "combined-1", offset: asTrack(s), duration: e - s }), { id });
   it("flags two neighbouring clips that now overlap in the recording, not repeats further apart or overlaps that were there", () => {
     const a = clip("a", 0, 2), b = clip("b", 2, 4), c = clip("c", 6, 8);
     expect(newlyDoubled([a, b, c], [a, clip("r", 1, 3), b, c])).toEqual([{ ref: "combined-1", s: 1, e: 2 }, { ref: "combined-1", s: 2, e: 3 }]);
@@ -279,7 +280,7 @@ describe("newlyDoubled", () => {
 
 describe("timesAcross", () => {
   it("maps an older pull's lines to where their words play now", () => {
-    const mk = (ws: [string, number, number][]) => ws.map(([t, s, c]) => ({ t, n: t, tau: "x", ti: 0, s, e: s + 0.2, sp: "Adam", c }));
+    const mk = (ws: [string, number, number][]) => ws.map(([t, s, c]) => ({ t, n: t, tau: "x", ti: 0, s: asRef(s), e: asRef(s + 0.2), sp: "Adam", c }));
     const older = { version: 1 as const, comp: "Cut", taus: [], words: mk([["aa", 1, 0], ["bb", 2, 1], ["cc", 10, 9], ["dd", 20, 19], ["ee", 21, 20]]), lines: [{ sp: "Adam", w: [0, 2] as [number, number] }, { sp: "Adam", w: [2, 3] as [number, number] }, { sp: "Adam", w: [3, 5] as [number, number] }] };
     const newer = { ...older, words: mk([["aa", 1, 0], ["bb", 2, 1], ["ee", 21, 2]]), lines: [] };
     const out = timesAcross(older, newer);
@@ -291,7 +292,7 @@ describe("timesAcross", () => {
 
 describe("seamView", () => {
   it("turns each rework cut into a block seam against a segmented anchor", () => {
-    const mk = (ws: [string, number, string][]) => ws.map(([t, s, sp]) => ({ t, n: t, tau: "x", ti: 0, s, e: s + 0.2, sp }));
+    const mk = (ws: [string, number, string][]) => ws.map(([t, s, sp]) => ({ t, n: t, tau: "x", ti: 0, s: asRef(s), e: asRef(s + 0.2), sp }));
     const ow = mk([["aa", 1, "Adam"], ["uh", 2, "Adam"], ["bb", 3, "Adam"], ["cc", 4, "Adam"], ["dd", 5, "Don"]]);
     const older = { version: 1 as const, comp: "Cut", taus: [], words: ow, lines: [{ sp: "Adam", w: [0, 4] as [number, number] }, { sp: "Don", w: [4, 5] as [number, number] }] };
     // the rework cut "uh"; the newer pull also happens to break the line after "bb" (a clip edge)
@@ -303,7 +304,7 @@ describe("seamView", () => {
   });
 
   it("keeps a restored run (words the older pull never had) as one block", () => {
-    const mk = (ws: [string, number][]) => ws.map(([t, s]) => ({ t, n: t, tau: "x", ti: 0, s, e: s + 0.2, sp: "Don" }));
+    const mk = (ws: [string, number][]) => ws.map(([t, s]) => ({ t, n: t, tau: "x", ti: 0, s: asRef(s), e: asRef(s + 0.2), sp: "Don" }));
     const ow = mk([["aa", 1], ["bb", 2]]);
     const older = { version: 1 as const, comp: "Cut", taus: [], words: ow, lines: [{ sp: "Don", w: [0, 2] as [number, number] }] };
     const nw = [ow[0], ...mk([["xx", 9], ["yy", 9.5]]), ow[1]];
@@ -312,7 +313,7 @@ describe("seamView", () => {
   });
 
   it("splits two restores from different stretches of tape", () => {
-    const mk = (ws: [string, number][]) => ws.map(([t, s]) => ({ t, n: t, tau: "x", ti: 0, s, e: s + 0.2, sp: "Don" }));
+    const mk = (ws: [string, number][]) => ws.map(([t, s]) => ({ t, n: t, tau: "x", ti: 0, s: asRef(s), e: asRef(s + 0.2), sp: "Don" }));
     const ow = mk([["aa", 1], ["bb", 2]]);
     const older = { version: 1 as const, comp: "Cut", taus: [], words: ow, lines: [{ sp: "Don", w: [0, 2] as [number, number] }] };
     const nw = [ow[0], ...mk([["xx", 9], ["yy", 9.3], ["zz", 40]]), ow[1]];
@@ -322,7 +323,7 @@ describe("seamView", () => {
 });
 
 describe("matchAcross / checkSourceOrder", () => {
-  const mk = (ws: [string, number, string?][]) => ws.map(([t, s, sp]) => ({ t, n: t, tau: "x", ti: 0, s, e: s + 0.2, sp: sp ?? "Adam" }));
+  const mk = (ws: [string, number, string?][]) => ws.map(([t, s, sp]) => ({ t, n: t, tau: "x", ti: 0, s: asRef(s), e: asRef(s + 0.2), sp: sp ?? "Adam" }));
   const pm = (words: ReturnType<typeof mk>) => ({ version: 1 as const, comp: "Cut", taus: [], words, lines: [] });
   // a cold open plays "big idea" (source 50–51) before the body, which plays it again
   const older = pm(mk([["big", 50], ["idea", 51], ["so", 1], ["today", 2], ["big", 50], ["idea", 51], ["ok", 52]]));

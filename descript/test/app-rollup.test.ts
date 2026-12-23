@@ -1,3 +1,4 @@
+import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
 import { appRollup, type RollWord } from "../lib/text/app-rollup.js";
@@ -57,7 +58,7 @@ describe("appRollup — the Descript app's roll-up", () => {
 });
 
 describe("formattedWordsForSequence", () => {
-  const taus = [makeTau({ text: "hello there", mediaRefId: "refA", offset: 0, duration: 2 })];
+  const taus = [makeTau({ text: "hello there", mediaRefId: "refA", offset: asTrack(0), duration: 2 })];
   const alignment = asRawWords([{ word: "hello", startTime: 0, endTime: 0.5 }, { word: "there", startTime: 0.8, endTime: 1.2 }]);
 
   it("is the roll-up whenever every track has word timings", () => {

@@ -1,3 +1,4 @@
+import { asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { validateDocumentStructure, validateDocumentDeep } from "../lib/validate-project-lib";
 import {
@@ -460,7 +461,7 @@ describe("makeTau", () => {
   });
 
   it("builds audioSegment with mediaRefId when provided", () => {
-    const tau = makeTau({ text: "hi\n", mediaRefId: "ref-1", offset: 5, duration: 10 });
+    const tau = makeTau({ text: "hi\n", mediaRefId: "ref-1", offset: asRef(5), duration: 10 });
     expect(tau.audioSegment).toBeDefined();
     expect(tau.audioSegment!.mediaRefId).toBe("ref-1");
     expect(tau.audioSegment!.offset).toBe(5);

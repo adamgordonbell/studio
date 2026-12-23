@@ -8,6 +8,8 @@
  * that moved six section markers a clip late. A neighbour that covers the word now takes it.
  */
 
+import { plus } from "../lib/clock-types.js";
+import type { RefT } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { backup } from "./exact-fixtures.js";
 import { resolveProject } from "../lib/doc-helpers";
@@ -34,9 +36,9 @@ describe("contiguous merge carries a marker on an absorbed tau", () => {
     // Split the clip at two word starts into three contiguous pieces.
     const words = (p.sequenceWordsById.get(seg.mediaRefId!) ?? []).filter((w) => w.startTime > seg.offset + 5);
     const [w1, w2] = [words[10], words[40]];
-    const piece = (from: number, to: number) => ({ mediaRefId: seg.mediaRefId!, offset: from, duration: to - from, gain: seg.gain, speed: seg.speed, suppressAutoMerge: true });
+    const piece = (from: RefT, to: RefT) => ({ mediaRefId: seg.mediaRefId!, offset: from, duration: to - from, gain: seg.gain, speed: seg.speed, suppressAutoMerge: true });
     p = applyEdits(p, [{ type: "replaceTau", tauId: whole.id, newTaus: [
-      piece(seg.offset, w1.startTime), piece(w1.startTime, w2.startTime), piece(w2.startTime, seg.offset + seg.duration),
+      piece(seg.offset, w1.startTime), piece(w1.startTime, w2.startTime), piece(w2.startTime, plus(seg.offset, seg.duration)),
     ] }]);
     const [, mid] = comp(p).taus as Tau[];
     const tl = comp(p).composition.timeline as unknown as { noAudioTrack?: { components: unknown[] } };

@@ -1,3 +1,4 @@
+import type { RefT } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import {
   verifyAssembly,
@@ -8,14 +9,14 @@ import {
 import { asAudioTime } from "../lib/types.js";
 import type { AlignmentWord } from "../lib/types.js";
 
-const w = (word: string, start: number, dur = 0.3): AlignmentWord => ({
+const w = (word: string, start: number, dur = 0.3): AlignmentWord<RefT> => ({
   word,
   startTime: asAudioTime(start),
   endTime: asAudioTime(start + dur),
 });
 
 /** Intent over `words`, with `intended` marking which of them the spans asked for. */
-function intent(words: AlignmentWord[], intended: AlignmentWord[]): AssemblyIntent {
+function intent(words: AlignmentWord<RefT>[], intended: AlignmentWord<RefT>[]): AssemblyIntent {
   return {
     words: new Map(words.map((x) => [intentKey(x), x])),
     intended: new Set(intended.map(intentKey)),

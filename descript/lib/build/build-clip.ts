@@ -8,6 +8,7 @@
  * `addComposition` edit holds, where a heading is an index.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { ScriptSegment } from "../script.js";
 import type { CardBoundarySpec, MarkerSpec, TauSpec } from "../store/types.js";
 
@@ -39,7 +40,7 @@ interface DraftPart {
 export interface AudioClip extends DraftPart {
   kind: "audio";
   mediaRefId: string;
-  offset: number;
+  offset: RefT;
   duration: number;
   first: StartWord;
   last: EndWord;

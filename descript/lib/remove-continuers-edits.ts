@@ -5,11 +5,13 @@
  * writes the text of the compositions.
  */
 
+import { asTrack, between, plus } from "./clock-types.js";
+import type { TrackT } from "./clock-types.js";
 import { detectContinuers } from "./remove-continuers.js";
 import type { TrackAlignment } from "./remove-continuers.js";
 import { buildHighResEnergyMap, sceneSegsForTrack, type AudioFetcher } from "./audio/audio-energy.js";
 import { rmsAsPlayedOn } from "./audio/track-clock.js";
-import type { Seg } from "./coordinate-clock.js";
+import type { TrackSeg } from "./coordinate-clock.js";
 import { settledEdge } from "./clip-edge.js";
 import { spacerSpec } from "./spacer.js";
 import { pieceOf } from "./clip-piece.js";
@@ -29,12 +31,12 @@ const SILENCE_PAD_SAMPLES = 8; // ~80ms at 100hz — enough to avoid audible edg
  * the silence threshold, then adds a small pad. Clamps to [minTime, maxTime].
  */
 function widenToSilenceBoundary(
-  startTime: number,
-  endTime: number,
+  startTime: TrackT,
+  endTime: TrackT,
   energy: { rms: Float64Array; hz: number },
-  minTime: number,
-  maxTime: number,
-): { startTime: number; endTime: number } {
+  minTime: TrackT,
+  maxTime: TrackT,
+): { startTime: TrackT; endTime: TrackT } {
   const { rms, hz } = energy;
   let startSample = Math.round(startTime * hz);
   let endSample = Math.round(endTime * hz);
@@ -53,7 +55,7 @@ function widenToSilenceBoundary(
   }
   endSample = Math.min(maxSample, endSample + SILENCE_PAD_SAMPLES);
 
-  return { startTime: startSample / hz, endTime: endSample / hz };
+  return { startTime: asTrack(startSample / hz), endTime: asTrack(endSample / hz) };
 }
 
 export async function computeContinuerEdits(
@@ -89,7 +91,7 @@ export async function computeContinuerEdits(
   // Each track's view of the others: their level at the moment THIS track plays each of
   // its samples. A spread offsets the speakers, so the same index in two recordings is
   // not the same moment of the episode.
-  const clockOf = new Map<string, Seg[]>();
+  const clockOf = new Map<string, TrackSeg[]>();
   for (const t of project.tracks) {
     const e = trackEnergies.get(t.mediaRef.id);
     if (e) clockOf.set(t.mediaRef.id, sceneSegsForTrack(t, e.rms.length).segs);
@@ -185,7 +187,7 @@ export async function computeContinuerEdits(
       if (!tau.audioSegment?.mediaRefId) continue; // skip existing spacers
 
       const tauStart = tau.audioSegment.offset;
-      const tauEnd = tauStart + tau.audioSegment.duration;
+      const tauEnd = plus(tauStart, tau.audioSegment.duration);
 
       // Only continuers that fully fall within this tau's range
       const inTau = trackCs.filter((c) => c.startTime >= tauStart && c.endTime <= tauEnd);
@@ -249,15 +251,15 @@ export async function computeContinuerEdits(
       // Clamp any remaining overlaps
       for (let i = 1; i < widenedCs.length; i++) {
         if (widenedCs[i].startTime < widenedCs[i - 1].endTime) {
-          const mid = (widenedCs[i - 1].endTime + widenedCs[i].startTime) / 2;
+          const mid = between(widenedCs[i - 1].endTime, widenedCs[i].startTime);
           widenedCs[i - 1] = { ...widenedCs[i - 1], endTime: mid };
           widenedCs[i] = { ...widenedCs[i], startTime: mid };
         }
       }
 
       // Build segments by splitting around (widened) continuers, all inside this tau
-      const segments: { type: "audio" | "spacer"; startTime: number; endTime: number }[] = [];
-      let cursor: number = tauStart;
+      const segments: { type: "audio" | "spacer"; startTime: TrackT; endTime: TrackT }[] = [];
+      let cursor = tauStart;
       for (const c of widenedCs) {
         // the cut reads back as itself, so an undo and a redo find it to the bit (clip-edge.ts)
         const start = c.startTime > cursor ? settledEdge(cursor, c.startTime) : c.startTime;

@@ -6,6 +6,7 @@
  * (a take a person struck) or not (a line the last draft did not use) is for a person to say.
  */
 
+import type { RefT } from "../clock-types.js";
 import type { ScriptSegment } from "../script.js";
 import { asSpeakerAlignment, type AlignmentWord, type SpeakerRoute } from "../types.js";
 import { matchText } from "./draft-model.js";
@@ -15,7 +16,7 @@ import { routeAlignment } from "./route-words.js";
 
 export interface Narrowed {
   /** The recording's words, before the windows. */
-  whole: AlignmentWord[];
+  whole: AlignmentWord<RefT>[];
   /** The compositions whose struck clips turned the windows on. */
   by: string[];
 }

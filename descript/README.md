@@ -107,7 +107,7 @@ The compiler landscape has changed dramatically.
 
 - `> Speaker: text` → matched to the speaker's recording track
 - `> text` with no label → an error: the build's draft check stops and names the line. Every quote line needs its `Speaker:` (a published transcript's `**Speaker:**` and blockquotes are a different format; see [`episode-format/`](../episode-format/))
-- Plain paragraphs → matched to narrator track
+- Plain paragraphs → matched to the narrator's recording: the sequence `data.toml` marks `unlabelled`, or `--speakers narrator:<name>`
 - `# Heading` → chapter markers
 - `> Speaker: ... text` → leading `...` stripped before matching (marks a mid-turn cut)
 - `~~text~~` inside a line cuts those words (a trim); whole struck lines are not part of the format. What is kept on each side of a cut is matched on its own, like the pieces of a ` ... ` join; a line with nothing left is not built
@@ -118,7 +118,7 @@ The format's grammar and fixtures are in [`episode-format/`](../episode-format/)
 **How matching works:**
 
 1. **Speaker mapping** — `--speakers` says which recording each draft speaker is; without it, embedding similarity on sample text decides
-2. **Matching** — each line, quote or narration, is looked for word by word in that speaker's recorded audio, near the line before it first. A line that isn't found, or fits two places, becomes text with no audio and is listed with the reason at the end of the build
+2. **Matching** — each line, quote or narration, is looked for word by word in that speaker's recorded audio, near the line before it first. A line said in several places goes to the one nearest the lines around it; with none near, it goes to one of them and the build says so. A line that isn't found becomes text with no audio and is listed with the reason at the end of the build
 3. **Paraphrases (`--llm-match`)** — off by default: an embedding search and an LLM look for lines the draft reworded. Costs an API call per line, cached
 
 ### Running fst-serve as a background service

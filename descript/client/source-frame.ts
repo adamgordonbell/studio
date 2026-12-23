@@ -26,6 +26,7 @@ import {
 import { DPR, WORD_MIN_PXPS } from "./paint.js";
 import { zoomBucket } from "./peaks.js";
 import type { LaneTrack, SegLike, SrcEdgeDrag, SrcEdgeHit } from "./store.js";
+import { sounds, type Play } from "./transport-tick.js";
 import { fmt, fmtR, rangeIn } from "./util.js";
 
 /** The whole-sequence strip along the top, CSS px and canvas px. */
@@ -64,7 +65,7 @@ export interface LaneSet { ref: string | null; names: string[]; trackIds: TrackR
 
 /** The panel's own transport (the store's playback slice is one). */
 export interface SourcePlayback {
-  srcFocus: boolean; srcPxps: number; srcCenter: number; srcHead: number; srcPlaying: boolean;
+  srcFocus: boolean; srcPxps: number; srcCenter: number; srcHead: number; going: Play;
   soloTrack: number | null; spectroLane: number; headC: number;
 }
 
@@ -332,7 +333,7 @@ export function sourceFrame(inp: SourceInputs): SourceFrame {
   return {
     kind: "lanes", ...size, ...p, ruler, bucket: zoomBucket(pxps),
     caption: `${plural(NT, "mic")} · ${plural(clips.length, "clip")} in view · current ${fmt(s.sourceStart!)}–${fmt(s.sourceEnd!)} (${(s.sourceEnd! - s.sourceStart!).toFixed(2)}s)` + coverageNote(inp, set),
-    focusNote: play.srcFocus ? "◉ FOCUSED — " + fmt(play.srcHead) + (play.srcPlaying ? " ▶" : "") + " · space=play source · click top to relock" : "",
+    focusNote: play.srcFocus ? "◉ FOCUSED — " + fmt(play.srcHead) + (sounds(play.going, "src") ? " ▶" : "") + " · space=play source · click top to relock" : "",
     rows: Array.from({ length: NT }, (_, i) => laneRow(inp, p, spectro, i)),
     overview: overviewStrip(spans, win, size.w),
     clips: clips.map((k) => ({

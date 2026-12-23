@@ -26,7 +26,7 @@ const frameOf = (segs: SegLike[], { view, play, ...o }: Over = {}) => sourceFram
     gapKinds: { seq: [["redact", "insert"], []] }, removedSpans: { seq: [[{ seq: [12, 14], raw: [2, 4] }], []] },
     srcRef: "seq", srcWords: [], srcWordsByRef: {}, ...view,
   },
-  play: { srcFocus: true, srcPxps: 100, srcCenter: 15, srcHead: 11, srcPlaying: false, soloTrack: null, spectroLane: -1, headC: 0, ...play },
+  play: { srcFocus: true, srcPxps: 100, srcCenter: 15, srcHead: 11, going: null, soloTrack: null, spectroLane: -1, headC: 0, ...play },
   width: 1000, laneH: 150, edge: null, hoverEdge: null, hoverBand: null, selection: null, finding: null, layers: {}, showLabels: false, labels: [], edit: true,
   measure: (_font, text) => text.length * 10, silence: () => null, ...o,
 });

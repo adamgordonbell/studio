@@ -27,7 +27,7 @@
 //
 // Outbound (via the typed `deps`): loadSegs/loadDoc (autoRefresh + the optimistic rollbacks re-derive
 // through them), renderWarnings (the merge banner), the EDIT flag, the fold forwarders clearSel/draw/
-// drawSrc/segAtBiasAfter/ensureVisible, the transport methods startAt/dropAudioWindows, the
+// drawSrc/segAtBiasAfter/ensureVisible, the transport method dropAudioWindows, the
 // problems methods renderProbs/buildChips, and the preview pvRecheckHint.
 // peaksInvalidate is imported directly (shared with main.ts's loadSegs).
 //
@@ -79,9 +79,8 @@ export interface EditsDeps {
   /** scroll only if comp-time t is off-screen (fold forwarder) */
   ensureVisible: (t: number) => void;
   /** seek + play the comp transport at comp-time c (transport) */
-  startAt: (c: number) => void;
   /** drop BOTH cached audio windows, returning the resume point (transport) */
-  dropAudioWindows: () => { wasPlaying: boolean; resumeAt: number };
+  dropAudioWindows: () => () => void;
   /** re-render the Problems table body (problems widget) */
   renderProbs: () => void;
   /** rebuild the Problems filter chips (problems widget) */
@@ -134,7 +133,7 @@ function buildLocal(w: ResolvedProject, e: LocalEdit): ReturnType<EditBuilder> {
 export function createEditsController(deps: EditsDeps): EditsController {
   const { loadSegs, loadDoc, renderWarnings, EDIT,
     clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
-    startAt, dropAudioWindows, renderProbs, buildChips, pvRecheckHint } = deps;
+    dropAudioWindows, renderProbs, buildChips, pvRecheckHint } = deps;
   const SY = store.state.sync;
   const V = store.state.view;
   const PB = store.state.playback;
@@ -241,10 +240,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
     SY.refreshing=true;
     const rb=A("#relintBtn"); if(rb){ rb.disabled=true; rb.textContent="↻ refreshing…"; }
     clearSel();   // any structural change invalidates a marquee's times
-    let p={wasPlaying:false,resumeAt:0};
-    if(PB.playing||PB.srcPlaying) SY.audioStale=true; else p=dropAudioWindows();
+    let resume=function(){};   // a play still waiting for its audio waits for the refreshed one
+    if(PB.going?.sounding) SY.audioStale=true; else resume=dropAudioWindows();
     refreshInFlight = loadDoc().then(function(){ return loadSegs(true); })
-      .then(function(v){ if(p.wasPlaying) startAt(Math.min(V.total,p.resumeAt)); return v; })
+      .then(function(v){ resume(); return v; })
       // the view on screen is now older than the document: say so, the ↻ button retries
       .catch(function(err){ showHint("refresh failed: "+(err instanceof Error?err.message:String(err))+" — the view may be stale",true); })
       .then(function(){ if(rb){ rb.disabled=false; rb.textContent="↻ refresh"; }
@@ -476,7 +475,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       if(changesAudio(opType)){ peaksInvalidate(peakLevelFor(opType)); draw(); drawSrc(); }
       // the served audio window predates the edit — same staleness rule as autoRefresh, which
       // this zero-repaint path deliberately skips (census F4: old client staled audio on EVERY edit)
-      if(PB.playing||PB.srcPlaying) SY.audioStale=true; else dropAudioWindows();
+      if(PB.going?.sounding) SY.audioStale=true; else dropAudioWindows()();   // a play still loading starts over on the new audio
       return; }
     if(v==="mismatch"){
       tripwireBanner(opType);

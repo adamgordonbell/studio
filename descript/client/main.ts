@@ -20,6 +20,7 @@ import { createProblems } from "./widgets/problems.js";
 import { isRedact, probKey } from "../lib/fst/row-list.js";
 import { createPreviewAB } from "./widgets/preview-ab.js";
 import { createTransport } from "./widgets/transport.js";
+import { sounds } from "./transport-tick.js";
 import { createSourceLane } from "./widgets/source-lane.js";
 import { createFold } from "./widgets/fold.js";
 import { createMarquee } from "./widgets/marquee.js";
@@ -263,7 +264,7 @@ for(const ev of ["pointermove","pointerdown","keydown","wheel"] as const)
 // Playback is hands-off listening: the Audio elements are detached (`new Audio()`),
 // so no DOM event reaches here — poll the store's playing flags instead. Two boolean
 // reads per 30s, only ever one timer; pings only while something is actually playing.
-setInterval(()=>{ if(PB.playing||PB.srcPlaying){ lastActivityPing=0; pingActivity(); } },ACTIVITY_PING_MS);
+setInterval(()=>{ if(PB.going){ lastActivityPing=0; pingActivity(); } },ACTIVITY_PING_MS);
 // comp/thr/pxps/scrollX/totalPx/total/collapse/projName retired into store.state.view (V.*),
 // seeded at boot above (total = initialState's asComp(0); its render-truth write is in loadSegs).
 // overlay layers — independent per-lane toggles (fold = top comp lane, src = source lane),
@@ -337,7 +338,7 @@ apiGet("/vocab",{comp:V.comp}).then(d=>{ PF.vocab=d.kinds||[];
 // retired into IX.* (store.state.interaction; plain gesture state, initialState seeds null/null/false).
 // What the source panel shows is its last frame (client/source-frame.ts), read through sourceLane.frame().
 // (The pool-chip's live setTimeout `removeArm` moved with updateRemoveAll into widgets/problems.ts.)
-// srcPlaying/srcWinS0/srcWinS1/srcLoadingNext live in PB; srcAudio/srcURL live in `media` (widgets/transport.ts).
+// srcWinS0/srcWinS1/srcLoadingNext live in PB; srcAudio/srcURL live in `media` (widgets/transport.ts).
 
 // ── fold widget forwarders ─────────────────────────────────────────
 // The fold geometry/paint/nav lives in widgets/fold.ts; these hoisted forwarders are the late-
@@ -445,7 +446,7 @@ document.querySelectorAll<HTMLElement>(".thr").forEach(b=>b.onclick=()=>{V.thr=+
 A("#collapse").classList.toggle("on",V.collapse); A("#thrgrp").style.opacity=V.collapse?0.4:1; // reflect default-on
 A("#collapse").onclick=()=>{ V.collapse=!V.collapse; A("#collapse").classList.toggle("on",V.collapse);
   A("#thrgrp").style.opacity=V.collapse?0.4:1;
-  const anchor=PB.playing?PB.headC:(V.sel>=0&&V.segs[V.sel]&&V.segs[V.sel].outStart!==undefined?V.segs[V.sel].outStart:0);
+  const anchor=PB.going?.on==="comp"?PB.headC:(V.sel>=0&&V.segs[V.sel]&&V.segs[V.sel].outStart!==undefined?V.segs[V.sel].outStart:0);
   relayout(); const W=A("#fold").clientWidth, px=compToX(anchor!); if(px>=0){ V.scrollX=px-W/2; clampScroll(); } draw();
 };
 
@@ -583,7 +584,7 @@ const REG_CTX: Ctx = { drawSrc };
 const transport = createTransport({ draw, compToX, clampScroll, ensureVisible, jumpTo });
 const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc } = transport;
 // The edits controller (NOT a widget) owns the whole edit surface. Created here — after
-// transport (it uses startAt/dropAudioWindows directly) but before the other widgets, since problems
+// transport (it uses dropAudioWindows directly) but before the other widgets, since problems
 // takes its queueRow. Its widget-sourced deps that don't exist yet
 // (problems renderProbs/buildChips, preview pvRecheckHint) ride in as late-
 // binding closures — the same trick fold uses for sourceFrame (only invoked during gestures/edits, well
@@ -591,7 +592,7 @@ const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc,
 const edits = createEditsController({
   loadSegs, loadDoc, renderWarnings, EDIT,
   clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
-  startAt, dropAudioWindows,
+  dropAudioWindows,
   renderProbs: () => problems.renderProbs(),
   buildChips: () => problems.buildChips(),
   pvRecheckHint: (op) => preview.pvRecheckHint(op),
@@ -778,7 +779,7 @@ const placeLaneResizers=mountLaneResizers({ PF, relayout, drawSrc, laneCount:()=
 window.__fst=function(){ return {comp:V.comp, scrollX:V.scrollX, pxps:V.pxps, total:V.total, foldSel:SEL.foldSel, laneSel:SEL.laneSel,
   // audition-range state (additive — docs/audition-design.md): the Playwright bounded-stop
   // + re-arm specs read these alongside the frozen fields above.
-  playing:PB.playing, headC:PB.headC,
+  playing:sounds(PB.going,"comp"), headC:PB.headC,
   // reality-playback routing (additive): which comp-audio
   // path is live; the Gate 3 specs assert client-path playback + fallback routing on it.
   reality:transport.realityState(),

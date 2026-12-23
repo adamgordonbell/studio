@@ -21,8 +21,8 @@ vi.stubGlobal("fetch", (url: string) => {
 const nothing = (): void => {};
 const deps: EditsDeps = {
   loadSegs: () => Promise.resolve(), loadDoc: () => Promise.resolve(), renderWarnings: nothing, EDIT: true,
-  clearSel: nothing, draw: nothing, drawSrc: nothing, segAtBiasAfter: () => 0, ensureVisible: moved, startAt: nothing,
-  dropAudioWindows: () => ({ wasPlaying: false, resumeAt: 0 }), renderProbs: nothing, buildChips: nothing, pvRecheckHint: () => "",
+  clearSel: nothing, draw: nothing, drawSrc: nothing, segAtBiasAfter: () => 0, ensureVisible: moved,
+  dropAudioWindows: () => nothing, renderProbs: nothing, buildChips: nothing, pvRecheckHint: () => "",
 };
 register(createEditsController(deps).widget);
 register({ id: "fake", mount: nothing, commands: [{ id: "aud.arm", run: armed }] });

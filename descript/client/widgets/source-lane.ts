@@ -171,7 +171,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     if(hit.kind==="overview"){ overviewSeek(hit.t); return; }
     if(hit.kind==="solo"){ toggleSolo(hit.lane); return; }
     if(!PB.srcFocus) focusSrc(hit.t);                            // first click = take focus + drop playhead
-    else { PB.srcHead=asSeq(Math.max(0,hit.t)); if(PB.srcPlaying) srcStartAt(PB.srcHead); drawSrc(); }   // scrub
+    else { PB.srcHead=asSeq(Math.max(0,hit.t)); if(PB.going?.on==="src") srcStartAt(PB.srcHead); drawSrc(); }   // scrub
     followTopFromSrc(hit.t); }
 
   // Double-click plays from here on the source transport: the playhead moves and Space stops it (a

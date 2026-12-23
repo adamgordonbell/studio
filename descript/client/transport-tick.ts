@@ -1,4 +1,4 @@
-// client/transport-tick.ts — what one frame of playback changes, and what it asks for.
+// client/transport-tick.ts — what one frame of playback changes, and what it asks for; and which transport is on.
 //
 // In: where the audio is now, and the state the transport keeps between frames. Out: the state
 // after, and effects in the order they are to be done. widgets/transport.ts reads the clocks and
@@ -7,6 +7,22 @@
 import { asComp, asSeq, type CompT, type SeqT } from "../lib/clock-types.js";
 import { atBound } from "./aud-policy.js";
 import type { SegLike } from "./store.js";
+
+/** The one transport that is on: the composition's or the source panel's, never both. Asked to play it is
+ *  on at once, and `sounding` when its first window is in; until then a press stops it like any other. */
+export interface Going { on: "comp" | "src"; sounding: boolean }
+export type Play = Going | null;
+export type PlayEvent = "ask" | "sound" | "stop";
+
+/** What a transport's event leaves on. Asking for one ends the other; only what was asked for sounds, and
+ *  a stop of the one that is not on changes nothing. */
+export function nextPlay(now: Play, on: Going["on"], ev: PlayEvent): Play {
+  if (ev === "ask") return { on, sounding: false };
+  if (now?.on !== on) return now;
+  return ev === "sound" ? { on, sounding: true } : null;
+}
+/** Is this transport the one that can be heard? */
+export const sounds = (now: Play, on: Going["on"]): boolean => now?.on === on && now.sounding;
 
 /** How long before a window runs out the next one is asked for (seconds). */
 const PAGE_AHEAD = 0.25;

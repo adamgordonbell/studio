@@ -12,6 +12,7 @@
 import type { WriteName } from "../lib/fst/write-request.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
+import type { Play } from "./transport-tick.js";
 import type { RefScenes } from "./reality-schedule.js";
 import type { RemovedSpan } from "../lib/fst/removed-spans.js";
 import type { GapKind } from "../lib/fst/lane-gaps.js";
@@ -186,7 +187,7 @@ export interface ViewSlice {
 /** Comp + source transports. The HTMLAudioElement/objectURL pairs stay in main.ts
  *  (`media` const holder) — this slice is the positional truth both lanes render from. */
 export interface PlaybackSlice {
-  playing: boolean;
+  going: Play;
   headC: CompT;
   winC0: CompT | null;
   winC1: CompT | null;
@@ -197,7 +198,6 @@ export interface PlaybackSlice {
   srcPxps: number;
   srcCenter: SeqT;
   srcHead: SeqT;
-  srcPlaying: boolean;
   /** the ONE source lane the source panel plays alone (its solo button), null = the mix */
   soloTrack: number | null;
   srcWinS0: SeqT | null;
@@ -418,8 +418,8 @@ function initialState(): ClientState {
     session: { projectId: null, comp: null, allowWrite: false },
     view: { comp: "", thr: 5, pxps: 32, scrollX: 0, totalPx: 0, total: asComp(0), collapse: true, projName: "",
       srcNames: [], segs: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
-    playback: { playing: false, headC: asComp(0), winC0: null, winC1: null, loadingNext: false, follow: true, rate: 1,
-      srcFocus: false, srcPxps: 32, srcCenter: asSeq(0), srcHead: asSeq(0), srcPlaying: false, soloTrack: null, srcWinS0: null, srcWinS1: null, srcLoadingNext: false, spectroLane: -1,
+    playback: { going: null, headC: asComp(0), winC0: null, winC1: null, loadingNext: false, follow: true, rate: 1,
+      srcFocus: false, srcPxps: 32, srcCenter: asSeq(0), srcHead: asSeq(0), soloTrack: null, srcWinS0: null, srcWinS1: null, srcLoadingNext: false, spectroLane: -1,
       audRange: null, audCoreC: null, stopAtC: null, stoppedAtEnd: false, audLoop: false,
       audSource: null, audFinding: null },
     selection: { foldSel: null, laneSel: null },

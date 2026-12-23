@@ -21,7 +21,7 @@ import type {
   SilentRegion,
 } from "../types.js";
 import type { EnergyMap } from "./audio-energy.js";
-import { tauCompStarts, playsFor } from "../coordinate-clock.js";
+import { compPlaces } from "../coordinate-clock.js";
 
 // --- Constants ---
 
@@ -43,13 +43,8 @@ const MIN_SILENCE = 0.8;                // only trim gaps > 800ms
  * starts array keeps per-tau rounding from drifting.
  */
 function tauOutRanges(taus: Tau[]): { starts: number[]; totalDuration: number } {
-  const starts = tauCompStarts(taus);
-  const last = taus[taus.length - 1];
-  const totalDuration =
-    taus.length === 0
-      ? 0
-      : starts[starts.length - 1] + playsFor(last);
-  return { starts, totalDuration };
+  const places = compPlaces(taus);
+  return { starts: places.map((p) => p.start), totalDuration: places.at(-1)?.end ?? 0 };
 }
 
 export function renderAudio(taus: Tau[], energyMap: EnergyMap): RenderedAudio {

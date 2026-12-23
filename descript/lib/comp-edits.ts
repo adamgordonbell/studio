@@ -38,7 +38,7 @@
  */
 
 import { type RecDur, type RefT } from "./clock-types.js";
-import { holdsSpan, playsFor } from "./coordinate-clock.js";
+import { holdsSpan, compPlaces, compLength } from "./coordinate-clock.js";
 import { pieceOf } from "./clip-piece.js";
 import type { ResolvedProject, ResolvedComposition, Tau, AudioTau, TimedTau } from "./types.js";
 import { isAudioTau, isTimedTau } from "./types.js";
@@ -296,8 +296,6 @@ export function applyCompEditPlan(project: ResolvedProject, plan: CompEditPlan, 
 
 // ─── Report ───────────────────────────────────────────────────────────────────
 
-const total = (ts: Tau[]): number => ts.reduce((n, t) => n + playsFor(t), 0);
-
 /** The dry-run report: the plan, the before/after totals, then every touched tau with its
  *  neighbours in the AFTER list — source span, source gap to the previous tau (a seam's jump),
  *  and the first words — so an edit's landing can be read without opening Descript. */
@@ -306,7 +304,7 @@ export function describeCompEdits(plan: CompEditPlan, result: CompEditResult): s
   const lines: string[] = [];
   for (const s of plan.steps) lines.push(...s.describe.split("\n"));
   lines.push("");
-  lines.push(`taus ${plan.before.length} → ${after.length}; length ${total(plan.before).toFixed(3)} → ${total(after).toFixed(3)} s`);
+  lines.push(`taus ${plan.before.length} → ${after.length}; length ${compLength(plan.before).toFixed(3)} → ${compLength(after).toFixed(3)} s`);
   const near = (i: number) => [i - 1, i, i + 1].some((j) => after[j] && result.touched.has(after[j].id));
   let shown = false;
   after.forEach((t, i) => {
@@ -339,17 +337,14 @@ export function listCompTaus(
 ): string[] {
   const taus = audioTaus(rc);
   const lines: string[] = [];
-  let pos = 0;
-  taus.forEach((t, i) => {
+  compPlaces(taus).forEach(({ tau: t, start: pos }, i) => {
     const a = t.audioSegment;
-    const rendered = playsFor(t);
     if (!range || (i >= range[0] && i <= range[1])) {
       const words = t.text.string.replace(/\s+/g, " ").trim();
       lines.push(
         `#${String(i).padStart(3)}  ${formatTimeHundredths(pos).padStart(8)}  ${span(a).padEnd(17)} ${a.duration.toFixed(2).padStart(6)}s${a.mediaRefId ? "  " : " (spacer)"}${seqTag ? `  [${seqTag(a.mediaRefId)}]` : ""}  ${words.length > 70 ? words.slice(0, 69) + "…" : words}`,
       );
     }
-    pos += rendered;
   });
   return lines;
 }

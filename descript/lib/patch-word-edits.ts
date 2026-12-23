@@ -34,13 +34,13 @@
  * Pure: no I/O, no transport. Loading, the gate report and saving live in `cli/patch-word.ts`.
  */
 
-import { asComp, earlier, later, plus } from "./clock-types.js";
+import { earlier, later, plus, playedLen } from "./clock-types.js";
 import type { RefT, CompT } from "./clock-types.js";
-import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef, AudioTau, TimedTau } from "./types.js";
+import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef, AudioTau } from "./types.js";
 import { isAudioTau } from "./types.js";
 import type { Edit, RecordingSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
-import { clipOut, clipSrc, playsFor } from "./coordinate-clock.js";
+import { clipOut, clipSrc, compPlaces, compLength } from "./coordinate-clock.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord } from "./text-layer.js";
@@ -166,18 +166,10 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   const warnings: string[] = [];
 
   // The clip under `at`, on the composition clock.
-  let pos = asComp(0);
-  let hit: { tau: TimedTau; index: number; compStart: CompT } | undefined;
-  for (let i = 0; i < taus.length; i++) {
-    const rendered = playsFor(taus[i]);
-    if (spec.at >= pos && spec.at < pos + rendered) {
-      hit = { tau: taus[i], index: i, compStart: pos };
-      break;
-    }
-    pos = plus(pos, rendered);
-  }
-  if (!hit) throw new Error(`--at ${formatTimeHundredths(spec.at)} is past the end of "${comp}" (${formatTimeHundredths(pos)})`);
-  const { tau, index, compStart } = hit;
+  const places = compPlaces(taus);
+  const index = places.findIndex((p) => spec.at >= p.start && spec.at < p.end);
+  if (index < 0) throw new Error(`--at ${formatTimeHundredths(spec.at)} is past the end of "${comp}" (${formatTimeHundredths(places.at(-1)?.end ?? 0)})`);
+  const { tau, start: compStart } = places[index];
   if (!isAudioTau(tau)) throw new Error(`--at ${formatTimeHundredths(spec.at)} falls in a silence spacer (#${index}), not a kept clip`);
   const a = tau.audioSegment;
   if ((a.gain ?? 1) === 0) throw new Error(`clip #${index} under ${formatTimeHundredths(spec.at)} is already muted — patch applied once already?`);
@@ -252,7 +244,7 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   const donorWords = sliceFormattedWords(project.sequenceWordsById.get(ref.id) ?? [], d0, d1 - d0);
   if (donorWords.length === 0) warnings.push(`donor ${span(d0, d1)} covers no transcribed word in ${label}`);
   else if (!donorWords.some((w) => norm(w.bare) === norm(word.bare))) warnings.push(`donor says "${preview(donorWords)}", not "${word.bare}" — is the span right?`);
-  const donorLen = d1 - d0, muteLen = (s1 - s0) / speed;
+  const donorLen = d1 - d0, muteLen = playedLen(s1 - s0, speed);
   if (Math.abs(donorLen - muteLen) > 0.25) warnings.push(`donor is ${donorLen.toFixed(2)} s, the muted word ${muteLen.toFixed(2)} s — the layer ${donorLen > muteLen ? "runs past the mute" : "leaves a gap"}`);
 
   return {
@@ -336,9 +328,8 @@ export function describePatchWord(plan: PatchWordPlan, result?: PatchWordResult)
   if (result) {
     const after = audioTaus(findComp(result.project, plan.comp));
     const before = audioTaus(findComp(result.split.pre, plan.comp));
-    const total = (ts: TimedTau[]) => ts.reduce((n, x) => n + playsFor(x), 0);
     lines.push("");
-    lines.push(`taus ${before.length} → ${after.length}; length ${total(before).toFixed(3)} → ${total(after).toFixed(3)} s`);
+    lines.push(`taus ${before.length} → ${after.length}; length ${compLength(before).toFixed(3)} → ${compLength(after).toFixed(3)} s`);
     const mi = after.findIndex((x) => x.id === result.muted.id);
     lines.push("after (the split pieces * and their neighbours):");
     for (let i = Math.max(0, mi - 2); i <= Math.min(after.length - 1, mi + 2); i++) {

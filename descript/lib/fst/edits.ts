@@ -23,12 +23,12 @@
  * Pure and server-free — applyEdits + ProjectStore live one layer up (fst-serve).
  */
 
-import { asComp, asRef, asSeq, earlier, later, playedLen, plus, refAsSeq, refAsTrack } from "../clock-types.js";
+import { asRef, earlier, later, playedLen, plus, refAsSeq, refAsTrack } from "../clock-types.js";
 import type { CompT, PlayDur, RecDur, RefT, SeqT, TrackT } from "../clock-types.js";
 import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
-import { holdsSpan, renderedDuration, trackTauStarts, clipSrc, playsFor } from "../coordinate-clock.js";
+import { holdsSpan, renderedDuration, trackTauStarts, clipSrc, compPlaces, trackPlaces } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
 import { playsSped, SPED_WHY } from "./sped-clips.js";
 import { pieceOf } from "../clip-piece.js";
@@ -388,15 +388,12 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     // sequence span contains [s0,s1], then convert into that tau's source coordinate.
     // Correct across length-preserving spacers (source time repeats, so a raw source
     // match is ambiguous) and offset/sped tracks — unlike the source-offset finder below.
-    let pos = asSeq(0);
     let hit: { tau: AudioTau<TrackTau>; seqStart: SeqT } | null = null;
-    for (const t of taus) {
-      const seqDur = renderedDuration(t.audioSegment);
-      if (isAudioTau(t) && t.audioSegment.offset != null && t.audioSegment.duration != null && pos <= spec.s0 + 1e-6 && pos + seqDur >= spec.s1 - 1e-6) {
-        hit = { tau: t, seqStart: pos };
+    for (const { tau: t, start, end } of trackPlaces(taus)) {
+      if (isAudioTau(t) && t.audioSegment.offset != null && t.audioSegment.duration != null && start <= spec.s0 + 1e-6 && end >= spec.s1 - 1e-6) {
+        hit = { tau: t, seqStart: start };
         break;
       }
-      pos = plus(pos, seqDur);
     }
     if (!hit) {
       throw new Error(
@@ -503,16 +500,13 @@ export function buildCompRangeDeleteEdits(project: ResolvedProject, spec: CompRa
   const rc = requireComposition(project.compositions, spec.comp);
   if (!(spec.t1 > spec.t0)) throw new Error(`delete-range: empty span [${spec.t0.toFixed(3)}, ${spec.t1.toFixed(3)}]`);
   const edits: Edit[] = [];
-  let pos = asComp(0);
-  for (const tau of rc.composition.timeline.superTau.taus) {
+  for (const { tau, start: pos, end } of compPlaces(rc.composition.timeline.superTau.taus)) {
     const a = tau.audioSegment;
-    const rendered = playsFor(tau);
-    const end = plus(pos, rendered);
     // struck material the selection goes across goes with it; at an edge of it, it stays
     if (tau.isBlocked && a && pos > spec.t0 + 1e-6 && pos < spec.t1 - 1e-6) edits.push({ type: "replaceTau", tauId: tau.id, newTaus: [] });
     const ov0 = later(pos, spec.t0);
     const ov1 = earlier(end, spec.t1);
-    if (rendered > 0 && ov1 - ov0 >= playedLen(MIN_TRIM_DUR, a?.speed)) {
+    if (end > pos && ov1 - ov0 >= playedLen(MIN_TRIM_DUR, a?.speed)) {
       if (a?.mediaRefId && a.offset != null && a.duration != null) {
         const s0 = clipSrc(a, pos, ov0), s1 = clipSrc(a, pos, ov1);
         // [] = clip fully covered → replaceTau removes it
@@ -526,7 +520,6 @@ export function buildCompRangeDeleteEdits(project: ResolvedProject, spec: CompRa
         edits.push({ type: "replaceTau", tauId: tau.id, newTaus });
       }
     }
-    pos = end;
   }
   if (edits.length === 0) {
     throw new Error(`delete-range: [${spec.t0.toFixed(3)}, ${spec.t1.toFixed(3)}] covers no removable material`);
@@ -556,11 +549,8 @@ export function buildTrackRedactRangeEdits(
   if (!(spec.s1 > spec.s0)) throw new Error(`silence-range: empty span [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}]`);
   const spans: { trackMediaRefId: TrackRefId; s0: TrackT; s1: TrackT }[] = [];
   let silenced = 0;
-  let pos = asSeq(0);
-  for (const tau of track.scene.timeline.superTau.taus) {
+  for (const { tau, start: pos, end } of trackPlaces(track.scene.timeline.superTau.taus)) {
     const a = tau.audioSegment;
-    const seqDur = renderedDuration(a);
-    const end = plus(pos, seqDur);
     const ov0 = later(pos, spec.s0);
     const ov1 = earlier(end, spec.s1);
     if (a?.mediaRefId && a.offset != null && a.duration != null && ov1 > ov0) {
@@ -570,7 +560,6 @@ export function buildTrackRedactRangeEdits(
         silenced += ov1 - ov0;
       }
     }
-    pos = end;
   }
   if (spans.length === 0) {
     throw new Error(`silence-range: [${spec.s0.toFixed(3)}, ${spec.s1.toFixed(3)}] overlaps no audio on this track (already silent?)`);
@@ -612,11 +601,10 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
   const taus = track.scene.timeline.superTau.taus;
   const EPS = 1e-6;
 
-  let pos = asSeq(0);
-  for (const tau of taus) {
+  const places = trackPlaces(taus);
+  for (const { tau, start: pos, end } of places) {
     const a = tau.audioSegment;
-    const rendered = renderedDuration(a);
-    if (spec.atSeq >= pos - EPS && spec.atSeq < pos + rendered - EPS) {
+    if (spec.atSeq >= pos - EPS && spec.atSeq < end - EPS) {
       const spacer = spacerSpec(spec.duration);
       if (!a?.mediaRefId) {
         // already silence here — stretch the existing spacer
@@ -649,10 +637,9 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
           : [audio(lo, onGrid(src - lo)), spacer, audio(src, onGrid(hi - src))];
       return { type: "replaceTau", tauId: tau.id, newTaus };
     }
-    pos = plus(pos, rendered);
   }
   throw new Error(
-    `insert-silence: sequence point ${spec.atSeq.toFixed(2)}s is past the end of track ${track.mediaRef.id.slice(0, 8)} (${pos.toFixed(2)}s)`,
+    `insert-silence: sequence point ${spec.atSeq.toFixed(2)}s is past the end of track ${track.mediaRef.id.slice(0, 8)} (${(places.at(-1)?.end ?? 0).toFixed(2)}s)`,
   );
 }
 
@@ -675,10 +662,8 @@ export function buildTrackRemoveSilenceEdit(
   const taus = track.scene.timeline.superTau.taus;
   const EPS = 1e-6;
 
-  let pos = asSeq(0);
-  for (const tau of taus) {
+  for (const { tau, start: pos } of trackPlaces(taus)) {
     const a = tau.audioSegment;
-    const rendered = renderedDuration(a);
     // The spacer starts AT atSeq — match the tau whose start coincides with it.
     if (Math.abs(spec.atSeq - pos) <= 1e-3) {
       if (!isSpacer(a)) {
@@ -696,7 +681,6 @@ export function buildTrackRemoveSilenceEdit(
       return { edit: { type: "replaceTau", tauId: tau.id, newTaus } };
     }
     if (spec.atSeq < pos - EPS) break; // walked past it without landing on a tau start
-    pos = plus(pos, rendered);
   }
   return { reason: `remove-silence: no spacer at sequence point ${spec.atSeq.toFixed(2)}s — use undo` };
 }

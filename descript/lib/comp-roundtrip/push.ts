@@ -29,7 +29,7 @@ import { isAudioTau } from "../types.js";
 import type { RefWords } from "../text-layer.js";
 import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
-import { playsFor } from "../coordinate-clock.js";
+import { compPlaces } from "../coordinate-clock.js";
 import { pieceOf } from "../clip-piece.js";
 import { tokenKey } from "../word-key.js";
 import { MIN_TRIM_DUR } from "../fst/edits.js";
@@ -845,16 +845,15 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     const a = t.audioSegment; if (!a?.mediaRefId) return [];
     return (refToWords.get(a.mediaRefId) ?? []).filter((w) => w.startTime >= a.offset - 1e-3 && w.endTime <= a.offset + a.duration + 1e-3);
   };
-  let clock = 0;
+  const places = compPlaces(final);
   for (let i = 0; i < final.length; i++) {
     const t = final[i], n = final[i + 1];
-    clock += playsFor(t);
     if (!n || wasNext.get(t.id) === n.id) continue;
     let bi = i; while (bi >= 0 && !wordsOf(final[bi]).length) bi--;
     let ai = i + 1; while (ai < final.length && !wordsOf(final[ai]).length) ai++;
     const bw = bi >= 0 ? wordsOf(final[bi]).slice(-4).map((w) => w.formatted).join(" ") : "";
     const aw = ai < final.length ? wordsOf(final[ai]).slice(0, 4).map((w) => w.formatted).join(" ") : "";
-    listenAt.push({ at: clock, before: bw, after: aw });
+    listenAt.push({ at: places[i].end, before: bw, after: aw });
   }
 
   return {

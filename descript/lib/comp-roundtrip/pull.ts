@@ -13,10 +13,10 @@
  * Pure: takes a ResolvedProject, returns strings and data.
  */
 
-import { later, plus, zero, type CompT, type RefT } from "../clock-types.js";
+import { later, type RefT } from "../clock-types.js";
 import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from "../types.js";
 import { isMarkerComponent } from "../types.js";
-import { clipOut, isActiveAudioTau, playsFor } from "../coordinate-clock.js";
+import { clipOut, isActiveAudioTau, compPlaces } from "../coordinate-clock.js";
 import { refWordsStandIn, type CompWord, type RefWords } from "../text-layer.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { compClipWords } from "../comp-words.js";
@@ -150,7 +150,6 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
   const words: MapWord[] = [];
   const lines: MapLine[] = [];
   const wordAt: number[] = []; // comp time of each word
-  let clock = zero<CompT>();
   let lineStart = -1;
   let lineSp = "";
   const closeLine = () => {
@@ -164,7 +163,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
     closeLine();
     for (const h of hs) lines.push({ h: h.text.replace(/^#+\s*/, ""), m: h.id });
   };
-  rc.taus.forEach((tau, ti) => {
+  compPlaces(rc.taus).forEach(({ tau, start: clock }, ti) => {
     const heads = [...(markers.get(tau.id) ?? [])];
     const tw = tauWords(tau, refToWords), seg = tau.audioSegment;
     const locs = wordLocations(tau, tw);
@@ -191,7 +190,6 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
       wordAt.push(c);
     });
     pending.push(...heads);
-    clock = plus(clock, playsFor(tau));
   });
   emitHeads(pending);
   closeLine();

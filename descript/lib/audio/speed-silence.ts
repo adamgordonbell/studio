@@ -18,7 +18,7 @@ import type {
   RenderedAudio,
 } from "../types.js";
 import { audioTauAt } from "../types.js";
-import { tauCompStarts, clipSrc, playsFor } from "../coordinate-clock.js";
+import { clipSrc, compPlaces } from "../coordinate-clock.js";
 import { pushTo } from "../maps.js";
 import { isHeard } from "../heard.js";
 
@@ -55,7 +55,7 @@ export function planSpeedEdits(
 
   // Per-tau output-clock starts (rendered = duration / speed) — the same
   // space renderAudio/buildTauMap stitched. Owned by the coordinate clock.
-  const tauStarts = tauCompStarts(taus);
+  const places = compPlaces(taus);
 
   // Collect padded silence cuts per tau (in source-time space)
   const cutsByTau = new Map<number, { start: RefT; end: RefT }[]>();
@@ -81,8 +81,7 @@ export function planSpeedEdits(
       if (!isHeard(tau)) continue;
 
       const as = tau.audioSegment;
-      const renderStart = tauStarts[ti];
-      const renderEnd = plus(renderStart, playsFor(tau));
+      const { start: renderStart, end: renderEnd } = places[ti];
 
       // Output clock → source time: srcT = offset + (outT - outStart) * speed
       // (coordinate-clock `clip`'s formula, applied per tau).

@@ -8,8 +8,8 @@
  */
 
 import type { Composition, DescriptDocument, Tau } from "../types.js";
-import { plus, type CompT } from "../clock-types.js";
-import { holdsRecordedText, tauCompStarts, type ActiveAudioTau, playsFor } from "../coordinate-clock.js";
+import { type CompT } from "../clock-types.js";
+import { holdsRecordedText, type ActiveAudioTau, compPlaces, type Place } from "../coordinate-clock.js";
 import { isCutComp } from "../cut-comp.js";
 import { isHeard, type HeardTau } from "../heard.js";
 import { seamBeside, type Seam } from "../close-seam.js";
@@ -46,7 +46,7 @@ export class CompView {
    *  (lib/pick-comp.ts `cname` says the same). */
   readonly name: string;
   readonly taus: Tau[];
-  #starts?: CompT[];
+  #places?: Place<CompT>[];
   #heard?: HeardClip[];
   #recorded?: RecordedClip[];
   #byIndex?: Map<number, HeardClip>;
@@ -57,9 +57,13 @@ export class CompView {
     this.taus = comp.timeline?.superTau?.taus ?? [];
   }
 
-  /** Where each clip starts, in composition time, one per clip (silences and speed counted). */
+  /** Each clip where it stands in composition time (silences and speed counted), one per clip. */
+  get places(): readonly Place<CompT>[] {
+    return (this.#places ??= compPlaces(this.taus));
+  }
+  /** Where each clip starts. */
   get starts(): CompT[] {
-    return (this.#starts ??= tauCompStarts(this.taus));
+    return this.places.map((p) => p.start);
   }
 
   /**
@@ -73,10 +77,9 @@ export class CompView {
   /** Every clip of a recording, struck and muted ones included: what a rule about the clips
    *  themselves walks (which are struck, which are leftovers of a trim). */
   get recorded(): readonly RecordedClip[] {
-    return (this.#recorded ??= this.taus.flatMap((tau, index) => {
+    return (this.#recorded ??= this.places.flatMap(({ tau, start, end }, index) => {
       if (!holdsRecordedText(tau) || tau.audioSegment.offset == null || tau.audioSegment.duration == null) return [];
-      const start = this.starts[index];
-      return [{ tau, a: tau.audioSegment, index, start, end: plus(start, playsFor(tau)) }];
+      return [{ tau, a: tau.audioSegment, index, start, end }];
     }));
   }
 

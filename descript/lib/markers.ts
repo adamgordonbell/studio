@@ -25,7 +25,7 @@
  */
 
 import { wordKeys } from "./word-key.js";
-import { playsFor } from "./coordinate-clock.js";
+import { playsFor, compPlaces } from "./coordinate-clock.js";
 import type { ResolvedProject, Composition, MarkerComponent } from "./types.js";
 import { isMarkerComponent } from "./types.js";
 import type { Edit } from "./store/types.js";
@@ -74,23 +74,17 @@ export function listMarkers(project: ResolvedProject, compositionName?: string):
   if (!rc) return [];
   const comp = rc.composition;
 
-  const startOf = new Map<string, number>();
-  const tauOf = new Map<string, { lengthS: number; chars: number }>();
-  let at = 0;
-  for (const tau of comp.timeline?.superTau?.taus ?? []) {
-    startOf.set(tau.id, at);
-    tauOf.set(tau.id, { lengthS: playsFor(tau), chars: tau.text?.string?.length ?? 0 });
-    at += playsFor(tau);
-  }
-  const total = at;
+  const places = compPlaces(comp.timeline?.superTau?.taus ?? []);
+  const placeOf = new Map(places.map((p) => [p.tau.id, p]));
+  const total = places.at(-1)?.end ?? 0;
 
   const out: MarkerAt[] = [];
   for (const m of markersOf(comp)) {
-    const compTime = startOf.get(m.tauAnchor?.tauId ?? "");
-    if (compTime == null) continue; // anchor tau is gone — drop, never assume 0
-    const tau = tauOf.get(m.tauAnchor.tauId);
+    const on = placeOf.get(m.tauAnchor?.tauId ?? "");
+    if (!on) continue; // anchor tau is gone — drop, never assume 0
+    const compTime = on.start, chars = on.tau.text?.string?.length ?? 0;
     const location = m.tauAnchor.location ?? 0;
-    const inTauS = tau && tau.chars > 0 && location > 0 ? (Math.min(location, tau.chars) / tau.chars) * tau.lengthS : 0;
+    const inTauS = chars > 0 && location > 0 ? (Math.min(location, chars) / chars) * playsFor(on.tau) : 0;
     out.push({ id: m.id, text: m.text, tauId: m.tauAnchor.tauId, compTime, spanS: 0, inTauS });
   }
   out.sort((a, b) => a.compTime - b.compTime);

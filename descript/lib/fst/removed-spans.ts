@@ -22,7 +22,7 @@
 
 import { isAudioTau, type AudioTau, type Tau, type TrackTau } from "../types.js";
 import { recordedLen, type PlayDur, type RecDur } from "../clock-types.js";
-import { renderedDuration } from "../coordinate-clock.js";
+import { renderedDuration, trackPlaces } from "../coordinate-clock.js";
 import { isSpacer } from "../spacer.js";
 import type { TrackRefId } from "../id-types.js";
 
@@ -74,9 +74,7 @@ export const silencedIn = <T extends { speed?: number }>(d: PlayDur, jump: RecDu
 export function extractRemovedSpans(taus: TrackTau[], trackMediaRefId: TrackRefId | null = null): RemovedSpan[] {
   const out: RemovedSpan[] = [];
   const EPS = 1e-4;
-  let pos = 0; // running seq position
-  for (let k = 0; k < taus.length; k++) {
-    const t = taus[k];
+  for (const [k, { tau: t, start: pos, end }] of trackPlaces(taus).entries()) {
     const od = renderedDuration(seg(t));
     if (isSpacer(seg(t))) {
       // nearest AUDIO tau on each side (skip any intervening spacers)
@@ -101,14 +99,13 @@ export function extractRemovedSpans(taus: TrackTau[], trackMediaRefId: TrackRefI
       out.push({
         tauIndex: k,
         trackMediaRefId,
-        seq: [pos, pos + od],
+        seq: [pos, end],
         raw,
         openStart: L == null,
         openEnd: R == null,
         ambiguous,
       });
     }
-    pos += od;
   }
   return out;
 }

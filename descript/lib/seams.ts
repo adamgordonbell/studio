@@ -24,7 +24,7 @@
  */
 
 import type { ResolvedComposition, ResolvedProject, Tau } from "./types.js";
-import { isActiveAudioTau, type ActiveAudioTau, playsFor } from "./coordinate-clock.js";
+import { isActiveAudioTau, type ActiveAudioTau, playsFor, compPlaces } from "./coordinate-clock.js";
 import { formatTime, formatTimeTenths, parseTime } from "./utils.js";
 
 export type SeamKind = "spacer" | "skip" | "jump" | "source" | "insert";
@@ -146,16 +146,14 @@ export function extractSeams(project: ResolvedProject, comp: ResolvedComposition
   const index = mediaIndex(project);
   const seams: Seam[] = [];
   let prev: Piece | null = null;
-  let compS = 0;
   let silenceS = 0; // comp time of non-piece taus since the last piece
   // The seam that opened the current piece — its wordsAfter is back-filled from the
   // first tau in the piece that carries any words (a piece can open on a kept pause).
   let open: Seam | null = null;
 
-  for (const tau of comp.taus) {
+  for (const { tau, start: compS } of compPlaces(comp.taus)) {
     if (!isPiece(tau)) {
       silenceS += playsFor(tau);
-      compS += playsFor(tau);
       continue;
     }
     const seg = tau.audioSegment;
@@ -207,7 +205,6 @@ export function extractSeams(project: ResolvedProject, comp: ResolvedComposition
       prev = { mediaId: seg.mediaRefId, startS, endS, compStartS: compS, text };
     }
     silenceS = 0;
-    compS += playsFor(tau);
   }
   return seams;
 }

@@ -1,18 +1,22 @@
 /**
- * test-inputs.ts — what a test file's result depends on, as one hash (scripts/test-cached.ts).
+ * test-inputs.ts — what a test file's result depends on, part by part, and one hash of all of it
+ * (scripts/test-cached.ts).
  *
- * The hash covers file contents, never dates:
- *   - the test file and everything it imports, all the way down (type imports and the real module
- *     behind a `vi.mock` included), as TypeScript resolves it;
+ * The parts cover file contents, never dates:
+ *   - the test file, the runner's setup files, and everything they import, all the way down (the real
+ *     module behind a `vi.mock` included), as TypeScript resolves it. Not what only `import type`
+ *     names: the runner erases it unread;
  *   - the data it can read, a fixture folder at a time: test/fixtures/<name> counts when the test, or
  *     a helper of its, says <name> anywhere (`"116/116.debackup"`, `["112", "116"]`); all of them when
  *     it lists a folder of fixtures; data beside a test file, for every test in that folder; and
  *     python/, reference/, cli.sh and the like when it or our code it imports says their name;
- *   - vitest's (or Playwright's) config and setup files with their imports, package-lock.json, the
- *     tier, node's version;
+ *   - the runner's options for this file (scripts/runner-options.ts), not the config's text;
+ *   - each npm package it imports or names, and the runner's own, with all they depend on, by the
+ *     version in package-lock.json; what tsconfig.json and package.json say that a run can feel;
+ *     the tier, node's version;
  *   - the environment variables the code names, those that are set (a key or token: only that it
- *     is), the .env files when it reads them, and which ffmpeg, ffprobe and uv it finds, when it
- *     says their name.
+ *     is), in the environment or a .env file it reads; and which ffmpeg, ffprobe and uv it finds,
+ *     when it says their name.
  *
  * A test that reads source as text, starts a program of ours, or imports by a computed path depends
  * on files no import names. Through test/our-files.ts it names them at the call, and they count: the
@@ -21,15 +25,22 @@
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { isBuiltin } from "node:module";
 import path from "node:path";
 import ts from "typescript";
-import { envFiles } from "../lib/env";
+import { envFiles, parseEnvFile } from "../lib/env";
 import { expand } from "../test/our-files";
+import type { Runner } from "./runner-options";
 
 /** Data outside test/ that code or tests read: a test's when it, or what it imports, says the name. */
 const DATA = ["python", "reference", "edit-defaults.yaml", "labels-contract.json", "cli.sh", "package.json", "../episode-format"];
-/** What every test depends on. */
-const FOR_ALL = ["package-lock.json", "tsconfig.json"];
+/** What a run cannot feel, of tsconfig.json (which files the type check covers, and how strict it is)
+ *  and package.json (the packages count by the version installed, one by one). */
+const NOT_RUN: Record<string, string[]> = {
+  "tsconfig.json": ["include", "exclude", "files"],
+  "package.json": ["name", "version", "private", "description", "main", "keywords", "author", "scripts", "dependencies", "devDependencies"],
+};
+const NOT_COMPILED = ["noEmit", "outDir", "skipLibCheck", "forceConsistentCasingInFileNames", "incremental", "tsBuildInfoFile"];
 /** What a checkout keeps about the project in the ui-edit fixture, if the editor was ever opened on
  *  it there: labels and drafts by project id, which a test on that fixture then reads too. */
 const UI_EDIT_STATE = [".labels", ".draft-manifests"].flatMap((d) => ["", ".json"].map((e) => `${d}/a0245330-83cf-49ab-9b35-47662c6cb0a2${e}`));
@@ -37,7 +48,7 @@ const UI_EDIT_STATE = [".labels", ".draft-manifests"].flatMap((d) => ["", ".json
 const EDITOR = ["cli/fst-serve.ts", "client/main.ts", "client/chain/main.ts"];
 const TOOLS = ["ffmpeg", "ffprobe", "uv"];
 /** Not in the repository: installed, or written by a run (the browser tests' server makes `generated-*`). */
-const NOT_DATA = /(^|\/)(node_modules|\.venv|__pycache__|\.DS_Store|\.pytest_cache|\.ruff_cache)(\/|$)|(^|\/)generated-[^/]*$/;
+const NOT_DATA = /(^|\/)(node_modules|\.venv|__pycache__|\.DS_Store|\.pytest_cache|\.ruff_cache|\.cache|\.audio-cache|\.test-times|test-results|playwright-report)(\/|$)|(^|\/)(generated-|\.embedding-cache\.db)[^/]*$/;
 const CODE = /\.[cm]?tsx?$/;
 
 /** Every word of a text that could name a fixture, a file or a variable, `.` and `-` inside it included. */
@@ -76,21 +87,64 @@ export function readsSource(text: string, counted: (name: string) => boolean = (
 /** Code of ours that builds the page from client/, starts another command, or prints a command's own header (cli/help.ts): any source may count. */
 const runsSource = (file: string, text: string): boolean => /\besbuild\b|["']tsx["']/.test(strip(text)) || file.endsWith("/cli/help.ts");
 
+/** `import type … from` and `export type … from`: gone before the code runs. */
+const TYPES_ONLY = /^[ \t]*(import|export)\s+type\s+(?!from\b)[^;"'`]*?\bfrom\s*["'][^"'\n]+["'];?/gm;
+
+/** What a test file's result depends on: each part's name, as said to a reader, and its hash. */
+export type Parts = Map<string, string>;
+export const hashOfParts = (parts: Parts): string => sha([...parts].sort(([a], [b]) => (a < b ? -1 : 1)).map((p) => p.join(" ")).join("\n"));
+
+interface Lock { packages?: Record<string, { version?: string; integrity?: string; dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>; peerDependencies?: Record<string, string> }> }
+
+/** No runner: for asking what a test imports and reads, not for keeping a pass. */
+export const NO_RUNNER: Runner = { packages: [], of: () => ({ name: "", options: "", files: [] }) };
+
 /** Reads each file once, so one instance is the tree at one moment. */
 export class TestInputs {
-  private readonly texts = new Map<string, { text: string; hash: string; imports: string[]; words: Set<string>; env: string[]; lists: boolean }>();
-  private readonly shared: string;
+  private readonly texts = new Map<string, { text: string; hash: string; imports: string[]; packages: string[]; words: Set<string>; env: string[]; lists: boolean }>();
+  private readonly shared: Parts;
   private readonly fixtures: string[];
+  private readonly lock: Lock;
   private readonly resolution: ts.ModuleResolutionCache;
   private readonly options: ts.CompilerOptions = { module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, resolveJsonModule: true, allowJs: true };
 
-  /** `config`: the runner's config and setup files, relative to `root`; `tier`: anything else that names the run. */
-  constructor(private readonly root: string, config: string[], tier: string, private readonly env: NodeJS.ProcessEnv = process.env) {
+  /** `runner`: what the runner adds to a test file; `tier`: anything else that names the run. */
+  constructor(private readonly root: string, private readonly runner: Runner = NO_RUNNER, tier = "", private readonly env: NodeJS.ProcessEnv = process.env) {
     this.resolution = ts.createModuleResolutionCache(root, (f) => f, this.options);
-    const { scripts: _, ...pack } = JSON.parse(this.read("package.json") ?? "{}") as Record<string, unknown>;
-    this.shared = sha([tier, process.version, process.platform, JSON.stringify(pack), ...FOR_ALL.map((d) => this.group(d)), ...this.contents(config.flatMap((f) => this.closure(f)))].join("\n"));
+    this.lock = JSON.parse(this.read("package-lock.json") ?? "{}") as Lock;
+    this.shared = new Map([["the tier", tier], ["node", `${process.version} ${process.platform}`], ...Object.keys(NOT_RUN).map((f): [string, string] => [f, sha(this.settings(f))])]);
     const fixtures = path.join(root, "test/fixtures");
     this.fixtures = fs.existsSync(fixtures) ? fs.readdirSync(fixtures).filter((f) => !/^(README|\.)/.test(f)) : [];
+  }
+
+  /** tsconfig.json or package.json, less what a run cannot feel. */
+  private settings(f: string): string {
+    const all = (ts.parseConfigFileTextToJson(f, this.read(f) ?? "{}").config ?? {}) as Record<string, unknown>;
+    const compiler = Object.entries((all.compilerOptions ?? {}) as object).filter(([k]) => !NOT_COMPILED.includes(k));
+    return JSON.stringify([...Object.entries(all).filter(([k]) => k !== "compilerOptions" && !NOT_RUN[f].includes(k)), compiler].sort());
+  }
+
+  private readonly packageHashes = new Map<string, string>();
+  /** The versions package-lock.json gives a package and all it depends on. */
+  private packageHash(name: string): string {
+    let h = this.packageHashes.get(name);
+    if (h !== undefined) return h;
+    const all = this.lock.packages ?? {};
+    const seen = new Set<string>();
+    const todo: [string, string][] = [["", name]];
+    for (let next = todo.pop(); next; next = todo.pop()) {
+      const [from, dep] = next;
+      // as node looks: beside the package that asks, then a folder up at a time
+      let at = from;
+      while (at && !all[`${at}/node_modules/${dep}`]) at = at.includes("/node_modules/") ? at.slice(0, at.lastIndexOf("/node_modules/")) : "";
+      const found = at ? `${at}/node_modules/${dep}` : `node_modules/${dep}`;
+      const p = all[found];
+      if (!p || seen.has(found)) continue;
+      seen.add(found);
+      for (const d of Object.keys({ ...p.dependencies, ...p.optionalDependencies, ...p.peerDependencies })) todo.push([found, d]);
+    }
+    this.packageHashes.set(name, (h = seen.size ? sha([...seen].sort().map((k) => `${k} ${all[k].version} ${all[k].integrity ?? ""}`).join("\n")) : "none"));
+    return h;
   }
 
   private read(f: string): string | null {
@@ -101,7 +155,8 @@ export class TestInputs {
   private file(f: string) {
     let e = this.texts.get(f);
     if (!e) {
-      const text = fs.readFileSync(f, "utf8");
+      const whole = fs.readFileSync(f, "utf8");
+      const text = whole.replace(TYPES_ONLY, "");
       const found = CODE.test(f) ? ts.preProcessFile(text, true, true).importedFiles.map((i) => i.fileName) : [];
       const mocked = [...text.matchAll(/\b(?:vi\.\w+|importActual|importOriginal|original)\s*(?:<[^(]*>)?\(\s*["'](\.[^"']+)["']/g)].map((m) => m[1]);
       const imports = [...new Set([...found, ...mocked])].flatMap((name) => {
@@ -109,10 +164,12 @@ export class TestInputs {
         return to && !to.includes("/node_modules/") ? [to] : [];
       });
       const code = strip(text);
+      // imported, or named in a string as when it is started by name
+      const packages = [...new Set([...found.filter((n) => /^[@\w]/.test(n) && !n.startsWith("node:")), ...[...code.matchAll(/["'`]((?:@[\w.-]+\/)?[\w.-]+)(?:\/[\w./-]*)?["'`]/g)].map((m) => m[1]).filter((n) => this.lock.packages?.[""] && n in { ...this.lock.packages[""].dependencies, ...(this.lock.packages[""] as { devDependencies?: object }).devDependencies })].map((n) => n.split("/").slice(0, n.startsWith("@") ? 2 : 1).join("/")))];
       // `env.NAME`, and a name in a string: some are read as env[name]
       const env = [...code.matchAll(/\benv\.([A-Z]\w+)|["'`]([A-Z][A-Z0-9_]{2,})["'`]/g)].map((m) => m[1] ?? m[2]).filter((n) => n !== "PATH");
       const lists = /\breaddir/.test(code) && /\bfixtures\b/i.test(code);
-      this.texts.set(f, (e = { text, hash: sha(text), imports, words: wordsOf(code), env, lists }));
+      this.texts.set(f, (e = { text, hash: sha(whole), imports, packages, words: wordsOf(code), env, lists }));
     }
     return e;
   }
@@ -129,9 +186,14 @@ export class TestInputs {
     return [...seen].sort();
   }
 
-  private contents(files: string[]): string[] {
-    const env = [...new Set(files.flatMap((f) => this.file(f).env))].sort();
-    return [...files.map((f) => `${path.relative(this.root, f)} ${this.file(f).hash}`), ...env.filter((n) => this.env[n]).map((n) => `${n}=${/KEY|TOKEN|SECRET/.test(n) ? "set" : this.env[n]}`)];
+  /** The variables these files name that are set, in the environment or a .env file they read. */
+  private settingsOf(files: string[]): [string, string][] {
+    const fromFiles = files.includes(path.join(this.root, "lib/env.ts"))
+      ? envFiles(this.env, this.root).filter((f) => fs.existsSync(f)).map((f) => parseEnvFile(fs.readFileSync(f, "utf8"))) : [];
+    return [...new Set(files.flatMap((f) => this.file(f).env))].sort().flatMap((n): [string, string][] => {
+      const value = [this.env, ...fromFiles].map((e) => e[n]).find((v) => v);
+      return value ? [[`the setting ${n}`, /KEY|TOKEN|SECRET/.test(n) ? "set" : sha(value)]] : [];
+    });
   }
 
   private tree(dir: string, want: (f: string) => boolean): string[] {
@@ -148,7 +210,7 @@ export class TestInputs {
   /** The hash of one file or folder of data. */
   private group(d: string): string {
     let h = this.groups.get(d);
-    if (h === undefined) this.groups.set(d, (h = `${d} ${this.hashOf(this.tree(d, (f) => !d.startsWith("test") || !CODE.test(f)))}`));
+    if (h === undefined) this.groups.set(d, (h = this.hashOf(this.tree(d, (f) => !d.startsWith("test") || !CODE.test(f)))));
     return h;
   }
 
@@ -170,16 +232,11 @@ export class TestInputs {
   }
 
   /** Which of our tools a test can start are there, and which version: Homebrew's real path says. */
-  private tools(files?: string[]): string[] {
+  private tools(files?: string[]): [string, string][] {
     return TOOLS.filter((t) => !files || files.some((f) => this.file(f).words.has(t))).map((t) => {
       const at = (this.env.PATH ?? "").split(path.delimiter).map((d) => path.join(d, t)).find((f) => fs.existsSync(f));
-      return `${t} ${at ? fs.realpathSync(at) : "none"}`;
+      return [`the program ${t}`, at ? fs.realpathSync(at) : "none"];
     });
-  }
-
-  private envFiles(files: string[]): string[] {
-    if (!files.includes(path.join(this.root, "lib/env.ts"))) return [];
-    return envFiles(this.env, this.root).map((f) => (fs.existsSync(f) ? sha(fs.readFileSync(f)) : "none")) // not the path: another worktree's is the same;
   }
 
   private source?: string;
@@ -235,17 +292,32 @@ export class TestInputs {
     return "why" in i ? i.why : null;
   }
 
-  /** The hash of everything the test file's result depends on; null when it always runs. */
-  hash(test: string): string | null {
+  /** The parts every kind of test has: its files, the runner's for it, the packages and settings of both. */
+  private common(test: string, files: string[]): Parts {
+    const runner = this.runner.of(test);
+    const all = [...new Set([...files, ...runner.files.flatMap((f) => this.closure(f))])].sort();
+    return new Map([
+      ...this.shared,
+      ...(runner.name ? [[runner.name, sha(runner.options)] as const] : []),
+      ...all.map((f): [string, string] => [path.relative(this.root, f), this.file(f).hash]),
+      ...[...new Set([...this.runner.packages, ...all.flatMap((f) => this.file(f).packages)])].filter((n) => !isBuiltin(n)).sort().map((n): [string, string] => [`the package ${n}`, this.packageHash(n)]),
+      ...this.settingsOf(all),
+    ]);
+  }
+
+  /** Everything the test file's result depends on; null when it always runs. */
+  parts(test: string): Parts | null {
     const i = this.inputs(test);
     if ("why" in i) return null;
     const ran = [...this.closure(test), ...this.named(this.closure(test)).run];
     const all = ran.some((f) => !f.includes("/test/") && runsSource(f, this.file(f).text));
-    return sha([this.shared, ...this.outside(test, i.files), ...this.contents(i.files), all ? this.sourceHash() : ""].join("\n"));
+    return new Map([...this.common(test, i.files), ...this.data(test).map((d): [string, string] => [d, this.group(d)]), ...this.tools(i.files), ...(all ? [["lib/, cli/ and client/ (it builds the page)", this.sourceHash()] as const] : [])]);
   }
 
-  private outside(test: string, files: string[]): string[] {
-    return [...this.data(test).map((d) => this.group(d)), ...this.tools(files), ...this.envFiles(files)];
+  /** The hash of everything the test file's result depends on; null when it always runs. */
+  hash(test: string): string | null {
+    const p = this.parts(test);
+    return p && hashOfParts(p);
   }
 
   /** Whether a change to one of `changed` (relative paths) can alter what this test reads by path. */
@@ -277,12 +349,15 @@ export class TestInputs {
   }
 
   /** A browser spec drives the whole editor, so all of that counts, and the data either names. */
-  specHash(spec: string): string {
+  specParts(spec: string): Parts {
     const files = [...new Set([...this.closure(spec), ...this.editor()])].sort();
     const data = [
       ...this.fixtures.filter((n) => files.some((f) => this.isTest(f) && this.file(f).words.has(n))).map((n) => `test/fixtures/${n}`),
       ...DATA.filter((d) => files.some((f) => this.file(f).words.has(path.basename(d)))),
     ];
-    return sha([this.shared, ...data.map((d) => this.group(d)), ...this.tools(), ...this.envFiles(files), ...this.contents(files)].join("\n"));
+    return new Map([...this.common(spec, files), ...data.map((d): [string, string] => [d, this.group(d)]), ...this.tools()]);
+  }
+  specHash(spec: string): string {
+    return hashOfParts(this.specParts(spec));
   }
 }

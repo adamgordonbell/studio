@@ -16,7 +16,7 @@ const GOOD: Record<EditBodyPath, [body: Record<string, unknown>, request: object
   "/edit/trim": [{ comp: "c", tauId: "t", edge: "start", toSrcTime: 4 }, { kind: "edit", edit: { op: "trim", comp: "c", tauId: "t", edge: "start", toSrcTime: 4 } }],
   "/edit/cut": [{ comp: "c", s0: 0, s1: 2, refId: "r" }, { kind: "edit", edit: { op: "cut", comp: "c", refId: "r", s0: 0, s1: 2 } }],
   "/edit/merge": [{ comp: "c", headTauId: "t" }, { kind: "edit", edit: { op: "merge", comp: "c", headTauId: "t" } }],
-  "/edit/remove-taus": [{ comp: "c", tauIds: ["a", "", 3, "b"] }, { kind: "edit", edit: { op: "remove-taus", comp: "c", tauIds: ["a", "b"] } }],
+  "/edit/remove-taus": [{ comp: "c", tauIds: ["a", "b"] }, { kind: "edit", edit: { op: "remove-taus", comp: "c", tauIds: ["a", "b"] } }],
   "/edit/absorb": [{ comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 }, { kind: "edit", edit: { op: "absorb", comp: "c", sliverTauId: "s", tauId: "t", edge: "end", toSrcTime: 0 } }],
   "/edit/redact": [{ track: ADAM, s0: 1, s1: 2, clock: "seq" }, { kind: "edit", edit: { op: "redact", clock: "seq", track: ADAM, s0: 1, s1: 2 } }],
   "/edit/restore": [{ track: { by: "mediaRef", id: "m" }, s0: 1, s1: 2 }, { kind: "edit", edit: { op: "restore", track: { by: "mediaRef", id: "m" }, s0: 1, s1: 2 } }],
@@ -88,6 +88,10 @@ describe("reading a write's body", () => {
     expect(read("/edit/redact", { ...body, track: { by: "name", name: "Adam" } })).toMatchObject({ edit: { track: ADAM } });
     for (const track of [undefined, "adam", {}, { name: "adam" }, { by: "mediaRef", name: "adam" }, { by: "name", id: "m" }, { by: "name", name: "" }, { by: "speaker", name: "adam" }])
       expect(read("/edit/redact", { ...body, track }), JSON.stringify(track)).toEqual({ error: expect.stringMatching(/ needs .*track/) });
+  });
+
+  it("a list with something in it that is no id is refused: the rest alone would be told as all of it", () => {
+    for (const tauIds of [["a", 5], ["a", ""], [null], []]) expect(read("/edit/remove-taus", { comp: "c", tauIds }), JSON.stringify(tauIds)).toEqual({ error: expect.stringMatching(/ needs .*tauIds/) });
   });
 
   it("a trim to two places at once is refused", () => {

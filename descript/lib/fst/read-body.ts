@@ -54,6 +54,11 @@ const text = (v: unknown, fallback = ""): string =>
 /** A number as the contract means it, else undefined. JSON has no NaN, so a client that worked one out
  *  sends null: never `Number(v)`, which reads null (and "", false, []) as 0. */
 const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+/** A list of ids, one or more; undefined when any is not one: what is left out would be reported as done. */
+const idList = (v: unknown): string[] | undefined => {
+  const ids: unknown[] = Array.isArray(v) ? v : [];
+  return ids.length > 0 && ids.every((x) => typeof x === "string" && x !== "") ? (ids as string[]) : undefined;
+};
 const numPair = (v: unknown): [number, number] | undefined => {
   const [a, b] = Array.isArray(v) ? [finite(v[0]), finite(v[1])] : [];
   return a === undefined || b === undefined ? undefined : [a, b];
@@ -138,9 +143,9 @@ const readMerge = (b: Raw<MergeBody>): WriteRequest | Refusal => {
  *  by construction. Already-gone ids are skipped by the builder, so a partly-done list still
  *  applies. */
 const readRemoveTaus = (b: Raw<RemoveTausBody>): WriteRequest | Refusal => {
-  const tauIds = Array.isArray(b.tauIds) ? b.tauIds.filter((t: unknown): t is string => typeof t === "string" && t !== "") : [];
+  const tauIds = idList(b.tauIds);
   const comp = nonEmpty(b.comp);
-  if (!comp || tauIds.length === 0) return { error: "remove-taus needs {comp, tauIds: [string, …]}" };
+  if (!comp || !tauIds) return { error: "remove-taus needs {comp, tauIds: [string, …]}" };
   return { kind: "edit", edit: { op: "remove-taus", comp, tauIds } };
 };
 

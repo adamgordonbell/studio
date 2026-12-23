@@ -35,7 +35,8 @@
 
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
-import { findDuplicateEffectIds } from "../../effects.js";
+import { eachEffect } from "../../effects.js";
+import { duplicateIds } from "../inputs.js";
 
 export interface DocDuplicateEffectIdPayload {
   effectId: string;
@@ -48,9 +49,9 @@ export const docDuplicateEffectIdRule = defineRule({
     "Two effect objects share one id — Descript raises DocumentInvalidError on EVERY edit in the project (comps, sequence and tracks alike), behind a generic \"There was an error changing the text\" toast. Usually a composition copy that reused an effect id; fix remints the duplicates.",
   class: "assertion",
 
-  check({ doc }) {
+  check(inp) {
     const issues: Issue<"doc-duplicate-effect-id">[] = [];
-    for (const { id, paths } of findDuplicateEffectIds(doc)) {
+    for (const { id, paths } of duplicateIds(inp, "doc-duplicate-effect-id:below-compositions", eachEffect)) {
       issues.push({
         rule: "doc-duplicate-effect-id",
         severity: "error",

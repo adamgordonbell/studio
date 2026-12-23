@@ -26,6 +26,8 @@
  * positions is defined in exactly one place.
  */
 
+import { duplicatesIn, idPlaces } from "./duplicate-ids.js";
+
 /** An effect object as it appears on disk. `id` is absent on some hand-built ones. */
 export interface EffectLike {
   id?: string;
@@ -52,16 +54,19 @@ export function eachEffect(
   visit: (effect: EffectLike, path: string) => void,
 ): void {
   if (!node || typeof node !== "object") return;
+  // Only what can hold an effect is gone into: most of a document's values are a word's times and text.
   if (Array.isArray(node)) {
-    node.forEach((v, i) => eachEffect(v, `${path}[${i}]`, visit));
+    node.forEach((v, i) => { if (v && typeof v === "object") eachEffect(v, `${path}[${i}]`, visit); });
     return;
   }
-  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+  for (const k of Object.keys(node)) {
+    const v = (node as Record<string, unknown>)[k];
+    if (!v || typeof v !== "object") continue;
     if (k === "effects" && Array.isArray(v)) {
       v.forEach((e, i) => {
         if (e && typeof e === "object") visit(e as EffectLike, `${path}.effects[${i}]`);
       });
-    } else if (k.endsWith("Fades") && v && typeof v === "object" && !Array.isArray(v)) {
+    } else if (k.endsWith("Fades") && !Array.isArray(v)) {
       for (const [fk, fv] of Object.entries(v as Record<string, unknown>)) {
         if (isEffectLike(fv)) visit(fv, `${path}.${k}.${fk}`);
       }
@@ -71,15 +76,6 @@ export function eachEffect(
 }
 
 /** Effect ids appearing more than once in `doc`, with every path that carries them. */
-export function findDuplicateEffectIds(doc: unknown): { id: string; paths: string[] }[] {
-  const seen = new Map<string, string[]>();
-  eachEffect(doc, "doc", (effect, path) => {
-    if (!effect.id) return;
-    const at = seen.get(effect.id);
-    if (at) at.push(path);
-    else seen.set(effect.id, [path]);
-  });
-  return [...seen.entries()]
-    .filter(([, paths]) => paths.length > 1)
-    .map(([id, paths]) => ({ id, paths }));
+export function findDuplicateEffectIds(doc: object): { id: string; paths: string[] }[] {
+  return duplicatesIn(doc, idPlaces(doc, eachEffect));
 }

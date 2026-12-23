@@ -4,7 +4,7 @@
  * long run of random edits, is test/lint-reuse.test.ts (the exactness tier).
  */
 import { describe, expect, it } from "vitest";
-import { CUT, FIXTURES, HOST, GUEST, SEQ, type FixtureName } from "./edit-table-fixtures.js";
+import { CUT, FIXTURES, HOST, GUEST, SEQ, volume, type FixtureName } from "./edit-table-fixtures.js";
 import { energy, envelopes } from "./lint-energy.js";
 import { mulberry32 } from "./fst-commit-fuzz-util.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -32,6 +32,11 @@ const STEPS: [string, (p: ResolvedProject) => ResolvedProject][] = [
   ["the sequence loses words", (p) => changed(p, (doc) => void (combined(doc).alignment = combined(doc).alignment!.filter((w) => w.startTime < 10 || w.startTime > 13)))],
   ["trim another clip", (p) => applyEdits(p, buildFstEdits(p, { op: "trim", comp: CUT, tauId: "cut-2", edge: "start", toSrcTime: 6 } as never), { share: true })],
   ["the sequence gains a word no track plays", (p) => changed(p, (doc) => void (combined(doc).alignment![0].word = "zulu"))],
+  ["an effect on a track and one in a composition share an id", (p) => changed(p, (doc) => {
+    doc.sequenceScenes![0].timeline.superTau.taus[0].audioSegment!.effects = [volume("shared")];
+    doc.compositions[0].timeline.superTau.taus[2].audioSegment!.effects = [volume("shared")];
+  })],
+  ["trim beside them", (p) => applyEdits(p, buildFstEdits(p, { op: "trim", comp: CUT, tauId: "cut-4", edge: "end", toSrcTime: 19 } as never), { share: true })],
   ["one clip's id is used twice", (p) => changed(p, (doc) => void (doc.compositions[0].timeline.superTau.taus[1].id = "cut-1"))],
 ];
 
@@ -55,6 +60,6 @@ describe("a reusing relint on a small document", () => {
       if (name.startsWith("trim")) expect(again.reuse!.rules, name).toBeGreaterThanOrEqual(readNoComposition);
       for (const r of Object.keys(rows(full))) seen.add(r);
     }
-    expect([...seen]).toEqual(expect.arrayContaining(["seq-stored-vs-rebuilt"]));
+    expect([...seen]).toEqual(expect.arrayContaining(["seq-stored-vs-rebuilt", "doc-duplicate-effect-id", "tau-id-unique"]));
   });
 });

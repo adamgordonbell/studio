@@ -214,8 +214,8 @@ it("a lint of one composition calls a word fixable by what every composition hol
   whole.compositions.push({ ...structuredClone(FIXTURES.plain().compositions[0]), id: "other", name: "other" });
   const doc = { ...whole, compositions: whole.compositions.filter((c) => c !== comp) };
   const kept = (supplied?: { whole: DescriptDocument }) => runLint(doc, allRules.filter((r) => r.name === "alignment-word-overlong"), supplied).issuesByRule.get("alignment-word-overlong")!.map((i) => i.data);
-  expect(kept({ whole })).toMatchObject([{ count: 2, kept: 1 }]);
-  expect(kept()).toMatchObject([{ count: 2, kept: 0 }]);
+  expect(kept({ whole })).toMatchObject([{ word: "so", kept: true }, { word: "yes", kept: false }]);
+  expect(kept()).toMatchObject([{ word: "so", kept: false }, { word: "yes", kept: false }]);
 });
 
 describe("all of them at once, on stretches of an episode", () => {

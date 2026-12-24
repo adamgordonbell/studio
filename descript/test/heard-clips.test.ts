@@ -15,10 +15,10 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { isHeard } from "../lib/heard.js";
 import { runRule, type Rule } from "../lib/lint/index.js";
 import type { LintSources } from "../lib/lint/inputs.js";
+import { alignmentWordOverlongRule } from "../lib/lint/rules/alignment-word-overlong.js";
 import { tauCrosstalkRule } from "../lib/lint/rules/tau-crosstalk.js";
 import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
 import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
-import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import { tauSilenceRule } from "../lib/lint/rules/tau-silence.js";
 import { tauSuspectGapRule } from "../lib/lint/rules/tau-suspect-gap.js";
 import { tauSuspectSeamRule } from "../lib/lint/rules/tau-suspect-seam.js";
@@ -80,8 +80,6 @@ const CASES: Case[] = [
   { rule: tauCrosstalkRule as Rule, sources: (doc) => ({ tracks: tracks(doc, [[0, 5]], [[1, 2]]) }) },
   // the words at 1, 2 and 3 s are gone, and the audio plays on
   { rule: tauSuspectGapRule as Rule, defect: (doc) => void words(doc).splice(1, 3) },
-  // the clip's last word runs on to 9 s
-  { rule: tauOverhangRule as Rule, defect: (doc) => void (words(doc).splice(2, 3), (words(doc)[1].endTime = 9)) },
   // quiet from 1.5 to 4 s
   { rule: tauSilenceRule as Rule, defect: (doc) => void words(doc).splice(1, 3), sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, 1.5], [4, LENGTH]]), hz: HZ }]]) }) },
   // the third clip ends, and the fourth starts, on the host's voice
@@ -94,6 +92,17 @@ describe("a defect in a clip nobody hears is not a finding", () => {
   it.each(CASES.map((c) => [c.rule.name, c] as const))("%s", (_name, c) => {
     expect({ plays: findings(c, "plays"), struck: findings(c, "struck"), muted: findings(c, "muted") }).toEqual({ plays: 1, struck: 0, muted: 0 });
   });
+});
+
+it("a clip nobody hears is not said to play on past an overlong word", () => {
+  const playedPast = (how: How) => {
+    const doc = FIXTURES.plain();
+    words(doc).splice(2, 3);
+    words(doc)[1].endTime = 9; // the first clip's last word
+    silence(clipsOf(doc)[0], how);
+    return runRule(alignmentWordOverlongRule, doc).map((i) => i.data.plays.length);
+  };
+  expect({ plays: playedPast("plays"), struck: playedPast("struck"), muted: playedPast("muted") }).toEqual({ plays: [1], struck: [0], muted: [0] });
 });
 
 // The app leaves a struck clip out, time and all, so what is either side of it plays back to back.

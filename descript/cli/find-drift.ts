@@ -3,8 +3,7 @@
  * find-drift.ts — find comp taus where audio length doesn't match
  * alignment word coverage (audio plays past last aligned word).
  *
- * Cross-references tau-overhang detection logic with per-ref breakdown,
- * so you can see drift hits grouped by which mediaRef they come from.
+ * Broken down by recording, so you can see drift hits grouped by which mediaRef they come from.
  *
  * Usage:
  *   tsx descript/cli/find-drift.ts <project-id> [--ref <id-prefix>] [--comp <name>]

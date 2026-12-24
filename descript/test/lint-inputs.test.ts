@@ -13,7 +13,7 @@ import { compositionView, lacking, lintInputs, missingFor, notRunText, type Miss
 import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
 import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
 import { tauSuspectSliverRule } from "../lib/lint/rules/tau-suspect-sliver.js";
-import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
+import { tauSilenceRule } from "../lib/lint/rules/tau-silence.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { sliceRolledUp } from "./ui-edit-slice.js";
@@ -53,11 +53,11 @@ describe("lint inputs", () => {
   });
 
   it("the runner reports a rule it could not run, instead of an unexplained empty result", () => {
-    const res = runLint(EMPTY, [tauCutSoundRule, tauOverhangRule]);
+    const res = runLint(EMPTY, [tauCutSoundRule, tauSuspectSliverRule]);
     expect(res.notRun.get("tau-cut-sound")).toEqual([{ layer: "tracks", all: true, of: [] }]);
     expect(res.issuesByRule.get("tau-cut-sound")).toEqual([]);
-    // tau-overhang only WANTS audio: it runs without it
-    expect(res.notRun.has("tau-overhang")).toBe(false);
+    // tau-suspect-sliver only WANTS labels: it runs without them
+    expect(res.notRun.has("tau-suspect-sliver")).toBe(false);
     expect(runRule(tauCutSoundRule, EMPTY)).toEqual([]);
   });
 
@@ -68,7 +68,7 @@ describe("lint inputs", () => {
     }
     expect(anyRuleReads("tracks")).toBe(true);
     expect(anyRuleReads("mix", [tauCutSoundRule])).toBe(false);
-    expect(anyRuleReads("mix", [tauOverhangRule])).toBe(true);
+    expect(anyRuleReads("mix", [tauSilenceRule])).toBe(true);
   });
 });
 

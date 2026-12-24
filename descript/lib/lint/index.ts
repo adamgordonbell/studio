@@ -15,7 +15,6 @@ import { repairEdits, repairOf } from "./repairs.js";
 import { lintPlan, runRule, type LayerName, type Missing, type LintSources } from "./inputs.js";
 import type { LintReuse, ReuseStats } from "./reuse.js";
 import { alignmentWordOverlongRule } from "./rules/alignment-word-overlong.js";
-import { tauOverhangRule } from "./rules/tau-overhang.js";
 import { alignmentSuspectGapRule } from "./rules/alignment-suspect-gap.js";
 import { anchorLocationFractionalRule } from "./rules/anchor-location-fractional.js";
 import { tauTextDriftRule } from "./rules/tau-text-drift.js";
@@ -58,7 +57,6 @@ import { seqTranscriptDriftRule } from "./rules/seq-transcript-drift.js";
 // as tau-cut-sound's (rule-names.ts RETIRED).
 export const allRules: Rule[] = [
   alignmentWordOverlongRule,
-  tauOverhangRule,
   alignmentSuspectGapRule,
   anchorLocationFractionalRule,
   tauTextDriftRule,

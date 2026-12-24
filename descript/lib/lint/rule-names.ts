@@ -31,7 +31,6 @@ export const RULE_NAMES = [
   "tau-id-unique",
   "track-duration-drift",
   "track-speaker-change-break",
-  "tau-overhang",
   "tau-pertrack-source",
   "tau-silence",
   "tau-strike",
@@ -64,10 +63,12 @@ interface Retired {
  *  - tau-energy-cut: replaced by tau-cut-sound, which carries its offers (mute, close seam, the
  *    spread, the move out to a dip).
  *  - tau-continuer: one scan and one classifier filed an overlap here or under tau-crosstalk by its
- *    turn, and an edit beside it changes the turn. Now a category of tau-crosstalk. */
+ *    turn, and an edit beside it changes the turn. Now a category of tau-crosstalk.
+ *  - tau-overhang: a clip that plays on past an overlong word, which the word's own finding now names. */
 const RETIRED = {
   "tau-energy-cut": { now: "tau-cut-sound", held: true },
   "tau-continuer": { now: "tau-crosstalk", category: "continuer" },
+  "tau-overhang": { now: "alignment-word-overlong" },
 } as const satisfies Record<string, Retired>;
 type RetiredRule = keyof typeof RETIRED;
 export const RETIRED_RULE_NAMES = Object.keys(RETIRED) as readonly RetiredRule[];

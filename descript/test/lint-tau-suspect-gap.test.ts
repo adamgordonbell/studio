@@ -1,12 +1,12 @@
 /**
  * lint-tau-suspect-gap.test.ts — a clip that plays long past its last word is still reported once
- * the bad word that caused it has been repaired by a save (tau-overhang sees it only until then).
+ * the bad word that caused it has been repaired by a save (alignment-word-overlong names it only until then).
  */
 import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { runRule } from "../lib/lint/index.js";
-import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
+import { alignmentWordOverlongRule } from "../lib/lint/rules/alignment-word-overlong.js";
 import { tauSuspectGapRule } from "../lib/lint/rules/tau-suspect-gap.js";
 import type { DescriptDocument } from "../lib/types.js";
 
@@ -32,12 +32,12 @@ const saved = (doc: DescriptDocument): DescriptDocument => resolveProject(doc).d
 describe("a clip that plays on long after its last word", () => {
   const overlong = () => docWith([word("so", 100, 100.4), word("yeah", 100.5, 130)], 30);
 
-  it("is an overhang while the bad word is still in the document", () => {
-    expect(runRule(tauOverhangRule, overlong())).toHaveLength(1);
+  it("is named by the bad word's finding while the bad word is still in the document", () => {
+    expect(runRule(alignmentWordOverlongRule, overlong()).map((i) => i.data.plays.map((p) => p.past))).toEqual([[expect.closeTo(27.5, 6)]]);
   });
   it("is a gap once a save has repaired the word", () => {
     const doc = saved(overlong());
-    expect(runRule(tauOverhangRule, doc)).toHaveLength(0);
+    expect(runRule(alignmentWordOverlongRule, doc)).toHaveLength(0);
     const [gap] = runRule(tauSuspectGapRule, doc);
     expect(gap?.data.maxGap).toBeCloseTo(27.5, 6); // from 102.5 to the clip's end
     expect(gap.data.compTimeEnd - gap.data.compTime).toBeCloseTo(27.5, 6);

@@ -13,7 +13,7 @@ import { computeRevert } from "../lib/fst/revert.js";
 import { historyRows } from "../lib/fst/panel-rows.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import { runRule } from "../lib/lint/index.js";
-import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
+import { alignmentWordOverlongRule } from "../lib/lint/rules/alignment-word-overlong.js";
 import { tauSuspectGapRule } from "../lib/lint/rules/tau-suspect-gap.js";
 import { anchorToCompTime, compTimeToAnchor } from "../lib/music-beds.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -99,6 +99,6 @@ describe("a length the user reads is what is heard", () => {
     const taus = [0, 20, 40, 60].map((t) => makeTau({ text: "so", offset: asRef(t), duration: t === 60 ? 30 : 1, mediaRefId: "r", ...(t === 60 ? { speed: 2 } : {}) }));
     const alignment = [0, 20, 40, 60].map((t) => ({ word: "so", startTime: t, endTime: t === 60 ? 90 : t + 1 }));
     const doc = { documentVersion: "1", projectId: "p", mediaLibrary: { mediaRefs: [{ id: "r", audio: { duration: 99 }, voiceover: { metadata: { alignment } } }] }, sequenceScenes: [], transcripts: [], compositions: [{ id: "c", name: "c", timeline: { id: "t", superTau: { id: "s", taus } } }] } as unknown as DescriptDocument;
-    expect(runRule(tauOverhangRule, doc)[0].message).toMatch(/plays 15\.0s but text ends at 6\d\.\d\ds of its recording — shrink to 1\.\d\ds/);
+    expect(runRule(alignmentWordOverlongRule, doc)[0].data.plays).toEqual([{ tauId: taus[3].id, comp: "c", plays: 15, past: 14 }]);
   });
 });

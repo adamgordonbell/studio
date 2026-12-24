@@ -18,7 +18,7 @@
  *   - Skip individual gaps larger than `maxGapSec` (default 15s) — those are
  *     natural conversation silences, not edit artifacts. Not the stretch after a clip's LAST
  *     word: a pause ends in a word, and a clip that plays on this long after its last one is
- *     one whose end was read off a bad word (tau-overhang). That word is repaired by the next
+ *     one whose end was read off a bad word (alignment-word-overlong). That word is repaired by the next
  *     save, and from then on this row is the only one that shows it.
  *   - Skip comps nobody has cut (lib/cut-comp.ts).
  *   - Limit per-comp output to `topN` (default 10) by largest gap.

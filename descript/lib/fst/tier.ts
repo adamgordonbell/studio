@@ -26,6 +26,8 @@ export interface TierInput {
   sliverAction?: string;
   /** tau-suspect-sliver's pause verdict (lib/pause-piece.ts); absent = not judged */
   pause?: boolean;
+  /** the clips that play past an overlong word */
+  plays?: readonly unknown[];
   /** a ready edge move rides on the row */
   moveEdge?: unknown;
   /** a spread that takes the other speaker's sound out of the cut rides on the row */
@@ -37,7 +39,6 @@ const INFO_RULES: ReadonlySet<LiveRule> = new Set<LiveRule>([
   "tau-silence",           // a long gap: pacing, not a defect
   "tau-contiguous-split",  // lossless merge, identical playback
   "alignment-suspect-gap", // usually an intentional mute
-  "alignment-word-overlong",
   "track-speaker-change-break", // paragraph spacing on a track: the sequence text is unchanged until a later cut
 ]);
 
@@ -66,9 +67,10 @@ function baseTier(i: TierInput): Tier {
       if (i.pause === true) return "info";
       if (i.pause === false) return "check";
       return i.sliverAction && i.sliverAction !== "listen" ? "info" : "check";
+    case "alignment-word-overlong":
+      return i.plays?.length ? "check" : "info"; // heard only where a clip plays on past it
     // tiered below, by INFO_RULES and the seq- prefix
     case "alignment-suspect-gap":
-    case "alignment-word-overlong":
     case "anchor-location-fractional":
     case "comp-components-unordered":
     case "comp-video-card-no-source":
@@ -85,7 +87,6 @@ function baseTier(i: TierInput): Tier {
     case "tau-id-unique":
     case "track-duration-drift":
     case "track-speaker-change-break":
-    case "tau-overhang":
     case "tau-pertrack-source":
     case "tau-silence":
     case "tau-strike":

@@ -129,7 +129,7 @@ describe("a clip id used twice, once in a pinned layer", () => {
     const { doc } = pinned();
     const edited = structuredClone(doc);
     edited.pinScenes![1].timeline.superTau.taus[0].id = compNamed(edited, COMP).timeline.superTau.taus[0].id;
-    expect(saveFindings(doc, edited)).toContainEqual(expect.stringMatching(/^tau-id-unique: .*pinned layer "inner layer"/));
+    expect(saveFindings(doc, edited)).toContainEqual(expect.stringMatching(/^doc-duplicate-id: tau id .*pinned layer "inner layer"/));
   });
 
   it("fix-dup-tau-ids gives the layer's clip an id of its own, and its anchors follow", () => {

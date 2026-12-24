@@ -5,14 +5,13 @@
  * `….timeline.cards.components[].layers[]`, each `{id, effects, sourceSceneId, …}`. Descript's
  * document validator rejects a document in which two card layers share an `id` —
  * `[initial-invalid-document] DocumentInvalidError: Multiple cardLayer objects with the same id` —
- * and, like duplicate effect ids (lib/effects.ts), that bricks editing across the whole project
+ * and that bricks editing across the whole project
  * behind the generic "There was an error changing the text" toast. See docs/descript-errors.md.
  *
  * Copying a composition is where they come from: until 2026-09-26 `copyComposition`
  * reminted card component ids and the effects inside the layers, but not the layer ids.
  */
 
-import { duplicatesIn, idPlaces } from "./duplicate-ids.js";
 import type { CardBoundaryComponent, Composition, DescriptDocument, SequenceScene } from "./types.js";
 
 export interface CardLayerLike {
@@ -88,9 +87,4 @@ export function cardVideoSourceProblem(
   if (selfSourced.some((l) => videoScenes.has(l.sequenceSceneId))) return null;
   const targets = [...new Set(selfSourced.map((l) => l.sequenceSceneId))].map((id) => (id ?? "?").slice(0, 8));
   return `layer shows scene ${targets.join(", ")}, which has no video`;
-}
-
-/** Card-layer ids appearing more than once in `doc`, with every path that carries them. */
-export function findDuplicateCardLayerIds(doc: object): { id: string; paths: string[] }[] {
-  return duplicatesIn(doc, idPlaces(doc, eachCardLayer));
 }

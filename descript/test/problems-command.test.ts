@@ -32,6 +32,14 @@ describe("descript problems", () => {
     expect(await problems(["list", "--tier", "urgent"])).toMatchObject({ code: 2, out: expect.stringMatching(/--tier is one of fix, check, info/) as string });
     expect(await problems(["list", "--rule", "fillers"])).toMatchObject({ code: 2, out: expect.stringMatching(/no rule "fillers".*filler, silence/) as string });
   });
+  it("--rule silence lists the gaps with it, --rule gap those alone, and either says what was not looked at", async () => {
+    const gap = { ...silence(9), rule: "tau-suspect-gap", message: "2.00s gap" };
+    const listed = async (rule: string) => {
+      const { out } = await fst.run("problems", ["list", "--rule", rule, "--comp", "c"], { ...replies(), "/lint": { comp: "c", issues: [silence(1), gap], notRun: ["not run: tau-suspect-gap: no mix audio", "not run: tau-filler: x"] } });
+      return [ids(out).length, /tau-suspect-gap: no mix/.test(out), /tau-filler/.test(out)];
+    };
+    expect([await listed("silence"), await listed("gap"), await listed("filler")]).toEqual([[2, true, false], [1, true, false], [0, false, true]]);
+  });
   it("the same as a program: exit 2, and the reason on stderr", async () => {
     fst.answer(replies());
     expect(await COMMANDS.start("problems", ["list", "--tier", "urgent"], fst.env())).toMatchObject({ code: 2, stderr: expect.stringMatching(/--tier is one of/) as string });
@@ -63,6 +71,26 @@ describe("a stretch of tape the composition plays more than once", () => {
     const r = await fst.run("problems", ["resolve", b, "--move-edge", "--project", "p1", "--comp", comp], list(at(t2, 6), at(t3, 11))); // `a` was resolved in between
     expect(r.sent.map((s) => s.body)).toEqual([expect.objectContaining({ comp, tauId: t2 })]);
     expect((await fst.run("problems", ["resolve", a, "--move-edge", "--project", "p1", "--comp", comp], list(at(t2, 6), at(t3, 11)))).sent).toEqual([]);
+  });
+});
+
+describe("a cut listed for two reasons", () => {
+  const doc = FIXTURES.plain();
+  const [t1, t2] = clipsOf(doc).map((t) => t.id);
+  const comp = compOf(doc).name ?? "";
+  const on = ["--project", "p1", "--comp", comp];
+  const find = (rule: string, tauId: string, by: number) => ({ ...silence(1), srcEnd: 1 + by, rule, message: rule, compTime: 6, tauId, moveEdge: { tauId, edge: tauId === t1 ? "end" : "start", toSrcTime: 9 + by, by, why: `by ${by}` } });
+  const run = (...args: string[]) => fst.run("problems", args, { ...replies(), "/doc": { doc }, "/edit/trim": { ok: true, queued: true, ticket: "w1" }, "/ignore": { ok: true, ignored: 1 }, "/lint": { comp, issues: [find("tau-suspect-seam", t2, 0.1), find("tau-cut-sound", t1, 0.2)], notRun: [] } });
+
+  it("is one row with both ids, under either rule; each id makes its own finding's move, fix makes neither, an ignore covers both", async () => {
+    const { out } = await run("list", "--comp", comp);
+    expect(out).toMatch(/^1 row\(s\)/m);
+    const [cut, seam] = ids(out);
+    for (const rule of ["cut-sound", "seam"]) expect(ids((await run("list", "--rule", rule, "--comp", comp)).out)).toEqual([cut, seam]);
+    const moved = async (id: string) => (await run("resolve", id, "--move-edge", ...on)).sent.map((s) => (s.body as { tauId: string }).tauId);
+    expect([await moved(cut), await moved(seam)]).toEqual([[t1], [t2]]);
+    expect((await run("fix", "--list", ...on)).out).toMatch(/0 with a one-step fix.*[^]*two different moves/);
+    expect((await run("resolve", seam, "--ignore", ...on)).sent.map((s) => (s.body as { rule: string }).rule).sort()).toEqual(["tau-cut-sound", "tau-suspect-seam"]);
   });
 });
 

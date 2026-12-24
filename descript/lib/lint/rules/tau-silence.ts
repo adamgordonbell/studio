@@ -16,6 +16,9 @@
  * when the local energy threshold re-settles after a neighbouring edit; s0/s1 = the removed
  * span. See silence-plan.ts.
  *
+ * Where the pause is what a long stretch without words comes to, the row says so (lint/pauses.ts), and that
+ * stretch has no `tau-suspect-gap` row.
+ *
  * Cost: a render + windowed threshold per comp (~0.2 s for a two-hour draft). It works one
  * composition at a time (`docReads`), so the editor's relint re-plans only the compositions an
  * edit changed (lint/reuse.ts). It used to memoise on the composition object, which missed a
@@ -27,7 +30,8 @@ import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { compClip } from "../subject.js";
 import type { LintInputs } from "../inputs.js";
-import { planSilence, buildWordTimingMap, type SilenceItem, type SilenceKind } from "../../audio/silence-plan.js";
+import { pausesOf } from "../pauses.js";
+import type { SilenceItem, SilenceKind } from "../../audio/silence-plan.js";
 
 const KIND_WORD: Record<SilenceItem["kind"], string> = {
   shrink: "trim the clip edge",
@@ -46,23 +50,16 @@ export type TauSilencePayload = {
   silenceKind: SilenceKind;
 } & SeqSpan;
 
-export function computeSilenceRows({ mix: audio, project, comps }: LintInputs<"mix" | "project">): Issue<"tau-silence">[] {
-  const words = buildWordTimingMap(project);
-  const issues: Issue<"tau-silence">[] = [];
-  for (const { id, name, taus, isCut } of comps) {
-    if (name === "raw") continue;
-    if (!isCut) continue; // silences in a seed/import comp are the tape, not an edit's residue
-    const audioRefs = taus.map((t) => t.audioSegment?.mediaRefId).filter((x): x is string => !!x);
-    // A clip whose ref has no energy renders as zeros — a false silence across the whole
-    // clip. Plan only comps the energy map covers completely.
-    if (audioRefs.some((id) => !audio.has(id))) continue;
-    const plan = planSilence(taus, audio, words);
-    const mine: Issue<"tau-silence">[] = plan.items.map((it) => ({
+export function computeSilenceRows(inp: LintInputs<"mix" | "project">): Issue<"tau-silence">[] {
+  return inp.comps.flatMap((view) => {
+    // silences in a seed/import comp are the tape, not an edit's residue
+    if (view.name === "raw" || !view.isCut) return [];
+    return (pausesOf(inp, view)?.silences ?? []).map(({ item: it, wordless }): Issue<"tau-silence"> => ({
       rule: "tau-silence",
       severity: "warn",
       at: atComp(asComp(it.region.start)),
-      message: `${it.region.duration.toFixed(2)}s silence — ${KIND_WORD[it.kind]}, −${it.saved.toFixed(2)}s (${it.keep.toFixed(2)}s stays)`,
-      subject: compClip(it.tauId, id),
+      message: `${it.region.duration.toFixed(2)}s silence — ${KIND_WORD[it.kind]}, −${it.saved.toFixed(2)}s (${it.keep.toFixed(2)}s stays)${wordless === undefined ? "" : `; no words for ${wordless.toFixed(2)}s here`}`,
+      subject: compClip(it.tauId, view.id),
       fixable: false,
       data: {
         compTime: it.region.start,
@@ -76,9 +73,7 @@ export function computeSilenceRows({ mix: audio, project, comps }: LintInputs<"m
         silenceKind: it.kind,
       },
     }));
-    issues.push(...mine);
-  }
-  return issues;
+  });
 }
 
 export const tauSilenceRule = defineRule({

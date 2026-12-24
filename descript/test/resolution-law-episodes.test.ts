@@ -54,8 +54,8 @@ it("offers, on 120", async () => {
 
 // ui-edit needs none, and 116 the same as 112
 it.each<[string, RepairedRule[]]>([
-  ["112", ["doc-duplicate-effect-id", "track-speaker-change-break", "tau-contiguous-split"]],
-  ["120-full", ["comp-shorten-gaps-flag", "doc-duplicate-effect-id", "track-speaker-change-break"]],
+  ["112", ["doc-duplicate-id", "track-speaker-change-break", "tau-contiguous-split"]],
+  ["120-full", ["doc-duplicate-id", "track-speaker-change-break"]],
 ])("repairs, on %s", async (name, needs) => {
   const p = await episode(name), rules = allRules.filter(isDocOnly);
   const all = (q: ResolvedProject) => [...runLint(q.doc, rules).issuesByRule.values()].flat();

@@ -167,9 +167,9 @@ export interface StruckSlot<Out extends number = number> {
  * clip's length), and the app's own clip clock says the same (`AppClip.rendered`, lib/app-clips.ts).
  *
  * On a track NOBODY HAS LOOKED. The app strikes clips of a composition; no document we have holds a
- * struck track clip. This keeps the arithmetic we had, and the lint reports such a clip
- * (track-clip-unproven) so that the day one turns up it is seen. The app's roll-up gives it no time
- * (`rollupInputs`, lib/resolve-formatted-words.ts), so "skipped" is the likely answer.
+ * struck track clip. This keeps the arithmetic we had. The app's roll-up gives it no time
+ * (`rollupInputs`, lib/resolve-formatted-words.ts), so "skipped" is the likely answer. The question is
+ * open (docs/lints.md), and nothing reports such a clip.
  */
 const STRUCK_ON = { composition: "skipped", track: "holds its time" } as const;
 type Container = keyof typeof STRUCK_ON;

@@ -95,10 +95,10 @@ describe("FST write path", () => {
     await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);
   });
 
-  test("cut a free filler: the row clears; revert re-opens it, no text-drift after either; tau-id-unique + track-sync stay at baseline", async ({ request }) => {
+  test("cut a free filler: the row clears; revert re-opens it, no text-drift after either; doc-duplicate-id + track-sync stay at baseline", async ({ request }) => {
     // the fixture carries pre-existing structural findings; the revert must not add to them
     const structural = async (): Promise<number> =>
-      (await openRows(request)).filter((i) => i.rule === "tau-id-unique" || i.rule === "track-sync").length;
+      (await openRows(request)).filter((i) => i.rule === "doc-duplicate-id" || i.rule === "track-sync").length;
     const baseline = await structural();
     expect(await fillers(request), "fixture has 3 free fillers").toBe(3);
     await cutFirstFreeFiller(request);
@@ -108,7 +108,7 @@ describe("FST write path", () => {
     const row = await resolvedRow(request, "cut");
     expect((await request.post("/edit/revert", { data: { id: row!.entryId } })).ok()).toBeTruthy();
     await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(3);
-    expect(await structural(), "no NEW tau-id-unique / track-sync findings after cut revert").toBe(baseline);
+    expect(await structural(), "no NEW doc-duplicate-id / track-sync findings after cut revert").toBe(baseline);
     expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after cut revert").toBeTruthy();
     await request.post("/undo", { data: {} });
     await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
@@ -338,7 +338,7 @@ describe("FST write path", () => {
     expect(ignored.map((i) => i.srcStart)).toEqual([now.srcStart]);
   });
 
-  // A row about the sequence (seq-solo-word-dropped, track-sync, alignment-suspect-gap) is placed at
+  // A row about the sequence (track-sync, alignment-suspect-gap) is placed at
   // its composition time, and its message has to say that time, not the rule's sequence time
   // ("95:17" beside 0:37). A row outside the composition has only the sequence's, and says so.
   test("a row about the sequence names the same time in its message as in its time column", async ({ request }) => {

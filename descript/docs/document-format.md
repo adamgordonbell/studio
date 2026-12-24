@@ -381,7 +381,7 @@ encode cases is *inferred* from the code.
      notes, pins, cards, card layers, preset animations, highlighters, voices, avatars and effect
      definitions. Objects that may share an id: effects, timelines, `superTau`s, component tracks,
      storyboard cues and their keyframes, link groups. (The older build refused shared effect ids.
-     Our `doc-duplicate-effect-id` rule still does.)
+     Our `doc-duplicate-id` rule warns of them; the save gate lets them by.)
    - A reference to nothing: `Missing <type> object with id`. That includes a clip's media, a marker's
      or card's clip, a word's speaker, a sequence's tracks, a highlight's highlighter, and a
      composition or media file that a folder lists.
@@ -444,7 +444,7 @@ Japanese characters is split a character at a time.
 | `appWouldReject` (`lib/app-validate.ts`) | The port. It does not work out whether AI speech is current, so it never reports a clip playing generated speech; the app can. |
 | `tau-text-drift` lint rule | The port's own check of a clip's text (`lib/checked-clips.ts`), struck clips and pinned layers included. |
 | `validateDocumentDeep` | The same check. A track's clip refuses; any other clip is a warning, so that a project the app left so can still be loaded and repaired. |
-| `doc-duplicate-effect-id` | Stricter: the current app accepts shared effect ids. |
+| `doc-duplicate-id` lint rule | The same table of ids (`lib/doc-references.ts`), plus shared effect ids as a warning. A clip, scene, recording or card layer id is refused at a save even when the project already had it twice (`REFUSED_EVEN_WHEN_OLD`); any other only when the save makes it. |
 
 The save gate (`lintForSave`) runs the port next to the lint rules, and blocks a save only on problems
 the loaded document did not have. Importing a

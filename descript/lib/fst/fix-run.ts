@@ -29,8 +29,8 @@
  * WORSE, precisely: a chain link that held now fails or cannot be checked; a link has more
  * places that differ; following the edit into the episode's files would be refused (`sync` or
  * `pull` would write nothing: the link cannot be brought back in step); the doc-only lint
- * reports more error-severity findings; or a rule in REGRESSION_RULES (fix-ops.ts) reports
- * more findings (lib/episode/chain-check.ts `chainWorse`, and `checkWorse` here). Other lint
+ * reports more error-severity findings; or more words are left out of the text though nobody talks
+ * over them (lib/left-out-words.ts). See `chainWorse` (lib/episode/chain-check.ts) and `checkWorse` here. Other lint
  * warnings are counted and reported but do not decide: a fix is expected to move them.
  */
 
@@ -39,16 +39,21 @@ import type { ResolvedProject } from "../types.js";
 import type { LiveRule } from "../lint/rule-names.js";
 import type { Edit } from "../store/types.js";
 import { newActionId, type ActionEntry } from "./resolved.js";
-import { FIX_OPS, REGRESSION_RULES, fixOp, rewritesStoredText, type FixOp } from "./fix-ops.js";
+import { FIX_OPS, fixOp, rewritesStoredText, type FixOp } from "./fix-ops.js";
 import { describeSelfCheck, selfCheckRun, stampRun, textPrints, type SelfCheck } from "./run-check.js";
 import { undoRows } from "./undo-rows.js";
 import { chainWorse, type Link } from "../episode/chain-check.js";
 import { checkTiming, declaredShifts, describeTiming, type TimingCheck } from "./timing-check.js";
 
+/** What the count is called in the table and in a refusal. */
+const LEFT_OUT = "words left out of the text";
+
 export interface CheckState {
   links: Link[];
-  /** doc-only lint: findings, errors, and the count of each REGRESSION_RULES rule */
-  lint: { total: number; errors: number; watch?: Record<string, number>; /** rules that did not look */ notRun?: readonly LiveRule[] };
+  /** runs of words the tracks have, nobody talks over and the text lacks (lib/left-out-words.ts) */
+  leftOut?: number;
+  /** doc-only lint: findings, errors */
+  lint: { total: number; errors: number; /** rules that did not look */ notRun?: readonly LiveRule[] };
   /** what following the edit into the episode's files would refuse (`descript sync` /
    *  `descript pull`, simulated: chain-check.ts `followFilesChecked`); empty when they would
    *  go through */
@@ -137,15 +142,13 @@ export function planFixRun(ops: string[], allowUnproven: string[] = [], unavaila
 }
 
 /** Is `after` worse than `before`: the chain (chainWorse), following it into the files would
- *  be refused, more lint errors, or more findings of a REGRESSION_RULES rule. Empty = not worse. */
+ *  be refused, more lint errors, or more words left out of the text. Empty = not worse. */
 export function checkWorse(before: CheckState, after: CheckState): string[] {
   const why = chainWorse(before.links, after.links);
   for (const r of after.follow ?? []) why.push(`a link could not be brought back in step: ${r}`);
   if (after.lint.errors > before.lint.errors) why.push(`lint errors: ${before.lint.errors} → ${after.lint.errors}`);
-  for (const rule of REGRESSION_RULES) {
-    const [b, a] = [before.lint.watch?.[rule] ?? 0, after.lint.watch?.[rule] ?? 0];
-    if (a > b) why.push(`${rule}: ${b} → ${a}`);
-  }
+  const [b, a] = [before.leftOut ?? 0, after.leftOut ?? 0];
+  if (a > b) why.push(`${LEFT_OUT}: ${b} → ${a}`);
   return why;
 }
 
@@ -224,15 +227,14 @@ const arrow = (a: number | undefined, b: number | undefined) => (a === undefined
 
 /** The run's table: one line per op, then what each verdict rests on. */
 export function fixRunTable(steps: FixRunStep[]): string[] {
-  const head = ["op".padEnd(20), "verdict".padEnd(8), "rows".padStart(5), "  chain before".padEnd(24), "chain after".padEnd(22), "follow".padEnd(9), "timing".padEnd(9), "lint errors".padEnd(12), ...REGRESSION_RULES];
+  const head = ["op".padEnd(20), "verdict".padEnd(8), "rows".padStart(5), "  chain before".padEnd(24), "chain after".padEnd(22), "follow".padEnd(9), "timing".padEnd(9), "lint errors".padEnd(12), LEFT_OUT];
   const out = [head.join(" ")];
   const pad = "".padEnd(20);
   for (const s of steps) {
     const follow = !s.after ? "-" : s.after.follow?.length ? "REFUSED" : "ok";
     const timing = !s.timing ? "-" : s.timing.ok ? "ok" : `${s.timing.violations.length} off`;
-    const watch = REGRESSION_RULES.map((r) => arrow(s.before?.lint.watch?.[r], s.after?.lint.watch?.[r]).padEnd(r.length));
     out.push(
-      [s.op.padEnd(20), s.verdict.padEnd(8), String(s.rows).padStart(5), `  ${linkLine(s.before)}`.padEnd(24), linkLine(s.after).padEnd(22), follow.padEnd(9), timing.padEnd(9), arrow(s.before?.lint.errors, s.after?.lint.errors).padEnd(12), ...watch].join(" "),
+      [s.op.padEnd(20), s.verdict.padEnd(8), String(s.rows).padStart(5), `  ${linkLine(s.before)}`.padEnd(24), linkLine(s.after).padEnd(22), follow.padEnd(9), timing.padEnd(9), arrow(s.before?.lint.errors, s.after?.lint.errors).padEnd(12), arrow(s.before?.leftOut, s.after?.leftOut).padEnd(LEFT_OUT.length)].join(" "),
     );
     if (s.unproven && s.verdict !== "refused") out.push(`${pad} undo NOT guaranteed exact (run with --allow-unproven)`);
     if (s.why) out.push(`${pad} ${s.verdict === "undone" || s.verdict === "failed" ? "made it worse: " : s.verdict === "refused" ? "refused: " : ""}${s.why}`);

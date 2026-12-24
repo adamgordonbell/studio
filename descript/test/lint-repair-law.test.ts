@@ -98,7 +98,6 @@ const CASES: Record<RepairedRule, Case[]> = {
     },
     { says: "a word the recording lacks: not ours to mend", doc: () => but(FIXTURES.plain(), (d) => { clipsOf(d)[0].text.string = "Zulu "; }), changes: [], stays: 1 },
   ],
-  "comp-shorten-gaps-flag": [{ says: "the flag", doc: FIXTURES.cards, changes: [`compositions/${CUT}`] }],
   "comp-components-unordered": [
     { says: "cards the wrong way round", doc: () => but(FIXTURES.plain(), (d) => { compOf(d).timeline.cards!.components.reverse(); }), changes: [`compositions/${CUT}`] },
     { says: "markers too, and a tie", doc: () => but(FIXTURES.cards(), (d) => { const { cards, noAudioTrack } = compOf(d).timeline; cards!.components.reverse(); for (const m of noAudioTrack!.components as { sortTiebreaker: number }[]) m.sortTiebreaker = 0.002; }), changes: [`compositions/${CUT}`] },
@@ -107,10 +106,8 @@ const CASES: Record<RepairedRule, Case[]> = {
     { says: "a card with no layer", doc: () => but(FIXTURES.cards(), (d) => { Object.assign(compOf(d).timeline.cards!.components[1], { layers: [], layoutInfo: undefined }); (compOf(d) as { storyboardCues?: unknown }).storyboardCues = []; }), changes: [`compositions/${CUT}`] },
     { says: "no scene in the project has a picture", doc: () => but(FIXTURES.plain(), (d) => { compOf(d).isVideo = true; }), changes: [], stays: 2 },
   ],
-  "doc-duplicate-effect-id": [
+  "doc-duplicate-id": [
     { says: "one effect on two clips", doc: () => but(FIXTURES.cards(), (d) => { clipsOf(d)[1].audioSegment!.effects = [volume("cut-1-volume")]; }), changes: [`compositions/${CUT}`] },
-  ],
-  "doc-duplicate-card-layer-id": [
     { says: "one layer on two cards", doc: () => but(FIXTURES.cards(), (d) => { const [, b, c] = compOf(d).timeline.cards!.components as { layers: { id: string }[] }[]; c.layers[0].id = b.layers[0].id; }), changes: [`compositions/${CUT}`] },
   ],
   "seq-alignment-source-schema": [
@@ -215,8 +212,8 @@ it("a lint of one composition calls a word fixable by what every composition hol
   whole.compositions.push({ ...structuredClone(FIXTURES.plain().compositions[0]), id: "other", name: "other" });
   const doc = { ...whole, compositions: whole.compositions.filter((c) => c !== comp) };
   const kept = (supplied?: { whole: DescriptDocument }) => runLint(doc, allRules.filter((r) => r.name === "alignment-word-overlong"), supplied).issuesByRule.get("alignment-word-overlong")!.map((i) => i.data);
-  expect(kept({ whole })).toMatchObject([{ count: 2, kept: 1 }]);
-  expect(kept()).toMatchObject([{ count: 2, kept: 0 }]);
+  expect(kept({ whole })).toMatchObject([{ word: "so", kept: true }, { word: "yes", kept: false }]);
+  expect(kept()).toMatchObject([{ word: "so", kept: false }, { word: "yes", kept: false }]);
 });
 
 describe("all of them at once, on stretches of an episode", () => {

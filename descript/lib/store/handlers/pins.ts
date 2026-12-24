@@ -28,7 +28,7 @@ import type { Edit } from "../types.js";
  *     isSoloed, timeline:{superTau + the five anchor tracks}, effects:[], suppressRoomtone, id,
  *     type:"pin"}` — with gain/pan/mute/videoMetadata copied from the anchor composition the way
  *     the app's insert does (chunk-5007/57164.js `sU` → 31526.js `HG`). Effects are NOT copied:
- *     copying the composition's effect objects would duplicate their ids (doc-duplicate-effect-id).
+ *     copying the composition's effect objects would duplicate their ids (doc-duplicate-id).
  *   - the clip: a media tau (3566.js `L8` audioSegment) with `channels: "audio"` — the flag that
  *     makes a clip of a video file audio-only (`WF`: `channels !== "audio"` is the video test).
  *     Its text is the alignment slice for the span (the app's sequence-as-pin path copies real

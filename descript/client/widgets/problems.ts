@@ -28,6 +28,7 @@ import { rowOffer, type RowActionSpec, type RowOffer } from "../../lib/fst/row-o
 import { clearedWith, onSpedClip, rowCommand } from "../../lib/fst/row-command.js";
 import { PANEL } from "../../lib/fst/row-policy.js";
 import { batchOffer, chipModel, panelRows, placeOf, probKey, questionsOf, rowTier, typeLabel, type BatchOffer, type BatchWrite } from "../../lib/fst/row-list.js";
+import { joinCuts } from "../../lib/fst/cut-rows.js";
 import { twoPress } from "../../lib/fst/two-press.js";
 import { reanchor, rowNow, stepTarget } from "../../lib/fst/row-cursor.js";
 import { lintIsCurrent } from "../../lib/fst/page-sync.js";
@@ -220,7 +221,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     }).then(d=>{
       if(!lintReplies(asked,open(),shown)||(d.head&&d.head.projectId!==projectId())) return;
       shown={view:asked.view,n:asked.n};
-      PR.rows=d.issues; PR.ignored=d.ignored||0; PR.questionSets=d.questions||[]; PR.notRun=d.notRun||[]; PR.lintError=null;
+      PR.rows=joinCuts(d.issues); PR.ignored=PR.rows.filter(i=>i.ignored).length; PR.questionSets=d.questions||[]; PR.notRun=d.notRun||[]; PR.lintError=null;
       if(PR.qSet&&!PR.questionSets.some(x=>x.set===PR.qSet)){ PR.qSet=""; PR.qOnly=false; }   // its set was cleared
       // Rows that do not know of an edit made here have what it cleared still in them: it stays hidden, and
       // an undo stays "re-checking". (No head: a server from before it said so.)
@@ -479,11 +480,11 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   function offerOf(i: LintRowLike): RowOffer { return rowOffer(i,EDIT&&!onSpedClip(i,V.segs)&&!PR.pendingCleared.has(probKey(i)),PANEL); }
   /** Do one of the row's actions. The row goes to queued and leaves the list until the relint only
    *  once there is a write to send; it comes back if that edit did not happen. */
-  function act(i: LintRowLike, a: RowActionSpec, tr?: HTMLTableRowElement | null){
+  function act(i: LintRowLike, a: RowActionSpec & { of?: LintRowLike }, tr?: HTMLTableRowElement | null){
     if(SY.frozen){ showHint("editing is frozen — nothing was sent",true); return; }
-    const cmd=rowCommand(i,a,V.segs,V.comp,PANEL);
+    const cmd=rowCommand(a.of??i,a,V.segs,V.comp,PANEL);
     if("refused" in cmd){ showHint(cmd.why,!cmd.done); return; }
-    const keys=[i,...clearedWith(i,a,PR.rows)].map(probKey);
+    const keys=[i,...clearedWith(a.of??i,a,PR.rows)].map(probKey);
     const row=tr??trOf(i); if(row) queueRow(row);
     for(const k of keys) PR.pendingCleared.add(k);
     exec("edit.row",{cmd,failed:()=>{ for(const k of keys) PR.pendingCleared.delete(k); buildChips(); renderProbs(); }});

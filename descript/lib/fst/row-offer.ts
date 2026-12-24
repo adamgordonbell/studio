@@ -8,14 +8,15 @@
  *   m       its silence, where it has one (a filler)
  *   x or i  dismiss: ignore the finding, on every rule
  *
- * A row where you choose which speaker gives way (crosstalk, a continuer, a tight seam) has no main
- * action in the panel: that choice is heard, not defaulted. What the command line does instead, and
+ * A row where you choose which speaker gives way (crosstalk, a continuer, a tight seam), or between two
+ * different edge moves at one cut, has no main action in the panel: that choice is heard, not defaulted. What the command line does instead, and
  * every other difference between the two, is row-policy.ts, passed in by the caller.
  *
  * Pure, and imported by the browser client.
  */
 
 import { movesIn, type MuteSpan, type SpreadOffer } from "../offer.js";
+import { movesCompete, movesOf, reasons } from "./cut-rows.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { FindingRow, LintRow } from "./routes.js";
 import type { CutFix, RowPolicy } from "./row-policy.js";
@@ -42,6 +43,8 @@ export type RowAction = {
   label: string;
   /** its hover */
   title: string;
+  /** the finding it is of, where the row stands for several (cut-rows.ts) and this is not the first */
+  of?: FindingRow;
 } & RowActionSpec;
 
 export interface RowOffer {
@@ -231,13 +234,26 @@ export function defaultSpread(r: { rule: string; category?: string; runWords?: n
 const ordered = (rule: string, actions: RowAction[], policy: RowPolicy): RowAction[] =>
   rule === "tau-cut-sound" ? policy.cutFixOrder.flatMap((k) => actions.filter((a): a is RowAction & { kind: CutFix } => a.kind === k)) : actions;
 
+/** What the row's findings offer, each finding's own; the same edit offered by two is there once. */
+function offersOf(i: FindingRow, policy: RowPolicy): RowAction[] {
+  const moves = new Set(movesOf(i).map((m) => m.of));
+  const each = reasons(i).map((r): RowAction[] => {
+    const own = [...(EDITS[r.rule]?.(r, policy) ?? []), ...(moves.has(r) ? moveEdge(r) : [])];
+    return ordered(r.rule, own, policy).map((a) => (r === i ? a : { ...a, of: r }));
+  });
+  if (each.length === 1) return each[0];
+  // the two edges of one cut each offer to close it: from either side it is the same seam
+  const all = each.flat().filter((a, k, list) => a.kind !== "close-seam" || list.findIndex((b) => b.kind === "close-seam") === k);
+  const rank = (a: RowAction): number => (policy.cutFixOrder.indexOf(a.kind as CutFix) + 1 || policy.cutFixOrder.length + 1);
+  return all.sort((a, b) => rank(a) - rank(b));
+}
+
 /** `editable`: the document may be written and the row's clip is one this editor edits. */
 export function rowOffer(i: LintRow, editable: boolean, policy: RowPolicy): RowOffer {
   if (i.mark) return { actions: [], main: null, dismiss: null };
-  const own = editable && !i.ignored && !i.resolved ? [...(EDITS[i.rule]?.(i, policy) ?? []), ...moveEdge(i)] : [];
-  const actions = ordered(i.rule, own, policy);
-  const choice = CHOICE.has(i.rule) || actions.filter((a) => a.kind === "mute").length > 1;
-  const dismiss = i.srcStart == null || i.srcEnd == null || i.resolved ? null : i.ignored ? "unignore" : "ignore";
+  const actions = editable && !i.ignored && !i.resolved ? offersOf(i, policy) : [];
+  const choice = reasons(i).some((r) => CHOICE.has(r.rule)) || actions.filter((a) => a.kind === "mute").length > 1 || (actions[0]?.kind === "move-edge" && movesCompete(i));
+  const dismiss = reasons(i).some((r) => r.srcStart == null || r.srcEnd == null) || i.resolved ? null : i.ignored ? "unignore" : "ignore";
   if (policy.keptSliver === "dismiss" && i.rule === "tau-suspect-sliver" && i.sliverAction === "keep" && dismiss === "ignore")
     return { actions, main: { kind: "dismiss", label: "Ignore: harmless silence" }, dismiss };
   return {

@@ -16,6 +16,7 @@ import type { LintRow } from "./routes.js";
 import type { RowQuestion } from "./marks.js";
 import type { Tier } from "./tier.js";
 import { namedBy } from "../place.js";
+import { isSeamRule, reasons } from "./cut-rows.js";
 import { rowKey } from "../lint/finding-time.js";
 import { identitySpeaker } from "../lint/rule-names.js";
 
@@ -84,27 +85,30 @@ const CHIP_POOL = Object.fromEntries(Object.entries(POOL_CHIP).map(([pool, chip]
 /** The kind a row is filed under in the type chips. Slivers are ONE kind: the verdict (absorb, delete,
  *  keep or listen) already decides the tier, and the row's tag shows it. */
 export function typeKey(i: LintRow, words: Lexicon): string {
-  if (isRedact(i)) return "redact";
+  // one family: a mute on offer, a seam narrow enough to close (each carries its own fix), and the rest
+  if (isSeamRule(i.rule)) return reasons(i).some(isRedact) ? "redact" : reasons(i).some((r) => r.rule === "tau-cut-sound" && r.seamGap != null) ? "closable" : "seam";
   const pool = poolOf(i, words);
   if (pool) return POOL_CHIP[pool];
   if (i.rule === "tau-suspect-sliver") return "sliver";
   if (isContinuer(i)) return "continuer";
-  if (i.rule === "tau-cut-sound" && i.seamGap != null) return "closable"; // narrow enough to close: it carries its own fix
+  if (i.rule === "tau-suspect-gap") return "tau-silence"; // no words, silent or not: one kind, and the row's tag says which
   return i.rule;
 }
 
 /** Chip labels, family · sub-type, so the chips read as one list without groups. The glyphs carry what
  *  the colours do. */
 const CHIP_LABEL: Record<string, string> = {
-  redact: "bleed", continuer: "◗ continuer", "tau-crosstalk": "⇄ crosstalk", sliver: "sliver",
+  redact: "seam·bleed", continuer: "◗ continuer", "tau-crosstalk": "⇄ crosstalk", sliver: "sliver",
   "auto-filler": "filler·auto", "seam-safe": "filler·seam", "word-safe": "filler·word", "tau-filler": "filler·near",
-  closable: "cut-sound·⇥ closable",
+  closable: "seam·⇥ closable",
 };
 const SLIVER_TAG = { absorb: "⊂ absorb", delete: "✕ stub", keep: "○ keep", listen: "♪ listen" } as const;
-const ruleName = (rule: string): string => (rule.startsWith("mark-") ? "question" : rule.replace(/^tau-suspect-|^tau-|^alignment-|^anchor-/, ""));
+/** What each seam rule heard, as the row's tag. */
+const SEAM_TAG: Partial<Record<string, string>> = { "tau-cut-sound": "cut-sound", "tau-suspect-seam": "no-breath", "tau-tight-seam": "tight-turn" };
+const ruleName = (rule: string): string => SEAM_TAG[rule] ?? (rule.startsWith("mark-") ? "question" : rule.replace(/^tau-suspect-|^tau-|^alignment-|^anchor-/, ""));
 
 export const chipLabel = (key: string): string => CHIP_LABEL[key] ?? ruleName(key);
-/** The tag on the row itself. */
+/** The tag on the row itself; one with several reasons has one for each (row-model.ts). */
 export function typeLabel(i: LintRow, words: Lexicon): string {
   if (i.rule === "tau-suspect-sliver" && i.sliverAction) return SLIVER_TAG[i.sliverAction];
   if (i.rule === "tau-crosstalk") return chipLabel(typeKey(i, words));
@@ -234,13 +238,14 @@ export function batchOffer(shown: readonly LintRow[], rows: readonly LintRow[], 
     };
   }
 
-  if (only("tau-silence")) {
+  const pauses = shown.filter((i) => i.rule === "tau-silence");
+  if (pauses.length > 0 && shown.every((i) => typeKey(i, words) === "tau-silence")) {
     const all = open.filter((i) => i.rule === "tau-silence");
     return {
       key: `trim-silence:${all.length}`,
-      label: `Trim silences: ${all.length} · −${all.reduce((s, i) => s + (i.savedS ?? 0), 0).toFixed(1)}s${unseen(all.length, shown.length)}`,
+      label: `Trim silences: ${all.length} · −${all.reduce((s, i) => s + (i.savedS ?? 0), 0).toFixed(1)}s${unseen(all.length, pauses.length)}`,
       confirm: `really trim ${all.length}?`,
-      title: "every open silence in this composition, as one commit and one undo, shortened as the silence op would. Ignore the beats you want to keep first — ignored rows are never touched, here or by `descript edit silence`.",
+      title: "every open silence in this composition, as one commit and one undo, shortened as the silence op would. Ignore the beats you want to keep first — ignored rows are never touched, here or by `descript edit silence`. A gap (sound with no words) is never trimmed.",
       write: { kind: "trim-silence" },
     };
   }

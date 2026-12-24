@@ -28,8 +28,8 @@
  * Worse means: a link that held now fails (or can no longer be checked), a link has more
  * places that differ, `sync` / `pull` would refuse to carry the edit into the files (simulated,
  * with the same legal-cut check they run: the link could not be brought back in step), lint
- * reports more errors, or a regression rule (REGRESSION_RULES in lib/fst/fix-ops.ts) reports
- * more findings. A line per op as it starts; the table at the end.
+ * reports more errors, or more words are left out of the text
+ * though nobody talks over them (lib/left-out-words.ts). A line per op as it starts; the table at the end.
  *
  * Before any op runs, an op that labels the project first (remove-fillers, silence-fillers,
  * resolve-slivers) is refused when the labels' Python environment is missing and a track's
@@ -54,7 +54,7 @@ import { addResolved } from "../lib/fst/resolved.js";
 import { FIX_RUN_EXIT, fixRunExitCode, fixRunTable, planFixRun, runFixes, type CheckState, type Checker } from "../lib/fst/fix-run.js";
 import { chainLinks, followFilesChecked, type ChainFiles } from "../lib/episode/chain-check.js";
 import { legalCut } from "../lib/episode/legal-cut.js";
-import { REGRESSION_RULES } from "../lib/fst/fix-ops.js";
+import { leftOutWords } from "../lib/left-out-words.js";
 import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
@@ -81,14 +81,13 @@ export function labelsPreflight(project: ResolvedProject, names: string[], proje
   return out;
 }
 
-/** The doc-only lint: how many findings, how many errors, each regression rule's count, and the rules it leaves out. */
-function lintCounts(doc: DescriptDocument): CheckState["lint"] {
+/** The doc-only lint: how many findings, how many errors, and the rules it leaves out; and the words left out of the text. */
+function counts(doc: DescriptDocument): Pick<CheckState, "lint" | "leftOut"> {
   const r = runLint(structuredClone(doc), allRules.filter(isDocOnly));
   let errors = 0;
   for (const issues of r.issuesByRule.values()) errors += issues.filter((i) => i.severity === "error").length;
-  const watch = Object.fromEntries(REGRESSION_RULES.map((rule) => [rule, r.issuesByRule.get(rule)?.length ?? 0]));
   const left = allRules.filter((x) => !isDocOnly(x)).map((x) => x.name);
-  return { total: r.total, errors, watch, notRun: [...left, ...r.notRun.keys()] };
+  return { lint: { total: r.total, errors, notRun: [...left, ...r.notRun.keys()] }, leftOut: leftOutWords(resolveProject(structuredClone(doc))).length };
 }
 
 export async function main() {
@@ -157,11 +156,11 @@ export async function main() {
   let followed: { to: ResolvedProject; files: ChainFiles } | null = null;
   const checker: Checker = {
     evaluate: async (p, from) => {
-      if (!files) return { links: [], lint: lintCounts(p.doc) };
-      if (!from) return { links: await chainLinks(p.doc, files), lint: lintCounts(p.doc) };
+      if (!files) return { links: [], ...counts(p.doc) };
+      if (!from) return { links: await chainLinks(p.doc, files), ...counts(p.doc) };
       const f = await followFilesChecked(files, from.doc, p.doc, legalCut);
       followed = { to: p, files: f.files };
-      return { links: await chainLinks(p.doc, f.files), lint: lintCounts(p.doc), follow: f.refused };
+      return { links: await chainLinks(p.doc, f.files), ...counts(p.doc), follow: f.refused };
     },
     accept: async (from, to) => {
       if (files) files = followed?.to === to ? followed.files : (await followFilesChecked(files, from.doc, to.doc)).files;

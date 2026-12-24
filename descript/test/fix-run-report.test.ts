@@ -6,7 +6,6 @@
  */
 import { describe, it, expect } from "vitest";
 import { checkWorse, fixRunExitCode, fixRunTable, planFixRun, runFixes, FIX_RUN_EXIT, type CheckState, type FixRunStep } from "../lib/fst/fix-run.js";
-import { REGRESSION_RULES } from "../lib/fst/fix-ops.js";
 import { followFilesChecked, chainLinks, type ChainFiles } from "../lib/episode/chain-check.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
@@ -15,18 +14,18 @@ import { silence, tick, type Spec } from "./fix-run-helpers.js";
 import { sliceRolledUp as start } from "./ui-edit-slice.js";
 import { trackById } from "../lib/id-types.js";
 
-const state = (o: Partial<CheckState["lint"]> = {}, follow?: string[]): CheckState => ({
+const state = (o: Partial<CheckState["lint"]> & Pick<CheckState, "leftOut"> = {}, follow?: string[]): CheckState => ({
   links: [{ link: "sequence = transcript", verdict: "ok", failing: 0, detail: "" }],
-  lint: { total: 10, errors: 0, watch: { "seq-solo-word-dropped": 3 }, ...o },
+  lint: { total: o.total ?? 10, errors: 0, ...(o.notRun ? { notRun: o.notRun } : {}) },
+  leftOut: o.leftOut ?? 3,
   ...(follow ? { follow } : {}),
 });
 
 describe("worse", () => {
-  it("a regression rule's count rising is worse, whatever its severity", () => {
-    expect(REGRESSION_RULES).toContain("seq-solo-word-dropped");
-    expect(checkWorse(state(), state({ watch: { "seq-solo-word-dropped": 59 } }))).toEqual(["seq-solo-word-dropped: 3 → 59"]);
-    expect(checkWorse(state(), state({ total: 80, watch: { "seq-solo-word-dropped": 3 } }))).toEqual([]);
-    expect(checkWorse(state(), state({ watch: { "seq-solo-word-dropped": 1 } }))).toEqual([]);
+  it("more words left out of the text is worse, though they are no lint finding", () => {
+    expect(checkWorse(state(), state({ leftOut: 59 }))).toEqual(["words left out of the text: 3 → 59"]);
+    expect(checkWorse(state(), state({ total: 80 }))).toEqual([]);
+    expect(checkWorse(state(), state({ leftOut: 1 }))).toEqual([]);
   });
 
   it("a sync or pull that would refuse is worse: the link cannot be brought back in step", () => {
@@ -37,7 +36,7 @@ describe("worse", () => {
 
 describe("refusals", () => {
   it("a lint fix's refusal says what its table row says about undoing it", () => {
-    const { refused } = planFixRun(["lint:track-speaker-change-break", "lint:tau-contiguous-split", "lint:comp-shorten-gaps-flag"]);
+    const { refused } = planFixRun(["lint:track-speaker-change-break", "lint:tau-contiguous-split", "lint:comp-components-unordered"]);
     expect(refused[0].why).toContain("descript lint <project> --fix --rule track-speaker-change-break");
     expect(refused[0].why).toContain("descript revert <project> --op lint:track-speaker-change-break --apply");
     expect(refused[1].why).toContain("its rows are recorded under lint-fix");
@@ -69,16 +68,16 @@ describe("the exit code and the table", () => {
     expect(fixRunExitCode({ steps: [step("failed")], stopped: "x" })).toBe(2);
   });
 
-  it("shows the regression rules' counts and whether following into the files would go through", () => {
+  it("shows the count of words left out and whether following into the files would go through", () => {
     const t = fixRunTable([
       step("applied"),
-      step("undone", { after: state({ watch: { "seq-solo-word-dropped": 59 } }, ["sync: x"]), why: "seq-solo-word-dropped: 3 → 59" }),
+      step("undone", { after: state({ leftOut: 59 }, ["sync: x"]), why: "words left out of the text: 3 → 59" }),
     ]);
-    expect(t[0]).toContain("seq-solo-word-dropped");
+    expect(t[0]).toContain("words left out of the text");
     expect(t[0]).toContain("follow");
     expect(t[1]).toMatch(/applied .* ok .* 3\s*$/);
     expect(t[2]).toMatch(/undone .* REFUSED .* 3 → 59/);
-    expect(t.join("\n")).toContain("made it worse: seq-solo-word-dropped: 3 → 59");
+    expect(t.join("\n")).toContain("made it worse: words left out of the text: 3 → 59");
   });
 
   it("names, once, the lint rules the check does not run", () => {

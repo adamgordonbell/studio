@@ -9,11 +9,28 @@ import { dedupeFindings, type ResolvedEntry } from "../lib/fst/resolved.js";
 import { isIgnored, type IgnoreEntry } from "../lib/fst/ignores.js";
 import { rowKey } from "../lib/lint/finding-time.js";
 import { spanClockOfRule } from "../lib/lint/finding-span.js";
-import { currentRule, RETIRED_RULE_NAMES, RULE_NAMES } from "../lib/lint/rule-names.js";
+import { currentRule, GONE_RULE_NAMES, RETIRED_RULE_NAMES, RULE_NAMES, type RuleName } from "../lib/lint/rule-names.js";
+import { parseActionLog } from "../lib/fst/parse-action-log.js";
+import { selectRules } from "../cli/lint-project.js";
+import { allRules } from "../lib/lint/index.js";
 import { stillThere, type IdRow } from "../lib/problem-loop.js";
 
 const oldCut: IgnoreEntry = { rule: "tau-energy-cut", speaker: "don", s0: asRef(100), s1: asRef(100.4) };
 const cut = (at: number) => ({ rule: "tau-cut-sound" as const, speaker: "don", s0: at - 0.02, s1: at + 0.02 });
+
+describe.each(GONE_RULE_NAMES.map((n) => [n]))("%s, gone with nothing in its place", (gone) => {
+  const [s0, s1] = [asRef(100), asRef(100.4)];
+
+  it("a dismissal stored under it loads and hides no other rule's finding at that spot", () => {
+    for (const rule of RULE_NAMES) expect(isIgnored([{ rule: gone, s0, s1 }], { rule, s0, s1 }), rule).toBe(false);
+  });
+  it("a History row stored under it is still read, and is its own", () => {
+    const row = { rule: gone, s0, s1, op: "trim", at: "2026-01-01T00:00:00Z", message: "x" };
+    expect(parseActionLog({ version: 1, resolved: [row] })).toEqual({ rows: [row], skipped: [] });
+    expect(currentRule(gone as RuleName)).toBe(gone);
+  });
+  it("no run can ask for it", () => expect(selectRules(allRules, gone)).toEqual({ unknown: [gone] }));
+});
 
 describe("the names of rules that are gone", () => {
   it("each leads to a registered rule, which files on the clock its stored spans are on", () => {

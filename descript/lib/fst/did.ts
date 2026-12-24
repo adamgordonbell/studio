@@ -216,7 +216,6 @@ export function didOf({ pre, edits, after }: AppliedWrite): Did {
       case "addMediaRef": also.push(`the recording "${e.mediaRef.displayName ?? e.mediaRef.name ?? e.mediaRef.id}" added`); break;
       case "setVideoCardSource": heading(e, "a card shows another picture"); break;
       case "sortCompositionComponents": heading(e, "its cards and headings put in order"); break;
-      case "removeCompositionFeatures": heading(e, `${e.features.join(", ")} taken off`); break;
       case "remintDuplicateEffectIds": case "remintDuplicateCardLayerIds": also.push("an id that several things had is one thing's now"); break;
       // told of below, by its length
       case "addComposition": case "copyComposition": case "deleteComposition": case "addSequence": case "deleteSequence": break;

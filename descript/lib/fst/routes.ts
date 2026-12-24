@@ -175,6 +175,9 @@ export type FindingRow = FindingFields & (FindingSpan | NoSpan) & RowState;
 interface FindingFields extends RowCommon {
   rule: RuleName;
   mark?: undefined;
+  /** The other findings at the same cut, on a list made of rows (cut-rows.ts `joinCuts`). `/lint` never
+   *  sends it: there each finding has its own row. */
+  also?: readonly FindingRow[];
   /** tau-filler: its removal tier; tau-crosstalk: "crosstalk" or "continuer" */
   category?: string;
   /** tau-filler: another speaker is talking over it — a cut would take their audio, so only

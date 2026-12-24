@@ -14,27 +14,19 @@ export const RULE_NAMES = [
   "anchor-location-fractional",
   "comp-components-unordered",
   "comp-draft-missing",
-  "comp-shorten-gaps-flag",
   "comp-video-card-no-source",
-  "doc-duplicate-card-layer-id",
-  "doc-duplicate-effect-id",
-  "doc-duplicate-marker-id",
-  "doc-duplicate-scene-id",
+  "doc-duplicate-id",
   "seq-alignment-source-schema",
   "seq-breaks-not-ours",
   "seq-stored-vs-rebuilt",
   "seq-text-unpairable",
   "seq-transcript-drift",
-  "seq-solo-word-dropped",
   "tau-contiguous-split",
   "tau-crosstalk",
   "tau-cut-sound",
   "tau-filler",
-  "tau-id-unique",
-  "track-clip-unproven",
   "track-duration-drift",
   "track-speaker-change-break",
-  "tau-overhang",
   "tau-pertrack-source",
   "tau-silence",
   "tau-strike",
@@ -43,7 +35,6 @@ export const RULE_NAMES = [
   "tau-suspect-sliver",
   "tau-text-drift",
   "tau-tight-seam",
-  "tau-trim-candidate",
   "track-sync",
 ] as const;
 
@@ -68,21 +59,36 @@ interface Retired {
  *  - tau-energy-cut: replaced by tau-cut-sound, which carries its offers (mute, close seam, the
  *    spread, the move out to a dip).
  *  - tau-continuer: one scan and one classifier filed an overlap here or under tau-crosstalk by its
- *    turn, and an edit beside it changes the turn. Now a category of tau-crosstalk. */
+ *    turn, and an edit beside it changes the turn. Now a category of tau-crosstalk.
+ *  - tau-overhang: a clip that plays on past an overlong word, which the word's own finding now names.
+ *  - tau-id-unique and the four doc-duplicate-…-id: one rule for every id two objects share, whose
+ *    category is the kind of object. */
 const RETIRED = {
   "tau-energy-cut": { now: "tau-cut-sound", held: true },
   "tau-continuer": { now: "tau-crosstalk", category: "continuer" },
+  "tau-overhang": { now: "alignment-word-overlong" },
+  "tau-id-unique": { now: "doc-duplicate-id", category: "tau" },
+  "doc-duplicate-scene-id": { now: "doc-duplicate-id", category: "scene" },
+  "doc-duplicate-card-layer-id": { now: "doc-duplicate-id", category: "card-layer" },
+  "doc-duplicate-effect-id": { now: "doc-duplicate-id", category: "effect" },
+  "doc-duplicate-marker-id": { now: "doc-duplicate-id", category: "marker" },
 } as const satisfies Record<string, Retired>;
 type RetiredRule = keyof typeof RETIRED;
 export const RETIRED_RULE_NAMES = Object.keys(RETIRED) as readonly RetiredRule[];
 
+/** Rules that are gone with nothing in their place. A History row stored under one is still read, shown and
+ *  undone. A dismissal or a question under one matches no finding, so it hides nothing: another rule's row
+ *  at the same spot is that rule's own. `--rule` refuses the name. */
+export const GONE_RULE_NAMES = ["tau-trim-candidate", "track-clip-unproven", "comp-shorten-gaps-flag", "seq-solo-word-dropped"] as const;
+type GoneRule = (typeof GONE_RULE_NAMES)[number];
+
 /** Any name a stored finding can carry. */
-export type RuleName = LiveRule | RetiredRule;
+export type RuleName = LiveRule | RetiredRule | GoneRule;
 
 const retired = (rule: string): Retired | undefined => (Object.hasOwn(RETIRED, rule) ? RETIRED[rule as RetiredRule] : undefined);
 
 /** The rule a finding's name means today; a name that is not a retired rule's is itself. */
-export function currentRule(rule: RuleName): LiveRule;
+export function currentRule(rule: RuleName): LiveRule | GoneRule;
 export function currentRule(rule: string): string;
 export function currentRule(rule: string): string {
   return retired(rule)?.now ?? rule;
@@ -113,7 +119,10 @@ export const holdsInstant = (rule: RuleName): boolean => retired(rule)?.held ===
  *  rides the panel as a row. Questions asked of a row take this; anything stored takes RuleName. */
 export type RowRule = RuleName | `mark-${string}`;
 
-const NAMES: ReadonlySet<string> = new Set([...RULE_NAMES, ...RETIRED_RULE_NAMES]);
+const NAMES: ReadonlySet<string> = new Set([...RULE_NAMES, ...RETIRED_RULE_NAMES, ...GONE_RULE_NAMES]);
+
+/** Nothing reports under this name, and nothing took it over. */
+export const isGoneRule = (s: string): s is GoneRule => (GONE_RULE_NAMES as readonly string[]).includes(s);
 
 /** For a name arriving from outside the program (a request body, a file on disk). */
 export const isRuleName = (s: unknown): s is RuleName => typeof s === "string" && NAMES.has(s);

@@ -1,4 +1,4 @@
-import { currentRule, storedCategory, type LiveRule, type RuleName } from "../lint/rule-names.js";
+import { currentRule, isGoneRule, storedCategory, type LiveRule, type RuleName } from "../lint/rule-names.js";
 /**
  * tier.ts — how urgent a finding is, as one of three tiers the problems panel filters by.
  *
@@ -26,6 +26,8 @@ export interface TierInput {
   sliverAction?: string;
   /** tau-suspect-sliver's pause verdict (lib/pause-piece.ts); absent = not judged */
   pause?: boolean;
+  /** the clips that play past an overlong word */
+  plays?: readonly unknown[];
   /** a ready edge move rides on the row */
   moveEdge?: unknown;
   /** a spread that takes the other speaker's sound out of the cut rides on the row */
@@ -36,15 +38,14 @@ const INFO_RULES: ReadonlySet<LiveRule> = new Set<LiveRule>([
   "tau-tight-seam",        // a tight turn on the raw tracks; most never reach the output
   "tau-silence",           // a long gap: pacing, not a defect
   "tau-contiguous-split",  // lossless merge, identical playback
-  "tau-trim-candidate",
   "alignment-suspect-gap", // usually an intentional mute
-  "alignment-word-overlong",
   "track-speaker-change-break", // paragraph spacing on a track: the sequence text is unchanged until a later cut
 ]);
 
 function baseTier(i: TierInput): Tier {
   if (i.severity === "error") return "fix";
   const rule = currentRule(i.rule);
+  if (isGoneRule(rule)) return "check"; // a stored entry's
   switch (rule) {
     case "tau-crosstalk":
       // an overlap the spread left is both voices at once; a continuer is a backchannel under the talker
@@ -66,35 +67,27 @@ function baseTier(i: TierInput): Tier {
       if (i.pause === true) return "info";
       if (i.pause === false) return "check";
       return i.sliverAction && i.sliverAction !== "listen" ? "info" : "check";
+    case "alignment-word-overlong":
+      return i.plays?.length ? "check" : "info"; // heard only where a clip plays on past it
     // tiered below, by INFO_RULES and the seq- prefix
     case "alignment-suspect-gap":
-    case "alignment-word-overlong":
     case "anchor-location-fractional":
     case "comp-components-unordered":
-    case "comp-shorten-gaps-flag":
     case "comp-video-card-no-source":
-    case "doc-duplicate-card-layer-id":
-    case "doc-duplicate-effect-id":
-    case "doc-duplicate-marker-id":
-    case "doc-duplicate-scene-id":
+    case "doc-duplicate-id":
     case "seq-alignment-source-schema":
     case "seq-breaks-not-ours":
     case "seq-stored-vs-rebuilt":
     case "seq-text-unpairable":
     case "seq-transcript-drift":
-    case "seq-solo-word-dropped":
     case "tau-contiguous-split":
-    case "tau-id-unique":
-    case "track-clip-unproven":
     case "track-duration-drift":
     case "track-speaker-change-break":
-    case "tau-overhang":
     case "tau-pertrack-source":
     case "tau-silence":
     case "tau-strike":
     case "tau-text-drift":
     case "tau-tight-seam":
-    case "tau-trim-candidate":
     case "track-sync":
       break;
   }

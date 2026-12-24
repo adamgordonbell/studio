@@ -235,7 +235,7 @@ it("lint --fix --rule of a document's own repair takes the whole project: the tw
   store.load.mockResolvedValue({ project: resolveProject(structuredClone(doc)), projectInfo: { name: "fixture" }, stored: doc });
   fetched.mockResolvedValue({ doc, project: { name: "fixture" } });
   store.gate.mockReturnValue([]);
-  await run("lint-project", ["p", "--fix", "--rule", "doc-duplicate-effect-id", "--dry-run"]);
+  await run("lint-project", ["p", "--fix", "--rule", "doc-duplicate-id", "--dry-run"]);
   expect(out()).toContain("Re-check of the repaired document (doc-only rules): 0 issue(s)");
   expect(exits).toEqual([]);
 }, 90_000);

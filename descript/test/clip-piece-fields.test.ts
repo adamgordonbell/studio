@@ -23,7 +23,7 @@ import { buildCompTrimEdit, buildFillerCutEdit, buildTrackRedactBatchEdits } fro
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
-import { findDuplicateEffectIds } from "../lib/effects.js";
+import { duplicateIds } from "../lib/duplicate-ids.js";
 import { buildMergeContiguousEdits } from "../lib/merge-contiguous-edits.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { AudioSegment, Effect, ResolvedProject, Tau } from "../lib/types.js";
@@ -180,7 +180,7 @@ describe("a track clip with a volume curve, silenced in two places", () => {
     const { p2, tausOf, id } = scene();
     const i = tausOf(p2).findIndex((t) => t.id === id);
     expect(tausOf(p2).slice(i, i + 5).map((t) => t.audioSegment!.effects?.length ?? 0)).toEqual([1, 0, 1, 0, 1]);
-    expect(findDuplicateEffectIds(p2.doc)).toEqual([]);
+    expect(duplicateIds(p2.doc)).toEqual([]);
   });
 
   // Not run on the whole episode: clip-piece.test.ts cuts a composition clip in three there, and undoes it.
@@ -193,12 +193,12 @@ describe("a track clip with a volume curve, silenced in two places", () => {
       const r = undoRows(cli, rows, { live: new Set(rows.map((x) => x.id)), log });
       expect(r.refused.map((x) => x.why)).toEqual([]);
       cli = r.project;
-      expect(findDuplicateEffectIds(cli.doc)).toEqual([]);
+      expect(duplicateIds(cli.doc)).toEqual([]);
       for (const row of [...rows].reverse()) {
         const plan = computeEditorRevert(editor, row, log);
         if (!plan.ok) throw new Error(plan.reason);
         editor = applyEdits(editor, plan.edits);
-        expect(findDuplicateEffectIds(editor.doc)).toEqual([]);
+        expect(duplicateIds(editor.doc)).toEqual([]);
       }
     }
     expect(tausOf(cli)).toStrictEqual(tausOf(p0));

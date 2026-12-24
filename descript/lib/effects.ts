@@ -1,13 +1,9 @@
 /**
  * Where effect objects live, and the one walk that finds all of them.
  *
- * Descript's document validator rejects a document in which two effect objects share an
- * `id` — `DocumentInvalidError: Multiple effect objects with the same id` — and it does so
- * at DOCUMENT level, on the edit path. One duplicate anywhere therefore bricks editing
- * across the entire project: every composition, the sequence, every track. The user sees
- * only "There was an error changing the text. Please try again." See docs/descript-errors.md.
- *
- * That makes "did we find every effect?" a load-bearing question, and effects are scattered:
+ * A clip added or split takes copies of effects, and each copy needs an id of its own, so "did we
+ * find every effect?" matters. (Older app builds refused every edit in a project over one shared
+ * effect id: docs/descript-errors.md.) Effects are scattered:
  *
  *   compositions[].effects                                   comp-level chain
  *   compositions[].timeline.superTau.effects
@@ -22,11 +18,10 @@
  * composition copy duplicated 1 audioSegment volume effect AND 25 card transition effects;
  * only the first was found at first pass.
  *
- * Everything that reads or remints effect ids goes through `eachEffect` so the set of
- * positions is defined in exactly one place.
+ * Every shared id in a stored document, an effect's included, is found and repaired by the app's own
+ * table of ids instead (lib/duplicate-ids.ts).
  */
 
-import { duplicatesIn, idPlaces } from "./duplicate-ids.js";
 
 /** An effect object as it appears on disk. `id` is absent on some hand-built ones. */
 export interface EffectLike {
@@ -73,9 +68,4 @@ export function eachEffect(
     }
     eachEffect(v, `${path}.${k}`, visit);
   }
-}
-
-/** Effect ids appearing more than once in `doc`, with every path that carries them. */
-export function findDuplicateEffectIds(doc: object): { id: string; paths: string[] }[] {
-  return duplicatesIn(doc, idPlaces(doc, eachEffect));
 }

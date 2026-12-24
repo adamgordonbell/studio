@@ -204,15 +204,3 @@ export const deleteComposition: Handler<"deleteComposition"> = (ctx, edit) => {
   invalidateAlignment(doc);
   ctx.stale();
 };
-
-export const removeCompositionFeatures: Handler<"removeCompositionFeatures"> = (ctx, edit) => {
-  const { doc } = ctx;
-  const comp = (doc.compositions ?? []).find((c) => c.id === edit.compositionId);
-  if (!comp) {
-    throw new Error(`removeCompositionFeatures: composition ${edit.compositionId} not found`);
-  }
-  const features = comp.features;
-  if (!features) return;
-  for (const f of edit.features) delete features[f];
-  if (Object.keys(features).length === 0) delete comp.features;
-};

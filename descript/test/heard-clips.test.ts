@@ -15,14 +15,13 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { isHeard } from "../lib/heard.js";
 import { runRule, type Rule } from "../lib/lint/index.js";
 import type { LintSources } from "../lib/lint/inputs.js";
+import { alignmentWordOverlongRule } from "../lib/lint/rules/alignment-word-overlong.js";
 import { tauCrosstalkRule } from "../lib/lint/rules/tau-crosstalk.js";
 import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
 import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
-import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import { tauSilenceRule } from "../lib/lint/rules/tau-silence.js";
 import { tauSuspectGapRule } from "../lib/lint/rules/tau-suspect-gap.js";
 import { tauSuspectSeamRule } from "../lib/lint/rules/tau-suspect-seam.js";
-import { tauTrimCandidateRule } from "../lib/lint/rules/tau-trim-candidate.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
 import { clipsOf, FIXTURES, LENGTH, SEQ } from "./edit-table-fixtures.js";
 
@@ -55,7 +54,6 @@ beforeAll(() => {
   const write = (name: string, tiles: object[]) => fs.writeFileSync(path.join(labels, `${name}.labels.json`), JSON.stringify({ labels: tiles }));
   write("host", [tile("silence", "", 0, 1.2), tile("word", "um", 1.2, 1.8), tile("silence", "", 1.8, 19), tile("word", "oscar", 19, 20)]);
   write("guest", [tile("silence", "", 0, 19), tile("word", "tango", 19, 20)]);
-  fs.writeFileSync(path.join(labels, "trim-candidates-a.json"), JSON.stringify({ candidates: [{ text: "bravo", srcStart: 1.2, srcEnd: 1.8 }] }));
 });
 afterAll(() => fs.rmSync(labels, { recursive: true }));
 
@@ -81,10 +79,7 @@ const CASES: Case[] = [
   // both talk from 1 to 2 s
   { rule: tauCrosstalkRule as Rule, sources: (doc) => ({ tracks: tracks(doc, [[0, 5]], [[1, 2]]) }) },
   // the words at 1, 2 and 3 s are gone, and the audio plays on
-  { rule: tauSuspectGapRule as Rule, defect: (doc) => void words(doc).splice(1, 3) },
-  // the clip's last word runs on to 9 s
-  { rule: tauOverhangRule as Rule, defect: (doc) => void (words(doc).splice(2, 3), (words(doc)[1].endTime = 9)) },
-  { rule: tauTrimCandidateRule as Rule, sources: () => ({ labelsDir: labels }) },
+  { rule: tauSuspectGapRule as Rule, defect: (doc) => void words(doc).splice(1, 3), sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, LENGTH]]), hz: HZ }]]) }) },
   // quiet from 1.5 to 4 s
   { rule: tauSilenceRule as Rule, defect: (doc) => void words(doc).splice(1, 3), sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, 1.5], [4, LENGTH]]), hz: HZ }]]) }) },
   // the third clip ends, and the fourth starts, on the host's voice
@@ -97,6 +92,17 @@ describe("a defect in a clip nobody hears is not a finding", () => {
   it.each(CASES.map((c) => [c.rule.name, c] as const))("%s", (_name, c) => {
     expect({ plays: findings(c, "plays"), struck: findings(c, "struck"), muted: findings(c, "muted") }).toEqual({ plays: 1, struck: 0, muted: 0 });
   });
+});
+
+it("a clip nobody hears is not said to play on past an overlong word", () => {
+  const playedPast = (how: How) => {
+    const doc = FIXTURES.plain();
+    words(doc).splice(2, 3);
+    words(doc)[1].endTime = 9; // the first clip's last word
+    silence(clipsOf(doc)[0], how);
+    return runRule(alignmentWordOverlongRule, doc).map((i) => i.data.plays.length);
+  };
+  expect({ plays: playedPast("plays"), struck: playedPast("struck"), muted: playedPast("muted") }).toEqual({ plays: [1], struck: [0], muted: [0] });
 });
 
 // The app leaves a struck clip out, time and all, so what is either side of it plays back to back.
@@ -123,13 +129,6 @@ describe("a strike is a cut", () => {
     expect(rows[0].data.seamGap).toBeUndefined();
     // the quiet 0.2 s further on is inside the struck clip: only the way in is offered
     expect(rows[0].data.moveEdge?.toSrcTime).toBeLessThan(5);
-  });
-
-  it("tau-trim-candidate: found in the clip that plays it, not in a struck copy before it", () => {
-    const doc = strike(0);
-    const copy = { ...structuredClone(clipsOf(doc)[0]), id: "again", isBlocked: false };
-    clipsOf(doc).push(copy);
-    expect(runRule(tauTrimCandidateRule, doc, { labelsDir: labels }).map((r) => r.data.compTime)).toEqual([expect.closeTo(13 + 1.5, 6)]);
   });
 });
 

@@ -50,6 +50,8 @@ import { rearmSpan } from "./aud-rearm.js";
 import { seamCompForCut } from "../lib/fst/cut-seam.js";
 import { deleteCommand, ignoreBody, trimCommand, type After, type RowCommand } from "../lib/fst/row-command.js";
 import { ownEdgeAfterSpread } from "../lib/fst/spread-follow.js";
+import { reasons } from "../lib/fst/cut-rows.js";
+import type { IgnoreBody } from "../lib/fst/routes.js";
 import { setIgnored } from "../lib/fst/row-state.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
@@ -438,9 +440,12 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // persist / retract a dismissal for this finding (rule + speaker + source span). The row
   // stays in LINT with its ignored flag flipped — it moves between the live chips and the
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
-  function doIgnore({i,on,done}: IgnoreArg){ const body=ignoreBody(i,PANEL); if("refused" in body){ showHint(body.why,true); return; }
-    apiPost(on?"/ignore":"/unignore",{...body,comp:V.comp,projectId:SY.page.project})
-      .then(function(){ setIgnored(i,on); PR.ignored+=on?1:-1;
+  /** One dismissal for each finding the row stands for (lib/fst/cut-rows.ts). */
+  function doIgnore({i,on,done}: IgnoreArg){
+    const bodies: IgnoreBody[]=[];
+    for(const r of i.mark?[]:reasons(i)){ const body=ignoreBody(r,PANEL); if("refused" in body){ showHint(body.why,true); return; } bodies.push(body); }
+    bodies.reduce<Promise<unknown>>((sent,body)=>sent.then(()=>apiPost(on?"/ignore":"/unignore",{...body,comp:V.comp,projectId:SY.page.project})),Promise.resolve())
+      .then(function(){ for(const r of reasons(i)) setIgnored(r,on); PR.ignored+=on?1:-1;
         showHint(on?"ignored — it is under Done":"unignored — back in the list"); buildChips(); renderProbs(); rowChanged(); done?.(); })
       .catch(function(err){ showHint("ignore failed: "+err.message,true); }); }
   // ── ⌘Z audition symmetry (docs/audition-design.md producer 3) ─────────────────────

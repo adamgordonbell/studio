@@ -13,7 +13,7 @@
  *   1. re-splitting the kept piece mints ids UNIQUE against the whole doc,
  *   2. the re-salted minting is still deterministic across independent applies,
  *   3. replaceTau REFUSES to edit an id that matches more than one tau,
- *   4. the tau-id-unique lint flags a doc that already carries duplicates.
+ *   4. the doc-duplicate-id lint flags a doc that already carries duplicates.
  */
 
 import { asTrack } from "../lib/clock-types.js";
@@ -22,7 +22,7 @@ import crypto from "node:crypto";
 import { rebuildsForTracks } from "../lib/track-sequences";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
-import { tauIdUniqueRule } from "../lib/lint/rules/tau-id-unique.js";
+import { docDuplicateIdRule } from "../lib/lint/rules/doc-duplicate-id.js";
 import type { DescriptDocument, AlignmentWord, SequenceScene, Transcript, MediaRef, ResolvedProject, Tau } from "../lib/types.js";
 import { runRule } from "../lib/lint/inputs.js";
 
@@ -136,17 +136,17 @@ describe("replaceTau piece-id minting (ep122 collision class)", () => {
   });
 });
 
-describe("tau-id-unique lint rule", () => {
+describe("doc-duplicate-id, clips", () => {
   it("flags duplicated ids and names both locations", () => {
     const project = buildProject([
       { id: "tau-dup", text: "first\n", offset: 0, duration: 2 },
       { id: "tau-dup", text: "second\n", offset: 5, duration: 2 },
     ]);
-    const issues = runRule(tauIdUniqueRule, project.doc);
+    const issues = runRule(docDuplicateIdRule, project.doc);
     expect(issues).toHaveLength(1);
     expect(issues[0].severity).toBe("error");
     expect(issues[0].message).toContain("tau-dup");
-    expect((issues[0].data as { tauId: string }).tauId).toBe("tau-dup");
+    expect(issues[0].data).toEqual({ category: "tau", id: "tau-dup", occurrences: 2 });
   });
 
   it("sees a pinned layer and a restorable scene, whose clips share the namespace", () => {
@@ -154,11 +154,12 @@ describe("tau-id-unique lint rule", () => {
     const copy = { ...structuredClone(doc.sequenceScenes![0]), name: "Copy" };
     doc.pinScenes = [{ ...copy, id: "layer", type: "pin" } as never];
     doc.restorableScenes = [{ ...copy, id: "replaced", type: "restorable" } as never];
-    expect(runRule(tauIdUniqueRule, doc).map((i) => [i.data.at.slice(1), i.data.occurrences]), "one finding an id, however many have it").toEqual([[['pinned layer "Copy" layer[0]', "restorable scene replaced[0]"], 3]]);
+    expect(runRule(docDuplicateIdRule, doc).filter((i) => i.data.category === "tau").map((i) => [i.data.occurrences, i.message]), "one finding an id, however many have it")
+      .toEqual([[3, expect.stringMatching(/pinned layer "Copy" layer\[0\].*restorable scene replaced\[0\]/)]]);
   });
 
   it("is silent on a clean doc (including post-fix double splits)", () => {
     const result = doubleSplit(buildProject([{ id: "tau-orig", text: "all\n", offset: 0, duration: 10 }]));
-    expect(runRule(tauIdUniqueRule, result.doc)).toEqual([]);
+    expect(runRule(docDuplicateIdRule, result.doc)).toEqual([]);
   });
 });

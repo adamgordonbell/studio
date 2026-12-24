@@ -9,6 +9,7 @@
  */
 import type { LintRow, HistoryRow } from "./routes.js";
 import type { RowAction, RowOffer } from "./row-offer.js";
+import { reasons } from "./cut-rows.js";
 import { SPED_WHY } from "./sped-clips.js";
 import { isContinuer, isRedact, probKey, questionsOf, rowConf, rowTier, typeLabel } from "./row-list.js";
 import { formatTimeHundredths } from "../utils.js";
@@ -70,7 +71,10 @@ export function rowModel(i: LintRow, offer: RowOffer, p: RowPage): RowModel {
   if (i.srcStart != null && i.srcEnd != null) data.dur = (i.srcEnd - i.srcStart).toFixed(2);
   if (qs.length) data.q = qs.map((q) => `${q.set}/${q.id}`).join(" ");
 
-  const tags: Tag[] = [{ cls: "", text: typeLabel(i, p.words), title: i.sliverWhy }];
+  const why = reasons(i);
+  if (why.length > 1) data.also = why.slice(1).map((r) => r.rule).join(" ");
+  // a cut listed for several reasons has a tag for each, and what each says is on its hover
+  const tags: Tag[] = why.map((r) => ({ cls: "", text: typeLabel(r, p.words), title: why.length > 1 ? r.said ?? r.message : r.sliverWhy }));
   if (conf === "low") tags.push({ cls: "lowconf", text: "⚠ low", title: `${i.confWhy || "word-label confidence low — tile anchors suspect"} · moved down a tier for it` });
   if (conf === "rescued") tags.push({ cls: "rescconf", text: "↺ resc", title: i.confWhy || "imprint-vouched — alignment checks failed but the acoustic match passes; review first" });
   if (qs.length)
@@ -86,11 +90,11 @@ export function rowModel(i: LintRow, offer: RowOffer, p: RowPage): RowModel {
     // what it would revert may be the very edit that just came back off
     if (!revert.why && p.recheck) revert = { title: "re-checking after undo — this row is from the previous lint", why: "re-checking…" };
   }
-  const kind = isRedact(i) ? "redact" : isContinuer(i) ? "continuer" : i.rule === "tau-cut-sound" ? "seam" : "";
+  const kind = why.some(isRedact) ? "redact" : isContinuer(i) ? "continuer" : i.rule === "tau-cut-sound" ? "seam" : "";
   return {
     cls: [i.compTime != null && "jump", kind, i.ignored && "ignoredrow", i.resolved && "resolvedrow", i.resolved && p.recheck && "provisional"].filter(Boolean).join(" "),
     data, sev: severity(i), time: { text: clock(p.at) }, tags, message: i.message ?? "", notes, revert,
-    buttons: offer.actions.map((a) => ({ label: a.label, title: a.title + (a === offer.main ? " · key f" : ""), action: a })),
+    buttons: offer.actions.map((a) => ({ label: a.label, title: a.title + (a.of ? ` · for: ${typeLabel(a.of, p.words)}` : "") + (a === offer.main ? " · key f" : ""), action: a })),
     // a question row is answered, not ignored
     dismiss: !offer.dismiss || i.mark ? null
       : offer.dismiss === "ignore" ? { label: "Ignore", on: true, title: "dismiss this finding permanently (it survives re-lints; find it under Done) · key x" + (offer.main?.kind === "dismiss" ? " or f" : "") }

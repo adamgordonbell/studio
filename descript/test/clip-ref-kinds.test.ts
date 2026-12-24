@@ -70,7 +70,6 @@ vi.mock("../lib/doc-helpers.js", async (orig) => ({
 }));
 const { tauCrosstalkRule } = await import("../lib/lint/rules/tau-crosstalk.js");
 const { tauSuspectSeamRule } = await import("../lib/lint/rules/tau-suspect-seam.js");
-const { tauOverhangRule } = await import("../lib/lint/rules/tau-overhang.js");
 const { tauCutSoundRule } = await import("../lib/lint/rules/tau-cut-sound.js");
 const { tauFillerRule } = await import("../lib/lint/rules/tau-filler.js");
 
@@ -137,27 +136,6 @@ describe("tau-suspect-seam", () => {
   });
   it("unknown ref: every track of the project counts", () => {
     expect(rows(UNKNOWN)).toEqual([{ speaker: "nn", move: "start to 14.9" }]);
-  });
-});
-
-describe("tau-overhang", () => {
-  // The clip 10–20 ends in a word claiming 10.5–20, so everything past 12.55 is overshoot. The
-  // kept speaker is the loudest just before it: hh and nn stay loud after it, ii falls quiet.
-  const tracks = [energy("hh", [[12.2, 20, 0.1]]), energy("ii", [[12.2, 12.55, 0.3]]), energy("nn", [[12.2, 20, 0.9]])];
-  const rows = (ref: string) => {
-    const alignment = [{ word: "a", startTime: 10, endTime: 10.4 }, { word: "b", startTime: 10.5, endTime: 20 }];
-    const doc = docOf([clip(ref, 10, 20, "a b")], [{ id: ref, voiceover: { metadata: { alignment } } }]);
-    return runRule(tauOverhangRule, doc, { tracks }).map((i) => /\[kept .*?\]/.exec(i.message)?.[0]);
-  };
-
-  it("sequence ref: hh is the kept speaker, and loud past its text", () => {
-    expect(rows(SEQ)).toEqual(["[kept hh -20dB in overshoot — genuine, mute won't fix]"]);
-  });
-  it("track's own ref: the sibling is taken for the kept speaker, and its silence hides the row", () => {
-    expect(rows(OWN)).toEqual([]);
-  });
-  it("unknown ref: every track of the project is a candidate", () => {
-    expect(rows(UNKNOWN)).toEqual(["[kept nn -1dB in overshoot — genuine, mute won't fix]"]);
   });
 });
 

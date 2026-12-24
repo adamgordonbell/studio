@@ -24,7 +24,7 @@ const CLOCK_EDGES = [
   // a time moved from one clock to the other by a shift
   "lib/label-lift.ts", "lib/resolve-formatted-words.ts", "lib/sequence-words.ts",
   // still to do: plain numbers passed between functions on one side of the marker
-  "cli/fst/audio-windows.ts", "cli/problems.ts", "lib/lint/rules/*.ts",
+  "cli/fst/audio-windows.ts", "cli/problems.ts", "lib/lint/pauses.ts", "lib/lint/rules/*.ts",
   "client/{edits-controller,main,transport-tick}.ts", "client/widgets/{fold,marquee,source-lane,transport}.ts",
 ];
 

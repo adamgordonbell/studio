@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { appProblems } from "../lib/app-validate.js";
+import { saveGate } from "../lib/save-gate.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, type FstEdit } from "../lib/fst/edits.js";
 import { deltaPlaces, refusalText, sortBatch } from "../lib/fst/save-batch.js";
@@ -99,9 +100,9 @@ describe("SaveCheck", () => {
       return { doc, id: clip.id };
     };
     const c = await checkOn(inline().start, copies(2).doc);
-    expect((await c.check(copies(2).doc)).problems).toEqual([]);
-    const third = copies(3);
-    expect(new Set((await c.check(third.doc)).problems.map((p) => p.id))).toContain(third.id);
+    const made = async (n: number) => (await c.check(copies(n).doc)).problems.filter((p) => !p.old).map((p) => p.id);
+    expect(await made(2)).toEqual([]);
+    expect(await made(3)).toContain(copies(3).id);
   });
 
   it("sends the document once and then only what changed", async () => {
@@ -159,9 +160,9 @@ describe("sortBatch", () => {
 describe("what a refusal says", () => {
   it("names the clip's time in the short line and the app's words in the full one; the log says what changed", () => {
     const bad = wrongText(opened);
-    const problems = appProblems(bad.doc).filter((p) => p.id === bad.id);
+    const problems = saveGate(opened, bad.doc);
     const said = refusalText(problems, bad.doc, 1);
-    expect(said.error).toMatch(/^⚠ edit undone: Descript would refuse the project · clip at \d+:\d\d in "/);
+    expect(said.error).toMatch(/^⚠ edit undone: Descript would refuse the project · clip at \d+:\d\d in ".*": its text is not its words$/);
     expect(said.why).toContain(problems[0].message);
     expect(refusalText(problems, bad.doc, 3).error).toMatch(/^⚠ 3 edits undone/);
     const places = deltaPlaces(diff(opened, bad.doc));

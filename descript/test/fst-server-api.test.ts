@@ -234,7 +234,7 @@ describe("FST write path", () => {
     const st = await settled(request);
     expect(st.last).toMatchObject({ ok: false, op: "redact" });
     expect(st.last.error).toMatch(/^⚠ edit undone: Descript would refuse the project · clip at \d+:\d\d/);
-    expect(st.last.why).toMatch(/corrupt text\/audio alignment data/);
+    expect(st.last.why).toMatch(/^The Descript app would open.*\n.*text/s);
     expect(st.undo).toBe(0);
     expect(st.health.ok, "no freeze").toBe(true);
     expect(await hashOf(request)).toBe(before);

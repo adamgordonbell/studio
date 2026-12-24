@@ -2,8 +2,9 @@
  * save-batch.ts — which of the documents waiting to be saved goes to Descript, and what the user
  * and the log are told when one may not (cli/fst/saver.ts).
  */
-import type { AppProblem } from "../app-validate.js";
 import { tauCompStarts } from "../coordinate-clock.js";
+import { subjectLabel } from "../lint/subject.js";
+import type { Refusal } from "../save-gate.js";
 import type { DescriptDocument } from "../types.js";
 import { formatTime } from "../utils.js";
 
@@ -29,30 +30,47 @@ export async function sortBatch<T, V extends { problems: unknown[] }>(batch: T[]
   return { good, bad: { at: last, verdict } };
 }
 
-/** Where the clip `id` is: its time in a composition, or the scene that has it. */
-function placeOf(doc: DescriptDocument, id: string): string | undefined {
+/** Where the thing `p` is about is: a clip's time in a composition, or the scene that has it. */
+export function placeOf(doc: DescriptDocument, { id, subject }: Pick<Refusal, "id" | "subject">): string | undefined {
   for (const c of doc.compositions) {
     const taus = c.timeline.superTau.taus;
     const i = taus.findIndex((t) => t.id === id);
     if (i >= 0) return `clip at ${formatTime(tauCompStarts(taus)[i])} in "${c.name}"`;
   }
   const scene = [...(doc.sequenceScenes ?? []), ...(doc.transcripts ?? [])].find((s) => s.timeline.superTau.taus.some((t) => t.id === id));
-  return scene && `a clip of "${scene.name ?? scene.id}"`;
+  if (scene) return `a clip of "${scene.name ?? scene.id}"`;
+  return subject && subject.is !== "id" && subject.is !== "document" ? subjectLabel(subject, doc) : undefined;
 }
+
+/** What is wrong, in a few words, by who found it. The app's own check says the rest in its message. */
+export const BRIEFLY: Readonly<Record<Refusal["by"], string>> = {
+  "tau-text-drift": "its text is not its words",
+  "doc-duplicate-id": "two things have one id",
+  "comp-components-unordered": "its cards or headings are out of order",
+  "comp-video-card-no-source": "a video card has no picture",
+  "seq-alignment-source-schema": "words do not name the clip they came from",
+  structure: "",
+  app: "",
+};
 
 const SHOWN = 5;
 
 /** The refusal in one line, and in full. `undone`: how many edits go with it. */
-export function refusalText(problems: AppProblem[], doc: DescriptDocument, undone: number): { error: string; why: string } {
-  const place = problems.map((p) => placeOf(doc, p.id)).find((x) => x !== undefined);
+export function refusalText(problems: readonly Refusal[], doc: DescriptDocument, undone: number): { error: string; why: string } {
+  const undoing = `⚠ ${undone === 1 ? "edit" : `${undone} edits`} undone: `;
   const more = problems.length - SHOWN;
+  const list = [...problems.slice(0, SHOWN).map((p) => p.message), ...(more > 0 ? [`and ${more} more`] : [])];
+  if (problems.length > 0 && problems.every((p) => p.old))
+    return {
+      error: `${undoing}${problems.length} problem${problems.length === 1 ? "" : "s"} the project already had stop${problems.length === 1 ? "s" : ""} every save`,
+      why: ["Your edit is not at fault. Nothing can be saved until this is mended: press Repair in the notice at the top, or do what it says. The timeline is back at the last saved state.", ...list].join("\n"),
+    };
+  const placed = problems.filter((p) => !p.old).map((p) => ({ p, place: placeOf(doc, p) }));
+  const first = placed.find((x) => x.place !== undefined) ?? placed.at(0);
+  const brief = first && BRIEFLY[first.p.by];
   return {
-    error: `⚠ ${undone === 1 ? "edit" : `${undone} edits`} undone: Descript would refuse the project${place ? ` · ${place}` : ""}`,
-    why: [
-      "The Descript app would open this document and then drop every edit made in it, so it was not saved. The timeline is back at the last saved state.",
-      ...problems.slice(0, SHOWN).map((p) => p.message),
-      ...(more > 0 ? [`and ${more} more`] : []),
-    ].join("\n"),
+    error: `${undoing}Descript would refuse the project${first?.place ? ` · ${first.place}` : ""}${brief ? `: ${brief}` : ""}`,
+    why: ["The Descript app would open this document and then drop every edit made in it, or edit the wrong clip, so it was not saved. The timeline is back at the last saved state.", ...list].join("\n"),
   };
 }
 

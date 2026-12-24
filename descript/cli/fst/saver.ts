@@ -1,5 +1,5 @@
 /**
- * saver.ts — saving the edits that wait: checked as the app would check them, then sent as one commit.
+ * saver.ts — saving the edits that wait: held to the save gate, then sent as one commit.
  *
  * In: where the backend stands, and the documents to save, oldest first. Out: where it stands then, how
  * many of them it holds, and why the next one may not be saved. Owns nothing: the caller keeps where the
@@ -10,6 +10,7 @@ import { LocalBackend } from "../fst-backend.js";
 import { CheckUnavailable, type SaveCheck } from "../fst-save-check.js";
 import { noCheckText } from "./health.js";
 import { deltaPlaces, refusalText, sortBatch } from "../../lib/fst/save-batch.js";
+import { problemLine } from "../../lib/save-gate.js";
 import type { OpLabel } from "../../lib/fst/write-request.js";
 import { diff } from "../../lib/transport/fst-differ.js";
 import { isStaleBaseError } from "../../lib/transport/projects.js";
@@ -26,6 +27,8 @@ export interface ToSave {
   op: OpLabel;
   seq: number;
   doc: DescriptDocument;
+  /** it mends what the project had, or takes such a mend back: what was there before does not stop it */
+  oldFindingsOk?: boolean;
 }
 
 /** What a reader is told of an edit that is not there any more: in one line, and in full. */
@@ -38,7 +41,7 @@ export interface Saved {
   cursor: Cursor;
   /** how many of the batch the backend now holds */
   saved: number;
-  /** the app would refuse `edit`, one of the batch. `text`: what to say when `undone` edits go with it */
+  /** the save gate refuses `edit`, one of the batch. `text`: what to say when `undone` edits go with it */
   refused?: { edit: ToSave; text: (undone: number) => Said };
 }
 
@@ -85,7 +88,7 @@ export function saver(backend: FstBackend, check: Pick<SaveCheck, "check">): Sav
       const last = batch[batch.length - 1];
       try {
         const t0 = Date.now();
-        const { good, bad } = await sortBatch([...batch], (s) => check.check(s.doc));
+        const { good, bad } = await sortBatch([...batch], (s) => check.check(s.doc, s.oldFindingsOk ? { oldFindingsOk: true } : undefined));
         const t1 = Date.now();
         let cursor = from;
         if (good) {
@@ -99,7 +102,7 @@ export function saver(backend: FstBackend, check: Pick<SaveCheck, "check">): Sav
         const { op, seq, doc } = edit;
         const { problems } = bad.verdict;
         console.error(
-          `[save-refused] ${op} (seq ${seq}): the app would refuse the document; not sent\n   problems:\n${problems.map((p) => `     ${p.message}`).join("\n")}\n   changed since the last save:\n${deltaPlaces(diff(cursor.doc, doc)).map((x) => `     ${x}`).join("\n")}`,
+          `[save-refused] ${op} (seq ${seq}): the save gate refuses the document; not sent\n   problems:\n${problems.map((p) => `     ${problemLine(p)}`).join("\n")}\n   changed since the last save:\n${deltaPlaces(diff(cursor.doc, doc)).map((x) => `     ${x}`).join("\n")}`,
         );
         return { cursor, saved, refused: { edit, text: (undone) => refusalText(problems, doc, undone) } };
       } catch (err) {

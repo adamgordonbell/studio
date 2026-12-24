@@ -53,7 +53,7 @@ import { found } from "../lib/address.js";
 import { clipName, clipNamed } from "../lib/clip-name.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
-import { compClips, compNamed, onProject, trackLabels, trackLevel, trackNames, write, UNKNOWN, type Clip } from "./fst-client.js";
+import { compClips, compNamed, onProject, trackLabels, trackLevel, trackNames, write, UNKNOWN, type Clip, whyLost } from "./fst-client.js";
 import { WRITES, type WriteBody } from "../lib/fst/write-path.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
 import type { WriteName } from "../lib/fst/write-request.js";
@@ -71,7 +71,7 @@ export type EdgeMove = { comp: string } & EdgeOf & EdgeTo;
 export async function make<O extends WriteName>(name: O, body: WriteBody<O>, what: string): Promise<Partial<LastWrite>> {
   const last = await write(WRITES[name].path, body);
   if (!last) console.log(`  (${what}: ${UNKNOWN})`);
-  if (last?.ok === false) throw new Refused(`${what} refused: ${last.error || "no reason given"}`);
+  if (last?.ok === false) throw new Refused(`${what} refused: ${whyLost(last)}`);
   return last ?? {};
 }
 

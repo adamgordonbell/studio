@@ -45,6 +45,7 @@
  * nothing failed but a link could not be checked (a skip is not a pass; --offline is exempt).
  */
 
+import { fileURLToPath } from "node:url";
 import { findingText } from "../lib/lint/finding-time.js";
 import { missingFor } from "../lib/lint/inputs.js";
 import { compositionOf } from "../lib/lint/subject.js";
@@ -99,7 +100,7 @@ function draftChecks(draft: string, against: { sources: Sources<string>; names: 
   return rows;
 }
 
-async function main() {
+export async function main() {
   const { positional, options } = commandFlags({ booleans: ["offline", "full"] });
   const offline = options.offline === "true";
 
@@ -247,4 +248,6 @@ async function main() {
   process.exit(checkExit(rows, offline));
 }
 
-runMain(main);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  runMain(main);
+}

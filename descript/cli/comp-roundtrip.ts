@@ -416,11 +416,11 @@ function seams(rest: string[]): void {
 
 const VERBS: Record<string, (rest: string[]) => void | Promise<void>> = { pull, push, apply: applyDraft, times, seams };
 
-async function main([verb = "", ...rest]: string[]): Promise<void> {
+export async function main([verb = "", ...rest]: string[] = process.argv.slice(2)): Promise<void> {
   if (!Object.hasOwn(VERBS, verb)) throw new Error("usage: comp-roundtrip.ts pull|push|apply|times|seams …");
   await VERBS[verb](rest);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  runMain(() => main(process.argv.slice(2)));
+  runMain(main);
 }

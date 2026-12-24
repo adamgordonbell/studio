@@ -8,7 +8,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import type { Source } from "../lib/episode/sources.js";
 import type { DescriptDocument } from "../lib/types.js";
 import type { Episode } from "./episode-walk-harness.js";
-import type { Rand } from "./episode-walk-edits.js";
+import type { Rand } from "../lib/episode/walk-edits.js";
 
 const upTo = (r: Rand, n: number): number => Math.floor(r() * n);
 /** One written word of a transcript, whose line it is in, and which line. */

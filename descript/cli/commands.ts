@@ -124,7 +124,7 @@ export const COMMANDS: Command[] = [
   { name: "compare", group: "Compare & test", file: "cli/compare-composition.ts", summary: "Compare a draft against a round-tripped composition" },
   { name: "compare-live", group: "Compare & test", file: "cli/compare-composition.ts", summary: "Compare a draft against a live project's composition" },
   { name: "roundtrip", group: "Compare & test", file: "cli/roundtrip-test.ts", summary: "Export→import→re-export→diff (single, --all, or --fixtures)" },
-  { name: "live-walk", group: "Compare & test", file: "scripts/live-walk.ts", summary: "One episode through every step (create, spread, dump, build, pull, check, apply) against real Descript, on a sandbox project it makes from --source's recordings and deletes at the end" },
+  { name: "live-walk", group: "Compare & test", file: "scripts/live-walk.ts", summary: "One episode through every step (create, spread, dump, build, pull, check, apply) against real Descript, on a sandbox project it makes from --source's recordings and deletes at the end; --fuzz <seed>: random edits after the build" },
 ];
 
 /** All names + aliases a user can type. */

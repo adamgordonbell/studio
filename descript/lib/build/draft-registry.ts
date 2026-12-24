@@ -13,33 +13,34 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readStateFile, updateStateFile } from "../fst/state-dir.js";
 
-const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", ".draft-manifests");
+/** `.draft-manifests/` next to the code, or under FST_STATE_DIR with the rest of the state kept here (fst/state-dir.ts). */
+const manifestsDir = (): string => (process.env.FST_STATE_DIR ? path.join(process.env.FST_STATE_DIR, "draft-manifests") : path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", ".draft-manifests"));
 const fileFor = (projectId: string, dir: string) => path.join(dir, `${projectId}.json`);
 
 /** The pairing file itself and every file it names: what a cached lint must be keyed on. */
-export function draftManifestFiles(projectId: string, dir: string = DIR): string[] {
+export function draftManifestFiles(projectId: string, dir: string = manifestsDir()): string[] {
   return [fileFor(projectId, dir), ...Object.values(readDraftManifest(projectId, dir))];
 }
 
-export function readDraftManifest(projectId: string, dir: string = DIR): Record<string, string> {
+export function readDraftManifest(projectId: string, dir: string = manifestsDir()): Record<string, string> {
   const pairs = (m: unknown) => (m && typeof m === "object" ? (m as Record<string, string>) : undefined);
   return readStateFile(fileFor(projectId, dir), pairs, "no composition is held to its draft until it is built or linted with --draft again.") ?? {};
 }
 
 /** The draft a composition was built from, or null when none is recorded or the file is gone. */
-export function draftPathFor(projectId: string, compName: string, dir: string = DIR): string | null {
+export function draftPathFor(projectId: string, compName: string, dir: string = manifestsDir()): string | null {
   const p = readDraftManifest(projectId, dir)[compName];
   return p && fs.existsSync(p) ? p : null;
 }
 
-export function registerDraft(projectId: string, compName: string, draftPath: string, dir: string = DIR): void {
+export function registerDraft(projectId: string, compName: string, draftPath: string, dir: string = manifestsDir()): void {
   if (!projectId) throw new Error("registerDraft: no project id");
   updateStateFile(fileFor(projectId, dir), { read: () => readDraftManifest(projectId, dir), text: (m) => JSON.stringify(m, null, 2) }, (m) => ({ ...m, [compName]: path.resolve(draftPath) }));
 }
 
 /** The recorded pairings of `names` with one more, for a run that records nothing (a dry run).
  *  `pathFor`: draftPathFor or transcriptPathFor. */
-export function pairedWith(projectId: string, names: readonly string[], more: { name: string; file: string }, pathFor: typeof draftPathFor, dir: string = DIR): Record<string, string> {
+export function pairedWith(projectId: string, names: readonly string[], more: { name: string; file: string }, pathFor: typeof draftPathFor, dir: string = manifestsDir()): Record<string, string> {
   const recorded = names.flatMap((n) => {
     const file = pathFor(projectId, n, dir);
     return file ? [[n, file] as const] : [];
@@ -53,10 +54,10 @@ export function pairedWith(projectId: string, names: readonly string[], more: { 
 
 const seqKey = (sequenceLabel: string) => `sequence\u0000${sequenceLabel}`;
 
-export function transcriptPathFor(projectId: string, sequenceLabel: string, dir: string = DIR): string | null {
+export function transcriptPathFor(projectId: string, sequenceLabel: string, dir: string = manifestsDir()): string | null {
   return draftPathFor(projectId, seqKey(sequenceLabel), dir);
 }
 
-export function registerTranscript(projectId: string, sequenceLabel: string, transcriptPath: string, dir: string = DIR): void {
+export function registerTranscript(projectId: string, sequenceLabel: string, transcriptPath: string, dir: string = manifestsDir()): void {
   registerDraft(projectId, seqKey(sequenceLabel), transcriptPath, dir);
 }

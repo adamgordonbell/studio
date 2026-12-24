@@ -1,5 +1,5 @@
 /**
- * The three promises of an episode's tools, judged by what is heard (heard-oracle.ts) and by nothing the
+ * The three promises of an episode's tools, judged by what is heard (lib/episode/heard-oracle.ts) and by nothing the
  * tools themselves compare with:
  *
  *   a legal draft can be built     its words are all played, in order; the build may add a few that are said
@@ -19,7 +19,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { legalCut } from "../lib/episode/legal-cut.js";
 import { countWords } from "../lib/episode/step-words.js";
 import { getOrMake } from "../lib/maps.js";
-import { COMPOSITION, SEQUENCE, type Step } from "./episode-walk-edits.js";
+import { COMPOSITION, type Step } from "../lib/episode/walk-edits.js";
+import { SEQUENCE } from "./episode-walk-edits.js";
 import { build, episode125, pull, type Episode } from "./episode-walk-harness.js";
 import { checkIsSound, heardOtherwise, pullHeld } from "./episode-walk-laws.js";
 import { interrupted, oneInTwo, twoConversations } from "./episode-shapes.js";

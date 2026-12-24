@@ -14,7 +14,7 @@ words. It is therefore opt-in and slow, and kept out of the deterministic tiler.
 
 ## Data shape
 
-Merged into the track's labeling file (`.labels/<projectId>/<slug>.<rec>-<words>.labels.json`):
+Merged into the track's labeling file (`~/.cache/studio/descript/labels/<projectId>/<slug>.<rec>-<words>.labels.json`):
 
 ```json
 "logicalSegments": [
@@ -73,14 +73,14 @@ Knobs: `FLOOR=0.25`, `HIGH=0.50`, `MAX_WORDS=60` in `segment_stats.py`.
 Opt-in flag on the same producer that runs the tiler (`ensureLabels`):
 
 ```bash
-just descript label <project> --segments   # tile + segment pass → .labels/
+just descript label <project> --segments   # tile + segment pass → the label store
 just descript build <project> --segments   # same, as a build pre-step
 ```
 
 Or directly on an existing labels file (no project resolution needed):
 
 ```bash
-python3 python/segment_fill.py .labels/<projectId>/<slug>.<rec>-<words>.labels.json
+python3 python/segment_fill.py ~/.cache/studio/descript/labels/<projectId>/<slug>.<rec>-<words>.labels.json
 ```
 
 ### Caching / freshness (mirrors the tiler)

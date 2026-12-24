@@ -44,7 +44,7 @@
  *   spread-tight-seam           Open every tight seam, so the turn has a clean cut
  *   merge-contiguous            Join one clip stored as two flush pieces (lossless)
  *   remove-continuers           Remove listener continuers (floor model + audio energy)
- *   remove-fillers              Excise filler words + their tails (um/uh/…, from .labels/)
+ *   remove-fillers              Excise filler words + their tails (um/uh/…, from the labels)
  *   silence-fillers             Mute, on the speaker's own track, pool fillers the other speaker talks over (a cut would take both)
  *   redact-bleeds               Silence the other speaker's sound sliced at a clean cut, where no spread fits
  *   apply-strikes               Apply ~~struck~~ markdown back as blocked taus (--from <file>)
@@ -82,7 +82,8 @@ import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { ensureLabels } from "./ensure-labels.js";
 import { localProjectId } from "../lib/project-local-id.js";
-import { readTrackLabels, labelsDirFor, labelsToDecide, RELABEL_HINT, STALE_LABELS } from "../lib/labels.js";
+import { Refused } from "../lib/refused.js";
+import { asCurrent, labelsDirFor, notCurrent, readTrackLabels, RELABEL_HINT } from "../lib/labels.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { computeResolveSliverEdits, type SliverKeep } from "../lib/resolve-slivers-edits.js";
@@ -167,7 +168,17 @@ export interface OpTraits {
   /** The op labels the project first (`ensureLabels`, cli/ensure-labels.ts), with the imprint
    *  pass or without: it needs the labels' Python environment whenever a track's labeling is not
    *  current. `fix-run` checks this before any op runs (`labelsNeedPython`). */
-  labels?: { imprint: boolean };
+  labels?: { imprint: boolean; /** makes older labels again, and goes on without the ones there are not */ onlyOlder?: boolean };
+}
+
+/** A spread cuts by the labels. Older ones are made again first; a track with none is said, and is planned by
+ *  the transcript's own word times. Ones that stay older or cannot be read stop the run. */
+async function labelsForSpread(project: ResolvedProject, ctx: OpContext): Promise<void> {
+  const dir = labelsDirFor(localProjectId(project.doc));
+  if (notCurrent(project, dir).some((l) => l.is !== "missing")) await ensureLabels(project, { fetcher: ctx.fetchAudio, preferExisting: true, projectId: ctx.projectId });
+  const left = notCurrent(project, dir), bad = left.filter((l) => l.is !== "missing");
+  if (bad.length) throw new Refused(`${bad.map((l) => `${l.name}: ${l.why}`).join("; ")}, and they could not be made again (is the track's audio there?). ${RELABEL_HINT}`);
+  for (const l of left) console.log(`   ⚠ ${l.name}: ${l.why}; its spreads are placed by the transcript's word times. ${RELABEL_HINT} for better ones`);
 }
 
 type OperationMap = { [K in OperationName]: Operation<K> };
@@ -280,7 +291,7 @@ export const OPERATIONS: OperationMap = {
   "remove-fillers": {
     oneComposition: true,
     labels: { imprint: true },
-    description: "Excise filler words with their tails (um/uh/… from .labels/; --pool seam-safe|word-safe for the reviewed tiers)",
+    description: "Excise filler words with their tails (um/uh/… from the labels; --pool seam-safe|word-safe for the reviewed tiers)",
     run: async (project, options, ctx) => {
       // Self-labeling: a fresh project gets tiled AND imprint-scored right here
       // (both freshness-guarded no-ops when current), so remove-fillers is one
@@ -345,8 +356,10 @@ export const OPERATIONS: OperationMap = {
     hasChanges: (stats) => (stats.applied ?? 0) > 0,
   },
   "spread-crosstalk": {
+    labels: { imprint: false, onlyOlder: true },
     description: "De-overlap every crosstalk lint row (floor switches + yields) in the turn-consistent direction — the holder/finisher plays first (batch of the FST resolve button; --max-spread <s> leaves dearer rows for manual)",
     run: async (project, options, ctx) => {
+      await labelsForSpread(project, ctx);
       // Per-track energy the crosstalk rule needs, through the fetcher (as redact-bleeds).
       const tracks = await resolveTrackEnergyAsync(project, {
         fetcher: ctx.fetchAudio,
@@ -363,8 +376,10 @@ export const OPERATIONS: OperationMap = {
     hasChanges: (stats) => stats.applied > 0,
   },
   "spread-tight-seam": {
+    labels: { imprint: false, onlyOlder: true },
     description: "Open every tight-seam (graze) lint row — a MINOR de-overlap so the turn has a clean cut (batch of the FST resolve button)",
     run: async (project, options, ctx) => {
+      await labelsForSpread(project, ctx);
       const tracks = await resolveTrackEnergyAsync(project, {
         fetcher: ctx.fetchAudio,
       });
@@ -465,13 +480,12 @@ export const OPERATIONS: OperationMap = {
         .filter((x): x is NonNullable<typeof x> => x !== null);
       // Say it out loud rather than reporting a clean run off no data.
       for (const { track, labels } of tracks) {
-        const { tiling, why } = labelsToDecide(labels);
-        if (!tiling) console.log(`   ⚠ no labels to go by for ${track.name}${why ? ` (${why})` : ""} — nothing is absorbed where that track plays; ${RELABEL_HINT}`);
-        else if (labels?.state === "stale") console.log(`   ⚠ ${track.name}'s labeling is stale: ${STALE_LABELS}`);
+        const { why } = asCurrent(labels);
+        if (why) console.log(`   ⚠ no labels to go by for ${track.name} (${why}) — nothing is absorbed where that track plays; ${RELABEL_HINT}`);
       }
-      const tiles = silenceTilesByRef(project, tracks.map(({ track, labels }) => ({ track, tiling: labelsToDecide(labels).tiling })));
+      const tiles = silenceTilesByRef(project, tracks.map(({ track, labels }) => ({ track, tiling: asCurrent(labels).tiling ?? null })));
       const ignores = readIgnores(ctx.projectId);
-      const labelsByName = new Map<string, (typeof tracks)[number]["labels"]>(tracks.map((t) => [t.track.name, t.labels]));
+      const labelsByName = new Map<string, (typeof tracks)[number]["labels"]>(tracks.map((t) => [t.track.name, asCurrent(t.labels).is === "current" ? t.labels : null]));
       const { edits, stats, keeps } = computeResolveSliverEdits(project, {
         compositionName: options.compositionName,
         tiles,

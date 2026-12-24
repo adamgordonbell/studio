@@ -56,7 +56,7 @@ import type { SpreadOffer } from "./offer.js";
 import { issuesOf, runLint } from "./lint/index.js";
 import { tauCrosstalkRule } from "./lint/rules/tau-crosstalk.js";
 import { turnDirection, type Turn, type TurnSub } from "./turn-direction.js";
-import { computeSpreadEdits, findSpreadSpacers } from "./spread-edits.js";
+import { computeSpreadEdits, findSpreadSpacers, labelsOnce } from "./spread-edits.js";
 import { begin } from "./store/txn.js";
 import type { Edit } from "./store/types.js";
 import { newActionId, type ResolvedEntry } from "./fst/resolved.js";
@@ -245,6 +245,7 @@ export function applySpreadRows(
   opts: { labelsDir?: string } = {},
 ): { project: ResolvedProject; captured: AppliedSpread[]; applied: CrosstalkRow[] } {
   const applicable = rows.filter((r) => !r.skip).sort((a, b) => b.s0 - a.s0); // latest first
+  const labelsOf = labelsOnce(opts.labelsDir);
   let batch = begin(project);
   const tail: Edit[] = []; // every row's non-track edits, in apply order
   let floor = asSeq(Infinity); // lowest sequence instant any applied spread re-timed
@@ -267,7 +268,7 @@ export function applySpreadRows(
           s1,
           ...(r.overlap != null ? { overlap: Math.min(r.overlap, s1 - r.s0) } : {}),
           ...(r.gap != null ? { gap: r.gap } : {}),
-          ...(opts.labelsDir ? { labelsDir: opts.labelsDir } : {}),
+          labelsOf,
         });
         // the priced d was on the original doc; the cap holds on what is actually paid
         if (r.maxCost != null && stats.plan.d > r.maxCost) {

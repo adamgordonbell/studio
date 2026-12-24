@@ -3,7 +3,7 @@
  *
  * Turns each speech-bearing track into the labeling file every consumer reads
  * (FST's /labels route, the lints, eventually build): corrected word anchors +
- * silence/noise ranges in SOURCE time, written to `.labels/<projectId>/<slug>.<rec>-<words>.labels.json`
+ * silence/noise ranges in SOURCE time, written to `<LABELS_ROOT>/<projectId>/<slug>.<rec>-<words>.labels.json`
  * (keyed by recording + word list: lib/labels.ts `trackLabelFile`)
  * by `python/tile.py` (energy + silero VAD; 0 gross/0 severe vs golden).
  *
@@ -34,8 +34,10 @@ import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import {
   labelCoverage,
+  CHECKOUT_LABELS,
   labelsDirFor,
   LABELS_ROOT,
+  oldFolderOf,
   labelWordList,
   trackLabelFile,
   trackLabelKey,
@@ -43,6 +45,7 @@ import {
   keyedLabelFiles,
   legacyBelongsTo,
   legacyWordsHash,
+  notCurrent,
 } from "../lib/labels.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { localProjectId } from "../lib/project-local-id.js";
@@ -133,18 +136,45 @@ export function adoptLegacyLabels(project: ResolvedProject, dir: string, log: (m
 }
 
 /**
- * Delete labelings no track can use any more, so the content-addressed folder stays bounded
- * (one file per recording + word list ever tiled, ~10 MB each on a long episode). Judged on the
- * WHOLE document (both twins, whatever the scope): a file is kept when it is some track's current
- * key, or when it is the newest file of a recording that still has a track without a current file
- * of its own (the stale fallback readers take until a re-tile). Everything else is superseded and
- * goes (labels + sidecar), including files for a recording the document no longer plays. Old name-keyed files and `.gz` fixtures are not touched.
+ * Copy into the store what the checkout's old folder has and it lacks (`oldFolderOf`), times kept: the
+ * newest file of a recording stays the newest, and a file older than its audio stays older. The old
+ * folder is left as it is.
  */
-export function pruneLabels(project: ResolvedProject, dir: string, log: (m: string) => void = () => {}): string[] {
+export function adoptCheckoutLabels(dir: string, from: string | undefined = oldFolderOf(dir), log: (m: string) => void = () => {}): string[] {
+  if (!from || !fs.existsSync(from)) return [];
+  const copied: string[] = [];
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+    const src = path.join(from, e.name), to = path.join(dir, e.name);
+    if (!e.isFile() || e.name.includes(".tmp-") || fs.existsSync(to)) continue;
+    const st = fs.statSync(src), tmp = `${to}.tmp-${process.pid}`;
+    fs.copyFileSync(src, tmp);
+    fs.utimesSync(tmp, st.atime, st.mtime);
+    fs.renameSync(tmp, to);
+    copied.push(e.name);
+  }
+  if (copied.length) log(`  copied ${copied.length} label file(s) from ${from} to ${dir}`);
+  return copied;
+}
+
+/** Labelings of words a track had before, per recording: an undo gives those words back, and another
+ *  checkout or a sandbox of the project can be at them now. */
+const KEEP_OLDER = 8;
+/** days — and none older than this */
+const KEEP_DAYS = 30;
+
+/**
+ * Delete labelings no track is likely to use again, so the content-addressed folder stays bounded (one file
+ * per recording + word list ever tiled, ~10 MB each on a long episode). Judged on the WHOLE document (both
+ * twins, whatever the scope): a file is kept when it is some track's current key, when it is the newest file
+ * of a recording that still has a track without a current file of its own (what readers have until a
+ * re-tile), or when it is one of the recording's `KEEP_OLDER` newest others and under `KEEP_DAYS` old. The
+ * rest go (labels + sidecar). Old name-keyed files, `.gz` fixtures and the checkout's old folder are not touched.
+ */
+export function pruneLabels(project: ResolvedProject, dir: string, log: (m: string) => void = () => {}, now = Date.now()): string[] {
   const whole = project.scope ? resolveProject(project.doc) : project;
   const currentIds = new Set<string>();
   const recsWithoutCurrent = new Set<string>();
-  const files = keyedLabelFiles(dir);
+  const files = keyedLabelFiles(dir).filter((f) => path.dirname(f.file) === dir);
   whole.tracks.forEach((t, idx) => {
     const meta = trackMeta(whole, t, idx);
     if (!meta || meta.words.length === 0) return;
@@ -158,13 +188,16 @@ export function pruneLabels(project: ResolvedProject, dir: string, log: (m: stri
     const newest = files.filter((f) => f.rec === rec && !f.file.endsWith(".gz")).sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
     if (newest) fallback.add(newest.file);
   }
-  const removed: string[] = [];
-  for (const f of files) {
+  const removed: string[] = [], others = new Map<string, number>();
+  for (const f of [...files].sort((a, b) => b.mtimeMs - a.mtimeMs)) {
     if (f.file.endsWith(".gz") || currentIds.has(f.id) || fallback.has(f.file)) continue;
+    const n = (others.get(f.rec) ?? 0) + 1;
+    others.set(f.rec, n);
+    if (n <= KEEP_OLDER && now - f.mtimeMs < KEEP_DAYS * 86_400_000) continue;
     fs.rmSync(f.file, { force: true });
     fs.rmSync(f.file.replace(/\.labels\.json$/, ".transcript.json"), { force: true });
     removed.push(path.basename(f.file));
-    log(`  pruned ${path.basename(f.file)} (no track has these words any more)`);
+    log(`  pruned ${path.basename(f.file)} (no track has these words now)`);
   }
   return removed;
 }
@@ -199,7 +232,9 @@ export function labelsPython(): { cmd: string; pre: string[] } {
 
 function runPython(args: string[], quiet: boolean | undefined): void {
   const py = labelsPython();
-  execFileSync(py.cmd, [...py.pre, ...args], { stdio: quiet ? "ignore" : "inherit" });
+  // the tiler keeps its work beside the labels, so a re-tile from any checkout does only what is new
+  const env = { ...process.env, STUDIO_TILE_CACHE: process.env.STUDIO_TILE_CACHE ?? path.join(LABELS_ROOT, ".tile") };
+  execFileSync(py.cmd, [...py.pre, ...args], { stdio: quiet ? "ignore" : "inherit", env });
 }
 
 /** Can the labels' Python tools run here: uv on the PATH, or an environment made by hand. */
@@ -210,10 +245,12 @@ export const labelsPythonPresent = (): boolean => haveUv() || fs.existsSync(PY);
  * (`preferExisting`, no `force`): a track whose labeling is not current, or (with `imprint`)
  * whose imprint pass is not at the current version. Read from the labeling files alone, without
  * resolving any audio, so a track with no audio counts too (it would be skipped, not tiled):
- * this errs toward "needs Python". Empty: the op can run without the environment.
+ * this errs toward "needs Python". Empty: the op can run without the environment. `onlyOlder`: for an op
+ * that refreshes the labels there are and goes on without the ones there are not.
  */
-export function labelsNeedPython(project: ResolvedProject, opts: { imprint?: boolean; projectId?: string; labelsDir?: string } = {}): string[] {
+export function labelsNeedPython(project: ResolvedProject, opts: { imprint?: boolean; projectId?: string; labelsDir?: string; onlyOlder?: boolean } = {}): string[] {
   const dir = opts.labelsDir ?? labelsDirFor(opts.projectId ?? localProjectId(project.doc));
+  if (opts.onlyOlder) return notCurrent(project, dir).filter((l) => l.is !== "missing").map((l) => l.name);
   const need: string[] = [];
   project.tracks.forEach((t, idx) => {
     const meta = trackMeta(project, t, idx);
@@ -232,7 +269,9 @@ function decodeToCachedWav(src: string, cacheDir: string): string {
   const st = fs.statSync(src);
   const key = `${path.basename(src)}-${st.size}-${Math.floor(st.mtimeMs)}`.replace(/[^a-z0-9.-]/gi, "_");
   const out = path.join(cacheDir, `${key}.wav`);
-  if (fs.existsSync(out) && fs.statSync(out).size > 0) return out;
+  // one decoded before the store moved is used where it is
+  const old = path.join(CHECKOUT_LABELS, ".audio-cache", `${key}.wav`);
+  for (const f of [out, old]) if (fs.existsSync(f) && fs.statSync(f).size > 0) return f;
   // -f wav: the tmp name has no .wav suffix, so ffmpeg can't infer the format from it
   const tmp = `${out}.tmp-${process.pid}`;
   execFileSync("ffmpeg", ["-v", "error", "-y", "-i", src, "-ac", "1", "-f", "wav", tmp], { maxBuffer: 1 << 30 });
@@ -259,7 +298,7 @@ export interface EnsureLabelsOpts {
    *  from a DIFFERENT audio source would shift every span the ignores are keyed
    *  to (this happened on a real episode, 2026-07-15). Explicit re-labels use `force`. */
   preferExisting?: boolean;
-  /** Output dir for the labeling files (default: descript/.labels/<projectId>/). */
+  /** Output dir for the labeling files (default: `labelsDirFor`). */
   labelsDir?: string;
   /** Stored in index.json so consumers can sanity-check the project. */
   projectId?: string;
@@ -304,6 +343,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
   const segmented: string[] = [];
   const skipped: string[] = [];
 
+  adoptCheckoutLabels(dir, undefined, log);
   // Prior index.json's audio, keyed by file (and, for an index written before files were keyed
   // by recording + words, by slug) — consulted when preferExisting skips the mtime check (see
   // below), so index.json keeps reporting the audio the on-disk labels were actually built from.

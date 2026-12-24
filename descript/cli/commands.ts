@@ -100,7 +100,7 @@ export const COMMANDS: Command[] = [
   { name: "delete-sequence", group: "Compositions", file: "cli/delete-sequence.ts", summary: "Retire a sequence (exact name): its combined ref, combined transcript and track scenes; the shared recordings stay; refused while a composition plays it — dry run + save gate; --apply saves" },
 
   // Labeling & view
-  { name: "label", group: "Labeling & view", file: "cli/label-project.ts", summary: "Produce per-track labeling files (.labels/) that FST, lints, and build read" },
+  { name: "label", group: "Labeling & view", file: "cli/label-project.ts", summary: "Produce per-track labeling files that FST, lints, and build read" },
   { name: "tile", group: "Labeling & view", file: "python/tile.py", summary: "Anchor-correct a transcript + add silence/noise ranges (energy+VAD tiler)" },
   { name: "view", group: "Labeling & view", file: "cli/view-waveform.ts", summary: "Interactive waveform viewer with continuer regions" },
   { name: "fst", aliases: ["fst-ts"], group: "Labeling & view", file: "cli/fst-serve.ts", summary: "Folded Source Timeline cutting UI for a live composition (served from lib/fst)" },

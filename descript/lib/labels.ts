@@ -1,18 +1,20 @@
 /**
- * labels.ts — read the per-track LABELING files the producer writes (descript/.labels/,
+ * labels.ts — read the per-track LABELING files the producer writes (`LABELS_ROOT`,
  * via `descript label` / python tile.py). One labeling per recording + word list, so per track
  * (`trackLabelFile` says which file; see "Which file is a track's labeling" below). This is the
  * single source of truth every consumer reads — the FST viewer, the lints, build — so they agree
  * by construction.
  *
  * What one says is a `Tiling` (lib/tiling.ts): word, silence or noise at every instant, in SOURCE time.
- * `readTrackLabels` is the one loader, and `labelsToDecide` the one rule on what may be done with it.
+ * `currentLabels` is the way to them for anything worked out from labels: today's, or the reason there are none.
+ * `readTrackLabels` is the loader under it, for what shows them.
  */
 
 import type { SeqT, TrackT } from "./clock-types.js";
 import type { TrackName } from "./id-types.js";
 import type { ResolvedProject } from "./types.js";
 import { trackMeta } from "./audio/resolve-energy.js";
+import { DESCRIPT_CACHE_DIR } from "./audio-cache-dir.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -43,12 +45,22 @@ export interface MarkLabel<C extends TrackT | SeqT> {
   end: C;
 }
 
-/** Root of the labeling store. Each project's labels live in their own folder under it
- *  (`labelsDirFor`), keyed by project id: track files were once named by speaker slug alone
- *  ("host", "guest"), so a single shared folder let one project's labels overwrite — and be read
- *  as — another's, and switching projects re-ran the uncached segment/imprint passes. The decoded
- *  audio cache (`.audio-cache/`, keyed by asset guid) stays shared at the root. */
-export const LABELS_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".labels");
+/** Root of the labeling store: one for this user, so every checkout of the repo has the same labels
+ *  (`~/.cache/studio/descript/labels`; STUDIO_LABELS_DIR puts it elsewhere). Each project's labels are in
+ *  their own folder under it (`labelsDirFor`), by project id. The decoded audio (`.audio-cache/`, by asset
+ *  guid) and the tiler's own cache (`.tile/`) are shared at the root. */
+export const LABELS_ROOT = process.env.STUDIO_LABELS_DIR || path.join(DESCRIPT_CACHE_DIR, "labels");
+
+/** Where the store was: a folder in each checkout. It is still read, and `ensureLabels` copies from it what
+ *  the store lacks. Nothing is written to it or deleted from it. */
+export const CHECKOUT_LABELS = process.env.STUDIO_CHECKOUT_LABELS_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".labels");
+/** The old folder of a project whose folder in the store is `dir`; undefined for a folder outside the store. */
+export function oldFolderOf(dir: string, root = LABELS_ROOT, old = CHECKOUT_LABELS): string | undefined {
+  const at = path.relative(root, dir);
+  return !at || at.startsWith("..") || path.isAbsolute(at) || path.resolve(root) === path.resolve(old) ? undefined : path.join(old, at);
+}
+/** The folders a project's labels may be in, the store's first. */
+const foldersOf = (dir: string): string[] => [dir, ...[oldFolderOf(dir)].filter((d) => d !== undefined)];
 
 /** The labeling folder for one project. */
 export const labelsDirFor = (projectId: string): string => {
@@ -151,7 +163,7 @@ interface FoundFile {
 /** The keyed labeling files in a folder, re-listed when the folder changes (a rename or a new
  *  file bumps its mtime). */
 const listingCache = new Map<string, { stamp: string; files: FoundFile[] }>();
-export function keyedLabelFiles(dir: string): FoundFile[] {
+function keyedIn(dir: string): FoundFile[] {
   let stamp: string;
   try {
     stamp = String(fs.statSync(dir).mtimeMs);
@@ -174,6 +186,22 @@ export function keyedLabelFiles(dir: string): FoundFile[] {
   }
   listingCache.set(dir, { stamp, files });
   return files;
+}
+/** A project's keyed labelings: the store's, and those the checkout's old folder has besides. */
+export function keyedLabelFiles(dir: string): FoundFile[] {
+  const [mine, ...old] = foldersOf(dir).map(keyedIn);
+  const more = old.flat();
+  if (more.length === 0) return mine;
+  const have = new Set(mine.map((f) => path.basename(f.file)));
+  return [...mine, ...more.filter((f) => !have.has(path.basename(f.file)))];
+}
+/** The old name-keyed file `<slug>.labels.json`, plain or gzipped, and the folder it is in. */
+function nameKeyedFile(dir: string, slug: string): { file: string; dir: string } | null {
+  for (const d of foldersOf(dir)) for (const end of ["", ".gz"]) {
+    const file = path.join(d, `${slug}.labels.json${end}`);
+    if (fs.existsSync(file)) return { file, dir: d };
+  }
+  return null;
 }
 
 /** Slug → the recordings the document's tracks with that name play — every sequence scene in
@@ -259,7 +287,6 @@ export interface TrackLabelFile {
   legacy: boolean;
 }
 
-const exists = (f: string) => fs.existsSync(f);
 const sidecarOf = (labelsFile: string) => labelsFile.replace(/\.labels\.json(\.gz)?$/, ".transcript.json");
 
 /** THE resolver: which file is this track's labeling (see the comment above). Every reader and
@@ -276,13 +303,12 @@ export function trackLabelFile(
   const exact = keyed.filter((f) => f.id === key.id).sort((a, b) => Number(b.slug === key.slug) - Number(a.slug === key.slug) || Number(a.file.endsWith(".gz")) - Number(b.file.endsWith(".gz")))[0];
   if (exact) return { key, file: exact.file, sidecar: sidecarOf(exact.file), state: "current", legacy: false };
   // 2. legacy, when it can only be this recording's
-  const legacyStem = path.join(dir, `${key.slug}.labels.json`);
-  const legacyFile = exists(legacyStem) ? legacyStem : exists(legacyStem + ".gz") ? legacyStem + ".gz" : null;
+  const named = nameKeyedFile(dir, key.slug);
   let legacy: TrackLabelFile | null = null;
-  if (legacyFile && legacyBelongsTo(project, dir, key)) {
-    const sidecar = path.join(dir, `${key.slug}.transcript.json`);
+  if (named && legacyBelongsTo(project, named.dir, key)) {
+    const sidecar = path.join(named.dir, `${key.slug}.transcript.json`);
     const current = legacyWordsHash(sidecar) === key.words;
-    legacy = { key, file: legacyFile, sidecar, state: current ? "current" : "stale", legacy: true };
+    legacy = { key, file: named.file, sidecar, state: current ? "current" : "stale", legacy: true };
     if (current) return legacy;
   }
   // 3. stale: the newest file for this recording
@@ -375,7 +401,7 @@ export type Labeling = LabelRead & {
   coverage: LabelCoverage | null;
 };
 
-/** THE loader: a track's labeling, or null if it has none yet. What may be done with it: `labelsToDecide`. */
+/** THE loader: a track's labeling, or null if it has none yet. To work something out from it: `currentLabels`. */
 export function readTrackLabels(
   project: ResolvedProject,
   t: ResolvedProject["tracks"][number],
@@ -399,16 +425,53 @@ export function readTrackLabels(
 }
 
 /**
- * THE rule on what a labeling is good for. An edit, a finding or a price is worked out from one that
- * covers its recording; one that is cut short, or is no labeling, is only shown, because past its end it
- * reads as a track with nothing on it. `why` says so, for the reader. A stale one, or one of unknown
- * origin, is used: its tiles still measure this recording, and `STALE_LABELS` is what to tell the reader of a stale one.
+ * What a track's labels are, to work something out from. Only `current` has a `tiling`; every other answer
+ * has the reason in `why`, and a caller says it or stops.
+ *
+ *   missing    nobody has labelled the track
+ *   older      made from words the track had before. `older` has them: the tiles still measure this
+ *              recording, and are wrong at the words that changed. To use them is to say `why`
+ *   unusable   not a labeling, or one cut short: past its end it reads as a track with nothing on it
+ */
+export type CurrentLabels =
+  | { is: "current"; tiling: Tiling<TrackT>; why?: undefined }
+  | { is: "missing" | "unusable"; tiling?: undefined; why: string }
+  | { is: "older"; tiling?: undefined; older: Tiling<TrackT>; why: string };
+
+/** THE way to a track's labels for anything that is worked out from them (an edit, a cut, a price). */
+export function currentLabels(project: ResolvedProject, t: ResolvedProject["tracks"][number], meta: { name: string; words: readonly { w: string; t: number; e: number }[] }, dir: string): CurrentLabels {
+  return asCurrent(readTrackLabels(project, t, meta, dir));
+}
+/** The same of a labeling already read. */
+export function asCurrent(l: Labeling | null): CurrentLabels {
+  if (!l) return { is: "missing", why: "no labels" };
+  const { tiling, why } = labelsToDecide(l);
+  if (!tiling) return { is: "unusable", why: why ?? "no labels in the file" };
+  return l.state === "stale" ? { is: "older", older: tiling, why: STALE_LABELS } : { is: "current", tiling };
+}
+
+/** The tracks whose labels are not current, and what they are instead. */
+export function notCurrent(project: ResolvedProject, dir: string): { name: string; is: Exclude<CurrentLabels["is"], "current">; why: string }[] {
+  return project.tracks.flatMap((t, i) => {
+    const meta = trackMeta(project, t, i);
+    if (!meta || meta.words.length === 0) return [];
+    const l = currentLabels(project, t, meta, dir);
+    return l.is === "current" ? [] : [{ name: meta.name, is: l.is, why: l.why }];
+  });
+}
+/** One line for each of them: `"Don": no labels`. */
+export const labelNotes = (project: ResolvedProject, dir: string): string[] => notCurrent(project, dir).map((l) => `"${l.name}": ${l.why}`);
+
+/**
+ * Whether a labeling can be read as one: it covers its recording. For what only shows labels, and for the
+ * lint rules, whose command prints `labelNotes`. It does not say whether the words are today's; whoever works
+ * something out from labels asks `currentLabels`.
  */
 export function labelsToDecide(l: Labeling | null): { tiling: Tiling<TrackT> | null; why: string | null } {
   const why = l && (l.refused ?? (l.coverage?.short ? l.coverage.message : null));
   return { tiling: why ? null : (l?.tiling ?? null), why };
 }
-export const STALE_LABELS = "made from older words — `just descript label` refreshes it";
+export const STALE_LABELS = "labels made from older words";
 
 /** The file a track's labels are read from: `trackLabelFile`'s answer, without hashing the track's words
  *  (which pairs them — what a spread batch, re-resolving lazily after every row, avoids) when there is
@@ -418,10 +481,9 @@ export const STALE_LABELS = "made from older words — `just descript label` ref
 function fileFor(project: ResolvedProject, t: ResolvedProject["tracks"][number], meta: { name: string; words: readonly { w: string; t: number; e: number }[] }, dir: string): string | null {
   const rec = recKey(recordingOf(t.mediaRef));
   const mine = keyedLabelFiles(dir).filter((f) => f.rec === rec);
-  const legacyStem = path.join(dir, `${labelSlug(meta.name)}.labels.json`);
-  const legacyFile = exists(legacyStem) ? legacyStem : exists(legacyStem + ".gz") ? legacyStem + ".gz" : null;
-  if (mine.length === 1 && !legacyFile) return mine[0].file;
-  if (mine.length === 0) return legacyFile && legacyBelongsTo(project, dir, { slug: labelSlug(meta.name), rec }) ? legacyFile : null;
+  const named = nameKeyedFile(dir, labelSlug(meta.name));
+  if (mine.length === 1 && !named) return mine[0].file;
+  if (mine.length === 0) return named && legacyBelongsTo(project, named.dir, { slug: labelSlug(meta.name), rec }) ? named.file : null;
   return trackLabelFile(project, t, meta, dir).file;
 }
 
@@ -486,7 +548,7 @@ export function labelCoverage(labels: Tiling<TrackT> | null, duration: number | 
 }
 
 /** The one-line remedy every consumer appends to a short-coverage complaint. */
-export const RELABEL_HINT = "run `just descript label <project> --force`";
+export const RELABEL_HINT = "run `just descript label <project>`";
 
 /** File signature (path + mtime + size) of a labeling file, or null when there is none.
  *  Consumers that cache something derived from the PARSED array key it on this so a re-tile is

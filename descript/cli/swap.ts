@@ -49,7 +49,8 @@ import type { ResolvedProject } from "../lib/types.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
-import { ensureLabels, labelsNeedPython } from "./ensure-labels.js";
+import { ensureLabels } from "./ensure-labels.js";
+import { labelNotes, labelsDirFor } from "../lib/labels.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { openLive } from "./open-live.js";
 import { EXIT, runMain } from "./exit.js";
@@ -65,8 +66,8 @@ export function labelsBeforePlan(project: ResolvedProject, o: { apply: boolean; 
   if (o.noLabel) return undefined;
   return async () => {
     if (!o.apply) {
-      const stale = labelsNeedPython(project, { projectId: o.projectId });
-      if (stale.length) console.log(`   [label] ${stale.join(", ")}: no labels, or older than the words. --apply makes them first, so its cut edges can differ from these`);
+      const stale = labelNotes(project, labelsDirFor(o.projectId));
+      if (stale.length) console.log(`   [label] ${stale.join(", ")}. --apply makes them first, so its cut edges can differ from these`);
       return;
     }
     try {

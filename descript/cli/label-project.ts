@@ -2,7 +2,7 @@
  * label-project.ts — `descript label <project> [--source <files|dir>] [--sequence <name> | --composition <name>] [--force] [--no-imprint]`
  *
  * Produce the per-track labeling files (corrected word anchors + silence/noise
- * ranges) for a live Descript project, into `descript/.labels/`. Generic over
+ * ranges) for a live Descript project, into the label store (`labelsDirFor`). Generic over
  * any project: resolves each track's source audio from a local `--source` (files
  * or a dir, name-matched per speaker) or, failing that, downloads the track's
  * asset from Descript and decodes it. This is the producer the FST viewer, the

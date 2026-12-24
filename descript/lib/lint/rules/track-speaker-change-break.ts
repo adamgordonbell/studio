@@ -4,7 +4,7 @@
  * A paragraph break ("\n" on a word's `trailing`) at a speaker change belongs to the SEQUENCE
  * text: the roll-up writes one after every word whose next combined word is another speaker's
  * (sequenceRollup), whatever the track says. A break inside one speaker's run is a real
- * paragraph break and lives on the track word. Before `seqWordToTrack` (lib/clean-into-descript.ts),
+ * paragraph break and lives on the track word. Until 2026-12-18
  * putting a cleaned transcript back carried the speaker-change breaks down onto the track words,
  * so projects cleaned then hold them on their tracks. They do nothing while the other speaker's
  * word follows; once a cut removes that word, the break shows up as a paragraph break in the

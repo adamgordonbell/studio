@@ -86,7 +86,7 @@ const BAD: [string, string[], Record<string, string>][] = [
   ["prune-cache", [], { days: "-1" }],
   ["questions", ["add", PROJECT, "set"], { first: "abc" }],
   ["replace-media", ["p", "t", "new.wav"], { "tolerance-ms": "abc" }],
-  ["replace-sequence-transcript", ["p", "clean.md"], { "max-deletions": "abc", "min-anchor": "90" }],
+  ["replace-sequence-transcript", ["p", "clean.md"], { "min-anchor": "90" }],
   ["revert", ["p"], { run: "1.5" }],
   ["seams", ["p"], { min: "abc", max: "abc", from: "abc", to: "1:75", kind: "abc" }],
   ["set-video", ["p"], { fps: "30/0", width: "wide", height: "10.5" }],

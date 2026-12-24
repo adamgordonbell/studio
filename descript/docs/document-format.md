@@ -39,7 +39,7 @@ Words get a layer where the document is read (`asRawWords` on a recording's alig
 - **raw → track:** `formattedWordsForTrack`, over `pairTextWithAlignment`;
 - **track → raw:** `trackWordsToRaw`, the alignment a `setTrackWords` edit writes back;
 - **track → sequence:** the roll-up, `formattedWordsForSequence` / `sequenceRollup`;
-- **sequence → track:** `seqWordToTrack` (in `distributeToTracks`). It maps times back to the track clock and leaves the speaker-change break behind;
+- **sequence → track:** `pickedWords`: the track word each sequence word is, with its track and index. No time is mapped back;
 - **track or sequence → composition:** `compClipWords` for one clip, `formattedWordsForComposition` for a whole composition;
 - **track → one track clip:** `trackClipWords`, a track clip's text re-paired against its track's words (`trackClipWordsOrSlice` falls back to the track's words for the span). The silence lane's recorded text (`lib/fst/action-log.ts`) uses it.
 

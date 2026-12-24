@@ -17,7 +17,8 @@ import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-wo
 import { clip, isActiveAudioTau, outOf, playsInPlace, toSource, trackSegs, clockShift, outEnd, type TrackSeg, AT_EDGE, playsInstant } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
 import { formattedWordsForTau, sliceFormattedWords } from "./text/resolve-formatted-words.js";
-import { must } from "./maps.js";
+import { getOrMake, must } from "./maps.js";
+import { WordPlaces } from "./store/stored-word.js";
 
 /** Once per clip per process: the resolver runs on every load and relint, so a drifted clip
  *  would otherwise log on each. Silent under vitest (fixtures drift on purpose). */
@@ -336,7 +337,55 @@ export const ROLLUP_VERSION = 3;
  */
 export type EnergyLayout = "true-time" | "app-truncating";
 
-export type SeqRollWord = RollWord & { fw?: FormattedWord };
+/** The track word a word of the roll-up is: `seq.tracks[track].formattedWords[index]`. */
+export interface WordOrigin {
+  readonly track: number;
+  readonly index: number;
+}
+
+export type SeqRollWord = RollWord & { fw?: FormattedWord; origin?: WordOrigin };
+
+/**
+ * A word of a sequence's text as the track word it is: text and speaker as the sequence has them, its
+ * times the track's own (so what is made of it needs no way back from the sequence's clock). There is no
+ * sequence word of this type without the track word behind it.
+ */
+export type PickedWord = TrackWord & {
+  readonly origin: WordOrigin;
+  readonly own: TrackWord;
+  /** when the sequence says it */
+  readonly at: SeqT;
+  /** the track clip that plays it there */
+  readonly clip: string;
+};
+
+/** The words of a sequence's stored text, each with the track word it is. `strays`: words of the
+ *  text that no track says at that time, so the text is not a merge of these tracks. */
+export function pickedWords(seq: ResolvedSequence): { picked: PickedWord[]; strays: SeqWord[] } {
+  // Every word the merge was given, chosen or not: the stored choice may be the app's, or an older rule's.
+  // By speaker first: two people can say one word at one time. A stored word can lack its speaker.
+  type Behind = Pick<PickedWord, "origin" | "clip">;
+  const gone = new Set<Behind>(), all = new WordPlaces(gone), bySpeaker = new Map<string, WordPlaces<Behind>>();
+  const speakerOf = (w: FormattedWord) => w.speaker?.speakerId ?? "";
+  for (const { alignment } of rollupInputs(rollupTracksOf(seq).map(({ taus, alignment }) => ({ taus, alignment })))) {
+    for (const { word, startTime, endTime, fw, origin, clip = "" } of alignment) {
+      if (!fw || !origin) continue;
+      const behind: Behind = { origin, clip };
+      for (const words of [all, getOrMake(bySpeaker, speakerOf(fw), () => new WordPlaces(gone))]) words.add({ bare: word, startTime, endTime }, behind);
+    }
+  }
+  const picked: PickedWord[] = [], strays: SeqWord[] = [];
+  for (const w of seq.formattedWords) {
+    const behind = bySpeaker.get(speakerOf(w))?.take(w) ?? all.take(w);
+    if (!behind) {
+      strays.push(w);
+      continue;
+    }
+    const own = seq.tracks[behind.origin.track].formattedWords[behind.origin.index];
+    picked.push({ ...own, formatted: w.formatted, trailing: w.trailing, speaker: w.speaker, ...behind, own, at: w.startTime });
+  }
+  return { picked, strays };
+}
 
 /**
  * The roll-up, for one sequence: the input builder (rollupInputs, after the app's module
@@ -444,7 +493,7 @@ export function rollupInputs(
     }
     const energies = rms && rms.hz === ROLLUP_HZ ? new Uint16Array(total) : undefined;
     const words: SeqRollWord[] = [];
-    let m = 0, v = 0;
+    let m = 0, v = 0, index = 0; // index: along the track's formattedWords, which pairs the same clips in the same order
     t.taus.forEach((tau, i) => {
       if (tau.isBlocked) return;
       const seg = tau.audioSegment;
@@ -470,7 +519,7 @@ export function rollupInputs(
         paired.forEach((fw, pos) => {
           for (let e: number = at; e + PLACEHOLDER_STEP < fw.startTime; e += PLACEHOLDER_STEP) words.push(ph(e));
           const isFiller = ours && filler.has(`${fw.startTime}|${fw.endTime}`);
-          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw, clip, pos, sep: fw.trailing, ...(isFiller ? { filler: true } : {}) }));
+          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw, origin: { track: ti, index: index++ }, clip, pos, sep: fw.trailing, ...(isFiller ? { filler: true } : {}) }));
           at = fw.endTime;
         });
         for (; at + PLACEHOLDER_STEP < seg.offset + dur; at += PLACEHOLDER_STEP) words.push(ph(at));

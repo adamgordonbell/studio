@@ -32,7 +32,8 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import type { AlignmentWord, DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { CUT, FIXTURES, HOST, SEQ, clipsOf, compOf, volume } from "./edit-table-fixtures.js";
 import { mulberry32 } from "./seeded-rng.js";
-import { sliceEdit } from "./ui-edit-slice.js";
+import { loadDoc } from "./fst-commit-fuzz-util.js";
+import { sliceOf } from "./ui-edit-slice.js";
 import { halved, parting, revert, settled } from "./undo-harness.js";
 
 interface Case {
@@ -241,8 +242,10 @@ describe("all of them at once, on stretches of an episode", () => {
   const rules = allRules.filter((r) => isDocOnly(r) && !repairOf(r)?.optIn);
   const fixable = (doc: DescriptDocument) => [...runLint(doc, rules).issuesByRule.values()].flat().filter((i) => i.fixable);
 
+  // a silence laid over words, and a stretch the compositions play
+  const slice = sliceOf(loadDoc(), [[980, 1040], [5600, 5750]]);
   it.each(Object.entries(DAMAGE))("%s", (_, damage) => {
-    const doc = structuredClone(sliceEdit().doc);
+    const doc = structuredClone(slice);
     damage(doc, mulberry32(1));
     expect(fixable(doc).length).toBeGreaterThan(0);
     expect(alike([...runLint(doc, allRules.filter(isDocOnly)).issuesByRule.values()].flat()), "two known as one").toEqual([]);

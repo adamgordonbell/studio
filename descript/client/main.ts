@@ -280,7 +280,7 @@ const LAYERS=[
   {id:"f_lints",   lane:"fold",label:"lint marks",       def:1,sw:"#8fb6ff",desc:"one tick per VISIBLE lint finding in the ruler strip — the panel's filters decide which; capped stalk = error, click to select the row"},
   {id:"f_wordlines",lane:"fold",label:"0 \u00b7 raw bound",def:0,sw:"rgba(255,255,255,0.5)",desc:"the RAW alignment edge (transcript word start), what comes IN"},
   {id:"f_raw",     lane:"fold",label:"raw clip edge",    def:0,sw:"#ff5cf0",desc:"each CLIP's pre-snap edge (first/last word's raw edge) + the band snap/carry moved it"},
-  {id:"s_words",   lane:"src", label:"words",            def:1,sw:"#aeb6c4",desc:"transcript word text on each track, incl. cut material (raw alignment start)"},
+  {id:"s_words",   lane:"src", label:"words",            def:1,sw:"#aeb6c4",desc:"every word of each track, incl. cut material (raw alignment start): its text where it fits, else a tick, else a count (+7) \u2014 hover for the words. Plain = in the sequence \u00b7 \u2702 = cut by a clip edge \u00b7 blue, dashed or hollow = on the track, not in the sequence \u00b7 orange, struck through or \u2715 = under a silence"},
   {id:"s_wordlines",lane:"src",label:"0 \u00b7 raw bound",def:0,sw:"rgba(190,208,235,0.7)",desc:"the RAW alignment edge (transcript word start) per track, what comes IN"},
   {id:"s_raw",     lane:"src", label:"raw clip edge",    def:0,sw:"#ff5cf0",desc:"each CLIP's pre-snap edge (raw alignment word edges) + the band snap/carry moved it"},
   {id:"s_free",    lane:"src", label:"edge freedom",     def:0,sw:"#3b7fe0",desc:"word edges by FREEDOM (tile.py v5): solid BLUE = dips to the noise floor (free \u2014 a real pause, removable cleanly), dashed ORANGE = embedded in continuous speech. A word free on BOTH sides gets a blue underlay. Hover-zoom to see the per-edge dB above floor."},
@@ -311,7 +311,7 @@ apiGet("/vocab",{comp:V.comp}).then(d=>{ PF.vocab=d.kinds||[];
 // viewSig/words/srcWords/refTracks/refClips/srcRef retired into V.* (store.state.view):
 //   viewSig   — signature of the last-rendered derived view (see loadSegs)
 //   words     — word boundaries (comp time), drawn when zoomed in enough
-//   srcWords  — ALL words in source time (incl. cut material), {t,e,w,k}
+//   srcWords  — ALL words in source time (incl. cut and silenced material), {t,e,w,k,state}
 //   refTracks — refId -> per-track display names (source-panel lanes per ref)
 //   refClips  — refId -> per-lane [[lo,hi],…] audio-tau source spans (legal redact regions)
 //   srcRef    — refId the srcWords overlay belongs to (main combined sequence)
@@ -382,7 +382,7 @@ function loadSegs(quiet=false, touched: Touched=null){
     // refScenes is in the no-op sig: a track redact changes NO comp geometry, but the lane
     // scene (and the reality play schedule derived from it) moved — that must reach V,
     // not early-return.
-    const sig=JSON.stringify(d.segments)+"§"+d.total+"§"+((d.words||[]).length)+"§"+(d.srcRef||"")+"§"+JSON.stringify(d.refScenes||{});
+    const sig=JSON.stringify(d.segments)+"§"+d.total+"§"+((d.words||[]).length)+"§"+(d.srcRef||"")+"§"+JSON.stringify(d.refScenes||{})+"§"+d.srcWords.length+"§"+d.srcWords.filter((w)=>w.state!=="played").map((w)=>w.state+w.t).join();
     drawnFor=viewOf();
     if(quiet&&!touched&&sig===V.viewSig){
       clearBusy();
@@ -803,7 +803,7 @@ window.__previewAB=function(rowIdx,variant){
 };
 // source-lane geometry + legal clip spans, for the per-track edge-drag test
 window.__src=function(){ const c=A("#src"); const r=c.getBoundingClientRect(), f=sourceLane.frame();
-  return {w0:IX.srcW0,w1:IX.srcW1,lanes:f?.kind==="lanes"?{...f.lanes,silencePv:f.selection?.silences}:null,sel:V.sel,rect:{left:r.left,top:r.top,width:r.width,height:r.height}}; };
+  return {w0:IX.srcW0,w1:IX.srcW1,words:f?.kind==="lanes"?f.words?.lanes??null:null,lanes:f?.kind==="lanes"?{...f.lanes,silencePv:f.selection?.silences}:null,sel:V.sel,rect:{left:r.left,top:r.top,width:r.width,height:r.height}}; };
 // test hook: focus + pan the source window onto time t at a given zoom (clip edges are
 // sparse, so the edge-drag test needs to navigate to one). Mirrors focusSrc + wheel-pan.
 window.__srcFocusAt=function(t,px){ PB.srcFocus=true; A("#src").classList.add("focused");

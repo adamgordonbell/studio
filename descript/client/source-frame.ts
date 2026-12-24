@@ -31,19 +31,22 @@ import { isSourced, segRef, type KeptSegment, type SourcedSegment, type ViewSegm
 import type { LaneTrack, SrcEdgeDrag, SrcEdgeHit } from "./store.js";
 import { sounds, type Play } from "./transport-tick.js";
 import { fmt, fmtR, rangeIn } from "./util.js";
+import { markHover, markWords, wordText, type WordMark } from "./word-marks.js";
+import type { LaneWord } from "../lib/fst/lane-words.js";
 
 /** The whole-sequence strip along the top, CSS px and canvas px. */
 const OVERVIEW_CSS = 24;
 export const OVERVIEW = OVERVIEW_CSS * DPR;
 /** Top of the lanes: the overview, then the ruler. */
 export const RULER = 26 * DPR + OVERVIEW;
+/** The strip of words at the foot of each lane: ticks and counts above, texts below. */
+export const TICK_ROW = 18, WORD_STRIP = TICK_ROW + 24;
 /** Room at the foot of each lane for its words. */
-export const WORD_ROOM = 26;
+export const WORD_ROOM = WORD_STRIP + 2;
 
 /** Fonts a width is measured in here and the text drawn in there. */
-export const SOURCE_FONT = { lane: "15px -apple-system,sans-serif", solo: "600 14px -apple-system,sans-serif", word: "17px -apple-system,sans-serif" };
+export const SOURCE_FONT = { lane: "15px -apple-system,sans-serif", solo: "600 14px -apple-system,sans-serif", word: "17px -apple-system,sans-serif", count: "600 13px -apple-system,sans-serif" };
 
-type Word = { t: number; w?: string; k?: number };
 type Span = [number, number];
 
 /** What the frame reads of the view (the store's view slice is one). */
@@ -59,8 +62,8 @@ export interface SourceView extends LaidOut<ViewSegment> {
   gapKinds: Readonly<Record<string, GapKind[][]>>;
   removedSpans: Readonly<Record<string, readonly (readonly { seq: Span; raw: Span | null }[])[]>>;
   srcRef: string | null;
-  srcWords: readonly Word[];
-  srcWordsByRef: Readonly<Record<string, readonly Word[]>>;
+  srcWords: readonly LaneWord[];
+  srcWordsByRef: Readonly<Record<string, readonly LaneWord[]>>;
 }
 
 /** Which recording the panel shows, and its microphones. */
@@ -120,7 +123,8 @@ export interface GapPaint {
   /** what is written on it: its name, why it cannot be touched, or the ✕ that brings it back */
   says: { kind: "name" } | { kind: "locked" } | { kind: "restore"; cross: Cross; gl: number; gr: number } | null;
 }
-interface WordPaint { x: number; lane: number; line: boolean; text: string | null }
+/** What stands for the words of one lane. */
+export interface LaneMarks { lane: number; marks: WordMark[] }
 
 interface Sized { w: number; h: number; cssH: number }
 /** No lanes to show, and why. `caption` null leaves the panel's heading as it was. */
@@ -148,12 +152,12 @@ export interface SourcePanel extends Sized {
   gaps: GapPaint[];
   /** the selected clip's own stretch */
   bright: { t0: number; t1: number } | null;
-  words: { strip: boolean; items: WordPaint[] } | null;
+  words: { /** none when the words layer is off */ lanes: LaneMarks[]; /** where each word starts, when that layer is on */ lines: { x: number; lane: number }[] } | null;
   labels: { lane: number; show: readonly SeqLabel[] | string }[];
   marks: readonly (readonly MarkLabel<SeqT>[])[];
   freedom: { lanes: { lane: number; labels: readonly SeqLabel[] }[]; levels: boolean } | null;
   /** layers that are on but need a closer zoom */
-  hidden: { words: boolean; labels: boolean; freedom: boolean };
+  hidden: { labels: boolean; freedom: boolean };
   finding: { x0: number; x1: number } | null;
   head: { x: number; focused: boolean } | null;
   /** a cut line being dragged: what it will silence, or bring back */
@@ -244,15 +248,15 @@ function gapPaint(inp: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "bandH" 
   return { lane, kind, x0, x1, w, reveal, says };
 }
 
-/** This recording's words, each on the lane that says it. */
-function wordsInView({ layers, measure }: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">, words: readonly Word[]): SourcePanel["words"] {
-  const { NT } = p.lanes, [lo, hi] = rangeIn(words, p.win.w0, p.win.w1), end = new Array<number>(NT).fill(-1e9);
-  const items = words.slice(lo, hi).map(({ t, w = "", k = 0 }): WordPaint => {
-    const lane = Math.min(NT - 1, k), x = xAt(p, t), fits = !!layers.s_words && x >= end[lane] + 6;
-    if (fits) end[lane] = x + measure(SOURCE_FONT.word, w) + 3;
-    return { x, lane, line: !!layers.s_wordlines, text: fits ? w : null };
-  });
-  return { strip: !!layers.s_words, items };
+/** This recording's words, each on the lane that says it. Texts and word lines need a close zoom. */
+function wordsInView({ layers, measure }: SourceInputs, p: Pick<SourcePanel, "win" | "w" | "lanes">, words: readonly LaneWord[], close: boolean): SourcePanel["words"] {
+  const { NT } = p.lanes, [lo, hi] = rangeIn(words, p.win.w0, p.win.w1), said: LaneWord[][] = Array.from({ length: NT }, () => []);
+  for (let i = lo; i < hi; i++) said[Math.min(NT - 1, words[i].k)].push(words[i]);
+  const xOf = (w: LaneWord): number => xAt(p, w.t), widthOf = close ? (w: LaneWord): number => measure(SOURCE_FONT.word, wordText(w)) : null;
+  return {
+    lanes: layers.s_words ? said.map((ws, lane) => ({ lane, marks: markWords(ws, xOf, widthOf) })) : [],
+    lines: layers.s_wordlines && close ? said.flatMap((ws, lane) => ws.map((w) => ({ x: xOf(w), lane }))) : [],
+  };
 }
 
 /** A labeling covers a fixed stretch. One that stops short of the recording looks like a broken
@@ -354,11 +358,11 @@ export function sourceFrame(inp: SourceInputs): SourceFrame {
     gaps: !edit ? [] : Array.from({ length: NT }, (_, lane) => gapsOnLane(p.lanes, lane)
       .filter((g) => g.end - g.start >= LANE_GAP_MIN_S && g.end >= w0 && g.start <= w1).map((g) => gapPaint(inp, p, lane, g))).flat(),
     bright: kept && b1 > b0 ? { t0: b0, t1: b1 } : null,
-    words: wantWords && close ? wordsInView(inp, p, words) : null,
+    words: wantWords ? wordsInView(inp, p, words, close) : null,
     labels: inp.showLabels && close ? laneLabels(inp, p) : [],
     marks: inp.showLabels && close ? inp.marks : [],
     freedom: layers.s_free && close ? { levels: pxps > 90, lanes: inp.labels.flatMap((labels, lane) => (labels ? [{ lane, labels }] : [])) } : null,
-    hidden: { words: wantWords && !close, labels: inp.showLabels && !close, freedom: !!layers.s_free && !close },
+    hidden: { labels: inp.showLabels && !close, freedom: !!layers.s_free && !close },
     finding: inp.finding && { x0: x(inp.finding[0]), x1: x(inp.finding[1]) },
     head: headT != null && inView(headT) ? { x: x(headT), focused: play.srcFocus } : null,
     drag: edgeDrag(inp, p), selection: laneSelection(inp, p),
@@ -371,6 +375,21 @@ export function sourceFrame(inp: SourceInputs): SourceFrame {
 export function sourceHoverAt(f: SourcePanel, x: number, y: number): { edge: SrcEdgeHit | null; band: { lane: number; gl: number; gr: number } | null; sped: boolean } {
   const at = [f.lanes, x / DPR, y / DPR, f.w / DPR] as const;
   return { edge: edgeAt(...at), band: bandAt(...at), sped: laneAtY(f.lanes, y / DPR) >= 0 && !roomAround(f.lanes.sped, timeAt(f, x)) };
+}
+
+/** How far from a mark a hover still means it. */
+const MARK_REACH = 8;
+
+/** What the words under a point are, as a hover says it; null where the pointer is on none. */
+export function sourceWordsAt(f: SourcePanel, x: number, y: number): string | null {
+  const lane = laneAtY(f.lanes, y / DPR), inStrip = y - (RULER + (lane + 1) * f.bandH - WORD_STRIP);
+  if (lane < 0 || inStrip < 0) return null;
+  let best: WordMark | null = null, reach = MARK_REACH;
+  for (const m of f.words?.lanes[lane]?.marks ?? []) {
+    const off = Math.max(m.x - x, x - (m.x + m.w), 0);
+    if ((m.kind === "text") === (inStrip >= TICK_ROW) && off < reach) { best = m; reach = off; }
+  }
+  return best && markHover(best);
 }
 
 /** What is under the point, the topmost first; null on a notice. */

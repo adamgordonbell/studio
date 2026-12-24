@@ -21,7 +21,7 @@ import { labelKey } from "../layers.js";
 import { fmt } from "../util.js";
 import { SRC_MIN } from "../lane-geometry.js";
 import type { Marquee } from "../marquee-drag.js";
-import { laneSet, NO_TRACK, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, trackOf, type SourceFrame, type SourceTarget } from "../source-frame.js";
+import { laneSet, NO_TRACK, sourceFrame, sourceHitAt, sourceHoverAt, sourceWordsAt, timeAt, trackOf, type SourceFrame, type SourceTarget } from "../source-frame.js";
 import { paintSource } from "../source-paint.js";
 import { srcClicks } from "../click-guard.js";
 import { A, context2d, pointIn } from "../dom.js";
@@ -143,10 +143,11 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   /** The pointer over each target. */
   const CURSOR: Record<SourceTarget["kind"],string>={ overview:"pointer", solo:"", restore:"pointer", selectionEdge:"", cut:"ew-resize", lane:"", ruler:"" };
   function hover(e: MouseEvent){ if(IX.srcEdge||frame?.kind!=="lanes") return;
-    const {x,y}=at(e), c=A("#src");
+    const {x,y}=at(e), c=A("#src"), words=sourceWordsAt(frame,x,y);
+    c.title=words??"";
     if(EDIT&&sourceHitAt(frame,x,y)?.kind!=="overview"){   // the overview strip owns the pointer up there
       const {edge,band,sped}=sourceHoverAt(frame,x,y), e0=IX.hoverSrcEdge, b0=IX.hoverBand;
-      c.title=sped?SPED_WHY:"";
+      if(words===null&&sped) c.title=SPED_WHY;
       if(edge?.lane!==e0?.lane||edge?.cut!==e0?.cut||band?.lane!==b0?.lane||band?.gl!==b0?.gl||band?.gr!==b0?.gr){ IX.hoverSrcEdge=edge; IX.hoverBand=band; drawSrc(); } }
     const hit=sourceHitAt(frame,x,y);   // after the redraw: a hovered band has just got its ✕
     c.style.cursor=hit?CURSOR[hit.kind]||(IX.hoverSrcEdge?"ew-resize":""):""; }

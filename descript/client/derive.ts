@@ -13,17 +13,17 @@
  * sourceStart/End,rawStart/End = the clip's ref; srcWords.t/e + refClips spans = seq.
  */
 
-import type { ResolvedComposition, ResolvedProject, ResolvedTrack } from "../lib/types.js";
+import type { ResolvedComposition, ResolvedProject, ResolvedSequence, ResolvedTrack } from "../lib/types.js";
 import type { ViewSegment } from "../lib/fst/types.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import { compWordsByClip } from "../lib/comp-words.js";
-import { remapToSequenceTime } from "../lib/resolve-formatted-words.js";
 import { trackSegs, outEnd, type TrackSeg } from "../lib/coordinate-clock.js";
 import { type PlayDur } from "../lib/clock-types.js";
 import type { RefT, SeqT } from "./time.js";
 import type { RefScenes } from "./reality-schedule.js";
 import { extractRemovedSpans, silencedIn, type RemovedSpan } from "../lib/fst/removed-spans.js";
 import type { GapKind } from "../lib/fst/lane-gaps.js";
+import { laneWords, type LaneWord } from "../lib/fst/lane-words.js";
 import type { TrackRefId } from "../lib/id-types.js";
 
 /** A word of the composition, on the clock of the clip that plays it (the fold lane places
@@ -35,14 +35,9 @@ export interface DerivedWord {
   /** the recording whose clock `t` and `e` are on */
   ref: string;
 }
-/** Word across every track on the combined-sequence clock (covers cut material), carrying
- *  its track index. Branded SeqT (A6) — the /peaks and refClips axis. */
-export interface DerivedSrcWord {
-  t: SeqT;
-  e: SeqT;
-  w: string;
-  k: number;
-}
+/** Word across every track on the combined-sequence clock (covers cut and silenced material),
+ *  carrying its track index and its state. Branded SeqT (A6) — the /peaks and refClips axis. */
+export type DerivedSrcWord = LaneWord<SeqT>;
 
 /** Everything the client renders a composition from. (Was the /segments payload.) */
 export interface DerivedView {
@@ -121,16 +116,13 @@ function compTotal(segs: ViewSegment[]): number {
   return total;
 }
 
-/** Per track, remap its source-time formattedWords to sequence time, keep `formatted||bare`
- *  and `trackIndex ?? k`, then sort by t. (Was the server's buildSrcWords.) */
+/** The tracks' words (lib/fst/lane-words.ts) as one list in time order, `k` = the track's index in it. */
+const wordsOfTracks = (tracks: readonly ResolvedTrack[], sequenceOf: (tr: ResolvedTrack) => ResolvedSequence | undefined): DerivedSrcWord[] =>
+  tracks.flatMap((tr, k) => laneWords(tr, k, sequenceOf(tr)?.formattedWords)).sort((a, b) => a.t - b.t);
+
+/** Every track's words, `k` = the project's track index. */
 export function buildSrcWords(resolved: ResolvedProject): DerivedSrcWord[] {
-  const out: DerivedSrcWord[] = [];
-  resolved.tracks.forEach((tr, k) => {
-    const remapped = remapToSequenceTime(tr.formattedWords, trackTaus(tr));
-    for (const w of remapped) out.push({ t: w.startTime, e: w.endTime, w: w.formatted || w.bare, k: w.trackIndex ?? k });
-  });
-  out.sort((a, b) => a.t - b.t);
-  return out;
+  return wordsOfTracks(resolved.tracks, (tr) => resolved.sequences.find((s) => s.tracks.includes(tr)));
 }
 
 /** srcWords keyed by sequence ref (see DerivedView.srcWordsByRef). One sequence: the old
@@ -139,17 +131,7 @@ export function buildSrcWords(resolved: ResolvedProject): DerivedSrcWord[] {
 export function buildSrcWordsByRef(resolved: ResolvedProject, all: DerivedSrcWord[]): Record<string, DerivedSrcWord[]> {
   const seqs = resolved.sequences;
   if (seqs.length <= 1) return seqs[0] ? { [seqs[0].mediaRef.id]: all } : {};
-  const out: Record<string, DerivedSrcWord[]> = {};
-  for (const sq of seqs) {
-    const ws: DerivedSrcWord[] = [];
-    sq.tracks.forEach((tr, k) => {
-      for (const w of remapToSequenceTime(tr.formattedWords, trackTaus(tr)))
-        ws.push({ t: w.startTime, e: w.endTime, w: w.formatted || w.bare, k });
-    });
-    ws.sort((a, b) => a.t - b.t);
-    out[sq.mediaRef.id] = ws;
-  }
-  return out;
+  return Object.fromEntries(seqs.map((sq) => [sq.mediaRef.id, wordsOfTracks(sq.tracks, () => sq)]));
 }
 
 /**

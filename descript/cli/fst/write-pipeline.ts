@@ -26,6 +26,7 @@ import { describeSelfCheck, selfCheckRun } from "../../lib/fst/run-check.js";
 import { WriteChain } from "../../lib/fst/write-chain.js";
 import { NotPlanned, planWrite, slowInputOf, type PlanInputs, type SlowInputs, type WritePlan } from "../../lib/fst/write-plan.js";
 import { rowsForWrite, type RecordedWrite } from "../../lib/fst/write-record.js";
+import type { Issue } from "../../lib/lint/types.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/fst/write-request.js";
 import { applyEdits } from "../../lib/store/apply-edits.js";
 import type { Edit } from "../../lib/store/types.js";
@@ -33,7 +34,7 @@ import type { DescriptDocument } from "../../lib/types.js";
 import { dropOldest } from "../../lib/maps.js";
 
 /** What the pipeline asks of the lint (cli/fst/lint-plane.ts). */
-export type Findings = Pick<LintPlane, "issues" | "cached" | "mix" | "tiles">;
+export type Findings = Pick<LintPlane, "found" | "cached" | "mix" | "tiles">;
 
 export interface WriteOrder {
   request: WriteRequest;
@@ -364,10 +365,10 @@ export class WritePipeline {
     try {
       // Only a forward write's rows read the findings after it. That lint failing is not the rows' failure:
       // the write is then one that resolved nothing.
-      let after: Awaited<ReturnType<Findings["issues"]>> | undefined;
+      let after: Issue[] | undefined;
       if (write && before && !write.reversed) {
         try {
-          after = await this.o.findings.issues(view);
+          after = (await this.o.findings.found(view)).issues;
           relinted = true;
         } catch (err) {
           console.error(`[relint] ${op}:`, err);
@@ -395,7 +396,7 @@ export class WritePipeline {
     if (this.o.watched()) this.o.tell("avail", this.avail(view)); // once the row is there, and before the relint: ⌘⇧Z lights up with the ⌘Z
     if (relinted || w.defer) return;
     try {
-      await this.o.findings.issues(view);
+      await this.o.findings.found(view);
     } catch (err) {
       console.error(`[relint] ${op}:`, err);
     }

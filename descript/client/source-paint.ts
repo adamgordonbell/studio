@@ -7,8 +7,10 @@
 import type { GapKind } from "../lib/fst/lane-gaps.js";
 import { CROSS_R, paintCross } from "./frame.js";
 import { drawFreedom, drawLabels, type LabelBand } from "./label-painter.js";
+import type { LaneWordState } from "../lib/fst/lane-words.js";
+import { TICK_W, wordsOf, wordText, type WordMark } from "./word-marks.js";
 import { COL, RAWCOL, TRACKCOLS, TRACKDIM } from "./paint.js";
-import { OVERVIEW, RULER, SOURCE_FONT, WORD_ROOM, xAt, type GapPaint, type SourceFrame, type SourceNotice, type SourcePanel } from "./source-frame.js";
+import { OVERVIEW, RULER, SOURCE_FONT, TICK_ROW, WORD_ROOM, WORD_STRIP, xAt, type GapPaint, type SourceFrame, type SourceNotice, type SourcePanel } from "./source-frame.js";
 import type { TilePainter, TileSource } from "./tile-painter.js";
 
 type Ctx2D = CanvasRenderingContext2D;
@@ -52,7 +54,7 @@ function line(ctx: Ctx2D, x0: number, y0: number, x1: number, y1: number): void 
 }
 /** Diagonals across a band of a lane, kept inside it. */
 function hatch(ctx: Ctx2D, f: SourcePanel, lane: number, { x0, x1, w }: { x0: number; x1: number; w: number }, colour: string, width: number, step: number): void {
-  const y = top(f, lane), h = f.bandH - 30;
+  const y = top(f, lane), h = f.bandH - WORD_ROOM - 4;
   ctx.save(); ctx.beginPath(); ctx.rect(x0, y + 4, w, h); ctx.clip();
   ctx.strokeStyle = colour; ctx.lineWidth = width;
   for (let x = x0 - f.bandH; x < x1 + f.bandH; x += step) line(ctx, x, y + f.bandH - WORD_ROOM, x + h, y + 4);
@@ -140,7 +142,7 @@ function paintClips(ctx: Ctx2D, f: SourcePanel): void {
 }
 
 function paintGap(ctx: Ctx2D, f: SourcePanel, g: GapPaint, tiles: TilePainter, gain: number): void {
-  const st = GAP_STYLE[g.kind], y = top(f, g.lane), h = f.bandH - 30, { x0, x1, w, reveal, says } = g;
+  const st = GAP_STYLE[g.kind], y = top(f, g.lane), h = f.bandH - WORD_ROOM - 4, { x0, x1, w, reveal, says } = g;
   ctx.fillStyle = reveal ? "rgba(12,14,19,0.10)" : st.fill; ctx.fillRect(x0, y + 4, w, h);
   if (reveal?.wave) {
     const { t0, t1, x, w: ww } = reveal.wave;
@@ -160,13 +162,61 @@ function paintGap(ctx: Ctx2D, f: SourcePanel, g: GapPaint, tiles: TilePainter, g
   }
 }
 
-function paintWords(ctx: Ctx2D, f: SourcePanel, { strip, items }: NonNullable<SourcePanel["words"]>): void {
-  if (strip) { ctx.fillStyle = "rgba(10,13,17,0.62)"; f.rows.forEach((_, i) => ctx.fillRect(0, top(f, i + 1) - 24, f.w, 24)); }
-  ctx.font = SOURCE_FONT.word; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.lineWidth = 1;
-  for (const { x, lane, line: mark, text } of items) {
-    const y0 = top(f, lane), y1 = top(f, lane + 1);
-    if (mark) { ctx.strokeStyle = "rgba(190,208,235,0.5)"; line(ctx, x, y0, x, y1); }
-    if (text !== null) { ctx.fillStyle = trackColour(lane); ctx.fillText(text, x + 3, y1 - 7); }
+const NOT_SAID = "#8fc7ff", SILENCED = "#ffb24e";
+
+/** A word that is there but not heard is marked by a line, and by blue or orange beside it: dashed
+ *  under one the sequence does not have, through one under a silence. */
+function wordInk(state: LaneWordState, track: string): { colour: string; under: boolean; through: boolean } {
+  switch (state) {
+    case "played": case "cut": return { colour: track, under: false, through: false };
+    case "dominated": return { colour: NOT_SAID, under: true, through: false };
+    case "silenced": return { colour: SILENCED, under: false, through: true };
+  }
+}
+
+/** Filled for a word that is heard, in two pieces when it is cut; hollow for one the sequence does
+ *  not have; a cross for one under a silence. */
+function paintTick(ctx: Ctx2D, state: LaneWordState, x: number, y: number, h: number, track: string): void {
+  const colour = wordInk(state, track).colour;
+  ctx.fillStyle = colour; ctx.strokeStyle = colour; ctx.lineWidth = 1.5;
+  switch (state) {
+    case "played": ctx.fillRect(x, y, 3, h); return;
+    case "cut": ctx.fillRect(x, y, 3, h / 2 - 2); ctx.fillRect(x, y + h / 2 + 2, 3, h / 2 - 2); return;
+    case "dominated": ctx.strokeRect(x + 0.75, y + 0.75, TICK_W - 1.5, h - 1.5); return;
+    case "silenced": line(ctx, x, y + 3, x + TICK_W, y + h - 3); line(ctx, x + TICK_W, y + 3, x, y + h - 3);
+  }
+}
+
+/** A count in a cell. Its lower edge is dashed when it holds a word the sequence does not have, its
+ *  upper edge heavy when it holds one under a silence. */
+function paintCount(ctx: Ctx2D, m: WordMark, y: number, h: number, track: string): void {
+  const words = wordsOf(m), w = m.w - 2, has = (s: LaneWordState): boolean => words.some((word) => word.state === s);
+  ctx.fillStyle = "#0b0e13"; ctx.fillRect(m.x, y, w, h);
+  ctx.strokeStyle = track; ctx.lineWidth = 1; ctx.globalAlpha = 0.55; ctx.strokeRect(m.x + 0.5, y + 0.5, w - 1, h - 1); ctx.globalAlpha = 1;
+  if (has("dominated")) { ctx.strokeStyle = NOT_SAID; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); line(ctx, m.x, y + h - 1, m.x + w, y + h - 1); ctx.setLineDash([]); }
+  if (has("silenced")) { ctx.fillStyle = SILENCED; ctx.fillRect(m.x, y, w, 3); }
+  ctx.fillStyle = "#d6dce8"; ctx.fillText("+" + words.length, m.x + w / 2, y + h - 3);
+}
+
+function paintWords(ctx: Ctx2D, f: SourcePanel, { lanes, lines }: NonNullable<SourcePanel["words"]>): void {
+  ctx.textBaseline = "alphabetic"; ctx.strokeStyle = "rgba(190,208,235,0.5)"; ctx.lineWidth = 1;
+  for (const { x, lane } of lines) line(ctx, x, top(f, lane), x, top(f, lane + 1));
+  for (const { lane, marks } of lanes) {
+    const y1 = top(f, lane + 1), y = y1 - WORD_STRIP + 1, h = TICK_ROW - 3, track = trackColour(lane);
+    ctx.fillStyle = "rgba(10,13,17,0.62)"; ctx.fillRect(0, y1 - WORD_STRIP, f.w, WORD_STRIP);
+    ctx.font = SOURCE_FONT.word; ctx.textAlign = "left";
+    for (const m of marks) {
+      if (m.kind === "tick") { paintTick(ctx, m.word.state, m.x, y, h, track); continue; }
+      if (m.kind === "many") continue;
+      const ink = wordInk(m.word.state, track), x0 = m.x + 3, x1 = x0 + m.w;
+      ctx.fillStyle = ink.colour; ctx.fillText(wordText(m.word), x0, y1 - 7);
+      ctx.strokeStyle = ink.colour; ctx.lineWidth = 1.5;
+      if (ink.under) { ctx.setLineDash([4, 3]); line(ctx, x0, y1 - 3, x1, y1 - 3); ctx.setLineDash([]); }
+      if (ink.through) line(ctx, x0, y1 - 12, x1, y1 - 12);
+    }
+    ctx.font = SOURCE_FONT.count; ctx.textAlign = "center";
+    for (const m of marks) if (m.kind === "many") paintCount(ctx, m, y, h, track);
+    ctx.textAlign = "left";
   }
 }
 
@@ -180,7 +230,7 @@ function paintLabels(ctx: Ctx2D, f: SourcePanel, band: (lane: number) => LabelBa
 
 /** Orange silences, blue brings back; the words on it say which too. */
 function paintDrag(ctx: Ctx2D, f: SourcePanel, d: NonNullable<SourcePanel["drag"]>): void {
-  const y = top(f, d.lane), h = f.bandH - 30, w = Math.max(2, d.x1 - d.x0), edge = d.restores ? "#4a8de0" : "#ff9628";
+  const y = top(f, d.lane), h = f.bandH - WORD_ROOM - 4, w = Math.max(2, d.x1 - d.x0), edge = d.restores ? "#4a8de0" : "#ff9628";
   ctx.fillStyle = d.restores ? "rgba(70,140,230,0.28)" : "rgba(255,150,40,0.28)"; ctx.fillRect(d.x0, y + 4, w, h);
   hatch(ctx, f, d.lane, { ...d, w }, d.restores ? "rgba(150,200,255,0.6)" : "rgba(255,200,120,0.55)", 1.5, 9);
   ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.strokeRect(d.x0, y + 4, w, h);
@@ -191,13 +241,13 @@ function paintDrag(ctx: Ctx2D, f: SourcePanel, d: NonNullable<SourcePanel["drag"
 /** Blue like the fold lane's, with an orange bar under it for what a silence would cut. */
 function paintSelection(ctx: Ctx2D, f: SourcePanel, { lane, x0, x1, text, cuts }: NonNullable<SourcePanel["selection"]>): void {
   const y = top(f, lane), w = Math.max(2, x1 - x0);
-  ctx.fillStyle = "rgba(90,150,230,0.18)"; ctx.fillRect(x0, y + 4, w, f.bandH - 30);
-  ctx.strokeStyle = "#5a96e6"; ctx.lineWidth = 2; ctx.strokeRect(x0, y + 4, w, f.bandH - 30);
+  ctx.fillStyle = "rgba(90,150,230,0.18)"; ctx.fillRect(x0, y + 4, w, f.bandH - WORD_ROOM - 4);
+  ctx.strokeStyle = "#5a96e6"; ctx.lineWidth = 2; ctx.strokeRect(x0, y + 4, w, f.bandH - WORD_ROOM - 4);
   ctx.fillStyle = "#7fb0ff";
-  for (const x of [x0, x1]) { ctx.fillRect(x - 4, y + 4, 8, 7); ctx.fillRect(x - 4, y + f.bandH - 33, 8, 7); }
+  for (const x of [x0, x1]) { ctx.fillRect(x - 4, y + 4, 8, 7); ctx.fillRect(x - 4, y + f.bandH - WORD_ROOM - 7, 8, 7); }
   ctx.font = "16px -apple-system,sans-serif"; ctx.textAlign = "left"; ctx.fillText(text, x0 + 6, y + 22);
   ctx.fillStyle = "#ff9628";
-  for (const [a, b] of cuts) { const by = y + f.bandH - 31; ctx.fillRect(a, by, Math.max(2, b - a), 4); ctx.fillRect(a, by - 5, 2, 9); ctx.fillRect(b - 2, by - 5, 2, 9); }
+  for (const [a, b] of cuts) { const by = y + f.bandH - WORD_ROOM - 5; ctx.fillRect(a, by, Math.max(2, b - a), 4); ctx.fillRect(a, by - 5, 2, 9); ctx.fillRect(b - 2, by - 5, 2, 9); }
 }
 
 function paintLanes(ctx: Ctx2D, f: SourcePanel, tiles: TilePainter): void {
@@ -216,7 +266,6 @@ function paintLanes(ctx: Ctx2D, f: SourcePanel, tiles: TilePainter): void {
     for (const i of each) if (f.rows[i].bands === null) tiles.wave(ctx, "s", mic(f, i), t0, t1, { x: xOf(t0), w: xOf(t1) - xOf(t0), y: top(f, i) + 4, h: f.bandH - 8 }, trackColour(i), gain);
   }
   if (f.words) paintWords(ctx, f, f.words);
-  if (f.hidden.words) note("words hidden — zoom in", 9);
   if (f.hidden.labels) note("labels hidden — zoom in", 26);
   paintLabels(ctx, f, band);
   if (f.hidden.freedom) note("edge freedom hidden — zoom in", 44);

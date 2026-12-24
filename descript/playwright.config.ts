@@ -13,9 +13,10 @@ import { defineConfig } from "@playwright/test";
 //   fst-problems-panel.spec.ts — the Problems panel: a failed /lint, and what each row offers
 //   fst-sped-clips.spec.ts    — a clip played at another speed is shown but not editable
 //   fst-lane-gaps.spec.ts     — removed bands and spacers in the source lanes: hover, drag, ✕
+//   fst-lane-words.spec.ts    — every word of a source lane has a mark, at any zoom
 export default defineConfig({
   testDir: "test",
-  testMatch: ["fst-edit-ui.spec.ts", "fst-server-http.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-doc-cache.spec.ts", "fst-questions.spec.ts", "fst-problems-panel.spec.ts", "fst-sped-clips.spec.ts", "fst-lane-gaps.spec.ts"],
+  testMatch: ["fst-edit-ui.spec.ts", "fst-server-http.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-doc-cache.spec.ts", "fst-questions.spec.ts", "fst-problems-panel.spec.ts", "fst-sped-clips.spec.ts", "fst-lane-gaps.spec.ts", "fst-lane-words.spec.ts"],
   fullyParallel: true,
   // ~750 MB per server (the decoded fixture audio); 4 is comfortable on this machine.
   workers: process.env.FST_WORKERS ? Number(process.env.FST_WORKERS) : 4,

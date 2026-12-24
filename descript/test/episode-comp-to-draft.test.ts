@@ -1,6 +1,7 @@
 /** comp-to-draft — an edit made on the composition, carried back into its draft. */
 import { describe, it, expect } from "vitest";
-import { compToDraft, onlyPins, takesWords, type SeqWord, type ClipSpan } from "../lib/episode/comp-to-draft.js";
+import { compToDraft, onlyPins, type SeqWord, type ClipSpan } from "../lib/episode/comp-to-draft.js";
+import { countWords, kindOf } from "../lib/episode/step-words.js";
 
 const md = (...lines: string[]) => lines.join("\n\n") + "\n";
 
@@ -86,11 +87,17 @@ describe("compToDraft", () => {
     expect(r2.draft).toBe(DRAFT.replace("all of them.\n", "all of them.\n\n> don: Yeah.\n"));
   });
 
-  it("tells a change that takes words out of the draft from one that only adds", () => {
-    const lines = (clips: ClipSpan[]) => takesWords(pull(DRAFT, clips)).map((c) => c.line);
-    expect(lines([CLIPS[0], CLIPS[1], at("And then the second thing we did was throw every one of those rules away, and it got better.")])).toEqual([]);
-    expect(lines([CLIPS[0], CLIPS[2]])).toEqual([7]); // a line the build did not place
-    expect(lines([CLIPS[0]])).toEqual([7, 9]); // --limit
+  it("names each place the words differ, and counts them by what they are", () => {
+    const places = (draft: string, clips: ClipSpan[]) => pull(draft, clips).places;
+    expect(places(DRAFT, CLIPS)).toEqual([]);
+    expect(places(DRAFT, [CLIPS[0], CLIPS[2]])).toMatchObject([{ line: 7, kind: "not played", plays: "", words: 9 }]);
+    const back = places(DRAFT, [CLIPS[0], CLIPS[1], at("And then the second thing we did was throw every one of those rules away, and it got better.")]);
+    expect(back).toEqual([{ line: 9, kind: "run through", draft: "", plays: "and then", words: 2 }]);
+    expect(kindOf(0, ["don"], ["adam", "adam"])).toBe("other speaker");
+    expect(kindOf(0, ["don"], ["adam", "don"])).toBe("run through");
+    expect(kindOf(1, ["adam"], ["adam", "adam"])).toBe("other words");
+    expect(countWords([...back, { line: 2, kind: "other speaker", draft: "", plays: "yeah", words: 1 }])).toBe("3 word(s): 1 said by the other speaker inside a line, 2 played and not in the draft");
+    expect(countWords([])).toBe("");
   });
 
   it("clips reordered: the lines follow the playing order", () => {

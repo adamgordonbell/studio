@@ -29,7 +29,7 @@ export const STAGES = [
   { name: "fix-words", runs: "replace-sequence-transcript, then sync", asserts: "the corrected words are in narration.md, which is the sequence's text; and in transcript.md a merge, a split and a word beside the other speaker's short turn", minutes: 15 },
   { name: "label", runs: "label --no-imprint", asserts: "every track has its labels", minutes: 30 },
   { name: "build", runs: "build --draft", asserts: "saved, and the composition is in data.toml", minutes: 30 },
-  { name: "in-step", runs: "pull --force, check, pull, apply (dry)", asserts: "check holds; the second pull and apply have nothing to do", minutes: 15 },
+  { name: "in-step", runs: "check, pull, check, pull, apply (dry)", asserts: "the first check fails on as many words as the build said it plays otherwise than the draft, and names pull (or holds, when it said none); after the pull check holds, and the second pull and apply have nothing to do", minutes: 15 },
   { name: "cut-narration", runs: "apply --apply on a draft without its first and last narration paragraph; check", asserts: "saved with no clip moved, and check holds", minutes: 15 },
   { name: "add-narration", runs: "apply with the two paragraphs back; check; pull", asserts: "they go in as new lines with no clip moved, check holds, pull has nothing to do", minutes: 20 },
   { name: "headings", runs: "apply --apply on a draft with its first heading reworded, one added and one taken out; check; pull", asserts: "the plan lists those three headings and moves no clip, check holds, pull has nothing to do", minutes: 15 },
@@ -88,6 +88,10 @@ export function checkHolds({ code, out }: { code: number | null; out: string }):
   return { holds: labels, labels, broken };
 }
 
+/** How many words a composition plays otherwise than its draft, as `build` says when it is done and `check`
+ *  on the row of that link; 0 when neither names any. */
+export const wordsOff = (out: string): number => Number(/^(?:⚠ \d+ line\(s\) of the draft are not what|FAIL {2}composition = draft ).*?, (\d+) word\(s\): /m.exec(out)?.[1] ?? 0);
+
 /** The places `descript apply` names for each new line it had to guess the place of: its line in the
  *  draft, the time in seconds it would play, and all of them in time order. */
 export function offeredTakes(out: string): { line: number; at: number; takes: number[] }[] {
@@ -130,7 +134,7 @@ export function headingChanges(out: string): string[] {
 /** The words an apply that refuses says were cut from the composition since it was in step with the draft,
  *  each with its line of the draft. Empty for any other output. */
 export function handCuts(out: string): { line: number; words: string }[] {
-  const list = /^ {2}edits of the composition:\n((?: {3}.*\n)*)/m.exec(out)?.[1] ?? "";
+  const list = /^ {2}in the composition:\n((?: {3}.*\n)*)/m.exec(out)?.[1] ?? "";
   return [...list.matchAll(/^ {3}line (\d+): cut "(.*?)"(?:$|[;,])/gm)].map(([, line, words]) => ({ line: Number(line), words }));
 }
 

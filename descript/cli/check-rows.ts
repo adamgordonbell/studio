@@ -12,6 +12,7 @@ import type { RepeatPin } from "../lib/episode/pin-repeats.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
 import { byHand, onlyPins, wordsChanged, type Change, type Conflict, type ThreeWay } from "../lib/episode/three-way.js";
 import { RECORDS } from "../lib/episode/step-record.js";
+import { countWords } from "../lib/episode/step-words.js";
 
 export type Verdict = "ok" | "fail" | "warn" | "skip";
 export interface CheckRow { verdict: Verdict; link: string; detail: string; lines: string[] }
@@ -62,7 +63,7 @@ export interface CompositionFacts {
   /** the comparison the other way, words only the composition has: the lines a pull would change;
    *  the draft is cut from another file (its path) than the sequence's transcript (its path);
    *  the transcript is not the sequence's text, so it cannot be judged; or not asked. */
-  pull?: Pick<Pull, "changes" | "asText" | "bareIsText" | "unpinned" | "playsOnce" | "apart" | "headings"> | { cutFrom: string; notFrom: string } | "transcript differs";
+  pull?: Pick<Pull, "changes" | "asText" | "bareIsText" | "unpinned" | "playsOnce" | "apart" | "headings"> & Partial<Pick<Pull, "places">> | { cutFrom: string; notFrom: string } | "transcript differs";
 }
 
 export function compositionRow(f: CompositionFacts): CheckRow {
@@ -77,7 +78,8 @@ export function compositionRow(f: CompositionFacts): CheckRow {
     // every differing line, both ways round: words only the draft has, and words only the composition plays
     const lines = f.pull.changes.flatMap((ch) => [`  line ${ch.line}`, `    draft: ${clip(ch.before)}`, ...ch.after.map((l) => `    plays: ${clip(l)}`)]);
     lines.push(...pullNotes(f.pull));
-    return row("fail", link, `${name}: ${f.pull.changes.length} line(s) where the draft and the composition differ (\`descript pull --dry-run\` shows them). ${f.fix}`, lines);
+    const words = countWords(f.pull.places ?? []);
+    return row("fail", link, `${name}: ${f.pull.changes.length} line(s) where the draft and the composition differ${words && `, ${words}`} (\`descript pull --dry-run\` shows them). ${f.fix}`, lines);
   }
   const headings = typeof f.pull === "object" ? f.pull.headings.length : 0;
   if (typeof f.pull === "object" && !inStep({ ...f.pull, headings: [] })) {
@@ -123,8 +125,8 @@ export const conflictLines = (both: readonly Conflict[]): string[] =>
 export function editedByHand(s: Pick<ThreeWay, "mine" | "theirs" | "both">, names: { draft: string; comp: string }): string[] {
   const cut = byHand(s);
   return [
-    `\n"${names.comp}" was edited since it was last in step with ${names.draft}, and applying the draft would undo that:`,
-    ...(cut.length ? ["  edits of the composition:", ...changeLines(cut)] : []),
+    `\n"${names.comp}" plays what ${names.draft} does not say, by its build or an edit since, and applying the draft would undo that:`,
+    ...(cut.length ? ["  in the composition:", ...changeLines(cut)] : []),
     ...(s.both.length ? ["  edited in the draft and in the composition:", ...conflictLines(s.both)] : []),
     ...(s.mine.length ? ["  edits of the draft, ready to go in after that:", ...changeLines(s.mine)] : []),
     `Nothing changed. \`descript pull\` takes the composition's edits into the draft and leaves the draft's own; then apply again.\nTo undo them instead, and have the composition play the draft as it is: --restore.`,

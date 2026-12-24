@@ -12,7 +12,9 @@
  * The episode's data.toml: when the nearest data.toml above the draft has a `[descript]`
  * table (lib/episode/pointers.ts), the project may be left off (it is read from there), and
  * after the save the composition and its draft are written into that table, so `descript
- * check` holds the new composition to this draft with nothing to add by hand. A project the
+ * check` holds the new composition to this draft with nothing to add by hand. The words the build
+ * plays that the draft does not have, and the other way round, are listed at the end, and `descript
+ * pull` writes them into the draft (`recordBuilt` below). A project the
  * table lists as retired is refused unless --allow-retired is passed.
  *
  * --discard-comp-edits: with --replace, rebuild even though the composition is frozen: it
@@ -67,7 +69,7 @@ import { cutFromSources, loadEpisodePointers, pointersForDraft, recordCompositio
 import { compositionStage } from "../lib/episode/stage.js";
 import { pullComposition, sourceTexts } from "../lib/episode/comp-plays.js";
 import { writeRecord } from "../lib/episode/step-record.js";
-import { takesWords } from "../lib/episode/comp-to-draft.js";
+import { countWords, describePlace } from "../lib/episode/step-words.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { buildVerdict, type NameTaken } from "../lib/build/build-verdict.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
@@ -147,14 +149,14 @@ function writeReports(file: string, stats: BuildCompositionStats): void {
 /**
  * After the save, write into the episode's data.toml which draft the composition is built from, which
  * `descript check` reads, and the files the project was made from (`sourceFiles`, when this build
- * proved them). Then the draft itself.
+ * proved them). Returns what `recordBuilt` has to say.
  */
-async function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name: string; draft: string; sourceFiles: string[]; doc: DescriptDocument; markdown: string }): Promise<void> {
+async function recordInEpisode(episode: EpisodePointers, o: { projectId: string; name: string; draft: string; sourceFiles: string[]; doc: DescriptDocument; markdown: string; part: boolean }): Promise<string[]> {
   const { dataToml } = episode;
   const did = recordComposition(dataToml, o.projectId, o.name, o.draft);
   if (did === "other-project") {
     console.log(`   ${dataToml} names another project (${episode.projectId}): "${o.name}" not recorded there`);
-    return;
+    return [];
   }
   console.log(`   ${dataToml}: composition "${o.name}" ↔ ${path.relative(episode.episodeDir, o.draft)} (${did})`);
   // The build is saved: what can't be written here is said, and stops nothing.
@@ -164,39 +166,42 @@ async function recordInEpisode(episode: EpisodePointers, o: { projectId: string;
     console.warn(`   (source_audio not recorded: ${(e as Error).message})`);
   }
   try {
-    await writePlayedWords(dataToml, o.name, o.doc, o.markdown);
+    return await recordBuilt(dataToml, o.name, o.doc, o.markdown, o.part);
   } catch (e) {
-    console.warn(`   (draft not updated with the build's played-through words: ${(e as Error).message})`);
+    console.warn(`   (the draft and what was built not compared: ${(e as Error).message})`);
+    return [];
   }
 }
 
+/** How many of the places are listed. */
+const PLACES = 40;
+
 /**
- * The build plays a few short words the draft cut (its [BRIDGE] words: cutting a fraction of a second
- * of speech between two kept pieces sounds worse than the word). Write them into the draft, so the
- * draft says exactly what was built and `descript check` holds with no exceptions. Safe to do here and
- * only here: a composition cut by hand is frozen and never comes back through build
- * (build-verdict.ts), so a word you removed by ear is never put back by this. It only adds: a line the
- * build did not place, or that `--limit` left out, stays in the draft. `built` is the text that was
- * built; a draft edited since is its owner's.
+ * What the build plays, put on record and told: the lines to print when all else is said, none when the
+ * composition says what the draft does. A build plays a few words the draft does not have (what the other
+ * speaker says inside a line; a word between two lines a fraction of a second apart, where a cut sounds
+ * worse than the word), and may lack some it has (a line whose audio is in another's). It changes no
+ * draft: `check` fails on them until a `pull` writes them in, or the draft is worded another way and built again.
  *
- * What the composition plays, as a draft, is kept as the last time the two were in step
- * (lib/episode/step-record.ts): a line the build did not place is then the draft's own, for `apply`.
+ * On record as the last time the two were in step (lib/episode/step-record.ts) is the draft that was
+ * built, so that a `pull` knows every difference for the build's. With `--limit` (`part`) it is what the
+ * composition plays: the rest of the draft was left out, and a `pull` must not take it for cut.
  */
-export async function writePlayedWords(dataToml: string, name: string, doc: DescriptDocument, built: string): Promise<void> {
+export async function recordBuilt(dataToml: string, name: string, doc: DescriptDocument, built: string, part: boolean): Promise<string[]> {
   const ep = loadEpisodePointers(dataToml);
   const pair = ep.compositions.find((c) => c.name === name);
   const sources = sourceTexts(ep);
-  if (!pair || !sources || !cutFromSources(ep, pair)) return;
+  if (!pair || !sources || !cutFromSources(ep, pair)) return [];
   const pulled = await pullComposition(doc, sources, name, built);
-  writeRecord(ep, name, pulled.draft); // what was built, whatever the draft says beside it
-  if (fs.readFileSync(pair.draft, "utf8") !== built) return console.log("   draft: edited while it was built, so left as it is");
-  if (!pulled.changes.length) return;
-  if (pulled.headings.some((h) => h.kind === "not in composition")) return console.log("   draft: left as it is: it has headings the build does not");
-  const lost = takesWords(pulled);
-  if (lost.length) return console.log(`   draft: left as it is: ${lost.length} line(s) say words the build does not play (line ${lost.map((c) => c.line).join(", ")})`);
-  fs.writeFileSync(pair.draft, pulled.draft);
-  console.log(`   draft: ${pulled.changes.length} line(s) updated with the words the build plays through`);
-  for (const c of pulled.changes) console.log(`     line ${c.line}: ${c.after.join(" | ").slice(0, 150)}`);
+  writeRecord(ep, name, part ? pulled.draft : built);
+  if (part || !pulled.places.length) return [];
+  const { places } = pulled, lines = new Set(places.map((p) => p.line)).size;
+  return [
+    `\n⚠ ${lines} line(s) of the draft are not what "${name}" plays, ${countWords(places)}`,
+    ...places.slice(0, PLACES).map((p) => `   ${describePlace(p)}`),
+    ...(places.length > PLACES ? [`   … and ${places.length - PLACES} more`] : []),
+    `   \`descript check\` fails until the draft says so too: \`descript pull ${ep.episodeDir}\` brings it into line.`,
+  ];
 }
 
 export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
@@ -346,11 +351,12 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   // Record the pairing: this draft is what the composition is held to from here on
   // (the comp-draft-missing lint).
   registerDraft(projectId, name, draft);
+  let otherWords: string[] = [];
   if (episode) {
     // Files named here that all proved to be the uploads become the episode's pointer. A folder with
     // other files in it is not a clean list to record.
     const named = seeded > 0 && sourceAudio ? expandSourceFiles(sourceAudio) : [];
-    await recordInEpisode(episode, { projectId, name, draft, sourceFiles: named.length === seeded ? named : [], doc: result.doc, markdown });
+    otherWords = await recordInEpisode(episode, { projectId, name, draft, sourceFiles: named.length === seeded ? named : [], doc: result.doc, markdown, part: segments.length < whole.length });
   }
 
   // No row: undone from History a build would take with it every edit made in the composition since.
@@ -360,6 +366,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   }, before, saved);
 
   printOpenLines();
+  for (const line of otherWords) console.log(line);
   const url = `https://web.descript.com/${projectId}`;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: ${url}`);

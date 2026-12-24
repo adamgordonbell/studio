@@ -61,11 +61,26 @@ Said, but no part of the relation:
 - **Clips of no sequence of the episode**: an AI voice's patch, a stray recording, a clip that plays a raw file and not its sequence. `check`, `pull` and `apply` list each with its words. None is written into a draft, and `apply` never moves or removes one. A draft line that such a clip is heard saying stays, and is not asked for on a transcript.
 - **The level of a heading.** A marker has none, so `#` against `###` is no difference. A pull writes a new heading as `##` and leaves the level of one that stays.
 
+## What a build adds
+
+A clip plays all that is said in its stretch of the recording, so right after a `build` the two can differ by a few words:
+
+- **The other speaker's**, said inside a line: "Mm-hmm", "Nice". A legal line runs on past them, and its clip plays them. The build does not cut around them: a cut each side of every "yeah" is a jump each time, where the draft asked for one line.
+- **A word between two lines** that are half a second or less apart. The lines become one clip, and the word is heard.
+- **A line it could not follow**: placed by nearly its words, or played as part of another line's clip.
+
+The build lists them when it is done, a line each, with the number of words of each kind. `check` then fails, with the same number, until the draft and the composition say the same:
+
+- `descript pull` writes what plays into the draft. It needs no `--force`: the draft on record is the one that was built, so the difference is the build's. An interjection becomes a line of its speaker's, and the line around it two.
+- Or word the line so that a cut is there (` ... `, or two lines), and build again.
+
+`apply` refuses until one or the other is done. Two people talking over each other are not judged: the sequence's text has one word after another, and what is under them is not in it. A clip that plays such a sound passes.
+
 ## Whose change it is
 
 A draft and a composition that differ do not say which of them was edited. So the last time they were in step is kept, in `.in-step/<composition>.json` beside `data.toml`: a draft that said just what the composition played then.
 
-- `build`, `pull` and `apply --apply` write it when they are done. Any command that finds the two in step writes it too, `check` among them. `sync` carries it along with the draft. A command that finds a difference and settles nothing leaves it as it is.
+- `build`, `pull` and `apply --apply` write it when they are done. (After a `build` it is the draft that was built, though the composition may play a few other words: "What a build adds", below.) Any command that finds the two in step writes it too, `check` among them. `sync` carries it along with the draft. A command that finds a difference and settles nothing leaves it as it is.
 - What the draft has against it, you wrote. What the composition plays against it was done to the composition: a cut by ear, a clip dragged out or moved, a marker. A level, an effect, a silence trim or a filler cut is no change here.
 
 So most edits need no flag:

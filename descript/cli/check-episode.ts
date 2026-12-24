@@ -61,7 +61,7 @@ import { draftPathFor, registerDraft, registerTranscript, transcriptPathFor } fr
 import { openEpisode } from "./open-episode.js";
 import { legalCut, type LegalVerdict } from "../lib/episode/legal-cut.js";
 import { inStep, pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
-import { writeRecord } from "../lib/episode/step-record.js";
+import { readRecord, writeRecord } from "../lib/episode/step-record.js";
 import { cutFromSources, mainSource, type CompositionPointer } from "../lib/episode/pointers.js";
 import { sequenceLink } from "../lib/episode/chain-check.js";
 import { oneSource, unlabelledSource, type Sources } from "../lib/episode/sources.js";
@@ -185,8 +185,11 @@ async function main() {
     const not = result.skipped.get("comp-draft-missing");
     // Which side moved, and so which command puts it right? The stage says: a composition
     // nothing has touched since its build cannot be the one that changed.
-    const fixFor = (comp: string): string =>
-      compositionStage(log, comp).state === "rebuildable"
+    // The draft on record (step-record.ts), when it is the draft as it is now, says it outright.
+    const fixFor = (comp: string, draft: string): string =>
+      fs.existsSync(draft) && readRecord(ptr, comp) === fs.readFileSync(draft, "utf8")
+        ? `The draft was not edited since they were last on record as built or in step, so \`descript pull\` puts it right: it writes what the composition plays into the draft`
+        : compositionStage(log, comp).state === "rebuildable"
         ? `The composition has not been edited since it was built, so the draft was: \`descript build --replace\` applies it, or \`descript apply\` in place`
         : `If the draft was edited, \`descript apply\` puts it into the composition in place. If the composition was edited, \`descript pull\` makes the draft follow it`;
     for (const c of ptr.compositions) {
@@ -197,7 +200,7 @@ async function main() {
         inProject: [...compNames],
         needs: not,
         missing: compIssues.filter((i) => compositionOf(i.subject) === inDoc).map((i) => findingText(i)),
-        fix: fixFor(c.name),
+        fix: fixFor(c.name, c.draft),
       };
       // Not a link, a stage: may this composition still be rebuilt from its draft, or is it
       // the source now? Read from the project's commit log (lib/episode/stage.ts). Printed

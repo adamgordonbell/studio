@@ -3,11 +3,12 @@
  *
  * Usage: descript delete <id> [id...]
  */
+import { fileURLToPath } from "node:url";
 import { getDescriptJWT, api } from "../lib/descript-api.js";
 import { commandFlags } from "./flags.js";
 import { EXIT, exitFor, runMain } from "./exit.js";
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const ids = commandFlags({}).positional;
   if (ids.length === 0) {
     console.error("Usage: descript delete <id> [id...]");
@@ -27,4 +28,6 @@ async function main(): Promise<void> {
   process.exitCode = exitFor({ done, not: ids.length - done });
 }
 
-runMain(main);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  runMain(main);
+}

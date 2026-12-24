@@ -15,16 +15,24 @@
  * Edits are live. The project is backed up first, and a step the save gate refuses is not sent.
  */
 
+import { fileURLToPath } from "node:url";
+
 import { commandFlags } from "./flags.js";
 import { EXIT, runMain } from "./exit.js";
 
-const { positional: [project, name, ...recordings], options } = commandFlags({ values: ["from", "speakers"] });
-if (!project || !name || recordings.length === 0) {
-  console.error('Usage: descript add-media <project-id> <sequence-name> [--speakers "Name"] <file1> [file2 ...]\n' +
-    '       descript add-media <project-id> <sequence-name> --from <source project> [--speakers "Name"] <recording name> [...]');
-  process.exit(EXIT.error);
+export async function main(): Promise<void> {
+  const { positional: [project, name, ...recordings], options } = commandFlags({ values: ["from", "speakers"] });
+  if (!project || !name || recordings.length === 0) {
+    console.error('Usage: descript add-media <project-id> <sequence-name> [--speakers "Name"] <file1> [file2 ...]\n' +
+      '       descript add-media <project-id> <sequence-name> --from <source project> [--speakers "Name"] <recording name> [...]');
+    process.exit(EXIT.error);
+  }
+  const passed = (["from", "speakers"] as const).flatMap((f) => (options[f] ? [`--${f}`, options[f]] : []));
+  // argv[1] stays this file, so create-project's own "run if invoked directly" guard doesn't fire too.
+  process.argv = [process.argv[0], process.argv[1], name, "--into", project, ...passed, ...recordings];
+  await (await import("./create-project.js")).main();
 }
-const passed = (["from", "speakers"] as const).flatMap((f) => (options[f] ? [`--${f}`, options[f]] : []));
-// argv[1] stays this file, so create-project's own "run if invoked directly" guard doesn't fire too.
-process.argv = [process.argv[0], process.argv[1], name, "--into", project, ...passed, ...recordings];
-runMain(async () => (await import("./create-project.js")).main());
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  runMain(main);
+}

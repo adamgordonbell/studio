@@ -511,6 +511,16 @@ it("says so when a voice named in --speakers talks in two sequences", async () =
 describe("locateSegments: two speakers, each in his own recording", () => {
   // both recordings start at 0, so the same time in the two is two different moments
   const locateApart = async (draft: string, sam: AlignmentWord<RefT>[], pat: AlignmentWord<RefT>[]) => {
+  it("a bare line runs over words of the unlabelled sequence that are under another voice; a labelled one does not", async () => {
+    const tape = sequence(recording(say("sam", 5, "this story starts"), say("pat", 6.2, "in a damp"), say("sam", 7.4, "basement")), "read");
+    const placed = async (draft: string, unlabelled: string) => {
+      const segments = buildSegments(draft);
+      const { outcomes } = await locateSegments(segments, [tape], [], [], VOICES, new Map([["narrator", "sam"], ["sam", "sam"]]), { episode: { refs: new Set(["read"]), unlabelled } });
+      return outcomes.get(segments[0])?.kind;
+    };
+    expect(await placed("this story starts in a damp basement", "read")).toBe("placed");
+    expect(await placed("> Sam: this story starts in a damp basement", "read")).toBe("unplaced");
+  });
     const segments = buildSegments(draft);
     const { outcomes, stats } = await locateSegments(
       segments, [sequence(sam, "seq-1"), sequence(pat, "seq-2")], [], [], VOICES, new Map([["sam", "sam"], ["pat", "pat"]]),

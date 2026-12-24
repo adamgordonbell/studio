@@ -122,9 +122,17 @@ export async function discoverSpeakerMapping(
 ): Promise<Routes> {
   const candidates = routeCandidates(sequences, tracks);
   if (candidates.length === 0) throw new Error("No tracks with alignment data found");
-  if (speakerOverrides && speakerOverrides.size > 0 && voiceMap) return routesByOverride(candidates, voiceMap, speakerOverrides, episode);
+  if (speakerOverrides && speakerOverrides.size > 0 && voiceMap) return inOneVoice(routesByOverride(candidates, voiceMap, speakerOverrides, episode), episode);
   const routes = await routesByEmbedding(candidates, sampleLines(segments), episode);
   if (voiceMap) addRoutesByVoiceName(routes, voiceMap, segments);
+  return inOneVoice(routes, episode);
+}
+
+/** The bare lines' route takes every word of the unlabelled sequence: its transcript has no labels, so a
+ *  line cut from it may run over words the transcriber put under another voice. */
+function inOneVoice(routes: Routes, episode?: EpisodeSequences): Routes {
+  const route = routes.get(UNLABELLED)?.find((r) => r.mediaRefId === episode?.unlabelled);
+  if (route) routes.set(UNLABELLED, [{ ...route, oneVoice: true }]);
   return routes;
 }
 

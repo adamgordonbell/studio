@@ -908,6 +908,7 @@ export interface SpeakerRoute {
   mediaRefId: string;         // mediaRefId to use in composition taus
   readonly alignment: AlignmentWord<RefT>[]; // full alignment for boundary refinement
   chunks: AlignmentChunk[];   // pre-chunked alignment for embedding search
+  oneVoice?: true;            // every word of the recording is the speaker's, whatever voice it is under
   speakerId?: SpeakerId;      // combined-path only: speakerId from alignment
   confidence: number;         // embedding similarity confidence (0-1)
   readonly compositionText?: string;   // clean text from non-blocked composition taus (for V2 matching)

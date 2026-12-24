@@ -29,7 +29,7 @@ for a handful of words on fixtures `112` and `116` (`test/app-breaks.test.ts`).
 
 ## Words the merge leaves out though nobody talked over them
 
-Read this before chasing a `seq-solo-word-dropped` row. The app's merge leaves some words out of the
+Read this when a word you can hear is in no text. The app's merge leaves some words out of the
 combined text even when no other speaker says anything over them. It does it two ways. We keep one of
 them on purpose and fixed the other (rule 3):
 
@@ -63,8 +63,8 @@ them on purpose and fixed the other (rule 3):
   no text shows it. Usually that is a backchannel in a pause and sounds natural. Sometimes it is a real
   word ("backgammon, but like") or a repeat ("Okay. So, okay, here's"), worth a listen.
 - `build` matches a draft against the combined text, so it cannot place such a word on purpose.
-- `seq-solo-word-dropped` lists these words (info tier); under rule 3 they are the floor-holding ones. A fix run also watches its count
-  (`REGRESSION_RULES`): an edit that adds track clips, a spread above all, gives the merge more
+- No lint reports these words: they come of how the merge works, not of anything wrong in a project.
+  `leftOutWords` (`lib/left-out-words.ts`) finds them, and a fix run counts them (`lib/fst/fix-run.ts`): an edit that adds track clips, a spread above all, gives the merge more
   placeholders. A rising count means an edit took words out of the text that were in it before.
 
 ## What the app's build of 18 December 2026 changed
@@ -98,7 +98,7 @@ something has been picked, and so does ours (`rollupInputs` hands the tag on). A
 
 This is read from the app's code (build of 2026-12-18, modules 90730 and 790919, and `Fe` in the merge).
 No document we hold carries the tag: none of the fixtures, and none of about 370 backups looked at on
-2026-12-23. So `test/bleed-tag.test.ts` runs on a constructed one. `seq-solo-word-dropped` lists a
+2026-12-23. So `test/bleed-tag.test.ts` runs on a constructed one. `leftOutWords` finds a
 tagged stretch that nobody talks over like any other word left out.
 
 ## Other quirks the port keeps on purpose

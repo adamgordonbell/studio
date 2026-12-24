@@ -85,8 +85,8 @@ describe("recheck", () => {
     expect(recheck("a", asComp(100), [row("b", 100.1, { rule: "tau-filler" })], known, "tau-cut-sound")[0]).toMatch(/^fixed/);
   });
   it("a row whose id moved but says what a seen row said is not NEW", () => {
-    const seen = { info1: seenOf(row("info1", 101, { rule: "seq-solo-word-dropped", message: "129:39 adam: Yeah" }), undefined, 1) };
-    const out = recheck("a", asComp(100), [row("info2", 101.2, { rule: "seq-solo-word-dropped", message: "129:39 adam: Yeah" })], knownOf(Object.entries(seen)), "tau-cut-sound");
+    const seen = { info1: seenOf(row("info1", 101, { rule: "alignment-suspect-gap", message: "129:39 gap" }), undefined, 1) };
+    const out = recheck("a", asComp(100), [row("info2", 101.2, { rule: "alignment-suspect-gap", message: "129:39 gap" })], knownOf(Object.entries(seen)), "tau-cut-sound");
     expect(out.join("\n")).not.toMatch(/NEW/);
   });
   it("stillThere finds only an open row of the same rule within the spot", () => {

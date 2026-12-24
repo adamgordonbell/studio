@@ -46,7 +46,6 @@ import { docDuplicateMarkerIdRule } from "./rules/doc-duplicate-marker-id.js";
 import { docDuplicateSceneIdRule } from "./rules/doc-duplicate-scene-id.js";
 import { compDraftMissingRule } from "./rules/comp-draft-missing.js";
 import { seqTranscriptDriftRule } from "./rules/seq-transcript-drift.js";
-import { seqSoloWordDroppedRule } from "./rules/seq-solo-word-dropped.js";
 
 // The two audible-cut rules are COMPLEMENTARY, not duplicates, so both register:
 //   - tau-cut-sound: an edge that lands on audible sound on some track (the clip's own word
@@ -90,7 +89,6 @@ export const allRules: Rule[] = [
   docDuplicateSceneIdRule,
   compDraftMissingRule,
   seqTranscriptDriftRule,
-  seqSoloWordDroppedRule,
 ];
 
 /** The rules the editor re-runs after every edit (cli/fst-serve.ts): every rule but the CLI-only ones. */

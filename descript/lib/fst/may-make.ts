@@ -16,9 +16,8 @@ import type { RowActionSpec } from "./row-offer.js";
 /** One speaker silent where they spoke: a longer pause, two turns with less between them, a cut where the
  *  other is now the louder, the rest of an overlap. */
 const SILENCED = ["tau-silence", "tau-tight-seam", "tau-cut-sound", "tau-crosstalk"] as const satisfies readonly LiveRule[];
-/** One speaker's phrase later than it was: the pause it leaves, the next pair of turns, a word
- *  the other speaker no longer covers. */
-const PARTED = [...SILENCED, "tau-suspect-sliver", "tau-suspect-gap", "seq-solo-word-dropped"] as const satisfies readonly LiveRule[];
+/** One speaker's phrase later than it was: the pause it leaves, the next pair of turns. */
+const PARTED = [...SILENCED, "tau-suspect-sliver", "tau-suspect-gap"] as const satisfies readonly LiveRule[];
 
 /** How loud counts as silence is measured over all a composition plays, so any change to that can bring a
  *  pause anywhere in it over the bar. */

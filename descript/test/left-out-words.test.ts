@@ -1,10 +1,9 @@
-/** seq-solo-word-dropped: a word on a track, missing from the combined text, with nobody over it. */
+/** left-out-words: a word on a track, missing from the combined text, with nobody over it. */
 import { asRef } from "../lib/clock-types.js";
 import { describe, expect, it } from "vitest";
-import { seqSoloWordDroppedRule } from "../lib/lint/rules/seq-solo-word-dropped.js";
-import { lintInputs } from "../lib/lint/inputs.js";
+import { leftOutWords } from "../lib/left-out-words.js";
 import { appRollup, type RollWord } from "../lib/text/app-rollup.js";
-import { makeTau } from "../lib/doc-helpers.js";
+import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument, AlignmentWord } from "../lib/types.js";
 
 const w = (word: string, start: number, spk: string, len = 0.3): AlignmentWord => ({ word, startTime: start, endTime: start + len, speaker: { speakerId: spk } });
@@ -36,9 +35,9 @@ function doc(combined: AlignmentWord[], charlieAt = 1.0): DescriptDocument {
     ],
   } as unknown as DescriptDocument;
 }
-const check = (combined: AlignmentWord[], charlieAt?: number) => seqSoloWordDroppedRule.check(lintInputs({ doc: doc(combined, charlieAt) }));
+const check = (combined: AlignmentWord[], charlieAt?: number) => leftOutWords(resolveProject(doc(combined, charlieAt)));
 
-describe("seq-solo-word-dropped", () => {
+describe("words left out of the text", () => {
   it("is silent when only an overlapped word is missing from the combined text", () => {
     // don's "echo" lost to adam's "bravo": a crosstalk choice
     expect(check([w("alpha", 0, "spkA"), w("bravo", 0.4, "spkA"), w("charlie", 1.0, "spkA"), w("delta", 1.4, "spkA"), w("foxtrot", 4.0, "spkB")])).toEqual([]);
@@ -52,9 +51,9 @@ describe("seq-solo-word-dropped", () => {
     expect(check(all(1.325), 1.3250000000000002)).toEqual([]);
   });
 
-  it("reports words nobody talked over, one row per run", () => {
-    const issues = check([w("alpha", 0, "spkA"), w("bravo", 0.4, "spkA"), w("echo", 0.45, "spkB")]);
-    expect(issues.map((i) => [i.data.track, i.data.words, i.data.seqStart])).toEqual([
+  it("finds words nobody talked over, run by run", () => {
+    const runs = check([w("alpha", 0, "spkA"), w("bravo", 0.4, "spkA"), w("echo", 0.45, "spkB")]);
+    expect(runs.map((r) => [r.track, r.words, r.start])).toEqual([
       ["adam", "charlie delta", 1.0],
       ["don", "foxtrot", 4.0],
     ]);

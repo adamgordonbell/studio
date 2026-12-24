@@ -22,7 +22,6 @@ import type { DocDuplicateSceneIdPayload } from "./rules/doc-duplicate-scene-id.
 import type { SeqAlignmentSourceSchemaPayload } from "./rules/seq-alignment-source-schema.js";
 import type { SeqBreaksNotOursPayload } from "./rules/seq-breaks-not-ours.js";
 import type { SeqStoredVsRebuiltPayload } from "./rules/seq-stored-vs-rebuilt.js";
-import type { SeqSoloWordDroppedPayload } from "./rules/seq-solo-word-dropped.js";
 import type { SeqTranscriptDriftPayload } from "./rules/seq-transcript-drift.js";
 import type { TauContiguousSplitPayload } from "./rules/tau-contiguous-split.js";
 import type { TauCrosstalkPayload } from "./rules/tau-crosstalk.js";
@@ -58,7 +57,6 @@ export interface RulePayloads {
   "seq-stored-vs-rebuilt": SeqStoredVsRebuiltPayload | undefined; // none when the tracks could not be re-derived
   "seq-text-unpairable": undefined;
   "seq-transcript-drift": SeqTranscriptDriftPayload;
-  "seq-solo-word-dropped": SeqSoloWordDroppedPayload;
   "tau-contiguous-split": TauContiguousSplitPayload;
   "tau-crosstalk": TauCrosstalkPayload;
   "tau-filler": TauFillerPayload | undefined; // none on the truncated-labeling row

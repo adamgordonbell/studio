@@ -81,7 +81,6 @@ function baseTier(i: TierInput): Tier {
     case "seq-stored-vs-rebuilt":
     case "seq-text-unpairable":
     case "seq-transcript-drift":
-    case "seq-solo-word-dropped":
     case "tau-contiguous-split":
     case "tau-id-unique":
     case "track-duration-drift":

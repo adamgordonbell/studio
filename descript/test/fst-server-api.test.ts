@@ -338,7 +338,7 @@ describe("FST write path", () => {
     expect(ignored.map((i) => i.srcStart)).toEqual([now.srcStart]);
   });
 
-  // A row about the sequence (seq-solo-word-dropped, track-sync, alignment-suspect-gap) is placed at
+  // A row about the sequence (track-sync, alignment-suspect-gap) is placed at
   // its composition time, and its message has to say that time, not the rule's sequence time
   // ("95:17" beside 0:37). A row outside the composition has only the sequence's, and says so.
   test("a row about the sequence names the same time in its message as in its time column", async ({ request }) => {

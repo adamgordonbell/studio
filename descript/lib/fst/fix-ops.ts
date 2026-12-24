@@ -16,8 +16,6 @@
  * the run says the undo is not guaranteed.
  */
 
-import type { LiveRule } from "../lint/rule-names.js";
-
 /** The parts of a project a fix writes (docs/document-format.md, "The four layers"). */
 export type Layer = "track-clips" | "track-text" | "sequence" | "composition";
 
@@ -393,14 +391,3 @@ export const rewritesStoredText = (op: FixOp): boolean => op.rebuild === "full" 
  * (`rollup-<ROLLUP_VERSION>`: a later rule adds its own word here).
  */
 export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "replace-sequence-transcript", "carry-transcript", "repair-timings", "seq-rewrite", "rollup-2", "rollup-3"];
-
-/**
- * Lint rules whose count must not rise in a fix run, whatever their severity: a rise means the
- * fix broke something, not that it moved findings around. `descript fix-run` judges an op worse
- * when any of these counts goes up, and shows them in its table.
- *
- *   seq-solo-word-dropped   a word on a track the merge leaves out of the text though nobody
- *                           talks over it (expected, docs/app-rollup.md); a rising count means
- *                           an edit took words out of the text that were in it
- */
-export const REGRESSION_RULES: readonly LiveRule[] = ["seq-solo-word-dropped"];

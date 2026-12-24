@@ -33,8 +33,8 @@
  *                               cut from the composition are allowed)
  *
  * Every link compares text with text, never audio. A clip plays everything in its span, so a
- * word the roll-up leaves out of the text (a backchannel in the other speaker's turn, listed by
- * lint seq-solo-word-dropped; docs/app-rollup.md) can play though no layer shows it, and check
+ * word the roll-up leaves out of the text (a backchannel in the other speaker's turn;
+ * docs/app-rollup.md) can play though no layer shows it, and check
  * still passes: that is expected.
  *
  * A draft and composition found in step are recorded as such beside data.toml

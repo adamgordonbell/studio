@@ -22,7 +22,7 @@ For each op, in the table's order whatever order they are given in (`lib/fst/fix
    - A link has more places that differ than it had.
    - Following the fix into the files would be **refused**. The simulation runs the same gates the real commands do: `sync` writes nothing when its patched transcript would still differ, or when a draft is not a clean cut before or after the patch (the episode-format legal check); `pull` writes nothing when the pulled draft is not a clean cut. A refusal means that link could not be brought back in step, and the table shows `follow REFUSED` with the reason.
    - Lint reports more error-severity findings.
-   - A **regression rule** reports more findings, whatever its severity. The list is `REGRESSION_RULES` in `lib/fst/fix-ops.ts`, starting with `seq-solo-word-dropped` (a word the combined text lost with nobody talking over it). Its counts are a column of the table.
+   - More words are **left out of the text**: words the tracks have and the sequence text lacks, though nobody talks over them (`lib/left-out-words.ts`). Some always are, by how the merge works; more of them after a fix means the fix took words out. The count is a column of the table.
    - The **timing check** fails (below): a kept word plays other audio or at another time, or a word is gone that no row names.
 
    Other warnings are reported, not judged.

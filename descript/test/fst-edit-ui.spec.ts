@@ -908,7 +908,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
 
   test("audition triage: `i` ignores the armed finding and advances to the next", async ({ page, request }) => {
     // arm a finding `i` can ignore — the band carries the row (the `i` gate). Picked by what it
-    // is, not by position: the table's first rows are seq-solo-word-dropped, which carry no
+    // is, not by position: a row about the sequence can carry no
     // source span, and ignoring needs one (doIgnore refuses, so no /ignore is ever posted).
     await (await row(page, { rule: "tau-filler", state: "open" })).locator("td").first().click();
     const a0 = await page.evaluate(() => (window as FstWin).__fst().aud);

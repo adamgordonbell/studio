@@ -71,7 +71,7 @@ describe("the Problems panel's rows", () => {
 
   it("a row about one sequence is placed by that sequence's clips, whatever its payload names", () => {
     const own = project.sequences[0].mediaRef.id;
-    const at = (subject: object) => lintRows(input({ issues: [{ rule: "seq-solo-word-dropped", severity: "warn", message: "word", fixable: false, subject, at: { clock: "seq", t: inClip(1) }, data: { seqStart: inClip(1) } } as unknown as Issue] })).issues[0].compTime;
+    const at = (subject: object) => lintRows(input({ issues: [{ rule: "alignment-suspect-gap", severity: "warn", message: "gap", fixable: false, subject, at: { clock: "seq", t: inClip(1) }, data: { seqStart: inClip(1) } } as unknown as Issue] })).issues[0].compTime;
     expect(at({ is: "sequence", id: own })).toBeCloseTo(clip.outStart + 1, 6);
     expect(at({ is: "sequence", id: "a sequence this comp does not play" })).toBeNull();
   });

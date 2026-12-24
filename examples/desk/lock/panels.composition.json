@@ -1,0 +1,1064 @@
+{
+  "durationMs": 33066,
+  "width": 1920,
+  "height": 1080,
+  "theme": {
+    "fg": "#ffffff",
+    "bg": "#3D2B5F",
+    "accent": "#A78BFA",
+    "secondary": "#7B8CFF",
+    "primary": "#7B5FB5",
+    "panelBg": "rgba(20, 30, 50, 0.92)",
+    "titleBg": "white",
+    "titleText": "#1a1a1a",
+    "font": "Montserrat"
+  },
+  "layers": [
+    {
+      "name": "audio",
+      "zIndex": -1,
+      "entries": [
+        {
+          "startMs": 0,
+          "endMs": 33066,
+          "component": "audio",
+          "props": {
+            "src": ".studio/audio/cut-ca9b5b687d342242c12126cc0c013534.wav",
+            "channels": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "video",
+      "zIndex": 0,
+      "entries": [
+        {
+          "startMs": 0,
+          "endMs": 10820,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": "full",
+            "faceBounds": {
+              "x": 0.4633,
+              "y": 0.3278,
+              "width": 0.1984,
+              "height": 0.3528
+            },
+            "sourceStartMs": 0,
+            "camera": {
+              "preset": "slowZoom",
+              "amount": 0.08,
+              "breathe": false
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 0,
+                "endMs": 33066,
+                "amount": 0.08,
+                "periodMs": 12000,
+                "initialPhase": 0,
+                "push": {
+                  "startMs": 0,
+                  "endMs": 33066
+                }
+              }
+            ],
+            "seamsMs": [
+              30163
+            ],
+            "look": {
+              "exposure": 0.05,
+              "temperature": 0.06,
+              "contrast": 1.06,
+              "saturation": 1.08
+            },
+            "teeth": {
+              "lift": 12,
+              "cavity": 30,
+              "feather": 3,
+              "strength": 0.35,
+              "neutral": 1,
+              "track": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.mouth.json"
+            }
+          }
+        },
+        {
+          "startMs": 10820,
+          "endMs": 15180,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": {
+              "side": "right",
+              "widthFrac": 0.4
+            },
+            "faceBounds": {
+              "x": 0.44764999999999994,
+              "y": 0.33612499999999995,
+              "width": 0.2125,
+              "height": 0.3778
+            },
+            "sourceStartMs": 10820,
+            "camera": {
+              "preset": "slowZoom",
+              "amount": 0.08,
+              "breathe": false
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 0,
+                "endMs": 33066,
+                "amount": 0.08,
+                "periodMs": 12000,
+                "initialPhase": 0,
+                "push": {
+                  "startMs": 0,
+                  "endMs": 33066
+                }
+              }
+            ],
+            "seamsMs": [
+              30163
+            ],
+            "look": {
+              "exposure": 0.05,
+              "temperature": 0.06,
+              "contrast": 1.06,
+              "saturation": 1.08
+            },
+            "teeth": {
+              "lift": 12,
+              "cavity": 30,
+              "feather": 3,
+              "strength": 0.35,
+              "neutral": 1,
+              "track": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.mouth.json"
+            }
+          }
+        },
+        {
+          "startMs": 15180,
+          "endMs": 30163,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": "full",
+            "faceBounds": {
+              "x": 0.4468,
+              "y": 0.33480000000000004,
+              "width": 0.2094,
+              "height": 0.3722
+            },
+            "sourceStartMs": 15180,
+            "camera": {
+              "preset": "slowZoom",
+              "amount": 0.08,
+              "breathe": false
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 0,
+                "endMs": 33066,
+                "amount": 0.08,
+                "periodMs": 12000,
+                "initialPhase": 0,
+                "push": {
+                  "startMs": 0,
+                  "endMs": 33066
+                }
+              }
+            ],
+            "seamsMs": [
+              30163
+            ],
+            "look": {
+              "exposure": 0.05,
+              "temperature": 0.06,
+              "contrast": 1.06,
+              "saturation": 1.08
+            },
+            "teeth": {
+              "lift": 12,
+              "cavity": 30,
+              "feather": 3,
+              "strength": 0.35,
+              "neutral": 1,
+              "track": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.mouth.json"
+            }
+          }
+        },
+        {
+          "startMs": 30163,
+          "endMs": 33066,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": "full",
+            "faceBounds": {
+              "x": 0.4468,
+              "y": 0.33480000000000004,
+              "width": 0.2094,
+              "height": 0.3722
+            },
+            "sourceStartMs": 30630,
+            "camera": {
+              "preset": "slowZoom",
+              "amount": 0.08,
+              "breathe": false
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 0,
+                "endMs": 33066,
+                "amount": 0.08,
+                "periodMs": 12000,
+                "initialPhase": 0,
+                "push": {
+                  "startMs": 0,
+                  "endMs": 33066
+                }
+              }
+            ],
+            "seamsMs": [
+              30163
+            ],
+            "look": {
+              "exposure": 0.05,
+              "temperature": 0.06,
+              "contrast": 1.06,
+              "saturation": 1.08
+            },
+            "teeth": {
+              "lift": 12,
+              "cavity": 30,
+              "feather": 3,
+              "strength": 0.35,
+              "neutral": 1,
+              "track": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.mouth.json"
+            }
+          }
+        }
+      ],
+      "continuous": true
+    },
+    {
+      "name": "img+stack+info-card",
+      "zIndex": 3,
+      "entries": [
+        {
+          "startMs": 2340,
+          "endMs": 4940,
+          "component": "info-card",
+          "props": {
+            "icon": "🏃",
+            "title": "Malcolm",
+            "sub": "_↻_ every September",
+            "pos": "right",
+            "durationMs": 2600
+          }
+        },
+        {
+          "startMs": 9280,
+          "endMs": 11680,
+          "component": "info-card",
+          "props": {
+            "icon": "🤖",
+            "title": "An AI running coach",
+            "sub": "built last year",
+            "pos": "left",
+            "durationMs": 2400
+          }
+        }
+      ]
+    },
+    {
+      "name": "list-panel",
+      "zIndex": 5,
+      "entries": [
+        {
+          "startMs": 10820,
+          "endMs": 15680,
+          "component": "list-panel",
+          "props": {
+            "title": "The coach",
+            "items": [
+              {
+                "text": "Kubernetes",
+                "revealMs": 11320
+              },
+              {
+                "text": "K agent",
+                "revealMs": 12280
+              },
+              {
+                "text": "A year of coaching",
+                "revealMs": 13760
+              }
+            ],
+            "listStyle": "check",
+            "listLayout": "vertical",
+            "panelSide": "left",
+            "panelSize": "full",
+            "startMs": 10820,
+            "durationMs": 4860
+          },
+          "layoutClaim": {
+            "side": "right",
+            "widthFrac": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "name": "title+confetti+speedometer",
+      "zIndex": 6,
+      "entries": [
+        {
+          "startMs": 7020,
+          "endMs": 8420,
+          "component": "title",
+          "props": {
+            "text": "Beaten again",
+            "pos": "top",
+            "icon": "cross",
+            "durationMs": 1400
+          }
+        },
+        {
+          "startMs": 31373,
+          "endMs": 32223,
+          "component": "title",
+          "props": {
+            "text": "Salt Lake City",
+            "pos": "top",
+            "icon": "rocket",
+            "durationMs": 850
+          }
+        },
+        {
+          "startMs": 32253,
+          "endMs": 33066,
+          "component": "confetti",
+          "props": {
+            "durationMs": 813
+          }
+        }
+      ]
+    },
+    {
+      "name": "captions",
+      "zIndex": 7,
+      "entries": [
+        {
+          "startMs": 0,
+          "endMs": 11020,
+          "component": "caption",
+          "props": {
+            "pages": [
+              {
+                "tokens": [
+                  {
+                    "text": "Hey,",
+                    "startMs": 0,
+                    "endMs": 180
+                  },
+                  {
+                    "text": "every",
+                    "startMs": 480,
+                    "endMs": 840
+                  }
+                ],
+                "text": "Hey, every",
+                "startMs": 0,
+                "endMs": 840,
+                "longestWordText": "every"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "September",
+                    "startMs": 840,
+                    "endMs": 1420
+                  },
+                  {
+                    "text": "I",
+                    "startMs": 1420,
+                    "endMs": 1760
+                  }
+                ],
+                "text": "September I",
+                "startMs": 840,
+                "endMs": 1760,
+                "longestWordText": "September"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "race",
+                    "startMs": 1760,
+                    "endMs": 2000
+                  },
+                  {
+                    "text": "my",
+                    "startMs": 2000,
+                    "endMs": 2140
+                  },
+                  {
+                    "text": "friend",
+                    "startMs": 2140,
+                    "endMs": 2340
+                  },
+                  {
+                    "text": "Malcolm",
+                    "startMs": 2340,
+                    "endMs": 2600,
+                    "emphasis": true
+                  }
+                ],
+                "text": "race my friend Malcolm",
+                "startMs": 1760,
+                "endMs": 2600,
+                "longestWordText": "Malcolm"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "in",
+                    "startMs": 2600,
+                    "endMs": 3480
+                  }
+                ],
+                "text": "in",
+                "startMs": 2600,
+                "endMs": 3480,
+                "longestWordText": "in"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "a",
+                    "startMs": 3480,
+                    "endMs": 3880
+                  },
+                  {
+                    "text": "trail",
+                    "startMs": 3880,
+                    "endMs": 4160
+                  },
+                  {
+                    "text": "race",
+                    "startMs": 4160,
+                    "endMs": 4460
+                  }
+                ],
+                "text": "a trail race",
+                "startMs": 3480,
+                "endMs": 4460,
+                "longestWordText": "trail"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "and",
+                    "startMs": 4460,
+                    "endMs": 5240
+                  },
+                  {
+                    "text": "every",
+                    "startMs": 5240,
+                    "endMs": 5420
+                  }
+                ],
+                "text": "and every",
+                "startMs": 4460,
+                "endMs": 5420,
+                "longestWordText": "every"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "year",
+                    "startMs": 5420,
+                    "endMs": 5680
+                  },
+                  {
+                    "text": "consistently",
+                    "startMs": 5680,
+                    "endMs": 6340
+                  }
+                ],
+                "text": "year consistently",
+                "startMs": 5420,
+                "endMs": 6340,
+                "longestWordText": "consistently"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "he",
+                    "startMs": 6340,
+                    "endMs": 6680
+                  },
+                  {
+                    "text": "has",
+                    "startMs": 6680,
+                    "endMs": 7020
+                  },
+                  {
+                    "text": "beat",
+                    "startMs": 7020,
+                    "endMs": 7180,
+                    "emphasis": true
+                  }
+                ],
+                "text": "he has beat",
+                "startMs": 6340,
+                "endMs": 7180,
+                "longestWordText": "beat"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "me.",
+                    "startMs": 7180,
+                    "endMs": 7340,
+                    "emphasis": true
+                  }
+                ],
+                "text": "me.",
+                "startMs": 7180,
+                "endMs": 7340,
+                "longestWordText": "me."
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "So",
+                    "startMs": 7920,
+                    "endMs": 7980
+                  },
+                  {
+                    "text": "last",
+                    "startMs": 7980,
+                    "endMs": 8360
+                  },
+                  {
+                    "text": "year",
+                    "startMs": 8360,
+                    "endMs": 8640
+                  },
+                  {
+                    "text": "I",
+                    "startMs": 8640,
+                    "endMs": 8960
+                  }
+                ],
+                "text": "So last year I",
+                "startMs": 7920,
+                "endMs": 8960,
+                "longestWordText": "last"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "built",
+                    "startMs": 8960,
+                    "endMs": 9280
+                  },
+                  {
+                    "text": "an",
+                    "startMs": 9280,
+                    "endMs": 9580,
+                    "emphasis": true
+                  },
+                  {
+                    "text": "AI",
+                    "startMs": 9580,
+                    "endMs": 9920,
+                    "emphasis": true
+                  }
+                ],
+                "text": "built an AI",
+                "startMs": 8960,
+                "endMs": 9920,
+                "longestWordText": "built"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "running",
+                    "startMs": 9920,
+                    "endMs": 10260,
+                    "emphasis": true
+                  },
+                  {
+                    "text": "coach.",
+                    "startMs": 10260,
+                    "endMs": 10560,
+                    "emphasis": true
+                  }
+                ],
+                "text": "running coach.",
+                "startMs": 9920,
+                "endMs": 10560,
+                "longestWordText": "running"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "It",
+                    "startMs": 10560,
+                    "endMs": 11020
+                  }
+                ],
+                "text": "It",
+                "startMs": 10560,
+                "endMs": 11020,
+                "longestWordText": "It"
+              }
+            ],
+            "style": "clean",
+            "y": 84
+          }
+        },
+        {
+          "startMs": 16280,
+          "endMs": 23820,
+          "component": "caption",
+          "props": {
+            "pages": [
+              {
+                "tokens": [
+                  {
+                    "text": "my",
+                    "startMs": 16280,
+                    "endMs": 16880
+                  },
+                  {
+                    "text": "hope",
+                    "startMs": 16880,
+                    "endMs": 17060
+                  },
+                  {
+                    "text": "was",
+                    "startMs": 17060,
+                    "endMs": 17380
+                  }
+                ],
+                "text": "my hope was",
+                "startMs": 16280,
+                "endMs": 17380,
+                "longestWordText": "hope"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "I",
+                    "startMs": 17380,
+                    "endMs": 17740
+                  },
+                  {
+                    "text": "would",
+                    "startMs": 17740,
+                    "endMs": 18020
+                  },
+                  {
+                    "text": "finally",
+                    "startMs": 18020,
+                    "endMs": 18420
+                  }
+                ],
+                "text": "I would finally",
+                "startMs": 17380,
+                "endMs": 18420,
+                "longestWordText": "finally"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "beat",
+                    "startMs": 18420,
+                    "endMs": 18880
+                  },
+                  {
+                    "text": "him.",
+                    "startMs": 18880,
+                    "endMs": 18980
+                  }
+                ],
+                "text": "beat him.",
+                "startMs": 18420,
+                "endMs": 18980,
+                "longestWordText": "beat"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "I'm",
+                    "startMs": 19360,
+                    "endMs": 19820
+                  },
+                  {
+                    "text": "Adam",
+                    "startMs": 19820,
+                    "endMs": 19960
+                  },
+                  {
+                    "text": "Gordon-Bell,",
+                    "startMs": 19960,
+                    "endMs": 20640
+                  }
+                ],
+                "text": "I'm Adam Gordon-Bell,",
+                "startMs": 19360,
+                "endMs": 20640,
+                "longestWordText": "Gordon-Bell,"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "I",
+                    "startMs": 20640,
+                    "endMs": 21060
+                  },
+                  {
+                    "text": "work",
+                    "startMs": 21060,
+                    "endMs": 21260
+                  },
+                  {
+                    "text": "for",
+                    "startMs": 21260,
+                    "endMs": 21400
+                  },
+                  {
+                    "text": "Pulumi,",
+                    "startMs": 21400,
+                    "endMs": 21860
+                  }
+                ],
+                "text": "I work for Pulumi,",
+                "startMs": 20640,
+                "endMs": 21860,
+                "longestWordText": "Pulumi,"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "I'll",
+                    "startMs": 21920,
+                    "endMs": 22060
+                  },
+                  {
+                    "text": "be",
+                    "startMs": 22060,
+                    "endMs": 22140
+                  },
+                  {
+                    "text": "at",
+                    "startMs": 22140,
+                    "endMs": 22280
+                  },
+                  {
+                    "text": "KubeCon",
+                    "startMs": 22280,
+                    "endMs": 22880,
+                    "emphasis": true,
+                    "badge": "media/badges/k8s.png"
+                  }
+                ],
+                "text": "I'll be at KubeCon",
+                "startMs": 21920,
+                "endMs": 22880,
+                "longestWordText": "KubeCon"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "and",
+                    "startMs": 22880,
+                    "endMs": 23540
+                  },
+                  {
+                    "text": "I'll",
+                    "startMs": 23540,
+                    "endMs": 23700
+                  }
+                ],
+                "text": "and I'll",
+                "startMs": 22880,
+                "endMs": 23700,
+                "longestWordText": "I'll"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "be",
+                    "startMs": 23700,
+                    "endMs": 23820
+                  }
+                ],
+                "text": "be",
+                "startMs": 23700,
+                "endMs": 23820,
+                "longestWordText": "be"
+              }
+            ],
+            "style": "clean",
+            "y": 84
+          }
+        },
+        {
+          "startMs": 30183,
+          "endMs": 32433,
+          "component": "caption",
+          "props": {
+            "pages": [
+              {
+                "tokens": [
+                  {
+                    "text": "Come",
+                    "startMs": 30183,
+                    "endMs": 30373,
+                    "emphasis": true
+                  },
+                  {
+                    "text": "find",
+                    "startMs": 30373,
+                    "endMs": 30533
+                  },
+                  {
+                    "text": "out,",
+                    "startMs": 30533,
+                    "endMs": 30753
+                  },
+                  {
+                    "text": "come",
+                    "startMs": 30873,
+                    "endMs": 31013
+                  }
+                ],
+                "text": "Come find out, come",
+                "startMs": 30183,
+                "endMs": 31013,
+                "longestWordText": "Come"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "see",
+                    "startMs": 31013,
+                    "endMs": 31133
+                  },
+                  {
+                    "text": "me",
+                    "startMs": 31133,
+                    "endMs": 31253
+                  },
+                  {
+                    "text": "in",
+                    "startMs": 31253,
+                    "endMs": 31373
+                  },
+                  {
+                    "text": "Salt",
+                    "startMs": 31373,
+                    "endMs": 31513,
+                    "emphasis": true
+                  },
+                  {
+                    "text": "Lake",
+                    "startMs": 31513,
+                    "endMs": 31693,
+                    "emphasis": true
+                  },
+                  {
+                    "text": "City",
+                    "startMs": 31693,
+                    "endMs": 31893,
+                    "emphasis": true
+                  }
+                ],
+                "text": "see me in Salt Lake City",
+                "startMs": 31013,
+                "endMs": 31893,
+                "longestWordText": "Salt"
+              },
+              {
+                "tokens": [
+                  {
+                    "text": "and",
+                    "startMs": 31893,
+                    "endMs": 32073
+                  },
+                  {
+                    "text": "say",
+                    "startMs": 32073,
+                    "endMs": 32253
+                  },
+                  {
+                    "text": "hi.",
+                    "startMs": 32253,
+                    "endMs": 32433,
+                    "emphasis": true
+                  }
+                ],
+                "text": "and say hi.",
+                "startMs": 31893,
+                "endMs": 32433,
+                "longestWordText": "and"
+              }
+            ],
+            "style": "clean",
+            "y": 84
+          }
+        }
+      ]
+    },
+    {
+      "name": "photo-card+title-card+sequence+compare",
+      "zIndex": 8,
+      "entries": [
+        {
+          "startMs": 26680,
+          "endMs": 29400,
+          "component": "compare",
+          "props": {
+            "left": "Adam",
+            "right": "Malcolm",
+            "durationMs": 2720
+          }
+        }
+      ]
+    },
+    {
+      "name": "sequence",
+      "zIndex": 8,
+      "entries": [
+        {
+          "startMs": 23820,
+          "endMs": 26700,
+          "component": "sequence",
+          "props": {
+            "items": [
+              {
+                "text": "The agent",
+                "revealMs": 23820
+              },
+              {
+                "text": "How I built it",
+                "revealMs": 25220
+              }
+            ],
+            "startMs": 23820,
+            "durationMs": 2880
+          }
+        }
+      ]
+    },
+    {
+      "name": "transition",
+      "zIndex": 9,
+      "entries": [
+        {
+          "startMs": 29913,
+          "endMs": 30413,
+          "component": "transition",
+          "props": {
+            "type": "dip",
+            "durationMs": 500
+          }
+        }
+      ]
+    }
+  ],
+  "fonts": [
+    {
+      "family": "Montserrat",
+      "weight": 400,
+      "style": "normal",
+      "path": "studio:Montserrat-Regular.ttf",
+      "sha256": "84f3d3275dfb159dd311c61828fd754a82ec31c377120518e2cd3e7d34394e96"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 500,
+      "style": "normal",
+      "path": "studio:Montserrat-Medium.ttf",
+      "sha256": "637639da93fdd9178e52662cce4bd5a59a544eb60677bb6ef9f89bc472607e5d"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 600,
+      "style": "normal",
+      "path": "studio:Montserrat-SemiBold.ttf",
+      "sha256": "c535bb158e8cfc3c27654f73aa68a87732899e7d9b10d8496b68605a56d947a7"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 700,
+      "style": "normal",
+      "path": "studio:Montserrat-Bold.ttf",
+      "sha256": "247f052d2f5b84a5bbe7831c3b08a71ca391ff54f1dfb9be88a3d3da569e3a38"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 900,
+      "style": "normal",
+      "path": "studio:Montserrat-Black.ttf",
+      "sha256": "9d9bb42bdc0defdf103a4f41c4ec775c4bfc77014b0e2f4ecc69be874b10d58b"
+    },
+    {
+      "family": "Inter",
+      "weight": 600,
+      "style": "normal",
+      "path": "studio:inter-semibold.woff2",
+      "sha256": "de2e4a837739f5b766d8f1ceb10a59d6c1153144cd82fb3b74cfb823810390a0"
+    },
+    {
+      "family": "Inter",
+      "weight": 700,
+      "style": "normal",
+      "path": "studio:inter-bold.woff2",
+      "sha256": "3bbeaced3be54da6021db158059cba919f986880facdf86669c5bc743b1ad317"
+    },
+    {
+      "family": "JetBrains Mono",
+      "weight": 600,
+      "style": "normal",
+      "path": "studio:JetBrainsMono-SemiBold.ttf",
+      "sha256": "12d4b18fe6e1af528e4bea69cb0997aeff22f9e52fccffcf66342dd88aa32ab8"
+    },
+    {
+      "family": "JetBrains Mono",
+      "weight": 700,
+      "style": "normal",
+      "path": "studio:JetBrainsMono-Bold.ttf",
+      "sha256": "d22c4f3821d725eb01210d278d95dfcfcaadc34699a06658d47c8a5cc5830ada"
+    },
+    {
+      "family": "JetBrains Mono",
+      "weight": 800,
+      "style": "normal",
+      "path": "studio:JetBrainsMono-ExtraBold.ttf",
+      "sha256": "ee43f7507a07ed15c4bf6211d5cc78fa0bacca58e7afbc170f4b1e38a5d0cde4"
+    },
+    {
+      "family": "Noto Color Emoji",
+      "weight": 400,
+      "style": "normal",
+      "path": "studio:NotoColorEmoji-sbix.ttf",
+      "sha256": "b33ee62088aad391eab864f3ce048f4ec6fe58d6e8268d0ae081cb989b2a60f0"
+    }
+  ],
+  "fontFallback": [
+    "Noto Color Emoji"
+  ],
+  "name": "desk"
+}

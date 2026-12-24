@@ -49,12 +49,12 @@ export const setTrackWords: Handler<"setTrackWords"> = (ctx, edit) => {
   // A word the edit leaves where it was keeps what the app stored on it besides its text and
   // times (`attrs`: the app's filler/correction flags, `tag`, `extra`). Rebuilt from the bare
   // word, times and speaker alone, every such word lost them on any track edit, even one that
-  // only moves a break.
+  // only moves a break. In other capitals, in the same place, it is the same word.
   const stored = new Map<string, AlignmentWord>();
-  for (const a of meta.alignment ?? []) stored.set(`${a.word}|${a.startTime}|${a.endTime}`, a);
+  for (const a of meta.alignment ?? []) stored.set(`${a.word.toLowerCase()}|${a.startTime}|${a.endTime}`, a);
   const alignment = trackWordsToRaw(words).map(({ attrs: _a, tag: _t, extra: _e, ...w }) => {
     // the flags come from the stored word only: a word the edit moved is not that word any more
-    const old = stored.get(`${w.word}|${w.startTime}|${w.endTime}`);
+    const old = stored.get(`${w.word.toLowerCase()}|${w.startTime}|${w.endTime}`);
     return {
       ...w,
       ...(old?.attrs !== undefined ? { attrs: old.attrs } : {}),

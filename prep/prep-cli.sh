@@ -47,19 +47,19 @@ shift || true
 
 case "$command" in
   patch)
-    $PYTHON "$REPO_ROOT/scripts/patch.py" "$@"
+    $PYTHON "$REPO_ROOT/prep/patch.py" "$@"
     ;;
   headroom)
     if [[ $# -lt 2 ]]; then echo "Usage: prep headroom <input> <output> [--top 25%|px] [--keep X.edits.msm] [--range A-B] [--no-blur] [--debug]"; exit 1; fi
-    $PYTHON "$REPO_ROOT/scripts/prep-headroom.py" "$@"
+    $PYTHON "$REPO_ROOT/prep/prep-headroom.py" "$@"
     ;;
   plate)
-    $PYTHON "$REPO_ROOT/scripts/bg-plate.py" "$@"
+    $PYTHON "$REPO_ROOT/prep/bg-plate.py" "$@"
     ;;
   outpaint)
     if [[ $# -lt 1 ]]; then echo "Usage: prep outpaint <image> [--top 25%] [--bottom P] [--sides P] [-n 4] [--out-dir D]"; exit 1; fi
     started="$(mktemp)"
-    "$REPO_ROOT/scripts/outpaint" "$@"
+    "$REPO_ROOT/prep/outpaint" "$@"
     # the candidates' sheet is the last thing it writes: without it, nothing was made, whatever the exit
     image="$1"; out_dir="$(cd "$(dirname "$image")" && pwd)"
     for ((i = 1; i <= $#; i++)); do
@@ -70,13 +70,13 @@ case "$command" in
     rm -f "$started"
     if [[ $made == 0 ]]; then
       echo "prep outpaint made no candidates: $stem-ext-sheet.jpg is not in $out_dir. If uv's environment is" \
-        "half made, run it again with: uv run --refresh --script $REPO_ROOT/scripts/outpaint $*" >&2
+        "half made, run it again with: uv run --refresh --script $REPO_ROOT/prep/outpaint $*" >&2
       exit 1
     fi
     ;;
   fill)
     if [[ $# -lt 3 ]]; then echo "Usage: prep fill <shot> <plate.png> <output> (--poly ... | --region ...) [--debug]"; exit 1; fi
-    $PYTHON "$REPO_ROOT/scripts/bg-fill.py" "$@"
+    $PYTHON "$REPO_ROOT/prep/bg-fill.py" "$@"
     ;;
   *)
     echo "Unknown prep command: $command"

@@ -1,7 +1,7 @@
 /**
  * evaluate(composition, tMs) → DrawList (src/compositor/): the renderer's layout as flat draw ops. These frames
  * are small enough to work out by hand from the components' CSS; the check against real Remotion frames is
- * scripts/compositor-validate.py (it needs footage).
+ * renderer/tools/compositor-validate.py (it needs footage).
  */
 import { describe, it, expect } from "vitest";
 import { Easing, interpolate } from "remotion";

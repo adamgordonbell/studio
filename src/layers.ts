@@ -22,7 +22,7 @@ const PICTURES = new Set(["video", "pip"]);
 
 /**
  * The old cutout's trigger, mapped: an entry with `bg: "blur"` (`stack … bg=blur`) put the person over itself through
- * a VP9-alpha foreground (scripts/generate-mask.py, MaskLayer at z 10). For the native engine it is behind the person
+ * a VP9-alpha foreground (src/tools/helpers/generate-mask.py, MaskLayer at z 10). For the native engine it is behind the person
  * instead, through the soft matte; the `mask` entries stay in the composition for Remotion, which draws them as before.
  */
 export function blurBackdropsBehind(composition: Composition): Composition {

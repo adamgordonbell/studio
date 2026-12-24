@@ -23,7 +23,7 @@ export interface PlateRef {
   /** per channel, what the plate is multiplied by to match this entry's stretch of the recording (exposure drifts
    *  over a take); absent = 1 */
   gain?: [number, number, number];
-  /** a static object nearer than the person (a mic arm), found on the plate (scripts/plate-near.py): `src` is the
+  /** a static object nearer than the person (a mic arm), found on the plate (src/tools/helpers/plate-near.py): `src` is the
    *  plate with it still in (`src` above has it painted out), `mask` a grey image the plate's size, white on it */
   near?: { src: string; mask: string };
 }

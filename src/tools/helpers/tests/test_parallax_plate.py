@@ -1,4 +1,4 @@
-"""scripts/parallax-plate.py on synthetic frames: blank samples are left out, and a plate that is dark just inside
+"""src/tools/helpers/parallax-plate.py on synthetic frames: blank samples are left out, and a plate that is dark just inside
 the person's outline (the halo a bad fill leaves) is told apart from a clean one. `just test-plate`."""
 import importlib.util
 import pathlib

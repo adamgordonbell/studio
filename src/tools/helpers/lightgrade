@@ -10,7 +10,7 @@
 For a video use `just motion grade` (src/tools/grade.ts: the curve as a render-time filter).
 
 Runs by itself with uv (the header below names what it needs), or with any Python that has pillow
-and numpy: `python3 scripts/lightgrade …` (Studio's .venv does).
+and numpy: `python3 src/tools/helpers/lightgrade …` (Studio's .venv does).
 
 The grade, computed from one frame:
   1. white balance: grey-world over low-saturation pixels (walls, shelves, shirt), so the

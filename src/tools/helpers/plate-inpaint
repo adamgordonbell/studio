@@ -8,7 +8,7 @@
   plate-inpaint -i frame.png -o room.png [--flash] [--prompt "..."]
 
 One frame of a locked-off shot in, the same frame with the person removed and the room filled in out. The clean
-plate builder (scripts/parallax-plate.py) takes only the parts the person never moved off from it, aligned and
+plate builder (src/tools/helpers/parallax-plate.py) takes only the parts the person never moved off from it, aligned and
 colour-matched to the plate. Needs GEMINI_API_KEY (Studio's key loader, src/env.ts, passes it in).
 Models: gemini-3-pro-image (the default: it keeps the shot's defocus) or gemini-3.1-flash-image (--flash: faster, but
 it redraws the room in focus, which no talking-head shot shows); STUDIO_INPAINT_MODEL names another. cryptography is pinned under 46: later versions have no wheel for Intel Macs.

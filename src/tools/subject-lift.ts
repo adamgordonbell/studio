@@ -1,7 +1,7 @@
 // An image collage's look=cutout (docs/image-collage.md): each image's subject lifted out of its background with
 // Apple Vision's subject lift, made once and kept by the image's content hash:
 //
-//   scripts/subject-lift.swift                  Vision, an RGBA PNG cut to the subject's box
+//   src/tools/helpers/subject-lift.swift                  Vision, an RGBA PNG cut to the subject's box
 //   <analysis>/<image hash>.lift.png            the cut-out (straight alpha, Vision's soft edge)
 //   <analysis>/<image hash>.lift.json           its box in the image, or box null: Vision found no subject; and
 //                                               the edges of the photo that cut the subject off (a runner cropped

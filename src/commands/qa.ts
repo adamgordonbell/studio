@@ -421,7 +421,7 @@ export function cmdZoomGraph(example: string): void {
 
 /**
  * Detect bad jump cuts: face-position jumps (from face-bounds), then expression snaps (a one-frame face
- * change with the head still; scripts/detect-snaps.py, cached per video) with whether each is hidden.
+ * change with the head still; src/tools/helpers/detect-snaps.py, cached per video) with whether each is hidden.
  * --fps re-runs face detection at a finer sample rate first.
  */
 export function cmdFaceJumps(example: string, sampleFps?: number): void {
@@ -438,7 +438,7 @@ export function cmdFaceJumps(example: string, sampleFps?: number): void {
       const fbName = faceBoundsFilename(name);
       console.log(`→ Running face detection on ${vd.src} at ${sampleFps}fps...`);
       execSync(
-        `"${venvPythonOrExit(ROOT)}" scripts/generate-face-bounds.py "${videoPath}" --output "${fbName}" --out-dir "${outDir}" --fps ${sampleFps}`,
+        `"${venvPythonOrExit(ROOT)}" src/tools/helpers/generate-face-bounds.py "${videoPath}" --output "${fbName}" --out-dir "${outDir}" --fps ${sampleFps}`,
         { stdio: "inherit" },
       );
     }
@@ -481,7 +481,7 @@ function reportSnaps(
       console.log(`→ Looking for expression snaps in ${vd.src}...`);
       const fb = path.join(outDir, faceBoundsFilename(name));
       execSync(
-        `"${venvPythonOrExit(ROOT)}" scripts/detect-snaps.py "${videoPath}" --out "${snapsPath}"${existsSync(fb) ? ` --face-bounds "${fb}"` : ""}`,
+        `"${venvPythonOrExit(ROOT)}" src/tools/helpers/detect-snaps.py "${videoPath}" --out "${snapsPath}"${existsSync(fb) ? ` --face-bounds "${fb}"` : ""}`,
         { stdio: "inherit", cwd: ROOT },
       );
     }

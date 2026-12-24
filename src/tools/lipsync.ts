@@ -5,7 +5,7 @@
 // recorder and setup (measured 2026-11-24: desk takes 48–100 ms picture-late, a Pocket take 150 ms picture-early).
 // `avsync` cannot see it — that compares a render to its source, and the offset is already in the source.
 //
-//   scripts/measure-lipsync.py   the measurement (lip release vs the sound's return on p/b/m; no transcript)
+//   src/tools/helpers/measure-lipsync.py   the measurement (lip release vs the sound's return on p/b/m; no transcript)
 //   <video>.sync.json            the reading, beside the recording, naming it by its picture + sound hash
 //   src/pipeline.ts              applies it (applyPictureShifts): each piece of the picture starts later in the
 //                                recording, handed to the tag as a fraction of a frame; the sound is untouched
@@ -96,7 +96,7 @@ export function measureLipsync(
   video: string,
   opts: { audio?: string; faces?: string; shiftMs?: number; crop?: "fixed" | "follow" } = {},
 ): LipsyncReading {
-  const args = [path.join(STUDIO_ROOT, "scripts/measure-lipsync.py"), path.resolve(video), "--json"];
+  const args = [path.join(STUDIO_ROOT, "src/tools/helpers/measure-lipsync.py"), path.resolve(video), "--json"];
   if (opts.crop) args.push("--crop", opts.crop);
   if (opts.audio) args.push("--audio", path.resolve(opts.audio));
   if (opts.faces && existsSync(opts.faces)) args.push("--faces", path.resolve(opts.faces));

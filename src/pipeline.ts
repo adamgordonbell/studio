@@ -165,7 +165,7 @@ export function faceBoundsFilename(name: string): string {
   return name === "default" ? "face-bounds.json" : `face-bounds-${name}.json`;
 }
 
-/** The generated foreground mask (VP9+alpha silhouette, scripts/generate-mask.py) for a video name, under the out dir. */
+/** The generated foreground mask (VP9+alpha silhouette, src/tools/helpers/generate-mask.py) for a video name, under the out dir. */
 export function foregroundFilename(name: string): string {
   return name === "default" ? "foreground.webm" : `foreground-${name}.webm`;
 }

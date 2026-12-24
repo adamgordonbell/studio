@@ -1,5 +1,5 @@
 // One pass over a recording for both of the analyses that read every frame: the person matte (src/tools/matte.ts) and
-// the mouth track (src/tools/mouth.ts). scripts/analyse-onepass.swift decodes each stretch once (AVFoundation: the
+// the mouth track (src/tools/mouth.ts). src/tools/helpers/analyse-onepass.swift decodes each stretch once (AVFoundation: the
 // hardware decoder and scaler), runs segmentation and face landmarks on the same frame at once, and writes exactly
 // what person-matte.swift and mouth-track.swift write. On the 33 s 4K kubecon-promo take: about 10 s and a third of
 // the CPU, against 17 + 4 s for the two separate passes (docs/layers.md § One pass).

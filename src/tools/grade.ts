@@ -1,6 +1,6 @@
 // Grade: a recording's white balance and levels, measured once, kept beside it, applied by the renderer.
 //
-// The grade is the `lightgrade` curve (scripts/lightgrade), one straight line per colour channel: grey-world
+// The grade is the `lightgrade` curve (src/tools/helpers/lightgrade), one straight line per colour channel: grey-world
 // gains over the neutral parts of the frame, then levels from the luma percentiles. `prep whiten` used to bake it
 // into a re-encoded copy; here it is a few numbers, so the picture is never re-encoded for colour and the grade can
 // change without a new file.
@@ -169,12 +169,12 @@ const onPath = (name: string, env: NodeJS.ProcessEnv): string | undefined =>
 
 /**
  * How to run lightgrade, or null when nothing here can: STUDIO_LIGHTGRADE if set; else the copy in the repo
- * (scripts/lightgrade), by itself when uv is installed (it is a uv script) and with Studio's .venv Python (src/lib/python.ts)
+ * (src/tools/helpers/lightgrade), by itself when uv is installed (it is a uv script) and with Studio's .venv Python (src/lib/python.ts)
  * otherwise; else a `lightgrade` on the PATH.
  */
 export function lightgradeCommand(env: NodeJS.ProcessEnv = process.env): string[] | null {
   if (env.STUDIO_LIGHTGRADE) return [env.STUDIO_LIGHTGRADE];
-  const script = path.join(STUDIO_ROOT, "scripts", "lightgrade");
+  const script = path.join(STUDIO_ROOT, "src/tools/helpers", "lightgrade");
   if (existsSync(script)) {
     if (onPath("uv", env)) return [script];
     try {

@@ -1,5 +1,5 @@
 // studio lint: every check that needs no render, on the last compile. The warnings compile prints (a bold phrase
-// with no cue: src/compiler/unused-anchors.ts; the composition's: src/planner/lint.ts), then, for a script with a deck, the deck checks (scripts/deck-layout.py: content in the
+// with no cue: src/compiler/unused-anchors.ts; the composition's: src/planner/lint.ts), then, for a script with a deck, the deck checks (src/tools/helpers/deck-layout.py: content in the
 // caption lane, content under a hole). A finished render is reviewed with frame-use instead.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";

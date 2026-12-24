@@ -1,6 +1,6 @@
 # Headroom: completing a head the frame clipped
 
-`just prep headroom` (`scripts/prep-headroom.py`, the per-frame work in `scripts/headroom.py`) writes the same
+`just prep headroom` (`prep/prep-headroom.py`, the per-frame work in `prep/headroom.py`) writes the same
 recording on a taller canvas: N rows added on top, the person's clipped cap (or dark hair) completed into them, and
 the rest of the new rows filled with a plain stretch of the frame's top edge. It is a prep step:
 the source is never rewritten, the output is a new input that `studio.yaml` and the script point at, and the step is
@@ -34,7 +34,7 @@ layout doesn't need it.
   the output), the frames processed, clipped, redrawn and `badFit` (as runs; below), the fit per frame (`top_raw`, the smoothed `top`,
   `top_drawn`, the cap's width `W`, the match error and the template frames, in px of the source frame, negative
   above it), timings, and the argv that made it.
-- **`OUTPUT.keeps.json`** with `--keep`: the ranges processed and the argv, with `script: scripts/prep-headroom.py`.
+- **`OUTPUT.keeps.json`** with `--keep`: the ranges processed and the argv, with `script: prep/prep-headroom.py`.
   Compile replays it when the cut grows past what was processed (`ensureKeepCoverage`,
   which looks in a project's `inputs/host/`; elsewhere, run it again by hand).
   `OUTPUT.parts/` keeps each stretch's encode and the Vision mattes, so a re-run encodes only new stretches.
@@ -78,7 +78,7 @@ for the drawn part: the person matte made from the new file is the cut-out, with
 ## How it works
 
 1. **The matte.** Apple Vision's person segmentation at `.balanced`, through Studio's own helper
-   (`scripts/person-matte.swift`), over the stretches processed, at 1920 wide; or `--matte <grey video>`, frame for
+   (`src/tools/helpers/person-matte.swift`), over the stretches processed, at 1920 wide; or `--matte <grey video>`, frame for
    frame with the input (the tests use this).
 2. **Pass 1, at 1920 wide.** Per frame, the head's silhouette from the matte: half width and centre per row,
    sub-pixel, from the top of the silhouette down to the brim (the last row where the pixels just inside both edges

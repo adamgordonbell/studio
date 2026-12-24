@@ -61,7 +61,7 @@ A circle keeps at least 0.35 text heights clear of its target. When the text sit
 
 ## OCR
 
-`text=` uses Apple Vision's `VNRecognizeTextRequest` at the accurate level, with language correction off so code survives. A small Swift tool (`scripts/ocr-text.swift`) is compiled once into `~/.cache/studio/bin/`. Results are cached by the image's contents in the project's `out/analysis/`, so OCR runs once per image.
+`text=` uses Apple Vision's `VNRecognizeTextRequest` at the accurate level, with language correction off so code survives. A small Swift tool (`src/tools/helpers/ocr-text.swift`) is compiled once into `~/.cache/studio/bin/`. Results are cached by the image's contents in the project's `out/analysis/`, so OCR runs once per image.
 
 - **On a card**, OCR reads the screenshot file, and the match is turned into fractions of the crop. Text outside the crop can't be marked, and `nth=` doesn't count it.
 - **On the frame**, OCR reads the topmost picture at the mark's first frame: a still as it is, a video at that frame (extracted with ffmpeg). The box is then mapped through that picture's crop and position.

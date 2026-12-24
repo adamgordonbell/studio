@@ -247,7 +247,7 @@ function runPipeline(example: string, opts: { reads?: Reads; analysis?: Analysis
 }
 
 /**
- * A host file processed only over its cut (scripts/prep-headroom.py --keep, or the retired `prep whiten --keep`)
+ * A host file processed only over its cut (prep/prep-headroom.py --keep, or the retired `prep whiten --keep`)
  * is black everywhere else, and carries <file>.keeps.json: the .msm, the ranges it processed, the argv that made it,
  * and the script that takes that argv (`script`; none means `prep whiten`, which is only warned about now).
  * When the cut pulled from Descript now reaches outside those ranges, replay that argv (it reads the
@@ -347,13 +347,13 @@ export function syncFromDescript(projectDir: string): void {
 }
 
 /**
- * Cut the person out of one video (scripts/generate-mask.py: MediaPipe → alpha-merged VP9) into
+ * Cut the person out of one video (src/tools/helpers/generate-mask.py: MediaPipe → alpha-merged VP9) into
  * `target`: the script writes foreground[-<name>].webm and its mask[-<name>].mp4 into --out, the
  * target's directory (the unnamed default keeps the bare filenames, as foregroundFilename does).
  */
 export function generateForegroundMask(video: string, target: string, name: string): void {
   console.log(`→ Generating foreground mask for ${name} (one-time, ~2min)...`);
-  const args = ["scripts/generate-mask.py", video, "--out", path.dirname(target)];
+  const args = ["src/tools/helpers/generate-mask.py", video, "--out", path.dirname(target)];
   if (name !== "default") args.push("--name", name);
   execFileSync(venvPythonOrExit(ROOT), args, { stdio: "inherit", cwd: ROOT });
   if (!existsSync(target)) {

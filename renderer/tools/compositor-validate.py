@@ -5,7 +5,7 @@
 # ///
 """Check a draw list against Remotion: composite a few frames the slow, obvious way and compare.
 
-  scripts/compositor-validate.py --drawlist C.jsonl --public-dir <project> --ref <remotion mp4 | frame folder>
+  renderer/tools/compositor-validate.py --drawlist C.jsonl --public-dir <project> --ref <remotion mp4 | frame folder>
                                  --frames 2400,2485,2605 --out <dir> [--snap] [--src-offset N]
 
 The draw list is the JSONL from `tsx src/compositor/cli.ts` (src/compositor/types.ts). For each asked frame

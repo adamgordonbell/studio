@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// scripts/deck-layout.py on a made-up compile: a 4 s deck track with one box in the caption lane and one inside
+// src/tools/helpers/deck-layout.py on a made-up compile: a 4 s deck track with one box in the caption lane and one inside
 // the head's hole, drawn with ffmpeg so the test needs no deck capture.
 const ROOT = path.resolve(__dirname, "..");
 const PY = path.join(ROOT, ".venv/bin/python");
@@ -56,7 +56,9 @@ function fakeCompile(
 
 const run = (out: string) =>
   (
-    JSON.parse(execFileSync(PY, [path.join(ROOT, "scripts/deck-layout.py"), out, "--json"], { encoding: "utf-8" })) as {
+    JSON.parse(
+      execFileSync(PY, [path.join(ROOT, "src/tools/helpers/deck-layout.py"), out, "--json"], { encoding: "utf-8" }),
+    ) as {
       findings: { kind: string; hole?: string; box: number[] }[];
     }
   ).findings;

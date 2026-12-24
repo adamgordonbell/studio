@@ -8,7 +8,9 @@ describe("optional tools", () => {
     expect(lightgradeCommand({ PATH: "/nonexistent", STUDIO_LIGHTGRADE: "/x/lightgrade" })).toEqual(["/x/lightgrade"]);
     const without = lightgradeCommand({ PATH: "/nonexistent" });
     // no uv: Studio's .venv Python runs it, and with no .venv either there is nothing to run
-    expect(without === null || (without.length === 2 && without[1].endsWith("scripts/lightgrade"))).toBe(true);
+    expect(without === null || (without.length === 2 && without[1].endsWith("src/tools/helpers/lightgrade"))).toBe(
+      true,
+    );
   });
 
   it("auphonic: needs the key, and uv unless another tool is named", () => {

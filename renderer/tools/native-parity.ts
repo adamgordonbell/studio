@@ -1,11 +1,11 @@
 // native-parity: is a native renderer a drop-in for Remotion on the real projects? (docs/native-renderer-parity.md)
 //
-//   npx tsx scripts/native-parity.ts fixtures [name…] [--max 40] [--seed N]
-//   npx tsx scripts/native-parity.ts refs     [name…] [--force] [--concurrency 4]
-//   npx tsx scripts/native-parity.ts run      [name…] --native '<command>' [--label skc] [--drawlists DIR|none]
+//   npx tsx renderer/tools/native-parity.ts fixtures [name…] [--max 40] [--seed N]
+//   npx tsx renderer/tools/native-parity.ts refs     [name…] [--force] [--concurrency 4]
+//   npx tsx renderer/tools/native-parity.ts run      [name…] --native '<command>' [--label skc] [--drawlists DIR|none]
 //                                             [--threshold 0.99] [--sheets 3] [--report DIR]
-//   npx tsx scripts/native-parity.ts report   [--report DIR]
-//   npx tsx scripts/native-parity.ts list
+//   npx tsx renderer/tools/native-parity.ts report   [--report DIR]
+//   npx tsx renderer/tools/native-parity.ts list
 //
 // A name is <project>/<script>, <project>-<script> or a whole <project>; none means every fixture.
 //
@@ -49,18 +49,18 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { drawListHeader, evaluateFrame, FPS, sourcesIn } from "../src/compositor/evaluate";
-import { msToFrame } from "../src/compositor/frames";
-import { probeSources } from "../src/compositor/probe";
-import type { DrawList, DrawListHeader, Sources } from "../src/compositor/types";
-import { bundleKey } from "../src/render/bundle";
-import type { Composition, LayerEntry } from "../src/types/composition";
+import { drawListHeader, evaluateFrame, FPS, sourcesIn } from "../../src/compositor/evaluate";
+import { msToFrame } from "../../src/compositor/frames";
+import { probeSources } from "../../src/compositor/probe";
+import type { DrawList, DrawListHeader, Sources } from "../../src/compositor/types";
+import { bundleKey } from "../../src/render/bundle";
+import type { Composition, LayerEntry } from "../../src/types/composition";
 
-const ROOT = path.resolve(import.meta.dirname, "..");
+const ROOT = path.resolve(import.meta.dirname, "../..");
 const HOME = os.homedir();
 const PARITY = path.resolve(process.env.STUDIO_PARITY_DIR ?? path.join(HOME, "sandbox/studio-next/parity"));
 const PROJECTS = path.resolve(process.env.STUDIO_PROJECTS_DIR ?? path.join(HOME, "para/projects"));
-const COMPARE = path.join(ROOT, "scripts/native-parity-compare.py");
+const COMPARE = path.join(ROOT, "renderer/tools/native-parity-compare.py");
 
 /** Top-level names of a project a composition never loads from (src/paths.ts, NOT_PUBLIC). */
 const NOT_PUBLIC = new Set(["deck", "out", "lock", "notes", "node_modules"]);
@@ -1239,7 +1239,7 @@ function writeSummary(reportDir: string, all: Fixture[]): void {
   const labels = [...new Set(results.map((r) => r.label))];
   const commands = [...new Set(results.map((r) => r.nativeCommand))];
   lines.push("# Native renderer parity", "");
-  lines.push(`Written ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC by \`scripts/native-parity.ts\`.`);
+  lines.push(`Written ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC by \`renderer/tools/native-parity.ts\`.`);
   lines.push(
     `Renderer: ${labels.map((l) => `\`${l}\``).join(", ") || "–"}. Reference: Remotion stills (lossless PNG), 1080.`,
   );

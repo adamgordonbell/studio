@@ -2,7 +2,7 @@
 //
 // For each take of the script (the folder of its `edits=` cut, with a `take:` record naming the source):
 //   1. the recording's own sound is written once to audio/<source name>.wav, and kept: it is the original
-//   2. Auphonic enhances it (scripts/auphonic-enhance, the settings picked by ear for video: no Studio Voice, light
+//   2. Auphonic enhances it (src/tools/helpers/auphonic-enhance, the settings picked by ear for video: no Studio Voice, light
 //      clean-up, a soft compressor, -16 LUFS) → audio/<source name>_enhanced.auph.wav, sample-exact against 1
 //   3. that sound replaces the audio in the file the scripts play (the take's picture file, else the source
 //      itself): the picture is copied untouched, only the sound track changes
@@ -37,7 +37,7 @@ export const AUPHONIC_GENTLE = [
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /**
- * Why Auphonic cannot be used here, or null: it needs AUPHONIC_API_KEY, and uv to run scripts/auphonic-enhance
+ * Why Auphonic cannot be used here, or null: it needs AUPHONIC_API_KEY, and uv to run src/tools/helpers/auphonic-enhance
  * (STUDIO_AUPHONIC_ENHANCE names another tool with the same arguments, which then has to run by itself).
  */
 export function auphonicProblem(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -45,12 +45,14 @@ export function auphonicProblem(env: NodeJS.ProcessEnv = process.env): string | 
     return "AUPHONIC_API_KEY is not set (the environment, ~/.config/studio/.env or the project's .env; .env.example)";
   if (env.STUDIO_AUPHONIC_ENHANCE) return null;
   const hasUv = (env.PATH ?? "").split(path.delimiter).some((dir) => existsSync(path.join(dir, "uv")));
-  return hasUv ? null : "uv is not installed (scripts/auphonic-enhance runs with it: https://docs.astral.sh/uv/)";
+  return hasUv
+    ? null
+    : "uv is not installed (src/tools/helpers/auphonic-enhance runs with it: https://docs.astral.sh/uv/)";
 }
 
 function auphonicTool(env: NodeJS.ProcessEnv = process.env): string {
   if (env.STUDIO_AUPHONIC_ENHANCE) return env.STUDIO_AUPHONIC_ENHANCE;
-  return path.join(STUDIO_ROOT, "scripts", "auphonic-enhance");
+  return path.join(STUDIO_ROOT, "src/tools/helpers", "auphonic-enhance");
 }
 
 const seconds = (file: string, stream: string): number =>

@@ -1,6 +1,6 @@
 // One-pass analysis: a recording's stretches decoded once (AVFoundation, the hardware decoder and scaler) and, from
-// the same frames, the person matte (as scripts/person-matte.swift makes it) and the mouth track's landmarks (as
-// scripts/mouth-track.swift finds them). src/tools/onepass.ts runs it on Apple silicon when a recording wants both;
+// the same frames, the person matte (as src/tools/helpers/person-matte.swift makes it) and the mouth track's landmarks (as
+// src/tools/helpers/mouth-track.swift finds them). src/tools/onepass.ts runs it on Apple silicon when a recording wants both;
 // docs/layers.md § One pass has the design and the measurements.
 //
 //   analyse-onepass <video> [--matte a-b]... [--out <matte.mp4>] [--quality accurate|balanced|fast] [--crf 18]

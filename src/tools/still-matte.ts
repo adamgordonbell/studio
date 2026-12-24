@@ -1,7 +1,7 @@
 // A still image's person matte, for photo cards (docs/photo-cards.md): Apple Vision person segmentation at
 // `.accurate` (one frame, about a second) and its face boxes, measured once and kept by the image's content hash:
 //
-//   scripts/person-matte-still.swift                          Vision, a grey PNG at the image's size + boxes
+//   src/tools/helpers/person-matte-still.swift                          Vision, a grey PNG at the image's size + boxes
 //   <cache>/analysis/<image hash>.person.still.png            the matte (luma = person coverage)
 //   <cache>/analysis/<image hash>.person.still.json           StillMatte: sizes, person box, faces
 //

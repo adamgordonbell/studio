@@ -140,11 +140,11 @@ The same 14 frames/s as 6 processes: the box is near its limit, and Chrome is 70
 
 ## Prep and face detection
 
-**`prep headroom`** (`scripts/prep-headroom.py`) is bound by the hardware HEVC encoder. With `--keep`, frames outside the cut are one encoded black frame copied, each keep is its own cached piece (`OUTPUT.parts/`), and a re-edit encodes only the frames no piece covers (the scheme the retired `prep whiten` measured: on a 379 s take with 173 s kept, 292 s → 96 s for a first run; a re-edit with 20.5 s new took 17 s).
+**`prep headroom`** (`prep/prep-headroom.py`) is bound by the hardware HEVC encoder. With `--keep`, frames outside the cut are one encoded black frame copied, each keep is its own cached piece (`OUTPUT.parts/`), and a re-edit encodes only the frames no piece covers (the scheme the retired `prep whiten` measured: on a 379 s take with 173 s kept, 292 s → 96 s for a first run; a re-edit with 20.5 s new took 17 s).
 
-**The person matte (and the mouth track) in one pass** (`scripts/analyse-onepass.swift`, Apple silicon): the matte alone for the worker and a render's needs, both for a camera with teeth whitening. One hardware decode for both, segmentation and landmarks on two threads at once, the matte encoded by VideoToolbox. On the 33 s 4K kubecon-promo take: 9.6 s, 15 CPU-s and 0.27 GB against 18.5 + 4.7 s, 72 CPU-s and 8.7 GB for `person-matte.swift` and `mouth-track.swift`; `just bench --only matte-mouth` (cold compile, then `analyse`) 15.2–15.9 s against 26.1–26.3 s. The matte alone from the proxy: a camera's whole cut 11.1–11.4 s against 16.2–16.3 s, `just bench --only matte` 6.4–6.8 s against 8.6–8.8 s. What it writes, and where it does not run: [layers.md § One pass](layers.md#one-pass). x264 was the largest CPU cost left (about 16 CPU-s of the 32); VideoToolbox's matte is within 0.07/255 of it.
+**The person matte (and the mouth track) in one pass** (`src/tools/helpers/analyse-onepass.swift`, Apple silicon): the matte alone for the worker and a render's needs, both for a camera with teeth whitening. One hardware decode for both, segmentation and landmarks on two threads at once, the matte encoded by VideoToolbox. On the 33 s 4K kubecon-promo take: 9.6 s, 15 CPU-s and 0.27 GB against 18.5 + 4.7 s, 72 CPU-s and 8.7 GB for `person-matte.swift` and `mouth-track.swift`; `just bench --only matte-mouth` (cold compile, then `analyse`) 15.2–15.9 s against 26.1–26.3 s. The matte alone from the proxy: a camera's whole cut 11.1–11.4 s against 16.2–16.3 s, `just bench --only matte` 6.4–6.8 s against 8.6–8.8 s. What it writes, and where it does not run: [layers.md § One pass](layers.md#one-pass). x264 was the largest CPU cost left (about 16 CPU-s of the 32); VideoToolbox's matte is within 0.07/255 of it.
 
-**Face detection** (`scripts/generate-face-bounds.py`): ffmpeg scales the sampled frames to 640 px, the same code reads a whole file or only a cut's keeps, and spans are read in 60 s pieces a few at a time. 5 minutes of 4K at 5 samples a second: 11.0 s (decoding every frame alone is 7.9 s). Keyframe-only sampling would be 3× faster and would change which frames are sampled.
+**Face detection** (`src/tools/helpers/generate-face-bounds.py`): ffmpeg scales the sampled frames to 640 px, the same code reads a whole file or only a cut's keeps, and spans are read in 60 s pieces a few at a time. 5 minutes of 4K at 5 samples a second: 11.0 s (decoding every frame alone is 7.9 s). Keyframe-only sampling would be 3× faster and would change which frames are sampled.
 
 ## Depth
 
@@ -156,7 +156,7 @@ The depth video (`studio analyse --depth`, [layers.md § Depth video](layers.md#
 | of which measuring the stretch (33 keyframes of the proxy) | about 1 s | |
 | Again, nothing new | 0.6 s | |
 | Photo card depth map, one 4K still (Core ML) | 0.3 s | |
-| The same still by `scripts/depth-map` (Base, torch on the CPU) | 34 s | |
+| The same still by `src/tools/helpers/depth-map` (Base, torch on the CPU) | 34 s | |
 
 - **The model.** The F16 package on `.cpuAndGPU`: 11.2 ms a frame in the model. `.all` lands on the GPU too (the same 11.2 ms), `.cpuAndNeuralEngine` is 19.2 ms and `.cpuOnly` 46.5 ms (5 s of the take each; `depth-video --units`).
 - **Decode.** AVAssetReader (VideoToolbox) and VTPixelTransferSession, 160 MB of memory. Reading the 4K recording itself is about as fast (71 fps): the model is the limit. It reads the proxy when there is one, which also has keyframes to sample.

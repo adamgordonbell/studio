@@ -4,9 +4,9 @@
 
 Two prep tools, upstream of Descript like `whiten` and `lut`:
 
-- **`just prep plate`** (`scripts/bg-plate.py`) builds a person-free picture of the room from a
+- **`just prep plate`** (`prep/bg-plate.py`) builds a person-free picture of the room from a
   recording of it. When the camera was moved between holds, it's a panorama of every position.
-- **`just prep fill`** (`scripts/bg-fill.py`) takes a shot, finds where it sits in the plate, and
+- **`just prep fill`** (`prep/bg-fill.py`) takes a shot, finds where it sits in the plate, and
   fills a polygon (or a found mask) from the plate, colour-matched around the edge, the person
   always kept in front. A leak check runs over every rendered frame.
 

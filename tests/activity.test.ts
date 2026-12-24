@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// scripts/activity.py: the measurements on made-up frames (the brief's acceptance tests), then the static-region
+// src/tools/helpers/activity.py: the measurements on made-up frames (the brief's acceptance tests), then the static-region
 // query, then a real decode with ffmpeg.
 const ROOT = path.resolve(__dirname, "..");
 const PY = path.join(ROOT, ".venv/bin/python");
-const SCRIPT = path.join(ROOT, "scripts/activity.py");
+const SCRIPT = path.join(ROOT, "src/tools/helpers/activity.py");
 
 /** Run `body` with the script loaded as `a` (numpy as np); it must leave its answer in `out`. */
 function py(body: string): any {

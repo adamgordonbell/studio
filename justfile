@@ -10,7 +10,7 @@ setup:
     cd deck && npm install
     npx lefthook install
 
-# The Python side (scripts/*.py: face detection, masks, lip sync, frame use): a venv at .venv
+# The Python side (src/tools/helpers/*.py and prep/*.py: face detection, masks, lip sync, frame use): a venv at .venv
 # Python 3.12: MediaPipe has no wheel for Intel Macs on 3.13 (requirements.txt). uv fetches a 3.12 when there is
 # none; without uv, python3.12 has to be installed. Ends by importing every package, so a venv that is missing
 # one fails here and not in the middle of a compile. The import reaches the submodules the scripts load too:
@@ -44,13 +44,13 @@ test-audio *ARGS:
     command -v uv >/dev/null || { echo "test-audio: skipped, uv is not installed (https://docs.astral.sh/uv/)"; exit 0; }
     uv run --quiet --with pytest --with numpy --with scipy --with soundfile pytest -q -p no:cacheprovider audio/tests "$@"
 
-# The clean plate builder's tests (scripts/tests, pytest through uv, a few seconds): synthetic frames, no media.
+# The Python helpers' and prep's tests (src/tools/helpers/tests, prep/tests; pytest through uv, a few seconds): synthetic frames, no media.
 # Without uv they are skipped, with a line saying so. Extra args go to pytest.
 test-plate *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     command -v uv >/dev/null || { echo "test-plate: skipped, uv is not installed (https://docs.astral.sh/uv/)"; exit 0; }
-    uv run --quiet --python ">=3.11,<3.13" --with pytest --with "numpy<2.3" --with opencv-python-headless==4.10.0.84 pytest -q -p no:cacheprovider scripts/tests "$@"
+    uv run --quiet --python ">=3.11,<3.13" --with pytest --with "numpy<2.3" --with opencv-python-headless==4.10.0.84 pytest -q -p no:cacheprovider src/tools/helpers/tests prep/tests "$@"
 
 # The episode-format parser's tests (episode-format/tests, pytest through uv, ~10 s). Without uv they are skipped,
 # with a line saying so. Extra args go to pytest.
@@ -121,7 +121,7 @@ deck *ARGS:
 # Run `just prep` for subcommands
 
 prep *ARGS:
-    @./scripts/prep-cli.sh "$@"
+    @./prep/prep-cli.sh "$@"
 
 # === Descript toolkit ===
 # Run `just descript` for subcommands

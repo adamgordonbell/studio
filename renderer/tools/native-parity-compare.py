@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare a candidate render with a reference, frame by frame. scripts/native-parity.ts calls it on two folders of frames.
+"""Compare a candidate render with a reference, frame by frame. renderer/tools/native-parity.ts calls it on two folders of frames.
 
   ./compare.py <reference> <candidate> [--out DIR] [--ref-start N] [--cand-start N] [--frames N]
                [--worst 10] [--sheets 3] [--gain 8] [--yuv]

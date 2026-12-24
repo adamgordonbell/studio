@@ -75,6 +75,6 @@ it.each<[string, 0 | 1, Record<string, object[]>]>([
 it("describeEdit names the composition, and falls back to the edit itself", () => {
   const project = tierEdit();
   const comp = project.doc.compositions[0];
-  expect(describeEdit({ type: "removeCompositionFeatures", compositionId: comp.id, features: ["x"] } as never, project)).toBe(`removeCompositionFeatures: composition "${comp.name}" x`);
+  expect(describeEdit({ type: "sortCompositionComponents", compositionId: comp.id, track: "cards" }, project)).toBe(`sortCompositionComponents: composition "${comp.name}" cards`);
   expect(describeEdit({ type: "deleteTau", tauId: "t" } as never, project)).toBe('{"type":"deleteTau","tauId":"t"}');
 });

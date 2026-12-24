@@ -273,9 +273,6 @@ const TABLE: { [T in EditType]: Row } = {
   remintDuplicateCardLayerIds: { ids: "random", batches: {
     "one id on two layers": { on: ["cards"], first: (d) => { (compOf(d).timeline.cards!.components[2] as CardBoundaryComponent).layers![0].id = "cut-card-1-layer"; (compOf(d).timeline.cards!.components[2] as { layoutInfo?: unknown }).layoutInfo = {}; }, edits: () => [{ type: "remintDuplicateCardLayerIds", layerId: "cut-card-1-layer" }] },
   } },
-  removeCompositionFeatures: { ids: "fixed", batches: {
-    "the gap flag, set or not": { edits: () => [{ type: "removeCompositionFeatures", compositionId: CUT, features: ["shorten_word_gaps"] }] },
-  } },
   setSceneEffects: { ids: "fixed", batches: {
     "a volume effect on a track": { edits: (p) => [{ type: "setSceneEffects", sceneId: seqOf(p).tracks[0].scene.id, effects: [volume("track-fx")] }] },
   } },

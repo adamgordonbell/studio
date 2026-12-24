@@ -44,7 +44,6 @@ export const MAY_MAKE: Record<RowActionSpec["kind"] | RepairedRule, readonly Liv
   "alignment-word-overlong": [],
   "anchor-location-fractional": [],
   "tau-text-drift": [],
-  "comp-shorten-gaps-flag": [],
   "comp-components-unordered": [],
   "comp-video-card-no-source": [],
   "doc-duplicate-effect-id": [],

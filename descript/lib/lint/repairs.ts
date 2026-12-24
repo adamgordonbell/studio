@@ -11,7 +11,6 @@ import type { ResolvedProject } from "../types.js";
 import type { LiveRule } from "./rule-names.js";
 import type { Issue, Repair, Rule } from "./types.js";
 import { compComponentsUnorderedRepair } from "./rules/comp-components-unordered.js";
-import { compShortenGapsFlagRepair } from "./rules/comp-shorten-gaps-flag.js";
 import { compVideoCardNoSourceRepair } from "./rules/comp-video-card-no-source.js";
 import { docDuplicateCardLayerIdRepair } from "./rules/doc-duplicate-card-layer-id.js";
 import { docDuplicateEffectIdRepair } from "./rules/doc-duplicate-effect-id.js";
@@ -26,7 +25,6 @@ const repairs = {
   "alignment-word-overlong": "on-load",
   "anchor-location-fractional": "on-load",
   "tau-text-drift": tauTextDriftRepair,
-  "comp-shorten-gaps-flag": compShortenGapsFlagRepair,
   "doc-duplicate-effect-id": docDuplicateEffectIdRepair,
   "doc-duplicate-card-layer-id": docDuplicateCardLayerIdRepair,
   "seq-alignment-source-schema": seqAlignmentSourceSchemaRepair,

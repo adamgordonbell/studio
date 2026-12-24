@@ -37,7 +37,7 @@ An edit that silences ten words on a track may take none from the sequence, beca
 
 `rebuildSequenceAlignment` (`lib/store/handlers/sequence.ts` over `lib/store/sequence-alignment.ts`) writes the first four from one word list. An operation does not write them itself: it changes a track and puts a rebuild for each sequence of that track after it in the batch. `applyEdits` refuses a track cut with no rebuild.
 
-`alignmentSource` is not advisory. "Shorten word gaps" looks a time up in it and passes the `sceneId` and `tauId` it finds straight to a track lookup. An entry with another shape, or with an id that no longer exists, throws `"no track for id"` and takes the whole editor down when the composition has `features.shorten_word_gaps`. Lint `seq-alignment-source-schema` guards the shape and `comp-shorten-gaps-flag` the flag.
+`alignmentSource` is not advisory. "Shorten word gaps" looks a time up in it and passes the `sceneId` and `tauId` it finds straight to a track lookup. An entry with another shape, or with an id that no longer exists, throws `"no track for id"` and takes the whole editor down when the composition has `features.shorten_word_gaps`. The flag by itself does nothing: with sound entries the same feature opens (tried live 2026-07-10). Lint `seq-alignment-source-schema` guards the shape and the ids, and the save gate refuses a save that breaks one.
 
 ## A track can already be in many clips
 

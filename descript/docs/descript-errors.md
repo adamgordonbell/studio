@@ -124,8 +124,8 @@ its slide starts.
 
 Whole-editor crash on opening Shorten word gaps. Cause is a wrong-schema or stale
 `combinedRef.voiceover.metadata.alignmentSource`; the comp's `features.shorten_word_gaps`
-flag is only the trigger. Guarded by `seq-alignment-source-schema` (cause) and
-`comp-shorten-gaps-flag` (trigger). The rule:
+flag is only the trigger, and with a sound `alignmentSource` it does nothing (tried live
+2026-07-10). Guarded by `seq-alignment-source-schema`, which the save gate holds a save to. The rule:
 [validity-and-drift.md](validity-and-drift.md).
 
 ### `Document has corrupt text/audio alignment data`

@@ -71,7 +71,6 @@ function baseTier(i: TierInput): Tier {
     case "alignment-word-overlong":
     case "anchor-location-fractional":
     case "comp-components-unordered":
-    case "comp-shorten-gaps-flag":
     case "comp-video-card-no-source":
     case "doc-duplicate-card-layer-id":
     case "doc-duplicate-effect-id":

@@ -14,7 +14,6 @@ import type { AlignmentWordOverlongPayload } from "./rules/alignment-word-overlo
 import type { AnchorLocationFractionalPayload } from "./rules/anchor-location-fractional.js";
 import type { CompComponentsUnorderedPayload } from "./rules/comp-components-unordered.js";
 import type { CompDraftMissingPayload } from "./rules/comp-draft-missing.js";
-import type { CompShortenGapsFlagPayload } from "./rules/comp-shorten-gaps-flag.js";
 import type { CompVideoCardNoSourcePayload } from "./rules/comp-video-card-no-source.js";
 import type { DocDuplicateCardLayerIdPayload } from "./rules/doc-duplicate-card-layer-id.js";
 import type { DocDuplicateEffectIdPayload } from "./rules/doc-duplicate-effect-id.js";
@@ -49,7 +48,6 @@ export interface RulePayloads {
   "anchor-location-fractional": AnchorLocationFractionalPayload;
   "comp-components-unordered": CompComponentsUnorderedPayload;
   "comp-draft-missing": CompDraftMissingPayload;
-  "comp-shorten-gaps-flag": CompShortenGapsFlagPayload;
   "comp-video-card-no-source": CompVideoCardNoSourcePayload;
   "doc-duplicate-card-layer-id": DocDuplicateCardLayerIdPayload;
   "doc-duplicate-effect-id": DocDuplicateEffectIdPayload;

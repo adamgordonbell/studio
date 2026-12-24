@@ -225,7 +225,7 @@ function struck(): DescriptDocument {
 }
 
 /** A video composition: three cards with picture layers and transitions, three markers (two on one
- *  clip), a highlighted clip with a volume effect, a cue, and the app's gap-shortening flag. */
+ *  clip), a highlighted clip with a volume effect, and a cue. */
 function cards(): DescriptDocument {
   const doc = plain();
   const dims = { width: 1920, height: 1080, framerateNumerator: 30000, framerateDenominator: 1001 };
@@ -233,7 +233,7 @@ function cards(): DescriptDocument {
   camera.videoMetadata = dims;
   for (const r of doc.mediaLibrary.mediaRefs) if (r.id === HOST || r.id === SEQ) r.video = { width: 1920, height: 1080 };
   const comp = compOf(doc);
-  Object.assign(comp, { isVideo: true, videoMetadata: dims, features: { shorten_word_gaps: true } });
+  Object.assign(comp, { isVideo: true, videoMetadata: dims });
   comp.timeline.cards!.components = ["cut-1", "cut-2", "cut-3"].map((tauId, i) => {
     const id = `cut-card-${i + 1}`;
     return {

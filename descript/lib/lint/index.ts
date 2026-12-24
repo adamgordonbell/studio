@@ -27,7 +27,6 @@ import { tauCrosstalkRule } from "./rules/tau-crosstalk.js";
 import { tauTightSeamRule } from "./rules/tau-tight-seam.js";
 import { tauFillerRule } from "./rules/tau-filler.js";
 import { tauStrikeRule } from "./rules/tau-strike.js";
-import { compShortenGapsFlagRule } from "./rules/comp-shorten-gaps-flag.js";
 import { docDuplicateEffectIdRule } from "./rules/doc-duplicate-effect-id.js";
 import { docDuplicateCardLayerIdRule } from "./rules/doc-duplicate-card-layer-id.js";
 import { seqAlignmentSourceSchemaRule } from "./rules/seq-alignment-source-schema.js";
@@ -72,7 +71,6 @@ export const allRules: Rule[] = [
   tauTightSeamRule,
   tauFillerRule,
   tauStrikeRule,
-  compShortenGapsFlagRule,
   docDuplicateEffectIdRule,
   docDuplicateCardLayerIdRule,
   seqAlignmentSourceSchemaRule,

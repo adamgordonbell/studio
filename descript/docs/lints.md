@@ -24,11 +24,11 @@ A rule only finds. Its header says whether what it finds is a defect or a suspic
 - its **sequence**, where the subject settles it. In a project with several, the time names it: `seq 95:17 in "narration"`;
 - its **identity** when it has no span (`aboutOf`): the rule, the subject, which of the rule's findings there it is, and its time on the sequence. The message is not part of it.
 
-**A repair stands apart from its rule** (`REPAIRS`, `lib/lint/repairs.ts`), and `lint --fix` runs it. Twelve rules have one, of three kinds:
+**A repair stands apart from its rule** (`REPAIRS`, `lib/lint/repairs.ts`), and `lint --fix` runs it. Eleven rules have one, of three kinds:
 
 | Kind | Rules | |
 |---|---|---|
-| edits | nine | run by every `lint --fix` |
+| edits | eight | run by every `lint --fix` |
 | edits, opt-in | `track-speaker-change-break` | run only when named with `--rule` |
 | `"on-load"` | `alignment-word-overlong`, `anchor-location-fractional` | reading the document puts it right (`lib/load-heals.ts`) |
 
@@ -43,7 +43,7 @@ A rule that is not in the table finds what a person has to judge, or what nothin
 - a second run does nothing;
 - where the fix table says the whole repair is recorded, undo gives the document back.
 
-All twelve pass on small documents made to break each rule. A rule with a repair and no case there fails the test. The document-only repairs of a plain `--fix` are also run together, on damaged stretches of an episode.
+All eleven pass on small documents made to break each rule. A rule with a repair and no case there fails the test. The document-only repairs of a plain `--fix` are also run together, on damaged stretches of an episode.
 
 **Every fix says what is known about undoing it** (`lib/fst/fix-ops.ts`), and a test holds that table to the code.
 
@@ -75,7 +75,7 @@ Two callers ask something else. The save gate wants an exact id and counts doubl
 
 The track silences (`remove-continuers`, `silence-fillers`, `redact-bleeds`) have the exact undo and lack the listening.
 
-**Undo is shown for two of the twelve repairs.** The law test takes back `track-speaker-change-break` and `tau-contiguous-split`. The fix table calls only the first `proven`; the second is still `unproven` there. `tau-text-drift` records its clip changes but not its text, so its undo cannot be whole. The other nine record nothing. For most of those nobody would want the old value back (a doubled id, unsorted components), but `seq-stored-vs-rebuilt` replaces stored words, and an earlier fix cannot be undone exactly after it.
+**Undo is shown for two of the eleven repairs.** The law test takes back `track-speaker-change-break` and `tau-contiguous-split`. The fix table calls only the first `proven`; the second is still `unproven` there. `tau-text-drift` records its clip changes but not its text, so its undo cannot be whole. The other eight record nothing. For most of those nobody would want the old value back (a doubled id, unsorted components), but `seq-stored-vs-rebuilt` replaces stored words, and an earlier fix cannot be undone exactly after it.
 
 **A struck or sped-up clip on a track.** Nobody has seen what the app does with either on a track: it strikes and speeds up the clips of a composition, and no document we have holds one on a track. Our two answers disagree. The track clock gives a struck clip its length and divides by speed (`STRUCK_ON`, `lib/coordinate-clock.ts`); the port of the app's roll-up does neither (`rollupInputs`, `lib/resolve-formatted-words.ts`). So everything after such a clip may be placed wrong on the sequence. No rule reports one: look here when words on one track are off from some clip on.
 

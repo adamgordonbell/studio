@@ -271,15 +271,6 @@ export type Edit =
       newWords: TrackWord[];
     }
   | {
-      // Remove named feature flags from a composition's `features` map (deleting
-      // the map when it empties). Descript writes e.g. `shorten_word_gaps: true`
-      // when its AI feature is APPLIED to a comp; the flag itself later crashes the
-      // editor when the feature is reopened (see lint rule comp-shorten-gaps-flag).
-      type: "removeCompositionFeatures";
-      compositionId: string;
-      features: string[];
-    }
-  | {
       // Sequence time stretched by `delta` at sequence point `at` (a spread's paired
       // silence insert, or its removal with a negative delta): renumber, IN ONE PASS,
       // every composition clip that pins one of these sequences by value — offsets

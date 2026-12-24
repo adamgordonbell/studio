@@ -54,7 +54,6 @@ const HANDLERS: { readonly [T in Edit["type"]]: Entry<T> } = {
   addComposition: { run: compositions.addComposition, anchors: "adds" },
   copyComposition: { run: compositions.copyComposition, anchors: "adds" },
   deleteComposition: { run: compositions.deleteComposition },
-  removeCompositionFeatures: { run: compositions.removeCompositionFeatures },
   setMarkers: { run: markersCards.setMarkers, anchors: "adds" },
   setMarkerTexts: { run: markersCards.setMarkerTexts },
   setMarkerAnchors: { run: markersCards.setMarkerAnchors, anchors: "adds" },

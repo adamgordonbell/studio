@@ -37,7 +37,7 @@ describe("worse", () => {
 
 describe("refusals", () => {
   it("a lint fix's refusal says what its table row says about undoing it", () => {
-    const { refused } = planFixRun(["lint:track-speaker-change-break", "lint:tau-contiguous-split", "lint:comp-shorten-gaps-flag"]);
+    const { refused } = planFixRun(["lint:track-speaker-change-break", "lint:tau-contiguous-split", "lint:comp-components-unordered"]);
     expect(refused[0].why).toContain("descript lint <project> --fix --rule track-speaker-change-break");
     expect(refused[0].why).toContain("descript revert <project> --op lint:track-speaker-change-break --apply");
     expect(refused[1].why).toContain("its rows are recorded under lint-fix");

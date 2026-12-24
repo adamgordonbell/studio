@@ -325,8 +325,6 @@ export function describeEdit(edit: Edit, project: ResolvedProject): string {
       const name = project.tracks.find((t) => t.mediaRef.id === edit.trackMediaRefId)?.scene.name ?? edit.trackMediaRefId;
       return `setTrackWords: track "${name}", ${edit.newWords.length} words`;
     }
-    case "removeCompositionFeatures":
-      return `removeCompositionFeatures: composition "${compName(edit.compositionId)}" ${edit.features.join(", ")}`;
     default:
       return JSON.stringify(edit).slice(0, 200);
   }

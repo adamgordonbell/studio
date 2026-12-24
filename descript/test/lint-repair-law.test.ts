@@ -98,7 +98,6 @@ const CASES: Record<RepairedRule, Case[]> = {
     },
     { says: "a word the recording lacks: not ours to mend", doc: () => but(FIXTURES.plain(), (d) => { clipsOf(d)[0].text.string = "Zulu "; }), changes: [], stays: 1 },
   ],
-  "comp-shorten-gaps-flag": [{ says: "the flag", doc: FIXTURES.cards, changes: [`compositions/${CUT}`] }],
   "comp-components-unordered": [
     { says: "cards the wrong way round", doc: () => but(FIXTURES.plain(), (d) => { compOf(d).timeline.cards!.components.reverse(); }), changes: [`compositions/${CUT}`] },
     { says: "markers too, and a tie", doc: () => but(FIXTURES.cards(), (d) => { const { cards, noAudioTrack } = compOf(d).timeline; cards!.components.reverse(); for (const m of noAudioTrack!.components as { sortTiebreaker: number }[]) m.sortTiebreaker = 0.002; }), changes: [`compositions/${CUT}`] },

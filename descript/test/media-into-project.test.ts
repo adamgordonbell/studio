@@ -143,9 +143,7 @@ describe("recordings of another project (--from)", () => {
     const source = await backupDoc("120/120-sequence.debackup");
     t.fetched.mockImplementation(async (_: string, id: string) => ({ doc: structuredClone(id === SOURCE ? source : head), project: { id, name: "episode" }, headRef: "h", serverIndex: 1 }));
     process.argv = ["node", "x", ...args];
-    if (command === "create-project") return (await import("../cli/create-project.js")).main();
-    await import("../cli/add-media.js");
-    await vi.waitFor(() => expect(out()).toMatch(/--- Media added/), { timeout: 30_000 });
+    await (command === "create-project" ? await import("../cli/create-project.js") : await import("../cli/add-media.js")).main();
   };
   const asked = () => t.api.mock.calls.map(([method, url]) => `${method} ${url}`).filter((x) => !/\/view$|collab|history/.test(x));
 

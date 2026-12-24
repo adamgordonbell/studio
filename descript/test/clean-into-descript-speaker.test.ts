@@ -49,6 +49,17 @@ describe("speaker-constrained lift", () => {
     expect(lift.deletions.flatMap((d) => bares(d.sources))).toContain("yeah");
   });
 
+  it("never gives a turn's new words to another turn of its speaker", () => {
+    // adam: "hmm" | don: "usenet" | adam: "yeah right" — one fix to a turn, whatever the other turns became.
+    const combined = [w("hmm", 0, "adam"), w("usenet", 1, "don"), w("yeah", 2, "adam"), w("right", 3, "adam")];
+    const both = liftCleanToSTT(combined, "> adam: aha\n\n> don: usenet\n\n> adam: yep\n");
+    expect(both.lifted.map((l) => [l.kind, bares(l.sources), l.word.bare])).toEqual([["correction", ["hmm"], "aha"], ["equal", ["usenet"], "usenet"], ["merge", ["yeah", "right"], "yep"]]);
+    // the first turn left out, and the second reworded: refused by both
+    const gone = liftCleanToSTT(combined, "> don: usenet\n\n> adam: one two\n");
+    expect(gone.deletions.flatMap((d) => bares(d.sources))).toEqual(["hmm", "yeah", "right"]);
+    expect(gone.unsupported.flatMap((u) => u.after)).toEqual(["one", "two"]);
+  });
+
   it("skips a cross-speaker move (reassignment OR a mis-tagged source word), keeping the original", () => {
     // combined: adam says "schema wins"; the clean puts those words under don. This is BOTH the
     // intentional-reassignment case AND the dump-mis-attributed-near-crosstalk recovery case —

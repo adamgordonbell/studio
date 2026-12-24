@@ -6,8 +6,7 @@
  *
  * WHAT STAYS OFF. A speaker-change break belongs to the sequence text only
  * (docs/document-format.md). After the strip nothing the tools do puts one back:
- *   - putting the transcript back (replace-sequence-transcript's path: lift, distributeToTracks
- *     → seqWordToTrack, setTrackWords, rebuild) leaves the rule finding none, although the
+ *   - putting the transcript back (replace-sequence-transcript, with the last word of some turns fixed) leaves the rule finding none, although the
  *     sequence text it puts back has a break at every speaker change;
  *   - the track silences (the redact batch builder: silence-fillers, redact-bleeds; and
  *     remove-continuers' own builder), and the undo of each, give no track word a break it did
@@ -46,12 +45,12 @@ import { tick } from "./tick.js";
 import { editorUndo, trackClips } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { setTrackWordsEdit } from "../lib/recording-words.js";
+import { pickedWords } from "../lib/resolve-formatted-words.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits.js";
-import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
+import { replaceTranscript } from "../lib/clean-into-descript.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
@@ -152,24 +151,20 @@ export function trackBreakSuite(name: string, load: () => Promise<ResolvedProjec
   const settledDoc = (p0: ResolvedProject) => (settled ??= doc(applyEdits(p0, [])));
 
   describe(`after the strip, no speaker-change break comes back: ${name}`, () => {
-    it("putting the transcript back (distributeToTracks, seqWordToTrack)", async () => {
+    it("putting the transcript back, the last word of some turns fixed", async () => {
       const { p1 } = await start();
-      let putBack = 0;
+      let fixed = 0;
       for (const seq of p1.sequences.filter((s) => s.tracks.length >= 2)) {
         await tick();
-        const md = renderFormattedWords(seq.formattedWords);
-        expect(md.split("\n").length).toBeGreaterThan(10); // the text put back has its speaker-change breaks
-        const lift = liftCleanToSTT(seq.formattedWords, md);
-        if (lift.unsupported.length) continue; // a text the lift cannot take back (not a clean)
-        await tick();
-        const p2 = applyEdits(p1, [
-          ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.track, u.words)),
-          { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
-        ], { share: true });
-        expect(flagged(p2)).toBe(0);
-        putBack++;
+        const { picked } = pickedWords(seq);
+        const ends = new Set(picked.flatMap((w, i) => (w.trailing === "\n" && picked[i + 1]?.origin.track !== w.origin.track ? [i] : [])).filter((_, k) => k % 40 === 3));
+        const md = renderFormattedWords(seq.formattedWords.map((w, i) => (ends.has(i) ? { ...w, formatted: `${w.formatted}!` } : w)));
+        const r = replaceTranscript(p1, seq.mediaRef.id, md);
+        expect([r.gate.errors, r.misses]).toEqual([[], []]);
+        expect(flagged(r.after)).toBe(0);
+        fixed += r.made.length;
       }
-      expect(putBack).toBeGreaterThan(0);
+      expect(fixed).toBeGreaterThan(0);
     }, 120_000);
 
     it("the redact batch builder (silence-fillers, redact-bleeds), and its undo", async () => {

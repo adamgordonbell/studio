@@ -3,11 +3,8 @@
  *
  * Exercises the FULL feature's intent without the high-level CLI: take a sequence's combined
  * markdown, apply a clean (corrections, caps/punct, N→1 merges, 1→N splits, paragraph breaks),
- * map it back to the tracks via the low-level primitives, roll up, and verify:
- *
- *   dump combined.md → "clean" it → liftCleanToSTT (T2) → distributeToTracks (T3)
- *     → setTrackWords ×track (T4) → rebuildSequenceAlignment (T5)
- *     → assert combined″ == combined′ (PutGet) + drift 0 + dominated word preserved (T6)
+ * put it back with `replaceTranscript`, and verify that the
+ * sequence says what the file says, with no drift and the dominated word as it was.
  *
  * Uses a dedup fixture (Adam wins, Don's overlapping "delta" is dominated) so every scenario
  * also proves the one-way collapse survives a count-changing clean.
@@ -15,14 +12,12 @@
 import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
-import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
-import { applyEdits } from "../lib/store/apply-edits.js";
+import { liftCleanToSTT, replaceTranscript } from "../lib/clean-into-descript.js";
 import { textProblems } from "../lib/checked-clips.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
-import type { Edit } from "../lib/store/types.js";
-import { setTrackWordsEdit } from "../lib/recording-words.js";
+import { asSeqRefId } from "../lib/id-types.js";
 import type {
   DescriptDocument, AlignmentWord, SequenceScene, Transcript, MediaRef, ResolvedProject, Composition,
 } from "../lib/types.js";
@@ -76,16 +71,12 @@ function buildDedup(): { project: ResolvedProject; doc: DescriptDocument; seqId:
   return { project, doc, seqId: "combined" };
 }
 
-// ─── pipeline helper (the low-level round-trip, no CLI) ───────────────────────
+// ─── the command, without the CLI ─────────────────────────────────────────────
 function runClean(project: ResolvedProject, seqId: string, cleanedMd: string) {
-  const seq = project.sequences.find((s) => s.mediaRef.id === seqId)!;
-  const lift = liftCleanToSTT(seq.formattedWords, cleanedMd);
-  const updates = distributeToTracks(lift, seq);
-  const edits: Edit[] = [
-    ...updates.map((u) => setTrackWordsEdit(u.track, u.words)),
-    { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
-  ];
-  return { result: applyEdits(project, edits), lift, updates };
+  const r = replaceTranscript(project, asSeqRefId(seqId), cleanedMd);
+  expect(r.gate.errors).toEqual([]);
+  expect(r.misses).toEqual([]);
+  return { result: r.after, lift: r.lift };
 }
 
 const combinedRaw = (p: ResolvedProject, seqId = "combined") =>
@@ -197,22 +188,23 @@ describe("clean-into-descript — markdown clean → tracks → rollup", () => {
     expect([brav.kind, brav.word.startTime, brav.word.endTime]).toEqual(["correction", 0.4, 0.7]); // bravo's span
   });
 
-  it("N:M anchor-less rewrite → redistribute across the source span (timing fallback, flagged)", () => {
+  it("N:M anchor-less rewrite → shared out over the originals in order (redistribute, flagged)", () => {
     const { project, seqId } = buildDedup();
     const seq = project.sequences.find((s) => s.mediaRef.id === seqId)!;
-    // "alpha bravo" (2) → "one two three" (3): unequal, no anchor → distribute across [0, 0.7].
+    // "alpha bravo" (2) → "one two three" (3): unequal, no anchor → "one two" in alpha, "three" for bravo.
     const lift = liftCleanToSTT(seq.formattedWords, "one two three charlie echo\n");
     expect(lift.unsupported).toEqual([]);
     const redis = lift.lifted.filter((l) => l.kind === "redistribute");
     expect(redis.map((l) => l.word.bare)).toEqual(["one", "two", "three"]);
     expect(redis[0].word.startTime).toBe(0); // alpha.start
-    expect(redis[redis.length - 1].word.endTime).toBe(0.7); // bravo.end
+    expect(redis[1].word.endTime).toBe(0.3); // alpha.end
+    expect([redis[2].word.startTime, redis[2].word.endTime]).toEqual([0.4, 0.7]); // bravo's own
   });
 });
 
 // ─── deletions + rejection ────────────────────────────────────────────────────
-describe("clean-into-descript — deletions recorded, cross-speaker rewrites rejected", () => {
-  it("a DELETION is a recorded cut (in .deletions, not .unsupported — the gate rejects on count)", () => {
+describe("clean-into-descript — what is not put back", () => {
+  it("a DELETION is a recorded cut (in .deletions, not .unsupported)", () => {
     const { project, seqId } = buildDedup();
     const seq = project.sequences.find((s) => s.mediaRef.id === seqId)!;
     const lift = liftCleanToSTT(seq.formattedWords, "alpha charlie echo\n"); // bravo dropped
@@ -220,22 +212,46 @@ describe("clean-into-descript — deletions recorded, cross-speaker rewrites rej
     expect(lift.deletions.map((d) => d.sources.map((s) => s.bare))).toEqual([["bravo"]]);
   });
 
-  it("an in-scope deletion is applied through the round-trip (charlie cut from track + combined)", () => {
+  it("a file that leaves a word out is refused: nothing is changed, the word and its time are named", () => {
     const { project, seqId } = buildDedup();
-    // Delete charlie (dominates nothing). Deleting bravo instead would un-dominate delta and
-    // resurface it — a real dedup interaction, out of scope for testing the deletion itself.
-    const { result, lift } = runClean(project, seqId, "alpha bravo echo\n");
-    expect(lift.deletions.length).toBe(1);
-    expect(combinedText(result)).toBe("alpha bravo echo");
-    expect(trackWords(result, "trkA")).toEqual(["alpha", "bravo"]); // charlie gone
-    expect(trackWords(result, "trkB")).toEqual(["delta", "echo"]); // dominated delta still forward
-    expect(textProblems(result.doc)).toEqual([]);
+    const r = replaceTranscript(project, asSeqRefId(seqId), "alfa bravo echo\n"); // a fix, and charlie left out
+    expect(r.gate.ok).toBe(false);
+    expect(r.gate.errors.join()).toMatch(/"charlie" at 0:01\.0.*cut them from the composition/);
+    expect(r.edits).toEqual([]);
+    expect(r.after).toBe(project);
   });
 
-  it("a CROSS-SPEAKER merge (charlie+echo span two tracks) throws in distribute", () => {
+  it("a merge of words on two tracks is not made, and is named", () => {
     const { project, seqId } = buildDedup();
-    const seq = project.sequences.find((s) => s.mediaRef.id === seqId)!;
-    const lift = liftCleanToSTT(seq.formattedWords, "alpha bravo charlieecho\n"); // charlie(A)+echo(B)
-    expect(() => distributeToTracks(lift, seq)).toThrow(/multiple tracks/);
+    const r = replaceTranscript(project, asSeqRefId(seqId), "Alpha bravo charlieecho\n"); // charlie(A)+echo(B)
+    expect(r.misses.map((m) => [m.edit.sources.map((w) => w.bare), m.why])).toEqual([[["charlie", "echo"], "its words are on two speakers' tracks"]]);
+    expect(combinedText(r.after)).toBe("Alpha bravo charlie echo");
+  });
+});
+
+describe("words that repeat", () => {
+  /** One speaker, one word every `step` seconds. */
+  const said = (text: string, step: number): ResolvedProject => {
+    const align = text.split(" ").map((x, i) => w(x, 1 + i * step, 1 + (i + 1) * step, "spkA"));
+    const doc: DescriptDocument = {
+      documentVersion: 1, projectId: "cid", voices: [], compositions: [],
+      mediaLibrary: { mediaRefs: [mediaRef("trkA", align), mediaRef("combined", align, ["sceneA"])] },
+      sequenceScenes: [scene("sceneA", "trkA", `${text}\n`)], transcripts: [transcript("trkA", `${text}\n`), transcript("combined", `${text}\n`)],
+    };
+    return resolveProject(doc);
+  };
+  const put = (project: ResolvedProject, file: string) => {
+    const r = replaceTranscript(project, asSeqRefId("combined"), file);
+    expect([r.gate.errors, r.misses]).toEqual([[], []]);
+    return r;
+  };
+
+  it("a fix changes the one it names of a run packed within a millisecond", () => {
+    const r = put(said("the the the you", 0.001), "the The, the you");
+    expect(r.after.tracks[0].formattedWords.map((x) => x.formatted)).toEqual(["the", "The,", "the", "you"]);
+  });
+  it("a merge between repeats of its words is one edit, however the diff cuts it up", () => {
+    const r = put(said("uh I mean I I to go on and on", 0.2), "uh amen I I to go on and on");
+    expect(r.made.map((e) => [e.sources.map((x) => x.bare), e.words.map((x) => x.formatted)])).toEqual([[["I", "mean"], ["amen"]]]);
   });
 });

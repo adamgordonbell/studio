@@ -60,3 +60,24 @@ export class WordMap<V> {
 
 /** The words, to ask `has` of. */
 export const wordSet = (words: Iterable<WordAt | string>): WordMap<true> => new WordMap([...words].map((w) => [w, true] as const));
+
+/** Things of words, each given out once: words of one spelling can lie within a millisecond of each other
+ *  (a packed run), and there each asker gets the nearest that is still there. */
+export class WordPlaces<V> {
+  private readonly at = new TimeIndex<{ word: WordAt; v: V }>(APART);
+
+  /** `gone`: what has been given out; shared by the places that hold the same things. */
+  constructor(private readonly gone = new Set<V>()) {}
+
+  add(word: WordAt, v: V): void {
+    this.at.add(word.bare, word.startTime, { word, v });
+  }
+
+  /** What `word` is, and it is not given out again. */
+  take(word: WordAt): V | undefined {
+    const off = (w: WordAt) => Math.max(Math.abs(w.startTime - word.startTime), Math.abs(w.endTime - word.endTime));
+    const [best] = this.at.near(word.bare, word.startTime).filter((x) => off(x.word) <= APART && !this.gone.has(x.v)).sort((x, y) => off(x.word) - off(y.word));
+    if (best) this.gone.add(best.v);
+    return best?.v;
+  }
+}

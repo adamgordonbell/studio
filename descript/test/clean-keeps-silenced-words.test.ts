@@ -11,12 +11,13 @@
 import { describe, it, expect } from "vitest";
 import { episode, shared } from "./exact-fixtures.js";
 import { sliceRolledUp, tierRolledUp, WHOLE } from "./ui-edit-slice.js";
-import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
+import { replaceTranscript } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
+import { pickedWords } from "../lib/resolve-formatted-words.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
 import { trackSlots } from "../lib/coordinate-clock.js";
-import { notBefore } from "../lib/no-new.js";
 import { textProblems } from "../lib/checked-clips.js";
+import { notBefore } from "../lib/no-new.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { Edit } from "../lib/store/types.js";
 import { recordingWords, setTrackWordsEdit } from "../lib/recording-words.js";
@@ -43,15 +44,14 @@ const episode112 = async () => {
   return shared("silenced:112", () => rollUp(p), (r) => [r.doc]);
 };
 
-/** The sequence's text, changed by `clean`, written back. */
-function putBack(p: ResolvedProject, clean = (md: string) => md): ResolvedProject {
+/** The sequence's text with one word of each track spelled another way, written back: a write of every recording. */
+function putBack(p: ResolvedProject): ResolvedProject {
   const seq = p.sequences[0];
-  const lift = liftCleanToSTT(seq.formattedWords, clean(renderFormattedWords(seq.formattedWords)));
-  expect(lift.unsupported).toEqual([]);
-  return applyEdits(p, [
-    ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.track, u.words)),
-    { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id } as Edit,
-  ], { share: true });
+  const { picked } = pickedWords(seq);
+  const at = new Set(seq.tracks.map((_, t) => picked.findIndex((w, i) => i > 30 && w.origin.track === t)));
+  const r = replaceTranscript(p, seq.mediaRef.id, renderFormattedWords(seq.formattedWords.map((w, i) => (at.has(i) ? { ...w, formatted: `${w.formatted}!` } : w))));
+  expect([r.gate.errors, r.misses, r.made.length]).toEqual([[], [], seq.tracks.length]);
+  return r.after;
 }
 
 // episode 112 in the exact tier, the ui-edit slice by default (SLICED_TESTS, vitest.config.ts)
@@ -72,8 +72,9 @@ describe("putting a transcript back", () => {
       expect(transcriptText(after).split(/\s+/).filter(Boolean).length).toBe(transcriptText(t).split(/\s+/).filter(Boolean).length);
     }
     expect(n).toBeGreaterThan(WHOLE ? 50 : 20);
-    expect(notBefore(textProblems(p1.doc), textProblems(p0.doc), (d) => d)).toEqual([]);
-    expect(renderFormattedWords(p1.sequences[0].formattedWords)).toBe(renderFormattedWords(p0.sequences[0].formattedWords));
+    const before = textProblems(p0.doc);
+    expect(notBefore(textProblems(p1.doc), before, (d) => d)).toEqual([]);
+    expect(renderFormattedWords(p1.sequences[0].formattedWords).replaceAll("!", "")).toBe(renderFormattedWords(p0.sequences[0].formattedWords).replaceAll("!", ""));
   }, 120_000);
 });
 
@@ -161,9 +162,12 @@ describe("a stretch silenced, the recording's words rewritten, the silence resto
     const p2 = run(s.redacted, s);
     expect(s.stored(p2)).toEqual(s.words);
     expect(s.played(p2)).toEqual([]);
+    // every word no clip plays, not the three alone: text, times and flags
+    for (const t of s.redacted.sequences[0].tracks) expect(silenced(trackOf(p2, t.mediaRef.id))).toEqual(silenced(t));
     const p3 = s.restore(p2);
     expect(s.played(p3)).toEqual(s.words);
-    expect(notBefore(textProblems(p3.doc), textProblems(p0.doc), (d) => d)).toEqual([]);
+    const before = textProblems(p0.doc);
+    expect(notBefore(textProblems(p3.doc), before, (d) => d)).toEqual([]);
   }, 120_000);
 
   it("insert-words puts no word on top of a silenced one", () => {

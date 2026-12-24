@@ -25,7 +25,7 @@
  * Crossing between the layers goes through the named converters, never a cast:
  *   track → sequence  the roll-up: formattedWordsForSequence / sequenceRollup
  *                     (lib/resolve-formatted-words.ts)
- *   sequence → track  seqWordToTrack (lib/clean-into-descript.ts), used by distributeToTracks
+ *   sequence → track  pickedWords (lib/resolve-formatted-words.ts): the track word each one is
  *   ref → composition compClipWords / formattedWordsForComposition (lib/comp-words.ts)
  * Raw words become track words only by pairing (formattedWordsForTrack, over
  * pairTextWithAlignment), or — where a clip's text does not pair — as named stand-ins

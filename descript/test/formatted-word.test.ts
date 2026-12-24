@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   extractWords,
+  bareFromFormatted,
   normalizeWord,
   pairTextWithAlignment,
   renderFormattedWords,
@@ -28,6 +29,13 @@ describe("extractWords", () => {
 describe("normalizeWord", () => {
   it("lowercases", () => {
     expect(normalizeWord("Hello")).toBe("hello");
+  });
+
+  it("a word with no ASCII letter is a word; punctuation and symbols are none", () => {
+    expect(["日本", "«À»", "Ωμέγα,", "…", "—", "+"].map(normalizeWord)).toEqual(["日本", "à", "ωμέγα", "", "", ""]);
+    expect(["日本。", "José,", "“Élan”", "rock-n-roll'", "C++"].map(bareFromFormatted)).toEqual(["日本", "José", "Élan", "rock-n-roll'", "C"]);
+    const paired = pairTextWithAlignment("the 日本 word", [align("the", 0), align("日本", 1), align("word", 2)]);
+    expect(paired?.map((w) => [w.bare, w.startTime])).toEqual([["the", 0], ["日本", 1], ["word", 2]]);
   });
 
   it("strips punctuation", () => {

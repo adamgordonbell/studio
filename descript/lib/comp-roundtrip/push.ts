@@ -8,8 +8,9 @@
  *   2. RESTORE words with no pulled match: first right against the neighbouring kept clip when
  *              the recording has them there (words added at a line's edge: `adjacentSpan`), then
  *              inside the source gap between their matched neighbours (a filler the auto-ops cut),
- *              then anywhere in the recording for a run of 3+ words (a dropped line). Anything
- *              still unmatched is REFUSED — text that isn't on tape is never guessed.
+ *              then in the recording at the place closest to the words around (`placesOf`), one or two
+ *              words only near them. Anything still unmatched is REFUSED — text that isn't on tape is
+ *              never guessed.
  *   3. COMPILE the target word order into clip edits:
  *              A. each touched clip → its kept pieces (`replaceTau`; cut point = gap midpoint),
  *              B. clip order → `moveTaus`, the fewest clips there can be: the runs that stay are the
@@ -34,6 +35,7 @@ import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { compPlaces } from "../coordinate-clock.js";
 import { pieceOf } from "../clip-piece.js";
+import { choosePlaces, type Asked, type Copy } from "../build/choose-places.js";
 import { ANCHOR_RE, parseAnchorTime } from "../build/draft-model.js";
 import { tokenKey } from "../word-key.js";
 import { MIN_TRIM_DUR } from "../fst/edits.js";
@@ -272,6 +274,8 @@ export interface Refusal { ln: number; sp: string; words: string[]; why: string 
 
 const RESTORE_PAD = 0.25;
 
+/** Fewer words than this say too little to be looked for away from the words around them. */
+const FREE_WORDS = 3;
 /** Max source words skipped between two consecutive restored words (fillers the auto-ops cut). */
 const MAX_SKIP = 3;
 
@@ -404,6 +408,75 @@ function playedBy(tau: Tau): string {
   return tau.audioSegment.mediaRefId;
 }
 
+/** Where words of an edited line are in a recording: the src index of each, or the span right against a kept clip. */
+interface Hit extends Copy { src: RefWords; pos: number[]; inGap: boolean; adjacent?: { s: RefT; e: RefT } }
+const placeKey = (line: number, k: number): string => `${line}|${k}`;
+/** s — how far past the kept word on one side of it a line's own words are looked for, when it has none on the other. */
+const GAP_REACH = 30;
+
+/**
+ * Where the words the composition does not play come from, by the line and token they start at: of the places
+ * that say them, the one closest to the words around that it does play (lib/build/choose-places.ts), or the
+ * one a `{@t}` names. Words between kept words of their line are in the gap those leave in the recording,
+ * when they are said there. One or two words are only looked for near.
+ */
+function placesOf(
+  project: ResolvedProject, lines: readonly Extract<EdLine, { kind: "l" }>[], assign: readonly (readonly (number | null)[])[], W: PullMap["words"],
+  tape: {
+    recordingsOf(sp: string): string[];
+    /** the recording a kept word plays from */
+    playing(g: number): string;
+    wordsOf(ref: string): RefWords;
+    adjacent(norms: string[], sp: string, gp: number | null, gn: number | null, cutBefore: boolean, cutAfter: boolean): { ref: string; s: RefT; e: RefT } | null;
+  },
+): Map<string, Hit> {
+  const keys: (string | undefined)[] = [], asked: Asked<Hit>[] = [];
+  lines.forEach(({ sp, toks, at }, ei) => {
+    const add = (key: string | undefined, words: number, copies: Hit[], more: Partial<Asked<Hit>> = {}) => { keys.push(key); asked.push({ copies, who: sp, words, ...more }); };
+    const said = (ref: string, norms: string[], inGap = false, lo?: number, hi?: number): Hit[] => {
+      const src = tape.wordsOf(ref);
+      return findSeq(project, src, norms, sp, lo, hi).map((pos) => ({ ref, src, pos, inGap, start: src[pos[0]].startTime, end: src[pos[pos.length - 1]].endTime }));
+    };
+    if (at !== undefined && toks.length) {
+      const norms = toks.map((t) => t.n), copies = tape.recordingsOf(sp).flatMap((ref) => said(ref, norms));
+      if (copies.length) return add(placeKey(ei, 0), toks.length, copies, { pin: at });
+    }
+    for (let k = 0, k2: number; k < toks.length; k = k2) {
+      const g = assign[ei][k];
+      if (g !== null) {
+        // words kept from one clip, as one place
+        for (k2 = k + 1; k2 < toks.length && W[assign[ei][k2] ?? -1]?.tau === W[g].tau; k2++);
+        const last = W[assign[ei][k2 - 1] ?? g];
+        add(undefined, k2 - k, [{ ref: tape.playing(g), start: W[g].s, end: last.e, src: [], pos: [], inGap: false }]);
+        continue;
+      }
+      for (k2 = k; k2 < toks.length && assign[ei][k2] === null; k2++);
+      const norms = toks.slice(k, k2).map((t) => t.n), gp = k > 0 ? assign[ei][k - 1] : null, gn = k2 < toks.length ? assign[ei][k2] : null;
+      const beside = gp ?? gn;
+      const adjacent = tape.adjacent(norms, sp, gp, gn, !!toks[k].cut, k2 < toks.length && !!toks[k2].cut);
+      if (adjacent) {
+        add(placeKey(ei, k), norms.length, [{ ref: adjacent.ref, start: adjacent.s, end: adjacent.e, src: [], pos: [], inGap: false, adjacent }]);
+        continue;
+      }
+      let copies: Hit[] = [];
+      if (beside !== null) {
+        const ref = tape.playing(beside), src = tape.wordsOf(ref);
+        const from = gp !== null ? W[gp].e - 1e-3 : W[beside].s - GAP_REACH, to = gn !== null ? W[gn].s + 1e-3 : W[beside].e + GAP_REACH;
+        const lo = src.findIndex((w) => w.startTime >= from), past = src.findIndex((w, i) => i >= lo && w.endTime > to);
+        if (lo >= 0) copies = said(ref, norms, true, lo, past < 0 ? src.length : past);
+        if (!copies.length && norms.length >= FREE_WORDS) copies = said(ref, norms);
+      } else {
+        copies = tape.recordingsOf(sp).flatMap((ref) => said(ref, norms));
+        if (norms.length < FREE_WORDS) copies = copies.map((c) => ({ ...c, onlyNear: true }));
+      }
+      add(placeKey(ei, k), norms.length, copies);
+    }
+  });
+  const out = new Map<string, Hit>();
+  choosePlaces(asked).forEach(({ place }, i) => { const key = keys[i]; if (key && place) out.set(key, place); });
+  return out;
+}
+
 /** `dropTexts`: clips with no audio that the edited md now has on tape. */
 export function planPush(project: ResolvedProject, map: PullMap, editedMd: string, { dropTexts = [] }: { dropTexts?: string[] } = {}): PushPlan {
   const rc = findComp(project, map.comp);
@@ -423,8 +496,6 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
   const items: Item[] = [];
   const refusals: Refusal[] = [];
   const restored: Restored[] = [];
-  let lastSrc: { ref: string; t: number } | null = null;
-  const lastIn = new Map<string, number>(); // recording → where its last word written ends
   /** The recording a speaker's words with no neighbour on their line are looked for in: where they
    *  talk. The unlabelled speaker's is the pull's to say; anyone else's the one the composition plays them from. */
   const recordings = new Map<string, string>();
@@ -463,9 +534,9 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
       restored.push(r);
       items.push({ k: "r", r });
     });
-    lastSrc = { ref, t: src[pos[pos.length - 1]].endTime };
-    lastIn.set(ref, src[pos[pos.length - 1]].endTime);
   }
+  const chosen = placesOf(project, ed.filter((l) => l.kind === "l"), assign, W, { recordingsOf, playing: (g) => playedBy(mustGet(tauById, W[g].tau, "clip")), wordsOf: (ref) => refToWords.get(ref) ?? [],
+    adjacent: (norms, sp, gp, gn, cutBefore, cutAfter) => adjacentSpan(project, W, tauById, rc.taus, refToWords, norms, sp, gp, gn, cutBefore, cutAfter) });
 
   const ordered: (Extract<EdLine, { kind: "l" }> | Extract<EdLine, { kind: "h" }>)[] = ed;
   const walk = (fn: (el: Extract<EdLine, { kind: "l" }>, ei: number) => void) => {
@@ -479,12 +550,7 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
     let k = 0;
     // The line names its take: what it plays now stays when it is that take, else it is brought in from there.
     if (el.at !== undefined && el.toks.length) {
-      const { at } = el, norms = el.toks.map((t) => t.n);
-      const [there] = recordingsOf(el.sp).flatMap((ref) => {
-        const src = refToWords.get(ref) ?? [];
-        return findSeq(project, src, norms, el.sp).map((pos) => ({ ref, src, pos, off: Math.abs(src[pos[0]].startTime - at) }));
-      }).sort((a, b) => a.off - b.off);
-      const { ref, src, pos } = there ?? { ref: compRef, src: [], pos: undefined };
+      const { ref, src, pos } = chosen.get(placeKey(ei, 0)) ?? { ref: compRef, src: [], pos: undefined };
       const g0 = assign[ei][0];
       if (pos && !(g0 !== null && Math.abs(W[g0].s - src[pos[0]].startTime) < 1e-3)) {
         for (const g of assign[ei]) if (g !== null) used[g] = 0;
@@ -496,8 +562,6 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
       const g = assign[ei][k];
       if (g !== null) {
         items.push({ k: "w", g });
-        lastSrc = { ref: tauById.get(W[g].tau)?.audioSegment?.mediaRefId ?? compRef, t: W[g].e };
-        lastIn.set(lastSrc.ref, lastSrc.t);
         k++;
         continue;
       }
@@ -506,48 +570,14 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
       const norms = chunk.map((t) => t.n);
       const gp = k > 0 ? assign[ei][k - 1] : null;
       const gn = k2 < el.toks.length ? assign[ei][k2] : null;
-      const beside = gp ?? gn, joins = { before: gp !== null, after: gn !== null };
-      const ref = beside !== null ? playedBy(mustGet(tauById, W[beside].tau, "clip")) : recordingOf(el.sp) ?? (lastSrc as { ref: string } | null)?.ref ?? compRef;
-      const src = refToWords.get(ref) ?? [];
-      // 0) right against the kept clip either side on its line, unless the line cuts between
-      //    them (` ... `)
-      const adj = adjacentSpan(project, W, tauById, rc.taus, refToWords, norms, el.sp, gp, gn, !!chunk[0].cut, k2 < el.toks.length && !!el.toks[k2].cut);
-      if (adj) {
-        const r: Restored = { ref: adj.ref, s: adj.s, e: adj.e, sp: el.sp, words: chunk.map((t) => t.t), inGap: gp !== null && gn !== null, joins, adjacent: true };
+      const joins = { before: gp !== null, after: gn !== null };
+      const hit = chosen.get(placeKey(ei, k));
+      if (hit?.adjacent) {
+        const r: Restored = { ref: hit.ref, s: hit.adjacent.s, e: hit.adjacent.e, sp: el.sp, words: chunk.map((t) => t.t), inGap: gp !== null && gn !== null, joins, adjacent: true };
         restored.push(r);
         items.push({ k: "r", r });
-        lastSrc = { ref: adj.ref, t: adj.e };
-        lastIn.set(adj.ref, adj.e);
         k = k2;
         continue;
-      }
-      let hit: { pos: number[]; inGap: boolean } | null = null;
-      const near = lastIn.get(ref) ?? null;
-      const windowIdx = (t0: number, t1: number): [number, number] => {
-        const lo = src.findIndex((w) => w.startTime >= t0);
-        if (lo < 0) return [0, 0];
-        let hi = lo; while (hi < src.length && src[hi].endTime <= t1) hi++;
-        return [lo, hi];
-      };
-      // a) inside the source gap between matched neighbours
-      const wp = gp === null ? null : W[gp], wn = gn === null ? null : W[gn];
-      if (wp || wn) {
-        const t0 = wp ? wp.e - 1e-3 : (wn?.s ?? 0) - 30;
-        const t1 = wn ? wn.s + 1e-3 : (wp?.e ?? 0) + 30;
-        const [lo, hi] = windowIdx(t0, t1);
-        const hits = findSeq(project, src, norms, el.sp, lo, hi);
-        if (hits.length) hit = { pos: gp !== null ? hits[0] : hits[hits.length - 1], inGap: true };
-      }
-      // b) a short line with no neighbours: just after the previous kept word
-      if (!hit && norms.length < 3 && gp === null && gn === null && near !== null) {
-        const [lo, hi] = windowIdx(near - 2, near + 60);
-        const hits = findSeq(project, src, norms, el.sp, lo, hi);
-        if (hits.length) hit = { pos: hits[0], inGap: false };
-      }
-      // c) anywhere in the recording, for 3+ words, nearest the previous kept word
-      if (!hit && norms.length >= 3) {
-        const hits = findSeq(project, src, norms, el.sp);
-        if (hits.length) hit = { pos: hits.sort((a, b) => Math.abs(src[a[0]].startTime - (near ?? 0)) - Math.abs(src[b[0]].startTime - (near ?? 0)))[0], inGap: false };
       }
       if (!hit) {
         // A refused change is a no-op: the pulled words it replaced (unmatched, between the same
@@ -557,12 +587,12 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
         else if (gn !== null) { for (let g = gn - 1; g >= 0 && lineOf[g] === lineOf[gn]; g--) back.unshift(g); }
         else if (gp !== null) { for (let g = gp + 1; g < W.length && lineOf[g] === lineOf[gp]; g++) back.push(g); }
         const keepBack = back.length > 0 && back.every((g) => !used[g]) ? back : [];
-        refusals.push({ ln: el.ln, sp: el.sp, words: chunk.map((t) => t.t), why: (norms.length < 3 && gp === null && gn === null ? "too short to place without neighbours" : "not in the recording at this point") + (keepBack.length ? ` — kept the original "${keepBack.map((g) => W[g].t).join(" ")}"` : "") });
+        refusals.push({ ln: el.ln, sp: el.sp, words: chunk.map((t) => t.t), why: (norms.length < FREE_WORDS && gp === null && gn === null ? "too short to place without neighbours" : "not in the recording at this point") + (keepBack.length ? ` — kept the original "${keepBack.map((g) => W[g].t).join(" ")}"` : "") });
         for (const g of keepBack) { used[g] = 1; items.push({ k: "w", g }); }
         k = k2;
         continue;
       }
-      bringIn(ref, src, hit.pos, chunk, el.sp, hit.inGap, joins);
+      bringIn(hit.ref, hit.src, hit.pos, chunk, el.sp, hit.inGap, joins);
       k = k2;
     }
   });

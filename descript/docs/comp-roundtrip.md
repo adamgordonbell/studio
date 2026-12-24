@@ -52,7 +52,7 @@ had touched it. The other direction is `descript pull`.
 |---|---|
 | words / a line deleted | replaceTau: the kept pieces of each touched clip (cut point = gap midpoint) |
 | lines reordered | split at the line boundary (same piece mechanism), then `moveTaus` for the fewest clips that can move |
-| a line (or a ` ... ` piece) restored from the recording | a new clip for that source span, inserted after its predecessor |
+| a line (or a ` ... ` piece) restored from the recording | a new clip for that source span, inserted after its predecessor; said in several places, the one closest to the lines around it ([episode-sources.md](episode-sources.md), "Which place a line means") |
 | a word in a line restored (auto-ops cut it) | searched in the source gap between its matched neighbours |
 | words added at a line's edge that the recording has right against its clip | that clip extended over them (no search) |
 | a heading added, deleted, reworded or moved | its marker the same (`lib/comp-roundtrip/headings.ts`). Only the marker: a new heading gets no card, and a deleted one leaves its card |

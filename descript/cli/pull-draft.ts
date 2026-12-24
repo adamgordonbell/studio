@@ -12,8 +12,11 @@
  * inside it is split there: lib/episode/headings.ts), and everything else stays byte for byte. New text is copied from the transcript, so the draft
  * stays a legal cut. Fillers cut from the composition stay in the draft.
  *
- * Direction matters: this makes the DRAFT follow the COMPOSITION. If you edited the draft and
- * have not built yet, running this undoes those edits. Use --dry-run to see what it would do.
+ * Direction matters: this makes the DRAFT follow the COMPOSITION. Edits of the draft that are not in the
+ * composition yet are kept: the record of the last time the two were in step (lib/episode/step-record.ts)
+ * tells them from the composition's. A line both sides changed so that they cannot be put side by side is
+ * named, and nothing is written. With no record, a pull into a draft that was edited after the build is
+ * refused. --force makes the draft say what the composition plays, and drops the draft's own edits.
  *
  * A line whose clip plays another place on the tape than the line would get from a build ends in a
  * `{@t}` that says which (lib/episode/takes.ts). A clip that plays no named sequence (an AI
@@ -25,15 +28,16 @@
  *
  * The patched draft is judged before it is written, by the gate `descript sync` uses
  * (lib/episode/legal-cut.ts): one that would not be a legal cut is not written (--force writes it
- * anyway).
- * Exit code 0 when the draft is in step afterwards (or already was), 1 when the patched draft
- * fails the legal check, 2 when it could not look.
+ * anyway). Lines you wrote that were no cut before the pull do not stop it.
+ * Exit code 0 when the draft has all the composition's edits afterwards (or already had), 1 when it was
+ * refused, 2 when it could not look.
  */
 
 import { compositionStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
@@ -44,13 +48,14 @@ import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { sourceDrift } from "../lib/episode/chain-check.js";
 import { legalCut, pullDecision } from "../lib/episode/legal-cut.js";
 import { inStep, pullComposition, sourceTexts } from "../lib/episode/comp-plays.js";
+import { readRecord, sinceRecord, writeRecord } from "../lib/episode/step-record.js";
 import { onlyPins } from "../lib/episode/comp-to-draft.js";
-import { pullNotes, guessNotes } from "./check-rows.js";
+import { changeLines, conflictLines, pullNotes, guessNotes } from "./check-rows.js";
 import { EXIT, runMain } from "./exit.js";
 
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
-async function main() {
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["composition"], booleans: ["dry-run", "force", "after-edit", "quiet-in-step"] });
   const dryRun = "dry-run" in options;
 
@@ -87,10 +92,53 @@ async function main() {
   }
   const notes = [...pullNotes(r), ...guessNotes(r.guessed)];
   if (r.draft === draft) {
+    writeRecord(ptr, pair.name, draft);
     if ("quiet-in-step" in options && inStep(r)) return;
     for (const n of notes) console.log(n);
     if (!inStep(r)) return console.log(`\nNothing a pull can write: ${rel(pair.draft)} is not in step, but not because of an edit to "${pair.name}" (above).`);
     console.log(`\nIn step already: ${rel(pair.draft)} says what "${pair.name}" plays${r.fillersLeft ? ` (apart from ${r.fillersLeft} place(s) where only fillers were cut)` : ""}.`);
+    return;
+  }
+  // The record tells the composition's edits from the draft's own. --after-edit: the caller changed the
+  // project under a draft that was in step (lib/episode/follow.ts), so every difference is that edit's.
+  const recorded = "force" in options || "after-edit" in options ? undefined : readRecord(ptr, pair.name);
+  if (recorded !== undefined && recorded !== draft) {
+    const s = await sinceRecord(doc, sources, pair.name, recorded, draft);
+    if (s.both.length) {
+      console.error(`\n${s.both.length} place(s) were edited in ${rel(pair.draft)} and in "${pair.name}" since they were last in step:`);
+      for (const l of conflictLines(s.both)) console.error(l);
+      console.error(`Not written. Give each of those lines of the draft the composition's words, pull, and then edit it again.\nOr take one side whole: \`descript pull --force\` the composition's, \`descript apply --restore\` the draft's.`);
+      process.exit(EXIT.refused);
+    }
+    if (s.theirs.length) {
+      console.log(`\n${s.theirs.length} edit(s) of "${pair.name}" since the two were last in step, to take into the draft:`);
+      for (const l of changeLines(s.theirs)) console.log(l);
+    } else console.log(`\n"${pair.name}" has no edit that ${rel(pair.draft)} has not.`);
+    if (s.mine.length) {
+      console.log(`\n${s.mine.length} edit(s) of the draft that "${pair.name}" does not play yet, kept as they are (\`descript apply\` puts them in, \`descript pull --force\` drops them):`);
+      for (const l of changeLines(s.mine)) console.log(l);
+    }
+    for (const n of [...pullNotes({ ...r, headings: [] }), ...guessNotes(r.guessed)]) console.log(n);
+    if (dryRun) {
+      console.log(`\n--dry-run: nothing written`);
+      return;
+    }
+    if (s.draft !== draft) {
+      const { saidInDraft } = await pullComposition(structuredClone(doc), sources, pair.name, s.draft);
+      // a line the writer has put in may not be on tape yet: only what the pull made no cut stops it
+      const apart = (bad: string) => bad.replace(/^\s*line \d+ /, "");
+      const own = new Set(legalCut(draft, sources, r.saidInDraft).bad.map(apart));
+      const judged = legalCut(s.draft, sources, saidInDraft);
+      const bad = judged.bad.filter((b) => !own.has(apart(b)));
+      const d = pullDecision({ ...judged, ok: !bad.length, bad }, false, { draft: rel(pair.draft), transcript: ptr.sources.map((x) => rel(x.transcript ?? "")).join(" and ") });
+      if (!d.write) {
+        console.error(`\n${d.message}`);
+        process.exit(d.exit);
+      }
+      fs.writeFileSync(pair.draft, s.draft);
+      console.log(`\nWritten.${judged.bad.length ? ` ${judged.bad.length} piece(s) of the draft are not on its transcripts, as before: \`descript check --offline\` lists them.` : ""}`);
+    }
+    writeRecord(ptr, pair.name, s.played);
     return;
   }
   console.log(`\n${rel(pair.draft)}: ${r.changes.length} line(s) and ${r.headings.length} heading(s) changed to follow the composition${r.fillersLeft ? `; ${r.fillersLeft} filler-only cut(s) left as written` : ""}`);
@@ -103,12 +151,10 @@ async function main() {
   // Which side moved? A composition nothing has touched since its build (lib/episode/stage.ts)
   // cannot be the one that changed: the difference is an edit to the DRAFT, and writing the
   // composition's words over it would undo that edit without a word.
-  const log = await fetchStageLog(jwt, projectId);
-  const stage = compositionStage(log, pair.name);
-  // --after-edit: the caller just changed the project under a draft that was in step
-  // (lib/episode/follow.ts), so the difference is that edit's and the draft follows.
+  // With a record there is no need to ask: the draft is as it was, so the edit is the composition's.
   // A pull that only writes pins undoes nothing: the words are the draft's own.
-  const draftLed = stage.state === "rebuildable" && !("after-edit" in options) && !(onlyPins(r.changes) && r.headings.length === 0);
+  const asks = recorded === undefined && !("after-edit" in options) && !(onlyPins(r.changes) && r.headings.length === 0);
+  const draftLed = asks && compositionStage(await fetchStageLog(jwt, projectId), pair.name).state === "rebuildable";
   if (draftLed) console.log(`\n"${pair.name}" has not been edited since it was built, so these are edits to the draft, not to the composition.\nTo apply them: descript build --draft ${rel(pair.draft)} --name ${pair.name} --replace`);
   if (dryRun) {
     console.log(`\n--dry-run: nothing written`);
@@ -122,9 +168,12 @@ async function main() {
   // line the draft format has no legal way to write, and the draft on disk is the only copy.
   const v = legalCut(r.draft, sources, r.saidInDraft);
   const d = pullDecision(v, "force" in options, { draft: rel(pair.draft), transcript: ptr.sources.map((s) => rel(s.transcript ?? "")).join(" and ") });
-  if (d.write) fs.writeFileSync(pair.draft, r.draft);
+  if (d.write) {
+    fs.writeFileSync(pair.draft, r.draft);
+    writeRecord(ptr, pair.name, r.draft);
+  }
   (d.write ? console.log : console.error)(`\n${d.message}`);
   process.exit(d.exit);
 }
 
-runMain(main);
+if (process.argv[1] === fileURLToPath(import.meta.url)) runMain(main);

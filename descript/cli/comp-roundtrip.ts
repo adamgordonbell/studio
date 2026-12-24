@@ -36,9 +36,11 @@
  *       play. No second markdown and no map file. This is how a draft change reaches a FROZEN
  *       composition (lib/episode/stage.ts), where `build --replace` would throw away the work
  *       done on it. The composition's headings become the draft's: added, taken out, moved and
- *       reworded. Fillers the draft keeps and the composition has cut stay cut. Words the
- *       draft has that the composition does not play are only brought back with --restore
- *       (otherwise they may be a cut made by ear that the draft has not pulled yet). A line that is
+ *       reworded. Fillers the draft keeps and the composition has cut stay cut. When the
+ *       composition was edited since the two were last in step (lib/episode/step-record.ts), it is
+ *       refused, with what was edited: `descript pull` takes that into the draft, and --restore
+ *       undoes it. With no record of the two in step, words the draft has that the composition does
+ *       not play need --restore (they may be a cut made by ear). A line that is
  *       text in the composition needs no flag: it has no recording yet, and gets it. A line that goes in
  *       plays the take a build would use, or its {@t} names. DRY RUN unless --apply, with the same
  *       in-memory replay and checks as comp-push.
@@ -62,7 +64,9 @@ import { takeTimes } from "../lib/build/repeats.js";
 import { inStep, pullComposition, sourceTexts, type Pull } from "../lib/episode/comp-plays.js";
 import { episodeComposition, openEpisode, sourcesOfProject } from "./open-episode.js";
 import type { GuessedLine } from "../lib/episode/takes.js";
-import { guessNotes, pullNotes } from "./check-rows.js";
+import { readRecord, sinceRecord, writeRecord } from "../lib/episode/step-record.js";
+import { needsPull } from "../lib/episode/three-way.js";
+import { editedByHand, guessNotes, NO_RECORD, pullNotes } from "./check-rows.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
@@ -294,7 +298,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, plan, apply
 }
 
 /** descript apply: the episode's own draft → its composition, in place. */
-async function applyDraft(rest: string[]): Promise<void> {
+export async function applyDraft(rest: string[]): Promise<void> {
   const { positional, options } = commandFlags({ values: ["composition"], writes: ["seams"], booleans: ["apply", "restore", ...GATE_FLAGS] }, rest);
   const apply = "apply" in options;
   const ptr = openEpisode(positional[0]);
@@ -316,9 +320,10 @@ async function applyDraft(rest: string[]): Promise<void> {
 
   const sources = sourceTexts(ptr), draft = readFileSync(pair.draft, "utf8");
   let left: Pull | undefined; // what a pull would say of the result
+  const recorded = sources && readRecord(ptr, pair.name);
   let planned: DraftPlan;
   try {
-    planned = await planDraft(project, sources ?? ptr.sources, pair.name, draft);
+    planned = await planDraft(project, sources ?? ptr.sources, pair.name, draft, recorded);
   } catch (e) {
     store.discard(projectId);
     throw e;
@@ -327,9 +332,22 @@ async function applyDraft(rest: string[]): Promise<void> {
   if (planned.pull) for (const n of pullNotes(planned.pull)) console.log(n);
   if (planned.inStep) {
     store.discard(projectId);
+    writeRecord(ptr, pair.name, draft);
     console.log(`\nIn step already: "${pair.name}" plays what ${rel(pair.draft)} says. Nothing to change.`);
     return;
   }
+  // Whose the differences are, by the draft the two were last in step with. No use of it where a
+  // pull cannot be asked (a transcript that is not its sequence's text).
+  const told = planned.pull !== undefined && recorded !== undefined;
+  if (told && sources && !("restore" in options)) {
+    const s = await sinceRecord(project.doc, sources, pair.name, recorded, draft);
+    if (needsPull(s)) {
+      store.discard(projectId);
+      for (const line of editedByHand(s, { draft: rel(pair.draft), comp: pair.name })) console.error(line);
+      process.exit(EXIT.refused);
+    }
+  }
+
   console.log(`   ${asPush.differences} place(s) where the draft differs from what the composition plays`);
   if (asPush.unknownSpeakers.length) console.log(`   ⚠ speaker(s) the composition has no words from: ${asPush.unknownSpeakers.join(", ")} (their lines are matched as written)`);
   if (asPush.fillersLeft) console.log(`   ${asPush.fillersLeft} place(s) where the draft keeps fillers the composition has cut: left cut`);
@@ -344,22 +362,22 @@ async function applyDraft(rest: string[]): Promise<void> {
     process.exit(EXIT.refused);
   }
 
-  // Words the draft has and the composition does not play mean one of two things, and only
-  // the editor knows which: a line brought back on purpose, or a cut made by ear in the
+  // Words the draft has and the composition does not play mean one of two things, and with no
+  // record only the editor knows which: a line brought back on purpose, or a cut made by ear in the
   // composition that the draft has not been told about yet. Applying the second kind puts
   // the cut words back. So it is asked for by name. A line that is text in the composition is
   // not one of these: nobody cut it, it has no recording yet.
-  if (asPush.restores.length && !("restore" in options)) {
+  if (!told && asPush.restores.length && !("restore" in options)) {
     store.discard(projectId);
     console.error(`\nThe draft has ${asPush.restores.length} stretch(es) the composition does not play:`);
     for (const r of asPush.restores.slice(0, 12)) console.error(`   ${r.sp}: "${r.words.join(" ").slice(0, 110)}"`);
     if (asPush.restores.length > 12) console.error(`   … and ${asPush.restores.length - 12} more`);
-    console.error(`If they were cut from the composition (by ear, in FST): \`descript pull\` first, so the draft knows, then make your draft edit again.\nIf they are new, or you are bringing them back from the recording: pass --restore.`);
+    console.error(`If they were cut from the composition (by ear, in FST): \`descript pull\` first, so the draft knows, then make your draft edit again.\nIf they are new, or you are bringing them back from the recording: pass --restore.\n${NO_RECORD}`);
     process.exit(EXIT.refused);
   }
 
   // No --allow-refused here: a draft only partly applied leaves the two out of step again.
-  await planVerifySave({
+  const saved = await planVerifySave({
     jwt, projectId, store, project, map, plan, apply, allowRefused: false, seams: options.seams, op: "apply",
     // the relation check and pull ask, asked of the result: the words are the round trip's to answer, the takes are not
     ofResult: async (res) => {
@@ -370,6 +388,7 @@ async function applyDraft(rest: string[]): Promise<void> {
     },
     afterSave: () => console.log(left && !inStep(left) ? `\nRun \`descript pull\` now: a line above plays a take its words alone do not name, and the pull writes the {@t}.` : `\nThe composition now plays the draft. \`descript check\` confirms it; a pass like redact-bleeds or silence may be worth running again on the new seams.`),
   });
+  if (saved && left) writeRecord(ptr, pair.name, left.draft);
 }
 
 function times(rest: string[]): void {

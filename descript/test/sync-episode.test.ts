@@ -13,6 +13,7 @@ vi.mock("../lib/episode/sequence-markdown.js", () => ({ sourceMarkdown: () => h.
 vi.mock("../lib/episode/legal-cut.js", () => ({ legalCut: h.legal }));
 
 import { oneSource } from "../lib/episode/sources.js";
+import { readRecord, writeRecord } from "../lib/episode/step-record.js";
 import { syncVerdict } from "../cli/sync-episode.js";
 
 const broken = [{ draft: "d.md", line: "ILLEGAL" }];
@@ -62,3 +63,18 @@ it.each([[true, 0, "1 difference(s) between the files and the sequence, which th
     expect(printed.join("\n")).toContain(says);
     expect(fs.readFileSync(path.join(dir, "t.md"), "utf8")).toContain("three"); // nothing written
   }, 60_000);
+
+it("the record of the last time in step takes the sequence's words as the draft does", async () => {
+  h.legal.mockReset().mockReturnValue({ ok: true, line: "ok" });
+  const at = { episodeDir: dir, projectId: "p" };
+  writeRecord(at, "c", "> adam: one two three four five.\n"); // the draft was trimmed since
+  vi.resetModules();
+  for (const m of ["log", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {});
+  const exits: unknown[] = [];
+  vi.spyOn(process, "exit").mockImplementation(((c: unknown) => void exits.push(c)) as never);
+  process.argv = ["node", fileURLToPath(new URL("../cli/sync-episode.ts", import.meta.url))];
+  await import("../cli/sync-episode.js");
+  await vi.waitFor(() => expect(exits).toEqual([0]), { timeout: 20_000 });
+  expect(fs.readFileSync(path.join(dir, "d.md"), "utf8")).toBe("> adam: two seven four\n");
+  expect(readRecord(at, "c")).toBe("> adam: one two seven four five.\n");
+}, 60_000);

@@ -57,6 +57,13 @@ describe("apply", () => {
     expectOthersSame(ep.doc, after.doc, new Set([clipSaying(ep.doc, "I didn't show up to standup").id]));
   });
 
+  it("a clip dragged back onto a word the line before it ends in: that line's clip is as it was", async () => {
+    const ep = dragged("I simply had had enough", -0.65, 0);
+    expect(clipSaying(ep.doc, "right? I simply had had enough").id).toBe(clipSaying(start.doc, "I simply had had enough").id);
+    const { after } = await applyHeld(ep);
+    expectOthersSame(ep.doc, after.doc, new Set([clipSaying(ep.doc, "right? I simply had had enough").id]));
+  });
+
   it("with no narration recorded, a line moved away leaves the text clip after it where it is", async () => {
     const { doc, draft, sources } = await episode125();
     takeNarrationOut(doc);

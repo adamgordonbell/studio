@@ -40,7 +40,9 @@ composition plans nothing. A new line goes in from its speaker's sequence (a bar
 sequence `data.toml` marks `unlabelled`), and which take it means is in
 [episode-sources.md](episode-sources.md), with the whole of what "in step" is. A clip of a
 recording `data.toml` does not name is left alone.
-Fillers the draft keeps and the composition has cut stay cut. Afterwards the composition is
+Fillers the draft keeps and the composition has cut stay cut. When the composition was edited by hand
+since the two were last in step, `apply` refuses and names the edits ("Whose change it is" in the same
+file): a `descript pull` takes them into the draft first. Afterwards the composition is
 frozen (`lib/episode/stage.ts`), which it already was if anything but a build and its passes
 had touched it. The other direction is `descript pull`.
 

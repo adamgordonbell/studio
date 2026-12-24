@@ -138,7 +138,7 @@ describe("an interview line whose words are said twice", () => {
     expect([asPush.unplaced, guessed]).toMatchObject([[], [{ text: FAR.words, at: expect.closeTo(FAR.at[0], 0), others: [expect.closeTo(FAR.at[1], 0)] }]]);
   });
 
-  it("a new line with a pin goes in there, and asks for --restore like any other line", async () => {
+  it("a new line with a pin goes in there, and is listed as not played, like any other line", async () => {
     const { asPush } = await planOf(withLine(start, EACH_WEEK, `> Gwyn: ${FAR.words} {@${FAR.at[1]}}`));
     expect(asPush).toMatchObject({ added: [{ words: FAR.words.split(" ") }], unplaced: [], restores: [{ sp: "Gwyn", words: FAR.words.split(" ") }] });
     expect(asPush.markdown).toContain(`> Gwyn: ${FAR.words} {@4265.6`);

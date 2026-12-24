@@ -61,6 +61,28 @@ Said, but no part of the relation:
 - **Clips of no sequence of the episode**: an AI voice's patch, a stray recording, a clip that plays a raw file and not its sequence. `check`, `pull` and `apply` list each with its words. None is written into a draft, and `apply` never moves or removes one. A draft line that such a clip is heard saying stays, and is not asked for on a transcript.
 - **The level of a heading.** A marker has none, so `#` against `###` is no difference. A pull writes a new heading as `##` and leaves the level of one that stays.
 
+## Whose change it is
+
+A draft and a composition that differ do not say which of them was edited. So the last time they were in step is kept, in `.in-step/<composition>.json` beside `data.toml`: a draft that said just what the composition played then.
+
+- `build`, `pull` and `apply --apply` write it when they are done. Any command that finds the two in step writes it too, `check` among them. `sync` carries it along with the draft. A command that finds a difference and settles nothing leaves it as it is.
+- What the draft has against it, you wrote. What the composition plays against it was done to the composition: a cut by ear, a clip dragged out or moved, a marker. A level, an effect, a silence trim or a filler cut is no change here.
+
+So most edits need no flag:
+
+| Edited since | `apply` | `pull` |
+|---|---|---|
+| the draft | puts it in | takes nothing, and names the edits that wait for an `apply` |
+| the composition | refuses, and names what was cut or added | takes it into the draft |
+| both, in different places | refuses, and names both | takes the composition's edits and keeps yours; then `apply` puts yours in |
+| both, and the two cannot be put side by side | refuses, and shows both | refuses, and shows both |
+
+The last row is the same words changed on both sides, a line that one side cut and the other moved or reworded, or a paragraph put in by both at one spot. Two trims of one line, one at each end, are no such case: both are kept. To settle one, give the draft's line the composition's words, pull, and edit it again. Or take one side whole: `descript pull --force` makes the draft say what the composition plays, `descript apply --restore` makes the composition play the draft.
+
+A filler ("um") the draft had then and the composition had cut stays cut, also when you edit the words beside it.
+
+The record may be deleted, or be old, with no harm. An old one only makes the list of edits longer: an edit both sides have is nobody's. With none (an episode from before there were records, a composition not yet in step), `apply` asks for `--restore` before it brings back words the composition does not play, and says so. A `pull` into a draft edited since the build is refused. Run `descript check` once when the two are in step, and there is one.
+
 ## Headings
 
 `build` makes a marker of each heading. After that they go both ways: `pull` writes the composition's into the draft, `apply` gives the composition the draft's, and either one adds, takes out, moves and rewords. `check` fails when they differ and names each.
@@ -103,15 +125,15 @@ For a composition with work in it that a build would throw away:
 descript add-media <project> "Narration" --speakers "Adam narration" narration.wav
 # data.toml: name the sequence, unlabelled = true
 descript dump  <project> --sequence Narration --output narration.md   # written bare; `sync` keeps it after this
-descript pull  <episode>            # BEFORE writing: a pull takes out lines the composition does not play yet
+descript pull  <episode>            # the two in step, and on record as such: what you write next is yours
 # now write the bare paragraphs into the draft
 descript pins  <episode>            # a {@t} on each that is said again at once: the last take
 descript apply <episode>            # dry run: names each new line, and any whose place is a guess
-descript apply <episode> --apply --restore
+descript apply <episode> --apply
 descript check <episode>
 ```
 
-`apply` lists a line none of whose words play as **new**, and words missing from a line that otherwise plays as a **restore**. Either may be a cut made by ear that the draft was not told of, so both need `--restore`. A line that is still a text clip in the composition needs no flag: nobody cut it. Every other clip stays as it is.
+`apply` lists a line none of whose words play as **new**, and words missing from a line that otherwise plays as a **restore**. Neither needs a flag, unless there is no record of the two in step (above): then either may be a cut made by ear that the draft was not told of, and both need `--restore`. A line that is still a text clip in the composition needs no flag: nobody cut it. Every other clip stays as it is.
 
 ## What cannot be written back
 
@@ -123,7 +145,7 @@ descript check <episode>
 | a clip dragged out over words a clip near it plays too, so they are heard twice | in step: both lines say them. But a build plays the same audio once in lines this near each other (`lib/build/overlap.ts`), so `check`, `pull` and `apply` name the line |
 | a clip dragged out from one sequence into another | the line is made two, for a line is of one recording |
 | with no sequence unlabelled, a bare paragraph added, cut or moved in the draft | nothing: it is text in both, and has no place on the tape to compare. Each command says so |
-| the draft's headings replaced by published ones (`descript markers --set-from`) | the composition's headings are then the published ones: `check` fails until a `pull` writes them into the draft, or an `apply` puts the draft's back |
+| the draft's headings replaced by published ones (`descript markers --set-from`) | the composition's headings are then the published ones: `check` fails until a `pull` writes them into the draft, or an `apply --restore` puts the draft's back |
 
 ## Walking it for real
 
@@ -143,9 +165,10 @@ It makes a project from the source project's recordings, spreads it, dumps and c
 | `headings` | the first heading reworded, one added, one taken out |
 | `pick-take` | a paragraph the narration says more than once: `apply` names the take it chose and the others, and the last one is pinned |
 | `pin-interview` | an interview line that is said more than once, not near the lines around it: `apply` names the place it chose and the others; it is pinned to one, then to another |
+| `hand-cut` | the clip of one interview line removed with `edit-comp`, as by ear: `apply` refuses and names it, and `pull` takes it out of the draft |
 | `reorder` | the first interview line moved to the end |
 
-All but the last must move no clip. `reorder` only tells how many moves it took. `pick-take` and `pin-interview` are skipped, with the reason, when the recordings have nothing said twice that would do. All the stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`.
+All but the last must move no clip. `reorder` only tells how many moves it took. `pick-take` and `pin-interview` are skipped, with the reason, when the recordings have nothing said twice that would do, and `hand-cut` when no clip is one whole interview line. All the stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`.
 
 On Descript it writes only to the project it makes. The source project is read. The project is deleted at the end, after a failure or a Ctrl-C too, if its title still says "sandbox". The episode's files and each stage's output stay in a folder in the temp folder, whose path is printed first. Labels, backups and downloaded audio stay in this package's own caches, as after any command.
 

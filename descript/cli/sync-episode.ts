@@ -14,6 +14,8 @@
  *   each draft       a kept piece the change falls inside is re-cut over the same stretch of
  *                    the new text; every other piece is untouched
  *
+ * So does the record of each composition last in step (lib/episode/step-record.ts).
+ *
  * It then prints what it could not decide: words that appeared at the very edge of a kept
  * piece (should the cut grow?), and pieces it could not place. Nothing here edits Descript.
  * The composition is still the old cut: run `descript build --draft <draft> --replace` for a
@@ -36,6 +38,7 @@ import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { openEpisode } from "./open-episode.js";
+import { readRecord, writeRecord } from "../lib/episode/step-record.js";
 import { cutFromSources } from "../lib/episode/pointers.js";
 import { mapTranscripts } from "../lib/episode/sources.js";
 import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
@@ -96,7 +99,9 @@ async function main() {
 
   // each source against its own sequence, one after the other: a draft takes every one's changes
   let sources = before;
-  let texts = drafts.map((d) => fs.readFileSync(d.draft, "utf8"));
+  // and so does the record of each composition last in step (lib/episode/step-record.ts)
+  const records = drafts.flatMap(({ name }) => { const text = readRecord(ptr, name); return text === undefined ? [] : [{ name, text }]; });
+  let texts = [...drafts.map((d) => fs.readFileSync(d.draft, "utf8")), ...records.map((r) => r.text)];
   const original = [...texts];
   const steps = named.map((_, i) => {
     const r = syncSource(sources, sources[i], seqMds[i], texts);
@@ -139,7 +144,7 @@ async function main() {
       for (const l of c.before) console.log(`    - ${clip(l)}`);
       for (const l of c.after) console.log(`    + ${clip(l)}`);
     }
-    cut.forEach((r, i) => {
+    cut.slice(0, drafts.length).forEach((r, i) => {
       const d = drafts[i];
       console.log(`\n${rel(d.draft)} ("${d.name}"): ${r.draftChanges.length} line(s) re-cut`);
       for (const c of r.draftChanges) {
@@ -181,6 +186,7 @@ async function main() {
     writeSequenceSyncMarker(p, own.transcript, { project: projectId, projectName: info.name, op: "sync" });
   }
   for (const { d, text, changed } of judged) if (changed) fs.writeFileSync(d.draft, text);
+  records.forEach(({ name }, i) => writeRecord(ptr, name, texts[drafts.length + i]));
   console.log(`\nWritten. ${moved.map((m) => rel(m.path)).join(", ")} against the sequence: ${left === 0 ? "word for word and break for break" : `${left} difference(s) LEFT (a bug: report it)`}`);
   for (const { d, changed, verdict } of judged) {
     console.log(`${rel(d.draft)}: ${verdict.line.split(" — ")[0]}`);

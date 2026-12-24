@@ -20,6 +20,7 @@ import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { dumpComposition } from "../lib/dump.js";
 import { chainLinks, syncSource } from "../lib/episode/chain-check.js";
 import { pullComposition, type Pull } from "../lib/episode/comp-plays.js";
+import { sinceRecord, type Since } from "../lib/episode/step-record.js";
 import { HESITATIONS } from "../lib/filler-detect.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
@@ -147,10 +148,14 @@ export const planOf = (ep: Episode): Promise<DraftPlan> => planDraft(resolveProj
 
 export interface Applied { after: Episode; plan: DraftPlan; result: PushResult }
 
-/** `descript apply --restore`: the composition made to follow the draft, or why the command would not. */
-export async function tryApply(ep: Episode): Promise<Applied | { refused: string[] }> {
+/** What was changed since the two were in step on `recorded`, as `apply` and `pull` ask it. */
+export const since = (ep: Episode, recorded: string): Promise<Since> => sinceRecord(ep.doc, ep.sources, COMP, recorded, ep.draft);
+
+/** `descript apply --restore`: the composition made to follow the draft, or why the command would not.
+ *  `recorded`: the draft the two were last in step with. */
+export async function tryApply(ep: Episode, recorded?: string): Promise<Applied | { refused: string[] }> {
   const project = resolveProject(structuredClone(ep.doc));
-  const plan = await planDraft(project, ep.sources, COMP, ep.draft);
+  const plan = await planDraft(project, ep.sources, COMP, ep.draft, recorded);
   if (plan.asPush.unplaced.length) return { refused: plan.asPush.unplaced.map((u) => `${u.words.join(" ")}: ${u.why}`) };
   const result = applyPush(project, plan.map, plan.plan);
   const said = pushVerdict(plan.plan, result, twinCopies(plan.map, result.pulled), false);

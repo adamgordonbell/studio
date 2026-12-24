@@ -31,10 +31,11 @@ export const STAGES = [
   { name: "build", runs: "build --draft", asserts: "saved, and the composition is in data.toml", minutes: 30 },
   { name: "in-step", runs: "pull --force, check, pull, apply (dry)", asserts: "check holds; the second pull and apply have nothing to do", minutes: 15 },
   { name: "cut-narration", runs: "apply --apply on a draft without its first and last narration paragraph; check", asserts: "saved with no clip moved, and check holds", minutes: 15 },
-  { name: "add-narration", runs: "apply --restore with the two paragraphs back; check; pull", asserts: "they go in as new lines with no clip moved, check holds, pull has nothing to do", minutes: 20 },
+  { name: "add-narration", runs: "apply with the two paragraphs back; check; pull", asserts: "they go in as new lines with no clip moved, check holds, pull has nothing to do", minutes: 20 },
   { name: "headings", runs: "apply --apply on a draft with its first heading reworded, one added and one taken out; check; pull", asserts: "the plan lists those three headings and moves no clip, check holds, pull has nothing to do", minutes: 15 },
-  { name: "pick-take", runs: "apply (dry) with a paragraph the narration says more than once; apply --apply --restore with the {@t} of the last take named; check; pull", asserts: "the dry run names the place it chose and the others; then no clip is moved, check holds, and pull has nothing to do and leaves the {@t}. Skipped when nothing is said twice", minutes: 15 },
-  { name: "pin-interview", runs: "apply (dry) with a new interview line that is said more than once; apply --apply --restore with the {@t} of the first place named; check; pull; the same with its {@t} changed to the last", asserts: "the dry run names the place it chose and the others; no clip is moved, check holds, pull has nothing to do. Skipped when nothing is said twice", minutes: 30 },
+  { name: "pick-take", runs: "apply (dry) with a paragraph the narration says more than once; apply --apply with the {@t} of the last take named; check; pull", asserts: "the dry run names the place it chose and the others; then no clip is moved, check holds, and pull has nothing to do and leaves the {@t}. Skipped when nothing is said twice", minutes: 15 },
+  { name: "pin-interview", runs: "apply (dry) with a new interview line that is said more than once; apply --apply with the {@t} of the first place named; check; pull; the same with its {@t} changed to the last", asserts: "the dry run names the place it chose and the others; no clip is moved, check holds, pull has nothing to do. Skipped when nothing is said twice", minutes: 30 },
+  { name: "hand-cut", runs: "edit-comp --apply, removing the clip of one interview line; apply --apply on the draft as it was; pull; check; pull", asserts: "apply refuses and names the words cut, though it was given no flag; the pull takes them out of the draft and changes no other line but for a {@t}, check holds, the second pull has nothing to do. Skipped when no clip is one whole interview line", minutes: 20 },
   { name: "reorder", runs: "apply --apply on a draft whose first interview line is its last; check; pull; comp-pull", asserts: "check holds, pull has nothing to do. How many moves and clips there are is only told", minutes: 20 },
   { name: "teardown", runs: "delete, after reading the project's title", asserts: "the title says sandbox; the project is deleted", minutes: 5 },
 ] as const satisfies readonly StageRow[];
@@ -124,6 +125,27 @@ export const describePlan = (p: AppliedPlan): string =>
 export function headingChanges(out: string): string[] {
   const list = /^\s*\d+ heading\(s\) made the draft's:\n((?:\s*heading ".*\n)*)/m.exec(out)?.[1] ?? "";
   return list.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/** The words an apply that refuses says were cut from the composition since it was in step with the draft,
+ *  each with its line of the draft. Empty for any other output. */
+export function handCuts(out: string): { line: number; words: string }[] {
+  const list = /^ {2}edits of the composition:\n((?: {3}.*\n)*)/m.exec(out)?.[1] ?? "";
+  return [...list.matchAll(/^ {3}line (\d+): cut "(.*?)"(?:$|[;,])/gm)].map(([, line, words]) => ({ line: Number(line), words }));
+}
+
+/** A clip as `descript edit-comp --list` prints it: the id an edit names it by, and its words, of which a
+ *  long one's are cut short (`whole` is false then). */
+export interface ListedClip {
+  clip: string;
+  words: string;
+  whole: boolean;
+}
+
+/** The clips that have words, in playing order. */
+export function clipsListed(out: string): ListedClip[] {
+  return [...out.matchAll(/^\s*#\s*\d+ {2}(\S+) +[\d:.]+ +\S+ +[\d.]+s {2}(?: {2}\[.*?\])? {2}(\S.*)$/gm)].map(([, clip, words]) =>
+    words.endsWith("…") ? { clip, words: words.replace(/\s*\S*…$/, ""), whole: false } : { clip, words, whole: true });
 }
 
 /** How many clips `descript comp-pull` found in the composition. */
@@ -397,6 +419,41 @@ export function firstToEnd(draft: string): { draft: string; words: string } {
   const words = (ls: readonly DraftModelLine[]): string => ls.map((l) => l.pieces.map((p) => p.text).join(" ")).join("\n");
   if (words(saidLines(moved)) !== words([...lines.filter((l) => l !== first), first])) throw new Error("the first interview line does not come out on its own: put a blank line around it");
   return { draft: moved, words: first.pieces.map((p) => p.text).join(" ... ") };
+}
+
+/** So many words tell a line from every other. */
+const TELLING = 6;
+const opening = (words: string): string => wordKeys(words).slice(0, TELLING).join(" ");
+
+/** The shortest interview line that is one clip of its own. It has a line before it and one after with no
+ *  heading between, so that no marker is on its clip, and the draft says its first words once. */
+export function lineOfOneClip(draft: string, clips: readonly ListedClip[]): { clip: string; line: number; words: string } | undefined {
+  const { headings } = draftModel(draft), lines = saidLines(draft), key = (text: string) => ` ${wordKeys(text).join(" ")} `;
+  const found = lines.flatMap((l, i) => {
+    const before = lines[i - 1] as DraftModelLine | undefined, after = lines[i + 1] as DraftModelLine | undefined;
+    if (labelledLines(l) === undefined || !before || !after || l.pieces.length !== 1 || l.pieces[0].words.length < TELLING) return [];
+    const words = l.pieces[0].text;
+    if (headings.some((h) => h.line > before.first && h.line < after.first) || timesSaid(draft, opening(words)) !== 1) return [];
+    const at = clips.flatMap((c, k) => (opening(c.words) === opening(words) && (c.whole ? key(c.words) === key(words) : key(words).startsWith(key(c.words))) ? [k] : []));
+    if (at.length !== 1) return [];
+    // a clip cut short may be only the start of the line: then the next one goes on with it
+    const next = clips[at[0] + 1] as ListedClip | undefined;
+    return next && key(words).includes(` ${opening(next.words)} `) ? [] : [{ clip: clips[at[0]].clip, line: l.first, words }];
+  });
+  return found.sort((a, b) => a.words.length - b.words.length)[0];
+}
+
+/** Does an apply that refused name this one cut, and no other? It is printed with the line's label, and a
+ *  long one with its middle left out. */
+export const namesCut = (out: string, words: string): boolean => {
+  const cuts = handCuts(out);
+  return cuts.length === 1 && ` ${wordKeys(cuts[0].words).join(" ")} `.includes(` ${opening(words)} `);
+};
+
+/** The draft without the paragraph that starts on `line`. */
+export function withoutLine(draft: string, line: number): string {
+  const { start, end } = wholeLines(draft, lineAt(draft, line));
+  return draft.slice(0, start) + draft.slice(end);
 }
 
 // ─── what may be deleted ─────────────────────────────────────────────────────

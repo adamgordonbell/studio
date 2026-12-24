@@ -7,15 +7,18 @@ import { draftModel, type DraftModelLine } from "../lib/build/draft-model.js";
 import { findComp } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { needsPull } from "../lib/episode/three-way.js";
 import { alignDraft } from "../lib/episode/comp-to-draft.js";
 import type { Pull } from "../lib/episode/comp-plays.js";
 import { isApart, playsOf, tapePlayed } from "../lib/episode/plays.js";
-import { draftReader } from "../lib/episode/sources.js";
+import { draftReader, unlabelledSource } from "../lib/episode/sources.js";
 import { placeDraft } from "../lib/episode/sync-text.js";
 import { readTape } from "../lib/episode/tape.js";
 import { HESITATIONS } from "../lib/filler-detect.js";
 import { getOrMake } from "../lib/maps.js";
-import { build, COMP, expectCleanCut, expectInStep, expectOthersSame, pull, speech, tausOf, tryApply, type Applied, type Episode } from "./episode-walk-harness.js";
+import { wordKeys } from "../lib/word-key.js";
+import { addLine, heardClips, pick, recut, wordsOf, type Rand } from "./episode-walk-edits.js";
+import { build, COMP, expectCleanCut, expectInStep, expectOthersSame, pull, since, speech, tausOf, tryApply, type Applied, type Episode } from "./episode-walk-harness.js";
 
 async function law(name: string, holds: () => void | Promise<void>): Promise<void> {
   try {
@@ -63,10 +66,11 @@ export const pullIsMinimal = (was: Episode, edited: Episode, after: Episode): Pr
     }
   });
 
-/** `descript apply --restore`, held to its laws. Refused, it says why and the episode is as it was. */
-export async function applyHeld(ep: Episode): Promise<{ after: Episode; refused?: string[] }> {
+/** `descript apply --restore`, held to its laws. Refused, it says why and the episode is as it was.
+ *  `recorded`: the draft the two were last in step with, when that is known. */
+export async function applyHeld(ep: Episode, recorded?: string): Promise<{ after: Episode; refused?: string[] }> {
   const was = JSON.stringify(ep.doc);
-  const done = await tryApply(ep);
+  const done = await tryApply(ep, recorded);
   await law("apply leaves what it was given as it was", () => expect(JSON.stringify(ep.doc) === was).toBe(true));
   if ("refused" in done) {
     await law("a refusal says why", () => expect(done.refused.join("").trim()).not.toBe(""));
@@ -96,6 +100,53 @@ export const buildPlaysTheSame = (ep: Episode): Promise<void> =>
     const at = Array.from({ length: Math.max(is.length, was.length) }, (_, i) => i).find((i) => is[i] !== was[i]);
     if (at !== undefined) same(is.slice(Math.max(0, at - 3), at + 12).join(" "), was.slice(Math.max(0, at - 3), at + 12).join(" "));
   });
+
+/**
+ * What the record of the last time in step tells (lib/episode/step-record.ts). `ep` is in step, so its draft
+ * is the record; then a clip is cut by ear, a line is written into the draft, and both.
+ */
+export async function recordTells(ep: Episode, r: Rand): Promise<void> {
+  const recorded = ep.draft;
+  const written = addLine(!ep.voices && !!unlabelledSource(ep.sources) && r() < 0.5)(ep, r);
+  const lines = (e: Episode) => e.draft.split("\n\n").map((b) => b.trim());
+  const line = lines(written).find((b) => !lines(ep).includes(b));
+  if (line === undefined) return;
+  await law("a line written into the draft is the draft's own, and apply needs no flag for it", async () => {
+    const s = await since(written, recorded);
+    same(said([...s.theirs, ...s.both]), "");
+    same(s.mine.map((c) => c.after).join("\n"), line);
+    same(s.draft, written.draft);
+  });
+  const clips = heardClips(ep).filter((t) => wordsOf(ep, t).some((w) => !HESITATIONS.has(wordKeys(w.bare)[0] ?? "um")));
+  if (clips.length < 2) return;
+  const cut = { ...recut(ep, pick(r, clips), []), draft: recorded };
+  await law("a clip cut by ear is the composition's edit: apply of the untouched draft is refused", async () => {
+    const s = await since(cut, recorded);
+    same(said([...s.mine, ...s.both]), "");
+    expect(needsPull(s), "nothing to pull").toBe(true);
+    const words = (d: string) => speech(d).filter((w) => !HESITATIONS.has(w)).length;
+    expect(words(s.draft)).toBeLessThan(words(recorded));
+    same(s.draft, (await pull(cut)).draft);
+  });
+  await law("both at once: the line is the draft's, the cut the composition's; a pull takes the cut and leaves the line, and then apply puts it in", async () => {
+    const at = { ...written, doc: cut.doc }, s = await since(at, recorded);
+    expect(needsPull(s), "nothing to pull").toBe(true);
+    if (s.both.length) return; // the line went into the words that were cut
+    expect(s.mine.map((c) => c.after).join("\n")).toContain(line);
+    const pulled = { ...at, draft: s.draft };
+    expect(lines(pulled)).toContain(line);
+    expect(needsPull(await since(pulled, s.played)), "there is more to pull").toBe(false);
+    const done = await tryApply(pulled, s.played);
+    if ("refused" in done) {
+      // for what the line is, and so with no cut too; or the cut took out what stood between it and a clip that plays its words
+      const twice = done.refused.some((x) => x.includes("audio played twice"));
+      expect(twice || "refused" in (await tryApply(written, recorded)), `refused only after the cut: ${done.refused.join("; ")}`).toBe(true);
+      return;
+    }
+    const p = await pull(done.after);
+    same(speech(p.draft).join(" "), speech(pulled.draft).join(" "));
+  });
+}
 
 // ─── which clips a draft's change concerns ───────────────────────────────────
 

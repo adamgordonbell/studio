@@ -52,7 +52,7 @@ sentence varies but the meaning does not:
 ### `DocumentInvalidError: Multiple effect objects with the same id: <uuid>`
 
 Older app builds only. The current app lets effects share an id
-([What the app checks](document-format.md#what-the-app-checks)); our lint rule and save gate still refuse it.
+([What the app checks](document-format.md#what-the-app-checks)); our lint rule warns of one, and the save gate lets it by.
 
 **Symptom:** nothing in the project can be edited. Not one composition — every composition,
 the sequence, and every track, all rejecting with the generic toast. The scope is the tell:
@@ -62,8 +62,8 @@ the check is document-level, so a single duplicated id anywhere blocks everythin
 `copyComposition` did not remint, so **copying a composition that carried any effect
 produced a duplicate**. It remints them now, but a document copied before that still carries one.
 
-Effects hide in more places than the name suggests, which is why `lib/effects.ts` owns the walk
-and everything that reads or remints effect ids goes through it:
+Effects hide in more places than the name suggests, so the lint and its repair read
+the app's own table of ids (`lib/doc-references.ts`):
 
 | position | written by |
 |---|---|
@@ -78,8 +78,8 @@ array**, so any walk keyed on the array name skips it silently.
 **Detect and repair:**
 
 ```bash
-descript lint <project> --rule doc-duplicate-effect-id          # detect
-descript lint <project> --rule doc-duplicate-effect-id --fix    # remint the duplicates
+descript lint <project> --rule doc-duplicate-id          # detect
+descript lint <project> --rule doc-duplicate-id --fix    # remint effects and card layers
 ```
 
 The fix keeps the first occurrence's id and remints the rest, so anything referencing the
@@ -110,7 +110,7 @@ inherits it. Card layers are `….cards.components[].layers[]` (`lib/card-layers
 A composition copied by an older `copy-composition` can carry them.
 
 ```bash
-descript lint <project> --rule doc-duplicate-card-layer-id --fix
+descript lint <project> --rule doc-duplicate-id --fix
 ```
 
 ### `IntegerRange must have non-negative length` at `CardGetters.getCardRenderedRanges`

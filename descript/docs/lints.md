@@ -16,7 +16,7 @@ A rule only finds. Its header says whether what it finds is a defect or a suspic
 
 **A finding's time carries its clock** (`lib/lint/finding-time.ts`, `finding-span.ts`), and two findings are placed by where they are in the recordings, not on the timeline.
 
-**The save gate is a few of the rules** (`saveGateRules`, `saveGateNoNewRules` in `lib/lint/index.ts`), then the app's own document check. A project that already has a problem can still be saved, but not with a new one; only a doubled id or a broken structure refuses even when old, because an edit names its clip by id. A sequence's wrong `alignmentSource` is one of the no-new kind: the app does not check it, and crashes on it.
+**The save gate is a few of the rules** (`saveGateRules`, `saveGateNoNewRules` in `lib/lint/index.ts`), then the app's own document check. A project that already has a problem can still be saved, but not with a new one; only a doubled id of a clip, scene, recording or card layer (`REFUSED_EVEN_WHEN_OLD`, `rules/doc-duplicate-id.ts`) or a broken structure refuses even when old, because an edit names its clip by id. An effect id used twice never does: the app accepts it. A sequence's wrong `alignmentSource` is one of the no-new kind: the app does not check it, and crashes on it.
 
 **A finding says what it is about, by id** (`Subject`, `lib/lint/subject.ts`): the document, a sequence, a track, a composition, a clip of one of these, a recording, or an id that several things share. (A transcript and a pinned layer are subjects too.) From the subject follow:
 
@@ -24,11 +24,11 @@ A rule only finds. Its header says whether what it finds is a defect or a suspic
 - its **sequence**, where the subject settles it. In a project with several, the time names it: `seq 95:17 in "narration"`;
 - its **identity** when it has no span (`aboutOf`): the rule, the subject, which of the rule's findings there it is, and its time on the sequence. The message is not part of it.
 
-**A repair stands apart from its rule** (`REPAIRS`, `lib/lint/repairs.ts`), and `lint --fix` runs it. Eleven rules have one, of three kinds:
+**A repair stands apart from its rule** (`REPAIRS`, `lib/lint/repairs.ts`), and `lint --fix` runs it. Ten rules have one, of three kinds:
 
 | Kind | Rules | |
 |---|---|---|
-| edits | eight | run by every `lint --fix` |
+| edits | seven | run by every `lint --fix` |
 | edits, opt-in | `track-speaker-change-break` | run only when named with `--rule` |
 | `"on-load"` | `alignment-word-overlong`, `anchor-location-fractional` | reading the document puts it right (`lib/load-heals.ts`) |
 
@@ -43,7 +43,7 @@ A rule that is not in the table finds what a person has to judge, or what nothin
 - a second run does nothing;
 - where the fix table says the whole repair is recorded, undo gives the document back.
 
-All eleven pass on small documents made to break each rule. A rule with a repair and no case there fails the test. The document-only repairs of a plain `--fix` are also run together, on damaged stretches of an episode.
+All ten pass on small documents made to break each rule. A rule with a repair and no case there fails the test. The document-only repairs of a plain `--fix` are also run together, on damaged stretches of an episode.
 
 **Every fix says what is known about undoing it** (`lib/fst/fix-ops.ts`), and a test holds that table to the code.
 

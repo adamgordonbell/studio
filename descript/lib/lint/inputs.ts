@@ -40,7 +40,6 @@ import { scopeDrops, twinGroups } from "../sequence-twins.js";
 import { trackMeta } from "../audio/resolve-energy.js";
 import type { LiveRule } from "./rule-names.js";
 import { resolveProject, sequenceLabel } from "../doc-helpers.js";
-import { duplicatesIn, idPlaces, type EachWithId } from "../duplicate-ids.js";
 import { sceneClocks } from "../audio/track-clock.js";
 import type { TrackSeg } from "../coordinate-clock.js";
 import { labelsToDecide, readTrackLabelsByName, labelsDirFor, type Labeling } from "../labels.js";
@@ -150,15 +149,6 @@ export type Stage = <T>(key: string, compute: () => T) => T;
  */
 export function staged<T>(inp: { readonly stage?: Stage }, key: string, compute: () => T): T {
   return inp.stage ? inp.stage(key, compute) : compute();
-}
-
-/** Ids that two objects of one kind share anywhere in the document (lib/duplicate-ids.ts). `each` is
- *  the kind's walk. What it finds outside the compositions is a stage: that is nearly all of a
- *  document, and a composition edit leaves it alone. */
-export function duplicateIds(inp: DocInputs & { readonly stage?: Stage }, stage: string, each: EachWithId): { id: string; paths: string[] }[] {
-  const isComps = (key: string) => key === "compositions";
-  const below = staged(inp, stage, () => idPlaces(inp.doc, each, (key) => !isComps(key)));
-  return duplicatesIn(inp.doc, below, idPlaces(inp.doc, each, isComps));
 }
 
 /** Every layer. What the builder returns; a rule sees the part of it it declared. */

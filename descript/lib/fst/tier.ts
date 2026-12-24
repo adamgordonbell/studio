@@ -74,17 +74,13 @@ function baseTier(i: TierInput): Tier {
     case "anchor-location-fractional":
     case "comp-components-unordered":
     case "comp-video-card-no-source":
-    case "doc-duplicate-card-layer-id":
-    case "doc-duplicate-effect-id":
-    case "doc-duplicate-marker-id":
-    case "doc-duplicate-scene-id":
+    case "doc-duplicate-id":
     case "seq-alignment-source-schema":
     case "seq-breaks-not-ours":
     case "seq-stored-vs-rebuilt":
     case "seq-text-unpairable":
     case "seq-transcript-drift":
     case "tau-contiguous-split":
-    case "tau-id-unique":
     case "track-duration-drift":
     case "track-speaker-change-break":
     case "tau-pertrack-source":

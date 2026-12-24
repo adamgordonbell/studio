@@ -15,10 +15,7 @@ import type { AnchorLocationFractionalPayload } from "./rules/anchor-location-fr
 import type { CompComponentsUnorderedPayload } from "./rules/comp-components-unordered.js";
 import type { CompDraftMissingPayload } from "./rules/comp-draft-missing.js";
 import type { CompVideoCardNoSourcePayload } from "./rules/comp-video-card-no-source.js";
-import type { DocDuplicateCardLayerIdPayload } from "./rules/doc-duplicate-card-layer-id.js";
-import type { DocDuplicateEffectIdPayload } from "./rules/doc-duplicate-effect-id.js";
-import type { DocDuplicateMarkerIdPayload } from "./rules/doc-duplicate-marker-id.js";
-import type { DocDuplicateSceneIdPayload } from "./rules/doc-duplicate-scene-id.js";
+import type { DocDuplicateIdPayload } from "./rules/doc-duplicate-id.js";
 import type { SeqAlignmentSourceSchemaPayload } from "./rules/seq-alignment-source-schema.js";
 import type { SeqBreaksNotOursPayload } from "./rules/seq-breaks-not-ours.js";
 import type { SeqStoredVsRebuiltPayload } from "./rules/seq-stored-vs-rebuilt.js";
@@ -26,7 +23,6 @@ import type { SeqTranscriptDriftPayload } from "./rules/seq-transcript-drift.js"
 import type { TauContiguousSplitPayload } from "./rules/tau-contiguous-split.js";
 import type { TauCrosstalkPayload } from "./rules/tau-crosstalk.js";
 import type { TauFillerPayload } from "./rules/tau-filler.js";
-import type { TauIdUniquePayload } from "./rules/tau-id-unique.js";
 import type { TrackDurationDriftPayload } from "./rules/track-duration-drift.js";
 import type { TrackSpeakerChangeBreakPayload } from "./rules/track-speaker-change-break.js";
 import type { TauPertrackSourcePayload } from "./rules/tau-pertrack-source.js";
@@ -47,10 +43,7 @@ export interface RulePayloads {
   "comp-components-unordered": CompComponentsUnorderedPayload;
   "comp-draft-missing": CompDraftMissingPayload;
   "comp-video-card-no-source": CompVideoCardNoSourcePayload;
-  "doc-duplicate-card-layer-id": DocDuplicateCardLayerIdPayload;
-  "doc-duplicate-effect-id": DocDuplicateEffectIdPayload;
-  "doc-duplicate-marker-id": DocDuplicateMarkerIdPayload;
-  "doc-duplicate-scene-id": DocDuplicateSceneIdPayload;
+  "doc-duplicate-id": DocDuplicateIdPayload;
   "seq-alignment-source-schema": SeqAlignmentSourceSchemaPayload;
   "seq-breaks-not-ours": SeqBreaksNotOursPayload;
   "seq-stored-vs-rebuilt": SeqStoredVsRebuiltPayload | undefined; // none when the tracks could not be re-derived
@@ -59,7 +52,6 @@ export interface RulePayloads {
   "tau-contiguous-split": TauContiguousSplitPayload;
   "tau-crosstalk": TauCrosstalkPayload;
   "tau-filler": TauFillerPayload | undefined; // none on the truncated-labeling row
-  "tau-id-unique": TauIdUniquePayload;
   "track-duration-drift": TrackDurationDriftPayload;
   "track-speaker-change-break": TrackSpeakerChangeBreakPayload;
   "tau-pertrack-source": TauPertrackSourcePayload;

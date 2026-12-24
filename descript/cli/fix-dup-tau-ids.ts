@@ -7,14 +7,13 @@
  * a 0.12s silence-range resolved to the wrong copy of a duplicated id and
  * inserted 232s of material into one lane. The duplicates were minted by the
  * (since-fixed) replaceTau piece-id scheme when the same clip region was split
- * twice. The tau-id-unique lint DETECTS them; this command REPAIRS them.
+ * twice. The doc-duplicate-id lint DETECTS them; this command REPAIRS them.
  *
  * Repair: the FIRST occurrence of each id keeps it (markers/anchors resolve by
  * first match, so their targets are unchanged); every later occurrence gets a
  * fresh deterministic id (seeded off the old id + occurrence, salted until
  * unique). A scene whose only clip of an id is renamed keeps its markers, cards and
- * pins on that clip. Every kind of scene is looked at, pinned layers included, which
- * the lint rule does not do yet. Saved as ONE commit, through the save gate, after a
+ * pins on that clip. Every kind of scene is looked at, pinned layers included. Saved as ONE commit, through the save gate, after a
  * backup. Timeline content is untouched:
  * only ids change.
  *
@@ -152,7 +151,7 @@ async function main(): Promise<void> {
   // the doubled ids it cannot help finding in the project are what it is here to repair
   if (!(await finishLiveEdit({ store, projectId: project, project: resolveProject(loaded.doc), apply: true, forcePastGate: force, oldFindingsOk: true, inPlace: ["clips that shared an id have one each"] }))) return;
   console.log(`\n--- Repair complete ---`);
-  console.log(`Re-run lint (tau-id-unique should be clean) before further edits.`);
+  console.log(`Re-run lint (doc-duplicate-id should be clean) before further edits.`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

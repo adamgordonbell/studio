@@ -9,7 +9,7 @@ import { energy, envelopes } from "./lint-energy.js";
 import { mulberry32 } from "./fst-commit-fuzz-util.js";
 import { resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { buildFstEdits, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
-import { LintReuse, liveRules, runLint, type LintResult } from "../lib/lint/index.js";
+import { issuesOf, LintReuse, liveRules, runLint, type LintResult } from "../lib/lint/index.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { asTrack } from "../lib/clock-types.js";
 import { asTrackRefId, trackById } from "../lib/id-types.js";
@@ -50,7 +50,7 @@ describe("a reusing relint on a small document", () => {
     let project = resolveProject(FIXTURES[fixture](), fixture === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined);
     const env = envelopes(project, mulberry32(7));
     const reuse = new LintReuse();
-    const seen = new Set<string>();
+    const seen = new Set<string>(), kinds = new Set<string>();
     for (const [name, step] of STEPS) {
       project = step(project);
       const supplied = { ...energy(project, env), labelsDir: LABELS, ...(project.scope ? { scope: project.scope } : {}) };
@@ -61,7 +61,9 @@ describe("a reusing relint on a small document", () => {
       // makes a rule that reads none run again
       if (name.startsWith("trim")) expect(again.reuse!.rules, name).toBeGreaterThanOrEqual(readNoComposition);
       for (const r of Object.keys(rows(full))) seen.add(r);
+      for (const i of issuesOf([...full.issuesByRule.values()].flat(), "doc-duplicate-id")) kinds.add(i.data.category);
     }
-    expect([...seen]).toEqual(expect.arrayContaining(["seq-stored-vs-rebuilt", "doc-duplicate-effect-id", "tau-id-unique"]));
+    expect([...seen]).toEqual(expect.arrayContaining(["seq-stored-vs-rebuilt", "doc-duplicate-id"]));
+    expect([...kinds].sort()).toEqual(expect.arrayContaining(["effect", "tau"]));
   });
 });

@@ -17,10 +17,9 @@ import { describe, it, expect } from "vitest";
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
-import { findDuplicateEffectIds, eachEffect } from "../lib/effects.js";
-import { docDuplicateEffectIdRule } from "../lib/lint/rules/doc-duplicate-effect-id.js";
-import { docDuplicateCardLayerIdRule } from "../lib/lint/rules/doc-duplicate-card-layer-id.js";
-import { findDuplicateCardLayerIds } from "../lib/card-layers.js";
+import { eachEffect } from "../lib/effects.js";
+import { duplicateIds } from "../lib/duplicate-ids.js";
+import { docDuplicateIdRule, type IdKind } from "../lib/lint/rules/doc-duplicate-id.js";
 import type { DescriptDocument, Composition } from "../lib/types.js";
 import { runRule } from "../lib/lint/inputs.js";
 
@@ -103,7 +102,7 @@ describe("eachEffect", () => {
 describe("copyComposition does not duplicate effect ids", () => {
   it("remints every effect in the copy, at every position", () => {
     const result = copy(docWithEffects());
-    expect(findDuplicateEffectIds(result)).toEqual([]);
+    expect(duplicateIds(result)).toEqual([]);
   });
 
   it("remints the videoFades transition effect specifically", () => {
@@ -141,7 +140,10 @@ describe("copyComposition does not duplicate effect ids", () => {
   });
 });
 
-describe("doc-duplicate-effect-id rule", () => {
+/** What the rule finds of one kind of id. */
+const found = (doc: DescriptDocument, kind: IdKind) => runRule(docDuplicateIdRule, doc).filter((i) => i.data.category === kind);
+
+describe("doc-duplicate-id, effects", () => {
   /** A document already carrying a duplicate — i.e. copied before the fix landed. */
   function docWithDuplicate(): DescriptDocument {
     const doc = docWithEffects();
@@ -152,11 +154,11 @@ describe("doc-duplicate-effect-id rule", () => {
     return doc;
   }
 
-  it("reports every duplicated id as an error", () => {
-    const issues = runRule(docDuplicateEffectIdRule, docWithDuplicate());
+  it("reports every duplicated id, as a warning: the app accepts them", () => {
+    const issues = found(docWithDuplicate(), "effect");
     expect(issues).toHaveLength(6);
-    expect(issues.every((i) => i.severity === "error" && i.fixable)).toBe(true);
-    expect(issues.map((i) => (i.data as { effectId: string }).effectId).sort()).toEqual([
+    expect(issues.every((i) => i.severity === "warn" && i.fixable)).toBe(true);
+    expect(issues.map((i) => i.data.id).sort()).toEqual([
       "fx-card",
       "fx-comp",
       "fx-fade",
@@ -168,17 +170,17 @@ describe("doc-duplicate-effect-id rule", () => {
 
   it("is silent on a clean document", () => {
     const doc = docWithEffects();
-    expect(runRule(docDuplicateEffectIdRule, doc)).toEqual([]);
+    expect(runRule(docDuplicateIdRule, doc)).toEqual([]);
   });
 
   it("fix keeps the first occurrence's id and remints the rest", () => {
     const doc = docWithDuplicate();
     const project = resolveProject(doc);
-    const issues = runRule(docDuplicateEffectIdRule, doc);
-    const edits = repairEdits(docDuplicateEffectIdRule, project, issues);
+    const issues = found(doc, "effect");
+    const edits = repairEdits(docDuplicateIdRule, project, issues);
     const fixed = applyEdits(project, edits).doc;
 
-    expect(findDuplicateEffectIds(fixed)).toEqual([]);
+    expect(found(fixed, "effect")).toEqual([]);
     // Anything referencing the original by id still resolves — the first one is untouched.
     const first = fixed.compositions![0].timeline.superTau.taus[0];
     expect(first.audioSegment!.effects![0].id).toBe("fx-tau");
@@ -198,7 +200,7 @@ describe("card layer ids", () => {
   // inside their layers, but not the layer ids, and Descript refused to load the document.
   it("copyComposition remints card layer ids", () => {
     const result = copy(docWithEffects());
-    expect(findDuplicateCardLayerIds(result)).toEqual([]);
+    expect(duplicateIds(result)).toEqual([]);
     const layerIds = result.compositions!.map((c) => (c.timeline.cards!.components[0] as { layers: { id: string }[] }).layers[0].id);
     expect(layerIds[0]).toBe("layer-1");
     expect(layerIds[1]).not.toBe("layer-1");
@@ -215,17 +217,17 @@ describe("card layer ids", () => {
 
   it("the rule reports a duplicated layer id and fix remints all but the first", () => {
     const doc = docWithDuplicate();
-    const issues = runRule(docDuplicateCardLayerIdRule, doc);
-    expect(issues.map((i) => (i.data as { layerId: string }).layerId)).toEqual(["layer-1"]);
+    const issues = found(doc, "card-layer");
+    expect(issues.map((i) => i.data.id)).toEqual(["layer-1"]);
     expect(issues[0].severity).toBe("error");
 
     const project = resolveProject(doc);
-    const fixed = applyEdits(project, repairEdits(docDuplicateCardLayerIdRule, project, issues)).doc;
-    expect(findDuplicateCardLayerIds(fixed)).toEqual([]);
+    const fixed = applyEdits(project, repairEdits(docDuplicateIdRule, project, issues)).doc;
+    expect(found(fixed, "card-layer")).toEqual([]);
     expect((fixed.compositions![0].timeline.cards!.components[0] as { layers: { id: string }[] }).layers[0].id).toBe("layer-1");
   });
 
   it("the rule is silent on a clean document", () => {
-    expect(runRule(docDuplicateCardLayerIdRule, docWithEffects())).toEqual([]);
+    expect(runRule(docDuplicateIdRule, docWithEffects())).toEqual([]);
   });
 });

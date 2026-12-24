@@ -26,23 +26,19 @@ import { tauCrosstalkRule } from "./rules/tau-crosstalk.js";
 import { tauTightSeamRule } from "./rules/tau-tight-seam.js";
 import { tauFillerRule } from "./rules/tau-filler.js";
 import { tauStrikeRule } from "./rules/tau-strike.js";
-import { docDuplicateEffectIdRule } from "./rules/doc-duplicate-effect-id.js";
-import { docDuplicateCardLayerIdRule } from "./rules/doc-duplicate-card-layer-id.js";
+import { docDuplicateIdRule, REFUSED_EVEN_WHEN_OLD } from "./rules/doc-duplicate-id.js";
 import { seqAlignmentSourceSchemaRule } from "./rules/seq-alignment-source-schema.js";
 import { seqBreaksNotOursRule } from "./rules/seq-breaks-not-ours.js";
 import { seqStoredVsRebuiltRule } from "./rules/seq-stored-vs-rebuilt.js";
 import { seqTextUnpairableRule } from "./rules/seq-text-unpairable.js";
 import { compComponentsUnorderedRule } from "./rules/comp-components-unordered.js";
 import { trackSyncRule } from "./rules/track-sync.js";
-import { tauIdUniqueRule } from "./rules/tau-id-unique.js";
 import { trackDurationDriftRule } from "./rules/track-duration-drift.js";
 import { trackSpeakerChangeBreakRule } from "./rules/track-speaker-change-break.js";
 import { tauContiguousSplitRule } from "./rules/tau-contiguous-split.js";
 import { tauSuspectSliverRule } from "./rules/tau-suspect-sliver.js";
 import { tauSilenceRule } from "./rules/tau-silence.js";
 import { compVideoCardNoSourceRule } from "./rules/comp-video-card-no-source.js";
-import { docDuplicateMarkerIdRule } from "./rules/doc-duplicate-marker-id.js";
-import { docDuplicateSceneIdRule } from "./rules/doc-duplicate-scene-id.js";
 import { compDraftMissingRule } from "./rules/comp-draft-missing.js";
 import { seqTranscriptDriftRule } from "./rules/seq-transcript-drift.js";
 
@@ -68,8 +64,7 @@ export const allRules: Rule[] = [
   tauTightSeamRule,
   tauFillerRule,
   tauStrikeRule,
-  docDuplicateEffectIdRule,
-  docDuplicateCardLayerIdRule,
+  docDuplicateIdRule,
   seqAlignmentSourceSchemaRule,
   seqStoredVsRebuiltRule,
   seqBreaksNotOursRule,
@@ -78,13 +73,10 @@ export const allRules: Rule[] = [
   trackSyncRule,
   trackDurationDriftRule,
   trackSpeakerChangeBreakRule,
-  tauIdUniqueRule,
   tauContiguousSplitRule,
   tauSuspectSliverRule,
   tauSilenceRule,
   compVideoCardNoSourceRule,
-  docDuplicateMarkerIdRule,
-  docDuplicateSceneIdRule,
   compDraftMissingRule,
   seqTranscriptDriftRule,
 ];
@@ -95,19 +87,15 @@ export const liveRules: Rule[] = allRules.filter((r) => !r.cliOnly);
 /**
  * The save gate: the rules whose finding means the STORED document is one Descript
  * rejects outright (DocumentInvalidError: duplicate card-layer ids, unordered components) or
- * misroutes silently (duplicate tau / scene ids, a video card with no picture source). Duplicate
- * effect ids are stricter than the app on purpose: older builds refused every edit over one, the
- * current build lets effects share an id (lib/app-validate.ts), and we still never write one. Pure structure, no audio, milliseconds on a full episode. `ProjectStore.save`
+ * misroutes silently (duplicate tau / scene ids, a video card with no picture source). Of the shared
+ * ids only the kinds in `REFUSED_EVEN_WHEN_OLD` (rules/doc-duplicate-id.ts). Pure structure, no audio, milliseconds on a full episode. `ProjectStore.save`
  * refuses to commit while any of them fires (`--force` downgrades to a warning) and `descript
  * validate` reports them — until 2026-09-26 these rules only ran under `descript lint`, and a
  * copy-composition that duplicated 22 card-layer ids sailed through the save gate and locked
  * a real video project and every clone of it.
  */
 export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift" | "seq-alignment-source-schema">>[] = [
-  docDuplicateEffectIdRule,
-  docDuplicateCardLayerIdRule,
-  docDuplicateSceneIdRule,
-  tauIdUniqueRule,
+  docDuplicateIdRule,
   compComponentsUnorderedRule,
   compVideoCardNoSourceRule,
 ];
@@ -124,7 +112,7 @@ export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift" | "seq-align
  */
 export const saveGateNoNewRules: Rule<"tau-text-drift" | "seq-alignment-source-schema">[] = [tauTextDriftRule, seqAlignmentSourceSchemaRule];
 
-type GateRule = "seq-alignment-source-schema" | "doc-duplicate-effect-id" | "doc-duplicate-card-layer-id" | "doc-duplicate-scene-id" | "tau-id-unique" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
+type GateRule = "seq-alignment-source-schema" | "doc-duplicate-id" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
 
 /** What a finding of the gate is of, by id (lib/no-new.ts), and `app`: the key the app's own check has for
  *  the same problem (lib/app-validate.ts), so that it is said once. */
@@ -132,6 +120,9 @@ function gateId({ rule, subject, which, data }: { rule: GateRule; subject: Subje
   const app = subject.is === "id" ? `shared id:${subject.id}` : rule === "tau-text-drift" && subject.is === "clip" ? `text:${subject.id}` : undefined;
   return { key: `${rule}:${subjectKey(subject)}${which ? `:${which}` : ""}`, ...(data && "occurrences" in data && typeof data.occurrences === "number" ? { count: data.occurrences } : {}), app };
 }
+
+/** Whether the gate refuses for this finding of one of its rules. */
+const gated = (i: Issue): boolean => i.rule !== "doc-duplicate-id" || REFUSED_EVEN_WHEN_OLD[i.data.category];
 
 export interface SaveLintOptions {
   /** A finding of `saveGateRules` that the baseline has too is not reported. They
@@ -147,7 +138,7 @@ export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument, 
   const out: string[] = [];
   const said = new Set<string | undefined>();
   const check = <R extends GateRule>(rules: readonly Rule<R>[], held: DescriptDocument | undefined): void => {
-    const found = (d: DescriptDocument): Issue<R>[] => rules.flatMap((rule) => runRule(rule, d));
+    const found = (d: DescriptDocument): Issue<R>[] => rules.flatMap((rule) => runRule(rule, d)).filter(gated);
     for (const issue of notBefore(found(doc), held ? found(held) : [], gateId)) {
       out.push(`${issue.rule}: ${findingText(issue)}`);
       said.add(gateId(issue).app);

@@ -326,3 +326,6 @@ export function entitiesOnly(decl: Decl): Decl | undefined {
   };
   return prune(decl);
 }
+
+/** The places of the app's table that declare an id. */
+export const APP_IDS: Decl = entitiesOnly(APP_DOCUMENT) ?? APP_DOCUMENT;

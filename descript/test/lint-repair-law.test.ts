@@ -106,10 +106,8 @@ const CASES: Record<RepairedRule, Case[]> = {
     { says: "a card with no layer", doc: () => but(FIXTURES.cards(), (d) => { Object.assign(compOf(d).timeline.cards!.components[1], { layers: [], layoutInfo: undefined }); (compOf(d) as { storyboardCues?: unknown }).storyboardCues = []; }), changes: [`compositions/${CUT}`] },
     { says: "no scene in the project has a picture", doc: () => but(FIXTURES.plain(), (d) => { compOf(d).isVideo = true; }), changes: [], stays: 2 },
   ],
-  "doc-duplicate-effect-id": [
+  "doc-duplicate-id": [
     { says: "one effect on two clips", doc: () => but(FIXTURES.cards(), (d) => { clipsOf(d)[1].audioSegment!.effects = [volume("cut-1-volume")]; }), changes: [`compositions/${CUT}`] },
-  ],
-  "doc-duplicate-card-layer-id": [
     { says: "one layer on two cards", doc: () => but(FIXTURES.cards(), (d) => { const [, b, c] = compOf(d).timeline.cards!.components as { layers: { id: string }[] }[]; c.layers[0].id = b.layers[0].id; }), changes: [`compositions/${CUT}`] },
   ],
   "seq-alignment-source-schema": [

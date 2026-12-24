@@ -62,7 +62,7 @@ export function clipAt(project: ResolvedProject, tauId: string): ClipAt | Refusa
     return {
       reason:
         `tau id ${tauId} matches ${matches} taus — duplicate ids make edits land on the wrong copy. ` +
-        `Run the tau-id-unique lint to locate them and cli/fix-dup-tau-ids.ts to repair.`,
+        `Run the doc-duplicate-id lint to locate them and cli/fix-dup-tau-ids.ts to repair.`,
     };
   }
   return at ?? { reason: `tau ${tauId} not found` };

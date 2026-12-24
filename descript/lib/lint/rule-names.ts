@@ -15,10 +15,7 @@ export const RULE_NAMES = [
   "comp-components-unordered",
   "comp-draft-missing",
   "comp-video-card-no-source",
-  "doc-duplicate-card-layer-id",
-  "doc-duplicate-effect-id",
-  "doc-duplicate-marker-id",
-  "doc-duplicate-scene-id",
+  "doc-duplicate-id",
   "seq-alignment-source-schema",
   "seq-breaks-not-ours",
   "seq-stored-vs-rebuilt",
@@ -28,7 +25,6 @@ export const RULE_NAMES = [
   "tau-crosstalk",
   "tau-cut-sound",
   "tau-filler",
-  "tau-id-unique",
   "track-duration-drift",
   "track-speaker-change-break",
   "tau-pertrack-source",
@@ -64,11 +60,18 @@ interface Retired {
  *    spread, the move out to a dip).
  *  - tau-continuer: one scan and one classifier filed an overlap here or under tau-crosstalk by its
  *    turn, and an edit beside it changes the turn. Now a category of tau-crosstalk.
- *  - tau-overhang: a clip that plays on past an overlong word, which the word's own finding now names. */
+ *  - tau-overhang: a clip that plays on past an overlong word, which the word's own finding now names.
+ *  - tau-id-unique and the four doc-duplicate-…-id: one rule for every id two objects share, whose
+ *    category is the kind of object. */
 const RETIRED = {
   "tau-energy-cut": { now: "tau-cut-sound", held: true },
   "tau-continuer": { now: "tau-crosstalk", category: "continuer" },
   "tau-overhang": { now: "alignment-word-overlong" },
+  "tau-id-unique": { now: "doc-duplicate-id", category: "tau" },
+  "doc-duplicate-scene-id": { now: "doc-duplicate-id", category: "scene" },
+  "doc-duplicate-card-layer-id": { now: "doc-duplicate-id", category: "card-layer" },
+  "doc-duplicate-effect-id": { now: "doc-duplicate-id", category: "effect" },
+  "doc-duplicate-marker-id": { now: "doc-duplicate-id", category: "marker" },
 } as const satisfies Record<string, Retired>;
 type RetiredRule = keyof typeof RETIRED;
 export const RETIRED_RULE_NAMES = Object.keys(RETIRED) as readonly RetiredRule[];

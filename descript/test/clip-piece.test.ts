@@ -22,7 +22,7 @@ import { sliceStoredBreaks, WHOLE } from "./ui-edit-slice.js";
 import { asComp, asRef, asSeq, plus } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { findDuplicateEffectIds } from "../lib/effects.js";
+import { duplicateIds } from "../lib/duplicate-ids.js";
 import { tauCompStarts, trackTauStarts } from "../lib/coordinate-clock.js";
 import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackRestoreEdit } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -224,7 +224,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     const after = piecesAfter(c, edits(c));
     expect(after.length).toBe(pieces);
     expectCropped(c, after);
-    expect(findDuplicateEffectIds(applyEdits(c.p0, edits(c)).doc)).toEqual([]);
+    expect(duplicateIds(applyEdits(c.p0, edits(c)).doc)).toEqual([]);
   });
 
   it("edit-comp set", () => {
@@ -258,7 +258,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     };
     for (const step of Object.values(steps)) {
       const half = step(b.p, first.rows);
-      expect(findDuplicateEffectIds(half.doc)).toEqual([]);
+      expect(duplicateIds(half.doc)).toEqual([]);
       const n = compTaus(half).length - compTaus(c.p0).length + 1;
       expectCropped(c, compTaus(half).slice(c.index, c.index + n));
       const whole = step(half, second.rows);
@@ -317,7 +317,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     const p1 = applyEdits(p0, spread.edits);
     const after = p1.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus.slice(i, i + becomes.length);
     expect(after.map((t) => (t.audioSegment!.mediaRefId ? (t.audioSegment!.effects?.length ? "fx" : "none") : ""))).toEqual(becomes);
-    expect(findDuplicateEffectIds(p1.doc)).toEqual([]);
+    expect(duplicateIds(p1.doc)).toEqual([]);
   });
 });
 

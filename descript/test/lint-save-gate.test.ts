@@ -12,8 +12,7 @@ import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { lintForSave, saveGateRules, saveGateNoNewRules, isDocOnly } from "../lib/lint/index.js";
 import { appProblems } from "../lib/app-validate.js";
-import { docDuplicateMarkerIdRule } from "../lib/lint/rules/doc-duplicate-marker-id.js";
-import { docDuplicateSceneIdRule } from "../lib/lint/rules/doc-duplicate-scene-id.js";
+import { docDuplicateIdRule } from "../lib/lint/rules/doc-duplicate-id.js";
 import { makeTau } from "../lib/doc-helpers.js";
 import type { CardBoundaryComponent, Composition, DescriptDocument } from "../lib/types.js";
 
@@ -22,6 +21,8 @@ vi.mock("../lib/transport/projects.js", () => ({ editProjectInPlace: vi.fn(), li
 
 import { createBackup } from "../lib/transport/fetch.js";
 import { editProjectInPlace } from "../lib/transport/projects.js";
+import { checker } from "../cli/fst-save-checker.js";
+import { diff } from "../lib/transport/fst-differ.js";
 import { ProjectStore, saveFindings } from "../lib/store/project-store.js";
 import { runRule } from "../lib/lint/inputs.js";
 
@@ -160,7 +161,7 @@ describe("save gate — no new problem the app would reject", () => {
       cards.components = comp("c0", ["deadbeef-1"]).timeline.cards!.components.map((card) => ({
         ...(card as CardBoundaryComponent), id: "deadbeef-2", tauAnchor: { tauId: c.timeline.superTau.taus[0].id, location: 0 }, videoFades: undefined }));
     }
-    expect(lintForSave(doc, good())).toEqual([expect.stringMatching(/^doc-duplicate-card-layer-id: .*deadbeef-1/), expect.stringMatching(/^app would reject: Multiple .* same id: deadbeef-2/)]);
+    expect(lintForSave(doc, good())).toEqual([expect.stringMatching(/^doc-duplicate-id: .*deadbeef-1/), expect.stringMatching(/^app would reject: Multiple .* same id: deadbeef-2/)]);
   });
 
   it("and says another problem, though the drifted text has the name of what it is about", () => {
@@ -174,11 +175,11 @@ describe("save gate — what the project already had", () => {
   it("a doubled id is refused even when old, unless the edit names no clip by id", () => {
     const loaded = doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]);
     const edited = structuredClone(loaded);
-    expect(saveFindings(loaded, edited)).toEqual([expect.stringMatching(/^doc-duplicate-card-layer-id/)]);
+    expect(saveFindings(loaded, edited)).toEqual([expect.stringMatching(/^doc-duplicate-id: card layer/)]);
     expect(saveFindings(loaded, edited, { oldFindingsOk: true })).toEqual([]);
     edited.compositions[1].timeline.superTau.taus[0].id = edited.compositions[0].timeline.superTau.taus[0].id;
     (edited.compositions[1].timeline.cards!.components[0] as CardBoundaryComponent).tauAnchor.tauId = edited.compositions[0].timeline.superTau.taus[0].id;
-    expect(saveFindings(loaded, edited, { oldFindingsOk: true })).toEqual([expect.stringMatching(/^tau-id-unique/)]);
+    expect(saveFindings(loaded, edited, { oldFindingsOk: true })).toEqual([expect.stringMatching(/^doc-duplicate-id: tau id/)]);
   });
 
   it("a problem is the same one after its words change, and one more of it is another", () => {
@@ -190,7 +191,7 @@ describe("save gate — what the project already had", () => {
     expect(saveFindings(loaded, edited, { oldFindingsOk: true })).toEqual([]);
     edited.compositions.push(comp("c", ["layer-dup"]));
     loaded.compositions[0].timeline.cards!.components = comp("a", ["layer-dup"]).timeline.cards!.components;
-    expect(saveFindings(loaded, { ...edited, compositions: [loaded.compositions[0], ...edited.compositions.slice(1)] }, { oldFindingsOk: true })).toEqual([expect.stringMatching(/^doc-duplicate-card-layer-id: .*3×/)]);
+    expect(saveFindings(loaded, { ...edited, compositions: [loaded.compositions[0], ...edited.compositions.slice(1)] }, { oldFindingsOk: true })).toEqual([expect.stringMatching(/^doc-duplicate-id: .*3×/)]);
   });
 
   it("a track clip that already drifted is the same finding when its words change", () => {
@@ -208,10 +209,7 @@ describe("save gate — what the project already had", () => {
 describe("saveGateRules", () => {
   it("is exactly the document-validity rules, all audio-free", () => {
     expect(saveGateRules.map((r) => r.name)).toEqual([
-      "doc-duplicate-effect-id",
-      "doc-duplicate-card-layer-id",
-      "doc-duplicate-scene-id",
-      "tau-id-unique",
+      "doc-duplicate-id",
       "comp-components-unordered",
       "comp-video-card-no-source",
     ]);
@@ -227,17 +225,17 @@ describe("lintForSave", () => {
   it("names the rule and the finding for a duplicated card-layer id", () => {
     const lines = lintForSave(doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^doc-duplicate-card-layer-id: card layer id layer-dup appears 2×/);
+    expect(lines[0]).toMatch(/^doc-duplicate-id: card layer id layer-dup appears 2×/);
   });
 
-  it("catches a duplicated effect id and a duplicated tau id too", () => {
+  it("refuses a duplicated tau id, and not a duplicated effect id: the app accepts that", () => {
     const a = comp("a", ["layer-a"]);
     const b = comp("b", ["layer-b"]);
     (b.timeline.cards!.components[0] as CardBoundaryComponent).videoFades!.headTransitionEffect = effect("fx-a");
     b.timeline.superTau.taus[0].id = a.timeline.superTau.taus[0].id;
     (b.timeline.cards!.components[0] as CardBoundaryComponent).tauAnchor.tauId = a.timeline.superTau.taus[0].id;
-    const rules = lintForSave(doc([a, b])).map((l) => l.split(":")[0]);
-    expect(rules).toEqual(["doc-duplicate-effect-id", "tau-id-unique"]);
+    expect(runRule(docDuplicateIdRule, doc([a, b])).map((i) => i.data.category).sort()).toEqual(["effect", "tau"]);
+    expect(lintForSave(doc([a, b]))).toEqual([expect.stringMatching(/^doc-duplicate-id: tau id/)]);
   });
 });
 
@@ -268,7 +266,7 @@ describe("a sequence's alignmentSource", () => {
   });
 });
 
-describe("doc-duplicate-marker-id", () => {
+describe("doc-duplicate-id, markers", () => {
   const marked = (compId: string, ...ids: string[]) => {
     const c = comp(compId, [`layer-${compId}`]);
     c.timeline.noAudioTrack!.components = ids.map((id, i) => ({ type: "markerComponent", id, tauAnchor: { tauId: c.timeline.superTau.taus[0].id, location: i }, sortTiebreaker: 0.001 * (i + 1) }) as never);
@@ -276,22 +274,22 @@ describe("doc-duplicate-marker-id", () => {
   };
   it("finds two markers of one id, in one composition or two, as the app does", () => {
     for (const d of [doc([marked("a", "m1", "m1")]), doc([marked("a", "m1", "m2"), marked("b", "m1")])]) {
-      expect(runRule(docDuplicateMarkerIdRule, d).map((i) => i.data)).toEqual([{ markerId: "m1", occurrences: 2 }]);
+      expect(runRule(docDuplicateIdRule, d).map((i) => i.data)).toEqual([{ category: "marker", id: "m1", occurrences: 2 }]);
       expect(appProblems(d).map((p) => p.key)).toContain("shared id:m1");
     }
   });
   it("is quiet when each marker has its own", () => {
-    expect(runRule(docDuplicateMarkerIdRule, doc([marked("a", "m1", "m2"), marked("b", "m3")]))).toEqual([]);
+    expect(runRule(docDuplicateIdRule, doc([marked("a", "m1", "m2"), marked("b", "m3")]))).toEqual([]);
   });
 });
 
-describe("doc-duplicate-scene-id", () => {
+describe("doc-duplicate-id, scenes", () => {
   it("flags two compositions, or a composition and a scene, sharing one id", () => {
     const d = doc([comp("same", ["l1"]), comp("same", ["l2"])]);
     d.sequenceScenes = [
       { id: "same", name: "cam", timeline: { id: "tl-cam", superTau: { id: "st-cam", taus: [] } } } as never,
     ];
-    const issues = runRule(docDuplicateSceneIdRule, d);
+    const issues = runRule(docDuplicateIdRule, d).filter((i) => i.data.category === "scene"); // the two have cards of one id too
     expect(issues).toHaveLength(1);
     expect(issues[0].message).toMatch(/compositions\[0\] "same" and compositions\[1\] "same" and sequenceScenes\[0\] "cam"/);
     expect(issues.every((i) => !i.fixable)).toBe(true);
@@ -300,7 +298,28 @@ describe("doc-duplicate-scene-id", () => {
   it("is quiet when every composition, scene, transcript and media ref has its own id", () => {
     const d = doc([comp("a", ["l1"]), comp("b", ["l2"])]);
     d.mediaLibrary.mediaRefs = [{ id: "ref-1" } as never, { id: "ref-2" } as never];
-    expect(runRule(docDuplicateSceneIdRule, d)).toEqual([]);
+    expect(runRule(docDuplicateIdRule, d)).toEqual([]);
+  });
+});
+
+describe("doc-duplicate-id, every kind the app's table has", () => {
+  it("finds each thing the app refuses to see twice, once, and says what it is", () => {
+    const d = doc([comp("a", ["la"]), comp("b", ["lb"])]);
+    (d.compositions[1].timeline.cards!.components[0] as { id: string }).id = "card-a";
+    (d as { voices: object[] }).voices = [{ id: "v" }, { id: "v" }];
+    d.mediaLibrary.mediaRefs.push({ id: "la" } as never); // a recording with a layer's id
+    const issues = runRule(docDuplicateIdRule, d);
+    expect(issues.map((i) => i.message.split(":")[0]).sort()).toEqual(["card id card-a appears 2×", "cardLayer and mediaReference id la appears 2×", "speaker id v appears 2×"]);
+    expect(issues.every((i) => i.data.category === "other" && !i.fixable)).toBe(true);
+    expect(appProblems(d).filter((p) => p.kind === "shared id").map((p) => p.id).sort()).toEqual(issues.map((i) => i.data.id).sort());
+    expect(lintForSave(d, d), "old ones are the app's to refuse, and it did not").toEqual([]);
+    expect(lintForSave(d, doc([comp("a", ["la"]), comp("b", ["lb"])]))).toHaveLength(3);
+  });
+  it("is quiet over timelines and tracks of components that share an id, as the app is", () => {
+    const d = doc([comp("a", ["la"]), comp("b", ["lb"])]);
+    d.compositions[1].timeline.id = "tl-a";
+    d.compositions[1].timeline.pins!.id = "tl-a";
+    expect(runRule(docDuplicateIdRule, d)).toEqual([]);
   });
 });
 
@@ -324,9 +343,29 @@ describe("ProjectStore.save runs the gate", () => {
     const { store, project } = await loadWith(doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]));
     project.doc.compositions[0].name = "renamed"; // some edit, so there is a delta to commit
     await expect(store.save("p1", project)).rejects.toThrow(
-      /Validation failed: .*doc-duplicate-card-layer-id: card layer id layer-dup/,
+      /Validation failed: .*doc-duplicate-id: card layer id layer-dup/,
     );
     expect(editProjectInPlace).not.toHaveBeenCalled();
+  });
+
+  it("commits one with a shared effect id, old or new, and the editor's own check says nothing of it", async () => {
+    const shared = () => {
+      const d = doc([comp("a", ["layer-a"]), comp("b", ["layer-b"])]);
+      (d.compositions[1].timeline.cards!.components[0] as CardBoundaryComponent).videoFades!.headTransitionEffect = effect("fx-a");
+      return d;
+    };
+    expect(runRule(docDuplicateIdRule, shared()).map((i) => i.data.category)).toEqual(["effect"]);
+    for (const loaded of [shared(), doc([comp("a", ["layer-a"]), comp("b", ["layer-b"])])]) {
+      const { store, project } = await loadWith(loaded);
+      project.doc.compositions[0].name = "renamed";
+      (project.doc.compositions[1].timeline.cards!.components[0] as CardBoundaryComponent).videoFades!.headTransitionEffect = effect("fx-a");
+      await store.save("p1", project);
+    }
+    expect(editProjectInPlace).toHaveBeenCalledTimes(2);
+    const check = checker(); // what every save of the editor's waits for (cli/fst-save-check.ts)
+    const plain = doc([comp("a", ["layer-a"]), comp("b", ["layer-b"])]);
+    check({ doc: plain });
+    expect(check({ id: 1, delta: diff(plain, shared()) })).toEqual({ id: 1, problems: [] });
   });
 
   it("commits a clean document", async () => {
@@ -343,7 +382,7 @@ describe("ProjectStore.save runs the gate", () => {
       project.doc.compositions[0].name = "renamed";
       await store.save("p1", project, { force: true });
       expect(editProjectInPlace).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls.flat().join("\n")).toMatch(/doc-duplicate-card-layer-id/);
+      expect(warn.mock.calls.flat().join("\n")).toMatch(/doc-duplicate-id/);
     } finally {
       warn.mockRestore();
     }

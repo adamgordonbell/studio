@@ -15,10 +15,10 @@ describe("selectRules", () => {
     expect(selectRules(allRules, undefined)).toEqual({ rules: allRules, named: new Set() });
   });
   it("the named ones, in the rules' own order, spaces allowed", () => {
-    const r = selectRules(allRules, "tau-silence, doc-duplicate-effect-id");
+    const r = selectRules(allRules, "tau-silence, doc-duplicate-id");
     if ("unknown" in r) throw new Error("refused");
-    expect(r.rules).toEqual(allRules.filter((x) => ["tau-silence", "doc-duplicate-effect-id"].includes(x.name)));
-    expect(r.typed).toEqual(["tau-silence", "doc-duplicate-effect-id"]);
+    expect(r.rules).toEqual(allRules.filter((x) => ["tau-silence", "doc-duplicate-id"].includes(x.name)));
+    expect(r.typed).toEqual(["tau-silence", "doc-duplicate-id"]);
   });
   it("a retired name is the rule its findings moved to, and stays as typed for the filter", () => {
     const r = selectRules(allRules, "tau-continuer");
@@ -30,7 +30,7 @@ describe("selectRules", () => {
 });
 
 it.each<[string | undefined, boolean]>([
-  [undefined, false], ["tau-contiguous-split", false], ["doc-duplicate-effect-id", true], ["tau-contiguous-split,doc-duplicate-effect-id", false],
+  [undefined, false], ["tau-contiguous-split", false], ["doc-duplicate-id", true], ["tau-contiguous-split,doc-duplicate-id", false],
 ])("--fix --rule %s works on the whole project: %s", (flag, whole) => {
   const r = selectRules(allRules, flag);
   if ("unknown" in r) throw new Error("refused");

@@ -13,7 +13,7 @@ import { shared } from "./exact-fixtures.js";
 import { tierEdit } from "./ui-edit-slice.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { findDuplicateEffectIds } from "../lib/effects.js";
+import { duplicateIds } from "../lib/duplicate-ids.js";
 import { trimEditsToStoreEdits } from "../lib/audio/trim-silence-edits.js";
 import { speedEditsToStoreEdits } from "../lib/audio/speed-silence-edits.js";
 import { buildStrikeMarkdown, computeApplyStrikesEdits } from "../lib/apply-strikes-edits.js";
@@ -40,7 +40,7 @@ function expectEffectsOnEach(p0: ResolvedProject, edits: Edit[]) {
   expect(split.length).toBeGreaterThan(0);
   const p1 = applyEdits(p0, edits);
   expect(JSON.stringify(compTaus(applyEdits(p0, edits)))).toBe(JSON.stringify(compTaus(p1))); // the ids are the same on every apply
-  expect(findDuplicateEffectIds(p1.doc)).toEqual([]);
+  expect(duplicateIds(p1.doc)).toEqual([]);
   const after = compTaus(p1);
   for (const e of split) {
     const i = after.findIndex((t) => t.id === e.tauId);

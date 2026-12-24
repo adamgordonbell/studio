@@ -20,6 +20,7 @@ const POST_ROUTES: Record<PostPath, true> = {
   "/reload": true,
   "/activity": true,
   "/restart": true,
+  "/goto/followed": true,
   "/ack-merges": true,
   "/ignore": true,
   "/unignore": true,

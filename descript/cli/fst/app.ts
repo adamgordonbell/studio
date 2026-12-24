@@ -16,6 +16,7 @@ import { activity, type Activity } from "./activity.js";
 import type { Load } from "./boot.js";
 import { bundles } from "./bundles.js";
 import { gateOnLoad } from "./gate.js";
+import { gotoRoutes } from "./goto.js";
 import { headWatch } from "./head-watch.js";
 import { healthWatch } from "./health.js";
 import { labels as labelsOf } from "./labels.js";
@@ -158,6 +159,7 @@ export async function createApp(o: AppOptions): Promise<App> {
     {
       ...readRoutes({ session, ignores: () => pipeline.ignores(), backend, lint, labels }),
       ...reviewRoutes({ session }),
+      ...gotoRoutes({ session, pages }),
       ...writeRoutes({ pipeline, allowWrite, health, tryCheck: () => { if (check.down !== null) void check.probe(); }, stopping: life.stopping }),
       ...serverRoutes({
         pipeline, lint, labels, pages, picker, used, health, watch, life, open, remember, allowWrite,

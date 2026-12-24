@@ -200,6 +200,10 @@ case "$command" in
     # A client of the running FST server: what plays between two times, or around a quote. Read-only.
     cd "$DESCRIPT_DIR" && npx tsx cli/plays.ts "$@"
     ;;
+  goto)
+    # Through the running FST server: the pages that have the project open move to a place. Nothing is saved.
+    cd "$DESCRIPT_DIR" && npx tsx cli/goto.ts "$@"
+    ;;
   problems)
     # A client of the running FST server: its Problems panel rows, one at a time.
     cd "$DESCRIPT_DIR" && npx tsx cli/problems.ts "$@"

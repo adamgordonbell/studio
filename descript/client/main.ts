@@ -44,6 +44,7 @@ import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
 import { isSourced, type KeptSegment } from "../lib/fst/types.js";
 import { answered, atRest, type Held, type Origin, type SyncEvent, type Touched } from "../lib/fst/page-sync.js";
 import type { HeadRef } from "../lib/fst/routes.js";
+import { gotoHash } from "../lib/fst/goto.js";
 import { dispatch, once, type Page } from "./page-sync.js";
 // GET /doc (whole doc + seq + hash, gzip auto-gunzipped), resolveProject, stash into the
 // store's doc plane. `?comp=` makes the server source that comp's standalone refs (A7/R1) so
@@ -819,6 +820,7 @@ function applyHash(){ const h=new URLSearchParams(location.hash.replace(/^#/,"")
   const showQ=()=>{ if(hq==null) return; let n=0; const tryQ=()=>{ if(store.state.problems.questionSets.length||++n>40){ exec("problems.showQuestions",hq); return; } setTimeout(tryQ,250); }; tryQ(); };
   const go=()=>{ showQ(); if(isNaN(ht)) return;
     exec("aud.disarm");   // a deep-link retarget is a manual seek — a stale armed range must not survive it
+    transport.pauseComp();   // what plays carries the playhead on with it, and the seek would last one frame
     for(let i=0;i<V.segs.length;i++){ const s=V.segs[i];
       if(s.playable&&ht>=s.outStart&&ht<s.outEnd){ V.sel=i; break; } }
     PB.headC=ht; relayout(); V.scrollX=Math.max(0,compToX(ht)-A("#fold").getBoundingClientRect().width/2);
@@ -873,6 +875,12 @@ const onEvent: SseHandlers = {
   // This page's own load is told to it too, and may come with merge warnings: it is already on it.
   "head-moved"(d){ heard(d,d.by===PAGE_ID?"me":d.source==="external"?"descript":"server",true,d.changed); },
   health(d){ setHealth(d); },
+  // The deep link, from outside: the same address, applied the same way, so a reload comes back here too.
+  goto(d){
+    const said=(ok?: "1")=>{ apiPostQuery("/goto/followed",{id:d.id,ok}).catch(()=>{}); };
+    if(d.projectId!==SY.page.project){ said(); return; }
+    history.replaceState(null,"",gotoHash(d));
+    applyHash().then(()=>{ said(V.comp===d.comp?"1":undefined); },(e: unknown)=>{ said(); A("#hdr").textContent="load failed: "+(e instanceof ApiError?e.status:String(e)); }); },
   reload(){ location.reload(); },
 };
 /** What a page that has to be loaded again says, and the ways out of it: no ✕, no click-through, no Escape,

@@ -96,6 +96,7 @@ const TABLE = {
   chapters: { first: "project", saves: "read-only", exits: [0, 2], next: ["markers"] },
   problems: { first: "open-editor", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "edge", "mute", "cut", "spread", "revert", "sync", "pull", "check"] },
   plays: { first: "open-editor", saves: "read-only", exits: [0, 1, 2], next: ["edge", "cut"] },
+  goto: { first: "open-editor", saves: "read-only", exits: [0, 1, 2], next: ["goto"] },
   edge: { first: "open-editor", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
   mute: { first: "open-editor", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
   cut: { first: "open-editor", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },

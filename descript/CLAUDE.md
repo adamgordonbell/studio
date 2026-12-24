@@ -19,6 +19,7 @@ just descript edit <op> <project> [...]                     # live ops: silence,
 just descript lint <project> [--comp <name>] [--fix]        # report on the whole project, or one composition; --fix needs --comp where there are several (but for a --rule that repairs the document or the sequence)
 just descript edit-comp <project> --comp <name> <edits.json> [--apply]       # clip edits, each clip by its id (trim/remove/merge/cut/set); DRY RUN + save gate by default; --list shows the ids
 just descript plays --comp <name> (--from <t> --to <t> | --quote "<words>")  # what plays there: clip ids, times as heard, words; read-only, from the open editor server
+just descript goto --comp <name> (--at <comp time> | --seq <seq time>)        # move the editor window already open there; as a link: http://<editor>/goto?comp=<name>&t=<seconds>
 just descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word w] [--apply]   # mute one word (picture keeps playing) + donor take on its own audio layer; DRY RUN + gate
 just descript add-narration <project> --comp <name> [--voice <name|id>] [--limit N] [--dry-run]   # voice text-only narration with Descript's AI speaker (server-side overdub jobs → native, regenerable clips); reuses earlier generations of the same text
 just descript beds <project> --comp <name> <plan.json> [--apply]   # music beds: WAVs as pinned audio layers (fades, volume keyframes, loop repeats), optional gap at a word; DRY RUN + gate (docs/music-beds.md)

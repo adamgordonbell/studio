@@ -564,6 +564,24 @@ export interface InjectBody {
   failChecks?: number;
 }
 
+// ── /goto ─────────────────────────────────────────────────────
+
+/** Where to: one of a composition's time and a sequence time. No `comp`: the project's only one. */
+export type GotoBody = { comp?: string; projectId?: string } & ({ t: number; seq?: undefined } | { seq: number; t?: undefined });
+
+export interface GotoResponse {
+  comp: string;
+  t: CompT;
+  /** the other places the sequence time plays at in the composition */
+  others: CompT[];
+  /** pages connected to the editor */
+  open: number;
+  /** those that said they are there now */
+  followed: number;
+  /** the page's address at that place, from the editor's own */
+  link: string;
+}
+
 // ── the map ───────────────────────────────────────────────────
 
 /** Tile window query shared by /peaks, /spectro, /blendpeaks (sequence clock unless raw).
@@ -618,6 +636,11 @@ export interface Routes {
       | { track: number; name: string | null; count: number; labels: SeqLabel[]; marks: MarkLabel<SeqT>[] };
   };
   "/peaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak"; track?: number; raw?: "1" }; response: PeakBin[] };
+  /** Move the open pages to a place, as the deep link does. A GET is the same as a link to click, and is
+   *  answered with a page: it changes nothing but what is on the screen. */
+  "/goto": { method: "GET" | "POST"; query: { comp?: string; t?: number; seq?: number }; body: GotoBody; response: GotoResponse };
+  /** a page's answer to the `goto` event: `ok` when it went there */
+  "/goto/followed": { method: "POST"; query: { id: string; ok?: "1" }; response: { ok: true } };
   "/blendpeaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak" }; response: BlendBin[] };
   "/edit-state": { method: "GET"; query: { settled?: "1"; write?: string }; response: EditStateResponse };
   "/edit/trim": Write<TrimBody>;
@@ -700,6 +723,8 @@ export interface SseEvents {
    *  touched, when the log says (lib/fst/head-poll.ts foreignChange) */
   "head-moved": HeadRef & { source: "external" | "tab"; by?: string; changed?: "tracks-or-sequence" | "compositions-only" | "unknown" };
   health: Health;
+  /** go there, if it is this page's project, and say so (`/goto/followed`) */
+  goto: { id: string; projectId: string; comp: string; t: CompT };
   reload: Record<string, never>;
 }
 export type SseEvent = keyof SseEvents;

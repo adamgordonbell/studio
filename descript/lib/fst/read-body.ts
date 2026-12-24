@@ -11,7 +11,7 @@
 
 import { pieceIn } from "./layout.js";
 import { srcOf } from "../coordinate-clock.js";
-import { asComp, asRef, asSeq, asTrack, type Clocked } from "../clock-types.js";
+import { asComp, asRef, asSeq, asTrack, type Clocked, type CompT, type SeqT } from "../clock-types.js";
 import { asTrackName, asTrackRefId, trackById, trackByName, type TrackTarget } from "../id-types.js";
 import { isRuleName, type RuleName } from "../lint/rule-names.js";
 import { pickCompByName } from "../pick-comp.js";
@@ -25,6 +25,7 @@ import type {
   DeleteRangeBody,
   EditCommon,
   EditPath,
+  GotoBody,
   IgnoreBody,
   InjectBody,
   MarkClearBody,
@@ -305,6 +306,17 @@ export const isEditPath = (p: string): p is EditPath => p === "/undo" || p === "
 export const readOnProject = (b: Raw<OnProject>): OnProject | Refusal => {
   const projectId = nonEmpty(b.projectId);
   return projectId ? { projectId, baseSeq: finite(b.baseSeq) } : { error: "this needs the projectId it is about" };
+};
+
+/** Where a page is asked to go, on the clock it was asked in. */
+export type GotoAsked = Pick<GotoBody, "comp" | "projectId"> & ({ t: CompT; seq?: undefined } | { seq: SeqT; t?: undefined });
+/** /goto, by its body or its query. */
+export const readGoto = (b: Raw<GotoBody>): GotoAsked | Refusal => {
+  const [t, seq] = [finite(b.t), finite(b.seq)];
+  const to = { comp: nonEmpty(b.comp), projectId: nonEmpty(b.projectId) };
+  if (t !== undefined && b.seq === undefined) return { ...to, t: asComp(t) };
+  if (seq !== undefined && b.t === undefined) return { ...to, seq: asSeq(seq) };
+  return { error: "goto needs one of t (composition time) and seq (sequence time), in seconds" };
 };
 
 /** /ignore, /unignore. `rule` must be a lint rule (a review mark's `mark-<set>` is refused). */

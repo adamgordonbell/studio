@@ -167,6 +167,22 @@ describe("comp-roundtrip", () => {
     expect(res.verify).toMatchObject({ streamEqual: true, preservedOk: true });
   });
 
+  it("a line put in goes where the lines around it are, by the one after as by the one before; one or two words only there", () => {
+    // "xx yy zz" is said at 0 s and at 70 s, "ww" at 5 s; the composition plays 73-75 s and 90-92 s
+    const at = [[0, "xx yy zz"], [5, "ww"], [70, "xx yy zz"], [73, "gg hh"], [90, "aa bb"]] as const;
+    const align = at.flatMap(([s, t]) => t.split(" ").map((w, i) => word(w, s + i, s + i + 1)));
+    const project = buildProject(makeComp("Cut", [{ id: "tau-1", text: "gg hh\n", offset: 73, duration: 2 }, { id: "tau-2", text: "aa bb\n", offset: 90, duration: 2 }]), align, at.map(([, t]) => t).join(" ") + "\n");
+    const { map } = pullComp(project, "Cut");
+    const from = (...lines: string[]) => {
+      const { restored, refusals } = planPush(project, map, lines.map((l) => `> Unknown: ${l}\n`).join("\n"));
+      return [...restored.map((r) => Math.round(r.s)), ...refusals.map((r) => r.why)];
+    };
+    expect(from("xx yy zz", "gg hh", "aa bb")).toEqual([70]);
+    expect(from("gg hh", "xx yy zz", "aa bb")).toEqual([70]);
+    expect(from("xx yy zz {@1}", "gg hh", "aa bb")).toEqual([0]);
+    expect(from("gg hh", "ww", "aa bb")).toEqual(["too short to place without neighbours"]);
+  });
+
   it("refuses a word that is not on tape and keeps the word it replaced", () => {
     const { plan, res, repull } = push((md) => md.replace("cc dd", "zz dd"));
     expect(plan.refusals).toEqual([expect.objectContaining({ words: ["zz"] })]);

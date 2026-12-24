@@ -201,7 +201,7 @@ export function resolveOverlaps(before: Outcomes, say: (line: string) => void = 
       drops.push(`     [DROP ${nameOf(seg)}] "${seg.text.substring(0, 80)}" — nested inside other speaker; audio lives in their tau`);
       if (at?.kind === "placed") outcomes.set(seg, { kind: "dropped-nested", was: at });
     } else if (at?.kind === "placed") {
-      // A new match, not this one changed: a --cascade-debug trace holds it, as the step found it.
+      // A new match, not this one changed: `found` holds it.
       outcomes.set(seg, { ...at, match: withFirstPassage(at.match, { startTime: asAudioTime(action.newStart) }) });
     }
   }

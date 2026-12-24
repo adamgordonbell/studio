@@ -14,8 +14,6 @@ export type Unplaced =
   | { kind: "no-mapping" }
   /** No free step found the words, and the LLM tier was not asked. */
   | { kind: "not-found" }
-  /** The words fit more than one place: the start of each (of the first two, for the fuzzy step). */
-  | { kind: "ambiguous"; at: number[] }
   /** Its words are on the tape in separate stretches, and the draft has no `...` between them. */
   | { kind: "joined"; stretches: Stretch[] }
   /** The LLM tier's embedding pre-filter, or the LLM itself, says it was never said. */
@@ -26,6 +24,8 @@ export type Unplaced =
   | { kind: "low-confidence"; confidence: number }
   /** It is on the tape at `at`, in a part the retake windows kept from the search (active-windows.ts); `by`: the compositions that turned them on. */
   | { kind: "filtered-out"; at: number; by: string[] }
+  /** It was said at `at`, in words the sequence gave to the other speaker, and is not between two lines that are placed there. */
+  | { kind: "under"; at: number }
   /** Words the sequence gave to the other speaker, that already play inside the lines around it. */
   | { kind: "covered" };
 
@@ -36,8 +36,6 @@ export function whyUnplaced(u: Unplaced): string {
       return "no recording for this speaker (--speakers)";
     case "not-found":
       return "its words are not in the recording as written (--llm-match looks for a paraphrase)";
-    case "ambiguous":
-      return `fits more than one place (${u.at.slice(0, 4).map(formatTimeHundredths).join(", ")}${u.at.length > 4 ? ", …" : ""}): pin one with {@t}, or quote more of it`;
     case "joined": {
       const joins = u.stretches.slice(0, -1).map((s) => `'${s.text.split(" ").slice(-4).join(" ")}'`);
       const where = u.stretches.map((s) => `${formatTimeHundredths(s.startTime)}-${formatTimeHundredths(s.endTime)}`);
@@ -53,6 +51,8 @@ export function whyUnplaced(u: Unplaced): string {
       return `best match too weak (${u.confidence.toFixed(2)})`;
     case "filtered-out":
       return `it is on the tape at ${formatTimeHundredths(u.at)}, which was not searched: ${u.by.map((n) => `"${n}"`).join(", ")} ${u.by.length > 1 ? "have" : "has"} a struck clip of this recording, so only what the project's compositions play is`;
+    case "under":
+      return `said at ${formatTimeHundredths(u.at)} under the other speaker, whose words the sequence has there`;
     case "covered":
       return "said under the other speaker; it already plays inside the lines around it";
   }

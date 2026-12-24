@@ -16,14 +16,15 @@
  */
 
 import type { RefT } from "../clock-types.js";
-import type { AlignmentWord, MatchResult, SpeakerId } from "../types.js";
+import type { AlignmentWord, MatchResult } from "../types.js";
 import { asConfidence, asSpeakerAlignment, matchEnd, passagesOf } from "../types.js";
 import type { ScriptSegment } from "../script.js";
 import { formatTime } from "../utils.js";
 import { matchText } from "./draft-model.js";
 import { matchOf, placedAt, routeOf, type Outcomes } from "./line-outcome.js";
-import { NEXT_LINE_FUZZY_THRESHOLD, passageToTimestamps } from "./match-quote.js";
+import { FUZZY_THRESHOLD, passageToTimestamps } from "./match-quote.js";
 import { compactRuns } from "./near-verbatim.js";
+import type { RouteWords } from "./route-words.js";
 
 /** Longest neighbour gap a fragment may fill. Cross-talk interjections are sub-second. */
 export const MAX_BRIDGE_GAP_S = 2;
@@ -55,7 +56,7 @@ export function bridgeDominatedFragment(
   // The fallback when only the word breaks differ ("onetoone" for "One-to-one"): inside the
   // bridge's sub-2s window the first such run is unambiguous enough.
   const compact = compactRuns(text, slice)[0];
-  const found = r && r.confidence >= NEXT_LINE_FUZZY_THRESHOLD
+  const found = r && r.confidence >= FUZZY_THRESHOLD
     ? { startTime: r.startTime, endTime: r.endTime, confidence: r.confidence as number }
     : compact && { startTime: compact.startTime, endTime: compact.endTime, confidence: 1 };
   if (!found) return null;
@@ -78,14 +79,11 @@ export function bridgeDominatedFragment(
   return null;
 }
 
-/**
- * Try the bridge on every line still unplaced between two placed neighbours of its recording.
- * `rawBySpeaker` is `rawWordsBySpeaker`: the tracks' own words, the dropped ones included.
- */
+/** Try the bridge on every line still unplaced between two placed neighbours of its recording. */
 export function bridgeFragments(
   lines: readonly ScriptSegment[],
   from: Outcomes,
-  rawBySpeaker: ReadonlyMap<SpeakerId, readonly AlignmentWord<RefT>[]>,
+  words: RouteWords,
   say: (line: string) => void = console.log,
 ): Outcomes {
   const outcomes = new Map(from);
@@ -94,16 +92,14 @@ export function bridgeFragments(
     const outcome = outcomes.get(seg);
     if (outcome?.kind !== "unplaced") continue;
     const { route } = outcome;
-    if (!route?.speakerId) continue;
+    if (!route) continue;
     const [prevAt, nextAt] = [outcomes.get(lines[i - 1]), outcomes.get(lines[i + 1])];
     if (routeOf(prevAt)?.mediaRefId !== route.mediaRefId || routeOf(nextAt)?.mediaRefId !== route.mediaRefId) continue;
     const [prev, next] = [matchOf(prevAt), matchOf(nextAt)];
     if (!prev || !next) continue;
-    const raw = rawBySpeaker.get(route.speakerId);
-    if (!raw) continue;
     // The passages either side of the fragment: the previous line's last, the next line's first.
     const before = { startTime: (passagesOf(prev).at(-1) ?? prev).startTime, endTime: matchEnd(prev) };
-    const b = bridgeDominatedFragment(matchText(seg), raw, before, next);
+    const b = bridgeDominatedFragment(matchText(seg), words.raw(route), before, next);
     if (!b) continue;
     const frag = `${formatTime(b.fragment.startTime)}-${formatTime(b.fragment.endTime)}`;
     if (b.kind === "covered") {

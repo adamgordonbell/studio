@@ -17,27 +17,20 @@
  * "which take" pressure comes from the identical set; a solo recording with real retakes would
  * add the last-take-of-a-cluster case back.
  *
- * Driven through the production parser (`parseDraft`, which lifts `{@t}` into `segment.anchor`)
- * and the production cascade (`TODAY_CASCADE`, the free steps), threading priorEnd
- * the way build-composition's Stage 2b does. The corpus goes through the same
- * `buildAlignmentBySpeaker` + `splitHyphenatedWords` as a build, so `oneSpeaker` is `--one-speaker`
- * itself: every line is queried as the guest, and the host's words are in the corpus only with
- * the flag on.
+ * Driven through the production parser (`parseDraft`, which lifts `{@t}` into `segment.anchor`) and
+ * `placeLines`. Every line is asked about as the guest, and the host's words are searched only with
+ * `oneSpeaker` (`--one-speaker`) on.
  */
 import type { RefT } from "../../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { splitHyphenatedWords } from "../../lib/build/route-words";
+import { matchOf } from "../../lib/build/line-outcome";
+import { placeLines } from "../../lib/build/place-lines";
+import { routeWords } from "../../lib/build/route-words";
 import { parseDraft } from "../../lib/build/draft-model";
-import {
-  locateOne,
-  buildAlignmentBySpeaker,
-  TODAY_CASCADE,
-  type MatchContext,
-} from "../../lib/build/match-cascade";
-import { splitHyphens, type MatchPath } from "../../lib/build/match-quote";
-import { asAudioTime, type AlignmentWord, type SpeakerId } from "../../lib/types";
+import { speakerKey } from "../../lib/script";
+import { asAudioTime, type AlignmentWord, type SpeakerId, type SpeakerRoute } from "../../lib/types";
 
 const dir = path.join(__dirname, "verbatim");
 const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "alignment-116.json"), "utf-8"));
@@ -52,36 +45,20 @@ const recording: AlignmentWord<RefT>[] = raw.combined.map((w: { word: string; st
   speaker: w.speakerId ? { speakerId: w.speakerId as SpeakerId } : undefined,
 }));
 
-/** Matching corpus the way locateSegments builds it: speaker map (or whole alignment), then hyphen split. */
-function corpus(oneSpeaker: boolean): AlignmentWord<RefT>[] {
-  const bySpeaker = buildAlignmentBySpeaker([{ speakerId: SPEAKER, alignment: recording }], { oneSpeaker });
-  return splitHyphenatedWords(bySpeaker.get(SPEAKER)!);
-}
-
 type Outcome = "right" | "wrong-take" | "wrong" | "miss";
 
 async function run(draftFile: string, lines: Line[], oneSpeaker: boolean) {
-  const words = corpus(oneSpeaker);
-  const alignmentBySpeaker = new Map([[SPEAKER, words]]);
   const segs = parseDraft(fs.readFileSync(path.join(dir, draftFile), "utf-8")).filter((s) => s.type === "speech");
   expect(segs.length).toBe(lines.length);
-  let priorEnd: number | undefined;
+  const route: SpeakerRoute = { sequenceName: "talk", mediaRefId: "talk", speakerId: SPEAKER, alignment: recording, chunks: [], confidence: 1 };
+  const routes = new Map([...new Set(segs.map(speakerKey))].map((who) => [who, [route]]));
+  const placed = await placeLines(segs, routes, routeWords([route], [], oneSpeaker), { say: () => {} });
   const outcomes: Outcome[] = [];
   const paths: Record<string, number> = {};
   for (const [i, seg] of segs.entries()) {
-    const line = lines[i];
-    const query = {
-      text: splitHyphens(seg.text),
-      speakerId: SPEAKER,
-      preferredTime: priorEnd === undefined ? undefined : asAudioTime(priorEnd),
-      anchor: seg.anchor === undefined ? undefined : asAudioTime(seg.anchor),
-    };
-    const ctx = { alignment: words, alignmentBySpeaker, priorEnd: query.preferredTime } as MatchContext;
-    const r = await locateOne(query, ctx, TODAY_CASCADE);
-    if (r.kind !== "matched") { outcomes.push("miss"); continue; }
-    paths[r.path as MatchPath] = (paths[r.path as MatchPath] ?? 0) + 1;
-    const m = r.match;
-    priorEnd = m.endTime;
+    const line = lines[i], o = placed.get(seg), m = matchOf(o);
+    if (o?.kind !== "placed" || !m) { outcomes.push("miss"); continue; }
+    paths[o.path] = (paths[o.path] ?? 0) + 1;
     if (Math.abs(m.startTime - line.start) < 0.6 && Math.abs(m.endTime - line.end) < 0.6) outcomes.push("right");
     else if (line.takes.some(([s, e]) => raw.combined[s].startTime !== line.start &&
       Math.min(m.endTime, raw.combined[e].endTime) - Math.max(m.startTime, raw.combined[s].startTime) > 0)) outcomes.push("wrong-take");
@@ -106,7 +83,7 @@ describe("parseDraft: {@t} anchors", () => {
   });
 });
 
-describe("cascade (no LLM): verbatim draft", { timeout: 60_000 }, () => {
+describe("a verbatim draft", { timeout: 60_000 }, () => {
   it("a verbatim edit places every line where it was said with --one-speaker", async () => {
     const r = await run("draft.md", fixture("fixture.json"), true);
     expect(r).toMatchObject({ right: 277, wrongTake: 0, wrong: 0, miss: 0 });

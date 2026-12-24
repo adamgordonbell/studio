@@ -14,7 +14,8 @@ import { splitHyphens } from "../word-key.js";
 import { matchText } from "./draft-model.js";
 import { judgedUnsaid, type Outcomes } from "./line-outcome.js";
 import type { RouteWords } from "./route-words.js";
-import { hasInternalGap, keysOf, NEXT_LINE_WINDOW_SECONDS, normalizeWord, type GapOccupancy } from "./match-quote.js";
+import { NEAR_SECONDS } from "./choose-places.js";
+import { hasInternalGap, keysOf, normalizeWord, type GapOccupancy } from "./match-quote.js";
 import { PLACE_MIN_WORDS } from "./near-verbatim.js";
 
 /** Fewer words than this are on the tape by chance as often as not. */
@@ -32,8 +33,8 @@ export interface Stretch extends Passage {
  * be; null when there are no such stretches, or one is enough. A stretch said more than once is
  * given where it is first said after the stretch before it (the first one: after `from`).
  *
- * A stretch too short to say where it is (under `PLACE_MIN_WORDS`) counts only within a next-line
- * window of its neighbours: "um, on the" from another conversation is a misheard word in a line
+ * A stretch too short to say where it is (under `PLACE_MIN_WORDS`) counts only within
+ * `NEAR_SECONDS` of its neighbours: "um, on the" from another conversation is a misheard word in a line
  * said in one go, and `...` around it would not help.
  */
 export function joinedStretches(
@@ -89,7 +90,7 @@ export function joinedStretches(
     after = last.endTime;
   }
   const short = (s: Stretch) => s.text.split(" ").length < PLACE_MIN_WORDS;
-  const near = (a: Stretch, b: Stretch) => b.startTime >= a.startTime && b.startTime - a.endTime <= NEXT_LINE_WINDOW_SECONDS;
+  const near = (a: Stretch, b: Stretch) => b.startTime >= a.startTime && b.startTime - a.endTime <= NEAR_SECONDS;
   return out.every((s, i) => i === 0 || near(out[i - 1], s) || !(short(out[i - 1]) || short(s))) ? out : null;
 }
 

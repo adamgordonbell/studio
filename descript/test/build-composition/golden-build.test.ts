@@ -56,3 +56,14 @@ describe("a whole build of a fixture episode", () => {
     }, 120_000);
   }
 });
+
+it("116-tape: \"don't\", said dozens of times, is the one between the lines around it, though each of those is short as well [needs the exact tier]", async () => {
+  const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const { located } = await locateBuild("116-tape");
+    const report = located.stats.report!, i = report.findIndex((r) => r.text === "don't" && Math.abs(r.startTime! - 2394.02) < 0.05);
+    expect(report.slice(i - 1, i + 3).map((r) => [r.text.slice(0, 26), r.startTime?.toFixed(2)])).toEqual([["got", undefined], ["don't", "2394.02"], ["to like", undefined], ["remember what color it was", "2394.29"]]);
+  } finally {
+    spy.mockRestore();
+  }
+}, 120_000);

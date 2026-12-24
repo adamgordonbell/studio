@@ -159,7 +159,7 @@ async function main(): Promise<void> {
   const route = routeOf(located.outcomes.get(lineSegs[0])) ?? located.speakerMapping.get(speakerKey(lineSegs[0]))?.[0];
   const chosen = matchOf(located.outcomes.get(lineSegs[0]));
   if (route) {
-    const words = routeWords([...located.speakerMapping.values()].flat(), oneSpeaker);
+    const words = routeWords([...located.speakerMapping.values()].flat(), [], oneSpeaker);
     const takes = findTakes(matchText(lineSegs[0]), words.of(route), words.occupied(route));
     console.log(`   takes of the first piece (pin one with \`descript pin <draft> ${line.first} take<N>\`):`);
     takes.forEach((t, i) => {

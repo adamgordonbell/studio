@@ -1098,8 +1098,7 @@ describe("findShortEllipsisPieces", () => {
   });
 
   it("ignores standalone short quotes (only flags ellipsis groups)", () => {
-    // "Yeah" alone is short but not part of an ellipsis split — Tier 0's
-    // priorEnd hint and reconcile both work fine on standalone short quotes.
+    // "Yeah" alone is short but not part of an ellipsis split .
     const segments = parseDraft("> Adam: Yeah\n\n> Don: Right");
     expect(findShortEllipsisPieces(segments)).toHaveLength(0);
   });

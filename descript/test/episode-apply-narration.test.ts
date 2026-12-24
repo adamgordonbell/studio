@@ -85,28 +85,28 @@ describe("narration recorded after the cut was finished by hand", () => {
     await expectInStep(after);
   });
 
-  it("with no {@t} it is the take closest to the line before, and the plan names both takes", async () => {
+  it("with no {@t} it is the last take, and the plan names both", async () => {
     const { after, plan } = await apply(paragraphs(withTape, FRONT, END));
     expect(plan.saidAgain).toMatchObject([{ text: END, takes: [{}, {}] }]);
-    expect(narration(after)[1].audioSegment!.offset).toBeCloseTo(2397.4, 0);
+    expect(narration(after)[1].audioSegment!.offset).toBeCloseTo(2402.4, 0);
     await expectInStep(after);
   });
 
   it("a paragraph that is not on the narration's tape is refused by name, and the interview is not searched for it", async () => {
     const ep = paragraphs(withTape, "I have to be clear that Workday is a great company.", END);
-    const { asPush, guessed } = await planOf(ep);
+    const { asPush, saidAgain } = await planOf(ep);
     expect(asPush.unplaced).toMatchObject([
       { line: ep.draft.split("\n").findIndex((l) => l.startsWith("I have to be clear")) + 1, why: expect.stringContaining("not in the recording") },
     ]);
     // the end is now the first narration line: of its two takes, one right after the other, the last
-    expect(guessed).toMatchObject([{ text: END, at: expect.closeTo(2402.7, 0) }]);
+    expect([saidAgain, asPush.added[0].at]).toMatchObject([[{ text: END }], expect.closeTo(2402.7, 0)]);
     expect(asPush.restores.map((r) => r.words.join(" "))).toEqual([END]);
   });
 
-  it("a line said twice, both before the line in front of it on the tape: apply puts in the nearest, and names the other", async () => {
-    const { asPush, guessed } = await planOf(paragraphs(withTape, LATE, END));
+  it("a line said twice, both before the line in front of it on the tape: apply puts in the last, and names both", async () => {
+    const { asPush, saidAgain } = await planOf(paragraphs(withTape, LATE, END));
     expect([asPush.added.length, asPush.unplaced]).toEqual([2, []]);
-    expect(guessed).toMatchObject([{ text: END }]);
+    expect(saidAgain).toMatchObject([{ text: END }]);
   });
 
   it("a clip of a recording data.toml does not name stays where it is, whether or not the draft says it", async () => {

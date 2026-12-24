@@ -53,7 +53,6 @@ export interface GatherArgs {
   speakerOverrides?: Map<string, string>;
   locate: {
     skipNarration?: boolean;
-    cascadeDebug?: boolean;
     oneSpeaker?: boolean;
     /** The sequences the project's episode names, when one does. */
     episode?: EpisodeSequences;

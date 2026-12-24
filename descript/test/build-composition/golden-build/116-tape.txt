@@ -1,253 +1,251 @@
 # 116-tape: 244 segments
-sha log 1e4ec94ac9ac8cec
-sha stats afe4fd1937081a75
+sha log 5183236fc192eb13
+sha stats 498133bb215c7463
 
 ## lines
-kept | unique-substring | 600.690 | 601.770 | - | Matt | and I'm used to nerds
-kept | unique-substring | 602.160 | 741.675 | - | Matt | ... different these are nerds in a diffe
-flagged-nested | next-line | 742.935 | 743.175 | - | Adam | What
-kept | next-line | 741.855 | 742.035 | - | Matt | yeah
+kept | exact | 600.690 | 601.770 | - | Matt | and I'm used to nerds
+kept | exact | 602.160 | 741.675 | - | Matt | ... different these are nerds in a diffe
+kept | gap-bridge | 741.675 | 741.855 | - | Adam | What
+kept | exact | 741.855 | 742.035 | - | Matt | yeah
 miss | covered | - | - | - | Adam | uh
-kept | next-line | 742.035 | 742.365 | - | Matt | go ahead
-kept | unique-substring | 742.725 | 745.215 | - | Adam | you know what what happened
-kept | next-line | 745.815 | 754.515 | - | Adam | ... is it how'd you get involved in a ga
-kept | next-line | 754.635 | 755.205 | - | Matt | Yeah
+kept | exact | 742.035 | 742.365 | - | Matt | go ahead
+kept | exact | 742.725 | 745.215 | - | Adam | you know what what happened
+kept | exact | 745.815 | 754.515 | - | Adam | ... is it how'd you get involved in a ga
+kept | exact | 754.635 | 755.205 | - | Matt | Yeah
 kept | gap-bridge | 755.205 | 755.475 | - | Adam | Paint a picture
-kept | next-line | 755.475 | 757.215 | - | Matt | Yeah So I had my
-kept | next-line | 757.665 | 806.985 | - | Matt | ... months uh during the summer to do th
+kept | exact | 755.475 | 757.215 | - | Matt | Yeah So I had my
+kept | exact | 757.665 | 806.985 | - | Matt | ... months uh during the summer to do th
 miss | covered | - | - | - | Adam | Well
-kept | next-line | 806.985 | 808.185 | - | Matt | Hey look it runs great
-kept | next-line | 809.085 | 813.435 | - | Matt | ... course back then you know PlayStatio
+kept | exact | 806.985 | 808.185 | - | Matt | Hey look it runs great
+kept | exact | 809.085 | 813.435 | - | Matt | ... course back then you know PlayStatio
 miss | covered | - | - | - | Adam | um
-kept | next-line | 813.435 | 814.365 | - | Matt | were doing or at least
-kept | unique-substring | 815.085 | 952.140 | - | Matt | ... spending a huge amount of money on t
+kept | exact | 813.435 | 814.365 | - | Matt | were doing or at least
+kept | exact | 815.085 | 952.140 | - | Matt | ... spending a huge amount of money on t
 kept | gap-bridge | 952.140 | 952.860 | - | Adam | Mature
-kept | next-line | 952.860 | 953.190 | - | Matt | sorry
+kept | exact | 952.860 | 953.190 | - | Matt | sorry
 kept | gap-bridge | 953.190 | 954.450 | - | Adam | Mature
-kept | next-line | 954.450 | 956.250 | - | Matt | Mature Thank you Somebody uh
-kept | next-line | 957.150 | 985.965 | - | Matt | ... were maturing as a as an organizatio
+kept | exact | 954.450 | 956.250 | - | Matt | Mature Thank you Somebody uh
+kept | exact | 957.150 | 985.965 | - | Matt | ... were maturing as a as an organizatio
 miss | covered | - | - | - | Adam | Oh
-kept | next-line | 985.965 | 986.115 | - | Matt | was
+kept | exact | 985.965 | 986.115 | - | Matt | was
 miss | covered | - | - | - | Adam | no
-kept | next-line | 986.115 | 987.975 | - | Matt | a Nintendo game it was
-kept | unique-substring | 989.655 | 1189.065 | - | Matt | ... after there's there's you go there's
-kept | unique-substring | 1190.625 | 1192.575 | - | Adam | So what uh like um
-kept | next-line | 1194.105 | 1212.075 | - | Adam | ... cool Sounds like exciting times I wo
-kept | next-line | 1212.120 | 1212.420 | - | Matt | That's
+kept | exact | 986.115 | 987.975 | - | Matt | a Nintendo game it was
+kept | exact | 989.655 | 1189.065 | - | Matt | ... after there's there's you go there's
+kept | exact | 1190.625 | 1192.575 | - | Adam | So what uh like um
+kept | fuzzy | 1194.105 | 1212.075 | - | Adam | ... cool Sounds like exciting times I wo
+kept | exact | 1212.120 | 1212.420 | - | Matt | That's
 miss | covered | - | - | - | Adam | the
-kept | next-line | 1212.420 | 1212.600 | - | Matt | a
+kept | exact | 1212.420 | 1212.600 | - | Matt | a
 kept | gap-bridge | 1212.600 | 1212.660 | - | Adam | uh
-kept | next-line | 1212.660 | 1213.080 | - | Matt | great
+kept | exact | 1212.660 | 1213.080 | - | Matt | great
 miss | covered | - | - | - | Adam | like
-kept | next-line | 1213.110 | 1213.650 | - | Matt | so you actually you
+kept | exact | 1213.110 | 1213.650 | - | Matt | so you actually you
 miss | covered | - | - | - | Adam | you're
-kept | next-line | 1213.650 | 1214.640 | - | Matt | asked the question earlier that
-kept | next-line | 1215.270 | 1231.200 | - | Matt | ... answered which was you know how do I
+kept | exact | 1213.650 | 1214.640 | - | Matt | asked the question earlier that
+kept | exact | 1215.270 | 1231.200 | - | Matt | ... answered which was you know how do I
 miss | covered | - | - | - | Adam | nice
-kept | next-line | 1231.200 | 1233.330 | - | Matt | I was like 22 didn't
-kept | unique-substring | 1234.410 | 1421.655 | - | Matt | ... I was doing I again no formal traini
+kept | exact | 1231.200 | 1233.330 | - | Matt | I was like 22 didn't
+kept | exact | 1234.410 | 1421.655 | - | Matt | ... I was doing I again no formal traini
 miss | covered | - | - | - | Adam | Okay
-kept | next-line | 1421.655 | 1423.695 | - | Matt | is drawn the frame buffer
-kept | unique-substring | 1424.805 | 1506.735 | - | Matt | ... And that frame buffer may be the the
+kept | exact | 1421.655 | 1423.695 | - | Matt | is drawn the frame buffer
+kept | exact | 1424.805 | 1506.735 | - | Matt | ... And that frame buffer may be the the
 miss | covered | - | - | - | Adam | Oh
-kept | next-line | 1506.735 | 1508.295 | - | Matt | memory of the system It
-kept | unique-substring | 1508.925 | 1575.180 | - | Matt | ... and it could be done in floating poi
+kept | exact | 1506.735 | 1508.295 | - | Matt | memory of the system It
+kept | exact | 1508.925 | 1575.180 | - | Matt | ... and it could be done in floating poi
 kept | gap-bridge | 1575.180 | 1575.720 | - | Adam | Oh
-kept | next-line | 1575.720 | 1577.100 | - | Matt | absolutely fascinating stuff And then
-trimmed | next-line | 1578.005 | 1593.990 | 1578.025 | Matt | ... I love that very much There are lots
+kept | exact | 1575.720 | 1577.100 | - | Matt | absolutely fascinating stuff And then
+kept | fuzzy | 1578.005 | 1593.990 | - | Matt | ... I love that very much There are lots
 miss | covered | - | - | - | Adam | what
-kept | next-line | 1593.990 | 1595.580 | - | Matt | itches Tickled I dunno
-kept | unique-substring | 1597.110 | 1598.670 | - | Adam | Don't tickle yours Um
+kept | exact | 1593.990 | 1595.580 | - | Matt | itches Tickled I dunno
+kept | exact | 1597.110 | 1598.670 | - | Adam | Don't tickle yours Um
 kept | gap-bridge | 1598.670 | 1599.870 | - | Matt | Yes
-kept | next-line | 1599.870 | 1601.580 | - | Adam | okay Dumb dumb question right
-kept | next-line | 1605.810 | 1611.810 | - | Adam | ... why is that exciting for you I mean 
-kept | anchor-rescue | 1577.700 | 1578.025 | - | Matt | I I
-miss | not-found | - | - | - | Adam | like I feel your excitement and
-kept | next-line | 1615.095 | 1615.515 | - | Matt | well thank
+kept | exact | 1599.870 | 1601.580 | - | Adam | okay Dumb dumb question right
+kept | exact | 1605.810 | 1611.810 | - | Adam | ... why is that exciting for you I mean 
+miss | under | - | - | - | Matt | I I
+miss | under | - | - | - | Adam | like I feel your excitement and
+kept | exact | 1615.095 | 1615.515 | - | Matt | well thank
 miss | covered | - | - | - | Adam | but
-kept | next-line | 1615.515 | 1615.905 | - | Matt | you
-miss | not-found | - | - | - | Adam | I wouldn't naturally be excited by
-miss | not-found | - | - | - | Matt | Well that's very sweet
-kept | next-line | 1617.210 | 1617.690 | - | Adam | by
-kept | next-line | 1618.425 | 1618.665 | - | Matt | of you
+kept | exact | 1615.515 | 1615.905 | - | Matt | you
+miss | under | - | - | - | Adam | I wouldn't naturally be excited by
+miss | under | - | - | - | Matt | Well that's very sweet
+miss | under | - | - | - | Adam | by
+kept | exact | 1618.425 | 1618.665 | - | Matt | of you
 miss | covered | - | - | - | Adam | uh uh
-kept | next-line | 1618.665 | 1619.895 | - | Matt | to say I mean I
-kept | unique-substring | 1620.675 | 1758.000 | - | Matt | ... and I it's a really really disarming
+kept | exact | 1618.665 | 1619.895 | - | Matt | to say I mean I
+kept | exact | 1620.675 | 1758.000 | - | Matt | ... and I it's a really really disarming
 miss | covered | - | - | - | Adam | Did
-kept | next-line | 1758.000 | 1758.330 | - | Matt | love it
-miss | not-found | - | - | - | Adam | you ever did you did
-kept | whole-recording | 1764.495 | 1773.765 | - | Adam | ... was there people you were sharing th
-kept | next-line | 1774.050 | 1774.590 | - | Matt | Right
-miss | not-found | - | - | - | Adam | and that that
-flagged-nested | next-line | 1833.180 | 1833.270 | - | Matt | Not
-miss | not-found | - | - | - | Adam | and did they did they care or did they r
-flagged-nested | next-line | 1869.615 | 1869.855 | - | Matt | I mean
-kept | next-line | 1776.825 | 1776.975 | - | Adam | or
-kept | unique-substring | 1778.370 | 1779.570 | - | Matt | yes and no actually I
-kept | next-line | 1781.130 | 1835.370 | - | Matt | ... aror obviously everybody there was a
+kept | exact | 1758.000 | 1758.330 | - | Matt | love it
+miss | under | - | - | - | Adam | you ever did you did
+kept | fuzzy | 1764.495 | 1773.765 | - | Adam | ... was there people you were sharing th
+kept | exact | 1774.050 | 1774.590 | - | Matt | Right
+miss | under | - | - | - | Adam | and that that
+miss | under | - | - | - | Matt | Not
+miss | under | - | - | - | Adam | and did they did they care or did they r
+kept | exact | 1777.950 | 1778.370 | - | Matt | I mean
+miss | covered | - | - | - | Adam | or
+kept | exact | 1778.370 | 1779.570 | - | Matt | yes and no actually I
+kept | exact | 1781.130 | 1835.370 | - | Matt | ... aror obviously everybody there was a
 miss | covered | - | - | - | Adam | No
-kept | next-line | 1835.370 | 1836.300 | - | Matt | So you were limited in
-kept | next-line | 1836.750 | 1878.825 | - | Matt | ... talk to about it There were conferen
-kept | anchor-rescue | 1879.185 | 1879.785 | - | Adam | That's awesome
-kept | next-line | 1879.875 | 1881.375 | - | Matt | you gotta get things in front of people'
-kept | unique-substring | 1882.605 | 1886.475 | - | Adam | Okay Tell what's tell tell the Dreamcast
-miss | not-found | - | - | - | Matt | Oh yes So yeah we
-kept | unique-substring | 1891.035 | 2152.620 | - | Matt | ... a little bit of setup So we when we 
+kept | exact | 1835.370 | 1836.300 | - | Matt | So you were limited in
+kept | exact | 1836.750 | 1878.825 | - | Matt | ... talk to about it There were conferen
+kept | exact | 1879.185 | 1879.785 | - | Adam | That's awesome
+kept | exact | 1879.875 | 1881.375 | - | Matt | you gotta get things in front of people'
+kept | exact | 1882.605 | 1886.475 | - | Adam | Okay Tell what's tell tell the Dreamcast
+miss | under | - | - | - | Matt | Oh yes So yeah we
+kept | exact | 1891.035 | 2152.620 | - | Matt | ... a little bit of setup So we when we 
 miss | covered | - | - | - | Adam | Yeah
-kept | next-line | 2152.620 | 2153.160 | - | Matt | really
-kept | anchor-rescue | 2508.360 | 2508.690 | - | Adam | Yeah
-kept | next-line | 2153.340 | 2154.030 | - | Matt | And it was meant to
-kept | unique-substring | 2154.575 | 2218.890 | - | Matt | ... there was color There's some signal 
+kept | exact | 2152.620 | 2153.160 | - | Matt | really
+miss | under | - | - | - | Adam | Yeah
+kept | exact | 2153.340 | 2154.030 | - | Matt | And it was meant to
+kept | exact | 2154.575 | 2218.890 | - | Matt | ... there was color There's some signal 
 miss | covered | - | - | - | Adam | Yeah
-kept | next-line | 2218.890 | 2220.540 | - | Matt | visceral visible thing And so
-miss | not-found | - | - | - | Matt | ... any any uh developer of like my vint
-kept | anchor-rescue | 2239.260 | 2239.410 | - | Adam | It's
-kept | anchor-rescue | 972.690 | 973.110 | - | Matt | at that
-kept | anchor-rescue | 2239.410 | 2239.740 | - | Adam | awesome
-kept | next-line | 2227.560 | 2227.950 | - | Matt | time
-miss | not-found | - | - | - | Adam | cause it's it's so visual right Like it 
-kept | next-line | 2242.680 | 2243.190 | - | Matt | And it's
+kept | exact | 2218.890 | 2220.540 | - | Matt | visceral visible thing And so
+miss | under | - | - | - | Matt | ... any any uh developer of like my vint
+kept | exact | 2239.260 | 2239.410 | - | Adam | It's
+miss | covered | - | - | - | Matt | at that
+kept | exact | 2239.410 | 2239.740 | - | Adam | awesome
+miss | under | - | - | - | Matt | time
+miss | under | - | - | - | Adam | cause it's it's so visual right Like it 
+kept | exact | 2242.680 | 2243.190 | - | Matt | And it's
 kept | gap-bridge | 2243.190 | 2243.520 | - | Adam | for what's happening
-kept | next-line | 2243.520 | 2244.840 | - | Matt | super low overhead cause you're
-kept | next-line | 2245.500 | 2248.365 | - | Matt | ... writing a single value somewhere It'
+kept | exact | 2243.520 | 2244.840 | - | Matt | super low overhead cause you're
+kept | exact | 2245.500 | 2248.365 | - | Matt | ... writing a single value somewhere It'
 miss | covered | - | - | - | Adam | Yeah
-kept | next-line | 2248.365 | 2249.295 | - | Matt | so we knew that this
-kept | unique-substring | 2249.955 | 2391.240 | - | Matt | ... used it for this purpose and it was 
-miss | not-found | - | - | - | Adam | Do you do you remember what color it was
-kept | next-line | 2393.805 | 2394.015 | - | Matt | I
-kept | unique-substring | 5359.725 | 5360.115 | - | Adam | got
-kept | next-line | 2394.015 | 2394.285 | - | Matt | don't
-kept | unique-substring | 4132.860 | 4133.160 | - | Adam | to like
-kept | next-line | 2394.285 | 2395.395 | - | Matt | remember what color it was
-kept | next-line | 2396.685 | 2422.185 | - | Matt | ... not No I I don't I don't remember wh
+kept | exact | 2248.365 | 2249.295 | - | Matt | so we knew that this
+kept | exact | 2249.955 | 2391.240 | - | Matt | ... used it for this purpose and it was 
+miss | under | - | - | - | Adam | Do you do you remember what color it was
+kept | exact | 2393.805 | 2394.015 | - | Matt | I
+miss | covered | - | - | - | Adam | got
+kept | exact | 2394.015 | 2394.285 | - | Matt | don't
+miss | covered | - | - | - | Adam | to like
+kept | exact | 2394.285 | 2395.395 | - | Matt | remember what color it was
+kept | exact | 2396.685 | 2422.185 | - | Matt | ... not No I I don't I don't remember wh
 miss | covered | - | - | - | Adam | that's
-kept | next-line | 2422.185 | 2422.635 | - | Matt | was
+kept | exact | 2422.185 | 2422.635 | - | Matt | was
 miss | covered | - | - | - | Adam | awesome
-kept | next-line | 2422.695 | 2424.915 | - | Matt | um that a very similar
-kept | unique-substring | 2426.925 | 2506.365 | - | Matt | ... on the Croc Saturn version that I al
-miss | not-found | - | - | - | Adam | Oh that's awesome They
-kept | next-line | 2557.155 | 2557.245 | - | Matt | so
-miss | not-found | - | - | - | Adam | inserted
-kept | anchor-rescue | 2506.365 | 2506.785 | - | Matt | the same
-kept | next-line | 4155.060 | 4155.420 | - | Adam | something
-kept | unique-substring | 2506.785 | 2507.385 | - | Matt | thing twice
-miss | not-found | - | - | - | Adam | in Yeah
-miss | not-found | - | - | - | Matt | or a similar
-kept | unique-substring | 2510.850 | 2512.290 | - | Adam | my buddy I I knew
-kept | next-line | 2512.770 | 2527.590 | - | Adam | ... was in university who had gotten uh 
-kept | next-line | 2527.875 | 2528.565 | - | Matt | Whoa
-kept | next-line | 2528.760 | 2531.220 | - | Adam | drag in Um they they
-kept | next-line | 2531.760 | 2539.050 | - | Adam | ... that but um it came with like an an 
-kept | next-line | 2539.185 | 2542.695 | - | Matt | Oh like oh yeah don't do sign of this nu
-flagged-nested | next-line | 2543.370 | 2543.610 | - | Adam | Yeah
-flagged-nested | next-line | 2549.865 | 2550.135 | - | Matt | well
-kept | unique-substring | 2543.370 | 2544.960 | - | Adam | Yeah People it's seven times
-miss | not-found | - | - | - | Adam | ... will say it's three and that is inco
-kept | unique-substring | 2548.005 | 2552.025 | - | Matt | Wow That is yeah Well luckily it wasn't 
+kept | exact | 2422.695 | 2424.915 | - | Matt | um that a very similar
+kept | exact | 2426.925 | 2506.365 | - | Matt | ... on the Croc Saturn version that I al
+miss | under | - | - | - | Adam | Oh that's awesome They
+flagged-nested | exact | 2506.125 | 2506.365 | - | Matt | so
+miss | covered | - | - | - | Adam | inserted
+kept | exact | 2506.365 | 2506.785 | - | Matt | the same
+miss | covered | - | - | - | Adam | something
+kept | exact | 2506.785 | 2507.385 | - | Matt | thing twice
+miss | under | - | - | - | Adam | in Yeah
+miss | under | - | - | - | Matt | or a similar
+kept | exact | 2510.850 | 2512.290 | - | Adam | my buddy I I knew
+kept | exact | 2512.770 | 2527.590 | - | Adam | ... was in university who had gotten uh 
+kept | exact | 2527.875 | 2528.565 | - | Matt | Whoa
+kept | exact | 2528.760 | 2531.220 | - | Adam | drag in Um they they
+kept | exact | 2531.760 | 2539.050 | - | Adam | ... that but um it came with like an an 
+kept | exact | 2539.185 | 2542.695 | - | Matt | Oh like oh yeah don't do sign of this nu
+flagged-nested | exact | 2543.370 | 2543.610 | - | Adam | Yeah
+miss | under | - | - | - | Matt | well
+kept | exact | 2543.370 | 2544.960 | - | Adam | Yeah People it's seven times
+miss | under | - | - | - | Adam | ... will say it's three and that is inco
+kept | exact | 2548.005 | 2552.025 | - | Matt | Wow That is yeah Well luckily it wasn't 
 kept | gap-bridge | 2552.025 | 2552.655 | - | Adam | yeah
-kept | next-line | 2552.655 | 2554.455 | - | Matt | yeah shades of Intel's early
-kept | next-line | 2555.835 | 2560.365 | - | Matt | ... some of their floating point units t
-kept | next-line | 2562.750 | 2564.400 | - | Adam | That's awesome Okay so the
-kept | next-line | 2565.360 | 2567.820 | - | Adam | ... saved the day and the game shipped U
-flagged-nested | anchor-rescue | 2626.185 | 2626.545 | - | Matt | Yes
-flagged-nested | anchor-rescue | 2543.370 | 2543.610 | - | Adam | yeah
-kept | next-line | 2568.465 | 2569.755 | - | Matt | Of a sort Yeah Yeah
-kept | next-line | 2570.295 | 2616.495 | - | Matt | ... it did Okay It was it was one of tho
+kept | exact | 2552.655 | 2554.455 | - | Matt | yeah shades of Intel's early
+kept | exact | 2555.835 | 2560.365 | - | Matt | ... some of their floating point units t
+kept | exact | 2562.750 | 2564.400 | - | Adam | That's awesome Okay so the
+kept | exact | 2565.360 | 2567.820 | - | Adam | ... saved the day and the game shipped U
+miss | under | - | - | - | Matt | Yes
+miss | under | - | - | - | Adam | yeah
+kept | exact | 2568.465 | 2569.755 | - | Matt | Of a sort Yeah Yeah
+kept | exact | 2570.295 | 2616.495 | - | Matt | ... it did Okay It was it was one of tho
 kept | gap-bridge | 2616.495 | 2618.385 | - | Adam | Oh wow
-kept | next-line | 2618.385 | 2619.615 | - | Matt | um supporting I think two
-kept | unique-substring | 2621.115 | 2700.945 | - | Matt | ... lights It it it wasn't it doesn't so
-kept | unique-substring | 2702.145 | 2705.475 | - | Adam | And you did it too right That like that'
-kept | next-line | 2705.535 | 2706.165 | - | Matt | it worked out
-miss | not-found | - | - | - | Adam | uh yeah it worked out
-kept | next-line | 2711.115 | 2717.445 | - | Adam | ... what's like is that the is that what
-kept | next-line | 2719.860 | 2720.190 | - | Matt | So
-kept | next-line | 2717.445 | 2717.715 | - | Adam | or
-kept | unique-substring | 2717.730 | 2719.860 | - | Matt | probably not actually I mean
-kept | next-line | 2722.710 | 2750.910 | - | Matt | ... starting to struggle around that tim
+kept | exact | 2618.385 | 2619.615 | - | Matt | um supporting I think two
+kept | exact | 2621.115 | 2700.945 | - | Matt | ... lights It it it wasn't it doesn't so
+kept | exact | 2702.145 | 2705.475 | - | Adam | And you did it too right That like that'
+kept | exact | 2705.535 | 2706.165 | - | Matt | it worked out
+miss | under | - | - | - | Adam | uh yeah it worked out
+kept | exact | 2711.115 | 2717.445 | - | Adam | ... what's like is that the is that what
+miss | under | - | - | - | Matt | So
+kept | exact | 2717.445 | 2717.715 | - | Adam | or
+kept | exact | 2717.730 | 2719.860 | - | Matt | probably not actually I mean
+kept | exact | 2722.710 | 2750.910 | - | Matt | ... starting to struggle around that tim
 miss | covered | - | - | - | Adam | yeah
-kept | next-line | 2750.910 | 2752.260 | - | Matt | you're like Hey draw triangle
-kept | unique-substring | 2752.860 | 3098.430 | - | Matt | ... get it Um hardware of this era was l
+kept | exact | 2750.910 | 2752.260 | - | Matt | you're like Hey draw triangle
+kept | exact | 2752.860 | 3098.430 | - | Matt | ... get it Um hardware of this era was l
 miss | covered | - | - | - | Adam | Oh
-kept | next-line | 3098.430 | 3098.790 | - | Matt | shader
+kept | exact | 3098.430 | 3098.790 | - | Matt | shader
 miss | covered | - | - | - | Adam | wow
-kept | next-line | 3098.790 | 3099.810 | - | Matt | and and and a bike
-kept | unique-substring | 3100.200 | 3169.800 | - | Matt | ... CPU did And it was an absolute boond
+kept | exact | 3098.790 | 3099.810 | - | Matt | and and and a bike
+kept | exact | 3100.200 | 3169.800 | - | Matt | ... CPU did And it was an absolute boond
 kept | gap-bridge | 3169.800 | 3170.100 | - | Adam | Yeah
-kept | next-line | 3170.100 | 3171.025 | - | Matt | uh these lights that we
-kept | unique-substring | 3171.450 | 3274.680 | - | Matt | ... using 3D textures which is a thing t
+kept | exact | 3170.100 | 3171.025 | - | Matt | uh these lights that we
+kept | exact | 3171.450 | 3274.680 | - | Matt | ... using 3D textures which is a thing t
 miss | covered | - | - | - | Adam | Yeah
-kept | next-line | 3274.680 | 3276.000 | - | Matt | the lights in and so
-kept | unique-substring | 3276.300 | 3453.930 | - | Matt | ... beautiful thing And so we can add ea
+kept | exact | 3274.680 | 3276.000 | - | Matt | the lights in and so
+kept | exact | 3276.300 | 3453.930 | - | Matt | ... beautiful thing And so we can add ea
 miss | covered | - | - | - | Adam | Oh
-kept | next-line | 3453.930 | 3454.710 | - | Matt | the green and then you
-kept | next-line | 3455.190 | 3514.830 | - | Matt | ... for the blue And each of these is li
-miss | not-found | - | - | - | Adam | But why I mean so
-kept | whole-recording | 3524.565 | 3543.330 | - | Adam | ... an amazing story and I feel like yea
-kept | next-line | 3543.585 | 3544.095 | - | Matt | I do
+kept | exact | 3453.930 | 3454.710 | - | Matt | the green and then you
+kept | exact | 3455.190 | 3517.650 | - | Matt | ... for the blue And each of these is li
+miss | under | - | - | - | Adam | But why I mean so
+kept | fuzzy | 3524.565 | 3543.330 | - | Adam | ... an amazing story and I feel like yea
+kept | exact | 3543.585 | 3544.095 | - | Matt | I do
 miss | covered | - | - | - | Adam | Like
-kept | next-line | 3544.095 | 3544.695 | - | Matt | Yeah
+kept | exact | 3544.095 | 3544.695 | - | Matt | Yeah
 kept | gap-bridge | 3544.695 | 3544.785 | - | Adam | you're
-kept | next-line | 3544.785 | 3545.085 | - | Matt | Yeah
+kept | exact | 3544.785 | 3545.085 | - | Matt | Yeah
 miss | covered | - | - | - | Adam | yeah
-kept | next-line | 3545.085 | 3546.045 | - | Matt | I mean that's that's that
-kept | next-line | 3546.645 | 3570.705 | - | Matt | ... you know as I was telling the story 
+kept | exact | 3545.085 | 3546.045 | - | Matt | I mean that's that's that
+kept | exact | 3546.645 | 3570.705 | - | Matt | ... you know as I was telling the story 
 kept | gap-bridge | 3570.705 | 3571.005 | - | Adam | tell me
-kept | next-line | 3571.005 | 3573.465 | - | Matt | So like we all work
-kept | next-line | 3574.515 | 3594.795 | - | Matt | ... level of abstraction right The the l
+kept | exact | 3571.005 | 3573.465 | - | Matt | So like we all work
+kept | exact | 3574.515 | 3594.795 | - | Matt | ... level of abstraction right The the l
 miss | covered | - | - | - | Adam | Yeah
-kept | next-line | 3594.795 | 3595.755 | - | Matt | copy or print F how
-kept | next-line | 3596.175 | 3600.795 | - | Matt | ... work I've never stopped to think but
+kept | exact | 3594.795 | 3595.755 | - | Matt | copy or print F how
+kept | exact | 3596.175 | 3600.795 | - | Matt | ... work I've never stopped to think but
 miss | covered | - | - | - | Adam | Yeah
-kept | next-line | 3600.795 | 3601.725 | - | Matt | live at that abstraction and
-kept | unique-substring | 3602.115 | 3702.615 | - | Matt | ... so much power because it frees up br
+kept | exact | 3600.795 | 3601.725 | - | Matt | live at that abstraction and
+kept | exact | 3602.115 | 3702.615 | - | Matt | ... so much power because it frees up br
 kept | gap-bridge | 3702.615 | 3703.185 | - | Adam | Yeah
-kept | next-line | 3703.185 | 3703.995 | - | Matt | Go give it a go
-kept | next-line | 3704.325 | 3759.705 | - | Matt | ... back and says it was really really h
-kept | unique-substring | 3761.395 | 3762.810 | - | Adam | Yeah It's like but when
-kept | next-line | 3764.010 | 3790.620 | - | Adam | ... that's interesting about your gaming
-kept | next-line | 3790.860 | 3792.120 | - | Matt | Well there's no one dies
-kept | unique-substring | 3792.960 | 3921.090 | - | Matt | ... there was something my wife and I wo
+kept | exact | 3703.185 | 3703.995 | - | Matt | Go give it a go
+kept | exact | 3704.325 | 3759.705 | - | Matt | ... back and says it was really really h
+kept | exact | 3761.395 | 3762.810 | - | Adam | Yeah It's like but when
+kept | exact | 3764.010 | 3790.620 | - | Adam | ... that's interesting about your gaming
+kept | exact | 3790.860 | 3792.120 | - | Matt | Well there's no one dies
+kept | exact | 3792.960 | 3921.090 | - | Matt | ... there was something my wife and I wo
 kept | gap-bridge | 3921.090 | 3921.420 | - | Adam | Yeah
-kept | next-line | 3921.420 | 3922.350 | - | Matt | And I'm like okay that
-kept | next-line | 3922.860 | 3972.135 | - | Matt | ... like yeah we'll buy some of those An
+kept | exact | 3921.420 | 3922.350 | - | Matt | And I'm like okay that
+kept | exact | 3922.860 | 3972.135 | - | Matt | ... like yeah we'll buy some of those An
 kept | gap-bridge | 3972.135 | 3973.305 | - | Adam | Yeah
-kept | next-line | 3973.305 | 3973.695 | - | Matt | yeah
+kept | exact | 3973.305 | 3973.695 | - | Matt | yeah
 kept | gap-bridge | 3973.695 | 3975.645 | - | Adam | that's yeah that's the yeah
-kept | next-line | 3975.645 | 3976.965 | - | Matt | But we so this is
-kept | unique-substring | 3977.355 | 4061.130 | - | Matt | ... a bond mark from from from Nick We u
+kept | exact | 3975.645 | 3976.965 | - | Matt | But we so this is
+kept | exact | 3977.355 | 4061.130 | - | Matt | ... a bond mark from from from Nick We u
 kept | gap-bridge | 4061.130 | 4061.760 | - | Adam | Yeah Yeah
-kept | next-line | 4061.760 | 4063.350 | - | Matt | very un even nowadays that's
-kept | next-line | 4064.160 | 4072.440 | - | Matt | ... ci Well I mean I've got my little ci
-kept | unique-substring | 4073.520 | 4074.420 | - | Adam | It's weird Yeah Like I
-kept | next-line | 4075.200 | 4134.210 | - | Adam | ... um ability to go down levels but but
-kept | anchor-rescue | 3962.625 | 3962.895 | - | Matt | No
-miss | not-found | - | - | - | Adam | or some
-kept | anchor-rescue | 4134.690 | 4134.930 | - | Matt | we
-flagged-nested | anchor-rescue | 4110.540 | 4110.750 | - | Adam | sort
-flagged-nested | anchor-rescue | 4134.690 | 4134.930 | - | Matt | we
-flagged-nested | anchor-rescue | 4110.750 | 4110.840 | - | Adam | of
-kept | unique-substring | 4135.080 | 4137.360 | - | Matt | have um oh what the
-kept | next-line | 4137.750 | 4140.060 | - | Matt | ... A dynamo We've got a Dynamo DB for l
+kept | exact | 4061.760 | 4063.350 | - | Matt | very un even nowadays that's
+kept | exact | 4064.160 | 4072.440 | - | Matt | ... ci Well I mean I've got my little ci
+kept | exact | 4073.520 | 4074.420 | - | Adam | It's weird Yeah Like I
+kept | exact | 4075.200 | 4134.210 | - | Adam | ... um ability to go down levels but but
+miss | under | - | - | - | Matt | No
+miss | under | - | - | - | Adam | or some
+kept | exact | 4134.690 | 4134.930 | - | Matt | we
+miss | covered | - | - | - | Adam | sort
+kept | exact | 4134.930 | 4135.080 | - | Matt | we
+miss | covered | - | - | - | Adam | of
+kept | exact | 4135.080 | 4137.360 | - | Matt | have um oh what the
+kept | exact | 4137.750 | 4140.060 | - | Matt | ... A dynamo We've got a Dynamo DB for l
 miss | covered | - | - | - | Adam | Mm
-kept | next-line | 4140.060 | 4141.440 | - | Matt | of certain things but the
-kept | next-line | 4142.370 | 4154.610 | - | Matt | ... our stuff is ephemeral and never get
-kept | unique-substring | 4154.910 | 4156.260 | - | Adam | So something that like confused
-kept | next-line | 4156.500 | 4186.170 | - | Adam | ... was reading this database book is li
-kept | next-line | 4186.340 | 4186.560 | - | Matt | It
+kept | exact | 4140.060 | 4141.440 | - | Matt | of certain things but the
+kept | exact | 4142.370 | 4154.610 | - | Matt | ... our stuff is ephemeral and never get
+kept | exact | 4154.910 | 4156.260 | - | Adam | So something that like confused
+kept | exact | 4156.500 | 4186.170 | - | Adam | ... was reading this database book is li
+kept | exact | 4186.340 | 4186.560 | - | Matt | It
 miss | covered | - | - | - | Adam | right
-kept | next-line | 4186.565 | 4188.075 | - | Matt | is it's a it's
+kept | exact | 4186.565 | 4188.075 | - | Matt | is it's a it's
 miss | covered | - | - | - | Adam | To disc
-kept | next-line | 4188.075 | 4189.725 | - | Matt | like a scuzzy hard disc
-kept | next-line | 4190.715 | 4199.475 | - | Matt | ... you rip out the scuzzy controller an
+kept | exact | 4188.075 | 4189.725 | - | Matt | like a scuzzy hard disc
+kept | exact | 4190.715 | 4199.475 | - | Matt | ... you rip out the scuzzy controller an
 
 ## clips: labels
-sha edits 8caf6b9490ad5900
-sha assembly 87d64f39b5e59793
-markers 0 25 52 80 108 132 162 187
+sha edits 1d5c20d66cc628fc
+sha assembly 28f3f11d43a6897c
+markers 0 23 50 78 106 130 160 185
 1 | 0 600.635 602.160
-2 | 0 602.160 741.820
-3 | 0 742.935 744.755
-4 | 0 741.790 742.035
+2+3+4 | 0 602.160 742.035
 5 | text [Adam] uh
 6+7 | 0 742.035 745.215
 8+9+10+11 | 0 745.815 757.665
@@ -285,19 +283,19 @@ markers 0 25 52 80 108 132 162 187
 48 | text [Adam] Oh
 49 | 0 1506.735 1508.295
 50+51+52 | 0 1508.858 1577.100
-53 | 0 1578.025 1593.990
+53 | 0 1578.000 1593.990
 54 | text [Adam] what
 55 | 0 1593.990 1597.110
 56+57+58 | 0 1597.076 1601.580
 59 | 0 1605.784 1612.160
-60 | 0 1577.700 1578.030
+60 | text [Matt] I I
 61 | text [Adam] like I feel your excite
 62 | 0 1615.039 1615.515
 63 | text [Adam] but
 64 | 0 1615.515 1615.920
 65 | text [Adam] I wouldn't naturally be
 67 | text [Matt] Well that's very sweet
-68 | 0 1617.210 1617.703
+68 | text [Adam] by
 69 | 0 1618.425 1618.665
 70 | text [Adam] uh uh
 71 | 0 1618.665 1619.895
@@ -307,10 +305,10 @@ markers 0 25 52 80 108 132 162 187
 75 | text [Adam] you ever did you did
 76+77 | 0 1764.447 1774.829
 78 | text [Adam] and that that
-79 | 0 1833.180 1833.270
+79 | text [Matt] Not
 80 | text [Adam] and did they did they c
-81 | 0 1869.593 1869.855
-82 | 0 1776.825 1776.975
+81 | 0 1777.935 1778.370
+82 | text [Adam] or
 83 | 0 1778.370 1779.570
 84 | 0 1781.130 1835.370
 85 | text [Adam] No
@@ -321,16 +319,16 @@ markers 0 25 52 80 108 132 162 187
 92 | 0 2031.515 2152.620
 93 | text [Adam] Yeah
 94 | 0 2152.620 2153.340
-95 | 0 2508.304 2508.890
+95 | text [Adam] Yeah
 96 | 0 2153.314 2154.030
 97 | 0 2154.578 2218.890
 99 | text [Adam] Yeah
 100 | 0 2218.890 2220.737
 101 | text [Matt] ... any any uh develope
 102 | 0 2239.286 2239.410
-103 | 0 972.690 973.110
+103 | text [Matt] at that
 104 | 0 2239.410 2239.770
-105 | 0 2227.560 2227.950
+105 | text [Matt] time
 106 | text [Adam] cause it's it's so visu
 107+108+109 | 0 2242.650 2244.840
 110 | 0 2245.500 2248.365
@@ -339,9 +337,9 @@ markers 0 25 52 80 108 132 162 187
 113 | 0 2249.957 2392.036
 114 | text [Adam] Do you do you remember
 115 | 0 2393.743 2394.015
-116 | 0 5359.725 5360.275
+116 | text [Adam] got
 117 | 0 2394.015 2394.285
-118 | 0 4132.860 4133.160
+118 | text [Adam] to like
 119 | 0 2394.285 2395.395
 120 | 0 2396.685 2422.185
 121 | text [Adam] that's
@@ -350,10 +348,10 @@ markers 0 25 52 80 108 132 162 187
 124 | 0 2422.672 2424.915
 125 | 0 2426.881 2506.365
 126 | text [Adam] Oh that's awesome They
-127 | 0 2557.155 2557.245
+127 | 0 2506.057 2506.365
 128 | text [Adam] inserted
 130 | 0 2506.365 2506.785
-131 | 0 4155.089 4155.420
+131 | text [Adam] something
 132 | 0 2506.785 2508.344
 133 | text [Adam] in Yeah
 134 | text [Matt] or a similar
@@ -361,21 +359,21 @@ markers 0 25 52 80 108 132 162 187
 136+137+138 | 0 2512.770 2531.220
 139+140 | 0 2531.760 2543.247
 141 | 0 2543.321 2543.945
-142 | 0 2549.865 2550.225
+142 | text [Matt] well
 143 | 0 2543.321 2544.960
 144 | text [Adam] ... will say it's three
 145+146+147 | 0 2547.971 2554.455
 148 | 0 2555.816 2562.365
 149 | 0 2562.693 2564.400
 150 | 0 2565.360 2568.385
-151 | 0 2626.147 2626.567
-152 | 0 2543.321 2543.945
+151 | text [Matt] Yes
+152 | text [Adam] yeah
 153 | 0 2568.436 2569.755
 154+155+156 | 0 2570.295 2619.615
 157+158+159 | 0 2621.094 2707.285
 160 | text [Adam] uh yeah it worked out
 161 | 0 2711.115 2717.445
-162 | 0 2719.860 2720.945
+162 | text [Matt] So
 164+165 | 0 2717.445 2719.860
 166 | 0 2722.710 2750.910
 167 | text [Adam] yeah
@@ -396,7 +394,7 @@ markers 0 25 52 80 108 132 162 187
 180 | 0 3276.300 3453.930
 181 | text [Adam] Oh
 182 | 0 3453.930 3455.190
-183 | 0 3455.190 3514.830
+183 | 0 3455.190 3517.773
 184 | text [Adam] But why I mean so
 185+186 | 0 3524.565 3544.095
 187 | text [Adam] Like
@@ -420,12 +418,12 @@ markers 0 25 52 80 108 132 162 187
 221 | 0 4064.114 4073.440
 222 | 0 4073.458 4074.420
 223 | 0 4075.186 4134.260
-224 | 0 3962.626 3962.895
+224 | text [Matt] No
 225 | text [Adam] or some
 226 | 0 4134.656 4134.930
-227 | 0 4110.540 4110.750
-228 | 0 4134.656 4134.930
-229 | 0 4110.750 4110.840
+227 | text [Adam] sort
+228 | 0 4134.930 4135.080
+229 | text [Adam] of
 230 | 0 4135.080 4137.720
 231 | 0 4137.720 4140.060
 232 | text [Adam] Mm
@@ -440,13 +438,11 @@ markers 0 25 52 80 108 132 162 187
 243 | 0 4190.736 4200.157
 
 ## clips: level
-sha edits e46b96d9b14c8a39
-sha assembly 9999e83691abc7c9
-markers 0 25 52 80 108 132 162 187
+sha edits bbe57149ea09e62e
+sha assembly 8ce69b06852d52f9
+markers 0 23 50 78 106 130 160 185
 1 | 0 600.670 602.160
-2 | 0 602.160 741.680
-3 | 0 742.935 743.180
-4 | 0 741.820 742.035
+2+3+4 | 0 602.160 742.035
 5 | text [Adam] uh
 6+7 | 0 742.035 745.215
 8+9+10+11 | 0 745.815 757.665
@@ -484,19 +480,19 @@ markers 0 25 52 80 108 132 162 187
 48 | text [Adam] Oh
 49 | 0 1506.735 1508.295
 50+51+52 | 0 1508.890 1577.100
-53 | 0 1578.025 1593.950
+53 | 0 1578.000 1593.950
 54 | text [Adam] what
 55 | 0 1593.990 1595.580
 56+57+58 | 0 1597.110 1601.580
 59 | 0 1605.810 1611.810
-60 | 0 1577.700 1578.030
+60 | text [Matt] I I
 61 | text [Adam] like I feel your excite
 62 | 0 1615.070 1615.490
 63 | text [Adam] but
 64 | 0 1615.515 1615.920
 65 | text [Adam] I wouldn't naturally be
 67 | text [Matt] Well that's very sweet
-68 | 0 1617.210 1617.690
+68 | text [Adam] by
 69 | 0 1618.480 1618.665
 70 | text [Adam] uh uh
 71 | 0 1618.665 1619.890
@@ -506,10 +502,10 @@ markers 0 25 52 80 108 132 162 187
 75 | text [Adam] you ever did you did
 76+77 | 0 1764.480 1774.590
 78 | text [Adam] and that that
-79 | 0 1833.180 1833.240
+79 | text [Matt] Not
 80 | text [Adam] and did they did they c
-81 | 0 1869.620 1869.855
-82 | 0 1776.825 1776.975
+81 | 0 1777.930 1778.320
+82 | text [Adam] or
 83 | 0 1778.370 1779.570
 84 | 0 1781.130 1835.360
 85 | text [Adam] No
@@ -520,16 +516,16 @@ markers 0 25 52 80 108 132 162 187
 92 | 0 2031.540 2152.600
 93 | text [Adam] Yeah
 94 | 0 2152.620 2153.200
-95 | 0 2508.330 2508.700
+95 | text [Adam] Yeah
 96 | 0 2153.340 2153.980
 97 | 0 2154.570 2218.860
 99 | text [Adam] Yeah
 100 | 0 2218.890 2220.550
 101 | text [Matt] ... any any uh develope
 102 | 0 2239.260 2239.390
-103 | 0 972.690 973.090
+103 | text [Matt] at that
 104 | 0 2239.410 2239.740
-105 | 0 2227.560 2227.950
+105 | text [Matt] time
 106 | text [Adam] cause it's it's so visu
 107+108+109 | 0 2242.680 2244.840
 110 | 0 2245.500 2248.365
@@ -538,9 +534,9 @@ markers 0 25 52 80 108 132 162 187
 113 | 0 2249.955 2391.260
 114 | text [Adam] Do you do you remember
 115 | 0 2393.770 2393.990
-116 | 0 5359.725 5360.130
+116 | text [Adam] got
 117 | 0 2394.015 2394.285
-118 | 0 4132.860 4133.130
+118 | text [Adam] to like
 119 | 0 2394.285 2395.395
 120 | 0 2396.685 2422.185
 121 | text [Adam] that's
@@ -549,10 +545,10 @@ markers 0 25 52 80 108 132 162 187
 124 | 0 2422.660 2424.915
 125 | 0 2426.910 2506.350
 126 | text [Adam] Oh that's awesome They
-127 | 0 2557.155 2557.245
+127 | 0 2506.090 2506.350
 128 | text [Adam] inserted
 130 | 0 2506.365 2506.785
-131 | 0 4155.060 4155.420
+131 | text [Adam] something
 132 | 0 2506.800 2507.390
 133 | text [Adam] in Yeah
 134 | text [Matt] or a similar
@@ -560,21 +556,21 @@ markers 0 25 52 80 108 132 162 187
 136+137+138 | 0 2512.770 2531.220
 139+140 | 0 2531.760 2542.700
 141 | 0 2543.350 2543.610
-142 | 0 2549.865 2550.140
+142 | text [Matt] well
 143 | 0 2543.350 2544.950
 144 | text [Adam] ... will say it's three
 145+146+147 | 0 2548.000 2554.410
 148 | 0 2555.840 2560.370
 149 | 0 2562.720 2564.400
 150 | 0 2565.360 2567.840
-151 | 0 2626.180 2626.550
-152 | 0 2543.350 2543.610
+151 | text [Matt] Yes
+152 | text [Adam] yeah
 153 | 0 2568.470 2569.755
 154+155+156 | 0 2570.310 2619.615
 157+158+159 | 0 2621.120 2706.170
 160 | text [Adam] uh yeah it worked out
 161 | 0 2711.115 2717.445
-162 | 0 2719.860 2720.190
+162 | text [Matt] So
 164+165 | 0 2717.450 2719.810
 166 | 0 2722.710 2750.890
 167 | text [Adam] yeah
@@ -595,7 +591,7 @@ markers 0 25 52 80 108 132 162 187
 180 | 0 3276.300 3453.930
 181 | text [Adam] Oh
 182 | 0 3453.930 3455.190
-183 | 0 3455.190 3514.830
+183 | 0 3455.190 3517.660
 184 | text [Adam] But why I mean so
 185+186 | 0 3524.565 3544.060
 187 | text [Adam] Like
@@ -619,12 +615,12 @@ markers 0 25 52 80 108 132 162 187
 221 | 0 4064.140 4072.470
 222 | 0 4073.490 4074.420
 223 | 0 4075.200 4134.210
-224 | 0 3962.620 3962.850
+224 | text [Matt] No
 225 | text [Adam] or some
 226 | 0 4134.690 4134.910
-227 | 0 4110.540 4110.710
-228 | 0 4134.690 4134.910
-229 | 0 4110.750 4110.790
+227 | text [Adam] sort
+228 | 0 4134.930 4135.080
+229 | text [Adam] of
 230 | 0 4135.080 4137.720
 231 | 0 4137.720 4140.060
 232 | text [Adam] Mm
@@ -639,12 +635,12 @@ markers 0 25 52 80 108 132 162 187
 243 | 0 4190.715 4199.480
 
 ## clips: words
-sha edits 7d6e4268db40cd00
-sha assembly d901739e90066d0f
+sha edits 61d68024eaa8489a
+sha assembly 4309eddfd28cce7a
 markers 0 34 66 98 128 161 199 235
 1 | 0 600.600 601.770
 2 | 0 602.160 741.735
-3 | 0 742.935 744.645
+3 | 0 741.555 741.855
 4 | 0 741.735 742.035
 5 | text [Adam] uh
 6 | 0 742.035 742.605
@@ -695,21 +691,21 @@ markers 0 34 66 98 128 161 199 235
 50 | 0 1508.805 1575.600
 51 | 0 1575.060 1575.720
 52 | 0 1575.600 1577.100
-53 | 0 1578.025 1593.990
+53 | 0 1578.000 1593.990
 54 | text [Adam] what
 55 | 0 1593.990 1596.990
 56 | 0 1596.990 1599.750
 57 | 0 1598.550 1599.870
 58 | 0 1599.750 1601.580
 59 | 0 1605.690 1612.095
-60 | 0 1577.700 1578.025
+60 | text [Matt] I I
 61 | text [Adam] like I feel your excite
 62 | 0 1614.975 1615.515
 63 | text [Adam] but
 64 | 0 1615.515 1615.905
 65 | text [Adam] I wouldn't naturally be
 67 | text [Matt] Well that's very sweet
-68 | 0 1617.210 1617.690
+68 | text [Adam] by
 69 | 0 1618.425 1618.665
 70 | text [Adam] uh uh
 71 | 0 1618.665 1619.895
@@ -720,10 +716,10 @@ markers 0 34 66 98 128 161 199 235
 76 | 0 1764.375 1773.930
 77 | 0 1773.930 1775.145
 78 | text [Adam] and that that
-79 | 0 1833.180 1833.270
+79 | text [Matt] Not
 80 | text [Adam] and did they did they c
-81 | 0 1869.495 1869.855
-82 | 0 1776.825 1776.975
+81 | 0 1777.875 1778.370
+82 | text [Adam] or
 83 | 0 1778.370 1779.570
 84 | 0 1781.130 1835.370
 85 | text [Adam] No
@@ -737,16 +733,16 @@ markers 0 34 66 98 128 161 199 235
 92 | 0 2031.450 2152.620
 93 | text [Adam] Yeah
 94 | 0 2152.620 2153.220
-95 | 0 2508.240 2508.795
+95 | text [Adam] Yeah
 96 | 0 2153.220 2154.030
 97 | 0 2154.570 2218.890
 99 | text [Adam] Yeah
 100 | 0 2218.890 2220.630
 101 | text [Matt] ... any any uh develope
 102 | 0 2239.140 2239.410
-103 | 0 972.690 973.110
+103 | text [Matt] at that
 104 | 0 2239.410 2239.740
-105 | 0 2227.560 2227.950
+105 | text [Matt] time
 106 | text [Adam] cause it's it's so visu
 107 | 0 2242.560 2243.400
 108 | 0 2243.070 2243.520
@@ -757,9 +753,9 @@ markers 0 34 66 98 128 161 199 235
 113 | 0 2249.955 2391.985
 114 | text [Adam] Do you do you remember
 115 | 0 2393.685 2394.015
-116 | 0 5359.725 5360.175
+116 | text [Adam] got
 117 | 0 2394.015 2394.285
-118 | 0 4132.860 4133.160
+118 | text [Adam] to like
 119 | 0 2394.285 2395.395
 120 | 0 2396.685 2422.185
 121 | text [Adam] that's
@@ -768,10 +764,10 @@ markers 0 34 66 98 128 161 199 235
 124 | 0 2422.635 2424.915
 125 | 0 2426.805 2506.365
 126 | text [Adam] Oh that's awesome They
-127 | 0 2557.155 2557.245
+127 | 0 2506.005 2506.365
 128 | text [Adam] inserted
 130 | 0 2506.365 2506.785
-131 | 0 4155.060 4155.420
+131 | text [Adam] something
 132 | 0 2506.785 2508.240
 133 | text [Adam] in Yeah
 134 | text [Matt] or a similar
@@ -782,7 +778,7 @@ markers 0 34 66 98 128 161 199 235
 139 | 0 2531.760 2539.065
 140 | 0 2539.065 2543.250
 141 | 0 2543.250 2543.850
-142 | 0 2549.865 2550.135
+142 | text [Matt] well
 143 | 0 2543.250 2544.960
 144 | text [Adam] ... will say it's three
 145 | 0 2547.885 2552.535
@@ -791,8 +787,8 @@ markers 0 34 66 98 128 161 199 235
 148 | 0 2555.715 2562.630
 149 | 0 2562.630 2564.400
 150 | 0 2565.360 2568.345
-151 | 0 2626.065 2626.545
-152 | 0 2543.250 2543.850
+151 | text [Matt] Yes
+152 | text [Adam] yeah
 153 | 0 2568.345 2569.755
 154 | 0 2570.295 2618.265
 155 | 0 2616.375 2618.385
@@ -802,7 +798,7 @@ markers 0 34 66 98 128 161 199 235
 159 | 0 2705.475 2708.775
 160 | text [Adam] uh yeah it worked out
 161 | 0 2711.115 2717.445
-162 | 0 2719.860 2720.825
+162 | text [Matt] So
 164 | 0 2717.445 2717.715
 165 | 0 2717.715 2719.860
 166 | 0 2722.710 2750.910
@@ -826,7 +822,7 @@ markers 0 34 66 98 128 161 199 235
 180 | 0 3276.300 3453.930
 181 | text [Adam] Oh
 182 | 0 3453.930 3454.710
-183 | 0 3455.190 3514.830
+183 | 0 3455.190 3517.665
 184 | text [Adam] But why I mean so
 185 | 0 3524.565 3543.465
 186 | 0 3543.465 3544.095
@@ -866,12 +862,12 @@ markers 0 34 66 98 128 161 199 235
 221 | 0 4064.040 4073.400
 222 | 0 4073.400 4074.420
 223 | 0 4075.110 4134.210
-224 | 0 3962.595 3962.895
+224 | text [Matt] No
 225 | text [Adam] or some
 226 | 0 4134.570 4134.930
-227 | 0 4110.540 4110.750
-228 | 0 4134.570 4134.930
-229 | 0 4110.750 4110.840
+227 | text [Adam] sort
+228 | 0 4134.930 4135.080
+229 | text [Adam] of
 230 | 0 4135.080 4137.360
 231 | 0 4137.720 4140.060
 232 | text [Adam] Mm

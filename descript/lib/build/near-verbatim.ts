@@ -3,19 +3,43 @@
  *
  * Three searches, each for one way a transcript differs from a draft that quotes it: the tape has
  * words the draft left out, a word is misheard, or words are joined up differently. Each returns
- * EVERY place it finds, so the caller can refuse to choose between two. `allPlaces` is the three
- * and the exact search together: what a `{@t}` chooses from.
+ * EVERY place it finds, and chooses none. `placesByWay` is the three and the exact search together.
  */
 
 import type { RefT } from "../clock-types.js";
+import { getOrMake, pushTo } from "../maps.js";
 import type { AlignmentWord, MatchResult, SpeakerAlignment } from "../types.js";
 import { asConfidence } from "../types.js";
-import { hasInternalGap, keysOf, NEXT_LINE_FUZZY_THRESHOLD, normalizeWord, passageToTimestamps, wordRuns, type GapOccupancy } from "./match-quote.js";
+import { hasInternalGap, keysOf, FUZZY_THRESHOLD, normalizeWord, passageToTimestamps, type GapOccupancy } from "./match-quote.js";
 
 /** A shorter line has too few words to say where it is, once it need not be word for word. */
 export const PLACE_MIN_WORDS = 4;
 /** Extra tape words allowed, as a share of the line; one is always allowed. */
 export const EXTRA_WORDS_SHARE = 0.2;
+
+/** The words of a list that are words, looked up once: every line of a draft is looked for in the same few lists. */
+interface Said {
+  /** By word, apostrophes aside: which of them say it. */
+  where: ReadonlyMap<string, readonly number[]>;
+  keys: readonly string[];
+  bare: readonly string[];
+  /** Each one's index in the list given. */
+  at: readonly number[];
+}
+const saidIn = new WeakMap<readonly AlignmentWord<RefT>[], Said>();
+const bare = (key: string): string => key.replaceAll("'", "");
+const said = (words: readonly AlignmentWord<RefT>[]): Said =>
+  getOrMake(saidIn, words, () => {
+    const at: number[] = [], keys: string[] = [], where = new Map<string, number[]>();
+    keysOf(words).forEach((k, i) => {
+      if (!k) return;
+      pushTo(where, bare(k), at.length);
+      at.push(i);
+      keys.push(k);
+    });
+    return { where, keys, bare: keys.map(bare), at };
+  });
+const wantOf = (text: string): string[] => text.split(/\s+/).map(normalizeWord).filter(Boolean);
 
 const placeOf = (words: readonly AlignmentWord<RefT>[], first: number, last: number, confidence: number): MatchResult => ({
   startTime: words[first].startTime,
@@ -30,25 +54,25 @@ const placeOf = (words: readonly AlignmentWord<RefT>[], first: number, last: num
  * confidence is the line's share of the words that play.
  */
 export function extraWordPlaces(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
-  const want = text.split(/\s+/).map(normalizeWord).filter(Boolean);
+  const want = wantOf(text);
   if (want.length < PLACE_MIN_WORDS) return [];
   const allowed = Math.max(1, Math.floor(want.length * EXTRA_WORDS_SHARE));
-  const said = keysOf(words).map((key, at) => ({ key, at })).filter((w) => w.key);
+  const { where, keys, at } = said(words);
 
   type Reading = { first: number; last: number; extra: number };
   const readings: Reading[] = [];
-  for (let i = 0; i + want.length <= said.length; i++) {
-    if (said[i].key !== want[0]) continue;
+  for (const i of where.get(bare(want[0])) ?? []) {
+    if (keys[i] !== want[0]) continue;
     let j = i;
     let extra = 0;
     let k = 1;
-    while (k < want.length && ++j < said.length && extra <= allowed) {
-      if (said[j].key === want[k]) k++;
+    while (k < want.length && ++j < keys.length && extra <= allowed) {
+      if (keys[j] === want[k]) k++;
       else extra++;
     }
     if (k < want.length || extra > allowed) continue;
-    if (hasInternalGap(words, said[i].at, said[j].at, gapOccupied)) continue;
-    readings.push({ first: said[i].at, last: said[j].at, extra });
+    if (hasInternalGap(words, at[i], at[j], gapOccupied)) continue;
+    readings.push({ first: at[i], last: at[j], extra });
   }
 
   const out: MatchResult[] = [];
@@ -65,29 +89,6 @@ export function extraWordPlaces(text: string, words: readonly AlignmentWord<RefT
   return out;
 }
 
-/**
- * The best place for the line and, if there is one, a second that is good enough too: the
- * matcher's own search (exact, else fuzzy) over all the words, then over those either side of what
- * it found. Two are all it takes to know there is a choice.
- */
-export function fuzzyPlaces(
-  text: string,
-  words: readonly AlignmentWord<RefT>[],
-  accept: (r: MatchResult) => boolean,
-  gapOccupied?: GapOccupancy,
-): MatchResult[] {
-  const search = (ws: readonly AlignmentWord<RefT>[]): MatchResult | null => {
-    const r = passageToTimestamps(text, ws as SpeakerAlignment, undefined, gapOccupied);
-    return r && accept(r) ? r : null;
-  };
-  const best = search(words);
-  if (!best) return [];
-  const second =
-    search(words.filter((w) => w.endTime <= best.startTime + 1e-3)) ??
-    search(words.filter((w) => w.startTime >= best.endTime - 1e-3));
-  return second ? [best, second] : [best];
-}
-
 const letters = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /**
@@ -97,16 +98,18 @@ const letters = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export function compactRuns(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
   const want = letters(text);
   if (!want) return [];
-  const said = keysOf(words).map((k) => k.replaceAll("'", ""));
+  const { where, bare: keys, at } = said(words);
   const out: MatchResult[] = [];
-  for (let i = 0; i < said.length; i++) {
-    if (!said[i]) continue;
-    let got = "";
-    for (let j = i; j < said.length && got.length < want.length && want.startsWith(got); j++) {
-      got += said[j];
-      if (got === want && !hasInternalGap(words, i, j, gapOccupied)) out.push(placeOf(words, i, j, 1));
+  for (let n = 1; n <= want.length; n++) {
+    for (const i of where.get(want.slice(0, n)) ?? []) {
+      let got = "";
+      for (let j = i; j < keys.length && got.length < want.length && want.startsWith(got); j++) {
+        got += keys[j];
+        if (got === want && !hasInternalGap(words, at[i], at[j], gapOccupied)) out.push(placeOf(words, at[i], at[j], 1));
+      }
     }
   }
+  out.sort((a, b) => a.startTime - b.startTime);
   return out;
 }
 
@@ -117,37 +120,81 @@ export function compactRuns(text: string, words: readonly AlignmentWord<RefT>[],
 const MIN_COVERAGE = 0.8;
 
 /** What a fuzzy match has to pass wherever one is accepted: the score, and spanning the line. */
-export function nearVerbatim(r: MatchResult, text: string, words: readonly AlignmentWord<RefT>[]): boolean {
+function nearVerbatim(r: MatchResult, text: string, words: readonly AlignmentWord<RefT>[]): boolean {
   const wanted = text.split(/\s+/).filter(Boolean).length;
   const spanned = words.filter((w) => w.startTime >= r.startTime - 0.01 && w.startTime < r.endTime + 0.01).length;
-  return r.confidence >= NEXT_LINE_FUZZY_THRESHOLD && spanned >= MIN_COVERAGE * wanted;
+  return r.confidence >= FUZZY_THRESHOLD && spanned >= MIN_COVERAGE * wanted;
 }
 
-/** Every place the matcher's own search (exact, else fuzzy) accepts: the best one, then those either side of it. */
+/**
+ * The stretches of the tape, `[from, to)`, that could say the line nearly, for the slow search to read.
+ *
+ * At `FUZZY_THRESHOLD` a match may lose 0.1 a word; a half-heard word loses 0.6 and an extra one 1
+ * (`smithWatermanFuzzy`), so at the most one word in six is wrong. Each wrong one spoils `run` of the runs of
+ * `run` words the line has; a stretch with fewer of them than are then left, apostrophes aside, is no match.
+ */
+function likelyStretches(want: readonly string[], words: readonly AlignmentWord<RefT>[]): [number, number][] {
+  const { where, bare: keys, at } = said(words);
+  const wrong = Math.floor(want.length / 6), slack = Math.ceil(want.length * 0.1) + 5;
+  const run = Math.min(4, Math.ceil((want.length - wrong) / (wrong + 1)));
+  const least = Math.max(1, want.length - run + 1 - run * wrong);
+  const found: { from: number; to: number; j: number }[] = [];
+  for (let j = 0; j + run <= want.length; j++) {
+    const seed = want.slice(j, j + run).map(bare);
+    for (const i of where.get(seed[0]) ?? []) {
+      if (seed.every((w, k) => keys[i + k] === w)) found.push({ from: Math.max(0, i - j - slack), to: Math.min(at.length - 1, i + want.length - j + slack), j });
+    }
+  }
+  const out: { from: number; to: number; runs: Set<number> }[] = [];
+  for (const { from, to, j } of found.sort((a, b) => a.from - b.from)) {
+    const last = out.at(-1);
+    if (last && from <= last.to) {
+      last.to = Math.max(last.to, to);
+      last.runs.add(j);
+    } else out.push({ from, to, runs: new Set([j]) });
+  }
+  return out.filter((s) => s.runs.size >= least).map((s) => [at[s.from], at[s.to] + 1]);
+}
+
+/** Every place the matcher's own search (exact, else fuzzy) accepts. */
 function everyFuzzyPlace(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
+  return likelyStretches(wantOf(text), words).flatMap(([from, to]) => fuzzyPlacesIn(text, words.slice(from, to), gapOccupied));
+}
+/** The best one, then those either side of it. */
+function fuzzyPlacesIn(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
   if (words.length < text.split(/\s+/).filter(Boolean).length * 0.5) return []; // no whole line fits
   const r = passageToTimestamps(text, words as SpeakerAlignment, undefined, gapOccupied);
   if (!r || !nearVerbatim(r, text, words)) return [];
   const rest = [words.filter((w) => w.endTime <= r.startTime + 1e-3), words.filter((w) => w.startTime >= r.endTime - 1e-3)];
-  return [r, ...rest.filter((ws) => ws.length < words.length).flatMap((ws) => everyFuzzyPlace(text, ws, gapOccupied))];
+  return [r, ...rest.filter((ws) => ws.length < words.length).flatMap((ws) => fuzzyPlacesIn(text, ws, gapOccupied))];
 }
 
 /** Every place the words say the line word for word, in one go. */
 export function exactPlaces(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
-  return wordRuns(text.split(/\s+/).map(normalizeWord), keysOf(words))
-    .filter(([first, last]) => !hasInternalGap(words, first, last, gapOccupied))
-    .map(([first, last]) => placeOf(words, first, last, 1));
+  const want = wantOf(text), { where, keys, at } = said(words);
+  if (!want.length) return [];
+  return (where.get(bare(want[0])) ?? [])
+    .filter((i) => want.every((w, k) => keys[i + k] === w) && !hasInternalGap(words, at[i], at[i + want.length - 1], gapOccupied))
+    .map((i) => placeOf(words, at[i], at[i + want.length - 1], 1));
 }
 
+/** How a place says a line. */
+export type Way = "exact" | "glued-words" | "extra-words" | "fuzzy";
+
 /**
- * Every place the words say the line, however a free step of the cascade would accept it, in time
- * order. Where two readings overlap the closer one stands: word for word, then other word breaks,
- * then a misheard word, then extra words.
+ * Every place the words say the line, and how, in time order. Where two readings overlap the closer one
+ * stands: word for word, then other word breaks, then extra words, then a misheard word.
  */
-export function allPlaces(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
-  const out = exactPlaces(text, words, gapOccupied);
-  for (const search of [compactRuns, everyFuzzyPlace, extraWordPlaces]) {
-    for (const m of search(text, words, gapOccupied)) if (!out.some((o) => m.startTime < o.endTime && m.endTime > o.startTime)) out.push(m);
+export function placesByWay(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): { match: MatchResult; way: Way }[] {
+  const out: { match: MatchResult; way: Way }[] = [];
+  const searches = [["exact", exactPlaces], ["glued-words", compactRuns], ["extra-words", extraWordPlaces], ["fuzzy", everyFuzzyPlace]] as const;
+  for (const [way, search] of searches) {
+    const before = [...out];
+    for (const match of search(text, words, gapOccupied)) {
+      if (!(way === "exact" ? before : out).some((o) => match.startTime < o.match.endTime && match.endTime > o.match.startTime)) out.push({ match, way });
+    }
   }
-  return out.sort((a, b) => a.startTime - b.startTime);
+  return out.sort((a, b) => a.match.startTime - b.match.startTime);
 }
+export const allPlaces = (text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] =>
+  placesByWay(text, words, gapOccupied).map((p) => p.match);

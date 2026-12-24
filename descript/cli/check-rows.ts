@@ -5,7 +5,7 @@
 import type { GateAction } from "../lib/episode/return-gate.js";
 import type { ApartWhy } from "../lib/episode/plays.js";
 import { inStep, outOfStep, type Pull } from "../lib/episode/comp-plays.js";
-import { describeGuess } from "../lib/build/near-lines.js";
+import { describeGuess } from "../lib/build/repeats.js";
 import type { GuessedLine } from "../lib/episode/takes.js";
 import { takeTimes } from "../lib/build/repeats.js";
 import type { RepeatPin } from "../lib/episode/pin-repeats.js";
@@ -96,7 +96,7 @@ export const repeatsRows = (draft: string, episode: string, repeats: readonly Re
     ? [row("warn", "takes pinned", `${draft}: ${repeats.length} line(s) said again on the tape with no {@t}. \`descript pins ${episode}\` pins each to its last take`, repeats.map((r) => `  line ${r.line}: "${clip(r.text, 80)}" (said at ${takeTimes(r.takes)})`))]
     : [];
 
-/** What `check`, `pull` and `apply` say of a line whose place is a guess (near-lines.ts). */
+/** What `check`, `pull` and `apply` say of a line whose place is a guess (repeats.ts). */
 export const guessNotes = (guessed: readonly GuessedLine[]): string[] => guessed.map((g) => `  line ${g.line}: "${clip(g.text, 80)}" ${describeGuess(g)}`);
 /** A warning, as the ones above: the composition plays the place, and a build does. */
 export const guessRows = (draft: string, guessed: readonly GuessedLine[]): CheckRow[] =>

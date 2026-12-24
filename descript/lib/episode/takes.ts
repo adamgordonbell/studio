@@ -2,8 +2,7 @@
  * lib/episode/takes.ts — which place on the tape a draft's line means, and saying so.
  *
  * A line's words can be on the tape several times: a script is read with retakes, and people
- * say a thing twice. What a line means is what the build does with it (lib/build/place-lines.ts and
- * settle-lines.ts: on from its speaker's last line, else the only place, `{@t}` when it is given).
+ * say a thing twice. What a line means is what the build does with it (lib/build/place-lines.ts).
  * This asks the build's own matcher, so there is one rule, for every source. The tape asked is the
  * whole recording. A build also leaves out what some composition has struck, but a new line has to be
  * found whether or not anything plays it.
@@ -15,13 +14,11 @@
 import type { RefT } from "../clock-types.js";
 import { draftModel, type DraftModel, type DraftModelLine } from "../build/draft-model.js";
 import type { Outcomes } from "../build/line-outcome.js";
-import { locateOne, TODAY_CASCADE, type MatchContext } from "../build/match-cascade.js";
 import { MAX_INTRA_MATCH_GAP_SECONDS } from "../build/match-quote.js";
-import { guessOf, type Guess } from "../build/near-lines.js";
+import { guessOf, type Guess } from "../build/repeats.js";
 import { resolveOverlaps } from "../build/overlap.js";
 import { placeLines } from "../build/place-lines.js";
-import { rawWordsBySpeaker, routeWords, type RouteWords } from "../build/route-words.js";
-import { settleLines } from "../build/settle-lines.js";
+import { routeWords, type RouteWords } from "../build/route-words.js";
 import type { Unplaced } from "../build/unplaced.js";
 import type { ScriptSegment } from "../script.js";
 import { asSpeakerId, matchEnd, type AlignmentWord, type SpeakerRoute } from "../types.js";
@@ -44,15 +41,6 @@ interface Voices {
   routes: Map<string, SpeakerRoute[]>;
   sourceOf: Map<SpeakerRoute, TapeSource>;
   words: RouteWords;
-  raw: ReturnType<typeof rawWordsBySpeaker>;
-  /** `locateOne`, its answers kept: a pin changes what a line or two after it is asked, no more */
-  locate: typeof locateOne;
-}
-
-function keptAnswers(): typeof locateOne {
-  const kept = new Map<MatchContext["alignment"], Map<string, ReturnType<typeof locateOne>>>();
-  return (query, ctx, cascade) =>
-    getOrMake(getOrMake(kept, ctx.alignment, () => new Map<string, ReturnType<typeof locateOne>>()), JSON.stringify([query.text, query.preferredTime, query.anchor]), () => locateOne(query, ctx, cascade));
 }
 
 const voicesOf = new WeakMap<Tape, Voices>();
@@ -78,7 +66,7 @@ function voices(tape: Tape): Voices {
         pushTo(routes, spk, route);
       }
     }
-    return { routes, sourceOf, words: routeWords(sourceOf.keys()), raw: rawWordsBySpeaker(tape.sources.flatMap((s) => s.seq?.tracks ?? [])), locate: keptAnswers() };
+    return { routes, sourceOf, words: routeWords(sourceOf.keys(), tape.sources.flatMap((s) => s.seq ?? [])) };
   });
 }
 
@@ -96,12 +84,11 @@ export interface Meant {
 const quiet = () => {};
 
 /** A draft's lines where the build would place them on the tape, before overlaps are settled. */
-export async function placeOnTape(tape: Tape, draft: string): Promise<{ model: DraftModel; speech: ScriptSegment[]; outcomes: Outcomes; words: RouteWords }> {
-  const { routes, words, raw, locate } = voices(tape);
+export async function placeOnTape(tape: Tape, draft: string): Promise<{ model: DraftModel; speech: ScriptSegment[]; outcomes: Outcomes }> {
+  const { routes, words } = voices(tape);
   const model = draftModel(draft);
   const speech = model.segments.filter((s) => s.type === "speech");
-  const placed = await placeLines(model.segments, routes, words, TODAY_CASCADE, { say: quiet, locate });
-  return { model, speech, words, outcomes: settleLines(speech, placed, words, raw, quiet).outcomes };
+  return { model, speech, outcomes: await placeLines(model.segments, routes, words, { say: quiet }) };
 }
 
 export async function meantTakes(tape: Tape, draft: string, read: LineReader): Promise<Meant> {
@@ -166,7 +153,7 @@ export async function takeDiffs(tape: Tape, draft: string, played: readonly numb
       if (spk === undefined || !routes.has(spk) || !plays.length || plays.some((t) => !tape.sources.some((s) => t >= s.from && t < s.to))) return [];
       const key = pieceKey(line.first - 1, k);
       const m = means.get(key);
-      const nowhere = (why.get(key)?.kind ?? "ambiguous") !== "ambiguous";
+      const nowhere = why.has(key);
       return m && plays.every((t, i) => t >= m[0] && t <= m[1] && (i === 0 || t > plays[i - 1])) ? [] : [{ line, k, first, plays, word, ...(m ? { means: m } : {}), ...(nowhere ? { nowhere } : {}) }];
     }),
   );

@@ -9,8 +9,7 @@ import { plus } from "../clock-types.js";
 import type { RefT } from "../clock-types.js";
 import { remapToSequenceTime } from "../resolve-formatted-words.js";
 import { asSpeakerAlignment } from "../types.js";
-import type { AlignmentWord, ResolvedTrack, SpeakerAlignment, SpeakerId, SpeakerRoute } from "../types.js";
-import { buildAlignmentBySpeaker } from "./match-cascade.js";
+import type { AlignmentWord, ResolvedSequence, SpeakerAlignment, SpeakerId, SpeakerRoute } from "../types.js";
 import { makeGapOccupancy, type GapOccupancy } from "./match-quote.js";
 import { getOrMake } from "../maps.js";
 
@@ -46,42 +45,40 @@ export function splitHyphenatedWords(words: readonly AlignmentWord<RefT>[]): Ali
   return out;
 }
 
+/** By `speakerKey`: the recordings a speaker's lines are looked for in, never empty. */
+export type SpeakerRoutes = ReadonlyMap<string, readonly SpeakerRoute[]>;
+
 /**
  * The words a route's lines are matched against: the route's own alignment, filtered to its
- * speakerId (whole with `oneSpeaker`), hyphens split. The one definition for the build, `pin` and
- * `swap`. Two routes can share a speakerId (one voice in two recordings); each has its own words.
+ * speakerId, hyphens split. The one definition for the build, `pin` and `swap`. Two routes can share a
+ * speakerId (one voice in two recordings); each has its own words.
+ *
+ * `oneSpeaker` (`--one-speaker`): a solo recording. The transcriber can still tag stray words as a phantom
+ * second speaker (29 of 5,934 words in one solo video), and without them a verbatim line that has one is
+ * not found, so the route keeps all of them.
  */
 export function routeAlignment(route: SpeakerRoute, oneSpeaker?: boolean): AlignmentWord<RefT>[] {
-  const own = route.speakerId ? buildAlignmentBySpeaker([route], { oneSpeaker }).get(route.speakerId) : undefined;
-  return splitHyphenatedWords(own ?? route.alignment);
+  const { speakerId, alignment } = route;
+  return splitHyphenatedWords(speakerId && !oneSpeaker ? alignment.filter((w) => w.speaker?.speakerId === speakerId) : alignment);
 }
 
 /**
- * Every word of every track, remapped into sequence time and grouped by
- * speaker — INCLUDING the dominated words the combined sequence dropped.
- * Never a matching corpus (see `routeWords`); only used
- * by the gap bridge to confirm a fragment really is in the gap it fills.
+ * Every word a speaker's tracks in a sequence have, in sequence time, INCLUDING the dominated words the
+ * combined sequence dropped. Never what a line is cut from (see `routeWords`): it tells that a line was
+ * said there, and the gap bridge plays the gap it is in.
  */
-export function rawWordsBySpeaker(tracks: ResolvedTrack[]): Map<SpeakerId, AlignmentWord<RefT>[]> {
-  const map = new Map<SpeakerId, AlignmentWord<RefT>[]>();
-  for (const track of tracks) {
-    const taus = track.scene.timeline?.superTau?.taus ?? [];
-    for (const w of remapToSequenceTime(track.alignment, taus)) {
-      const sid = w.speaker?.speakerId;
-      if (!sid) continue;
-      let arr = map.get(sid as SpeakerId);
-      if (!arr) { arr = []; map.set(sid as SpeakerId, arr); }
-      arr.push(w);
-    }
-  }
-  for (const [sid, arr] of map) map.set(sid, splitHyphenatedWords(arr.sort((a, b) => a.startTime - b.startTime)));
-  return map;
+function rawWords(sequence: ResolvedSequence, speakerId: SpeakerId): AlignmentWord<RefT>[] {
+  const said = sequence.tracks.flatMap((track) =>
+    remapToSequenceTime(track.alignment, track.scene.timeline?.superTau?.taus ?? []).filter((w) => w.speaker?.speakerId === speakerId));
+  return splitHyphenatedWords(said.sort((a, b) => a.startTime - b.startTime));
 }
 
 /** What a route's lines are matched against. One value per build; each answer is worked out once. */
 export interface RouteWords {
   /** The words the route's lines are searched in (`routeAlignment`). */
   of(route: SpeakerRoute): SpeakerAlignment;
+  /** The words the route's speaker said in its sequence, the ones it gave to somebody else too; none for a recording that is no sequence. */
+  raw(route: SpeakerRoute): readonly AlignmentWord<RefT>[];
   /** Does anyone talk in a gap of the route's recording? */
   occupied(route: SpeakerRoute): GapOccupancy;
   /** Does anyone but the route's own speaker? Undefined for a route with no speaker id. */
@@ -102,7 +99,7 @@ export interface RouteWords {
  * Occupancy is per recording (another recording's words are at other moments) and counts every
  * speaker, so a line may span an EMPTY gap (a crosstalk-gate mute) and not another speaker's words.
  */
-export function routeWords(routes: Iterable<SpeakerRoute>, oneSpeaker?: boolean): RouteWords {
+export function routeWords(routes: Iterable<SpeakerRoute>, sequences: readonly ResolvedSequence[] = [], oneSpeaker?: boolean): RouteWords {
   const all = [...routes];
   const wordsIn = (mediaRefId: string): AlignmentWord<RefT>[] =>
     [...new Set(all.filter((r) => r.mediaRefId === mediaRefId).map((r) => r.alignment))].flat();
@@ -111,9 +108,13 @@ export function routeWords(routes: Iterable<SpeakerRoute>, oneSpeaker?: boolean)
     return (k: K): V => getOrMake(made, k, () => make(k));
   };
   const of = once((route: SpeakerRoute) => asSpeakerAlignment(routeAlignment(route, oneSpeaker)));
+  const raw = once(({ mediaRefId, speakerId }: SpeakerRoute): readonly AlignmentWord<RefT>[] => {
+    const sequence = speakerId && sequences.find((s) => s.mediaRef.id === mediaRefId);
+    return sequence ? rawWords(sequence, speakerId) : [];
+  });
   const occupied = once((mediaRefId: string) => makeGapOccupancy(wordsIn(mediaRefId)));
   const occupiedByOthers = once((route: SpeakerRoute) =>
     route.speakerId ? makeGapOccupancy(wordsIn(route.mediaRefId).filter((w) => w.speaker?.speakerId !== route.speakerId)) : undefined,
   );
-  return { of, occupied: (route) => occupied(route.mediaRefId), occupiedByOthers };
+  return { of, raw, occupied: (route) => occupied(route.mediaRefId), occupiedByOthers };
 }

@@ -1,15 +1,15 @@
 # 112: 286 segments
-sha log 7b73af5c2baa5ce9
-sha stats 24dd0c62be86e649
+sha log 29ff0d05cfd3d771
+sha stats bcf5b29c64b5b71c
 
 ## lines
-kept | anchor-rescue | 127.905 | 136.125 | - | narrator | Hi, this is CoRecursive, and I’m Adam Go
+kept | glued-words | 127.905 | 136.125 | - | narrator | Hi, this is CoRecursive, and I’m Adam Go
 miss | not-found | - | - | - | narrator | Have you ever felt like you just didn’t 
 miss | not-found | - | - | - | narrator | I remember my first job out of school. T
 miss | not-found | - | - | - | narrator | But the real challenge was the people—cu
 miss | not-found | - | - | - | narrator | I could handle the technical stuff, no p
 miss | not-found | - | - | - | narrator | This episode is about that—what it’s lik
-kept | anchor-rescue | 2187.405 | 2189.775 | - | narrator | Our guest is someone who’s lived this jo
+kept | exact | 2187.405 | 2189.775 | - | narrator | Our guest is someone who’s lived this jo
 miss | not-found | - | - | - | John | I went and found a building... close it,
 miss | joined | - | - | - | narrator | That's John Walker. I've seen him solve 
 miss | not-found | - | - | - | narrator | John and I worked together about ten yea
@@ -19,242 +19,242 @@ miss | not-found | - | - | - | narrator | It starts with drug use, and internet 
 miss | not-found | - | - | - | narrator | John grew up on computers. He and his fr
 kept | extra-words | 408.855 | 419.340 | - | narrator | He grew up in a strict, conservative fam
 kept | extra-words | 1128.045 | 1134.795 | - | John | The reality was, I was like a nerdy, awk
-kept | next-line | 1157.895 | 1163.565 | - | John | in some ways not really about the substa
+kept | exact | 1157.895 | 1163.565 | - | John | in some ways not really about the substa
 kept | extra-words | 1099.680 | 1114.395 | - | John | And like and it became like, it felt lik
-kept | next-line | 429.390 | 433.620 | - | narrator | Computers—and the internet—played a big 
+kept | fuzzy | 429.390 | 433.620 | - | narrator | Computers—and the internet—played a big 
 kept | extra-words | 599.400 | 615.630 | - | John | And I think the thing I sort of hit on w
-kept | next-line | 615.630 | 636.600 | - | John | Like, here's the effect it was having on
+kept | extra-words | 615.630 | 636.600 | - | John | Like, here's the effect it was having on
 kept | extra-words | 439.515 | 444.135 | - | narrator | John was sharp—smart enough to start col
 kept | extra-words | 637.080 | 638.100 | - | John | But but so I was
-kept | next-line | 640.320 | 656.250 | - | John | ... struggling a lot with mental health 
-kept | next-line | 661.680 | 672.660 | - | John | But I'm, you know, my kind of like, I do
+kept | extra-words | 640.320 | 656.250 | - | John | ... struggling a lot with mental health 
+kept | extra-words | 661.680 | 672.660 | - | John | But I'm, you know, my kind of like, I do
 miss | not-found | - | - | - | narrator | Things went okay for a while—until he go
 miss | not-found | - | - | - | narrator | Making friends outside of nerdy circles 
 kept | extra-words | 1835.355 | 1855.365 | - | John | And after that I was just like, you know
-kept | unique-substring | 2010.705 | 2017.965 | - | John | I think honestly it would pretty much, y
+kept | exact | 2010.705 | 2017.965 | - | John | I think honestly it would pretty much, y
 kept | extra-words | 2001.015 | 2005.125 | - | John | And those were just kind of like the fir
-kept | next-line | 2017.965 | 2023.215 | - | John | And it was just like, well then, you kno
+kept | exact | 2017.965 | 2023.215 | - | John | And it was just like, well then, you kno
 kept | extra-words | 2414.535 | 2422.185 | - | narrator | Teenage drug stories usually go one of t
 kept | extra-words | 1177.635 | 1208.100 | - | John | yeah, that was so, so I got kicked outta
-kept | next-line | 1208.215 | 1233.510 | - | John | It is Westchester, Philadelphia, Pennsyl
+kept | extra-words | 1208.215 | 1233.510 | - | John | It is Westchester, Philadelphia, Pennsyl
 miss | not-found | - | - | - | narrator | Anthropologocailly interested drug deale
-kept | unique-substring | 1859.415 | 1869.765 | - | John | I don't know that like a year ago, so be
-kept | next-line | 1869.765 | 1885.995 | - | John | But for by that point in my life, it was
-kept | next-line | 1897.245 | 1905.795 | - | John | it was kind of like the train was, the t
-kept | next-line | 2451.450 | 2454.900 | - | narrator | John didn’t really have a support system
+kept | exact | 1859.415 | 1869.765 | - | John | I don't know that like a year ago, so be
+kept | exact | 1869.765 | 1885.995 | - | John | But for by that point in my life, it was
+kept | extra-words | 1897.245 | 1905.795 | - | John | it was kind of like the train was, the t
+kept | exact | 2451.450 | 2454.900 | - | narrator | John didn’t really have a support system
 kept | extra-words | 1295.775 | 1305.765 | - | John | Especially living in new place and stuff
-kept | next-line | 1305.795 | 1326.465 | - | John | So I think on FTE there was a group call
-kept | next-line | 1326.465 | 1350.525 | - | John | I was trying to set myself up on a datin
+kept | extra-words | 1305.795 | 1326.465 | - | John | So I think on FTE there was a group call
+kept | extra-words | 1326.465 | 1350.525 | - | John | I was trying to set myself up on a datin
 miss | not-found | - | - | - | narrator | So yeah, John turned to #geekissues on I
 miss | not-found | - | - | - | narrator | So yeah John snapped photos of the baggi
-kept | next-line | 1370.895 | 1388.670 | - | John | And I think the general response that pe
-kept | next-line | 1389.330 | 1405.080 | - | John | But then found, I found someone was like
-kept | next-line | 1405.080 | 1423.680 | - | John | Like it, if you're familiar with crack i
+kept | extra-words | 1370.895 | 1388.670 | - | John | And I think the general response that pe
+kept | exact | 1389.330 | 1405.080 | - | John | But then found, I found someone was like
+kept | extra-words | 1405.080 | 1423.680 | - | John | Like it, if you're familiar with crack i
 miss | not-found | - | - | - | narrator | Adam: And so what did you do? Did you ju
 kept | extra-words | 1509.930 | 1526.340 | - | John | pre pretty much, I think like each one o
 miss | not-found | - | - | - | narrator | Adam: Ah, that's insane. Yeah. The IRC p
-kept | unique-substring | 1609.905 | 1619.565 | - | John | I'm, I mean, once you have crack, like I
-kept | unique-substring | 1543.050 | 1549.410 | - | John | And so like I spoke however long it take
-kept | next-line | 1563.045 | 1584.735 | - | John | And so just smoking until was gone Pie w
+kept | exact | 1609.905 | 1619.565 | - | John | I'm, I mean, once you have crack, like I
+kept | exact | 1543.050 | 1549.410 | - | John | And so like I spoke however long it take
+kept | extra-words | 1563.045 | 1584.735 | - | John | And so just smoking until was gone Pie w
 kept | extra-words | 1526.670 | 1542.180 | - | John | And I laid down on the couch, I was conv
 miss | not-found | - | - | - | narrator | Things kept getting worse. John didn’t h
 kept | extra-words | 10066.455 | 10077.255 | - | John | I think for me it's accepting I do want 
 kept | extra-words | 10194.330 | 10210.470 | - | John | I wanna choose not, not to kill myself. 
-kept | next-line | 10210.470 | 10225.620 | - | John | So I, I'm gonna start going to, you know
-kept | next-line | 10226.550 | 10243.155 | - | John | But. I did get a little shot of like, oh
-kept | next-line | 10243.155 | 10263.915 | - | John | And that feels really good. Like, people
-kept | whole-recording | 611.835 | 622.005 | - | narrator | John started going to meetings in person
-kept | unique-substring | 7530.375 | 7533.795 | - | John | I probably shouldn't say a witch recover
-kept | next-line | 7533.795 | 7552.995 | - | John | But I, I found an online cover recovery 
-kept | next-line | 7552.995 | 7568.235 | - | John | I didn't, you know, it's not like I was 
+kept | extra-words | 10210.470 | 10225.620 | - | John | So I, I'm gonna start going to, you know
+kept | exact | 10226.550 | 10243.155 | - | John | But. I did get a little shot of like, oh
+kept | extra-words | 10243.155 | 10263.915 | - | John | And that feels really good. Like, people
+kept | fuzzy | 611.835 | 622.005 | - | narrator | John started going to meetings in person
+kept | exact | 7530.375 | 7533.795 | - | John | I probably shouldn't say a witch recover
+kept | extra-words | 7533.795 | 7552.995 | - | John | But I, I found an online cover recovery 
+kept | extra-words | 7552.995 | 7568.235 | - | John | I didn't, you know, it's not like I was 
 miss | not-found | - | - | - | John | And then it, in, in, you know, these 12 
 miss | not-found | - | - | - | narrator | And so John volunteered to help would wi
-kept | next-line | 7600.485 | 7622.955 | - | John | So I started taking, volunteering volunt
-kept | next-line | 7622.955 | 7638.120 | - | John | There'd be like hashtag name of like in 
-kept | next-line | 7650.630 | 7668.480 | - | John | And I think there, it was kind of like, 
+kept | extra-words | 7600.485 | 7622.955 | - | John | So I started taking, volunteering volunt
+kept | extra-words | 7622.955 | 7638.120 | - | John | There'd be like hashtag name of like in 
+kept | extra-words | 7650.630 | 7668.480 | - | John | And I think there, it was kind of like, 
 miss | joined | - | - | - | narrator | Here’s the thing: if there was another J
-kept | unique-substring | 7758.195 | 7762.515 | - | John | It was just, it was, you know, a fun tec
-kept | next-line | 7762.785 | 7779.345 | - | John | And but also had that like, kind of very
-kept | next-line | 7789.035 | 7795.335 | - | John | I think even, I think that the people th
-kept | next-line | 7798.635 | 7816.035 | - | John | So the first time around that was I. I t
+kept | exact | 7758.195 | 7762.515 | - | John | It was just, it was, you know, a fun tec
+kept | extra-words | 7762.785 | 7779.345 | - | John | And but also had that like, kind of very
+kept | exact | 7789.035 | 7795.335 | - | John | I think even, I think that the people th
+kept | extra-words | 7798.635 | 7816.035 | - | John | So the first time around that was I. I t
 kept | extra-words | 7747.425 | 7749.975 | - | John | So there's a bit of like yeah,
-kept | next-line | 7752.975 | 7757.325 | - | John | ... being involved with that I think is 
+kept | exact | 7752.975 | 7757.325 | - | John | ... being involved with that I think is 
 miss | not-found | - | - | - | narrator | After getting sober, John moves to Baker
 miss | not-found | - | - | - | narrator | Say a business’s Windows server crashes 
 miss | not-found | - | - | - | narrator | John had a knack for this stuff. Take on
 miss | not-found | - | - | - | narrator | John became the IT guy people called whe
 miss | not-found | - | - | - | narrator | He could handle tough technical problems
-kept | unique-substring | 4199.955 | 4211.445 | - | John | I've always been a very anxious person a
-kept | next-line | 4211.445 | 4229.325 | - | John | And, you know just, just kind of very, v
+kept | exact | 4199.955 | 4211.445 | - | John | I've always been a very anxious person a
+kept | extra-words | 4211.445 | 4229.325 | - | John | And, you know just, just kind of very, v
 miss | not-found | - | - | - | narrator | Adam: About what, like what were you wor
-kept | next-line | 4233.105 | 4242.225 | - | John | I don't even know, like I still get that
-kept | anchor-rescue | 4445.595 | 4445.985 | - | John | I remember
+kept | extra-words | 4233.105 | 4242.225 | - | John | I don't even know, like I still get that
+kept | exact | 4445.595 | 4445.985 | - | John | I remember
 kept | extra-words | 4450.185 | 4459.845 | - | John | ... I went out to see a client once, it 
-kept | next-line | 4463.085 | 4482.210 | - | John | And it was like a property, like a co li
-kept | next-line | 4482.210 | 4506.090 | - | John | Not much stuff just like, like close it,
+kept | extra-words | 4463.085 | 4482.210 | - | John | And it was like a property, like a co li
+kept | extra-words | 4482.210 | 4506.090 | - | John | Not much stuff just like, like close it,
 kept | extra-words | 4569.510 | 4589.940 | - | John | But I think I was very good at like, jus
-kept | next-line | 4615.830 | 4616.760 | - | John | like I loved the work.
-kept | next-line | 4616.760 | 4628.550 | - | John | I, all the parts that involved dealing w
-kept | unique-substring | 5090.865 | 5100.975 | - | John | like in my mind it was al almost like, y
+kept | exact | 4615.830 | 4616.760 | - | John | like I loved the work.
+kept | extra-words | 4616.760 | 4628.550 | - | John | I, all the parts that involved dealing w
+kept | exact | 5090.865 | 5100.975 | - | John | like in my mind it was al almost like, y
 miss | not-found | - | - | - | narrator | Adam: Yeah. Yeah. You know what's intere
 miss | not-found | - | - | - | narrator | Adam: you are able to get things done yo
 miss | not-found | - | - | - | narrator | ... about people's perception of you, bu
 miss | not-found | - | - | - | narrator | Adam: Right. Because the, it's very rare
 miss | not-found | - | - | - | narrator | Adam: But I don't think you knew that, r
-kept | unique-substring | 5042.055 | 5048.325 | - | John | no, I think there's probably an element 
-kept | next-line | 5081.775 | 5087.385 | - | John | You know, in a very real like some of it
+kept | exact | 5042.055 | 5048.325 | - | John | no, I think there's probably an element 
+kept | extra-words | 5081.775 | 5087.385 | - | John | You know, in a very real like some of it
 miss | not-found | - | - | - | narrator | So of course, they didn’t fire John. In 
 kept | extra-words | 2338.755 | 2351.745 | - | John | He was a, a good friend of one of my cow
-kept | next-line | 2375.865 | 2385.615 | - | John | it was in the Bureau of Land Management,
-kept | next-line | 2399.115 | 2409.315 | - | John | And then you'd walk in through the front
+kept | exact | 2375.865 | 2385.615 | - | John | it was in the Bureau of Land Management,
+kept | extra-words | 2399.115 | 2409.315 | - | John | And then you'd walk in through the front
 miss | joined | - | - | - | John | And it would just be like he'd be there 
 kept | extra-words | 2430.915 | 2435.025 | - | John | And like, you know, put in a few hours t
 miss | not-found | - | - | - | narrator | AJ ran a licensed private investigator b
 kept | extra-words | 2832.120 | 2852.775 | - | John | They make efforts sometimes to contact y
-kept | next-line | 2852.775 | 2855.415 | - | John | There's, there's a reason that it wasn't
+kept | exact | 2852.775 | 2855.415 | - | John | There's, there's a reason that it wasn't
 miss | not-found | - | - | - | narrator | AJ's company tracked people down by hand
 kept | extra-words | 2945.550 | 2961.690 | - | John | So very, very open-ended, very low frict
-kept | next-line | 2974.140 | 2981.460 | - | John | The other thing, like, the thing I loved
-kept | next-line | 2981.460 | 2982.840 | - | John | Like, people like that, you know.
+kept | extra-words | 2974.140 | 2981.460 | - | John | The other thing, like, the thing I loved
+kept | exact | 2981.460 | 2982.840 | - | John | Like, people like that, you know.
 miss | not-found | - | - | - | narrator | Every so often, someone would send a tha
-kept | unique-substring | 1098.405 | 1110.615 | - | narrator | When John was freelancing, most of his w
+kept | exact | 1098.405 | 1110.615 | - | narrator | When John was freelancing, most of his w
 kept | extra-words | 3263.445 | 3275.910 | - | John | And so I created a bunch of scrappers th
 kept | extra-words | 2563.545 | 2593.845 | - | John | One of the first things I did was, oh, w
-kept | next-line | 2593.845 | 2612.475 | - | John | 'cause we'll need to run like SQL somewh
-kept | next-line | 2613.315 | 2618.505 | - | John | And so like, dude, try to do all this yo
+kept | extra-words | 2593.845 | 2612.475 | - | John | 'cause we'll need to run like SQL somewh
+kept | extra-words | 2613.315 | 2618.505 | - | John | And so like, dude, try to do all this yo
 kept | extra-words | 3276.840 | 3307.950 | - | John | I would set, set up a lot of scrapers th
 miss | not-found | - | - | - | narrator | John wasn’t breaking any laws with his s
 miss | not-found | - | - | - | narrator | For John, technical challenges were the 
 kept | extra-words | 4636.290 | 4649.310 | - | John | I stopped having panic attacks. Like I w
-kept | next-line | 4676.340 | 4690.920 | - | John | And like, I'm free. I, I'm having a good
-kept | next-line | 4699.740 | 4706.040 | - | John | But like, like I would take like the sam
-kept | next-line | 4707.360 | 4734.750 | - | John | it felt like the thing that was out, it 
-kept | next-line | 4734.750 | 4748.520 | - | John | Like, what the fuck happened in the meet
-kept | next-line | 4748.520 | 4758.840 | - | John | I don't have to do any of that. Like it'
-kept | unique-substring | 2774.790 | 2785.200 | - | narrator | With his anxiety under control—though no
+kept | extra-words | 4676.340 | 4690.920 | - | John | And like, I'm free. I, I'm having a good
+kept | exact | 4699.740 | 4706.040 | - | John | But like, like I would take like the sam
+kept | exact | 4707.360 | 4734.750 | - | John | it felt like the thing that was out, it 
+kept | exact | 4734.750 | 4748.520 | - | John | Like, what the fuck happened in the meet
+kept | exact | 4748.520 | 4758.840 | - | John | I don't have to do any of that. Like it'
+kept | exact | 2774.790 | 2785.200 | - | narrator | With his anxiety under control—though no
 miss | not-found | - | - | - | narrator | The cities didn’t want people to process
-kept | unique-substring | 3402.810 | 3410.520 | - | John | One was it sometimes they didn't impleme
-kept | unique-substring | 3490.725 | 3501.945 | - | John | we did our own OCR Well that, that was a
+kept | exact | 3402.810 | 3410.520 | - | John | One was it sometimes they didn't impleme
+kept | exact | 3490.725 | 3501.945 | - | John | we did our own OCR Well that, that was a
 miss | not-found | - | - | - | narrator | Then they found a service that, somehow,
-kept | unique-substring | 3434.145 | 3446.175 | - | John | Like one day, like this service was sudd
-kept | next-line | 3446.175 | 3469.905 | - | John | This is the first language. And they're 
-kept | next-line | 3476.655 | 3478.725 | - | John | I thought you still they a really good O
-kept | next-line | 3509.355 | 3516.255 | - | John | But it turns out like it was, you know, 
+kept | exact | 3434.145 | 3446.175 | - | John | Like one day, like this service was sudd
+kept | extra-words | 3446.175 | 3469.905 | - | John | This is the first language. And they're 
+kept | exact | 3476.655 | 3478.725 | - | John | I thought you still they a really good O
+kept | extra-words | 3509.355 | 3516.255 | - | John | But it turns out like it was, you know, 
 miss | not-found | - | - | - | narrator | John built an entire ecosystem of scrape
 miss | not-found | - | - | - | narrator | And then things would change the scraper
-kept | unique-substring | 3688.830 | 3697.320 | - | John | And I got fairly involved as far as havi
-kept | next-line | 3708.720 | 3713.280 | - | John | or like sort spinning up like hundreds o
-kept | unique-substring | 1387.980 | 1390.680 | - | narrator | The EC2 instances would act like proxies
-kept | next-line | 3745.770 | 3765.150 | - | John | So what that blocked was like all rate l
-kept | unique-substring | 3815.895 | 3828.615 | - | John | I think the fun thing about it was at ti
-kept | next-line | 3828.680 | 3841.455 | - | John | And it was like, oh, well we're just gon
+kept | exact | 3688.830 | 3697.320 | - | John | And I got fairly involved as far as havi
+kept | extra-words | 3708.720 | 3713.280 | - | John | or like sort spinning up like hundreds o
+kept | exact | 1387.980 | 1390.680 | - | narrator | The EC2 instances would act like proxies
+kept | extra-words | 3745.770 | 3765.150 | - | John | So what that blocked was like all rate l
+kept | exact | 3815.895 | 3828.615 | - | John | I think the fun thing about it was at ti
+kept | exact | 3828.680 | 3841.455 | - | John | And it was like, oh, well we're just gon
 kept | extra-words | 3805.245 | 3813.165 | - | John | But I think it got to a point where at l
-kept | next-line | 3860.565 | 3870.855 | - | John | It sounds like a scammy kind of thing, b
-kept | next-line | 3871.695 | 3873.105 | - | John | What is possible to do with data collect
+kept | exact | 3860.565 | 3870.855 | - | John | It sounds like a scammy kind of thing, b
+kept | exact | 3871.695 | 3873.105 | - | John | What is possible to do with data collect
 miss | not-found | - | - | - | narrator | The moral certaintity came from the wall
-kept | unique-substring | 2990.250 | 2998.530 | - | John | like initially it was like only a portio
-kept | next-line | 2998.530 | 3010.950 | - | John | And then I got contacted and I got, you 
+kept | exact | 2990.250 | 2998.530 | - | John | like initially it was like only a portio
+kept | extra-words | 2998.530 | 3010.950 | - | John | And then I got contacted and I got, you 
 kept | extra-words | 3067.095 | 3091.125 | - | John | So I think just, I think it felt, you kn
-kept | next-line | 3091.755 | 3109.560 | - | John | So that gives you like a sense of the sc
-kept | next-line | 3109.860 | 3121.260 | - | John | And, and I love that. Like the, the bett
-kept | next-line | 3136.260 | 3143.820 | - | John | it felt very much like, oh, like, you kn
+kept | extra-words | 3091.755 | 3109.560 | - | John | So that gives you like a sense of the sc
+kept | extra-words | 3109.860 | 3121.260 | - | John | And, and I love that. Like the, the bett
+kept | extra-words | 3136.260 | 3143.820 | - | John | it felt very much like, oh, like, you kn
 miss | not-found | - | - | - | narrator | As the business grew, so did John's skil
 kept | extra-words | 5929.590 | 5935.500 | - | John | I was getting into functional programmin
-kept | next-line | 5935.500 | 5945.940 | - | John | Like this is fucking, there's night and 
-kept | next-line | 5972.580 | 5984.220 | - | John | and it felt like, you know, like I'm, I'
+kept | exact | 5935.500 | 5945.940 | - | John | Like this is fucking, there's night and 
+kept | extra-words | 5972.580 | 5984.220 | - | John | and it felt like, you know, like I'm, I'
 miss | not-found | - | - | - | narrator | Oh yeah the heroin. For years, John used
 miss | joined | - | - | - | John | yeah, so I think I was sourcing my heroi
 kept | extra-words | 6022.740 | 6032.220 | - | John | But so I'd drive down, you know, by a la
 kept | extra-words | 6361.920 | 6374.340 | - | John | This was kind of like, you know, my afte
 miss | not-found | - | - | - | narrator | Adam: What's crazy to me is like all of 
-kept | unique-substring | 6653.205 | 6667.200 | - | John | But honestly, like that stuff about like
-kept | next-line | 6667.200 | 6678.840 | - | John | Right. That's just like the quiet kid wh
+kept | exact | 6653.205 | 6667.200 | - | John | But honestly, like that stuff about like
+kept | extra-words | 6667.200 | 6678.840 | - | John | Right. That's just like the quiet kid wh
 kept | extra-words | 6781.215 | 6796.785 | - | John | But on some level at some level as it co
 kept | extra-words | 1527.720 | 1538.025 | - | narrator | Besides the hassle of driving to LA—and 
-kept | unique-substring | 5436.315 | 5441.715 | - | John | So on the west coast of America, black t
-kept | next-line | 5441.775 | 5455.065 | - | John | They're kind of like, I mean, it's as bi
-kept | next-line | 5455.395 | 5459.115 | - | John | You throw it in water, you, you stirred 
-kept | next-line | 1552.695 | 1556.270 | - | narrator | So John would drive to an out-of-the-way
+kept | exact | 5436.315 | 5441.715 | - | John | So on the west coast of America, black t
+kept | exact | 5441.775 | 5455.065 | - | John | They're kind of like, I mean, it's as bi
+kept | exact | 5455.395 | 5459.115 | - | John | You throw it in water, you, you stirred 
+kept | exact | 1552.695 | 1556.270 | - | narrator | So John would drive to an out-of-the-way
 kept | extra-words | 5645.280 | 5666.700 | - | John | It's kinda like an industrial area, you 
-kept | next-line | 5667.420 | 5681.940 | - | John | And then kind of, you know, do that kind
-kept | next-line | 5682.240 | 5697.300 | - | John | So I would try to like quickly set it as
-kept | next-line | 5698.095 | 5705.535 | - | John | You know, and or like figure out somethi
+kept | extra-words | 5667.420 | 5681.940 | - | John | And then kind of, you know, do that kind
+kept | exact | 5682.240 | 5697.300 | - | John | So I would try to like quickly set it as
+kept | extra-words | 5698.095 | 5705.535 | - | John | You know, and or like figure out somethi
 miss | not-found | - | - | - | narrator | You can see where this is headed—and it’
 miss | not-found | - | - | - | John | And so I drove down. I met someone onlin
-kept | unique-substring | 6043.560 | 6047.850 | - | John | ... There's, you know, there's opiate us
+kept | exact | 6043.560 | 6047.850 | - | John | ... There's, you know, there's opiate us
 kept | extra-words | 6064.995 | 6076.695 | - | John | And and oh, they met up for the first ti
-kept | next-line | 6109.545 | 6128.175 | - | John | So I picked this person up and drove dow
-kept | next-line | 6129.165 | 6145.800 | - | John | I was driving very quickly, I think, not
-kept | next-line | 6146.040 | 6164.910 | - | John | You know, like probably convinced they w
-kept | unique-substring | 1633.770 | 1639.020 | - | narrator | They hit the road—John in the backseat, 
+kept | extra-words | 6109.545 | 6128.175 | - | John | So I picked this person up and drove dow
+kept | extra-words | 6129.165 | 6145.800 | - | John | I was driving very quickly, I think, not
+kept | extra-words | 6146.040 | 6164.910 | - | John | You know, like probably convinced they w
+kept | exact | 1633.770 | 1639.020 | - | narrator | They hit the road—John in the backseat, 
 kept | extra-words | 6228.180 | 6245.850 | - | John | His eye, his eye for what the right amou
-kept | next-line | 6246.390 | 6270.960 | - | John | And then like the next thing I remember 
-kept | next-line | 6271.740 | 6289.350 | - | John | And they called 9 1 1 you know, all you,
-kept | next-line | 6290.250 | 6306.750 | - | John | So I just pulled over and like took all 
+kept | extra-words | 6246.390 | 6270.960 | - | John | And then like the next thing I remember 
+kept | extra-words | 6271.740 | 6289.350 | - | John | And they called 9 1 1 you know, all you,
+kept | extra-words | 6290.250 | 6306.750 | - | John | So I just pulled over and like took all 
 miss | not-found | - | - | - | narrator | John makes it back to Bakersfield, but e
 kept | extra-words | 6486.375 | 6502.395 | - | John | If there was any way to continue using o
-kept | next-line | 6502.395 | 6528.975 | - | John | And like there's no you could tell yours
-kept | next-line | 6529.335 | 6545.925 | - | John | And so for me, it felt like, like, 'caus
-kept | next-line | 6545.925 | 6564.645 | - | John | Like, I can't, like I can't continue to 
+kept | extra-words | 6502.395 | 6528.975 | - | John | And like there's no you could tell yours
+kept | extra-words | 6529.335 | 6545.925 | - | John | And so for me, it felt like, like, 'caus
+kept | extra-words | 6545.925 | 6564.645 | - | John | Like, I can't, like I can't continue to 
 miss | not-found | - | - | - | narrator | Adam: Okay.
 miss | not-found | - | - | - | narrator | ... this is gonna bother me. Like, you l
 miss | not-found | - | - | - | narrator | Adam: made for TV movie.
 kept | extra-words | 6827.565 | 6841.770 | - | John | the problem is that the made for TV movi
-kept | next-line | 6841.920 | 6859.020 | - | John | Because the thing is like when you stop 
-kept | next-line | 6870.150 | 6879.390 | - | John | for example, like, I, I stopped being ab
-kept | anchor-rescue | 2962.920 | 2971.740 | - | narrator | So John switched to working remotely. He
-kept | next-line | 6896.490 | 6908.310 | - | John | But I just sort of like just because lik
-kept | next-line | 6908.485 | 6929.415 | - | John | And, and fortunately again, you know, ve
-kept | next-line | 6945.195 | 6955.455 | - | John | And the work was all like, the, the, the
+kept | exact | 6841.920 | 6859.020 | - | John | Because the thing is like when you stop 
+kept | extra-words | 6870.150 | 6879.390 | - | John | for example, like, I, I stopped being ab
+kept | extra-words | 2962.920 | 2971.740 | - | narrator | So John switched to working remotely. He
+kept | extra-words | 6896.490 | 6908.310 | - | John | But I just sort of like just because lik
+kept | extra-words | 6908.485 | 6929.415 | - | John | And, and fortunately again, you know, ve
+kept | exact | 6945.195 | 6955.455 | - | John | And the work was all like, the, the, the
 miss | not-found | - | - | - | narrator | In recovery, John got into weight liftin
 miss | joined | - | - | - | John | I, I, I, think these scraper problems wo
 kept | extra-words | 7306.350 | 7327.650 | - | John | And it's like, you know there's all thes
-kept | next-line | 7327.650 | 7343.940 | - | John | And it's, it's kind of like these ups an
-kept | next-line | 7343.940 | 7361.070 | - | John | Right. You know, or like, no one's gonna
-kept | whole-recording | 3000.795 | 3003.405 | - | narrator | These challenges help with the critic in
-kept | next-line | 7373.130 | 7383.420 | - | John | And I find when, when there's like a com
-kept | next-line | 7384.140 | 7394.910 | - | John | And like, and is kinda like get a reprie
+kept | exact | 7327.650 | 7343.940 | - | John | And it's, it's kind of like these ups an
+kept | extra-words | 7343.940 | 7361.070 | - | John | Right. You know, or like, no one's gonna
+kept | fuzzy | 3000.795 | 3003.405 | - | narrator | These challenges help with the critic in
+kept | exact | 7373.130 | 7383.420 | - | John | And I find when, when there's like a com
+kept | extra-words | 7384.140 | 7394.910 | - | John | And like, and is kinda like get a reprie
 kept | extra-words | 9991.305 | 10011.315 | - | John | You know? And there's a sense of like ne
 miss | not-found | - | - | - | narrator | So, John slowly found ways to cope with 
 miss | not-found | - | - | - | narrator | I worked with him there and I didn't kno
 miss | not-found | - | - | - | narrator | Adam: Like I, I knew well, 'cause I've k
-kept | unique-substring | 8798.325 | 8799.405 | - | John | about 10, no, I think .
+kept | exact | 8798.325 | 8799.405 | - | John | about 10, no, I think .
 miss | not-found | - | - | - | narrator | Adam: that's.
-kept | next-line | 8800.335 | 8802.015 | - | John | a little less than 10. Nine. Nine. I thi
+kept | exact | 8800.335 | 8802.015 | - | John | a little less than 10. Nine. Nine. I thi
 miss | not-found | - | - | - | narrator | Adam: that's wild. But I, I. I knew when
 miss | not-found | - | - | - | narrator | Adam: 'cause I had this sense I don't, l
 miss | not-found | - | - | - | narrator | Adam: But I'm like, I, like I knew you, 
 miss | not-found | - | - | - | narrator | Adam: Yeah. Yeah. And that's a weird thi
-kept | unique-substring | 8966.595 | 8973.870 | - | John | I, like, in some ways I think that there
-kept | next-line | 8973.870 | 8983.170 | - | John | People are kind of like in the closet wi
-kept | next-line | 9017.880 | 9036.570 | - | John | Like maybe, I don't know that those are 
-kept | next-line | 9036.750 | 9042.840 | - | John | Not, are you homosexual or are you bisex
-kept | next-line | 9044.700 | 9045.510 | - | John | ... have sex with men.
-kept | next-line | 9061.830 | 9076.260 | - | John | would not fill out that box. You could n
-kept | next-line | 9076.260 | 9078.780 | - | John | But like, I'm not, but I'm not really an
+kept | exact | 8966.595 | 8973.870 | - | John | I, like, in some ways I think that there
+kept | exact | 8973.870 | 8983.170 | - | John | People are kind of like in the closet wi
+kept | extra-words | 9017.880 | 9036.570 | - | John | Like maybe, I don't know that those are 
+kept | extra-words | 9036.750 | 9042.840 | - | John | Not, are you homosexual or are you bisex
+kept | exact | 9044.700 | 9045.510 | - | John | ... have sex with men.
+kept | exact | 9061.830 | 9076.260 | - | John | would not fill out that box. You could n
+kept | exact | 9076.260 | 9078.780 | - | John | But like, I'm not, but I'm not really an
 miss | not-found | - | - | - | narrator | The way this all connects, just to me, i
 miss | not-found | - | - | - | narrator | Adam: But like, it doesn't, in some ways
 miss | not-found | - | - | - | narrator | Adam: Right. But like, if it helps you u
-kept | unique-substring | 9154.070 | 9168.795 | - | John | I think, I think if I, if been at the po
-kept | next-line | 9169.605 | 9186.990 | - | John | But for whatever reason it was just not,
-kept | next-line | 9186.990 | 9197.160 | - | John | There's more people who are like, oh, th
-kept | next-line | 9214.440 | 9223.710 | - | John | It's like the, the acceptance of the dia
+kept | exact | 9154.070 | 9168.795 | - | John | I think, I think if I, if been at the po
+kept | extra-words | 9169.605 | 9186.990 | - | John | But for whatever reason it was just not,
+kept | extra-words | 9186.990 | 9197.160 | - | John | There's more people who are like, oh, th
+kept | exact | 9214.440 | 9223.710 | - | John | It's like the, the acceptance of the dia
 miss | not-found | - | - | - | narrator | Adam: like, did, did it help to have thi
 kept | extra-words | 8517.010 | 8542.875 | - | John | I, I think it's, so, I, so to say, this 
-kept | next-line | 8543.025 | 8564.085 | - | John | Like, you gotta run harder or, you know,
-kept | next-line | 8564.085 | 8577.795 | - | John | It's causing my application to, there's 
-kept | next-line | 8578.335 | 8599.785 | - | John | I'm not, I know if I just like remember 
-kept | next-line | 8599.785 | 8634.285 | - | John | You know, like I am kind of weird in som
-kept | whole-recording | 1932.930 | 1943.190 | - | narrator | John can't rewind his life. He can't tel
-kept | unique-substring | 9802.215 | 9806.475 | - | John | I I think that would be like, there'd be
-kept | next-line | 9806.475 | 9817.605 | - | John | To myself, it would be like, because you
+kept | exact | 8543.025 | 8564.085 | - | John | Like, you gotta run harder or, you know,
+kept | exact | 8564.085 | 8577.795 | - | John | It's causing my application to, there's 
+kept | extra-words | 8578.335 | 8599.785 | - | John | I'm not, I know if I just like remember 
+kept | extra-words | 8599.785 | 8634.285 | - | John | You know, like I am kind of weird in som
+kept | fuzzy | 1932.930 | 1943.190 | - | narrator | John can't rewind his life. He can't tel
+kept | exact | 9802.215 | 9806.475 | - | John | I I think that would be like, there'd be
+kept | extra-words | 9806.475 | 9817.605 | - | John | To myself, it would be like, because you
 kept | extra-words | 9502.395 | 9515.085 | - | John | I think that the thing that I was missin
-kept | next-line | 9515.115 | 9540.480 | - | John | But like, I think I would encourage, you
-kept | next-line | 9540.480 | 9553.320 | - | John | Because like, I think that's like a key 
-kept | next-line | 1949.975 | 1954.860 | - | narrator | When it comes to tech, John says: don’t 
+kept | extra-words | 9515.115 | 9540.480 | - | John | But like, I think I would encourage, you
+kept | extra-words | 9540.480 | 9553.320 | - | John | Because like, I think that's like a key 
+kept | exact | 1949.975 | 1954.860 | - | narrator | When it comes to tech, John says: don’t 
 kept | extra-words | 9634.635 | 9650.445 | - | John | Like, yeah, like, chase the thing you lo
-kept | unique-substring | 10371.600 | 10376.910 | - | John | like I feel like my life continues to ge
-kept | next-line | 10376.910 | 10398.240 | - | John | Like, where it's like, you know you know
+kept | exact | 10371.600 | 10376.910 | - | John | like I feel like my life continues to ge
+kept | extra-words | 10376.910 | 10398.240 | - | John | Like, where it's like, you know you know
 kept | extra-words | 8651.295 | 8659.815 | - | John | But like but I think currently the ba th
 kept | extra-words | 8768.715 | 8787.615 | - | John | I'm not actually like being able to say 
 miss | not-found | - | - | - | narrator | That’s the show. Big thanks to John for 
@@ -263,7 +263,7 @@ miss | not-found | - | - | - | narrator | I think we could all benefit from that
 miss | not-found | - | - | - | narrator | If you enjoyed this episode, please tell
 miss | not-found | - | - | - | narrator | You can also join our CoRecursive commun
 miss | not-found | - | - | - | narrator | If you want to support the show and help
-kept | anchor-rescue | 2092.680 | 2095.650 | - | narrator | Until next time, thank you so much for l
+kept | exact | 2092.680 | 2095.650 | - | narrator | Until next time, thank you so much for l
 
 ## clips: labels
 sha edits e1c71157f0815e54

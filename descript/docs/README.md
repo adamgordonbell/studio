@@ -33,7 +33,6 @@ A page belongs here if it says how something is, or why. Work logs and dated inv
 | [clean-into-descript.md](clean-into-descript.md) | How does a cleaned transcript go back onto the recordings? |
 | [episode-sources.md](episode-sources.md) | What are an episode's recordings, and when are its draft and composition in step? `data.toml`, `check`, `sync`, `pull`, `apply`, a sequence recorded late |
 | [match-pipeline.md](match-pipeline.md) | How does `build` find a draft line in the audio? |
-| [match-pipeline-design-axes.md](match-pipeline-design-axes.md) | How to think about a change to that search |
 | [snap-cut-points.md](snap-cut-points.md) | Where does `build` put each cut, and why there? |
 | [comp-roundtrip.md](comp-roundtrip.md) | How do I edit a finished cut as text? `comp-pull`, `comp-push`, `apply` |
 | [logical-segments.md](logical-segments.md) | What does the optional `--segments` pass write? Nothing reads it yet |

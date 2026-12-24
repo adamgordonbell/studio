@@ -33,6 +33,12 @@ describe("a line said again right after itself", () => {
     expect(pinsReport({ pins, stale })).toEqual([`  line 3: {@1212.85} "the very first time I talked to him" (said at 20:09.51, 20:12.85)`]);
   });
 
+  it("gets it when the line before runs into the first take and the next line is long after the last", async () => {
+    const twice = "Gwendolyn gets her up to speed. She tells her about the poster, about cadence,"; // 2454.3 and 2461.5
+    const help = "How can I help?"; // plays up to 2453.0
+    expect((await run(help, twice, "> Gwyn: You get one shot.")).lines[1]).toBe(`${twice} {@2461.54}`);
+  });
+
   it("gets it when it is the first line, too: both its places are one run", async () => {
     expect((await run(NEAR)).lines).toEqual([`${NEAR} {@1212.85}`]);
   });

@@ -97,17 +97,17 @@ Only markers follow. `build` also starts a card at each heading; `apply` neither
 
 ## Which place a line means
 
-A line's words can be on the tape more than once: a script read aloud is full of retakes, and people say a thing twice. A line means what `build` would do with it (`lib/build/place-lines.ts` and `settle-lines.ts`, asked by `lib/episode/takes.ts`): there is no second rule, and it is the same for every line.
+A line's words can be on the tape more than once: a script read aloud is full of retakes, and people say a thing twice. A line means what `build` would do with it (`lib/build/choose-places.ts`): there is no second rule, and it is the same for every line.
 
 - Words said in one place mean that place.
-- **Words said in several places mean the one closest on the tape to the lines around it.** How far a place is: the seconds between it and the line before it, or between it and the line after it, whichever is less. A line that was said right after the one before it, or right before the one after it, is no distance at all, so a "Yeah." between two lines needs nothing. The lines around are the nearest ones in the same recording, whoever speaks; a line of another recording says nothing.
+- **Words said in several places mean the one closest on the tape to the lines around it.** The whole draft is laid out at once, so as to stay closest to the recordings: going from a line to the next one costs the square root of the time between them, up to a minute, which costs 1; anything further, and going back, costs 1 as well. The layout that costs least is taken. A line that was said right after the one before it, or right before the one after it, costs next to nothing, so a "Yeah." between two lines needs nothing. The lines around are the nearest ones in the same recording, whoever speaks; a line of another recording says nothing. A place that has the line not quite word for word costs 1 more, so it counts when it is beside a line around it.
 - A line ending in `{@<source seconds>}` means the place nearest that time.
-- ` ... ` inside a line leaves out what is between. The pieces of a line are taken from the places closest together. A `{@t}` names the first piece, and the later ones follow on.
+- ` ... ` inside a line leaves out what is between. Its pieces are lines like any other, of one recording. A `{@t}` names the first piece.
 
 Two answers are weak. The line is placed all the same, and is named:
 
 - **No place is within a minute of a line around it.** The line goes to the nearest of them, however far (the first, when no line around it is placed), and of takes one right after another, to the last. `build`, `check`, `pull` and `apply` name the line, the place it has and the others. Write the `{@t}` of another to choose it. A `{@t}` that is near none of the places is the same: the line goes to the one nearest that time, and is named.
-- **The line is said again at once** (three words or more, the next take within 6 s), as a script read aloud is, and the lines around do not say which take: the line before runs into the first and the last runs into the line after, or neither line is within 6 s. The closest take plays. `build`, `check` and `apply` name the line and its takes, and `descript pins <episode>` writes a `{@t}` on each such line naming the last take.
+- **The line is said again at once** (three words or more, the next take within 6 s), as a script read aloud is, unless a line around it is within 6 s of the last take and none is within 6 s of another one. A line before that runs into the first take says nothing: a retake is read from the same spot. The last take plays. `build`, `check` and `apply` name the line and its takes, and `descript pins <episode>` writes a `{@t}` on each such line naming the last take.
 
 `descript pins` reads the draft and the tape and changes only the draft. It lists each line it pins, with the takes. A `{@t}` with no take near it, because the line was recorded again, is chosen anew by the same rule, and said. A second run writes nothing. For the other take, `descript pin <draft> <line> <time>`.
 

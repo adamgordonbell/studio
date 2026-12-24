@@ -8,14 +8,10 @@ import type { ScriptSegment } from "../script.js";
 import { stripContinuation } from "./draft-model.js";
 
 /**
- * Each ellipsis piece anchors independently in audio (Tier 0 next-line picks
- * the first occurrence in the priorEnd window). A piece with too few words
- * can match a wrong occurrence — e.g. "Yeah ... so the burger thing" picks the
- * first "Yeah" after priorEnd, which may not be the one that precedes "so the
- * burger thing" in audio. Surface those for human review at build time.
- *
- * Threshold is conservative — 3+ words is usually enough to be locally unique
- * within a 60-second priorEnd window.
+ * A piece of a ` ... ` line with too few words can match a wrong occurrence: the
+ * "Yeah" of "Yeah ... so the burger thing" is the one closest to the lines around
+ * it, which may not be the one that was meant. Surface those for human review at
+ * build time. 3+ words is usually enough to be said once within a minute.
  */
 export const MIN_ELLIPSIS_PIECE_WORDS = 3;
 

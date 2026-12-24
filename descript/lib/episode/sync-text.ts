@@ -40,13 +40,16 @@
  */
 
 import { diffWords, type DiffHunk } from "../text/word-diff.js";
+import { choosePlaces } from "../build/choose-places.js";
 import { draftModel, type DraftModelLine, type Range } from "../build/draft-model.js";
 import { LABELLED, labelledLines, type LineReader, type Reading } from "./sources.js";
 import { UNLABELLED } from "../script.js";
 import { wordKey } from "../word-key.js";
 import { mustGet, pushTo } from "../maps.js";
 
-const NEAR = 60; // words: how far from its neighbours an ambiguous piece may sit
+const NEAR = 60; // words: how far from a change a piece it moved is looked for
+/** s — a word of a transcript, which has no times. */
+const WORD_SECONDS = 0.4;
 
 export interface Tok {
   /** index into the file's lines */
@@ -264,10 +267,18 @@ export interface PlacedDraft {
   occ: number[][];
 }
 
-/** Read a draft's kept lines into pieces and find where each sits in the transcript: a piece
- *  that occurs once is there; any other is taken at the occurrence nearest its neighbours
- *  (what the build looks for too). */
-export function placeDraft(old: Pick<Parsed, "toks" | "turns">, draft: string, read: LineReader = labelledLines): PlacedDraft {
+/** The words a draft's pieces are looked for in: with their times when they are a tape's, and by recording. */
+export interface Words {
+  toks: readonly (Tok & { t0?: number; t1?: number })[];
+  turns: Parsed["turns"];
+  /** which of them are one recording's: [from, to); all of them without it */
+  sources?: readonly { from: number; to: number }[];
+}
+
+/** Read a draft's kept lines into pieces and find where each sits in the transcript, word for word: of
+ *  several places, the one a build would take (lib/build/choose-places.ts). None when no line around it
+ *  says which. A transcript has no times, so there every word is as long, and a `{@t}` says nothing. */
+export function placeDraft(old: Words, draft: string, read: LineReader = labelledLines): PlacedDraft {
   const dLines = draft.split("\n");
   const pieces: Piece[] = [];
   const perLine = new Map<number, DraftLine>();
@@ -288,16 +299,17 @@ export function placeDraft(old: Pick<Parsed, "toks" | "turns">, draft: string, r
       return i + p.norms.length <= end && p.norms.every((n, j) => old.toks[i + j].norm === n);
     });
   const occ = pieces.map(occurrences);
-  occ.forEach((o, i) => { if (o.length === 1) pieces[i].at = o[0]; });
-  pieces.forEach((p, i) => {
-    if (p.at !== undefined || occ[i].length === 0) return;
-    let prev: number | undefined, next: number | undefined;
-    for (let j = i - 1; j >= 0 && prev === undefined; j--) if (occ[j].length === 1) prev = occ[j][0] + pieces[j].norms.length;
-    for (let j = i + 1; j < pieces.length && next === undefined; j++) if (occ[j].length === 1) next = occ[j][0];
-    const afterPrev = prev === undefined ? [] : occ[i].filter((s) => s - prev >= -5 && s - prev <= NEAR).sort((x, y) => x - y);
-    const beforeNext = next === undefined ? [] : occ[i].filter((s) => next - (s + p.norms.length) >= -5 && next - (s + p.norms.length) <= NEAR).sort((x, y) => y - x);
-    p.at = afterPrev[0] ?? beforeNext[0];
+  const copyAt = (tok: number, words: number) => ({
+    tok,
+    ref: String(old.sources?.findIndex((s) => tok >= s.from && tok < s.to) ?? 0),
+    start: old.toks[tok].t0 ?? tok * WORD_SECONDS,
+    end: old.toks[tok + words - 1].t1 ?? (tok + words) * WORD_SECONDS,
   });
+  const timed = old.toks.some((t) => t.t0 !== undefined);
+  choosePlaces(pieces.map((p, i) => {
+    const pin = timed && p.k === 0 ? perLine.get(p.line)?.model.anchor?.seconds : undefined;
+    return { copies: occ[i].map((tok) => copyAt(tok, p.norms.length)), who: p.spk, words: p.norms.length, follows: p.k > 0, ...(pin === undefined ? {} : { pin }) };
+  })).forEach(({ place, why }, i) => { if (why !== "nothing-near") pieces[i].at = place?.tok; });
 
   return { markdown: draft, lines: dLines, pieces, perLine, occ };
 }
@@ -425,11 +437,12 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
   // ── draft: place every piece in the old transcript, then re-cut the ones a hunk touches ──
   // The words of its speakers in every transcript, this one's first: a line cut from another one stays.
   const mine = new Set(old.toks.map((t) => t.spk));
-  const all: Pick<Parsed, "toks" | "turns"> = { toks: [...old.toks], turns: new Map(old.turns) };
+  const all = { toks: [...old.toks], turns: new Map(old.turns), sources: [{ from: 0, to: old.toks.length }] };
   for (const file of elsewhere) {
     if (!file.toks.some((t) => mine.has(t.spk))) continue;
     const from = all.toks.length, turn = Math.max(-1, ...all.turns.keys()) + 1;
     for (const t of file.toks) all.toks.push({ ...t, turn: t.turn + turn });
+    all.sources.push({ from, to: all.toks.length });
     for (const [k, [a, z]] of file.turns) all.turns.set(k + turn, [a + from, z + from]);
   }
   const placed = placeDraft(all, draft, (l) => {

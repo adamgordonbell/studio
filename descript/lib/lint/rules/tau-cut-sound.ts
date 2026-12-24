@@ -67,6 +67,7 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { earlier, later, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { labelsToDecide } from "../../labels.js";
 import { compClip } from "../subject.js";
 import type { HeardClip } from "../comp-view.js";
 import { isClosable, SAME_EDGE_S, seamBeside } from "../../close-seam.js";
@@ -244,7 +245,7 @@ export const tauCutSoundRule = defineRule({
     const tilingOf = new Map<string, Tiling<TrackT>>();
     const tiling = (tr: TrackEnergy): Tiling<TrackT> => {
       let l = tilingOf.get(tr.name);
-      if (!l) tilingOf.set(tr.name, (l = labels.forTrack(tr.name)?.tiling ?? Tiling.none()));
+      if (!l) tilingOf.set(tr.name, (l = labelsToDecide(labels.forTrack(tr.name)).tiling ?? Tiling.none()));
       return l;
     };
 

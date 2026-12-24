@@ -13,6 +13,7 @@
 import type { DescriptDocument, ResolvedProject, ResolvedSequence, SequenceScope } from "../types.js";
 import type { Issue } from "../lint/types.js";
 import { resolveProject, sequenceLabel } from "../doc-helpers.js";
+import { missingFor, type Missing } from "../lint/inputs.js";
 import { allRules, runLint } from "../lint/index.js";
 import { sequenceOf } from "../lint/subject.js";
 import { twinGroups } from "../sequence-twins.js";
@@ -26,20 +27,20 @@ export function namedSequence(project: ResolvedProject, name?: string): { seq: R
   return { seq, label: sequenceLabel(seq), scope: twinned ? { sequenceRefIds: [seq.mediaRef.id] } : undefined };
 }
 
-/** The named sequence's text against `transcriptPath`: its seq-transcript-drift rows, or the
- *  inputs the rule lacked (`skipped`). */
+/** The named sequence's text against `transcriptPath`: its seq-transcript-drift rows, or what
+ *  the rule lacked (`notRun`). */
 export function sequenceTranscriptDrift(
   doc: DescriptDocument,
   name: string | undefined,
   transcriptPath: string,
   projectId?: string,
-): { label: string; issues: Issue[]; skipped?: string[] } {
+): { label: string; issues: Issue[]; notRun?: Missing[] } {
   const { seq, label, scope } = namedSequence(resolveProject(doc), name);
   const rule = allRules.filter((r) => r.name === "seq-transcript-drift");
   const result = runLint(doc, rule, { projectId, transcripts: { [label]: transcriptPath }, ...(scope ? { scope } : {}) });
   const issues = (result.issuesByRule.get("seq-transcript-drift") ?? []).filter(
     (i) => sequenceOf(i.subject) === seq.mediaRef.id,
   );
-  const skipped = result.skipped.get("seq-transcript-drift");
-  return { label, issues, ...(skipped ? { skipped: [...skipped] } : {}) };
+  const notRun = missingFor(result.notRun.get("seq-transcript-drift"), label);
+  return { label, issues, ...(notRun.length ? { notRun } : {}) };
 }

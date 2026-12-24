@@ -5,9 +5,9 @@ import { allRules, type LintResult, type Rule } from "../lib/lint/index.js";
 import { tierEdit } from "./ui-edit-slice.js";
 
 const finding = (severity: "error" | "warn" | "info", more: object = {}) => ({ severity, message: `a ${severity}`, data: {}, subject: { is: "document" }, ...more });
-const found = (byRule: Record<string, object[]>, skipped: [string, string[]][] = []) => {
+const found = (byRule: Record<string, object[]>, notRun: [string, object[]][] = []) => {
   const all = Object.values(byRule).flat() as { fixable?: boolean }[];
-  return { issuesByRule: new Map(Object.entries(byRule)), total: all.length, fixable: all.filter((i) => i.fixable).length, skipped: new Map(skipped) } as unknown as LintResult;
+  return { issuesByRule: new Map(Object.entries(byRule)), total: all.length, fixable: all.filter((i) => i.fixable).length, notRun: new Map(notRun) } as unknown as LintResult;
 };
 
 describe("selectRules", () => {
@@ -58,8 +58,8 @@ describe("lintReportLines", () => {
   });
   it("Clean only when every rule could look", () => {
     expect(lintReportLines(found({}), rules, doc).at(-1)).toBe("Clean.");
-    expect(lintReportLines(found({}, [["a", ["tracks", "mix"]]]), rules, doc).slice(-2)).toEqual([
-      "NOT RUN: a — needs tracks, mix, which this run could not resolve", "No issues from the rules that ran.",
+    expect(lintReportLines(found({}, [["a", [{ layer: "tracks", all: true, of: [] }]], ["b", [{ layer: "labels", all: false, of: [{ name: "kate", why: "cut short" }] }]]]), rules, doc).slice(-3)).toEqual([
+      "not run: a: no track audio", "partly run: b: no usable word labels (`just descript label` makes them) for kate (cut short)", "No issues where the rules could look.",
     ]);
   });
 });

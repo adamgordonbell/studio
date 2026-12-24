@@ -220,7 +220,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     }).then(d=>{
       if(!lintReplies(asked,open(),shown)||(d.head&&d.head.projectId!==projectId())) return;
       shown={view:asked.view,n:asked.n};
-      PR.rows=d.issues; PR.ignored=d.ignored||0; PR.questionSets=d.questions||[]; PR.lintError=null;
+      PR.rows=d.issues; PR.ignored=d.ignored||0; PR.questionSets=d.questions||[]; PR.notRun=d.notRun||[]; PR.lintError=null;
       if(PR.qSet&&!PR.questionSets.some(x=>x.set===PR.qSet)){ PR.qSet=""; PR.qOnly=false; }   // its set was cleared
       // Rows that do not know of an edit made here have what it cleared still in them: it stays hidden, and
       // an undo stays "re-checking". (No head: a server from before it said so.)
@@ -248,6 +248,15 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     if(!PR.lintError) return;
     const b=document.createElement("span"); b.id="linterr"; b.className="tdtag lowconf"; b.textContent="⚠ lint failed";
     b.title="the findings could not be loaded: "+PR.lintError+"\n\n"+(PR.rows.length?"the rows shown are from the last load that worked":"this is not “no problems”")+" — tried again after the next edit or a page reload";
+    A("#probtitle")?.after(b);
+  }
+  /** The badge that says some rules did not look: which and why on hover. */
+  function paintNotRun(){
+    A("#lintnotrun")?.remove();
+    const n=PR.notRun.length;
+    if(!n||PR.view==="history") return;
+    const b=document.createElement("span"); b.id="lintnotrun"; b.className="tdtag"; b.textContent="⊘ "+n+" not run";
+    b.title="these rules could not look, or not everywhere: no row of theirs does not mean clean\n\n"+PR.notRun.join("\n");
     A("#probtitle")?.after(b);
   }
   function seg(cls: string, items: { on: boolean; html: string; tip: string; id?: string; click: ()=>void }[]){
@@ -333,7 +342,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     }
   }
   function renderProbs(){
-    paintLintError();
+    paintNotRun(); paintLintError();
     if(PR.view==="history"){
       // the pool fire button belongs to the problems table — without this it lingers
       // from the last problems render, offering "Remove all" against the history feed

@@ -80,13 +80,14 @@ export function labelsPreflight(project: ResolvedProject, names: string[], proje
   return out;
 }
 
-/** The doc-only lint: how many findings, how many errors, and each regression rule's count. */
+/** The doc-only lint: how many findings, how many errors, each regression rule's count, and the rules it leaves out. */
 function lintCounts(doc: DescriptDocument): CheckState["lint"] {
   const r = runLint(structuredClone(doc), allRules.filter(isDocOnly));
   let errors = 0;
   for (const issues of r.issuesByRule.values()) errors += issues.filter((i) => i.severity === "error").length;
   const watch = Object.fromEntries(REGRESSION_RULES.map((rule) => [rule, r.issuesByRule.get(rule)?.length ?? 0]));
-  return { total: r.total, errors, watch };
+  const left = allRules.filter((x) => !isDocOnly(x)).map((x) => x.name);
+  return { total: r.total, errors, watch, notRun: [...left, ...r.notRun.keys()] };
 }
 
 export async function main() {

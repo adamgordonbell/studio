@@ -162,19 +162,14 @@ export const tauSuspectSliverRule = defineRule({
   name: "tau-suspect-sliver",
   description:
     "A composition clip under 0.5s carrying no words — what a fold trim leaves when you drag a handle all the way across and TRIM_MIN clamps instead of deleting. With word labels, a piece of a pause (source in order, silence on every track, no track word in it) is marked as such (info), and a wordless clip of any length that is not one is a check. Suspicion, never auto-fixed: a tiny wordless clip can be a deliberate breath. Remove it one at a time from the panel (comp shortens by the sliver).",
-  needs: ["project", "clocks", "labels"],
+  needs: ["project", "clocks"],
+  wants: ["labels"], // none: a short wordless clip is a row all the same, with no verdict
   // `inp`, not destructured: the project (and with it the clocks) is resolved only when a
   // wordless clip asks for a verdict.
   check: (inp) =>
     computeSlivers(inp.comps, () => {
       try {
-        return pauseJudge(inp.project, inp.clocks, (name) => {
-          try {
-            return inp.labels.forTrack(name);
-          } catch {
-            return null; // a document with no project id has no labels folder
-          }
-        });
+        return pauseJudge(inp.project, inp.clocks, (name) => inp.labels?.forTrack(name) ?? null);
       } catch {
         return undefined; // a project that does not resolve, or tracks with no clock: no verdict
       }

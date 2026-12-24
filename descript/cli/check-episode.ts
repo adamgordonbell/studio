@@ -45,6 +45,7 @@
  */
 
 import { findingText } from "../lib/lint/finding-time.js";
+import { missingFor } from "../lib/lint/inputs.js";
 import { compositionOf } from "../lib/lint/subject.js";
 import { labelsNeedPython } from "./ensure-labels.js";
 import fs from "node:fs";
@@ -178,11 +179,10 @@ async function main() {
       const label = found[i]?.label;
       if (!s.transcript || label === undefined) return;
       // the named sequence alone, against data.toml's file (not whatever the registry holds for others)
-      const { issues, skipped: not } = sequenceTranscriptDrift(doc, s.sequence, s.transcript, projectId);
+      const { issues, notRun: not } = sequenceTranscriptDrift(doc, s.sequence, s.transcript, projectId);
       sequences[i] = sequenceRow(`"${label}" ↔ ${rel(s.transcript)}`, issues.map((x) => findingText(x)), not, sequenceLink(named, s));
     });
     const compIssues = result.issuesByRule.get("comp-draft-missing") ?? [];
-    const not = result.skipped.get("comp-draft-missing");
     // Which side moved, and so which command puts it right? The stage says: a composition
     // nothing has touched since its build cannot be the one that changed.
     const fixFor = (comp: string): string =>
@@ -190,12 +190,13 @@ async function main() {
         ? `The composition has not been edited since it was built, so the draft was: \`descript build --replace\` applies it, or \`descript apply\` in place`
         : `If the draft was edited, \`descript apply\` puts it into the composition in place. If the composition was edited, \`descript pull\` makes the draft follow it`;
     for (const c of ptr.compositions) {
+      const not = missingFor(result.notRun.get("comp-draft-missing"), c.name);
       const inDoc = doc.compositions.find((x) => x.name === c.name)?.id ?? null; // null: not built yet, no finding is of it
       const facts: CompositionFacts = {
         comp: c.name,
         draft: rel(c.draft),
         inProject: [...compNames],
-        needs: not,
+        ...(not.length ? { notRun: not } : {}),
         missing: compIssues.filter((i) => compositionOf(i.subject) === inDoc).map((i) => findingText(i)),
         fix: fixFor(c.name),
       };
@@ -208,7 +209,7 @@ async function main() {
       // carry extra words back to a draft). `descript pull` now can, so the link is held to
       // "a pull would change nothing". This is what shows a clip that grew past its line,
       // and the short words a build plays through instead of cutting (its [BRIDGE] words).
-      if (compNames.has(c.name) && !not && texts && fs.existsSync(c.draft)) {
+      if (compNames.has(c.name) && !not.length && texts && fs.existsSync(c.draft)) {
         if (!cutFromSources(ptr, c)) {
           // A draft cut from some other file cannot be compared with what the sequence plays:
           // the comparison reads the composition's words out of the sequence's transcript.

@@ -79,7 +79,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       expect(fs.readFileSync(transcript, "utf8")).toBe(sequenceMarkdown(doc, TWIN, {})); // sync: in step
       const r = sequenceTranscriptDrift(doc, TWIN, transcript);
       expect(r.label).toBe(TWIN);
-      expect(r.skipped).toBeUndefined();
+      expect(r.notRun).toBeUndefined(); // its own transcript is there; its twin's is not its business
       expect(r.issues).toEqual([]);
     });
 

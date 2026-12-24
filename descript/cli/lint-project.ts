@@ -55,6 +55,7 @@ import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type Tr
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
 import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly, type LintResult, type LintSupplied, type Rule } from "../lib/lint/index.js";
+import { notRunText } from "../lib/lint/inputs.js";
 import { currentRule } from "../lib/lint/rule-names.js";
 import { repairOf } from "../lib/lint/repairs.js";
 import { subjectLabel } from "../lib/lint/subject.js";
@@ -89,7 +90,7 @@ export const narrowTo = (doc: DescriptDocument, compositionId: string | undefine
   compositionId === undefined ? doc : { ...doc, compositions: doc.compositions.filter((c) => c.id === compositionId) };
 
 /** A run's findings rule by rule, then the summary, as printed. Knows nothing of --fix. */
-export function lintReportLines(result: Pick<LintResult, "issuesByRule" | "total" | "fixable" | "skipped">, rules: Rule[], doc: Parameters<typeof subjectLabel>[1]): string[] {
+export function lintReportLines(result: Pick<LintResult, "issuesByRule" | "total" | "fixable" | "notRun">, rules: Rule[], doc: Parameters<typeof subjectLabel>[1]): string[] {
   const out: string[] = [];
   for (const rule of rules) {
     const issues = result.issuesByRule.get(rule.name) ?? [];
@@ -99,8 +100,8 @@ export function lintReportLines(result: Pick<LintResult, "issuesByRule" | "total
   }
   out.push(`\n--- Summary ---`, `Total issues: ${result.total}  (${result.fixable} fixable)`);
   // A rule that could not look is not a clean rule: say which, and what it was missing.
-  for (const [name, layers] of result.skipped) out.push(`NOT RUN: ${name} — needs ${layers.join(", ")}, which this run could not resolve`);
-  if (result.total === 0) out.push(result.skipped.size ? "No issues from the rules that ran." : "Clean.");
+  for (const [name, missing] of result.notRun) out.push(notRunText(name, missing));
+  if (result.total === 0) out.push(result.notRun.size ? "No issues where the rules could look." : "Clean.");
   return out;
 }
 

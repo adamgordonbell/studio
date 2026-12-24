@@ -38,6 +38,7 @@ interface PassingElements {
   "#clientgo": HTMLButtonElement;
   "#clientlater": HTMLButtonElement;
   "#linterr": HTMLElement;
+  "#lintnotrun": HTMLElement;
   "#tripwarn": HTMLElement;
   "#tripx": HTMLElement;
   "#ackmerges": HTMLButtonElement;

@@ -20,6 +20,8 @@ import type { StatusResponse } from "../../lib/fst/routes.js";
 import { labelsToDecide } from "../../lib/labels.js";
 import { silenceTilesByRef, type LabelsByRef } from "../../lib/label-lift.js";
 import { LintReuse, liveRules, runLintYielding } from "../../lib/lint/index.js";
+import { notRunText, type Missing } from "../../lib/lint/inputs.js";
+import type { LiveRule } from "../../lib/lint/rule-names.js";
 import type { Issue } from "../../lib/lint/types.js";
 import type { DescriptDocument, ResolvedProject } from "../../lib/types.js";
 import { hashDoc } from "./session.js";
@@ -27,7 +29,15 @@ import { hashDoc } from "./session.js";
 type At = Head<DescriptDocument, ResolvedProject>;
 type Kept<T> = PerHead<DescriptDocument, ResolvedProject, T>;
 
+/** What a lint of one head found, and the rules that did not look, or not everywhere, with what they lacked. */
+export interface Found {
+  issues: Issue[];
+  notRun: [LiveRule, Missing[]][];
+}
+
 export interface LintPlane {
+  /** `issues`, with the rules that could not look. */
+  found(view: View): Promise<Found>;
   /** The findings of the head as it is when they are handed over, never of one an edit has replaced. */
   issues(view: View): Promise<Issue[]>;
   /** The findings of the head, if they have been worked out. */
@@ -49,7 +59,7 @@ const RECHECK_DELAY_MS = 1_500;
 interface Values {
   mix: Kept<EnergyMap>;
   tracks: Kept<TrackEnergy[]>;
-  issues: Kept<Issue[]>;
+  found: Kept<Found>;
   /** per rule, what it found and exactly what it read (lib/lint/reuse.ts) */
   reuse: LintReuse;
   /** the draft files as the last lint read them: a rewritten draft is a relint */
@@ -79,7 +89,7 @@ export function lintPlane(o: {
         return resolveProjectEnergy(project, refs, { fetcher });
       }),
       tracks: keep(({ project }) => resolveTrackEnergyAsync(project, { fetcher })),
-      issues: keep((head) => lint(view, v, head)),
+      found: keep((head) => lint(view, v, head)),
       reuse: new LintReuse(),
       drafts: "",
     };
@@ -89,7 +99,7 @@ export function lintPlane(o: {
 
   const draftsOf = (view: View): string => draftManifestFiles(view.session.projectId).map(fileStamp).join("|");
 
-  async function lint(view: View, v: Values, head: At): Promise<Issue[]> {
+  async function lint(view: View, v: Values, head: At): Promise<Found> {
     const { doc, project } = head;
     const { projectId } = view.session;
     const isHead = () => view.session.doc === doc;
@@ -99,9 +109,9 @@ export function lintPlane(o: {
       o.diskCache === null
         ? null
         : lintCacheKey({ docHash: isHead() ? view.session.hash() : hashDoc(doc), scope: project.scope, code: o.diskCache, dirs: [labelsDir], files: draftManifestFiles(projectId) });
-    const onDisk = cacheKey ? readLintCache<Issue>(projectId, cacheKey) : null;
+    const onDisk = cacheKey ? readLintCache<Found>(projectId, cacheKey) : null;
     if (onDisk) {
-      console.log(`   ⏱ lint: ${onDisk.length} issue(s) from the cache (document, code and input files unchanged)`);
+      console.log(`   ⏱ lint: ${onDisk.issues.length} issue(s) from the cache (document, code and input files unchanged)`);
       void v.mix.of(head).then(() => v.tracks.of(head)).catch(() => {}); // edits and the audio rules want them soon; nobody waits here
       if (isHead()) ready(view);
       return onDisk;
@@ -116,7 +126,7 @@ export function lintPlane(o: {
     logLint(result, { energy: t1 - t0, tracks: t2 - t1, rules: Date.now() - t2 });
     // what a full lint has to agree with, taken before the stamps below go into the same objects
     const reused = result.reuse && result.reuse.rules + result.reuse.comps > 0 ? JSON.stringify([...result.issuesByRule]) : null;
-    const all = stamped(result.issuesByRule, project);
+    const all: Found = { issues: stamped(result.issuesByRule, project), notRun: [...result.notRun] };
     if (isHead()) {
       if (cacheKey) writeLintCache(projectId, cacheKey, all);
       ready(view);
@@ -131,7 +141,7 @@ export function lintPlane(o: {
    *  dropped, and the log and /status say so. An edit meanwhile ends it; the next relint gets its own. */
   async function recheck(view: View, v: Values, { doc, project }: At, served: string, supplied: Parameters<typeof runLintYielding>[2], cacheKey: string | null): Promise<void> {
     const moved = () => view.session.doc !== doc;
-    await v.issues.quiet();
+    await v.found.quiet();
     const full = moved() ? null : await runLintYielding(doc, liveRules, supplied, { stop: moved });
     if (!full || full.stopped || moved()) {
       check.superseded++;
@@ -146,22 +156,24 @@ export function lintPlane(o: {
     check.lastMismatch = { at: Date.now(), projectId, rules };
     console.error(`   ✖✖ LINT REUSE MISMATCH (${projectId.slice(0, 8)}): the reused relint differed from a full one in ${rules.join(", ")} — showing the full result; a docReads declaration or staged part is wrong (lib/lint/reuse.ts)`);
     v.reuse.clear();
-    const all = stamped(full.issuesByRule, project);
+    const all: Found = { issues: stamped(full.issuesByRule, project), notRun: [...full.notRun] };
     if (cacheKey) writeLintCache(projectId, cacheKey, all);
-    v.issues.put(doc, all);
+    v.found.put(doc, all);
     ready(view);
   }
 
   const tracks: LintPlane["tracks"] = (view) => valuesOf(view).tracks.latest();
+  const found: LintPlane["found"] = (view) => {
+    const v = valuesOf(view);
+    // the rules on drafts read files the document does not name
+    if (v.found.cached && v.drafts !== draftsOf(view)) v.found.drop();
+    return v.found.latest();
+  };
   return {
     check,
-    issues: (view) => {
-      const v = valuesOf(view);
-      // the rules on drafts read files the document does not name
-      if (v.issues.cached && v.drafts !== draftsOf(view)) v.issues.drop();
-      return v.issues.latest();
-    },
-    cached: (view) => kept.get(view)?.issues.cached ?? null,
+    found,
+    issues: async (view) => (await found(view)).issues,
+    cached: (view) => kept.get(view)?.found.cached?.issues ?? null,
     mix: (view) => valuesOf(view).mix.latest(),
     tracks,
     tiles: async (view) => {
@@ -187,7 +199,7 @@ function stamped(byRule: ReadonlyMap<string, Issue[]>, project: ResolvedProject)
 /** Where a relint's time went (docs/edit-latency.md). `rules` is the wall clock, `in-rules` the time inside
  *  the rules: the gap went to other requests. */
 function logLint(result: Awaited<ReturnType<typeof runLintYielding>>, ms: { energy: number; tracks: number; rules: number }): void {
-  if (result.skipped.size) console.log(`   lint: not run — ${[...result.skipped].map(([n, l]) => `${n} (no ${l.join(", ")})`).join(", ")}`);
+  for (const [rule, missing] of result.notRun) console.log(`   lint: ${notRunText(rule, missing)}`);
   const slow = [...(result.msByRule ?? [])]
     .filter(([, t]) => t >= 100)
     .sort((a, b) => b[1] - a[1])

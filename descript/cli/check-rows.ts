@@ -2,6 +2,7 @@
  * check-rows.ts — what `descript check` says of each link, from what cli/check-episode.ts read.
  * Facts in, rows out; nothing here reads a file, the registry or the project.
  */
+import { missingText, type Missing } from "../lib/lint/inputs.js";
 import type { GateAction } from "../lib/episode/return-gate.js";
 import type { ApartWhy } from "../lib/episode/plays.js";
 import { inStep, outOfStep, type Pull } from "../lib/episode/comp-plays.js";
@@ -41,9 +42,9 @@ export const labelsRow = (stale: string[], tracks: number, projectId: string): C
     ? row("fail", "labels current", `${stale.map((n) => `"${n}"`).join(", ")}: no labels, or labels made from older words. \`descript label ${projectId.slice(0, 8)}\` makes them`)
     : row("ok", "labels current", `${tracks} track(s)`);
 
-/** `name`: the pair as shown. `needs`: what the comparison lacked, when it could not run. */
-export const sequenceRow = (name: string, differences: string[], needs?: string[], link = SEQUENCE_LINK): CheckRow =>
-  needs ? row("skip", link, `${name}: rule could not run (needs ${needs.join(", ")})`)
+/** `name`: the pair as shown. `notRun`: what the comparison lacked, when it could not run. */
+export const sequenceRow = (name: string, differences: string[], notRun?: Missing[], link = SEQUENCE_LINK): CheckRow =>
+  notRun ? row("skip", link, `${name}: not compared, ${missingText(notRun)}`)
   : differences.length ? row("fail", link, `${name}: ${differences.length} difference(s)`, differences.map((d) => `  ${d}`))
   : row("ok", link, name);
 
@@ -54,7 +55,7 @@ export interface CompositionFacts {
   /** every composition the project has */
   inProject: string[];
   /** what the missing-words rule lacked, when it could not run */
-  needs?: string[];
+  notRun?: Missing[];
   /** words the draft has that the composition does not play, one line each */
   missing: string[];
   /** the command that puts a difference right */
@@ -69,7 +70,7 @@ export function compositionRow(f: CompositionFacts): CheckRow {
   const link = compositionLink(f.comp);
   const name = `"${f.comp}" ↔ ${f.draft}`;
   if (!f.inProject.includes(f.comp)) return row("fail", link, `no composition "${f.comp}" in the project (it has: ${f.inProject.map((n) => JSON.stringify(n)).join(", ")})`);
-  if (f.needs) return row("skip", link, `${name}: rule could not run (needs ${f.needs.join(", ")})`);
+  if (f.notRun) return row("skip", link, `${name}: not compared, ${missingText(f.notRun)}`);
   if (typeof f.pull === "object" && "cutFrom" in f.pull) {
     return row("skip", link, `${name}: the draft is cut from ${f.pull.cutFrom}, not the sequence's transcript (${f.pull.notFrom}), so extra words the composition plays cannot be checked. Point its \`transcript\` at the sequence's.`);
   }

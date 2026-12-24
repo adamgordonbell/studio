@@ -8,7 +8,7 @@ Related: how urgent a row is and how the panel is filtered, [fst-triage-design.m
 
 **A rule is one model** (`defineRule`, `lib/lint/types.ts`). It declares:
 
-- the **layers** it reads (`needs`, `wants`; the list is in `lib/lint/inputs.ts`): the document, the resolved project, each track's sound, the labels, the draft. Its `check` gets those and no others. When a run cannot supply a layer the rule needs, the rule is reported as skipped, not as clean;
+- the **layers** it reads (`needs`, `wants`; the list is in `lib/lint/inputs.ts`): the document, the resolved project, each track's sound, the labels, the draft. Its `check` gets those and no others. When there is none of a layer the rule needs (no track audio, no label file, no recorded draft or transcript) the rule is reported as **not run**; when some tracks, compositions or sequences have it and others do not, as **partly run**, with the ones it did not look at. That is a line of its own in `lint`, `check`, `descript problems`, the panel's `⊘ n not run` badge and the server log, never a finding and never "Clean". `fix-run` checks with the rules that read the document alone, and names the rest under its table;
 - its **payload**, typed by the rule's name (`lib/lint/payloads.ts`);
 - what part of the document it reads (`docReads`), so that the editor can keep its findings after an edit elsewhere. `test/lint-reuse.test.ts` holds each declaration to a full run.
 

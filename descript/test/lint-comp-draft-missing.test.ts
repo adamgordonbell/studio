@@ -75,10 +75,10 @@ describe("comp-draft-missing", () => {
     expect(issues[0].message).toMatch(/is it the draft this was built from/);
   });
 
-  it("leaves a composition with no recorded draft alone, and the run is not skipped", () => {
+  it("a composition with no recorded draft gives no row, and the run says it was not looked at", () => {
     const res = runLint(docOf(["anything"]), [compDraftMissingRule], { drafts: {} });
     expect(res.total).toBe(0);
-    expect(res.skipped.size).toBe(0);
+    expect(res.notRun.get("comp-draft-missing")).toMatchObject([{ layer: "drafts", all: true }]);
   });
 });
 

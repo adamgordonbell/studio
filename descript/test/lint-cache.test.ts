@@ -24,8 +24,8 @@ describe("lint cache", () => {
   const parts = () => ({ docHash: "h1", scope: null as unknown, code: "c1", dirs: [path.join(dir, "labels")], files: [path.join(dir, "pair.json"), path.join(dir, "draft.md")] });
 
   it("returns what was written for the same key, and nothing for another", () => {
-    writeLintCache("p", "k1", [{ rule: "r", n: 1 }], dir);
-    expect(readLintCache("p", "k1", dir)).toEqual([{ rule: "r", n: 1 }]);
+    writeLintCache("p", "k1", { issues: [{ rule: "r", n: 1 }] }, dir);
+    expect(readLintCache("p", "k1", dir)).toEqual({ issues: [{ rule: "r", n: 1 }] });
     expect(readLintCache("p", "k2", dir)).toBeNull();
     expect(readLintCache("other", "k1", dir)).toBeNull();
   });

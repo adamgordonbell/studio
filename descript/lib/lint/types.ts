@@ -51,9 +51,8 @@ export function issuesOf<I extends IssueData, N extends LiveRule>(issues: readon
 export interface Rule<N extends LiveRule = LiveRule, L extends LayerName = LayerName, O extends LayerName = LayerName> {
   name: N;
   description: string;
-  /** The layers `check` cannot run without (lint/inputs.ts). When the caller has no way to
-   *  supply one — no source audio for `tracks` or `mix` — the rule is not run and the runner
-   *  reports it skipped. Omitted = the rule reads only the document. */
+  /** The layers `check` cannot look without (lint/inputs.ts). Where one is not there — no source audio,
+   *  no label file for a track — the runner reports the rule not run, or run only in part. Omitted = the rule reads only the document. */
   needs?: readonly L[];
   /** Layers `check` reads when they are there and manages without when they are not. */
   wants?: readonly O[];

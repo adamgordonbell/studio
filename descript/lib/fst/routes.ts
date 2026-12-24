@@ -271,6 +271,8 @@ export interface LintResponse {
   count: number;
   ignored: number;
   issues: LintRow[];
+  /** the rules that did not look, or not everywhere, and why: a line each. No row of theirs is not "clean" */
+  notRun: string[];
   /** question sets (only on ?marks=1) */
   questions?: QuestionSetSummary[];
 }

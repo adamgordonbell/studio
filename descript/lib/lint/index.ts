@@ -12,7 +12,7 @@ import type { Edit } from "../store/types.js";
 import { appProblems, newAppProblems } from "../app-validate.js";
 import { layersOf } from "./types.js";
 import { repairEdits, repairOf } from "./repairs.js";
-import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
+import { lintPlan, runRule, type LayerName, type Missing, type LintSources } from "./inputs.js";
 import type { LintReuse, ReuseStats } from "./reuse.js";
 import { alignmentWordOverlongRule } from "./rules/alignment-word-overlong.js";
 import { tauOverhangRule } from "./rules/tau-overhang.js";
@@ -172,10 +172,9 @@ export interface LintResult {
   issuesByRule: Map<LiveRule, Issue[]>;
   total: number;
   fixable: number;
-  /** Rules that did NOT run, with the layers they need that this run could not supply (no
-   *  source audio). They have an empty entry in `issuesByRule`; this is how to tell that
-   *  empty from "ran and found nothing". */
-  skipped: Map<LiveRule, LayerName[]>;
+  /** Rules that did not look, or not everywhere, with what they lacked (lint/inputs.ts `cannotRun` tells
+   *  the two apart). An empty entry in `issuesByRule` is "found nothing" only for a rule not here. */
+  notRun: Map<LiveRule, Missing[]>;
   /** Per-rule wall ms (runLintYielding only) — the server logs the slow ones per relint. */
   msByRule?: Map<LiveRule, number>;
   /** ms spent inside rule.check, summed — vs the caller's wall clock, the difference is
@@ -223,18 +222,18 @@ export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplie
   const src = { doc, ...supplied };
   const plan = planned(src, opts);
   const issuesByRule = new Map<LiveRule, Issue[]>();
-  const skipped = new Map<LiveRule, LayerName[]>();
+  const notRun = new Map<LiveRule, Missing[]>();
   let total = 0;
   let fixable = 0;
   for (const rule of rules) {
     const r = plan.check(rule);
-    if ("missing" in r) skipped.set(rule.name, r.missing);
-    const issues = "issues" in r ? r.issues : [];
+    if (r.missing.length) notRun.set(rule.name, r.missing);
+    const { issues } = r;
     issuesByRule.set(rule.name, issues);
     total += issues.length;
     fixable += issues.filter((i) => i.fixable).length;
   }
-  return { issuesByRule, total, fixable, skipped, ...(plan.stats ? { reuse: plan.stats } : {}) };
+  return { issuesByRule, total, fixable, notRun, ...(plan.stats ? { reuse: plan.stats } : {}) };
 }
 
 /** runLint, yielding the event loop between rules. For servers (fst-serve runs a
@@ -250,26 +249,26 @@ export async function runLintYielding(
   const src = { doc, ...supplied };
   const plan = planned(src, opts);
   const issuesByRule = new Map<LiveRule, Issue[]>();
-  const skipped = new Map<LiveRule, LayerName[]>();
+  const notRun = new Map<LiveRule, Missing[]>();
   const msByRule = new Map<LiveRule, number>();
   let total = 0;
   let fixable = 0;
   let ruleMs = 0;
   for (const rule of rules) {
     await new Promise((r) => setImmediate(r));
-    if (opts.stop?.()) return { issuesByRule, total, fixable, skipped, msByRule, ruleMs, stopped: true };
+    if (opts.stop?.()) return { issuesByRule, total, fixable, notRun, msByRule, ruleMs, stopped: true };
     const t0 = performance.now();
     const r = plan.check(rule);
     const ms = performance.now() - t0;
-    if ("missing" in r) skipped.set(rule.name, r.missing);
-    const issues = "issues" in r ? r.issues : [];
+    if (r.missing.length) notRun.set(rule.name, r.missing);
+    const { issues } = r;
     msByRule.set(rule.name, ms);
     ruleMs += ms;
     issuesByRule.set(rule.name, issues);
     total += issues.length;
     fixable += issues.filter((i) => i.fixable).length;
   }
-  return { issuesByRule, total, fixable, skipped, msByRule, ruleMs, ...(plan.stats ? { reuse: plan.stats } : {}) };
+  return { issuesByRule, total, fixable, notRun, msByRule, ruleMs, ...(plan.stats ? { reuse: plan.stats } : {}) };
 }
 
 /** The repairs as the runs the action log records them in: all together as one run (op "lint-fix"), then each

@@ -40,7 +40,7 @@ import { listCompTaus, findComp } from "../lib/comp-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { appliedPlan, clipsListed, handCuts, lastLines, lineOfOneClip, namesCut, withoutLine, wordsOff } from "../lib/episode/live-walk.js";
 import { readRecord, RECORDS, writeRecord } from "../lib/episode/step-record.js";
-import { COMPOSITION } from "../lib/episode/walk-edits.js";
+import { COMPOSITION, EDITS } from "../lib/episode/walk-edits.js";
 import { mulberry32 } from "../lib/seeded-rng.js";
 import { countWords } from "../lib/episode/step-words.js";
 import type { DescriptDocument } from "../lib/types.js";
@@ -86,6 +86,19 @@ async function run(command: "apply" | "pull", ...flags: string[]): Promise<{ out
   }
   return { out: `${printed.join("\n")}\n`, code };
 }
+
+describe("words corrected in the script, and no sync yet", () => {
+  // the last says the same words, so only who says them tells
+  it.each(["correct a word in the script", "make two words one", "change who says some words"] as const)("%s: pull and apply both stop, and name sync", async (kind) => {
+    h.doc = EDITS.sync[kind](ep, mulberry32(2)).doc;
+    const was = JSON.stringify(h.doc);
+    fs.writeFileSync(draftFile(), withLine(ep.draft));
+    for (const r of [await run("pull"), await run("apply", "--apply", "--restore")]) {
+      expect(r).toMatchObject({ code: 2, out: expect.stringMatching(/The transcript of ".*" is not its text any more: run `descript sync \S+` first\./) as string });
+    }
+    expect([JSON.stringify(h.doc) === was, draft() === withLine(ep.draft)]).toEqual([true, true]);
+  });
+});
 
 describe("apply", () => {
   it("a new line needs no flag once the two were in step; before that it is asked about, and told how a record comes to be", async () => {

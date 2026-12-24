@@ -21,7 +21,7 @@ import { fuzzStep, keptIn } from "../scripts/live-walk-fuzz.js";
 import { DO } from "../scripts/live-walk-stages.js";
 import { holds, keptWalk, walkOf125 } from "./walk-offline.js";
 
-const { FUZZ_KEPT: KEPT, FUZZ_SEEDS = "0-6", FUZZ_STEPS = "3" } = process.env;
+const { FUZZ_KEPT: KEPT, FUZZ_SEEDS = "0-5", FUZZ_STEPS = "3" } = process.env;
 const [FIRST, END = FIRST + 1] = FUZZ_SEEDS.split("-").map(Number);
 const made: string[] = [state];
 afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });

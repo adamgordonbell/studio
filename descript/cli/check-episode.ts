@@ -16,7 +16,8 @@
  *
  *   1. sequence = transcript    the sequence's text is the transcript file, word for word
  *                               (lint seq-transcript-drift; a row for each, when data.toml
- *                               lists several)
+ *                               lists several), who says it included. While it does not hold no
+ *                               draft can be judged, and it is `sync` that is named
  *   2. draft legal              every kept piece of the draft says words its speaker says in a
  *                               row (lib/episode/legal-cut.ts). A line heard from a clip of no
  *                               named sequence is on no transcript, and is listed instead of failed
@@ -71,7 +72,7 @@ import { inStep, pullComposition, saidApart, sourceTexts } from "../lib/episode/
 import { readRecord, sinceRecord, writeRecord } from "../lib/episode/step-record.js";
 import type { Moved } from "../lib/episode/three-way.js";
 import { cutFromSources, mainSource, pairNamed, type CompositionPointer } from "../lib/episode/pointers.js";
-import { sequenceLink } from "../lib/episode/chain-check.js";
+import { driftIn, sequenceLink } from "../lib/episode/chain-check.js";
 import { oneSource, unlabelledSource, type Sources } from "../lib/episode/sources.js";
 import { unpinnedRepeats } from "../lib/episode/pin-repeats.js";
 import { readTape } from "../lib/episode/tape.js";
@@ -79,7 +80,7 @@ import { compositionStage, describeStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn } from "../lib/episode/return-gate.js";
-import { checkExit, compositionLink, compositionRow, fixFor, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
+import { checkExit, compositionLink, compositionRow, fixFor, fixSequence, fixStale, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
 import { mustGet } from "../lib/maps.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -186,8 +187,15 @@ export async function main() {
       if (!s.transcript || label === undefined) return;
       // the named sequence alone, against data.toml's file (not whatever the registry holds for others)
       const { issues, notRun: not } = sequenceTranscriptDrift(doc, s.sequence, s.transcript, projectId);
-      sequences[i] = sequenceRow(`"${label}" ↔ ${rel(s.transcript)}`, issues.map((x) => findingText(x)), not, sequenceLink(named, s));
+      const lines = issues.map((x) => findingText(x));
+      // the rule passes two words written as one, and a pull and an apply do not: a draft's words are told by theirs
+      if (!lines.length && !not && texts) {
+        const drift = driftIn(doc, texts[i]);
+        if (drift?.differences) lines.push(...drift.transcriptChanges.map((c) => `line ${c.from}: the transcript has “${c.before.join(" ")}” where the sequence has “${c.after.join(" ")}”`));
+      }
+      sequences[i] = sequenceRow(`"${label}" ↔ ${rel(s.transcript)}`, lines, not, sequenceLink(named, s), fixSequence({ episode: ptr.episodeDir, projectId: ptr.projectId, transcript: s.transcript, sequence: label }));
     });
+    const stale = sequences.some((r) => r.verdict === "fail");
     const compIssues = result.issuesByRule.get("comp-draft-missing") ?? [];
     /** Which side was edited since the last time in step (lib/episode/three-way.ts), where there is a record. */
     const movedIn = async (sources: Sources<string>, comp: string, draft: string): Promise<Moved> => {
@@ -221,6 +229,9 @@ export async function main() {
           // A draft cut from some other file cannot be compared with what the sequence plays:
           // the comparison reads the composition's words out of the sequence's transcript.
           facts.pull = { cutFrom: rel(c.transcript), notFrom: rel(mainSource(named).transcript ?? "") };
+        } else if (stale) {
+          facts.pull = "transcript differs";
+          facts.fix = fixStale(at.episode);
         } else {
           try {
             const draft = fs.readFileSync(c.draft, "utf8"), pulled = await pullComposition(doc, texts, c.name, draft);
@@ -233,8 +244,8 @@ export async function main() {
             said.set(c.name, saidApart(pulled));
             repeats.set(c.name, repeatsRows(rel(c.draft), ptr.episodeDir, await unpinnedRepeats(readTape(whole, texts), fs.readFileSync(c.draft, "utf8"))).concat(guessRows(rel(c.draft), pulled.guessed)));
           } catch {
-            // a transcript is not its sequence's text: that link reports it, and this one cannot be judged until it holds
             facts.pull = "transcript differs";
+            facts.fix = fixStale(at.episode);
           }
         }
       }

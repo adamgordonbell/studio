@@ -8,6 +8,7 @@ import { HESITATIONS } from "../filler-detect.js";
 import { getOrMake } from "../maps.js";
 import { wordKeys } from "../word-key.js";
 import { labelledLines } from "./sources.js";
+import type { Follow } from "./walk-edits.js";
 
 // ─── the stages ──────────────────────────────────────────────────────────────
 
@@ -37,6 +38,7 @@ export const STAGES = [
   { name: "pin-interview", runs: "apply (dry) with a new interview line that is said more than once; apply --apply with the {@t} of the first place named; check; pull; the same with its {@t} changed to the last", asserts: "the dry run names the place it chose and the others; no clip is moved, check holds, pull has nothing to do. Skipped when nothing is said twice", minutes: 30 },
   { name: "hand-cut", runs: "edit-comp --apply, removing the clip of one interview line; apply --apply on the draft as it was; pull; check; pull", asserts: "apply refuses and names the words cut, though it was given no flag; the pull takes them out of the draft and changes no other line but for a {@t}, check holds, the second pull has nothing to do. Skipped when no clip is one whole interview line", minutes: 20 },
   { name: "reorder", runs: "apply --apply on a draft whose first interview line is its last; check; pull; comp-pull", asserts: "check holds, pull has nothing to do. How many moves and clips there are is only told", minutes: 20 },
+  { name: "typed-text", runs: "typing in the script, each saved as the app writes it: new words, a word corrected before and after it is aligned, words deleted, a line typed over its clip, two words made one, words given to the other speaker; after each check, and what it names", asserts: "check holds at once for what is not heard and leaves the draft as it was, and names pull, apply or sync for the rest; then it holds, the draft says what is heard, and pull and apply have nothing to do", minutes: 40 },
   { name: "fuzz", runs: "--fuzz: an edit drawn at random, of the draft or of the composition, then the command check names", asserts: "check holds, and the draft says what is heard; or the edit is refused with a reason, and nothing was changed", minutes: 15 },
   { name: "teardown", runs: "delete, after reading the project's title", asserts: "the title says sandbox; the project is deleted", minutes: 5 },
 ] as const satisfies readonly StageRow[];
@@ -88,17 +90,17 @@ export function checkHolds({ code, out }: { code: number | null; out: string }):
   return { holds: code === 0, labels, broken: code === 0 ? [] : broken };
 }
 
-/** What `check` prints of a composition that is not in step with its draft, with the row's lines; "" when it is. */
-const brokenRow = (out: string): string => /^FAIL {2}composition = draft .*(?:\n(?:\s{8,}).*)*/m.exec(out)?.[0] ?? "";
+/** What `check` prints of a link that does not hold, with the row's lines; "" when it does. */
+const brokenRow = (out: string, link: "sequence = transcript" | "composition = draft"): string => new RegExp(`^FAIL {2}${link} .*(?:\\n(?:\\s{8,}).*)*`, "m").exec(out)?.[0] ?? "";
 
 /** Does `check` say that a composition's draft is to follow it, and the pull that makes it? So it does
  *  straight after a build, and after an edit of the composition (`fixFor`, cli/check-rows.ts). */
-export const namesPull = (out: string): boolean => /`descript pull [^`]+` makes the draft follow it/.test(brokenRow(out));
+export const namesPull = (out: string): boolean => /`descript pull [^`]+` makes the draft follow it/.test(brokenRow(out, "composition = draft"));
 
-/** The command `check` names to put a draft and its composition in step: the first in that link's row that
- *  is not only to look (`--dry-run`). */
-export const commandNamed = (out: string): "pull" | "apply" | undefined =>
-  /`descript (pull|apply) (?![^`]*--dry-run)[^`]+`/.exec(brokenRow(out))?.[1] as "pull" | "apply" | undefined;
+/** The command `check` names to put an episode in step: the first in the row of the first link that does not hold,
+ *  by the order the work flows, that is not only to look (`--dry-run`). */
+export const commandNamed = (out: string): Follow | undefined =>
+  /`descript (sync|pull|apply) (?![^`]*--dry-run)[^`]+`/.exec(brokenRow(out, "sequence = transcript") || brokenRow(out, "composition = draft"))?.[1] as Follow | undefined;
 
 /** How many words a composition plays otherwise than its draft, as `build` says when it is done and `check`
  *  on the row of that link; 0 when neither names any. */

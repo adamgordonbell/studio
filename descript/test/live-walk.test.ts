@@ -36,6 +36,8 @@ describe("the command check names", () => {
     expect(commandNamed(broken(`(\`descript pull ep --dry-run\` shows them). ${fixFor("draft", false, AT)}`))).toBe("apply");
     expect(commandNamed(broken(fixFor("both", false, AT)))).toBe("pull");
     expect(commandNamed(broken("\n        `descript apply ep` puts it in"))).toBe("apply");
+    // a transcript that is not its sequence's text comes first, whatever the composition's row says
+    expect(commandNamed(`FAIL  sequence = transcript (s)  "s": 1 difference(s). \`descript sync ep\` takes them in\n${broken(fixFor("draft", false, AT))}`)).toBe("sync");
     expect(commandNamed("FAIL  draft legal   `descript pull ep`\nok    composition = draft (d)  same")).toBeUndefined();
   });
 });

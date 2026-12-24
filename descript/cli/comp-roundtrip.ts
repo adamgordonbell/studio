@@ -50,7 +50,8 @@
  */
 
 import { adviceFrom } from "../lib/command-line.js";
-import { pairNamed } from "../lib/episode/pointers.js";
+import { cutFromSources, pairNamed } from "../lib/episode/pointers.js";
+import { staleSource, staleText } from "../lib/episode/chain-check.js";
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -322,6 +323,12 @@ export async function applyDraft(rest: string[]): Promise<void> {
   if (stage.state === "rebuildable") console.log(`   note: "${pair.name}" is still draft-led; ${say("build", projectId, { flags: { draft: pair.draft, name: pair.name, replace: true } })} would rebuild it whole (and then rerun: ${stage.rerun.join(", ") || "nothing"}). Applying in place keeps it as it is and freezes it.`);
 
   const sources = sourceTexts(ptr), draft = readFileSync(pair.draft, "utf8");
+  const stale = sources && cutFromSources(ptr, pair) ? staleSource(project.doc, sources) : undefined;
+  if (stale) {
+    store.discard(projectId);
+    console.error(staleText(stale, say("sync", at.episode)));
+    process.exit(EXIT.error);
+  }
   let left: Pull | undefined; // what a pull would say of the result
   const recorded = sources && readRecord(ptr, pair.name);
   let planned: DraftPlan;

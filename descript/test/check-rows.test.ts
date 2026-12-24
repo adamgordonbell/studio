@@ -12,7 +12,7 @@ import { decideReturnGate } from "../lib/episode/return-gate.js";
 import { ourText } from "./our-files.js";
 import type { Missing } from "../lib/lint/inputs.js";
 import type { HeadingDiff } from "../lib/comp-roundtrip/headings.js";
-import { checkExit, compositionLink, compositionRow, fixFor, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
+import { checkExit, compositionLink, compositionRow, fixFor, fixSequence, fixStale, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, SEQUENCE_LINK, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
 
 const AT: PairNamed = { episode: "ep", projectId: "0123456789", comp: "d1", draft: "/e/d1.md" };
 
@@ -30,9 +30,10 @@ it.each([
 it("labels and the sequence", () => {
   expect(labelsRow([], 2, "p")).toMatchObject({ verdict: "ok", detail: "2 track(s)" });
   expect(labelsRow(['"Don": no labels'], 2, "0123456789")).toMatchObject({ verdict: "warn", detail: '"Don": no labels. A build makes them again; so does `descript label 0123456789`' });
-  expect(sequenceRow("n", []).verdict).toBe("ok");
-  expect(sequenceRow("n", ["a", "b"])).toMatchObject({ verdict: "fail", detail: "n: 2 difference(s)", lines: ["  a", "  b"] });
-  expect(sequenceRow("n", [], [{ layer: "transcripts", all: true, of: [] }])).toMatchObject({ verdict: "skip", detail: "n: not compared, no recorded transcript" });
+  const of = (differences: string[], notRun?: Missing[]) => sequenceRow("n", differences, notRun, SEQUENCE_LINK, "FIX");
+  expect(of([]).verdict).toBe("ok");
+  expect(of(["a", "b"])).toMatchObject({ verdict: "fail", detail: "n: 2 difference(s). FIX", lines: ["  a", "  b"], fix: "FIX" });
+  expect(of([], [{ layer: "transcripts", all: true, of: [] }])).toMatchObject({ verdict: "skip", detail: "n: not compared, no recorded transcript" });
 });
 
 it("lines said again with no {@t}: a warning that names each, its takes and the command; no row for none", () => {
@@ -64,7 +65,7 @@ describe("compositionRow", () => {
     ["a line still text", "fail", { pull: { ...pulled, asText: [9] } }, "1 line(s) the composition does not play as the draft has them"],
     ["a clip of no source, said", "ok", { pull: { ...pulled, apart: [{ why: "no source", tau: "t", text: "patched words", lines: [3] }] } }, '"d1" ↔ d1.md'],
     ["cut from another file", "skip", { pull: { cutFrom: "a.md", notFrom: "b.md" } }, "cut from a.md, not the sequence's transcript (b.md)"],
-    ["transcript is not the sequence's", "skip", { pull: "transcript differs" }, "extra words not checked until sequence = transcript holds"],
+    ["transcript is not the sequence's", "skip", { pull: "transcript differs" }, "not checked until sequence = transcript holds. FIX"],
     ["the same, with draft words missing", "fail", { missing: ["m"], pull: "transcript differs" }, "1 place(s)"],
   ])("%s: %s", (_, verdict, more, says) => {
     const r = compositionRow({ ...facts, ...more });
@@ -144,7 +145,8 @@ describe("what the rows say to run can be run as it is printed", () => {
   const gate = (rollupVersion: number) => ({ ...decideReturnGate([differs], { ...log, rollupVersion }, 99) });
   const moves: Record<Moved, true> = { neither: true, draft: true, composition: true, both: true, conflict: true, unknown: true };
   const rows = [
-    labelsRow(['"Don": no labels'], 2, AT.projectId), compositionRow(facts),
+    labelsRow(['"Don": no labels'], 2, AT.projectId), compositionRow(facts), compositionRow({ ...facts, pull: "transcript differs", fix: fixStale(AT.episode) }),
+    sequenceRow("n", ["a"], undefined, SEQUENCE_LINK, fixSequence({ episode: AT.episode, projectId: AT.projectId, transcript: "/ep/transcript.md", sequence: "Adam and Don" })),
     ...repeatsRows("d1.md", AT.episode, [{ line: 7, text: "x", takes: [] }]),
     ...(Object.keys(moves) as Moved[]).flatMap((m) => [true, false].map((rebuildable) => row("fail", "l", fixFor(m, rebuildable, AT)))),
     ...[gate(1), gate(99)].map((v) => gateRow({ ...v, message: fillIn(v.message, { project: AT.projectId }) }, true)),
@@ -152,8 +154,8 @@ describe("what the rows say to run can be run as it is printed", () => {
   const lines = [...new Set(rows.flatMap((r) => [r.detail, ...r.lines, r.fix ?? ""]).flatMap((t) => [...t.matchAll(/`(descript [^`]*)`/g)].map((m) => m[1])))];
   const source = ourText("cli/*");
 
-  it("some line for every command but sync and pin, which check names only in what it throws", () => {
-    expect(new Set(lines.map((l) => l.split(" ")[1]))).toEqual(new Set(["label", "pull", "apply", "pins", "build", "edit"]));
+  it("some line for every command but pin, which check names only in what it throws", () => {
+    expect(new Set(lines.map((l) => l.split(" ")[1]))).toEqual(new Set(["label", "pull", "apply", "pins", "build", "edit", "sync", "replace-sequence-transcript"]));
   });
   it.each(lines)("%s", (line) => {
     const [, name, first, ...rest] = line.match(/"[^"]*"|\S+/g) ?? [];

@@ -54,6 +54,8 @@ All twelve pass on small documents made to break each rule. A rule with a repair
 
 Two callers ask something else. The save gate wants an exact id and counts doubles (`lib/no-new.ts`): a tolerance there would let a new error through. `fix-run` compares numbers of findings, not findings: its fixes replace clips, so an old error can come back under a new clip's id.
 
+**What a resolution owes.** A resolution is a row's offer (`lib/fst/row-offer.ts`) or a rule's repair (`lib/lint/repairs.ts`). It clears the finding it was made for, and it may leave behind only what `MAY_MAKE` (`lib/fst/may-make.ts`) names for its kind: closing a seam leaves one clip in two pieces, a spread leaves a longer pause. A new kind of offer or a new repair does not compile without a row there. `test/resolution-law.test.ts` makes one offer of each kind and lints again; `resolution-law-sweep` and `resolution-law-episodes` (the exactness tier) make many, on episodes; `lint-repair-law.test.ts` holds the repairs to it. So a rule offers an edge move only to a spot where it would raise nothing.
+
 ## Tried, and does not hold
 
 **A fix level for each rule**, from "just do it" to "ask". The rows of one rule can need different things: one cut through a sound has a single edge move, the next a choice between two speakers. Nor does a single possible edit make a row automatic: whether to make it can still be a matter of listening. Tier (how urgent), `fixable` (whether a repair covers it) and the fix table (what is known of its undo, and whether it may run alone) answer different questions and stay apart.

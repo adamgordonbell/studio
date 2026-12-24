@@ -84,3 +84,28 @@ describe("tau-suspect-seam per-track", () => {
     expect(runRule(tauSuspectSeamRule, buildDoc(STD))).toHaveLength(0);
   });
 });
+
+describe("the edge move a seam offers", () => {
+  // loud from before the cut to after it on both sides, but for a breath of `end` s past the end and one
+  // of `start` s before the start, 0.1 s from each edge
+  const doc = buildDoc(STD);
+  const withBreaths = (end: number, start: number): TrackEnergy =>
+    makeTrack("adam", [{ from: 1.5, to: 5.5, val: L }, { from: 2.1, to: 2.1 + end, val: 0.001 }, { from: 4.9 - start, to: 4.9, val: 0.001 }]);
+  const offer = (track: TrackEnergy) => runRule(tauSuspectSeamRule, doc, { tracks: [track] }).map((i) => i.data.moveEdge);
+
+  it.each([
+    ["a breath on each side", 0.06, 0.06, "end"],
+    ["a breath on the far side only", 0, 0.06, "start"],
+    ["a dip too short to quiet the end: the far side's breath", 0.02, 0.06, "start"],
+    ["dips too short on both sides", 0.02, 0.02, undefined],
+  ] as const)("%s", (_, end, start, edge) => {
+    const track = withBreaths(end, start), [move] = offer(track);
+    expect(move?.edge).toBe(edge);
+    if (!move) return;
+    const after = structuredClone(doc);
+    const { audioSegment: a } = after.compositions[0].timeline.superTau.taus.find((t) => t.id === move.tauId)!;
+    const by = move.toSrcTime - (move.edge === "end" ? a!.offset + a!.duration : a!.offset);
+    Object.assign(a!, move.edge === "end" ? { duration: a!.duration + by } : { offset: a!.offset + by, duration: a!.duration - by });
+    expect(runRule(tauSuspectSeamRule, after, { tracks: [track] })).toEqual([]);
+  });
+});

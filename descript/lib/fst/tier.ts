@@ -85,7 +85,6 @@ function baseTier(i: TierInput): Tier {
     case "seq-solo-word-dropped":
     case "tau-contiguous-split":
     case "tau-id-unique":
-    case "track-clip-unproven":
     case "track-duration-drift":
     case "track-speaker-change-break":
     case "tau-overhang":

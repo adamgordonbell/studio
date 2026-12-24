@@ -19,12 +19,11 @@ import { buildCompRangeDeleteEdits } from "../lib/fst/edits.js";
 import { compToX, layoutSegments, xToComp, xToCompHeld } from "../lib/fst/layout.js";
 import { runRule } from "../lib/lint/index.js";
 import { tauStrikeRule } from "../lib/lint/rules/tau-strike.js";
-import { trackClipUnprovenRule } from "../lib/lint/rules/track-clip-unproven.js";
 import { listMarkers } from "../lib/markers.js";
 import { anchorToCompTime } from "../lib/music-beds.js";
 import { extractSeams } from "../lib/seams.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import type { Tau, TrackTau } from "../lib/types.js";
+import type { TrackTau } from "../lib/types.js";
 import { FIXTURES, marker, SEQ } from "./edit-table-fixtures.js";
 
 const doc = FIXTURES.struck();
@@ -104,17 +103,5 @@ describe("a struck clip on a track", () => {
     a.isBlocked = true;
     expect(trackTauStarts([a, next])).toEqual([0, d]);
     expect(trackSlots([a, next]).map((s) => s.kind)).toEqual(["gap", "audio"]);
-  });
-
-  it("is reported, as a sped one is, and nothing else is", () => {
-    const with_ = (change: (tau: Tau) => void) => {
-      const d = FIXTURES.plain();
-      change(d.sequenceScenes![0].timeline.superTau.taus[0]);
-      return runRule(trackClipUnprovenRule, d);
-    };
-    expect(with_(() => {})).toEqual([]);
-    expect(with_((t) => (t.isBlocked = true))).toMatchObject([{ data: { struck: 1, sped: 0, seqStart: 0 } }]);
-    expect(with_((t) => (t.audioSegment!.speed = 1.5))).toMatchObject([{ data: { struck: 0, sped: 1 } }]);
-    expect(runRule(trackClipUnprovenRule, doc)).toEqual([]); // struck in a composition is known
   });
 });

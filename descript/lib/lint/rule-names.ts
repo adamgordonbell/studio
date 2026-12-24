@@ -31,7 +31,6 @@ export const RULE_NAMES = [
   "tau-cut-sound",
   "tau-filler",
   "tau-id-unique",
-  "track-clip-unproven",
   "track-duration-drift",
   "track-speaker-change-break",
   "tau-overhang",
@@ -78,7 +77,7 @@ export const RETIRED_RULE_NAMES = Object.keys(RETIRED) as readonly RetiredRule[]
 /** Rules that are gone with nothing in their place. A History row stored under one is still read, shown and
  *  undone. A dismissal or a question under one matches no finding, so it hides nothing: another rule's row
  *  at the same spot is that rule's own. `--rule` refuses the name. */
-export const GONE_RULE_NAMES = ["tau-trim-candidate"] as const;
+export const GONE_RULE_NAMES = ["tau-trim-candidate", "track-clip-unproven"] as const;
 type GoneRule = (typeof GONE_RULE_NAMES)[number];
 
 /** Any name a stored finding can carry. */

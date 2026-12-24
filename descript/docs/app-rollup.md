@@ -200,8 +200,8 @@ source touched them. The return gate reads it through `returnLogState` (`docs/fi
   against 4.2 s) and for speed ≠ 1 (4.2 s against 2.2 s). On a COMPOSITION a blocked clip takes no
   time, by observation (live test 2026-09-27, `lib/patch-word-edits.ts`) and by the app's own clip
   length (`rendered`, `lib/app-clips.ts`), and our composition clock says so. On a track nobody has
-  looked: the choice is one constant (`STRUCK_ON`, `lib/coordinate-clock.ts`), and the lint
-  `track-clip-unproven` reports a document that holds either case. For speed the app's parts disagree
+  looked: the choice is one constant (`STRUCK_ON`, `lib/coordinate-clock.ts`), and
+  nothing reports a document that holds either case. For speed the app's parts disagree
   with each other: `rendered` divides by it, the roll-up's builder does not. Pinned as known
   failures in `test/rollup-energy-layout.test.ts`.
 

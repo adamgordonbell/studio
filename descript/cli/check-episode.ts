@@ -2,7 +2,10 @@
  * check-episode.ts — Do an episode's files and its Descript project still agree?
  *
  * Usage:
- *   descript check [<episode folder> | <data.toml> | <episode number>] [--offline]
+ *   descript check [<episode folder> | <data.toml> | <episode number>] [--offline] [--full] [--json]
+ *
+ * The last lines say what to run for each link that needs it, and the count of links broken. --json
+ * prints one value on stdout instead ({ episode, project, exit, rows, stages }), the rest on stderr.
  *
  * With no argument: the nearest data.toml at or above where the command was typed.
  * An episode number is read as $FST_CHAIN_DIR/<number>/data.toml.
@@ -52,7 +55,8 @@ import { labelNotes, labelsDirFor } from "../lib/labels.js";
 import fs from "node:fs";
 import path from "node:path";
 
-import { commandFlags, filledIn } from "./flags.js";
+import { asJson, commandFlags, filledIn } from "./flags.js";
+import { keepingStdout } from "./say-receipt.js";
 import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -100,7 +104,7 @@ function draftChecks(draft: string, against: { sources: Sources<string>; names: 
 }
 
 async function main() {
-  const { positional, options } = commandFlags("check", { booleans: ["offline", "full"] });
+  const { positional, options } = commandFlags("check", { booleans: ["offline", "full", "json"] });
   const offline = options.offline === "true";
 
   const ptr = openEpisode(positional[0]);
@@ -244,8 +248,10 @@ async function main() {
       : { sources: oneSource(fs.readFileSync(c.transcript, "utf8")), names: rel(c.transcript) };
   const rows = [...(gate ? [gate] : []), labels, ...sequences, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, against(c), said.get(c.name) ?? [], rel), ...(repeats.get(c.name) ?? []), mustGet(comps, c.name, "row of the composition")])];
   if (ptr.compositions.length === 0) console.log("\n(no [[descript.composition]] in data.toml: nothing to hold a draft to)");
+  const exit = checkExit(rows, offline);
+  if (asJson()) return void process.stdout.write(`${JSON.stringify({ episode: ptr.dataToml, project: ptr.projectId, exit, rows, stages })}\n`, () => process.exit(exit));
   for (const line of formatCheck(rows, stages)) console.log(line);
-  process.exit(checkExit(rows, offline));
+  process.exit(exit);
 }
 
-runMain(main);
+runMain(() => keepingStdout(main));

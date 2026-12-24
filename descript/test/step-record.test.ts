@@ -38,7 +38,7 @@ import { compositionRow, formatCheck } from "../cli/check-rows.js";
 import { main as pullDraft } from "../cli/pull-draft.js";
 import { listCompTaus, findComp } from "../lib/comp-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { appliedPlan, clipsListed, handCuts, lineOfOneClip, namesCut, withoutLine, wordsOff } from "../lib/episode/live-walk.js";
+import { appliedPlan, clipsListed, handCuts, lastLines, lineOfOneClip, namesCut, withoutLine, wordsOff } from "../lib/episode/live-walk.js";
 import { readRecord, RECORDS, writeRecord } from "../lib/episode/step-record.js";
 import { countWords } from "../lib/episode/step-words.js";
 import type { DescriptDocument } from "../lib/types.js";
@@ -122,7 +122,8 @@ describe("apply", () => {
     expect(handCuts(r.out).map((c) => c.words)).toEqual([expect.stringContaining(CUT)]);
     expect(r.out).toMatch(/edits of the draft, ready to go in after that:\n {3}line \d+: added "But yeah, I'm starting/);
 
-    expect((await run("pull", "--dry-run")).code).toBe(0);
+    const dry = await run("pull", "--dry-run");
+    expect([dry.code, lastLines(dry.out, 2)]).toEqual([0, expect.stringMatching(/^--dry-run: nothing written\. 1 edit\(s\) of "draft6" would be taken into draft6\.md\.\n1 edit\(s\) of the draft are not in "draft6" yet: `descript apply /)]);
     expect(draft()).toBe(withLine(ep.draft));
     const p = await run("pull");
     expect(p.code).toBe(0);
@@ -141,6 +142,7 @@ describe("pull", () => {
     const r = await run("pull");
     expect([r.code, draft()]).toEqual([0, without(ep.draft)]);
     expect(r.out).toMatch(/has no edit that draft6\.md has not\.[^]*cut "/);
+    expect(lastLines(r.out, 2)).toBe(`Nothing to write: draft6.md has every edit of "draft6".\n1 edit(s) of the draft are not in "draft6" yet: \`descript apply ${dir} --composition "draft6" --apply\` puts them in.`);
     expect(h.commits).not.toHaveBeenCalled();
   });
 

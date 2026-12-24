@@ -133,7 +133,7 @@ async function main() {
     if (v.ok) return;
     console.log(`\n${rel(d.draft)} is not a clean cut of ${files.join(" and ")} as it stands:\n  ${v.line}`);
     if (!force) {
-      console.error(`Fix the draft first (${say("check", ptr.episodeDir, { flags: { offline: true } })} lists what is wrong), or pass --force to patch anyway.`);
+      console.error(`Nothing written. Fix the draft first (${say("check", ptr.episodeDir, { flags: { offline: true } })} lists what is wrong), or pass --force to patch anyway.`);
       process.exit(EXIT.error);
     }
   });
@@ -193,6 +193,8 @@ async function main() {
     console.log(`${rel(d.draft)}: ${verdict.line.split(" — ")[0]}`);
     if (changed) console.log(`  its composition is still the old cut until the change is applied to it`);
   }
+  const { length: recut } = judged.filter((j) => j.changed);
+  console.log(`\nWritten: ${moved.length} transcript(s), ${recut} draft(s) re-cut${broken.length ? `; ${broken.length} not a clean cut (--force)` : ""}${left ? `; ${left} difference(s) LEFT` : ""}. ${say("check", ptr.episodeDir)} says whether a composition is still the old cut, and what to run.`);
   process.exit(v.exit);
 }
 

@@ -18,7 +18,14 @@ import { RECORDS } from "../lib/episode/step-record.js";
 import { countWords } from "../lib/episode/step-words.js";
 
 export type Verdict = "ok" | "fail" | "warn" | "skip";
-export interface CheckRow { verdict: Verdict; link: string; detail: string; lines: string[] }
+export interface CheckRow {
+  verdict: Verdict;
+  link: string;
+  detail: string;
+  lines: string[];
+  /** what puts it right, with the command: said again at the end of the report */
+  fix?: string;
+}
 
 /** What a row names to run: lines to run as they are, of commands `check` may name (lib/command-table.ts). */
 const say = adviceFrom("check");
@@ -26,7 +33,7 @@ const comp = (at: PairNamed) => ({ composition: at.comp });
 
 const MARK: Record<Verdict, string> = { ok: "ok  ", fail: "FAIL", warn: "warn", skip: "skip" };
 const clip = (s: string, n = 140) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
-export const row = (verdict: Verdict, link: string, detail: string, lines: string[] = []): CheckRow => ({ verdict, link, detail, lines });
+export const row = (verdict: Verdict, link: string, detail: string, lines: string[] = [], fix?: string): CheckRow => ({ verdict, link, detail, lines, ...(fix ? { fix } : {}) });
 
 export const SEQUENCE_LINK = "sequence = transcript";
 export const compositionLink = (name: string) => `composition = draft (${name})`;
@@ -40,13 +47,13 @@ export function gateRow(verdict: { action: GateAction; message: string }, compar
     verdict.action === "proceed" ? (compared ? "the stored sequence text is our roll-up" : "no app or server change to the tracks or sequence since our last commit (not compared; --full compares)")
     : verdict.action === "reset" ? `${head} The next command that applies changes does this first.`
     : head;
-  return row(GATE_VERDICT[verdict.action], "return gate", detail, lines);
+  return row(GATE_VERDICT[verdict.action], "return gate", detail, lines, /`descript /.test(head) ? head : undefined);
 }
 
 /** The tracks whose labels are not today's (`labelNotes`), of `tracks` in all. A note: nothing compared here reads them. */
 export const labelsRow = (notes: string[], tracks: number, projectId: string): CheckRow =>
   notes.length
-    ? row("warn", "labels current", `${notes.join(", ")}. A build makes them again; so does ${say("label", projectId)}`)
+    ? row("warn", "labels current", `${notes.join(", ")}. A build makes them again; so does ${say("label", projectId)}`, [], `${say("label", projectId)} makes them again; so does a build`)
     : row("ok", "labels current", `${tracks} track(s)`);
 
 /** `name`: the pair as shown. `notRun`: what the comparison lacked, when it could not run. */
@@ -86,14 +93,14 @@ export function compositionRow(f: CompositionFacts): CheckRow {
     const lines = f.pull.changes.flatMap((ch) => [`  line ${ch.line}`, `    draft: ${clip(ch.before)}`, ...ch.after.map((l) => `    plays: ${clip(l)}`)]);
     lines.push(...pullNotes(f.pull, f.at));
     const words = countWords(f.pull.places ?? []);
-    return row("fail", link, `${name}: ${f.pull.changes.length} line(s) where the draft and the composition differ${words && `, ${words}`} (${say("pull", f.at.episode, { flags: comp(f.at), preview: true })} shows them). ${f.fix}`, lines);
+    return row("fail", link, `${name}: ${f.pull.changes.length} line(s) where the draft and the composition differ${words && `, ${words}`} (${say("pull", f.at.episode, { flags: comp(f.at), preview: true })} shows them). ${f.fix}`, lines, f.fix);
   }
   const headings = typeof f.pull === "object" ? f.pull.headings.length : 0;
   if (typeof f.pull === "object" && !inStep({ ...f.pull, headings: [] })) {
     return row("fail", link, `${name}: ${outOfStep(f.pull) - headings} line(s) the composition does not play as the draft has them${headings ? `, and ${headings} heading(s) that differ` : ""}`, pullNotes(f.pull, f.at));
   }
-  if (f.missing.length) return row("fail", link, `${name}: ${f.missing.length} place(s) where the draft has words the composition does not play. ${f.fix}`, [...f.missing.map((m) => `  ${m}`), ...(typeof f.pull === "object" ? f.pull.headings.map((h) => `  ${describeHeading(h)}`) : [])]);
-  if (typeof f.pull === "object" && headings) return row("fail", link, `${name}: ${headings} heading(s) differ. ${f.fix}`, pullNotes(f.pull, f.at));
+  if (f.missing.length) return row("fail", link, `${name}: ${f.missing.length} place(s) where the draft has words the composition does not play. ${f.fix}`, [...f.missing.map((m) => `  ${m}`), ...(typeof f.pull === "object" ? f.pull.headings.map((h) => `  ${describeHeading(h)}`) : [])], f.fix);
+  if (typeof f.pull === "object" && headings) return row("fail", link, `${name}: ${headings} heading(s) differ. ${f.fix}`, pullNotes(f.pull, f.at), f.fix);
   if (f.pull === "transcript differs") return row("skip", link, `${name}: draft words are all played; extra words not checked until sequence = transcript holds`);
   return row("ok", link, name, typeof f.pull === "object" ? pullNotes(f.pull, f.at) : []);
 }
@@ -122,7 +129,7 @@ export function fixFor(moved: Moved, rebuildable: boolean, at: PairNamed): strin
  *  A warning: a build makes its choice, or leaves the line as text. None of them, no row. */
 export const repeatsRows = (draft: string, episode: string, repeats: readonly RepeatPin[]): CheckRow[] =>
   repeats.length
-    ? [row("warn", "takes pinned", `${draft}: ${repeats.length} line(s) said again on the tape with no {@t}. ${say("pins", episode)} pins each to its last take`, repeats.map((r) => `  line ${r.line}: "${clip(r.text, 80)}" (said at ${takeTimes(r.takes)})`))]
+    ? [row("warn", "takes pinned", `${draft}: ${repeats.length} line(s) said again on the tape with no {@t}. ${say("pins", episode)} pins each to its last take`, repeats.map((r) => `  line ${r.line}: "${clip(r.text, 80)}" (said at ${takeTimes(r.takes)})`), `${say("pins", episode)} pins each line of ${draft} that is said again to its last take`)]
     : [];
 
 /** What `check`, `pull` and `apply` say of a line whose place is a guess (repeats.ts). */
@@ -187,7 +194,8 @@ export function pullNotes(p: Pick<Pull, "asText" | "bareIsText" | "unpinned" | "
   ];
 }
 
-/** The report as printed: each link with its first lines, the count, then each composition's stage. */
+/** The report as printed: each link with its first lines, the count, then each composition's stage; and at
+ *  the end, for whoever reads only that, what to run for each link and the count again. */
 export function formatCheck(rows: CheckRow[], stages: string[]): string[] {
   const out = [""];
   for (const r of rows) {
@@ -196,7 +204,11 @@ export function formatCheck(rows: CheckRow[], stages: string[]): string[] {
   }
   const count = (v: Verdict) => rows.filter((r) => r.verdict === v).length;
   const [fails, skips] = [count("fail"), count("skip")];
-  out.push(`\n${fails ? `${fails} link(s) broken` : "Every link checked holds"}${skips ? `; ${skips} not checked` : ""}.`, ...stages.map((s) => `state  ${s}`));
+  const skipped = skips ? `; ${skips} not checked` : "";
+  out.push(`\n${fails ? `${fails} link(s) broken` : "Every link checked holds"}${skipped}.`, ...stages.map((s) => `state  ${s}`));
+  const fixes = rows.flatMap((r) => (r.fix ? [`  ${r.link}: ${r.fix}`] : []));
+  const broken = rows.filter((r) => r.verdict === "fail").map((r) => r.link).join(", ");
+  if (fixes.length || stages.length) out.push(...(fixes.length ? ["\nTo do:", ...fixes] : []), `\n${fails ? `${fails} link(s) broken: ${broken}` : "Every link checked holds"}${skipped}.`);
   return out;
 }
 

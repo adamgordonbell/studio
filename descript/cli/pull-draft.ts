@@ -134,11 +134,14 @@ export async function main(): Promise<void> {
       for (const l of changeLines(s.mine)) console.log(l);
     }
     for (const n of [...pullNotes({ ...r, headings: [] }, at), ...guessNotes(r.guessed)]) console.log(n);
+    // the end of what is printed says how it went and what is left, for whoever reads only that
+    const left = s.mine.length ? `\n${s.mine.length} edit(s) of the draft are not in "${pair.name}" yet: ${say("apply", at.episode, { flags: { composition } })} puts them in.` : "";
     if (dryRun) {
-      console.log(`\n--dry-run: nothing written`);
+      console.log(`\n--dry-run: nothing written. ${s.theirs.length} edit(s) of "${pair.name}" would be taken into ${rel(pair.draft)}.${left}`);
       return;
     }
-    if (s.draft !== draft) {
+    if (s.draft === draft) console.log(`\nNothing to write: ${rel(pair.draft)} has every edit of "${pair.name}".${left}`);
+    else {
       const { saidInDraft } = await pullComposition(structuredClone(doc), sources, pair.name, s.draft);
       const d = judge(s.draft, saidInDraft);
       if (!d.write) {
@@ -146,7 +149,7 @@ export async function main(): Promise<void> {
         process.exit(d.exit);
       }
       fs.writeFileSync(pair.draft, s.draft);
-      console.log(`\n${d.message}`);
+      console.log(`\n${d.message}${left}`);
     }
     writeRecord(ptr, pair.name, s.played);
     return;
@@ -165,13 +168,14 @@ export async function main(): Promise<void> {
   // A pull that only writes pins undoes nothing: the words are the draft's own.
   const asks = recorded === undefined && !("after-edit" in options) && !(onlyPins(r.changes) && r.headings.length === 0);
   const draftLed = asks && compositionStage(await fetchStageLog(jwt, projectId), pair.name).state === "rebuildable";
-  if (draftLed) console.log(`\n"${pair.name}" has not been edited since it was built, so these are edits to the draft, not to the composition.\nTo apply them: ${say("build", projectId, { flags: { draft: pair.draft, name: composition, replace: true } })}`);
+  const build = say("build", projectId, { flags: { draft: pair.draft, name: composition, replace: true } });
+  if (draftLed) console.log(`\n"${pair.name}" has not been edited since it was built, so these are edits to the draft, not to the composition.\nTo apply them: ${build}`);
   if (dryRun) {
-    console.log(`\n--dry-run: nothing written`);
+    console.log(`\n--dry-run: nothing written. ${r.changes.length} line(s) and ${r.headings.length} heading(s) of ${rel(pair.draft)} differ from the composition${draftLed ? `, by edits of the draft that a pull would undo: ${build} applies them` : ": a pull writes what it plays"}.`);
     return;
   }
   if (draftLed && !("force" in options)) {
-    console.error(`\nNot written: a pull would undo those draft edits. --force writes the composition's words over them anyway.`);
+    console.error(`\nNot written: a pull would undo those draft edits. ${build} applies them; ${say("pull", at.episode, { flags: { composition, force: true } })} writes the composition's words over them anyway.`);
     process.exit(EXIT.refused);
   }
   // Judge the result before it replaces the draft: a moved or repeated clip can come out as a

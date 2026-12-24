@@ -6,7 +6,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { BLEED_RATIO, decideInsert, decidedSummary, type Decided, type InsertOptions, type Plan } from "../lib/insert-words.js";
 import { recordingWords } from "../lib/recording-words.js";
 import { wordSet } from "../lib/store/stored-word.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
+import { notBefore } from "../lib/no-new.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { backup } from "./exact-fixtures.js";
 import { shared } from "./shared-docs.js";
@@ -29,7 +30,7 @@ function inPauses(p: ResolvedProject, track: number, most: number): Plan {
 const plan = () => inPauses(project(), 0, 60);
 const decided = (key: string, opts: InsertOptions) => shared(`insert:${key}`, () => decideInsert(project(), plan(), opts), (d) => [d.project!.doc]);
 const byRule = () => decided("rule", {});
-const newDrift = (p: ResolvedProject, after: ResolvedProject) => validateDrift(after).filter((d) => !validateDrift(p).includes(d));
+const newDrift = (p: ResolvedProject, after: ResolvedProject) => notBefore(textProblems(after.doc), textProblems(p.doc), (d) => d);
 const heldFor = (ds: readonly Decided[], why: string) => ds.filter((d) => d.held?.for === why);
 
 describe("decideInsert", () => {

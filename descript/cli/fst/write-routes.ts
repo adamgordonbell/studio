@@ -61,7 +61,7 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     // that the server made the same document of it. Any other is answered now.
     if (baseSeq === undefined) return reply({ ok: true, queued: true, op, ticket });
     const done = await taken.applied;
-    if (done.did) return reply({ ok: true, op: done.op, ticket, seq: done.seq, hash: must(done.hash, "document hash for a write that named its head"), undo: done.undo });
+    if (done.did) return reply({ ok: true, op: done.op, ticket, seq: done.seq, hash: must(done.hash, "document hash for a write that named its head"), undo: done.undo, ...(done.mended ? { mended: done.mended } : {}) });
     x.sendError(done.conflict ? 409 : 422, { error: done.error, projectId: s.projectId, seq: done.seq, hash: done.hash, ...(done.conflict ? { baseSeq } : {}) });
   };
 

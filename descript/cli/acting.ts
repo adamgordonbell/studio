@@ -20,7 +20,8 @@ import { together, type Did as Heard, type PlaceChange } from "../lib/fst/did.js
 import { carrySteps, receiptOf, type RowSaid, type Step } from "../lib/receipt.js";
 import { EXIT, exitFor } from "./exit.js";
 import { asJson } from "./flags.js";
-import { anyHead, editorLine, editState, forgetClips, onlyIfHead, OtherProject, outcome, takeTickets, theProject, UNKNOWN } from "./fst-client.js";
+import { anyHead, editorLine, editState, forgetClips, onlyIfHead, OtherProject, outcome, takeTickets, theProject, UNKNOWN, whyLost } from "./fst-client.js";
+import { Refused } from "../lib/refused.js";
 import { episodeOf } from "./open-episode.js";
 import { keepingStdout, sayReceipt } from "./say-receipt.js";
 import { listRows, rowAt, spotNow } from "./problem-rows.js";
@@ -77,7 +78,7 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
   for (const t of takeTickets()) {
     const last = await outcome(t, true);
     if (last === null) known = false;
-    else if (!last.ok) lost ??= last.error ?? "no reason given";
+    else if (!last.ok) lost ??= whyLost(last);
     else {
       kept++;
       if (last.run) runs.push(last.run);
@@ -86,7 +87,10 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
       noUndo ??= last.receipt ? last.receipt.noUndo : "its History row could not be written";
     }
   }
-  if (failed && kept === 0 && known) throw failed;
+  if (kept === 0 && known) {
+    if (lost !== undefined) throw new Refused(`${failed?.message ?? lost}\nNothing was done.`);
+    if (failed) throw failed;
+  }
 
   forgetClips();
   const project = theProject(), { id } = project;
@@ -120,7 +124,7 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
   if (lost !== undefined) console.error(`NOT saved: ${lost}`);
   if (failed) console.error(`the rest was NOT done: ${failed.message}`);
   // `failed` here is after something was written, or may have been
-  process.exitCode = failed || !known || (lost !== undefined && kept > 0) ? EXIT.partial : lost !== undefined ? EXIT.refused : exitFor({ done: did.done ?? 1, not: did.notDone?.length ?? 0 });
+  process.exitCode = failed || !known || lost !== undefined ? EXIT.partial : exitFor({ done: did.done ?? 1, not: did.notDone?.length ?? 0 });
 });
 
 /** What a command would do, each step as the command that does it, for a caller that reads JSON. */

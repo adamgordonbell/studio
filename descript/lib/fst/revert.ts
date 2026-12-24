@@ -16,6 +16,7 @@
  * exactly the lane-drift corruption class of the 2026-07-17 incident.
  */
 
+import { partsFault } from "../store/swap-parts.js";
 import { wordKeys } from "../word-key.js";
 import { between, later, playedLen, plus, earlier, type RefT, type TrackT } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau, TrackTau } from "../types.js";
@@ -76,8 +77,10 @@ export function computeRevert(project: ResolvedProject, entry: ActionEntry): Rev
     }
     // These are ordinary Edits and go through the same appliers as everything else; nothing here
     // hand-builds a document node.
-    case "edits":
-      return { ok: true, edits: how.edits };
+    case "edits": {
+      const moved = how.edits.flatMap((e) => (e.type === "swapParts" ? partsFault(project.doc, e.parts) ?? [] : [])).at(0);
+      return moved === undefined ? { ok: true, edits: how.edits } : { ok: false, reason: moved };
+    }
     case "lanes":
       return revertLanes(project, how.lanes);
   }

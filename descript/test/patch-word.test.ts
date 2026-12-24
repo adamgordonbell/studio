@@ -16,7 +16,7 @@ import { asTrack, asComp, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
-import { lintForSave } from "../lib/lint/index.js";
+import { lintForSave } from "../lib/save-gate.js";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
 import { refLookup } from "../lib/app-clips.js";
 import { clipIndex, findOrderViolations } from "../lib/component-order.js";

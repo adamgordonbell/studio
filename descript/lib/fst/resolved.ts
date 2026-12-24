@@ -86,6 +86,9 @@ interface ActionCommon {
    *  the whole composition payload back (hundreds of KB in a log rewritten whole on every
    *  append) — deliberately not stored. */
   uninvertible?: string;
+  /** What was mended with the write so that it could be saved (lib/mend.ts), in a few words each. Its reversal
+   *  takes that back too. */
+  mended?: string[];
   /** The id of the row this row REVERSES. Present on any reverting write.
    *
    *  Without it the log records that *a* `redact-bleeds` was undone but not WHICH one, so
@@ -181,6 +184,7 @@ export interface ActionRowCore {
   sequence?: string[];
   /** how it is reversed; left out, from its lanes */
   by?: Reversal;
+  mended?: string[];
 }
 
 /** The finding a write cleared, when the row is attributed to one (the resolved diff). */
@@ -219,6 +223,7 @@ export function buildActionRow(
     ...(core.comp ? { comp: core.comp } : {}),
     ...(core.sequence && core.sequence.length > 0 ? { sequence: core.sequence } : {}),
     ...(core.by && stored(core.by)),
+    ...(core.mended && core.mended.length > 0 ? { mended: core.mended } : {}),
   };
   if (attribution) return { ...attribution, ...common };
   return {

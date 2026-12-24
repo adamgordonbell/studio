@@ -10,7 +10,8 @@
 
 import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { lintForSave, saveGateRules, saveGateNoNewRules, isDocOnly } from "../lib/lint/index.js";
+import { lintForSave } from "../lib/save-gate.js";
+import { saveGateRules, saveGateNoNewRules, isDocOnly } from "../lib/lint/index.js";
 import { appProblems } from "../lib/app-validate.js";
 import { docDuplicateIdRule } from "../lib/lint/rules/doc-duplicate-id.js";
 import { makeTau } from "../lib/doc-helpers.js";

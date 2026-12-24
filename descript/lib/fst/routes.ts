@@ -107,6 +107,8 @@ export interface LastWrite {
   receipt?: { did: Did; left: string[]; noUndo?: string };
   /** the error in full, when `error` is the short of it */
   why?: string;
+  /** what was mended with it so that it could be saved, in a few words each */
+  mended?: string[];
   /** remove-pool outcome: hits applied + output seconds removed. A spread's `seconds` is the
    *  silence it put in. */
   removed?: number;
@@ -529,6 +531,8 @@ export interface EditConfirmed extends StackDepths {
   ticket: string;
   seq: number;
   hash: string;
+  /** What was mended with it: the document is then not the one the page made of the edit. */
+  mended?: string[];
 }
 
 export type EditReply = EditQueued | EditConfirmed;

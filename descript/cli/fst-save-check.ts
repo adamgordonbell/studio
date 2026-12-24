@@ -1,9 +1,9 @@
 /**
- * fst-save-check.ts — the app's own document check (lib/app-validate.ts), run on every document
- * the FST server is about to save, in a worker thread.
+ * fst-save-check.ts — the save gate (lib/save-gate.ts), asked of every document the FST server is about to
+ * save, in a worker thread: what the command line's save refuses, this refuses.
  *
  * A document the app finds invalid still opens and plays, and then the app drops every later edit
- * without a word, so none may be sent. The check takes 80-200 ms on an episode; on the server's
+ * without a word, so none may be sent. The gate takes 100-250 ms on an episode; on the server's
  * thread that would hold up the waveform and lint requests that follow an edit.
  *
  * What goes to the worker is the change, not the document: the worker keeps its own copy and
@@ -11,21 +11,21 @@
  * Cloning the document costs the server's thread 30-110 ms an edit; the delta costs nothing, for
  * the save needs it anyway. The document itself is cloned once, when a project is opened.
  *
- * Only problems the document did not have when it was opened count, as in the CLI's save gate.
+ * What the document had when it was opened counts as old: the gate says which of those stop a save too.
  */
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { build } from "esbuild";
-import type { AppProblem } from "../lib/app-validate.js";
+import type { Refusal, SaveGateOptions } from "../lib/save-gate.js";
 import { diff, type Delta } from "../lib/transport/fst-differ.js";
 import type { DescriptDocument } from "../lib/types.js";
 
 /** `doc`: the project as opened, whose problems are the known ones. `delta`: the change from the
  *  last document sent, checked or not. */
-export type CheckRequest = { doc: DescriptDocument } | { id: number; delta: Delta };
-/** `problems`: the new ones. An `error` ends the worker's use: its copy may be half patched. */
-export type CheckReply = { id: number; problems: AppProblem[] } | { error: string };
+export type CheckRequest = { doc: DescriptDocument } | { id: number; delta: Delta; opts?: SaveGateOptions };
+/** `problems`: why it may not be saved. An `error` ends the worker's use: its copy may be half patched. */
+export type CheckReply = { id: number; problems: Refusal[] } | { error: string };
 
 /** A running worker, as SaveCheck sees one. */
 export interface CheckWorker {
@@ -36,7 +36,7 @@ export type StartWorker = (on: { reply: (r: CheckReply) => void; gone: (why: str
 
 /** What a check found. `delta` is `diff(from, the document checked)`. */
 export interface Verdict {
-  problems: AppProblem[];
+  problems: Refusal[];
   from: DescriptDocument;
   delta: Delta;
 }
@@ -54,7 +54,7 @@ export class SaveCheck {
   /** the document the worker holds; null when it has not been given one */
   private held: DescriptDocument | null = null;
   private worker: CheckWorker | null = null;
-  private asked: { id: number; done: (problems: AppProblem[]) => void; failed: (e: Error) => void } | null = null;
+  private asked: { id: number; done: (problems: Refusal[]) => void; failed: (e: Error) => void } | null = null;
   private lastId = 0;
   private line: Promise<unknown> = Promise.resolve();
 
@@ -77,10 +77,10 @@ export class SaveCheck {
     if (this.loaded) await this.check(this.loaded).catch(() => {});
   }
 
-  /** The problems `doc` has and the opened document had not. Rejects with CheckUnavailable when no
+  /** Why `doc` may not be saved, the project being as it was opened. Rejects with CheckUnavailable when no
    *  worker will say. */
-  check(doc: DescriptDocument): Promise<Verdict> {
-    const run = this.line.then(() => this.tryTwice(doc));
+  check(doc: DescriptDocument, opts?: SaveGateOptions): Promise<Verdict> {
+    const run = this.line.then(() => this.tryTwice(doc, opts));
     this.line = run.catch(() => {});
     return run;
   }
@@ -93,10 +93,10 @@ export class SaveCheck {
     this.asked?.failed(new Error(why));
   }
 
-  private async tryTwice(doc: DescriptDocument): Promise<Verdict> {
+  private async tryTwice(doc: DescriptDocument, opts?: SaveGateOptions): Promise<Verdict> {
     for (let attempt = 1; ; attempt++) {
       try {
-        const v = await this.ask(doc);
+        const v = await this.ask(doc, opts);
         this.setDown(null);
         return v;
       } catch (e) {
@@ -116,7 +116,7 @@ export class SaveCheck {
     if (changed) this.onChange();
   }
 
-  private async ask(doc: DescriptDocument): Promise<Verdict> {
+  private async ask(doc: DescriptDocument, opts?: SaveGateOptions): Promise<Verdict> {
     if (!this.loaded) throw new Error("no document was opened");
     this.worker ??= await this.start({
       reply: (r) => {
@@ -133,12 +133,12 @@ export class SaveCheck {
     const delta = diff(from, doc);
     const id = ++this.lastId;
     let timer: NodeJS.Timeout | undefined;
-    const answer = new Promise<AppProblem[]>((done, failed) => {
+    const answer = new Promise<Refusal[]>((done, failed) => {
       this.asked = { id, done, failed };
       timer = setTimeout(() => failed(new Error(`no answer in ${this.timeoutMs / 1000}s`)), this.timeoutMs);
     });
     try {
-      this.worker.post({ id, delta });
+      this.worker.post({ id, delta, ...(opts ? { opts } : {}) });
       this.held = doc;
       return { problems: await answer, from, delta };
     } finally {
@@ -158,6 +158,8 @@ const workerCode = (): Promise<string> =>
     format: "cjs",
     platform: "node",
     write: false,
+    // what the rules import works out the folder it is in as it loads; the gate reads no file
+    define: { "import.meta.url": JSON.stringify(import.meta.url) },
     logLevel: "silent",
   }).then((r) => r.outputFiles[0].text));
 

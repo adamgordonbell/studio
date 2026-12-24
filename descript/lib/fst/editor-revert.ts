@@ -76,7 +76,8 @@ export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry
   if (!plan.ok) return plan;
   const plain: EditorRevertPlan = { ok: true, edits: plan.edits, laneEdits: plan.edits };
   const lanes = attributableLanes(entry) ?? [];
-  if (!lanes.some(changesAClip)) return plain;
+  // parts as they were (lib/store/swap-parts.ts) are the whole of it
+  if (plan.edits.some((e) => e.type === "swapParts") || !lanes.some(changesAClip)) return plain;
   const undo = begin(project).run(plan.edits);
   let left: ResolvedProject;
   try {

@@ -293,3 +293,21 @@ describe("runs that once went wrong", () => {
     ends([["switch", 0, 0], ["ask", 1, 0], ["request", 1, 0], ["switch", 0, 0], ["drop-stream", 1, 0]], 2);
   });
 });
+
+describe("an edit the server mended so that it could be saved", () => {
+  const held = (seq: number, doc: Doc) => ({ seq, hash: doc, doc });
+  const edit = (id: number, doc: Doc): SyncEvent<Doc> => ({ ev: "edit", write: { id, op, touched: null, doc } });
+  const run = (...events: SyncEvent<Doc>[]) => events.reduce((at: { state: PageSync<Doc>; effects: Effect<Doc>[] }, e) => step(at.state, e), { state: start<Doc>("p"), effects: [] });
+  const level: SyncEvent<Doc>[] = [{ ev: "opened", project: "p" }, { ev: "doc", n: 1, project: "p", held: held(1, "p:") }];
+  const made: SyncEvent<Doc> = { ev: "made", id: 1, seq: 2, hash: "p:1+", ours: "p:1", mended: true };
+
+  it("is made, its kind stays with the page, and the server's document is fetched", () => {
+    const { state, effects } = run(...level, edit(1, "p:1"), made);
+    expect(effects.map((e) => e.do)).toEqual(["confirmed", "draw", "fetch"]);
+    expect(state).toMatchObject({ at: "behind", base: held(1, "p:"), heard: 2 });
+    expect(step(state, { ev: "doc", n: 2, project: "p", held: held(2, "p:1+") }).state).toMatchObject({ at: "level", base: held(2, "p:1+") });
+  });
+  it("takes with it the edits made on the page's version of it", () => {
+    expect(run(...level, edit(1, "p:1"), edit(2, "p:1.2"), made).effects).toMatchObject([{ do: "confirmed" }, { do: "dropped", ids: [2] }, { do: "draw", doc: "p:" }, { do: "fetch" }]);
+  });
+});

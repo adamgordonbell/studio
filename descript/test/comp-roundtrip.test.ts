@@ -9,7 +9,7 @@ import { asTrack, asRef } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
-import { lintForSave } from "../lib/lint/index.js";
+import { lintForSave } from "../lib/save-gate.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
 import { pullComp } from "../lib/comp-roundtrip/pull.js";
 import { timesAcross, seamView, matchAcross, twinCopies } from "../lib/comp-roundtrip/across.js";

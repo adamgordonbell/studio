@@ -10,7 +10,7 @@ read it.
 | plan on it | `begin(p).run(edits).sketch` (`lib/store/txn.ts`) | the clips after, and nothing a batch does once |
 | what did it do | `recordOfWrite(op, { pre, edits })` (`lib/fst/recorded-row.ts`) | what its row keeps |
 | how is that undone | `reversalOf(row)`, then `computeRevert(p, row)` (`lib/fst/resolved.ts`, `revert.ts`) | edits, or a reason |
-| may it be saved | `lintForSave` | reads the document, not the edits |
+| may it be saved | `saveGate` | reads the document, not the edits |
 
 ## A batch
 

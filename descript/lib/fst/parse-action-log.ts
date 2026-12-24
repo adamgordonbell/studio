@@ -104,6 +104,7 @@ const ROW: Record<Exclude<Keys<ActionEntry>, "applied" | "rule" | "s0" | "s1" | 
   spreadRedo: isPlan,
   inverse: listOf((x) => isObj(x) && isStr(x.type)),
   uninvertible: isStr,
+  mended: listOf(isStr),
   reverts: isStr,
   via: (x) => x === "undo" || x === "redo",
   runStamp: (x) => isObj(x) && isStr(x.id),

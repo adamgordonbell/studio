@@ -6,7 +6,6 @@
  */
 
 import { freeze } from "immer";
-import { notBefore } from "../no-new.js";
 import { Refused } from "../refused.js";
 import { fetchCommitLog, fetchStageLog, type CommitLog } from "../transport/history.js";
 import type { CommitNote } from "../commit-note.js";
@@ -17,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { editProjectInPlace, listProjects } from "../transport/projects.js";
 import { validateDocumentDeep } from "../transport/validate-project-lib.js";
 import { textProblems } from "../checked-clips.js";
-import { lintForSave, type SaveLintOptions } from "../lint/index.js";
+import { problemLine, saveGate, type SaveGateOptions } from "../save-gate.js";
 import { leftOutLines, resolveProject } from "../doc-helpers.js";
 import { keepSteps } from "./steps.js";
 import { noteOpenedAs } from "../project-local-id.js";
@@ -91,7 +90,7 @@ export class ProjectStore {
    *  project (`saveFindings`), with the loaded document as the baseline. Empty means the save would
    *  commit. A dry run reports this so "would this save?" is answered by the same code that
    *  decides it. */
-  gate(projectId: string, project: ResolvedProject, opts?: SaveLintOptions): string[] {
+  gate(projectId: string, project: ResolvedProject, opts?: SaveGateOptions): string[] {
     const snapshot = this.snapshots.get(projectId);
     if (!snapshot) {
       throw new Error(`No snapshot for project ${projectId} — call load() first`);
@@ -115,7 +114,7 @@ export class ProjectStore {
 
   /** Save a modified project. Diffs against snapshot, validates, commits.
    *  Pass `force: true` to downgrade validation errors to warnings. */
-  async save(projectId: string, project: ResolvedProject, opts?: SaveLintOptions & { force?: boolean; backup?: boolean; note?: CommitNote }): Promise<{ headRef: string; serverIndex: number }> {
+  async save(projectId: string, project: ResolvedProject, opts?: SaveGateOptions & { force?: boolean; backup?: boolean; note?: CommitNote }): Promise<{ headRef: string; serverIndex: number }> {
     const snapshot = this.snapshots.get(projectId);
     if (!snapshot) {
       throw new Error(`No snapshot for project ${projectId} — call load() first`);
@@ -184,20 +183,10 @@ export class ProjectStore {
 }
 
 /**
- * The save gate: why `edited` must not be written over `original`, one line each; empty when it may.
- *
- *   validateDocumentDeep   structure: missing media, broken tracks, a track clip's text. No-new:
- *                          an error the original has too is the project's, not this edit's.
- *   lintForSave            the rules for doubled ids, component order and picture-less cards
- *                          (refused even when old, unless `oldFindingsOk`), composition text drift
- *                          (no-new), and the app's own validator, ported (lib/app-validate.ts,
- *                          no-new), for what those miss: struck clips, pinned layers, dangling
- *                          references.
+ * The save gate (lib/save-gate.ts), one line a problem; empty when `edited` may be written over `original`.
  */
-export function saveFindings(original: DescriptDocument, edited: DescriptDocument, opts?: SaveLintOptions): string[] {
-  const fresh = notBefore(validateDocumentDeep(edited).problems, validateDocumentDeep(original).problems, (p) => p);
-  return [...fresh.map((p) => p.message), ...lintForSave(edited, original, opts)];
-}
+export const saveFindings = (original: DescriptDocument, edited: DescriptDocument, opts?: SaveGateOptions): string[] =>
+  saveGate(original, edited, opts).map(problemLine);
 
 /** backups/<ts>_<name>_pre-save.debackup (STUDIO_BACKUPS_DIR puts the folder elsewhere) — the loaded (pre-edit) document as a restorable backup. */
 export async function writePreSaveBackup(doc: DescriptDocument, projectInfo: ProjectInfo): Promise<string> {

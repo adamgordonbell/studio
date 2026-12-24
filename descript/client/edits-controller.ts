@@ -143,6 +143,9 @@ function buildLocal(w: ResolvedProject, e: LocalEdit): Edit[] {
 /** How long an edit shown here may go without an answer before it is taken back. */
 const GIVE_UP_MS = 12_000;
 
+/** What was mended with a write, for the end of its line. */
+const alsoMended=(w: { mended?: string[] } | null): string => w?.mended?.length ? " · also: "+w.mended.join(", ") : "";
+
 /** The head a refusal carries. */
 function headOf(err: unknown): HeadRef | undefined {
   if(!(err instanceof ApiError)) return undefined;
@@ -284,7 +287,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
           if("refused" in o){ refused(op+" refused: "+o.refused,d?.head); return; }
           const did="did" in o ? o.did : null;
           if(!out.delete(id)) return;   // given up meanwhile, and said
-          if(typeof okMsg==="function") showHint(okMsg(did));
+          if(typeof okMsg==="function") showHint(okMsg(did)+alsoMended(did));
+          else if(okMsg!==undefined&&did?.mended) showHint(okMsg+alsoMended(did));
           dispatch({ev:"done",id,head:d?.head??null});
           void once(atRest).then(function(){ return drawn; }).then(function(){ resolve({refused:false,did}); });
         },function(err){ refused(WRITES[op].fail+": "+errText(err),headOf(err)); }); };
@@ -417,11 +421,11 @@ export function createEditsController(deps: EditsDeps): EditsController {
     let answer: EditConfirmed | null=null;
     const send=function(base: number | null){
       Promise.all([postEdit(WRITES[op].path as (typeof WRITES)[O]["path"],{baseSeq:base??undefined,...params}),hashDocAsync(doc.doc)]).then(function([r,ours]){
-        answer=r; dispatch({ev:"made",id,seq:r.seq,hash:r.hash,ours}); },function(err: unknown){
+        answer=r; dispatch({ev:"made",id,seq:r.seq,hash:r.hash,ours,mended:!!r.mended}); },function(err: unknown){
         const status=err instanceof ApiError?err.status:undefined;
         const text=err instanceof DOMException&&err.name==="TimeoutError" ? "no confirmation from the server in "+GIVE_UP_MS/1000+"s — reverted; re-check and retry" : "edit didn’t apply ("+errText(err)+") — reverted";
         dispatch({ev:"refused",id,why:status===409||status===OTHER_PROJECT?"moved":status===422?"cannot":"failed",text,head:headOf(err)}); }); };
-    out.set(id,{ send, failed:tell.failed, made:function(){ showHint(okMsg+pvRecheckHint(op)); setEditDepths(answer);
+    out.set(id,{ send, failed:tell.failed, made:function(){ showHint(okMsg+alsoMended(answer)+pvRecheckHint(op)); setEditDepths(answer);
       // Its History row comes after the relint, seconds later, and `avail` with it. An undo sent before that
       // waits for the row in the server's line, so there is one to have from now on.
       if(op!=="undo"&&op!=="redo") setEditDepths({avail:{undo:true,redo:SY.editAvail.redo}}); } });

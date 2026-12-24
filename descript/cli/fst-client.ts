@@ -195,6 +195,9 @@ export async function write(path: EditPath, body: object): Promise<LastWrite | n
 export const outcome = async (ticket: string, saved: boolean): Promise<LastWrite | null> =>
   (await ask<EditStateResponse>(`/edit-state?${saved ? "settled=1&" : ""}write=${encodeURIComponent(ticket)}`)).last;
 
+/** Why a write is not in the project: in one line, and what was wrong when there is more to say. */
+export const whyLost = ({ error, why }: Pick<LastWrite, "error" | "why">): string => [error || "no reason given", ...(why ? [why] : [])].join("\n");
+
 /** How one row of a batch went. `refused`: why it was not made, or not all of it. `lost`: why what was
  *  made for it is not saved, or not known to be. */
 export interface RowOutcome {
@@ -220,7 +223,7 @@ export async function inBatch<T>(rows: readonly T[], resolve: (row: T) => Promis
   for (const [i, mine] of tickets.entries())
     for (const t of mine) {
       const last = await outcome(t, true);
-      if (!last?.ok) out[i].lost ??= last ? (last.error ?? "no reason given") : UNKNOWN;
+      if (!last?.ok) out[i].lost ??= last ? whyLost(last) : UNKNOWN;
     }
   return out;
 }

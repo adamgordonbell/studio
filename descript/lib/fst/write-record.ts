@@ -10,6 +10,7 @@ import { compositionOf } from "../lint/subject.js";
 import type { Issue } from "../lint/types.js";
 import { cname } from "../pick-comp.js";
 import type { SpreadPlan } from "../spread-edits.js";
+import { partsBetween } from "../store/swap-parts.js";
 import type { ResolvedProject } from "../types.js";
 import { lanesForFinding, type AppliedLane } from "./action-log.js";
 import { delta, knownIssue } from "./delta.js";
@@ -28,6 +29,8 @@ export interface RecordedWrite extends AppliedWrite {
   /** the row this write reversed, and by which key */
   reversed?: ActionEntry;
   via?: "undo" | "redo";
+  /** what was mended with it; it is then taken back by its parts (lib/store/swap-parts.ts) */
+  mended?: string[];
 }
 
 /** A forward write is one row per finding it resolved, or one row with no finding when it resolved none
@@ -35,12 +38,14 @@ export interface RecordedWrite extends AppliedWrite {
  *  the write's whole record and is as reversible. A reversal is one row whatever findings came back. */
 export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Issue[]; after: readonly Issue[] }): ActionEntry[] {
   const { op, at, comp } = w;
+  const { mended } = w;
   const sequence = w.pre.scope?.sequenceRefIds;
-  if (w.reversed) return [reversingRow(w.reversed, w, { at, comp, sequence, via: w.via })];
-  const { lanes, by } = recordOfWrite(op, w, w.spread && { by: "spread", plan: spreadRecordOf(w.spread, w.after) });
-  const resolved = findings ? resolvedRows(findings.before, findings.after, { pre: w.pre, op, at, lanes, comp, sequence, by }) : [];
+  const whole: Reversal | undefined = mended && { by: "edits", edits: [{ type: "swapParts", parts: partsBetween(w.after.doc, w.pre.doc) }] };
+  if (w.reversed) return [reversingRow(w.reversed, w, { at, comp, sequence, via: w.via, by: whole, mended })];
+  const { lanes, by } = recordOfWrite(op, w, whole ?? (w.spread && { by: "spread", plan: spreadRecordOf(w.spread, w.after) }));
+  const resolved = findings ? resolvedRows(findings.before, findings.after, { pre: w.pre, op, at, lanes, comp, sequence, by, mended }) : [];
   if (resolved.length > 0) return resolved;
-  return [buildActionRow({ op, at, lanes, comp: lanes.find((l) => l.comp)?.comp ?? comp, sequence, by }, null)];
+  return [buildActionRow({ op, at, lanes, comp: lanes.find((l) => l.comp)?.comp ?? comp, sequence, by, mended }, null)];
 }
 
 /** The findings that are gone, each with the part of the write that is its own. Matched by identity (raw
@@ -48,7 +53,7 @@ export function rowsForWrite(w: RecordedWrite, findings?: { before: readonly Iss
 function resolvedRows(
   before: readonly Issue[],
   after: readonly Issue[],
-  w: { pre: ResolvedProject; op: OpLabel; at: string; lanes: AppliedLane[]; comp?: string; sequence?: string[]; by?: Reversal },
+  w: { pre: ResolvedProject; op: OpLabel; at: string; lanes: AppliedLane[]; comp?: string; sequence?: string[]; by?: Reversal; mended?: string[] },
 ): ResolvedEntry[] {
   // a row's composition is stored by name
   const names = new Map(w.pre.compositions.map((c) => [c.composition.id, cname(c)]));
@@ -58,7 +63,7 @@ function resolvedRows(
     if (!id) return []; // no place to show a row at
     const seq = seqSpanOf(i);
     const lanes = w.lanes.length > 0 ? lanesForFinding(w.lanes, { rule: id.rule, speaker: id.speaker, s0: id.s0, s1: id.s1, raw: id.raw, seq }) : undefined;
-    return [buildActionRow({ op: w.op, at: w.at, lanes, comp: nameOf(compositionOf(i.subject)) ?? w.comp, sequence: w.sequence, by: w.by }, { ...id, message: findingText(i), said: i.message })];
+    return [buildActionRow({ op: w.op, at: w.at, lanes, comp: nameOf(compositionOf(i.subject)) ?? w.comp, sequence: w.sequence, by: w.by, mended: w.mended }, { ...id, message: findingText(i), said: i.message })];
   });
   return dedupeFindings(gone); // one pass can find the same thing twice (mirror rows)
 }

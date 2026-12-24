@@ -42,6 +42,7 @@ Blank: nothing. "Drop" tells every unanswered write that it was not made.
 | an ask | send | wait for the edits | send | not made | not made |
 | our edit made, same hash | | confirm; send the next, or the asks → `level`, or `behind` if a higher number was heard | | | |
 | our edit made, other hash | | drop, back to the base, fetch → `behind`; that kind of edit goes through the server from now on | | | |
+| our edit made, and mended so that it could be saved | | confirm; drop the ones after it, back to the base, fetch → `behind` | | | |
 | our edit refused, or no answer | | drop, back to the base, fetch → `behind` | | | |
 | an ask answered | as "head at N" | | as "head at N" | | |
 | head at N, higher | fetch → `behind` | note N | note N; fetch if the last failed | | our project: fetch → `behind` |

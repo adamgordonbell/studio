@@ -31,11 +31,12 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { serializeDoc } from "../lib/hash-doc.js";
 import { trackById, asSeqRefId } from "../lib/id-types.js";
-import { lintForSave } from "../lib/lint/index.js";
+import { lintForSave } from "../lib/save-gate.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { deterministicId } from "../lib/doc-ids.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
+import { partsBetween, swapped } from "../lib/store/swap-parts.js";
 import { storedWordKey } from "../lib/store/stored-word.js";
 import type { Edit, RecordingSpec, SpacerSpec, TauSpec } from "../lib/store/types.js";
 import type { CardBoundaryComponent, DescriptDocument, MediaRef, ResolvedProject, Tau, Transcript } from "../lib/types.js";
@@ -304,6 +305,10 @@ const TABLE: { [T in EditType]: Row } = {
   rebuildSequenceAlignment: { ids: "fixed", batches: {
     "nothing changed": { edits: (p) => [rebuild(p)] },
     "in full": { edits: (p) => [rebuild(p, { full: true })] },
+  } },
+  swapParts: { ids: "fixed", batches: {
+    "a clip removed": { edits: (p) => [{ type: "swapParts", parts: partsBetween(p.doc, applyEdits(p, [{ type: "replaceTau", tauId: clip(p, 2).id, newTaus: [] }]).doc) }] },
+    "a clip removed and put back": { edits: (p) => { const parts = partsBetween(p.doc, applyEdits(p, [{ type: "replaceTau", tauId: clip(p, 1).id, newTaus: [] }]).doc); return [{ type: "swapParts", parts }, { type: "swapParts", parts: swapped(parts) }]; } },
   } },
   setSequenceWords: { ids: "fixed", batches: {
     "a stored word set to the track's": { first: storeOtherWord, edits: (p) => computeResetWordEdits(p, { sequenceName: SEQ }).edits },

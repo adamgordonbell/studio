@@ -19,7 +19,8 @@ import { deleteSequence, findSequenceExact, planDeleteSequence } from "../lib/de
 import { twinGroups } from "../lib/sequence-twins.js";
 import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { sceneClocks } from "../lib/audio/track-clock.js";
-import { lintForSave, runLint } from "../lib/lint/index.js";
+import { lintForSave } from "../lib/save-gate.js";
+import { runLint } from "../lib/lint/index.js";
 import { validateDocumentDeep } from "../lib/validate-project-lib.js";
 import { diff } from "../lib/transport/fst-differ.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";

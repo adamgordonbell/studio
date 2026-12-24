@@ -65,6 +65,18 @@ test.describe("a /lint that fails", () => {
   });
 });
 
+test("a badge counts the rules that did not look, and says why; a lint where all looked has none", async ({ page }) => {
+  const badge = page.locator("#lintnotrun");
+  await page.route("**/lint?*", (r) => r.fulfill({ json: { issues: [], ignored: 0, questions: [], notRun: ["not run: tau-filler: no usable word labels", "not run: tau-cut-sound: no usable word labels"] } }));
+  await openPanel(page);
+  await expect(badge).toHaveText("⊘ 2 not run");
+  await expect(badge).toHaveAttribute("title", /does not mean clean\n\nnot run: tau-filler: no usable word labels/);
+  await page.unroute("**/lint?*");
+  await serveRows(page, []);
+  await page.locator(".thr:not(.on)").first().click();
+  await expect(badge).toHaveCount(0);
+});
+
 test("a silence already trimmed offers no Trim", async ({ page }) => {
   await serveRows(page, [
     finding("tau-silence", { savedS: 0.3 }),

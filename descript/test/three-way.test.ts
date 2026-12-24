@@ -1,7 +1,8 @@
 /** Which changes of a draft and its composition are whose (lib/episode/three-way.ts), on texts alone. */
 import { describe, expect, it } from "vitest";
 import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
-import { onlyPins, threeWay, wordsChanged } from "../lib/episode/three-way.js";
+import { movedOf, needsPull, onlyPins, threeWay, wordsChanged, type Moved } from "../lib/episode/three-way.js";
+import { fixFor } from "../cli/check-rows.js";
 import { mulberry32 } from "./seeded-rng.js";
 
 const A = "> Sam: one two three four five six seven", B = "Bare words that are only said here once.", C = "> Kim: eight nine ten eleven twelve thirteen";
@@ -112,4 +113,28 @@ it("words, and a change that only names a place", () => {
   expect(wordsChanged({ before: A, after: "> Sam: one four five, six seven eight" })).toEqual({ gone: ["two three"], added: ["eight"] });
   expect(wordsChanged({ before: "", after: B })).toEqual({ gone: [], added: [B] });
   expect([onlyPins({ before: "A b.", after: "A b. {@12:01.5}" }), onlyPins({ before: "A b.", after: "A. {@1}" })]).toEqual([true, false]);
+});
+
+describe("which side was edited", () => {
+  const put = (text: string) => text.replace("one two ", "one zwei "), cut = BASE.replace("four five", "four");
+  const taken = BASE.replace(" six seven", " six {@12.5} seven");
+  it.each<[Moved, string, string]>([
+    ["neither", BASE, BASE], ["neither", BASE, taken], ["draft", cut, BASE], ["draft", cut, taken],
+    ["composition", BASE, cut], ["both", put(BASE), cut], ["conflict", put(BASE), BASE.replace("one two ", "")],
+  ])("%s", (moved, draft, played) => {
+    const s = threeWay(BASE, draft, played);
+    expect(movedOf(s)).toBe(moved);
+    // `check` names the command (cli/check-rows.ts): carried out, it leaves nothing the two do not share
+    const commands = [...fixFor(moved, false).matchAll(/`descript (\w+)`/g)].map((m) => m[1]);
+    expect(needsPull(moved)).toBe(commands[0] === "pull" && moved !== "neither");
+    if (moved === "conflict") return;
+    let at = { draft, played };
+    for (const c of commands) at = c === "pull" ? { ...at, draft: s.draft } : { ...at, played: at.draft };
+    expect(movedOf(threeWay(at.played, at.draft, at.played))).toBe("neither");
+    if (moved === "both") expect(at.draft).toBe(put(cut)); // and nothing of either side is lost
+  });
+  it("with no record: both ways round, or the draft's where nothing touched the composition since its build", () => {
+    expect(fixFor("unknown", false)).toMatch(/^If the draft was edited, `descript apply`.*If the composition was edited, `descript pull`/);
+    expect(fixFor("unknown", true)).toMatch(/not been edited since it was built.*`descript build --replace`/);
+  });
 });

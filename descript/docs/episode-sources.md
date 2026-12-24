@@ -70,12 +70,14 @@ A draft and a composition that differ do not say which of them was edited. So th
 
 So most edits need no flag:
 
-| Edited since | `apply` | `pull` |
-|---|---|---|
-| the draft | puts it in | takes nothing, and names the edits that wait for an `apply` |
-| the composition | refuses, and names what was cut or added | takes it into the draft |
-| both, in different places | refuses, and names both | takes the composition's edits and keeps yours; then `apply` puts yours in |
-| both, and the two cannot be put side by side | refuses, and shows both | refuses, and shows both |
+| Edited since | `apply` | `pull` | `check` names |
+|---|---|---|---|
+| the draft | puts it in | takes nothing, and names the edits that wait for an `apply` | `apply` |
+| the composition | refuses, and names what was cut or added | takes it into the draft | `pull` |
+| both, in different places | refuses, and names both | takes the composition's edits and keeps yours; then `apply` puts yours in | `pull`, then `apply` |
+| both, and the two cannot be put side by side | refuses, and shows both | refuses, and shows both | `pull`, which lists them |
+
+All three ask one function (`movedOf`, `lib/episode/three-way.ts`). With no record `check` cannot say, and names both ways round.
 
 The last row is the same words changed on both sides, a line that one side cut and the other moved or reworded, or a paragraph put in by both at one spot. Two trims of one line, one at each end, are no such case: both are kept. To settle one, give the draft's line the composition's words, pull, and edit it again. Or take one side whole: `descript pull --force` makes the draft say what the composition plays, `descript apply --restore` makes the composition play the draft.
 

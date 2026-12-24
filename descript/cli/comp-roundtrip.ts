@@ -341,7 +341,7 @@ export async function applyDraft(rest: string[]): Promise<void> {
   const told = planned.pull !== undefined && recorded !== undefined;
   if (told && sources && !("restore" in options)) {
     const s = await sinceRecord(project.doc, sources, pair.name, recorded, draft);
-    if (needsPull(s)) {
+    if (needsPull(s.moved)) {
       store.discard(projectId);
       for (const line of editedByHand(s, { draft: rel(pair.draft), comp: pair.name })) console.error(line);
       process.exit(EXIT.refused);

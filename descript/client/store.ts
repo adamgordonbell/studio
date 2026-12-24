@@ -239,6 +239,8 @@ export interface ProblemsSlice {
   recheck: boolean;
   /** why the last /lint load failed (null = it worked); the rows are then the ones before it */
   lintError: string | null;
+  /** the rules that did not look, or not everywhere: a line each */
+  notRun: string[];
   /** Question view (lib/fst/marks.ts): show only rows carrying a question, whatever their
    *  view/tier/type — `qSet` narrows to one set ("" = every set), `qOpen` to unanswered ones. */
   qOnly: boolean;
@@ -360,7 +362,7 @@ function initialState(): ClientState {
       audSource: null, audFinding: null },
     selection: { foldSel: null, laneSel: null },
     problems: { rows: [], markers: [], ignored: 0, sort: { key: "time", dir: 1 }, view: "todo", tier: "fix", typeSel: "",
-      probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false, lintError: null,
+      probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false, lintError: null, notRun: [],
       qOnly: false, qSet: "", qOpen: false, questionSets: [] },
     prefs: { layerOn: {}, vocab: [], rms: false, foldH: 260, srcLaneH: 150 },
     interaction: { drawPending: false, drag: null, hoverEdge: null, selDrag: null,

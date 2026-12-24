@@ -23,7 +23,9 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import type { ViewSegment } from "../lib/fst/types.js";
 import { applyFstEdit, type TrimSpec, type RedactSpec, type CutSpec } from "../lib/fst/edits.js";
-import { runLint } from "../lib/lint/index.js";
+import { delta, knownIssue } from "../lib/fst/delta.js";
+import { stampFindings } from "../lib/fst/finding-stamp.js";
+import { runLint, type Issue } from "../lib/lint/index.js";
 import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
 import { withBleeds } from "./ui-edit-bleed.js";
 import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
@@ -69,13 +71,15 @@ const WAVS = sourceWavs();
 const hasAudio = WAVS.length >= 2;
 
 /** /lint-shaped rows for COMP from a re-resolved project (the oracle). */
-function lintRows(project: ResolvedProject): INV.LintRow[] {
+type Row = INV.LintRow & { issue: Issue };
+function lintRows(project: ResolvedProject): Row[] {
   const tracks = resolveTrackEnergy(project, WAVS);
   const res = runLint(project.doc, [tauCutSoundRule, tauFillerRule, tauTextDriftRule], {
     tracks,
     labelsDir: FIXTURE_LABELS,
   });
-  const rows: INV.LintRow[] = [];
+  const rows: Row[] = [];
+  stampFindings([...res.issuesByRule.values()].flat(), project);
   for (const arr of res.issuesByRule.values()) {
     for (const i of arr) {
       const d = (i.data ?? {}) as {
@@ -97,11 +101,13 @@ function lintRows(project: ResolvedProject): INV.LintRow[] {
         speaker: d.speaker,
         text: d.text,
         mutes: d.mutes,
+        issue: i,
       });
     }
   }
   return rows;
 }
+const changed = (before: Row[], after: Row[]) => delta(before.map((r) => r.issue), after.map((r) => r.issue), knownIssue);
 
 // ─── trim: structural (hermetic) ──────────────────────────────────────────────
 
@@ -246,9 +252,9 @@ describe.skipIf(!hasAudio)("UC1 — silence the other speaker's word at a cut: i
       const [mu] = m.mutes!;
       const spec: RedactSpec = { op: "redact", clock: "track", track: trackByName(asTrackName(mu.speaker)), s0: asTrack(mu.s0), s1: asTrack(mu.s1) };
       const after = lintRows(applyFstEdit(base, spec));
-      ck(INV.issueCleared(after, m));
+      ck(INV.issueCleared(changed(baseRows, after), m.issue));
       ck(INV.noTextDrift(after));
-      ck(INV.noNewIssues(baseRows, after));
+      ck(INV.noNewIssues(changed(baseRows, after)));
     });
   }
 });
@@ -306,13 +312,13 @@ describe.skipIf(!hasAudio)(
         const after = lintRows(edited);
         // every free filler's row clears and the comp shrinks by exactly its span, no drift —
         // the operation is always correct.
-        ck(INV.issueCleared(after, f));
+        ck(INV.issueCleared(changed(baseRows, after), f.issue));
         ck(INV.noTextDrift(after));
         ck(INV.compShrankBy(before, segs(edited), t!.span));
         // a CLEAN removal also introduces no new problem; a filler jammed between two words
         // (tiny trough gap) leaves a within-reach seam when removed — an editorial limit the
         // done-condition allows ("at minimum 2 of 3"). Count only the clean ones.
-        if (INV.noNewIssues(baseRows, after).ok) cleanlyCleared++;
+        if (INV.noNewIssues(changed(baseRows, after)).ok) cleanlyCleared++;
       });
     }
 

@@ -272,18 +272,10 @@ describe("buildAbsorbSliverEdits", () => {
     expect(() => require_absorb(project, sliver.tauId, "neighbour-that-is-gone", prev.src1 + 0.2)).toThrow(/no longer in/);
   }, 60_000);
 
-  it("bounds the growth at the sliver, because the trim is built while the sliver is still there", () => {
-    // Worth being explicit about the geometry, because it is what the silence gates exist for:
-    // the neighbour does NOT grow into the sliver's own audio. It grows into the material an
-    // earlier edit excised between them, which is why "is that span silence" is a real question
-    // and not a formality.
-    //
-    // The sliver is still the next same-ref clip at build time, so it is the bound. Asking for
-    // an edge past it is refused rather than silently overlapping — which is why the trim is
-    // built BEFORE the delete rather than after.
+  it("the growth may run onto the sliver's own audio: the sliver is going (what does bound it: test/absorb.test.ts)", () => {
     const { project, sliver, prev } = withSliver(base);
-    expect(sliver.src0).toBeGreaterThan(prev.src1); // a real source gap sits between them
-    expect(() => require_absorb(project, sliver.tauId, prev.tauId, sliver.src0 + 0.05)).toThrow(/overlap/);
+    expect(sliver.src0).toBeGreaterThan(prev.src1); // what an earlier edit excised sits between them
+    expect(require_absorb(project, sliver.tauId, prev.tauId, sliver.src0 + 0.05)).toHaveLength(2);
   }, 60_000);
 });
 

@@ -99,20 +99,21 @@ function ruleOf(name: string): { rule: string; category?: string } {
 const TIERS: readonly string[] = ["fix", "check", "info"];
 const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rule === "tau-crosstalk" ? (storedCategory(r) ?? r.rule) : (Object.entries(RULES).find(([, v]) => v === r.rule)?.[0] ?? r.rule));
 
-async function rows(comp: string | undefined, opts: { rule?: string; tier?: string; all?: boolean }): Promise<{ comp: string; rows: IdRow[]; every: IdRow[] }> {
+async function rows(comp: string | undefined, opts: { rule?: string; tier?: string; all?: boolean }): Promise<{ comp: string; rows: IdRow[]; every: IdRow[]; notRun: string[] }> {
   const listed = await listRows(comp);
   const asked = opts.rule ? ruleOf(opts.rule) : undefined;
   const list = listed.every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!asked || (r.rule === asked.rule && (!asked.category || r.category === asked.category))) && (!opts.tier || (r.tier ?? "check") === opts.tier));
-  return { ...listed, rows: list };
+  return { ...listed, rows: list, notRun: listed.notRun.filter((l) => !asked || l.includes(` ${asked.rule}: `)) };
 }
 
 
-function printList(comp: string, list: IdRow[]): void {
+function printList(comp: string, list: IdRow[], notRun: readonly string[]): void {
   console.log(`${list.length} row(s) in "${comp}"`);
   for (const r of list) {
     const state = r.resolved ? " (resolved)" : r.ignored ? " (ignored)" : "";
     console.log(`  ${r.id}  ${rowAt(r).padStart(9)}  ${short(r).padEnd(10)} ${(r.tier ?? "check").padEnd(5)} ${saidOf(r)}${state}`);
   }
+  for (const l of notRun) console.log(`  ${l}`); // no row of theirs is not "clean"
 }
 
 // ── show ──────────────────────────────────────────────────────
@@ -579,7 +580,7 @@ export async function main(): Promise<void> {
   const comp = options.comp ?? (writes ? await compToEdit(undefined) : undefined);
   if (verb === "list") {
     const l = await rows(comp, { ...filter, all: "all" in options });
-    printList(l.comp, l.rows);
+    printList(l.comp, l.rows, l.notRun);
     return;
   }
   if (verb === "show" && options.at) {

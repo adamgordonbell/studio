@@ -22,8 +22,10 @@
  *   trimCandidates  word trims someone proposed, from files beside the labels  a source (read on demand)
  *
  * Derived layers can always be built. A source layer is present only when the caller supplied
- * it; a rule that `needs` an absent one is not run, and the runner says so (LintResult.skipped)
- * rather than reporting no findings.
+ * it, or a file is there to read. A rule that `needs` one there is none of is not run; one there is for
+ * some tracks (compositions, sequences) and not others runs where it can. The runner says which
+ * (`lacking`, LintResult.notRun) rather than reporting no findings. `trimCandidates` is never absent: no
+ * file means nobody proposed a trim.
  *
  * Every layer is built on first read and then shared by every rule in the run. `project` is resolved
  * from a repaired copy of `doc` where it needs repair (lib/load-heals.ts): a rule about the
@@ -39,11 +41,11 @@ import { layersOf, type Rule, type Issue } from "./types.js";
 import { scopeDrops, twinGroups } from "../sequence-twins.js";
 import { trackMeta } from "../audio/resolve-energy.js";
 import type { LiveRule } from "./rule-names.js";
-import { resolveProject } from "../doc-helpers.js";
+import { resolveProject, sequenceLabel } from "../doc-helpers.js";
 import { duplicatesIn, idPlaces, type EachWithId } from "../duplicate-ids.js";
 import { sceneClocks } from "../audio/track-clock.js";
 import type { TrackSeg } from "../coordinate-clock.js";
-import { readTrackLabelsByName, labelsDirFor, type Labeling } from "../labels.js";
+import { labelsToDecide, readTrackLabelsByName, labelsDirFor, type Labeling } from "../labels.js";
 import { localProjectId } from "../project-local-id.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -59,7 +61,7 @@ const draftLines = (markdown: string): string[] =>
 /** A speaker's labels, or null when that track has no labeling file. Read once per
  *  track per run, for the track of that name in the (scoped) project — over twins the lint runs
  *  once per twin, so each reads its own track's file. With no `labelsDir` given, the project's own folder (which needs a project
- *  id — asking for labels on a document without one throws, as labelsDirFor does). */
+ *  id: a document without one has no labels). */
 export interface TrackLabels {
   forTrack(name: TrackName): Labeling | null;
 }
@@ -209,12 +211,74 @@ const SUPPLIED = {
   tracks: (s: LintSources) => !!s.tracks && s.tracks.length > 0,
   mix: (s: LintSources) => !!s.mix && s.mix.size > 0,
 } satisfies Partial<Record<LayerName, (s: LintSources) => boolean>>;
-const isSupplied = (l: LayerName): l is keyof typeof SUPPLIED => l in SUPPLIED;
 
-/** Which of `needs` these sources cannot provide. Empty = the rule can run. */
-export function missingLayers(src: LintSources, needs: readonly LayerName[] = []): LayerName[] {
-  return needs.filter((l) => isSupplied(l) && !SUPPLIED[l](src));
+/** A layer a rule needs and did not have: for `all` it was to look at (the rule did not run), or only for
+ *  those named in `of` (it ran on the rest). `why`: there is one, and it is no use. */
+export interface Missing {
+  layer: LayerName;
+  all: boolean;
+  of: { name: string; why?: string }[];
 }
+type Lack = Missing["of"][number];
+
+const lacks = (layer: LayerName, names: readonly string[], lack: (name: string) => Lack | null): Missing[] => {
+  const asked = [...new Set(names)], of = asked.flatMap((n) => lack(n) ?? []);
+  return of.length ? [{ layer, all: of.length === asked.length, of }] : [];
+};
+const trackNames = (project: ResolvedProject): TrackName[] => project.tracks.flatMap((t, i) => trackMeta(project, t, i)?.name ?? []);
+
+/** Per source layer, what of it a run has not got. A layer not here is always there. */
+const LACKS: { readonly [L in LayerName]?: (src: LintSources, inp: AllInputs) => Missing[] } = {
+  mix: (src) => (SUPPLIED.mix(src) ? [] : [{ layer: "mix", all: true, of: [] }]),
+  tracks: (src, inp) => {
+    if (!SUPPLIED.tracks(src)) return [{ layer: "tracks", all: true, of: [] }];
+    const have = new Set<string>(src.tracks?.map((t) => t.name));
+    return lacks("tracks", trackNames(inp.project), (name) => (have.has(name) ? null : { name }));
+  },
+  // reads every label file, and no composition
+  labels: (_, inp) =>
+    staged(inp, "labels lacking", () =>
+      lacks("labels", trackNames(inp.project), (name) => {
+        const { tiling, why } = labelsToDecide(inp.labels.forTrack(name as TrackName));
+        return tiling ? null : why ? { name, why } : { name };
+      })),
+  drafts: (_, inp) => lacks("drafts", inp.comps.map((c) => c.name), (name) => (inp.drafts.forComp(name) ? null : { name })),
+  transcripts: (_, inp) => lacks("transcripts", inp.project.sequences.map(sequenceLabel), (name) => (inp.transcripts.forSequence(name) ? null : { name })),
+};
+
+/** What of `needs` this run has not got. Empty: the rule can look everywhere. */
+export function lacking(needs: readonly LayerName[] = [], src: LintSources, inp: AllInputs): Missing[] {
+  const out: Missing[] = [];
+  for (const l of needs) {
+    const m = LACKS[l]?.(src, inp) ?? [];
+    if (m.some((x) => x.all)) return m; // it does not run: what else it lacks is not worked out
+    out.push(...m);
+  }
+  return out;
+}
+
+/** The rule could not look at anything. */
+export const cannotRun = (missing: readonly Missing[]): boolean => missing.some((m) => m.all);
+
+/** What of `missing` is about one track, composition or sequence. */
+export const missingFor = (missing: readonly Missing[] = [], name: string): Missing[] =>
+  missing.filter((m) => m.all || m.of.some((o) => o.name === name)).map((m) => ({ ...m, of: m.of.filter((o) => o.name === name) }));
+
+const LAYER_SAID: { readonly [L in LayerName]?: string } = {
+  tracks: "track audio", mix: "mix audio", labels: "usable word labels (`just descript label` makes them)", drafts: "recorded draft", transcripts: "recorded transcript",
+};
+const NAMED = 4; // how many it names
+/** What was missing, as a person reads it: "no recorded draft for a, b". */
+export const missingText = (missing: readonly Missing[]): string =>
+  missing
+    .map(({ layer, all, of }) => {
+      const shown = (all ? of.filter((o) => o.why) : of).map((o) => (o.why ? `${o.name} (${o.why})` : o.name));
+      const names = [...shown.slice(0, NAMED), ...(shown.length > NAMED ? [`${shown.length - NAMED} more`] : [])];
+      return `no ${LAYER_SAID[layer] ?? layer}${names.length ? ` for ${names.join(", ")}` : ""}`;
+    })
+    .join("; ");
+/** One line for a rule that did not look, or not everywhere. */
+export const notRunText = (rule: LiveRule, missing: readonly Missing[]): string => `${cannotRun(missing) ? "not run" : "partly run"}: ${rule}: ${missingText(missing)}`;
 
 /** Build the inputs for one lint run. Nothing is computed until a rule reads it. Reading a
  *  source layer that was not supplied gives `undefined` — which only a rule that `wants` it
@@ -228,7 +292,8 @@ export function lintInputs(src: LintSources): AllInputs {
     forTrack(name) {
       let l = labelCache.get(name);
       if (l === undefined) {
-        l = readTrackLabelsByName(inp.project, name, src.labelsDir ?? labelsDirFor(pid));
+        const dir = src.labelsDir ?? (pid ? labelsDirFor(pid) : null);
+        l = dir ? readTrackLabelsByName(inp.project, name, dir) : null;
         labelCache.set(name, l);
       }
       return l;
@@ -304,10 +369,24 @@ export function lintInputs(src: LintSources): AllInputs {
   return inp;
 }
 
-/** Run one rule against inputs already built, or say which needed layers are missing. */
-export function checkWith<N extends LiveRule>(rule: Rule<N>, src: LintSources, inp: AllInputs): { issues: Issue<N>[] } | { missing: LayerName[] } {
-  const missing = missingLayers(src, rule.needs);
-  return missing.length ? { missing } : { issues: rule.check(inp) };
+/** What one rule found, and what it lacked. */
+export interface Checked<N extends LiveRule = LiveRule> {
+  issues: Issue<N>[];
+  missing: Missing[];
+}
+
+/** Run one rule against inputs already built, where it can look. */
+export function checkWith<N extends LiveRule>(rule: Rule<N>, src: LintSources, inp: AllInputs): Checked<N> {
+  const missing = lacking(rule.needs, src, inp);
+  return { issues: cannotRun(missing) ? [] : rule.check(inp), missing };
+}
+
+/** What two runs of a rule lacked between them, one per twin: it could not look at `all` only where neither could. */
+function lackedByBoth(a: readonly Missing[], b: readonly Missing[]): Missing[] {
+  return [...new Set([...a, ...b].map((m) => m.layer))].map((layer) => {
+    const x = a.find((m) => m.layer === layer), y = b.find((m) => m.layer === layer);
+    return { layer, all: !!x?.all && !!y?.all, of: [...new Map([...(x?.of ?? []), ...(y?.of ?? [])].map((o) => [o.name, o])).values()] };
+  });
 }
 
 /** A rule that reads tracks by speaker (their clocks, energy or labels): over sequence twins it
@@ -326,7 +405,7 @@ export function lintPlan(src: LintSources): {
   inp: AllInputs;
   /** true when the track-level rules are checked once per twin (not with `inp`) */
   split: boolean;
-  check<N extends LiveRule>(rule: Rule<N>): { issues: Issue<N>[] } | { missing: LayerName[] };
+  check<N extends LiveRule>(rule: Rule<N>): Checked<N>;
 } {
   const inp = lintInputs(src);
   const groups = src.scope ? [] : twinGroups(src.doc);
@@ -356,9 +435,10 @@ export function lintPlan(src: LintSources): {
       if (!readsTracks(rule)) return checkWith(rule, src, inp);
       const issues: Issue<N>[] = [];
       const seen = new Set<string>();
+      let missing: Missing[] | undefined;
       for (const p of scoped()) {
         const r = checkWith(rule, p.src, p.inp);
-        if ("missing" in r) return r;
+        missing = missing ? lackedByBoth(missing, r.missing) : r.missing;
         for (const i of r.issues) {
           const key = JSON.stringify(i);
           if (seen.has(key)) continue;
@@ -366,7 +446,7 @@ export function lintPlan(src: LintSources): {
           issues.push(i);
         }
       }
-      return { issues };
+      return { issues, missing: missing ?? [] };
     },
   };
 }
@@ -418,9 +498,8 @@ function projectWithOnly(p: ResolvedProject, comp: Composition, doc: DescriptDoc
 }
 
 /** Run ONE rule on a document, building its inputs from what is supplied. A rule whose needs
- *  cannot be met yields no findings here; use runLint to learn that it was skipped. */
+ *  cannot be met yields no findings here; use runLint to learn that it was not run. */
 export function runRule<N extends LiveRule>(rule: Rule<N>, doc: DescriptDocument, supplied: Omit<LintSources, "doc"> = {}): Issue<N>[] {
   const src = { doc, ...supplied };
-  const r = lintPlan(src).check(rule);
-  return "issues" in r ? r.issues : [];
+  return lintPlan(src).check(rule).issues;
 }

@@ -11,6 +11,8 @@
 import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { lintForSave, saveGateRules, saveGateNoNewRules, isDocOnly } from "../lib/lint/index.js";
+import { appProblems } from "../lib/app-validate.js";
+import { docDuplicateMarkerIdRule } from "../lib/lint/rules/doc-duplicate-marker-id.js";
 import { docDuplicateSceneIdRule } from "../lib/lint/rules/doc-duplicate-scene-id.js";
 import { makeTau } from "../lib/doc-helpers.js";
 import type { CardBoundaryComponent, Composition, DescriptDocument } from "../lib/types.js";
@@ -95,7 +97,7 @@ function driftDoc(texts: string[]): DescriptDocument {
 
 describe("save gate — no-new text drift", () => {
   it("tau-text-drift is a no-new rule", () => {
-    expect(saveGateNoNewRules.map((r) => r.name)).toEqual(["tau-text-drift"]);
+    expect(saveGateNoNewRules.map((r) => r.name)).toEqual(["tau-text-drift", "seq-alignment-source-schema"]);
   });
 
   it("without a baseline (validate) every drifted tau is reported", () => {
@@ -236,6 +238,50 @@ describe("lintForSave", () => {
     (b.timeline.cards!.components[0] as CardBoundaryComponent).tauAnchor.tauId = a.timeline.superTau.taus[0].id;
     const rules = lintForSave(doc([a, b])).map((l) => l.split(":")[0]);
     expect(rules).toEqual(["doc-duplicate-effect-id", "tau-id-unique"]);
+  });
+});
+
+describe("a sequence's alignmentSource", () => {
+  const withSource = (src: unknown, word?: string): DescriptDocument => {
+    const d = doc([comp("a", ["layer-a"])]);
+    d.sequenceScenes![0].timeline.superTau.taus = [makeTau({ text: "hello\n", duration: 1, mediaRefId: "ref-1", offset: asTrack(0) })];
+    d.sequenceScenes![0].timeline.superTau.taus[0].id = "clip";
+    d.mediaLibrary.mediaRefs.push({ id: "seq", audio: { trackSceneIds: ["cam"] }, voiceover: { metadata: { alignment: word === undefined ? [] : [{ word, startTime: 0, endTime: 0 }], alignmentSource: src } } } as never);
+    return d;
+  };
+  const good = () => withSource([{ offset: 0, duration: 1, sceneId: "cam", tauId: "clip" }]);
+  const lines = (d: DescriptDocument, loaded?: DescriptDocument) => lintForSave(d, loaded).filter((l) => l.startsWith("seq-alignment-source-schema"));
+  const gone = () => withSource([{ offset: 0, duration: 1, sceneId: "cam", tauId: "gone" }]);
+  it("is refused where the save makes it wrong, and let by where it was so already", () => {
+    expect(lines(good())).toEqual([]);
+    expect(lines(gone(), good())).toEqual([expect.stringContaining("unknown sceneId/tauId")]);
+    expect(lines(gone(), gone())).toEqual([]);
+  });
+  it("missing beside words is refused; a new sequence not rolled up yet has none", () => {
+    const bare = (word: string) => withSource([], word);
+    expect(lines(bare("hello"), good())).toEqual([expect.stringContaining("missing/empty")]);
+    expect(lines(bare(""), good())).toEqual([]);
+  });
+  it("wrong in one way does not let by another", () => {
+    const both = withSource([{ offset: 0, duration: 1, sceneId: "cam", tauId: "gone" }, { index: 1, offset: 0, mediaRefId: "ref-1" }]);
+    expect(lines(both, gone())).toEqual([expect.stringContaining("not native")]);
+  });
+});
+
+describe("doc-duplicate-marker-id", () => {
+  const marked = (compId: string, ...ids: string[]) => {
+    const c = comp(compId, [`layer-${compId}`]);
+    c.timeline.noAudioTrack!.components = ids.map((id, i) => ({ type: "markerComponent", id, tauAnchor: { tauId: c.timeline.superTau.taus[0].id, location: i }, sortTiebreaker: 0.001 * (i + 1) }) as never);
+    return c;
+  };
+  it("finds two markers of one id, in one composition or two, as the app does", () => {
+    for (const d of [doc([marked("a", "m1", "m1")]), doc([marked("a", "m1", "m2"), marked("b", "m1")])]) {
+      expect(runRule(docDuplicateMarkerIdRule, d).map((i) => i.data)).toEqual([{ markerId: "m1", occurrences: 2 }]);
+      expect(appProblems(d).map((p) => p.key)).toContain("shared id:m1");
+    }
+  });
+  it("is quiet when each marker has its own", () => {
+    expect(runRule(docDuplicateMarkerIdRule, doc([marked("a", "m1", "m2"), marked("b", "m3")]))).toEqual([]);
   });
 });
 

@@ -12,7 +12,7 @@ import type { Edit } from "../store/types.js";
 import { appProblems, newAppProblems } from "../app-validate.js";
 import { layersOf } from "./types.js";
 import { repairEdits, repairOf } from "./repairs.js";
-import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
+import { lintPlan, runRule, type LayerName, type Missing, type LintSources } from "./inputs.js";
 import type { LintReuse, ReuseStats } from "./reuse.js";
 import { alignmentWordOverlongRule } from "./rules/alignment-word-overlong.js";
 import { tauOverhangRule } from "./rules/tau-overhang.js";
@@ -45,6 +45,7 @@ import { tauContiguousSplitRule } from "./rules/tau-contiguous-split.js";
 import { tauSuspectSliverRule } from "./rules/tau-suspect-sliver.js";
 import { tauSilenceRule } from "./rules/tau-silence.js";
 import { compVideoCardNoSourceRule } from "./rules/comp-video-card-no-source.js";
+import { docDuplicateMarkerIdRule } from "./rules/doc-duplicate-marker-id.js";
 import { docDuplicateSceneIdRule } from "./rules/doc-duplicate-scene-id.js";
 import { compDraftMissingRule } from "./rules/comp-draft-missing.js";
 import { seqTranscriptDriftRule } from "./rules/seq-transcript-drift.js";
@@ -91,6 +92,7 @@ export const allRules: Rule[] = [
   tauSuspectSliverRule,
   tauSilenceRule,
   compVideoCardNoSourceRule,
+  docDuplicateMarkerIdRule,
   docDuplicateSceneIdRule,
   compDraftMissingRule,
   seqTranscriptDriftRule,
@@ -111,7 +113,7 @@ export const liveRules: Rule[] = allRules.filter((r) => !r.cliOnly);
  * copy-composition that duplicated 22 card-layer ids sailed through the save gate and locked
  * a real video project and every clone of it.
  */
-export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift">>[] = [
+export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift" | "seq-alignment-source-schema">>[] = [
   docDuplicateEffectIdRule,
   docDuplicateCardLayerIdRule,
   docDuplicateSceneIdRule,
@@ -127,16 +129,18 @@ export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift">>[] = [
  * INTRODUCES, keyed per scene + tau. That keeps a repair save possible on a drifted project while
  * making it impossible to add drift. Added 2026-09-27: an FST trim that extended a tau kept its
  * old text, a take swap left 8 taus wordless, and 12 drifted taus bricked a real video project.
+ * A sequence's `alignmentSource` is here because the app reads it unchecked: a wrong entry crashes the
+ * editor when it shortens word gaps, and the app's own document check does not look at it.
  */
-export const saveGateNoNewRules: Rule<"tau-text-drift">[] = [tauTextDriftRule];
+export const saveGateNoNewRules: Rule<"tau-text-drift" | "seq-alignment-source-schema">[] = [tauTextDriftRule, seqAlignmentSourceSchemaRule];
 
-type GateRule = "doc-duplicate-effect-id" | "doc-duplicate-card-layer-id" | "doc-duplicate-scene-id" | "tau-id-unique" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
+type GateRule = "seq-alignment-source-schema" | "doc-duplicate-effect-id" | "doc-duplicate-card-layer-id" | "doc-duplicate-scene-id" | "tau-id-unique" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
 
 /** What a finding of the gate is of, by id (lib/no-new.ts), and `app`: the key the app's own check has for
  *  the same problem (lib/app-validate.ts), so that it is said once. */
-function gateId({ rule, subject, data }: { rule: GateRule; subject: Subject; data?: object }): ProblemId & { app?: string } {
+function gateId({ rule, subject, which, data }: { rule: GateRule; subject: Subject; which?: string; data?: object }): ProblemId & { app?: string } {
   const app = subject.is === "id" ? `shared id:${subject.id}` : rule === "tau-text-drift" && subject.is === "clip" ? `text:${subject.id}` : undefined;
-  return { key: `${rule}:${subjectKey(subject)}`, ...(data && "occurrences" in data && typeof data.occurrences === "number" ? { count: data.occurrences } : {}), app };
+  return { key: `${rule}:${subjectKey(subject)}${which ? `:${which}` : ""}`, ...(data && "occurrences" in data && typeof data.occurrences === "number" ? { count: data.occurrences } : {}), app };
 }
 
 export interface SaveLintOptions {
@@ -172,10 +176,9 @@ export interface LintResult {
   issuesByRule: Map<LiveRule, Issue[]>;
   total: number;
   fixable: number;
-  /** Rules that did NOT run, with the layers they need that this run could not supply (no
-   *  source audio). They have an empty entry in `issuesByRule`; this is how to tell that
-   *  empty from "ran and found nothing". */
-  skipped: Map<LiveRule, LayerName[]>;
+  /** Rules that did not look, or not everywhere, with what they lacked (lint/inputs.ts `cannotRun` tells
+   *  the two apart). An empty entry in `issuesByRule` is "found nothing" only for a rule not here. */
+  notRun: Map<LiveRule, Missing[]>;
   /** Per-rule wall ms (runLintYielding only) — the server logs the slow ones per relint. */
   msByRule?: Map<LiveRule, number>;
   /** ms spent inside rule.check, summed — vs the caller's wall clock, the difference is
@@ -223,18 +226,18 @@ export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplie
   const src = { doc, ...supplied };
   const plan = planned(src, opts);
   const issuesByRule = new Map<LiveRule, Issue[]>();
-  const skipped = new Map<LiveRule, LayerName[]>();
+  const notRun = new Map<LiveRule, Missing[]>();
   let total = 0;
   let fixable = 0;
   for (const rule of rules) {
     const r = plan.check(rule);
-    if ("missing" in r) skipped.set(rule.name, r.missing);
-    const issues = "issues" in r ? r.issues : [];
+    if (r.missing.length) notRun.set(rule.name, r.missing);
+    const { issues } = r;
     issuesByRule.set(rule.name, issues);
     total += issues.length;
     fixable += issues.filter((i) => i.fixable).length;
   }
-  return { issuesByRule, total, fixable, skipped, ...(plan.stats ? { reuse: plan.stats } : {}) };
+  return { issuesByRule, total, fixable, notRun, ...(plan.stats ? { reuse: plan.stats } : {}) };
 }
 
 /** runLint, yielding the event loop between rules. For servers (fst-serve runs a
@@ -250,26 +253,26 @@ export async function runLintYielding(
   const src = { doc, ...supplied };
   const plan = planned(src, opts);
   const issuesByRule = new Map<LiveRule, Issue[]>();
-  const skipped = new Map<LiveRule, LayerName[]>();
+  const notRun = new Map<LiveRule, Missing[]>();
   const msByRule = new Map<LiveRule, number>();
   let total = 0;
   let fixable = 0;
   let ruleMs = 0;
   for (const rule of rules) {
     await new Promise((r) => setImmediate(r));
-    if (opts.stop?.()) return { issuesByRule, total, fixable, skipped, msByRule, ruleMs, stopped: true };
+    if (opts.stop?.()) return { issuesByRule, total, fixable, notRun, msByRule, ruleMs, stopped: true };
     const t0 = performance.now();
     const r = plan.check(rule);
     const ms = performance.now() - t0;
-    if ("missing" in r) skipped.set(rule.name, r.missing);
-    const issues = "issues" in r ? r.issues : [];
+    if (r.missing.length) notRun.set(rule.name, r.missing);
+    const { issues } = r;
     msByRule.set(rule.name, ms);
     ruleMs += ms;
     issuesByRule.set(rule.name, issues);
     total += issues.length;
     fixable += issues.filter((i) => i.fixable).length;
   }
-  return { issuesByRule, total, fixable, skipped, msByRule, ruleMs, ...(plan.stats ? { reuse: plan.stats } : {}) };
+  return { issuesByRule, total, fixable, notRun, msByRule, ruleMs, ...(plan.stats ? { reuse: plan.stats } : {}) };
 }
 
 /** The repairs as the runs the action log records them in: all together as one run (op "lint-fix"), then each

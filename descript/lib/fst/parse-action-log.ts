@@ -110,6 +110,7 @@ const ROW: Record<Exclude<Keys<ActionEntry>, "applied" | "rule" | "s0" | "s1" | 
   speaker: isStr,
   category: isStr,
   run: isPair,
+  cutEdge: (x) => x === "start" || x === "end",
   raw: (x) => isObj(x) && Object.values(x).every(isPair),
   said: isStr,
 };

@@ -14,12 +14,13 @@
  * were), or the place.
  */
 
-import { asSeq, asTrack, type RefT, type SeqT } from "../clock-types.js";
+import { asRef, asSeq, asTrack, type RefT, type SeqT } from "../clock-types.js";
 import { near, samePlace, shared, MATCH_EPS, type Place } from "../place.js";
 import { asTrackName } from "../id-types.js";
 import { runOf, spanClockOfRule } from "../lint/finding-span.js";
 import { currentRule, holdsInstant, identitySpeaker, type RuleName } from "../lint/rule-names.js";
 import type { PayloadFields } from "../lint/payloads.js";
+import type { Issue } from "../lint/types.js";
 
 export interface FindingId {
   rule: RuleName;
@@ -39,6 +40,10 @@ export interface FindingId {
    *  (s0/s1) slips when the row is rescored. The run anchors don't move. Absent on
    *  entries recorded before this field, and on rules with no separate run/cut span. */
   run?: [RefT, RefT];
+  /** tau-cut-sound: which edge of its clip the sound is at. The two edges of a very short clip, or of a
+   *  very short removed stretch, are closer than places are told apart by. Absent on entries recorded
+   *  before this field, which match either. */
+  cutEdge?: "start" | "end";
   raw?: Place;
 }
 
@@ -57,6 +62,7 @@ export interface SpannedRow {
   srcEnd?: number | null;
   runStart?: number | null;
   runEnd?: number | null;
+  cutEdge?: "start" | "end";
   raw: Place | undefined;
 }
 
@@ -64,7 +70,7 @@ export interface SpannedRow {
  *  row has no span, so no identity. */
 export function probeOfRow(r: SpannedRow): FindingProbe | null {
   if (r.srcStart == null || r.srcEnd == null) return null;
-  return { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw };
+  return { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: runOf(r), cutEdge: r.cutEdge, raw: r.raw };
 }
 
 /** A finding's payload after the two stamps (finding-stamp.ts) have run on it. A rule's `check` produces the
@@ -79,6 +85,23 @@ export type StampedFields = Omit<PayloadFields, "mutes"> & {
 /** Read a finding of any rule after stamping. The one place the stamped shape is asserted:
  *  the stamps mutate `data`, which the rule's own type knows nothing about. */
 export const stamped = (i: { data?: unknown }): StampedFields => (i.data ?? {}) as StampedFields;
+
+/** Which finding a stamped one is; null for one with no span, which has no lasting place. */
+export function findingIdOf(i: Issue): FindingId | null {
+  const d = stamped(i);
+  if (typeof d.srcStart !== "number" || typeof d.srcEnd !== "number") return null;
+  return {
+    rule: i.rule,
+    speaker: typeof d.speaker === "string" ? d.speaker : undefined,
+    ...(i.rule === "tau-crosstalk" ? { category: i.data.category } : {}),
+    // on the clock its rule files on (spanClockOfRule), kept as that
+    s0: d.srcStart,
+    s1: d.srcEnd,
+    run: typeof d.runStart === "number" && typeof d.runEnd === "number" ? [asRef(d.runStart), asRef(d.runEnd)] : undefined,
+    ...(i.rule === "tau-cut-sound" ? { cutEdge: i.data.kind } : {}),
+    raw: d.raw,
+  };
+}
 
 /** Where a finding sits on the clocks that never move: track name → [start, end] in that
  *  track's own time. A track-clock rule's span IS that (on `speaker`'s track); a
@@ -114,6 +137,9 @@ function insideHeld(old: FindingProbe, cur: FindingProbe): boolean {
 const onOtherTracks = (a: FindingProbe, b: FindingProbe): boolean =>
   spanClockOfRule(a.rule) === "seq" && spanClockOfRule(b.rule) === "seq" && !!a.raw && !!b.raw && shared(a.raw, b.raw).length === 0;
 
+/** A sound at the start of a clip and one at its end, or at the two sides of one cut. */
+const onOtherEdges = (a: FindingProbe, b: FindingProbe): boolean => !!a.cutEdge && !!b.cutEdge && a.cutEdge !== b.cutEdge;
+
 /** Two sequence-clock findings whose word runs cannot be the same words, whatever their
  *  sequence times say: a finding lies inside its run, so two in one run start no further apart
  *  on any recording than the run is long. */
@@ -124,12 +150,12 @@ function runElsewhere(a: FindingProbe, b: FindingProbe): boolean {
   return on.length > 0 && on.every(([p, q]) => Math.abs(p[0] - q[0]) > run[1] - run[0] + MATCH_EPS);
 }
 
-/** Same finding? rule + speaker (`identitySpeaker`) must match; then the word-run span (cut-span-drift
+/** Same finding? rule, speaker (`identitySpeaker`) and edge of the clip must match; then the word-run span (cut-span-drift
  *  proof, unless their places on the tracks rule it out), the plain span (shift-fragile but exact for raw-clock rules), or any
  *  shared track's raw span (shift-stable). A name of a retired rule reads as the rule that
  *  replaced it (rule-names.ts). */
 export function sameFinding(a: FindingProbe, b: FindingProbe): boolean {
-  if (currentRule(a.rule) !== currentRule(b.rule) || identitySpeaker(a) !== identitySpeaker(b) || onOtherTracks(a, b)) return false;
+  if (currentRule(a.rule) !== currentRule(b.rule) || identitySpeaker(a) !== identitySpeaker(b) || onOtherTracks(a, b) || onOtherEdges(a, b)) return false;
   if (holdsInstant(a.rule) !== holdsInstant(b.rule)) return holdsInstant(a.rule) ? insideHeld(a, b) : insideHeld(b, a);
   if (runElsewhere(a, b)) {
     // the runs' numbers were read before and after a spread: they say nothing

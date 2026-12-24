@@ -10,7 +10,7 @@ import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import type {
   DescriptDocument, AlignmentWord, SequenceScene, Transcript, MediaRef, ResolvedProject, FormattedWord, Composition,
@@ -97,7 +97,7 @@ describe("transcript correction reaches track-ref comp taus (lift path)", () => 
     expect(compTauText(result, "spliced-tau")).not.toContain("spiral");
 
     // and the save gate's drift check must be clean
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("keeps the words the clip plays where the track no longer plays them", () => {
@@ -113,7 +113,7 @@ describe("transcript correction reaches track-ref comp taus (lift path)", () => 
       { type: "rebuildSequenceAlignment", sequenceMediaRefId: "seq" } as Edit,
     ]);
     expect(compTauText(result, "spliced-tau")).toBe("Skinner guy\n");
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("preserveCompText still skips the clips of the sequence", () => {
@@ -143,6 +143,6 @@ describe("a track clip cut short under a track-ref comp tau", () => {
       { type: "rebuildSequenceAlignment", sequenceMediaRefId: "seq" } as Edit,
     ]);
     expect(compTauText(result, "spliced-tau")).toBe("spiral guy\n");
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 });

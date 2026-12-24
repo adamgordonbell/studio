@@ -78,21 +78,21 @@ export function lintCacheKey(k: LintKeyParts): string {
 
 const fileFor = (projectId: string, dir: string): string => path.join(dir, `${projectId}.json`);
 
-/** The cached issues for this exact key, or null. */
-export function readLintCache<T>(projectId: string, key: string, dir: string = DIR): T[] | null {
+/** The cached result for this exact key, or null. */
+export function readLintCache<T>(projectId: string, key: string, dir: string = DIR): T | null {
   try {
-    const c = JSON.parse(fs.readFileSync(fileFor(projectId, dir), "utf8")) as { key?: string; issues?: T[] };
-    return c.key === key && Array.isArray(c.issues) ? c.issues : null;
+    const c = JSON.parse(fs.readFileSync(fileFor(projectId, dir), "utf8")) as { key?: string; result?: T };
+    return c.key === key ? (c.result ?? null) : null;
   } catch {
     return null;
   }
 }
 
-export function writeLintCache<T>(projectId: string, key: string, issues: T[], dir: string = DIR): void {
+export function writeLintCache<T>(projectId: string, key: string, result: T, dir: string = DIR): void {
   try {
     fs.mkdirSync(dir, { recursive: true });
     const tmp = `${fileFor(projectId, dir)}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify({ key, issues }));
+    fs.writeFileSync(tmp, JSON.stringify({ key, result }));
     fs.renameSync(tmp, fileFor(projectId, dir));
   } catch {
     /* a cache that cannot be written costs a lint next time, nothing else */

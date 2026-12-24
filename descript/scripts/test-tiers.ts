@@ -57,6 +57,9 @@ export const EXACT_TESTS = [
   // touching a lint rule's inputs or its docReads declaration, too
   "test/lint-reuse.test.ts",
   "test/place-laws-episodes.test.ts",
+  // every kind of offer and every repair, each followed by a full lint: run it after touching either
+  "test/resolution-law-episodes.test.ts",
+  "test/resolution-law-sweep.test.ts",
 ];
 
 // Default-tier files whose claims do not depend on an episode's length: by default they run on a

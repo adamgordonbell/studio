@@ -9,8 +9,9 @@ import { tierStoredBreaks } from "./ui-edit-slice.js";
 import { backupWords, restoreWords } from "../cli/restore-alignment.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
 import { asTrack } from "../lib/clock-types.js";
-import { resolveProject, storeWords } from "../lib/doc-helpers.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { storeWords } from "../lib/doc-helpers.js";
+import { notBefore } from "../lib/no-new.js";
+import { textProblems } from "../lib/checked-clips.js";
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
 import { trackById } from "../lib/id-types.js";
 
@@ -35,7 +36,7 @@ describe("restore-alignment", () => {
     const p = applyFstEdit(start, { op: "redact", clock: "track", track: trackById(t0.mediaRef.id), s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
     const id = t0.mediaRef.id;
     const struck = trackOf(p, id).scene.timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId && words(t.text.string).length > 3)!;
-    const before = new Set(validateDrift(p));
+    const before = textProblems(p.doc);
     const said = words(struck.text.string);
 
     const live = decimated(p, id);
@@ -49,6 +50,6 @@ describe("restore-alignment", () => {
     // un-struck, nothing disagrees with the recording
     const doc = structuredClone(out.doc);
     for (const s of doc.sequenceScenes!) for (const t of s.timeline.superTau.taus) if (t.id === struck.id) delete t.isBlocked;
-    expect(validateDrift(resolveProject(doc)).filter((d) => !before.has(d) && d.includes(track.scene.name ?? "?"))).toEqual([]);
+    expect(notBefore(textProblems(doc), before, (d) => d).filter((d) => d.message.includes(track.scene.name ?? "?"))).toEqual([]);
   }, 60_000);
 });

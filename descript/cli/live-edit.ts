@@ -19,7 +19,8 @@ import type { ProjectStore } from "../lib/store/project-store.js";
 import { stepsBetween } from "../lib/store/steps.js";
 import type { Edit } from "../lib/store/types.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
-import { newDrift, validateDrift, type NewDrift } from "../lib/validate-drift.js";
+import { notBefore } from "../lib/no-new.js";
+import { textProblems, type TextProblem } from "../lib/checked-clips.js";
 import { EXIT, type Exit } from "./exit.js";
 import { asJson } from "./flags.js";
 import { episodeOf } from "./open-episode.js";
@@ -215,10 +216,11 @@ export async function finishLiveEdit(e: LiveEdit): Promise<boolean> {
 
 /** What an edit of transcript words did to the clips whose text does not match their words.
  *  `lines` are printed, `refusals` stop the save. */
-export function driftVerdict({ fresh, carried }: NewDrift): { lines: string[]; refusals: string[] } {
-  const lines = carried.length ? [`⚠ ${carried.length} text/alignment drift issue(s) were in the project already; left as they are. e.g. ${carried[0]}`] : [];
+export function driftVerdict(before: readonly TextProblem[], after: readonly TextProblem[]): { lines: string[]; refusals: string[] } {
+  const fresh = notBefore(after, before, (p) => p), carried = after.filter((p) => !fresh.includes(p));
+  const lines = carried.length ? [`⚠ ${carried.length} text/alignment drift issue(s) were in the project already; left as they are. e.g. ${carried[0].message}`] : [];
   if (fresh.length === 0) return { lines: [...lines, "No new text/alignment drift after the roll-up."], refusals: [] };
-  return { lines: [...lines, ...fresh.slice(0, 6).map((d) => `✗ ${d}`)], refusals: [`${fresh.length} new text/alignment drift issue(s) after the roll-up (--force does not save past these)`] };
+  return { lines: [...lines, ...fresh.slice(0, 6).map((d) => `✗ ${d.message}`)], refusals: [`${fresh.length} new text/alignment drift issue(s) after the roll-up (--force does not save past these)`] };
 }
 
 /** How a command that writes transcript words ends (replace-sequence-transcript, carry-transcript,
@@ -227,7 +229,7 @@ export function driftVerdict({ fresh, carried }: NewDrift): { lines: string[]; r
  *  `before` is the project the edits were applied to. */
 export async function finishWordsEdit(e: Pick<LiveEdit, "store" | "projectId" | "project" | "apply" | "toSave"> & { before: ResolvedProject; force: boolean }): Promise<boolean> {
   const { before, force, ...edit } = e;
-  const { lines, refusals } = driftVerdict(newDrift(validateDrift(before), validateDrift(e.project)));
+  const { lines, refusals } = driftVerdict(textProblems(before.doc), textProblems(e.project.doc));
   for (const l of lines) console.log(l);
   return finishLiveEdit({ ...edit, refusals, forcePastGate: force, oldFindingsOk: true });
 }

@@ -35,6 +35,8 @@ export interface IgnoreEntry {
    *  tau-filler, whose cut span (s0/s1) moves under re-labeling; entries recorded
    *  before this field bridge on s0 (== run start for un-upgraded rows) */
   run?: [RefT, RefT];
+  /** which edge of its clip a tau-cut-sound is at; an entry without one dismisses either */
+  cutEdge?: "start" | "end";
   /** per-track raw-clock spans (see finding-id.ts) — the shift-stable identity
    *  for sequence-clock rules; entries recorded before this field match on s0/s1 */
   raw?: Place;
@@ -71,7 +73,7 @@ export function addIgnore(projectId: string, entry: IgnoreEntry, dir: string = i
  *  Returns the updated list. */
 export function removeIgnore(
   projectId: string,
-  f: { rule: RuleName; speaker?: string; s0: number; s1: number; run?: [number, number]; raw?: Place },
+  f: FindingProbe,
   dir: string = ignoresDir(),
 ): IgnoreEntry[] {
   return change(projectId, dir, (list) => list.filter((e) => !isIgnored([e], f)));

@@ -50,13 +50,30 @@ const MAX_GAP = 8;    // s — above this the removed span is a natural pause, n
 // it reads the defaults directly. NOTCH_REACH here = "look this far past A's end".
 const NOTCH: NotchParams = { loudDb: NOTCH_LOUD_DB, gainDb: NOTCH_GAIN_DB };
 
+const STEP = 0.01; // s — how finely the removed material is searched
+const MIN_MOVE = 0.03; // s — nearer than this is no move at all
+
+/** How far to move an edge that has a breath `dip` seconds out, so that the join is cleared: to the breath,
+ *  or as far past it as an edge's level is measured over (NOTCH_EDGE_WIN), which is what a dip found at its
+ *  first quiet instant needs. Undefined when none does: the dip is too short to quiet an edge, there is
+ *  speech on the way, it is too near to be a move at all, or it is on the next clip. */
+function clears(dip: number, gap: number, isCleared: (by: number) => boolean): number | undefined {
+  if (dip < MIN_MOVE) return undefined;
+  for (let k = 0; k * STEP <= NOTCH_EDGE_WIN + 1e-9; k++) {
+    const by = dip + k * STEP;
+    if (by < gap - SAME_EDGE_S && isCleared(by)) return by;
+  }
+  return undefined;
+}
+
 export type TauSuspectSeamPayload = {
   compTime: number;
   speaker: string;
   gap: number;
   usableNotch: boolean;
-  /** A usable breath sits just past the outgoing clip's end: moving that end out to it (a plain
-   *  trim, `by` seconds more of the removed audio) puts the beat back. What /edit/trim takes. */
+  /** A usable breath sits just past the outgoing clip's end (or before the incoming one's start):
+   *  moving that edge out to it (a plain trim, `by` seconds more of the removed audio) puts the beat
+   *  back, and the join is then no longer this finding. What /edit/trim takes. */
   moveEdge?: MoveEdgeOffer;
 } & SeqSpan;
 
@@ -92,10 +109,21 @@ export const tauSuspectSeamRule = defineRule({
         return w != null && tr.words.some((x) => x.t < w.s1 - 0.01 && x.e > w.s0 + 0.01);
       });
 
+    /** The join of a clip that ends at `end` with one that starts at `start`: the speaker loud on BOTH
+     *  sides of it and how loud, or null when it is no no-breath join. That speaker is the track
+     *  loudest on its quieter side. A different speaker each side, or only the other track loud, is
+     *  a turn or masking, not a same-speaker choppy butt. */
+    const loudAcross = (trs: TrackEnergy[], end: number, start: number, ref: CitedRef): { kept: TrackEnergy; aEndDb: number; bStartDb: number } | null => {
+      const sides = trs.map((kept) => ({ kept, aEndDb: dbAt(kept, end - NOTCH_EDGE_WIN, end, ref), bStartDb: dbAt(kept, start, start + NOTCH_EDGE_WIN, ref) }));
+      const both = (s: (typeof sides)[number]): number => Math.min(s.aEndDb, s.bStartDb);
+      const loudest = sides.reduce<(typeof sides)[number] | null>((best, s) => (!best || both(s) > both(best) ? s : best), null);
+      return loudest && both(loudest) > NOTCH.loudDb ? loudest : null;
+    };
+
     for (const comp of comps) {
       if (!comp.isCut) continue;
 
-      type Found = { compTime: number; speaker: string; gap: number; aEndDb: number; bStartDb: number; usable: boolean; db: number; off: number; srcStart: RefT; srcEnd: RefT; aId: string; bId: string; preUsable: boolean; preOff: number; postClean: boolean };
+      type Found = { compTime: number; speaker: string; gap: number; aEndDb: number; bStartDb: number; usable: boolean; db: number; off: number; srcStart: RefT; srcEnd: RefT; aId: string; bId: string; pre: number | undefined; post: number | undefined };
       const found: Found[] = [];
 
       for (const clip of comp.heard) {
@@ -108,19 +136,9 @@ export const tauSuspectSeamRule = defineRule({
         const ref = cited(a.mediaRefId);
         const clipTracks = tracks.filter((tr) => ref.mayRead(tr.name));
 
-        // The kept speaker at this join = the track loudest on BOTH sides (max of
-        // the per-track min-of-the-two-sides). A different speaker each side, or
-        // only the other track loud, fails this — that's a turn or masking, not a
-        // same-speaker choppy butt.
-        let kept: TrackEnergy | null = null;
-        let keptBoth = -Infinity, keptAEnd = -Infinity, keptBStart = -Infinity;
-        for (const tr of clipTracks) {
-          const ae = dbAt(tr, aEnd - NOTCH_EDGE_WIN, aEnd, ref);
-          const bs = dbAt(tr, bStart, bStart + NOTCH_EDGE_WIN, ref);
-          const both = Math.min(ae, bs);
-          if (both > keptBoth) { keptBoth = both; kept = tr; keptAEnd = ae; keptBStart = bs; }
-        }
-        if (!kept || keptBoth <= NOTCH.loudDb) continue; // no single speaker loud both sides → not a no-breath join
+        const join = loudAcross(clipTracks, aEnd, bStart, ref);
+        if (!join) continue;
+        const { kept, aEndDb: keptAEnd, bStartDb: keptBStart } = join;
 
         // Deepest dip on the kept track within [aEnd, min(aEnd+W, bStart)] — a
         // breath a snap could land on to restore the missing beat.
@@ -129,7 +147,7 @@ export const tauSuspectSeamRule = defineRule({
         // clock covers it and the same mapping applies.
         let dipDb = Infinity, dipOff = 0;
         const hi = Math.min(aEnd + NOTCH_REACH, bStart);
-        for (let t: number = aEnd; t <= hi; t += 0.01) {
+        for (let t: number = aEnd; t <= hi; t += STEP) {
           const d = dbAt(kept, t - 0.005, t + 0.005, ref);
           if (d < dipDb) { dipDb = d; dipOff = t - aEnd; }
         }
@@ -139,14 +157,14 @@ export const tauSuspectSeamRule = defineRule({
         // `usableNotch` stay about A's side); used when A's side has none.
         let preDb = Infinity, preOff = 0;
         const lo = Math.max(bStart - NOTCH_REACH, aEnd);
-        for (let t: number = bStart; t >= lo; t -= 0.01) {
+        for (let t: number = bStart; t >= lo; t -= STEP) {
           const d = dbAt(kept, t - 0.005, t + 0.005, ref);
           if (d < preDb) { preDb = d; preOff = bStart - t; }
         }
         const preUsable = clearsNotch(keptBStart, preDb, NOTCH);
         // an edge may move only through audio with no words in it, and not over a struck clip
-        const postClean = usable && !overStruck && !speechIn(clipTracks, aEnd, aEnd + dipOff, ref);
-        const preClean = preUsable && !overStruck && !speechIn(clipTracks, bStart - preOff, bStart, ref);
+        const post = usable && !overStruck ? clears(dipOff, gap, (by) => !speechIn(clipTracks, aEnd, aEnd + by, ref) && !loudAcross(clipTracks, aEnd + by, bStart, ref)) : undefined;
+        const pre = preUsable && !overStruck ? clears(preOff, gap, (by) => !speechIn(clipTracks, bStart - by, bStart, ref) && !loudAcross(clipTracks, aEnd, bStart - by, ref)) : undefined;
 
         found.push({
           compTime: beside.start,
@@ -161,9 +179,8 @@ export const tauSuspectSeamRule = defineRule({
           srcEnd: bStart,
           aId: clip.tau.id,
           bId: beside.tau.id,
-          preUsable: preClean,
-          postClean,
-          preOff,
+          pre,
+          post,
         });
       }
 
@@ -184,11 +201,10 @@ export const tauSuspectSeamRule = defineRule({
             speaker: f.speaker,
             gap: f.gap,
             usableNotch: f.usable,
-            // only when the breath is far enough out to be a move at all, and short of the next clip
-            ...(f.postClean && f.off >= 0.03 && f.off < f.gap - SAME_EDGE_S
-              ? { moveEdge: { tauId: f.aId, edge: "end" as const, toSrcTime: plus(f.srcStart, f.off), by: f.off, why: `out to the breath ${f.off.toFixed(2)} s past the cut` } }
-              : f.preUsable && f.preOff >= 0.03 && f.preOff < f.gap - SAME_EDGE_S
-                ? { moveEdge: { tauId: f.bId, edge: "start" as const, toSrcTime: plus(f.srcEnd, -f.preOff), by: f.preOff, why: `back to the breath ${f.preOff.toFixed(2)} s before the cut` } }
+            ...(f.post !== undefined
+              ? { moveEdge: { tauId: f.aId, edge: "end" as const, toSrcTime: plus(f.srcStart, f.post), by: f.post, why: `out to the breath ${f.post.toFixed(2)} s past the cut` } }
+              : f.pre !== undefined
+                ? { moveEdge: { tauId: f.bId, edge: "start" as const, toSrcTime: plus(f.srcEnd, -f.pre), by: f.pre, why: `back to the breath ${f.pre.toFixed(2)} s before the cut` } }
                 : {}),
             // The removed span (sequence clock) — the join's stable identity for
             // FST ignores; comp times shift with every upstream edit, these don't.

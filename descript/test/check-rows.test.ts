@@ -1,5 +1,6 @@
 /** What `descript check` says of each link, and its exit code (cli/check-rows.ts). */
 import { describe, expect, it } from "vitest";
+import type { Missing } from "../lib/lint/inputs.js";
 import type { HeadingDiff } from "../lib/comp-roundtrip/headings.js";
 import { checkExit, compositionRow, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
 
@@ -19,7 +20,7 @@ it("labels and the sequence", () => {
   expect(labelsRow(["Don"], 2, "0123456789")).toMatchObject({ verdict: "fail", detail: '"Don": no labels, or labels made from older words. `descript label 01234567` makes them' });
   expect(sequenceRow("n", []).verdict).toBe("ok");
   expect(sequenceRow("n", ["a", "b"])).toMatchObject({ verdict: "fail", detail: "n: 2 difference(s)", lines: ["  a", "  b"] });
-  expect(sequenceRow("n", [], ["transcripts"])).toMatchObject({ verdict: "skip", detail: "n: rule could not run (needs transcripts)" });
+  expect(sequenceRow("n", [], [{ layer: "transcripts", all: true, of: [] }])).toMatchObject({ verdict: "skip", detail: "n: not compared, no recorded transcript" });
 });
 
 it("lines said again with no {@t}: a warning that names each, its takes and the command; no row for none", () => {
@@ -38,13 +39,14 @@ it("a line whose place is a guess: the place, the others, and how to choose; a w
 });
 
 describe("compositionRow", () => {
+  const NO_DRAFT = { layer: "drafts", all: false, of: [{ name: "d1" }] } satisfies Missing;
   const facts: CompositionFacts = { comp: "d1", draft: "d1.md", inProject: ["d1"], missing: [], fix: "FIX" };
   const pulled = { changes: [], asText: [], bareIsText: false, unpinned: [], playsOnce: [], apart: [], headings: [] };
   const changes = [{ line: 4, before: "old", after: ["new", "er"] }];
   it.each<[string, Verdict, Partial<CompositionFacts>, string]>([
     ["agrees", "ok", { pull: pulled }, '"d1" ↔ d1.md'],
-    ["not in the project", "fail", { inProject: ["d2"], needs: ["drafts"] }, 'no composition "d1" in the project (it has: "d2")'],
-    ["could not look", "skip", { needs: ["drafts"] }, "needs drafts"],
+    ["not in the project", "fail", { inProject: ["d2"], notRun: [NO_DRAFT] }, 'no composition "d1" in the project (it has: "d2")'],
+    ["could not look", "skip", { notRun: [NO_DRAFT] }, "no recorded draft for d1"],
     ["draft words not played", "fail", { missing: ["m"], pull: pulled }, "1 place(s) where the draft has words the composition does not play. FIX"],
     ["the pull's lines say both ways", "fail", { missing: ["m"], pull: { ...pulled, changes } }, "1 line(s) where the draft and the composition differ"],
     ["a line still text", "fail", { pull: { ...pulled, asText: [9] } }, "1 line(s) the composition does not play as the draft has them"],

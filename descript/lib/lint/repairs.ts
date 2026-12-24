@@ -21,7 +21,8 @@ import { tauContiguousSplitRepair } from "./rules/tau-contiguous-split.js";
 import { tauTextDriftRepair } from "./rules/tau-text-drift.js";
 import { trackSpeakerChangeBreakRepair } from "./rules/track-speaker-change-break.js";
 
-export const REPAIRS: { readonly [N in LiveRule]?: Repair<N> | "on-load" } = {
+type Repairs = { readonly [N in LiveRule]?: Repair<N> | "on-load" };
+const repairs = {
   "alignment-word-overlong": "on-load",
   "anchor-location-fractional": "on-load",
   "tau-text-drift": tauTextDriftRepair,
@@ -34,7 +35,10 @@ export const REPAIRS: { readonly [N in LiveRule]?: Repair<N> | "on-load" } = {
   "track-speaker-change-break": trackSpeakerChangeBreakRepair,
   "tau-contiguous-split": tauContiguousSplitRepair,
   "comp-video-card-no-source": compVideoCardNoSourceRepair,
-};
+} satisfies Repairs;
+/** A rule that has a repair. */
+export type RepairedRule = keyof typeof repairs;
+export const REPAIRS: Repairs = repairs;
 
 /** A rule's repair by edits, when it has one. */
 export function repairOf<N extends LiveRule>({ name }: Pick<Rule<N>, "name">): Repair<N> | undefined {

@@ -27,7 +27,8 @@
 
 import { notBefore } from "./no-new.js";
 import type { DescriptDocument } from "./types.js";
-import { NO_WORD, clipsOf, componentTime, hasNonBlank, hasWordChar, isScratchText, near, playsAudio, refLookup, segmentOf, tausOf, track, type AppClip, type RawRef, type RawScene, type RawTau, type RefOf } from "./app-clips.js";
+import { NO_WORD, clipsOf, componentTime, hasNonBlank, near, playsAudio, refLookup, segmentOf, tausOf, track, type AppClip, type RawRef, type RawScene, type RawTau, type RefOf } from "./app-clips.js";
+import { textFault } from "./checked-clips.js";
 import { ORDERED_TRACKS, inOrder, orderKey } from "./component-order.js";
 import { APP_DOCUMENT, walkIds } from "./doc-references.js";
 import { ALL_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js";
@@ -179,16 +180,14 @@ function* folderCompositions(doc: DescriptDocument): Generator<string> {
  *  (`isBlocked`) is checked like any other, and `isScriptClip` is not read. */
 function alignmentProblems(scene: RawScene, clips: AppClip[]): AppProblem[] {
   const out: AppProblem[] = [];
-  for (const { tau, slice, mismatch, ref: r } of clips) {
+  for (const clip of clips) {
+    const { tau, ref: r } = clip;
     if (r?.voiceover && !r.voiceover.metadata) {
       out.push(problem("no metadata", r.id, `Cannot read properties of undefined (reading 'alignment'): media ${r.id} has a voiceover with no metadata`));
       continue;
     }
-    if (tau.ignoreAlignment || segmentOf(tau)?.isFreezeFrame || !r?.voiceover?.metadata?.alignment) continue;
-    if (isScratchText(tau, r) || (tau.overdubInfo?.state !== undefined && tau.overdubInfo.state !== "done")) continue;
-    if (!slice?.length && !hasWordChar(tau.text.string)) continue;
-    if (slice && !mismatch) continue;
-    const why = mismatch ?? "text on a clip that plays no sound";
+    const why = textFault(clip);
+    if (why === undefined) continue;
     const error = why.startsWith(NO_WORD) ? NO_WORD : "Document has corrupt text/audio alignment data";
     out.push(problem("text", tau.id, `${error}: ${label(scene)} tau ${tau.id} @ ${tau.audioSegment?.offset.toFixed(2)}s: ${why}`));
   }

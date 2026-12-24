@@ -9,9 +9,10 @@
 
 import { describe, it, expect } from "vitest";
 import { absorbOfferFor } from "../lib/fst/absorb.js";
-import type { RefT } from "../lib/clock-types.js";
+import { buildAbsorbSliverEdits } from "../lib/fst/edits.js";
+import { asRef, type RefT } from "../lib/clock-types.js";
 import { tilingTo, type Written } from "./tiling-fixture.js";
-import type { Tau } from "../lib/types.js";
+import type { ResolvedProject, Tau } from "../lib/types.js";
 
 const tile = (kind: string, start: number, end: number): Written => [kind, start, end];
 const said = (...tiles: Written[]) => tilingTo<RefT>(0, ...tiles);
@@ -37,6 +38,13 @@ describe("absorbOfferFor", () => {
   it("offers the PREVIOUS clip's end edge when both spans are silence", () => {
     const o = absorbOfferFor(taus, "S", silentEverywhere);
     expect(o).toEqual({ tauId: "A", edge: "end", toSrcTime: 10.2, side: "prev", gainS: 0.2 });
+  });
+
+  it("never grows a clip over audio the clip past the sliver plays", () => {
+    // played at double speed the sliver's time takes twice the recording, and A's next clip starts first
+    const next = clip("B", "adam", 10.3, 5), at = (speed: number) => absorbOfferFor([clip("A", "adam", 5, 5, speed), taus[1], next], "S", silentEverywhere);
+    expect(at(1)).toMatchObject({ tauId: "A", toSrcTime: 10.2 });
+    expect(at(2)).toMatchObject({ tauId: "B", toSrcTime: expect.closeTo(10.1) });
   });
 
   it("refuses when the sliver itself is not silence", () => {
@@ -107,4 +115,12 @@ describe("absorbOfferFor", () => {
     const tiles = { adam: said(tile("silence", 0, 1)), don: said(tile("silence", 0, 1)) };
     expect(absorbOfferFor(atZero, "S", tiles)).toBeNull();
   });
+});
+
+it("a sliver that plays on from its neighbour is absorbed by it: the audio it leaves bounds nothing", () => {
+  const taus = [clip("A", "adam", 0, 10), clip("S", "adam", 10, 0.2), clip("B", "adam", 12, 5)];
+  const p = { compositions: [{ composition: { name: "C", timeline: { superTau: { taus } } } }], sequences: [] } as unknown as ResolvedProject;
+  const absorb = (toSrcTime: number) => buildAbsorbSliverEdits(p, { op: "absorb", comp: "C", sliverTauId: "S", tauId: "A", edge: "end", toSrcTime: asRef(toSrcTime) });
+  expect(absorb(10.2)).toMatchObject([{ tauId: "A", newTaus: [{ offset: 0, duration: 10.2 }] }, { tauId: "S", newTaus: [] }]);
+  expect(() => absorb(12.5)).toThrow(/overlap the next clip/);
 });

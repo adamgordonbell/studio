@@ -18,7 +18,7 @@ const fst = standIn(COMMANDS);
 /** A filler whose cut starts 0.12 s into its word run (a rescore moved it there). */
 const filler = { rule: "tau-filler", message: "0:12 adam: um", speaker: "adam", text: "um", compTime: 12, srcStart: 12.42, srcEnd: 12.9, spanClock: "track", runStart: 12.3, runEnd: 12.6 };
 
-const project = (comps: string[]) => ({ "/lint": { comp: comps[0], issues: [filler] }, "/doc": { doc: { compositions: comps.map((name) => ({ name })) } }, "/ignore": { ok: true, ignored: 1 } });
+const project = (comps: string[]) => ({ "/lint": { comp: comps[0], issues: [filler], notRun: [] }, "/doc": { doc: { compositions: comps.map((name) => ({ name })) } }, "/ignore": { ok: true, ignored: 1 } });
 
 describe("a write with no composition named", () => {
   it.each([

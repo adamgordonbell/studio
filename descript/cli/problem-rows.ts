@@ -33,7 +33,7 @@ export function rowId(r: FindingRow): string {
 }
 
 /** Every row of a composition (the open one when none is named), those resolved and ignored too. */
-export async function listRows(comp: string | undefined): Promise<{ comp: string; every: IdRow[] }> {
+export async function listRows(comp: string | undefined): Promise<{ comp: string; every: IdRow[]; notRun: string[] }> {
   await editState(); // a write still relinting: wait for its rows
   const d = await get<LintResponse>(`/lint${comp ? `?comp=${encodeURIComponent(comp)}` : ""}`);
   // Ids are given over EVERY row before any filter, so that one names the same row under `--tier fix` as in the full list.
@@ -43,7 +43,7 @@ export async function listRows(comp: string | undefined): Promise<{ comp: string
   const clipOf = (r: FindingRow) => r.tauId ?? clips.find((c) => r.compTime != null && c.outStart <= r.compTime && r.compTime < c.outEnd)?.tauId;
   const every = withIds(found, rowId, several, clipOf);
   remember(d.comp, every);
-  return { comp: d.comp, every };
+  return { comp: d.comp, every, notRun: d.notRun };
 }
 
 // ── where rows were: found again once a change has made one go ──

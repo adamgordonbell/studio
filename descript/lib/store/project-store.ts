@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { editProjectInPlace, listProjects } from "../transport/projects.js";
 import { validateDocumentDeep } from "../transport/validate-project-lib.js";
-import { validateDrift } from "../validate-drift.js";
+import { textProblems } from "../checked-clips.js";
 import { lintForSave, type SaveLintOptions } from "../lint/index.js";
 import { leftOutLines, resolveProject } from "../doc-helpers.js";
 import { keepSteps } from "./steps.js";
@@ -121,16 +121,11 @@ export class ProjectStore {
       throw new Error(`No snapshot for project ${projectId} — call load() first`);
     }
 
-    // What refuses the save is the gate (`saveFindings`). lib/validate-drift.ts only prints a
-    // note: it checks "does our applyEdits-derived text match what we'd re-render from
-    // formattedWords", which catches cascade bugs, but it over-reports on text Descript set,
-    // because our cross-talk dedup drops short backchannel words that Descript keeps
-    // (validity-and-drift.md, "How to detect drift").
+    // What refuses the save is the gate (`saveFindings`): text that is not its clip's words refuses it only
+    // where the loaded document had it right. The rest is said here.
     const errors = this.gate(projectId, project, opts);
-    const consistencyWarnings = validateDrift(project);
-    if (consistencyWarnings.length > 0 && !opts?.force) {
-      console.warn(`Note: ${consistencyWarnings.length} apply-edits consistency warning(s) (validateDrift) — not a save blocker.`);
-    }
+    const drifted = textProblems(project.doc);
+    if (drifted.length > 0 && !opts?.force) console.warn(`Note: ${drifted.length} clip(s) have text that is not their words (tau-text-drift), e.g. ${drifted[0].message}`);
     if (errors.length > 0) {
       if (opts?.force) {
         console.warn(`Validation warnings (--force): ${errors.length} errors skipped`);

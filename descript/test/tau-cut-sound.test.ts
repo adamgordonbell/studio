@@ -307,4 +307,10 @@ describe("tau-cut-sound: tail shaves and troughs (what counts as a fit)", () => 
     expect(r.moveEdge).toBeUndefined();
     expect(r.refused?.move?.some((m) => /^out to the trough .*: loud don/.test(m))).toBe(true);
   });
+
+  it("…nor one where the cut would be raised again: with the other track heard close by, a cut in the word's own tail is not let go", () => {
+    const r = run2([["", 19.6, 19.7]]).find((x) => x.tauId === "trough")!;
+    expect(r.moveEdge).toBeUndefined();
+    expect(r.refused?.move?.some((m) => /^out to the trough .*: still heard there: adam -28 dB$/.test(m))).toBe(true);
+  });
 });

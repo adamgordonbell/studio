@@ -41,7 +41,7 @@
  *                  OUT to the first dip under the track's floor within 0.3 s, and failing that,
  *                  either way to the trough of the level (the lowest point within 50 ms either
  *                  side) when it is DIP_DB (15 dB) under the word at the cut; both under the same
- *                  word test.
+ *                  word test. No move is offered to a spot where this rule would raise the cut again.
  *   - `spreadOut`  the other speaker's sound: a spread that takes it out of the cut. The first
  *                  offer for that kind of row.
  *   - `mutes` (+ `redact`)
@@ -67,6 +67,7 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { earlier, later, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
+import { labelsToDecide } from "../../labels.js";
 import { compClip } from "../subject.js";
 import type { HeardClip } from "../comp-view.js";
 import { isClosable, SAME_EDGE_S, seamBeside } from "../../close-seam.js";
@@ -244,7 +245,7 @@ export const tauCutSoundRule = defineRule({
     const tilingOf = new Map<string, Tiling<TrackT>>();
     const tiling = (tr: TrackEnergy): Tiling<TrackT> => {
       let l = tilingOf.get(tr.name);
-      if (!l) tilingOf.set(tr.name, (l = labels.forTrack(tr.name)?.tiling ?? Tiling.none()));
+      if (!l) tilingOf.set(tr.name, (l = labelsToDecide(labels.forTrack(tr.name)).tiling ?? Tiling.none()));
       return l;
     };
 
@@ -330,15 +331,11 @@ export const tauCutSoundRule = defineRule({
             return edge === "start" ? minDb(tr, t, t + WIN) : minDb(tr, t - WIN, t);
           };
 
-          const faces = trs.map((tr) => ({ tr, t: at(tr, 0), db: level(tr, 0) }));
-          const loud = faces.reduce((m, f) => (f.db > m.db ? f : m));
-          if (loud.db < LOUD_DB || loud.t == null) continue;
-
           // Whose clip edge this is: the one track with the clip's first (or last) word at it.
           const tok = edge === "start" ? words[0] : words[words.length - 1];
           // The NEAREST tile of that word: a repeated word ("it it") has two within reach, and
           // taking the far one made the near one look like a stranger's (or the reverse).
-          const edgeWordOn = (f: (typeof faces)[number]): WordTile<TrackT> | undefined => {
+          const edgeWordOn = (f: { tr: TrackEnergy; t: TrackT | null }): WordTile<TrackT> | undefined => {
             const { t } = f;
             if (t == null || !tok) return undefined;
             const off = (l: WordTile<TrackT>) => Math.abs((edge === "start" ? l.start : l.end) - t);
@@ -348,27 +345,39 @@ export const tauCutSoundRule = defineRule({
             }
             return best;
           };
-          const owners = faces.filter((f) => edgeWordOn(f));
-          const owner = owners.length === 1 ? owners[0] : undefined;
 
-          // What the loud track's tiles say sits at the cut.
-          const L = tiling(loud.tr);
-          const at0 = L.near(loud.t), tile = at0?.tile;
-          const toStart = tile ? loud.t - tile.start : Infinity, toEnd = tile ? tile.end - loud.t : Infinity;
-          const onBoundary = Math.min(toStart, toEnd) <= ON_TILE;
-          const across = toStart < toEnd ? at0?.before : at0?.after;
-          let what: CutSoundWhat;
-          if (owner && owner.tr !== loud.tr) what = tile?.kind === "word" ? "other-word" : "other-noise";
-          else if (tile?.kind === "word" && !onBoundary) what = "own-off-tile";
-          else if (tile?.kind === "word" && across?.kind === "word") what = "own-touching";
-          else what = "own-noise";
+          /** The sound a cut at this edge, moved by dx, lands on; null when there is none to raise. */
+          const soundAt = (dx: number) => {
+            const faces = trs.map((tr) => ({ tr, t: at(tr, dx), db: level(tr, dx) }));
+            const { t, ...loudest } = faces.reduce((m, f) => (f.db > m.db ? f : m));
+            if (loudest.db < LOUD_DB || t == null) return null;
+            const loud = { ...loudest, t };
+            const owners = faces.filter((f) => edgeWordOn(f));
+            const owner = owners.length === 1 ? owners[0] : undefined;
 
-          // Only the kept word's own ending (or start): nothing was sliced, so no row, unless the
-          // other track sounds within reach of the cut (crosstalk at the seam: a spread's business).
-          if ((what === "own-off-tile" || what === "own-touching") && tok && grazesKeptWord(L, loud.t, edge, tok)) {
-            const crosstalk = faces.some((f) => f.tr !== loud.tr && f.t != null && maxDb(f.tr, f.t - REACH, f.t + REACH) >= LOUD_DB);
-            if (!crosstalk) continue;
-          }
+            // What the loud track's tiles say sits at the cut.
+            const L = tiling(loud.tr);
+            const at0 = L.near(t), tile = at0?.tile;
+            const toStart = tile ? t - tile.start : Infinity, toEnd = tile ? tile.end - t : Infinity;
+            const onBoundary = Math.min(toStart, toEnd) <= ON_TILE;
+            const across = toStart < toEnd ? at0?.before : at0?.after;
+            let what: CutSoundWhat;
+            if (owner && owner.tr !== loud.tr) what = tile?.kind === "word" ? "other-word" : "other-noise";
+            else if (tile?.kind === "word" && !onBoundary) what = "own-off-tile";
+            else if (tile?.kind === "word" && across?.kind === "word") what = "own-touching";
+            else what = "own-noise";
+
+            // Only the kept word's own ending (or start): nothing was sliced, so no row, unless the
+            // other track sounds within reach of the cut (crosstalk at the seam: a spread's business).
+            if ((what === "own-off-tile" || what === "own-touching") && tok && grazesKeptWord(L, t, edge, tok)) {
+              const crosstalk = faces.some((f) => f.tr !== loud.tr && f.t != null && maxDb(f.tr, f.t - REACH, f.t + REACH) >= LOUD_DB);
+              if (!crosstalk) return null;
+            }
+            return { faces, loud, owner, tile, toStart, toEnd, across, what };
+          };
+          const here = soundAt(0);
+          if (!here) continue;
+          const { faces, loud, owner, tile, toStart, toEnd, across, what } = here;
 
           // A move of this edge by dx (sequence seconds; + is later): does it land in quiet on
           // every track, with no word gained or lost?
@@ -412,7 +421,9 @@ export const tauCutSoundRule = defineRule({
                 if (l === own || keptSide) return `loses ${f.tr.name} “${l.w ?? "?"}”${l === own ? " (the edge word)" : ""}`;
               }
             }
-            return null;
+            // a dip can be deep for its word and still sound at a cut: the row would only move
+            const there = soundAt(dx);
+            return there && `still heard there: ${there.loud.tr.name} ${there.loud.db.toFixed(0)} dB`;
           };
           const ok = (dx: number, reach = REACH, quietDb?: (tr: TrackEnergy) => number): boolean => refuse(dx, reach, quietDb) == null;
           const moveRefused: string[] = [];

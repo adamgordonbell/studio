@@ -104,7 +104,7 @@ export async function main(): Promise<void> {
   const recorded = "force" in options || "after-edit" in options ? undefined : readRecord(ptr, pair.name);
   if (recorded !== undefined && recorded !== draft) {
     const s = await sinceRecord(doc, sources, pair.name, recorded, draft);
-    if (s.both.length) {
+    if (s.moved === "conflict") {
       console.error(`\n${s.both.length} place(s) were edited in ${rel(pair.draft)} and in "${pair.name}" since they were last in step:`);
       for (const l of conflictLines(s.both)) console.error(l);
       console.error(`Not written. Give each of those lines of the draft the composition's words, pull, and then edit it again.\nOr take one side whole: \`descript pull --force\` the composition's, \`descript apply --restore\` the draft's.`);

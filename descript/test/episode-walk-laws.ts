@@ -123,19 +123,19 @@ export async function recordTells(ep: Episode, r: Rand): Promise<void> {
   await law("a clip cut by ear is the composition's edit: apply of the untouched draft is refused", async () => {
     const s = await since(cut, recorded);
     same(said([...s.mine, ...s.both]), "");
-    expect(needsPull(s), "nothing to pull").toBe(true);
+    expect(needsPull(s.moved), "nothing to pull").toBe(true);
     const words = (d: string) => speech(d).filter((w) => !HESITATIONS.has(w)).length;
     expect(words(s.draft)).toBeLessThan(words(recorded));
     same(s.draft, (await pull(cut)).draft);
   });
   await law("both at once: the line is the draft's, the cut the composition's; a pull takes the cut and leaves the line, and then apply puts it in", async () => {
     const at = { ...written, doc: cut.doc }, s = await since(at, recorded);
-    expect(needsPull(s), "nothing to pull").toBe(true);
+    expect(needsPull(s.moved), "nothing to pull").toBe(true);
     if (s.both.length) return; // the line went into the words that were cut
     expect(s.mine.map((c) => c.after).join("\n")).toContain(line);
     const pulled = { ...at, draft: s.draft };
     expect(lines(pulled)).toContain(line);
-    expect(needsPull(await since(pulled, s.played)), "there is more to pull").toBe(false);
+    expect(needsPull((await since(pulled, s.played)).moved), "there is more to pull").toBe(false);
     const done = await tryApply(pulled, s.played);
     if ("refused" in done) {
       // for what the line is, and so with no cut too; or the cut took out what stood between it and a clip that plays its words

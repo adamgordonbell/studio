@@ -38,11 +38,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Composition, DescriptDocument } from "../types.js";
 import type { Issue, Rule } from "./types.js";
-import { compositionView, checkWith, type AllInputs, type LayerName, type LintSources, type Stage } from "./inputs.js";
+import { cannotRun, compositionView, lacking, type AllInputs, type Checked, type LintSources, type Stage } from "./inputs.js";
 import { labelsDirFor } from "../labels.js";
 import { localProjectId } from "../project-local-id.js";
-
-type Checked = { issues: Issue[] } | { missing: LayerName[] };
 
 interface Entry {
   /** the context it was computed in: a run still going when another (a new scope) started keeps
@@ -114,16 +112,18 @@ export class LintReuse {
     };
 
     const run = (rule: Rule): Checked => {
+      const missing = lacking(rule.needs, src, inp); // of the whole document, whichever part re-runs
+      if (cannotRun(missing)) return { issues: [], missing };
       const fresh = this.find(rule.name, context, base);
 
       if (rule.docReads === "sequences") {
         if (fresh?.all) {
           stats.rules++;
-          return { issues: clone(fresh.all) };
+          return { issues: clone(fresh.all), missing };
         }
-        const r = check(rule);
-        if ("issues" in r) this.keep(rule.name, { context, base, all: clone(r.issues) });
-        return r;
+        const { issues } = check(rule);
+        this.keep(rule.name, { context, base, all: clone(issues) });
+        return { issues, missing };
       }
 
       // per-composition
@@ -138,9 +138,7 @@ export class LintReuse {
         let slice = byComp.get(h) ?? fresh?.byComp?.get(h);
         if (slice) reused++;
         else {
-          const r = checkWith(rule, src, viewOf(i));
-          if ("missing" in r) return r; // needs that can't be met don't depend on the composition
-          slice = clone(r.issues);
+          slice = clone(rule.check(viewOf(i)));
           stats.rerunComps++;
         }
         byComp.set(h, slice);
@@ -158,7 +156,7 @@ export class LintReuse {
       stats.comps += reused;
       if (reused === comps.length && comps.length > 0) stats.rules++;
       this.keep(rule.name, { context, base, byComp });
-      return { issues: out };
+      return { issues: out, missing };
     };
 
     return {

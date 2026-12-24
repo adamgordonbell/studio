@@ -26,6 +26,8 @@ import { dirStamp, fileStamp, gzipOnly } from "../../lib/fst/reply-cache.js";
 import { resolvedDir } from "../../lib/fst/resolved.js";
 import { revertPlanOf } from "../../lib/fst/revert-memo.js";
 import type { LintResponse, RouteResponse } from "../../lib/fst/routes.js";
+import { missingFor, notRunText, type Missing } from "../../lib/lint/inputs.js";
+import type { LiveRule } from "../../lib/lint/rule-names.js";
 import { goTo, heard, type Place as TapePlace } from "../../lib/place.js";
 import type { TrackName } from "../../lib/id-types.js";
 import { labelsToSequence, marksToSequence, type LabeledTrack } from "../../lib/label-lift.js";
@@ -34,6 +36,12 @@ import { cname, CompositionNameError, requireComposition } from "../../lib/pick-
 import type { ResolvedComposition, ResolvedProject } from "../../lib/types.js";
 
 type ReadPath = "/doc" | "/lint" | "/history" | "/marks" | "/marks.json" | "/vocab" | "/labels" | "/peaks" | "/spectro" | "/blendpeaks" | "/audio" | "/audition";
+
+/** What a composition's panel says of a rule that lacked something: another composition's draft is not its business. */
+function notRunHere(rule: LiveRule, missing: readonly Missing[], comp: string): string[] {
+  const here = missing.flatMap((m) => (m.layer === "drafts" ? missingFor([m], comp) : [m]));
+  return here.length ? [notRunText(rule, here)] : [];
+}
 
 /** Why there is no composition by a name: none has it, or several do. */
 export function noSuchComp(project: ResolvedProject, name: string): string {
@@ -96,7 +104,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
     if (!at) return;
     const { s, place, comp } = at;
     const { view, name } = place;
-    const issues = await lint.issues(view);
+    const { issues, notRun } = await lint.found(view);
     const head = s.head();
     // The reply is made from these and nothing else, so it is kept until one of them changes.
     const withMarks = x.query("/lint", "marks") === "1";
@@ -120,7 +128,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
       absorbTiles,
       questions: withMarks ? listMarkSets(s.projectId).map((set) => ({ set, answers: readFeedback(s.projectId, set.set) })) : null,
     });
-    const json = JSON.stringify({ ...rows, head } satisfies LintResponse);
+    const json = JSON.stringify({ ...rows, head, notRun: notRun.flatMap(([rule, missing]) => notRunHere(rule, missing, name)) } satisfies LintResponse);
     const still = view.project === made[0] && lint.cached(view) === issues && stamp() === files; // nothing moved in the waits above
     x.sendBody(still ? view.replies.set(slot, made, files, json) : { json });
   };

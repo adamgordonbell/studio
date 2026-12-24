@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { replaceTranscript } from "../lib/clean-into-descript.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { asSeqWords } from "../lib/text-layer.js";
 import type { DescriptDocument, AlignmentWord, Tau } from "../lib/types.js";
@@ -54,7 +54,7 @@ function putBack(doc: DescriptDocument, md = "Hallo, world!\nEcho foxtrot.\n") {
   rebuildSequenceFromTracks(resolveProject(doc), resolveProject(doc).sequences[0]);
   const p = resolveProject(doc);
   const { gate, misses, after } = replaceTranscript(p, p.sequences[0].mediaRef.id, md);
-  expect([gate.errors, misses, validateDrift(after)]).toEqual([[], [], []]);
+  expect([gate.errors, misses, textProblems(after.doc)]).toEqual([[], [], []]);
   const taus = after.doc.sequenceScenes!.find((s) => s.id === "sceneA")!.timeline.superTau.taus;
   return {
     words: after.tracks.find((t) => t.mediaRef.id === "trkA")!.alignment.map((w) => [w.word, w.startTime, w.endTime]),

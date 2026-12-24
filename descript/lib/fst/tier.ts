@@ -75,6 +75,7 @@ function baseTier(i: TierInput): Tier {
     case "comp-video-card-no-source":
     case "doc-duplicate-card-layer-id":
     case "doc-duplicate-effect-id":
+    case "doc-duplicate-marker-id":
     case "doc-duplicate-scene-id":
     case "seq-alignment-source-schema":
     case "seq-breaks-not-ours":

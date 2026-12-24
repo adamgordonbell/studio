@@ -80,6 +80,12 @@ describe("the exit code and the table", () => {
     expect(t[2]).toMatch(/undone .* REFUSED .* 3 → 59/);
     expect(t.join("\n")).toContain("made it worse: seq-solo-word-dropped: 3 → 59");
   });
+
+  it("names, once, the lint rules the check does not run", () => {
+    const before = state({ notRun: ["tau-filler", "tau-cut-sound"] });
+    expect(fixRunTable([step("applied", { before }), step("nothing", { before })]).at(-1)).toBe("lint: not run here, so not known to be clean: tau-filler, tau-cut-sound");
+    expect(fixRunTable([step("applied")]).join("\n")).not.toContain("not run");
+  });
 });
 
 describe("the simulated follow refuses where the real sync would", () => {

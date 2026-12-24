@@ -14,6 +14,9 @@
  * comp carries `features.shorten_word_gaps`. Root-caused 2026-07-10 in
  * "122 roundtrip-lab"; see docs/validity-and-drift.md ("Parallel structures").
  *
+ * A save that makes one wrong is refused (lib/lint/index.ts saveGateNoNewRules); one that was wrong
+ * already is only reported.
+ *
  * Fix: rebuildSequenceAlignment — writeSequenceAlignment regenerates the
  * structure with alignment-source.ts (correct schema). preserveCompText
  * keeps comp-level paragraph formatting intact; the alignmentSource rewrite
@@ -69,7 +72,7 @@ export const seqAlignmentSourceSchemaRule = defineRule({
         });
 
       if (!src || src.length === 0) {
-        if ((meta.alignment ?? []).length > 0) flag("missing", "alignmentSource missing/empty on a combined ref with words");
+        if (meta.alignment?.some((w) => w.word)) flag("missing", "alignmentSource missing/empty on a combined ref with words");
         continue;
       }
 

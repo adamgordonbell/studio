@@ -282,12 +282,7 @@ Word snapping ensures cuts don't split words: if a boundary straddles a word, sn
 
 ### Drift validation
 
-`validateDrift` (`lib/validate-drift.ts`) runs at save and only prints a note. It checks:
-
-- **Tracks, transcripts, pinned layers**: the recording's words in the clip's span, against the clip's text.
-- **Compositions**: the words of what the clip cites (sequence time for a sequence, track time for a track), against the clip's text.
-
-It does not compare a track with the sequence: the merge leaves words out by design.
+Every clip's text is held to the words its media has in the clip's span, on that media's clock: the sequence's for a clip of a sequence, the recording's for a clip of a track (`textProblems`, `lib/checked-clips.ts`). It does not compare a track with the sequence: the merge leaves words out by design.
 
 Which check to trust for what: [validity-and-drift.md](validity-and-drift.md#which-check-sees-what).
 

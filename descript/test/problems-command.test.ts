@@ -14,7 +14,7 @@ const fst = standIn(COMMANDS);
 const silence = (srcStart: number) => ({ rule: "tau-silence", message: "pause", speaker: "adam", compTime: srcStart, srcStart, srcEnd: srcStart + 1, savedS: 0.5, spanClock: "seq", tauId: "t" });
 /** Two pauses, and a server that says `mine` of the command's own writes; the last write it had was someone else's, refused. */
 const replies = (mine: object | null = { ok: true, op: "trim-silence" }) => ({
-  "/lint": { comp: "c", issues: [silence(1), silence(5)] },
+  "/lint": { comp: "c", issues: [silence(1), silence(5)], notRun: [] },
   "/doc": { doc: { compositions: [{ name: "c" }] } },
   "/edit/trim-silence": { ok: true, queued: true, ticket: "w1" },
   "/edit-state": { last: { ok: false, op: "trim-silence", error: "theirs" } },
@@ -55,7 +55,7 @@ describe("a stretch of tape the composition plays more than once", () => {
     const [t1, t2, t3] = clipsOf(doc).map((t) => t.id);
     const comp = compOf(doc).name ?? "";
     const at = (tauId: string, compTime: number) => ({ ...silence(1), rule: "tau-cut-sound", tauId, compTime, raw: { adam: [1, 2] }, moveEdge: { tauId, edge: "end", toSrcTime: 9, by: 0.1, why: "out" } });
-    const list = (...rows: object[]) => ({ ...replies(), "/doc": { doc }, "/edit/trim": { ok: true, queued: true, ticket: "w1" }, "/lint": { comp, issues: rows } });
+    const list = (...rows: object[]) => ({ ...replies(), "/doc": { doc }, "/edit/trim": { ok: true, queued: true, ticket: "w1" }, "/lint": { comp, issues: rows, notRun: [] } });
     const printed = (out: string) => [...out.matchAll(/^ {2}(\S+) /gm)].map((m) => m[1]);
     const [a, b, c] = printed((await fst.run("problems", ["list"], list(at(t1, 1), at(t2, 6), at(t3, 11)))).out);
     expect(new Set([a, b, c]).size).toBe(3);

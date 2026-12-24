@@ -94,7 +94,7 @@ function recordedOn(clocks: Clocks<CompT>, sm: SeqMappers): (f: FindingId) => St
 
 /** The Problems panel: every finding of this composition (or of the whole document), each at the
  *  composition time it plays at where it has one; the log's resolved findings; the questions. */
-export function lintRows({ project, comp, compName, issues, absorbTiles, ignores, log, revertPlan, questions }: LintRowsInput): Omit<LintResponse, "head"> {
+export function lintRows({ project, comp, compName, issues, absorbTiles, ignores, log, revertPlan, questions }: LintRowsInput): Omit<LintResponse, "head" | "notRun"> {
   const tauStart = new Map<string, number>();
   for (const s of deriveViewSegments(comp, { threshold: 5 })) if (s.type === "kept") tauStart.set(s.tauId, s.outStart);
   // Sequence-clock → comp-time mappers, shared by the global-row jump targets
@@ -285,6 +285,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         scope: "comp",
         ...spanAs(e.rule, e.s0, e.s1), // as recorded — a place in the comp is compTime's job
         raw: spanClockOfRule(e.rule) === "seq" ? e.raw : undefined,
+        cutEdge: e.cutEdge,
         speaker: e.speaker,
         resolved: true,
         resolvedOp: e.op,
@@ -420,7 +421,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
     if (ig.comp && ig.comp !== compName) continue;
     const compTime = whereNow(ig)?.start ?? null;
     if (!ig.comp && compTime == null) continue;
-    rows.push({ at: ig.at ?? "", op: "ignore", kind: "ignore", rule: ig.rule, speaker: ig.speaker, message: "ignored: " + (ig.text ?? ig.rule), compTime, s0: ig.s0, s1: ig.s1, run: ig.run, raw: ig.raw });
+    rows.push({ at: ig.at ?? "", op: "ignore", kind: "ignore", rule: ig.rule, speaker: ig.speaker, message: "ignored: " + (ig.text ?? ig.rule), compTime, s0: ig.s0, s1: ig.s1, run: ig.run, cutEdge: ig.cutEdge, raw: ig.raw });
   }
   rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)); // newest first
   return rows;

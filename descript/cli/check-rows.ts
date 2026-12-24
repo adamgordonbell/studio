@@ -2,6 +2,7 @@
  * check-rows.ts — what `descript check` says of each link, from what cli/check-episode.ts read.
  * Facts in, rows out; nothing here reads a file, the registry or the project.
  */
+import { missingText, type Missing } from "../lib/lint/inputs.js";
 import type { GateAction } from "../lib/episode/return-gate.js";
 import type { ApartWhy } from "../lib/episode/plays.js";
 import { inStep, outOfStep, type Pull } from "../lib/episode/comp-plays.js";
@@ -10,7 +11,7 @@ import type { GuessedLine } from "../lib/episode/takes.js";
 import { takeTimes } from "../lib/build/repeats.js";
 import type { RepeatPin } from "../lib/episode/pin-repeats.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
-import { byHand, onlyPins, wordsChanged, type Change, type Conflict, type ThreeWay } from "../lib/episode/three-way.js";
+import { byHand, onlyPins, wordsChanged, type Change, type Conflict, type Moved, type ThreeWay } from "../lib/episode/three-way.js";
 import { RECORDS } from "../lib/episode/step-record.js";
 
 export type Verdict = "ok" | "fail" | "warn" | "skip";
@@ -41,9 +42,9 @@ export const labelsRow = (stale: string[], tracks: number, projectId: string): C
     ? row("fail", "labels current", `${stale.map((n) => `"${n}"`).join(", ")}: no labels, or labels made from older words. \`descript label ${projectId.slice(0, 8)}\` makes them`)
     : row("ok", "labels current", `${tracks} track(s)`);
 
-/** `name`: the pair as shown. `needs`: what the comparison lacked, when it could not run. */
-export const sequenceRow = (name: string, differences: string[], needs?: string[], link = SEQUENCE_LINK): CheckRow =>
-  needs ? row("skip", link, `${name}: rule could not run (needs ${needs.join(", ")})`)
+/** `name`: the pair as shown. `notRun`: what the comparison lacked, when it could not run. */
+export const sequenceRow = (name: string, differences: string[], notRun?: Missing[], link = SEQUENCE_LINK): CheckRow =>
+  notRun ? row("skip", link, `${name}: not compared, ${missingText(notRun)}`)
   : differences.length ? row("fail", link, `${name}: ${differences.length} difference(s)`, differences.map((d) => `  ${d}`))
   : row("ok", link, name);
 
@@ -54,7 +55,7 @@ export interface CompositionFacts {
   /** every composition the project has */
   inProject: string[];
   /** what the missing-words rule lacked, when it could not run */
-  needs?: string[];
+  notRun?: Missing[];
   /** words the draft has that the composition does not play, one line each */
   missing: string[];
   /** the command that puts a difference right */
@@ -69,7 +70,7 @@ export function compositionRow(f: CompositionFacts): CheckRow {
   const link = compositionLink(f.comp);
   const name = `"${f.comp}" ↔ ${f.draft}`;
   if (!f.inProject.includes(f.comp)) return row("fail", link, `no composition "${f.comp}" in the project (it has: ${f.inProject.map((n) => JSON.stringify(n)).join(", ")})`);
-  if (f.needs) return row("skip", link, `${name}: rule could not run (needs ${f.needs.join(", ")})`);
+  if (f.notRun) return row("skip", link, `${name}: not compared, ${missingText(f.notRun)}`);
   if (typeof f.pull === "object" && "cutFrom" in f.pull) {
     return row("skip", link, `${name}: the draft is cut from ${f.pull.cutFrom}, not the sequence's transcript (${f.pull.notFrom}), so extra words the composition plays cannot be checked. Point its \`transcript\` at the sequence's.`);
   }
@@ -87,6 +88,22 @@ export function compositionRow(f: CompositionFacts): CheckRow {
   if (typeof f.pull === "object" && headings) return row("fail", link, `${name}: ${headings} heading(s) differ. ${f.fix}`, pullNotes(f.pull));
   if (f.pull === "transcript differs") return row("skip", link, `${name}: draft words are all played; extra words not checked until sequence = transcript holds`);
   return row("ok", link, name, typeof f.pull === "object" ? pullNotes(f.pull) : []);
+}
+
+/** The command that puts a draft and its composition back in step, by which of them was edited. `unknown`: no
+ *  record of the two in step, so the two ways round, unless the composition was not touched since its build. */
+export function fixFor(moved: Moved, rebuildable: boolean): string {
+  switch (moved) {
+    case "draft": return "The draft was edited, and the composition was not: `descript apply` puts it into the composition";
+    case "composition": return "The composition was edited, and the draft was not: `descript pull` makes the draft follow it";
+    case "both": return "Both were edited, in different places: `descript pull` takes the composition's edits into the draft, and then `descript apply` puts the draft's in";
+    case "conflict": return "The same place was edited in both: `descript pull` lists each, for you to say which stands";
+    case "neither": return "Neither was edited since the two were last in step, so what differs is which take a line means: `descript pull` writes it";
+    case "unknown":
+      return rebuildable
+        ? "The composition has not been edited since it was built, so the draft was: `descript build --replace` applies it, or `descript apply` in place"
+        : "If the draft was edited, `descript apply` puts it into the composition in place. If the composition was edited, `descript pull` makes the draft follow it";
+  }
 }
 
 /** The draft's lines said again with no `{@t}`, and no line around them that says which take (repeats.ts).

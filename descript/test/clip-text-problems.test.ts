@@ -1,7 +1,8 @@
 import { asTrack, type TrackT } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
-import { newDrift, validateDrift } from "../lib/validate-drift";
+import { notBefore } from "../lib/no-new.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers";
 import { formattedWordsForTrack, formattedWordsForSequence } from "../lib/resolve-formatted-words";
 import { formattedWordsForComposition } from "../lib/comp-words.js";
@@ -159,7 +160,7 @@ function makeDriftDoc(opts: {
   } as unknown as DescriptDocument;
 }
 
-describe("validateDrift", () => {
+describe("textProblems", () => {
   it("passes when tau text matches alignment", () => {
     const doc = makeDriftDoc({
       alignmentWords: [
@@ -171,7 +172,7 @@ describe("validateDrift", () => {
       ],
     });
     const project = resolveProject(doc);
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -186,9 +187,9 @@ describe("validateDrift", () => {
       ],
     });
     const project = resolveProject(doc);
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors.length).toBeGreaterThan(0);
-    expect(errors[0]).toContain("text/alignment drift");
+    expect(errors[0].message).toContain("text/alignment drift");
   });
 
   it("detects drift when tau has extra words", () => {
@@ -201,9 +202,9 @@ describe("validateDrift", () => {
       ],
     });
     const project = resolveProject(doc);
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors.length).toBeGreaterThan(0);
-    expect(errors[0]).toContain("text/alignment drift");
+    expect(errors[0].message).toContain("text/alignment drift");
   });
 
   it("detects drift when tau has fewer words", () => {
@@ -217,7 +218,7 @@ describe("validateDrift", () => {
       ],
     });
     const project = resolveProject(doc);
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors.length).toBeGreaterThan(0);
   });
 
@@ -231,9 +232,9 @@ describe("validateDrift", () => {
       ],
     });
     const project = resolveProject(doc);
-    const errors = validateDrift(project);
-    expect(errors.some((e) => e.includes("Composition 1"))).toBe(true);
-    expect(errors.some((e) => e.includes("Track 1"))).toBe(true);
+    const errors = textProblems(project.doc);
+    expect(errors.some((e) => e.message.includes("Composition 1"))).toBe(true);
+    expect(errors.some((e) => e.message.includes("Track 1"))).toBe(true);
   });
 
   it("checks a struck clip, as the app does", () => {
@@ -246,9 +247,9 @@ describe("validateDrift", () => {
       ],
     });
     const project = resolveProject(doc);
-    const errors = validateDrift(project);
-    expect(errors.some((e) => e.includes("Composition 1"))).toBe(true);
-    expect(errors.some((e) => e.includes("Track 1"))).toBe(true);
+    const errors = textProblems(project.doc);
+    expect(errors.some((e) => e.message.includes("Composition 1"))).toBe(true);
+    expect(errors.some((e) => e.message.includes("Track 1"))).toBe(true);
   });
 
   it("handles punctuation differences (normalization)", () => {
@@ -262,7 +263,7 @@ describe("validateDrift", () => {
       ],
     });
     const project = resolveProject(doc);
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -280,10 +281,10 @@ describe("validateDrift", () => {
       ],
     });
     const project = resolveProject(doc);
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     // Sequence passes, composition drifts
     expect(errors.length).toBeGreaterThan(0);
-    expect(errors.some(e => e.includes("Composition 1"))).toBe(true);
+    expect(errors.some(e => e.message.includes("Composition 1"))).toBe(true);
   });
 
   it("handles multiple taus per track", () => {
@@ -300,7 +301,7 @@ describe("validateDrift", () => {
       ],
     });
     const project = resolveProject(doc);
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -312,13 +313,13 @@ describe("validateDrift", () => {
       { word: "goodbye", startTime: 1.5, endTime: 2.0 },
     ];
     const at = (first: string, second: string) =>
-      validateDrift(resolveProject(makeDriftDoc({
+      textProblems((makeDriftDoc({
         alignmentWords,
         sequenceTaus: [
           { text: first, offset: 0, duration: 1.0 },
           { text: second, offset: 1.0, duration: 1.0 },
         ],
-      }))).filter((e) => e.includes("Track 1"));
+      }))).filter((e) => e.message.includes("Track 1"));
     expect(at("hello", "world goodbye")).toEqual([]);
     expect(at("hello world", "goodbye")).toHaveLength(2);
     expect(at("hello", "goodbye")).toHaveLength(1); // in neither clip: a dropped word
@@ -327,7 +328,7 @@ describe("validateDrift", () => {
 
 // ─── Per-track ref through resolveProject ───────────────────────────────────
 
-describe("validateDrift — per-track ref via resolveProject", () => {
+describe("textProblems — per-track ref via resolveProject", () => {
   it("passes when composition uses per-track ref through real resolveProject", () => {
     // Build a real document where composition tau references the track mediaRef
     // (not the combined ref). This exercises doc-helpers.ts:325 mapping.
@@ -430,7 +431,7 @@ describe("validateDrift — per-track ref via resolveProject", () => {
     // but they should be different array references
     expect(trackWords).not.toBe(seqWords);
 
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 });
@@ -504,13 +505,17 @@ function buildMultiTrackProject(opts: {
     mediaRefById: new Map([["combined", []] as const, ...opts.tracks.map((t) => [t.refId, t.alignment] as const)].map(([id, alignment]) => [id, { id, voiceover: { metadata: { alignment } } }])),
     sequenceWordsById: seqWordsById,
     standaloneMedia: [],
-    doc: { sequenceScenes: resolvedTracks.map((t) => t.scene) },
+    doc: {
+      sequenceScenes: resolvedTracks.map((t) => t.scene),
+      compositions: [{ id: "comp1", name: "Main", timeline: { superTau: { taus: opts.compTaus } } }],
+      mediaLibrary: { mediaRefs: [{ id: "combined", words: seqFW.map((w) => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime })) }, ...opts.tracks.map((t) => ({ id: t.refId, words: t.alignment }))].map(({ id, words }) => ({ id, audio: {}, voiceover: { metadata: { alignment: words } } })) },
+    },
   } as unknown as ResolvedProject;
 }
 
 // ─── Track→Sequence consistency tests ───────────────────────────────────────
 
-describe("validateDrift — track→sequence consistency", () => {
+describe("textProblems — track→sequence consistency", () => {
   it("passes for a single unedited track (identity remap)", () => {
     const project = buildMultiTrackProject({
       tracks: [{
@@ -521,7 +526,7 @@ describe("validateDrift — track→sequence consistency", () => {
       }],
       compTaus: [audio("hello world", "combined", 0, 1.0)],
     });
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -540,7 +545,7 @@ describe("validateDrift — track→sequence consistency", () => {
       }],
       compTaus: [audio("hello world", "combined", 2.0, 1.0)],
     });
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -564,7 +569,7 @@ describe("validateDrift — track→sequence consistency", () => {
       }],
       compTaus: [audio("hello world goodbye moon", "combined", 0, 4.0)],
     });
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -581,14 +586,14 @@ describe("validateDrift — track→sequence consistency", () => {
       }],
       compTaus: [audio("hello world", "combined", 0, 1.0)],
     });
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 });
 
 // ─── Per-track-ref composition tau tests ────────────────────────────────────
 
-describe("validateDrift — per-track-ref composition", () => {
+describe("textProblems — per-track-ref composition", () => {
   it("passes when composition uses per-track ref with source-time offsets", () => {
     // Composition tau references per-track ref (refA) with source-time offset.
     // findSequenceWords should return track.formattedWords (source time).
@@ -602,7 +607,7 @@ describe("validateDrift — per-track-ref composition", () => {
       // Composition references per-track refA instead of combined
       compTaus: [audio("hello world", "refA", 0, 1.0)],
     });
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -623,7 +628,7 @@ describe("validateDrift — per-track-ref composition", () => {
       // Per-track ref with source-time offset (0, not 5)
       compTaus: [audio("hello world", "refA", 0, 2.0)],
     });
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -637,15 +642,15 @@ describe("validateDrift — per-track-ref composition", () => {
       }],
       compTaus: [audio("wrong text", "refA", 0, 1.0)],
     });
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors.length).toBeGreaterThan(0);
-    expect(errors.some((e) => e.includes("text/alignment drift"))).toBe(true);
+    expect(errors.some((e) => e.message.includes("text/alignment drift"))).toBe(true);
   });
 });
 
 // ─── Out-of-order clips ────────────────────────────────────────────────────
 
-describe("validateDrift — out-of-order clips", () => {
+describe("textProblems — out-of-order clips", () => {
   it("passes when track taus reference source audio in non-sequential order (with spacer)", () => {
     // Track: [audio at source 3-4] [spacer 0.5s] [audio at source 0-1]
     // The spacer forces remap. Sequence times:
@@ -666,29 +671,20 @@ describe("validateDrift — out-of-order clips", () => {
       }],
       compTaus: [audio("goodbye moon hello world", "combined", 0, 2.5)],
     });
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 });
 
-describe("newDrift", () => {
+describe("which drift an edit made", () => {
   const drifted = (text: string, words: { word: string; startTime: number; endTime: number }[]) =>
-    validateDrift(resolveProject(makeDriftDoc({ alignmentWords: words, sequenceTaus: [{ text, offset: 0, duration: 3 }], compositionTaus: [] })));
+    textProblems((makeDriftDoc({ alignmentWords: words, sequenceTaus: [{ text, offset: 0, duration: 3 }], compositionTaus: [] })));
   const words = [{ word: "one", startTime: 0, endTime: 1 }, { word: "two", startTime: 1, endTime: 2 }];
-
   it("a clip that had drifted already is the project's old problem, though its words changed", () => {
-    const before = drifted("other", words);
-    const after = drifted("other", [...words, { word: "three", startTime: 2, endTime: 3 }]);
+    const before = drifted("other", words), after = drifted("other", [...words, { word: "three", startTime: 2, endTime: 3 }]);
     expect(before.length).toBeGreaterThan(0);
     expect(after).not.toEqual(before); // the message quotes the words
-    expect(newDrift(before, after)).toEqual({ fresh: [], carried: after });
-  });
-  it("a clip that had not is new", () => {
-    const after = drifted("other", words);
-    expect(newDrift([], after)).toEqual({ fresh: after, carried: [] });
-    expect(newDrift(after.map((d) => d.replace(/ tau \S+:/, " tau elsewhere:")), after).fresh).toEqual(after);
-  });
-  it("drift that went away is neither", () => {
-    expect(newDrift(drifted("other", words), [])).toEqual({ fresh: [], carried: [] });
+    expect(notBefore(after, before, (p) => p)).toEqual([]);
+    expect(notBefore(before, [], (p) => p)).toEqual(before);
   });
 });

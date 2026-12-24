@@ -14,9 +14,9 @@
 import type { StatusResponse } from "../lib/fst/routes.js";
 import { clipName } from "../lib/clip-name.js";
 import { probKey } from "../lib/fst/row-list.js";
-import { isKnown, knownOf, saidOf, seenOf, stateOf, type IdRow } from "../lib/problem-loop.js";
+import { rowsAfter, saidOf, seenOf, type IdRow } from "../lib/problem-loop.js";
 import { together, type Did as Heard, type PlaceChange } from "../lib/fst/did.js";
-import { carrySteps, receiptOf, type RowSaid, type RowsAfter, type Step } from "../lib/receipt.js";
+import { carrySteps, receiptOf, type RowSaid, type Step } from "../lib/receipt.js";
 import { EXIT, exitFor } from "./exit.js";
 import { asJson } from "./flags.js";
 import { anyHead, editState, forgetClips, get, onlyIfHead, outcome, projectRead, takeTickets, UNKNOWN } from "./fst-client.js";
@@ -39,28 +39,6 @@ export const RECEIPT_FLAGS = { values: ["if-head"], booleans: ["json"] } as cons
 export interface ReceiptFlags { "if-head"?: string; json?: string }
 
 const saidRow = (r: IdRow): RowSaid => ({ id: r.id, at: rowAt(r), tier: r.tier ?? "check", rule: r.rule, said: saidOf(r), about: probKey(r), ...(r.tauId ? { clip: clipName(r.tauId) } : {}), ...(r.cutEdge ? { edge: r.cutEdge } : {}) });
-const isOpen = (r: IdRow): boolean => !r.resolved && !r.ignored;
-
-async function rowsAfter(comp: string, before: readonly IdRow[], after: readonly IdRow[], asked: readonly IdRow[]): Promise<RowsAfter> {
-  const known = knownOf(before.map((r) => [r.id, seenOf(r, undefined, 0)]));
-  const open = after.filter(isOpen);
-  const states: RowsAfter["asked"] = [];
-  const still = new Set(open.map((r) => r.id));
-  const meant = new Set(asked.map((r) => r.id));
-  // a row nobody named that is gone by its id may be the same problem at a moved edge: that is not cleared
-  const gone = before.filter((r) => isOpen(r) && r.tier !== "info" && !meant.has(r.id) && !still.has(r.id));
-  for (const r of [...asked, ...gone]) {
-    const { state, now } = stateOf(r.id, await spotNow(comp, seenOf(r, undefined, 0)), after, r.rule, probKey(r));
-    if (meant.has(r.id) || state === "not fixed") states.push({ id: r.id, state: r.ignored && now?.id === r.id ? "open again" : state, ...(now ? { now: saidRow(now) } : {}) });
-  }
-  const told = new Set([...states.map((s) => s.id), ...states.flatMap((s) => (s.now ? [s.now.id] : []))]);
-  return {
-    asked: states,
-    new: open.filter((r) => !told.has(r.id) && !isKnown(known, r)).map(saidRow),
-    cleared: before.filter((r) => isOpen(r) && !told.has(r.id) && !still.has(r.id)).map((r) => ({ id: r.id, tier: r.tier ?? "check" })),
-    open: open.length,
-  };
-}
 
 const rowsOf = async (comp: string): Promise<IdRow[] | Error> => {
   try {
@@ -115,12 +93,17 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
   const id = projectRead() ?? "";
   // the write is made by now: a recheck that fails is said, and the receipt still comes
   const unread = rowsBefore instanceof Error ? rowsBefore : rowsNow instanceof Error ? rowsNow : undefined;
-  const rows = rowsBefore instanceof Error || rowsNow instanceof Error ? undefined : await rowsAfter(comp, rowsBefore, rowsNow, did.rows ?? []);
+  const rows = rowsBefore instanceof Error || rowsNow instanceof Error ? undefined : await rowsAfter(rowsBefore, rowsNow, did.rows ?? [], (r) => spotNow(comp, seenOf(r, undefined, 0)));
   sayReceipt(receiptOf({
     project: { id, ...(name ? { name } : {}) },
     head: { before, after }, saved: known, runs, did: all, open: true, left: [...new Set(left)], undo: did.undo, notDone: did.notDone,
     noUndo: known ? noUndo : `${UNKNOWN}; \`descript revert ${id}\` lists what was recorded`,
-    ...(rows ? { rows } : {}),
+    ...(rows ? { rows: {
+      asked: rows.asked.map(({ row, state, now }) => ({ id: row.id, state, ...(now ? { now: saidRow(now) } : {}) })),
+      new: rows.made.map(saidRow),
+      cleared: rows.cleared.map((r) => ({ id: r.id, tier: r.tier ?? "check" })),
+      open: rows.open,
+    } } : {}),
     ...(unread ? { rowsUnread: unread.message.split("\n")[0] } : {}),
     then: [...unchecked(all.heard, comp), ...carrySteps(all.heard, episodeOf(id))],
   }));

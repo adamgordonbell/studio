@@ -7,9 +7,11 @@
  *   it is taken back  the undo of what `lint --fix` records gives the document back, where
  *                     lib/fst/fix-ops.ts says anything is recorded
  *
+ *   it is closed      any finding it makes is of a rule its row in lib/fst/may-make.ts names
+ *
  * Each finding's own repair clears that finding, too.
  *
- * A rule with a fix and no case here fails the first test. Each case is a small document that breaks the
+ * A rule with a fix and no case here does not compile. Each case is a small document that breaks the
  * rule (test/edit-table-fixtures.ts). Then all the fixes together, on stretches of an episode broken at random.
  */
 import { aboutOf } from "../lib/lint/subject.js";
@@ -17,9 +19,11 @@ import type { Issue } from "../lib/lint/types.js";
 import { describe, expect, it } from "vitest";
 import { asTrack } from "../lib/clock-types.js";
 import { makeTau, storeWords } from "../lib/doc-helpers.js";
+import { delta, knownIssue } from "../lib/fst/delta.js";
 import { fixOp } from "../lib/fst/fix-ops.js";
+import { MAY_MAKE } from "../lib/fst/may-make.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
-import { REPAIRS, repairEdits, repairOf } from "../lib/lint/repairs.js";
+import { REPAIRS, repairEdits, repairOf, type RepairedRule } from "../lib/lint/repairs.js";
 import { allRules, isDocOnly, planFixRuns, runLint } from "../lib/lint/index.js";
 import type { LiveRule } from "../lib/lint/rule-names.js";
 import { healed } from "../lib/load-heals.js";
@@ -66,7 +70,7 @@ const overlongUnderAnEdge = () => but(FIXTURES.plain(), (doc) => {
   clipsOf(doc).push(clip(0, 1.5, "\n"), clip(1.5, 8.5, "so yes\n"));
 });
 
-const CASES: Partial<Record<LiveRule, Case[]>> = {
+const CASES: Record<RepairedRule, Case[]> = {
   "alignment-word-overlong": [
     { says: "a word of 5 s", doc: () => but(FIXTURES.plain(), (d) => { metaOf(d, HOST).alignment!.at(-1)!.endTime = 19.9; }), changes: [`mediaRefs/${HOST}`] },
     { says: "two, and a clip's edge is in one", doc: overlongUnderAnEdge, changes: ["mediaRefs/rec-long"], stays: 1 },
@@ -164,16 +168,13 @@ function alike(issues: readonly Issue[]): string[] {
   return keys.filter((k, n) => keys.indexOf(k) !== n);
 }
 
-it("every rule with a fix has a case", () => {
-  expect(Object.keys(CASES).sort()).toEqual(Object.keys(REPAIRS).sort());
-});
-
-describe.each(Object.entries(CASES) as [LiveRule, Case[]][])("%s", (name, cases) => {
+describe.each(Object.entries(CASES) as [RepairedRule, Case[]][])("%s", (name, cases) => {
   it.each(cases.map((c): [string, Case] => [c.says, c]))("%s", (_, c) => {
     const before = c.doc(), found = lintOf(before, name);
     expect(found.total > 0).toBe(c.finds !== 0);
     expect(alike([...found.issuesByRule.values()].flat()), "two known as one").toEqual([]);
     const { pre, after, runs } = fixed(before, name);
+    const all = (d: DescriptDocument) => [...runLint(d, allRules.filter(isDocOnly)).issuesByRule.values()].flat();
 
     const left = lintOf(after.doc, name);
     expect(left.issuesByRule.get(name)!.filter((i) => i.fixable).map((i) => i.message), "still called fixable").toEqual([]);
@@ -185,6 +186,9 @@ describe.each(Object.entries(CASES) as [LiveRule, Case[]][])("%s", (name, cases)
     expect(changed(from, to).length > 0, "changed at all").toBe(c.changes.length > 0);
     expect(fixed(after.doc, name).runs, "a second run").toEqual([]);
     expect(healed(to), "a second load").toBe(to);
+
+    const { made } = delta(all(from), all(to), knownIssue);
+    expect(made.filter((i) => !MAY_MAKE[name].includes(i.rule)).map((i) => `${i.rule}: ${i.message}`), "made").toEqual([]);
 
     // each finding by itself: it has edits exactly when it is called fixable, and they clear it
     const rule = allRules.find((r) => r.name === name)!, said = (i: object) => JSON.stringify((i as { data: unknown }).data);

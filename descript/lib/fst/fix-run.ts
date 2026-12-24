@@ -35,6 +35,7 @@
  */
 
 import type { ResolvedProject } from "../types.js";
+import type { LiveRule } from "../lint/rule-names.js";
 import type { Edit } from "../store/types.js";
 import { newActionId, type ActionEntry } from "./resolved.js";
 import { FIX_OPS, REGRESSION_RULES, fixOp, rewritesStoredText, type FixOp } from "./fix-ops.js";
@@ -46,7 +47,7 @@ import { checkTiming, declaredShifts, describeTiming, type TimingCheck } from ".
 export interface CheckState {
   links: Link[];
   /** doc-only lint: findings, errors, and the count of each REGRESSION_RULES rule */
-  lint: { total: number; errors: number; watch?: Record<string, number> };
+  lint: { total: number; errors: number; watch?: Record<string, number>; /** rules that did not look */ notRun?: readonly LiveRule[] };
   /** what following the edit into the episode's files would refuse (`descript sync` /
    *  `descript pull`, simulated: chain-check.ts `followFilesChecked`); empty when they would
    *  go through */
@@ -237,5 +238,7 @@ export function fixRunTable(steps: FixRunStep[]): string[] {
     for (const r of s.verdict === "undone" ? [] : (s.after?.follow ?? [])) out.push(`${pad} follow: ${r}`);
     if (s.selfCheck) out.push(`${pad} ${describeSelfCheck(s.selfCheck).split("\n").join(`\n${pad} `)}`);
   }
+  const notRun = steps.flatMap((s) => s.before?.lint.notRun ?? []);
+  if (notRun.length) out.push(`lint: not run here, so not known to be clean: ${[...new Set(notRun)].join(", ")}`);
   return out;
 }

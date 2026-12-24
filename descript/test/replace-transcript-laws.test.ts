@@ -17,7 +17,8 @@ import { FILLER_ATTR, pickedWords, type PickedWord } from "../lib/resolve-format
 import { unplayedWords } from "../lib/recording-words.js";
 import { scriptToMarkdown } from "../lib/script.js";
 import { wordsToScript } from "../lib/script-convert.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
+import { notBefore } from "../lib/no-new.js";
 import type { ResolvedProject, ResolvedSequence } from "../lib/types.js";
 
 /** An episode as stored, and with its text rolled up by our rule: what the return gate makes of it before a command writes. */
@@ -132,7 +133,7 @@ describe.each(EPISODES)("a transcript put back on %s", (_, load, ours) => {
     const under = hidden(s, picked);
     const cuts = picked.flatMap((w, i) => (picked[i + 1] && picked[i + 1].origin.track === w.origin.track && picked[i + 1].clip !== w.clip ? [i] : []));
     const near = [...under.map((h) => picked.findIndex((w) => w.at >= h.startTime)).filter((i) => i >= 0), ...cuts]; // the tracks hold their time here, or nearly
-    const was = new Set(validateDrift(p));
+    const was = textProblems(p.doc);
     let made = 0, missed = 0;
     const long = picked.length > 15_000; // there each edit taken back costs a roll-up of the whole
     for (let seed = 1; seed <= (long ? 1 : WHOLE ? 12 : 4); seed++) {
@@ -151,7 +152,7 @@ describe.each(EPISODES)("a transcript put back on %s", (_, load, ours) => {
       const asked = fileWith(p, s, named.filter((e) => !back.has(e)));
       const said = (md: string) => md.split(/\s+/).join(" ");
       expect(said(sequenceMarkdown(r.after.doc, sequenceLabel(s), {})), what).toBe(said(asked));
-      expect(validateDrift(r.after).filter((d) => !was.has(d)), what).toEqual([]);
+      expect(notBefore(textProblems(r.after.doc), was, (d) => d), what).toEqual([]);
       made += r.made.length;
       missed += r.misses.length;
     }

@@ -13,15 +13,11 @@ usage() {
   cat <<'INFO'
 Prep CLI - upstream tools for preparing footage before post-production
 
-Silence removal:
-  prep auto-edit <input> [output]         Cut silence from raw recording
-  prep export-timeline <input> <output>   Export auto-editor timeline as JSON
-  prep apply-timeline <tl> <src> <out>    Apply reference timeline to different source
-  prep render-timeline <timeline> <output> Render from a converted timeline JSON
-
 Patching:
+  prep patch --simple <full.mp4> <patch.mp4> -o <output>
+                                          Splice a re-exported segment into a video, found by audio correlation
   prep patch <timeline> <raw> <patch> [-o output] [--cut file]
-                                          Splice re-exported segment into cut video
+                                          The same through an auto-editor timeline (auto-editor on PATH)
 
 Headroom (a head clipped by the frame top, for cut-out and scaled layouts; docs/headroom.md):
   prep headroom <input> <output> [--top 25%|px] [--keep X.edits.msm] [--range A-B] [--no-blur] [--debug]
@@ -50,21 +46,6 @@ command="$1"
 shift || true
 
 case "$command" in
-  auto-edit)
-    bash "$REPO_ROOT/scripts/auto-edit.sh" "$@"
-    ;;
-  export-timeline)
-    if [[ $# -lt 2 ]]; then echo "Usage: prep export-timeline <input> <output>"; exit 1; fi
-    auto-editor "$1" --export json --silent-speed 2 --margin 0.25s --output "$2"
-    ;;
-  apply-timeline)
-    if [[ $# -lt 3 ]]; then echo "Usage: prep apply-timeline <timeline> <source> <output-json>"; exit 1; fi
-    $PYTHON "$REPO_ROOT/scripts/apply-timeline.py" "$@"
-    ;;
-  render-timeline)
-    if [[ $# -lt 2 ]]; then echo "Usage: prep render-timeline <timeline> <output>"; exit 1; fi
-    auto-editor "$1" --video-bitrate 8M --scale 1 -o "$2"
-    ;;
   patch)
     $PYTHON "$REPO_ROOT/scripts/patch.py" "$@"
     ;;

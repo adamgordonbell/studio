@@ -8,8 +8,6 @@ Fixes to raw footage before it is cut. Run through `just prep <command>`; `just 
 
 | Command | Script | What it does |
 |---------|--------|--------------|
-| `auto-edit`, `export-timeline`, `render-timeline` | `prep-cli.sh`, `auto-edit.sh` | Cut silence from a recording with [auto-editor](https://github.com/WyattBlue/auto-editor), which has to be on `PATH` |
-| `apply-timeline` | `apply-timeline.py` | Apply one file's auto-editor timeline to another source |
 | `patch` | `patch.py` | Splice a re-exported segment into a cut video |
 | `plate` | `bg-plate.py` | A person-free plate of the room, a panorama when the camera moved |
 | `fill` | `bg-fill.py` | Remove a mic or stand from a locked-off shot, filled from a plate |

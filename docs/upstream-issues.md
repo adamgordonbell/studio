@@ -5,7 +5,7 @@ Known problems in third-party tools used in the pipeline. Reference for when we 
 ## auto-editor — A/V sync drift with speed changes
 
 **Tool**: [auto-editor](https://github.com/WyattBlue/auto-editor) (v27.0.0)
-**Used in**: `scripts/auto-edit.sh` (`just prep auto-edit`)
+**Used in**: `scripts/patch.py` timeline mode only. The silence cut it made (`prep auto-edit`, retired) is done in Descript now (`just descript edit silence`, descript/lib/audio/speed-silence.ts).
 
 ### Problem
 

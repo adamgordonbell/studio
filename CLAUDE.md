@@ -1,6 +1,6 @@
 # Studio
 
-Studio is this repository and the `studio` command: tools that grew out of editing a podcast. Motion Script compiles a markdown script into a rendered video. The Descript toolkit edits Descript projects from the command line. Prep cuts and patches raw footage. Capture makes scripted screen recordings, and the render box renders on EC2. [README.md](README.md) lists them.
+Studio is this repository and the `studio` command: tools that grew out of editing a podcast. Motion Script compiles a markdown script into a rendered video. The Descript toolkit edits Descript projects from the command line. Prep fixes raw footage before it is cut. Capture makes scripted screen recordings, and the render box renders on EC2. [README.md](README.md) lists them.
 
 This file is the contributor guide, for people and for coding agents (`AGENTS.md` is a link to it). Notes for one machine or one person go in `CLAUDE.local.md`, which is git-ignored.
 
@@ -85,8 +85,7 @@ Filmstrip is adaptive — shorter ranges get bigger thumbnails and finer time st
 ### Prep (`just prep`)
 
 ```bash
-just prep auto-edit raw.mp4                      # cut silence from recording
-just prep patch timeline.json raw.mp4 patch.mp4  # splice re-exported segment
+just prep patch --simple full.mp4 patch.mp4 -o out.mp4  # splice a re-exported segment (found by audio correlation)
 just prep plate --out plate.png room.mp4:5-40 room.mp4:54-58  # person-free room plate; a panorama when the camera moved
 just prep headroom head.mp4 head-hr.mp4 --keep X.edits.msm      # a head the frame clips: a taller canvas, the cap drawn in (cut-out layouts; docs/headroom.md)
 just prep outpaint photo.jpg --top 30% --sides 20% -n 4         # a photo card's photo extended by Gemini: candidates, masks, a sheet

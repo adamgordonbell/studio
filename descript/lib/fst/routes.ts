@@ -34,6 +34,8 @@ import type { SilenceKind } from "../audio/silence-plan.js";
 import type { SpreadPlan } from "../spread-edits.js";
 import type { OpLabel } from "./write-request.js";
 import type { FillerPool, PoolBand } from "../remove-fillers-edits.js";
+import type { LaneWordState } from "./lane-words.js";
+import type { Silence } from "./track-silences.js";
 
 // ── shared pieces ─────────────────────────────────────────────
 
@@ -564,6 +566,32 @@ export interface InjectBody {
   failChecks?: number;
 }
 
+// ── /level ────────────────────────────────────────────────────
+
+/** One speaker's track over a stretch of the sequence, as edited and as recorded. Levels are of samples
+ *  in -1..1; `null` is where nothing recorded is, or nobody can say what is. */
+export interface TrackLevel {
+  speaker: string;
+  /** its recording could not be read: every level is null */
+  noAudio?: true;
+  /** the loudest moment of each step (rms, as `/peaks` has it) */
+  edited: (number | null)[];
+  recorded: (number | null)[];
+  /** the loudest sample of the whole stretch */
+  peak: { edited: number | null; recorded: number | null };
+  /** where the track plays nothing, as far as it is in the stretch */
+  silences: { from: SeqT; to: SeqT; kind: Silence["kind"]; edited: number | null; recorded: number | null }[];
+  words: { from: SeqT; to: SeqT; word: string; state: LaneWordState }[];
+}
+export interface LevelResponse {
+  sequence: string;
+  from: SeqT;
+  to: SeqT;
+  /** s; the last step can be shorter */
+  step: number;
+  speakers: TrackLevel[];
+}
+
 // ── /goto ─────────────────────────────────────────────────────
 
 /** Where to: one of a composition's time and a sequence time. No `comp`: the project's only one. */
@@ -639,6 +667,8 @@ export interface Routes {
       | { track: number; name: string | null; count: number; labels: SeqLabel[]; marks: MarkLabel<SeqT>[] };
   };
   "/peaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak"; track?: number; raw?: "1" }; response: PeakBin[] };
+  /** each speaker's track over sequence time, muted stretches silent and as recorded */
+  "/level": { method: "GET"; query: { s0: number; s1: number; step: number; comp?: string; speaker?: string }; response: LevelResponse };
   /** Move the open pages to a place, as the deep link does. A GET is the same as a link to click, and is
    *  answered with a page: it changes nothing but what is on the screen. */
   "/goto": { method: "GET" | "POST"; query: { comp?: string; t?: number; seq?: number; /** how often the link's page has asked again */ try?: number }; body: GotoBody; response: GotoResponse };

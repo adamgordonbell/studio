@@ -43,6 +43,7 @@ and is undone there. Pass `--comp <name>` every time. Touch no row outside that 
 | a row's own offer | `descript problems resolve <id> --move-edge\|--mute <s>\|--close-seam\|--spread <s>-first\|--ignore --comp <c>` |
 | a row's edge, anywhere | `descript problems resolve <id> --edge-to <…> \| --edge-to-word "<w>" --comp <c>` |
 | find a place, or read a stretch | `descript plays --comp <c> --quote "<words>"` \| `--from <t> --to <t>` |
+| check a mute, or see how loud a track is | `descript level --comp <c> --from <seq t> --to <seq t> [--speaker <name>]`: each track as edited and as recorded |
 | show the owner a place | `descript goto --comp <c> --at <comp t>` \| `--seq <seq t>`: moves the editor window already open |
 | put back words not next to any clip | edit the draft, then `descript apply --restore` |
 

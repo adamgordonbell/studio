@@ -16,7 +16,7 @@ import { formatTime } from "../lib/utils.js";
 import { readResolved } from "../lib/fst/resolved.js";
 import { runsOf } from "../lib/fst/runs.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
-import type { EditStateResponse, FindingRow, LastWrite, LintResponse } from "../lib/fst/routes.js";
+import type { EditStateResponse, FindingRow, LastWrite, LevelResponse, LintResponse } from "../lib/fst/routes.js";
 import { COMP, PROJECT, SETTLE, getLintRows, editState, redactOthers, freeFillers, type Api, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
 
 let app: TestApp;
@@ -164,6 +164,22 @@ describe("FST write path", () => {
 
   test("a track that is no number is refused, not answered with every track's sound", async ({ request }) => {
     for (const route of ["peaks", "audition"]) expect((await request.get(`/${route}?comp=${COMP}&track=abc&s0=0&s1=1`)).status(), route).toBe(400);
+  });
+
+  test("/level: a mute is silent as edited and still there as recorded; elsewhere it is what /peaks reads", async ({ request }) => {
+    const r = (await openRows(request)).find((i) => i.rule === "tau-cut-sound")!;
+    const get = async (url: string) => (await request.get(url)).json();
+    const at = (await get(`/level?comp=${COMP}&s0=${r.srcStart}&s1=${r.srcEnd}&step=1&speaker=${r.speaker}`)) as LevelResponse;
+    expect(at.speakers[0].silences).toEqual([]);
+    await redactFirstLoudCut(request);
+    await editState(request);
+    const [s0, s1] = [r.srcStart! - 1, r.srcEnd! + 1];
+    const got = (await get(`/level?comp=${COMP}&s0=${s0}&s1=${s1}&step=${(s1 - s0) / 20}`)) as LevelResponse;
+    const k = got.speakers.findIndex((t) => t.speaker === r.speaker);
+    expect(got.speakers[k].silences).toEqual([{ from: expect.closeTo(r.srcStart!, 2) as number, to: expect.closeTo(r.srcEnd!, 2) as number, kind: "muted", edited: 0, recorded: at.speakers[0].peak.edited }]);
+    expect(at.speakers[0].peak.edited).toBeGreaterThan(0);
+    const peaks = (await get(`/peaks?track=${k}&s0=${s0}&s1=${s1}&n=20&mode=rms`)) as [number, number][];
+    for (const [i, [, rms]] of peaks.entries()) expect(got.speakers[k].edited[i]).toBeCloseTo(rms, 2);
   });
 
   test("an overdub's lane is not given the first speaker's labels", async ({ request }) => {

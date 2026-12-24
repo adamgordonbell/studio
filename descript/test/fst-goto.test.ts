@@ -154,8 +154,8 @@ describe("/goto", () => {
 });
 
 describe("the commands", () => {
-  const COMMANDS = ourCommands("cli/goto.ts");
-  async function run(name: "goto", args: string[]): Promise<{ code: number; out: string }> {
+  const COMMANDS = ourCommands("cli/goto.ts", "cli/level.ts");
+  async function run(name: "goto" | "level", args: string[]): Promise<{ code: number; out: string }> {
     const out: string[] = [];
     const { exitOf } = await import("../cli/exit.js");
     const { argv, exitCode } = process;
@@ -185,5 +185,11 @@ describe("the commands", () => {
   });
   it("goto: a time the composition does not play is refused with the command that goes to it", async () => {
     expect(await run("goto", ["--comp", "cut", "--seq", "14.5"])).toEqual({ code: 1, out: '"cut" does not play sequence time 0:14.50; the nearest it plays is at 0:13.00. It plays in:\n  descript goto --comp "whole" --seq 14.5' });
+  });
+  it("level: reads the server's reply, and a speaker there is not is exit 2 with those there are", async () => {
+    const got = await run("level", ["--from", "0", "--to", "0:04", "--comp", "cut", "--json"]);
+    expect(got.code).toBe(0);
+    expect(JSON.parse(got.out)).toMatchObject({ sequence: SEQ, step: 0.1, speakers: [{ speaker: "host" }, { speaker: "guest" }] });
+    expect(await run("level", ["--from", "0", "--to", "4", "--comp", "cut", "--speaker", "x"])).toEqual({ code: 2, out: 'no speaker "x": there is host, guest' });
   });
 });

@@ -78,6 +78,7 @@ const BAD: [string, string[], Record<string, string>][] = [
   ["fst-serve", [], { port: "http" }],
   ["fix-dup-tau-ids", ["p"], { port: "http" }],
   ["goto", ["--comp", "c"], { at: "noon", seq: "1:75" }],
+  ["level", [], { from: "noon", to: "1:75", step: "0" }],
   ["list-projects", [], { limit: "ten" }],
   ["patch-word", ["p"], { at: "noon", donor: "2-1", mute: "1", gain: "-1", fade: "12ms" }],
   ["pin", ["d.md", "1", "--takes"], { speakers: "host:Adam,guest" }],

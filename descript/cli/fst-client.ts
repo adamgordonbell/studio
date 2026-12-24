@@ -1,6 +1,6 @@
 /**
  * fst-client.ts — the running FST server (`fst-serve`, $FST_URL or http://127.0.0.1:8772) as the
- * command-line tools see it: reads (`/lint`, `/doc`, `/labels`, `/peaks`) and the writes the panel's
+ * command-line tools see it: reads (`/lint`, `/doc`, `/labels`, `/peaks`, `/level`) and the writes the panel's
  * own buttons post (`/edit/*`), so an edit made from the command line lands in History, is undone
  * the same way, and the open tab follows it. Shared by `problems` and the generic edit commands
  * (cli/fst-ops.ts). Not a command.
@@ -36,7 +36,10 @@ export async function get<T>(path: string): Promise<T> {
     }
   }
   if (!r) throw new Error(`no FST server at ${baseUrl()} (start fst-serve, or set FST_URL)`);
-  if (!r.ok) throw new Error(`${path}: ${r.status} ${(await r.text()).slice(0, 200)}`);
+  if (!r.ok) {
+    const text = await r.text();
+    throw new Error((r.status < 500 && saidNo(text)) || `${path}: ${r.status} ${text.slice(0, 200)}`);
+  }
   return (await r.json()) as T;
 }
 

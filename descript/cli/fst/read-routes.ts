@@ -9,6 +9,7 @@
 import type { FstBackend } from "../fst-backend.js";
 import { peaksFromPcmRemapped, readMixWindowRemapped, readSeqWindow, renderCompWindow } from "./audio-windows.js";
 import type { Labels } from "./labels.js";
+import { levelsOf } from "./levels.js";
 import type { LintPlane } from "./lint-plane.js";
 import { bannerNotices } from "./notices.js";
 import type { Exchange, RouteTable } from "./router.js";
@@ -17,7 +18,7 @@ import path from "node:path";
 import { spectroFromArray } from "../../lib/audio/spectro.js";
 import { compClocks } from "../../lib/audio/track-clock.js";
 import { blendPeaksFromArrays, encodeWav16, PEAKS_CACHE_SR as SR, peaksFromArray, readMixWindow, type PeakMode } from "../../lib/audio/wav-peaks.js";
-import { asRef, type RefT, type SeqT } from "../../lib/clock-types.js";
+import { asRef, asSeq, type RefT, type SeqT } from "../../lib/clock-types.js";
 import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
 import { ignoresDir, type IgnoreEntry } from "../../lib/fst/ignores.js";
 import { isPointMark, listMarkSets, markKind, markLabels, marksDir, readFeedback, readMarkSet, renderMarksHtml, type MarkRow } from "../../lib/fst/marks.js";
@@ -35,7 +36,7 @@ import { Tiling } from "../../lib/tiling.js";
 import { cname, CompositionNameError, requireComposition } from "../../lib/pick-comp.js";
 import type { ResolvedComposition, ResolvedProject } from "../../lib/types.js";
 
-type ReadPath = "/doc" | "/lint" | "/history" | "/marks" | "/marks.json" | "/vocab" | "/labels" | "/peaks" | "/spectro" | "/blendpeaks" | "/audio" | "/audition";
+type ReadPath = "/doc" | "/lint" | "/history" | "/marks" | "/marks.json" | "/vocab" | "/labels" | "/peaks" | "/level" | "/spectro" | "/blendpeaks" | "/audio" | "/audition";
 
 /** What a composition's panel says of a rule that lacked something: another composition's draft is not its business. */
 function notRunHere(rule: LiveRule, missing: readonly Missing[], comp: string): string[] {
@@ -237,6 +238,22 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
       const mode = modeOf(x, "/peaks");
       const one = oneTrack(x, "/peaks", s0, s1);
       x.sendJson("/peaks", one ? peaksFromArray(one, n, mode) : peaksFromPcmRemapped(tracksOf(x, "/peaks"), s0, s1, n, mode));
+    },
+    "/level": (x) => {
+      const at = compOf(x, x.query("/level", "comp"));
+      if (!at) return;
+      const { project } = at.place.view;
+      const got = levelsOf({
+        project,
+        comp: x.query("/level", "comp") === null ? null : at.comp,
+        files: at.s.pcmByTrack,
+        from: asSeq(x.number("/level", "s0", 0)),
+        to: asSeq(x.number("/level", "s1", 0)),
+        step: x.number("/level", "step", 0.1),
+        speaker: x.query("/level", "speaker"),
+      });
+      if ("error" in got) x.sendError(400, got);
+      else x.sendJson("/level", got);
     },
     // Decibels, not a picture: the page colours them, and recolours without asking again (docs/spectro-lane.md).
     "/spectro": (x) => {

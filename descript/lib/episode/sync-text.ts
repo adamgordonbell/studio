@@ -323,6 +323,13 @@ export interface LinePart {
   whole?: number;
 }
 
+/** The piece of the draft line whose join to the next piece stands between two parts too; undefined when the
+ *  draft has none there: both are of one piece, or one has only words new to the draft. */
+export function draftJoin(prev: LinePart, p: LinePart): number | undefined {
+  const i = Math.max(...prev.from);
+  return prev.from.length && p.from.length && Math.min(...p.from) > i ? i : undefined;
+}
+
 /**
  * A draft line with new text for its pieces, everything else on it as it was: the text before
  * its first piece (the label, unless `label` replaces it, and a leading `...`), after its last
@@ -346,9 +353,8 @@ export function spliceLine(placed: PlacedDraft, line: number, parts: LinePart[],
   let out = label === undefined ? md.slice(lineStart, ps[0].range.start) : md.slice(lineStart, at.start) + label + lead.trimStart();
   parts.forEach((p, n) => {
     if (n > 0) {
-      const prev = parts[n - 1];
-      const i = Math.max(...prev.from), j = Math.min(...p.from);
-      out += prev.from.length && p.from.length && j > i ? md.slice(ps[i].range.end, ps[i + 1].range.start) : " ... ";
+      const i = draftJoin(parts[n - 1], p);
+      out += i !== undefined ? md.slice(ps[i].range.end, ps[i + 1].range.start) : " ... ";
     }
     out += p.whole !== undefined ? md.slice(ps[p.whole].range.start, ps[p.whole].range.end) : p.text;
   });

@@ -18,8 +18,8 @@ import { readTape } from "../lib/episode/tape.js";
 import { HESITATIONS } from "../lib/filler-detect.js";
 import { getOrMake } from "../lib/maps.js";
 import { wordKeys } from "../lib/word-key.js";
-import { addLine, heardClips, pick, recut, wordsOf, type Rand } from "./episode-walk-edits.js";
-import { differences, type Difference } from "./heard-oracle.js";
+import { addLine, heardClips, pick, recut, wordsOf, type Rand } from "../lib/episode/walk-edits.js";
+import { differences, type Difference } from "../lib/episode/heard-oracle.js";
 import { build, COMP, expectCleanCut, expectInStep, expectOthersSame, pull, since, speech, tausOf, tryApply, type Applied, type Episode } from "./episode-walk-harness.js";
 
 async function law(name: string, holds: () => void | Promise<void>): Promise<void> {
@@ -35,7 +35,7 @@ function same(got: string, want: string, what = ""): void {
   if (got !== want) throw new Error(`${what}\n   got:  ${got}\n   want: ${want}`);
 }
 
-/** What is heard against what the draft says, by the test's own reckoning (heard-oracle.ts). Not counted: two
+/** What is heard against what the draft says, by the test's own reckoning (lib/episode/heard-oracle.ts). Not counted: two
  *  people over each other, and bare paragraphs no sequence is cut into. */
 export const heardOtherwise = (ep: Episode): Difference[] =>
   differences(ep.doc, COMP, ep.draft, { silent: !unlabelledSource(ep.sources) }).filter((d) => d.what !== "over each other");

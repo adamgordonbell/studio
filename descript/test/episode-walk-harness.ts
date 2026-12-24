@@ -13,34 +13,31 @@ import { buildSegments, draftModel } from "../lib/build/draft-model.js";
 import { twinCopies } from "../lib/comp-roundtrip/across.js";
 import { planDraft, type DraftPlan } from "../lib/comp-roundtrip/apply-draft.js";
 import { pullBare } from "../lib/comp-roundtrip/pull-bare.js";
-import { markersByTau, pullComp } from "../lib/comp-roundtrip/pull.js";
-import { findComp } from "../lib/comp-edits.js";
+import { pullComp } from "../lib/comp-roundtrip/pull.js";
 import { applyPush, planPush, type PushResult } from "../lib/comp-roundtrip/push.js";
 import { isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { dumpComposition } from "../lib/dump.js";
 import { chainLinks, syncSource } from "../lib/episode/chain-check.js";
+import { editClips, type WalkedEpisode } from "../lib/episode/walk-edits.js";
 import { pullComposition, type Pull } from "../lib/episode/comp-plays.js";
 import { sinceRecord, type Since } from "../lib/episode/step-record.js";
 import { HESITATIONS } from "../lib/filler-detect.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import type { Edit } from "../lib/store/types.js";
 import { asSeq } from "../lib/clock-types.js";
 import { pieceOf } from "../lib/clip-piece.js";
 import { replaceTranscript } from "../lib/clean-into-descript.js";
 import { spreadEditsFromPlan } from "../lib/spread-edits.js";
 import { pickSequence, sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { readingOf, unlabelledSource, type Source, type Sources } from "../lib/episode/sources.js";
-import type { DescriptDocument, ResolvedProject, ResolvedSequence, Tau } from "../lib/types.js";
+import type { DescriptDocument, ResolvedSequence, Tau } from "../lib/types.js";
 import { wordKeys } from "../lib/word-key.js";
 import { backupDoc, FIXTURES } from "./fixture-docs.js";
 
 export const COMP = "draft6";
+export { editClips, editMarkers, type MarkerAt } from "../lib/episode/walk-edits.js";
 
-export interface Episode {
-  doc: DescriptDocument;
-  sources: Sources<string>;
-  draft: string;
+export interface Episode extends WalkedEpisode {
   /** `--speakers`, when the voices are not the fixture's own */
   voices?: ReadonlyMap<string, string>;
 }
@@ -60,6 +57,7 @@ export async function episode125(): Promise<Episode & { stray: Tau }> {
   const stray = { ...base, text: { ...base.text, string: `${text}\n` }, audioSegment: { ...base.audioSegment, mediaRefId: voice.id, offset: 0, duration: 1 } } as unknown as Tau;
   return {
     doc,
+    comp: COMP,
     stray,
     sources: [at({ sequence: "Adam and Gwyn" }), at({ sequence: "Narration", unlabelled: true })],
     draft: readFileSync(join(FIXTURES, "125", "draft6.md"), "utf8"),
@@ -112,7 +110,7 @@ export function takeNarrationOut(doc: DescriptDocument): (doc: DescriptDocument)
 const VOICES = new Map([["adam", "Adam"], ["gwyn", "Gwyn"], ["narrator", "Adam narration"]]);
 
 /** `descript build --replace`, offline: the speakers given, no model asked, edges from the words, or from `edges`. */
-export async function build(ep: Episode, edges: EdgeInputs = {}): Promise<Episode> {
+export async function build(ep: Omit<Episode, "comp">, edges: EdgeInputs = {}): Promise<Episode> {
   const project = resolveProject(structuredClone(ep.doc));
   // the composition being replaced is no evidence of which takes were struck
   const old = project.doc.compositions.filter((c) => c.name === COMP);
@@ -122,7 +120,7 @@ export async function build(ep: Episode, edges: EdgeInputs = {}): Promise<Episod
   const episode = { refs: new Set(ep.sources.map(refOf)), ...(bare ? { unlabelled: refOf(bare) } : {}) };
   const located = await quiet(() => locateSegments(segments, base.sequences, base.tracks, base.compositions, base.voiceMap, new Map([...(ep.voices ?? VOICES)].filter(([, v]) => base.voiceMap.voices.some((x) => x.name === v))), { episode }));
   const { edit } = await quiet(() => buildComposition(segments, located, base, COMP, { edges }));
-  return { ...ep, doc: applyEdits(base, [edit]).doc };
+  return { ...ep, comp: COMP, doc: applyEdits(base, [edit]).doc };
 }
 
 async function quiet<T>(run: () => T | Promise<T>): Promise<T> {
@@ -268,11 +266,6 @@ export function clipSaying(doc: DescriptDocument, words: string): Tau {
   return tau;
 }
 
-export function editClips(ep: Episode, edits: (project: ResolvedProject) => Edit[]): Episode {
-  const project = resolveProject(structuredClone(ep.doc));
-  return { ...ep, doc: applyEdits(project, edits(project)).doc };
-}
-
 /** Cut the clip that says `words` down to its first `keep` words. */
 export const trimClip = (ep: Episode, words: string, keep: number): Episode =>
   editClips(ep, (project) => {
@@ -282,16 +275,6 @@ export const trimClip = (ep: Episode, words: string, keep: number): Episode =>
     const said = seq.formattedWords.filter((w) => (w.startTime + w.endTime) / 2 >= a.offset && (w.startTime + w.endTime) / 2 < a.offset + a.duration);
     const end = (said[keep - 1].endTime + said[keep].startTime) / 2;
     return [{ type: "replaceTau", tauId: tau.id, newTaus: [pieceOf(a, a.offset, end - a.offset)] }];
-  });
-
-/** The composition's markers as `setMarkers` takes them, changed as a hand would. */
-export interface MarkerAt { tauId: string; text: string; location?: number; id?: string }
-export const editMarkers = (ep: Episode, change: (markers: MarkerAt[]) => MarkerAt[]): Episode =>
-  editClips(ep, (project) => {
-    const rc = findComp(project, COMP), byTau = markersByTau(rc);
-    const now = rc.taus.flatMap((t) => (byTau.get(t.id) ?? []).map((m): MarkerAt => ({ id: m.id, text: m.text, tauId: t.id, location: m.location })));
-    const compositionId = rc.composition.id;
-    return [{ type: "setMarkers", compositionId, markers: change(now) }, { type: "sortCompositionComponents", compositionId, track: "noAudioTrack" }];
   });
 
 export const cutClip = (ep: Episode, words: string): Episode => editClips(ep, () => [{ type: "replaceTau", tauId: clipSaying(ep.doc, words).id, newTaus: [] }]);

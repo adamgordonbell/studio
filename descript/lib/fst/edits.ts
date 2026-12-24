@@ -147,8 +147,9 @@ export type FstEdit = TrimSpec | RedactSpec | CutSpec | RestoreSpec | MergeSpec 
  *  longer clip pushes everything after it out exactly as a shorter one pulls in.
  *  An outward move is bounded by the nearest same-ref neighbour clip in comp
  *  order — restoring may consume the whole removed gap (edges meet) but never
- *  overlap material another clip already plays. */
-export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edit[] {
+ *  overlap material another clip already plays. `leaving`: a clip that goes in the same write,
+ *  which bounds nothing. */
+export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec, leaving?: string): Edit[] {
   const rc = requireComposition(project.compositions, spec.comp);
   const taus = rc.composition.timeline.superTau.taus;
   const idx = taus.findIndex((t) => t.id === spec.tauId);
@@ -180,7 +181,7 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
   if (spec.edge === "end" && t > hi + EPS) {
     for (let j = idx + 1; j < taus.length; j++) {
       const n = taus[j].audioSegment;
-      if (!n?.mediaRefId || n.offset == null) continue;
+      if (!n?.mediaRefId || n.offset == null || taus[j].id === leaving) continue;
       if (otherSeq(a.mediaRefId, n.mediaRefId)) continue;
       if (n.mediaRefId === a.mediaRefId && n.offset >= hi - EPS && t > n.offset + EPS) {
         throw new Error(`trim: end edge ${t.toFixed(3)} would overlap the next clip (starts ${n.offset.toFixed(3)})`);
@@ -190,7 +191,7 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
   } else if (spec.edge === "start" && t < lo - EPS) {
     for (let j = idx - 1; j >= 0; j--) {
       const p = taus[j].audioSegment;
-      if (!p?.mediaRefId || p.offset == null || p.duration == null) continue;
+      if (!p?.mediaRefId || p.offset == null || p.duration == null || taus[j].id === leaving) continue;
       if (otherSeq(a.mediaRefId, p.mediaRefId)) continue;
       const pEnd = p.offset + p.duration;
       if (p.mediaRefId === a.mediaRefId && pEnd <= lo + EPS && t < pEnd - EPS) {
@@ -903,11 +904,8 @@ export function buildFstEdits(project: ResolvedProject, e: FstEdit): Edit[] {
  * it. Split across two commits they would be separately undoable, and an undo landing
  * between them leaves the comp the wrong length with no row explaining why.
  *
- * ORDER MATTERS. The trim is built FIRST, against the document that still contains the
- * sliver. `buildCompTrimEdit` bounds an outward edge by the nearest same-ref clip in comp
- * order, and if the sliver shares the neighbour's ref it IS that bound — so building the
- * trim after the delete would silently widen what the bound permits. Building it first
- * means the bound is evaluated against the geometry the offer was computed from.
+ * The sliver bounds nothing: it usually sits on the very audio its neighbour grows over, and it is
+ * going. The clip past it does (`buildCompTrimEdit`).
  *
  * Whether the swap is inaudible is NOT decided here: `absorbOfferFor` (lib/fst/absorb.ts)
  * owns the two silence gates, and this builder executes an offer that already passed them.
@@ -929,7 +927,7 @@ export function buildAbsorbSliverEdits(project: ResolvedProject, spec: AbsorbSpe
     tauId: spec.tauId,
     edge: spec.edge,
     toSrcTime: spec.toSrcTime,
-  });
+  }, sliver.id);
   return [...grow, { type: "replaceTau", tauId: sliver.id, newTaus: [] }];
 }
 

@@ -55,6 +55,8 @@ export interface AbsorbOffer {
  *  sound no label speaks for, is not evidence of silence: no. */
 export const silentOn = (labels: LabelsByRef, ref: string, s0: RefT, s1: RefT): boolean => (ref in labels ? labels[ref].every(s0, s1, isSilence) : false);
 
+const EPS = 1e-6; // s — the trim's own tolerance (edits.ts)
+
 /** A composition tau reduced to what this decision needs. */
 interface Clip {
   id: string;
@@ -114,23 +116,21 @@ export function absorbOfferFor(
     return null;
   };
 
+  const prev = neighbour(-1), next = neighbour(1);
+  // Gate 2 — the span a clip would grow into must itself be silence, on ITS track, and none that the clip
+  // past the sliver plays: an edge is not trimmed over another clip (edits.ts).
+  const mayGrow = (clip: Clip, s0: RefT, s1: RefT, far: Clip | null): boolean =>
+    silentOn(tiles, clip.mediaRefId, s0, s1) && !(far?.mediaRefId === clip.mediaRefId && far.offset < s1 - EPS && far.offset + far.duration > s0 + EPS);
   // Prefer growing the previous clip forward (see above).
-  const prev = neighbour(-1);
   if (prev) {
     const from = plus(prev.offset, prev.duration);
     const to = plus(from, recordedLen(gainS, prev.speed)); // source length needed for gainS of comp time
-    // Gate 2 — the span it would grow into must itself be silence, on ITS track.
-    if (silentOn(tiles, prev.mediaRefId, from, to)) {
-      return { tauId: prev.id, edge: "end", toSrcTime: to, side: "prev", gainS };
-    }
+    if (mayGrow(prev, from, to, next)) return { tauId: prev.id, edge: "end", toSrcTime: to, side: "prev", gainS };
   }
-  const next = neighbour(1);
   if (next) {
     const from = next.offset;
     const to = plus(from, -recordedLen(gainS, next.speed));
-    if (to >= 0 && silentOn(tiles, next.mediaRefId, to, from)) {
-      return { tauId: next.id, edge: "start", toSrcTime: to, side: "next", gainS };
-    }
+    if (to >= 0 && mayGrow(next, to, from, prev)) return { tauId: next.id, edge: "start", toSrcTime: to, side: "next", gainS };
   }
   return null;
 }

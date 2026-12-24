@@ -12,7 +12,7 @@ import { asSeq, plus, refAsSeq, refAsTrack, type RefT, type SeqT, type TrackT } 
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau, TrackTau } from "./types.js";
 import { resolvedAlignmentForTrack } from "./active-words.js";
-import { wordSliceIndex } from "./word-slice.js";
+import { WORD_OCCUPANCY, wordSliceIndex } from "./word-slice.js";
 import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-word.js";
 import { clip, isActiveAudioTau, outOf, playsInPlace, toSource, trackSegs, clockShift, outEnd, type TrackSeg, AT_EDGE, playsInstant } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
@@ -197,6 +197,18 @@ function shiftInSilence(segs: TrackSeg[], w: { startTime: TrackT; endTime: Track
   return start >= -eps && !toSource(segs, start) ? shifts[0] : null;
 }
 
+/** The clip that holds a word (lib/word-slice.ts): most of it plays there. Cut in exact halves, the later one. */
+function holderOf(segs: TrackSeg[], w: { startTime: TrackT; endTime: TrackT }): TrackSeg | undefined {
+  const half = (w.endTime - w.startTime) * WORD_OCCUPANCY;
+  let halved: TrackSeg | undefined;
+  for (const s of segs) {
+    const inside = Math.min(w.endTime, s.srcEnd) - Math.max(w.startTime, s.srcStart);
+    if (inside > half) return s;
+    if (inside === half && inside > 0) halved = s;
+  }
+  return halved;
+}
+
 /** A track's words on the sequence's clock: where its clips play them, or in the silence that
  *  took them (`shiftInSilence`). A word with neither has no sequence time and is left out. */
 export function remapToSequenceTime<T extends { startTime: TrackT; endTime: TrackT }>(words: T[], taus: TrackTau[]): Sequenced<T>[] {
@@ -217,10 +229,11 @@ export function remapToSequenceTime<T extends { startTime: TrackT; endTime: Trac
     return words as unknown as Sequenced<T>[]; // the two clocks are one here
   }
   return words.flatMap((w): Sequenced<T>[] => {
-    // Match word to the seg whose source range contains it.
-    // Prefer exact start match (word at boundary belongs to the tau starting there,
-    // not the one ending there).
-    const s = segs.find(s => playsInstant(s, w.startTime))
+    // The clip that holds the word is the one the roll-up takes it from. A word no clip holds goes
+    // to the clip playing its start (one starting there before one ending there).
+    const holder = holderOf(segs, w);
+    if (holder && w.startTime < holder.srcStart - AT_EDGE) return [{ ...w, startTime: holder.outStart, endTime: outOf(holder, w.endTime) }];
+    const s = holder || segs.find(s => playsInstant(s, w.startTime))
       || segs.find(s => Math.abs(w.startTime - s.srcStart) < AT_EDGE);
     if (!s) {
       // A clip whose head trims into the word (it starts a few ms after the word does) still

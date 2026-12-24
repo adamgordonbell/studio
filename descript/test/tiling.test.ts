@@ -9,7 +9,7 @@ import { outEnd, segAt, srcOf, toOutput, toOutputSpans, type TrackSeg } from "..
 import { labelsToSequence, silenceTilesByRef } from "../lib/label-lift.js";
 import { isSilence, Tiling, type Tile } from "../lib/tiling.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { tilingTo, type Written } from "./tiling-fixture.js";
+import { tilingTo, type Written, uneditedTilings } from "./tiling-fixture.js";
 
 /** mulberry32: the same cases every run */
 function dice(seed: number) {
@@ -160,7 +160,7 @@ const spread = [piece(0, 6), { audioSegment: { duration: 2 } }, piece(6, 4)];
 
 describe("a track's labels on the sequence", () => {
   const T = tilingTo(10, ["word", 0, 4, "a"], ["word", 8, 10, "b"]);
-  const lifted = (taus: object[], labels = T) => labelsToSequence(project(track("r", taus)), { name: "x", speakerId: "r" }, labels);
+  const lifted = (taus: object[], labels = T) => labelsToSequence(project(track("r", taus)), { name: "x", speakerId: "r" }, uneditedTilings(labels).edited);
   const said = (t: Tiling<SeqT>) => t.tiles.map((l) => [l.kind, l.start, l.end, l.w]);
 
   it("a spread inside a pause: the pause runs on through what was inserted", () => {
@@ -187,14 +187,14 @@ describe("a track's labels on the sequence", () => {
 describe("silenceTilesByRef", () => {
   const quiet: Written[] = [["word", 0, 1]];
   it("after a spread, the inserted stretch is silent on the sequence", () => {
-    const map = silenceTilesByRef(project(track("r", spread)), [{ track: { name: "x", speakerId: "r" }, tiling: tilingTo(10, ...quiet) }]);
+    const map = silenceTilesByRef(project(track("r", spread)), [{ track: { name: "x", speakerId: "r" }, tilings: uneditedTilings(tilingTo(10, ...quiet)) }]);
     expect(map.seq.every(asSeq(4), asSeq(12), isSilence)).toBe(true);
   });
   it("a track with no labels may be speaking: nothing it plays under is called silent", () => {
     const p = project(track("r", [piece(0, 10)]), track("q", [piece(0, 5, "q")]));
-    const map = silenceTilesByRef(p, [{ track: { name: "x", speakerId: "r" }, tiling: tilingTo(10, ...quiet) }, { track: { name: "y", speakerId: "q" }, tiling: null }]);
+    const map = silenceTilesByRef(p, [{ track: { name: "x", speakerId: "r" }, tilings: uneditedTilings(tilingTo(10, ...quiet)) }, { track: { name: "y", speakerId: "q" }, tilings: null }]);
     expect(map.seq.every(asSeq(2), asSeq(4), isSilence)).toBe(false);
     expect(map.seq.every(asSeq(6), asSeq(9), isSilence)).toBe(true);
-    expect(silenceTilesByRef(p, [{ track: { name: "y", speakerId: "q" }, tiling: null }])).toEqual({});
+    expect(silenceTilesByRef(p, [{ track: { name: "y", speakerId: "q" }, tilings: null }])).toEqual({});
   });
 });

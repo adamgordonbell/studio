@@ -45,6 +45,18 @@ out = {k: {"kept": run(ws, True), "whole": run(ws, False)} for k, ws in (("first
 for f in os.listdir(tile.CACHE):
     open(os.path.join(tile.CACHE, f), "w").write("cut off")
 out["damaged"] = {"kept": run(words, True), "whole": run(words, False)}
+def refused(ws, n):
+    try:
+        tile.tile_file(wav, [{"w": w, "t": t, "e": e} for (w, t, e) in ws], chunk_s=2, use_cache=True, new_sound=n)
+        return None
+    except tile.NewSound as e:
+        return str(e)
+run(words, True)
+out["asked"] = {"respelt": refused(edited, 0), "elsewhere": None}
+for f in os.listdir(tile.CACHE):
+    os.remove(os.path.join(tile.CACHE, f))
+before = len(ran)
+out["asked"]["elsewhere"] = [refused(words, 1), len(ran) - before]
 print("OUT" + json.dumps(out))
 `;
 
@@ -52,15 +64,20 @@ type Run = { tiles: object[]; kept: boolean[]; sounds: number };
 describe.skipIf(!PY)("tiling after an edit of the words [needs python/.venv]", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tile-kept-"));
   let out: Record<string, { kept: Run; whole: Run }>;
+  let asked: { respelt: string | null; elsewhere: [string | null, number] };
   beforeAll(() => {
     const said = execFileSync(PY!, ["-c", SCRIPT, path.join(HERE, "..", "python"), `${FIX}.wav`, `${FIX}.words.json`, dir], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, STUDIO_TILE_CACHE: path.join(dir, "cache") } });
-    out = JSON.parse(said.slice(said.lastIndexOf("OUT") + 3)) as typeof out;
+    ({ asked, ...out } = JSON.parse(said.slice(said.lastIndexOf("OUT") + 3)));
   }, 60_000);
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   it.each(["first", "again", "respelt", "removed", "damaged"])("%s: the labels of a whole run", (k) => {
     expect(out[k].kept.tiles.length).toBeGreaterThan(10);
     expect(out[k].kept.tiles).toEqual(out[k].whole.tiles);
+  });
+
+  it("told how much new sound it may measure, does what needs less and refuses the rest before any work", () => {
+    expect(asked).toEqual({ respelt: null, elsewhere: ["3 of 3 chunks have sound that is not kept", 0] });
   });
 
   it("does only the chunk that changed, and hears a chunk once", () => {

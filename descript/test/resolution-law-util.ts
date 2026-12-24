@@ -62,7 +62,7 @@ const compOf = (p: ResolvedProject, name: string) => must(p.compositions.find((c
 /** Where each ref is silent, by the labels: worked out once for a list of tracks, which `madeUp` gives again
  *  until a track is edited. */
 export function tilesOf(project: ResolvedProject, { labelsDir }: Setup, tracks: TrackEnergy[]): LabelsByRef {
-  return getOrMake(tilesByTracks, tracks, () => silenceTilesByRef(project, tracks.map((track) => ({ track, tiling: labelsToDecide(readTrackLabelsByName(project, track.name, labelsDir)).tiling }))));
+  return getOrMake(tilesByTracks, tracks, () => silenceTilesByRef(project, tracks.map((track) => ({ track, tilings: labelsToDecide(readTrackLabelsByName(project, track.name, labelsDir)).tilings }))));
 }
 const tilesByTracks = new WeakMap<TrackEnergy[], LabelsByRef>();
 

@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from "vitest";
 import type { ResolvedProject, Tau } from "../lib/types.js";
-import { tilingTo } from "./tiling-fixture.js";
+import { tilingTo, uneditedTilings } from "./tiling-fixture.js";
 import { seqMappers } from "../lib/fst/seq-mappers.js";
 import { seqToCompMapper } from "../lib/coordinate-clock.js";
 import { attachSourceAnchors, type AppliedLane } from "../lib/fst/action-log.js";
@@ -115,7 +115,7 @@ describe("silenceTilesByRef", () => {
     gwyn: tilingTo(50, ["word", 20, 30]),
     "adam narration": tilingTo(50, ["word", 0, 50]),
   };
-  const lt = (name: keyof typeof labels, speakerId: string) => ({ track: { name, speakerId }, tiling: labels[name] });
+  const lt = (name: keyof typeof labels, speakerId: string) => ({ track: { name, speakerId }, tilings: uneditedTilings(labels[name]) });
 
   it("one map per sequence, each from its own tracks", () => {
     const out = silenceTilesByRef(TWO, [lt("adam", "sA"), lt("gwyn", "sG"), lt("adam narration", "sN")]);

@@ -239,8 +239,8 @@ const LACKS: { readonly [L in LayerName]?: (src: LintSources, inp: AllInputs) =>
   labels: (_, inp) =>
     staged(inp, "labels lacking", () =>
       lacks("labels", trackNames(inp.project), (name) => {
-        const { tiling, why } = labelsToDecide(inp.labels.forTrack(name as TrackName));
-        return tiling ? null : why ? { name, why } : { name };
+        const { tilings, why } = labelsToDecide(inp.labels.forTrack(name as TrackName));
+        return tilings ? null : why ? { name, why } : { name };
       })),
   drafts: (_, inp) => lacks("drafts", inp.comps.map((c) => c.name), (name) => (inp.drafts.forComp(name) ? null : { name })),
   transcripts: (_, inp) => lacks("transcripts", inp.project.sequences.map(sequenceLabel), (name) => (inp.transcripts.forSequence(name) ? null : { name })),

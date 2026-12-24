@@ -245,7 +245,7 @@ export const tauCutSoundRule = defineRule({
     const tilingOf = new Map<string, Tiling<TrackT>>();
     const tiling = (tr: TrackEnergy): Tiling<TrackT> => {
       let l = tilingOf.get(tr.name);
-      if (!l) tilingOf.set(tr.name, (l = labelsToDecide(labels.forTrack(tr.name)).tiling ?? Tiling.none()));
+      if (!l) tilingOf.set(tr.name, (l = labelsToDecide(labels.forTrack(tr.name)).tilings?.edited ?? Tiling.none()));
       return l;
     };
 

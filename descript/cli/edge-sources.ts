@@ -12,7 +12,7 @@ import { recordingSound, type TrackSound } from "../lib/build/recording-sound.js
 import { buildHighResEnergyMap, HIGH_RES_HZ, type AudioFetcher } from "../lib/audio/audio-energy.js";
 import { fetchTrackEnergy, trackMeta } from "../lib/audio/resolve-energy.js";
 import { localProjectId } from "../lib/project-local-id.js";
-import { currentLabels, labelsDirFor } from "../lib/labels.js";
+import { currentLabels, labelsDirFor, type Tilings } from "../lib/labels.js";
 import { trackClock, seqToTrack, trackToSeq, DIRECT_CLOCK } from "../lib/audio/track-clock.js";
 import { asSeq, type SeqT, type TrackT } from "../lib/clock-types.js";
 import { outEnd, trackSlots, playsInPlace, type TrackSeg } from "../lib/coordinate-clock.js";
@@ -97,7 +97,7 @@ function hasShiftedTrack(project: ResolvedProject): boolean {
   return shifted.length > 0;
 }
 
-/** A track's tiles on the sequence clock (`clock`): its words, each with the silence or noise after
+/** A track's tiles on the clock its recording is laid on (`clock`): its words, each with the silence or noise after
  *  it, and its noise. A tile the scene plays only part of is left out (`Tiling.lift` would keep the part):
  *  its edge is a cut, not the word's own, and is nothing to place another edge by. */
 export function edgeTiles(labels: Tiling<TrackT>, clock: Parameters<typeof trackToSeq>[0]): { words: LabelAnchor[]; noise: { s: SeqT; e: SeqT }[] } {
@@ -109,7 +109,7 @@ export function edgeTiles(labels: Tiling<TrackT>, clock: Parameters<typeof track
   // The tiling is complete (word | silence | noise), so the run after a word
   // extends exactly to the next word's onset — that span is the word's `tail`
   // (the trailing silence a content-cut end carries; see carryTrailingSilence).
-  const words = onSequence(labels.words).map((w, i, arr): LabelAnchor => {
+  const words = onSequence(labels.words.filter((w) => !w.part)).map((w, i, arr): LabelAnchor => {
     const tail = i + 1 < arr.length ? arr[i + 1].s : (trackToSeq(clock, labels.end) ?? w.e);
     return tail > w.e ? { ...w, tail } : w;
   });
@@ -120,7 +120,7 @@ export function edgeTiles(labels: Tiling<TrackT>, clock: Parameters<typeof track
 export interface TrackRead {
   speakerId: string;
   level?: { rms: Float64Array; threshold: number };
-  tiling?: Tiling<TrackT> | null;
+  tilings?: Tilings | null;
 }
 
 /** The tracks heard when a clip plays `refId`: a sequence's, or for a clip that cites a recording
@@ -146,7 +146,7 @@ export function layRecordings(
         if (!r) return [];
         const clock = shifted && !direct ? trackClock(t) : undefined;
         const level = r.level && { rms: rmsToSequenceClock(r.level.rms, HIGH_RES_HZ, clock), hz: HIGH_RES_HZ, threshold: r.level.threshold };
-        const { words, noise } = edgeTiles(r.tiling ?? Tiling.none(), clock ?? DIRECT_CLOCK);
+        const { words, noise } = edgeTiles((direct ? r.tilings?.recorded : r.tilings?.edited) ?? Tiling.none(), clock ?? DIRECT_CLOCK);
         return [{ speakerId: r.speakerId, level, words: words.length ? words : undefined, noise: noise.length ? noise : undefined }];
       });
       return [refId, recordingSound(laid, mixes.get(refId))];
@@ -182,9 +182,9 @@ export async function readEdgeSources(
     if (level) console.log(`   [snap] per-track ${meta.name}`);
     const labels = opts.noLabel ? undefined : currentLabels(project, t, meta, labelsDir);
     if (labels?.why) console.log(`   [label] ⚠ ${meta.name}: ${labels.why}. Its cut edges are placed by ${labels.is === "older" ? "those" : "level alone"}`);
-    read.set(t, { speakerId: meta.speakerId, level, tiling: labels?.is === "older" ? labels.older : labels?.tiling });
+    read.set(t, { speakerId: meta.speakerId, level, tilings: labels?.is === "older" ? labels.older : labels?.tilings });
   }
-  const labeled = [...read.values()].filter((r) => r.tiling?.words.length).length;
+  const labeled = [...read.values()].filter((r) => r.tilings?.recorded.words.length).length;
   if (labeled) console.log(`\n   [label] cut placement from labeling anchors for ${labeled} track(s)`);
   return layRecordings(project, refIds, read, mixes);
 }

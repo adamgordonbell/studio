@@ -639,13 +639,24 @@ def _tile_chunk(wav, sr, grp, a, b, use_cache):
     return tiles, False
 
 
-def tile_file(wav, words, chunk_s=600, gap=0.8, margin=0.4, progress=False, use_cache=False):
+class NewSound(Exception):
+    """more chunks than the caller allows have sound that is not kept"""
+
+
+def _sound_kept(wav, sr, grp, a, b):
+    lo, hi = int(a * sr), int(b * sr)
+    return any(os.path.exists(os.path.join(CACHE, n)) for n in
+               ("chunk-" + _span_key(wav, lo, hi, a, grp) + ".json", "sound-" + _span_key(wav, lo, hi) + ".npz"))
+
+
+def tile_file(wav, words, chunk_s=600, gap=0.8, margin=0.4, progress=False, use_cache=False, new_sound=None):
     """Tile a LONG file (an hour, three hours) without loading it whole. The word list is
     split at big transcript gaps (≥`gap`s, i.e. clear silence) into chunks of ≳`chunk_s`;
     each chunk reads ONLY its own audio span (+`margin` of context) via a partial decode,
     is framed and tiled, then offset back to absolute time. Because every cut lands in
     silence, no word straddles one. Each chunk has its own noise floor, so where the cuts are has a
-    say in the tiles. With `use_cache`, a chunk that has not changed is not tiled again."""
+    say in the tiles. With `use_cache`, a chunk that has not changed is not tiled again. `new_sound`: how many
+    chunks may have their sound measured (about 20 s each); NewSound, before any work, when it takes more."""
     nw = _norm(words)
     if not nw:
         return []
@@ -658,11 +669,14 @@ def tile_file(wav, words, chunk_s=600, gap=0.8, margin=0.4, progress=False, use_
         else:
             cur.append(i)
     groups.append(cur)
+    chunks = [([nw[k] for k in grp], max(0.0, nw[grp[0]][1] - margin), min(dur, nw[grp[-1]][2] + margin)) for grp in groups]
+    if new_sound is not None:
+        n = sum(not _sound_kept(wav, sr, *c) for c in chunks)
+        if n > new_sound:
+            raise NewSound(f"{n} of {len(chunks)} chunks have sound that is not kept")
     tiles = []
-    for gi, grp in enumerate(groups):
-        a = max(0.0, nw[grp[0]][1] - margin)
-        b = min(dur, nw[grp[-1]][2] + margin)
-        found, kept = _tile_chunk(wav, sr, [nw[k] for k in grp], a, b, use_cache)
+    for gi, (grp, a, b) in enumerate(chunks):
+        found, kept = _tile_chunk(wav, sr, grp, a, b, use_cache)
         tiles += found
         if progress:
             print(f"  chunk {gi + 1}/{len(groups)}  [{a:7.1f}-{b:7.1f}s]  {len(grp)} words{'  (kept)' if kept else ''}", flush=True)
@@ -704,7 +718,7 @@ def _stt_ok(w, t0, t1, marks, starts, maxdur):
     return True, None
 
 
-def enrich(wav, transcript, use_cache=True, progress=False):
+def enrich(wav, transcript, use_cache=True, progress=False, new_sound=None):
     """richer transcript dict from a Descript transcript dict (+ its audio). Scales to
     multi-hour audio (chunked) and caches by (audio, transcript, algo) hash — a re-run
     on unchanged inputs is instant."""
@@ -713,7 +727,7 @@ def enrich(wav, transcript, use_cache=True, progress=False):
     if use_cache and _touched(cp):
         out = json.load(open(cp)); out["_cached"] = True
         return out
-    tiles = tile_file(wav, words, progress=progress, use_cache=use_cache)
+    tiles = tile_file(wav, words, progress=progress, use_cache=use_cache, new_sound=new_sound)
     # EDGE FREEDOM (structural): each word's start/end kind is its neighbour tile's kind —
     # silence/noise/clip ⇒ that side is FREE (a real pause); `word` ⇒ EMBEDDED (abuts the
     # neighbour with no pause). Pairs with startDb/endDb (the depth of the dip) from tile_file.
@@ -762,9 +776,14 @@ def main():
     ap.add_argument("transcript", help="Descript transcript json ({words:[{w,t,e}]})")
     ap.add_argument("-o", "--out", help="output path (default: <transcript>.labels.json)")
     ap.add_argument("--no-cache", action="store_true", help="recompute even if cached")
+    ap.add_argument("--new-sound", type=int, help="exit 3, doing nothing, if more chunks than this need their sound measured")
     args = ap.parse_args()
     transcript = json.load(open(args.transcript))
-    out = enrich(args.wav, transcript, use_cache=not args.no_cache, progress=True)
+    try:
+        out = enrich(args.wav, transcript, use_cache=not args.no_cache, progress=True, new_sound=args.new_sound)
+    except NewSound as e:
+        print(e, file=sys.stderr)
+        sys.exit(3)
     cached = out.pop("_cached", False)
     # what made this file, for its readers (LabelOrigin in lib/labels.ts); the words' hash is the caller's
     out = {"tiler": ALGO_VERSION, "contract": _CONTRACT["version"], "wordsHash": transcript.get("wordsHash"), **out}

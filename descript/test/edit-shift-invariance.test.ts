@@ -104,6 +104,7 @@ function build(L: Layout, clipMoments?: [number, number][]): ResolvedProject {
     return {
       scene: { id: `scene-${ref}`, name: ref, timeline: { superTau: { taus } } },
       mediaRef: { id: ref, name: ref },
+      alignment: SAID[speakerId === "sA" ? "xa" : "xb"].map(([word, t, e]) => ({ word, startTime: lead + t, endTime: lead + e, speaker: { speakerId } })),
       formattedWords: SAID[speakerId === "sA" ? "xa" : "xb"].map(([bare, t, e]) => ({ bare, startTime: lead + t, endTime: lead + e, speaker: { speakerId } })),
     } as unknown as ResolvedProject["tracks"][number];
   };

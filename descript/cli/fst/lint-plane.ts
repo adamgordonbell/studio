@@ -179,7 +179,7 @@ export function lintPlane(o: {
       try {
         const energies = await tracks(view);
         const { project, session } = view;
-        return silenceTilesByRef(project, energies.map((track) => ({ track, tiling: labelsToDecide(o.labels.of(project, session.projectId, track.name)).tiling })));
+        return silenceTilesByRef(project, energies.map((track) => ({ track, tilings: labelsToDecide(o.labels.of(project, session.projectId, track.name)).tilings })));
       } catch (err) {
         console.warn(`   slivers: labeling unavailable — ${(err as Error).message}`);
         return {};

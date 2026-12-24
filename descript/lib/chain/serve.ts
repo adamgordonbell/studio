@@ -297,7 +297,7 @@ export async function handleChain(url: URL, send: Send, getDoc?: DocProvider, mo
       // trackLabelFile), so it needs the open document; without it there is no word strip
       const doc = chain.projectId && getDoc ? getDoc(chain.projectId) : null;
       const read = chain.projectId && doc ? readTrackLabelsByName(projectOf(doc), speaker, labelsDirFor(chain.projectId)) : null;
-      labels = read?.tiling?.words;
+      labels = read?.tilings?.edited.words;
       note = asCurrent(read).why;
     } catch {
       labels = null;

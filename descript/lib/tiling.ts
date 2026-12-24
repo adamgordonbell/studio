@@ -7,12 +7,17 @@
  * labels on the clock of whatever plays the recording. It knows nothing of files or projects
  * (lib/labels.ts reads them, lib/label-lift.ts knows which track is whose).
  *
+ * What a tiler measured is a `RecordedTiling`: the recording, whatever a track does with it. What a track
+ * plays of it is an `EditedTiling` (`editedTiling`), still on the recording's clock. Code that takes one
+ * cannot be handed the other.
+ *
  * `Tiling.of` is the one way in from outside and refuses what is not a cover. What the operations
  * make is a cover too (test/tiling.test.ts holds them to it).
  */
 
-import { outOf, outEnd, AT_EDGE, SAME, type Seg, type Stretch } from "./coordinate-clock.js";
-import { earlier, zero, type Clocked, type TrackT } from "./clock-types.js";
+import { joined, outOf, outEnd, AT_EDGE, SAME, type Seg, type Stretch, type TrackSeg } from "./coordinate-clock.js";
+import { earlier, later, zero, type Clocked, type TrackT } from "./clock-types.js";
+import { WORD_OCCUPANCY } from "./word-slice.js";
 
 /** What the tiler calls a stretch of a recording. A breath, a laugh, the other speaker heard through
  *  and a word the transcript missed are all `noise`. */
@@ -46,6 +51,8 @@ export interface WordTile<C extends Clocked> extends WordFacts {
   /** the true dip near each edge, where a wider search found a better one. Not lifted. */
   startR?: C;
   endR?: C;
+  /** only this much of the word plays (`editedTiling`): an edge of it is a cut's, not the word's own */
+  part?: true;
 }
 /** `unlabelled`: sound no label speaks for. No file holds one: it is what lifting and combining make of
  *  a recording that plays on past its labels, or has none. */
@@ -54,6 +61,9 @@ export interface OtherTile<C extends Clocked> {
   w: "";
   start: C;
   end: C;
+  /** Silent because the track does not play it (a mute, a cut), and what the recording has there. Only on
+   *  the silences `editedTiling` makes. */
+  muted?: Kind;
 }
 export type Tile<C extends Clocked> = WordTile<C> | OtherTile<C>;
 type Named = Pick<OtherTile<TrackT>, "kind" | "w">;
@@ -237,4 +247,75 @@ export class Tiling<C extends Clocked> {
     }
     return new Tiling(out);
   }
+}
+
+declare const form: unique symbol;
+/** A labeling of a recording as measured. No edit of a track changes it. */
+export type RecordedTiling = Tiling<TrackT> & { readonly [form]: "recorded" };
+/** The same recording as one track plays it: silent where the track plays nothing. */
+export type EditedTiling = Tiling<TrackT> & { readonly [form]: "edited" };
+
+/** Mint: tiles measured on a recording (a labeling file, a fixture). */
+export const recordedTiling = (tiles: readonly Tile<TrackT>[]): RecordedTiling => Tiling.of(tiles) as RecordedTiling;
+/** The labels of a recording that has none. */
+export const noRecordedTiling = (): RecordedTiling => Tiling.none<TrackT>() as RecordedTiling;
+
+/**
+ * A recording's labels with a track's edits laid over them: `plays` is what the track plays of the
+ * recording (`trackClock`), in any order. Where it plays nothing there is silence, which says in `muted`
+ * what the recording has there. A word stays a word where the track plays half of it or more in one piece
+ * (`WORD_OCCUPANCY`, the rule for a clip's text), cut to that piece and without the measure of an edge it no
+ * longer has; what is heard of any other word is a sound with no word, `noise`. A clip's edge within
+ * `AT_EDGE` of a tile's is that tile's.
+ */
+export function editedTiling(recorded: RecordedTiling, plays: readonly TrackSeg[], refId: string): EditedTiling {
+  const played: Stretch<TrackT>[] = [];
+  for (const s of joined(plays.flatMap((p) => (p.refId === refId ? [{ start: p.srcStart, end: p.srcEnd }] : [])))) {
+    const last = played.at(-1);
+    if (last && s.start - last.end <= AT_EDGE) last.end = s.end;
+    else played.push(s);
+  }
+  const out: Tile<TrackT>[] = [];
+  let changed = false, from = 0;
+  for (const t of recorded.tiles) {
+    const eps = Math.min(AT_EDGE, (t.end - t.start) / 2);
+    while (from < played.length && played[from].end <= t.start + eps) from++;
+    // the pieces of the tile, in turn played and not
+    const pieces: (Stretch<TrackT> & { heard: boolean })[] = [];
+    const piece = (end: TrackT, heard: boolean): void => {
+      const start = pieces.at(-1)?.end ?? t.start;
+      if (end > start) pieces.push({ start, end, heard });
+    };
+    for (let k = from; k < played.length && played[k].start < t.end - eps; k++) {
+      const { start, end } = played[k];
+      piece(start <= t.start + eps ? t.start : start, false);
+      piece(end >= t.end - eps ? t.end : end, true);
+    }
+    piece(t.end, false);
+    if (pieces.length === 1 && pieces[0].heard) {
+      out.push(t);
+      continue;
+    }
+    changed = true;
+    const kept = t.kind === "word" ? pieces.find((p) => p.heard && p.end - p.start >= (t.end - t.start) * WORD_OCCUPANCY - SAME) : undefined;
+    for (const p of pieces) {
+      const { start, end } = p;
+      if (!p.heard) out.push({ kind: "silence", w: "", start, end, ...(t.kind === "unlabelled" ? {} : { muted: t.kind }) });
+      else if (t.kind !== "word") out.push({ kind: t.kind, w: "", start, end });
+      else if (p === kept) out.push(partOf(t, later(t.start, start), earlier(t.end, end)));
+      else out.push({ kind: "noise", w: "", start, end });
+    }
+  }
+  const laid: Tiling<TrackT> = changed ? Tiling.of(out) : recorded;
+  return laid as EditedTiling;
+}
+
+/** The part of a word from `start` to `end`: a cut edge has no measure, and the wider search's dips go. */
+function partOf(word: WordTile<TrackT>, start: TrackT, end: TrackT): WordTile<TrackT> {
+  const { startR, endR, startDbR, endDbR, ...rest } = word;
+  void [startR, endR, startDbR, endDbR];
+  const part: WordTile<TrackT> = { ...rest, start, end, part: true };
+  if (start > word.start) { delete part.startKind; delete part.startDb; }
+  if (end < word.end) { delete part.endKind; delete part.endDb; }
+  return part;
 }

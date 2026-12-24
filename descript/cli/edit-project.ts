@@ -484,7 +484,7 @@ export const OPERATIONS: OperationMap = {
         const { why } = asCurrent(labels);
         if (why) console.log(filledIn(`   ⚠ no labels to go by for ${track.name} (${why}) — nothing is absorbed where that track plays; ${RELABEL_HINT}`));
       }
-      const tiles = silenceTilesByRef(project, tracks.map(({ track, labels }) => ({ track, tiling: asCurrent(labels).tiling ?? null })));
+      const tiles = silenceTilesByRef(project, tracks.map(({ track, labels }) => ({ track, tilings: asCurrent(labels).tilings ?? null })));
       const ignores = readIgnores(ctx.projectId);
       const labelsByName = new Map<string, (typeof tracks)[number]["labels"]>(tracks.map((t) => [t.track.name, asCurrent(t.labels).is === "current" ? t.labels : null]));
       const { edits, stats, keeps } = computeResolveSliverEdits(project, {

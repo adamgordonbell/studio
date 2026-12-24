@@ -105,7 +105,7 @@ test("a queued write the server refuses says why, and never ends on its success 
     finding("tau-filler", { category: "free", text: "um", spanClock: "track", srcStart: 5667, srcEnd: 5667.3, seqStart: 5667, seqEnd: 5667.3 }),
     finding("tau-silence", { srcStart: 5668, srcEnd: 5668.5, resolved: true, resolvedOp: "trim-silence", entryId: "row", revert: { ok: true } }),
   ]);
-  // The panel's own request, asking for something the server can't do.
+  // The panel's own requests, each asking for something the server can't do.
   const spoil = <P extends "/edit/spread" | "/edit/remove-pool" | "/edit/revert">(path: P, by: Partial<RouteBody<P>>) =>
     page.route("**" + path, (r) => r.continue({ postData: JSON.stringify(Object.assign({}, sentBody(r.request(), path), by)) }));
   await spoil("/edit/spread", { second: "nobody" });
@@ -127,7 +127,11 @@ test("a queued write the server refuses says why, and never ends on its success 
   await page.locator("#typefilter .chip", { hasText: "filler·auto" }).click();
   await page.locator("#removeAllBtn").click();
   await page.locator("#removeAllBtn").click();
-  await refused("remove-pool");
+  // a composition the project does not have is refused on the request, before the queue
+  const unknown = 'remove-pool failed: composition "no-such-comp" not found';
+  await expect(hint).toContainText(unknown, { timeout: SETTLE });
+  await page.waitForTimeout(1000);
+  await expect(hint, "the reason stays up").toContainText(unknown);
 
   await page.locator("#doneView").click();
   await page.getByRole("button", { name: "↩ revert" }).click();

@@ -1,4 +1,4 @@
-import { currentRule, storedCategory, type LiveRule, type RuleName } from "../lint/rule-names.js";
+import { currentRule, isGoneRule, storedCategory, type LiveRule, type RuleName } from "../lint/rule-names.js";
 /**
  * tier.ts — how urgent a finding is, as one of three tiers the problems panel filters by.
  *
@@ -36,7 +36,6 @@ const INFO_RULES: ReadonlySet<LiveRule> = new Set<LiveRule>([
   "tau-tight-seam",        // a tight turn on the raw tracks; most never reach the output
   "tau-silence",           // a long gap: pacing, not a defect
   "tau-contiguous-split",  // lossless merge, identical playback
-  "tau-trim-candidate",
   "alignment-suspect-gap", // usually an intentional mute
   "alignment-word-overlong",
   "track-speaker-change-break", // paragraph spacing on a track: the sequence text is unchanged until a later cut
@@ -45,6 +44,7 @@ const INFO_RULES: ReadonlySet<LiveRule> = new Set<LiveRule>([
 function baseTier(i: TierInput): Tier {
   if (i.severity === "error") return "fix";
   const rule = currentRule(i.rule);
+  if (isGoneRule(rule)) return "check"; // a stored entry's
   switch (rule) {
     case "tau-crosstalk":
       // an overlap the spread left is both voices at once; a continuer is a backchannel under the talker
@@ -94,7 +94,6 @@ function baseTier(i: TierInput): Tier {
     case "tau-strike":
     case "tau-text-drift":
     case "tau-tight-seam":
-    case "tau-trim-candidate":
     case "track-sync":
       break;
   }

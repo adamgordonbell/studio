@@ -36,7 +36,7 @@ export type NoSpan = { srcStart?: never; srcEnd?: never; spanClock?: never };
  *  rows that carry no `spanClock`: every ignore and resolved-log entry (they store only
  *  rule + span) and anything recorded before the field existed. test/finding-span-clock
  *  holds each rule's emitted `spanClock` to it. */
-const TRACK_SPAN_RULES: ReadonlySet<LiveRule> = new Set<LiveRule>(["tau-filler", "tau-cut-sound"]);
+const TRACK_SPAN_RULES: ReadonlySet<string> = new Set<LiveRule>(["tau-filler", "tau-cut-sound"]);
 
 /** The clock a rule files its span on (a retired name's stored spans: the clock of the rule it became). */
 export const spanClockOfRule = (rule: RuleName): SpanClock => (TRACK_SPAN_RULES.has(currentRule(rule)) ? "track" : "seq");

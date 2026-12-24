@@ -43,7 +43,6 @@ export const RULE_NAMES = [
   "tau-suspect-sliver",
   "tau-text-drift",
   "tau-tight-seam",
-  "tau-trim-candidate",
   "track-sync",
 ] as const;
 
@@ -76,13 +75,19 @@ const RETIRED = {
 type RetiredRule = keyof typeof RETIRED;
 export const RETIRED_RULE_NAMES = Object.keys(RETIRED) as readonly RetiredRule[];
 
+/** Rules that are gone with nothing in their place. A History row stored under one is still read, shown and
+ *  undone. A dismissal or a question under one matches no finding, so it hides nothing: another rule's row
+ *  at the same spot is that rule's own. `--rule` refuses the name. */
+export const GONE_RULE_NAMES = ["tau-trim-candidate"] as const;
+type GoneRule = (typeof GONE_RULE_NAMES)[number];
+
 /** Any name a stored finding can carry. */
-export type RuleName = LiveRule | RetiredRule;
+export type RuleName = LiveRule | RetiredRule | GoneRule;
 
 const retired = (rule: string): Retired | undefined => (Object.hasOwn(RETIRED, rule) ? RETIRED[rule as RetiredRule] : undefined);
 
 /** The rule a finding's name means today; a name that is not a retired rule's is itself. */
-export function currentRule(rule: RuleName): LiveRule;
+export function currentRule(rule: RuleName): LiveRule | GoneRule;
 export function currentRule(rule: string): string;
 export function currentRule(rule: string): string {
   return retired(rule)?.now ?? rule;
@@ -113,7 +118,10 @@ export const holdsInstant = (rule: RuleName): boolean => retired(rule)?.held ===
  *  rides the panel as a row. Questions asked of a row take this; anything stored takes RuleName. */
 export type RowRule = RuleName | `mark-${string}`;
 
-const NAMES: ReadonlySet<string> = new Set([...RULE_NAMES, ...RETIRED_RULE_NAMES]);
+const NAMES: ReadonlySet<string> = new Set([...RULE_NAMES, ...RETIRED_RULE_NAMES, ...GONE_RULE_NAMES]);
+
+/** Nothing reports under this name, and nothing took it over. */
+export const isGoneRule = (s: string): s is GoneRule => (GONE_RULE_NAMES as readonly string[]).includes(s);
 
 /** For a name arriving from outside the program (a request body, a file on disk). */
 export const isRuleName = (s: unknown): s is RuleName => typeof s === "string" && NAMES.has(s);

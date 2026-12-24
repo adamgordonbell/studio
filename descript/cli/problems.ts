@@ -69,7 +69,7 @@ import { asComp, asSeq, refAsSeq } from "../lib/clock-types.js";
 import { seqSpan, type SeqSpan } from "../lib/lint/finding-span.js";
 import type { FindingRow } from "../lib/fst/routes.js";
 import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
-import { isRuleName, ruleAsked, RULE_NAMES, storedCategory } from "../lib/lint/rule-names.js";
+import { isGoneRule, isRuleName, ruleAsked, RULE_NAMES, storedCategory } from "../lib/lint/rule-names.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import { ignoreBody, onSpedClip, rowCommand } from "../lib/fst/row-command.js";
 import type { RowActionSpec } from "../lib/fst/row-offer.js";
@@ -100,7 +100,7 @@ const RULES: Record<string, string> = { filler: "tau-filler", silence: "tau-sile
 function ruleOf(name: string): { rule: string; category?: string } {
   if (name === "crosstalk" || name === "continuer") return { rule: "tau-crosstalk", category: name };
   const rule = Object.hasOwn(RULES, name) ? RULES[name] : name;
-  if (!isRuleName(rule)) throw new Error(`--rule: no rule "${name}". Short names: ${[...Object.keys(RULES), "crosstalk", "continuer"].join(", ")}; or a rule's own: ${RULE_NAMES.join(", ")}`);
+  if (!isRuleName(rule) || isGoneRule(rule)) throw new Error(`--rule: no rule "${name}". Short names: ${[...Object.keys(RULES), "crosstalk", "continuer"].join(", ")}; or a rule's own: ${RULE_NAMES.join(", ")}`);
   return ruleAsked(rule);
 }
 const TIERS: readonly string[] = ["fix", "check", "info"];

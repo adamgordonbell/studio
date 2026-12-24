@@ -48,7 +48,7 @@ describe("lint inputs", () => {
   it("a source layer is missing when not supplied or empty; derived layers never are", () => {
     const lacks = (src: LintSources, needs: LayerName[]) => needs.flatMap((l) => lacking([l], src, lintInputs(src)).map((m) => m.layer));
     // nothing to label, no composition to hold to a draft: nothing missing
-    expect(lacks({ doc: EMPTY }, ["tracks", "mix", "project", "clocks", "labels", "drafts", "transcripts", "trimCandidates"])).toEqual(["tracks", "mix"]);
+    expect(lacks({ doc: EMPTY }, ["tracks", "mix", "project", "clocks", "labels", "drafts", "transcripts"])).toEqual(["tracks", "mix"]);
     expect(lacks({ doc: EMPTY, tracks: [], mix: new Map() }, ["tracks", "mix"])).toEqual(["tracks", "mix"]);
   });
 

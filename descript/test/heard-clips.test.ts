@@ -22,7 +22,6 @@ import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import { tauSilenceRule } from "../lib/lint/rules/tau-silence.js";
 import { tauSuspectGapRule } from "../lib/lint/rules/tau-suspect-gap.js";
 import { tauSuspectSeamRule } from "../lib/lint/rules/tau-suspect-seam.js";
-import { tauTrimCandidateRule } from "../lib/lint/rules/tau-trim-candidate.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
 import { clipsOf, FIXTURES, LENGTH, SEQ } from "./edit-table-fixtures.js";
 
@@ -55,7 +54,6 @@ beforeAll(() => {
   const write = (name: string, tiles: object[]) => fs.writeFileSync(path.join(labels, `${name}.labels.json`), JSON.stringify({ labels: tiles }));
   write("host", [tile("silence", "", 0, 1.2), tile("word", "um", 1.2, 1.8), tile("silence", "", 1.8, 19), tile("word", "oscar", 19, 20)]);
   write("guest", [tile("silence", "", 0, 19), tile("word", "tango", 19, 20)]);
-  fs.writeFileSync(path.join(labels, "trim-candidates-a.json"), JSON.stringify({ candidates: [{ text: "bravo", srcStart: 1.2, srcEnd: 1.8 }] }));
 });
 afterAll(() => fs.rmSync(labels, { recursive: true }));
 
@@ -84,7 +82,6 @@ const CASES: Case[] = [
   { rule: tauSuspectGapRule as Rule, defect: (doc) => void words(doc).splice(1, 3) },
   // the clip's last word runs on to 9 s
   { rule: tauOverhangRule as Rule, defect: (doc) => void (words(doc).splice(2, 3), (words(doc)[1].endTime = 9)) },
-  { rule: tauTrimCandidateRule as Rule, sources: () => ({ labelsDir: labels }) },
   // quiet from 1.5 to 4 s
   { rule: tauSilenceRule as Rule, defect: (doc) => void words(doc).splice(1, 3), sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, 1.5], [4, LENGTH]]), hz: HZ }]]) }) },
   // the third clip ends, and the fourth starts, on the host's voice
@@ -123,13 +120,6 @@ describe("a strike is a cut", () => {
     expect(rows[0].data.seamGap).toBeUndefined();
     // the quiet 0.2 s further on is inside the struck clip: only the way in is offered
     expect(rows[0].data.moveEdge?.toSrcTime).toBeLessThan(5);
-  });
-
-  it("tau-trim-candidate: found in the clip that plays it, not in a struck copy before it", () => {
-    const doc = strike(0);
-    const copy = { ...structuredClone(clipsOf(doc)[0]), id: "again", isBlocked: false };
-    clipsOf(doc).push(copy);
-    expect(runRule(tauTrimCandidateRule, doc, { labelsDir: labels }).map((r) => r.data.compTime)).toEqual([expect.closeTo(13 + 1.5, 6)]);
   });
 });
 

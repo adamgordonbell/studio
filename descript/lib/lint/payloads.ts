@@ -42,7 +42,6 @@ import type { TauSuspectSeamPayload } from "./rules/tau-suspect-seam.js";
 import type { TauSuspectSliverPayload } from "./rules/tau-suspect-sliver.js";
 import type { TauTextDriftPayload } from "./rules/tau-text-drift.js";
 import type { TauTightSeamPayload } from "./rules/tau-tight-seam.js";
-import type { TauTrimCandidatePayload } from "./rules/tau-trim-candidate.js";
 import type { TrackSyncPayload } from "./rules/track-sync.js";
 
 export interface RulePayloads {
@@ -80,7 +79,6 @@ export interface RulePayloads {
   "tau-suspect-sliver": TauSuspectSliverPayload;
   "tau-text-drift": TauTextDriftPayload;
   "tau-tight-seam": TauTightSeamPayload;
-  "tau-trim-candidate": TauTrimCandidatePayload;
   "track-sync": TrackSyncPayload;
 }
 

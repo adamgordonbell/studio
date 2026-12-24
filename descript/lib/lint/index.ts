@@ -27,7 +27,6 @@ import { tauCrosstalkRule } from "./rules/tau-crosstalk.js";
 import { tauTightSeamRule } from "./rules/tau-tight-seam.js";
 import { tauFillerRule } from "./rules/tau-filler.js";
 import { tauStrikeRule } from "./rules/tau-strike.js";
-import { tauTrimCandidateRule } from "./rules/tau-trim-candidate.js";
 import { compShortenGapsFlagRule } from "./rules/comp-shorten-gaps-flag.js";
 import { docDuplicateEffectIdRule } from "./rules/doc-duplicate-effect-id.js";
 import { docDuplicateCardLayerIdRule } from "./rules/doc-duplicate-card-layer-id.js";
@@ -74,7 +73,6 @@ export const allRules: Rule[] = [
   tauTightSeamRule,
   tauFillerRule,
   tauStrikeRule,
-  tauTrimCandidateRule,
   compShortenGapsFlagRule,
   docDuplicateEffectIdRule,
   docDuplicateCardLayerIdRule,
@@ -308,7 +306,7 @@ export function anyRuleReads(layer: LayerName, rules: Rule[] = allRules): boolea
 }
 
 /** Is the layer worked out from the document alone? A new layer has to say. */
-const FROM_DOC: Record<LayerName, boolean> = { project: true, clocks: true, tracks: false, mix: false, labels: false, drafts: false, transcripts: false, trimCandidates: false };
+const FROM_DOC: Record<LayerName, boolean> = { project: true, clocks: true, tracks: false, mix: false, labels: false, drafts: false, transcripts: false };
 
 /** A rule that reads only the document and what is derived from it — safe to re-run on an
  *  edited document without re-resolving audio. */

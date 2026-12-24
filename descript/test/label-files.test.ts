@@ -240,7 +240,7 @@ describe.each(EPISODES)("on %s", (_, on) => {
       const p = scoped(plain, origRef), dir = labelsDirFor("p-1"), old = path.join(CHECKOUT_LABELS, "p-1");
       expect(dir).toBe(path.join(LABELS_ROOT, "p-1"));
       await ensureLabels(p, { fetcher, labelsDir: old, quiet: true });
-      fs.writeFileSync(path.join(old, "trim-candidates-x.json"), "{}");
+      fs.writeFileSync(path.join(old, "notes-x.json"), "{}");
       const had = fs.readdirSync(old).filter((f) => !f.startsWith("."));
       expect(labelsOf(p, dir)).toMatchObject({ is: "current" });
       expect(fileOf(p, "adam", dir).file!.startsWith(old)).toBe(true);

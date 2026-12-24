@@ -46,7 +46,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { draftPathFor, pairedWith, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, filledIn, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId, transcriptSequence } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -54,7 +54,8 @@ import { leftOutLines, resolveProject, sequenceLabel } from "../lib/doc-helpers.
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
-import { labelNotes, labelsDirFor, RELABEL_HINT } from "../lib/labels.js";
+import { labelNotes, labelsDirFor } from "../lib/labels.js";
+import { RELABEL_HINT } from "../lib/relabel-hint.js";
 import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly, type LintResult, type LintSupplied, type Rule } from "../lib/lint/index.js";
 import { notRunText } from "../lib/lint/inputs.js";
 import { currentRule } from "../lib/lint/rule-names.js";
@@ -113,7 +114,7 @@ export const lintExit = (issuesByRule: LintResult["issuesByRule"]): 0 | 1 =>
   [...issuesByRule.values()].some((issues) => issues.some((i) => i.severity === "error")) ? 1 : 0;
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["rule", "composition", "sequence"], reads: ["draft", "transcript"], readLists: ["sources"], booleans: ["fix", "dry-run", "force", "no-sync", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("lint", { values: ["rule", "composition", "sequence"], reads: ["draft", "transcript"], readLists: ["sources"], booleans: ["fix", "dry-run", "force", "no-sync", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
   const fix = "fix" in options || dryRun;
   const force = "force" in options;
@@ -230,7 +231,7 @@ export async function main(): Promise<void> {
   // the rules on tracks go by the labels, whatever words those were made from
   if (anyRuleReads("labels", rules) || anyRuleReads("tracks", rules)) {
     const notes = labelNotes(resolveProject(doc), labelsDirFor(projectId));
-    if (notes.length) console.log(`   [label] ⚠ ${notes.join(", ")}: findings that go by them can be wrong at the words that changed, or missing. ${RELABEL_HINT}`);
+    if (notes.length) console.log(filledIn(`   [label] ⚠ ${notes.join(", ")}: findings that go by them can be wrong at the words that changed, or missing. ${RELABEL_HINT}`));
   }
 
   console.log(`\n3. Running ${rules.length} rule(s)...`);

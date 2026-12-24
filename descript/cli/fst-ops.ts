@@ -212,7 +212,7 @@ export async function main(): Promise<void> {
   const verb = argv.shift() ?? "";
   if (!isVerb(verb)) throw new Error(`unknown verb ${verb} (${VERBS.join(", ")})`);
   const { values, booleans = [] } = FLAGS[verb];
-  const { options } = commandFlags({ values: [...values, ...RECEIPT_FLAGS.values], booleans: [...booleans, ...RECEIPT_FLAGS.booleans] }, argv);
+  const { options } = commandFlags(verb, { values: [...values, ...RECEIPT_FLAGS.values], booleans: [...booleans, ...RECEIPT_FLAGS.booleans] }, argv);
   const call = opFromArgs(verb, options);
   // by its own name from here on; one the project does not have, or none with several to choose from, stops here, exit 2
   const comp = await compToEdit(options.comp);

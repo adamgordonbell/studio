@@ -22,7 +22,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { pickSequence } from "../lib/episode/sequence-markdown.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { commandFlags } from "./flags.js";
+import { programFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import type { FormattedWord, ResolvedSequence } from "../lib/types.js";
 import { runMain } from "./exit.js";
@@ -55,7 +55,7 @@ function trackTaus(track: ResolvedSequence["tracks"][number]) {
 const sceneSlug = (s: string) => s.replace(/[^\w.-]+/g, "_").toLowerCase();
 
 async function main() {
-  const { positional, options } = commandFlags({ values: ["sequence"], writes: ["out"] });
+  const { positional, options } = programFlags({ values: ["sequence"], writes: ["out"] });
   const target = positional[0];
   const outDir = options.out;
   if (!target || !outDir) throw new Error("usage: dump-fixture <project|uuid> --out <dir> [--sequence <name>]");

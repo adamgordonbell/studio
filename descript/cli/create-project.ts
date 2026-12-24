@@ -553,7 +553,7 @@ async function copies(from: string, names: string[], speakerNames: string[]): Pr
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["into", "from", "speakers", "timeout"] });
+  const { positional, options } = commandFlags("create", { values: ["into", "from", "speakers", "timeout"] });
   const timeoutMin = orFlagExit(() => numFlag(options, "timeout", { above: 0 })) ?? TRANSCRIBE_TIMEOUT_MIN;
   const [projectName, ...typed] = positional;
   const intoProjectId = options.into;

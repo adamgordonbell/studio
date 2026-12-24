@@ -33,13 +33,15 @@
  * refused, 2 when it could not look.
  */
 
+import { adviceFrom } from "../lib/command-line.js";
+import { pairNamed } from "../lib/episode/pointers.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { commandFlags } from "./flags.js";
+import { commandFlags, filledIn } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { episodeComposition, openEpisode } from "./open-episode.js";
@@ -56,12 +58,13 @@ import { EXIT, runMain } from "./exit.js";
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["composition"], booleans: ["dry-run", "force", "after-edit", "quiet-in-step"] });
+  const { positional, options } = commandFlags("pull", { values: ["composition"], booleans: ["dry-run", "force", "after-edit", "quiet-in-step"] });
   const dryRun = "dry-run" in options;
 
   const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
   const pair = episodeComposition(ptr, options.composition);
+  const at = pairNamed(ptr, pair), say = adviceFrom("pull"), composition = pair.name;
   const sources = sourceTexts(ptr);
   if (!sources || !fs.existsSync(pair.draft)) {
     console.error(`Missing the draft or a sequence's transcript (named in ${ptr.dataToml})`);
@@ -79,7 +82,7 @@ export async function main(): Promise<void> {
 
   for (const s of sources) {
     if (sourceDrift(s, sourceMarkdown(doc, s)).differences === 0) continue;
-    console.error(`The transcript of ${s.sequence ? `"${s.sequence}"` : "the sequence"} is not its text any more: run \`descript sync\` first.`);
+    console.error(`The transcript of ${s.sequence ? `"${s.sequence}"` : "the sequence"} is not its text any more: run ${say("sync", at.episode)} first.`);
     process.exit(EXIT.error);
   }
   const draft = fs.readFileSync(pair.draft, "utf8");
@@ -90,7 +93,7 @@ export async function main(): Promise<void> {
     console.error((e as Error).message);
     process.exit(EXIT.error);
   }
-  const notes = [...pullNotes(r), ...guessNotes(r.guessed)];
+  const notes = [...pullNotes(r, at), ...guessNotes(r.guessed)];
   /** May this draft be written? A line that was no cut before the pull may not be on tape yet, and does not
    *  stop it: only what the pull made no cut does. */
   const judge = (text: string, saidInDraft: number[]) => {
@@ -99,8 +102,9 @@ export async function main(): Promise<void> {
     const judged = legalCut(text, sources, saidInDraft);
     const bad = judged.bad.filter((b) => !own.has(apart(b)));
     const names = { draft: rel(pair.draft), transcript: ptr.sources.map((s) => rel(s.transcript ?? "")).join(" and ") };
-    if (judged.bad.length && !bad.length) return { write: true, exit: 0, message: `Written. ${judged.bad.length} piece(s) of the draft are not on its transcripts, as before: \`descript check --offline\` lists them.` };
-    return pullDecision({ ...judged, ok: !bad.length, bad }, "force" in options, names);
+    if (judged.bad.length && !bad.length) return { write: true, exit: 0, message: `Written. ${judged.bad.length} piece(s) of the draft are not on its transcripts, as before: ${say("check", at.episode, { flags: { offline: true } })} lists them.` };
+    const d = pullDecision({ ...judged, ok: !bad.length, bad }, "force" in options, names);
+    return { ...d, message: filledIn(d.message) };
   };
   if (r.draft === draft) {
     writeRecord(ptr, pair.name, draft);
@@ -118,7 +122,7 @@ export async function main(): Promise<void> {
     if (s.moved === "conflict") {
       console.error(`\n${s.both.length} place(s) were edited in ${rel(pair.draft)} and in "${pair.name}" since they were last in step:`);
       for (const l of conflictLines(s.both)) console.error(l);
-      console.error(`Not written. Give each of those lines of the draft the composition's words, pull, and then edit it again.\nOr take one side whole: \`descript pull --force\` the composition's, \`descript apply --restore\` the draft's.`);
+      console.error(`Not written. Give each of those lines of the draft the composition's words, pull, and then edit it again.\nOr take one side whole: ${say("pull", at.episode, { flags: { composition, force: true } })} the composition's, ${say("apply", at.episode, { flags: { composition, restore: true } })} the draft's.`);
       process.exit(EXIT.refused);
     }
     if (s.theirs.length) {
@@ -126,15 +130,18 @@ export async function main(): Promise<void> {
       for (const l of changeLines(s.theirs)) console.log(l);
     } else console.log(`\n"${pair.name}" has no edit that ${rel(pair.draft)} has not.`);
     if (s.mine.length) {
-      console.log(`\n${s.mine.length} edit(s) of the draft that "${pair.name}" does not play yet, kept as they are (\`descript apply\` puts them in, \`descript pull --force\` drops them):`);
+      console.log(`\n${s.mine.length} edit(s) of the draft that "${pair.name}" does not play yet, kept as they are (${say("apply", at.episode, { flags: { composition } })} puts them in, ${say("pull", at.episode, { flags: { composition, force: true } })} drops them):`);
       for (const l of changeLines(s.mine)) console.log(l);
     }
-    for (const n of [...pullNotes({ ...r, headings: [] }), ...guessNotes(r.guessed)]) console.log(n);
+    for (const n of [...pullNotes({ ...r, headings: [] }, at), ...guessNotes(r.guessed)]) console.log(n);
+    // the end of what is printed says how it went and what is left, for whoever reads only that
+    const left = s.mine.length ? `\n${s.mine.length} edit(s) of the draft are not in "${pair.name}" yet: ${say("apply", at.episode, { flags: { composition } })} puts them in.` : "";
     if (dryRun) {
-      console.log(`\n--dry-run: nothing written`);
+      console.log(`\n--dry-run: nothing written. ${s.theirs.length} edit(s) of "${pair.name}" would be taken into ${rel(pair.draft)}.${left}`);
       return;
     }
-    if (s.draft !== draft) {
+    if (s.draft === draft) console.log(`\nNothing to write: ${rel(pair.draft)} has every edit of "${pair.name}".${left}`);
+    else {
       const { saidInDraft } = await pullComposition(structuredClone(doc), sources, pair.name, s.draft);
       const d = judge(s.draft, saidInDraft);
       if (!d.write) {
@@ -142,7 +149,7 @@ export async function main(): Promise<void> {
         process.exit(d.exit);
       }
       fs.writeFileSync(pair.draft, s.draft);
-      console.log(`\n${d.message}`);
+      console.log(`\n${d.message}${left}`);
     }
     writeRecord(ptr, pair.name, s.played);
     return;
@@ -161,13 +168,14 @@ export async function main(): Promise<void> {
   // A pull that only writes pins undoes nothing: the words are the draft's own.
   const asks = recorded === undefined && !("after-edit" in options) && !(onlyPins(r.changes) && r.headings.length === 0);
   const draftLed = asks && compositionStage(await fetchStageLog(jwt, projectId), pair.name).state === "rebuildable";
-  if (draftLed) console.log(`\n"${pair.name}" has not been edited since it was built, so these are edits to the draft, not to the composition.\nTo apply them: descript build --draft ${rel(pair.draft)} --name ${pair.name} --replace`);
+  const build = say("build", projectId, { flags: { draft: pair.draft, name: composition, replace: true } });
+  if (draftLed) console.log(`\n"${pair.name}" has not been edited since it was built, so these are edits to the draft, not to the composition.\nTo apply them: ${build}`);
   if (dryRun) {
-    console.log(`\n--dry-run: nothing written`);
+    console.log(`\n--dry-run: nothing written. ${r.changes.length} line(s) and ${r.headings.length} heading(s) of ${rel(pair.draft)} differ from the composition${draftLed ? `, by edits of the draft that a pull would undo: ${build} applies them` : ": a pull writes what it plays"}.`);
     return;
   }
   if (draftLed && !("force" in options)) {
-    console.error(`\nNot written: a pull would undo those draft edits. --force writes the composition's words over them anyway.`);
+    console.error(`\nNot written: a pull would undo those draft edits. ${build} applies them; ${say("pull", at.episode, { flags: { composition, force: true } })} writes the composition's words over them anyway.`);
     process.exit(EXIT.refused);
   }
   // Judge the result before it replaces the draft: a moved or repeated clip can come out as a

@@ -26,6 +26,7 @@
  * `descript validate` the result.
  */
 
+import { adviceFrom } from "../lib/command-line.js";
 import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -88,7 +89,7 @@ export const swapRow = (comp: string, line: { first: number }, plan: { oldWords:
   }, null);
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["speakers", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], reads: ["draft"], readLists: ["source-audio"], booleans: ["apply", "force", "one-speaker", "skip-narration", "llm-match", "no-refine-loud-cuts", "no-label", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("swap", { values: ["speakers", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], reads: ["draft"], readLists: ["source-audio"], booleans: ["apply", "force", "one-speaker", "skip-narration", "llm-match", "no-refine-loud-cuts", "no-label", ...GATE_FLAGS] });
   const [input, compName, sel] = positional;
   const apply = "apply" in options;
   const force = "force" in options;
@@ -162,7 +163,7 @@ async function main(): Promise<void> {
   if (route) {
     const words = routeWords([...located.speakerMapping.values()].flat(), [], oneSpeaker);
     const takes = findTakes(matchText(lineSegs[0]), words.of(route), words.occupied(route));
-    console.log(`   takes of the first piece (pin one with \`descript pin <draft> ${line.first} take<N>\`):`);
+    console.log(`   takes of the first piece (pin one with ${adviceFrom("swap")("pin", options.draft ?? "<draft>", { more: [String(line.first), "take<N>"], flags: { project: projectId } })}):`);
     takes.forEach((t, i) => {
       const here = chosen && chosen.startTime < t.end && chosen.endTime > t.start;
       console.log(`     take${i + 1}  ${formatTime(t.start)}–${formatTime(t.end)}  {@${formatAnchor(t.start)}}  (${t.confidence.toFixed(3)})${here ? "  ← plan" : ""}`);

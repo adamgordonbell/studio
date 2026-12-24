@@ -23,6 +23,7 @@ import type { Commit, DescriptDocument, SparseGraph, SparseGraphCommit } from ".
 import { commandFlags } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { EXIT, runMain } from "./exit.js";
+import { episodeForProject } from "./first-arg.js";
 
 // --- Main ---
 
@@ -43,7 +44,7 @@ function reportDocument(doc: unknown): boolean {
 }
 
 async function main(): Promise<void> {
-  const { positional: [input], options } = commandFlags({ booleans: ["diff"] });
+  const { positional: [input], options } = commandFlags("validate", { booleans: ["diff"] });
   const showDiff = "diff" in options;
 
   if (!input) {
@@ -122,7 +123,7 @@ async function main(): Promise<void> {
       process.exit(EXIT.refused);
     }
   } else {
-    console.error(`Not a valid .debackup file or project ID: ${input}`);
+    console.error(episodeForProject(input) ?? `Not a valid .debackup file or project ID: ${input}`);
     process.exit(EXIT.error);
   }
 

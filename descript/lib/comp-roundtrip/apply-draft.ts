@@ -7,6 +7,7 @@
  * not the draft's: it stays where it is, whatever the draft says.
  */
 
+import { advice, PROJECT } from "../command-line.js";
 import { resolveProject } from "../doc-helpers.js";
 import { HESITATIONS } from "../filler-detect.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
@@ -56,7 +57,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
     } catch (e) {
       if (bare) throw e; // which take a line means is asked of the tape
     }
-  } else if (bare) throw new Error("a sequence's transcript file is not there, and which take a line means is read from it: `descript dump <project> --sequence <name> --output <file>` writes one");
+  } else if (bare) throw new Error(`a sequence's transcript file is not there, and which take a line means is read from it: ${advice("dump", PROJECT, { flags: { sequence: "<name>", output: "<file>" } })} writes one`);
   if (texts && pull) {
     if (bare) map.narrator = unlabelledVoice(project, bare);
     const read = draftReader(texts);

@@ -11,7 +11,7 @@ import { carrySteps, receiptLines, receiptOf } from "../lib/receipt.js";
 import { EXIT, exitFor, exitOf } from "../cli/exit.js";
 import { Refused } from "../lib/refused.js";
 import { readResolved } from "../lib/fst/resolved.js";
-import { runsOf } from "../cli/revert.js";
+import { runsOf } from "../lib/fst/runs.js";
 
 const editor = await editorCommands();
 const { app, run } = editor;

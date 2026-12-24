@@ -2,7 +2,10 @@
  * check-episode.ts — Do an episode's files and its Descript project still agree?
  *
  * Usage:
- *   descript check [<episode folder> | <data.toml> | <episode number>] [--offline]
+ *   descript check [<episode folder> | <data.toml> | <episode number>] [--offline] [--full] [--json]
+ *
+ * The last lines say what to run for each link that needs it, and the count of links broken. --json
+ * prints one value on stdout instead ({ episode, project, exit, rows, stages }), the rest on stderr.
  *
  * With no argument: the nearest data.toml at or above where the command was typed.
  * An episode number is read as $FST_CHAIN_DIR/<number>/data.toml.
@@ -53,7 +56,8 @@ import { labelNotes, labelsDirFor } from "../lib/labels.js";
 import fs from "node:fs";
 import path from "node:path";
 
-import { commandFlags } from "./flags.js";
+import { asJson, commandFlags, filledIn } from "./flags.js";
+import { keepingStdout } from "./say-receipt.js";
 import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -66,7 +70,7 @@ import { legalCut, type LegalVerdict } from "../lib/episode/legal-cut.js";
 import { inStep, pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
 import { readRecord, sinceRecord, writeRecord } from "../lib/episode/step-record.js";
 import type { Moved } from "../lib/episode/three-way.js";
-import { cutFromSources, mainSource, type CompositionPointer } from "../lib/episode/pointers.js";
+import { cutFromSources, mainSource, pairNamed, type CompositionPointer } from "../lib/episode/pointers.js";
 import { sequenceLink } from "../lib/episode/chain-check.js";
 import { oneSource, unlabelledSource, type Sources } from "../lib/episode/sources.js";
 import { unpinnedRepeats } from "../lib/episode/pin-repeats.js";
@@ -101,7 +105,7 @@ function draftChecks(draft: string, against: { sources: Sources<string>; names: 
 }
 
 export async function main() {
-  const { positional, options } = commandFlags({ booleans: ["offline", "full"] });
+  const { positional, options } = commandFlags("check", { booleans: ["offline", "full", "json"] });
   const offline = options.offline === "true";
 
   const ptr = openEpisode(positional[0]);
@@ -159,7 +163,7 @@ export async function main() {
     // the return gate's verdict, as an applying command would reach it (nothing is written here)
     // about the named sequence: over twins, the project within it (the other twin's text is not this episode's)
     const judged = returnGateOn(main?.scope ? resolveProject(doc, { scope: main.scope }) : whole, returnLogState(log), { full: options.full === "true" });
-    gate = gateRow(judged.verdict, judged.comparison !== "skipped");
+    gate = gateRow({ ...judged.verdict, message: filledIn(judged.verdict.message) }, judged.comparison !== "skipped");
     // the tracks' labels (word edges, silences): what build places cuts by and what the audio
     // lints and label-reading fixes judge with. Missing or made from older words is a note, and says which.
     {
@@ -194,13 +198,14 @@ export async function main() {
       const not = missingFor(result.notRun.get("comp-draft-missing"), c.name);
       const rebuildable = compositionStage(log, c.name).state === "rebuildable";
       const inDoc = doc.compositions.find((x) => x.name === c.name)?.id ?? null; // null: not built yet, no finding is of it
+      const at = pairNamed(ptr, c);
       const facts: CompositionFacts = {
-        comp: c.name,
+        at,
         draft: rel(c.draft),
         inProject: [...compNames],
         ...(not.length ? { notRun: not } : {}),
         missing: compIssues.filter((i) => compositionOf(i.subject) === inDoc).map((i) => findingText(i)),
-        fix: fixFor("unknown", rebuildable),
+        fix: fixFor("unknown", rebuildable, at),
       };
       // Not a link, a stage: may this composition still be rebuilt from its draft, or is it
       // the source now? Read from the project's commit log (lib/episode/stage.ts). Printed
@@ -221,7 +226,7 @@ export async function main() {
             const draft = fs.readFileSync(c.draft, "utf8"), pulled = await pullComposition(doc, texts, c.name, draft);
             facts.pull = pulled;
             if (inStep(pulled)) writeRecord(ptr, c.name, draft);
-            else facts.fix = fixFor(await movedIn(texts, c.name, draft), rebuildable);
+            else facts.fix = fixFor(await movedIn(texts, c.name, draft), rebuildable, at);
             // With a sequence unlabelled, the pull compares every line. Without one, bare lines are
             // text to it, and the lint rule's reading of them stands.
             if (unlabelledSource(texts)) facts.missing = [];
@@ -244,10 +249,12 @@ export async function main() {
       : { sources: oneSource(fs.readFileSync(c.transcript, "utf8")), names: rel(c.transcript) };
   const rows = [...(gate ? [gate] : []), labels, ...sequences, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, against(c), said.get(c.name) ?? [], rel), ...(repeats.get(c.name) ?? []), mustGet(comps, c.name, "row of the composition")])];
   if (ptr.compositions.length === 0) console.log("\n(no [[descript.composition]] in data.toml: nothing to hold a draft to)");
+  const exit = checkExit(rows, offline);
+  if (asJson()) return void process.stdout.write(`${JSON.stringify({ episode: ptr.dataToml, project: ptr.projectId, exit, rows, stages })}\n`, () => process.exit(exit));
   for (const line of formatCheck(rows, stages)) console.log(line);
-  process.exit(checkExit(rows, offline));
+  process.exit(exit);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  runMain(main);
+  runMain(() => keepingStdout(main));
 }

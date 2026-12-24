@@ -28,13 +28,15 @@ describe("the stages", () => {
 });
 
 describe("the command check names", () => {
+  const AT = { episode: "ep", projectId: ID, comp: "d", draft: "/ep/d.md" };
   const broken = (fix: string) => `ok    draft legal   x\nFAIL  composition = draft (d)    "d" \u2194 d.md: 1 line(s) where they differ. ${fix}\n        line 67\n        draft: a\n\n1 link(s) broken.`;
-  it("is the first of that row or of the lines under it; none when that link holds", () => {
-    expect(commandNamed(broken(fixFor("draft", false)))).toBe("apply");
-    expect(commandNamed(broken(fixFor("composition", false)))).toBe("pull");
-    expect(commandNamed(broken(fixFor("both", false)))).toBe("pull");
-    expect(commandNamed(broken("\n        `descript apply` puts it in"))).toBe("apply");
-    expect(commandNamed("FAIL  draft legal   `descript pull`\nok    composition = draft (d)  same")).toBeUndefined();
+  it("is the first of that row or of the lines under it, not one that only shows; none when that link holds", () => {
+    expect(commandNamed(broken(fixFor("draft", false, AT)))).toBe("apply");
+    expect(commandNamed(broken(fixFor("composition", false, AT)))).toBe("pull");
+    expect(commandNamed(broken(`(\`descript pull ep --dry-run\` shows them). ${fixFor("draft", false, AT)}`))).toBe("apply");
+    expect(commandNamed(broken(fixFor("both", false, AT)))).toBe("pull");
+    expect(commandNamed(broken("\n        `descript apply ep` puts it in"))).toBe("apply");
+    expect(commandNamed("FAIL  draft legal   `descript pull ep`\nok    composition = draft (d)  same")).toBeUndefined();
   });
 });
 

@@ -5,6 +5,7 @@
  * A dry run is one of its answers, so it is refused by the same rules as the save it stands for.
  */
 
+import { advice, EPISODE } from "../command-line.js";
 import type { Stage } from "../episode/stage.js";
 
 /** The composition already called that. */
@@ -45,7 +46,7 @@ function whyNotRebuilt(name: string, stage: Exclude<Stage, { state: "rebuildable
     (stage.state === "frozen"
       ? `Composition "${name}" is frozen: a rebuild would lose ${lost.length} edit(s) made since it was built.\n${lost.slice(0, 20).join("\n")}${lost.length > 20 ? `\n  … and ${lost.length - 20} more` : ""}\n`
       : `Composition "${name}": ${stage.reason}, so nothing says a rebuild is safe.\n`) +
-    `To keep the composition: edit it in place, and \`descript pull\` makes the draft follow it.\n` +
+    `To keep the composition: edit it in place, and ${advice("pull", EPISODE, { flags: { composition: name } })} makes the draft follow it.\n` +
     `To try the draft without touching it: build under another --name.\n` +
     `To rebuild from the draft anyway, pass --discard-comp-edits.`
   );

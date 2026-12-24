@@ -121,7 +121,7 @@ function readFixes(text: string): Fix[] {
 
 /** The walk the command line asks for. Nothing is written yet. Throws FlagError. */
 function readCommandLine() {
-  const { options } = commandFlags({
+  const { options } = commandFlags("live-walk", {
     values: ["source", "recordings", "speakers", "narration", "narrator", "fix", "until", "from-stage", "project", "fuzz", "steps"],
     reads: ["draft", "dir"], writes: ["log"], booleans: ["keep"],
   });

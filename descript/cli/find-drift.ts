@@ -16,7 +16,7 @@ import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import type { Tau, MediaRef, AlignmentWord } from "../lib/types.js";
 import { formatTimeMillis } from "../lib/utils.js";
 import { compositionOrExit } from "./shared.js";
-import { commandFlags } from "./flags.js";
+import { programFlags } from "./flags.js";
 import { pushTo } from "../lib/maps.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -33,7 +33,7 @@ function findLastWordInRange(alignment: AlignmentWord[], offset: number, end: nu
 }
 
 async function main() {
-  const { positional: [projectId], options } = commandFlags({ values: ["ref", "comp"] });
+  const { positional: [projectId], options } = programFlags({ values: ["ref", "comp"] });
   const refFilter = options.ref ?? null;
   const compFilter = options.comp ?? null;
 

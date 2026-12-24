@@ -34,6 +34,7 @@
  * warnings are counted and reported but do not decide: a fix is expected to move them.
  */
 
+import { advice, PROJECT } from "../command-line.js";
 import type { ResolvedProject } from "../types.js";
 import type { LiveRule } from "../lint/rule-names.js";
 import type { Edit } from "../store/types.js";
@@ -123,7 +124,7 @@ export function planFixRun(ops: string[], allowUnproven: string[] = [], unavaila
     else if (op.source !== "edit")
       refused.push({
         op: name,
-        why: `a lint fix: run \`descript lint --fix --rule ${name.replace(/^lint:/, "")}\` for it (${op.history === "none" ? "it records no History row, so it cannot be undone at all" : op.undoExact === "proven" ? `its rows are its own run: \`descript revert --op ${name}\` undoes it` : "its rows are recorded under lint-fix, with every other rule's, so it cannot be undone by type"})`,
+        why: `a lint fix: run ${advice("lint", PROJECT, { flags: { fix: true, rule: name.replace(/^lint:/, "") } })} for it (${op.history === "none" ? "it records no History row, so it cannot be undone at all" : op.undoExact === "proven" ? `its rows are its own run: ${advice("revert", PROJECT, { flags: { op: name } })} undoes it` : "its rows are recorded under lint-fix, with every other rule's, so it cannot be undone by type"})`,
       });
     else if (rewritesStoredText(op)) refused.push({ op: name, why: `rewrites the stored sequence text (rebuild ${op.rebuild}): never in a run` });
     else if (!op.auto && !allowUnproven.includes(name)) {

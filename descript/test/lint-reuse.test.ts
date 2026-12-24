@@ -73,7 +73,7 @@ describe("lint reuse", () => {
     const apply = (edits: Edit[]) => {
       undo.push(project.doc);
       resetUuid();
-      project = resolveProject(applyEdits(project, edits, { share: true }).doc);
+      project = applyEdits(project, edits, { share: true });
     };
 
     step("load");

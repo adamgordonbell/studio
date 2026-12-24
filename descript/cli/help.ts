@@ -5,7 +5,8 @@
  * cli.sh so the top-level help can't drift from the actual command set.
  *
  *   descript help              grouped index of every command
- *   descript help <cmd>        detail for one command (its file's docstring)
+ *   descript help <cmd>        one command: what it takes, how it saves, its exit codes and what may
+ *                              come next (its row, lib/command-table.ts), then its file's docstring
  *   descript help --search X   filter the index to commands matching X (name/summary)
  *
  * `descript <cmd> --help` is intercepted by cli.sh and routed here as `help <cmd>`,
@@ -16,7 +17,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS, GROUP_ORDER, findCommand, type Command } from "./commands.js";
-import { EXIT } from "./exit.js";
+import { CONTRACTS, FIRST_ARG, savesHow } from "../lib/command-table.js";
+import { EXIT, EXIT_MEANS, type Exit } from "./exit.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -58,10 +60,26 @@ function readDocstring(file: string): string | null {
   return py ? py[1].trim() : null;
 }
 
+/** The command's row, a line for each thing it says. */
+function rowLines(c: Command): string[] {
+  const row = CONTRACTS[c.name];
+  const means = (x: Exit): string => {
+    const { reads, writes } = EXIT_MEANS[x];
+    return row.saves === "read-only" ? reads : row.onlyWith && x === 1 ? `${reads}, or ${writes}` : writes;
+  };
+  return [
+    `takes:  ${FIRST_ARG[row.first]}`,
+    `saves:  ${c.name} ${savesHow(row)}`,
+    `exits:  ${row.exits.map((x) => `${x} ${means(x)}`).join(" · ")}`,
+    ...(row.next.length ? [`next:   ${row.next.join(", ")}`] : []),
+  ];
+}
+
 function printDetail(c: Command): void {
   const label = c.aliases?.length ? `${c.name} (aka ${c.aliases.join(", ")})` : c.name;
   console.log(`descript ${label}  —  ${c.summary}`);
-  console.log(`group: ${c.group}   ·   source: ${c.file}\n`);
+  console.log(`group: ${c.group}   ·   source: ${c.file}`);
+  console.log(`${rowLines(c).join("\n")}\n`);
   if (c.file === "inline") {
     console.log("(implemented inline in cli.sh)");
     return;

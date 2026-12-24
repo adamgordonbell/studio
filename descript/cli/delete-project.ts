@@ -9,7 +9,7 @@ import { commandFlags } from "./flags.js";
 import { EXIT, exitFor, runMain } from "./exit.js";
 
 export async function main(): Promise<void> {
-  const ids = commandFlags({}).positional;
+  const ids = commandFlags("delete", {}).positional;
   if (ids.length === 0) {
     console.error("Usage: descript delete <id> [id...]");
     process.exit(EXIT.error);

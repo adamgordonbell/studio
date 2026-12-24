@@ -3,11 +3,11 @@
  * Usage: npx tsx descript/scripts/rename-live.ts <project-id> <new-name>
  */
 import { getDescriptJWT, api } from "../lib/descript-api.js";
-import { commandFlags } from "../cli/flags.js";
+import { programFlags } from "../cli/flags.js";
 import type { ProjectInfo } from "../lib/types.js";
 
 async function main() {
-  const [projectId, newName] = commandFlags({}).positional;
+  const [projectId, newName] = programFlags({}).positional;
   if (!projectId || !newName) {
     console.error("Usage: rename-live.ts <project-id> <new-name>");
     process.exit(1);

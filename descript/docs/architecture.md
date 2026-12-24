@@ -99,7 +99,7 @@ Source operations return the rebuilds they owe with their edits. Composition edi
 
 `create` and `add-sequence` make a sequence the same way, through `lib/add-sequence.ts`: one track per recording, each a single clip over the whole file; an empty combined ref and transcript, filled by `rebuildSequenceAlignment` (the roll-up every later edit runs, current rule); and a passthrough composition named after the sequence. `add-sequence` takes the recordings an existing sequence's tracks play (`--from`, same order, same speakers) and none of what was done to those tracks; nothing already in the project changes. It is a dry run with the save gate unless `--apply`, and refuses a name a sequence or composition already has.
 
-The CLI layer follows a consistent pattern: load project via `ProjectStore`, call the operation to get `Edit[]`, apply with `applyEdits()`, save via `ProjectStore`. Shared CLI helpers in `cli/shared.ts`: `resolveProjectId`, `pickProject`. Each command declares the flags it takes (`commandFlags`, `cli/flags.ts`); any other flag exits 2 before anything is read. `--comp`/`--composition` and `--seq`/`--sequence` are one flag each. A command that writes in one composition refuses (exit 2, names listed) when none is named and the project has several (`compositionOrExit`).
+The CLI layer follows a consistent pattern: load project via `ProjectStore`, call the operation to get `Edit[]`, apply with `applyEdits()`, save via `ProjectStore`. Shared CLI helpers in `cli/shared.ts`: `resolveProjectId`, `pickProject`. Each command declares the flags it takes (`commandFlags`, `cli/flags.ts`), under its own name: the declaration must have the saving flag its row in `lib/command-table.ts` says, or it does not compile. Any other flag exits 2 before anything is read; the other way of saving, or an episode where a project goes (`cli/first-arg.ts`), is answered with the line to type. `--comp`/`--composition` and `--seq`/`--sequence` are one flag each. A command that writes in one composition refuses (exit 2, names listed) when none is named and the project has several (`compositionOrExit`).
 
 ## Directory structure
 
@@ -108,7 +108,7 @@ Each module's header says what it takes, gives and must not know. This is the ma
 ```
 descript/
   cli.sh, cli/            # command router; one script per command
-    commands.ts           # the command manifest `descript help` prints
+    commands.ts           # the command manifest `descript help` prints; what each takes and how it saves: lib/command-table.ts
     shared.ts, flags.ts, open-live.ts   # finding a project and composition, strict flags, opening a project to write
     edit-project.ts, edit-plan.ts, edit-report.ts   # descript edit: the operations, their order, what they report
     build-project.ts, plan-build.ts, edge-sources.ts   # descript build; all a build reads, then its plan (swap runs it too)

@@ -19,12 +19,12 @@ import {
 } from "../lib/descript-api.js";
 import { diffDocuments } from "../lib/doc-diff.js";
 import type { ProjectInfo } from "../lib/types.js";
-import { commandFlags } from "./flags.js";
+import { programFlags } from "./flags.js";
 import { EXIT, runMain } from "./exit.js";
 
 async function main() {
   // a file of project ids, one per line
-  const skipFile = commandFlags({ reads: ["skip-file"] }).options["skip-file"];
+  const skipFile = programFlags({ reads: ["skip-file"] }).options["skip-file"];
 
   let jwt = getDescriptJWT();
   console.log(`JWT TTL: ${jwtTimeRemaining(jwt)}s`);

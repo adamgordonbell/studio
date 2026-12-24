@@ -23,11 +23,13 @@
  * away, struck or muted) are skipped and counted.
  */
 
+import { advice, PROJECT } from "./command-line.js";
 import { findComposition } from "./audio/audio-energy.js";
 import { isHeard, type HeardTau } from "./heard.js";
 import { trackMeta } from "./audio/resolve-energy.js";
 import { sceneClocks, trackToSeq, srcSpanToSeq, requireClock } from "./audio/track-clock.js";
-import { currentLabels, labelsDirFor, RELABEL_HINT } from "./labels.js";
+import { currentLabels, labelsDirFor } from "./labels.js";
+import { RELABEL_HINT } from "./relabel-hint.js";
 import { localProjectId } from "./project-local-id.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "./filler-detect.js";
 import { holdsSpan } from "./coordinate-clock.js";
@@ -192,7 +194,7 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
     throw new Error(`No use of the labels of ${unusable.join(", ")} — ${RELABEL_HINT} before removing fillers`);
   }
   if (labelings.length === 0) {
-    throw new Error(`No track labelings found — run \`just descript label <project>\` first`);
+    throw new Error(`No track labelings found — run ${advice("label", PROJECT)} first`);
   }
 
   const pool: FillerPool = options.pool ?? "auto";

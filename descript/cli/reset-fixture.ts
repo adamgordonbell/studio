@@ -65,7 +65,7 @@ function probeServer(port: number): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
-  const { options } = commandFlags({ values: ["project"], booleans: ["check"] });
+  const { options } = commandFlags("reset-fixture", { values: ["project"], booleans: ["check"] });
   const check = "check" in options;
   const project = options.project ?? DEFAULT_PROJECT;
   if (!project) {

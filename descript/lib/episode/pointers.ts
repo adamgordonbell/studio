@@ -55,6 +55,17 @@ export interface CompositionPointer {
   transcript: string;
 }
 
+/** A draft and its composition, as the commands that work on the two are told of them. */
+export interface PairNamed {
+  /** the episode's folder */
+  episode: string;
+  projectId: string;
+  comp: string;
+  /** absolute */
+  draft: string;
+}
+export const pairNamed = (ptr: EpisodePointers, c: CompositionPointer): PairNamed => ({ episode: ptr.episodeDir, projectId: ptr.projectId, comp: c.name, draft: c.draft });
+
 export interface EpisodePointers {
   dataToml: string;
   episodeDir: string;

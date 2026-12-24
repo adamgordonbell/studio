@@ -40,7 +40,7 @@ function removed(doc: DescriptDocument, { composition, taus }: ResolvedCompositi
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ booleans: ["force", "dry-run", "yes", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("delete-composition", { booleans: ["force", "dry-run", "yes", ...GATE_FLAGS] });
   const force = "force" in options;
   const dryRun = "dry-run" in options;
 

@@ -25,6 +25,7 @@
  * the fetcher (`downloadMediaAudio`-bound).
  */
 
+import { commandLine, PROJECT } from "../lib/command-line.js";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -418,7 +419,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
       log(`  fresh "${meta.name}" — ${path.basename(out)}`);
       if (entry.tiler !== TILER_VERSION) {
         oldTiler.push(meta.name);
-        log(`  ⚠ "${meta.name}" was labelled by ${entry.tiler ?? "an unknown version of the tiler"}, this is ${TILER_VERSION}: descript label <project> --force makes it again`);
+        log(`  ⚠ "${meta.name}" was labelled by ${entry.tiler ?? "an unknown version of the tiler"}, this is ${TILER_VERSION}: ${commandLine("label", opts.projectId ?? PROJECT, { flags: { force: true } })} makes it again`);
       }
     } else {
       // The file's name says "these labels are for these words", so it takes its place only

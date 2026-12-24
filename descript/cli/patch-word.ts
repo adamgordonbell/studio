@@ -54,7 +54,7 @@ const USAGE =
   "                           [--donor-ref <track|refId>] [--mute <s0>-<s1>] [--gain 1.0] [--fade 12] [--name <layer>] [--apply] [--force]";
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "at", "word", "donor", "donor-ref", "mute", "gain", "fade", "name"], booleans: ["apply", "force", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("patch-word", { values: ["comp", "at", "word", "donor", "donor-ref", "mute", "gain", "fade", "name"], booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const [input] = positional;

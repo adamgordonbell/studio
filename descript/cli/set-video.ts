@@ -103,7 +103,7 @@ export function applyVideoFlags(doc: DescriptDocument, dims: VideoDims | null, s
 }
 
 export async function main(): Promise<void> {
-  const { positional: [input], options } = commandFlags({
+  const { positional: [input], options } = commandFlags("set-video", {
     values: ["scene", "width", "height", "fps"], reads: ["from"],
     booleans: ["dry-run", "off", ...GATE_FLAGS],
   });

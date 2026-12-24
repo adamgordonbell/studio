@@ -88,11 +88,17 @@ export function checkHolds({ code, out }: { code: number | null; out: string }):
   return { holds: code === 0, labels, broken: code === 0 ? [] : broken };
 }
 
-/** The command `check` names to put a draft and its composition in step, by the first it names in that link's row. */
-export function commandNamed(out: string): "pull" | "apply" | undefined {
-  const link = /^FAIL {2}composition = draft .*(?:\n(?:\s{8,}).*)*/m.exec(out)?.[0];
-  return /`descript (pull|apply)`/.exec(link ?? "")?.[1] as "pull" | "apply" | undefined;
-}
+/** What `check` prints of a composition that is not in step with its draft, with the row's lines; "" when it is. */
+const brokenRow = (out: string): string => /^FAIL {2}composition = draft .*(?:\n(?:\s{8,}).*)*/m.exec(out)?.[0] ?? "";
+
+/** Does `check` say that a composition's draft is to follow it, and the pull that makes it? So it does
+ *  straight after a build, and after an edit of the composition (`fixFor`, cli/check-rows.ts). */
+export const namesPull = (out: string): boolean => /`descript pull [^`]+` makes the draft follow it/.test(brokenRow(out));
+
+/** The command `check` names to put a draft and its composition in step: the first in that link's row that
+ *  is not only to look (`--dry-run`). */
+export const commandNamed = (out: string): "pull" | "apply" | undefined =>
+  /`descript (pull|apply) (?![^`]*--dry-run)[^`]+`/.exec(brokenRow(out))?.[1] as "pull" | "apply" | undefined;
 
 /** How many words a composition plays otherwise than its draft, as `build` says when it is done and `check`
  *  on the row of that link; 0 when neither names any. */

@@ -12,8 +12,8 @@
  * own waiting, and is left alone.
  */
 
+import { advice } from "../command-line.js";
 import { spawnSync } from "node:child_process";
-import path from "node:path";
 
 /** What was carried, so that it is not owed any more. */
 export interface Carried {
@@ -26,15 +26,15 @@ export function followEpisode(dataToml: string, inStepBefore: string[], quiet = 
   console.log(`\nEpisode files (descript sync, then descript pull; --no-sync skips)...`);
   const stdio: ("inherit" | number)[] = ["inherit", quiet ? 2 : "inherit", "inherit"];
   const carried: Carried = { synced: false, pulled: [] };
-  const r = spawnSync("npx", ["tsx", path.join("cli", "sync-episode.ts"), dataToml], { stdio });
+  const r = spawnSync("npx", ["tsx", "cli/sync-episode.ts", dataToml], { stdio });
   if (r.status !== 0) {
-    console.warn(`   sync did not finish clean (exit ${r.status}): run \`descript sync\` and \`descript check\` on the episode`);
+    console.warn(`   sync did not finish clean (exit ${r.status}): run ${advice("sync", dataToml)}, then ${advice("check", dataToml)}`);
     return carried;
   }
   carried.synced = true;
   for (const comp of inStepBefore) {
-    const p = spawnSync("npx", ["tsx", path.join("cli", "pull-draft.ts"), dataToml, "--composition", comp, "--after-edit", "--quiet-in-step"], { stdio });
-    if (p.status !== 0) console.warn(`   pull "${comp}" did not finish clean (exit ${p.status}): run \`descript check\``);
+    const p = spawnSync("npx", ["tsx", "cli/pull-draft.ts", dataToml, "--composition", comp, "--after-edit", "--quiet-in-step"], { stdio });
+    if (p.status !== 0) console.warn(`   pull "${comp}" did not finish clean (exit ${p.status}): run ${advice("check", dataToml)}`);
     else carried.pulled.push(comp);
   }
   return carried;

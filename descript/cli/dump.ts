@@ -37,6 +37,7 @@
  *   --alignment <path>         (stub) write a word→time alignment JSON for the TOC
  */
 
+import { commandLine } from "../lib/command-line.js";
 import fs from "node:fs";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { fileURLToPath } from "node:url";
@@ -72,7 +73,7 @@ function isWrittenBare(project: ResolvedProject, sources: Sources<string | undef
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({
+  const { positional, options } = commandFlags("dump", {
     values: ["comp", "track", "speakers"], writes: ["output", "alignment"],
     optional: ["sequence"], // its name may be left out
     booleans: ["force", "no-coalesce", "publish", "strikes", "highlights"],
@@ -104,7 +105,6 @@ export async function main(): Promise<void> {
     process.exit(EXIT.error);
   }
   // Support: descript dump <project> <composition> (positional) or --comp <name>
-  const input = positional[0] || null;
   let compName: string | null = options.comp ?? positional[1] ?? null;
 
   const { jwt, projectId } = await resolveProjectId(positional[0], console.error);
@@ -154,7 +154,7 @@ export async function main(): Promise<void> {
     } else {
       process.stdout.write(markdown);
     }
-    if (seqMode) console.error(`\nNext: clean it, then  descript replace-sequence-transcript ${input ?? "<project>"} <cleaned.md>`);
+    if (seqMode) console.error(`\nNext: clean it, then  ${commandLine("replace-sequence-transcript", projectId, { more: ["<cleaned.md>"] })}`);
     return;
   }
 
@@ -188,7 +188,7 @@ export async function main(): Promise<void> {
     markdown = r.markdown;
     console.error(`\nStrike-ready: ${r.stats.taus} taus → ${r.stats.segments} segments, ${r.stats.words} words`);
     console.error(`Mark cuts with ~~strikethrough~~ ONLY — change no other words.`);
-    console.error(`Then: descript edit apply-strikes ${input ?? "<project>"} --composition "${compName}" --from <struck.md>`);
+    console.error(`Then: ${commandLine("edit", "apply-strikes", { more: [projectId], flags: { composition: compName, from: "<struck.md>" } })}`);
   } else {
     const unlabelled = unlabelledSource(sourcesOfProject(projectId) ?? []);
     const r = dumpComposition(doc, compName, {

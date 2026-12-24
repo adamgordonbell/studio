@@ -18,8 +18,8 @@
  *
  * It then prints what it could not decide: words that appeared at the very edge of a kept
  * piece (should the cut grow?), and pieces it could not place. Nothing here edits Descript.
- * The composition is still the old cut: run `descript build --draft <draft> --replace` for a
- * draft that changed, then `descript check`.
+ * The composition may still be the old cut: `descript check` says so, and names the command that
+ * puts each one right (`pull` or `apply`; `build --replace` only for one not edited since its build).
  *
  * It refuses to start from a draft that is not a legal cut of the transcript as it stands
  * (--force overrides): the patch is only as good as the pairing it starts from.
@@ -30,6 +30,7 @@
  * 0 with differences to patch, 1 when the patch would be refused.
  */
 
+import { adviceFrom } from "../lib/command-line.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,13 +71,13 @@ export function syncVerdict(
 }
 
 export async function main() {
-  const { positional, options } = commandFlags({ booleans: ["dry-run", "force"] });
+  const { positional, options } = commandFlags("sync", { booleans: ["dry-run", "force"] });
   const dryRun = "dry-run" in options;
   const force = "force" in options;
 
   const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
-  const named = ptr.sources;
+  const named = ptr.sources, say = adviceFrom("sync");
   if (named.some((s) => !s.transcript)) {
     console.error(`${ptr.dataToml}: no [descript.sequence] transcript to sync`);
     process.exit(EXIT.error);
@@ -132,7 +133,7 @@ export async function main() {
     if (v.ok) return;
     console.log(`\n${rel(d.draft)} is not a clean cut of ${files.join(" and ")} as it stands:\n  ${v.line}`);
     if (!force) {
-      console.error(`Fix the draft first (\`descript check --offline\` lists what is wrong), or pass --force to patch anyway.`);
+      console.error(`Nothing written. Fix the draft first (${say("check", ptr.episodeDir, { flags: { offline: true } })} lists what is wrong), or pass --force to patch anyway.`);
       process.exit(EXIT.error);
     }
   });
@@ -192,6 +193,8 @@ export async function main() {
     console.log(`${rel(d.draft)}: ${verdict.line.split(" — ")[0]}`);
     if (changed) console.log(`  its composition is still the old cut until the change is applied to it`);
   }
+  const { length: recut } = judged.filter((j) => j.changed);
+  console.log(`\nWritten: ${moved.length} transcript(s), ${recut} draft(s) re-cut${broken.length ? `; ${broken.length} not a clean cut (--force)` : ""}${left ? `; ${left} difference(s) LEFT` : ""}. ${say("check", ptr.episodeDir)} says whether a composition is still the old cut, and what to run.`);
   process.exit(v.exit);
 }
 

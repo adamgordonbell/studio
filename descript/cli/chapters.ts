@@ -36,8 +36,9 @@
  * Markers sharing a start time are reported and only the first is kept.
  */
 
+import { commandLine, PROJECT } from "../lib/command-line.js";
 import { readFileSync, writeFileSync } from "fs";
-import { commandFlags, numFlag, orFlagExit } from "./flags.js";
+import { commandFlags, filledIn, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { listMarkers } from "../lib/markers.js";
 import { chaptersFromJson, chaptersFromMarkers, toFfmetadata, toPodcastChapters, toToc } from "../lib/chapters.js";
@@ -71,7 +72,7 @@ async function progressOnStderr<T>(load: () => Promise<T>): Promise<T> {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "format", "offset", "duration"], reads: ["mp3", "from"], writes: ["out", "mp3-out"], booleans: ["force"] });
+  const { positional, options } = commandFlags("chapters", { values: ["comp", "format", "offset", "duration"], reads: ["mp3", "from"], writes: ["out", "mp3-out"], booleans: ["force"] });
   const typed = options.comp;
   const format = (options.format ?? "podcast") as Format;
   if (!FORMATS.includes(format)) fail(`--format must be one of ${FORMATS.join(", ")}`);
@@ -110,7 +111,7 @@ async function main(): Promise<void> {
   note("");
   for (const c of chapters) note(`  ${formatTime(c.startTime).padStart(7)}  ${c.title}${estimated.includes(c.title) ? "  (estimated: anchored inside a clip)" : ""}`);
   for (const d of dropped) note(`  dropped  ${d.title} — ${d.reason}`);
-  if (dropped.length > 0) note(`\n${dropped.length} marker(s) dropped. If these are draft section names, replace the marker set with the published headings: descript markers <project> --comp <name> --set-from transcript.md`);
+  if (dropped.length > 0) note(`\n${dropped.length} marker(s) dropped. If these are draft section names, replace the marker set with the published headings: ${filledIn(commandLine("markers", PROJECT, { flags: { comp: typed ?? "<name>", "set-from": "<transcript.md>" } }))}`);
   if (chapters[0].startTime > 0) note(`\nNote: the first chapter starts at ${formatTime(chapters[0].startTime)}, not 0:00. Some players show the stretch before it as untitled.`);
 
   // ── the published file, when there is one ────────────────────────────────

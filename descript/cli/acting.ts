@@ -11,6 +11,7 @@
  * The reads after a write that a caller would make next (is the row fixed, did it make another, what is
  * to be carried into the episode, how is it undone) are made here, once.
  */
+import { advice } from "../lib/command-line.js";
 import type { StatusResponse } from "../lib/fst/routes.js";
 import { clipName } from "../lib/clip-name.js";
 import { probKey } from "../lib/fst/row-list.js";
@@ -97,7 +98,7 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
   sayReceipt(receiptOf({
     project: { id, ...(name ? { name } : {}) },
     head: { before, after }, saved: known, runs, did: all, open: true, left: [...new Set(left)], undo: did.undo, notDone: did.notDone,
-    noUndo: known ? noUndo : `${UNKNOWN}; \`descript revert ${id}\` lists what was recorded`,
+    noUndo: known ? noUndo : `${UNKNOWN}; ${advice("revert", id, { preview: true })} lists what was recorded`,
     ...(rows ? { rows: {
       asked: rows.asked.map(({ row, state, now }) => ({ id: row.id, state, ...(now ? { now: saidRow(now) } : {}) })),
       new: rows.made.map(saidRow),

@@ -1,6 +1,8 @@
 /**
  * The authoritative command index for the descript CLI — single source of truth
- * for `descript help` AND the drift guard (test/cli-surface.test.ts).
+ * for `descript help` AND the drift guard (test/cli-surface.test.ts). What a command takes, how it
+ * saves, its exit codes and what it may advise next are its row in lib/command-table.ts; a name is one
+ * of that table's, and every one of them is here.
  *
  * Every dispatch case in cli.sh MUST appear here (matched by `name`, aliases in
  * `aliases`), and vice-versa — the test fails CI otherwise. `file` records WHERE
@@ -9,8 +11,10 @@
  * the file's leading docstring for detail; `summary` is the one-liner in the index.
  */
 
+import type { CommandName } from "../lib/command-table.js";
+
 export interface Command {
-  name: string;
+  name: CommandName;
   aliases?: string[];
   group: string;
   file: string; // repo-relative path, or "inline" (implemented in cli.sh)
@@ -30,7 +34,7 @@ export const GROUP_ORDER = [
   "Compare & test",
 ] as const;
 
-export const COMMANDS: Command[] = [
+const LISTED = [
   // Build & edit
   { name: "build", group: "Build & edit", file: "cli/build-project.ts", summary: "Construct a composition from a draft (validates draft, labels tracks first)" },
   { name: "pin", group: "Build & edit", file: "cli/pin.ts", summary: "Write/replace/clear one draft line's {@t} take anchor (a time, or take<N> read from the project; --takes lists them) — edits only the draft" },
@@ -125,7 +129,11 @@ export const COMMANDS: Command[] = [
   { name: "compare-live", group: "Compare & test", file: "cli/compare-composition.ts", summary: "Compare a draft against a live project's composition" },
   { name: "roundtrip", group: "Compare & test", file: "cli/roundtrip-test.ts", summary: "Export→import→re-export→diff (single, --all, or --fixtures)" },
   { name: "live-walk", group: "Compare & test", file: "scripts/live-walk.ts", summary: "One episode through every step (create, spread, dump, build, pull, check, apply) against real Descript, on a sandbox project it makes from --source's recordings and deletes at the end; --fuzz <seed>: random edits after the build" },
-];
+] as const satisfies readonly Command[];
+
+/** The commands of the table with no line above: none, or this does not compile. */
+type Unlisted = Exclude<CommandName, (typeof LISTED)[number]["name"]>;
+export const COMMANDS: readonly Command[] = LISTED satisfies [Unlisted] extends [never] ? readonly Command[] : { "has no line in cli/commands.ts": Unlisted };
 
 /** All names + aliases a user can type. */
 export function allInvocableNames(): string[] {

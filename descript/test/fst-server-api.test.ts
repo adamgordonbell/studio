@@ -14,7 +14,7 @@ import { tierDoc } from "./ui-edit-slice.js";
 import * as INV from "./fst-edit-invariants.js";
 import { formatTime } from "../lib/utils.js";
 import { readResolved } from "../lib/fst/resolved.js";
-import { runsOf } from "../cli/revert.js";
+import { runsOf } from "../lib/fst/runs.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
 import type { EditStateResponse, FindingRow, LastWrite, LintResponse } from "../lib/fst/routes.js";
 import { COMP, PROJECT, SETTLE, getLintRows, editState, redactOthers, freeFillers, type Api, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";

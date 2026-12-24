@@ -43,7 +43,8 @@
  * be read.
  */
 
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandLine } from "../lib/command-line.js";
+import { commandFlags, filledIn, GATE_FLAGS } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
@@ -91,7 +92,7 @@ function lintCounts(doc: DescriptDocument): CheckState["lint"] {
 }
 
 export async function main() {
-  const { positional, options } = commandFlags({ values: ["ops", "allow-unproven", "composition", "sequence"], booleans: ["apply", "no-sync", "verbose", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("fix-run", { values: ["ops", "allow-unproven", "composition", "sequence"], booleans: ["apply", "no-sync", "verbose", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const verbose = "verbose" in options;
   const [input] = positional;
@@ -107,7 +108,7 @@ export async function main() {
     process.exit(FIX_RUN_EXIT.notAllKept);
   }
   console.log(`Order: ${order.map((o) => `${o.name}${o.undoExact === "proven" ? "" : " (undo NOT guaranteed)"}`).join(" → ")}`);
-  for (const r of refused) console.log(`refused  ${r.op}: ${r.why}`);
+  for (const r of refused) console.log(filledIn(`refused  ${r.op}: ${r.why}`));
 
   // The store prints a warning for every clip whose text and words disagree in count, a few
   // lines each and hundreds a run: counted, and shown with --verbose.
@@ -220,7 +221,7 @@ export async function main() {
   store.discard(projectId);
   if (!apply) console.log(`\n(dry run: ${applied} op(s) would be kept. --apply saves each as its own commit)`);
   else {
-    console.log(`\n${saved} op(s) saved.${saved ? ` Undo one later by type: descript revert ${input} --op <type>` : ""}`);
+    console.log(`\n${saved} op(s) saved.${saved ? ` Undo one later by type: ${commandLine("revert", input, { flags: { op: "<type>" } })}` : ""}`);
     if (saved && dataToml && !("no-sync" in options)) followEpisode(dataToml, inStep);
   }
   const code = fixRunExitCode(res);

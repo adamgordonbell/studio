@@ -131,7 +131,7 @@ function diffKeeps(
 }
 
 async function main(): Promise<void> {
-  const { positional: [projectDir], options } = commandFlags({ booleans: ["regenerate"] });
+  const { positional: [projectDir], options } = commandFlags("sync-motion", { booleans: ["regenerate"] });
   const regenerate = "regenerate" in options;
 
   if (!projectDir) {

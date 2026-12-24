@@ -123,7 +123,7 @@ describe("an interview line the build left as text", () => {
     expect(p.draft).toBe(withLine); // the bracketed name is the clip's label, not words of the line
     expect(p).toMatchObject({ changes: [], asText: [at] });
     expect(inStep(p)).toBe(false);
-    expect(pullNotes(p).join("\n")).toMatch(new RegExp(`line ${at}: text in the composition, so not heard`));
+    expect(pullNotes(p, { episode: "e", projectId: "p", comp: "draft6", draft: "draft6.md" }).join("\n")).toMatch(new RegExp(`line ${at}: text in the composition, so not heard`));
   });
   it("the same with no narration named", async () => {
     const { doc, sources, withLine, at } = await withText();

@@ -67,7 +67,7 @@ function showVictims(victims: TrimVictim[]): void {
 }
 
 function main(): void {
-  const { options } = commandFlags({ values: ["days", "max-gb"], booleans: ["prune"] });
+  const { options } = commandFlags("prune-audio", { values: ["days", "max-gb"], booleans: ["prune"] });
   const prune = "prune" in options;
   const { days, gb: maxGb } = orFlagExit(() => ({ days: numFlag(options, "days", { min: 0 }), gb: numFlag(options, "max-gb", { min: 0 }) }));
   const opts = {

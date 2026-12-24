@@ -21,7 +21,7 @@ import { runMain } from "./exit.js";
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["name"], booleans: ["force"] });
+  const { positional, options } = commandFlags("clone", { values: ["name"], booleans: ["force"] });
   const input = positional[0] ?? null;
   const cloneName = options.name ?? null;
   const force = "force" in options;

@@ -29,7 +29,7 @@ import { EXIT, runMain } from "./exit.js";
 const __dir = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = join(__dir, "../test/fixtures/120");
 
-const { positional: [projectArg], options } = commandFlags({ values: ["sequence"], writes: ["out"], booleans: ["fixture"] });
+const { positional: [projectArg], options } = commandFlags("view", { values: ["sequence"], writes: ["out"], booleans: ["fixture"] });
 const outPath = options.out ?? "/tmp/waveform-overview.html";
 const sequenceName = options.sequence;
 const useFixture = "fixture" in options || !projectArg;

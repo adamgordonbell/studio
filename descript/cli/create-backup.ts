@@ -25,7 +25,7 @@ import { resolveProjectId } from "./shared.js";
 import { EXIT, runMain } from "./exit.js";
 
 async function main(): Promise<void> {
-  const { positional: [input], options } = commandFlags({ writes: ["output"], booleans: ["force"] });
+  const { positional: [input], options } = commandFlags("backup", { writes: ["output"], booleans: ["force"] });
   const force = "force" in options;
   let outputPath = options.output;
 

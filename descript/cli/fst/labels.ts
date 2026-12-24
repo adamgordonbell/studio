@@ -5,11 +5,13 @@
  * by their stamp), and the notices for the ones that are not today's. Owns which files it has told the log about.
  * Must not know the lint or the routes.
  */
+import { fillIn } from "../../lib/command-line.js";
 import path from "node:path";
 import { trackMeta } from "../../lib/audio/resolve-energy.js";
 import type { BannerNote } from "../../lib/fst/routes.js";
 import type { TrackName } from "../../lib/id-types.js";
-import { asCurrent, labelsDirFor, labelsFileStamp, labelSlug, readTrackLabels, RELABEL_HINT, STALE_LABELS, trackNamed, type Labeling } from "../../lib/labels.js";
+import { asCurrent, labelsDirFor, labelsFileStamp, labelSlug, readTrackLabels, STALE_LABELS, trackNamed, type Labeling } from "../../lib/labels.js";
+import { RELABEL_HINT } from "../../lib/relabel-hint.js";
 import type { ResolvedProject } from "../../lib/types.js";
 
 export interface Labels {
@@ -47,7 +49,7 @@ export function labels(pinned?: string): Labels {
       project.tracks.flatMap((t, i) => {
         const meta = trackMeta(project, t, i);
         const why = meta && asCurrent(of(project, projectId, meta.name)).why;
-        return why ? [{ id: `labels:${labelSlug(meta.name)}`, message: `${meta.name}: ${why} — ${RELABEL_HINT}` }] : [];
+        return why ? [{ id: `labels:${labelSlug(meta.name)}`, message: fillIn(`${meta.name}: ${why} — ${RELABEL_HINT}`, { project: projectId }) }] : [];
       }),
   };
 }

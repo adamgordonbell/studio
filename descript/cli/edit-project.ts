@@ -75,15 +75,16 @@
 
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
-import { commandFlags, GATE_FLAGS, orFlagExit } from "./flags.js";
+import { commandFlags, filledIn, GATE_FLAGS, orFlagExit } from "./flags.js";
 import { plannedOp, planEditRun, type OperationName, type OpOptions, type OptionTexts, type PlannedOp } from "./edit-plan.js";
 import { formatOpStats, spreadBatchStats, type OpStats, type SpreadCrosstalkStats } from "./edit-report.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { ensureLabels } from "./ensure-labels.js";
+import { RELABEL_HINT } from "../lib/relabel-hint.js";
 import { localProjectId } from "../lib/project-local-id.js";
 import { Refused } from "../lib/refused.js";
-import { asCurrent, labelsDirFor, notCurrent, readTrackLabels, RELABEL_HINT } from "../lib/labels.js";
+import { asCurrent, labelsDirFor, notCurrent, readTrackLabels } from "../lib/labels.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { computeResolveSliverEdits, type SliverKeep } from "../lib/resolve-slivers-edits.js";
@@ -178,7 +179,7 @@ async function labelsForSpread(project: ResolvedProject, ctx: OpContext): Promis
   if (notCurrent(project, dir).some((l) => l.is !== "missing")) await ensureLabels(project, { fetcher: ctx.fetchAudio, preferExisting: true, projectId: ctx.projectId });
   const left = notCurrent(project, dir), bad = left.filter((l) => l.is !== "missing");
   if (bad.length) throw new Refused(`${bad.map((l) => `${l.name}: ${l.why}`).join("; ")}, and they could not be made again (is the track's audio there?). ${RELABEL_HINT}`);
-  for (const l of left) console.log(`   ⚠ ${l.name}: ${l.why}; its spreads are placed by the transcript's word times. ${RELABEL_HINT} for better ones`);
+  for (const l of left) console.log(filledIn(`   ⚠ ${l.name}: ${l.why}; its spreads are placed by the transcript's word times. ${RELABEL_HINT} for better ones`));
 }
 
 type OperationMap = { [K in OperationName]: Operation<K> };
@@ -481,7 +482,7 @@ export const OPERATIONS: OperationMap = {
       // Say it out loud rather than reporting a clean run off no data.
       for (const { track, labels } of tracks) {
         const { why } = asCurrent(labels);
-        if (why) console.log(`   ⚠ no labels to go by for ${track.name} (${why}) — nothing is absorbed where that track plays; ${RELABEL_HINT}`);
+        if (why) console.log(filledIn(`   ⚠ no labels to go by for ${track.name} (${why}) — nothing is absorbed where that track plays; ${RELABEL_HINT}`));
       }
       const tiles = silenceTilesByRef(project, tracks.map(({ track, labels }) => ({ track, tiling: asCurrent(labels).tiling ?? null })));
       const ignores = readIgnores(ctx.projectId);
@@ -536,7 +537,7 @@ export function loadEditDefaults(): Record<string, OptionTexts | undefined> {
 }
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({
+  const { positional, options } = commandFlags("edit", {
     values: ["name", "composition", "speed", "sequence", "pool", "only", "max-spread", "range"], reads: ["draft", "from"],
     booleans: ["dry-run", "force", "no-sync", ...GATE_FLAGS],
     aliases: { "silent-speed": "speed" }, // the flag's old name
@@ -553,7 +554,7 @@ export async function main(): Promise<void> {
     console.error("");
     console.error("Legacy aliases: trim-silence, speed-silence, absorb-slivers");
     console.error("");
-    console.error("All edits are live. If you need safety, run `descript clone` first.");
+    console.error("All edits are live. If you need safety, run `descript clone <project>` first.");
     console.error("If no project ID is given, shows a picker of recent projects.");
     process.exit(EXIT.error);
   }

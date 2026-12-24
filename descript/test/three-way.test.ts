@@ -115,6 +115,7 @@ it("words, and a change that only names a place", () => {
   expect([onlyPins({ before: "A b.", after: "A b. {@12:01.5}" }), onlyPins({ before: "A b.", after: "A. {@1}" })]).toEqual([true, false]);
 });
 
+const AT = { episode: "e", projectId: "p", comp: "d", draft: "/e/d.md" };
 describe("which side was edited", () => {
   const put = (text: string) => text.replace("one two ", "one zwei "), cut = BASE.replace("four five", "four");
   const taken = BASE.replace(" six seven", " six {@12.5} seven");
@@ -125,7 +126,7 @@ describe("which side was edited", () => {
     const s = threeWay(BASE, draft, played);
     expect(movedOf(s)).toBe(moved);
     // `check` names the command (cli/check-rows.ts): carried out, it leaves nothing the two do not share
-    const commands = [...fixFor(moved, false).matchAll(/`descript (\w+)`/g)].map((m) => m[1]);
+    const commands = [...fixFor(moved, false, AT).matchAll(/`descript (\w+) [^`]+`/g)].map((m) => m[1]);
     expect(needsPull(moved)).toBe(commands[0] === "pull" && moved !== "neither");
     if (moved === "conflict") return;
     let at = { draft, played };
@@ -134,7 +135,7 @@ describe("which side was edited", () => {
     if (moved === "both") expect(at.draft).toBe(put(cut)); // and nothing of either side is lost
   });
   it("with no record: both ways round, or the draft's where nothing touched the composition since its build", () => {
-    expect(fixFor("unknown", false)).toMatch(/^If the draft was edited, `descript apply`.*If the composition was edited, `descript pull`/);
-    expect(fixFor("unknown", true)).toMatch(/not been edited since it was built.*`descript build --replace`/);
+    expect(fixFor("unknown", false, AT)).toMatch(/^If the draft was edited, `descript apply [^`]+`.*If the composition was edited, `descript pull [^`]+`/);
+    expect(fixFor("unknown", true, AT)).toMatch(/not been edited since it was built.*`descript build p --draft \/e\/d\.md --name "d" --replace`/);
   });
 });

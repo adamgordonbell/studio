@@ -116,7 +116,7 @@ function build(loaded: ResolvedProject, comp: string, spec: BedsPlanSpec, files:
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp"], reads: ["score", "kit"], booleans: ["apply", "force", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("beds", { values: ["comp"], reads: ["score", "kit"], booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const [input, typedPlan] = positional;

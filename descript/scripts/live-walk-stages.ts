@@ -13,7 +13,7 @@ import { unlabelledSource } from "../lib/episode/sources.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import {
   addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, describePlan, editHeadings, firstToEnd,
-  fixWords, handCuts, headingChanges, clipsListed, interviewEdits, lastLines, lineKinds, lineOfOneClip, namesCut, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds, saidAgain,
+  fixWords, handCuts, headingChanges, clipsListed, interviewEdits, lastLines, lineKinds, lineOfOneClip, namesCut, namesPull, NARRATION, notOurs, offeredTakes, pinTake, removeEnds, restoreEnds, saidAgain,
   STAGES, timesSaid, TRANSCRIPT, withoutLine, withoutSecrets, wordsOff, type AppliedPlan, type Cut, type Fix, type SaidAgain, type StageName, type WalkStage,
 } from "../lib/episode/live-walk.js";
 import type { ProjectInfo } from "../lib/types.js";
@@ -301,7 +301,7 @@ export const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const first = await run(w, "check-episode.ts", w.dir), { broken } = checkHolds(first);
     const link = broken.some((l) => l.startsWith("composition = draft"));
     expect(w, first, (link || !off) && wordsOff(first.out) === off, off ? `check to fail on the ${off} word(s) the build named` : "check to name no word, as the build named none");
-    if (off) expect(w, first, /^FAIL {2}composition = draft .*`descript pull` makes the draft follow it/m.test(first.out), "check to name pull");
+    if (off) expect(w, first, namesPull(first.out), "check to name pull");
     const pulled = await done(w, undefined, "pull-draft.ts", w.dir);
     const held = await check(w);
     await done(w, IN_STEP, "pull-draft.ts", w.dir);

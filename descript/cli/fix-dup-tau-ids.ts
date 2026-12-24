@@ -40,7 +40,7 @@ import { ALL_SCENES, documentScenes, sceneLabel } from "../lib/doc-scenes.js";
 import type { DescriptDocument, TauAnchor } from "../lib/types.js";
 import { DEFAULT_FST_PORT } from "../lib/fst/port.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { commandFlags, numFlag, orFlagExit } from "./flags.js";
+import { programFlags, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -101,7 +101,7 @@ export function remintDuplicateTauIds(doc: DescriptDocument): { old: string; new
 }
 
 async function main(): Promise<void> {
-  const { positional: [project], options } = commandFlags({ values: ["port"], booleans: ["check", "force"] });
+  const { positional: [project], options } = programFlags({ values: ["port"], booleans: ["check", "force"] });
   const check = "check" in options;
   const force = "force" in options;
   const extra = orFlagExit(() => numFlag(options, "port", { min: 1, max: 65535, int: true }));

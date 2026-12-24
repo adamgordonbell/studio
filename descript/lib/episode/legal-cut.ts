@@ -10,6 +10,7 @@
  * which place of several a line means is lib/episode/takes.ts's.
  */
 
+import { advice, EPISODE } from "../command-line.js";
 import { draftModel } from "../build/draft-model.js";
 import { pushTo } from "../maps.js";
 import { draftReader, readingOf, type Sources } from "./sources.js";
@@ -72,6 +73,6 @@ export function legalCut(draft: string, sources: Sources<string>, said: readonly
 export function pullDecision(v: LegalVerdict, force: boolean, names: { draft: string; transcript: string }): { write: boolean; exit: 0 | 1; message: string } {
   if (v.ok) return { write: true, exit: 0, message: `Written. ${names.draft} is a clean cut of ${names.transcript}` };
   const why = [`  ${v.line}`, ...v.bad].join("\n");
-  if (force) return { write: true, exit: 1, message: `Written (--force), though ${names.draft} is not a clean cut of ${names.transcript}:\n${why}` };
-  return { write: false, exit: 1, message: `Not written: the draft would not be a clean cut of ${names.transcript}.\n${why}\n\`descript check --offline\` lists what is wrong in the draft as it is. --force writes it anyway.` };
+  if (force) return { write: true, exit: 1, message: `Written (--force), though ${names.draft} is not a clean cut of ${names.transcript}:\n${why}\nWritten (--force), with the ${v.bad.length} piece(s) above.` };
+  return { write: false, exit: 1, message: `Not written: the draft would not be a clean cut of ${names.transcript}.\n${why}\nNot written: ${advice("check", EPISODE, { flags: { offline: true } })} lists what is wrong in the draft as it is. --force writes it anyway.` };
 }

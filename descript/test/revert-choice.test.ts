@@ -1,4 +1,4 @@
-/** What `descript revert` lists and chooses (cli/revert.ts), and that it chooses before the return gate. */
+/** What `descript revert` lists and chooses (lib/fst/runs.ts), and that it chooses before the return gate. */
 import { afterEach, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
 
@@ -12,7 +12,7 @@ vi.mock("../lib/fst/undo-rows.js", () => ({ undoRows: h.undo }));
 vi.mock("../lib/fst/revert-since.js", async (orig) => ({ ...(await orig<typeof import("../lib/fst/revert-since.js")>()), revertGuards: () => ({ run: () => ({ rewrites: [] }), row: () => null }) }));
 const EMPTY = { compositions: [], sequences: [], tracks: [], doc: { compositions: [] } };
 
-import { rowLines, runLines, runsOf, unitsToUndo } from "../cli/revert.js";
+import { rowLines, runLines, runsOf, unitsToUndo } from "../lib/fst/runs.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 
 const entry = (id: string, op: string, minute: number, run?: string) =>

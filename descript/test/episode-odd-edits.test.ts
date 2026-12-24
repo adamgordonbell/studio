@@ -108,6 +108,6 @@ describe("pull", () => {
   it("a clip dragged back over the end of the line before: in step, and the pull says a build would play it once", async () => {
     const p = await pull(dragged("And I would say, \"Let's go have team lunch", -2.28, 0));
     expect(p.draft).toContain("\n\n> Gwyn: table with me. And I would say,");
-    expect(pullNotes(p).join("\n")).toMatch(/a line near it plays some of the audio of "table with me\. And I would say.*a build would play it once/);
+    expect(pullNotes(p, { episode: "e", projectId: "p", comp: "draft6", draft: "draft6.md" }).join("\n")).toMatch(/a line near it plays some of the audio of "table with me\. And I would say.*a build would play it once/);
   });
 });

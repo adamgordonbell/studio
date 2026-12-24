@@ -234,7 +234,7 @@ function printSummary(results: RoundtripResult[]): void {
 // ─── Main ───────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const { positional: [input], options } = commandFlags({ booleans: ["all", "fixtures"] });
+  const { positional: [input], options } = commandFlags("roundtrip", { booleans: ["all", "fixtures"] });
   const allMode = "all" in options;
   const fixturesMode = "fixtures" in options;
 

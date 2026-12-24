@@ -10,11 +10,11 @@ import { tauCompStarts } from "../lib/coordinate-clock.js";
 import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import type { Tau } from "../lib/types.js";
 import { formatTimeMillis } from "../lib/utils.js";
-import { commandFlags } from "./flags.js";
+import { programFlags } from "./flags.js";
 import { EXIT, runMain } from "./exit.js";
 
 async function main() {
-  const [projectId, refMatch] = commandFlags({}).positional;
+  const [projectId, refMatch] = programFlags({}).positional;
   if (!projectId || !refMatch) {
     console.error("Usage: tsx descript/cli/find-ref-uses.ts <project-id> <ref-id-or-prefix>");
     process.exit(EXIT.error);

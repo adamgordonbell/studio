@@ -84,8 +84,10 @@ export function readsSource(text: string, counted: (name: string) => boolean = (
   return /child_process/.test(text) && /(?<![.\w])(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\((?!\s*["'](ffmpeg|ffprobe|uv)["'])/.test(code) ? "starts a program" : null;
 }
 
-/** Code of ours that builds the page from client/, starts another command, or prints a command's own header (cli/help.ts): any source may count. */
-const runsSource = (file: string, text: string): boolean => /\besbuild\b|["']tsx["']/.test(strip(text)) || file.endsWith("/cli/help.ts");
+/** A command of ours started with its file written out: `"tsx", "cli/sync-episode.ts"`. */
+const STARTS = /["']tsx["']\s*,\s*["']([\w./-]+\.ts)["']/g;
+/** Code of ours that builds the page from client/, starts a command it does not name (STARTS), or prints a command's own header (cli/help.ts): any source may count. */
+const runsSource = (file: string, text: string): boolean => /\besbuild\b|["']tsx["']/.test(strip(text).replace(STARTS, "")) || file.endsWith("/cli/help.ts");
 
 /** `import type … from` and `export type … from`: gone before the code runs. */
 const TYPES_ONLY = /^[ \t]*(import|export)\s+type\s+(?!from\b)[^;"'`]*?\bfrom\s*["'][^"'\n]+["'];?/gm;
@@ -159,11 +161,13 @@ export class TestInputs {
       const text = whole.replace(TYPES_ONLY, "");
       const found = CODE.test(f) ? ts.preProcessFile(text, true, true).importedFiles.map((i) => i.fileName) : [];
       const mocked = [...text.matchAll(/\b(?:vi\.\w+|importActual|importOriginal|original)\s*(?:<[^(]*>)?\(\s*["'](\.[^"']+)["']/g)].map((m) => m[1]);
+      const code = strip(text);
+      // a command it starts by name counts as one it imports: from the package's folder, where commands run
+      const started = f.startsWith(path.join(this.root, "test") + path.sep) ? [] : [...code.matchAll(STARTS)].map((m) => path.join(this.root, m[1])).filter((to) => fs.existsSync(to));
       const imports = [...new Set([...found, ...mocked])].flatMap((name) => {
         const to = ts.resolveModuleName(name, f, this.options, ts.sys, this.resolution).resolvedModule?.resolvedFileName;
         return to && !to.includes("/node_modules/") ? [to] : [];
-      });
-      const code = strip(text);
+      }).concat(started);
       // imported, or named in a string as when it is started by name
       const packages = [...new Set([...found.filter((n) => /^[@\w]/.test(n) && !n.startsWith("node:")), ...[...code.matchAll(/["'`]((?:@[\w.-]+\/)?[\w.-]+)(?:\/[\w./-]*)?["'`]/g)].map((m) => m[1]).filter((n) => this.lock.packages?.[""] && n in { ...this.lock.packages[""].dependencies, ...(this.lock.packages[""] as { devDependencies?: object }).devDependencies })].map((n) => n.split("/").slice(0, n.startsWith("@") ? 2 : 1).join("/")))];
       // `env.NAME`, and a name in a string: some are read as env[name]

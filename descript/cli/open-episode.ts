@@ -3,10 +3,13 @@
  * Relative paths are read from where the command was typed (STUDIO_CWD).
  */
 
+import path from "node:path";
 import { dataTomlForProject, episodeNamed, findDataToml, loadEpisodePointers, type CompositionPointer, type EpisodePointers } from "../lib/episode/pointers.js";
 import type { EpisodeSequences } from "../lib/build/speaker-route.js";
 import { pickSequence } from "../lib/episode/sequence-markdown.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { nowAbout } from "./flags.js";
+import { noEpisode } from "./first-arg.js";
 import { callerDir } from "./typed-path.js";
 import { compositionOrExit } from "./shared.js";
 import { EXIT } from "./exit.js";
@@ -20,16 +23,35 @@ function orExit<T>(read: () => T): T {
   }
 }
 
+/** The episode the command is about, which its advice names from here on. */
+function about<E extends EpisodePointers | null>(ptr: E): E {
+  if (ptr) nowAbout({ project: ptr.projectId, episode: ptr.episodeDir });
+  return ptr;
+}
+
 /** For a command that takes an episode: a folder, a data.toml, a number, or nothing (the
  *  nearest data.toml at or above). */
-export const openEpisode = (arg: string | undefined): EpisodePointers => orExit(() => loadEpisodePointers(findDataToml(arg, callerDir())));
+export const openEpisode = (arg: string | undefined): EpisodePointers => {
+  let dataToml: string;
+  try {
+    dataToml = findDataToml(arg, callerDir());
+  } catch (e) {
+    console.error(noEpisode(arg, (e as Error).message));
+    process.exit(EXIT.error);
+  }
+  return about(orExit(() => loadEpisodePointers(dataToml)));
+};
 
 /** For a command that takes a project or an episode: null means a project. */
-export const openEpisodeIfNamed = (arg: string): EpisodePointers | null => orExit(() => episodeNamed(arg, callerDir()));
+export const openEpisodeIfNamed = (arg: string): EpisodePointers | null => about(orExit(() => episodeNamed(arg, callerDir())));
 
 /** The data.toml of the episode a project is being cut in, or null when no episode names it. One
  *  that may name it and is broken is an error: ask before anything is written. */
-export const dataTomlOfProject = (projectId: string): string | null => orExit(() => dataTomlForProject(projectId));
+export function dataTomlOfProject(projectId: string): string | null {
+  const dataToml = orExit(() => dataTomlForProject(projectId));
+  if (dataToml) nowAbout({ episode: path.dirname(dataToml) });
+  return dataToml;
+}
 
 /** The recordings of the episode a project is being cut in, for a command that is given the project:
  *  which sequence is the unlabelled one. Undefined when no episode names the project. */

@@ -120,7 +120,7 @@ export function repointMedia(doc: DescriptDocument, mediaRefId: string, assetGui
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["tolerance-ms"], reads: ["current"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("replace-media", { values: ["tolerance-ms"], reads: ["current"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
   const force = "force" in options;
   const toleranceMs = orFlagExit(() => numFlag(options, "tolerance-ms", { min: 0 })) ?? DEFAULT_TOLERANCE_MS;

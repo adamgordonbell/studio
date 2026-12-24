@@ -44,6 +44,10 @@ const FILES: Record<string, string> = {
   "lib/unrelated.ts": "export const u = 1;",
   "cli/page.ts": `import { build } from "esbuild"; export const page = () => build;`,
   "client/main.ts": "export {};",
+  "test/follows.test.ts": `import { f } from "../lib/follows.js"; f();`,
+  "lib/follows.ts": `export const f = () => spawnSync("npx", ["tsx", "cli/run.ts", "x"]);`,
+  "test/follows-any.test.ts": `import { f } from "../lib/follows-any.js"; f("run");`,
+  "lib/follows-any.ts": "export const f = (name) => spawnSync(\"npx\", [\"tsx\", `cli/${name}.ts`]);",
   "cli/run.ts": `import { u } from "../lib/unrelated.js"; u;`,
   "package-lock.json": "{}",
   "package.json": `{"type":"module","scripts":{"a":"b"}}`,
@@ -179,6 +183,13 @@ describe("the hash of a test file's inputs", () => {
     expect(withChange("client/main.ts", "test/page.test.ts")).not.toBe(hash("test/page.test.ts"));
   });
 
+  it("counts a command our code starts by its name, with what that imports, and no other source", () => {
+    const test = "test/follows.test.ts";
+    for (const f of ["cli/run.ts", "lib/unrelated.ts"]) expect(withChange(f, test), f).not.toBe(hash(test));
+    expect(withChange("lib/one.ts", test)).toBe(hash(test));
+    expect(withChange("lib/one.ts", "test/follows-any.test.ts")).not.toBe(hash("test/follows-any.test.ts"));
+  });
+
   describe("of files named through test/our-files.ts", () => {
     const test = "test/names.test.ts";
     it.each(["lib/one.ts", "client/main.ts", "cli/run.ts", "lib/unrelated.ts"])("changes with a byte of %s", (file) => {
@@ -219,7 +230,9 @@ describe("this repository's tests", () => {
     const editor = (inputs as unknown as { editor(): string[] }).editor().map((f) => path.relative(root, f));
     expect(was).toMatch(/^[0-9a-f]{40}$/);
     for (const f of ["cli/fst-serve.ts", "client/widgets/problems.ts", "cli/fst-save-check-worker.ts", "lib/store/apply-edits.ts", "lib/lint/index.ts"]) expect(editor).toContain(f);
-    for (const f of ["cli/edit-project.ts", "cli/help.ts", "lib/build/build-composition.ts", "lib/comp-roundtrip/push.ts"]) expect(editor).not.toContain(f);
+    // a save starts the pull (lib/episode/follow.ts), and the pull asks what an apply would do
+    for (const f of ["cli/pull-draft.ts", "lib/comp-roundtrip/push.ts"]) expect(editor).toContain(f);
+    for (const f of ["cli/edit-project.ts", "cli/help.ts", "cli/comp-roundtrip.ts", "lib/build/build-composition.ts"]) expect(editor).not.toContain(f);
   });
 
   it("an undo test reaches the edit engine, through its helpers", () => {

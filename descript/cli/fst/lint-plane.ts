@@ -36,10 +36,10 @@ export interface Found {
 }
 
 export interface LintPlane {
-  /** `issues`, with the rules that could not look. */
+  /** The findings of the head as it is when they are handed over, never of one an edit has replaced, and
+   *  the rules that could not look. Those who wait are answered in the order they asked: a write asks as
+   *  soon as it is made, so its History row and undo plan are there before a page has the new list. */
   found(view: View): Promise<Found>;
-  /** The findings of the head as it is when they are handed over, never of one an edit has replaced. */
-  issues(view: View): Promise<Issue[]>;
   /** The findings of the head, if they have been worked out. */
   cached(view: View): Issue[] | null;
   /** How loud each ref is over time. */
@@ -172,7 +172,6 @@ export function lintPlane(o: {
   return {
     check,
     found,
-    issues: async (view) => (await found(view)).issues,
     cached: (view) => kept.get(view)?.found.cached?.issues ?? null,
     mix: (view) => valuesOf(view).mix.latest(),
     tracks,

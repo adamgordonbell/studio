@@ -104,7 +104,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
       const was = pipeline.session;
       const s = await o.open(was.projectId, was.shown.view.scope || was.shown.problem ? { remembered: was.shown.name } : {}); // over twins, stay in the open one
       // The page needs the document to draw; the findings come when they are there.
-      void o.lint.issues(s.shown.view).catch((e: Error) => console.warn(`   (reload: lint failed: ${e.message})`));
+      void o.lint.found(s.shown.view).catch((e: Error) => console.warn(`   (reload: lint failed: ${e.message})`));
       x.sendJson("/reload", { project: s.name, comps: s.compNames, reloaded: true });
       tellMoved(s, x.query("/reload", "by"));
       pages.broadcast("reload", {});

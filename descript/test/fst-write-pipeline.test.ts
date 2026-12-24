@@ -8,6 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SaveFailed, type Cursor, type Saved, type Saver, type ToSave } from "../cli/fst/saver.js";
+import { labels as labelsOf } from "../cli/fst/labels.js";
+import { lintPlane } from "../cli/fst/lint-plane.js";
 import { headNumbers, Session } from "../cli/fst/session.js";
 import { WritePipeline, type Findings, type Outcome, type WriteOrder } from "../cli/fst/write-pipeline.js";
 import { readIgnores } from "../lib/fst/ignores.js";
@@ -19,6 +21,8 @@ import { asTrackName, trackByName } from "../lib/id-types.js";
 import { asRef, asSeq, type RefT } from "../lib/clock-types.js";
 import { tilingTo } from "./tiling-fixture.js";
 import { CUT as COMP, FIXTURES } from "./edit-table-fixtures.js";
+
+vi.mock("../lib/audio/resolve-energy.js", async (real) => ({ ...(await real<object>()), resolveProjectEnergy: async () => new Map(), resolveTrackEnergyAsync: async () => [] })); // the fixtures have no audio
 
 const start = FIXTURES.plain();
 const numbers = headNumbers();
@@ -66,7 +70,7 @@ function setup(o: { findings?: Partial<Findings>; doc?: typeof start } = {}) {
   const session = newSession("p", o.doc);
   const p = new WritePipeline(opened(session), {
     saver,
-    findings: { issues: async () => [], cached: () => null, mix: async () => new Map() as never, tiles: async () => ({}), ...o.findings },
+    findings: { found: async () => ({ issues: [], notRun: [] }), cached: () => null, mix: async () => new Map() as never, tiles: async () => ({}), ...o.findings },
     labelsFor: () => () => null,
     tell: (event, data) => void told.push({ event, data: data as Record<string, unknown> }),
     watched: () => true,
@@ -112,6 +116,19 @@ describe("an edit and its save", () => {
     s.ok();
     await p.settled();
     expect([p.pending, p.saved.doc === session.doc, p.saved.headRef]).toEqual([0, true, `p-${session.seq}`]);
+  });
+
+  it("has its History row and undo plan out before a page that asked after it has the new findings", async () => {
+    // The page undoes at once only with the plan in hand; the real lint, as who waits on what is the question.
+    const lint = lintPlane({ backend: { audio: () => Promise.reject(new Error("no audio")) }, labels: labelsOf(undefined), diskCache: null, onReady: () => {} });
+    const { p, session, save, told, write } = setup({ findings: lint });
+    await lint.found(p.session.shown.view);
+    await write(mute(1)).applied;
+    await lint.found(p.session.shown.view); // as /lint does
+    expect(told.map((t) => t.event)).toEqual(["applied", "avail"]);
+    expect(told[1].data).toMatchObject({ undo: true, planSeq: session.seq, undoPlan: expect.any(Array) });
+    (await save(0)).ok();
+    await p.settled();
   });
 
   it("edits made during a save go out together in the next one", async () => {
@@ -183,7 +200,7 @@ describe("an edit and its save", () => {
 
   it("a write waiting behind one that is undone is not made on the timeline without it", async () => {
     let relint!: () => void;
-    const { p, session, save, write } = setup({ findings: { issues: () => new Promise((r) => (relint = () => r([]))) } });
+    const { p, session, save, write } = setup({ findings: { found: () => new Promise((r) => (relint = () => r({ issues: [], notRun: [] }))) } });
     const { doc } = session;
     await write(mute(1)).applied; // applied; its relint holds the turn
     const behind = write(mute(2));

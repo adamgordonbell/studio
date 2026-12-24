@@ -1,6 +1,6 @@
 // Grade: a recording's white balance and levels, measured once, kept beside it, applied by the renderer.
 //
-// The grade is the `lightgrade` curve (scripts/lightgrade), one straight line per colour channel: grey-world
+// The grade is the `lightgrade` curve (src/tools/helpers/lightgrade), one straight line per colour channel: grey-world
 // gains over the neutral parts of the frame, then levels from the luma percentiles. `prep whiten` used to bake it
 // into a re-encoded copy; here it is a few numbers, so the picture is never re-encoded for colour and the grade can
 // change without a new file.
@@ -14,8 +14,8 @@
 // A recording studio.yaml calls a `camera` (src/project.ts recordingKinds) is measured by compile itself when it has
 // no current sidecar; a `screen` is never graded; one with no kind gets only what a sidecar says (gradeAction).
 //
-// Teeth whitening is not a filter and stays in `prep whiten`. A recording graded there has no sidecar, and its take
-// record (picture.grade cut|full) keeps compile from grading it again.
+// Teeth whitening is drawn at render (src/effects.ts). A recording graded by the retired `prep whiten` has no sidecar,
+// and its take record (picture.grade cut|full) keeps compile from grading it again.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -49,7 +49,7 @@ export function gradeSidecarPath(video: string): string {
 
 /**
  * lightgrade's filter (`lutrgb=r=clip((val*G-B)*S+6\,0\,255):g=…:b=…`) back to its numbers. It prints them rounded
- * (gain and scale to 4 places, black to 2), and those are the numbers grade-whiten.py applies.
+ * (gain and scale to 4 places, black to 2), the numbers the retired grade-whiten.py applied.
  */
 export function parseLightgradeFilter(filter: string): Grade {
   const ch = [...filter.matchAll(/val\*([\d.]+)-(-?[\d.]+)\)\*([\d.]+)\+6/g)];
@@ -58,7 +58,7 @@ export function parseLightgradeFilter(filter: string): Grade {
   return { gain: [r.gain, g.gain, b.gain], black: r.black, scale: r.scale };
 }
 
-/** The ffmpeg filter for a grade: what grade-whiten.py applies, for comparing against the renderer. */
+/** The ffmpeg filter for a grade: what the retired grade-whiten.py applied, for comparing against the renderer. */
 export function lutrgbFilter(g: Grade): string {
   const ch = g.gain.map((gn) => `clip((val*${gn}-${g.black})*${g.scale}+6\\,0\\,255)`);
   return `lutrgb=r=${ch[0]}:g=${ch[1]}:b=${ch[2]}`;
@@ -169,12 +169,12 @@ const onPath = (name: string, env: NodeJS.ProcessEnv): string | undefined =>
 
 /**
  * How to run lightgrade, or null when nothing here can: STUDIO_LIGHTGRADE if set; else the copy in the repo
- * (scripts/lightgrade), by itself when uv is installed (it is a uv script) and with Studio's .venv Python (src/lib/python.ts)
+ * (src/tools/helpers/lightgrade), by itself when uv is installed (it is a uv script) and with Studio's .venv Python (src/lib/python.ts)
  * otherwise; else a `lightgrade` on the PATH.
  */
 export function lightgradeCommand(env: NodeJS.ProcessEnv = process.env): string[] | null {
   if (env.STUDIO_LIGHTGRADE) return [env.STUDIO_LIGHTGRADE];
-  const script = path.join(STUDIO_ROOT, "scripts", "lightgrade");
+  const script = path.join(STUDIO_ROOT, "src/tools/helpers", "lightgrade");
   if (existsSync(script)) {
     if (onPath("uv", env)) return [script];
     try {

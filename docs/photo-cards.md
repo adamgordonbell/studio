@@ -53,7 +53,7 @@ after the first are stray text and a compile error). They are set in capitals. W
 
 Compile runs Apple Vision's person segmentation on the photo at `.accurate`. A still is one frame, so this takes
 about a second, and the slow level costs nothing that matters. Vision's face rectangles are measured in the same
-pass (`scripts/person-matte-still.swift`, run by `src/tools/still-matte.ts`).
+pass (`src/tools/helpers/person-matte-still.swift`, run by `src/tools/still-matte.ts`).
 
 - **Cache.** The matte is a grey PNG at the image's own size, with the person's coverage in luma. It is kept with a
   JSON of the image's size, the box of pixels at least half covered and the face boxes, under the project's
@@ -76,7 +76,7 @@ pass (`scripts/person-matte-still.swift`, run by `src/tools/still-matte.ts`).
 The person moves at a different depth from the background, so where the person stood has to be background: a
 clean plate. `src/tools/photo-plate.ts` makes one per photo, kept by the image's hash in the analysis cache.
 
-- **Gemini.** `scripts/clean-plate` (a uv script) sends the photo to Gemini's image model with "Remove the person;
+- **Gemini.** `src/tools/helpers/clean-plate` (a uv script) sends the photo to Gemini's image model with "Remove the person;
   fill in the background", and keeps the answer, cover-cropped back to the photo's size, as `<hash>.plate.png`.
   About 15 s, once. It needs `GEMINI_API_KEY` ([.env.example](../.env.example)). The model removes everyone, so a
   second runner the matte also covers goes from the plate and stays on the person layer.
@@ -193,14 +193,14 @@ just prep outpaint media/cards/race-4482.jpg --top 30% --sides 20% -n 3
 > [2]: photo-card cards/race-4482-ext-3.png "MONSTER / OF MAZINAW" depth=soft
 ```
 
-- **The tool** (`scripts/outpaint`, a uv script, `GEMINI_API_KEY`) pastes the photo on a grey canvas of the nearest
+- **The tool** (`prep/outpaint`, a uv script, `GEMINI_API_KEY`) pastes the photo on a grey canvas of the nearest
   aspect the model takes (the margins grown to fit it), asks `gemini-3-pro-image` to fill the grey, registers the
   answer back onto the photo (ECC, scale and shift: the model moves it by a few px), and keeps only the made pixels,
   feathered into the photo over 5% of its height with their colour matched along the seam. Each candidate is another
   seed. About 30 s for four, in parallel. Its packages are wheels only (`no-build`: OpenCV 5 has no Intel Mac wheel,
   and building it took longer than the run's timeout, leaving a half-made environment). `just prep outpaint` exits
   non-zero when no candidate sheet was written, and a half-made environment names its fix
-  (`uv run --refresh --script scripts/outpaint …`).
+  (`uv run --refresh --script prep/outpaint …`).
 - **Beside each image:** `<name>.mask.png`, white where the pixels are made, and `<name>.json`, the record: the
   source, where it sits in the new image (`placed`: x, y, w, h), the size, the prompt, the model, the arguments and
   the seed, to trace it or make it again. The script names only the extended image; render never needs the original.
@@ -319,11 +319,11 @@ crowd) move more than far parts (the trees, the sky), and the person and the lin
   plate's size, white near, named by the model that made it (`<plate hash>.depth-<model>.png`), so a map from one
   model is never read as the other's.
   - **On Apple silicon** (`darwin-arm64`): Depth Anything V2 Small, Apple's Core ML build, on the GPU
-    (`scripts/depth-video.swift --still`, the depth video's model: [layers.md § Depth video](layers.md#depth-video)).
+    (`src/tools/helpers/depth-video.swift --still`, the depth video's model: [layers.md § Depth video](layers.md#depth-video)).
     About 0.3 s for a 4K image, the 50 MB model downloaded and compiled once. Its map correlates 0.99 with Base's
     (Spearman 0.95, a mean difference of 9 of 255, on a kubecon frame); it is a little softer at hair, and 71% of
     pixels land in the same slice as with Base, 26% in the next. When it fails the script below runs instead.
-  - **Elsewhere** (an Intel Mac, Linux): `scripts/depth-map` runs Depth Anything V2 (Base) through Hugging Face
+  - **Elsewhere** (an Intel Mac, Linux): `src/tools/helpers/depth-map` runs Depth Anything V2 (Base) through Hugging Face
     transformers on the CPU. One image takes about a minute on the Intel i9 (34 s on an M-series Mac), model load
     included, once; the model downloads (390 MB) on first use. torch 2.2.2 is the last with Intel Mac wheels, so
     the script pins it and Python 3.12.
@@ -378,7 +378,7 @@ gets one from the photo's own depth map (made as the plate's is, on the photo, n
 - **Drawn last.** Over the front lines, the photo through the near mask, at the most parallax (1.5 with
   `strong`, scaled with the other presets), a little soft. The person is then drawn through their matte less the
   near mask, and the plate with the near objects taken out as well, so nothing is drawn twice and the leaves leave
-  no copy behind as they move ahead. Gemini fills what the near mask covers (`scripts/clean-plate --mask`), and its
+  no copy behind as they move ahead. Gemini fills what the near mask covers (`src/tools/helpers/clean-plate --mask`), and its
   answer is merged over the plate only there, so the rest of the plate is unchanged; it is kept as
   `<plate hash>.plate-nonear-<near hash>.png`. Without Gemini it is the stretch fill of [The plate](#the-plate).
 - **Only when it matters.** With `fg=auto` (the default) it is drawn when it covers at least 0.5% of the frame's

@@ -3,7 +3,7 @@
 // draws it yet; it is made on asking (`motion analyse <project> --depth`) for whatever uses depth on video next.
 // The same model, one image at a time, is a photo card's depth=map on Apple silicon (src/tools/depth-map.ts).
 //
-//   scripts/depth-video.swift                Depth Anything V2 Small, Apple's Core ML build (F16), on the GPU
+//   src/tools/helpers/depth-video.swift                Depth Anything V2 Small, Apple's Core ML build (F16), on the GPU
 //   ~/.cache/studio/models/<model>@<rev>/    the model as downloaded (.mlpackage) and compiled once (.mlmodelc)
 //   <cache>/analysis/<picture hash>/depth.json      the index: a MatteIndex (src/compositor/matte.ts) named "depth",
 //                                                     with the recording's one stretch (DepthIndex)

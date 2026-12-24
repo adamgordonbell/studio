@@ -1,5 +1,5 @@
 // A recording's matte, as evaluate() reads it: which frame of which matte file belongs to a time of the recording.
-// src/tools/matte.ts makes it (scripts/person-matte.swift: Apple Vision person segmentation, grey H.264);
+// src/tools/matte.ts makes it (src/tools/helpers/person-matte.swift: Apple Vision person segmentation, grey H.264);
 // docs/layers.md has the design. Pure: no files, so the bundle can use it too.
 //
 // The matte files hold only the stretches that were analysed, frame after frame at a nominal 30 fps. The index ties

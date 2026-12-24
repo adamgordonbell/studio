@@ -6,19 +6,19 @@
   prep-headroom.py head.mp4 check.mp4 --range 1858-1868 --debug      # a preview clip and a debug sheet
   prep-headroom.py head.mp4 head-hr.mp4 --top 300 --no-blur          # 300 px on top, the drawn cap sharp
 
-  1. The person matte of the stretches processed (scripts/person-matte.swift, Apple Vision .balanced, the helper
+  1. The person matte of the stretches processed (src/tools/helpers/person-matte.swift, Apple Vision .balanced, the helper
      Studio's own matte uses), or --matte <grey video> frame for frame with the input.
-  2. Pass 1, at the matte's size (1920 wide): the head's silhouette per frame (scripts/headroom.py profile); the bank
+  2. Pass 1, at the matte's size (1920 wide): the head's silhouette per frame (prep/headroom.py profile); the bank
      of unclipped outlines; the hidden top of every clipped frame; smoothing over time; the head's motion.
   3. Pass 2, at full size: the band (the frame's top rows stretched up), the drawn cap over it (motion blurred along
-     the head's motion unless --no-blur), the feather into the real rows; encoded like `prep whiten`.
+     the head's motion unless --no-blur), the feather into the real rows; hardware-encoded (HEVC).
 
 The output keeps the input's frame count, frame rate, sound and timecode, so a cut's keep ranges and transcript line
 up with it; only the height changes (+ --top). Beside it: OUTPUT.headroom.json (source, settings, the frames
 redrawn, the fit per frame, timings and the argv to run it again) and, with --keep, OUTPUT.keeps.json, which
 studio's compile replays when the cut grows past what was processed (ensureKeepCoverage).
 
---keep works as `prep whiten --keep` does: only the keep ranges (+--pad) are processed; every other frame is black
+--keep: only the keep ranges (+--pad) are processed; every other frame is black
 (one encoded black frame, copied), never decoded. Each stretch is its own encode, kept in OUTPUT.parts/, so a re-run
 against a grown cut encodes only the new stretches.
 """
@@ -43,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import headroom as hr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-MATTE_SRC = ROOT / "scripts" / "person-matte.swift"
+MATTE_SRC = ROOT / "src" / "tools" / "helpers" / "person-matte.swift"
 VERSION = 3  # 2, 3: a frame whose seam is not cap (cut below the crown) keeps the plain band
 AW = 1920  # analysis width (the matte's)
 THREADS = "4"
@@ -226,7 +226,7 @@ class Mattes:
 # ---------------------------------------------------------------- encoding
 
 def video_encoder(args, timescale: str) -> list[str]:
-    """As prep whiten: hardware HEVC at q 80 (Apple Silicon; an Intel Mac's VideoToolbox has no constant quality, so
+    """Hardware HEVC at q 80 (Apple Silicon; an Intel Mac's VideoToolbox has no constant quality, so
     a bitrate of 0.2 bit a pixel), or --x264 crf 16."""
     if args.x264:
         v = ["-c:v", "libx264", "-crf", str(args.crf), "-preset", "fast"]
@@ -631,7 +631,7 @@ def main() -> None:
     if args.keep:
         # studio's compile replays argv with this script when the cut grows past processedMs (ensureKeepCoverage)
         side.write_text(json.dumps({"msm": ab(args.keep), "processedMs": rec["processedMs"], "argv": argv,
-                                    "script": "scripts/prep-headroom.py"}, indent=2))
+                                    "script": "prep/prep-headroom.py"}, indent=2))
     else:
         side.unlink(missing_ok=True)
     if args.debug:

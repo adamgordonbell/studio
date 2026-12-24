@@ -9,7 +9,7 @@ the real changes around it and isolated (the changes either side are small). A r
 is the head moving, not a cut; a whole-frame brightness shift is a fade, not a cut.
 
 Usage:
-  python scripts/detect-snaps.py host.mp4 --out snaps.json [--face-bounds face-bounds.json] [--ratio 4]
+  python src/tools/helpers/detect-snaps.py host.mp4 --out snaps.json [--face-bounds face-bounds.json] [--ratio 4]
 
 Output: {"fps": 29.97, "snaps": [{"frame": 904, "timeMs": 30163, "ratio": 5.5}, ...]}
 """

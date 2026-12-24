@@ -7,8 +7,8 @@ Pipeline:
   3. ffmpeg alphamerge: original video + mask → foreground.webm (VP9 + alpha)
 
 Usage:
-  python scripts/generate-mask.py examples/my-video/host.mp4
-  python scripts/generate-mask.py host.mp4 --out examples/my-video/out --name wide
+  python src/tools/helpers/generate-mask.py examples/my-video/host.mp4
+  python src/tools/helpers/generate-mask.py host.mp4 --out examples/my-video/out --name wide
 
 Output lands in --out (default: out/ beside the input, following symlinks):
   examples/my-video/out/mask.mp4
@@ -19,7 +19,7 @@ can hold a mask per video.
 
 Requires:
   pip install mediapipe opencv-python
-  Model auto-downloads on first run to scripts/selfie_segmenter.tflite
+  Model auto-downloads on first run to src/tools/helpers/selfie_segmenter.tflite
 """
 
 import argparse

@@ -2,7 +2,7 @@
 // move at its own depth over it without leaving a copy of itself behind. Made once per image and kept by the
 // image's content hash (and the matte's, for the fallback):
 //
-//   <cache>/analysis/<image hash>.plate.png              Gemini's (scripts/clean-plate), at the photo's size
+//   <cache>/analysis/<image hash>.plate.png              Gemini's (src/tools/helpers/clean-plate), at the photo's size
 //   <cache>/analysis/<image hash>.plate-blur-<m>.png     without Gemini: the photo blurred where the matte is
 //   <cache>/analysis/<plate hash>.plate-nonear-<n>.png   the plate without the near layer's objects (nearPlate)
 //
@@ -27,12 +27,15 @@ export interface Plate {
 export function plateProblem(env: NodeJS.ProcessEnv = process.env): string | null {
   if (!env.GEMINI_API_KEY) return "GEMINI_API_KEY is not set (.env.example)";
   const hasUv = (env.PATH ?? "").split(path.delimiter).some((dir) => existsSync(path.join(dir, "uv")));
-  return hasUv ? null : "uv is not installed (scripts/clean-plate runs with it)";
+  return hasUv ? null : "uv is not installed (src/tools/helpers/clean-plate runs with it)";
 }
 
-/** Run scripts/clean-plate, which writes `made`; throws with its reason when it does not. */
+/** Run src/tools/helpers/clean-plate, which writes `made`; throws with its reason when it does not. */
 function cleanPlate(args: string[], made: string): void {
-  const r = spawnSync(path.join(STUDIO_ROOT, "scripts", "clean-plate"), args, { encoding: "utf-8", timeout: 180_000 });
+  const r = spawnSync(path.join(STUDIO_ROOT, "src/tools/helpers", "clean-plate"), args, {
+    encoding: "utf-8",
+    timeout: 180_000,
+  });
   if (r.status !== 0 || !existsSync(made)) throw new Error(r.stderr?.trim() ? r.stderr : (r.error?.message ?? ""));
 }
 

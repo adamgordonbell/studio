@@ -88,7 +88,7 @@ Times are wall clock for the whole command. "skip" has its reason in that run's 
 
 - **The Intel MacBook Pro's Vision device.** On this Mac the AMD Radeon Pro 5500M can make Vision return noise (after a
   reboot), so Studio's matte helpers fall back to the safe device: the low-power GPU (the Intel UHD 630, whose masks
-  match the CPU's at about twice its speed), else the CPU (`useSafeDevice` in `scripts/person-matte.swift`;
+  match the CPU's at about twice its speed), else the CPU (`useSafeDevice` in `src/tools/helpers/person-matte.swift`;
   [layers.md § When the matte is noise](layers.md)). The `matte` and `headroom` numbers in its column are integrated
   GPU or CPU numbers, not the discrete GPU's; the JSON records the device each run used.
 - **The Intel MacBook Pro's run** took 13 minutes, with other work on the machine: the load average was 4 to 16

@@ -91,7 +91,7 @@ The box mirrors the laptop's paths: your `$HOME` on the laptop exists on the box
 - themes and stock clips kept outside Studio: the folders `STUDIO_THEMES_DIR` and `STUDIO_SHARED_DIR` name, and a `theme_dir:` in `studio.yaml` that points outside the project. They go up at the same paths and the box renders with the same two variables set. A theme inside the project goes up with it
 - the graphics kit named by the script's `KIT` line, and its Slidev deck. There is no default kit: a script with no `KIT` line sends none, and a `KIT` line naming a folder that isn't there stops the render before anything is uploaded
 - the project (a folder with `studio.yaml`), with its own `.studio` cache for slow-to-remake things (face bounds, graphics, built decks), minus takes, graded intermediates, `out/`, other scripts' caches, proxies (a full render reads the recordings), `.env` files, and raw heads that can't need a regrade. DVC-tracked media the box can fetch itself doesn't go up ([§ DVC media](#dvc-media))
-- `lightgrade`, for a regrade on the box: Studio's own `scripts/lightgrade`, on the box's PATH
+- `lightgrade`, for a regrade on the box: Studio's own `src/tools/helpers/lightgrade`, on the box's PATH
 
 Themes are found as Studio finds them: `STUDIO_THEMES_DIR` and `STUDIO_SHARED_DIR` from the environment, then `$STUDIO_ENV_FILE` or `~/.config/studio/.env`, then the project's `.env`. A `brand:` with no theme folder anywhere stops the render before anything goes up, rather than rendering in the default theme.
 

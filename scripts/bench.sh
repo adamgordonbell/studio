@@ -349,12 +349,12 @@ WRAP
       has_footage kubecon-promo || { skip $n "no footage"; continue; }
       command -v swift >/dev/null || { skip $n "no swift: the matte runs through Vision"; continue; }
       mkdir -p "$TMP/headroom"
-      timed $n 1800 "$ROOT/scripts/prep-cli.sh" headroom "$ROOT/examples/kubecon-promo/media/host.mp4" \
+      timed $n 1800 "$ROOT/prep/prep-cli.sh" headroom "$ROOT/examples/kubecon-promo/media/host.mp4" \
         "$TMP/headroom/host-hr.mp4" --range 10-13
       finish $n "90 frames at 4K" ;;
     grade)
       has_footage kubecon-promo || { skip $n "no footage"; continue; }
-      command -v uv >/dev/null || { skip $n "no uv: scripts/lightgrade is a uv script"; continue; }
+      command -v uv >/dev/null || { skip $n "no uv: src/tools/helpers/lightgrade is a uv script"; continue; }
       cp "$ROOT/examples/kubecon-promo/media/host.mp4" "$TMP/grade.mp4" 2>/dev/null
       timed $n 600 env STUDIO_CACHE="$TMP/.cache" "$TSX" src/cli.ts grade "$TMP/grade.mp4"
       finish $n "measure only, no --write" ;;

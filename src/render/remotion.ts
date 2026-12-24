@@ -38,7 +38,7 @@ export const MIN_SHARD_FRAMES = 300;
 
 /**
  * The final encode's x264 quality. Remotion's default is 18, which kept 87% of the fine detail it was given on a
- * talking head; 14 keeps 94% for about twice the file (scripts/quality-bench.py). A --fast render keeps the default.
+ * talking head; 14 keeps 94% for about twice the file (the retired scripts/quality-bench.py). A --fast render keeps the default.
  */
 const FINAL_CRF = 14;
 

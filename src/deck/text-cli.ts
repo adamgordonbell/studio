@@ -1,4 +1,4 @@
-// The type sizes a deck shows, state by state: for `studio lint`'s deck checks (scripts/deck-layout.py reads the
+// The type sizes a deck shows, state by state: for `studio lint`'s deck checks (src/tools/helpers/deck-layout.py reads the
 // file this writes). Each click state of the compile is opened, settled, and its visible text measured in the
 // frame's pixels (browser.ts Live.text).
 //

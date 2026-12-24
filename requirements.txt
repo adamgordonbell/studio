@@ -1,10 +1,10 @@
-# Python packages for scripts/*.py (face detection, masks, regrades, lip sync, frame use, background plates).
+# Python packages for src/tools/helpers/*.py and prep/*.py (face detection, masks, regrades, lip sync, frame use, background plates).
 # Studio runs them with .venv/bin/python, a Python 3.12 venv:
 #
 #   just setup-python      (uv venv --python 3.12 .venv && uv pip install -r requirements.txt; without uv,
 #                           python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt)
 #
-# scripts/lightgrade and scripts/auphonic-enhance are uv scripts that name their own packages; lightgrade
+# src/tools/helpers/lightgrade and src/tools/helpers/auphonic-enhance are uv scripts that name their own packages; lightgrade
 # also runs in this venv when uv is not installed.
 #
 # Intel Macs get an older set: MediaPipe's last macOS x86_64 wheels are 0.10.21's (cp39–cp312), which needs

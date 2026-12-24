@@ -1,6 +1,6 @@
 // `motion activity <file.mp4>`: where a video's picture stays empty, or is busy, on any video file.
 //
-//   scripts/activity.py   the measurement (every frame, per cell: change, peak change, detail) and the scan
+//   src/tools/helpers/activity.py   the measurement (every frame, per cell: change, peak change, detail) and the scan
 //   this file             caches the measurement by the picture's hash, so a second query on the same render is a
 //                         second long; the cache gc (commands/cache.ts, at the end of every render and on
 //                         studio cache gc) drops measurements no one has asked for in CACHE_DAYS
@@ -17,8 +17,8 @@ import { callerPath } from "../commands/common";
 import { venvPythonOrExit } from "../lib/python";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SCRIPT = path.join(STUDIO_ROOT, "scripts/activity.py");
-const SCHEMA = 3; // bump with scripts/activity.py's stored arrays, so old measurements are not read
+const SCRIPT = path.join(STUDIO_ROOT, "src/tools/helpers/activity.py");
+const SCHEMA = 3; // bump with src/tools/helpers/activity.py's stored arrays, so old measurements are not read
 export const CACHE_DAYS = 14;
 /** A sheet is for looking at once: kept a day, like stills and clips. */
 const SHEET_DAYS = 1;
@@ -30,9 +30,9 @@ const USAGE = `motion activity <file.mp4> [--busy|--captions|--pace [short|fast|
   the area around it is busy too: captions over moving content; says so when there is no band
   --pace: the waits between beats (something new appearing) longer than good videos of the kind allow; short
   (vertical, under 3 min: the default for those), fast (long-form talking head; the default otherwise) or slow
-  (diagram explainers). The standards and where they come from: scripts/activity.py, PACE
+  (diagram explainers). The standards and where they come from: src/tools/helpers/activity.py, PACE
   --shorts: empty space under the short apps' interface (bottom, right-hand buttons, top tabs) counts for less, so
-  open room ranks first; sheets outline those zones. Where the zones come from: scripts/activity.py, UI_ZONES
+  open room ranks first; sheets outline those zones. Where the zones come from: src/tools/helpers/activity.py, UI_ZONES
   --heatmap: no ranking; the share of the video each part of the frame is empty, and the regions empty half or more
   --json: findings with their worst regions (throughout = 95%+ of the span, mostly = 80%+); --raw adds per-cell grids
   --sheet alone writes to the cache (~/.cache/studio/activity-sheets, kept a day) and prints the path`;

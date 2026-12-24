@@ -1,4 +1,4 @@
-// Which Python a checkout runs scripts/*.py with (src/lib/python.ts): its own .venv, else its main checkout's, else
+// Which Python a checkout runs src/tools/helpers/*.py with (src/lib/python.ts): its own .venv, else its main checkout's, else
 // an error that says what to run. A pinned version in ~/.studio-cache/versions is a git worktree with no .venv.
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

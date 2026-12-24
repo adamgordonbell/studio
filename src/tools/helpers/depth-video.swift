@@ -24,7 +24,7 @@
 // "predict_seconds", "measure_seconds", "size": [w, h], "model": [w, h], "source": [w, h], "stretch": [lo, hi]}.
 //
 // The still: the image drawn into the model's input, the output stretched by its own 1st..99th percentile, and
-// scaled to the image's size: a grey PNG, white near (what scripts/depth-map writes with the Base model on the CPU).
+// scaled to the image's size: a grey PNG, white near (what src/tools/helpers/depth-map writes with the Base model on the CPU).
 import Accelerate
 import AVFoundation
 import CoreML

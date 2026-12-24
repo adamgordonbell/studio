@@ -2,8 +2,8 @@
 // any layer can sit behind the person and the native renderer cuts the person out at composite time
 // (docs/layers.md). Nothing is baked into a picture file.
 //
-//   scripts/person-matte.swift   Apple Vision person segmentation per frame, grey H.264 out; on Apple silicon
-//                                scripts/analyse-onepass.swift makes the same (src/tools/onepass.ts matteChunk)
+//   src/tools/helpers/person-matte.swift   Apple Vision person segmentation per frame, grey H.264 out; on Apple silicon
+//                                src/tools/helpers/analyse-onepass.swift makes the same (src/tools/onepass.ts matteChunk)
 //   <cache>/analysis/<picture hash>/person.<quality>.json      the index (src/compositor/matte.ts MatteIndex), in the
 //                                                               recording's analysis store (src/store.ts)
 //   <cache>/analysis/<picture hash>/person.<quality>.<n>.mp4   the matte, one file per analysis run

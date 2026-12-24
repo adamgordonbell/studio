@@ -5,7 +5,7 @@
 // leaves half the frame empty, a stretch where nothing changes for too long, and where a caption box or a
 // picture-in-picture would cover the least.
 //
-//   scripts/frame-use.py   the measurement (edge share per cell for use, colour per cell for change)
+//   src/tools/helpers/frame-use.py   the measurement (edge share per cell for use, colour per cell for change)
 //   this file              finds a script's latest render, and tells the measurement where the head is over
 //                          time (from the composition), so a talking head is not counted as a change and a
 //                          full-frame head is given a longer hold
@@ -131,7 +131,7 @@ export function cmdFrameUse(args: string[]): void {
     if (!sheet && !json) sheet = path.join(outDir, "frame-use.jpg");
   }
 
-  const pyArgs = [path.join(STUDIO_ROOT, "scripts/frame-use.py"), video, ...rest];
+  const pyArgs = [path.join(STUDIO_ROOT, "src/tools/helpers/frame-use.py"), video, ...rest];
   if (headFile) pyArgs.push("--head", headFile);
   if (sheet) {
     mkdirSync(path.dirname(path.resolve(sheet)), { recursive: true });

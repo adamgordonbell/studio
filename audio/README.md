@@ -2,7 +2,7 @@
 
 Tools for an episode's sound at the two ends of the edit. Before it: the crosstalk gate, for two people recorded on two mics in one room. After it: the master, which takes the edit's exported WAV to the MP3 that gets published. Each one is a standalone [uv](https://docs.astral.sh/uv/) script. It names its own packages at the top, and uv fetches them the first time it runs, so there is nothing to install but uv (and ffmpeg for `master`).
 
-Speech clean-up of a single track (denoise, levelling) is not here: that is `scripts/auphonic-enhance`, which `studio audio` runs on a take ([scripts/README.md](../scripts/README.md)).
+Speech clean-up of a single track (denoise, levelling) is not here: that is `src/tools/helpers/auphonic-enhance`, which `studio audio` runs on a take ([scripts/README.md](../scripts/README.md)).
 
 | Command | File | When | What it does |
 |---------|------|------|--------------|

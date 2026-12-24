@@ -127,7 +127,7 @@ background", and that a contact shadow on a dark shelf hardly shows. Oren's scor
 the first (his float too, oversized, with no shadow), so the bar moved; ours beat his in every round.
 
 `look=cutout` lifts each image's subject out of its background with Vision's subject lift
-(`VNGenerateForegroundInstanceMaskRequest`, macOS 14: `scripts/subject-lift.swift`), the one instance that covers
+(`VNGenerateForegroundInstanceMaskRequest`, macOS 14: `src/tools/helpers/subject-lift.swift`), the one instance that covers
 the most of the image (the runner nearest the camera, not the ones behind); a lift of noise from a bad GPU is made
 again on another device ([layers.md § When the matte is noise](layers.md#when-the-matte-is-noise)).
 The cut-out is a PNG cut to the
@@ -138,7 +138,7 @@ name. An image Vision finds no subject in, or a machine without Vision, keeps it
 output).
 
 **Surfaces.** Where a cut-out can stand is found once per recording, cached by the picture's hash
-(`~/.cache/studio/collage-surfaces/<hash>.json`, `scripts/collage-surfaces.py` through
+(`~/.cache/studio/collage-surfaces/<hash>.json`, `src/tools/helpers/collage-surfaces.py` through
 `src/tools/collage-surfaces.ts`, about a minute and a half on CPU the first time):
 
 - The room is the median of six frames across the recording, and its depth Depth Anything V2 Small's (as

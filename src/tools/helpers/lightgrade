@@ -7,13 +7,10 @@
   lightgrade filter IMAGE          print the ffmpeg filter computed from IMAGE
   lightgrade image IN OUT          grade a still
 
-For a video use `just motion grade` (src/tools/grade.ts: the curve as a render-time filter) or
-`just prep whiten IN OUT` (scripts/grade-whiten.py: it samples a frame, gets this filter from
-`lightgrade filter`, and applies it with the teeth whitening in one hardware-encoded pass;
---no-whiten for colour only).
+For a video use `just motion grade` (src/tools/grade.ts: the curve as a render-time filter).
 
 Runs by itself with uv (the header below names what it needs), or with any Python that has pillow
-and numpy: `python3 scripts/lightgrade …` (Studio's .venv does).
+and numpy: `python3 src/tools/helpers/lightgrade …` (Studio's .venv does).
 
 The grade, computed from one frame:
   1. white balance: grey-world over low-saturation pixels (walls, shelves, shirt), so the
@@ -59,7 +56,7 @@ def main(argv):
     elif cmd == "image":
         im = Image.open(argv[1]); apply_np(im, compute(im)).save(argv[2], quality=92)
     elif cmd == "video":
-        sys.exit("lightgrade video is retired: use `just prep whiten IN OUT [--no-whiten]`")
+        sys.exit("lightgrade video is retired: use `just motion grade` (the grade is drawn at render)")
     else:
         print(__doc__); return 2
 

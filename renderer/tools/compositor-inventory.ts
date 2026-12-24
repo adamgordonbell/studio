@@ -2,20 +2,20 @@
 // variant and prop the draw-list evaluator (src/compositor/) has to cover before a native renderer can replace
 // Remotion.
 //
-//   tsx scripts/compositor-inventory.ts [--projects ~/para/projects] [--status scripts/compositor-coverage.json]
+//   tsx renderer/tools/compositor-inventory.ts [--projects ~/para/projects] [--status renderer/tools/compositor-coverage.json]
 //                                       [--out docs/native-renderer-coverage.md] [--json inventory.json]
 //
 // Reads <projects>/*/lock/*.composition.json (not studio-ex-*), read only. A feature's count is the number of
 // entries (or keys, pages, tokens: the row says) that use it. The status column and the notes come from
-// scripts/compositor-coverage.json, kept by hand: "validated" needs a Remotion frame compared in
-// ~/sandbox/studio-next/eval (scripts/compositor-eval.ts).
+// renderer/tools/compositor-coverage.json, kept by hand: "validated" needs a Remotion frame compared in
+// ~/sandbox/studio-next/eval (renderer/tools/compositor-eval.ts).
 
 import { globSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Composition } from "../src/types/composition";
-import { planSwitches } from "../src/renderer/switch-runs";
-import { regionId, regionMoveAt, type RegionKey } from "../src/regions/regions";
+import type { Composition } from "../../src/types/composition";
+import { planSwitches } from "../../src/renderer/switch-runs";
+import { regionId, regionMoveAt, type RegionKey } from "../../src/regions/regions";
 
 type Props = Record<string, unknown>;
 const FPS = 30;

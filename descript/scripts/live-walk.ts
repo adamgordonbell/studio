@@ -362,7 +362,7 @@ const DO: Record<WalkStage, (w: Walk) => Promise<string>> = {
     const first = await run(w, "check-episode.ts", w.dir), { broken } = checkHolds(first);
     const link = broken.some((l) => l.startsWith("composition = draft"));
     expect(first, (link || !off) && wordsOff(first.out) === off, off ? `check to fail on the ${off} word(s) the build named` : "check to name no word, as the build named none");
-    if (off) expect(first, /^FAIL {2}composition = draft .*`descript pull` puts it right/m.test(first.out), "check to name pull");
+    if (off) expect(first, /^FAIL {2}composition = draft .*`descript pull` makes the draft follow it/m.test(first.out), "check to name pull");
     const pulled = await done(w, undefined, "pull-draft.ts", w.dir);
     const held = await check(w);
     await done(w, IN_STEP, "pull-draft.ts", w.dir);

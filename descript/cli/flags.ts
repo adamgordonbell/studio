@@ -67,7 +67,7 @@ function distance(a: string, b: string): number {
 /** The known flag a typed one was probably meant to be: the closest, when it is close. */
 function nearest(typed: string, known: string[]): string | undefined {
   const far = Math.max(2, Math.floor(typed.length / 3));
-  const near = (k: string) => (typed.length > 1 && (k.startsWith(typed) || typed.startsWith(k)) ? 1 : distance(typed, k));
+  const near = (k: string) => (typed.length > 1 && k.startsWith(typed) ? 1 : distance(typed, k));
   const best = known.map((k) => [near(k), k] as const).sort((x, y) => x[0] - y[0])[0];
   return best && best[0] <= far && best[0] < typed.length ? best[1] : undefined;
 }

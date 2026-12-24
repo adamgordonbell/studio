@@ -1,9 +1,10 @@
 #!/usr/bin/env tsx
 /**
  * level.ts — how loud each speaker's track is over a stretch of the sequence, as edited and as recorded.
- * Read-only; the project is the one open in the editor server, unsaved edits and all.
+ * Read-only; the project is the one the editor has loaded, unsaved edits and all. `--project <id>` refuses
+ * any other; without it the first line says which it is (`--json`: `project`).
  *
- *   descript level --from <seq time> --to <seq time> [--speaker <name>] [--comp <name>] [--step <seconds>] [--json]
+ *   descript level --from <seq time> --to <seq time> [--speaker <name>] [--comp <name>] [--step <seconds>] [--project <id>] [--json]
  *
  * For each speaker (or the one named): the mutes in the stretch, with the loudest sample recorded under each
  * and what plays there now; a character a step for its loudest moment as recorded and, under it, as edited,
@@ -23,7 +24,7 @@ import { levelLines } from "../lib/level-text.js";
 import { parseTime } from "../lib/utils.js";
 import { EXIT, runMain } from "./exit.js";
 import { asJson, commandFlags, flagAs, numFlag, orFlagExit } from "./flags.js";
-import { get } from "./fst-client.js";
+import { get, onProject, theProject } from "./fst-client.js";
 
 const STEPS = 40;
 /** The shortest round step that `STEPS` of cover the stretch. */
@@ -35,17 +36,18 @@ export function stepFor(seconds: number): number {
 }
 
 export async function main(): Promise<void> {
-  const { options } = commandFlags("level", { values: ["from", "to", "speaker", "comp", "step"], booleans: ["json"] });
+  const { options } = commandFlags("level", { values: ["project", "from", "to", "speaker", "comp", "step"], booleans: ["json"] });
   const [from, to, step] = orFlagExit(() => [flagAs(options, "from", (s) => parseTime(s)), flagAs(options, "to", (s) => parseTime(s)), numFlag(options, "step", { above: 0 })] as const);
   if (from === undefined || to === undefined || to <= from) {
-    console.error("Usage: descript level --from <seq time> --to <seq time> [--speaker <name>] [--comp <name>] [--step <seconds>] [--json]");
+    console.error("Usage: descript level --from <seq time> --to <seq time> [--speaker <name>] [--comp <name>] [--step <seconds>] [--project <id>] [--json]");
     process.exit(EXIT.error);
   }
+  await onProject("level", options, { comp: false });
   const query = new URLSearchParams({ s0: String(from), s1: String(to), step: String(step ?? stepFor(to - from)) });
   if (options.speaker) query.set("speaker", options.speaker);
   if (options.comp) query.set("comp", options.comp);
   const got = await get<LevelResponse>(`/level?${query.toString()}`);
-  console.log(asJson() ? JSON.stringify(got, null, 2) : levelLines(got).join("\n"));
+  console.log(asJson() ? JSON.stringify({ project: theProject(), ...got }, null, 2) : levelLines(got).join("\n"));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) runMain(main);

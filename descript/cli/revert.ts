@@ -8,8 +8,9 @@
  *   descript revert <project | episode> --since <id> [--apply]  # undo that run and every run after it still applied
  *   descript revert <project | episode> --row <id> [--apply]   # undo one row (id prefix is enough)
  *   descript revert <project | episode> --op <type> [--apply]  # undo every run of one fix type still applied, newest first
- *     [--open]          (the list too) through the running editor server, on the project it has open: an undo saved
- *                       past it leaves its page on a document that is no longer Descript's
+ *     [--open]          (the list too) through the running editor server, on the project it has loaded, which has to
+ *                       be the one named: `descript revert --project <id> --open …` (or as the first argument). An
+ *                       undo saved past the editor leaves its page on a document that is no longer Descript's
  *     [--built-on-ok]   undo a sequence-level fix even though a composition was built after it
  *     [--past-rebuild]  undo a run although the sequence text was rewritten since (not exact)
  *                       (both: although the commit log cannot say)
@@ -76,13 +77,13 @@
  * refuses when the project is at another. Listing needs no login where the project is named by its id.
  */
 
-import { commandLine } from "../lib/command-line.js";
+import { commandLine, typedLine, withoutProject } from "../lib/command-line.js";
 import fs from "node:fs";
 import path from "node:path";
-import { commandFlags, flagAs, GATE_FLAGS, orFlagExit } from "./flags.js";
+import { commandFlags, flagAs, FlagError, GATE_FLAGS, orFlagExit } from "./flags.js";
 import { acting, planned, RECEIPT_FLAGS, type ReceiptFlags } from "./acting.js";
 import { EXIT, exitFor, runMain } from "./exit.js";
-import { compToEdit, get, readingProject } from "./fst-client.js";
+import { compClips, loadedAs, onProject } from "./fst-client.js";
 import { make } from "./fst-ops.js";
 import { UNDONE } from "../lib/receipt.js";
 import { Refused } from "../lib/refused.js";
@@ -109,10 +110,8 @@ type OpenFlags = { rows?: string; row?: string; op?: string; run?: string; since
 
 /** `--open`: the undo the editor's History makes, row by row, newest first, each planned by the server
  *  on the document as the one before it left it. */
-async function revertOpen(projectRef: string, options: OpenFlags): Promise<void> {
-  const { projectId = "" } = await get<{ projectId?: string }>("/status");
-  if (projectRef.length < 6 || !projectId.startsWith(projectRef)) throw new Refused(`the editor has project ${projectId} open, not ${projectRef}: open it there, or leave out --open`);
-  readingProject(projectId);
+async function revertOpen(project: string | undefined, typed: string | undefined, options: OpenFlags): Promise<void> {
+  const { projectId, shown } = await onProject("revert", { project: project && (await loadedAs(project)) }, { comp: false, argv: process.argv.slice(2).filter((w) => w !== typed) });
   const log = readResolved(projectId);
   const live = new Set(liveActions(log).map((e) => e.id));
   const forward = log.filter((e) => !e.reverts);
@@ -127,7 +126,8 @@ async function revertOpen(projectRef: string, options: OpenFlags): Promise<void>
     const which = (["row", "op", "since", "run"] as const).flatMap((k) => (options[k] ? [{ [k]: options[k] }] : []))[0];
     return planned([{ run: commandLine("revert", projectId, { flags: { ...which, open: true } }), why: `undoes ${rows.length} row(s)` }]);
   }
-  await acting(await compToEdit(rows.find((e) => e.comp)?.comp), options, async () => {
+  // the composition whose Problems rows are looked at before and after: a track's row may name none
+  await acting((await compClips(rows.find((e) => e.comp)?.comp ?? shown ?? "")).comp, options, async () => {
     let done = 0;
     const notDone: string[] = [];
     const applied = (id: string | undefined) => liveActions(readResolved(projectId)).some((e) => e.id === id);
@@ -181,19 +181,23 @@ const refuseChoice = (why: string): never => {
 };
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags("revert", { values: ["run", "since", "row", "op", "sequence", ...RECEIPT_FLAGS.values], booleans: ["apply", "rows", "open", "built-on-ok", "past-rebuild", "force-inexact", "no-sync", "no-batch", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("revert", { values: ["project", "run", "since", "row", "op", "sequence", ...RECEIPT_FLAGS.values], booleans: ["apply", "rows", "open", "built-on-ok", "past-rebuild", "force-inexact", "no-sync", "no-batch", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const [input] = positional;
-  if (!input) {
+  if (options.project !== undefined && (!("open" in options) || input)) orFlagExit(() => {
+    if (input) throw new FlagError("the project is named twice: give it as the first argument, or with --open as --project");
+    throw new FlagError(`--project goes with --open. Without it: ${typedLine("revert", [options.project ?? "", ...withoutProject(process.argv.slice(2))])}`);
+  });
+  if (!input && !("open" in options)) {
     console.error("Usage: descript revert <project | episode> [--rows] [--run <id> | --since <id> | --row <id> | --op <type>] [--open] [--sequence <name>] [--apply]");
     process.exit(EXIT.error);
   }
   // an episode (number, folder, data.toml) or a project
   for (const f of ["run", "since"] as const) orFlagExit(() => flagAs(options, f, runRef));
-  const projectRef = openEpisodeIfNamed(input)?.projectId ?? input;
+  const projectRef = input && (openEpisodeIfNamed(input)?.projectId ?? input);
   const listing = !options.row && !options.op && !options.since && (!options.run || "rows" in options);
   if (listing && options["if-head"]) throw new Error("--if-head goes with an undo: this only reads");
-  if ("open" in options) return revertOpen(projectRef, options);
+  if ("open" in options || !projectRef) return revertOpen(options.project ?? projectRef, input, options);
   const recorded = listing ? recordedProject(projectRef) : undefined;
   if (recorded) return listRuns(recorded, options);
   const { jwt, projectId } = await resolveProjectId(projectRef);

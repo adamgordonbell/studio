@@ -29,7 +29,7 @@ function withWhole(): DescriptDocument {
 }
 
 const app: TestApp = await fstApp(writeGeneratedFixture("goto", withWhole()), CUT);
-const PROJECT = app.app.pipeline.session.projectId;
+const PROJECT = app.app.pipeline.session.projectId, NAMED = `"${app.app.pipeline.session.name}" ${PROJECT}`;
 const server = http.createServer((req, res) => void app.app.handle(req, res));
 await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
 process.env.FST_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -126,7 +126,7 @@ describe("/goto", () => {
     expect(status).toBe(404);
     expect(text).toContain('href="/goto?comp=whole&amp;seq=14.5"');
     const r = await app.post("/goto", { data: { comp: "cut", seq: 14.5 } });
-    expect([r.status(), await r.text()]).toEqual([404, expect.stringContaining("descript goto --comp") as string]);
+    expect([r.status(), await r.text()]).toEqual([404, expect.stringContaining(`descript goto --project ${PROJECT} --comp`) as string]);
     expect(told).toEqual([]);
   });
   it("what is typed in a link is not markup, and nonsense moves nothing", async () => {
@@ -134,7 +134,7 @@ describe("/goto", () => {
     const bad = await Promise.all([link("comp=%3Cscript%3E&t=1"), link("comp=cut"), link("comp=cut&t=1&seq=1"), link("comp=cut&t=99"), link("comp=cut&t=x"), link("t=1")]);
     expect(bad.map((b) => b.status)).toEqual([404, 400, 400, 404, 400, 404]);
     expect(bad[0].text).not.toContain("<script>");
-    expect((await app.post("/goto", { data: { comp: "cut", t: 1, projectId: "another" } })).status()).toBe(409);
+    expect((await app.post("/goto", { data: { comp: "cut", t: 1, projectId: "another" } })).status()).toBe(421);
     expect(told).toEqual([]);
   });
   it("a browser that fetches the link before it is clicked moves nothing", async () => {
@@ -174,7 +174,7 @@ describe("the commands", () => {
   }
   it("goto: the page went, or none is open and where to open one", async () => {
     const told = page();
-    expect(await run("goto", ["--comp", "cut", "--at", "0:03.5"])).toEqual({ code: 0, out: '"cut" 0:03.50: 1 page followed' });
+    expect(await run("goto", ["--comp", "cut", "--at", "0:03.5"])).toEqual({ code: 0, out: `project ${NAMED}\n"cut" 0:03.50: 1 page followed` });
     expect(told[0]).toMatchObject({ comp: CUT, t: 3.5 });
     app.app.pages.drop(open.pop()!);
     const none = await run("goto", ["--comp", "cut", "--at", "3.5"]);
@@ -184,12 +184,12 @@ describe("the commands", () => {
     expect(JSON.parse((await run("goto", ["--comp", "cut", "--seq", "16", "--json"])).out)).toMatchObject({ t: 14, open: 0, followed: 0 });
   });
   it("goto: a time the composition does not play is refused with the command that goes to it", async () => {
-    expect(await run("goto", ["--comp", "cut", "--seq", "14.5"])).toEqual({ code: 1, out: '"cut" does not play sequence time 0:14.50; the nearest it plays is at 0:13.00. It plays in:\n  descript goto --comp "whole" --seq 14.5' });
+    expect(await run("goto", ["--comp", "cut", "--seq", "14.5"])).toEqual({ code: 1, out: `project ${NAMED}\n"cut" does not play sequence time 0:14.50; the nearest it plays is at 0:13.00. It plays in:\n  descript goto --project ${PROJECT} --comp "whole" --seq 14.5` });
   });
   it("level: reads the server's reply, and a speaker there is not is exit 2 with those there are", async () => {
     const got = await run("level", ["--from", "0", "--to", "0:04", "--comp", "cut", "--json"]);
     expect(got.code).toBe(0);
     expect(JSON.parse(got.out)).toMatchObject({ sequence: SEQ, step: 0.1, speakers: [{ speaker: "host" }, { speaker: "guest" }] });
-    expect(await run("level", ["--from", "0", "--to", "4", "--comp", "cut", "--speaker", "x"])).toEqual({ code: 2, out: 'no speaker "x": there is host, guest' });
+    expect(await run("level", ["--from", "0", "--to", "4", "--comp", "cut", "--speaker", "x"])).toEqual({ code: 2, out: `project ${NAMED}\nno speaker "x": there is host, guest` });
   });
 });

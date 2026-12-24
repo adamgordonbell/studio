@@ -5,17 +5,17 @@
  *   descript edge   --comp <name> --at <comp time> [--edge start|end] --to <seq time | +s | -s>
  *   descript edge   --comp <name> --at <comp time> [--edge start|end] --to-word "<words>" [--before|--after] [--word-at <seq time>] [--speaker <name>]
  *                   (--clip <id> --edge start|end in place of --at: a clip's id outlives an edit, its times do not)
- *   descript mute   --at <seq time> --span <seconds> --speaker <name> [--comp <name>]
+ *   descript mute   --at <seq time> --span <seconds> --speaker <name> --comp <name>
  *   descript cut    --comp <name> --from <comp time> --to <comp time>
- *   descript spread --at <seq time> --first <speaker> [--span <seconds>] [--comp <name>]
+ *   descript spread --at <seq time> --first <speaker> [--span <seconds>] --comp <name>
  *
  * Each posts to the route the editor's own gesture uses (`/edit/trim` for an edge drag,
  * `/edit/redact` for a lane selection's silence, `/edit/delete-range` for a fold selection,
  * `/edit/spread`), so it lands in History, is undone the same way, the server relints, and an open
- * tab follows. They act on the project the server has loaded ($FST_URL, default port 8772). None is
- * tied to a Problems row; `descript problems show <id>` prints them filled in for a row.
+ * tab follows. None is tied to a Problems row; `descript problems show <id>` prints them filled in for a row.
  *
- * `--comp` may be left out of `mute` and `spread` only when the project has one composition.
+ * Every one also needs `--project <id>`: the project meant. The server ($FST_URL, default port 8772) has one
+ * loaded, `descript open` says which, and an edit that names another is refused there.
  *
  * Each ends in a receipt (lib/receipt.ts): what is heard differently, by clip; the Problems rows it
  * cleared and made; what is to be carried into the episode's files; and the command that undoes it.
@@ -53,7 +53,7 @@ import { found } from "../lib/address.js";
 import { clipName, clipNamed } from "../lib/clip-name.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
-import { compClips, compToEdit, trackLabels, trackLevel, trackNames, write, UNKNOWN, type Clip } from "./fst-client.js";
+import { compClips, compNamed, onProject, trackLabels, trackLevel, trackNames, write, UNKNOWN, type Clip } from "./fst-client.js";
 import { WRITES, type WriteBody } from "../lib/fst/write-path.js";
 import { asTrackName, trackByName } from "../lib/id-types.js";
 import type { WriteName } from "../lib/fst/write-request.js";
@@ -88,11 +88,11 @@ export async function moveEdge(m: EdgeMove): Promise<void> {
   let to: number, how = "";
   if (m.toWord !== undefined) {
     if (!cc.project.sequences.some((s) => s.mediaRef.id === clip.sourceId)) throw new Refused("this clip plays a track's own clock, not the sequence: give --to");
-    const tracks = await trackLabels(x - WORD_REACH - 2, x + WORD_REACH + 2);
+    const tracks = await trackLabels(m.comp, x - WORD_REACH - 2, x + WORD_REACH + 2);
     const name = m.speaker ?? clipSpeaker(clip, edge, tracks);
     const t = tracks.find((x) => x.name === name);
     if (!t) throw new Refused(`no track ${m.speaker ?? "with words in this clip"} (tracks: ${tracks.map((x) => x.name).join(", ")})`);
-    const level = await trackLevel(t.k, x - WORD_REACH - 2, x + WORD_REACH + 2);
+    const level = await trackLevel(m.comp, t.k, x - WORD_REACH - 2, x + WORD_REACH + 2);
     const { toWord, side, wordAt } = m;
     const w = orRefused(() => wordTarget(t.labels, x, edge, toWord, side, level, wordAt));
     to = w.to;
@@ -116,7 +116,7 @@ export async function moveEdge(m: EdgeMove): Promise<void> {
 /** Silence one speaker's track over a span: sequence time, or (a row's mute) that track's own time. */
 export async function muteSpan(o: { speaker: string; s0: number; s1: number; comp: string; clock: "seq" | "track" }): Promise<void> {
   if (!(o.s1 > o.s0)) throw new Error("mute: the span must be longer than 0");
-  const names = await trackNames();
+  const names = await trackNames(o.comp);
   if (!names.includes(o.speaker)) throw new Refused(`mute: --speaker must be one of ${names.join(", ")}`);
   await make("redact", { track: trackByName(asTrackName(o.speaker)), s0: o.s0, s1: o.s1, clock: o.clock, comp: o.comp }, "mute");
   console.log(`muted ${o.speaker} for ${(o.s1 - o.s0).toFixed(2)} s (${o.clock === "track" ? "track" : "seq"} ${formatTimeHundredths(o.s0)}–${formatTimeHundredths(o.s1)})`);
@@ -132,7 +132,7 @@ export async function cutRange(o: { comp: string; t0: number; t1: number }): Pro
 /** A spread where no row offers one: the stretch and who goes first are the caller's; the server
  *  plans it (phrase edges from the labels) and refuses what it cannot place. */
 export async function spreadAt(o: { at: number; first: string; span: number; comp: string }): Promise<void> {
-  const names = await trackNames();
+  const names = await trackNames(o.comp);
   const second = names.find((n) => n !== o.first);
   if (!names.includes(o.first) || !second || names.length !== 2) throw new Refused(`spread: --first must be one of ${names.join(", ")} (two tracks)`);
   const did = await make("spread", { first: o.first, second, s0: o.at, s1: o.at + o.span, comp: o.comp }, "spread");
@@ -144,11 +144,11 @@ export type OpVerb = (typeof VERBS)[number];
 const isVerb = (v: string): v is OpVerb => (VERBS as readonly string[]).includes(v);
 
 /** Each verb's flags. */
-const FLAGS: Record<OpVerb, { values: string[]; booleans?: string[] }> = {
-  edge: { values: ["comp", "at", "clip", "edge", "to", "to-word", "word-at", "speaker"], booleans: ["before", "after"] },
-  mute: { values: ["comp", "at", "span", "speaker"] },
-  cut: { values: ["comp", "from", "to"] },
-  spread: { values: ["comp", "at", "first", "span"] },
+const FLAGS: Record<OpVerb, { values: ["project", "comp", ...string[]]; booleans?: string[] }> = {
+  edge: { values: ["project", "comp", "at", "clip", "edge", "to", "to-word", "word-at", "speaker"], booleans: ["before", "after"] },
+  mute: { values: ["project", "comp", "at", "span", "speaker"] },
+  cut: { values: ["project", "comp", "from", "to"] },
+  spread: { values: ["project", "comp", "at", "first", "span"] },
 };
 
 /** A flag that is a number of seconds. */
@@ -186,7 +186,6 @@ export function opFromArgs(verb: string, options: Record<string, string | undefi
   switch (verb) {
     case "edge": {
       const to = edgeToOf(options.to, options["to-word"], options);
-      need("comp", "<name>");
       if (options.clip != null) {
         if (options.at != null) throw new Error("edge: --clip or --at, not both");
         if (!edge) throw new Error("edge: --clip needs --edge start|end");
@@ -199,7 +198,6 @@ export function opFromArgs(verb: string, options: Record<string, string | undefi
       return { verb, args: { speaker: need("speaker", "<name>"), s0: at, s1: at + secondsOf("span", need("span", "<seconds>")), clock: "seq" } };
     }
     case "cut":
-      need("comp", "<name>");
       return { verb, args: { t0: parseTime(need("from", "<comp time>")), t1: parseTime(need("to", "<comp time>")) } };
     case "spread":
       return { verb, args: { at: parseTime(need("at", "<seq time>")), first: need("first", "<speaker>"), span: options.span != null ? secondsOf("span", options.span) : 1 } };
@@ -214,8 +212,8 @@ export async function main(): Promise<void> {
   const { values, booleans = [] } = FLAGS[verb];
   const { options } = commandFlags(verb, { values: [...values, ...RECEIPT_FLAGS.values], booleans: [...booleans, ...RECEIPT_FLAGS.booleans] }, argv);
   const call = opFromArgs(verb, options);
-  // by its own name from here on; one the project does not have, or none with several to choose from, stops here, exit 2
-  const comp = await compToEdit(options.comp);
+  await onProject(verb, options, { comp: true });
+  const comp = await compNamed(options.comp); // by its own name from here on
   await acting(comp, options, () => {
     switch (call.verb) {
       case "edge": return moveEdge({ comp, ...call.args });

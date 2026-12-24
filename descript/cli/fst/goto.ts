@@ -14,7 +14,8 @@ import { commandLine } from "../../lib/command-line.js";
 import { gotoHash, pagesSaid, spotIn } from "../../lib/fst/goto.js";
 import { esc } from "../../lib/fst/marks.js";
 import { readGoto, refused, type GotoAsked } from "../../lib/fst/read-body.js";
-import type { GotoResponse } from "../../lib/fst/routes.js";
+import { OTHER_PROJECT } from "../../lib/fst/refusal.js";
+import type { ApiErrorBody, GotoResponse } from "../../lib/fst/routes.js";
 import { cname, CompositionNameError, requireComposition, soleComposition } from "../../lib/pick-comp.js";
 import { formatTimeHundredths as at } from "../../lib/utils.js";
 
@@ -26,7 +27,7 @@ const ANSWER_MS = 3000;
 const AGAIN_S = 2, TRIES = 5;
 
 /** A refusal. `instead`: compositions where the same time does play. */
-interface No { status: number; error: string; instead?: { comp: string; seq: number }[] }
+interface No extends ApiErrorBody { status: number; instead?: { comp: string; seq: number }[] }
 
 export function gotoRoutes(o: { session: () => Session; pages: Tabs; answerMs?: number }): Pick<RouteTable, "/goto" | "/goto/followed"> {
   const waiting = new Map<string, (ok: boolean) => void>();
@@ -54,7 +55,7 @@ export function gotoRoutes(o: { session: () => Session; pages: Tabs; answerMs?: 
   const go = async (asked: GotoAsked): Promise<GotoResponse | No> => {
     const s = o.session();
     const other = elsewhere(s, asked.projectId, "this");
-    if (other) return { status: 409, error: other.error };
+    if (other) return { ...other, status: OTHER_PROJECT, error: other.error };
     let comp;
     try {
       const all = s.at(asked.comp).view.project.compositions;
@@ -88,7 +89,8 @@ export function gotoRoutes(o: { session: () => Session; pages: Tabs; answerMs?: 
         if (refused(asked)) return x.sendError(400, asked);
         const got = await go(asked);
         if (!("error" in got)) return x.sendJson("/goto", got);
-        const lines = (got.instead ?? []).map(({ comp, seq }) => `\n  ${commandLine("goto", null, { flags: { comp, seq: String(seq) } })}`);
+        if (got.otherProject) return x.sendError(got.status, { error: got.error, otherProject: got.otherProject });
+        const lines = (got.instead ?? []).map(({ comp, seq }) => `\n  ${commandLine("goto", o.session().projectId, { flags: { comp, seq: String(seq) } })}`);
         return x.sendError(got.status, { error: got.error + (lines.length ? `. It plays in:${lines.join("")}` : "") });
       }
       // a browser that fetches a link ahead of the click, or a tool that looks at it, is nobody going there

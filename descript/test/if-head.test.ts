@@ -8,8 +8,8 @@ import { COMP } from "./fst-e2e-helpers.js";
 import { editorCommands, receiptIn } from "./editor-commands.js";
 import { EXIT } from "../cli/exit.js";
 
-const { app, run, down } = await editorCommands();
-const cut = (from: number, ...more: string[]) => run("fst-ops", ["cut", "--comp", COMP, "--from", String(from), "--to", String(from + 0.2), "--json", ...more]);
+const { app, run, down, ON } = await editorCommands();
+const cut = (from: number, ...more: string[]) => run("fst-ops", ["cut", ...ON, "--from", String(from), "--to", String(from + 0.2), "--json", ...more]);
 /** Somebody else's write, just before the command's `nth`. */
 const elsewhere = (nth: number) => {
   let n = 0;
@@ -29,7 +29,7 @@ describe("--if-head", () => {
       return did;
     };
     const head = async () => ((await (await app.get("/edit-state?settled=1")).json()) as { saved: string }).saved;
-    expect(receiptIn(await undo())).toMatchObject({ applied: false, then: [{ run: `descript revert ${first.project.id} --since ${first.runs[0]} --open --apply` }] });
+    expect(receiptIn(await undo())).toMatchObject({ applied: false, then: [{ run: `descript revert --project ${first.project.id} --since ${first.runs[0]} --open --apply` }] });
 
     const from = await head();
     elsewhere(1);
@@ -62,12 +62,12 @@ describe("--if-head", () => {
 it("an ignore is taken back by the command its receipt names, and neither is made on another head", async () => {
   const listed = await run("problems", ["list", "--comp", COMP, "--rule", "tau-filler"]);
   const id = /\b[0-9a-f]{5}\b/.exec(listed.out.join("\n"))?.[0] ?? "";
-  const ignore = (flag: string, ...more: string[]) => run("problems", ["resolve", id, flag, "--comp", COMP, "--json", ...more]);
+  const ignore = (flag: string, ...more: string[]) => run("problems", ["resolve", id, flag, ...ON, "--json", ...more]);
   expect((await ignore("--ignore", "--if-head", "0000000000")).code).toBe(EXIT.refused);
   const did = await ignore("--ignore");
   expect(did.code, did.err.join("\n")).toBe(EXIT.done);
   const r = receiptIn(did);
-  expect(r).toMatchObject({ rows: { asked: [{ id, state: "ignored" }] }, undo: `descript problems resolve ${id} --unignore --comp "${COMP}"` });
+  expect(r).toMatchObject({ rows: { asked: [{ id, state: "ignored" }] }, undo: `descript problems resolve ${id} --project ${app.backend.projectId} --unignore --comp "${COMP}"` });
   expect((await ignore("--ignore")).code).not.toBe(EXIT.done);
   const back = await ignore("--unignore");
   expect(back.code, back.err.join("\n")).toBe(EXIT.done);

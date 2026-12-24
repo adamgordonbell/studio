@@ -14,9 +14,9 @@ const app: TestApp = await fstApp(writeGeneratedFixture("small", FIXTURES.plain(
 const server = http.createServer((req, res) => void app.app.handle(req, res));
 await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
 process.env.FST_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-const { compToEdit, inBatch } = await import("../cli/fst-client.js");
+const { inBatch, onProject } = await import("../cli/fst-client.js");
 const { make } = await import("../cli/fst-ops.js");
-await compToEdit(COMP); // a write names the project that was read
+await onProject("mute", { project: app.backend.projectId, comp: COMP }, { comp: true }); // a write names its project
 afterAll(() => {
   server.close();
   app.close();

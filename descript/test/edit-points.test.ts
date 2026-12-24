@@ -124,7 +124,6 @@ describe("the generic edit commands' flags", () => {
     expect(() => opFromArgs("edge", { comp: "c", clip: "838b7c13", to: "+0.2" })).toThrow(/--edge/);
     expect(() => opFromArgs("edge", { comp: "c", at: "62" })).toThrow(/--to/);
     expect(() => opFromArgs("edge", { comp: "c", at: "62", to: "1", edge: "middle" })).toThrow(/start or end/);
-    expect(() => opFromArgs("edge", { at: "62", to: "1" })).toThrow(/--comp/);
   });
   it("mute: a span from --at, on one speaker", () => {
     expect(opFromArgs("mute", { at: "1:00", span: "0.5", speaker: "don" }).args).toMatchObject({ clock: "seq", speaker: "don", s0: 60, s1: 60.5 });

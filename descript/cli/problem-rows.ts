@@ -19,7 +19,7 @@ import { identitySpeaker } from "../lib/lint/rule-names.js";
 import { namedBy } from "../lib/place.js";
 import { seenOf, severalRows, withIds, type IdRow, type Seen } from "../lib/problem-loop.js";
 import { formatTime } from "../lib/utils.js";
-import { compClips, editState, get, projectRead } from "./fst-client.js";
+import { compClips, editState, get, theProject } from "./fst-client.js";
 
 /** Short and lasting: made from the row's place on the recordings, which no edit moves. */
 export function rowId(r: FindingRow): string {
@@ -32,10 +32,10 @@ export function rowId(r: FindingRow): string {
   return crypto.createHash("sha1").update(`${r.rule}|${at}|${identitySpeaker(r)}`).digest("hex").slice(0, 5);
 }
 
-/** Every row of a composition (the open one when none is named), those resolved and ignored too. */
-export async function listRows(comp: string | undefined): Promise<{ comp: string; every: IdRow[]; notRun: string[] }> {
+/** Every row of a composition, those resolved and ignored too. */
+export async function listRows(comp: string): Promise<{ comp: string; every: IdRow[]; notRun: string[] }> {
   await editState(); // a write still relinting: wait for its rows
-  const d = await get<LintResponse>(`/lint${comp ? `?comp=${encodeURIComponent(comp)}` : ""}`);
+  const d = await get<LintResponse>(`/lint?comp=${encodeURIComponent(comp)}`);
   // Ids are given over EVERY row before any filter, so that one names the same row under `--tier fix` as in the full list.
   const found = d.issues.filter((r): r is FindingRow => !r.mark).sort((a, b) => (a.compTime ?? a.srcStart ?? 0) - (b.compTime ?? b.srcStart ?? 0));
   const several = severalRows(found, rowId, Object.keys(loadSeen()[d.comp] ?? {}));
@@ -48,7 +48,7 @@ export async function listRows(comp: string | undefined): Promise<{ comp: string
 
 // ── where rows were: found again once a change has made one go ──
 
-const seenFile = () => path.join(os.homedir(), ".cache", "studio", "descript", "problems-seen", `${projectRead() ?? "unknown"}.json`);
+const seenFile = () => path.join(os.homedir(), ".cache", "studio", "descript", "problems-seen", `${theProject().id}.json`);
 type SeenStore = Record<string, Record<string, Seen>>;
 function loadSeen(): SeenStore {
   try {

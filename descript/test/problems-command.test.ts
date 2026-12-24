@@ -10,6 +10,7 @@ import { ourCommands } from "./our-files.js";
 
 const COMMANDS = ourCommands("cli/problems.ts");
 const fst = standIn(COMMANDS);
+const ON = ["--project", "p1", "--comp", "c"];
 
 const silence = (srcStart: number) => ({ rule: "tau-silence", message: "pause", speaker: "adam", compTime: srcStart, srcStart, srcEnd: srcStart + 1, savedS: 0.5, spanClock: "seq", tauId: "t" });
 /** Two pauses, and a server that says `mine` of the command's own writes; the last write it had was someone else's, refused. */
@@ -37,14 +38,14 @@ describe("descript problems", () => {
   }, 60_000);
 
   it("several rows: 1 when none was done, 3 when only some were or nobody can say, 0 when all were; another client's refusal is not theirs; a server that has forgotten says so", async () => {
-    const [a, b] = ids((await problems(["list"])).out);
+    const [a, b] = ids((await problems(["list", "--comp", "c"])).out);
     expect([a, b].every(Boolean)).toBe(true);
-    const trim = ["resolve", a, b, "--trim", "--comp", "c"];
+    const trim = ["resolve", a, b, "--trim", ...ON];
     expect(await problems(trim, { ok: false, op: "trim-silence", error: "head moved" })).toMatchObject({ code: 1, sent: ["/edit/trim-silence", "/edit/trim-silence"], out: expect.stringMatching(/NOT done: trim-silence refused: head moved/) as string });
     expect((await problems(trim)).code).toBe(0);
-    expect((await problems(["resolve", a, "zzzzz", "--trim", "--comp", "c"])).code).toBe(3);
+    expect((await problems(["resolve", a, "zzzzz", "--trim", ...ON])).code).toBe(3);
     expect(await problems(trim, null)).toMatchObject({ code: 3, out: expect.stringMatching(/no longer says how it went/) as string });
-    expect((await problems(["resolve", "zzzzz", "yyyyy", "--trim", "--comp", "c"])).code).toBe(1);
+    expect((await problems(["resolve", "zzzzz", "yyyyy", "--trim", ...ON])).code).toBe(1);
   });
 });
 
@@ -57,11 +58,11 @@ describe("a stretch of tape the composition plays more than once", () => {
     const at = (tauId: string, compTime: number) => ({ ...silence(1), rule: "tau-cut-sound", tauId, compTime, raw: { adam: [1, 2] }, moveEdge: { tauId, edge: "end", toSrcTime: 9, by: 0.1, why: "out" } });
     const list = (...rows: object[]) => ({ ...replies(), "/doc": { doc }, "/edit/trim": { ok: true, queued: true, ticket: "w1" }, "/lint": { comp, issues: rows, notRun: [] } });
     const printed = (out: string) => [...out.matchAll(/^ {2}(\S+) /gm)].map((m) => m[1]);
-    const [a, b, c] = printed((await fst.run("problems", ["list"], list(at(t1, 1), at(t2, 6), at(t3, 11)))).out);
+    const [a, b, c] = printed((await fst.run("problems", ["list", "--comp", comp], list(at(t1, 1), at(t2, 6), at(t3, 11)))).out);
     expect(new Set([a, b, c]).size).toBe(3);
-    const r = await fst.run("problems", ["resolve", b, "--move-edge", "--comp", comp], list(at(t2, 6), at(t3, 11))); // `a` was resolved in between
+    const r = await fst.run("problems", ["resolve", b, "--move-edge", "--project", "p1", "--comp", comp], list(at(t2, 6), at(t3, 11))); // `a` was resolved in between
     expect(r.sent.map((s) => s.body)).toEqual([expect.objectContaining({ comp, tauId: t2 })]);
-    expect((await fst.run("problems", ["resolve", a, "--move-edge", "--comp", comp], list(at(t2, 6), at(t3, 11)))).sent).toEqual([]);
+    expect((await fst.run("problems", ["resolve", a, "--move-edge", "--project", "p1", "--comp", comp], list(at(t2, 6), at(t3, 11)))).sent).toEqual([]);
   });
 });
 

@@ -60,6 +60,9 @@ export const EXACT_TESTS = [
   // every kind of offer and every repair, each followed by a full lint: run it after touching either
   "test/resolution-law-episodes.test.ts",
   "test/resolution-law-sweep.test.ts",
+  // the whole walk of `descript live-walk`, about 40 commands, against a Descript in memory: run it after
+  // touching a command the walk runs
+  "test/live-walk-offline.test.ts",
 ];
 
 // Default-tier files whose claims do not depend on an episode's length: by default they run on a

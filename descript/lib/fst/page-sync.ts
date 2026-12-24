@@ -58,8 +58,9 @@ export type SyncEvent<D> =
   | { ev: "opened"; project: string }
   | { ev: "edit"; write: Local<D> }
   | { ev: "ask"; ask: Ask }
-  /** the server made an edit of ours; `ours`: the hash of what we made */
-  | { ev: "made"; id: number; seq: number; hash: string; ours: string }
+  /** the server made an edit of ours; `ours`: the hash of what we made; `mended`: it says that it made more of
+   *  it, so that it could be saved */
+  | { ev: "made"; id: number; seq: number; hash: string; ours: string; mended?: boolean }
   /** the server worked a write out, and stands at `head`; null: it did not say */
   | { ev: "done"; id: number; head: HeadRef | null }
   /** `moved`: the head was not the one the edit named. `cannot`: the server could not make an edit we could */
@@ -156,6 +157,17 @@ export function step<D>(s: PageSync<D>, e: SyncEvent<D>): Step<D> {
     case "made": {
       if (s.at !== "ahead" || s.writes[0].id !== e.id) return same;
       const [mine, ...rest] = s.writes;
+      if (e.mended && e.ours !== e.hash) {
+        // As asked for, and a little more: the page has no such document, so back to the one it was made on until
+        // the server's is here. What came after was made on ours.
+        const ids = rest.length ? [...rest, ...s.asks].map((w) => w.id) : [], asks = rest.length ? [] : s.asks;
+        return fetch({ base: s.base, asks, heard: Math.max(s.heard, e.seq), audio: true }, [
+          { do: "confirmed", write: mine },
+          ...(ids.length ? [{ do: "dropped", ids, text: "not made: the edit before it was mended, and the timeline with it. Make it again", moved: false } as const] : []),
+          { do: "draw", doc: s.base.doc, touched: null },
+          ...asks.map((a): Effect<D> => ({ do: "send", id: a.id, base: null })),
+        ]);
+      }
       if (e.ours !== e.hash) return tookBack(s, { projectId: s.project, seq: e.seq, hash: e.hash }, "the server made something else of the edit; its version is shown", false, [{ do: "diverged", op: mine.op }]);
       const base: Held<D> = { seq: e.seq, hash: e.hash, doc: mine.doc };
       const done: Effect<D> = { do: "confirmed", write: mine };

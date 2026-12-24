@@ -63,7 +63,7 @@ export function refusalText(problems: readonly Refusal[], doc: DescriptDocument,
   if (problems.length > 0 && problems.every((p) => p.old))
     return {
       error: `${undoing}${problems.length} problem${problems.length === 1 ? "" : "s"} the project already had stop${problems.length === 1 ? "s" : ""} every save`,
-      why: ["Your edit is not at fault. Nothing can be saved until this is mended: press Repair in the notice at the top, or do what it says. The timeline is back at the last saved state.", ...list].join("\n"),
+      why: ["Your edit is not at fault. Nothing can be saved until this is mended. The timeline is back at the last saved state.", ...list].join("\n"),
     };
   const placed = problems.filter((p) => !p.old).map((p) => ({ p, place: placeOf(doc, p) }));
   const first = placed.find((x) => x.place !== undefined) ?? placed.at(0);

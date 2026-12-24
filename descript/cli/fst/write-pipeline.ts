@@ -30,7 +30,8 @@ import type { Issue } from "../../lib/lint/types.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../../lib/fst/write-request.js";
 import { applyEdits } from "../../lib/store/apply-edits.js";
 import type { Edit } from "../../lib/store/types.js";
-import type { DescriptDocument } from "../../lib/types.js";
+import { mendEdit, type Mended } from "../../lib/mend.js";
+import type { DescriptDocument, ResolvedProject } from "../../lib/types.js";
 import { dropOldest } from "../../lib/maps.js";
 
 /** What the pipeline asks of the lint (cli/fst/lint-plane.ts). */
@@ -50,7 +51,7 @@ export interface WriteOrder {
 /** What became of a write once its turn came. `hash`: the document's, for a write that named the head it was
  *  made on; working it out takes a while, and nobody else compares it. */
 export type Outcome =
-  | { did: true; op: OpLabel; seq: number; hash?: string; undo: number }
+  | { did: true; op: OpLabel; seq: number; hash?: string; undo: number; mended?: string[] }
   /** nothing changed: another write got in first (`conflict`), or it could not be made */
   | { did: false; conflict: boolean; error: string; seq: number; hash?: string };
 
@@ -78,6 +79,8 @@ interface Revision {
 /** One opening of a project, with everything that is about it alone. A load starts another. */
 interface Opening {
   session: Session;
+  /** as it was opened: what the save gate holds a save to (cli/fst-save-check.ts) */
+  opened: DescriptDocument;
   /** what the backend holds of it */
   saved: Cursor;
   /** The documents before each write. Only for undoing a write from before the log recorded what a write
@@ -240,7 +243,7 @@ export class WritePipeline {
 
   /** The server's own edits, when it has the line to itself: at boot, or within `swap`. */
   writeNow = (view: View, op: OpLabel, steps: Edit[][], rows: ActionEntry[]): void => {
-    for (const edits of steps) this.apply(view, edits);
+    for (const edits of steps) this.apply(view, applyEdits(view.project, edits, { share: true }));
     const rev = this.queueSave(view, op, "");
     try {
       addResolved(view.session.projectId, rows);
@@ -302,6 +305,7 @@ export class WritePipeline {
     let last: LastWrite;
     let made: Pick<Made, "write" | "edits" | "rev" | "before"> = {};
     let did = false;
+    let mended: string[] | undefined;
     if (w.baseSeq !== undefined && w.baseSeq !== s.seq) {
       this.noteOutcome(at.ticket, { ok: false, op, error: MOVED });
       return { op, view, outcome: { did: false, conflict: true, error: MOVED, seq: s.seq, hash: hash() } };
@@ -326,13 +330,16 @@ export class WritePipeline {
       did = "snapshot" in plan ? this.restoreSnapshot(view) : plan.did;
       if (!("snapshot" in plan)) {
         if (did) {
-          this.apply(view, plan.edits);
-          made = { before, write: recorded(plan, { pre, after: view.project, comp: w.comp }), edits: plan.edits };
+          const after = applyEdits(pre, plan.edits, { share: true });
+          const mend = this.mend(pre, after);
+          this.apply(view, mend?.project ?? after);
+          mended = mend?.mended;
+          made = { before, write: { ...recorded(plan, { pre, after: view.project, comp: w.comp }), ...(mended ? { mended } : {}) }, edits: [...plan.edits, ...(mend?.edits ?? [])] };
         }
       }
       if (did) made.rev = this.queueSave(view, op, at.ticket);
       if (!("snapshot" in plan)) this.dismiss(s.projectId, plan.dismiss);
-      last = { ok: true, op, did, seq: s.seq, ...("snapshot" in plan ? {} : plan.stats), undo: this.undoDepth };
+      last = { ok: true, op, did, seq: s.seq, ...("snapshot" in plan ? {} : plan.stats), ...(mended ? { mended } : {}), undo: this.undoDepth };
     } catch (err) {
       did = false;
       if (err instanceof NotPlanned) op = err.op;
@@ -342,7 +349,7 @@ export class WritePipeline {
     this.report(at.ticket, last);
     if (did && this.o.watched()) this.o.tell("applied", { ...s.head(), op, stackDepths: { undo: this.undoDepth }, lastWrite: last });
     const outcome: Outcome = did
-      ? { did, op, seq: s.seq, hash: hash(), undo: this.undoDepth }
+      ? { did, op, seq: s.seq, hash: hash(), undo: this.undoDepth, ...(mended ? { mended } : {}) }
       : { did: false, conflict: false, error: last.error ?? "edit did not apply", seq: s.seq, hash: hash() };
     return { op, view, outcome, ...made };
   }
@@ -390,7 +397,8 @@ export class WritePipeline {
         if (last?.ok) {
           if (run) last.run = run;
           const noUndo = write.reversed ? UNDONE : noWayBack(rows);
-          last.receipt = { did: didOf({ ...write, edits }), left: notHeld(edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: reversedBy(rows[0]) }), ...(noUndo ? { noUndo } : {}) };
+          const did = didOf({ ...write, edits });
+          last.receipt = { did: { ...did, also: [...did.also, ...(write.mended ?? [])] }, left: notHeld(edits, { lanes: rows.flatMap((r) => r.applied ?? []), by: reversedBy(rows[0]) }), ...(noUndo ? { noUndo } : {}) };
         }
       }
     } catch (err) {
@@ -420,11 +428,22 @@ export class WritePipeline {
 
   // ── the head ──
 
-  /** One undo step. Copy-on-write over the open document (`share`), so the new one shares every unchanged
+  /** The edit with the mend it needs, when a rule's repair clears what it made. A mend that fails is no reason
+   *  to lose the edit: the save gate says what is wrong with it. */
+  private mend(pre: ResolvedProject, after: ResolvedProject): Mended | null {
+    try {
+      return mendEdit(pre, after, this.open.opened);
+    } catch (err) {
+      console.error("[mend]", err);
+      return null;
+    }
+  }
+
+  /** One undo step. `next` is made copy-on-write over the open document (`share`), so it shares every unchanged
    *  part with it and the save's diff passes over them (~2.6 s → ~0.1 ms). */
-  private apply(view: View, edits: Edit[]): void {
+  private apply(view: View, next: ResolvedProject): void {
     const before = view.session.doc;
-    view.session.move(applyEdits(view.project, edits, { share: true }).doc, view);
+    view.session.move(next.doc, view);
     this.open.snapshots.push(before);
   }
 
@@ -529,6 +548,7 @@ interface Made {
 
 const opening = ({ session, headRef, serverIndex }: { session: Session; headRef: string; serverIndex: number }): Opening => ({
   session,
+  opened: session.doc,
   saved: { doc: session.doc, headRef, serverIndex },
   snapshots: [],
 });

@@ -387,7 +387,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
     if (isResolvedEntry(e)) {
       let compTime = spreadJump(e); // a spread-resolved row jumps by its live spacer
       if (compTime == null) compTime = whereNow(e)?.start ?? null;
-      rows.push({ at: e.at, op: e.op, kind: "resolve", rule: e.rule, speaker: e.speaker, message: resolvedText(e, compTime), compTime, entryId: e.id, revert, s0: e.s0, s1: e.s1, run: e.run });
+      rows.push({ at: e.at, op: e.op, kind: "resolve", rule: e.rule, speaker: e.speaker, message: [resolvedText(e, compTime), ...(e.mended ?? [])].join(" · also: "), compTime, entryId: e.id, revert, s0: e.s0, s1: e.s1, run: e.run });
     } else {
       const lanes = e.applied ?? [];
       const secs = lanes.reduce((s, l) => s + playedLen(l.bands.reduce((x, b) => x + (b[1] - b[0]), 0), l.clip?.audioSegment?.speed), 0);
@@ -410,7 +410,8 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
       }
       const kinds = [...new Set(lanes.map((l) => l.kind))].join("+");
       const who = lanes.find((l) => l.track)?.track;
-      const desc = lanes.length > 0 ? `${e.op} — ${kinds} ${secs.toFixed(2)}s${who ? ` (${who})` : ""}` : e.op;
+      const done = lanes.length > 0 ? `${e.op} — ${kinds} ${secs.toFixed(2)}s${who ? ` (${who})` : ""}` : e.op;
+      const desc = [done, ...(e.mended ?? [])].join(" · also: ");
       rows.push({ at: e.at, op: e.op, kind: "manual", message: desc, compTime, entryId: e.id, revert, seconds: secs });
     }
   }

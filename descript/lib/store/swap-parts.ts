@@ -72,8 +72,13 @@ function reach(doc: unknown, steps: readonly Step[]): unknown {
   for (const s of steps) {
     if (typeof s === "string") node = isObj(node) ? node[s] : undefined;
     else {
-      const item: unknown = Array.isArray(node) ? node[s.i] : undefined;
-      node = s.id === undefined || idOf(item) === s.id ? item : undefined;
+      if (!Array.isArray(node)) return undefined;
+      const list: readonly unknown[] = node;
+      if (s.id === undefined || idOf(list[s.i]) === s.id) node = list[s.i];
+      else {
+        const others = list.filter((x) => idOf(x) === s.id); // it has moved up or down
+        node = others.length === 1 ? others[0] : undefined;
+      }
     }
   }
   return node;

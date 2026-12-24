@@ -43,6 +43,7 @@ const INVERTED: ReadonlySet<Edit["type"]> = new Set(["setTrackTrailings", "setSc
 /** The kinds of edit in a write that its record does not hold: undone, those stay. */
 export function notHeld(edits: readonly Edit[], { lanes, by }: WriteRecord): Edit["type"][] {
   if (by?.by === "spread" || by?.by === "respread") return [];
+  if (by?.by === "edits" && by.edits.length > 0 && by.edits.every((e) => e.type === "swapParts")) return []; // the whole write
   const clips = lanes.length > 0 || by?.by === "edits" && !by.edits.every((e) => INVERTED.has(e.type));
   return [...new Set(edits.map((e) => e.type))].filter((t) => t !== "rebuildSequenceAlignment" && (t === "replaceTau" || t === "setMarkerAnchors" ? !clips : lanes.length > 0 || !by || !INVERTED.has(t)));
 }
@@ -69,14 +70,14 @@ export function spreadRecordOf(plan: SpreadPlan, after: ResolvedProject): Spread
 export function reversingRow(
   target: ActionEntry,
   write: AppliedWrite,
-  at: { at: string; comp?: string; sequence?: string[]; via?: "undo" | "redo" },
+  at: { at: string; comp?: string; sequence?: string[]; via?: "undo" | "redo"; by?: Reversal; mended?: string[] },
 ): ManualEntry {
   const op = `revert:${target.op}`;
   const was = reversalOf(target);
-  const { lanes, by } = recordOfWrite(op, write,
-    was.by === "spread" ? { by: "respread", plan: was.plan }
+  const { lanes, by } = recordOfWrite(op, write, at.by ??
+    (was.by === "spread" ? { by: "respread", plan: was.plan }
     : was.by === "respread" ? { by: "spread", plan: spreadRecordOf(was.plan, write.after) }
-    : undefined);
+    : undefined));
   notePartings(write.pre, lanes, target.applied ?? []);
-  return buildActionRow({ op, at: at.at, lanes, by, comp: lanes.find((l) => l.comp)?.comp ?? at.comp, sequence: at.sequence }, null, { reverts: target.id, via: at.via });
+  return buildActionRow({ op, at: at.at, lanes, by, comp: lanes.find((l) => l.comp)?.comp ?? at.comp, sequence: at.sequence, mended: at.mended }, null, { reverts: target.id, via: at.via });
 }

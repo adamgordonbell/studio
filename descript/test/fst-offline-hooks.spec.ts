@@ -51,7 +51,7 @@ test.describe("FST under backend failures (offline injection)", () => {
     await removeFreeFiller(page);
     const hint = page.locator("#hint");
     await expect(hint).toContainText(/^⚠ edit undone: Descript would refuse the project · clip at \d+:\d\d/, { timeout: SETTLE });
-    await expect(hint).toHaveAttribute("title", /corrupt text\/audio alignment data/);
+    await expect(hint).toHaveAttribute("title", /^The Descript app would open.*\n.*text\[\d+\].* vs align\[\d+\]/s);
     await expect.poll(async () => freeFillers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(3);
     await expect(page.locator("body"), "the next edit is allowed").not.toHaveClass(/frozen/);
   });

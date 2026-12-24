@@ -59,19 +59,23 @@ function repaired(rule: Rule<GateRule>, project: ResolvedProject, issues: readon
 }
 const and = (a: Mended, b: Mended): Mended => ({ project: b.project, edits: [...a.edits, ...b.edits], mended: [...a.mended, ...b.mended] });
 
-/** What the gate's rules find in `now` and not in `was`. */
-const madeBy = (was: DescriptDocument, now: DescriptDocument): Issue<GateRule>[] => notBefore(findings(now), findings(was), problemOf);
+/** What the gate's rules find in `now`, that `was` did not have and that stops the save of a project opened as
+ *  `opened`. An undo may bring back what that had. */
+function madeBy(was: DescriptDocument, now: DescriptDocument, opened: DescriptDocument): Issue<GateRule>[] {
+  const all = findings(now), beyond = new Set(notBefore(all, findings(opened), problemOf));
+  return notBefore(all, findings(was), problemOf).filter((i) => beyond.has(i) || problemOf(i).policy === "always");
+}
 
 /** An edit made damage that its rules can mend: the edit with the mend. Null when it made none, or when the
  *  mend would not make it one the gate lets by; then it is the gate's to refuse. `opened`: the project as
  *  the gate holds a save to it. */
 export function mendEdit(was: ResolvedProject, now: ResolvedProject, opened: DescriptDocument): Mended | null {
-  const made = madeBy(was.doc, now.doc);
+  const made = madeBy(was.doc, now.doc, opened);
   if (!made.some((i) => i.fixable)) return null;
   let out: Mended = { project: now, edits: [], mended: [] };
   for (const rule of RULES) out = ((m) => (m ? and(out, m) : out))(repaired(rule, out.project, made));
   const { doc } = out.project;
-  return out.edits.length > 0 && madeBy(was.doc, doc).length === 0 && refusedOf(saveProblems(doc), problems(opened)).length === 0 ? out : null;
+  return out.edits.length > 0 && madeBy(was.doc, doc, opened).length === 0 && refusedOf(saveProblems(doc), problems(opened)).length === 0 ? out : null;
 }
 
 /** The damage a project has: what stops every save, and what the app may trip over though saves go on. */
@@ -99,15 +103,6 @@ export function repairProject(project: ResolvedProject): (Mended & { left: SaveP
   const { stops, other } = damageOf(out.project.doc);
   return { ...out, left: [...stops, ...other] };
 }
-/** The same, worked out once for a document: what a Repair would do, for a notice that says it beforehand. */
-export const repairPlan = ((kept: WeakMap<DescriptDocument, ReturnType<typeof repairProject>>) => (project: ResolvedProject) => {
-  if (!kept.has(project.doc)) kept.set(project.doc, repairProject(project));
-  return kept.get(project.doc) ?? null;
-})(new WeakMap());
-
-/** The command that repairs a project's damage. */
-export const repairCommand = (projectId: string): string => commandLine("lint", projectId, { flags: { fix: true, gate: true } });
-
 /** What a person does about a problem that no repair clears. */
 export function byHand({ by, subject, id }: SaveProblem, doc: DescriptDocument, projectId: string): string {
   switch (by) {

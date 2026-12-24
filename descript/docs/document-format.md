@@ -442,9 +442,8 @@ Japanese characters is split a character at a time.
 | Check | Against the app |
 |---|---|
 | `appWouldReject` (`lib/app-validate.ts`) | The port. It does not work out whether AI speech is current, so it never reports a clip playing generated speech; the app can. |
-| `tau-text-drift` lint rule | Checks the same clips (`lib/checked-clips.ts`), struck clips and pinned layers included. Compares words without their accents. |
-| `validateDocumentDeep` | Compares text in track scenes only. Stricter on blank clips: it counts a word the clip holds any part of, so it reports 18 clips of fixture 112, which the app accepts. |
-| `validateDrift` | Checks the same clips. Compares composition clips with our own roll-up, not the stored alignment. |
+| `tau-text-drift` lint rule | The port's own check of a clip's text (`lib/checked-clips.ts`), struck clips and pinned layers included. |
+| `validateDocumentDeep` | The same check. A track's clip refuses; any other clip is a warning, so that a project the app left so can still be loaded and repaired. |
 | `doc-duplicate-effect-id` | Stricter: the current app accepts shared effect ids. |
 
 The save gate (`lintForSave`) runs the port next to the lint rules, and blocks a save only on problems

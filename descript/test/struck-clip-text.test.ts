@@ -19,7 +19,7 @@ import { computeAdoptRollupEdits, computeResetBreakEdits } from "../lib/sequence
 import { buildTrackRedactEdit } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { asSeq } from "../lib/clock-types.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
 import { runRule } from "../lib/lint/index.js";
 import type { Edit } from "../lib/store/types.js";
@@ -44,7 +44,7 @@ function withClip(p: ResolvedProject, id: string, isBlocked: boolean, text?: str
 /** The two drift checks' findings on one clip. */
 const drift = (p: ResolvedProject, id: string) => ({
   lint: runRule(tauTextDriftRule, p.doc).filter((i) => i.data.tauId === id).length,
-  validateDrift: validateDrift(p).filter((e) => e.includes(` tau ${id.substring(0, 8)}:`)).length,
+  problems: textProblems(p.doc).filter((e) => e.message.includes(` tau ${id.substring(0, 8)}:`)).length,
 });
 
 /** ProjectStore's own save gate, for `edited` saved over `loaded`: its refusals naming the clip. */
@@ -112,7 +112,7 @@ describe.each([["full rebuild", false], ["track redact", false], ...(WHOLE ? [["
 
   it("a struck clip can be un-struck afterwards without drift, and the save gate passes", () => {
     const { id, after, unstruck } = run();
-    expect(drift(unstruck, id)).toEqual({ lint: 0, validateDrift: 0 });
+    expect(drift(unstruck, id)).toEqual({ lint: 0, problems: 0 });
     expect(gate(after, unstruck, id)).toEqual([]);
   });
 });
@@ -151,7 +151,7 @@ describe("breaks reset over a struck clip", () => {
     const { edits, id, struck, after, unstruck } = scene();
     expect(textOf(after, id)).toBe(textOf(applyEdits(start(), edits), id));
     expect(textOf(after, id)).not.toBe(textOf(struck, id));
-    expect(drift(unstruck, id)).toEqual({ lint: 0, validateDrift: 0 });
+    expect(drift(unstruck, id)).toEqual({ lint: 0, problems: 0 });
     expect(gate(after, unstruck, id)).toEqual([]);
   });
 
@@ -170,7 +170,7 @@ describe("word reset over a struck clip", () => {
     const after = applyEdits(struck, computeResetWordEdits(struck).edits);
     const unstruck = withClip(after, id, false);
     expect(textOf(after, id)).not.toBe(textOf(struck, id));
-    expect(drift(unstruck, id)).toEqual({ lint: 0, validateDrift: 0 });
+    expect(drift(unstruck, id)).toEqual({ lint: 0, problems: 0 });
     expect(gate(after, unstruck, id)).toEqual([]);
   });
 });
@@ -180,10 +180,10 @@ describe("a struck clip whose text disagrees", () => {
     const p0 = start();
     const id = compTaus(p0).find((t) => t.audioSegment?.mediaRefId && bare(t.text.string).length > 3)!.id;
     const struck = withClip(p0, id, true, "not these words\n");
-    expect(drift(struck, id)).toEqual({ lint: 1, validateDrift: 1 });
+    expect(drift(struck, id)).toEqual({ lint: 1, problems: 1 });
     expect(gate(p0, struck, id)).toEqual([expect.stringContaining("tau-text-drift: ")]);
     const unstruck = withClip(struck, id, false);
-    expect(drift(unstruck, id)).toEqual({ lint: 1, validateDrift: 1 });
+    expect(drift(unstruck, id)).toEqual({ lint: 1, problems: 1 });
     expect(gate(struck, unstruck, id)).toEqual([]);
   });
 });

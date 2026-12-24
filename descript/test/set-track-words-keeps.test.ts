@@ -15,7 +15,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { carryRecordingWordsEdit, setTrackWordsEdit } from "../lib/recording-words.js";
 import type { DescriptDocument, AlignmentWord, MediaRef, ResolvedTrack } from "../lib/types.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { asTrackWords } from "../lib/text-layer.js";
 
 const uid = () => crypto.randomUUID();
@@ -74,7 +74,7 @@ describe("setTrackWords keeps what it does not change", () => {
     const b = r.tracks[0].scene.timeline.superTau.taus.find((t) => t.id === "b")!;
     expect(b.text.string.trim()).toBe("Tree");
     b.isBlocked = false;
-    expect(validateDrift(resolveProject(r.doc))).toEqual([]);
+    expect(textProblems(r.doc)).toEqual([]);
   });
 });
 

@@ -6,9 +6,8 @@
 import zlib from "node:zlib";
 import * as jsondiffpatch from "jsondiffpatch/with-text-diffs";
 import type { Commit, DescriptDocument, MediaRef, Tau, TauAnchor } from "../types.js";
-import { wordsInSpan } from "../word-slice.js";
-import { isActiveAudioTau } from "../coordinate-clock.js";
 import { appProblems } from "../app-validate.js";
+import { textProblems } from "../checked-clips.js";
 
 /** One reason a document is invalid. */
 export interface DocProblem {
@@ -568,86 +567,12 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
     }
   }
 
-  // --- Tau/alignment word drift detection ---
-  // For each tau with audio backing, check that the tau's text words match
-  // the resolved alignment words in the tau's [offset, offset+duration] range.
-  // Hard error — drift must be fixed before committing.
-
-  // Inline normalizeWord (same as formatted-word.ts — transport can't import text)
-  const driftNormalize = (word: string): string => {
-    let w = word
-      .replace(/\u2019/g, "'")
-      .replace(/[^\w']/g, "")
-      .toLowerCase();
-    while (w.startsWith("'") || w.startsWith('"')) w = w.slice(1);
-    while (w.endsWith("'") || w.endsWith('"')) w = w.slice(0, -1);
-    return w;
-  };
-
-  const isComposition = new Set((d.compositions || []).map((c: { id?: string }) => c.id));
-
-  const driftScenes = [...(d.compositions || []), ...(d.sequenceScenes || [])];
-
-  for (const scene of driftScenes) {
-    const taus = scene.timeline?.superTau?.taus || [];
-    const isComp = isComposition.has(scene.id);
-
-    // TODO: lift this skip once existing fixtures (the older
-    // project backups) are regenerated without pre-existing comp drift. The slice rule
-    // and rebuild fixes mean *new* edits no longer add comp drift, but the
-    // fixtures were captured before those fixes and have inherited drift the
-    // validator would now catch (text words in comp text that aren't in the
-    // alignment slice — typically backchannel words from older crosstalk-dedup
-    // states). Until then, comp drift is reported by validateDrift() as a
-    // consistency warning at save (see project-store.ts). When the skip lifts, a
-    // composition's slice must also be narrowed to the words its sequence's tracks
-    // still play (the resolved alignment), or cut words read as drift.
-    if (isComp) continue;
-
-    for (const tau of taus) {
-      if (!isActiveAudioTau(tau)) continue;
-
-      const ref = mediaRefMap.get(tau.audioSegment.mediaRefId);
-      if (!ref) continue;
-
-      const alignment = ref.voiceover?.metadata?.alignment;
-      if (!alignment || !Array.isArray(alignment) || alignment.length === 0) continue;
-
-      const offset = tau.audioSegment.offset;
-      const end = offset + tau.audioSegment.duration;
-
-      // The words this clip holds, by the one slice rule (lib/word-slice.ts).
-      const alignWords: string[] = [];
-      for (const aw of wordsInSpan(alignment, offset, end)) {
-        const norm = driftNormalize(aw.word);
-        if (norm) alignWords.push(norm);
-      }
-
-      const tauText = tau.text?.string || "";
-      const tauWords: string[] = [];
-      const tokenRe = /\S+/g;
-      let match;
-      while ((match = tokenRe.exec(tauText)) !== null) {
-        const norm = driftNormalize(match[0]);
-        if (norm) tauWords.push(norm);
-      }
-
-      if (alignWords.length === 0 && tauWords.length === 0) continue;
-
-      if (tauWords.length !== alignWords.length || tauWords.some((w, i) => w !== alignWords[i])) {
-        const sceneName = scene.name || scene.id?.substring(0, 8);
-        const tauLabel = tau.id?.substring(0, 8);
-        const tauPreview = tauWords.slice(0, 5).join(" ");
-        const alignPreview = alignWords.slice(0, 5).join(" ");
-        refuse(
-          `text:${scene.id}:${tau.id}`,
-          `Scene "${sceneName}" tau ${tauLabel}: text/alignment drift — ` +
-            `text[${tauWords.length}]: "${tauPreview}${tauWords.length > 5 ? "…" : ""}" vs ` +
-            `align[${alignWords.length}]: "${alignPreview}${alignWords.length > 5 ? "…" : ""}"`,
-        );
-      }
-    }
-  }
+  // --- Each clip's text against its media's words (lib/checked-clips.ts) ---
+  // A track's refuses: every other text is made from it. Elsewhere it is a warning, for a project the app
+  // left so must still load to be repaired; a save that makes one new is refused by the lint and the app port.
+  const drifted = textProblems(d), elsewhere = drifted.filter((p) => p.layer !== "sequenceScene");
+  for (const p of drifted) if (p.layer === "sequenceScene") refuse(p.key, p.message);
+  if (elsewhere.length) warnings.push(`${elsewhere.length} clip(s) outside the tracks have text that is not their words, e.g. ${elsewhere[0].message}`);
 
   return result;
 }

@@ -42,7 +42,8 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { replayCommits, validateDocumentDeep } from "../lib/validate-project-lib.js";
 import { resolveProject, storeWords } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { newDrift, validateDrift } from "../lib/validate-drift.js";
+import { notBefore } from "../lib/no-new.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { holdsRecordedText, isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { recordingWords } from "../lib/recording-words.js";
 import { sliceFormattedWords } from "../lib/text/resolve-formatted-words.js";
@@ -167,7 +168,7 @@ async function main(): Promise<void> {
   const store = new ProjectStore(jwt);
   const { project } = await store.load(target.id, { force: true });
   const doc = project.doc;
-  const drift0 = validateDrift(project);
+  const drift0 = textProblems(doc);
 
   // Decide which tracks to restore
   const plan: { id: string; scene: string; from: number; to: number }[] = [];
@@ -195,8 +196,8 @@ async function main(): Promise<void> {
   const outDoc = result.doc;
 
   // ── Gate ──
-  const driftA = validateDrift(result);
-  const { fresh } = newDrift(drift0, driftA);
+  const driftA = textProblems(outDoc);
+  const fresh = notBefore(driftA, drift0, (p) => p).map((p) => p.message);
   const deep = validateDocumentDeep(outDoc);
   const deliverables = outDoc.compositions.filter((c) => !/^pre-edit-/.test(c.name ?? "")).map((c) => c.name ?? "");
   const driftOnDeliverable = fresh.some((d) => deliverables.some((n) => n && d.includes(`"${n}"`)));
@@ -204,7 +205,7 @@ async function main(): Promise<void> {
   console.log(`\nAfter restore:`);
   for (const p of plan) console.log(`  ${p.scene.padEnd(16)} ${p.id.slice(0, 8)}  now ${alignLen(outDoc, p.id)} words`);
   console.log(`validateDocumentDeep: ${deep.errors.length} errors / ${deep.warnings.length} warnings`);
-  console.log(`validateDrift: ${driftA.length} total, ${fresh.length} new (${driftOnDeliverable ? "SOME ON A DELIVERABLE COMP" : "none on deliverables"})`);
+  console.log(`clip text: ${driftA.length} total, ${fresh.length} new (${driftOnDeliverable ? "SOME ON A DELIVERABLE COMP" : "none on deliverables"})`);
   if (fresh.length) console.log("  " + fresh.slice(0, 4).join("\n  "));
 
   // blank-tau check per deliverable comp

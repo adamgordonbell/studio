@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { liftCleanToSTT, distributeToTracks, keepUnplayableEdits, seqWordToTrack } from "../lib/clean-into-descript.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
@@ -155,7 +155,7 @@ describe("putting a transcript back: a new word that would fall wholly in a sile
     expect(skipped).toEqual([{ sources: ["hello", "tom", "vera"], after: ["Hi,", "thom", "van", "der", "haege"], reason: expect.stringContaining("would fall in a silence") }]);
     expect(alignment).toEqual(said);
     expect(text).toBe("hello tom vera world! Echo foxtrot.");
-    expect(validateDrift(after)).toEqual([]);
+    expect(textProblems(after.doc)).toEqual([]);
   });
 
   it("the same beside an edit that can be placed: that one is made", () => {
@@ -163,7 +163,7 @@ describe("putting a transcript back: a new word that would fall wholly in a sile
     const { skipped, text, after } = clean(load(0, [[0, 5], [8, 12]], 3, said), "Hello there thom van der haege world!\nEcho foxtrot.\n");
     expect(skipped.map((s) => [s.sources, s.after])).toEqual([[["tom", "vera"], ["thom", "van", "der", "haege"]]]);
     expect(text).toBe("Hello there tom vera world! Echo foxtrot.");
-    expect(validateDrift(after)).toEqual([]);
+    expect(textProblems(after.doc)).toEqual([]);
   });
 
   it("one short word split into four, spread over the silence after it: skipped, its own time kept", () => {
@@ -172,7 +172,7 @@ describe("putting a transcript back: a new word that would fall wholly in a sile
     expect(skipped).toEqual([{ sources: ["gonna"], after: ["going", "to", "a", "b"], reason: expect.stringContaining("would fall in a silence") }]);
     expect(alignment).toEqual(said);
     expect(text).toBe("Hello gonna world! Echo foxtrot.");
-    expect(validateDrift(after)).toEqual([]);
+    expect(textProblems(after.doc)).toEqual([]);
   });
 
   it("with no silence there the same edits are made", () => {
@@ -180,6 +180,6 @@ describe("putting a transcript back: a new word that would fall wholly in a sile
     const { skipped, text, after } = clean(load(0, [[0, 12]], 1, said), "Hello thom van der haege world!\nEcho foxtrot.\n");
     expect(skipped).toEqual([]);
     expect(text).toBe("Hello thom van der haege world! Echo foxtrot.");
-    expect(validateDrift(after)).toEqual([]);
+    expect(textProblems(after.doc)).toEqual([]);
   });
 });

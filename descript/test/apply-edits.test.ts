@@ -1,7 +1,7 @@
 import { asTrack, type TrackT } from "../lib/clock-types.js";
 import { describe, it, expect, vi } from "vitest";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { resolveProject, makeTau, makeTrack } from "../lib/doc-helpers.js";
 import { compComponentsUnorderedRule } from "../lib/lint/rules/comp-components-unordered.js";
 import type {
@@ -1462,8 +1462,8 @@ describe("applyEdits", () => {
       expect(compTauText).toContain("foo");
 
       // Cross-check: the four-structure write must produce a drift-free doc.
-      // validateDrift is the same lJ-style invariant ProjectStore.save() runs.
-      const driftErrors = validateDrift(result);
+      // textProblems is the same lJ-style invariant ProjectStore.save() runs.
+      const driftErrors = textProblems(result.doc);
       expect(driftErrors).toEqual([]);
     });
 

@@ -15,7 +15,8 @@ import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.j
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
 import { trackSlots } from "../lib/coordinate-clock.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { notBefore } from "../lib/no-new.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { Edit } from "../lib/store/types.js";
 import { recordingWords, setTrackWordsEdit } from "../lib/recording-words.js";
@@ -71,8 +72,7 @@ describe("putting a transcript back", () => {
       expect(transcriptText(after).split(/\s+/).filter(Boolean).length).toBe(transcriptText(t).split(/\s+/).filter(Boolean).length);
     }
     expect(n).toBeGreaterThan(WHOLE ? 50 : 20);
-    const before = new Set(validateDrift(p0));
-    expect(validateDrift(p1).filter((d) => !before.has(d))).toEqual([]);
+    expect(notBefore(textProblems(p1.doc), textProblems(p0.doc), (d) => d)).toEqual([]);
     expect(renderFormattedWords(p1.sequences[0].formattedWords)).toBe(renderFormattedWords(p0.sequences[0].formattedWords));
   }, 120_000);
 });
@@ -163,8 +163,7 @@ describe("a stretch silenced, the recording's words rewritten, the silence resto
     expect(s.played(p2)).toEqual([]);
     const p3 = s.restore(p2);
     expect(s.played(p3)).toEqual(s.words);
-    const before = new Set(validateDrift(p0));
-    expect(validateDrift(p3).filter((d) => !before.has(d))).toEqual([]);
+    expect(notBefore(textProblems(p3.doc), textProblems(p0.doc), (d) => d)).toEqual([]);
   }, 120_000);
 
   it("insert-words puts no word on top of a silenced one", () => {

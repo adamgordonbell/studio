@@ -17,7 +17,7 @@ import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
@@ -109,14 +109,14 @@ describe("clean-into-descript — markdown clean → tracks → rollup", () => {
     expect(compText(result)).toBe("alfa bravo charlie echo");
     expect(trackWords(result, "trkA")).toEqual(["alfa", "bravo", "charlie"]);
     expect(trackWords(result, "trkB")).toEqual(["delta", "echo"]); // dominated delta still forward
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("punctuation + capitalization only (no bare change) survives rollup, drift 0", () => {
     const { project, seqId } = buildDedup();
     const { result } = runClean(project, seqId, "Alpha, bravo charlie echo\n");
     expect(combinedText(result)).toBe("Alpha, bravo charlie echo");
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("MERGE (N→1): 'alpha bravo' → 'Corecursive', span unioned, drift 0", () => {
@@ -129,7 +129,7 @@ describe("clean-into-descript — markdown clean → tracks → rollup", () => {
     expect(trackWords(result, "trkA")).toEqual(["Corecursive", "charlie"]);
     expect(combinedText(result)).toBe("Corecursive charlie echo");
     expect(trackWords(result, "trkB")).toEqual(["delta", "echo"]); // dominated survives the merge
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("SPLIT (1→N): 'charlie' → 'char lie', span subdivided, drift 0", () => {
@@ -142,7 +142,7 @@ describe("clean-into-descript — markdown clean → tracks → rollup", () => {
     expect(pieces[1][2]).toBe(1.3); // last piece keeps the original end
     expect(trackWords(result, "trkA")).toEqual(["alpha", "bravo", "char", "lie"]);
     expect(combinedText(result)).toBe("alpha bravo char lie echo");
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("PARAGRAPH break inside a speaker's run flows up through the rollup", () => {
@@ -152,7 +152,7 @@ describe("clean-into-descript — markdown clean → tracks → rollup", () => {
     expect(combinedText(result)).toBe("alpha bravo charlie echo");
     // …but the paragraph break after "alpha" survives into the combined render
     expect(combinedRaw(result)).toContain("alpha\n\nbravo");
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("MIX: merge + capitalization + punctuation in one clean (both tracks), drift 0, dominated preserved", () => {
@@ -165,7 +165,7 @@ describe("clean-into-descript — markdown clean → tracks → rollup", () => {
     expect(combinedText(result)).toBe("Corecursive Charlie Echo!");
     expect(trackWords(result, "trkA")).toEqual(["Corecursive", "charlie"]); // bare keeps spelling case; charlie's bare unchanged (cap is formatting-only)
     expect(trackWords(result, "trkB")).toEqual(["delta", "echo"]); // delta dominated, echo cleaned
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("PutGet holds: combined″ render equals the cleaned markdown for a mixed clean", () => {
@@ -181,7 +181,7 @@ describe("clean-into-descript — markdown clean → tracks → rollup", () => {
     const twice = runClean(once, seqId, "Corecursive charlie echo\n").result;
     expect(combinedText(twice)).toBe("Corecursive charlie echo");
     expect(trackWords(twice, "trkB")).toEqual(["delta", "echo"]);
-    expect(validateDrift(twice)).toEqual([]);
+    expect(textProblems(twice.doc)).toEqual([]);
   });
 
   it("N:N anchor-less run → positional corrections (text-only, each keeps its source span)", () => {
@@ -229,7 +229,7 @@ describe("clean-into-descript — deletions recorded, cross-speaker rewrites rej
     expect(combinedText(result)).toBe("alpha bravo echo");
     expect(trackWords(result, "trkA")).toEqual(["alpha", "bravo"]); // charlie gone
     expect(trackWords(result, "trkB")).toEqual(["delta", "echo"]); // dominated delta still forward
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("a CROSS-SPEAKER merge (charlie+echo span two tracks) throws in distribute", () => {

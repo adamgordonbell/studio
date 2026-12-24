@@ -13,7 +13,7 @@ import { formattedWordsForTrack, formattedWordsForSequence } from "../lib/resolv
 import { formattedWordsForComposition } from "../lib/comp-words.js";
 import type { RefWords } from "../lib/text-layer.js";
 import { renderFormattedWords } from "../lib/text/formatted-word";
-import { validateDrift } from "../lib/validate-drift";
+import { textProblems } from "../lib/checked-clips.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedTrack, ResolvedSequence, ResolvedComposition, TrackTau } from "../lib/types";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -39,7 +39,7 @@ function blockedTau(text: string, mediaRefId: string, offset: number, duration: 
   return tau;
 }
 
-/** Build a minimal ResolvedProject for validateDrift testing. */
+/** Build a minimal ResolvedProject to check the text of. */
 function buildProject(opts: {
   trackTaus: TrackTau[];
   trackAlignment: AlignmentWord[];
@@ -82,7 +82,7 @@ function buildProject(opts: {
     mediaRefById: new Map([["refA", opts.trackAlignment], ["combined", opts.combinedAlignment]].map(([id, alignment]) => [id, { id, voiceover: { metadata: { alignment } } }])),
     sequenceWordsById: seqWordsById,
     standaloneMedia: [],
-    doc: { sequenceScenes: [{ id: "scene1", name: "Track A", timeline: { superTau: { taus: opts.trackTaus } } }] },
+    doc: { compositions: [{ id: "comp1", name: "Main", timeline: { superTau: { taus: opts.compTaus } } }], sequenceScenes: [{ id: "scene1", name: "Track A", timeline: { superTau: { taus: opts.trackTaus } } }], mediaLibrary: { mediaRefs: [["refA", opts.trackAlignment], ["combined", opts.combinedAlignment]].map(([id, alignment]) => ({ id, voiceover: { metadata: { alignment } } })) } },
   } as unknown as ResolvedProject;
 }
 
@@ -389,7 +389,7 @@ describe("tau splitting", () => {
 
 // ─── Group 8: Validation ────────────────────────────────────────────────────
 
-describe("validation (validateDrift)", () => {
+describe("validation (textProblems)", () => {
   // T24: Valid data → no drift errors
   it("T24: valid data — no drift errors", () => {
     const taus = [audioTau("Hello, world.", "refA", 0, 2)];
@@ -403,7 +403,7 @@ describe("validation (validateDrift)", () => {
       compTaus,
     });
 
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -420,7 +420,7 @@ describe("validation (validateDrift)", () => {
       compTaus,
     });
 
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors.length).toBeGreaterThan(0);
   });
 
@@ -437,7 +437,7 @@ describe("validation (validateDrift)", () => {
       compTaus,
     });
 
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors.length).toBeGreaterThan(0);
   });
 
@@ -454,7 +454,7 @@ describe("validation (validateDrift)", () => {
       compTaus,
     });
 
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors.length).toBeGreaterThan(0);
   });
 
@@ -471,7 +471,7 @@ describe("validation (validateDrift)", () => {
       compTaus,
     });
 
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     expect(errors).toEqual([]);
   });
 
@@ -497,9 +497,9 @@ describe("validation (validateDrift)", () => {
       compTaus,
     });
 
-    const errors = validateDrift(project);
+    const errors = textProblems(project.doc);
     // Should have errors but not for the valid tau
     expect(errors.length).toBeGreaterThan(0);
-    expect(errors.some(e => e.includes("wrong"))).toBe(true);
+    expect(errors.some(e => e.message.includes("wrong"))).toBe(true);
   });
 });

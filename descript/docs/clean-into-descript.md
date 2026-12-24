@@ -249,7 +249,7 @@ Both functions live in `lib/clean-into-descript.ts`. Read `test/clean-into-descr
 ## Interface
 
 **Low level — four primitives (3 read, 1 write).** Reused whole alongside: `rebuildSequenceAlignment`
-(rollup, T5) and `validateDrift` (verify, T6).
+(rollup, T5) and `textProblems` (verify, T6).
 
 | # | Primitive | Signature | Status |
 |---|---|---|---|
@@ -299,7 +299,7 @@ Where each transition lives, for poking around:
 | `lib/store/partial-rebuild.ts`, `alignment-source.ts` | The parts of T5: which stored words a rebuild keeps, and which clip owns each stretch of the sequence. |
 | `lib/resolve-formatted-words.ts` | `seqTimeToSourceTime` (sequence↔track time), `formattedWordsForSequence`. |
 | `lib/text/app-rollup.ts` | the roll-up: which track's word the combined text keeps — **defines "dominated"**. `lib/text/formatted-word.ts` has `renderFormattedWords`, `normalizeWord`. |
-| `lib/validate-drift.ts` | **T6** `validateDrift` — combined″ vs combined′. |
+| `lib/checked-clips.ts` | **T6** `textProblems` — combined″ vs combined′. |
 | `test/clean-into-descript.test.ts` | The `runClean` loop — the executable spec for T2→T6 (13 scenarios). |
 | `test/clean-into-descript/` | Real-episode tests + fixtures loader (`fixtures.ts`, `real-episodes.test.ts`); `test/fixtures/<ep>/` holds the corpus. The hypothesis test on real data. |
 
@@ -385,7 +385,7 @@ just typecheck                                     # tsc --noEmit, both projects
 - ✅ **Delta-aware drift gate** (in the CLI): gates on drift the edit *introduces*, not absolute drift —
   pre-existing inconsistencies in a hand-edited master are preserved (and warned), not blocked. Refuses
   only on *new* drift, keyed by scene+tau.
-- ✅ **`validateDrift` majority-overlap fix** (`lib/validate-drift.ts`): a word whose audio straddles a
+- ✅ **majority-overlap fix of the text check** (now `lib/checked-clips.ts`): a word whose audio straddles a
   mid-word tau cut is assigned to the tau it *mostly* overlaps, by the shared rule in `lib/word-slice.ts` (was strict
   end-containment). This is a
   read-only counting fix — **no tau or alignment is mutated** — that zeroed one episode's 2 false-positive

@@ -144,12 +144,12 @@ describe("liveEditVerdict", () => {
 
 describe("driftVerdict", () => {
   it("new drift is a refusal, listed up to six", () => {
-    const fresh = Array.from({ length: 8 }, (_, i) => `clip ${i}`);
-    const v = driftVerdict({ fresh, carried: [] });
+    const fresh = Array.from({ length: 8 }, (_, i) => ({ layer: "composition" as const, key: `${i}`, message: `clip ${i}` }));
+    const v = driftVerdict([], fresh);
     expect(v.refusals).toEqual(["8 new text/alignment drift issue(s) after the roll-up (--force does not save past these)"]);
     expect(v.lines).toHaveLength(6);
   });
   it("old drift is said, and refuses nothing", () => {
-    expect(driftVerdict({ fresh: [], carried: ["clip 1"] })).toEqual({ lines: [expect.stringContaining("in the project already"), expect.stringContaining("No new")], refusals: [] });
+    expect(driftVerdict([{ layer: "composition", key: "1", message: "clip 1, as it was" }], [{ layer: "composition", key: "1", message: "clip 1" }])).toEqual({ lines: [expect.stringContaining("in the project already"), expect.stringContaining("No new")], refusals: [] });
   });
 });

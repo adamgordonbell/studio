@@ -10,7 +10,7 @@ import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { textProblems } from "../lib/checked-clips.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import type {
   DescriptDocument, AlignmentWord, SequenceScene, Transcript, MediaRef, ResolvedProject, FormattedWord,
@@ -87,7 +87,7 @@ describe("setTrackWords on a source shared by two sequences", () => {
     }
 
     // no drift introduced anywhere
-    expect(validateDrift(result)).toEqual([]);
+    expect(textProblems(result.doc)).toEqual([]);
   });
 
   it("leaves a sequence on a DIFFERENT source untouched", () => {

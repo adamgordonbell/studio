@@ -51,8 +51,3 @@ export function myersDiff(a: string[], b: string[]): DiffOp[] {
   ops.reverse();
   return ops;
 }
-
-/** bare form for an alignment word: strip edge punctuation, keep internal apostrophes/hyphens. */
-export function bareFromFormatted(token: string): string {
-  return token.replace(/^[^\w'’-]+/, "").replace(/[^\w'’-]+$/, "");
-}

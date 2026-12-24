@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { liftCleanToSTT, tokenizeWithTrailing } from "../../lib/clean-into-descript.js";
-import { bareFromFormatted } from "../../lib/text/transcript-diff.js";
+import { bareFromFormatted } from "../../lib/text/formatted-word.js";
 import type { FormattedWord } from "../../lib/types.js";
 
 export const fixtureDir = (ep: string) => path.join(__dirname, "../fixtures", ep);

@@ -4,8 +4,8 @@
  *
  * Three texts: the draft on record (in step with the composition then), the draft now, and the record
  * made to say what the composition plays now (a pull into it). What the second has against the first is
- * the writer's (`mine`); what the third has is the composition's (`theirs`). `apply` may go on when
- * nothing is theirs, and a `pull` writes what is theirs beside what is mine.
+ * the writer's (`mine`); what the third has is the composition's (`theirs`). `Moved` says it in a word,
+ * and `apply`, `pull` and `check` go by that one.
  *
  * Paragraphs are compared first, for a pull writes whole lines; where both sides changed the same
  * ones, their words are. What cannot be put side by side is a conflict (`both`), never a choice:
@@ -86,8 +86,19 @@ export const onlyPins = ({ before, after }: Pick<Change, "before" | "after">): b
  *  without one is left playing the place it plays. */
 export const byHand = (s: Pick<ThreeWay, "theirs">): Change[] => s.theirs.filter((c) => !onlyPins(c));
 
+/** Which side was edited since the two were last in step: both of them in different places, or some place in
+ *  both (a conflict), or nobody can say, for want of a record. */
+export type Moved = "neither" | "draft" | "composition" | "both" | "conflict" | "unknown";
+
+export function movedOf(s: Pick<ThreeWay, "mine" | "theirs" | "both">): Exclude<Moved, "unknown"> {
+  if (s.both.length) return "conflict";
+  const draft = s.mine.length > 0, composition = byHand(s).length > 0;
+  return draft && composition ? "both" : draft ? "draft" : composition ? "composition" : "neither";
+}
+
+const NEEDS_PULL: Record<Moved, boolean> = { neither: false, draft: false, composition: true, both: true, conflict: true, unknown: false };
 /** Has the composition a change the draft has not taken in? Then an apply would undo it. */
-export const needsPull = (s: Pick<ThreeWay, "theirs" | "both">): boolean => s.both.length > 0 || byHand(s).length > 0;
+export const needsPull = (moved: Moved): boolean => NEEDS_PULL[moved];
 
 /** The words a change took out and put in, as they are written, a stretch each. */
 export function wordsChanged({ before, after }: Pick<Change, "before" | "after">): { gone: string[]; added: string[] } {

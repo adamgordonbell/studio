@@ -34,7 +34,8 @@
  * still passes: that is expected.
  *
  * A draft and composition found in step are recorded as such beside data.toml
- * (lib/episode/step-record.ts), which is how `apply` and `pull` later know whose a change is.
+ * (lib/episode/step-record.ts), which is how `apply`, `pull` and a later check know whose a change is: a row
+ * that fails names the one command that puts it right.
  *
  * Read-only on Descript. It does record the data.toml pairings in this machine's draft
  * registry (.draft-manifests/), which is where `descript lint` looks them up: data.toml is
@@ -62,7 +63,8 @@ import { draftPathFor, registerDraft, registerTranscript, transcriptPathFor } fr
 import { openEpisode } from "./open-episode.js";
 import { legalCut, type LegalVerdict } from "../lib/episode/legal-cut.js";
 import { inStep, pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
-import { writeRecord } from "../lib/episode/step-record.js";
+import { readRecord, sinceRecord, writeRecord } from "../lib/episode/step-record.js";
+import type { Moved } from "../lib/episode/three-way.js";
 import { cutFromSources, mainSource, type CompositionPointer } from "../lib/episode/pointers.js";
 import { sequenceLink } from "../lib/episode/chain-check.js";
 import { oneSource, unlabelledSource, type Sources } from "../lib/episode/sources.js";
@@ -72,7 +74,7 @@ import { compositionStage, describeStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn } from "../lib/episode/return-gate.js";
-import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
+import { checkExit, compositionLink, compositionRow, fixFor, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
 import { mustGet } from "../lib/maps.js";
 import { EXIT, runMain } from "./exit.js";
 
@@ -183,14 +185,14 @@ async function main() {
       sequences[i] = sequenceRow(`"${label}" ↔ ${rel(s.transcript)}`, issues.map((x) => findingText(x)), not, sequenceLink(named, s));
     });
     const compIssues = result.issuesByRule.get("comp-draft-missing") ?? [];
-    // Which side moved, and so which command puts it right? The stage says: a composition
-    // nothing has touched since its build cannot be the one that changed.
-    const fixFor = (comp: string): string =>
-      compositionStage(log, comp).state === "rebuildable"
-        ? `The composition has not been edited since it was built, so the draft was: \`descript build --replace\` applies it, or \`descript apply\` in place`
-        : `If the draft was edited, \`descript apply\` puts it into the composition in place. If the composition was edited, \`descript pull\` makes the draft follow it`;
+    /** Which side was edited since the last time in step (lib/episode/three-way.ts), where there is a record. */
+    const movedIn = async (sources: Sources<string>, comp: string, draft: string): Promise<Moved> => {
+      const recorded = readRecord(ptr, comp);
+      return recorded === undefined ? "unknown" : (await sinceRecord(doc, sources, comp, recorded, draft)).moved;
+    };
     for (const c of ptr.compositions) {
       const not = missingFor(result.notRun.get("comp-draft-missing"), c.name);
+      const rebuildable = compositionStage(log, c.name).state === "rebuildable";
       const inDoc = doc.compositions.find((x) => x.name === c.name)?.id ?? null; // null: not built yet, no finding is of it
       const facts: CompositionFacts = {
         comp: c.name,
@@ -198,7 +200,7 @@ async function main() {
         inProject: [...compNames],
         ...(not.length ? { notRun: not } : {}),
         missing: compIssues.filter((i) => compositionOf(i.subject) === inDoc).map((i) => findingText(i)),
-        fix: fixFor(c.name),
+        fix: fixFor("unknown", rebuildable),
       };
       // Not a link, a stage: may this composition still be rebuilt from its draft, or is it
       // the source now? Read from the project's commit log (lib/episode/stage.ts). Printed
@@ -216,9 +218,10 @@ async function main() {
           facts.pull = { cutFrom: rel(c.transcript), notFrom: rel(mainSource(named).transcript ?? "") };
         } else {
           try {
-            const pulled = await pullComposition(doc, texts, c.name, fs.readFileSync(c.draft, "utf8"));
+            const draft = fs.readFileSync(c.draft, "utf8"), pulled = await pullComposition(doc, texts, c.name, draft);
             facts.pull = pulled;
-            if (inStep(pulled)) writeRecord(ptr, c.name, fs.readFileSync(c.draft, "utf8"));
+            if (inStep(pulled)) writeRecord(ptr, c.name, draft);
+            else facts.fix = fixFor(await movedIn(texts, c.name, draft), rebuildable);
             // With a sequence unlabelled, the pull compares every line. Without one, bare lines are
             // text to it, and the lint rule's reading of them stands.
             if (unlabelledSource(texts)) facts.missing = [];

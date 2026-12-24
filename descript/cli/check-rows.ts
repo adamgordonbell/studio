@@ -11,7 +11,7 @@ import type { GuessedLine } from "../lib/episode/takes.js";
 import { takeTimes } from "../lib/build/repeats.js";
 import type { RepeatPin } from "../lib/episode/pin-repeats.js";
 import { describeHeading } from "../lib/comp-roundtrip/headings.js";
-import { byHand, onlyPins, wordsChanged, type Change, type Conflict, type ThreeWay } from "../lib/episode/three-way.js";
+import { byHand, onlyPins, wordsChanged, type Change, type Conflict, type Moved, type ThreeWay } from "../lib/episode/three-way.js";
 import { RECORDS } from "../lib/episode/step-record.js";
 
 export type Verdict = "ok" | "fail" | "warn" | "skip";
@@ -88,6 +88,22 @@ export function compositionRow(f: CompositionFacts): CheckRow {
   if (typeof f.pull === "object" && headings) return row("fail", link, `${name}: ${headings} heading(s) differ. ${f.fix}`, pullNotes(f.pull));
   if (f.pull === "transcript differs") return row("skip", link, `${name}: draft words are all played; extra words not checked until sequence = transcript holds`);
   return row("ok", link, name, typeof f.pull === "object" ? pullNotes(f.pull) : []);
+}
+
+/** The command that puts a draft and its composition back in step, by which of them was edited. `unknown`: no
+ *  record of the two in step, so the two ways round, unless the composition was not touched since its build. */
+export function fixFor(moved: Moved, rebuildable: boolean): string {
+  switch (moved) {
+    case "draft": return "The draft was edited, and the composition was not: `descript apply` puts it into the composition";
+    case "composition": return "The composition was edited, and the draft was not: `descript pull` makes the draft follow it";
+    case "both": return "Both were edited, in different places: `descript pull` takes the composition's edits into the draft, and then `descript apply` puts the draft's in";
+    case "conflict": return "The same place was edited in both: `descript pull` lists each, for you to say which stands";
+    case "neither": return "Neither was edited since the two were last in step, so what differs is which take a line means: `descript pull` writes it";
+    case "unknown":
+      return rebuildable
+        ? "The composition has not been edited since it was built, so the draft was: `descript build --replace` applies it, or `descript apply` in place"
+        : "If the draft was edited, `descript apply` puts it into the composition in place. If the composition was edited, `descript pull` makes the draft follow it";
+  }
 }
 
 /** The draft's lines said again with no `{@t}`, and no line around them that says which take (repeats.ts).

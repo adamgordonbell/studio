@@ -19,7 +19,7 @@ import type { DescriptDocument } from "../types.js";
 import { pullComposition } from "./comp-plays.js";
 import type { EpisodePointers } from "./pointers.js";
 import type { Sources } from "./sources.js";
-import { threeWay, type ThreeWay } from "./three-way.js";
+import { movedOf, threeWay, type Moved, type ThreeWay } from "./three-way.js";
 
 /** The folder the records are in, beside data.toml. */
 export const RECORDS = ".in-step";
@@ -50,11 +50,13 @@ export function writeRecord(ep: Of, comp: string, draft: string): void {
 
 /** Whose each difference is, and the record as it would be after a pull. */
 export interface Since extends ThreeWay {
+  moved: Exclude<Moved, "unknown">;
   played: string;
 }
 
 /** What was changed since the record, in the draft and in composition `comp` as `doc` has it. */
 export async function sinceRecord(doc: DescriptDocument, sources: Sources<string>, comp: string, recorded: string, draft: string): Promise<Since> {
   const { draft: played } = await pullComposition(structuredClone(doc), sources, comp, recorded);
-  return { ...threeWay(recorded, draft, played), played };
+  const s = threeWay(recorded, draft, played);
+  return { ...s, moved: movedOf(s), played };
 }

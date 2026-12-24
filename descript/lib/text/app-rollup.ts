@@ -83,6 +83,11 @@ function isFillerSpelling(word: string): boolean {
 }
 const isFiller = (w: RollWord) => !!w.filler || isFillerSpelling(w.word);
 const isReal = (w: RollWord) => !w.placeholder;
+/** What a listener says while the other one talks: the words of CONTINUER_LINE
+ *  (episode-format/src/episode_format/assemble.py), spelled without hyphens. */
+export const CONTINUERS: ReadonlySet<string> = new Set(["MMHMM", "MM", "HMM", "UHHUH", "YEAH", "YEP", "RIGHT", "OKAY"]);
+/** A filler, or one of CONTINUERS: a word that gives way under `yeahsGiveWay`. */
+const isMinor = (w: RollWord) => isFiller(w) || CONTINUERS.has(lexical(w.word).replace(/[^A-Z]/g, ""));
 const isCorrection = (w: RollWord) => !!w.userCorrection;
 
 interface Cand<W extends RollWord> {
@@ -134,6 +139,31 @@ function nextMatching<W extends RollWord>(ptr: number[], next: number[], tracks:
     next[i] = a.length;
     for (let e = ptr[i] + 1; e < a.length; e++) if (test(a[e])) { next[i] = e; break; }
   }
+}
+
+/** The word a filler or a yeah gives way to: undefined unless a louder word of another track, itself
+ *  neither, lies over the pick. It is the first of that track's words over the pick, so that what is
+ *  said there is read from its beginning. A track without levels has no louder word. */
+function givesWayTo<W extends RollWord>(pick: Cand<W>, ptr: number[], tracks: RollTrack<W>[], hz: number | undefined): Cand<W> | undefined {
+  const level = (track: number, w: W) => {
+    const e = tracks[track].energies;
+    return hz !== undefined && e ? meanOver(e, hz, w.startTime, w.endTime) : undefined;
+  };
+  const own = level(pick.index, pick.item);
+  if (own === undefined) return undefined;
+  for (const [index, { alignment }] of tracks.entries()) {
+    if (index === pick.index) continue;
+    let first: number | undefined;
+    for (let q = ptr[index]; q < alignment.length && alignment[q].startTime < pick.item.endTime; q++) {
+      const w = alignment[q];
+      if (!isReal(w) || w.bleed || w.endTime <= pick.item.startTime) continue;
+      first ??= q;
+      if (isMinor(w) || (level(index, w) ?? 0) <= own) continue;
+      ptr[index] = first;
+      return { item: alignment[first], index, overlap: true };
+    }
+  }
+  return undefined;
 }
 
 /** Me: one step — the word this position of the sequence plays. */
@@ -214,7 +244,7 @@ function pick<W extends RollWord>(
 /** se: the app's roll-up. Returns the real words it keeps, in order, with the track each came from. */
 export function appRollup<W extends RollWord>(
   tracks: RollTrack<W>[],
-  { hz, preferenceTime = 1, trace, silenceSwallows = false }: {
+  { hz, preferenceTime = 1, trace, silenceSwallows = false, yeahsGiveWay = false }: {
     hz?: number;
     preferenceTime?: number;
     /** true = the app's own behaviour: a silent placeholder that wins a step skips every word that
@@ -222,6 +252,10 @@ export function appRollup<W extends RollWord>(
      *  (false, rule 3) never lets silence swallow a word. Only tests that replay app-written text
      *  pass true (docs/app-rollup.md "Versions"). */
     silenceSwallows?: boolean;
+    /** true = a filler or a yeah (CONTINUERS) that wins a step with a louder word of another track over
+     *  it is left out, and the step goes to what the other track says there. False in every roll-up
+     *  we write (docs/app-rollup.md "Yeahs that give way"). */
+    yeahsGiveWay?: boolean;
     /** Every step, placeholders included — for experiments. */
     trace?: (step: { word: W; track: number; held: boolean }) => void;
   } = {},
@@ -238,8 +272,13 @@ export function appRollup<W extends RollWord>(
     ptr = skipCovered(ptr, tracks, prev, silenceSwallows);
     nextMatching(ptr, nextReal, tracks, isReal);
     nextMatching(ptr, nextCorr, tracks, isCorrection);
-    const r = pick(ptr, tracks, energyHz, preferenceTime, prev, nextReal, nextCorr, lastRealEnd);
+    let r = pick(ptr, tracks, energyHz, preferenceTime, prev, nextReal, nextCorr, lastRealEnd);
     if (!r) break;
+    const over = yeahsGiveWay && isReal(r.item) && isMinor(r.item) ? givesWayTo(r, ptr, tracks, energyHz) : undefined;
+    if (over) {
+      ptr[r.index] += 1;
+      r = over;
+    }
     ptr[r.index] += 1;
     prev = r;
     trace?.({ word: r.item, track: r.index, held: !!r.held });

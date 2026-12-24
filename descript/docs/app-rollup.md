@@ -101,6 +101,16 @@ No document we hold carries the tag: none of the fixtures, and none of about 370
 2026-12-23. So `test/bleed-tag.test.ts` runs on a constructed one. `seq-solo-word-dropped` lists a
 tagged stretch that nobody talks over like any other word left out.
 
+## Yeahs that give way
+
+A quiet "Mm-hmm" that begins in a pause takes the step from the pause, and the merge then skips every word
+it lies over, however loud. `appRollup` can be asked not to (`yeahsGiveWay`): a filler, or a word a
+listener says (`CONTINUERS`), is left out when a louder word of another track that is neither lies over
+it, and the step goes to what that track says there. It is **off**: no roll-up we write asks for it. The words that are kept keep their own times and none
+lies over another, which the stored text needs: reading a document cuts a word at the start of the next
+(`lib/load-heals.ts`), so a text with two words over each other would never again be the roll-up's own.
+Turning it on is a new `ROLLUP_VERSION`, and each project an `adopt-rollup` and a `sync`.
+
 ## Other quirks the port keeps on purpose
 
 - **Blocked clips.** A blocked clip takes no time on the roll-up's word clock (see "Still open").

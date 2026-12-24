@@ -1,7 +1,9 @@
 import { asTrack } from "../lib/clock-types.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
-import { appRollup, type RollWord } from "../lib/text/app-rollup.js";
+import { appRollup, CONTINUERS, type RollWord } from "../lib/text/app-rollup.js";
 import { formattedWordsForSequence, formattedWordsForTrack, sequenceRollup } from "../lib/resolve-formatted-words.js";
 import { makeTau } from "../lib/doc-helpers.js";
 
@@ -54,6 +56,74 @@ describe("appRollup — the Descript app's roll-up", () => {
     expect(words(appRollup(tracks, { hz: HZ, silenceSwallows: true }))).toEqual(["true", "have"]);
     // ours (rule 3): silence never swallows a word
     expect(words(appRollup(tracks, { hz: HZ }))).toEqual(["true", "you", "have"]);
+  });
+});
+
+describe("yeahsGiveWay: a filler or a yeah does not push out a louder word", () => {
+  const texts = (a: RollWord[], ea: Uint16Array | undefined, b: RollWord[], eb: Uint16Array | undefined, yeahsGiveWay?: boolean) =>
+    words(appRollup([{ alignment: a, energies: ea }, { alignment: b, energies: eb }], { hz: HZ, yeahsGiveWay }));
+  // a pause first: the quiet word takes the step from that, and the merge then skips what it lies over
+  const speech = [ph(0), w("work", 0.4, 0.6), w("outside", 0.6, 1), w("of", 1.1, 1.2), w("it", 2.5, 2.7)];
+  const loud = energy(4, [0, 4, 7000]), faint = energy(4, [0, 4, 250]);
+
+  it.each(["Mm-hmm.", "Yeah,", "Right", "Um", "uh-huh"])("a quiet %s that begins first", (word) => {
+    const over = [w(word, 0.1, 2)];
+    expect(texts(over, faint, speech, loud)).toEqual([word, "it"]);
+    expect(texts(over, faint, speech, loud, true)).toEqual(["work", "outside", "of", "it"]);
+  });
+
+  it("one that would hold the floor", () => {
+    // the first track spoke last and is the louder after "Yeah", so it keeps the step
+    const a = [w("mean", 0, 0.4), w("Yeah", 0.5, 0.9), w("so", 1.1, 1.3)], ea = energy(3, [0, 0.4, 5000], [0.5, 0.9, 1000], [1, 3, 5000]);
+    const b = [w("now", 0.5, 0.9)], eb = energy(3, [0.5, 0.9, 6000]);
+    expect(texts(a, ea, b, eb)).toEqual(["mean", "Yeah", "so"]);
+    expect(texts(a, ea, b, eb, true)).toEqual(["mean", "now", "so"]);
+  });
+
+  it("stays where it is the louder, where nobody talks over it, over another yeah, and where there is no level", () => {
+    const yeah = [w("Yeah", 0.1, 2)];
+    expect(texts(yeah, loud, speech, faint, true)).toEqual(["Yeah", "it"]);
+    expect(texts(yeah, faint, [w("it", 2.5, 2.7)], loud, true)).toEqual(["Yeah", "it"]);
+    expect(texts(yeah, faint, [ph(0), w("okay", 0.4, 0.8)], loud, true)).toEqual(["Yeah"]);
+    expect(texts(yeah, undefined, speech, undefined, true)).toEqual(["Yeah", "it"]);
+  });
+
+  it("what it gives way to is read from its first word, a quieter one too", () => {
+    const b = [ph(0), w("If", 0.3, 0.5), w("you", 0.5, 0.8)], eb = energy(3, [0.3, 0.5, 100], [0.6, 0.8, 9000]);
+    expect(texts([w("yeah", 0.1, 1)], faint, b, eb, true)).toEqual(["If", "you"]);
+  });
+
+  it("no other word gives way", () => {
+    expect(texts([w("Now", 0.1, 2)], faint, speech, loud, true)).toEqual(["Now", "it"]);
+  });
+
+  it("what is left is the tracks' own words, in order, none over another", () => {
+    let seed = 5;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let changed = 0;
+    for (let n = 0; n < 300; n++) {
+      const tracks = [0, 1].map(() => {
+        let t = 0;
+        const alignment = Array.from({ length: 20 }, () => {
+          const from = (t += rnd() * 0.5);
+          t += 0.1 + rnd() * (rnd() < 0.2 ? 1.5 : 0.4);
+          return w(["yeah", "um", "work", "it", "right", "so"][Math.floor(rnd() * 6)], from, t);
+        });
+        return { alignment, energies: Uint16Array.from({ length: 400 }, () => rnd() * 9000) };
+      });
+      const said = appRollup(tracks, { hz: HZ, yeahsGiveWay: true });
+      for (const [i, p] of said.entries()) {
+        expect(tracks[p.track].alignment).toContain(p.word);
+        if (i) expect(p.word.startTime).toBeGreaterThanOrEqual(said[i - 1].word.endTime);
+      }
+      if (words(said).join() !== words(appRollup(tracks, { hz: HZ })).join()) changed++;
+    }
+    expect(changed).toBeGreaterThan(100);
+  });
+
+  it("knows the listener's words the episode format drops", () => {
+    const line = readFileSync(join(__dirname, "../../episode-format/src/episode_format/assemble.py"), "utf8").match(/CONTINUER_LINE = .*?Adam:\\s\*\(\?:([^)]*)\)/);
+    expect(line?.[1].split("|").map((x) => x.toUpperCase().replace("-", "")).sort()).toEqual([...CONTINUERS].sort());
   });
 });
 

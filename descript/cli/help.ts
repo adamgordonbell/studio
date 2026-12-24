@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS, GROUP_ORDER, findCommand, type Command } from "./commands.js";
-import { CONTRACTS, FIRST_ARG, savesHow } from "../lib/command-table.js";
+import { CONTRACTS, FIRST_ARG, projectHow, savesHow } from "../lib/command-table.js";
 import { EXIT, EXIT_MEANS, type Exit } from "./exit.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -67,8 +67,10 @@ function rowLines(c: Command): string[] {
     const { reads, writes } = EXIT_MEANS[x];
     return row.saves === "read-only" ? reads : row.onlyWith && x === 1 ? `${reads}, or ${writes}` : writes;
   };
+  const howNamed = projectHow(row);
   return [
     `takes:  ${FIRST_ARG[row.first]}`,
+    ...(howNamed === undefined ? [] : [`project: ${howNamed}`]),
     `saves:  ${c.name} ${savesHow(row)}`,
     `exits:  ${row.exits.map((x) => `${x} ${means(x)}`).join(" · ")}`,
     ...(row.next.length ? [`next:   ${row.next.join(", ")}`] : []),

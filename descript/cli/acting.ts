@@ -11,8 +11,8 @@
  * The reads after a write that a caller would make next (is the row fixed, did it make another, what is
  * to be carried into the episode, how is it undone) are made here, once.
  */
-import { advice } from "../lib/command-line.js";
-import type { StatusResponse } from "../lib/fst/routes.js";
+import { advice, commandLine } from "../lib/command-line.js";
+import { sayProject } from "../lib/editor-project.js";
 import { clipName } from "../lib/clip-name.js";
 import { probKey } from "../lib/fst/row-list.js";
 import { rowsAfter, saidOf, seenOf, type IdRow } from "../lib/problem-loop.js";
@@ -20,7 +20,7 @@ import { together, type Did as Heard, type PlaceChange } from "../lib/fst/did.js
 import { carrySteps, receiptOf, type RowSaid, type Step } from "../lib/receipt.js";
 import { EXIT, exitFor } from "./exit.js";
 import { asJson } from "./flags.js";
-import { anyHead, editState, forgetClips, get, onlyIfHead, outcome, projectRead, takeTickets, UNKNOWN } from "./fst-client.js";
+import { anyHead, editorLine, editState, forgetClips, onlyIfHead, OtherProject, outcome, takeTickets, theProject, UNKNOWN } from "./fst-client.js";
 import { episodeOf } from "./open-episode.js";
 import { keepingStdout, sayReceipt } from "./say-receipt.js";
 import { listRows, rowAt, spotNow } from "./problem-rows.js";
@@ -51,12 +51,11 @@ const rowsOf = async (comp: string): Promise<IdRow[] | Error> => {
 
 /** The other compositions that play what was changed: their rows were not looked at. */
 const unchecked = (heard: readonly PlaceChange[], comp: string): Step[] =>
-  heard.flatMap((h) => (h.composition !== undefined && h.composition !== comp && h.clips?.length ? [{ run: `descript problems list --tier fix --comp "${h.composition}"`, why: "it plays what changed too, and its rows were not rechecked" }] : []));
+  heard.flatMap((h) => (h.composition !== undefined && h.composition !== comp && h.clips?.length ? [{ run: editorLine("problems", { more: ["list"], flags: { tier: "fix", comp: h.composition } }), why: "it plays what changed too, and its rows were not rechecked" }] : []));
 
 /** Make an edit in `comp` and say what it did. What `edit` throws after it has written something is said
  *  with the receipt of what it wrote. */
 export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Did | void>): Promise<void> => keepingStdout(async () => {
-  const { project: name } = await get<Partial<StatusResponse>>("/status");
   const { head, saved: before } = await editState();
   if (flags["if-head"]) onlyIfHead(flags["if-head"], { seq: head.seq, saved: before });
   const rowsBefore = await rowsOf(comp);
@@ -71,7 +70,8 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
     anyHead();
   }
 
-  const { saved: after } = await editState(); // and all of it is saved, or undone
+  // and all of it is saved, or undone; null: the editor has loaded another project since
+  const now = await editState().catch((e: unknown) => { if (e instanceof OtherProject) return null; throw e; });
   const runs: string[] = [], wrote: Heard[] = [], left: string[] = [];
   let known = true, lost: string | undefined, noUndo: string | undefined, kept = 0;
   for (const t of takeTickets()) {
@@ -89,14 +89,23 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
   if (failed && kept === 0 && known) throw failed;
 
   forgetClips();
+  const project = theProject(), { id } = project;
+  if (now === null) {
+    // what it wrote is saved (a load waits for that), and what became of the rows cannot be asked any more
+    const undo = runs.length ? commandLine("revert", id, { flags: { run: runs.join(",") } }) : undefined;
+    console.error(`the edit was made in ${sayProject(project)}, and the editor has loaded another project since, so there is no receipt${undo ? `. To take it back: ${undo}` : ""}`);
+    if (failed) console.error(`the rest was NOT done: ${failed.message}`);
+    process.exitCode = EXIT.partial;
+    return;
+  }
+  const { saved: after } = now;
   const all = together(wrote);
   const rowsNow = await rowsOf(comp);
-  const id = projectRead() ?? "";
   // the write is made by now: a recheck that fails is said, and the receipt still comes
   const unread = rowsBefore instanceof Error ? rowsBefore : rowsNow instanceof Error ? rowsNow : undefined;
   const rows = rowsBefore instanceof Error || rowsNow instanceof Error ? undefined : await rowsAfter(rowsBefore, rowsNow, did.rows ?? [], (r) => spotNow(comp, seenOf(r, undefined, 0)));
   sayReceipt(receiptOf({
-    project: { id, ...(name ? { name } : {}) },
+    project,
     head: { before, after }, saved: known, runs, did: all, open: true, left: [...new Set(left)], undo: did.undo, notDone: did.notDone,
     noUndo: known ? noUndo : `${UNKNOWN}; ${advice("revert", id, { preview: true })} lists what was recorded`,
     ...(rows ? { rows: {
@@ -117,7 +126,6 @@ export const acting = (comp: string, flags: ReceiptFlags, edit: () => Promise<Di
 /** What a command would do, each step as the command that does it, for a caller that reads JSON. */
 export async function planned(then: Step[]): Promise<void> {
   if (!asJson()) return;
-  const { project: name } = await get<Partial<StatusResponse>>("/status");
-  const { head, saved } = await editState();
-  sayReceipt({ applied: false, project: { id: head.projectId, ...(name ? { name } : {}) }, head: { before: saved, after: saved }, saved: false, runs: [], heard: [], also: [], then });
+  const { saved } = await editState();
+  sayReceipt({ applied: false, project: theProject(), head: { before: saved, after: saved }, saved: false, runs: [], heard: [], also: [], then });
 }

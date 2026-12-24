@@ -135,6 +135,11 @@ export class WritePipeline {
     return this.unsaved.length;
   }
 
+  /** Is a save on its way to the backend? */
+  get isSaving(): boolean {
+    return this.saving !== null;
+  }
+
   /** Writes taken in and not answered yet (`hold`). */
   get inflight(): number {
     return this.held;

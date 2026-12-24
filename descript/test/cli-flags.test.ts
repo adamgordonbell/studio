@@ -168,8 +168,8 @@ describe("the other way of saving", () => {
   it("either, on one that only reads", () => {
     expect(said(() => commandFlags("check", {}, ["122", "--apply"]))).toBe("check only reads: it saves nothing. Leave out --apply: descript check 122");
   });
-  it("a project given to one that works on what the editor has open is refused, not passed over", () => {
-    expect(said(() => commandFlags("cut", { values: ["from"] }, [PROJECT, "--from", "1"]))).toMatch(/^cut takes no project: .* open\. Leave out 0{8}/);
+  it("a project typed first at one that takes it as --project is refused, with the line that names it", () => {
+    expect(said(() => commandFlags("cut", { values: ["project", "from"] }, [PROJECT, "--from", "1"]))).toBe(`cut takes its project as --project. Nothing was done: descript cut --from 1 --project ${PROJECT}`);
   });
 });
 

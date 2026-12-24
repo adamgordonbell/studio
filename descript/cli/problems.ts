@@ -2,15 +2,19 @@
 /**
  * problems.ts — the editor's Problems panel from the command line, one row at a time.
  *
- *   descript problems list --tier fix [--comp <name>]      start here: what the panel lists first
- *   descript problems [list] [--comp <name>] [--rule crosstalk|continuer|cut-sound|seam|tight-seam|gap|filler|silence] [--tier fix|check|info] [--all]
- *   descript problems next   [--comp <name>] [--rule crosstalk]
- *   descript problems show <id|next> [--comp <name>] [--pad <seconds>] [--near <comp time>]
- *   descript problems show --at <sequence time> [--span <seconds>]      any spot, row or not
- *   descript problems review [--rule <r>] [--tier <t>] [--out <file.md>]   every open row's view + a suggested option, as one sheet
- *   descript problems resolve <id> [<id> …] --spread <speaker>-first | --mute <speaker> | --move-edge | --close-seam | --trim | --cut | --ignore | --unignore  [--comp <name>]
- *   descript problems resolve <id> --edge-to <seq time|+s|-s|seam> | --edge-to-word "<words>" [--before|--after] [--word-at <seq time>]  [--comp <name>]
- *   descript problems fix [--rule cut-sound] [--comp <name>] [--list]
+ *   descript problems list --tier fix --comp <name>        start here: what the panel lists first
+ *   descript problems [list] --comp <name> [--rule crosstalk|continuer|cut-sound|seam|tight-seam|gap|filler|silence] [--tier fix|check|info] [--all]
+ *   descript problems next   --comp <name> [--rule crosstalk]
+ *   descript problems show <id|next> --comp <name> [--pad <seconds>] [--near <comp time>]
+ *   descript problems show --at <sequence time> [--span <seconds>] [--comp <name>]      any spot, row or not
+ *   descript problems review --comp <name> [--rule <r>] [--tier <t>] [--out <file.md>]   every open row's view + a suggested option, as one sheet
+ *   descript problems resolve <id> [<id> …] --spread <speaker>-first | --mute <speaker> | --move-edge | --close-seam | --trim | --cut | --ignore | --unignore  --comp <name> --project <id>
+ *   descript problems resolve <id> --edge-to <seq time|+s|-s|seam> | --edge-to-word "<words>" [--before|--after] [--word-at <seq time>]  --comp <name> --project <id>
+ *   descript problems fix [--rule cut-sound] --comp <name> --project <id> | --list
+ *
+ * `resolve` and `fix` write, so they need `--project <id>`, the project meant: the server has one loaded,
+ * `descript open` says which, and one that names another is refused there. The rest only read: `--project` is
+ * checked the same way when given, and without it the first line says which project was read.
  *
  * A client of the running FST server (`fst-serve`, $FST_URL or http://127.0.0.1:8772): the rows
  * are the server's own `/lint` answer for the composition, so they are the panel's rows with its
@@ -19,7 +23,7 @@
  * other and is undone the same way; the open tab follows it.
  *
  * `--comp` is the composition to look through. Before a draft exists, name the sequence's own
- * full-length composition. The server works on the project it has loaded.
+ * full-length composition. Only a spot (`show --at`) can do without it: it is a place in the sequence.
  *
  * `show` prints, for a crosstalk row: the transcript around it, then both tracks on one time
  * axis (the tiler's words where they start, the level under them as blocks, the overlap marked),
@@ -75,7 +79,8 @@ import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipName } from "../lib/clip-name.js";
-import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, projectRead, readingProject, trackLabels, trackLevel, headAsked, type Clip } from "./fst-client.js";
+import { get, post, inBatch, forgetClips, compClips, clipAround, editorLine, inComp, onProject, theProject, trackLabels, trackLevel, headAsked, type Clip } from "./fst-client.js";
+import { keepingStdout } from "./say-receipt.js";
 import { acting, planned, RECEIPT_FLAGS, type Did } from "./acting.js";
 import { runMain } from "./exit.js";
 import { edgeToOf, make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
@@ -101,7 +106,7 @@ function ruleOf(name: string): { rule: string; category?: string } {
 const TIERS: readonly string[] = ["fix", "check", "info"];
 const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rule === "tau-crosstalk" ? (storedCategory(r) ?? r.rule) : (Object.entries(RULES).find(([, v]) => v === r.rule)?.[0] ?? r.rule));
 
-async function rows(comp: string | undefined, opts: { rule?: string; tier?: string; all?: boolean }): Promise<{ comp: string; rows: IdRow[]; every: IdRow[]; notRun: string[] }> {
+async function rows(comp: string, opts: { rule?: string; tier?: string; all?: boolean }): Promise<{ comp: string; rows: IdRow[]; every: IdRow[]; notRun: string[] }> {
   const listed = await listRows(comp);
   const asked = opts.rule ? ruleOf(opts.rule) : undefined;
   const list = listed.every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!asked || (r.rule === asked.rule && (!asked.category || r.category === asked.category))) && (!opts.tier || (r.tier ?? "check") === opts.tier));
@@ -129,12 +134,12 @@ function block(v: number): string {
   return BLOCKS[k];
 }
 
-async function trackData(s0: number, s1: number, cols: number): Promise<{ name: string; labels: Label[]; level: number[] }[]> {
+async function trackData(comp: string, s0: number, s1: number, cols: number): Promise<{ name: string; labels: Label[]; level: number[] }[]> {
   const out: { name: string; labels: Label[]; level: number[] }[] = [];
   for (let k = 0; k < 8; k++) {
-    const l = await get<{ name: string | null; labels: Label[] }>(`/labels?track=${k}&s0=${s0}&s1=${s1}`);
+    const l = await get<{ name: string | null; labels: Label[] }>(`/labels?track=${k}&s0=${s0}&s1=${s1}${inComp(comp)}`);
     if (!l.name) break;
-    const p = await get<[number, number][]>(`/peaks?track=${k}&s0=${s0}&s1=${s1}&n=${cols}&mode=rms`);
+    const p = await get<[number, number][]>(`/peaks?track=${k}&s0=${s0}&s1=${s1}&n=${cols}&mode=rms${inComp(comp)}`);
     out.push({ name: l.name, labels: l.labels, level: p.map(([, hi]) => hi) });
   }
   return out;
@@ -181,8 +186,8 @@ const clipLine = (c: Clip | undefined, tag: string) => {
   const t = c.text.replace(/\s+/g, " ").trim();
   console.log(`  ${tag.padEnd(9)} ${clipName(c.tauId)}  comp ${formatTimeHundredths(c.outStart)}–${formatTimeHundredths(c.outEnd)}  seq ${formatTimeHundredths(c.sourceStart)}–${formatTimeHundredths(c.sourceEnd)}  “${t.length > 150 ? `${t.slice(0, 70)} … ${t.slice(-70)}` : t}”`);
 };
-async function wordsAround(s0: number, s1: number): Promise<TrackWords> {
-  return (await trackLabels(s0, s1)).map((t) => ({ name: t.name, words: t.labels.filter((x) => x.kind === "word" && x.w).map((x) => ({ w: plainWord(x.w ?? ""), start: x.start, end: x.end })) }));
+async function wordsAround(comp: string, s0: number, s1: number): Promise<TrackWords> {
+  return (await trackLabels(comp, s0, s1)).map((t) => ({ name: t.name, words: t.labels.filter((x) => x.kind === "word" && x.w).map((x) => ({ w: plainWord(x.w ?? ""), start: x.start, end: x.end })) }));
 }
 /** After a spread: put back the clip edges it left on the wrong audio (lib/fst/spread-follow.ts), by
  *  CLI.afterSpread the cut's own clip or every clip in the turn. An edge left where the spread put it
@@ -201,7 +206,7 @@ async function followSpread(comp: string, before: Clip[], tracks: TrackWords, pl
     else if (CLI.afterSpread === "every-clip") { await trim(e.trim); console.log(`  ${e.said}`); }
     else {
       const { edge, by } = e.trim;
-      console.log(`  NOT moved (only the row's own clip follows a spread now): ${e.said}\n      descript edge --comp "${comp}" --clip ${clipName(e.clip.tauId)} --edge ${edge} --to ${by > 0 ? "+" : "-"}${Math.abs(by).toFixed(2)}`);
+      console.log(`  NOT moved (only the row's own clip follows a spread now): ${e.said}\n      ${editorLine("edge", { flags: { comp, clip: clipName(e.clip.tauId), edge, to: `${by > 0 ? "+" : "-"}${Math.abs(by).toFixed(2)}` } })}`);
     }
   }
   if (!edges.length) console.log(own ? "  no other clip had an edge in the turn" : "  no clip had an edge in the turn");
@@ -276,7 +281,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   const s0 = Math.max(0, srcStart - pad), s1 = srcEnd + pad;
   const per = (s1 - s0) / 110 <= 0.05 ? 0.05 : (s1 - s0) / 110 <= 0.1 ? 0.1 : 0.2;
   const cols = Math.ceil((s1 - s0) / per);
-  const tracks = await trackData(s0, s0 + cols * per, cols);
+  const tracks = await trackData(comp, s0, s0 + cols * per, cols);
   const turn = r.turn ? `${r.turn}${r.turnSub ? `: ${r.turnSub}` : ""}` : "";
   /** a seam row's two clips (the end of one, the start of the next) */
   let seam: [Clip, Clip] | undefined;
@@ -308,7 +313,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   // run; the edge (a cut row) marked ✂
   const wide = face ? 12 : 6;
   const ctx: { t: number; who: string; w: string }[] = [];
-  const wideTracks = await trackLabels(r.srcStart - wide, r.srcEnd + wide);
+  const wideTracks = await trackLabels(comp, r.srcStart - wide, r.srcEnd + wide);
   for (const tr of wideTracks) for (const x of tr.labels) if (x.kind === "word" && x.w) ctx.push({ t: x.start, who: tr.name, w: x.w });
   ctx.sort((a, b) => a.t - b.t);
   console.log(`\nContext (both tracks' words in time order; ${face ? "✂ = the edge, " : ""}* = inside the marked span)`);
@@ -360,11 +365,10 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   }
 
   if (r.rule === "spot") return;
-  const cq = `--comp "${comp}"`;
-  const resolveCmd = (flag: string) => `descript problems resolve ${r.id} ${flag} ${cq}`;
+  const resolveCmd = (flag: string, id = r.id) => editorLine("problems", { more: ["resolve", id], typed: flag, flags: { comp } });
   if (face) {
     const { me, edge } = face;
-    const edgeAt = `${cq} --clip ${clipName(me.tauId)} --edge ${edge}`;
+    const edgeCmd = (typed: string) => editorLine("edge", { typed: `--clip ${clipName(me.tauId)} --edge ${edge} ${typed}`, flags: { comp } });
     console.log(`\nWord tiles at the edge (the tiler's, sequence time; ‖pause‖; ✂ the edge at ${formatTimeHundredths(face.t)})`);
     for (const t of wideTracks) console.log(`  ${t.name.padEnd(6)} ${tileLine(t.labels, face.t, 2)}`);
 
@@ -374,11 +378,11 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
       const inward = movesIn(r.moveEdge);
       opt(`move the ${r.moveEdge.edge} ${r.moveEdge.why} (${inward ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s): ${inward ? "that sliver of the removed sound no longer plays" : "the sound finishes, with that much more audio"}; no word gained or lost`, resolveCmd("--move-edge"));
     }
-    if (r.seamGap != null) opt(`close the seam (+${r.seamGap.toFixed(2)} s): the ${edge} moves out onto its neighbour, the cut is gone and the removed stretch plays again`, `descript edge ${edgeAt} --to seam`);
+    if (r.seamGap != null) opt(`close the seam (+${r.seamGap.toFixed(2)} s): the ${edge} moves out onto its neighbour, the cut is gone and the removed stretch plays again`, edgeCmd("--to seam"));
     if (r.spreadOut) opt(`spread ${r.spreadOut.first} first (+${r.spreadOut.d.toFixed(1)} s): ${r.spreadOut.second}'s sound moves after ${r.spreadOut.first}'s in the sequence, out of this cut; a clip edge in the turn follows its speaker`, resolveCmd(spreadFlag(r.spreadOut.first)));
     const across = wideTracks.map((t) => ({ name: t.name, n: t.labels.filter((l) => l.kind === "word" && l.start < face.t + 0.3 && l.end > face.t - 0.3).length }));
     if (!r.spreadOut && across.length === 2 && across.every((x) => x.n > 0))
-      for (const x of across) opt(`spread by hand, ${x.name} first: both speakers have words within 0.3 s of the edge; the clip edge may need re-placing after`, `descript spread --at ${formatTimeHundredths(Math.max(0, face.t - 0.5))} --first "${x.name}" --span 1 ${cq}`);
+      for (const x of across) opt(`spread by hand, ${x.name} first: both speakers have words within 0.3 s of the edge; the clip edge may need re-placing after`, editorLine("spread", { flags: { at: formatTimeHundredths(Math.max(0, face.t - 0.5)), first: x.name, span: "1", comp } }));
 
     // clean points a few words each way: the edge moved N words keeps or drops a phrase
     const cc = await compClips(comp);
@@ -386,9 +390,9 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
     const ownT = wideTracks.find((t) => t.name === own);
     if (cc && ownT && cc.project.sequences.some((s) => s.mediaRef.id === me.sourceId)) {
       const R = 16;
-      const near = await trackLabels(face.t - R, face.t + R);
+      const near = await trackLabels(comp, face.t - R, face.t + R);
       const ownL = near.find((t) => t.name === own)?.labels ?? [];
-      const level = await trackLevel(ownT.k, face.t - R, face.t + R);
+      const level = await trackLevel(comp, ownT.k, face.t - R, face.t + R);
       const seqWords = cc.project.sequenceWordsById.get(me.sourceId) ?? [];
       const sentenceEnd = (l: Label) => {
         const sw = seqWords.find((w) => Math.abs(w.startTime - l.start) < 0.3 && plain(w.bare ?? "") === plain(l.w ?? ""));
@@ -398,15 +402,15 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
       const nbEdge = nb && nb.sourceId === me.sourceId ? (edge === "start" ? (nb.sourceEnd <= face.t + 1e-3 ? nb.sourceEnd : null) : nb.sourceStart >= face.t - 1e-3 ? nb.sourceStart : null) : null;
       const pts = cleanPoints({ own: ownL, others: near.filter((t) => t.name !== own).map((t) => t.labels), edge, x: face.t, clipFar: edge === "start" ? me.sourceEnd : me.sourceStart, nbEdge, level, sentenceEnd });
       if (pts.length) {
-        console.log(`\n  Or move the edge to a clean point on ${own}'s track (the clip's words change: keep or drop the phrase if the composition still reads right; then ${advice("pull", episodeOf(projectRead() ?? "")?.dataToml ?? EPISODE, { flags: { composition: comp } })})`);
+        console.log(`\n  Or move the edge to a clean point on ${own}'s track (the clip's words change: keep or drop the phrase if the composition still reads right; then ${advice("pull", episodeOf(theProject().id)?.dataToml ?? EPISODE, { flags: { composition: comp } })})`);
         for (const p of pts) {
           const where = p.at === "pause" ? `the ${p.pause.toFixed(2)} s pause` : `the dip (${(p.levelDb ?? 0).toFixed(0)} dB, ${(p.dipDb ?? 0).toFixed(0)} dB under the words)`;
-          opt(`${p.kind === "extend" ? "keep +" : "drop −"}${p.words.length} “${clip60(p.words.join(" "))}” → into ${where} at seq ${formatTimeHundredths(p.to)}`, `descript edge ${edgeAt} ${p.toWord ?? `--to ${formatTimeHundredths(p.to)}`}`);
+          opt(`${p.kind === "extend" ? "keep +" : "drop −"}${p.words.length} “${clip60(p.words.join(" "))}” → into ${where} at seq ${formatTimeHundredths(p.to)}`, edgeCmd(p.toWord ?? `--to ${formatTimeHundredths(p.to)}`));
         }
       } else console.log(`\n  (no clean cut point on ${own}'s track out to the sentence ends either way)`);
     }
     for (const why of [...(r.refused?.move ?? []), ...(r.refused?.spread ? [`spread: ${r.refused.spread}`] : []), ...(r.refused?.mute ? [`mute: ${r.refused.mute}`] : [])]) console.log(`  refused: ${why}`);
-    opt(`any other point: the new edge in sequence time, or a shift (+0.1 later, -0.1 earlier)`, `descript edge ${edgeAt} --to <seq time|+s|-s>`);
+    opt(`any other point: the new edge in sequence time, or a shift (+0.1 later, -0.1 earlier)`, edgeCmd("--to <seq time|+s|-s>"));
     opt(`leave it as cut (inaudible, or the best there is) and drop it from the list`, resolveCmd("--ignore"));
     return;
   }
@@ -417,21 +421,22 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
     const logical = r.turnFirst && o.first === r.turnFirst;
     opt(`spread ${o.first} first (+${o.d.toFixed(1)} s): ${o.second}'s phrase moves after ${o.first}'s${logical ? "   ← turn order" : ""}`, resolveCmd(spreadFlag(o.first)));
   }
-  if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`descript spread --at ${formatTimeHundredths(r.srcStart)} --first <speaker> --span ${(r.srcEnd - r.srcStart).toFixed(1)} ${cq}\`)`);
+  if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`${editorLine("spread", { flags: { at: formatTimeHundredths(r.srcStart), first: "<speaker>", span: (r.srcEnd - r.srcStart).toFixed(1), comp } })}\`)`);
   if (r.rule === "tau-silence") opt(`trim (−${(r.savedS ?? 0).toFixed(2)} s): shortens this ${(r.durationS ?? 0).toFixed(2)} s pause (the marked span is what goes)`, resolveCmd("--trim"));
-  if (r.rule === "tau-filler" && r.otherTalking && CLI.fillerUnderSpeech === "silence-only") console.log(`  (no cut: someone else is talking over it; ${silenceHint(r)})`);
+  if (r.rule === "tau-filler" && r.otherTalking && CLI.fillerUnderSpeech === "silence-only") console.log(`  (no cut: someone else is talking over it; ${silenceHint(r, comp)})`);
   else if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
   if (r.rule === "tau-suspect-gap") {
     // a long pause inside a kept clip usually has a silence row of its own: that row is the fix
-    for (const x of pausesIn(r, (await rows(comp, {})).every)) opt(`the pause in it is silence row ${x.id}: trimming it takes ${(x.savedS ?? 0).toFixed(2)} s out`, `descript problems resolve ${x.id} --trim --rule silence ${cq}`);
+    for (const x of pausesIn(r, (await rows(comp, {})).every)) opt(`the pause in it is silence row ${x.id}: trimming it takes ${(x.savedS ?? 0).toFixed(2)} s out`, resolveCmd("--trim --rule silence", x.id));
   }
   if (seam) {
     const [e, s] = seam;
-    opt(`move the end of the clip before the seam (in sequence time, or a shift)`, `descript edge ${cq} --clip ${clipName(e.tauId)} --edge end --to <seq time|+s|-s>`);
-    opt(`move the start of the clip after it`, `descript edge ${cq} --clip ${clipName(s.tauId)} --edge start --to <seq time|+s|-s>`);
-    if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, `descript edge ${cq} --clip ${clipName(e.tauId)} --edge end --to seam`);
+    const edgeOf = (c: Clip, edge: "start" | "end", to: string) => editorLine("edge", { flags: { comp, clip: clipName(c.tauId), edge, to } });
+    opt(`move the end of the clip before the seam (in sequence time, or a shift)`, edgeOf(e, "end", "<seq time|+s|-s>"));
+    opt(`move the start of the clip after it`, edgeOf(s, "start", "<seq time|+s|-s>"));
+    if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, edgeOf(e, "end", "seam"));
   }
-  if (r.rule === "tau-suspect-gap") console.log(`  (no one-step fix: audio with no words is either speech the transcript missed or a pause; \`descript problems show --at ${formatTime(r.srcStart)} --span ${(r.srcEnd - r.srcStart).toFixed(1)}\` is the same view; \`descript cut ${cq} --from <comp time> --to <comp time>\` removes a stretch)`);
+  if (r.rule === "tau-suspect-gap") console.log(`  (no one-step fix: audio with no words is either speech the transcript missed or a pause; \`${editorLine("problems", { more: ["show"], flags: { at: formatTime(r.srcStart), span: (r.srcEnd - r.srcStart).toFixed(1), comp } })}\` is the same view; \`${editorLine("cut", { flags: { comp, from: "<comp time>", to: "<comp time>" } })}\` removes a stretch)`);
   for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${m.speaker} for ${(m.s1 - m.s0).toFixed(2)} s on their own track`, resolveCmd(muteFlag(m.speaker)));
   opt(`leave it as recorded and drop it from the list`, resolveCmd("--ignore"));
 }
@@ -440,7 +445,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
 
 /** Every open row of the filter as one markdown sheet: its view, the suggested option, a line for the verdict. */
 async function review(comp: string, list: IdRow[], every: readonly IdRow[], filterText: string, pad: number): Promise<string> {
-  const out: string[] = [`# Problems to review: ${filterText} in "${comp}"`, "", `${list.length} open row(s). For each: the view, a suggested option, and a verdict line. Apply with \`descript problems resolve <id> [<id> …] <option> --comp "${comp}"\`.`, ""];
+  const out: string[] = [`# Problems to review: ${filterText} in "${comp}"`, "", `${list.length} open row(s). For each: the view, a suggested option, and a verdict line. Apply with \`${editorLine("problems", { more: ["resolve", "<id>"], typed: "<option>", flags: { comp } })}\` (several ids at once too).`, ""];
   const log = console.log;
   let n = 0;
   for (const r of list) {
@@ -456,7 +461,7 @@ async function review(comp: string, list: IdRow[], every: readonly IdRow[], filt
     let sg: { flag: string; why: string } | undefined = suggest(r, CLI);
     // a gap whose pause has its own silence row: that row's trim is the suggestion
     const sil = pausesIn(r, every);
-    if (!sg && sil.length) sg = { flag: `resolve ${sil.map((x) => x.id).join(" ")} --trim --rule silence`, why: `tighten the pause inside it (−${sil.reduce((n, x) => n + (x.savedS ?? 0), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
+    if (!sg && sil.length) sg = { flag: editorLine("problems", { more: ["resolve", ...sil.map((x) => x.id)], flags: { trim: true, rule: "silence", comp } }), why: `tighten the pause inside it (−${sil.reduce((n, x) => n + (x.savedS ?? 0), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
     out.push(`## ${++n}. ${r.id} · ${rowAt(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : whyNone(r, CLI)}`, "", "Verdict:", "");
   }
   return out.join("\n");
@@ -469,7 +474,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
     if (CLI.spedClip === "refuse" && onSpedClip(r, await timeline(comp))) throw new Refused(SPED_WHY);
     // the row's clip edge, anywhere: the generic edge move with the row's clip
     const e = rowEdge(r);
-    if (!e) throw new Refused("this row names no clip edge: use `descript edge --comp <name> --at <comp time> --edge start|end --to …`");
+    if (!e) throw new Refused(`this row names no clip edge: use \`${editorLine("edge", { flags: { comp, at: "<comp time>", edge: "<start|end>", to: "<seq time|+s|-s>" } })}\``);
     await moveEdge({ comp, clip: e.tauId, edge: e.edge, ...edgeToOf(options["edge-to"], options["edge-to-word"], options) });
     return;
   }
@@ -478,7 +483,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
     if (!!r.ignored === (path === "/ignore")) throw new Refused(`${r.id} is ${r.ignored ? "ignored already" : "not ignored"}`);
     const body = ignoreBody(r, CLI);
     if ("refused" in body) throw new Refused(body.why);
-    const rep = await post<{ ignored: number }>(path, { ...body, comp, projectId: projectRead(), ...headAsked() });
+    const rep = await post<{ ignored: number }>(path, { ...body, comp, ...headAsked() });
     console.log(`${path === "/ignore" ? "ignored" : "no longer ignored:"} ${r.id} (${rep.ignored} ignored in all)`);
     return;
   }
@@ -486,7 +491,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
   const { clips } = await compClips(comp);
   const cmd = rowCommand(r, action, await timeline(comp), comp, CLI);
   if ("refused" in cmd) {
-    if (cmd.refused === "under-speech") throw new Refused(`${cmd.why}; ${silenceHint(r)}`);
+    if (cmd.refused === "under-speech") throw new Refused(`${cmd.why}; ${silenceHint(r, comp)}`);
     if (!cmd.done) throw new Refused(cmd.why);
     console.log(cmd.why);
     return;
@@ -503,7 +508,7 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
       return;
     case "spread": {
       const { first, second, s0, s1 } = cmd.body;
-      const tracks = await wordsAround(s0 - 6, s1 + 6);
+      const tracks = await wordsAround(comp, s0 - 6, s1 + 6);
       const last = await make("spread", cmd.body, "spread");
       const plan = last.spread;
       console.log(`spread ${r.id}: ${first} first, ${second} +${(plan?.d ?? (cmd.after.kind === "follow-spread" ? cmd.after.d : 0)).toFixed(1)} s`);
@@ -527,8 +532,8 @@ async function timeline(comp: string): Promise<ClipLike[]> {
   return loadCompSegments(requireComposition(cc.project.compositions, cc.comp)).map((s) => (s.kind === "audio" ? { ...s, type: "kept" } : s.kind === "struck" ? { type: "struck" } : { type: "silence", outStart: s.outStart, outEnd: s.outEnd }));
 }
 /** The filler silenced on its speaker's own track, everyone else playing on. */
-const silenceHint = (r: FindingRow): string =>
-  r.speaker && r.seqStart != null && r.seqEnd != null ? `silence it instead: \`descript mute --at ${r.seqStart.toFixed(2)} --span ${(r.seqEnd - r.seqStart).toFixed(2)} --speaker "${r.speaker}"\`` : "silence it in the editor instead (key m)";
+const silenceHint = (r: FindingRow, comp: string): string =>
+  r.speaker && r.seqStart != null && r.seqEnd != null ? `silence it instead: \`${editorLine("mute", { flags: { at: r.seqStart.toFixed(2), span: (r.seqEnd - r.seqStart).toFixed(2), speaker: r.speaker, comp } })}\`` : "silence it in the editor instead (key m)";
 
 /** The row's action the flags name, or an error that says why this row hasn't got it. */
 function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSpec {
@@ -564,7 +569,7 @@ function askedAction(r: FindingRow, options: Options<typeof FLAGS>): RowActionSp
 }
 
 const FLAGS = {
-  values: ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near", ...RECEIPT_FLAGS.values], writes: ["out"],
+  values: ["project", "comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "edge-to", "edge-to-word", "word-at", "speaker", "near", ...RECEIPT_FLAGS.values], writes: ["out"],
   booleans: [...RECEIPT_FLAGS.booleans, "all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "unignore", "before", "after"],
 } as const;
 
@@ -574,12 +579,12 @@ export async function main(): Promise<void> {
   if (options.rule != null) ruleOf(options.rule); // an unknown one is a typo, not an empty list
   if (options.tier != null && !TIERS.includes(options.tier)) throw new Error(`--tier is one of ${TIERS.join(", ")}, not "${options.tier}"`);
   const filter = { rule: options.rule, tier: options.tier };
-  const status = await get<{ projectId?: string }>("/status");
-  readingProject(status.projectId);
-  // reading takes the composition the server has open when none is named, and says which; a write needs it named
   const writes = verb === "resolve" || (verb === "fix" && !("list" in options));
   if (!writes && options["if-head"]) throw new Error("--if-head goes with a write: this only reads");
-  const comp = options.comp ?? (writes ? await compToEdit(undefined) : undefined);
+  const spot = verb === "show" && options.at !== undefined;
+  await onProject("problems", options, { doing: verb === "fix" && !writes ? "fix --list" : verb, comp: !spot });
+  const comp = options.comp ?? ""; // none only for a spot
+  const listCmd = editorLine("problems", { more: ["list"], flags: { comp } });
   if (verb === "list") {
     const l = await rows(comp, { ...filter, all: "all" in options });
     printList(l.comp, l.rows, l.notRun);
@@ -590,10 +595,10 @@ export async function main(): Promise<void> {
     const t = parseTime(options.at);
     const span = options.span != null ? secondsOf("span", options.span) : 2;
     const here: Spot = { id: "at", rule: "spot", message: `sequence ${options.at}, ${span} s`, ...seqSpan(asSeq(t), asSeq(t + span)) };
-    await show(here, comp ?? "(sequence)", options.pad != null ? secondsOf("pad", options.pad) : 1.5);
+    await show(here, comp, options.pad != null ? secondsOf("pad", options.pad) : 1.5);
     return;
   }
-  if (verb === "fix") return fix(comp, filter, options);
+  if (verb === "fix") return "list" in options ? keepingStdout(() => fix(comp, filter, options)) : fix(comp, filter, options);
   const open = await rows(comp, filter);
   if (verb === "review") {
     const text = await review(open.comp, open.rows, open.every, [filter.rule ?? "every rule", filter.tier ? `tier ${filter.tier}` : ""].filter(Boolean).join(", "), options.pad != null ? secondsOf("pad", options.pad) : 1.5);
@@ -606,7 +611,7 @@ export async function main(): Promise<void> {
   /** An ignore is no edit of the project, and is not in History: the other command takes it back. */
   const back = (done: readonly IdRow[]): Pick<Did, "undo"> => {
     const other = "ignore" in options ? "--unignore" : "unignore" in options ? "--ignore" : undefined;
-    return other && done.length ? { undo: `descript problems resolve ${done.map((r) => r.id).join(" ")} ${other} --comp "${open.comp}"` } : {};
+    return other && done.length ? { undo: editorLine("problems", { more: ["resolve", ...done.map((r) => r.id)], typed: other, flags: { comp: open.comp } }) } : {};
   };
   if (verb === "resolve" && positional.length > 1) return acting(open.comp, options, async () => { const did = await resolveSeveral(positional, open, filter, options); return { ...did, ...back(did.rows ?? []) }; });
   const pick = (id: string | undefined) => {
@@ -621,14 +626,14 @@ export async function main(): Promise<void> {
     const was = knownRows(open.comp)[want];
     const near = options.near ? parseTime(options.near, asComp) : was ? await spotNow(open.comp, was) : null;
     if (!r && near == null) {
-      throw new Refused(`${noRow(want, open.every)} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
+      throw new Refused(`${noRow(want, open.every)} in "${open.comp}" (project ${theProject().id}), and no record of where it was: \`--near <comp time>\` names the spot, \`${listCmd}\` lists the rows`);
     }
     if (was) console.log(`${want} was: ${short(was)} at comp ${was.compTime != null ? formatTimeHundredths(was.compTime) : "?"} · ${was.message}`);
     for (const l of recheck(want, near, open.every, knownBefore(knownRows(open.comp), want), was?.rule ?? r?.rule)) console.log(l);
     return;
   }
   if (!r) {
-    throw new Refused(want && want !== "next" ? `${noRow(want, open.every)} in "${open.comp}" (project ${status.projectId ?? "?"}): \`descript problems\` lists them` : `no open rows in "${open.comp}"`);
+    throw new Refused(want && want !== "next" ? `${noRow(want, open.every)} in "${open.comp}" (project ${theProject().id}): \`${listCmd}\` lists them` : `no open rows in "${open.comp}"`);
   }
   if (verb === "resolve") {
     const row = r;
@@ -701,7 +706,7 @@ async function resolveSeveral(ids: string[], open: Listed, filter: Filter, optio
 
 /** Every open row whose own suggestion is one mechanical step, applied one save each (found again
  *  by id after each write: an earlier spread moves the spans after it, ids outlive it). */
-async function fix(comp: string | undefined, filter: Filter, options: Options<typeof FLAGS>): Promise<void> {
+async function fix(comp: string, filter: Filter, options: Options<typeof FLAGS>): Promise<void> {
   const list = "list" in options;
   const open = await rows(comp, filter);
   const plan = planFix(open.rows, CLI, await timeline(open.comp));
@@ -709,10 +714,10 @@ async function fix(comp: string | undefined, filter: Filter, options: Options<ty
   const byId = new Map(open.rows.map((r) => [r.id, r]));
   const row = (id: string) => mustGet(byId, id, "open row");
   for (const a of plan.apply) console.log(`  ${list ? "would" : "will "}  ${a.id}  ${rowAt(row(a.id)).padStart(9)}  ${a.flag.padEnd(20)} ${a.why}`);
-  if (plan.skip.length > 20) console.log(`  ${plan.skip.length} rows to read: \`descript problems list\` (narrow with --rule / --tier)`);
+  if (plan.skip.length > 20) console.log(`  ${plan.skip.length} rows to read: \`${editorLine("problems", { more: ["list"], flags: { comp } })}\` (narrow with --rule / --tier)`);
   else for (const k of plan.skip) console.log(`  read   ${k.id}  ${rowAt(row(k.id)).padStart(9)}  ${short(row(k.id)).padEnd(20)} ${k.why}`);
-  if (plan.picks) console.log(`  ${plan.picks} of them \`fix\` used to spread by itself; it no longer picks who gives way: \`descript problems resolve <id> --spread <speaker>-first\``);
-  if (list || !plan.apply.length) return planned(plan.apply.map((a) => ({ run: `descript problems resolve ${a.id} ${a.flag} --comp "${open.comp}"`, why: a.why })));
+  if (plan.picks) console.log(`  ${plan.picks} of them \`fix\` used to spread by itself; it no longer picks who gives way: \`${editorLine("problems", { more: ["resolve", "<id>"], typed: "--spread <speaker>-first", flags: { comp } })}\``);
+  if (list || !plan.apply.length) return planned(plan.apply.map((a) => ({ run: editorLine("problems", { more: ["resolve", a.id], typed: a.flag, flags: { comp: open.comp } }), why: a.why })));
   await acting(open.comp, options, async () => {
     const done: IdRow[] = [];
     const notDone: string[] = [];

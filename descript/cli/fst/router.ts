@@ -6,8 +6,8 @@
  */
 import type http from "node:http";
 import { readJsonBody, replyFor, type Reply } from "./reply.js";
-import { failureReply, methodRefusal } from "../../lib/fst/refusal.js";
-import type { BinaryRoutes, RoutePath } from "../../lib/fst/routes.js";
+import { failureReply, methodRefusal, OTHER_PROJECT } from "../../lib/fst/refusal.js";
+import type { ApiErrorBody, BinaryRoutes, RoutePath } from "../../lib/fst/routes.js";
 import { crossSiteRefusal } from "../../lib/fst/same-site.js";
 
 export interface Exchange extends Reply {
@@ -25,8 +25,9 @@ export type Path = RoutePath | keyof BinaryRoutes | "/" | "/events";
 export type RouteTable = Record<Path, Handler>;
 
 /** `outside`: what is asked first, for paths that are no route of the editor's (the bundles, the chain
- *  view); true = it answered. */
-export function router(table: RouteTable, outside: (x: Exchange) => boolean | Promise<boolean>): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> {
+ *  view); true = it answered. `elsewhere`: the refusal of a request whose query names another project than
+ *  the loaded one, asked in the same tick as the route's handler begins. */
+export function router(table: RouteTable, outside: (x: Exchange) => boolean | Promise<boolean>, elsewhere: (projectId: string) => ApiErrorBody | null = () => null): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> {
   return async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const reply = replyFor(req.headers, res, url);
@@ -42,6 +43,9 @@ export function router(table: RouteTable, outside: (x: Exchange) => boolean | Pr
       const x: Exchange = { ...reply, url, req, res, body: () => readJsonBody(req) };
       if (await outside(x)) return;
       if (!Object.hasOwn(table, url.pathname)) return reply.sendError(404, { error: `no route ${url.pathname}` });
+      const named = url.searchParams.get("projectId");
+      const other = named === null ? null : elsewhere(named);
+      if (other) return reply.sendError(OTHER_PROJECT, other);
       await table[url.pathname as Path](x);
     } catch (err) {
       console.error(`[500] ${url.pathname}`, err);

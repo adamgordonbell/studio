@@ -7,12 +7,15 @@
  */
 import type { Exchange, RouteTable } from "./router.js";
 import { elsewhere, type Session } from "./session.js";
+import { noSuchComp } from "./read-routes.js";
 import { MOVED } from "./write-pipeline.js";
 import { asRef } from "../../lib/clock-types.js";
 import { addIgnore, removeIgnore } from "../../lib/fst/ignores.js";
 import { archiveSet, setFeedback } from "../../lib/fst/marks.js";
 import { addMergeAcks } from "../../lib/fst/merge-acks.js";
 import { readIgnore, readMarkClear, readMarkFeedback, readOnProject, refused } from "../../lib/fst/read-body.js";
+import { OTHER_PROJECT } from "../../lib/fst/refusal.js";
+import { pickCompByName } from "../../lib/pick-comp.js";
 
 type ReviewPath = "/ignore" | "/unignore" | "/ack-merges" | "/marks/feedback" | "/marks/clear";
 
@@ -24,7 +27,7 @@ export function reviewRoutes(o: { session: () => Session }): Pick<RouteTable, Re
     if (refused(of)) return x.sendError(400, of);
     const s = o.session();
     const other = elsewhere(s, of.projectId, "this");
-    if (other) return x.sendError(409, other);
+    if (other) return x.sendError(OTHER_PROJECT, other);
     if (of.baseSeq !== undefined && of.baseSeq !== s.seq) return x.sendError(409, { error: MOVED });
     try {
       act(x, s, body);
@@ -32,9 +35,12 @@ export function reviewRoutes(o: { session: () => Session }): Pick<RouteTable, Re
       x.sendError(400, { ok: false, error: (e as Error).message });
     }
   };
-  const ignore = (route: "/ignore" | "/unignore") => about((x, { projectId }, body) => {
+  const ignore = (route: "/ignore" | "/unignore") => about((x, s, body) => {
+    const { projectId } = s;
     const row = readIgnore(body);
     if (refused(row)) return x.sendError(400, row);
+    const { project } = s.at(row.comp).view;
+    if (row.comp !== undefined && !pickCompByName(project.compositions, row.comp)) return x.sendError(404, { error: noSuchComp(project, row.comp) });
     // The row says which finding it is by its place on the recordings, so one listed before an edit is still its own.
     const { rule, speaker, s0, s1, run, cutEdge, raw, text, comp } = row;
     const list =

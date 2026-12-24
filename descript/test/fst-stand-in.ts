@@ -16,7 +16,7 @@ type Replies = Record<string, object>;
 export interface Ran { sent: { route: string; body: unknown }[]; code: number; out: string }
 
 /** What the server says of itself in every answer to these, whatever else a test has it say. */
-const ALWAYS: Replies = { "/edit-state": { head: { projectId: "p1", seq: 0, hash: "0".repeat(40) } }, "/doc": { projectId: "p1" } };
+const ALWAYS: Replies = { "/status": { projectId: "p1" }, "/edit-state": { head: { projectId: "p1", seq: 0, hash: "0".repeat(40) } }, "/doc": { projectId: "p1" } };
 
 /** Call once at the top of a test file. */
 export function standIn(commands: { load(name: string): Promise<unknown> }) {

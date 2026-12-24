@@ -40,9 +40,9 @@ export async function editorCommands() {
   // the commands remember the rows they listed under ~/.cache
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "receipt-"));
   vi.stubEnv("HOME", home);
-  const COMMANDS = ourCommands("cli/fst-ops.ts", "cli/problems.ts", "cli/revert.ts");
+  const COMMANDS = ourCommands("cli/fst-ops.ts", "cli/problems.ts", "cli/revert.ts", "cli/open.ts");
   const { exitOf: codeOf } = await import("../cli/exit.js");
-  const { compClips, forgetClips } = await import("../cli/fst-client.js");
+  const { compClips, forgetClips, onProject } = await import("../cli/fst-client.js");
   beforeEach(() => app.reset(), 60_000);
   afterAll(() => {
     vi.unstubAllEnvs();
@@ -52,7 +52,7 @@ export async function editorCommands() {
   });
 
   /** Run a command in this process: what it printed on each stream, and its exit code. */
-  async function run(name: "fst-ops" | "problems" | "revert", args: string[]): Promise<Ran> {
+  async function run(name: "fst-ops" | "problems" | "revert" | "open", args: string[]): Promise<Ran> {
     const out: string[] = [], err: string[] = [], stdout: string[] = [];
     const { argv, exitCode } = process;
     const spies = [
@@ -74,8 +74,11 @@ export async function editorCommands() {
   }
   /** Each clip of the composition: where it plays, what of, and its words. */
   const clips = async () => {
+    await onProject("mute", { project: app.backend.projectId, comp: COMP }, { comp: true });
     forgetClips();
     return (await compClips(COMP)).clips;
   };
-  return { app, run, clips, down };
+  /** the flags every edit needs: the project the editor has, and the composition */
+  const ON = ["--project", app.backend.projectId, "--comp", COMP] as const;
+  return { app, run, clips, down, ON };
 }

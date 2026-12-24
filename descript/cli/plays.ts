@@ -1,10 +1,11 @@
 #!/usr/bin/env tsx
 /**
  * plays.ts — what a composition plays between two times, or around a quote. Read-only; the project is
- * the one open in the editor server, unsaved edits and all.
+ * the one the editor has loaded, unsaved edits and all. `--project <id>` refuses any other; without it the
+ * first line says which it is.
  *
- *   descript plays --comp <name> --from <comp time> --to <comp time>
- *   descript plays --comp <name> --quote "<words>" [--from <t>] [--to <t>]
+ *   descript plays --comp <name> --from <comp time> --to <comp time> [--project <id>]
+ *   descript plays --comp <name> --quote "<words>" [--from <t>] [--to <t>] [--project <id>]
  *
  * Each clip there: its id (what `edge --clip` and `edit-comp` take), when it is heard, its source, and
  * its words, none cut short. A quote is found by its words, whatever the punctuation; said at several
@@ -16,24 +17,25 @@ import { heardIn, placeOf, playsBetween } from "../lib/plays.js";
 import { formatTimeHundredths, parseTime } from "../lib/utils.js";
 import { EXIT, runMain } from "./exit.js";
 import { commandFlags, flagAs, FlagError, orFlagExit } from "./flags.js";
-import { compClips, compToEdit } from "./fst-client.js";
+import { compClips, compNamed, onProject } from "./fst-client.js";
 
 const MOST = 120;
 /** How much is shown either side of a quote. */
 const AROUND = 2;
 
 export async function main(): Promise<void> {
-  const { options } = commandFlags("plays", { values: ["comp", "from", "to", "quote"] });
+  const { options } = commandFlags("plays", { values: ["project", "comp", "from", "to", "quote"] });
   const [from, to] = orFlagExit(() => {
     const at = [flagAs(options, "from", (s) => parseTime(s)), flagAs(options, "to", (s) => parseTime(s))] as const;
     if (!options.quote && at[1] !== undefined && at[1] - (at[0] ?? 0) > MOST) throw new FlagError(`--to: at most ${MOST} s after --from`);
     return at;
   });
   if (!options.quote && (from === undefined || to === undefined || to <= from)) {
-    console.error('Usage: descript plays --comp <name> (--from <comp time> --to <comp time> | --quote "<words>")');
+    console.error('Usage: descript plays --comp <name> (--from <comp time> --to <comp time> | --quote "<words>") [--project <id>]');
     process.exit(EXIT.error);
   }
-  const comp = await compToEdit(options.comp);
+  await onProject("plays", options, { comp: true });
+  const comp = await compNamed(options.comp);
   const heard = heardIn((await compClips(comp)).project, comp);
   let [a, b] = [from ?? 0, to ?? Infinity];
   if (options.quote) {

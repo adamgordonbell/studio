@@ -14,8 +14,8 @@
  *
  * `options` is typed by the declaration, so reading `options.x` of a flag not declared does not compile.
  */
-import { CONTRACTS, savesHow, type CommandName, type ContractOf } from "../lib/command-table.js";
-import { fillIn, typedLine } from "../lib/command-line.js";
+import { CONTRACTS, savesHow, type CommandName, type ContractOf, type NamesProject } from "../lib/command-table.js";
+import { fillIn, namingProject, typedLine } from "../lib/command-line.js";
 import { parseProjectId } from "../lib/project-id.js";
 import { inputPath, inputPaths, outputPath } from "./typed-path.js";
 
@@ -185,11 +185,14 @@ export const nowAbout = (of: typeof about): void => void Object.assign(about, of
 export const filledIn = (text: string): string => fillIn(text, about);
 
 type SavingFlags = { "saves-unless-dry-run": "dry-run"; "needs-apply": "apply"; "read-only": never; "saves-at-once": never };
+/** `unknown` when a command that works on the project the editor has loaded takes the flag that names it. */
+type NamesIt<N extends CommandName, S extends FlagSpec> = ContractOf<N> extends { readonly project: NamesProject } ? ("project" extends NamesIn<S["values"]> ? unknown : { "its row in lib/command-table.ts wants": "project" }) : unknown;
 type Declared<S extends FlagSpec> = NamesIn<S["booleans"]>;
 type Wanted<N extends CommandName> = SavingFlags[ContractOf<N>["saves"]] | (4 extends ContractOf<N>["exits"][number] ? (typeof GATE_FLAGS)[0] : never);
-/** `unknown` when a declaration has the saving flag its row says, no other one, and the return gate's
- *  flags where the gate can end it; else a type nothing is, which names the flags that are wrong. */
-export type Agrees<N extends CommandName, S extends FlagSpec> =
+/** `unknown` when a declaration has the saving flag its row says, no other one, the return gate's flags where
+ *  the gate can end it, and the flag that names the project where its row says it does; else a type nothing is, which names the flags that are wrong. */
+export type Agrees<N extends CommandName, S extends FlagSpec> = NamesIt<N, S> & Saving<N, S>;
+type Saving<N extends CommandName, S extends FlagSpec> =
   [Exclude<Wanted<N>, Declared<S>>] extends [never]
     ? [Exclude<Extract<Declared<S>, "apply" | "dry-run" | (typeof GATE_FLAGS)[0]>, Wanted<N>>] extends [never] ? unknown : { "its row in lib/command-table.ts does not have": Exclude<Extract<Declared<S>, "apply" | "dry-run" | (typeof GATE_FLAGS)[0]>, Wanted<N>> }
     : { "its row in lib/command-table.ts wants": Exclude<Wanted<N>, Declared<S>> };
@@ -206,11 +209,10 @@ function wrongSaving(name: CommandName, argv: readonly string[], spec: FlagSpec)
   return new FlagError(`${says} Leave out --${typed}: ${typedLine(name, argv.filter((w) => !drop.includes(w)))}`);
 }
 
-/** A project given to a command that works on the one the editor has open: it would be passed over, and
- *  the edit made in another. */
-function projectForEditor(name: CommandName, positional: readonly string[]): FlagError | undefined {
+/** A project typed as the first word of a command that takes it as `--project`. */
+function projectForEditor(name: CommandName, argv: readonly string[], positional: readonly string[]): FlagError | undefined {
   const id = CONTRACTS[name].first === "open-editor" ? positional.map(parseProjectId).find((p) => p !== null) : undefined;
-  return id ? new FlagError(`${name} takes no project: it works on the one the editor has open. Leave out ${id}; \`descript fst ${id}\` opens that one`) : undefined;
+  return id ? new FlagError(`${name} takes its project as --project. Nothing was done: ${typedLine(name, namingProject(argv.filter((w) => parseProjectId(w) !== id), id))}`) : undefined;
 }
 
 /** A command's own command line, read by its declaration, or exit 2. */
@@ -221,7 +223,7 @@ export const commandFlags = <N extends CommandName, const S extends FlagSpec>(na
     const wrong = wrongSaving(name, argv, spec);
     if (wrong) throw wrong;
     const read = programFlags(spec, argv);
-    const project = projectForEditor(name, read.positional);
+    const project = projectForEditor(name, argv, read.positional);
     if (project) throw project;
     return read;
   });

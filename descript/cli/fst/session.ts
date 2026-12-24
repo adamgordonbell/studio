@@ -20,7 +20,7 @@ import { resolveProject } from "../../lib/doc-helpers.js";
 import { readMergeAcks } from "../../lib/fst/merge-acks.js";
 import { ReplyCache } from "../../lib/fst/reply-cache.js";
 import { readResolved, rowsInScope, type ActionEntry } from "../../lib/fst/resolved.js";
-import type { BannerNote, HeadRef, ReturnGateBlock } from "../../lib/fst/routes.js";
+import type { ApiErrorBody, BannerNote, HeadRef, ReturnGateBlock } from "../../lib/fst/routes.js";
 import { serializeDoc } from "../../lib/hash-doc.js";
 import { cname, pickCompByName, requireCompByName } from "../../lib/pick-comp.js";
 import { compositionScope, twinGroups } from "../../lib/sequence-twins.js";
@@ -146,10 +146,14 @@ export class Session {
     const view = new View(this, o.opening.scope, o.opening.project);
     this.views.set(keyOf(view.scope), view);
     this.open = { view, name: o.opening.name, problem: o.opening.problem ?? null };
+    this.onScreen = o.opening.name;
   }
 
   /** The head's number. Only ever grows, over loads of the project too: a page takes a lower one for old news. */
   seq: number;
+
+  /** The composition a page showed last: said, and nothing goes by it. */
+  onScreen: string;
 
   hash(): string {
     return (this.headHash ??= hashDoc(this.doc));
@@ -236,9 +240,12 @@ export class Session {
 
 const keyOf = (scope: SequenceScope | undefined): string => JSON.stringify(scope?.sequenceRefIds ?? null);
 
-/** What is said to a page that shows another project than the open one; null when it shows this one. */
-export const elsewhere = (s: Session, projectId: string | undefined, what: string): (HeadRef & { error: string }) | null =>
-  projectId && projectId !== s.projectId ? { error: `${what} was made on another project than the one now open here ("${s.name}"): load the page again`, ...s.head() } : null;
+/** The refusal (`OTHER_PROJECT`) of a request that names another project than the open one; null when it names
+ *  this one, or none. Asked with nothing awaited between it and what the request does. */
+export const elsewhere = (s: Session, projectId: string | undefined, what: string, asked?: string): ApiErrorBody | null =>
+  projectId && projectId !== s.projectId
+    ? { error: `${what} was made on another project than the one now open here ("${s.name}"): load the page again`, ...s.head(), otherProject: { asked: { id: projectId, name: asked }, loaded: { id: s.projectId, name: s.name } } }
+    : null;
 
 /** Numbers a project's heads for as long as the server runs, across loads. */
 export function headNumbers(): (projectId: string) => () => number {

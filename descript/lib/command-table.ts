@@ -14,7 +14,7 @@
  *   episode              a folder, its data.toml or its number; none = the nearest data.toml at or above
  *   project              an id, a URL, or part of a name
  *   project-id           its full id only
- *   open-editor          no project: it works on the one the editor has open
+ *   open-editor          nothing: it works on the project the editor has loaded, which `--project` names
  *   operation, verb      which of its operations; a project follows
  *   file                 a file or folder that is not an episode's draft
  *   other                something of its own: `descript help <command>` says */
@@ -26,14 +26,28 @@ export type Saves = "saves-unless-dry-run" | "needs-apply" | "read-only" | "save
 /** What each means: `EXIT` and `EXIT_MEANS`, cli/exit.ts. */
 export type ExitCode = 0 | 1 | 2 | 3 | 4;
 
-export interface Contract<Name extends string = string> {
-  readonly first: FirstArg;
+/** The editor has one project loaded, and whoever is at its page can load another at any time. So a command
+ *  that works on the loaded one names the project it means, `--project <id>`, with every request it makes, and
+ *  the server refuses the request when that is not the one it has.
+ *   required           it writes: without the flag nothing is done
+ *   checked-if-given   it only reads: without the flag it reads the loaded one, and its first line names it */
+export type NamesProject = "required" | "checked-if-given";
+
+/** `first: "open-editor"` has to say how it names its project. So does a command with a first argument of its
+ *  own where one of its flags (`editorWith`) sends it through the editor. `reading`: what of a command only
+ *  reads, where the command is `required`: that is `checked-if-given`. */
+type InEditor =
+  | { readonly first: "open-editor"; readonly project: NamesProject; readonly reading?: readonly string[]; readonly editorWith?: undefined }
+  | { readonly first: Exclude<FirstArg, "open-editor">; readonly project: "required"; readonly editorWith: string; readonly reading?: undefined }
+  | { readonly first: Exclude<FirstArg, "open-editor">; readonly project?: undefined; readonly editorWith?: undefined; readonly reading?: undefined };
+
+export type Contract<Name extends string = string> = InEditor & {
   readonly saves: Saves;
   /** it only reads unless one of these flags is given; `saves` is how it saves then */
   readonly onlyWith?: readonly string[];
   readonly exits: readonly ExitCode[];
   readonly next: readonly Name[];
-}
+};
 
 const TABLE = {
   // ── build & edit ──
@@ -52,7 +66,7 @@ const TABLE = {
   beds: { first: "project", saves: "needs-apply", exits: [0, 1, 2, 4], next: ["check", "revert"] },
   "full-pipeline": { first: "draft", saves: "saves-unless-dry-run", exits: [0, 1, 2, 4], next: ["build"] },
   apply: { first: "episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["check", "pull", "apply", "pins", "build", "sync", "revert", "dump"] },
-  revert: { first: "project-or-episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["revert", "sync", "pull", "check"] },
+  revert: { first: "project-or-episode", project: "required", editorWith: "open", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["revert", "sync", "pull", "check"] },
   "fix-run": { first: "project-or-episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["fix-run", "lint", "revert", "sync", "pull", "check"] },
 
   // ── create & media ──
@@ -94,14 +108,15 @@ const TABLE = {
   "copy-composition": { first: "project", saves: "saves-at-once", exits: [0, 1, 2, 4], next: ["revert"] },
   markers: { first: "project", saves: "saves-unless-dry-run", onlyWith: ["from", "set-from"], exits: [0, 1, 2, 4], next: ["pull", "check", "revert"] },
   chapters: { first: "project", saves: "read-only", exits: [0, 2], next: ["markers"] },
-  problems: { first: "open-editor", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "edge", "mute", "cut", "spread", "revert", "sync", "pull", "check"] },
-  plays: { first: "open-editor", saves: "read-only", exits: [0, 1, 2], next: ["edge", "cut"] },
-  level: { first: "open-editor", saves: "read-only", exits: [0, 2], next: [] },
-  goto: { first: "open-editor", saves: "read-only", exits: [0, 1, 2], next: ["goto"] },
-  edge: { first: "open-editor", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
-  mute: { first: "open-editor", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
-  cut: { first: "open-editor", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
-  spread: { first: "open-editor", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
+  open: { first: "open-editor", project: "checked-if-given", saves: "read-only", exits: [0, 1, 2], next: ["fst"] },
+  problems: { first: "open-editor", project: "required", reading: ["list", "next", "show", "review", "fix --list"], saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "edge", "mute", "cut", "spread", "revert", "sync", "pull", "check"] },
+  plays: { first: "open-editor", project: "checked-if-given", saves: "read-only", exits: [0, 1, 2], next: ["edge", "cut"] },
+  level: { first: "open-editor", project: "checked-if-given", saves: "read-only", exits: [0, 1, 2], next: [] },
+  goto: { first: "open-editor", project: "checked-if-given", saves: "read-only", exits: [0, 1, 2], next: ["goto"] },
+  edge: { first: "open-editor", project: "required", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
+  mute: { first: "open-editor", project: "required", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
+  cut: { first: "open-editor", project: "required", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
+  spread: { first: "open-editor", project: "required", saves: "saves-at-once", exits: [0, 1, 2, 3], next: ["problems", "revert", "sync", "pull", "check"] },
   seams: { first: "project", saves: "read-only", exits: [0, 2], next: [] },
   "delete-composition": { first: "project", saves: "saves-unless-dry-run", exits: [0, 1, 2, 4], next: ["revert"] },
   "delete-sequence": { first: "project", saves: "needs-apply", exits: [0, 1, 2, 4], next: ["revert"] },
@@ -136,6 +151,8 @@ const TABLE = {
 
 export type CommandName = keyof typeof TABLE;
 export type ContractOf<N extends CommandName> = (typeof TABLE)[N];
+/** The commands that can work on the project the editor has loaded. */
+export type EditorCommand = { [N in CommandName]: ContractOf<N> extends { readonly project: NamesProject } ? N : never }[CommandName];
 /** The commands `N` may name as what to run next. */
 export type NextOf<N extends CommandName> = ContractOf<N>["next"][number];
 
@@ -150,6 +167,20 @@ export function savesHow({ saves, onlyWith }: Contract): string {
   return onlyWith ? `only reads without ${onlyWith.filter((f) => f !== "dry-run").map((f) => `--${f}`).join(" or ")}; with that it ${how}` : how;
 }
 
+/** Does `name` need its `--project`? `doing`: which of its operations it is asked for, as typed. */
+export const needsProject = (name: EditorCommand, doing?: string): boolean => {
+  const { project, reading } = CONTRACTS[name];
+  return project === "required" && !(doing !== undefined && reading?.includes(doing));
+};
+
+/** How it names its project, for `descript help <command>`; undefined for one that never works on the loaded one. */
+export function projectHow({ project, editorWith, reading }: Contract): string | undefined {
+  if (project === undefined) return undefined;
+  const checked = "checked when given; without it the first line says which project was read";
+  const how = project === "checked-if-given" ? checked : `required${reading ? ` (${reading.join(", ")}: ${checked})` : ""}`;
+  return `--project <id>${editorWith ? `, with --${editorWith}` : ""}: ${how}. Refused when the editor has another one loaded`;
+}
+
 /** What a command with this kind of first argument is given. */
 export const FIRST_ARG: Record<FirstArg, string> = {
   episode: "an episode: its folder, its data.toml or its number; none means the nearest data.toml at or above here",
@@ -157,7 +188,7 @@ export const FIRST_ARG: Record<FirstArg, string> = {
   "project-id": "a project, by its full id",
   "project-or-episode": "a project (id, URL or part of its name) or an episode (folder, data.toml or number)",
   "project-or-backup": "a project (its id or URL) or a .debackup file",
-  "open-editor": "no project: it works on the one the editor has open (`descript fst <project>` opens it)",
+  "open-editor": "no first argument: it works on the project the editor has loaded (`descript open` says which)",
   draft: "a draft (.md)",
   file: "a file or folder",
   operation: "the operation, then the project",

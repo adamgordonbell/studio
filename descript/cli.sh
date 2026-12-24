@@ -196,6 +196,10 @@ case "$command" in
     # Plain edits by time, through the running FST server (History, undo, the open tab follows).
     cd "$DESCRIPT_DIR" && npx tsx cli/fst-ops.ts "$command" "$@"
     ;;
+  open)
+    # A client of the running FST server: which project it has loaded, and how it stands. Read-only.
+    cd "$DESCRIPT_DIR" && npx tsx cli/open.ts "$@"
+    ;;
   plays)
     # A client of the running FST server: what plays between two times, or around a quote. Read-only.
     cd "$DESCRIPT_DIR" && npx tsx cli/plays.ts "$@"

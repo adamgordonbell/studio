@@ -121,6 +121,17 @@ describe("a line said again at once", () => {
     expect(starting(choose({ at: [[100, 109]] }, take(), { at: [[131, 140]] })[1])).toEqual([126, "tie", [110, 118, 126]]);
   });
 
+  it("is one too when only the first take is beside a line around it, and none when only the last is", () => {
+    const far: [number, number] = [150, 160]; // 20 s after the last take
+    expect(starting(choose({ at: [[100, 109]] }, take(), { at: [far] })[1])).toEqual([126, "tie", [110, 118, 126]]);
+    expect(starting(choose({ at: [[80, 90]] }, take(), { at: [[131, 140]] })[1])).toEqual([126, "near", undefined]);
+  });
+
+  // two paragraphs of 125: the line before ends 1.4 s and 0.7 s before the first of two takes
+  it.each([["Gwendolyn gets her up to speed", 2453.03, [[2454.32, 2457.5], [2461.54, 2464.79]], 2469.46], ["That's how the team earned its reputation", 2531.19, [[2531.9, 2533.9], [2536.28, 2538.14]], 2542.84]] as [string, number, [number, number][], number][])("%s: the last take, and a tie, whether the next line is 4.7 s after it or 30 s", (_, before, at, next) => {
+    for (const start of [next, next + 25]) expect(starting(choose({ at: [[before - 10, before]] }, { at, words: 7 }, { at: [[start, start + 2]] })[1])).toEqual([at[1][0], "tie", at.map(([s]) => s)]);
+  });
+
   it("is one when it is all there is, and when no line is near it", () => {
     expect(starting(choose(take())[0])).toEqual([126, "tie", [110, 118, 126]]);
     expect(starting(choose({ at: [[1000, 1010]] }, take())[1])).toEqual([126, "tie", [110, 118, 126]]);

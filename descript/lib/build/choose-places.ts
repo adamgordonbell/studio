@@ -54,7 +54,7 @@ export interface Asked<C extends Copy> {
  * - `only`: said in one place.
  * - `pin`: the one nearest its `{@t}`.
  * - `near`: within a minute of a line around it.
- * - `tie`: said again at once, and the lines around do not say which take: the last of them.
+ * - `tie`: said again at once, and the lines around do not say it is the last take: the last of them.
  * - `nothing-near`: said in several places, and neither a line around it nor its `{@t}` is near one.
  * - `none`: said nowhere.
  */
@@ -218,12 +218,12 @@ export function choosePlaces<C extends Copy>(lines: readonly Asked<C>[]): Chosen
     const last = run[run.length - 1];
     const others = [place, ...c.others].filter((o) => o !== last).sort((a, b) => a.start - b.start);
     if (c.why === "nothing-near") return run.length === 1 + others.length ? { place: last, why: "tie", others, run } : { place: last, why: c.why, others };
-    // one take beside a line around, or both lines beside the same one: that is the take
+    // the last take beside a line around, and no other take beside one: that is the take
     const beside = (n: Said | undefined, far: (t: C, n: Said) => number | undefined): C[] => {
       const s = (t: C) => (n && far(t, n)) ?? Infinity, t = least(run, s);
       return s(t) <= RETAKE_SECONDS ? [t] : [];
     };
     const told = new Set([...beside(before, (t, n) => secondsOn(n, { place: t, who })), ...beside(after, (t, n) => secondsOn({ place: t, who }, n))]);
-    return told.size === 1 ? c : { place: last, why: "tie", others, run };
+    return told.size === 1 && told.has(last) ? c : { place: last, why: "tie", others, run };
   });
 }

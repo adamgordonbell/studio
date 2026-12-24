@@ -89,7 +89,7 @@ The LLM cache is content-addressable SQLite, keyed on `(prompt, model, input)`. 
 |---|---|---|
 | `only`, `pin`, `near` | is in one place; at its `{@t}`; within a minute of a line around it | no |
 | `nothing-near` | is at the nearest copy, however far, or at the nearest to a `{@t}` that is near none | `guesses` |
-| `tie` | is said again at once and the lines around do not say which: at the last take | `repeats` |
+| `tie` | is said again at once, and the lines around do not say it is the last take: at the last take all the same | `repeats` |
 | `none` | is not on the tape | the list of unplaced lines |
 
 Measured on 13,287 sentences cut out of four interviews with holes between them, where the true place is known: of the 1,439 of one or two words, 1,403 are right and 36 wrong; of the rest, all but a handful are right, and those are said twice within seconds.

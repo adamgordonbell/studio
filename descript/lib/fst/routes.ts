@@ -55,6 +55,14 @@ export interface ApiErrorBody extends Partial<HeadRef> {
   baseSeq?: number;
   /** why the server has no project loaded (the degraded 503) */
   reason?: string;
+  /** on an `OTHER_PROJECT` (lib/fst/refusal.ts): the one the request named, and the one that is loaded */
+  otherProject?: { asked: ProjectNamed; loaded: ProjectNamed };
+}
+
+export interface ProjectNamed {
+  id: string;
+  /** not known for one this server has neither loaded nor listed */
+  name?: string;
 }
 
 /** Descript-session health: false freezes writes. */
@@ -336,6 +344,16 @@ export interface StatusResponse {
   projectId: string;
   /** the open project's name */
   project?: string;
+  /** its compositions, by name */
+  compositions: string[];
+  /** the one a page showed last */
+  shown: string;
+  /** Descript's revision that holds everything saved so far */
+  saved: string;
+  /** edits made and not in `saved` yet */
+  unsaved: number;
+  /** some of them are on their way to Descript */
+  saving: boolean;
   allowWrite: boolean;
   inflightWrites: number;
   restarting: boolean;
@@ -370,7 +388,7 @@ export interface EditStateResponse extends StackDepths {
  *  scopes the row to it); `baseSeq` marks an optimistic write (compare-and-set on the head). */
 export interface EditCommon {
   comp?: string;
-  /** the project the edit was made on: refused (409) when the server has another one open */
+  /** the project the edit was made on: refused (`OTHER_PROJECT`) when the server has another one open */
   projectId?: string;
   baseSeq?: number;
   /** One write of a batch a tool is driving: skip the finding diff and the relint after this
@@ -517,7 +535,7 @@ type Write<B> = { method: "POST"; body: B; response: EditReply };
 // ── review state ──────────────────────────────────────────────
 
 /** Every body that writes a project's review files says whose finding or question it answers: the server
- *  has one project open, and a page can still show the one before it. Refused (409) when they differ. */
+ *  has one project open, and a page can still show the one before it. Refused (`OTHER_PROJECT`) when they differ. */
 export interface OnProject {
   projectId: string;
   /** the head it is to be made on, and no other (`--if-head`) */
@@ -632,8 +650,9 @@ export interface Routes {
    *  `notices` and `returnGate` as that sequence has them (the return gate is per sequence).
    *  `have`: the hash of a copy the browser already holds (client/doc-cache.ts). When it IS the
    *  head's hash the reply leaves `doc` out — the caller's copy is current, byte for byte;
-   *  otherwise, and whenever `have` is absent, `doc` is the head. `projectId`: whose doc this is. */
-  "/doc": { method: "GET"; query: { comp?: string; have?: string }; response: { seq: number; hash: string; doc?: DescriptDocument; projectId?: string; scope?: SequenceScope; scopeProblem?: string; notices?: BannerNote[]; returnGate?: ReturnGateBlock | null } };
+   *  otherwise, and whenever `have` is absent, `doc` is the head. `projectId`: whose doc this is.
+   *  `look`: for somebody other than a page: what the server takes to be shown stays as it is. */
+  "/doc": { method: "GET"; query: { comp?: string; have?: string; look?: "1" }; response: { seq: number; hash: string; doc?: DescriptDocument; projectId?: string; scope?: SequenceScope; scopeProblem?: string; notices?: BannerNote[]; returnGate?: ReturnGateBlock | null } };
   "/load": { method: "POST"; query: { project: string; by?: string }; response: LoadResponse };
   "/last-comp": { method: "POST"; query: { comp: string }; response: { ok: true } };
   "/reload": { method: "POST"; query: { by?: string }; response: { project: string; comps: string[]; reloaded: true } };

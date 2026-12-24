@@ -55,6 +55,7 @@ import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
 import { exec, type IgnoreArg, type RedactTrackArg, type RemovePoolArg, type RestoreTrackArg, type RevertArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { OTHER_PROJECT } from "../lib/fst/refusal.js";
 import type { EditAvail, EditConfirmed, EditPath, EditQueued, EditReply, HeadRef, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
 import { showHint } from "./hint.js";
@@ -417,7 +418,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
         answer=r; dispatch({ev:"made",id,seq:r.seq,hash:r.hash,ours}); },function(err: unknown){
         const status=err instanceof ApiError?err.status:undefined;
         const text=err instanceof DOMException&&err.name==="TimeoutError" ? "no confirmation from the server in "+GIVE_UP_MS/1000+"s — reverted; re-check and retry" : "edit didn’t apply ("+errText(err)+") — reverted";
-        dispatch({ev:"refused",id,why:status===409?"moved":status===422?"cannot":"failed",text,head:headOf(err)}); }); };
+        dispatch({ev:"refused",id,why:status===409||status===OTHER_PROJECT?"moved":status===422?"cannot":"failed",text,head:headOf(err)}); }); };
     out.set(id,{ send, failed:tell.failed, made:function(){ showHint(okMsg+pvRecheckHint(op)); setEditDepths(answer);
       // Its History row comes after the relint, seconds later, and `avail` with it. An undo sent before that
       // waits for the row in the server's line, so there is one to have from now on.

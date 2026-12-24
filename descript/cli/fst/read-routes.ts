@@ -76,7 +76,7 @@ export function readRoutes(o: { session: () => Session; ignores: () => IgnoreEnt
   const doc = async (x: Exchange): Promise<void> => {
     const s = o.session();
     const asked = x.query("/doc", "comp");
-    const place = asked ? s.show(asked) : s.shown;
+    const place = asked && x.query("/doc", "look") !== "1" ? s.show(asked) : s.at(asked);
     const { view } = place;
     // The page draws the composition itself, so nothing else would have its narration's files decoded.
     const comp = asked ? view.comp(asked) : null;

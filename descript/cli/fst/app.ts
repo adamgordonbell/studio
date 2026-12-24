@@ -29,7 +29,7 @@ import { reviewRoutes } from "./review-routes.js";
 import { router } from "./router.js";
 import { saver } from "./saver.js";
 import { mountOf, serverRoutes, type ServerDeps } from "./server-routes.js";
-import type { Opened, Session } from "./session.js";
+import { elsewhere, type Opened, type Session } from "./session.js";
 import { tabs, type Tabs } from "./tabs.js";
 import { testRoutes } from "./test-routes.js";
 import { WritePipeline } from "./write-pipeline.js";
@@ -173,6 +173,7 @@ export async function createApp(o: AppOptions): Promise<App> {
       if (x.url.pathname.startsWith("/chain/")) x.res.setHeader("Cache-Control", "no-store");
       return (await handleChain(x.url, x.send, docOf, mountOf(x))) || bundle(x);
     },
+    (id) => elsewhere(session(), id, "this", picker.items().find((p) => p.id === id)?.name),
   );
 
   const timers: NodeJS.Timeout[] = [];

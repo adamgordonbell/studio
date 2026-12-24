@@ -5,6 +5,11 @@
  */
 import type { ApiErrorBody, RoutePath, Routes } from "./routes.js";
 
+/** The status of a request that names another project than the loaded one, whatever it asks: nothing was done
+ *  for it. A request with a body names it there (`projectId`), any other in its query (`?projectId=`). One that
+ *  names none is about the loaded one. */
+export const OTHER_PROJECT = 421;
+
 export interface RefusedReply {
   status: number;
   body: ApiErrorBody;

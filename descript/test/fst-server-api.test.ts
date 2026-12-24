@@ -408,11 +408,11 @@ describe("FST write path", () => {
     const before = await hashOf(request);
     const data = { comp: COMP, track: { by: "name", name: "adam" }, s0: 5665, s1: 5665.4, clock: "seq" };
     const elsewhere = await request.post("/edit/redact", { data: { ...data, projectId: "a-second-project" } });
-    expect(elsewhere.status()).toBe(409);
+    expect(elsewhere.status()).toBe(421);
     expect(await elsewhere.json(), "and the number it gives is said to be the open project's").toMatchObject({ error: expect.stringMatching(/made on another project than the one now open/), projectId: PROJECT });
-    expect((await request.post("/undo", { data: { projectId: "a-second-project" } })).status()).toBe(409);
+    expect((await request.post("/undo", { data: { projectId: "a-second-project" } })).status()).toBe(421);
     for (const [path, body] of [["/ignore", { rule: "tau-filler", s0: 1, s1: 2 }], ["/ack-merges", {}], ["/marks/clear", { set: "s" }]] as const) {
-      expect((await request.post(path, { data: { ...body, projectId: "a-second-project" } })).status(), path).toBe(409);
+      expect((await request.post(path, { data: { ...body, projectId: "a-second-project" } })).status(), path).toBe(421);
       expect((await request.post(path, { data: body })).status(), path).toBe(400);
     }
     await settled(request);

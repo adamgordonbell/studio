@@ -56,6 +56,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
       void o.picker.refresh(); // behind the reply, never before it
       const s = pipeline.session;
       const { shown } = s;
+      s.onScreen = shown.name; // what the page opens on; one with a composition in its address says so next
       x.send(
         "text/html",
         renderFstHtml({
@@ -97,6 +98,7 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
       const s = pipeline.session;
       if (!s.compNames.includes(comp)) return x.sendError(400, { error: `unknown comp "${comp}"` });
       s.show(comp);
+      s.onScreen = comp;
       o.remember?.(s.projectId, comp);
       x.sendJson("/last-comp", { ok: true });
     },
@@ -120,6 +122,11 @@ export function serverRoutes(o: ServerDeps): Pick<RouteTable, ServerPath> {
         uptimeMs: Date.now() - self.bootedAt,
         projectId: pipeline.session.projectId,
         project: pipeline.session.name,
+        compositions: pipeline.session.compNames,
+        shown: pipeline.session.onScreen,
+        saved: pipeline.saved.headRef,
+        unsaved: pipeline.pending,
+        saving: pipeline.isSaving,
         allowWrite: o.allowWrite,
         inflightWrites: pipeline.inflight,
         restarting: life.restarting(),

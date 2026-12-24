@@ -11,6 +11,7 @@ import type { Exchange, RouteTable } from "./router.js";
 import { elsewhere } from "./session.js";
 import type { WritePipeline } from "./write-pipeline.js";
 import { EDIT_READERS, readEditCommon, refused, type EditBodyPath } from "../../lib/fst/read-body.js";
+import { OTHER_PROJECT } from "../../lib/fst/refusal.js";
 import type { EditPath, EditReply } from "../../lib/fst/routes.js";
 import { must } from "../../lib/maps.js";
 
@@ -46,9 +47,9 @@ export function writeRoutes(o: WriteDoor): Pick<RouteTable, EditPath> {
     const { comp, baseSeq, defer, projectId } = common;
     const s = pipeline.session;
     const other = elsewhere(s, projectId, "this edit");
-    if (other) return x.sendError(409, other);
+    if (other) return x.sendError(OTHER_PROJECT, other);
     const place = s.at(comp);
-    if (comp && place.view.scope && !place.view.comp(comp)) return x.sendError(404, { error: noSuchComp(place.view.project, comp) });
+    if (comp && !place.view.comp(comp)) return x.sendError(404, { error: noSuchComp(place.view.project, comp) });
     const request = isUndo ? { kind: route === "/undo" ? ("undo" as const) : ("redo" as const) } : EDIT_READERS[route as EditBodyPath](body, place.view.project);
     if (refused(request)) return x.sendError(400, request);
 

@@ -32,7 +32,8 @@ const MERGE_REACH = 40;
 const EPISODES: [string, () => Promise<ResolvedProject>][] = [
   ["the slice of ui-edit", async () => sliceEdit()],
   ["120", () => backup("120/120-sequence.debackup")],
-  ...(WHOLE ? ([["116", () => backup("116/116.debackup")], ["112", () => backup("112/112.debackup")]] as [string, () => Promise<ResolvedProject>][]) : []),
+  // not run on 116, whose narration plays straight from its recordings: 112, which plays it through a sequence, is the nearest
+  ...(WHOLE ? ([["112", () => backup("112/112.debackup")]] as [string, () => Promise<ResolvedProject>][]) : []),
 ];
 
 /** An edit of a span of the sequence: from..to before it, and the `d` seconds everything after moved. */

@@ -204,9 +204,9 @@ it("insert-words with one word it cannot place says why, saves the others, and e
   const plan = JSON.parse(fs.readFileSync(args[1], "utf8")) as Record<string, { word: string; start: number; end: number }[]>;
   const [track, [word]] = Object.entries(plan)[0];
   await run("insert-words", doc, ["p", file("half.json", JSON.stringify({ [track]: [word, { ...word, word: "?!" }] })), "--apply"]);
-  expect(out()).toMatch(/✗ file \S+ \S+ "\?!"; HELD, no place: no letters in it/);
+  expect(out()).toMatch(/✗ file \S+ \S+ "\?!"; no place: no letters in it/);
   expect(out()).toMatch(/\+ \S+ \S+ "hello"/);
-  expect(out()).toContain("1 word(s) go in, 1 held (1 no place).");
+  expect(out()).toContain("1 word(s) go in, 1 with no place.");
   await vi.waitFor(() => expect(process.exitCode).toBe(3));
   process.exitCode = undefined;
   expect(transport.commit).toHaveBeenCalledOnce();

@@ -49,8 +49,8 @@ export const SLOW: Record<string, string> = {
 
 /** The same for the exactness tier (`npm run test:budget -- exact`). */
 export const SLOW_EXACT: Record<string, string> = {
-  "test/lint-reuse.test.ts": "a full lint and a reusing one of a whole episode after each of 18 steps: comparing the two is the test",
-  "test/reset-sequence-words.test.ts": "counts pinned on three whole episodes, each undone both ways",
+  "test/lint-reuse.test.ts": "a full lint and a reusing one after each of 18 steps on the slice and 5 on the whole episode: comparing the two is the test",
+  "test/reset-sequence-words.test.ts": "counts pinned on two whole episodes, each undone both ways",
   "test/track-breaks-116.test.ts": "the longest episode, cleaned and with clip-final breaks: nothing smaller has the shape",
 };
 

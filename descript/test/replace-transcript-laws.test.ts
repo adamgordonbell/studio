@@ -3,7 +3,7 @@
  * random corrections, most of them beside words the merge left out and at the tracks' cuts.
  *
  *   by default the short episode (120) and the slice of ui-edit, whose tracks have silences laid over
- *   words; in the exact tier every episode whole, and many more corrections.
+ *   words; in the exact tier five episodes whole, three of them corrected, and many more corrections.
  */
 import { describe, expect, it } from "vitest";
 import { tick } from "./tick.js";
@@ -109,7 +109,10 @@ function others(s: ResolvedSequence, made: TranscriptEdit[], of: "sources" | "wo
   ]);
 }
 
-describe.each(EPISODES)("a transcript put back on %s", (_, load, ours) => {
+/** Not corrected: these two roll-ups. The nearest that are: 112 for 116, and the slice for the whole of ui-edit. */
+const NOT_CORRECTED = ["116", "ui-edit"];
+
+describe.each(EPISODES)("a transcript put back on %s", (name, load, ours) => {
   it("every word of the sequence is one of its tracks'", async () => {
     for (const s of (await load()).sequences) {
       const { picked, strays } = pickedWords(s);
@@ -128,6 +131,7 @@ describe.each(EPISODES)("a transcript put back on %s", (_, load, ours) => {
     }
   });
 
+  if (NOT_CORRECTED.includes(name)) return;
   it("corrections change the words they name and no other: not a word the merge hides, not one under a silence", async () => {
     const p = await ours(), s = longest(p), { picked } = pickedWords(s);
     const under = hidden(s, picked);

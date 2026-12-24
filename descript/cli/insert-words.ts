@@ -2,7 +2,7 @@
 /**
  * insert-words.ts — add words the transcription missed to a track, at their times in the file.
  *
- *   insert-words <project> <plan.json> [--apply] [--force] [--include-quiet] [--force-displace]
+ *   insert-words <project> <plan.json> [--apply] [--force]
  *   insert-words <project> --breaks-from <document.json> [--apply] [--force]
  *
  * For speech said under the other speaker that the transcriber dropped: the voice is on the
@@ -14,17 +14,14 @@
  * plan.json, times in seconds of the track's own file:
  *   { "adam": [ { "word": "because", "start": 5719.38, "end": 5719.50 }, … ], "don": [ … ] }
  *
- * Each word is decided by itself (lib/insert-words.ts), and the ones that are held do not stop the
- * others. Held:
- *   no place                   under 30 ms between its neighbours (it is never put over one), or no letters
- *   likely bleed               quieter than 0.25 of another recording's level over its span: that voice heard
- *                              through this microphone. --include-quiet puts it in
- *   pushes out a louder word   the sequence text would lose a word that is louder than it. The roll-up takes
- *                              one word at a time, and a long quiet word can cost it several.
- *                              --force-displace puts it in
- * Printed for each: its level against the loudest other recording's (Descript's stored level, times the
- * clip's gain), what it comes to in each sequence (it surfaces, stays under a word of the other speaker, or
- * is under a silence), and every word of the text its arrival pushes out, with that word's level.
+ * Every word that has a place goes in. A word has none when there is under 30 ms between its neighbours (it is
+ * never put over one), when it has no letters, or when the track has no words to take a speaker from; it is
+ * named with the reason, and does not stop the others.
+ * Printed for each that goes in: the level the roll-up has it at (Descript's stored level, times the clip's
+ * gain), what it comes to in each sequence (it surfaces, stays under a word of the other speaker, or
+ * is under a silence), and every word of the text its arrival pushes out, with that word's level. The roll-up
+ * takes one word at a time, so a long word can cost the text several. Then every word the sequence text no
+ * longer shows, and which new word took its place. These are reports: none keeps a word back.
  *
  * Each new word takes the speaker of the track's nearest word. Every track that plays the file takes the
  * words, and every sequence is rolled up again from its tracks.
@@ -35,11 +32,11 @@
  * they were there, matched by sequence and track name (the repair for a word change that carried
  * one sequence's breaks into another).
  *
- * Dry run unless --apply: prints the decisions, the words the text loses, and what the save gate says.
+ * Dry run unless --apply: prints what goes in, the words the text loses, and what the save gate says.
  * New text/alignment drift is refused, and so is a save the gate finds a new problem in (on a dry run too);
  * --force saves past the gate, not past drift, and lists what it found.
  *
- * Exit 0: every word goes in. 3: some do, the others are held. 1: none does, or the save is refused.
+ * Exit 0: every word goes in. 3: some do, the others have no place. 1: none does, or the save is refused.
  */
 import fs from "node:fs";
 import { ProjectStore } from "../lib/store/project-store.js";
@@ -53,11 +50,11 @@ import type { DescriptDocument } from "../lib/types.js";
 import { EXIT, exitFor, runMain } from "./exit.js";
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags("insert-words", { reads: ["breaks-from"], booleans: ["apply", "force", "include-quiet", "force-displace"] });
+  const { positional, options } = commandFlags("insert-words", { reads: ["breaks-from"], booleans: ["apply", "force"] });
   const [input, plannedIn] = positional;
   const planPath = plannedIn && inputPath(plannedIn);
   if (!input || (!planPath && !options["breaks-from"])) {
-    console.error("Usage: descript insert-words <project> <plan.json> [--apply] [--force] [--include-quiet] [--force-displace]");
+    console.error("Usage: descript insert-words <project> <plan.json> [--apply] [--force]");
     process.exit(EXIT.error);
   }
   const apply = "apply" in options;
@@ -78,18 +75,18 @@ export async function main(): Promise<void> {
     const raw = JSON.parse(fs.readFileSync(options["breaks-from"], "utf8")) as { doc?: DescriptDocument } & DescriptDocument;
     breaks = breaksOf(resolveProject(structuredClone(raw.doc ?? raw)));
   }
-  const decided = decideInsert(project, plan, { breaks, includeQuiet: "include-quiet" in options, forceDisplace: "force-displace" in options });
+  const decided = decideInsert(project, plan, breaks);
   const { words, project: result, lost, breakLines } = decided;
-  const held = words.filter((d) => d.held);
-  if (words.length > held.length) console.log("\nGoing in:");
-  for (const d of words) if (!d.held) console.log(`  + ${decidedLine(d)}`);
-  if (held.length) console.log("\nHeld:");
-  for (const d of held) console.log(`  ✗ ${decidedLine(d)}`);
-  if (lost.length) console.log("\nWords the sequence text loses:");
+  const into = words.filter((d) => !d.noPlace), out = words.filter((d) => d.noPlace);
+  if (into.length) console.log("\nGoing in:");
+  for (const d of into) console.log(`  + ${decidedLine(d)}`);
+  if (out.length) console.log("\nNot going in:");
+  for (const d of out) console.log(`  ✗ ${decidedLine(d)}`);
+  if (lost.length) console.log("\nWords the sequence text no longer shows:");
   for (const l of lost) console.log(`  - ${lostLine(l)}`);
   if (words.length) console.log(["", ...decidedSummary(decided)].join("\n"));
   if (breakLines.length) console.log(["", ...breakLines].join("\n"));
-  const code = exitFor({ done: words.length - held.length, not: held.length });
+  const code = exitFor({ done: into.length, not: out.length });
   if (!result) {
     console.log("Nothing to change.");
     store.discard(projectId);

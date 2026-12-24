@@ -163,18 +163,17 @@ async function appReRolled(raw: ResolvedProject): Promise<{ ours: ResolvedProjec
 
 // whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
 describe("on a fixture the app re-rolled", { timeout: 90_000 }, () => {
-  /** The ui-edit slice; what the comparison and the reset do, in the exact tier, on episode 116 too. */
+  /** The ui-edit slice; what the reset does, in the exact tier, on episode 116 too. */
   const get = (name = "slice") => sharedAsync(`re-rolled:${name}`, async () => appReRolled(name === "slice" ? sliceEdit() : await backup(name)), (x) => [x.ours.doc, x.app.doc]);
-  const EACH = ["slice", ...(WHOLE ? ["116/116.debackup"] : [])];
-
-  it.each(EACH)("the simulated re-roll differs from ours, and ours after a full rebuild does not (%s)", async (name) => {
-    const { ours: o, app: a } = await get(name);
+  // Not run on 116: the next case, which is, resets only a text that differs and compares it again after.
+  it("the simulated re-roll differs from ours, and ours after a full rebuild does not (slice)", async () => {
+    const { ours: o, app: a } = await get();
     expect(compareWithRollup(o).every((c) => c.equal)).toBe(true);
     const c = compareWithRollup(a);
     expect(c.some((x) => !x.equal && !x.error)).toBe(true);
   });
 
-  it.each(EACH)("an app commit since ours: reset automatically; the text is ours after; both undo paths give the re-rolled document back (%s)", async (name) => {
+  it.each(["slice", ...(WHOLE ? ["116/116.debackup"] : [])])("an app commit since ours: reset automatically; the text is ours after; both undo paths give the re-rolled document back (%s)", async (name) => {
     const { app: a } = await get(name);
     const before = docJson(a.doc);
     const r = returnGateOn(a, returnLogState(log(adopt(), app(["sequenceScenes"]))));

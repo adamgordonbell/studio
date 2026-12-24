@@ -30,7 +30,7 @@
  * So the real precondition is the same one the FST ops had to meet: the SHARE path (immer,
  * used by the optimistic apply) must produce a doc byte-identical to the clone path, and must
  * not mutate the base. That is what this asserts, per op, over the real fixture: every random edit on
- * the slice, and two of each on the whole episode (the exact tier).
+ * the slice, and two of each on the whole episode (the exact tier; the undo of a redact on the slice only).
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
@@ -132,8 +132,8 @@ export function optimisticOpSuite(op: OptimisticOp): void {
  * clone-path apply of the same batch? That is what the tripwire compares, and a mismatch would
  * latch ⌘Z to the round-trip for the session.
  */
-export function optimisticUndoSuite(op: "trim" | "cut" | "redact"): void {
-  describe.each(EPISODES)("undo on %s — the shipped revert plan applies identically on both paths", (_, on) => {
+export function optimisticUndoSuite(op: "trim" | "cut" | "redact", episodes = EPISODES): void {
+  describe.each(episodes)("undo on %s — the shipped revert plan applies identically on both paths", (_, on) => {
     const turns = on.whole ? 2 : Infinity; // each on another random edit
     // 150s: the redact's plan applies the revert once more in memory to find the clips to join
     it(`revert of ${op}: share doc is byte-identical to clone doc, base untouched`, { timeout: 150_000 }, async () => {

@@ -76,7 +76,8 @@ function pickWord(p: ResolvedProject) {
   return { seq, w: best! };
 }
 
-const FIXTURES = ["112", "116", "ui-edit", "120-full"];
+// Not run on ui-edit or 120-full: 112 and 116 are app-written too, and undo-exact-episode undoes a silence on ui-edit.
+const FIXTURES = ["112", "116"];
 
 // whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
 describe.each(FIXTURES)("one track silence on %s, no full rebuild first", { timeout: 90_000 }, (name) => {

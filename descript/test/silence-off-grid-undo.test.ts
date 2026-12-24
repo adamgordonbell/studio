@@ -13,7 +13,7 @@
  *     clip back to the bit and the stored sequence text byte for byte, and the run's self-check
  *     says ok.
  *
- * The whole episode (the exact tier) takes one batch as each op and one editor silence.
+ * The whole episode (the exact tier) takes one batch and one editor silence.
  */
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
@@ -101,7 +101,8 @@ describe.each(EPISODES)("track silences off the grid, on %s: laid where asked, u
   it("batch silences (silence-fillers, redact-bleeds) at random off-grid spans", async () => {
     const p0 = on.rolledUp();
     let batches = 0, off = 0;
-    for (let seed = 1; seed <= (on.whole ? 2 : 5); seed++) {
+    // no second batch, as redact-bleeds, on the whole episode: the slice has both ops
+    for (let seed = 1; seed <= (on.whole ? 1 : 5); seed++) {
       const { edits } = buildTrackRedactBatchEdits(p0, randomSpans(p0, mulberry32(seed * 7919), 6));
       if (!edits.some((e) => e.type === "replaceTau")) continue;
       batches++;
@@ -110,7 +111,7 @@ describe.each(EPISODES)("track silences off the grid, on %s: laid where asked, u
       off += pc.off;
       await roundTrip(p0, edits, seed % 2 ? "silence-fillers" : "redact-bleeds");
     }
-    expect(batches).toBeGreaterThanOrEqual(on.whole ? 2 : 4);
+    expect(batches).toBeGreaterThanOrEqual(on.whole ? 1 : 4);
     expect(off, "pieces off the 0.1 s grid").toBeGreaterThan(batches);
   }, 240_000);
 

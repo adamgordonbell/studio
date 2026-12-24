@@ -97,7 +97,10 @@ export function compositionRow(f: CompositionFacts): CheckRow {
 export function fixFor(moved: Moved, rebuildable: boolean): string {
   switch (moved) {
     case "draft": return "The draft was edited, and the composition was not: `descript apply` puts it into the composition";
-    case "composition": return "The composition was edited, and the draft was not: `descript pull` makes the draft follow it";
+    case "composition":
+      return rebuildable
+        ? "Neither was edited since the build: the build plays these lines otherwise than the draft has them, and `descript pull` makes the draft follow it"
+        : "The composition was edited, and the draft was not: `descript pull` makes the draft follow it";
     case "both": return "Both were edited, in different places: `descript pull` takes the composition's edits into the draft, and then `descript apply` puts the draft's in";
     case "conflict": return "The same place was edited in both: `descript pull` lists each, for you to say which stands";
     case "neither": return "Neither was edited since the two were last in step, so what differs is which take a line means: `descript pull` writes it";

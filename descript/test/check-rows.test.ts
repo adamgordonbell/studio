@@ -4,7 +4,7 @@ import type { WordPlace } from "../lib/episode/step-words.js";
 import { describe, expect, it } from "vitest";
 import type { Missing } from "../lib/lint/inputs.js";
 import type { HeadingDiff } from "../lib/comp-roundtrip/headings.js";
-import { checkExit, compositionRow, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
+import { checkExit, compositionRow, fixFor, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
 
 it.each([
   ["proceed", "", true, "ok", "the stored sequence text is our roll-up"],
@@ -107,4 +107,11 @@ it.each<[Verdict[], boolean, number]>([
   [["ok", "warn"], false, 0], [["ok", "skip"], false, 3], [["ok", "skip"], true, 0], [["skip", "fail"], false, 1], [["skip", "fail"], true, 1],
 ])("checkExit %j offline %s: %i", (verdicts, offline, code) => {
   expect(checkExit(verdicts.map((v) => row(v, "l", "")), offline)).toBe(code);
+});
+
+describe("fixFor: which command, and why", () => {
+  it("a composition that differs straight after its build is the build's doing, not an edit", () => {
+    expect(fixFor("composition", true)).toMatch(/^Neither was edited since the build.*`descript pull` makes the draft follow it$/);
+    expect(fixFor("composition", false)).toMatch(/^The composition was edited.*`descript pull` makes the draft follow it$/);
+  });
 });

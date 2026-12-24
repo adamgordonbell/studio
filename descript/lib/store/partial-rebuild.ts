@@ -23,7 +23,7 @@ import type { SeqWord, TrackWord } from "../text-layer.js";
 import type { FormattedWord, ResolvedSequence, TrackTau } from "../types.js";
 import { retimingOf } from "./retimed.js";
 import { trackReads, type TrackReads } from "./track-reads.js";
-import { sameWordAt, storedWordKey, WordMap, wordSet } from "./stored-word.js";
+import { sameOrCut, sameWordAt, storedWordKey, WordMap } from "./stored-word.js";
 import type { StoredTrailing } from "./types.js";
 import { pushTo } from "../maps.js";
 
@@ -74,10 +74,10 @@ export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | 
 export function storedTrailingFor(seq: ResolvedSequence, taus: TrackTau[], removed: TrackWord[]): StoredTrailing[] {
   const stored = seq.formattedWords ?? [];
   if (stored.length === 0 || removed.length === 0) return [];
-  const gone = wordSet(remapToSequenceTime(removed, taus));
+  const gone = new WordMap(remapToSequenceTime(removed, taus).map((w) => [w, true] as const));
   const keep = new Set<number>();
   stored.forEach((w, i) => {
-    if (!gone.has(w)) return;
+    if (!gone.getOwn(w)) return;
     keep.add(i);
     if (i > 0) keep.add(i - 1);
   });
@@ -282,7 +282,7 @@ export function onTodaysClock(base: PartialRebuildBase, now: readonly TrackTau[]
   let said: WordMap<FormattedWord>[] | undefined;
   const trackOf = (w: FormattedWord): number => {
     said ??= base.tracks.map((ws) => new WordMap(ws.map((x) => [x, x] as const)));
-    return Math.max(0, said.findIndex((ws) => ws.get(w)?.speaker?.speakerId === w.speaker?.speakerId));
+    return Math.max(0, said.findIndex((ws) => ws.getOwn(w)?.speaker?.speakerId === w.speaker?.speakerId));
   };
   const ofWord = (w: FormattedWord): number => by.ofAll(middle(w)) ?? by.ofTrack(trackOf(w), middle(w));
   return {
@@ -349,7 +349,7 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
   const between = (text: readonly FormattedWord[], i: number | undefined, next: FormattedWord): string | undefined =>
     i !== undefined && i + 1 < text.length && sameWord(text[i + 1], next) ? text[i].trailing : undefined;
   const ownSpacing = (w: FormattedWord): string =>
-    after.flatMap((t) => t.filter((x) => sameWord(x, w))).at(0)?.trailing ?? " ";
+    after.flatMap((t) => t.filter((x) => sameOrCut(w, x) && x.speaker?.speakerId === w.speaker?.speakerId)).at(0)?.trailing ?? " ";
   const separator = (w: FormattedWord, next: FormattedWord | undefined): string => {
     if (!next) return "";
     const pin = pins.length > 0 ? pinAt.get(w) : undefined;

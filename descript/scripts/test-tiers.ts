@@ -71,6 +71,7 @@ export const EXACT_TESTS = [
 export const SLICED_TESTS = [
   "test/clean-keeps-silenced-words.test.ts", // whole: ui-edit and episode 112
   "test/return-gate.test.ts", // whole: episode 116
+  "test/rollup-options-laws.test.ts", // whole: episode 116 too
   "test/replace-transcript-laws.test.ts", // whole: five episodes, and many more corrections
   "test/clean-keeps-track-breaks.test.ts",
   "test/restore-alignment-words.test.ts",

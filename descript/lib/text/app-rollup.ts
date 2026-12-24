@@ -98,6 +98,8 @@ interface Cand<W extends RollWord> {
   overlap?: boolean;
   /** Picked because the previous speaker held the floor, over a louder word. */
   held?: boolean;
+  /** Where it stops covering other words, when that is before its end. */
+  coversTo?: number;
 }
 
 /** The app's SD: mean over [trunc(start·hz), trunc(end·hz)+1), at least one sample. */
@@ -123,7 +125,7 @@ function skipCovered<W extends RollWord>(ptr: number[], tracks: RollTrack<W>[], 
     const a = tracks[i].alignment;
     // Ours (silenceSwallows false): a placeholder that won the step covers only other
     // placeholders. A real word that starts inside it stays pending and gets its own step.
-    const covers = (w: W) => w.startTime < last.item.endTime && (silenceSwallows || !(isPlaceholder(last.item) && isReal(w)));
+    const covers = (w: W) => w.startTime < (last.coversTo ?? last.item.endTime) && (silenceSwallows || !(isPlaceholder(last.item) && isReal(w)));
     while (p < a.length && (covers(a[p]) || a[p].bleed)) p++;
     return p;
   });
@@ -164,6 +166,42 @@ function givesWayTo<W extends RollWord>(pick: Cand<W>, ptr: number[], tracks: Ro
     }
   }
   return undefined;
+}
+
+/** The part of a word that has to pass before another speaker's word over it is kept too: up to its
+ *  loudest tenth of a second, or its first third. */
+export type LateAfter = "peak" | "third";
+
+/** Where a word is past that part. A track without levels has no peak, so none of its words is. */
+function pastItsPart<W extends RollWord>(w: W, energies: ArrayLike<number> | undefined, hz: number | undefined, part: LateAfter): number {
+  if (part === "third") return w.startTime + (w.endTime - w.startTime) / 3;
+  if (!energies || hz === undefined) return Infinity;
+  const from = Math.trunc(w.startTime * hz), to = Math.min(energies.length, Math.trunc(w.endTime * hz) + 1);
+  let peak = from;
+  for (let i = from + 1; i < to; i++) if (energies[i] > energies[peak]) peak = i;
+  return Math.min(Math.max((peak + 1) / hz, w.startTime), w.endTime);
+}
+
+/** Where the first word of another track starts that starts in the late part of the pick; undefined for none. */
+function firstLateWord<W extends RollWord>(pick: Cand<W>, ptr: number[], tracks: RollTrack<W>[], hz: number | undefined, part: LateAfter): number | undefined {
+  const late = pastItsPart(pick.item, tracks[pick.index].energies, hz, part);
+  const starts = tracks.flatMap(({ alignment }, t) => {
+    if (t === pick.index) return [];
+    for (let q = ptr[t]; q < alignment.length && alignment[q].startTime < pick.item.endTime; q++) {
+      if (isReal(alignment[q]) && !alignment[q].bleed && alignment[q].startTime > late) return [alignment[q].startTime];
+    }
+    return [];
+  });
+  return starts.length ? Math.min(...starts) : undefined;
+}
+
+/** The picks, each ending no later than the next one starts: a copy where that is earlier, as the words
+ *  given are the tracks' own. What reading a document does to a stored text (`lateEnds`, lib/load-heals.ts). */
+function endedAtNext<W extends RollWord>(picks: RollPick<W>[]): RollPick<W>[] {
+  return picks.map((p, i) => {
+    const next = picks[i + 1]?.word.startTime ?? Infinity;
+    return next < p.word.endTime ? { ...p, word: { ...p.word, endTime: next } } : p;
+  });
 }
 
 /** Me: one step — the word this position of the sequence plays. */
@@ -244,7 +282,7 @@ function pick<W extends RollWord>(
 /** se: the app's roll-up. Returns the real words it keeps, in order, with the track each came from. */
 export function appRollup<W extends RollWord>(
   tracks: RollTrack<W>[],
-  { hz, preferenceTime = 1, trace, silenceSwallows = false, yeahsGiveWay = false }: {
+  { hz, preferenceTime = 1, trace, silenceSwallows = false, yeahsGiveWay = false, lateWords }: {
     hz?: number;
     preferenceTime?: number;
     /** true = the app's own behaviour: a silent placeholder that wins a step skips every word that
@@ -256,6 +294,10 @@ export function appRollup<W extends RollWord>(
      *  it is left out, and the step goes to what the other track says there. False in every roll-up
      *  we write (docs/app-rollup.md "Yeahs that give way"). */
     yeahsGiveWay?: boolean;
+    /** Set: a word of another track that starts in the late part of the pick is not skipped. Both are
+     *  read, and in the picks the first one ends where the second starts; the track's word is left as
+     *  it is. Unset in every roll-up we write (docs/app-rollup.md "Words that barely overlap"). */
+    lateWords?: LateAfter;
     /** Every step, placeholders included — for experiments. */
     trace?: (step: { word: W; track: number; held: boolean }) => void;
   } = {},
@@ -280,6 +322,7 @@ export function appRollup<W extends RollWord>(
       r = over;
     }
     ptr[r.index] += 1;
+    if (lateWords && isReal(r.item)) r.coversTo = firstLateWord(r, ptr, tracks, energyHz, lateWords);
     prev = r;
     trace?.({ word: r.item, track: r.index, held: !!r.held });
     // (The app's extra rule for a Placeholder-attr word that isn't the placeholder token — a failed
@@ -289,7 +332,7 @@ export function appRollup<W extends RollWord>(
       lastRealEnd = r.item.endTime;
     }
   }
-  return out;
+  return lateWords ? endedAtNext(out) : out;
 }
 
 /**

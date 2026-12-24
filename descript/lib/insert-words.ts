@@ -19,7 +19,7 @@ import { must } from "./maps.js";
 import { recordedWordKey, recordingWords, setTrackWordsEdit } from "./recording-words.js";
 import { decodeRms, remapToSequenceTime, ROLLUP_HZ, rollupInputs, rollupTracksOf } from "./resolve-formatted-words.js";
 import { applyEdits } from "./store/apply-edits.js";
-import { sameWordAt, wordSet } from "./store/stored-word.js";
+import { sameOrCut, WordMap } from "./store/stored-word.js";
 import type { Edit } from "./store/types.js";
 import { appRollup, meanOver } from "./text/app-rollup.js";
 import type { TrackWord } from "./text-layer.js";
@@ -335,11 +335,13 @@ export function decideInsert(p: ResolvedProject, plan: Plan, opts: InsertOptions
 /** The words of the stored texts that are not in the new ones, each with what costs it. */
 function lostWords(before: ResolvedProject, after: ResolvedProject, asked: readonly Asked[], paid: readonly Map<string, Decided[]>[]): Decisions["lost"] {
   return before.sequences.flatMap((s, i) => {
-    const now = wordSet(must(after.sequences[i], "the same sequence").formattedWords);
-    return s.formattedWords.filter((w) => !now.has(w)).map((w) => {
+    // a word that a new one now cuts short, or cuts short no more, is still said
+    const startsOf = (one: ResolvedSequence) => new WordMap(one.formattedWords.map((w) => [{ ...w, endTime: w.startTime }, true] as const));
+    const now = startsOf(must(after.sequences[i], "the same sequence"));
+    return s.formattedWords.filter((w) => !now.has({ ...w, endTime: w.startTime })).map((w) => {
       const a = asked[i];
       // two people can say one word at one time: the one that is gone is the one something costs
-      const said = a ? [...a.heard].filter(([, h]) => sameWordAt({ bare: h.bare, startTime: h.start, endTime: h.end }, w)) : [];
+      const said = a ? [...a.heard].filter(([, h]) => sameOrCut(w, { bare: h.bare, startTime: h.start, endTime: h.end })) : [];
       const place = said.find(([at]) => paid[i].has(at)) ?? said[0];
       const guilty = place && paid[i].get(place[0]);
       const [by, ...more] = [...(guilty ?? [])].sort((x, y) => levelIn(a, y) - levelIn(a, x));

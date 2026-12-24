@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
-import { appRollup, CONTINUERS, type RollWord } from "../lib/text/app-rollup.js";
+import { appRollup, CONTINUERS, type LateAfter, type RollWord } from "../lib/text/app-rollup.js";
 import { formattedWordsForSequence, formattedWordsForTrack, sequenceRollup } from "../lib/resolve-formatted-words.js";
 import { makeTau } from "../lib/doc-helpers.js";
 
@@ -124,6 +124,46 @@ describe("yeahsGiveWay: a filler or a yeah does not push out a louder word", () 
   it("knows the listener's words the episode format drops", () => {
     const line = readFileSync(join(__dirname, "../../episode-format/src/episode_format/assemble.py"), "utf8").match(/CONTINUER_LINE = .*?Adam:\\s\*\(\?:([^)]*)\)/);
     expect(line?.[1].split("|").map((x) => x.toUpperCase().replace("-", "")).sort()).toEqual([...CONTINUERS].sort());
+  });
+});
+
+describe("lateWords: a word of another track that starts late in the pick is read too", () => {
+  /** "hello" 0-1 s, loudest in the tenth from 0.3; the other track's word is the louder, or the quieter. */
+  const hello = w("hello", 0, 1), e = energy(3, [0, 0.3, 3000], [0.3, 0.4, 6000], [0.4, 1, 3000]);
+  const merged = (other: RollWord[], level: number, lateWords?: LateAfter, more = {}) =>
+    appRollup([{ alignment: [hello], energies: e }, { alignment: [ph(0), ...other], energies: energy(3, [0, 3, level]) }], { hz: HZ, lateWords, ...more }).map(({ word }) => [word.word, word.startTime, word.endTime]);
+
+  it.each(["peak", "third"] as const)("one that starts after the %s; the first ends where it starts", (part) => {
+    const there = w("there", 0.7, 1.3);
+    expect(merged([there], 9000)).toEqual([["hello", 0, 1]]);
+    for (const level of [100, 9000]) expect(merged([there], level, part)).toEqual([["hello", 0, 0.7], ["there", 0.7, 1.3]]);
+  });
+
+  it("the tracks' own words are left as they are", () => {
+    const there = w("there", 0.7, 1.3);
+    merged([there], 9000, "peak");
+    expect([hello, there]).toEqual([w("hello", 0, 1), w("there", 0.7, 1.3)]);
+  });
+
+  it.each(["peak", "third"] as const)("not one that starts before the %s: skipped as ever, the louder too", (part) => {
+    expect(merged([w("there", 0.27, 0.6)], 9000, part)).toEqual([["hello", 0, 1]]);
+  });
+
+  it("between the loudest tenth's start and its end is before it; between a third and the peak is after a third only", () => {
+    expect(merged([w("there", 0.38, 0.6)], 100, "peak")).toEqual([["hello", 0, 1]]);
+    expect(merged([w("there", 0.38, 0.6)], 100, "third")).toEqual([["hello", 0, 0.38], ["there", 0.38, 0.6]]);
+  });
+
+  it("without levels there is no peak, and a third is still a third", () => {
+    const tracks = [{ alignment: [hello] }, { alignment: [ph(0), w("there", 0.7, 1.3)] }];
+    expect(words(appRollup(tracks, { lateWords: "peak" }))).toEqual(["hello"]);
+    expect(words(appRollup(tracks, { lateWords: "third" }))).toEqual(["hello", "there"]);
+  });
+
+  it("a yeah gives way before it is asked what is late in it", () => {
+    const yeah = [{ alignment: [w("Yeah", 0, 1)], energies: e }, { alignment: [ph(0), w("there", 0.7, 1.3)], energies: energy(3, [0, 3, 9000]) }];
+    expect(words(appRollup(yeah, { hz: HZ, lateWords: "peak" }))).toEqual(["Yeah", "there"]);
+    expect(words(appRollup(yeah, { hz: HZ, lateWords: "peak", yeahsGiveWay: true }))).toEqual(["there"]);
   });
 });
 

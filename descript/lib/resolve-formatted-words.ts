@@ -375,8 +375,10 @@ export function pickedWords(seq: ResolvedSequence): { picked: PickedWord[]; stra
     }
   }
   const picked: PickedWord[] = [], strays: SeqWord[] = [];
-  for (const w of seq.formattedWords) {
-    const behind = bySpeaker.get(speakerOf(w))?.take(w) ?? all.take(w);
+  for (const [i, w] of seq.formattedWords.entries()) {
+    // a word that ends where the next one starts can be a longer one of its track
+    const cut = seq.formattedWords[i + 1]?.startTime === w.endTime;
+    const behind = bySpeaker.get(speakerOf(w))?.take(w) ?? all.take(w) ?? (cut ? bySpeaker.get(speakerOf(w))?.take(w, true) ?? all.take(w, true) : undefined);
     if (!behind) {
       strays.push(w);
       continue;

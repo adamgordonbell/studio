@@ -32,6 +32,11 @@ export function sameWordAt(one: WordAt | string, two: WordAt | string): boolean 
   return a.bare === b.bare && Math.abs(a.startTime - b.startTime) <= APART && Math.abs(a.endTime - b.endTime) <= APART;
 }
 
+/** Whether `word` is `own`, or `own` cut short: a merge ends a word where the next one it reads starts
+ *  (`lateWords`, lib/text/app-rollup.ts), and the track's own word plays on. */
+export const sameOrCut = (word: WordAt, own: WordAt): boolean =>
+  sameWordAt({ ...word, endTime: own.endTime }, own) && word.endTime <= own.endTime + APART;
+
 /** A value for each word, found by the word or its name. A word set again takes the new value. */
 export class WordMap<V> {
   private readonly at = new TimeIndex<{ word: WordAt; v: V }>(APART);
@@ -42,6 +47,11 @@ export class WordMap<V> {
 
   private find(word: WordAt): { word: WordAt; v: V } | undefined {
     return this.at.near(word.bare, word.startTime).find((x) => Math.abs(x.word.endTime - word.endTime) <= APART);
+  }
+
+  /** Of the word, or of the one it is cut short from. */
+  getOwn(word: WordAt): V | undefined {
+    return (this.find(word) ?? this.at.near(word.bare, word.startTime).find((x) => sameOrCut(word, x.word)))?.v;
   }
 
   get(word: WordAt | string): V | undefined {
@@ -73,10 +83,11 @@ export class WordPlaces<V> {
     this.at.add(word.bare, word.startTime, { word, v });
   }
 
-  /** What `word` is, and it is not given out again. */
-  take(word: WordAt): V | undefined {
+  /** What `word` is, and it is not given out again. `cut`: or what it is cut short from. */
+  take(word: WordAt, cut = false): V | undefined {
     const off = (w: WordAt) => Math.max(Math.abs(w.startTime - word.startTime), Math.abs(w.endTime - word.endTime));
-    const [best] = this.at.near(word.bare, word.startTime).filter((x) => off(x.word) <= APART && !this.gone.has(x.v)).sort((x, y) => off(x.word) - off(y.word));
+    const is = cut ? sameOrCut : sameWordAt;
+    const [best] = this.at.near(word.bare, word.startTime).filter((x) => is(word, x.word) && !this.gone.has(x.v)).sort((x, y) => off(x.word) - off(y.word));
     if (best) this.gone.add(best.v);
     return best?.v;
   }

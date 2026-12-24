@@ -106,10 +106,28 @@ tagged stretch that nobody talks over like any other word left out.
 A quiet "Mm-hmm" that begins in a pause takes the step from the pause, and the merge then skips every word
 it lies over, however loud. `appRollup` can be asked not to (`yeahsGiveWay`): a filler, or a word a
 listener says (`CONTINUERS`), is left out when a louder word of another track that is neither lies over
-it, and the step goes to what that track says there. It is **off**: no roll-up we write asks for it. The words that are kept keep their own times and none
-lies over another, which the stored text needs: reading a document cuts a word at the start of the next
-(`lib/load-heals.ts`), so a text with two words over each other would never again be the roll-up's own.
-Turning it on is a new `ROLLUP_VERSION`, and each project an `adopt-rollup` and a `sync`.
+it, and the step goes to what that track says there. It is **off**: no roll-up we write asks for it.
+
+## Words that barely overlap
+
+A word that wins a step makes the merge skip every word that starts before it ends, also one that starts in
+its last hundredth of a second. `appRollup` can be asked to keep a word of another track that starts late in
+the pick (`lateWords`): after the pick's loudest tenth of a second (`"peak"`), or after its first third
+(`"third"`). Both words are then read, in order. A track without stored levels has no peak, so there
+`"peak"` changes nothing. A yeah that gives way does so first. It is **off** too.
+
+In the merged list the first word **ends where the second starts**. The track's own word keeps its end. So no
+word of a sequence's text lies over the next, and reading a document, which cuts such ends
+(`lib/load-heals.ts`), finds nothing to cut. What looks a sequence's word up on its track allows for the
+shorter end (`sameOrCut`, `lib/store/stored-word.ts`).
+
+A clip's edge between the two is at the second word's start. A draft that has the first word and not the
+second is built with the end of the first word cut off; `descript pull` before the build puts the second word
+into the draft wherever the composition plays it.
+
+`test/rollup-options-laws.test.ts` holds, for each option and both together, that a text written with it reads
+back as the same merge. Turning either on is a new `ROLLUP_VERSION`, and each project an `adopt-rollup`, a
+`sync` and a `pull`.
 
 ## Other quirks the port keeps on purpose
 

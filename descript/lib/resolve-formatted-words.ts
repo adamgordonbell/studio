@@ -478,6 +478,8 @@ export function rollupInputs(
   tracks: RollupTrack[],
   /** Tests of the app's own rule only (EnergyLayout). */
   layout: EnergyLayout = "true-time",
+  /** Words to take for not there: what the merge gives had they not been said. */
+  without?: (origin: WordOrigin) => boolean,
 ): { alignment: SeqRollWord[]; energies?: Uint16Array }[] {
   const ours = layout === "true-time";
   const t6 = ours ? toMicros : (x: number) => x;
@@ -517,9 +519,11 @@ export function rollupInputs(
         const ph = (s: number): SeqRollWord => toSeq({ word: "<PLACEHOLDER>", startTime: s, endTime: s + PLACEHOLDER_STEP, placeholder: true, clip });
         let at: number = seg.offset;
         paired.forEach((fw, pos) => {
+          const origin = { track: ti, index: index++ };
+          if (without?.(origin)) return;
           for (let e: number = at; e + PLACEHOLDER_STEP < fw.startTime; e += PLACEHOLDER_STEP) words.push(ph(e));
           const isFiller = ours && filler.has(`${fw.startTime}|${fw.endTime}`);
-          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw, origin: { track: ti, index: index++ }, clip, pos, sep: fw.trailing, ...(isFiller ? { filler: true } : {}), ...(fw.flags?.tag?.category === "bleed" ? { bleed: true } : {}) }));
+          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw, origin, clip, pos, sep: fw.trailing, ...(isFiller ? { filler: true } : {}), ...(fw.flags?.tag?.category === "bleed" ? { bleed: true } : {}) }));
           at = fw.endTime;
         });
         for (; at + PLACEHOLDER_STEP < seg.offset + dur; at += PLACEHOLDER_STEP) words.push(ph(at));

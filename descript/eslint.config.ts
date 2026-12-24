@@ -14,7 +14,7 @@ const SOURCE = ["lib/**/*.ts", "cli/**/*.ts", "client/**/*.ts"];
 const CLOCK_EDGES = [
   "lib/clock-types.ts",
   // read from outside: a request, a flag, a stored or a computed file
-  "cli/create-project.ts", "cli/fst/read-routes.ts", "cli/fst/review-routes.ts", "cli/insert-words.ts", "cli/questions.ts", "lib/fst/read-body.ts",
+  "cli/create-project.ts", "cli/fst/read-routes.ts", "cli/fst/review-routes.ts", "lib/insert-words.ts", "cli/questions.ts", "lib/fst/read-body.ts",
   "lib/audio/resolve-energy.ts", "lib/music-beds.ts",
   // a finding's or a row's span, whose clock is a tag beside it (lib/lint/finding-span.ts)
   "lib/lint/finding-span.ts", "lib/audio/sequence-of.ts", "lib/fst/{action-log,finding-id,finding-stamp,panel-rows,row-span,row-state,silence-preview,write-record}.ts",

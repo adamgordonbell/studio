@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { withInsertedWords } from "../cli/insert-words.js";
+import { withInsertedWords } from "../lib/insert-words.js";
 
 const sp = { speakerId: "s1", confidence: 1 };
 const w = (bare: string, startTime: number, endTime: number, trailing = " ") => ({ bare, formatted: bare, startTime, endTime, speaker: sp, trailing }) as never;
@@ -27,6 +27,6 @@ describe("withInsertedWords", () => {
     const r = withInsertedWords(track, [{ word: "no", start: 1.41, end: 1.49 }, { word: "x", start: 1.1, end: 1.3 }]);
     expect(r.words.length).toBe(track.length + 1);
     expect(r.refused.length).toBe(1);
-    expect(r.refused[0]).toContain("no room");
+    expect(r.refused[0].why).toContain("no room");
   });
 });

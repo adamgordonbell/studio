@@ -17,7 +17,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { playedWordsInSeqTime } from "../lib/store/partial-rebuild.js";
 import type { Edit } from "../lib/store/types.js";
 import type { FormattedWord, ResolvedProject, ResolvedSequence } from "../lib/types.js";
-import { withInsertedWords } from "../cli/insert-words.js";
+import { withInsertedWords } from "../lib/insert-words.js";
 import { numbers, oneOf, type Next } from "./conversation.js";
 import { backup } from "./exact-fixtures.js";
 import { tick } from "./tick.js";

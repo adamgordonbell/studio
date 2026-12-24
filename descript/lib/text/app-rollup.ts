@@ -96,7 +96,7 @@ interface Cand<W extends RollWord> {
 }
 
 /** The app's SD: mean over [trunc(start·hz), trunc(end·hz)+1), at least one sample. */
-function meanOver(e: ArrayLike<number>, hz: number, start: number, end: number): number | undefined {
+export function meanOver(e: ArrayLike<number>, hz: number, start: number, end: number): number | undefined {
   const o = Math.trunc(start * hz);
   const i = Math.trunc(end * hz) + 1;
   const a = Math.max(1, Math.min(e.length - o, i - o));

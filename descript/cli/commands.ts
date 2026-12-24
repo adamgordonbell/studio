@@ -73,7 +73,7 @@ export const COMMANDS: Command[] = [
 
   // Transcript round-trip
   { name: "replace-sequence-transcript", group: "Transcript round-trip", file: "cli/replace-sequence-transcript.ts", summary: "Write a cleaned combined transcript back to the track level (the clean-into-Descript round-trip)" },
-  { name: "insert-words", group: "Transcript round-trip", file: "cli/insert-words.ts", summary: "Add words the transcription missed to a track at their times in the file (plan.json), keep each sequence's own paragraph breaks, roll every sequence up again — dry run + save gate; --apply saves" },
+  { name: "insert-words", group: "Transcript round-trip", file: "cli/insert-words.ts", summary: "Add words the transcription missed to a track at their times in the file (plan.json), each decided by itself: likely mic bleed and words that push a louder one out of the sequence text are held; keep each sequence's own paragraph breaks, roll every sequence up again — dry run + save gate; --apply saves" },
   { name: "carry-transcript", group: "Transcript round-trip", file: "cli/carry-transcript.ts", summary: "Copy another project's track transcripts onto this project's tracks (same audio, started over)" },
   { name: "repair-timings", group: "Transcript round-trip", file: "cli/repair-timings.ts", summary: "Re-spread degenerate PACKED word runs across neighbor windows, per track" },
 

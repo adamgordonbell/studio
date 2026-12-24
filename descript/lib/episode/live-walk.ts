@@ -7,7 +7,7 @@ import { draftModel, parseAnchorTime, type DraftModelLine } from "../build/draft
 import { HESITATIONS } from "../filler-detect.js";
 import { getOrMake } from "../maps.js";
 import { wordKeys } from "../word-key.js";
-import { bareLines, labelledLines } from "./sources.js";
+import { labelledLines } from "./sources.js";
 
 // ─── the stages ──────────────────────────────────────────────────────────────
 
@@ -23,7 +23,7 @@ interface StageRow {
 export const STAGES = [
   { name: "create", runs: "create --from the source: the interview recordings", asserts: "a new project, not the source; its id and its sequence's name", minutes: 10 },
   { name: "add-media", runs: "add-media --from the source: the narration recording", asserts: "the narration is a sequence of the same project", minutes: 10 },
-  { name: "data-toml", runs: "writes data.toml", asserts: "it loads, with one interview and the narration", minutes: 1 },
+  { name: "data-toml", runs: "writes data.toml", asserts: "it loads as two sequences, the second one unlabelled", minutes: 1 },
   { name: "spread", runs: "edit spread-crosstalk", asserts: "saved, or nothing to spread", minutes: 20 },
   { name: "dump", runs: "dump --sequence, each sequence", asserts: "the interview is all labelled lines, the narration all bare ones", minutes: 10 },
   { name: "fix-words", runs: "replace-sequence-transcript, then sync", asserts: "the corrected words are in narration.md, which is the sequence's text", minutes: 10 },
@@ -31,10 +31,10 @@ export const STAGES = [
   { name: "build", runs: "build --draft", asserts: "saved, and the composition is in data.toml", minutes: 30 },
   { name: "in-step", runs: "pull --force, check, pull, apply (dry)", asserts: "check holds; the second pull and apply have nothing to do", minutes: 15 },
   { name: "cut-narration", runs: "apply --apply on a draft without its first and last narration paragraph; check", asserts: "saved with no clip moved, and check holds", minutes: 15 },
-  { name: "add-narration", runs: "apply with the two paragraphs back, each given a {@t} if it fits several takes; check; pull", asserts: "they go in as new narration with no clip moved, check holds, pull has nothing to do", minutes: 20 },
+  { name: "add-narration", runs: "apply --restore with the two paragraphs back; check; pull", asserts: "they go in as new lines with no clip moved, check holds, pull has nothing to do", minutes: 20 },
   { name: "headings", runs: "apply --apply on a draft with its first heading reworded, one added and one taken out; check; pull", asserts: "the plan lists those three headings and moves no clip, check holds, pull has nothing to do", minutes: 15 },
-  { name: "pick-take", runs: "apply (dry) with a paragraph the narration says more than once; apply --apply with the {@t} of the last take offered; check; pull", asserts: "the dry run refuses it and offers the takes; then no clip is moved, check holds, and pull has nothing to do and leaves the {@t}. Skipped when nothing is said twice", minutes: 15 },
-  { name: "pin-interview", runs: "apply (dry) with a new interview line that is said more than once; apply --apply --restore with the {@t} of the first place offered; check; pull; the same with its {@t} changed to the last", asserts: "the dry run refuses it and names the places; no clip is moved, check holds, pull has nothing to do. Skipped when nothing is said twice", minutes: 30 },
+  { name: "pick-take", runs: "apply (dry) with a paragraph the narration says more than once; apply --apply --restore with the {@t} of the last take named; check; pull", asserts: "the dry run names the place it chose and the others; then no clip is moved, check holds, and pull has nothing to do and leaves the {@t}. Skipped when nothing is said twice", minutes: 15 },
+  { name: "pin-interview", runs: "apply (dry) with a new interview line that is said more than once; apply --apply --restore with the {@t} of the first place named; check; pull; the same with its {@t} changed to the last", asserts: "the dry run names the place it chose and the others; no clip is moved, check holds, pull has nothing to do. Skipped when nothing is said twice", minutes: 30 },
   { name: "reorder", runs: "apply --apply on a draft whose first interview line is its last; check; pull; comp-pull", asserts: "check holds, pull has nothing to do. How many moves and clips there are is only told", minutes: 20 },
   { name: "teardown", runs: "delete, after reading the project's title", asserts: "the title says sandbox; the project is deleted", minutes: 5 },
 ] as const satisfies readonly StageRow[];
@@ -87,18 +87,13 @@ export function checkHolds({ code, out }: { code: number | null; out: string }):
   return { holds: labels, labels, broken };
 }
 
-/** The places `descript apply` offers for each new line that fits several, of the narration or an
- *  interview: its line in the draft, and the times in seconds. `others`: lines it could not place for
- *  another reason. */
-export function offeredTakes(stderr: string): { offers: { line: number; takes: number[] }[]; others: string[] } {
-  const offers: { line: number; takes: number[] }[] = [], others: string[] = [];
-  const list = stderr.split(/with no one place on the tape:\n/)[1] ?? "";
-  for (const [, line, why] of list.matchAll(/^\s*line (\d+): ".*"\n\s*(.+)$/gm)) {
-    const times = /^fits more than one place \(([^)]*)\)/.exec(why)?.[1].match(/\d+(?::\d+)*\.\d+/g);
-    if (times) offers.push({ line: Number(line), takes: times.map(parseAnchorTime) });
-    else others.push(`line ${line}: ${why}`);
-  }
-  return { offers, others };
+/** The places `descript apply` names for each new line it had to guess the place of: its line in the
+ *  draft, the time in seconds it would play, and all of them in time order. */
+export function offeredTakes(out: string): { line: number; at: number; takes: number[] }[] {
+  return [...out.matchAll(/^\s*⚠ line (\d+): ".*" is played from ([\d:.]+), .*\(also at ([^)]*)\)/gm)].map(([, line, at, others]) => {
+    const [first, ...rest] = [at, ...(others.match(/\d+(?::\d+)*\.\d+/g) ?? [])].map(parseAnchorTime);
+    return { line: Number(line), at: first, takes: [first, ...rest].sort((a, b) => a - b) };
+  });
 }
 
 /** What an apply says it does to the clips. */
@@ -154,7 +149,7 @@ transcript = ${q(TRANSCRIPT)}
 [[descript.sequence]]
 name = ${q(narration)}
 transcript = ${q(NARRATION)}
-narration = true
+unlabelled = true
 `;
 }
 
@@ -193,7 +188,7 @@ export interface Cut {
   removed: [Removed, Removed];
 }
 
-const narrationLines = (draft: string): DraftModelLine[] => draftModel(draft).lines.filter((l) => bareLines(l) !== undefined && l.pieces.length > 0);
+const narrationLines = (draft: string): DraftModelLine[] => draftModel(draft).lines.filter((l) => labelledLines(l) === undefined && l.pieces.length > 0);
 
 /** A line of the draft as whole lines of the file: with a comment that opens or ends beside it, and the
  *  blank lines after it. */
@@ -324,7 +319,7 @@ export interface SaidAgain {
 const MINUTE = 250;
 /** Two places nearer than this are one passage said over. */
 const APART = 40;
-/** apply names four places at most */
+/** no more places than apply names */
 const PLACES = 4;
 
 /**

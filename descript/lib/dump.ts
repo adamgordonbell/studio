@@ -96,8 +96,8 @@ export function renderHighlights(hits: Highlight[]): string {
 export function dumpComposition(
   doc: DescriptDocument,
   compositionName: string,
-  /** `narrationRef`: the sequence whose clips are the narration, written bare as a draft has them */
-  opts: { coalesce?: boolean; publish?: boolean; speakerNames?: Record<string, string>; narrationRef?: string } = {},
+  /** `unlabelledRef`: the sequence whose clips are written bare, as a draft has its unlabelled speaker's */
+  opts: { coalesce?: boolean; publish?: boolean; speakerNames?: Record<string, string>; unlabelledRef?: string } = {},
 ): { markdown: string; stats: { tauCount: number; struck: number; markerCount: number; narrationTaus: number; quoteTaus: number } } {
   const resolved = resolveProject(doc);
 
@@ -108,7 +108,7 @@ export function dumpComposition(
     throw new Error(`Composition "${compositionName}" has no taus`);
   }
 
-  const rawScript = toScript(comp, resolved.sequences, resolved.voiceMap, { skipBlocked: true, ...(opts.narrationRef && { narrationRef: opts.narrationRef }) });
+  const rawScript = toScript(comp, resolved.sequences, resolved.voiceMap, { skipBlocked: true, ...(opts.unlabelledRef && { unlabelledRef: opts.unlabelledRef }) });
   // Default: coalesce adjacent same-speaker segments so output looks like an
   // authored draft rather than per-tau fragments. Pass --no-coalesce to keep
   // the raw 1-segment-per-tau structure (useful for debugging tau placement).

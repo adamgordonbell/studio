@@ -60,6 +60,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS, orFlagExit, speakerPairs } from "./flags.js";
+import { sequencesOfEpisode } from "./open-episode.js";
 import { resolveProjectId } from "./shared.js";
 import { registerDraft } from "../lib/build/draft-registry.js";
 import { cutFromSources, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio, type EpisodePointers } from "../lib/episode/pointers.js";
@@ -281,7 +282,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
       jwt,
       segments,
       speakerOverrides,
-      locate: { skipNarration: "skip-narration" in options, cascadeDebug: "cascade-debug" in options, oneSpeaker: "one-speaker" in options, llmMatch: "llm-match" in options },
+      locate: { skipNarration: "skip-narration" in options, cascadeDebug: "cascade-debug" in options, oneSpeaker: "one-speaker" in options, llmMatch: "llm-match" in options, episode: sequencesOfEpisode(project, projectId) },
       // The files this project was made from: named here, else the episode's standing pointer.
       sourceAudio: sourceAudio ?? (episode?.projectId === projectId ? episode.sourceAudio : undefined),
       sourceAudioLenient: !sourceAudio,
@@ -303,6 +304,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
   const printOpenLines = () => {
     printUnplaced(stats.report);
     printRepeats(plan.located.repeats, episode?.episodeDir);
+    if (plan.located.guesses.length) console.log("\n" + plan.located.guesses.join("\n"));
   };
 
   // 4. May it be saved?

@@ -12,14 +12,17 @@
  *   name = "adam and don"                 # optional: default is the multi-track sequence
  *   transcript = "rebuild/transcript.md"  # the file the sequence's text must equal
  *
- *                                         # an episode with a second recording lists its sequences:
+ *                                         # an episode cut from several sequences lists them:
  *   [[descript.sequence]]
  *   name = "Adam and Gwyn"
  *   transcript = "transcript.md"
  *   [[descript.sequence]]
  *   name = "Narration"
  *   transcript = "narration.md"
- *   narration = true                      # its words are the draft's bare paragraphs
+ *   unlabelled = true                     # the draft's bare paragraphs are cut from this one (one
+ *                                         # sequence at most). `narration = true` is the older spelling
+ *   speakers = ["Adam"]                   # optional: who is in it, for a transcript with no labels.
+ *                                         # Default: the labels found in the transcript
  *
  *   [[descript.composition]]
  *   name = "draft6"
@@ -41,7 +44,7 @@ import path from "node:path";
 
 import { parse as parseToml } from "smol-toml";
 
-import { allSources, interviewOnly, type Source, type Sources } from "./sources.js";
+import { type Source, type Sources } from "./sources.js";
 
 export interface CompositionPointer {
   name: string;
@@ -56,7 +59,7 @@ export interface EpisodePointers {
   dataToml: string;
   episodeDir: string;
   projectId: string;
-  /** the episode's recordings, each with its transcript file (absolute). Only a single
+  /** the episode's sequences, each with its transcript file (absolute). Only a single
    *  `[descript.sequence]` table, or none, can leave the file out (undefined). */
   sources: Sources<string | undefined>;
   compositions: CompositionPointer[];
@@ -155,7 +158,7 @@ export function loadEpisodePointers(dataToml: string): EpisodePointers {
     return given ? at(given) : undefined;
   };
   const sources = readSources(dataToml, d.sequence, pathAt);
-  const sequenceTranscript = allSources(sources)[0].transcript;
+  const sequenceTranscript = mainSource(sources).transcript;
   const compositions = list(d.composition).map((c, i) => {
     const name = str(c.name);
     const draft = str(c.draft);
@@ -172,36 +175,39 @@ export function loadEpisodePointers(dataToml: string): EpisodePointers {
   return { dataToml: path.resolve(dataToml), episodeDir, projectId, sources, compositions, sourceAudio, retired };
 }
 
-/** `[descript.sequence]` (one interview) or `[[descript.sequence]]` (each with a name and a transcript,
- *  one of them `narration = true` when the narration has a recording of its own). */
+/** `[descript.sequence]` (one) or `[[descript.sequence]]` (each with a name and a transcript, one of
+ *  them `unlabelled = true` when the draft's bare paragraphs are cut from it). */
 function readSources(dataToml: string, given: unknown, pathAt: (v: unknown) => string | undefined): Sources<string | undefined> {
-  if (!Array.isArray(given)) {
-    const one = table(given);
-    return interviewOnly(pathAt(one.transcript), str(one.name));
-  }
-  const bad = (why: string) => new Error(`${dataToml}: [[descript.sequence]]: ${why}`);
-  const all = given.map(table).map((t, i): Source => {
+  const several = Array.isArray(given);
+  const bad = (why: string) => new Error(`${dataToml}: ${several ? "[[descript.sequence]]" : "[descript.sequence]"}: ${why}`);
+  const all = (several ? given.map(table) : [table(given)]).map((t, i): Source<string | undefined> => {
     const sequence = str(t.name), transcript = pathAt(t.transcript);
-    if (!sequence || !transcript) throw bad(`#${i + 1} needs both name and transcript`);
-    if (t.narration !== undefined && typeof t.narration !== "boolean") throw bad(`"${sequence}": narration is true or false`);
-    return { role: t.narration ? "narration" : "interview", sequence, transcript };
+    if (several && (!sequence || !transcript)) throw bad(`#${i + 1} needs both name and transcript`);
+    const of = sequence ? `"${sequence}": ` : "";
+    for (const key of ["unlabelled", "narration"]) if (t[key] !== undefined && typeof t[key] !== "boolean") throw bad(`${of}${key} is true or false`);
+    const speakers = t.speakers === undefined ? undefined : Array.isArray(t.speakers) ? t.speakers.flatMap((s) => str(s) ?? []) : [];
+    if (speakers?.length === 0) throw bad(`${of}speakers is a list of names`);
+    return { ...(sequence ? { sequence } : {}), transcript, ...(speakers ? { speakers } : {}), ...(t.unlabelled || t.narration ? { unlabelled: true } : {}) };
   });
   if (all.length === 0) throw bad("the list is empty");
-  for (const [what, of] of [["is named", (s: Source) => s.sequence], ["is the transcript", (s: Source) => s.transcript]] as const) {
+  for (const [what, of] of [["is named", (s: Source<string | undefined>) => s.sequence], ["is the transcript", (s: Source<string | undefined>) => s.transcript]] as const) {
     const seen = new Set<string | undefined>();
-    for (const s of all) {
+    for (const s of several ? all : []) {
       if (seen.has(of(s))) throw bad(`"${of(s)}" ${what} twice`);
       seen.add(of(s));
     }
   }
-  const [narration, second] = all.filter((s) => s.role === "narration");
-  if (second) throw bad(`two sequences are the narration ("${narration.sequence}" and "${second.sequence}"): a bare paragraph can be a cut of one only`);
-  return { interviews: all.filter((s) => s.role === "interview"), ...(narration ? { narration } : {}) };
+  const [one, second] = all.filter((s) => s.unlabelled);
+  if (second) throw bad(`two sequences are unlabelled ("${one.sequence}" and "${second.sequence}"): a bare paragraph can be a cut of one only`);
+  return all;
 }
+
+/** The sequence a command that takes one means when none is named: the first whose lines have labels. */
+export const mainSource = <T>(sources: Sources<T>): Source<T> => sources.find((s) => !s.unlabelled) ?? sources[0];
 
 /** Is a composition's draft cut from the episode's sources (the usual case), or from some other
  *  file its table names? The words of a composition can only be compared with the first kind. */
-export const cutFromSources = (ptr: EpisodePointers, c: CompositionPointer): boolean => c.transcript === allSources(ptr.sources)[0].transcript;
+export const cutFromSources = (ptr: EpisodePointers, c: CompositionPointer): boolean => c.transcript === mainSource(ptr.sources).transcript;
 
 /**
  * The episode an argument that may also be a project means, or null when it names no data.toml:

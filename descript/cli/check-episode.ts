@@ -12,15 +12,13 @@
  * draft file. This holds each link to its rule, in the order the work flows:
  *
  *   1. sequence = transcript    the sequence's text is the transcript file, word for word
- *                               (lint seq-transcript-drift)
- *                               (each sequence, when data.toml lists several: the narration's
- *                               is its own row)
- *   2. draft legal              every kept piece of the draft is a cut of the transcript; with a
- *                               narration recording, its bare paragraphs of the narration's
- *                               ("narration legal"). A line heard from a clip of no named
- *                               sequence is on no transcript, and is listed instead of failed
- *   3. draft in place           each piece sits near its neighbours, under its speaker
- *                               (both from `episode-format draft lint --check legal`)
+ *                               (lint seq-transcript-drift; a row for each, when data.toml
+ *                               lists several)
+ *   2. draft legal              every kept piece of the draft says words its speaker says in a
+ *                               row (lib/episode/legal-cut.ts). A line heard from a clip of no
+ *                               named sequence is on no transcript, and is listed instead of failed
+ *   3. draft as transcribed     a warning: pieces with those words, written otherwise than the
+ *                               transcript (a comma, a capital). The build takes them all the same
  *   0b. labels current         each track's labels exist and were made from its current words
  *   0. return gate              the stored sequence text is our roll-up of the tracks, or
  *                               the log says why not (lib/episode/return-gate.ts; --full
@@ -37,7 +35,7 @@
  *
  * Read-only on Descript. It does record the data.toml pairings in this machine's draft
  * registry (.draft-manifests/), which is where `descript lint` looks them up: data.toml is
- * the source, the registry a copy. --offline runs only the two file checks (2 and 3).
+ * the source, the registry a copy. --offline runs only the file checks (2 and 3).
  *
  * Exit code 0 when every link holds, 1 when one does not, 2 when it could not look, 3 when
  * nothing failed but a link could not be checked (a skip is not a pass; --offline is exempt).
@@ -58,45 +56,34 @@ import { allRules, runLint } from "../lib/lint/index.js";
 import { draftWarnings } from "../lib/build/validate-draft.js";
 import { draftPathFor, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
 import { openEpisode } from "./open-episode.js";
-import { legalRuns, outOfPlace, reportSection } from "../lib/episode/legal-cut.js";
+import { legalCut, type LegalVerdict } from "../lib/episode/legal-cut.js";
 import { pullComposition, saidApart, sourceTexts } from "../lib/episode/comp-plays.js";
-import { cutFromSources, type CompositionPointer } from "../lib/episode/pointers.js";
-import { allSources, interviewOnly, type SourceRole, type Sources } from "../lib/episode/sources.js";
+import { cutFromSources, mainSource, type CompositionPointer } from "../lib/episode/pointers.js";
+import { sequenceLink } from "../lib/episode/chain-check.js";
+import { oneSource, unlabelledSource, type Sources } from "../lib/episode/sources.js";
 import { unpinnedRepeats } from "../lib/episode/pin-repeats.js";
 import { readTape } from "../lib/episode/tape.js";
 import { compositionStage, describeStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn } from "../lib/episode/return-gate.js";
-import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, labelsRow, repeatsRows, row, sequenceLink, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
+import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
 import { mustGet } from "../lib/maps.js";
 import { EXIT, runMain } from "./exit.js";
 
-/** episode-format's legal check on one draft: is it a cut of its sources, and is each piece in place.
- *  `said`: its lines that are heard from a clip of no source, which no transcript has. */
-function draftChecks(draft: string, against: { sources: Sources<string>; names: Record<SourceRole, string> }, said: readonly number[], rel: (p: string) => string): CheckRow[] {
+/** Is one draft a cut of its sources? `said`: its lines that are heard from a clip of no source, which no transcript has. */
+function draftChecks(draft: string, against: { sources: Sources<string>; names: string }, said: readonly number[], rel: (p: string) => string): CheckRow[] {
   const rows: CheckRow[] = [];
   const text = fs.readFileSync(draft, "utf8");
-  for (const { role, run: r } of legalRuns(text, against.sources, said)) {
-    const legal = role === "narration" ? "narration legal" : "draft legal";
-    const name = `${rel(draft)} ← ${against.names[role]}`;
-    if (!r.ran) {
-      rows.push(row("skip", legal, `${name}: ${r.why.split("\n").pop()}`));
-      if (role === "interview") rows.push(row("skip", "draft in place", name));
-      continue;
-    }
-    const section = (heading: RegExp) => reportSection(r.stdout, heading);
-    if (r.status === 0) {
-      rows.push(row("ok", legal, `${name}: ${/all (\d+) kept lines/.exec(r.stdout)?.[1] ?? "all"} lines`));
-    } else {
-      const bad = r.stdout.split("\n").filter((l) => /^ILLEGAL/.test(l.trim()));
-      rows.push(row("fail", legal, `${name}: ${bad.map((l) => l.trim().split(" in ")[0]).join("; ")}`, [...section(/^ILLEGAL — .*not byte-derivable/), ...section(/^ILLEGAL — .*out of recording order/), ...section(/^ILLEGAL — .*narration line/)]));
-    }
-    if (role === "narration") continue; // said in any order, with retakes: it has no places
-    const misplaced = outOfPlace(r.stdout);
-    if (misplaced.length) rows.push(row("fail", "draft in place", `${name}: ${misplaced.length} piece(s) the transcript does not have at that spot`, misplaced));
-    else rows.push(row("ok", "draft in place", name));
+  const name = `${rel(draft)} ← ${against.names}`;
+  let v: LegalVerdict | undefined;
+  try {
+    v = legalCut(text, against.sources, said);
+  } catch (e) {
+    rows.push(row("fail", "draft legal", (e as Error).message)); // a transcript that does not say whose words it has
   }
+  if (v) rows.push(row(v.ok ? "ok" : "fail", "draft legal", `${name}: ${v.line}`, v.bad));
+  if (v?.differs.length) rows.push(row("warn", "draft as transcribed", `${name}: ${v.differs.length} piece(s) written otherwise than the transcript (punctuation or capitals; the same words)`, v.differs));
   // a warning, never a failure: lines struck out whole are not built (draftWarnings)
   const struck = draftWarnings(text);
   if (struck.length) {
@@ -114,7 +101,7 @@ async function main() {
   console.log(`Episode: ${ptr.dataToml}`);
   console.log(`Project: ${ptr.projectId}`);
 
-  const missing = [...allSources(ptr.sources).map((s) => s.transcript), ...ptr.compositions.flatMap((c) => [c.draft, c.transcript])].filter((p): p is string => !!p && !fs.existsSync(p));
+  const missing = [...ptr.sources.map((s) => s.transcript), ...ptr.compositions.flatMap((c) => [c.draft, c.transcript])].filter((p): p is string => !!p && !fs.existsSync(p));
   if (missing.length) {
     console.error(`\nFiles named in data.toml that do not exist:\n${[...new Set(missing)].map((p) => `  ${p}`).join("\n")}`);
     process.exit(EXIT.error);
@@ -124,8 +111,8 @@ async function main() {
   let gate: CheckRow | undefined;
   let labels = row("skip", "labels current", "--offline");
   const texts = sourceTexts(ptr);
-  const named = allSources(ptr.sources);
-  const sequences = named.map((s) => row("skip", sequenceLink(s), offline ? "--offline" : "no [descript.sequence] transcript in data.toml"));
+  const named = ptr.sources;
+  const sequences = named.map((s) => row("skip", sequenceLink(named, s), offline ? "--offline" : "no [descript.sequence] transcript in data.toml"));
   const said = new Map<string, number[]>(); // each composition's draft lines heard from a clip of no source
   const comps = new Map(ptr.compositions.map((c) => [c.name, row("skip", compositionLink(c.name), "--offline")]));
   const stages: string[] = [];
@@ -154,11 +141,11 @@ async function main() {
         }
         return n;
       } catch (e) {
-        if (s.transcript) sequences[i] = row("fail", sequenceLink(s), (e as Error).message);
+        if (s.transcript) sequences[i] = row("fail", sequenceLink(named, s), (e as Error).message);
         return undefined;
       }
     });
-    const main = found[0];
+    const main = found[named.indexOf(mainSource(named))];
     const compNames = new Set((doc.compositions ?? []).map((c) => c.name ?? "?"));
     const log = await fetchStageLog(jwt, projectId);
     // the return gate's verdict, as an applying command would reach it (nothing is written here)
@@ -188,7 +175,7 @@ async function main() {
       if (!s.transcript || label === undefined) return;
       // the named sequence alone, against data.toml's file (not whatever the registry holds for others)
       const { issues, skipped: not } = sequenceTranscriptDrift(doc, s.sequence, s.transcript, projectId);
-      sequences[i] = sequenceRow(`"${label}" ↔ ${rel(s.transcript)}`, issues.map((x) => findingText(x)), not, sequenceLink(s));
+      sequences[i] = sequenceRow(`"${label}" ↔ ${rel(s.transcript)}`, issues.map((x) => findingText(x)), not, sequenceLink(named, s));
     });
     const compIssues = result.issuesByRule.get("comp-draft-missing") ?? [];
     const not = result.skipped.get("comp-draft-missing");
@@ -221,16 +208,16 @@ async function main() {
         if (!cutFromSources(ptr, c)) {
           // A draft cut from some other file cannot be compared with what the sequence plays:
           // the comparison reads the composition's words out of the sequence's transcript.
-          facts.pull = { cutFrom: rel(c.transcript), notFrom: rel(named[0].transcript ?? "") };
+          facts.pull = { cutFrom: rel(c.transcript), notFrom: rel(mainSource(named).transcript ?? "") };
         } else {
           try {
             const pulled = await pullComposition(doc, texts, c.name, fs.readFileSync(c.draft, "utf8"));
             facts.pull = pulled;
-            // With the narration a source, the pull compares every line. Without one, bare lines are
+            // With a sequence unlabelled, the pull compares every line. Without one, bare lines are
             // text to it, and the lint rule's reading of them stands.
-            if (texts.narration) facts.missing = [];
+            if (unlabelledSource(texts)) facts.missing = [];
             said.set(c.name, saidApart(pulled));
-            repeats.set(c.name, repeatsRows(rel(c.draft), ptr.episodeDir, await unpinnedRepeats(readTape(whole, texts), fs.readFileSync(c.draft, "utf8"))));
+            repeats.set(c.name, repeatsRows(rel(c.draft), ptr.episodeDir, await unpinnedRepeats(readTape(whole, texts), fs.readFileSync(c.draft, "utf8"))).concat(guessRows(rel(c.draft), pulled.guessed)));
           } catch {
             // a transcript is not its sequence's text: that link reports it, and this one cannot be judged until it holds
             facts.pull = "transcript differs";
@@ -242,11 +229,10 @@ async function main() {
   }
 
   // ── report, in the order the work flows ──
-  const names = (role: SourceRole) => named.filter((s) => s.role === role).map((s) => rel(s.transcript ?? "")).join(" + ");
   const against = (c: CompositionPointer) =>
     texts && cutFromSources(ptr, c)
-      ? { sources: texts, names: { interview: names("interview"), narration: names("narration") } }
-      : { sources: interviewOnly(fs.readFileSync(c.transcript, "utf8")), names: { interview: rel(c.transcript), narration: "" } };
+      ? { sources: texts, names: named.map((s) => rel(s.transcript ?? "")).join(" + ") }
+      : { sources: oneSource(fs.readFileSync(c.transcript, "utf8")), names: rel(c.transcript) };
   const rows = [...(gate ? [gate] : []), labels, ...sequences, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, against(c), said.get(c.name) ?? [], rel), ...(repeats.get(c.name) ?? []), mustGet(comps, c.name, "row of the composition")])];
   if (ptr.compositions.length === 0) console.log("\n(no [[descript.composition]] in data.toml: nothing to hold a draft to)");
   for (const line of formatCheck(rows, stages)) console.log(line);

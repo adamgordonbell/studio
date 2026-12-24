@@ -13,7 +13,7 @@ import { legalCut } from "../lib/episode/legal-cut.js";
 import { inStep } from "../lib/episode/comp-plays.js";
 import { wordKeys } from "../lib/word-key.js";
 import {
-  apply, build, clipSaying, cutClip, episode125, expectInStep, expectOthersSame, headings, openSeam, pull, pushTranscript, saidAt, sync,
+  apply, build, clipSaying, cutClip, episode125, labelledSources, expectInStep, expectOthersSame, headings, openSeam, pull, pushTranscript, saidAt, sync,
   takeNarrationOut, tausOf, trimClip, withNarration, type Episode,
 } from "./episode-walk-harness.js";
 
@@ -39,7 +39,7 @@ describe("an episode, from its first build to its last", () => {
   beforeAll(async () => {
     const { doc, sources, draft } = await episode125();
     put = takeNarrationOut(doc);
-    ep = { doc, sources: { interviews: sources.interviews }, draft };
+    ep = { doc, sources: labelledSources(sources), draft };
   });
 
   it("1. interview only: the narration goes in as text", async () => {
@@ -58,7 +58,7 @@ describe("an episode, from its first build to its last", () => {
     const recorded = withNarration(ep, put);
     const before = await pull(recorded);
     expect(before.changes).toEqual([]);
-    expect(before.waiting.length).toBeGreaterThan(10); // check says which lines still wait for their tape
+    expect(before.asText.length).toBeGreaterThan(10); // check says which lines still wait for their tape
     const interview = (e: Episode) => body(e).filter(([, ref]) => ref === e.doc.mediaLibrary.mediaRefs.find((r) => r.displayName === "Adam and Gwyn")!.id);
     ep = await build(recorded);
     expect(tausOf(ep.doc).filter((t) => !t.audioSegment)).toEqual([]);
@@ -97,7 +97,7 @@ describe("an episode, from its first build to its last", () => {
   it("4c. a new narration paragraph, under a heading, from a take nothing played", async () => {
     const line = "But yeah, I'm starting this new job at Temporal and I'm excited";
     const { after, plan } = await apply(swap(ep, "# Outro\n", `# Outro\n\n${line} {@3081.24}\n`));
-    expect(plan.asPush.restores).toEqual([]);
+    expect(plan.asPush.restores).toHaveLength(1);
     expectOthersSame(ep.doc, after.doc);
     expect(clip(after, line)!.offset).toBeCloseTo(3081, 0);
     await expectInStep((ep = after));
@@ -154,8 +154,8 @@ describe("an episode, from its first build to its last", () => {
 
   it("6. words fixed in each transcript and pushed to its sequence: draft and composition both follow", async () => {
     for (const [source, from, to] of [
-      [ep.sources.interviews[0], "I'm furious with him", "I'm livid with him"],
-      [ep.sources.narration!, "a couple sentences typed into Teams", "a couple sentences typed into Slack"],
+      [ep.sources[0], "I'm furious with him", "I'm livid with him"],
+      [ep.sources[1], "a couple sentences typed into Teams", "a couple sentences typed into Slack"],
     ] as const) {
       const text = source.transcript.includes(from) ? from : from.replace("I'm", "I was");
       expect(source.transcript).toContain(text);

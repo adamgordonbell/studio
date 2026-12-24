@@ -52,17 +52,17 @@ export interface ScriptSegment {
   anchor?: number;
 }
 
-/** The routing key of narration, which has no speaker of its own. */
-export const NARRATOR = asSpeakerKey("narrator");
+/** The key of the unlabelled speaker: whoever says a draft's bare paragraphs. `--speakers "narrator:<voice>"` names them. */
+export const UNLABELLED = asSpeakerKey("narrator");
 
 /** A line somebody named says: speech with a speaker. */
 export const isQuote = (s: ScriptSegment): s is ScriptSegment & { type: "speech"; speaker: string } => s.type === "speech" && !!s.speaker;
 
 /** Speech with no speaker. */
-export const isNarration = (s: ScriptSegment): boolean => s.type === "speech" && !s.speaker;
+export const isUnlabelled = (s: ScriptSegment): boolean => s.type === "speech" && !s.speaker;
 
-/** The key a segment's recording is looked up by: the speaker's name in lower case, or `NARRATOR`. */
-export const speakerKey = (s: ScriptSegment): SpeakerKey => (isQuote(s) ? asSpeakerKey(s.speaker.toLowerCase()) : NARRATOR);
+/** The key a segment's recording is looked up by: the speaker's name in lower case, or `UNLABELLED`. */
+export const speakerKey = (s: ScriptSegment): SpeakerKey => (isQuote(s) ? asSpeakerKey(s.speaker.toLowerCase()) : UNLABELLED);
 
 export interface Script {
   segments: ScriptSegment[];

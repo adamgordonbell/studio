@@ -8,7 +8,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pinRepeats } from "../lib/episode/pin-repeats.js";
 import { readTape } from "../lib/episode/tape.js";
-import { apply, build, episode125, expectInStep, expectOthersSame, planOf, pull, takeNarrationOut, tausOf, type Episode } from "./episode-walk-harness.js";
+import { apply, build, episode125, expectInStep, expectOthersSame, labelledSources, planOf, pull, takeNarrationOut, tausOf, type Episode } from "./episode-walk-harness.js";
 
 const FRONT = "When she started, they did stand up and chat, just a couple sentences typed into Teams"; // said once, at 2359
 const LATE = "But yeah, I'm starting this new job at Temporal and I'm excited"; // said once, at 3081
@@ -19,7 +19,7 @@ async function handEdited(): Promise<{ ep: Episode; put: (ep: Episode) => Promis
   const { doc, sources, draft } = await episode125();
   const put = takeNarrationOut(doc);
   const noBare = draft.split("\n\n").filter((b) => /^(#|>|<!--)/.test(b)).join("\n\n") + "\n";
-  const built = await build({ doc, sources: { interviews: sources.interviews }, draft: noBare });
+  const built = await build({ doc, sources: labelledSources(sources), draft: noBare });
   const [a, b, c, d] = tausOf(built.doc).filter((t) => t.audioSegment);
   a.audioSegment!.gain = 0.7;
   a.audioSegment!.audioFades = { fadeInDuration: 0.5 };
@@ -36,8 +36,8 @@ async function handEdited(): Promise<{ ep: Episode; put: (ep: Episode) => Promis
     put: async (ep) => {
       const full = structuredClone(ep.doc);
       put(full);
-      const source = { role: "narration" as const, sequence: "Narration" };
-      return { ...ep, doc: full, sources: { ...ep.sources, narration: { ...source, transcript: sourceMarkdown(structuredClone(full), source) } } };
+      const source = { sequence: "Narration", unlabelled: true as const };
+      return { ...ep, doc: full, sources: [...ep.sources, { ...source, transcript: sourceMarkdown(structuredClone(full), source) }] };
     },
   };
 }
@@ -64,7 +64,7 @@ describe("narration recorded after the cut was finished by hand", () => {
     const ep = { ...bare, draft };
     const { after, plan } = await apply(ep);
     expect(plan.asPush.added.map((a) => a.words.join(" "))).toEqual([FRONT, END]);
-    expect(plan.asPush.restores).toEqual([]); // so nothing asks for --restore
+    expect(plan.asPush.restores.map((r) => r.words.join(" "))).toEqual([FRONT, END]); // so it asks for --restore
     const [front, end] = narration(after);
     expect(front.audioSegment!.offset).toBeCloseTo(2358.8, 0);
     expect(end.audioSegment!.offset).toBeCloseTo(2402.7, 0);
@@ -94,19 +94,19 @@ describe("narration recorded after the cut was finished by hand", () => {
 
   it("a paragraph that is not on the narration's tape is refused by name, and the interview is not searched for it", async () => {
     const ep = paragraphs(withTape, "I have to be clear that Workday is a great company.", END);
-    const { asPush } = await planOf(ep);
-    // the end is now the first narration line, and the build picks between two takes only on from another line
+    const { asPush, guessed } = await planOf(ep);
     expect(asPush.unplaced).toMatchObject([
       { line: ep.draft.split("\n").findIndex((l) => l.startsWith("I have to be clear")) + 1, why: expect.stringContaining("not in the recording") },
-      { why: expect.stringContaining("fits more than one place") },
     ]);
-    expect(asPush.restores).toEqual([]);
+    // the end is now the first narration line: of its two takes, one right after the other, the last
+    expect(guessed).toMatchObject([{ text: END, at: expect.closeTo(2402.7, 0) }]);
+    expect(asPush.restores.map((r) => r.words.join(" "))).toEqual([END]);
   });
 
-  it("a line said twice, both before the line in front of it on the tape: the build takes neither, so apply refuses with the times", async () => {
-    const { asPush } = await planOf(paragraphs(withTape, LATE, END));
-    expect(asPush.added).toHaveLength(1);
-    expect(asPush.unplaced).toMatchObject([{ words: END.split(" "), why: expect.stringMatching(/fits more than one place \(.*, .*\): pin one with \{@t\}/) }]);
+  it("a line said twice, both before the line in front of it on the tape: apply puts in the nearest, and names the other", async () => {
+    const { asPush, guessed } = await planOf(paragraphs(withTape, LATE, END));
+    expect([asPush.added.length, asPush.unplaced]).toEqual([2, []]);
+    expect(guessed).toMatchObject([{ text: END }]);
   });
 
   it("a clip of a recording data.toml does not name stays where it is, whether or not the draft says it", async () => {
@@ -122,7 +122,7 @@ describe("narration recorded after the cut was finished by hand", () => {
     expect((await planOf(after)).inStep).toBe(true);
   });
 
-  it("the draft it ends with is a clean cut of both transcripts by the episode-format tool [needs uv]", async () => {
+  it("the draft it ends with is a clean cut of both transcripts", async () => {
     const ep = paragraphs(withTape, FRONT, END);
     expect(legalCut(ep.draft, ep.sources)).toMatchObject({ ok: true });
   });

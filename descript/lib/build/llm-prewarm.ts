@@ -6,11 +6,12 @@
  * has to be, to the letter, the one `llmExtract` asks. Only run with `--llm-match`.
  */
 
-import { isNarration, speakerKey, type ScriptSegment } from "../script.js";
+import { isUnlabelled, speakerKey, type ScriptSegment } from "../script.js";
 import type { SpeakerRoute } from "../types.js";
 import { matchText } from "./draft-model.js";
 import type { FindPassages } from "./match-cascade.js";
 import { computeGapBreaks } from "./match-quote.js";
+import type { SpeakerRoutes } from "./line-recording.js";
 import type { RouteWords } from "./route-words.js";
 
 const CONCURRENCY = 5;
@@ -18,17 +19,17 @@ const CONCURRENCY = 5;
 export async function prewarmPassages(
   find: FindPassages,
   lines: readonly ScriptSegment[],
-  routes: ReadonlyMap<string, SpeakerRoute>,
+  routes: SpeakerRoutes,
   words: RouteWords,
   opts: { skipNarration?: boolean } = {},
 ): Promise<void> {
   const tasks: { seg: ScriptSegment; speaker: string; route: SpeakerRoute }[] = [];
   for (const seg of lines) {
-    if (isNarration(seg) && opts.skipNarration) continue;
+    if (isUnlabelled(seg) && opts.skipNarration) continue;
     if (seg.anchor !== undefined) continue; // anchored lines place on Step 0; LLM only if that fails
     const speaker = speakerKey(seg);
-    const route = routes.get(speaker);
-    if (route) tasks.push({ seg, speaker, route });
+    // each of the speaker's recordings: which one the line is in is told as the lines are placed
+    for (const route of routes.get(speaker) ?? []) tasks.push({ seg, speaker, route });
   }
 
   let completed = 0;

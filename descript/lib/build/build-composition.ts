@@ -15,17 +15,18 @@ import { reportEntry, tally } from "./line-outcome.js";
 import { passagesOf } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
 import type { BuildCompositionStats, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, LocateResult, SpeakerRoute } from "../types.js";
-import { isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
+import { isUnlabelled, isQuote, speakerKey, type ScriptSegment } from "../script.js";
 
 import { findShortEllipsisPieces, MIN_ELLIPSIS_PIECE_WORDS } from "./short-pieces.js";
-import { discoverSpeakerMapping, unsureRoutes } from "./speaker-route.js";
+import { discoverSpeakerMapping, unsureRoutes, type EpisodeSequences } from "./speaker-route.js";
 import { filterAlignmentByWindows, getActiveWindows, struckIn } from "./active-windows.js";
 import { explainFilteredOut, type Narrowed } from "./filtered-out.js";
 import { resolveOverlaps } from "./overlap.js";
 import type { BuildReportEntry } from "./line-outcome.js";
 import { printCascadeDebugSummary, type CascadeTrace } from "./cascade-debug.js";
 import { rawWordsBySpeaker, routeWords } from "./route-words.js";
-import { repeatedLines } from "./repeats.js";
+import { weakLines } from "./repeats.js";
+import { getOrMake } from "../maps.js";
 import { settleLines } from "./settle-lines.js";
 import { placeLines } from "./place-lines.js";
 import { prewarmPassages } from "./llm-prewarm.js";
@@ -42,6 +43,8 @@ export async function locateSegments(
     skipNarration?: boolean;
     cascadeDebug?: boolean;
     oneSpeaker?: boolean;
+    /** The sequences an episode's data.toml names (speaker-route.ts). */
+    episode?: EpisodeSequences;
     /** The LLM tier (llm-match.ts), for the lines no free step places. Left out: nothing is asked of a model. */
     findPassages?: FindPassages;
     /** Told as each stage ends (stage-times.ts). */
@@ -50,7 +53,7 @@ export async function locateSegments(
 ): Promise<LocateResult> {
   const cascade = cascadeWith(opts?.findPassages);
   const quotes = segments.filter((s) => isQuote(s));
-  const narrations = segments.filter((s) => isNarration(s));
+  const narrations = segments.filter((s) => isUnlabelled(s));
   const headingCount = segments.filter((s) => s.type === "heading").length;
 
   console.log(`   Draft: ${quotes.length} quotes, ${narrations.length} narration, ${headingCount} headings`);
@@ -70,7 +73,7 @@ export async function locateSegments(
 
   // ── Stage 1: Discover speaker -> sequence mapping ──
   console.log(`\n   Stage 1: Speaker mapping`);
-  const speakerMapping = await discoverSpeakerMapping(sequences, tracks, segments, voiceMap, speakerOverrides);
+  const speakerMapping = await discoverSpeakerMapping(sequences, tracks, segments, voiceMap, speakerOverrides, opts?.episode);
 
   const unsure = voiceMap && unsureRoutes(speakerMapping, segments); // with no voices, --speakers has nobody to name
   if (unsure) throw new Error(unsure);
@@ -95,15 +98,10 @@ export async function locateSegments(
   // Two speakers can share one route (a voice name): it stays one, so its words are worked out once.
   const inCompositions = new Map<SpeakerRoute, SpeakerRoute>();
   for (const [speaker, found] of speakerMapping) {
-    let route = inCompositions.get(found);
-    if (!route) {
-      route = routeInCompositions(speaker, found, compositions ?? [], narrowed);
-      inCompositions.set(found, route);
-    }
-    speakerMapping.set(speaker, route);
+    speakerMapping.set(speaker, found.map((route) => getOrMake(inCompositions, route, () => routeInCompositions(speaker, route, compositions ?? [], narrowed))));
   }
 
-  const words = routeWords(speakerMapping.values(), opts?.oneSpeaker);
+  const words = routeWords([...speakerMapping.values()].flat(), opts?.oneSpeaker);
 
   // All segments that need matching (quotes + narrations)
   const matchSegments = segments.filter((s) => s.type === "speech");
@@ -157,9 +155,9 @@ export async function locateSegments(
     narrationMissed: counts.narrationMissed,
     headingCount,
     speakerMapping: Object.fromEntries(
-      [...speakerMapping].map(([k, v]) => [
+      [...speakerMapping].map(([k, [v, ...more]]) => [
         k,
-        { sequence: v.sequenceName, confidence: v.confidence, speakerId: v.speakerId, mediaRefId: v.mediaRefId },
+        { sequence: v.sequenceName, confidence: v.confidence, speakerId: v.speakerId, mediaRefId: v.mediaRefId, ...(more.length ? { also: more.map((r) => r.mediaRefId) } : {}) },
       ]),
     ),
     matchPaths: counts.matchPaths,
@@ -185,7 +183,7 @@ export async function locateSegments(
 
   if (traces?.length) printCascadeDebugSummary(traces, cascade);
 
-  return { outcomes, speakerMapping, repeats: repeatedLines(matchSegments, closest.outcomes, words), stats };
+  return { outcomes, speakerMapping, ...weakLines(matchSegments, closest.outcomes, words), stats };
 }
 
 /** The route as the project's compositions leave it: only the words they play, once a retake was struck in

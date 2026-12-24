@@ -10,6 +10,7 @@
  */
 
 import { draftLines, setAnchor, type DraftLine, type Take } from "../build/draft-lines.js";
+import { guessOf } from "../build/near-lines.js";
 import { repeatedLines } from "../build/repeats.js";
 import { whyUnplaced } from "../build/unplaced.js";
 import { mustGet } from "../maps.js";
@@ -22,6 +23,8 @@ export interface RepeatPin {
   text: string;
   /** the run, first to last: the pin names the last */
   takes: Take[];
+  /** no line around it is near the run, so it plays the last already */
+  guess?: true;
 }
 /** A line whose `{@t}` was near no place that says it. */
 export interface StalePin {
@@ -37,9 +40,9 @@ export interface RepeatPins {
   stale: StalePin[];
 }
 
-/** The lines with no `{@t}` that are said again, by their line in the draft. */
+/** The lines with no `{@t}` that are said again and are no guess (`Meant.guessed`, said apart), by their line in the draft. */
 export async function unpinnedRepeats(tape: Tape, draft: string): Promise<RepeatPin[]> {
-  return (await read(tape, draft)).repeats;
+  return (await read(tape, draft)).repeats.filter((r) => !r.guess);
 }
 
 async function read(tape: Tape, draft: string) {
@@ -48,7 +51,7 @@ async function read(tape: Tape, draft: string) {
   const of = new Map(lines.map((l) => [model.segments[l.segIdx[0]], l]));
   const repeats = repeatedLines(speech, outcomes, words).map(({ seg, takes }): RepeatPin => {
     const { first, text } = mustGet(of, seg, "line");
-    return { line: first, text, takes };
+    return { line: first, text, takes, ...(guessOf(outcomes.get(seg)) ? { guess: true } : {}) };
   });
   return { lines, repeats };
 }
@@ -82,6 +85,9 @@ async function chooseAnew(tape: Tape, draft: string, line: DraftLine): Promise<S
   const run = repeats.find((r) => r.line === line.first);
   if (run) return { pin: run.takes[run.takes.length - 1].start };
   const outcome = lines.find((l) => l.first === line.first)?.outcome;
+  // no line around it says which: its `{@t}` stays, and with it the warning, for a person to choose
+  const guess = guessOf(outcome);
+  if (guess) return { why: whyUnplaced({ kind: "ambiguous", at: [guess.at, ...guess.others].sort((a, b) => a - b) }) };
   if (outcome?.kind === "placed") return { at: outcome.match.startTime };
   return { why: outcome?.kind === "unplaced" ? whyUnplaced(outcome.why) : "not placed" };
 }

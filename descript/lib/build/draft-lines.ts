@@ -15,7 +15,7 @@
 import type { RefT } from "../clock-types.js";
 import { routeWords } from "./route-words.js";
 import { getActiveWindows, filterAlignmentByWindows, struckIn } from "./active-windows.js";
-import { discoverSpeakerMapping } from "./speaker-route.js";
+import { discoverSpeakerMapping, type EpisodeSequences } from "./speaker-route.js";
 import { ANCHOR_RE, parseAnchorTime } from "./draft-model.js";
 import type { GapOccupancy } from "./match-quote.js";
 import { allPlaces } from "./near-verbatim.js";
@@ -131,17 +131,20 @@ export async function lineTakes(
   segs: ScriptSegment[],
   speakerOverrides?: Map<string, string>,
   oneSpeaker?: boolean,
+  episode?: EpisodeSequences,
 ): Promise<{ speaker: string; takes: Take[]; /** Not the whole tape was searched: these compositions have a struck clip of it. */ struckIn: string[] }> {
   const speaker = speakerKey(segs[0]);
-  const mapping = await discoverSpeakerMapping(project.sequences, project.tracks, segs, project.voiceMap, speakerOverrides);
-  const route = mapping.get(speaker);
-  if (!route) throw new Error(`no recording mapped for speaker "${speaker}" — pass --speakers like the build`);
-  const windows = getActiveWindows(route.mediaRefId, project.compositions);
-  const routed = windows ? { ...route, alignment: filterAlignmentByWindows(route.alignment, windows) } : route;
-  const words = routeWords([routed], oneSpeaker);
+  const mapping = await discoverSpeakerMapping(project.sequences, project.tracks, segs, project.voiceMap, speakerOverrides, episode);
+  const found = mapping.get(speaker);
+  if (!found) throw new Error(`no recording mapped for speaker "${speaker}" — pass --speakers like the build`);
+  const routes = found.map((route) => {
+    const windows = getActiveWindows(route.mediaRefId, project.compositions);
+    return windows ? { ...route, alignment: filterAlignmentByWindows(route.alignment, windows) } : route;
+  });
+  const words = routeWords(routes, oneSpeaker);
   return {
     speaker,
-    takes: findTakes(matchText(segs[0]), words.of(routed), words.occupied(routed)),
-    struckIn: struckIn(route.mediaRefId, project.compositions),
+    takes: routes.flatMap((r) => findTakes(matchText(segs[0]), words.of(r), words.occupied(r))).sort((a, b) => a.start - b.start),
+    struckIn: [...new Set(routes.flatMap((r) => struckIn(r.mediaRefId, project.compositions)))],
   };
 }

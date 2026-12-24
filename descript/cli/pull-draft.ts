@@ -24,10 +24,10 @@
  * composition there, --composition is optional. Read-only on Descript.
  *
  * The patched draft is judged before it is written, by the gate `descript sync` uses
- * (lib/episode/legal-cut.ts): one that would not be a legal cut, or has pieces out of place, is
- * not written (--force writes it anyway).
+ * (lib/episode/legal-cut.ts): one that would not be a legal cut is not written (--force writes it
+ * anyway).
  * Exit code 0 when the draft is in step afterwards (or already was), 1 when the patched draft
- * fails the legal check, 2 when it could not look or the legal check could not run.
+ * fails the legal check, 2 when it could not look.
  */
 
 import { compositionStage } from "../lib/episode/stage.js";
@@ -40,13 +40,12 @@ import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { episodeComposition, openEpisode } from "./open-episode.js";
 import { cutFromSources } from "../lib/episode/pointers.js";
-import { allSources } from "../lib/episode/sources.js";
 import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
-import { syncText } from "../lib/episode/sync-text.js";
+import { sourceDrift } from "../lib/episode/chain-check.js";
 import { legalCut, pullDecision } from "../lib/episode/legal-cut.js";
 import { inStep, pullComposition, sourceTexts } from "../lib/episode/comp-plays.js";
 import { onlyPins } from "../lib/episode/comp-to-draft.js";
-import { pullNotes } from "./check-rows.js";
+import { pullNotes, guessNotes } from "./check-rows.js";
 import { EXIT, runMain } from "./exit.js";
 
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
@@ -73,8 +72,8 @@ async function main() {
   const { doc, project: info } = await createBackup(jwt, projectId, {});
   console.log(`Project: "${info.name}"  composition "${pair.name}" → ${rel(pair.draft)}`);
 
-  for (const s of allSources(sources)) {
-    if (syncText(s.transcript, sourceMarkdown(doc, s), undefined, s.role).differences === 0) continue;
+  for (const s of sources) {
+    if (sourceDrift(s, sourceMarkdown(doc, s)).differences === 0) continue;
     console.error(`The transcript of ${s.sequence ? `"${s.sequence}"` : "the sequence"} is not its text any more: run \`descript sync\` first.`);
     process.exit(EXIT.error);
   }
@@ -86,7 +85,7 @@ async function main() {
     console.error((e as Error).message);
     process.exit(EXIT.error);
   }
-  const notes = pullNotes(r);
+  const notes = [...pullNotes(r), ...guessNotes(r.guessed)];
   if (r.draft === draft) {
     if ("quiet-in-step" in options && inStep(r)) return;
     for (const n of notes) console.log(n);
@@ -122,7 +121,7 @@ async function main() {
   // Judge the result before it replaces the draft: a moved or repeated clip can come out as a
   // line the draft format has no legal way to write, and the draft on disk is the only copy.
   const v = legalCut(r.draft, sources, r.saidInDraft);
-  const d = pullDecision(v, "force" in options, { draft: rel(pair.draft), transcript: allSources(ptr.sources).map((s) => rel(s.transcript ?? "")).join(" and ") });
+  const d = pullDecision(v, "force" in options, { draft: rel(pair.draft), transcript: ptr.sources.map((s) => rel(s.transcript ?? "")).join(" and ") });
   if (d.write) fs.writeFileSync(pair.draft, r.draft);
   (d.write ? console.log : console.error)(`\n${d.message}`);
   process.exit(d.exit);

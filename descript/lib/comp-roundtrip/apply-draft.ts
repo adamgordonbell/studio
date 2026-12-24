@@ -13,14 +13,15 @@ import type { ResolvedProject } from "../types.js";
 import { headingSides, inStep, pullComposition, saidApart, type Pull } from "../episode/comp-plays.js";
 import { tapePlayed } from "../episode/plays.js";
 import { pickSequence } from "../episode/sequence-markdown.js";
-import { allSources, draftReader, type Sources } from "../episode/sources.js";
+import { draftReader, type Sources } from "../episode/sources.js";
+import { draftModel } from "../build/draft-model.js";
 import { whyUnplaced } from "../build/unplaced.js";
-import { pieceKey, takeDiffs } from "../episode/takes.js";
+import { guessedIn, pieceKey, takeDiffs, type GuessedLine } from "../episode/takes.js";
 import { unpinnedRepeats, type RepeatPin } from "../episode/pin-repeats.js";
 import { readTape } from "../episode/tape.js";
 import { draftAsPush, type DraftAsPush, type MeantPlaces } from "./from-draft.js";
 import { planPush, type PushPlan } from "./push.js";
-import { narratorOf, pullComp, type PullMap } from "./pull.js";
+import { pullComp, unlabelledVoice, type PullMap } from "./pull.js";
 
 export interface DraftPlan {
   /** the composition already says the draft, headings and all: there is no plan */
@@ -31,6 +32,8 @@ export interface DraftPlan {
   plan: PushPlan;
   /** lines that go in and are said again on the tape, with no `{@t}` and nothing around them that says which take */
   saidAgain: RepeatPin[];
+  /** lines that go in at the nearest of several places, with no line around them that says which */
+  guessed: GuessedLine[];
   /** what a pull says of the two; undefined when the transcripts are not the sequences' text */
   pull?: Pull;
 }
@@ -38,40 +41,42 @@ export interface DraftPlan {
 /** `sources`: names and transcripts, or names alone (`undefined` texts) when they cannot be read. */
 export async function planDraft(project: ResolvedProject, sources: Sources<string | undefined>, comp: string, draft: string): Promise<DraftPlan> {
   const pulled = pullComp(project, comp);
-  const refs = allSources(sources).map((s) => ({ role: s.role, seq: pickSequence(project, s.sequence) }));
-  const narr = refs.find((r) => r.role === "narration")?.seq;
-  const texts = allSources(sources).every((s) => s.transcript !== undefined) ? (sources as Sources<string>) : undefined;
+  const seqs = sources.map((s) => pickSequence(project, s.sequence));
+  const bare = seqs.find((_, i) => sources[i].unlabelled);
+  const texts = sources.every((s) => s.transcript !== undefined) ? (sources as Sources<string>) : undefined;
 
   let pull: Pull | undefined;
   let meant: MeantPlaces | undefined;
+  let guesses: GuessedLine[] = [];
   const map: PullMap = { ...pulled.map };
   if (texts) {
     try {
       pull = await pullComposition(structuredClone(project.doc), texts, comp, draft);
     } catch (e) {
-      if (narr) throw e; // which take a line means is asked of the tape
+      if (bare) throw e; // which take a line means is asked of the tape
     }
-  } else if (narr) throw new Error("a sequence's transcript file is not there, and the narration's takes are read from it: `descript dump <project> --sequence <name> --output <file>` writes one");
+  } else if (bare) throw new Error("a sequence's transcript file is not there, and which take a line means is read from it: `descript dump <project> --sequence <name> --output <file>` writes one");
   if (texts && pull) {
-    if (narr) map.narrator = narratorOf(project, narr);
+    if (bare) map.narrator = unlabelledVoice(project, bare);
     const read = draftReader(texts);
     const tape = readTape(resolveProject(structuredClone(project.doc)), texts);
-    const { meant: { takes: means, why }, diffs } = await takeDiffs(tape, draft, tapePlayed(project, findTaus(project, comp), tape), read);
+    const { meant: all, diffs } = await takeDiffs(tape, draft, tapePlayed(project, findTaus(project, comp), tape), read);
+    const { takes: means, why } = all;
+    guesses = guessedIn(draftModel(draft).lines, all);
     // an unpinned line played from another place than it means asks for nothing: it stays, and a pull pins it
     meant = {
-      ...(map.narrator ? { narrator: map.narrator.voice } : {}),
+      ...(map.narrator ? { unlabelled: map.narrator.voice } : {}),
       at: new Map([...means].map(([k, [a]]) => [k, tape.toks[a].t0])),
       why: new Map([...why].map(([k, u]) => [k, whyUnplaced(u)])),
-      tied: new Set([...why].flatMap(([k, u]) => (u.kind === "ambiguous" ? [k] : []))),
       retake: new Set(diffs.filter((d) => d.line.anchor && d.means).map((d) => pieceKey(d.line.first - 1, d.k))),
     };
   }
 
   // clips of none of the sources: their words stay
-  const mine = new Set<string>(refs.map((r) => r.seq.mediaRef.id));
+  const mine = new Set<string>(seqs.map((s) => s.mediaRef.id));
   const refOf = new Map(findTaus(project, comp).map((t) => [t.id, t.audioSegment?.mediaRefId]));
   const notMine = new Set(map.words.flatMap((w, i) => (mine.has(refOf.get(w.tau) ?? "") ? [] : [i])));
-  const asPush = draftAsPush(draft, pulled.markdown, HESITATIONS, meant, { words: notMine, lines: new Set(pull ? saidApart(pull) : []) });
+  const asPush = draftAsPush(draft, pulled.markdown, HESITATIONS, meant, { words: notMine, lines: new Set(pull ? saidApart(pull) : []), asText: new Set(pull?.asText) });
 
   // the text clips of lines that now play their recording
   const placed = new Set(asPush.added.map((a) => a.line));
@@ -81,7 +86,7 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   // by the draft, not by the pull's words: a heading may stand before a line that is text in the composition, or a patch
   if (texts && pull) plan.headings = (after) => headingSides(after, texts, comp, draft);
   const saidAgain = texts && asPush.placed.length ? (await unpinnedRepeats(readTape(resolveProject(structuredClone(project.doc)), texts), draft)).filter((r) => asPush.placed.includes(r.line)) : [];
-  return { inStep: done, map, asPush, plan, saidAgain, ...(pull ? { pull } : {}) };
+  return { inStep: done, map, asPush, plan, saidAgain, guessed: guesses.filter((g) => asPush.placed.includes(g.line)), ...(pull ? { pull } : {}) };
 }
 
 const findTaus = (project: ResolvedProject, comp: string) => project.compositions.find((c) => (c.composition.name ?? "") === comp)?.taus ?? [];

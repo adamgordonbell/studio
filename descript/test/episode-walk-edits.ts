@@ -9,7 +9,6 @@ import { between, plus, type RefT } from "../lib/clock-types.js";
 import { isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { draftModel } from "../lib/build/draft-model.js";
-import { allSources, type SourceRole } from "../lib/episode/sources.js";
 import { isAudioTau, type AudioTau, type FormattedWord, type Tau } from "../lib/types.js";
 import { tokenKey, wordKeys } from "../lib/word-key.js";
 import { editClips, editMarkers, openSeam, pushTranscript, sync, tausOf, type Episode } from "./episode-walk-harness.js";
@@ -43,8 +42,8 @@ const body = (bs: readonly string[]) => { const i = bs.findIndex((b) => !isNote(
 const carry = (bs: string[], from: number, to: number) => { const [b] = bs.splice(from, 1); bs.splice(to, 0, b); };
 
 /** A run of a source's words that its transcript has once, or more than once, as a draft line says it. */
-function tapeLine(ep: Episode, r: Rand, role: SourceRole, once: boolean): string | undefined {
-  const sources = allSources(ep.sources).filter((s) => s.role === role);
+function tapeLine(ep: Episode, r: Rand, bare: boolean, once: boolean): string | undefined {
+  const sources = ep.sources.filter((s) => !!s.unlabelled === bare);
   if (!sources.length) return undefined;
   const { transcript } = pick(r, sources), { lines } = draftModel(transcript);
   const all = ` ${lines.flatMap((l) => l.pieces.flatMap((p) => wordKeys(p.text))).join(" ")} `;
@@ -53,12 +52,12 @@ function tapeLine(ep: Episode, r: Rand, role: SourceRole, once: boolean): string
     const n = once ? 5 + upTo(r, 14) : 2 + upTo(r, 4), at = upTo(r, words.length - n + 1);
     if (words.length < n) continue;
     const text = words.slice(at, at + n).join(" "), said = all.split(` ${wordKeys(text).join(" ")} `).length - 1;
-    if (once ? said === 1 : said > 1) return l.label && role === "interview" ? `${l.label.text} ${text}` : text;
+    if (once ? said === 1 : said > 1) return l.label && !bare ? `${l.label.text} ${text}` : text;
   }
   return undefined;
 }
-const newLine = (role: SourceRole, once: boolean): Step => (ep, r) => {
-  const line = tapeLine(ep, r, role, once);
+const newLine = (bare: boolean, once: boolean): Step => (ep, r) => {
+  const line = tapeLine(ep, r, bare, once);
   return line === undefined ? ep : withBlocks(ep, (bs) => void bs.splice(body(bs) + upTo(r, bs.length - body(bs) + 1), 0, line));
 };
 
@@ -84,10 +83,10 @@ export const DRAFT: Record<string, Step> = {
   "move the first line to the end": onBlock(speaks, (bs) => carry(bs, bs.findIndex(speaks), bs.length - 1)),
   "move the last line to the front": onBlock(speaks, (bs) => carry(bs, bs.length - 1 - [...bs].reverse().findIndex(speaks), body(bs))),
   "say a line twice": onBlock(speaks, (bs, i, r) => void bs.splice(pick(r, [i + 1, body(bs), bs.length]), 0, bs[i])),
-  "add an interview line said once": newLine("interview", true),
-  "add an interview line said several times": newLine("interview", false),
-  "add a narration paragraph with one take": newLine("narration", true),
-  "add a narration paragraph with several takes": newLine("narration", false),
+  "add a labelled line said once": newLine(false, true),
+  "add a labelled line said several times": newLine(false, false),
+  "add a bare paragraph with one take": newLine(true, true),
+  "add a bare paragraph with several takes": newLine(true, false),
   "pin a line": onBlock((b) => speaks(b) && !PIN.test(b), (bs, i, r) => { bs[i] += ` {@${(r() * 4500).toFixed(1)}}`; }),
   "change a pin": onBlock((b) => PIN.test(b), (bs, i, r) => { bs[i] = bs[i].replace(PIN, ` {@${(r() * 4500).toFixed(1)}}`); }),
   "take a pin out": onBlock((b) => PIN.test(b), (bs, i) => { bs[i] = bs[i].replace(PIN, ""); }),
@@ -205,7 +204,7 @@ export const COMPOSITION: Record<string, Step> = {
 /** Followed by `descript sync`, which carries the sequence's text into the transcript and the draft. */
 export const SEQUENCE: Record<string, Step> = {
   "correct a word": (ep, r) => {
-    const source = pick(r, allSources(ep.sources));
+    const source = pick(r, ep.sources);
     const words = [...source.transcript.matchAll(/\b[a-z]{4,}\b/g)];
     if (!words.length) return ep;
     const { index, 0: word } = pick(r, words), at = index + word.length;

@@ -23,6 +23,9 @@
  * same voice, so re-running after a draft edit only pays for the paragraphs that changed.
  * Quote script clips (`[Speaker] text`) are tape the build couldn't place; they are left alone.
  *
+ * A bare paragraph that has a recording (an unlabelled sequence in data.toml) needs none of this:
+ * `descript apply` puts the recording in.
+ *
  * Live edit: the save goes through ProjectStore's gate. Try it on `descript clone` first.
  */
 

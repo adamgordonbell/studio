@@ -1,8 +1,8 @@
 /** sync-text — a sequence text change carried into the transcript file and a draft cut from it. */
 import { describe, it, expect } from "vitest";
-import { spawnSync } from "node:child_process";
 import { syncText } from "../lib/episode/sync-text.js";
-import { legalCutText } from "../lib/episode/legal-cut.js";
+import { legalCut } from "../lib/episode/legal-cut.js";
+import { oneSource } from "../lib/episode/sources.js";
 
 const md = (...lines: string[]) => lines.join("\n\n") + "\n";
 
@@ -238,8 +238,7 @@ describe("syncText: paragraph breaks with no word changed beside them", () => {
     "> adam: Then we read them all out loud to each other.",
     "> don: That sounds slow.",
   );
-  const uv = spawnSync("uv", ["--version"]).status === 0;
-  const legal = (draft: string, transcript: string) => legalCutText(draft, transcript).ok;
+  const legal = (draft: string, transcript: string) => legalCut(draft, oneSource(transcript)).ok;
 
   it("a new break: the transcript takes it, words alone would have said in step", () => {
     const r = syncText(ONE, TWO);
@@ -271,14 +270,14 @@ describe("syncText: paragraph breaks with no word changed beside them", () => {
     expect(r.draft).toBe(draft);
   });
 
-  it.skipIf(!uv)("the re-cut draft is a clean cut of the new transcript, both ways (episode-format legal check) [needs uv]", () => {
+  it("the draft is a clean cut of the new transcript, both ways", () => {
     const spanning = md("> adam: write every rule down by hand. Then we read them all", "> don: That sounds slow.");
     expect(legal(spanning, ONE)).toBe(true);
-    expect(legal(spanning, TWO)).toBe(false); // the failure the sync used to leave behind
+    expect(legal(spanning, TWO)).toBe(true); // a break is no part of the rule
     const added = syncText(ONE, TWO, spanning);
     expect(added.transcript).toBe(md("## AA Opening", ...TWO.trim().split("\n\n")));
     expect(legal(added.draft!, added.transcript)).toBe(true);
     const removed = syncText(added.transcript, ONE.replace("## AA Opening\n\n", ""), added.draft);
     expect(legal(removed.draft!, removed.transcript)).toBe(true);
-  }, 60_000);
+  });
 });

@@ -9,7 +9,7 @@
  */
 
 import type { RefT } from "../clock-types.js";
-import { isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
+import { isUnlabelled, isQuote, speakerKey, type ScriptSegment } from "../script.js";
 import { asAudioTime, matchEnd } from "../types.js";
 import type { AlignmentWord, SpeakerRoute } from "../types.js";
 import { formatTime } from "../utils.js";
@@ -17,6 +17,7 @@ import type { CascadeTrace } from "./cascade-debug.js";
 import { matchText } from "./draft-model.js";
 import { HIGH_CONFIDENCE, judgedUnsaid, placedAt, type LineOutcome, type Outcomes } from "./line-outcome.js";
 import { locateOne, locateOneWithTrace, type LocateOneResult, type MatchContext, type MatchQuery, type Step } from "./match-cascade.js";
+import { recordingOfLines, type SpeakerRoutes } from "./line-recording.js";
 import type { RouteWords } from "./route-words.js";
 import { whyUnplaced, type Unplaced } from "./unplaced.js";
 
@@ -33,7 +34,7 @@ function unplacedFrom({ reason, at }: Extract<LocateOneResult, { kind: "no-match
 
 export async function placeLines(
   segments: readonly ScriptSegment[],
-  routes: ReadonlyMap<string, SpeakerRoute>,
+  routes: SpeakerRoutes,
   words: RouteWords,
   cascade: readonly Step[],
   opts: {
@@ -57,13 +58,14 @@ export async function placeLines(
     say(`   ${tag} ${seg.speaker || "narrator"}: "${previewOf(seg)}" (${whyUnplaced(why)})`);
   };
 
-  /** Where each speaker's last placed line ended. */
-  const minTimes = new Map<string, number>();
+  const routeOfLine = recordingOfLines(segments, routes, words, say);
+  /** Where each speaker's last placed line in a recording ended. */
+  const minTimes = new Map<string, { ref: string; end: number }>();
   for (const seg of segments) {
     if (seg.type !== "speech") continue;
 
     const speaker = speakerKey(seg);
-    const route = routes.get(speaker);
+    const { route, guess } = routeOfLine(seg);
     if (!route) {
       leaveUnplaced(seg, undefined, { kind: "no-mapping" });
       continue;
@@ -72,7 +74,7 @@ export async function placeLines(
     // When --skip-narration is set, narration becomes script clips without matching.
     // Used when narration hasn't been recorded yet — matching would hit interview
     // takes from the same speaker.
-    if (opts.skipNarration && isNarration(seg)) {
+    if (opts.skipNarration && isUnlabelled(seg)) {
       outcomes.set(seg, { kind: "script", route });
       say(`   [SCRIPT] ---       narrator: "${previewOf(seg)}" (narration → script clip)`);
       continue;
@@ -80,10 +82,11 @@ export async function placeLines(
 
     const speakerWords = words.of(route);
     // Where the line is looked for first: after this speaker's last line. The first line of a
-    // speaker goes by the latest line of anyone in the same recording.
-    const inRecording = [...minTimes].filter(([s]) => routes.get(s)?.mediaRefId === route.mediaRefId);
-    const latest = Math.max(...inRecording.map(([, end]) => end), -Infinity);
-    const after = minTimes.get(speaker) ?? (Number.isFinite(latest) ? latest : undefined);
+    // speaker in a recording goes by the latest line of anyone in the same recording.
+    const inRecording = [...minTimes.values()].filter(({ ref }) => ref === route.mediaRefId);
+    const latest = Math.max(...inRecording.map(({ end }) => end), -Infinity);
+    const own = `${speaker}|${route.mediaRefId}`;
+    const after = minTimes.get(own)?.end ?? (Number.isFinite(latest) ? latest : undefined);
     const priorEnd = after === undefined ? undefined : asAudioTime(after);
 
     const query: MatchQuery = {
@@ -117,8 +120,8 @@ export async function placeLines(
       leaveUnplaced(seg, route, { kind: "low-confidence", confidence: match.confidence });
       continue;
     }
-    outcomes.set(seg, placedAt(match, located.path, route));
-    minTimes.set(speaker, matchEnd(match));
+    outcomes.set(seg, { ...placedAt(match, located.path, route), ...(guess ? { guess } : {}) });
+    minTimes.set(own, { ref: route.mediaRefId, end: matchEnd(match) });
     // Tier tag rides at the end so `grep "[HIGH]"` keeps working, but a
     // build can be audited for LLM spend without a --cascade-debug re-run.
     say(

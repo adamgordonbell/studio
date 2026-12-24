@@ -12,7 +12,7 @@
  *   composition = draft (c)    the composition plays what its draft says, both ways round
  *                              (what `descript pull` would change: `pullComposition(...).changes`)
  *
- * The two file-only links (a draft is a legal cut, in place) are left out: no Descript edit
+ * The file-only links (a draft is a legal cut, written as its transcript) are left out: no Descript edit
  * changes them, and they need the episode-format tool.
  *
  * FOLLOWING. A fix on the sequence changes its words; after a real edit `descript sync` and
@@ -27,8 +27,8 @@
 
 import type { DescriptDocument } from "../types.js";
 import { sourceMarkdown } from "./sequence-markdown.js";
-import { allSources, mapTranscripts, type Source, type Sources } from "./sources.js";
-import { syncText } from "./sync-text.js";
+import { mapTranscripts, readingOf, type Source, type Sources } from "./sources.js";
+import { parse, syncText } from "./sync-text.js";
 import { inStep, outOfStep, pullComposition, saidApart } from "./comp-plays.js";
 
 /** The episode's files, as text. */
@@ -50,7 +50,8 @@ export interface Link {
 }
 
 const seqLink = "sequence = transcript";
-const sourceLink = (s: Source<unknown>) => (s.role === "narration" ? `${seqLink} (narration)` : seqLink);
+/** The link of one sequence: named when the episode has several. */
+export const sequenceLink = (sources: Sources<unknown>, s: Source<unknown>): string => (sources.length > 1 && s.sequence ? `${seqLink} (${s.sequence})` : seqLink);
 const compLink = (name: string) => `composition = draft (${name})`;
 
 /** A source's sequence as markdown, or the reason it has none. Read from a copy: resolving clamps a
@@ -82,12 +83,12 @@ export async function chainLinks(doc: DescriptDocument, files: ChainFiles): Prom
     for (const c of files.comps) out.push({ link: compLink(c.name), verdict: "skip", failing: 0, detail: "no sequence transcript" });
     return out;
   }
-  for (const source of allSources(sources)) {
-    const link = sourceLink(source);
+  for (const source of sources) {
+    const link = sequenceLink(sources, source);
     const md = seqMarkdown(doc, source);
     if (md instanceof Error) out.push({ link, verdict: "fail", failing: 1, detail: md.message });
     else {
-      const n = syncText(source.transcript, md, undefined, source.role).differences;
+      const n = sourceDrift(source, md).differences;
       out.push({ link, verdict: n ? "fail" : "ok", failing: n, detail: n ? `${n} place(s) differ` : "" });
     }
   }
@@ -105,6 +106,9 @@ export async function chainLinks(doc: DescriptDocument, files: ChainFiles): Prom
   return out;
 }
 
+/** Where a source's transcript is not `markdown`, its sequence's text. */
+export const sourceDrift = (source: Source, markdown: string) => syncText(source.transcript, markdown, undefined, readingOf(source));
+
 /** Is a draft a clean cut of its sources (lib/episode/legal-cut.ts `legalCut`)? Passed in, so tests
  *  and callers without the episode-format tool can stand in for it. `said`: lines a clip of no
  *  source is heard saying. */
@@ -118,8 +122,9 @@ export async function followFiles(files: ChainFiles, before: DescriptDocument, a
 
 /** One source's text carried into its transcript and the drafts. */
 export function syncSource(sources: Sources<string>, source: Source, markdown: string, drafts: readonly string[]) {
-  const own = syncText(source.transcript, markdown, undefined, source.role);
-  const cut = drafts.map((d) => syncText(source.transcript, markdown, d, source.role));
+  const own = sourceDrift(source, markdown), reading = readingOf(source);
+  const elsewhere = sources.filter((s) => s !== source).map((s) => parse(s.transcript, readingOf(s)));
+  const cut = drafts.map((d) => syncText(source.transcript, markdown, d, reading, elsewhere));
   return { own, cut, sources: mapTranscripts(sources, (t, s) => (s === source ? own.transcript : t)) };
 }
 
@@ -129,7 +134,7 @@ export function syncSource(sources: Sources<string>, source: Source, markdown: s
  * not a clean cut of the transcripts before or after the patch; `descript pull` writes nothing
  * when it cannot pull or the pulled draft is not a clean cut. A refused follow leaves the files
  * as they were, so the link it would have mended stays broken: the caller treats it as worse.
- * The clean-cut checks need `legal` (the episode-format tool); without it only the in-process
+ * The clean-cut checks need `legal`; without it only the in-process
  * refusals are modelled.
  */
 export async function followFilesChecked(
@@ -142,13 +147,13 @@ export async function followFilesChecked(
   const keep = { files, refused };
   if (!files.sources) return keep;
   const old = files.sources;
-  const now = new Map<Source, string>(); // each source whose text the edit changed
-  for (const s of allSources(old)) {
+  const now = new Map<number, string>(); // each source (its place in the list) whose text the edit changed
+  for (const [i, s] of old.entries()) {
     const was = seqMarkdown(before, s), is = seqMarkdown(after, s);
     if (was instanceof Error || is instanceof Error) return keep;
     // a transcript already out of step has differences of its own: syncing would carry those too
-    if (syncText(s.transcript, was, undefined, s.role).differences !== 0) return keep;
-    if (is !== was) now.set(s, is);
+    if (sourceDrift(s, was).differences !== 0) return keep;
+    if (is !== was) now.set(i, is);
   }
   const held = new Set<string>();
   const said = new Map<string, number[]>();
@@ -163,15 +168,13 @@ export async function followFilesChecked(
   }
   let sources = old;
   let comps = files.comps;
-  for (const [was, md] of now) {
+  for (const [i, md] of now) {
     // sync writes when the words differ or only the paragraph breaks do (the link itself is words only)
-    const source = allSources(sources).find((s) => s.role === was.role && s.sequence === was.sequence);
-    if (!source) continue;
-    const r = syncSource(sources, source, md, comps.map((c) => c.draft));
+    const r = syncSource(sources, sources[i], md, comps.map((c) => c.draft));
     if (r.own.differences === 0 && r.own.breaks === 0) continue;
     const patched = comps.map((c, i) => ({ name: c.name, draft: r.cut[i].draft }));
     const why: string[] = [];
-    const leftAfter = syncText(r.own.transcript, md, undefined, source.role);
+    const leftAfter = sourceDrift(r.sources[i], md);
     const left = leftAfter.differences + leftAfter.breaks;
     if (left > 0) why.push(`sync: the patched transcript would still differ from the sequence in ${left} place(s)`);
     if (legal) {

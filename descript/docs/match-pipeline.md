@@ -75,7 +75,7 @@ Every line without audio, whatever the reason, is in the composition as a **text
 | `unplaced.kind` | From | Log line |
 |---|---|---|
 | `not-found` | no free step found the words, and the LLM tier was off (the default) | `[MISS]` |
-| `ambiguous` | the words fit more than one place (`at`: where) | `[MISS]` |
+| `ambiguous` | the words fit more than one place (`at`: where). Step A2 then places the line, so a finished build has none | `[MISS]` |
 | `joined` | the line's words are on tape in 2-4 separate stretches: the reason says where each is and after which words to add `...` (`joined-line.ts`; never placed as one) | `[MISS]` / `[SCRIPT]` |
 | `no-mapping` | the speaker has no recording | `[MISS]` |
 | `unlocatable` | the LLM's passages are not in the alignment (`reason: "miss"`) | `[MISS]` |
@@ -144,7 +144,7 @@ A line the exact steps miss is mostly one the tape says almost word for word. Th
 | `whole-recording` | Tier 0's fuzzy score and coverage gate pass: a misheard word in a long line | the recording |
 | `glued-words` | the letters are the same and only the word breaks differ: `tictactoe`, `stand up` | the next-line window, then (4 words or more) the recording |
 
-None of them chooses. A line that fits two places in the scope is `ambiguous`: no later free step may place it, and the unplaced list says where it was found, so the writer can pin one with `{@t}` or quote more. Over 2,788 lines of eight real drafts that the exact steps place and the tape says once, each rule on its own found the same place or none (`cascade-no-llm.test.ts` holds them to it on one of the recordings).
+None of them chooses. A line that fits two places in the scope is `ambiguous`: no later free step may place it, and Step A2 chooses. Over 2,788 lines of eight real drafts that the exact steps place and the tape says once, each rule on its own found the same place or none (`cascade-no-llm.test.ts` holds them to it on one of the recordings).
 
 #### Tier 2c+d — embedding pre-filter + LLM (bundled)
 
@@ -160,13 +160,13 @@ LLM cache is content-addressable SQLite, keyed on `(prompt, model, input)`. Hit/
 
 ## Step A2: a line in several places (`lib/build/near-lines.ts`)
 
-The cascade reads a line with what is before it only. When every line has been through it, a line whose words are on the tape in several places, with no `{@t}`, is put at **the place closest to the lines around it**. The rule is in [episode-sources.md](episode-sources.md), "Which place a line means"; it is the same for every line of every source. A place is asked for its seconds from the end of the line before to its start, and from its end to the start of the line after; the less of the two counts. Over `NEXT_LINE_WINDOW_SECONDS` from both, the line keeps what the cascade made of it.
+The cascade reads a line with what is before it only. When every line has been through it, a line whose words are on the tape in several places, with no `{@t}`, is put at **the place closest to the lines around it**. The rule is in [episode-sources.md](episode-sources.md), "Which place a line means"; it is the same for every line of every source. A place is asked for its seconds from the end of the line before to its start, and from its end to the start of the line after; the less of the two counts. Over `NEXT_LINE_WINDOW_SECONDS` from both, the line is a **guess**: it keeps the place the cascade gave it, else gets the nearest one however far, on either side (the first, when nothing around it is placed), and of a run of takes the last. The outcome then has every place (`guess`), and the build lists it (`LocateResult.guesses`).
 
 - **What stands still**: a line in one place, a pinned one, and the pieces of a ` ... ` line (the closest-takes pass puts those). The others are placed closest first, each then standing still for the rest, so a row of short lines follows on.
-- **Not word for word**: such a line is chosen only between places within a minute of its neighbours, when there are two or more.
-- **Runs last** in `settleLines`, after the anchor rescue, the gap bridge (which knows words the sequence dropped) and the closest takes. It logs `[NEAR]` for each line it moves. `lib/episode/takes.ts` asks the same passes, so `pull`, `apply` and `pins` agree with the build.
+- **Not word for word**: such a line is chosen between the places within a minute of its neighbours, when there are two or more. One the cascade found in several places, none of them chosen so, is placed at the end by the same rule, guess and all.
+- **Runs last** in `settleLines`, after the anchor rescue, the gap bridge (which knows words the sequence dropped) and the closest takes. It logs `[NEAR]` for each line it moves, `[GUESS]` for a guess. `lib/episode/takes.ts` asks the same passes, so `pull`, `apply` and `pins` agree with the build.
 
-Measured on 13,287 sentences cut out of four interviews with holes between them, where the true place is known: of the 1,439 of one or two words, 1,393 are right, 38 wrong and 8 not placed. By the cascade alone it is 1,269, 121 and 49. Choosing past a minute added 4 right and 2 wrong.
+Measured on 13,287 sentences cut out of four interviews with holes between them, where the true place is known: of the 1,439 of one or two words, 1,393 are right, 38 wrong and 8 not placed. By the cascade alone it is 1,269, 121 and 49. Choosing past a minute added 4 right and 2 wrong, which is why such a line is named.
 
 A run of retakes is where this answer is weak. `lib/build/repeats.ts` lists those lines (`LocateResult.repeats`), and the build prints them at its end.
 
@@ -191,7 +191,7 @@ The cascade tags each match with a `MatchPath`:
 
 `routeAlignment(route, oneSpeaker)` in `route-words.ts` is the word list a speaker's lines are matched against: the route's alignment filtered to its `speakerId` (whole with `--one-speaker`), hyphens split. `locateSegments` computes it once per route and passes it as `ctx.alignment`; `pin` and `swap` list takes from the same function.
 
-Two routes can share a `speakerId`: one voice in two recordings, say an interview and narration recorded on its own. Each is matched against its own recording, whose times its clips cite. (`MatchContext.alignmentBySpeaker`, a map by speakerId, can hold only the first of the two, so the build leaves it unset; the cascade tests use it.)
+Two routes can share a `speakerId`: one voice in two recordings, say an interview and narration recorded on its own. Each is matched against its own recording, whose times its clips cite. When both are one draft speaker's, `recordingOfLines` (`lib/build/line-recording.ts`) says which of the two each line is of, before the cascade: the one that has its words, else the one where they are closest to the lines around it. (`MatchContext.alignmentBySpeaker`, a map by speakerId, can hold only the first of the two, so the build leaves it unset; the cascade tests use it.)
 
 ## Step B: overlap reconciliation
 

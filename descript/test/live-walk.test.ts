@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { headingLines, planLine, pulledLine, unplacedLines } from "../cli/comp-roundtrip.js";
+import type { GuessedLine } from "../lib/episode/takes.js";
+import { guessLine, headingLines, planLine, pulledLine, unplacedLines } from "../cli/comp-roundtrip.js";
 import { checkExit, formatCheck, labelsRow, row, type CheckRow } from "../cli/check-rows.js";
 import { draftModel } from "../lib/build/draft-model.js";
 import { whyUnplaced } from "../lib/build/unplaced.js";
@@ -64,18 +65,13 @@ describe("does check hold", () => {
 });
 
 describe("the takes apply offers", () => {
-  const refused = (...lines: [number, string][]) =>
-    `${unplacedLines(lines.map(([line, why]) => ({ line, words: ["so", "(this", "is)", "it"], why }))).join("\n")}\n`;
+  const warned = (...guessed: GuessedLine[]) => guessed.map(guessLine).join("\n") + "\n";
   it("each line's times, those past an hour and a shortened list too", () => {
-    const text = refused([3, whyUnplaced({ kind: "ambiguous", at: [625.14, 1127.72] })], [90, whyUnplaced({ kind: "ambiguous", at: [1, 2, 3, 4000.5, 5] })]);
-    expect(offeredTakes(text)).toEqual({ offers: [{ line: 3, takes: [625.14, 1127.72] }, { line: 90, takes: [1, 2, 3, 4000.5] }], others: [] });
+    const text = warned({ line: 3, text: "so (this is) it", at: 1127.72, others: [625.14] }, { line: 90, text: "yes", at: 4000.5, others: [1, 2, 3, 4, 5, 6, 7, 8, 9] });
+    expect(offeredTakes(text)).toEqual([{ line: 3, at: 1127.72, takes: [625.14, 1127.72] }, { line: 90, at: 4000.5, takes: [1, 2, 3, 4, 5, 6, 7, 8, 4000.5] }]);
   });
-  it("a line refused for another reason is not one to pin", () => {
-    const { offers, others } = offeredTakes(refused([3, whyUnplaced({ kind: "not-found" })]));
-    expect(offers).toEqual([]);
-    expect(others).toEqual([expect.stringMatching(/^line 3: its words are not/)]);
-  });
-  it("any other failure offers none", () => expect(offeredTakes('The draft has 1 stretch(es)\n   Adam: "x"\n')).toEqual({ offers: [], others: [] }));
+  it("a line that is refused has none", () => expect(offeredTakes(unplacedLines([{ line: 3, words: ["so", "it"], why: whyUnplaced({ kind: "not-found" }) }]).join("\n"))).toEqual([]));
+  it("any other failure offers none", () => expect(offeredTakes('The draft has 1 stretch(es)\n   Adam: "x"\n')).toEqual([]));
 });
 
 describe("what apply and comp-pull say of a plan", () => {
@@ -100,14 +96,14 @@ describe("what apply and comp-pull say of a plan", () => {
 });
 
 describe("the episode's files", () => {
-  it("data.toml loads as one interview and the narration, whatever the names hold", () => {
+  it("data.toml loads as two sequences, the second one unlabelled, whatever the names hold", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "live-walk-test-"));
     try {
       const file = path.join(dir, "data.toml");
       fs.writeFileSync(file, dataToml({ projectId: ID, interview: 'Adam "A" and Gwyn', narration: "Narration" }));
       expect(loadEpisodePointers(file)).toMatchObject({
         projectId: ID, compositions: [],
-        sources: { interviews: [{ sequence: 'Adam "A" and Gwyn', transcript: path.join(dir, "transcript.md") }], narration: { sequence: "Narration", transcript: path.join(dir, "narration.md") } },
+        sources: [{ sequence: 'Adam "A" and Gwyn', transcript: path.join(dir, "transcript.md") }, { sequence: "Narration", unlabelled: true, transcript: path.join(dir, "narration.md") }],
       });
     } finally {
       fs.rmSync(dir, { recursive: true });

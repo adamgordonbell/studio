@@ -9,6 +9,7 @@
 import { locateSegments } from "../lib/build/build-composition.js";
 import { buildComposition, type BuiltComposition } from "../lib/build/build-composition-edits.js";
 import type { RecordingSound, RefineLoudCuts } from "../lib/build/edge-inputs.js";
+import type { EpisodeSequences } from "../lib/build/speaker-route.js";
 import { routeOf } from "../lib/build/line-outcome.js";
 import { NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH } from "../lib/notch-gate.js";
 import { seedSourceAudio } from "../lib/audio/resolve-energy.js";
@@ -54,6 +55,8 @@ export interface GatherArgs {
     skipNarration?: boolean;
     cascadeDebug?: boolean;
     oneSpeaker?: boolean;
+    /** The sequences the project's episode names, when one does. */
+    episode?: EpisodeSequences;
     /** Ask the LLM tier about lines the free steps can't place (`--llm-match`). */
     llmMatch?: boolean;
   };

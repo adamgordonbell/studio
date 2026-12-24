@@ -163,6 +163,7 @@ function makeLocateResult(lines: [ScriptSegment, LineFate][]): LocateResult {
     outcomes: new Map(lines.map(([seg, fate]) => [seg, outcomeOf(fate)])),
     speakerMapping: new Map(),
     repeats: [],
+    guesses: [],
     stats: emptyStats(),
   };
 }

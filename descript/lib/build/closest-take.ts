@@ -42,7 +42,7 @@
 import type { RefT } from "../clock-types.js";
 import type { AlignmentWord, MatchResult, SpeakerRoute } from "../types.js";
 import { asConfidence, matchEnd } from "../types.js";
-import { NARRATOR, speakerKey, type ScriptSegment } from "../script.js";
+import { UNLABELLED, speakerKey, type ScriptSegment } from "../script.js";
 import { matchOf as placedMatch, placedAt, routeOf, type Outcomes } from "./line-outcome.js";
 import type { RouteWords } from "./route-words.js";
 import { matchText } from "./draft-model.js";
@@ -318,12 +318,12 @@ export function moveToClosestTakes(
   const moved = new Map(outcomes);
   for (const mv of moves) {
     say(
-      `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker ?? NARRATOR}: "${mv.seg.text.substring(0, 60)}" ` +
+      `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker ?? UNLABELLED}: "${mv.seg.text.substring(0, 60)}" ` +
         `(closest take to the line's other pieces; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
     );
     const at = outcomes.get(mv.seg);
     if (at?.kind === "placed") moved.set(mv.seg, placedAt(mv.to, at.path, at.route));
   }
-  for (const w of warnings) say(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker ?? NARRATOR}: ${w.message}`);
+  for (const w of warnings) say(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker ?? UNLABELLED}: ${w.message}`);
   return { outcomes: moved, warnings };
 }

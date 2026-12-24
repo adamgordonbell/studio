@@ -23,6 +23,9 @@ export interface Placed {
   match: MatchResult;
   /** Its words, or one passage of them, also play in another line (reconcile: for a person to see). */
   nested?: true;
+  /** Its words are in several places, and no line around it is within a minute of one: where each starts
+   *  (`match` is the nearest). Said by every command, for a `{@t}` to choose (near-lines.ts). */
+  guess?: readonly number[];
   route: SpeakerRoute;
 }
 

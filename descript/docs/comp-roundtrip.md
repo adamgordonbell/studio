@@ -16,8 +16,8 @@ edit draft.md                                     (by hand, /pair-rework, the ju
 comp-push  → plan + in-memory replay + save gate (dry run) → --apply saves one commit
 ```
 
-When an episode's `data.toml` names the project and its narration, `comp-pull` writes the narration
-bare, as the draft does, and ends a line in `{@t}` where it plays another take than its words
+When an episode's `data.toml` names the project and several sequences, `comp-pull` writes the
+unlabelled one's lines bare, as the draft does, and ends a line in `{@t}` where it plays another take than its words
 would get. `comp-push` reads both back.
 
 The pulled markdown is the "transcript" of the cut: every word in it is audio in the comp.
@@ -36,8 +36,8 @@ descript apply <episode> --apply                           (saves one commit)
 
 `apply` pulls the composition in memory, writes the draft's differences onto that pull
 (`lib/comp-roundtrip/from-draft.ts`), and runs the same push. An unchanged draft of a
-composition plans nothing. Bare paragraphs are the narration's, once `data.toml` names its
-sequence: a new one goes in from that recording, and which take it means is in
+composition plans nothing. A new line goes in from its speaker's sequence (a bare one from the
+sequence `data.toml` marks `unlabelled`), and which take it means is in
 [episode-sources.md](episode-sources.md), with the whole of what "in step" is. A clip of a
 recording `data.toml` does not name is left alone.
 Fillers the draft keeps and the composition has cut stay cut. Afterwards the composition is

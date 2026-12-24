@@ -38,7 +38,7 @@ describe("draftModel ranges", () => {
     const { lines, segments } = draftModel(md);
     expect(segments).toEqual(buildSegments(md));
     expect(lines.flatMap((l) => l.pieces.map((p) => p.seg))).toEqual([1, 2, 3, 4]);
-    expect(lines[1]).toMatchObject({ kind: "narration", first: 5, last: 5 });
+    expect(lines[1]).toMatchObject({ kind: "bare", first: 5, last: 5 });
     expect(lines[1].speaker).toBeUndefined();
   });
 

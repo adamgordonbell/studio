@@ -23,7 +23,7 @@ describe.each([
   it("every word heard is a source's, or is listed with why it is not", async () => {
     const doc = await backupDoc(fixture);
     const at = (s: Omit<Source, "transcript">): Source => ({ ...s, transcript: sourceMarkdown(structuredClone(doc), s) });
-    const sources: Sources<string> = { interviews: [at({ role: "interview", sequence: interview })], narration: at({ role: "narration", sequence: narration }) };
+    const sources: Sources<string> = [at({ sequence: interview }), at({ sequence: narration, unlabelled: true })];
     const project = resolveProject(structuredClone(doc));
     const tape = readTape(project, sources);
     const taus = project.compositions.find((c) => c.composition.name === comp)?.taus ?? [];

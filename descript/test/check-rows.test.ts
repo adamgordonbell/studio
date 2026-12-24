@@ -1,7 +1,7 @@
 /** What `descript check` says of each link, and its exit code (cli/check-rows.ts). */
 import { describe, expect, it } from "vitest";
 import type { HeadingDiff } from "../lib/comp-roundtrip/headings.js";
-import { checkExit, compositionRow, formatCheck, gateRow, labelsRow, repeatsRows, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
+import { checkExit, compositionRow, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
 
 it.each([
   ["proceed", "", true, "ok", "the stored sequence text is our roll-up"],
@@ -30,9 +30,16 @@ it("lines said again with no {@t}: a warning that names each, its takes and the 
   expect(repeatsRows("d1.md", "ep", [])).toEqual([]);
 });
 
+it("a line whose place is a guess: the place, the others, and how to choose; a warning", () => {
+  const [r] = guessRows("d1.md", [{ line: 7, text: "and I was like", at: 1226.13, others: [4265.64] }]);
+  expect(checkExit([r], false)).toBe(0);
+  expect(formatCheck([r], []).join("\n")).toMatch(/line 7: "and I was like" is played from 20:26\.13, one of 2 places .*\(also at 71:05\.64\)\. A \{@t\} chooses another/);
+  expect(guessRows("d1.md", [])).toEqual([]);
+});
+
 describe("compositionRow", () => {
   const facts: CompositionFacts = { comp: "d1", draft: "d1.md", inProject: ["d1"], missing: [], fix: "FIX" };
-  const pulled = { changes: [], waiting: [], unplaced: [], unpinned: [], playsOnce: [], apart: [], headings: [] };
+  const pulled = { changes: [], asText: [], bareIsText: false, unpinned: [], playsOnce: [], apart: [], headings: [] };
   const changes = [{ line: 4, before: "old", after: ["new", "er"] }];
   it.each<[string, Verdict, Partial<CompositionFacts>, string]>([
     ["agrees", "ok", { pull: pulled }, '"d1" ↔ d1.md'],
@@ -40,8 +47,7 @@ describe("compositionRow", () => {
     ["could not look", "skip", { needs: ["drafts"] }, "needs drafts"],
     ["draft words not played", "fail", { missing: ["m"], pull: pulled }, "1 place(s) where the draft has words the composition does not play. FIX"],
     ["the pull's lines say both ways", "fail", { missing: ["m"], pull: { ...pulled, changes } }, "1 line(s) where the draft and the composition differ"],
-    ["narration still text", "fail", { pull: { ...pulled, waiting: [9] } }, "1 line(s) the composition does not play as the draft has them"],
-    ["an interview line left as text", "fail", { pull: { ...pulled, unplaced: [4] } }, "1 line(s) the composition does not play as the draft has them"],
+    ["a line still text", "fail", { pull: { ...pulled, asText: [9] } }, "1 line(s) the composition does not play as the draft has them"],
     ["a clip of no source, said", "ok", { pull: { ...pulled, apart: [{ why: "no source", tau: "t", text: "patched words", lines: [3] }] } }, '"d1" ↔ d1.md'],
     ["cut from another file", "skip", { pull: { cutFrom: "a.md", notFrom: "b.md" } }, "cut from a.md, not the sequence's transcript (b.md)"],
     ["transcript is not the sequence's", "skip", { pull: "transcript differs" }, "extra words not checked until sequence = transcript holds"],
@@ -57,6 +63,10 @@ describe("compositionRow", () => {
     expect(compositionRow({ ...facts, pull: { ...pulled, apart } }).lines).toEqual(said);
     expect(compositionRow({ ...facts, pull: { ...pulled, apart, changes } }).lines.slice(-2)).toEqual(said);
   });
+  it("says once that bare paragraphs are not compared, when no sequence is unlabelled", () => {
+    const r = compositionRow({ ...facts, pull: { ...pulled, bareIsText: true } });
+    expect([r.verdict, r.lines]).toEqual(["ok", [expect.stringMatching(/bare paragraphs of the draft are text only .* not noticed here/)]]);
+  });
   it("a heading that differs fails the row, named, with the command that puts it right", () => {
     const headings: HeadingDiff[] = [
       { kind: "not in draft", text: "New", before: "so then" }, { kind: "not in composition", text: "Old", line: 3 },
@@ -65,7 +75,7 @@ describe("compositionRow", () => {
     const named = ['  heading "New" is in the composition only, before "so then"', '  heading "Old" (line 3) is in the draft only', '  heading "Outro" (line 9) stands somewhere else in the composition, at the end', '  heading "Jobs" (line 5) is "The Job" in the composition'];
     const r = compositionRow({ ...facts, pull: { ...pulled, headings } });
     expect([r.verdict, r.detail, r.lines]).toEqual(["fail", '"d1" ↔ d1.md: 4 heading(s) differ. FIX', named]);
-    const both = compositionRow({ ...facts, pull: { ...pulled, headings, waiting: [9] } });
+    const both = compositionRow({ ...facts, pull: { ...pulled, headings, asText: [9] } });
     expect([both.detail, both.lines.slice(0, 4)]).toEqual(['"d1" ↔ d1.md: 1 line(s) the composition does not play as the draft has them, and 4 heading(s) that differ', named]);
     expect(compositionRow({ ...facts, missing: ["m"], pull: { ...pulled, headings } }).lines).toEqual(["  m", ...named]);
   });

@@ -37,7 +37,8 @@ import { buildSegments } from "../lib/build/draft-model.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
 import { draftLines, findDraftLine, lineSegments, findTakes, formatAnchor } from "../lib/build/draft-lines.js";
 import { matchText } from "../lib/build/draft-model.js";
-import { matchOf } from "../lib/build/line-outcome.js";
+import { matchOf, routeOf } from "../lib/build/line-outcome.js";
+import { sequencesOfEpisode } from "./open-episode.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
 import { readAndPlan, resolveRefineOpts } from "./plan-build.js";
 import { speakerKey } from "../lib/script.js";
@@ -113,7 +114,7 @@ async function main(): Promise<void> {
   const segments = buildSegments(markdown);
   const line = findDraftLine(draftLines(markdown), sel);
   const lineSegs = lineSegments(segments, line);
-  console.log(`Line L${line.first}${line.last > line.first ? `–${line.last}` : ""} ${line.speaker ?? "narration"}: ${line.text.length > 90 ? line.text.slice(0, 89) + "…" : line.text}`);
+  console.log(`Line L${line.first}${line.last > line.first ? `–${line.last}` : ""} ${line.speaker ?? "unlabelled"}: ${line.text.length > 90 ? line.text.slice(0, 89) + "…" : line.text}`);
   console.log(`   anchor: ${line.anchor === undefined ? "none" : `{@${formatAnchor(line.anchor)}} (${formatTime(line.anchor)})`}`);
 
   const { jwt, projectId } = await resolveProjectId(input);
@@ -139,7 +140,7 @@ async function main(): Promise<void> {
       jwt,
       segments,
       speakerOverrides,
-      locate: { oneSpeaker, skipNarration: "skip-narration" in options, llmMatch: "llm-match" in options },
+      locate: { oneSpeaker, skipNarration: "skip-narration" in options, llmMatch: "llm-match" in options, episode: sequencesOfEpisode(project, projectId) },
       sourceAudio: options["source-audio"],
       noLabel,
       label: labelsBeforePlan(project, { apply, noLabel, projectId, fetcher: (g) => downloadMediaAudio(jwt, projectId, g) }),
@@ -155,10 +156,10 @@ async function main(): Promise<void> {
       `   piece "${seg.text.slice(0, 50)}${seg.text.length > 50 ? "…" : ""}": ${m ? `${formatTime(m.startTime)}–${formatTime(m.endTime)} (${m.confidence.toFixed(3)}${r?.path ? ` · ${r.path}` : ""})` : "no match"}`,
     );
   }
-  const route = located.speakerMapping.get(speakerKey(lineSegs[0]));
+  const route = routeOf(located.outcomes.get(lineSegs[0])) ?? located.speakerMapping.get(speakerKey(lineSegs[0]))?.[0];
   const chosen = matchOf(located.outcomes.get(lineSegs[0]));
   if (route) {
-    const words = routeWords(located.speakerMapping.values(), oneSpeaker);
+    const words = routeWords([...located.speakerMapping.values()].flat(), oneSpeaker);
     const takes = findTakes(matchText(lineSegs[0]), words.of(route), words.occupied(route));
     console.log(`   takes of the first piece (pin one with \`descript pin <draft> ${line.first} take<N>\`):`);
     takes.forEach((t, i) => {

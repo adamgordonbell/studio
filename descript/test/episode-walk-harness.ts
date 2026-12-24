@@ -31,7 +31,7 @@ import { spreadEditsFromPlan } from "../lib/spread-edits.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { pickSequence, sourceMarkdown } from "../lib/episode/sequence-markdown.js";
-import { allSources, type Source, type Sources } from "../lib/episode/sources.js";
+import { readingOf, unlabelledSource, type Source, type Sources } from "../lib/episode/sources.js";
 import type { DescriptDocument, ResolvedProject, ResolvedSequence, Tau } from "../lib/types.js";
 import { wordKeys } from "../lib/word-key.js";
 import { backupDoc, FIXTURES } from "./fixture-docs.js";
@@ -42,6 +42,8 @@ export interface Episode {
   doc: DescriptDocument;
   sources: Sources<string>;
   draft: string;
+  /** `--speakers`, when the voices are not the fixture's own */
+  voices?: ReadonlyMap<string, string>;
 }
 
 let kept: Promise<string> | undefined;
@@ -60,10 +62,7 @@ export async function episode125(): Promise<Episode & { stray: Tau }> {
   return {
     doc,
     stray,
-    sources: {
-      interviews: [at({ role: "interview", sequence: "Adam and Gwyn" })],
-      narration: at({ role: "narration", sequence: "Narration" }),
-    },
+    sources: [at({ sequence: "Adam and Gwyn" }), at({ sequence: "Narration", unlabelled: true })],
     draft: readFileSync(join(FIXTURES, "125", "draft6.md"), "utf8"),
   };
 }
@@ -120,7 +119,9 @@ export async function build(ep: Episode): Promise<Episode> {
   const old = project.doc.compositions.filter((c) => c.name === COMP);
   const base = old.length ? applyEdits(project, old.map((c) => ({ type: "deleteComposition" as const, compositionId: c.id }))) : project;
   const segments = buildSegments(ep.draft);
-  const located = await quiet(() => locateSegments(segments, base.sequences, base.tracks, base.compositions, base.voiceMap, new Map([...VOICES].filter(([, v]) => base.voiceMap.voices.some((x) => x.name === v)))));
+  const refOf = (s: Source) => pickSequence(base, s.sequence).mediaRef.id, bare = unlabelledSource(ep.sources);
+  const episode = { refs: new Set(ep.sources.map(refOf)), ...(bare ? { unlabelled: refOf(bare) } : {}) };
+  const located = await quiet(() => locateSegments(segments, base.sequences, base.tracks, base.compositions, base.voiceMap, new Map([...(ep.voices ?? VOICES)].filter(([, v]) => base.voiceMap.voices.some((x) => x.name === v))), { episode }));
   const { edit } = await quiet(() => buildComposition(segments, located, base, COMP));
   return { ...ep, doc: applyEdits(base, [edit]).doc };
 }
@@ -179,11 +180,13 @@ const noFillers = (ws: string[]) => ws.filter((w) => !HESITATIONS.has(w));
 
 /** A stand-in for the episode-format tool, for every step: each kept piece is, letter for letter, in its source. */
 export function expectCleanCut(ep: Episode, apart: readonly number[] = []): void {
-  const flat = (md: string) => draftModel(md).lines.map((l) => l.pieces.map((p) => p.text).join(" "));
-  const tape = { quote: ep.sources.interviews.flatMap((s) => flat(s.transcript)), narration: ep.sources.narration ? [flat(ep.sources.narration.transcript).join(" ")] : undefined };
+  const flat = (s: Source) => {
+    const lines = draftModel(s.transcript).lines.map((l) => l.pieces.map((p) => p.text).join(" "));
+    return readingOf(s).voice ? [lines.join(" ")] : lines;
+  };
   for (const l of draftModel(ep.draft).lines.filter((x) => !apart.includes(x.first))) {
-    const lines = tape[l.kind];
-    if (lines) for (const p of l.pieces) expect(lines.some((t) => t.toLowerCase().includes(p.text.toLowerCase())), `line ${l.first} is no cut: ${p.text}`).toBe(true);
+    const lines = ep.sources.filter((s) => l.kind === "quote" ? !s.unlabelled : s.unlabelled).flatMap(flat);
+    if (lines.length) for (const p of l.pieces) expect(lines.some((t) => t.toLowerCase().includes(p.text.toLowerCase())), `line ${l.first} is no cut: ${p.text}`).toBe(true);
   }
 }
 
@@ -201,25 +204,29 @@ export async function expectInStep(ep: Episode): Promise<void> {
   const text = tausOf(ep.doc).filter((t) => !isActiveAudioTau(t) && !t.isBlocked).flatMap((t) => wordKeys(t.text?.string ?? ""));
   expect(p.apart.filter((a) => a.why === "text").flatMap((a) => wordKeys(a.text))).toEqual(text);
   if (!text.length) expect(noFillers(speech(ep.draft))).toEqual(noFillers(said));
-  const narration = ep.sources.narration && project.sequences.find((s) => sequenceLabel(s) === ep.sources.narration?.sequence);
+  const bare = unlabelledSource(ep.sources);
+  const narration = bare && project.sequences.find((s) => sequenceLabel(s) === bare.sequence);
   const pulled = await pullBare(project, pullComp(project, COMP), ep.sources);
   expect(speech(pulled.markdown)).toEqual(said);
   // comp-push reads it back as no edit at all
   const back = applyPush(project, pulled.map, planPush(project, pulled.map, pulled.markdown));
   expect([back.touched.size, back.moves, back.headings]).toEqual([0, 0, []]);
-  const dumped = dumpComposition(structuredClone(ep.doc), COMP, narration ? { narrationRef: narration.mediaRef.id } : {}).markdown;
+  const dumped = dumpComposition(structuredClone(ep.doc), COMP, narration ? { unlabelledRef: narration.mediaRef.id } : {}).markdown;
   expect(speech(dumped).length).toBe(said.length + text.length);
   for (const md of [pulled.markdown, dumped]) expect(headings(md)).toEqual(headings(ep.draft));
 }
 
 export const headings = (md: string): string[] => draftModel(md).segments.flatMap((s) => (s.type === "heading" ? [s.text] : []));
 
+/** The sources whose speakers are labelled. */
+export const labelledSources = <T>(sources: Sources<T>): Source<T>[] => sources.filter((s) => !s.unlabelled);
+
 /** The sources the draft and composition are held to, with the narration's sequence among them. */
 export function withNarration(ep: Episode, put: (doc: DescriptDocument) => void): Episode {
   const doc = structuredClone(ep.doc);
   put(doc);
-  const source = { role: "narration" as const, sequence: "Narration" };
-  return { ...ep, doc, sources: { ...ep.sources, narration: { ...source, transcript: sourceMarkdown(structuredClone(doc), source) } } };
+  const source = { sequence: "Narration", unlabelled: true as const };
+  return { ...ep, doc, sources: [...ep.sources, { ...source, transcript: sourceMarkdown(structuredClone(doc), source) }] };
 }
 
 /** `descript replace-sequence-transcript`: a transcript file's words put on its sequence. */
@@ -241,9 +248,8 @@ export function pushTranscript(ep: Episode, source: Source, cleaned: string): Ep
 /** `descript sync`: each transcript, and the draft, made to follow its sequence. */
 export function sync(ep: Episode): Episode {
   let { sources, draft } = ep;
-  for (const { role } of allSources(ep.sources)) {
-    const source = allSources(sources).find((s) => s.role === role);
-    if (!source) continue;
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i];
     const r = syncSource(sources, source, sourceMarkdown(structuredClone(ep.doc), source), [draft]);
     ({ sources } = r);
     draft = r.cut[0].draft;

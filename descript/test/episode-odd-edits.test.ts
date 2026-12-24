@@ -8,7 +8,7 @@ import { pullComp } from "../lib/comp-roundtrip/pull.js";
 import { applyPush, planPush } from "../lib/comp-roundtrip/push.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyHeld, buildPlaysTheSame, pullHeld } from "./episode-walk-laws.js";
-import { apply, build, clipSaying, COMP, cutClip, editClips, episode125, expectOthersSame, pull, takeNarrationOut, tausOf, tryApply, type Episode } from "./episode-walk-harness.js";
+import { apply, build, clipSaying, COMP, cutClip, editClips, episode125, labelledSources, expectOthersSame, pull, takeNarrationOut, tausOf, tryApply, type Episode } from "./episode-walk-harness.js";
 
 let start: Episode;
 beforeAll(async () => { start = await build(await episode125()); });
@@ -58,9 +58,9 @@ describe("apply", () => {
   });
 
   it("with no narration recorded, a line moved away leaves the text clip after it where it is", async () => {
-    const { doc, draft, sources: { interviews } } = await episode125();
+    const { doc, draft, sources } = await episode125();
     takeNarrationOut(doc);
-    const text = await build({ doc, draft, sources: { interviews } });
+    const text = await build({ doc, draft, sources: labelledSources(sources) });
     const next = "The problem is she's coasting", at = (e: Episode) => tausOf(e.doc).findIndex((t) => t.text.string.startsWith(next));
     const { after } = await apply(edited((bs, find) => void bs.push(...bs.splice(find("> Gwyn: I have to be clear"), 1)), text));
     expect(tausOf(after.doc)[at(after) + 1].id).toBe(tausOf(text.doc)[at(text) + 1].id);

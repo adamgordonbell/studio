@@ -12,7 +12,7 @@ import { checkWorse, planFixRun, runFixes, type Checker, type CheckState } from 
 import { chainLinks, chainWorse, followFiles, type ChainFiles } from "../lib/episode/chain-check.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
-import { interviewOnly } from "../lib/episode/sources.js";
+import { oneSource } from "../lib/episode/sources.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { trackById } from "../lib/id-types.js";
 
@@ -105,8 +105,8 @@ describe("the chain check in memory", () => {
     const transcript = sequenceMarkdown(structuredClone(p0.doc), undefined, {});
     const name = p0.compositions[0].composition.name!;
     // a draft that says what the composition plays: its own pull from the transcript
-    const draft = (await pullComposition(structuredClone(p0.doc), interviewOnly(transcript), name, transcript)).draft;
-    const files: ChainFiles = { sources: interviewOnly(transcript), comps: [{ name, draft }] };
+    const draft = (await pullComposition(structuredClone(p0.doc), oneSource(transcript), name, transcript)).draft;
+    const files: ChainFiles = { sources: oneSource(transcript), comps: [{ name, draft }] };
     const l0 = await chainLinks(p0.doc, files);
     expect(l0.map((l) => l.verdict)).toEqual(["ok", "ok"]);
 

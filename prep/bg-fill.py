@@ -29,7 +29,7 @@ from mediapipe.tasks import python as mpp
 from mediapipe.tasks.python import vision
 
 SEG_URL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite"
-SEG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "selfie_segmenter.tflite")
+SEG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "tools", "helpers", "selfie_segmenter.tflite")
 
 
 def person(seg, bgr):

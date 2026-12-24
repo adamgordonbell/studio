@@ -87,7 +87,7 @@ caption frames were checked in the sample (deploy-in-5, delivery-short).
 
 `--changed` after an edit to one shot of `temporal-frame` re-rendered 359.07 to 368.37 s (516 frames with the
 keyframe margins, 69 s) and spliced it by copy; the rest of the file is bit-identical to the first render.
-`scripts/native-range-test.sh` checks `--range` and `--changed` against a fresh full render.
+`renderer/tools/native-range-test.sh` checks `--range` and `--changed` against a fresh full render.
 
 The file is what Remotion writes, but for its colour: H.264 High, 30 fps on a 90 kHz timescale, faststart, AAC
 48 kHz stereo. Remotion writes full-range `yuvj420p` with BT.601 tags; the native renderer wrote the same until
@@ -132,10 +132,10 @@ a render whose frames show one goes to Remotion, with a warning naming the compo
 
 ## The parity harness
 
-`scripts/native-parity.ts` compares a native renderer with Remotion on sample frames of every real project's locked compositions (`~/para/projects/*/lock/*.composition.json`, without the `studio-ex-*` examples). It has four steps, each of which can be run for one composition, one project or all of them. A name is `<project>/<script>`, `<project>-<script>` or `<project>`.
+`renderer/tools/native-parity.ts` compares a native renderer with Remotion on sample frames of every real project's locked compositions (`~/para/projects/*/lock/*.composition.json`, without the `studio-ex-*` examples). It has four steps, each of which can be run for one composition, one project or all of them. A name is `<project>/<script>`, `<project>-<script>` or `<project>`.
 
 ```bash
-P=scripts/native-parity.ts
+P=renderer/tools/native-parity.ts
 H=~/sandbox/studio-next/heavy.sh    # one heavy job at a time on a shared machine; leave it out on your own
 
 npx tsx $P fixtures                                   # 1. fixtures and sample frames (seconds)
@@ -206,9 +206,9 @@ The draw list comes from `~/sandbox/studio-next/drawlists/<project>-<script>.jso
 
 ### Reading the report
 
-`summary.md` has one row per composition: frames compared, mean and minimum SSIM, mean PSNR, frames under the threshold (`--threshold`, default 0.99), frames not rendered, the components the draw list has no ops for, and the three worst frames linked to their sheets. SSIM and PSNR are ffmpeg's, on RGB (`scripts/native-parity-compare.py`).
+`summary.md` has one row per composition: frames compared, mean and minimum SSIM, mean PSNR, frames under the threshold (`--threshold`, default 0.99), frames not rendered, the components the draw list has no ops for, and the three worst frames linked to their sheets. SSIM and PSNR are ffmpeg's, on RGB (`renderer/tools/native-parity-compare.py`).
 
-For scale: Remotion's own mp4 against its lossless frames scores 0.989 mean, and the reference compositor in `scripts/compositor-validate.py` 0.992 to 0.999 on frames whose every layer is in the draw list.
+For scale: Remotion's own mp4 against its lossless frames scores 0.989 mean, and the reference compositor in `renderer/tools/compositor-validate.py` 0.992 to 0.999 on frames whose every layer is in the draw list.
 
 A low score has one of three causes, and the report separates the first two from the third:
 

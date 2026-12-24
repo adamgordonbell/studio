@@ -8,7 +8,7 @@ Remotion for a composition when every feature the composition uses is at least "
 Status:
 
 - **validated**: the evaluator emits it, and frames of real compositions that show it were composited from the draw
-  list by the crude reference compositor (`scripts/compositor-validate.py`) and compared with Remotion's still of
+  list by the crude reference compositor (`renderer/tools/compositor-validate.py`) and compared with Remotion's still of
   the same frame.
 - **covered**: the evaluator emits it and unit tests pin the geometry (`tests/compositor-geometry.test.ts`,
   `tests/compositor-evaluate.test.ts`), but no Remotion frame was compared: either no real composition uses it, or
@@ -19,17 +19,17 @@ Status:
 
 ```bash
 # the inventory tables below (reads ~/para/projects/*/lock/*.composition.json, read only)
-npx tsx scripts/compositor-inventory.ts --out docs/native-renderer-coverage.md
+npx tsx renderer/tools/compositor-inventory.ts --out docs/native-renderer-coverage.md
 
-# the validation: Remotion stills, draw lists and SSIM for the frames in scripts/compositor-eval-plan.json,
+# the validation: Remotion stills, draw lists and SSIM for the frames in renderer/tools/compositor-eval-plan.json,
 # everything under ~/sandbox/studio-next/eval (nothing is written into a project)
-npx tsx scripts/compositor-eval.ts scripts/compositor-eval-plan.json
+npx tsx renderer/tools/compositor-eval.ts renderer/tools/compositor-eval-plan.json
 
 # a composition's whole draw list
 npx tsx src/compositor/cli.ts <lock>.composition.json --public-dir <project> --out <file>.jsonl
 ```
 
-The status column comes from `scripts/compositor-coverage.json`, kept by hand.
+The status column comes from `renderer/tools/compositor-coverage.json`, kept by hand.
 
 ## Inventory
 
@@ -212,7 +212,7 @@ Where the parity harness already had a still of a frame, that is the reference i
 "harness ref"): the renderer before the refactor, captions in, so those frames score a little lower wherever a
 caption sits on the picture. 37 planned frames have neither kind of reference and are not scored (their stills
 were never rendered once new Remotion renders were to be avoided); every variant they cover has other frames in
-the table. `scripts/compositor-eval-plan.json` lists them.
+the table. `renderer/tools/compositor-eval-plan.json` lists them.
 
 <!-- validation:start -->
 167 frames scored across 20 compositions (106 against caption-stripped stills of the real lock, 61 against the parity harness's references, which have the captions in): 119 non-moving (min SSIM 0.9664, median 0.9953, 8 under 0.98, listed below the table) and 48 moving (min 0.9873).

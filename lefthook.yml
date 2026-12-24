@@ -59,7 +59,7 @@ pre-commit:
     # saying so, on a machine without cargo
     - name: renderer-format
       glob: "renderer/**"
-      run: scripts/renderer-check.sh fmt --check
+      run: renderer/tools/renderer-check.sh fmt --check
     - name: renderer-test
       glob: "renderer/**"
-      run: scripts/renderer-check.sh test
+      run: renderer/tools/renderer-check.sh test

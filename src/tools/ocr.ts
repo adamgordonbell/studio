@@ -1,4 +1,4 @@
-// Text in an image or a video frame, by Apple Vision (scripts/ocr-text.swift), for marks that find their target by
+// Text in an image or a video frame, by Apple Vision (src/tools/helpers/ocr-text.swift), for marks that find their target by
 // what it says (`mark circle text="kubectl apply"`, docs/callouts.md). The recognised lines and words are kept as
 // an analysis sidecar keyed by the image's contents (a frame: the recording's file and the time), so a recompile
 // reads them back; matching a phrase against them is pure (findText) and costs nothing.

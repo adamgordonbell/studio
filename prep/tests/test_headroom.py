@@ -1,4 +1,4 @@
-"""scripts/headroom.py and prep-headroom.py on a synthetic head: a dark dome (the cap) over a light face, bobbing up
+"""prep/headroom.py and prep-headroom.py on a synthetic head: a dark dome (the cap) over a light face, bobbing up
 through the frame's top edge, so some frames show the whole cap and some have its top cut off. The fit of the hidden
 top, the drawn cap against the true dome, and the encoded output (taller canvas, same frames, sound and timecode).
 No media, no Vision: the matte is drawn with the frames. `just test-plate`."""

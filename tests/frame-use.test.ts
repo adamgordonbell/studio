@@ -86,7 +86,7 @@ describe.skipIf(!existsSync(PY))("frame-use.py", () => {
     ]);
     const out = execFileSync(
       PY,
-      [path.join(ROOT, "scripts/frame-use.py"), clip, "--hold", "3", "--place", "box=67,12", "--json"],
+      [path.join(ROOT, "src/tools/helpers/frame-use.py"), clip, "--hold", "3", "--place", "box=67,12", "--json"],
       { encoding: "utf8" },
     );
     const r = JSON.parse(out);

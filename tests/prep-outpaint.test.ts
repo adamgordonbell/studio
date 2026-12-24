@@ -1,4 +1,4 @@
-// `just prep outpaint` (scripts/outpaint, a uv script; docs/photo-cards.md § Outpainting) fails loudly when it makes
+// `just prep outpaint` (prep/outpaint, a uv script; docs/photo-cards.md § Outpainting) fails loudly when it makes
 // nothing: an environment that cannot import its packages, or a run that ends without a candidate.
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ const ROOT = path.resolve(__dirname, "..");
 describe("prep outpaint, failing loudly", () => {
   it("names the fix when its environment cannot import google.genai (a uv build stopped part way)", () => {
     // the system Python has none of the script's packages, as uv's half-made environment had none
-    const r = spawnSync("python3", ["-I", path.join(ROOT, "scripts", "outpaint"), "x.png", "--top", "10%"], {
+    const r = spawnSync("python3", ["-I", path.join(ROOT, "prep", "outpaint"), "x.png", "--top", "10%"], {
       encoding: "utf-8",
     });
     expect(r.status).not.toBe(0);
@@ -28,7 +28,7 @@ describe("prep outpaint, failing loudly", () => {
     chmodSync(path.join(bin, "uv"), 0o755);
     const img = path.join(dir, "race.jpg");
     writeFileSync(img, "");
-    const r = spawnSync("bash", [path.join(ROOT, "scripts", "prep-cli.sh"), "outpaint", img, "--top", "10%"], {
+    const r = spawnSync("bash", [path.join(ROOT, "prep", "prep-cli.sh"), "outpaint", img, "--top", "10%"], {
       encoding: "utf-8",
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
     });

@@ -1,6 +1,6 @@
 // Check the draw list against Remotion on frames of real compositions, variant by variant.
 //
-//   ~/sandbox/studio-next/heavy.sh node_modules/.bin/tsx scripts/compositor-eval.ts scripts/compositor-eval-plan.json
+//   ~/sandbox/studio-next/heavy.sh node_modules/.bin/tsx renderer/tools/compositor-eval.ts renderer/tools/compositor-eval-plan.json
 //        [--out ~/sandbox/studio-next/eval] [--projects ~/para/projects] [--only <text in comp or variant>]
 //        [--no-stills] [--no-validate] [--rebundle] [--redo]
 //
@@ -14,7 +14,7 @@
 //   3. renders the frames with Remotion's renderStill from a bundle of this worktree's renderer (Studio's still
 //      path, src/remotion-server.ts), as <out>/ref/<project>-<script>/element-<frame>.png;
 //   4. dumps those frames' draw lists (captions included) to <out>/validate-drawlists/<project>-<script>.jsonl;
-//   5. composites them with scripts/compositor-validate.py and collects SSIM/PSNR into <out>/results.json and
+//   5. composites them with renderer/tools/compositor-validate.py and collects SSIM/PSNR into <out>/results.json and
 //      <out>/results.md.
 // Stills that exist are kept (--redo renders them again); the bundle is rebuilt only with --rebundle.
 
@@ -23,10 +23,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { renderStill, selectComposition } from "@remotion/renderer";
-import type { Composition } from "../src/types/composition";
-import { drawListHeader, evaluateFrame, FPS, sourcesIn } from "../src/compositor/evaluate";
-import { probeSources } from "../src/compositor/probe";
-import type { Sources } from "../src/compositor/types";
+import type { Composition } from "../../src/types/composition";
+import { drawListHeader, evaluateFrame, FPS, sourcesIn } from "../../src/compositor/evaluate";
+import { probeSources } from "../../src/compositor/probe";
+import type { Sources } from "../../src/compositor/types";
 
 interface PlanFrame {
   comp: string;
@@ -37,7 +37,7 @@ interface PlanFrame {
   /** also render the frame with its captions */
   captions?: boolean;
   /**
-   * "parity": compare with the harness's reference of the frame (scripts/native-parity.ts refs, under
+   * "parity": compare with the harness's reference of the frame (renderer/tools/native-parity.ts refs, under
    * <parity>/<project>/<script>/ref) instead of rendering a still. Those have their captions in, so a frame
    * with a caption on it scores lower than the picture deserves.
    */
@@ -51,7 +51,7 @@ function arg(name: string, dflt: string): string {
   return i >= 0 ? process.argv[i + 1] : dflt;
 }
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const out = path.resolve(arg("out", path.join(os.homedir(), "sandbox/studio-next/eval")));
 const projects = path.resolve(arg("projects", path.join(os.homedir(), "para/projects")));
 const parity = path.resolve(arg("parity", path.join(os.homedir(), "sandbox/studio-next/parity")));
@@ -223,7 +223,7 @@ async function main(): Promise<void> {
     const valDir = path.join(out, "validate", name);
     try {
       execFileSync(
-        path.join(root, "scripts/compositor-validate.py"),
+        path.join(root, "renderer/tools/compositor-validate.py"),
         ["--drawlist", dlFile, "--public-dir", pub, "--ref", refDir, "--frames", scored.join(","), "--out", valDir],
         { stdio: ["ignore", "inherit", "inherit"] },
       );

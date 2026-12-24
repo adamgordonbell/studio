@@ -113,8 +113,8 @@ CLAUDE.local.md
 .fst-acks/
 .claude/worktrees/
 __pycache__/
-scripts/face_landmarker.task
-scripts/selfie_segmenter.tflite
+src/tools/helpers/face_landmarker.task
+src/tools/helpers/selfie_segmenter.tflite
 
 # Cache link in a project folder (→ ~/.studio-cache)
 .studio

@@ -13,7 +13,7 @@ src/tools/plate.ts runs it at compile; it is not a command of its own. Two modes
   parallax-plate.py match --video V --matte M.mp4 --times T.json --plate plate.png --json plate.json
                           --windows W.json
 
-`--matte` is the person matte of the sampled frames (scripts/person-matte.swift, Apple Vision), frame i of it
+`--matte` is the person matte of the sampled frames (src/tools/helpers/person-matte.swift, Apple Vision), frame i of it
 belonging to `--times`[i] (ms of the recording). The frames themselves are read from `--video` at those times.
 
 build:

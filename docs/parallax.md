@@ -174,13 +174,13 @@ evaluate(): the camera op ─▶ parallaxOps (src/compositor/parallax.ts)
 ## The clean plate
 
 One per recording, cached by picture hash beside the person matte (`<cache>/analysis/<hash>.plate.png`,
-`.plate.coverage.png`, `.plate.json`). `src/tools/plate.ts` runs it at compile; `scripts/parallax-plate.py` (a uv
+`.plate.coverage.png`, `.plate.json`). `src/tools/plate.ts` runs it at compile; `src/tools/helpers/parallax-plate.py` (a uv
 script: numpy, OpenCV) does the work.
 
 1. **Samples.** One frame every 4 s over the whole recording (24 to 60 of them), plus three in each window the move is
    drawn in. The whole recording, not just the windows: in ten seconds a desk talker barely moves, but over a take
    they lean, turn and sit back, uncovering most of what is behind them. Each sample is cut out by the Vision person
-   matte of that one frame (`scripts/person-matte.swift` on a 30 ms stretch), grown by 2.5% of the width for hair,
+   matte of that one frame (`src/tools/helpers/person-matte.swift` on a 30 ms stretch), grown by 2.5% of the width for hair,
    motion blur and the person's shadow. A blank sample (one flat colour: the camera off, a black lead-in before the
    take) is left out: the matte finds no person in it, so it would pass for room everywhere and paint the plate near
    black where the person always sits. (The kubecon agents take opens on 141 s of flat dark frame: a third of its
@@ -196,7 +196,7 @@ script: numpy, OpenCV) does the work.
 3. **Exposure and the median.** Each sample is scaled per channel onto a first median (webcams re-meter as the
    person moves), then the plate is the per-pixel median of the samples where the room shows.
 4. **Holes**, where the person never moved off the room (behind the torso, usually):
-   - **An image model** when `GEMINI_API_KEY` is set (`scripts/plate-inpaint`, a uv script: one call per recording,
+   - **An image model** when `GEMINI_API_KEY` is set (`src/tools/helpers/plate-inpaint`, a uv script: one call per recording,
      cached): the sample with the most room in view, with "Remove the person; fill in the background". The answer is
      registered to the plate (an affine ECC fit on the room both show), colour-matched on a ring around the holes,
      and only the holes (feathered, a little past them) are taken from it. A fill more than 25 grey levels from the
@@ -225,7 +225,7 @@ script: numpy, OpenCV) does the work.
 
 A mic arm on a boom in front of the desk is nearer than the person, but the person matte leaves it in the room, so
 with two planes it moves less than the person: backwards. With `near=auto` (the default on any move with depth) the
-plate is searched for such a thing once, when it is built, by `scripts/plate-near.py`:
+plate is searched for such a thing once, when it is built, by `src/tools/helpers/plate-near.py`:
 
 1. **Depth** on the plate: Depth Anything V2 Small (relative depth; only a near/far split is used). The plate has no
    person in it, so the nearest things left are in front of where they sit.

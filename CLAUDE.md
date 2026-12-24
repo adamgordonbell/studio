@@ -1,6 +1,6 @@
 # Studio
 
-Studio is this repository and the `studio` command: tools that grew out of editing a podcast. Motion Script compiles a markdown script into a rendered video. The Descript toolkit edits Descript projects from the command line. Prep cuts and patches raw footage. Capture makes scripted screen recordings, and the render box renders on EC2. [README.md](README.md) lists them.
+Studio is this repository and the `studio` command: tools that grew out of editing a podcast. Motion Script compiles a markdown script into a rendered video. The Descript toolkit edits Descript projects from the command line. Prep fixes raw footage before it is cut. Capture makes scripted screen recordings, and the render box renders on EC2. [README.md](README.md) lists them.
 
 This file is the contributor guide, for people and for coding agents (`AGENTS.md` is a link to it). Notes for one machine or one person go in `CLAUDE.local.md`, which is git-ignored.
 
@@ -62,7 +62,7 @@ just motion zoom-graph my-video                      # SVG graph of camera zoom
 
 `frame-use` reads only rendered frames, so it works on someone else's video too. It reports stretches where little of the frame is in use (and whether the picture is changing through them), holds where nothing changes for 6 s (12 s for a full-frame head; it knows where the head is from the composition), a worst-first list of moments with a sheet of those frames, and with `--place <name>=<W>,<H>[@x,y;…]` where a caption box or picture-in-picture covers the least, as one spot and as a moving plan. It measures emptiness and stillness, not importance: read its list, then look at the frames ([docs/architecture.md § Frame use](docs/architecture.md#frame-use)).
 
-`grade` (also takes a file) is the colour half of `prep whiten` without the re-encode: the same `lightgrade` curve, kept in `<video>.grade.json` and applied by the renderer as a filter, so it shows in preview and changes without a new file. A recording studio.yaml calls a camera (`recordings:` → `launch/head: camera`; `studio pull` writes these, a recording added by hand gets one typed) is measured and graded by compile itself; a `screen` never is; one with no kind only when it has a sidecar. On a project with more than one `VIDEO`, `--write` writes the one camera, or needs `--video <name>`. `grade=off` on a `VIDEO` line turns it off ([docs/architecture.md § Grade](docs/architecture.md#grade)).
+`grade` (also takes a file) measures a recording's colour with the `lightgrade` curve, kept in `<video>.grade.json` and applied by the renderer as a filter, so it shows in preview and changes without a new file. A recording studio.yaml calls a camera (`recordings:` → `launch/head: camera`; `studio pull` writes these, a recording added by hand gets one typed) is measured and graded by compile itself; a `screen` never is; one with no kind only when it has a sidecar. On a project with more than one `VIDEO`, `--write` writes the one camera, or needs `--video <name>`. `grade=off` on a `VIDEO` line turns it off ([docs/architecture.md § Grade](docs/architecture.md#grade)).
 
 The composition names the recordings themselves. A cut recording plays piece by piece in recording time, with its sound from one pre-cut file (`out/audio/`). One kind of proxy exists, the whole recording at 1080p with a keyframe every 6 frames and nothing baked in, made only for a recording over 1080p or with keyframes more than 10 s apart, and kept once per project (every script of a new-layout project shares it and the pre-cut sound); preview, still, filmstrip, compare, clip and `--fast` read it where it exists, the full-quality render always reads the recording, and `--range`/`--changed` read what the output they splice into was rendered from. `propsFor` in `src/commands/pipeline.ts` is the one place that decides ([docs/architecture.md § Proxies](docs/architecture.md#proxies)).
 
@@ -85,10 +85,7 @@ Filmstrip is adaptive — shorter ranges get bigger thumbnails and finer time st
 ### Prep (`just prep`)
 
 ```bash
-just prep auto-edit raw.mp4                      # cut silence from recording
-just prep patch timeline.json raw.mp4 patch.mp4  # splice re-exported segment
-just prep whiten camera.mp4 out.mp4 --range 60-70  # grade + whiten teeth in one pass (preview a range, then the full file; --keep X.edits.msm = the cut only); --no-grade when the grade comes from `motion grade`
-just prep lut camera.mp4 out.mp4 Coffee_Break.cube  # Camera Hub LUT after the fact, 50% (before whiten)
+just prep patch --simple full.mp4 patch.mp4 -o out.mp4  # splice a re-exported segment (found by audio correlation)
 just prep plate --out plate.png room.mp4:5-40 room.mp4:54-58  # person-free room plate; a panorama when the camera moved
 just prep headroom head.mp4 head-hr.mp4 --keep X.edits.msm      # a head the frame clips: a taller canvas, the cap drawn in (cut-out layouts; docs/headroom.md)
 just prep outpaint photo.jpg --top 30% --sides 20% -n 4         # a photo card's photo extended by Gemini: candidates, masks, a sheet
@@ -111,7 +108,7 @@ just descript list                                    # list recent projects
 ## Pipeline rule
 
 Edits happen in Descript, never on a video file. Studio reads the cut as keep ranges (`studio pull`, then followed on each compile) and plays the recording through them; it never writes the cut.
-Fixes to a recording (`studio audio`, `prep whiten`, `prep headroom`) are repeatable and recorded in the take record; the grade is applied at render, not baked in. Rationale: [docs/design-principles.md](docs/design-principles.md#upstream-of-the-script-the-layers).
+Fixes to a recording (`studio audio`, `prep headroom`) are repeatable and recorded in the take record; the grade, a look and teeth whitening are applied at render, not baked in. Rationale: [docs/design-principles.md](docs/design-principles.md#upstream-of-the-script-the-layers).
 
 ## Motion Script
 
@@ -140,7 +137,7 @@ API client for backup/restore/edit via CRDT commits, and a browser editor for re
 
 - **Keys.** One loader (`src/env.ts`, and `descript/lib/env.ts` with the same rules) reads, first found wins: the environment, then `$STUDIO_ENV_FILE` or `~/.config/studio/.env`, then `<project>/.env`. [.env.example](.env.example) lists every key and what stops working without it. All are optional; never read a key from anywhere else, and never commit one.
 - **Themes.** Studio ships one neutral theme, `default`. A project's `brand:` resolves to a theme folder in this order: the project's own (`theme_dir:` in `studio.yaml`, else `<project>/theme/`), then `$STUDIO_THEMES_DIR/<brand>/`, then the built-in `deck/themes/<brand>`, then `default`. Brand assets, shared clips and render presets follow the same order. A brand's theme does not go in this repo: [docs/themes.md](docs/themes.md).
-- **Optional tools.** `scripts/lightgrade` (the grade) and `scripts/auphonic-enhance` (speech clean-up, needs `AUPHONIC_API_KEY`) are uv scripts; a command that needs one says so and carries on without it. The Python side (face detection, masks, lip sync, frame use) is a venv made by `just setup-python`.
+- **Optional tools.** `src/tools/helpers/lightgrade` (the grade) and `src/tools/helpers/auphonic-enhance` (speech clean-up, needs `AUPHONIC_API_KEY`) are uv scripts; a command that needs one says so and carries on without it. The Python side (face detection, masks, lip sync, frame use) is a venv made by `just setup-python`.
 
 ## Tests
 
@@ -152,7 +149,7 @@ API client for backup/restore/edit via CRDT commits, and a browser editor for re
 | Deck capture | `just test-deck` | A browser (Playwright's Chrome) and ~30 s. Builds and captures `fixtures/deck-capture`, a synthetic deck: no DVC media. `--update` rewrites its reference frames. |
 | Examples | `just test-examples` | The examples' footage from DVC (`just motion data-pull <example>`). Compiles every script under `examples/` and `fixtures/` and fails if a committed `lock/<script>.composition.json` moved. A script whose footage is not on the machine is skipped by name. `--update` keeps the new locks. |
 | Native renderer | `cd renderer && cargo test` (a pre-commit hook for commits that touch `renderer/`) | The pinned Rust toolchain ([renderer/README.md](renderer/README.md)). Skipped, with a line saying so, without it. |
-| Native range renders | `scripts/native-range-test.sh <project> --edit '<sed>' [--mixed]` | A real project with its footage, the native renderer built, minutes. Renders a copy of the project in full, edits it, splices with `--changed` and `--range`, and holds the splices to a fresh full render frame by frame. On demand. |
+| Native range renders | `renderer/tools/native-range-test.sh <project> --edit '<sed>' [--mixed]` | A real project with its footage, the native renderer built, minutes. Renders a copy of the project in full, edits it, splices with `--changed` and `--range`, and holds the splices to a fresh full render frame by frame. On demand. |
 | Descript unit | `cd descript && npx vitest run` | Nothing; the fixtures are in git. `RUN_EVALS=1` and `RUN_HEAVY=1` add the LLM and slow tiers (keys, DVC media); `npm run test:exact` runs the undo and share-path exactness proofs on whole episodes, left out of the default run for time (run it after touching the edit engine, undo or the silence builders). |
 | FST browser, offline | `just test-fst` | A browser. No Descript calls: each worker serves a saved fixture. |
 | FST browser, live | `just test-fst-live` | A Descript login and `DESCRIPT_FIXTURE_PROJECT`, a project of your own that the suite may edit. On demand only. |

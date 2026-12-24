@@ -12,6 +12,8 @@ export default tseslint.config(
       ".venv/",
       "whisper.cpp/",
       "scripts/",
+      "prep/",
+      "renderer/tools/",
       "examples/",
       "src/compiler/grammar/msm-parser.js",
       "src/compiler/grammar/msm-parser.d.ts",

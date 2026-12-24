@@ -9,7 +9,7 @@ detector's input is 128 px), in 60 s pieces, a few at a time. Measurements: docs
 Coordinates are normalized 0-1 relative to frame dimensions.
 
 Usage:
-  python scripts/generate-face-bounds.py examples/my-video/host.mp4
+  python src/tools/helpers/generate-face-bounds.py examples/my-video/host.mp4
 
 Output:
   examples/my-video/out/face-bounds.json

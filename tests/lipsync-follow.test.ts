@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { formatReading, writeSyncSidecar, type LipsyncReading } from "../src/tools/lipsync";
 
-// The lip-sync measurement's pure parts (scripts/measure-lipsync.py): splitting face boxes into stretches where
+// The lip-sync measurement's pure parts (src/tools/helpers/measure-lipsync.py): splitting face boxes into stretches where
 // the face holds still, the crops those stretches get, the time buckets and the drift trend. The repo has no
 // Python test runner, so each case runs a few lines of Python against the script, through the repo's venv,
 // and hands back JSON. The measurement on real footage is checked by hand (docs/architecture.md § Lip sync).
 
 const ROOT = path.resolve(__dirname, "..");
 const PY = path.join(ROOT, ".venv/bin/python");
-const SCRIPT = path.join(ROOT, "scripts/measure-lipsync.py");
+const SCRIPT = path.join(ROOT, "src/tools/helpers/measure-lipsync.py");
 
 /** Run `body` with the script loaded as `ml`; it must leave its answer in `out`. */
 function py(body: string): unknown {

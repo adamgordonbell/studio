@@ -9,9 +9,9 @@
 //   <cache>/analysis/<picture hash>.plate.far.png        the plate with it painted out
 //
 // Built from samples spread over the whole recording (the person leans and shifts over a take, uncovering the room
-// behind them), each cut out with the Vision person matte of that one frame (scripts/person-matte.swift), by
-// scripts/parallax-plate.py. What the person never moves off is filled by an image model when a key is there
-// (scripts/plate-inpaint), else by OpenCV. A plate of your own, `<recording>.plate.png` beside the recording, is
+// behind them), each cut out with the Vision person matte of that one frame (src/tools/helpers/person-matte.swift), by
+// src/tools/helpers/parallax-plate.py. What the person never moves off is filled by an image model when a key is there
+// (src/tools/helpers/plate-inpaint), else by OpenCV. A plate of your own, `<recording>.plate.png` beside the recording, is
 // used instead. Each window the move is drawn in gets a match: the gain that brings the plate to the recording's
 // exposure there, read just around the person, where the plate shows.
 import { execFileSync } from "node:child_process";
@@ -26,13 +26,13 @@ import { mergeRanges } from "../lib/ranges";
 import { matteBinary, MatteUnavailableError, runMatte } from "./matte";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SCRIPT = path.join(STUDIO_ROOT, "scripts", "parallax-plate.py");
-const INPAINT = path.join(STUDIO_ROOT, "scripts", "plate-inpaint");
-const NEAR_SCRIPT = path.join(STUDIO_ROOT, "scripts", "plate-near.py");
-/** What finds the near object; matches scripts/plate-near.py. */
+const SCRIPT = path.join(STUDIO_ROOT, "src/tools/helpers", "parallax-plate.py");
+const INPAINT = path.join(STUDIO_ROOT, "src/tools/helpers", "plate-inpaint");
+const NEAR_SCRIPT = path.join(STUDIO_ROOT, "src/tools/helpers", "plate-near.py");
+/** What finds the near object; matches src/tools/helpers/plate-near.py. */
 export const NEAR_ANALYSER = "plate-near@1";
 
-/** What makes the plate; a change to the sampling or the maths gets a new version. Matches scripts/parallax-plate.py. */
+/** What makes the plate; a change to the sampling or the maths gets a new version. Matches src/tools/helpers/parallax-plate.py. */
 export const PLATE_ANALYSER = "parallax-plate@3";
 /** Samples over the whole recording: one every SAMPLE_EVERY_S, at least MIN and at most MAX. */
 const SAMPLE_EVERY_S = 4;
@@ -315,7 +315,7 @@ const contentHash = (file: string) => crypto.createHash("sha256").update(readFil
 
 /**
  * The static object in front of the person on the recording's plate, if there is one (a mic arm): found by a depth
- * model on the plate (scripts/plate-near.py), or given as `<recording>.near.png`. Cached beside the plate, and
+ * model on the plate (src/tools/helpers/plate-near.py), or given as `<recording>.near.png`. Cached beside the plate, and
  * found again when the plate changes.
  */
 export function ensureNear(video: string, plate: Plate, o: { analysisDir: string; log?: (s: string) => void }): Near {

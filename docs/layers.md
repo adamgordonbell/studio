@@ -48,7 +48,7 @@ the one the occluder was copied from, and a cut-out with a behind pass still dra
 Each recording gets one named matte (`person`). The design leaves room for `mic` and other objects, each another
 name and another analyser (§ Future directions: SAM 2 or EdgeTAM, Apache-2.0; SAM 3's licence rules it out).
 
-- **Analysis.** `scripts/person-matte.swift`, run by `src/tools/matte.ts`:
+- **Analysis.** `src/tools/helpers/person-matte.swift`, run by `src/tools/matte.ts`:
   - It runs Apple Vision `VNGeneratePersonSegmentationRequest` through a `VNSequenceRequestHandler`, on every frame
     of the stretches asked for, at the quality level asked for (§ Quality).
   - ffmpeg decodes, as the renderer does: `-copyts`, and showinfo gives each frame its own timestamp. Frames are
@@ -56,7 +56,7 @@ name and another analyser (§ Future directions: SAM 2 or EdgeTAM, Apache-2.0; S
     quarter of the pixels to decode), else the recording.
   - Vision returns its mask at its own size whatever the input's aspect (2016 × 1512 at `.accurate`, 512 × 384 at
     `.balanced`, 256 × 192 at `.fast`), so the mask is scaled non-uniformly back to 1920 × 1080.
-  - On Apple silicon `scripts/analyse-onepass.swift` makes it instead (§ One pass): the same output from a hardware
+  - On Apple silicon `src/tools/helpers/analyse-onepass.swift` makes it instead (§ One pass): the same output from a hardware
     decode, in about half the time; for a camera with teeth whitening, with the mouth track from the same frames.
 - **Smoothing.** Each pixel takes the median of its value in three consecutive frames. This removes one-frame
   flicker, and an edge that moves steadily stays where this frame has it. An average ([1 2 1]) was tried first. On
@@ -95,7 +95,7 @@ name and another analyser (§ Future directions: SAM 2 or EdgeTAM, Apache-2.0; S
 
 ## One pass
 
-On Apple silicon the person matte is made by `scripts/analyse-onepass.swift` (`src/tools/onepass.ts`): the matte
+On Apple silicon the person matte is made by `src/tools/helpers/analyse-onepass.swift` (`src/tools/onepass.ts`): the matte
 alone wherever person-matte.swift made it (the worker, a render's needs, `.accurate` for a final render), and for a
 recording that wants the mouth track too (a camera with `teeth:` in studio.yaml, docs/effects.md) both from one
 decode, at compile, where the mouth track is made.
@@ -304,7 +304,7 @@ studio-render: layers.rs ─▶ save_layer(opacity, blur, blend)
 ## The existing cutout
 
 - **How it works now.**
-  - `stack … bg=blur` makes compile run `scripts/generate-mask.py`: MediaPipe's 256 px selfie segmenter, cut at 0.5
+  - `stack … bg=blur` makes compile run `src/tools/helpers/generate-mask.py`: MediaPipe's 256 px selfie segmenter, cut at 0.5
     to black or white, then the recording re-encoded as `foreground-<name>.webm`, VP9 with alpha at 2 Mb/s.
   - The planner adds `mask` entries (z 10) over each `bg=blur` interval, and `MaskLayer` plays the webm full frame on
     top.
@@ -378,7 +378,7 @@ and only when asked:
   log line) into `~/.cache/studio/models/coreml-depth-anything-v2-small@<rev>/` and compiled there once to an
   `.mlmodelc`. Its input is fixed at 518 × 392, whatever the picture's aspect. On the kubecon frame its map
   correlates 0.99 with Base's (the photo card's model).
-- **Analysis.** `scripts/depth-video.swift`, run by `src/tools/depth-video.ts` and compiled into
+- **Analysis.** `src/tools/helpers/depth-video.swift`, run by `src/tools/depth-video.ts` and compiled into
   `~/.cache/studio/bin` as the matte's analyser is. AVAssetReader decodes in hardware, VTPixelTransferSession scales
   to the model's input, and the output is written as the matte is: grey H.264, full range, numbered frames at a
   nominal 30 fps with each frame's recording time in the index, 924 × 520 for a 16:9 recording. It reads the proxy

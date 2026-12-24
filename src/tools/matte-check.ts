@@ -3,7 +3,7 @@
 // a real one's size), or sparse speckle (a still), or at .fast an empty mask, and every layer behind the person
 // shows through it. (The helpers catch an empty mask by asking the safe device about the same frame; a cached one
 // cannot be told from a stretch with nobody in it, so only noise is checked here.) The Swift
-// helpers (scripts/person-matte.swift, person-matte-still.swift, subject-lift.swift) check each mask Vision gives
+// helpers (src/tools/helpers/person-matte.swift, person-matte-still.swift, subject-lift.swift) check each mask Vision gives
 // them and make it again on a safe device (a low-power GPU, the Intel UHD 630 here, whose masks match the CPU's and
 // come about twice as fast; the CPU when there is none, or when it gave noise too), and say so. This is the same measure in TypeScript, for a matte already made (a video matte's sidecar from before the
 // check, or anything the helper missed), and what Studio has learned about the GPU, kept until the next reboot.

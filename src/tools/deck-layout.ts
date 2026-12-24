@@ -1,7 +1,7 @@
 // Deck layout: deck content in the caption lane, and deck content under a hole (the camera or a shot covers it,
 // so it never shows). Read from the last compile's deck capture, so it needs no render.
 //
-//   scripts/deck-layout.py   the measurement (edges in the lane and inside each hole, per deck state)
+//   src/tools/helpers/deck-layout.py   the measurement (edges in the lane and inside each hole, per deck state)
 //   this file                finds the script's compile output and the sheet's place
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
@@ -31,7 +31,7 @@ export function cmdDeckLayout(args: string[]): void {
     process.exit(1);
   }
   if (!sheet && !rest.includes("--json")) sheet = path.join(outDir, "deck-layout.jpg");
-  const pyArgs = [path.join(STUDIO_ROOT, "scripts/deck-layout.py"), outDir, ...rest];
+  const pyArgs = [path.join(STUDIO_ROOT, "src/tools/helpers/deck-layout.py"), outDir, ...rest];
   if (sheet) {
     mkdirSync(path.dirname(sheet), { recursive: true });
     pyArgs.push("--sheet", sheet);

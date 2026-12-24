@@ -5,7 +5,7 @@
 # cargo that is some other version (one not from rustup does not read the pin), the check is skipped with a line
 # saying so, as every check that needs a tool that is not there.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../renderer"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 pin="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
 command -v cargo >/dev/null || { echo "renderer $1: skipped, cargo is not installed (renderer/README.md)"; exit 0; }
 have="$(cargo --version | awk '{ print $2 }')"

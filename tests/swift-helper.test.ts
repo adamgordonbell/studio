@@ -9,7 +9,7 @@ import { tempName } from "../src/lib/atomic";
 import { swiftHelper } from "../src/lib/swift-helper";
 import { ensureLift, LiftUnavailableError } from "../src/tools/subject-lift";
 
-const SOURCE = path.resolve(import.meta.dirname, "../scripts/ocr-text.swift");
+const SOURCE = path.resolve(import.meta.dirname, "../src/tools/helpers/ocr-text.swift");
 
 class ReaderUnavailableError extends Error {
   constructor(why: string) {

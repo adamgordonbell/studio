@@ -1,4 +1,4 @@
-// Studio's Python: the venv `just setup-python` makes at .venv (requirements.txt), which runs scripts/*.py (face
+// Studio's Python: the venv `just setup-python` makes at .venv (requirements.txt), which runs src/tools/helpers/*.py and prep/*.py (face
 // detection, masks, lip sync, frame use, the deck checks). A pinned version (~/.studio-cache/versions/<sha>) or any
 // other git worktree of Studio has no .venv of its own; it uses the main checkout's.
 import { existsSync, readFileSync, statSync } from "node:fs";

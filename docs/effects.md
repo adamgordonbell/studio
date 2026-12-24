@@ -68,12 +68,12 @@ studio-render: effects.rs ─▶ image → grade matrix → look.sksl → teeth.
 
 ## Teeth: analysis and the mask
 
-**Analysis**: `src/tools/mouth.ts` and `scripts/mouth-track.swift`.
+**Analysis**: `src/tools/mouth.ts` and `src/tools/helpers/mouth-track.swift`.
 
 - Apple Vision `VNDetectFaceLandmarksRequest` runs on every frame, at 960 px wide. It reads the proxy when there is a
   current one: the same timestamps, a quarter of the pixels to decode. ffmpeg decodes with `-copyts`, and showinfo
   gives each frame its own timestamp, as the renderer's decoder does.
-- **On Apple silicon** the landmarks come from `scripts/analyse-onepass.swift` instead (`src/tools/onepass.ts`): the
+- **On Apple silicon** the landmarks come from `src/tools/helpers/analyse-onepass.swift` instead (`src/tools/onepass.ts`): the
   frame decoded and scaled to 1920 wide in hardware, and for a camera the person matte made from the same frames,
   so the background worker has nothing left to do for it ([layers.md § One pass](layers.md#one-pass)). The points
   sit about 3 px (at 4K) from mouth-track's. `STUDIO_ANALYSIS=separate` keeps mouth-track.swift.

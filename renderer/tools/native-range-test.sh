@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # native-range-test: `motion render --range` and `--changed` with --engine=native, end to end on a real project.
 #
-#   scripts/native-range-test.sh <project> --edit '<sed expression>' [--range s-e] [--full] [--mixed]
+#   renderer/tools/native-range-test.sh <project> --edit '<sed expression>' [--range s-e] [--full] [--mixed]
 #                                [--work <dir>] [--keep]
 #
 #   <project>   a project folder to copy (new layout: <script>.md, studio.yaml, media/). It is only read: the test
@@ -33,7 +33,7 @@
 # Needs ffmpeg, ffprobe and node; the native renderer built (renderer/README.md).
 
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 SRC="" EDIT="" RANGE="5-8" FAST="--fast" MIXED="" WORK="" KEEP="" REUSE=""
 while [ $# -gt 0 ]; do

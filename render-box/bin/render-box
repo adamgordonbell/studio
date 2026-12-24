@@ -159,7 +159,7 @@ prepare() {   # prepare <k4: 0|1>
     (( found )) || die "brand $brand has no theme folder here (STUDIO_THEMES_DIR, theme_dir:, <project>/theme): the box would render it in the default theme"
   fi
   # lightgrade (the grade's curve, for a regrade) went up with Studio; the box finds it on PATH.
-  box "ln -sfn $(q "$studio/scripts/lightgrade") $(q "$H/.local/bin/lightgrade")"
+  box "ln -sfn $(q "$studio/src/tools/helpers/lightgrade") $(q "$H/.local/bin/lightgrade")"
   local d; for d in faces picturehash; do [[ -d "$H/.cache/studio/$d" ]] && send "$H/.cache/studio/$d" "$(to "$H/.cache/studio/")"; done
   [[ -d "$H/.studio-cache/decks" ]] && send "$H/.studio-cache/decks" "$(to "$H/.studio-cache/")"
   # The project, carrying its cache, minus what no render reads or the box must make itself. Other scripts'

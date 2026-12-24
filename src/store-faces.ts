@@ -1,6 +1,6 @@
 // Face positions in the recording's analysis store (src/store.ts): every sample made of the recording, with the
 // ranges sampled, shared by every script that cuts it. Compile asks for the ranges its cut keeps (padded); only the
-// ranges no script asked for before are detected (scripts/generate-face-bounds.py samples a fixed frame grid, so a
+// ranges no script asked for before are detected (src/tools/helpers/generate-face-bounds.py samples a fixed frame grid, so a
 // sample is the same whichever cut asked for it). The planner reads all of them: samples outside a cut are dropped
 // when they are mapped through it (faceSamplesToOutputTime in src/pipeline.ts).
 //
@@ -23,7 +23,7 @@ export interface FaceSampleJson {
   timeMs: number;
   faces: unknown[];
 }
-/** The face-bounds file's data, as scripts/generate-face-bounds.py writes it. */
+/** The face-bounds file's data, as src/tools/helpers/generate-face-bounds.py writes it. */
 export interface FaceData {
   sampleIntervalMs: number;
   samples: FaceSampleJson[];
@@ -122,7 +122,7 @@ function detect(video: string, ranges: Range[], python: string, repoRoot: string
     execFileSync(
       python,
       [
-        "scripts/generate-face-bounds.py",
+        "src/tools/helpers/generate-face-bounds.py",
         video,
         "--output",
         "faces.json",
@@ -159,7 +159,7 @@ export function ensureStoreFaces(
     edits?: string;
     /** the script cache's face-bounds file and its hash file, from before the store */
     oldCache?: { file: string; hashFile: string };
-    /** the detector (the Python venv's interpreter, and where scripts/ is) */
+    /** the detector (the Python venv's interpreter, and the repo root its helper is under) */
     python: () => string;
     repoRoot: string;
     /** detect over these ranges another way (tests) */

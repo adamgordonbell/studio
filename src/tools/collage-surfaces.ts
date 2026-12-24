@@ -1,6 +1,6 @@
 // Where a look=cutout collage's cut-outs can rest (docs/image-collage.md § Cut-outs): the shelf edges, desk edges
 // and sills in a recording's room, and the side the room's light comes from. Found once per recording by
-// scripts/collage-surfaces.py (OpenCV lines, Depth Anything to confirm a level edge with one depth over it) and kept
+// src/tools/helpers/collage-surfaces.py (OpenCV lines, Depth Anything to confirm a level edge with one depth over it) and kept
 // by the picture's hash:
 //
 //   ~/.cache/studio/collage-surfaces/<picture hash>.json
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SCRIPT = path.join(STUDIO_ROOT, "scripts", "collage-surfaces.py");
+const SCRIPT = path.join(STUDIO_ROOT, "src/tools/helpers", "collage-surfaces.py");
 export const SURFACES_VERSION = "collage-surfaces@6";
 
 /** A level edge something could stand on: its row and its run, shares of the recording. */

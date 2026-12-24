@@ -1,7 +1,7 @@
 // The mouth track: where a recording's open mouth is on each frame, measured once and kept as an analysis sidecar,
 // so teeth whitening is a shader at render (docs/effects.md) and a new strength costs no re-processing.
 //
-//   scripts/mouth-track.swift   Apple Vision face landmarks per frame (inner and outer lips), as JSON lines
+//   src/tools/helpers/mouth-track.swift   Apple Vision face landmarks per frame (inner and outer lips), as JSON lines
 //   openingOf                   those landmarks → the mouth opening as 8 control points
 //   smoothSamples               a small Gaussian over time, so the outline does not shimmer
 //   <cache>/analysis/<picture hash>.mouth.json   the track (src/compositor/mouth.ts MouthTrack), keyed by the

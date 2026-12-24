@@ -2,8 +2,8 @@
 // on the clean plate (the person is a layer of its own), once, and kept by the plate's hash:
 //
 //   <cache>/analysis/<plate hash>.depth-<model>.png                 grey, white near: Core ML's Small on Apple
-//                                                                      silicon (scripts/depth-video.swift --still),
-//                                                                      else scripts/depth-map's Base on the CPU
+//                                                                      silicon (src/tools/helpers/depth-video.swift --still),
+//                                                                      else src/tools/helpers/depth-map's Base on the CPU
 //   <cache>/analysis/<depth hash>.slice-<i>of<n>.png                 slice i: the part at least that near, feathered
 //   <cache>/analysis/<depth>-<matte>-v<n>.near.png                   fg: what is nearer than the person (the photo's
 //                                                                      own depth), and .person-only.png, the matte less it
@@ -37,12 +37,12 @@ export const depthMapFile = (analysisDir: string, hash: string, model: string): 
 /** Why the depth model cannot run here, or null. */
 export function depthProblem(env: NodeJS.ProcessEnv = process.env): string | null {
   const hasUv = (env.PATH ?? "").split(path.delimiter).some((dir) => existsSync(path.join(dir, "uv")));
-  return hasUv ? null : "uv is not installed (scripts/depth-map runs with it)";
+  return hasUv ? null : "uv is not installed (src/tools/helpers/depth-map runs with it)";
 }
 
 /**
  * The image's depth map (white near), made once. On Apple silicon by the Core ML model (a fraction of a second; it
- * falls back to the script, with a log line, when that fails), else by scripts/depth-map. Undefined, with a log
+ * falls back to the script, with a log line, when that fails), else by src/tools/helpers/depth-map. Undefined, with a log
  * line, when it cannot be made.
  */
 export function ensureDepthMap(
@@ -72,7 +72,7 @@ export function ensureDepthMap(
   o.log?.(`Photo card: depth map of ${path.basename(plate)} (Depth Anything V2 on the CPU, once)`);
   try {
     makeFileAtomic(out, (tmp) => {
-      const r = spawnSync(path.join(STUDIO_ROOT, "scripts", "depth-map"), [plate, tmp], {
+      const r = spawnSync(path.join(STUDIO_ROOT, "src/tools/helpers", "depth-map"), [plate, tmp], {
         encoding: "utf-8",
         timeout: 900_000,
       });

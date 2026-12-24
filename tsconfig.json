@@ -15,5 +15,5 @@
     "declaration": true,
     "sourceMap": true
   },
-  "exclude": ["scripts", "tests", "vitest.config.ts", "eslint.config.ts", "descript", "scratch", "render-box", "capture", "deck", "examples"]
+  "exclude": ["scripts", "prep", "renderer", "tests", "vitest.config.ts", "eslint.config.ts", "descript", "scratch", "render-box", "capture", "deck", "examples"]
 }

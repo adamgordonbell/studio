@@ -38,7 +38,7 @@ from mediapipe.tasks import python as mpp
 from mediapipe.tasks.python import vision
 
 SEG_URL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite"
-CACHE = os.path.dirname(os.path.abspath(__file__))  # the model downloads next to this script (gitignored)
+CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "tools", "helpers")  # the helpers' model
 REG = 2  # register at 1/REG resolution
 
 
@@ -529,7 +529,7 @@ def main():
         "plate": os.path.basename(a.out), "canvas": [int(CW), int(CH)], "frame": [W, H],
         "base_position": base, "base_offset": [int(bx), int(by)],
         "unseen": round(float((~seen).mean()), 4),
-        "built": datetime.datetime.now().isoformat(timespec="seconds"), "by": "studio scripts/bg-plate.py",
+        "built": datetime.datetime.now().isoformat(timespec="seconds"), "by": "studio prep/bg-plate.py",
         "args": {"clips": a.clips, "step": a.step, "grow": a.grow, "base": a.base, "position_px": a.position_px,
                  "moving_px": a.moving_px, "relight": a.relight, "harmonize": a.harmonize, "sharp_ratio": a.sharp_ratio, "feather": a.feather},
         "sources": {os.path.basename(k): v for k, v in sources.items()},

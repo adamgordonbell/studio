@@ -23,6 +23,7 @@ import { parse } from "./sync-text.js";
 import type { HeadingDiff, HeadingSides } from "../comp-roundtrip/headings.js";
 import { findComp } from "../comp-edits.js";
 import { followHeadings, placeHeadings, speakerOfLine, type SaidWord } from "./headings.js";
+import { getOrMake } from "../maps.js";
 import { append, readTape, type Tape } from "./tape.js";
 import { pinTakes, type Pinned } from "./takes.js";
 
@@ -79,6 +80,18 @@ function stream(tape: Tape, plays: readonly Played[], draft: string, sources: So
   const played: number[] = [];
   const apart: ApartClip[] = [];
   const words: SaidWord[] = [];
+  // text beside the clips that say a line is no line waiting for its tape: a line heard as often as the draft has it
+  const plain = (norms: readonly string[]) => ` ${norms.filter((n) => !HESITATIONS.has(n)).join(" ")} `;
+  const heard = plays.flatMap((p) => (isApart(p) ? [] : p.toks));
+  const saidBy = new Map<string, string>();
+  const count = (text: string, run: string) => text.split(run).length - 1;
+  const waits = ({ line, norms }: (typeof lines)[number]): boolean => {
+    const spk = read(line), run = plain(norms);
+    if (spk === undefined || !run.trim()) return true;
+    // two spaces between words, so that a run said twice in a row counts twice
+    const said = getOrMake(saidBy, spk, () => plain(heard.flatMap((t) => (tape.toks[t].spk === spk ? [tape.toks[t].norm] : []))).replaceAll(" ", "  "));
+    return count(said, run.replaceAll(" ", "  ").slice(1, -1)) < lines.filter((l) => read(l.line) === spk && plain(l.norms) === run).length;
+  };
   const used = new Set<DraftModelLine>();
   for (const p of plays) {
     if (!isApart(p)) {
@@ -93,7 +106,7 @@ function stream(tape: Tape, plays: readonly Played[], draft: string, sources: So
     const clip = p.why === "text" ? readTextClip(p.text) : { text: p.text };
     const own = lines.filter((l) => labelledLines(l.line) === clip.speaker?.toLowerCase());
     const file = parse(own.length ? clip.text : p.text, { who: () => "", voice: { key: "", label: "" } });
-    const said = p.why === "struck" ? [] : linesSaying(own.length ? own : lines, file.toks.map((t) => t.norm), used);
+    const said = p.why === "struck" ? [] : linesSaying((own.length ? own : lines).filter((l) => p.why !== "text" || waits(l)), file.toks.map((t) => t.norm), used);
     apart.push({ ...p, lines: said.map((l) => l.first) });
     if (!said.length) continue;
     // a clip inside a longer line leaves the line open for the clips that say the rest of it

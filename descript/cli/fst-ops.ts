@@ -2,19 +2,19 @@
 /**
  * fst-ops.ts — plain edits by time, through the running FST server.
  *
- *   descript edge   --comp <name> --at <comp time> [--edge start|end] --to <seq time | +s | -s>
- *   descript edge   --comp <name> --at <comp time> [--edge start|end] --to-word "<words>" [--before|--after] [--word-at <seq time>] [--speaker <name>]
+ *   descript edge   --project <id> --comp <name> --at <comp time> [--edge start|end] --to <seq time | +s | -s>
+ *   descript edge   --project <id> --comp <name> --at <comp time> [--edge start|end] --to-word "<words>" [--before|--after] [--word-at <seq time>] [--speaker <name>]
  *                   (--clip <id> --edge start|end in place of --at: a clip's id outlives an edit, its times do not)
- *   descript mute   --at <seq time> --span <seconds> --speaker <name> --comp <name>
- *   descript cut    --comp <name> --from <comp time> --to <comp time>
- *   descript spread --at <seq time> --first <speaker> [--span <seconds>] --comp <name>
+ *   descript mute   --project <id> --at <seq time> --span <seconds> --speaker <name> --comp <name>
+ *   descript cut    --project <id> --comp <name> --from <comp time> --to <comp time>
+ *   descript spread --project <id> --at <seq time> --first <speaker> [--span <seconds>] --comp <name>
  *
  * Each posts to the route the editor's own gesture uses (`/edit/trim` for an edge drag,
  * `/edit/redact` for a lane selection's silence, `/edit/delete-range` for a fold selection,
  * `/edit/spread`), so it lands in History, is undone the same way, the server relints, and an open
  * tab follows. None is tied to a Problems row; `descript problems show <id>` prints them filled in for a row.
  *
- * Every one also needs `--project <id>`: the project meant. The server ($FST_URL, default port 8772) has one
+ * `--project <id>` is the project meant. The server ($FST_URL, default port 8772) has one
  * loaded, `descript open` says which, and an edit that names another is refused there.
  *
  * Each ends in a receipt (lib/receipt.ts): what is heard differently, by clip; the Problems rows it

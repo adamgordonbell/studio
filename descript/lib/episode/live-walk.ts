@@ -26,7 +26,7 @@ export const STAGES = [
   { name: "data-toml", runs: "writes data.toml", asserts: "it loads as two sequences, the second one unlabelled", minutes: 1 },
   { name: "spread", runs: "edit spread-crosstalk", asserts: "saved, or nothing to spread", minutes: 20 },
   { name: "dump", runs: "dump --sequence, each sequence", asserts: "the interview is all labelled lines, the narration all bare ones", minutes: 10 },
-  { name: "fix-words", runs: "replace-sequence-transcript, then sync", asserts: "the corrected words are in narration.md, which is the sequence's text", minutes: 10 },
+  { name: "fix-words", runs: "replace-sequence-transcript, then sync", asserts: "the corrected words are in narration.md, which is the sequence's text; and in transcript.md a merge, a split and a word beside the other speaker's short turn", minutes: 15 },
   { name: "label", runs: "label --no-imprint", asserts: "every track has its labels", minutes: 30 },
   { name: "build", runs: "build --draft", asserts: "saved, and the composition is in data.toml", minutes: 30 },
   { name: "in-step", runs: "pull --force, check, pull, apply (dry)", asserts: "check holds; the second pull and apply have nothing to do", minutes: 15 },
@@ -191,6 +191,42 @@ export interface Fix {
 export function fixWords(text: string, fixes: readonly Fix[]): { text: string; made: Fix[] } {
   const made = fixes.filter((f) => text.includes(f.from));
   return { text: made.reduce((t, f) => t.replaceAll(f.from, f.to), text), made };
+}
+
+/**
+ * Three edits of a dumped interview, each of words the draft does not have, so that no tape line of it
+ * stops matching: two words made one, one made two, and a word changed next to a turn of a word or two
+ * by the other speaker, which is where people talk at once. A kind the interview has no place for is not made.
+ */
+export function interviewEdits(transcript: string, draft: string): { text: string; made: (Fix & { kind: "merge" | "split" | "beside" })[] } {
+  const turns = transcript.split("\n").map((line) => {
+    const label = /^> ?([^:]{1,40}): */.exec(line);
+    return { line, who: label?.[1], from: label?.[0].length ?? 0, words: label ? line.slice(label[0].length).trim().split(/\s+/) : [] };
+  });
+  const said = turns.filter((t) => t.who !== undefined);
+  const plain = (w: string | undefined, least: number): w is string => w !== undefined && new RegExp(`^[a-z]{${least},}$`).test(w);
+  const free = (words: string): boolean => timesSaid(transcript, words) === 1 && timesSaid(draft, words) === 0;
+  const made: ReturnType<typeof interviewEdits>["made"] = [], used = new Set<(typeof said)[number]>();
+  /** One edit a turn, of `from` where it stands between the words beside it. */
+  const make = (kind: (typeof made)[number]["kind"], turn: (typeof said)[number], from: string, to: string): boolean => {
+    const at = ` ${turn.line.slice(turn.from)} `.indexOf(` ${from} `);
+    if (at < 0 || used.has(turn) || !free(from) || timesSaid(transcript, to) > 0) return false;
+    turn.line = turn.line.slice(0, turn.from + at) + to + turn.line.slice(turn.from + at + from.length);
+    used.add(turn);
+    made.push({ kind, from, to });
+    return true;
+  };
+  // the merge and the split in the middle of a long turn, away from the other speaker
+  const inside = said.filter((t) => t.words.length >= 20).map((t) => ({ t, middle: t.words.slice(8, -8) }));
+  said.some((t, i) => {
+    const short = said[i + 1], last = t.words.at(-1)?.replace(/[.,?!]+$/, "");
+    if (!short || short.who === t.who || short.words.length > 2 || said[i + 2]?.who !== t.who || !plain(last, 4)) return false;
+    const end = t.words.at(-1)?.slice(last.length) ?? "";
+    return make("beside", t, last + end, `${last}${last.at(-1)}${end}`);
+  });
+  inside.some(({ t, middle }) => middle.some((w, i) => plain(w, 4) && plain(middle[i + 1], 4) && make("merge", t, `${w} ${middle[i + 1]}`, w + middle[i + 1])));
+  inside.some(({ t, middle }) => middle.some((w) => plain(w, 8) && make("split", t, w, `${w.slice(0, 4)} ${w.slice(4)}`)));
+  return { text: turns.map((t) => t.line).join("\n"), made };
 }
 
 /** How often the words are said in the text, whatever its capitals, punctuation and line breaks. */

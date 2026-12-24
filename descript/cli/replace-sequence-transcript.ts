@@ -33,7 +33,7 @@ import { formatTimeTenths, minutesAndSeconds } from "../lib/utils.js";
 import { EXIT, runMain } from "./exit.js";
 
 export async function main() {
-  const { positional, options } = commandFlags({ values: ["sequence", "min-anchor"], writes: ["report"], booleans: ["dry-run", "force"] });
+  const { positional, options } = commandFlags("replace-sequence-transcript", { values: ["sequence", "min-anchor"], writes: ["report"], booleans: ["dry-run", "force"] });
   const [input, typed] = positional;
   const cleanedPath = typed && inputPath(typed);
   if (!input || !cleanedPath) {

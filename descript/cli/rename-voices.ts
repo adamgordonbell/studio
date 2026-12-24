@@ -20,7 +20,7 @@ import { resolveProjectId } from "./shared.js";
 import { EXIT, runMain } from "./exit.js";
 
 async function main(): Promise<void> {
-  const { positional: [input, mapArg], options } = commandFlags({ booleans: ["dry-run", "force"] });
+  const { positional: [input, mapArg], options } = commandFlags("rename-voices", { booleans: ["dry-run", "force"] });
   if (!input || !mapArg) {
     console.error("Usage: descript rename-voices <project> old1:new1[,old2:new2] [--dry-run] [--force]");
     process.exit(EXIT.error);

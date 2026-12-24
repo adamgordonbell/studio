@@ -79,7 +79,7 @@ function parseRange(s: string | undefined): [number, number] | undefined {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "range"], reads: ["expect"], booleans: ["apply", "force", "list", "by-index", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("edit-comp", { values: ["comp", "range"], reads: ["expect"], booleans: ["apply", "force", "list", "by-index", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const list = "list" in options;

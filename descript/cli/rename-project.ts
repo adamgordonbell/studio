@@ -17,6 +17,7 @@ import { getDescriptJWT, api, listProjects } from "../lib/descript-api.js";
 import type { ProjectInfo } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
 import { EXIT, runMain } from "./exit.js";
+import { episodeForProject } from "./first-arg.js";
 
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
@@ -29,13 +30,13 @@ function resolveProject(input: string, projects: ProjectInfo[]): ProjectInfo {
     return p;
   }
   const named = projects.filter((x) => (x.name || "") === input);
-  if (named.length === 0) throw new Error(`No project named "${input}"`);
+  if (named.length === 0) throw new Error(episodeForProject(input) ?? `No project named "${input}"`);
   if (named.length > 1) throw new Error(`${named.length} projects named "${input}" — pass an id instead:\n` + named.map((x) => `  ${x.id}`).join("\n"));
   return named[0];
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ booleans: ["dry-run"] });
+  const { positional, options } = commandFlags("rename", { booleans: ["dry-run"] });
   const dryRun = "dry-run" in options;
   const [input, ...nameParts] = positional;
   const newName = nameParts.join(" ").trim();

@@ -113,7 +113,7 @@ export const lintExit = (issuesByRule: LintResult["issuesByRule"]): 0 | 1 =>
   [...issuesByRule.values()].some((issues) => issues.some((i) => i.severity === "error")) ? 1 : 0;
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["rule", "composition", "sequence"], reads: ["draft", "transcript"], readLists: ["sources"], booleans: ["fix", "dry-run", "force", "no-sync", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("lint", { values: ["rule", "composition", "sequence"], reads: ["draft", "transcript"], readLists: ["sources"], booleans: ["fix", "dry-run", "force", "no-sync", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
   const fix = "fix" in options || dryRun;
   const force = "force" in options;

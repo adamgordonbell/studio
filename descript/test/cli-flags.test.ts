@@ -5,7 +5,7 @@
  * a rule accepts is checked on the readers themselves, below; add a case there, not another run.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FlagError, flagAs, numFlag, parseFlags, speakerPairs } from "../cli/flags.js";
+import { commandFlags, FlagError, flagAs, GATE_FLAGS, numFlag, parseFlags, speakerPairs } from "../cli/flags.js";
 import { ourCommands } from "./our-files.js";
 
 const touched = vi.hoisted(() => [] as string[]);
@@ -47,14 +47,14 @@ const source = CLI.text;
 const files = CLI.names;
 
 /** Not commands: modules commands are made of. */
-const MODULES = new Set(["acting", "exit", "problem-rows", "say-receipt", "flags", "shared", "commands", "live-edit", "check-rows", "edit-plan", "edit-report", "return-gate", "open-live", "fst-client", "fst-backend", "fst-html", "ensure-labels", "open-episode", "sse", "fst-save-check", "fst-save-check-worker", "fst-save-checker", "plan-build", "edge-sources", "typed-path"]);
+const MODULES = new Set(["acting", "exit", "problem-rows", "say-receipt", "flags", "shared", "commands", "live-edit", "check-rows", "edit-plan", "edit-report", "return-gate", "open-live", "fst-client", "fst-backend", "fst-html", "ensure-labels", "open-episode", "sse", "fst-save-check", "fst-save-check-worker", "fst-save-checker", "plan-build", "edge-sources", "typed-path", "first-arg"]);
 /** Commands that take no flags of their own, or hand them to another program's parser. All read-only on Descript. */
 const NO_SPEC = new Set(["help", "clock-audit", "gen-backup-with-commits", "roundtrip-diff", "pull-take", "questions"]);
 
 /** What writing to Descript looks like in a command's file: a save, a commit, a new project, an API
  *  write, a write through the FST server; or being a front for one that does (add-media). */
 const WRITES = /finishLiveEdit\(|finishWordsEdit\(|saveLiveEdit\(|\.save\(|editProjectInPlace\(|importProject\(|postCommitsInBatches\(|uploadAsset\(|createPublicApi\(|["'](POST|PUT|PATCH|DELETE)["']|["'`]\/(edit\/|ignore)|from "\.\/fst-ops\.js"|import\("\.\/create-project\.js"\)/;
-const DECLARES = /\b(commandFlags|parseFlags)\(/;
+const DECLARES = /\b(commandFlags|programFlags|parseFlags)\(/;
 
 const commands = files.filter((f) => !MODULES.has(f) && !NO_SPEC.has(f));
 const writers = files.filter((f) => !MODULES.has(f) && WRITES.test(source(f)));
@@ -133,6 +133,42 @@ describe("a command's flags", () => {
     expect(lines.map((l) => /^--([\w-]+): /.exec(l)?.[1]).sort()).toEqual(Object.keys(flags).map((f) => f || "limit").sort());
     for (const [f, v] of Object.entries(flags)) expect(lines.find((l) => l.startsWith(`--${f || "limit"}: `))).toContain(v);
   }, 60_000);
+});
+
+describe("the other way of saving", () => {
+  let printed: string[];
+  beforeEach(() => {
+    printed = [];
+    vi.spyOn(console, "error").mockImplementation((...a) => void printed.push(a.join(" ")));
+    vi.spyOn(process, "exit").mockImplementation(((code: unknown) => { throw new Error(`exit ${String(code)}`); }) as never);
+  });
+  afterEach(() => vi.restoreAllMocks());
+  const said = (typed: () => unknown): string => {
+    expect(typed).toThrow("exit 2");
+    return printed.join("\n");
+  };
+
+  it("--apply on a command that saves without it", () => {
+    expect(said(() => commandFlags("pull", { values: ["composition"], booleans: ["dry-run"] }, ["122", "--apply", "--composition", "draft 2"])))
+      .toBe('pull saves unless --dry-run. Leave out --apply: descript pull 122 --composition "draft 2"');
+  });
+  it("--dry-run on a command that is one; and with --apply too, the line does not save", () => {
+    const says = "apply is already a dry run: nothing is saved until --apply. Leave out --dry-run: descript apply 122";
+    expect(said(() => commandFlags("apply", { booleans: ["apply", ...GATE_FLAGS] }, ["122", "--dry-run"]))).toBe(says);
+    printed = [];
+    expect(said(() => commandFlags("apply", { booleans: ["apply", ...GATE_FLAGS] }, ["122", "--apply", "--dry-run"]))).toBe(says);
+  });
+  it("--dry-run on one that has none gets no line that would save", () => {
+    expect(said(() => commandFlags("delete", {}, ["x", "--dry-run"]))).toBe("delete saves at once: it has no --dry-run. Nothing was done");
+    printed = [];
+    expect(said(() => commandFlags("prune-audio", { booleans: ["prune"] }, ["--prune", "--dry-run"]))).not.toMatch(/descript prune-audio/);
+  });
+  it("either, on one that only reads", () => {
+    expect(said(() => commandFlags("check", {}, ["122", "--apply"]))).toBe("check only reads: it saves nothing. Leave out --apply: descript check 122");
+  });
+  it("a project given to one that works on what the editor has open is refused, not passed over", () => {
+    expect(said(() => commandFlags("cut", { values: ["from"] }, [PROJECT, "--from", "1"]))).toMatch(/^cut takes no project: .* open\. Leave out 0{8}/);
+  });
 });
 
 describe("numFlag", () => {

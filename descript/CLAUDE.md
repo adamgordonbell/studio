@@ -6,7 +6,7 @@ Descript is the **edit layer** of the video pipeline: every cut lives here, neve
 
 ## Commands
 
-`descript help` is the command index (`cli/commands.ts` is the truth; `descript help <cmd>` prints a command's docstring, and `test/cli-surface.test.ts` keeps index and `cli.sh` dispatch in lockstep). Don't maintain a list here. The essentials:
+`descript help` is the command index (`cli/commands.ts` is the truth; what a command takes, how it saves, its exit codes and what it may advise next are its row in `lib/command-table.ts`, which its flags must agree with to compile; `descript help <cmd>` prints the row and the docstring, and `test/cli-surface.test.ts` keeps index and `cli.sh` dispatch in lockstep). Don't maintain a list here. The essentials:
 
 ```bash
 just descript help [<cmd>]                                  # every command, grouped; detail for one

@@ -18,8 +18,8 @@
  *
  * It then prints what it could not decide: words that appeared at the very edge of a kept
  * piece (should the cut grow?), and pieces it could not place. Nothing here edits Descript.
- * The composition is still the old cut: run `descript build --draft <draft> --replace` for a
- * draft that changed, then `descript check`.
+ * The composition may still be the old cut: `descript check` says so, and names the command that
+ * puts each one right (`pull` or `apply`; `build --replace` only for one not edited since its build).
  *
  * It refuses to start from a draft that is not a legal cut of the transcript as it stands
  * (--force overrides): the patch is only as good as the pairing it starts from.
@@ -70,7 +70,7 @@ export function syncVerdict(
 }
 
 async function main() {
-  const { positional, options } = commandFlags({ booleans: ["dry-run", "force"] });
+  const { positional, options } = commandFlags("sync", { booleans: ["dry-run", "force"] });
   const dryRun = "dry-run" in options;
   const force = "force" in options;
 

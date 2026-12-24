@@ -88,7 +88,7 @@ async function fetchCurrentDoc(jwt: string, projectId: string): Promise<Descript
 
 async function main(): Promise<void> {
   // --full is the default's name: one line per commit
-  const { positional: [input], options } = commandFlags({ values: ["composition"], optional: ["replay"], booleans: ["json", "lint", "full"] });
+  const { positional: [input], options } = commandFlags("history", { values: ["composition"], optional: ["replay"], booleans: ["json", "lint", "full"] });
   const json = "json" in options;
   const compFilter = options.composition;
   const replay = orFlagExit(() => numFlag(options, "replay", { min: 1, int: true })); // may be left out

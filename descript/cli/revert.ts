@@ -180,7 +180,7 @@ const refuseChoice = (why: string): never => {
 };
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["run", "since", "row", "op", "sequence", ...RECEIPT_FLAGS.values], booleans: ["apply", "rows", "open", "built-on-ok", "past-rebuild", "force-inexact", "no-sync", "no-batch", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("revert", { values: ["run", "since", "row", "op", "sequence", ...RECEIPT_FLAGS.values], booleans: ["apply", "rows", "open", "built-on-ok", "past-rebuild", "force-inexact", "no-sync", "no-batch", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const [input] = positional;
   if (!input) {

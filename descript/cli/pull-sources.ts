@@ -31,7 +31,7 @@ import { EXIT, runMain } from "./exit.js";
 type NamedRef = MediaRef & { voiceover?: { speakerIdentity?: { displayName?: string } } };
 
 async function main(): Promise<void> {
-  const { positional: [typed], options } = commandFlags({ values: ["filter"], booleans: ["video"] });
+  const { positional: [typed], options } = commandFlags("pull-sources", { values: ["filter"], booleans: ["video"] });
   const videoMode = "video" in options;
   const filterPattern = options.filter?.toLowerCase();
 

@@ -91,7 +91,7 @@ function lintCounts(doc: DescriptDocument): CheckState["lint"] {
 }
 
 export async function main() {
-  const { positional, options } = commandFlags({ values: ["ops", "allow-unproven", "composition", "sequence"], booleans: ["apply", "no-sync", "verbose", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("fix-run", { values: ["ops", "allow-unproven", "composition", "sequence"], booleans: ["apply", "no-sync", "verbose", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const verbose = "verbose" in options;
   const [input] = positional;

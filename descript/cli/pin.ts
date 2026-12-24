@@ -60,7 +60,7 @@ function showTakes(takes: Take[], mark?: number): void {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["project", "speakers"], booleans: ["clear", "takes", "one-speaker", "dry-run"] });
+  const { positional, options } = commandFlags("pin", { values: ["project", "speakers"], booleans: ["clear", "takes", "one-speaker", "dry-run"] });
   const speakers = orFlagExit(() => speakerPairs(options));
   const [typedDraft, sel, what] = positional;
   const draftPath = typedDraft && inputPath(typedDraft);

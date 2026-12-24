@@ -12,7 +12,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "direct-receipt-"));
 vi.stubEnv("FST_STATE_DIR", dir);
 vi.stubEnv("FST_CHAIN_DIR", dir); // no real episode's data.toml is read
 
-import { commandFlags, GATE_FLAGS } from "../cli/flags.js";
+import { programFlags, GATE_FLAGS } from "../cli/flags.js";
 import { finishLiveEdit, notWhollyUndone, type LiveEdit } from "../cli/live-edit.js";
 import { runsOf, unitsToUndo } from "../lib/fst/runs.js";
 import { applyCompEditPlan, audioTaus, findComp, parseCompEditSpecs, planCompEdits } from "../lib/comp-edits.js";
@@ -48,11 +48,11 @@ async function saved(before: ResolvedProject, project: ResolvedProject, over: Pa
   const store = { gate: () => [], preexisting: () => [], discard: () => undefined, loaded: () => ({ doc: before.doc, name: "slice", headRef: "h0" }), save: () => Promise.resolve({ headRef: "h1", serverIndex: 1 }) };
   const out: string[] = [];
   const write = vi.spyOn(process.stdout, "write").mockImplementation((s) => (out.push(String(s)), true));
-  commandFlags({ booleans: GATE_FLAGS }, ["--json"]);
+  programFlags({ booleans: GATE_FLAGS }, ["--json"]);
   try {
     expect(await finishLiveEdit({ store, projectId, project, apply: true, ...over })).toBe(over.apply ?? true);
   } finally {
-    commandFlags({}, []);
+    programFlags({}, []);
     write.mockRestore();
   }
   return JSON.parse(out.find((l) => l.startsWith("{")) ?? "") as Receipt;

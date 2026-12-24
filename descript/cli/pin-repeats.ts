@@ -52,7 +52,7 @@ export function pinsReport({ pins, stale }: Pick<RepeatPins, "pins" | "stale">):
 }
 
 async function main() {
-  const { positional, options } = commandFlags({ values: ["composition"], booleans: ["dry-run"] });
+  const { positional, options } = commandFlags("pins", { values: ["composition"], booleans: ["dry-run"] });
   const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
   const pairs = options.composition ? [episodeComposition(ptr, options.composition)] : ptr.compositions;

@@ -39,7 +39,7 @@ import { EXIT, runMain } from "./exit.js";
 const USAGE = "Usage: descript delete-sequence <project> <sequence name> [--apply] [--force]";
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ booleans: ["apply", "force", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("delete-sequence", { booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const [input, ...rest] = positional;

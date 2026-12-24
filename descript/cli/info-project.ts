@@ -94,7 +94,7 @@ async function loadFromApi(jwt: string, projectId: string): Promise<{ doc: Descr
 }
 
 async function main(): Promise<void> {
-  const [input] = commandFlags({}).positional;
+  const [input] = commandFlags("info", {}).positional;
 
   if (!input) {
     console.error("Usage: descript info <project | path.debackup>");

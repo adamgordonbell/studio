@@ -44,7 +44,7 @@ function fmtAge(ms: number | null, now: number): string {
 }
 
 function main(): void {
-  const { options } = commandFlags({ values: ["days", "llm-model"], booleans: ["prune", "dry-run", "embeddings-only", "llm-only"] });
+  const { options } = commandFlags("prune-cache", { values: ["days", "llm-model"], booleans: ["prune", "dry-run", "embeddings-only", "llm-only"] });
   const typedDays = orFlagExit(() => numFlag(options, "days", { min: 0, int: true }));
   const now = Date.now();
 

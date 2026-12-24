@@ -1,6 +1,7 @@
 /**
  * cli/flags.ts — how a command reads its command line. A command declares the flags it takes, once,
- * and asks `commandFlags` for them; anything else that looks like a flag is an error naming the flag
+ * and asks `commandFlags` for them under its own name; the declaration has the flags its row
+ * (lib/command-table.ts) says it saves by, or does not compile. Anything else that looks like a flag is an error naming the flag
  * and the nearest one the command has, exit 2, before the command reads or writes anything. (An
  * ignored typo is not harmless: many commands save unless --dry-run is given.)
  *
@@ -13,6 +14,9 @@
  *
  * `options` is typed by the declaration, so reading `options.x` of a flag not declared does not compile.
  */
+import { CONTRACTS, savesHow, type CommandName, type ContractOf } from "../lib/command-table.js";
+import { typedLine } from "../lib/command-line.js";
+import { parseProjectId } from "../lib/project-id.js";
 import { inputPath, inputPaths, outputPath } from "./typed-path.js";
 
 export interface FlagSpec {
@@ -170,8 +174,54 @@ let json: "no" | "yes" | "receipt" = "no";
 export const asJson = (): boolean => json !== "no";
 export const receiptOnly = (): boolean => json === "receipt";
 
+/** The command being run and the words after it, as typed; undefined in a program that is no command. */
+let running: { name: CommandName; argv: readonly string[] } | undefined;
+export const runningCommand = (): typeof running => running;
+
+type SavingFlags = { "saves-unless-dry-run": "dry-run"; "needs-apply": "apply"; "read-only": never; "saves-at-once": never };
+type Declared<S extends FlagSpec> = NamesIn<S["booleans"]>;
+type Wanted<N extends CommandName> = SavingFlags[ContractOf<N>["saves"]] | (4 extends ContractOf<N>["exits"][number] ? (typeof GATE_FLAGS)[0] : never);
+/** `unknown` when a declaration has the saving flag its row says, no other one, and the return gate's
+ *  flags where the gate can end it; else a type nothing is, which names the flags that are wrong. */
+export type Agrees<N extends CommandName, S extends FlagSpec> =
+  [Exclude<Wanted<N>, Declared<S>>] extends [never]
+    ? [Exclude<Extract<Declared<S>, "apply" | "dry-run" | (typeof GATE_FLAGS)[0]>, Wanted<N>>] extends [never] ? unknown : { "its row in lib/command-table.ts does not have": Exclude<Extract<Declared<S>, "apply" | "dry-run" | (typeof GATE_FLAGS)[0]>, Wanted<N>> }
+    : { "its row in lib/command-table.ts wants": Exclude<Wanted<N>, Declared<S>> };
+
+/** `--apply` or `--dry-run` typed at a command that has the other way of saving, or none: which way it
+ *  has, and the line to type. Where leaving the flag out would save what was only to be looked at, no line. */
+function wrongSaving(name: CommandName, argv: readonly string[], spec: FlagSpec): FlagError | undefined {
+  const typed = (["apply", "dry-run"] as const).find((f) => argv.includes(`--${f}`) && !spec.booleans?.includes(f));
+  if (!typed) return undefined;
+  const row = CONTRACTS[name], says = `${name} ${savesHow(row)}.`;
+  const wouldSave = row.saves === "saves-at-once" && (!row.onlyWith || row.onlyWith.some((f) => argv.includes(`--${f}`)));
+  if (typed === "dry-run" && wouldSave) return new FlagError(`${says} Nothing was done`);
+  const drop = typed === "dry-run" ? ["--dry-run", "--apply"] : ["--apply"]; // what is typed to look stays a look
+  return new FlagError(`${says} Leave out --${typed}: ${typedLine(name, argv.filter((w) => !drop.includes(w)))}`);
+}
+
+/** A project given to a command that works on the one the editor has open: it would be passed over, and
+ *  the edit made in another. */
+function projectForEditor(name: CommandName, positional: readonly string[]): FlagError | undefined {
+  const id = CONTRACTS[name].first === "open-editor" ? positional.map(parseProjectId).find((p) => p !== null) : undefined;
+  return id ? new FlagError(`${name} takes no project: it works on the one the editor has open. Leave out ${id}; \`descript fst ${id}\` opens that one`) : undefined;
+}
+
 /** A command's own command line, read by its declaration, or exit 2. */
-export const commandFlags = <const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } => {
+export const commandFlags = <N extends CommandName, const S extends FlagSpec>(name: N, spec: S & Agrees<N, S>, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } => {
+  running = { name, argv };
+  return orFlagExit(() => {
+    const wrong = wrongSaving(name, argv, spec);
+    if (wrong) throw wrong;
+    const read = programFlags(spec, argv);
+    const project = projectForEditor(name, read.positional);
+    if (project) throw project;
+    return read;
+  });
+};
+
+/** The command line of a program that is not one of `descript`'s commands, or exit 2. */
+export const programFlags = <const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } => {
   const read = orFlagExit(() => parseFlags(argv, spec));
   json = !("json" in read.options) ? "no" : spec.booleans?.includes(GATE_FLAGS[0]) ? "receipt" : "yes";
   return read;

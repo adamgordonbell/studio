@@ -23,7 +23,7 @@ const MOST = 120;
 const AROUND = 2;
 
 export async function main(): Promise<void> {
-  const { options } = commandFlags({ values: ["comp", "from", "to", "quote"] });
+  const { options } = commandFlags("plays", { values: ["comp", "from", "to", "quote"] });
   const [from, to] = orFlagExit(() => {
     const at = [flagAs(options, "from", (s) => parseTime(s)), flagAs(options, "to", (s) => parseTime(s))] as const;
     if (!options.quote && at[1] !== undefined && at[1] - (at[0] ?? 0) > MOST) throw new FlagError(`--to: at most ${MOST} s after --from`);

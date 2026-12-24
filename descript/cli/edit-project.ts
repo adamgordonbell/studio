@@ -536,7 +536,7 @@ export function loadEditDefaults(): Record<string, OptionTexts | undefined> {
 }
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({
+  const { positional, options } = commandFlags("edit", {
     values: ["name", "composition", "speed", "sequence", "pool", "only", "max-spread", "range"], reads: ["draft", "from"],
     booleans: ["dry-run", "force", "no-sync", ...GATE_FLAGS],
     aliases: { "silent-speed": "speed" }, // the flag's old name

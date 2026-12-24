@@ -100,7 +100,7 @@ function draftChecks(draft: string, against: { sources: Sources<string>; names: 
 }
 
 async function main() {
-  const { positional, options } = commandFlags({ booleans: ["offline", "full"] });
+  const { positional, options } = commandFlags("check", { booleans: ["offline", "full"] });
   const offline = options.offline === "true";
 
   const ptr = openEpisode(positional[0]);

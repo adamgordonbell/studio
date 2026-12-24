@@ -158,7 +158,7 @@ export {
 // --- Main (CLI only) ---
 
 async function main(): Promise<void> {
-  const { positional: [typed], options } = commandFlags({ booleans: ["flatten"] });
+  const { positional: [typed], options } = commandFlags("import", { booleans: ["flatten"] });
   const flatten = "flatten" in options;
 
   if (!typed) {

@@ -567,7 +567,7 @@ const FLAGS = {
 } as const;
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags(FLAGS);
+  const { positional, options } = commandFlags("problems", FLAGS);
   const verb = (["list", "next", "show", "resolve", "review", "fix"].includes(positional[0]) ? positional.shift() : undefined) ?? "list";
   if (options.rule != null) ruleOf(options.rule); // an unknown one is a typo, not an empty list
   if (options.tier != null && !TIERS.includes(options.tier)) throw new Error(`--tier is one of ${TIERS.join(", ")}, not "${options.tier}"`);

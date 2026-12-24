@@ -21,7 +21,7 @@ function formatAge(ms: number): string {
 
 async function main() {
   // the count is a plain argument, not a flag; read under the same rule
-  const [limit = "50"] = commandFlags({}).positional;
+  const [limit = "50"] = commandFlags("clean", {}).positional;
   const count = orFlagExit(() => numFlag({ limit }, "limit", { min: 1, int: true }));
   const jwt = getDescriptJWT();
   const projects = await listProjects(jwt, { limit: count });

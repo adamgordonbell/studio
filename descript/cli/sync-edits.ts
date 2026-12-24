@@ -190,7 +190,7 @@ export async function syncEdits(dir: string, verbose = false, force = false): Pr
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { positional: [dir], options } = commandFlags({ booleans: ["verbose", "force"] });
+  const { positional: [dir], options } = commandFlags("sync-edits", { booleans: ["verbose", "force"] });
   if (!dir) {
     console.error("Usage: just descript sync-edits <dir>");
     process.exit(EXIT.error);

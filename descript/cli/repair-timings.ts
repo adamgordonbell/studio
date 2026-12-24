@@ -29,7 +29,7 @@ import { formatTimeHundredths } from "../lib/utils.js";
 import { EXIT, runMain } from "./exit.js";
 
 async function main() {
-  const { positional, options } = commandFlags({ values: ["sequence"], booleans: ["dry-run", "force"] });
+  const { positional, options } = commandFlags("repair-timings", { values: ["sequence"], booleans: ["dry-run", "force"] });
   const [input] = positional;
   if (!input) {
     console.error("usage: repair-timings <project|uuid> [--sequence <name>] [--dry-run] [--force]");

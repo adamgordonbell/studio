@@ -205,7 +205,7 @@ export async function recordBuilt(dataToml: string, name: string, doc: DescriptD
 }
 
 export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["name", "sequence", "speakers", "limit", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], reads: ["draft"], writes: ["report"], readLists: ["source-audio"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("build", { values: ["name", "sequence", "speakers", "limit", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], reads: ["draft"], writes: ["report"], readLists: ["source-audio"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
 
   const { speakerOverrides, refine, limit } = orFlagExit(() => ({
     speakerOverrides: speakerPairs(options), // e.g. "narrator:Host,host:Host,guest:Guest"

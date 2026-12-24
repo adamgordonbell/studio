@@ -18,7 +18,7 @@
 import { commandFlags } from "./flags.js";
 import { EXIT, runMain } from "./exit.js";
 
-const { positional: [project, name, ...recordings], options } = commandFlags({ values: ["from", "speakers"] });
+const { positional: [project, name, ...recordings], options } = commandFlags("add-media", { values: ["from", "speakers"] });
 if (!project || !name || recordings.length === 0) {
   console.error('Usage: descript add-media <project-id> <sequence-name> [--speakers "Name"] <file1> [file2 ...]\n' +
     '       descript add-media <project-id> <sequence-name> --from <source project> [--speakers "Name"] <recording name> [...]');

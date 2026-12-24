@@ -96,7 +96,7 @@ export function neededFragments(tl: MixTimeline, providers: Map<string, SegmentF
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "range", "source"], writes: ["out"], booleans: ["force"] });
+  const { positional, options } = commandFlags("export-wav", { values: ["comp", "range", "source"], writes: ["out"], booleans: ["force"] });
   if (positional.length === 0) throw new Error(USAGE);
 
   const source = (options.source ?? "original") as Source;

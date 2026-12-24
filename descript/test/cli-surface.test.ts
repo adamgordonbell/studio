@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { COMMANDS, allInvocableNames } from "../cli/commands.js";
+import { CONTRACTS, type ExitCode } from "../lib/command-table.js";
 import { ourText } from "./our-files.js";
 
 // Drift guard for the descript CLI command surface. cli/commands.ts is the single
@@ -9,7 +10,8 @@ import { ourText } from "./our-files.js";
 // the actual cli.sh dispatch, so no command can be undocumented (the trap that hid
 // `delete`/`list`) and help can't drift (the stale `rename` entry). See help.ts.
 
-const FILES = new Set([...Object.keys(ourText("cli/*", "scripts/pull-asset.ts", "scripts/live-walk.ts")), "python/tile.py"]);
+const TEXT = ourText("cli/*", "scripts/pull-asset.ts", "scripts/live-walk.ts");
+const FILES = new Set([...Object.keys(TEXT), "python/tile.py"]);
 
 /** Dispatch case labels from cli.sh, e.g. `restore-alignment|restore)` → ["restore-alignment","restore"]. */
 function dispatchCases(): string[] {
@@ -48,6 +50,13 @@ describe("descript CLI command surface", () => {
       expect(manifest.has(name), `${name} missing from cli/commands.ts`).toBe(true);
       expect(dispatch.has(name), `${name} missing from cli.sh`).toBe(true);
     }
+  });
+
+  it("an exit code a command's own file names is in its row", () => {
+    const names: [RegExp, ExitCode][] = [[/EXIT\.refused\b|finish(Live|Words)Edit\(/, 1], [/EXIT\.partial\b/, 3], [/\.\.\.GATE_FLAGS/, 4]];
+    const several = new Set(COMMANDS.filter((c) => COMMANDS.some((d) => d !== c && d.file === c.file)).map((c) => c.file)); // whose code it is cannot be read off
+    const missing = COMMANDS.filter((c) => TEXT[c.file] && !several.has(c.file)).flatMap((c) => names.flatMap(([says, code]) => (says.test(TEXT[c.file]) && !CONTRACTS[c.name].exits.includes(code) ? [`${c.name}: ${code}`] : [])));
+    expect(missing).toEqual([]);
   });
 
   it("has no duplicate names/aliases", () => {

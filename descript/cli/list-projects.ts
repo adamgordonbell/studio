@@ -8,7 +8,7 @@ import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { runMain } from "./exit.js";
 
 async function main(): Promise<void> {
-  const { options } = commandFlags({ values: ["limit"], booleans: ["all"] });
+  const { options } = commandFlags("list", { values: ["limit"], booleans: ["all"] });
   const typed = orFlagExit(() => numFlag(options, "limit", { min: 1, int: true }));
   const limit = "all" in options ? 9999 : (typed ?? 10);
   const projects = await listProjects(getDescriptJWT(), { limit });

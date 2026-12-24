@@ -127,7 +127,7 @@ async function fetchAsset(jwt: () => string, projectId: string, result: TaskResu
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "voice", "model", "limit"], booleans: ["dry-run", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("add-narration", { values: ["comp", "voice", "model", "limit"], booleans: ["dry-run", ...GATE_FLAGS] });
   const [input] = positional;
   if (!input) {
     console.error(USAGE);

@@ -199,12 +199,7 @@ export async function api<T = unknown>(method: string, urlPath: string, data: un
 
 // ─── Utilities ───────────────────────────────────────────────────────────────
 
-export function parseProjectId(input: string): string | null {
-  if (/^[0-9a-f-]{36}$/.test(input)) return input;
-  const match = input.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/);
-  if (match) return match[1];
-  return null;
-}
+export { parseProjectId } from "../project-id.js";
 
 export function jwtTimeRemaining(jwt: string): number {
   const payload = JSON.parse(

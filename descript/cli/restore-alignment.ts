@@ -78,7 +78,7 @@ async function loadBackup(path: string): Promise<DescriptDocument> {
 }
 
 async function main(): Promise<void> {
-  const { positional: [input], options } = commandFlags({ values: ["tracks"], reads: ["from"], booleans: ["dry-run", "all-tracks"] });
+  const { positional: [input], options } = commandFlags("restore-alignment", { values: ["tracks"], reads: ["from"], booleans: ["dry-run", "all-tracks"] });
   const dryRun = "dry-run" in options;
   const allTracks = "all-tracks" in options;
   const backupPath = options.from;

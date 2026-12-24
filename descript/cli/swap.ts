@@ -88,7 +88,7 @@ export const swapRow = (comp: string, line: { first: number }, plan: { oldWords:
   }, null);
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["speakers", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], reads: ["draft"], readLists: ["source-audio"], booleans: ["apply", "force", "one-speaker", "skip-narration", "llm-match", "no-refine-loud-cuts", "no-label", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("swap", { values: ["speakers", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], reads: ["draft"], readLists: ["source-audio"], booleans: ["apply", "force", "one-speaker", "skip-narration", "llm-match", "no-refine-loud-cuts", "no-label", ...GATE_FLAGS] });
   const [input, compName, sel] = positional;
   const apply = "apply" in options;
   const force = "force" in options;

@@ -21,6 +21,7 @@ import { compositionOrExit } from "./shared.js";
 import { assetGuidOf, compositionCuts, cutFile, notCarried } from "../lib/composition-source.js";
 import { commandFlags } from "./flags.js";
 import { EXIT, runMain } from "./exit.js";
+import { episodeForProject } from "./first-arg.js";
 
 /**
  * Format a project.yaml as a plain string (no yaml dependency needed).
@@ -50,7 +51,7 @@ function formatProjectYaml(opts: {
 }
 
 async function main(): Promise<void> {
-  const { positional: [input, compositionName], options } = commandFlags({ writes: ["out"], aliases: { output: "out" } });
+  const { positional: [input, compositionName], options } = commandFlags("export-edits", { writes: ["out"], aliases: { output: "out" } });
   const outDir = options.out;
 
   if (!input || !compositionName) {
@@ -60,7 +61,7 @@ async function main(): Promise<void> {
 
   const projectId = parseProjectId(input);
   if (!projectId) {
-    console.error(`Cannot parse project ID from: ${input}`);
+    console.error(episodeForProject(input) ?? `Cannot parse project ID from: ${input}`);
     process.exit(EXIT.error);
   }
 

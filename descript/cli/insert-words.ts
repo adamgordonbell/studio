@@ -53,7 +53,7 @@ import type { DescriptDocument } from "../lib/types.js";
 import { EXIT, exitFor, runMain } from "./exit.js";
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ reads: ["breaks-from"], booleans: ["apply", "force", "include-quiet", "force-displace"] });
+  const { positional, options } = commandFlags("insert-words", { reads: ["breaks-from"], booleans: ["apply", "force", "include-quiet", "force-displace"] });
   const [input, plannedIn] = positional;
   const planPath = plannedIn && inputPath(plannedIn);
   if (!input || (!planPath && !options["breaks-from"])) {

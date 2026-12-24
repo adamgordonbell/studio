@@ -25,7 +25,7 @@ import { dataTomlOfProject } from "./open-episode.js";
 import { runMain } from "./exit.js";
 
 async function main() {
-  const { positional, options } = commandFlags({ values: ["sequence", "composition"], readLists: ["source"], booleans: ["force", "segments", "no-imprint"], aliases: { "source-audio": "source" } });
+  const { positional, options } = commandFlags("label", { values: ["sequence", "composition"], readLists: ["source"], booleans: ["force", "segments", "no-imprint"], aliases: { "source-audio": "source" } });
   const input = positional[0] || null;
   const force = options.force === "true";
   const segments = options.segments === "true"; // also run the LLM logical-segment pass

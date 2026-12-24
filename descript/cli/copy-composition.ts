@@ -19,7 +19,7 @@ import { EXIT, runMain } from "./exit.js";
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["name"], booleans: ["force", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("copy-composition", { values: ["name"], booleans: ["force", ...GATE_FLAGS] });
   const force = options.force === "true";
   const newName = options.name;
 

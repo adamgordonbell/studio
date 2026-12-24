@@ -127,7 +127,7 @@ export const unplacedLines = (unplaced: DraftPlan["asPush"]["unplaced"]): string
 ];
 
 async function pull(rest: string[]): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp"], writes: ["out"] }, rest);
+  const { positional, options } = commandFlags("comp-pull", { values: ["comp"], writes: ["out"] }, rest);
   const [input] = positional;
   if (!input || !options.out) {
     console.error("Usage: descript comp-pull <project> --comp <name> --out <dir|file.md>");
@@ -161,7 +161,7 @@ function findMap(edited: string, explicit?: string): string {
 }
 
 async function push(rest: string[]): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp"], reads: ["map", "seams-base"], writes: ["seams"], booleans: ["apply", "allow-refused", ...GATE_FLAGS] }, rest);
+  const { positional, options } = commandFlags("comp-push", { values: ["comp"], reads: ["map", "seams-base"], writes: ["seams"], booleans: ["apply", "allow-refused", ...GATE_FLAGS] }, rest);
   const apply = "apply" in options;
   const allowRefused = "allow-refused" in options;
   const [input, typed] = positional;
@@ -299,7 +299,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, plan, apply
 
 /** descript apply: the episode's own draft → its composition, in place. */
 export async function applyDraft(rest: string[]): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["composition"], writes: ["seams"], booleans: ["apply", "restore", ...GATE_FLAGS] }, rest);
+  const { positional, options } = commandFlags("apply", { values: ["composition"], writes: ["seams"], booleans: ["apply", "restore", ...GATE_FLAGS] }, rest);
   const apply = "apply" in options;
   const ptr = openEpisode(positional[0]);
   const pair = episodeComposition(ptr, options.composition);
@@ -392,7 +392,7 @@ export async function applyDraft(rest: string[]): Promise<void> {
 }
 
 function times(rest: string[]): void {
-  const { positional, options } = commandFlags({ writes: ["out"] }, rest);
+  const { positional, options } = commandFlags("comp-times", { writes: ["out"] }, rest);
   const [olderPath, newerPath] = positional.map(inputPath);
   if (!olderPath || !newerPath) {
     console.error("Usage: descript comp-times <older.map.json> <newer.map.json> [--out file.md]");
@@ -405,7 +405,7 @@ function times(rest: string[]): void {
 }
 
 function seams(rest: string[]): void {
-  const [older, newer, outDir] = commandFlags({}, rest).positional;
+  const [older, newer, outDir] = commandFlags("comp-seams", {}, rest).positional;
   if (!older || !newer || !outDir) {
     console.error("Usage: descript comp-seams <older.map.json> <newer.map.json> <out-dir>");
     process.exit(EXIT.error);

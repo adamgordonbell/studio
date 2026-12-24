@@ -19,6 +19,7 @@ import { EXIT } from "./exit.js";
 
 const argv = process.argv.slice(2);
 const { positional, options } = commandFlags(
+  "fst",
   {
     values: ["comp", "port"], reads: ["labels-dir", "offline"], writes: ["state-dir"], readLists: ["source"],
     booleans: ["allow-write", "no-open", "no-resume", "no-client-build", "no-lint-cache", ...GATE_FLAGS],

@@ -7,6 +7,7 @@ import { dataTomlForProject, episodeNamed, findDataToml, loadEpisodePointers, ty
 import type { EpisodeSequences } from "../lib/build/speaker-route.js";
 import { pickSequence } from "../lib/episode/sequence-markdown.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { noEpisode } from "./first-arg.js";
 import { callerDir } from "./typed-path.js";
 import { compositionOrExit } from "./shared.js";
 import { EXIT } from "./exit.js";
@@ -22,7 +23,16 @@ function orExit<T>(read: () => T): T {
 
 /** For a command that takes an episode: a folder, a data.toml, a number, or nothing (the
  *  nearest data.toml at or above). */
-export const openEpisode = (arg: string | undefined): EpisodePointers => orExit(() => loadEpisodePointers(findDataToml(arg, callerDir())));
+export const openEpisode = (arg: string | undefined): EpisodePointers => {
+  let dataToml: string;
+  try {
+    dataToml = findDataToml(arg, callerDir());
+  } catch (e) {
+    console.error(noEpisode(arg, (e as Error).message));
+    process.exit(EXIT.error);
+  }
+  return orExit(() => loadEpisodePointers(dataToml));
+};
 
 /** For a command that takes a project or an episode: null means a project. */
 export const openEpisodeIfNamed = (arg: string): EpisodePointers | null => orExit(() => episodeNamed(arg, callerDir()));

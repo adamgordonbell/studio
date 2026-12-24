@@ -71,7 +71,7 @@ async function progressOnStderr<T>(load: () => Promise<T>): Promise<T> {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "format", "offset", "duration"], reads: ["mp3", "from"], writes: ["out", "mp3-out"], booleans: ["force"] });
+  const { positional, options } = commandFlags("chapters", { values: ["comp", "format", "offset", "duration"], reads: ["mp3", "from"], writes: ["out", "mp3-out"], booleans: ["force"] });
   const typed = options.comp;
   const format = (options.format ?? "podcast") as Format;
   if (!FORMATS.includes(format)) fail(`--format must be one of ${FORMATS.join(", ")}`);

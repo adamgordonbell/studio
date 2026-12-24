@@ -17,6 +17,7 @@ import { sequenceLabel } from "../lib/doc-helpers.js";
 import { CompositionNameError, requireComposition, selectComposition, soleComposition } from "../lib/pick-comp.js";
 import type { ProjectInfo, ResolvedSequence } from "../lib/types.js";
 import { EXIT } from "./exit.js";
+import { episodeForProject } from "./first-arg.js";
 
 // ─── Interactive picker ──────────────────────────────────────────────────────
 
@@ -166,6 +167,11 @@ export function projectAndComposition([first, ...rest]: readonly string[]): { pr
  * the progress lines: a command whose stdout is its document passes console.error.
  */
 export async function resolveProjectId(input: string | null | undefined, say: (line: string) => void = console.log): Promise<{ jwt: string; projectId: string }> {
+  const episode = input ? episodeForProject(input) : undefined;
+  if (episode) {
+    console.error(episode);
+    process.exit(EXIT.error);
+  }
   say("1. Authenticating...");
   const jwt = getDescriptJWT();
   say(`   JWT acquired (expires in ${jwtTimeRemaining(jwt)}s)`);

@@ -49,7 +49,7 @@ import { EXIT, runMain } from "./exit.js";
 const USAGE = "Usage: descript add-sequence <project> <new sequence name> --from <existing sequence> [--apply] [--force]";
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["from"], booleans: ["apply", "force", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags("add-sequence", { values: ["from"], booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const [input, name] = positional;

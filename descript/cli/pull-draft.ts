@@ -56,7 +56,7 @@ import { EXIT, runMain } from "./exit.js";
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["composition"], booleans: ["dry-run", "force", "after-edit", "quiet-in-step"] });
+  const { positional, options } = commandFlags("pull", { values: ["composition"], booleans: ["dry-run", "force", "after-edit", "quiet-in-step"] });
   const dryRun = "dry-run" in options;
 
   const ptr = openEpisode(positional[0]);

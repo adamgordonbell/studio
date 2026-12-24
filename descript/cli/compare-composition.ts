@@ -277,7 +277,7 @@ function printResults(results: ComparisonResults): number {
 // ─── Main ───────────────────────────────────────────────────────────────────
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["project", "comp"] });
+  const { positional, options } = commandFlags("compare", { values: ["project", "comp"] });
   const [draftPath, rtPath] = positional.map(inputPath);
   const { project: projectInput, comp: compName } = options;
 

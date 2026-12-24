@@ -4,18 +4,18 @@
  *
  *   npx tsx test/build-composition/verbatim/eval.ts [--fixture identical.json] [--one-speaker] [--llm] [-v]
  *
- * Runs the fixture's lines twice through the production cascade (draft order, priorEnd threaded
- * as build-composition's Stage 2b does): once bare, once with each line anchored at its true start
+ * Places the fixture's lines twice as a build does (`placeLines`): once bare, once with each line anchored at its true start
  * (what a take-picker writes as `{@t}`). Scores each line: right (on the picked take), wrong-take
  * (on another take of the same line), wrong (somewhere else), miss. -v lists the non-right lines.
  */
 import type { RefT } from "../../../lib/clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
-import { splitHyphenatedWords } from "../../../lib/build/route-words";
-import { locateOne, buildAlignmentBySpeaker, cascadeWith, type MatchContext } from "../../../lib/build/match-cascade";
-import { splitHyphens } from "../../../lib/build/match-quote";
-import { asAudioTime, type AlignmentWord, type SpeakerId } from "../../../lib/types";
+import { matchOf } from "../../../lib/build/line-outcome";
+import { placeLines } from "../../../lib/build/place-lines";
+import { routeWords } from "../../../lib/build/route-words";
+import type { ScriptSegment } from "../../../lib/script";
+import { asAudioTime, type AlignmentWord, type SpeakerId, type SpeakerRoute } from "../../../lib/types";
 
 interface RawWord { word: string; startTime: number; endTime: number; speakerId?: string }
 interface Line { text: string; start: number; end: number; tag: string; takes: [number, number][] }
@@ -31,10 +31,8 @@ const recording: AlignmentWord<RefT>[] = raw.map((w) => ({
   word: w.word, startTime: asAudioTime(w.startTime), endTime: asAudioTime(w.endTime),
   speaker: w.speakerId ? { speakerId: w.speakerId as SpeakerId } : undefined,
 }));
-const words = splitHyphenatedWords(buildAlignmentBySpeaker([{ speakerId, alignment: recording }], { oneSpeaker: flag("--one-speaker") }).get(speakerId)!);
-const alignmentBySpeaker = new Map([[speakerId, words]]);
-
-const cascade = cascadeWith(flag("--llm") ? (await import("../../../lib/build/llm-match")).findPassagesByLlm : undefined);
+const route: SpeakerRoute = { sequenceName: "talk", mediaRefId: "talk", speakerId, alignment: recording, chunks: [], confidence: 1 };
+const words = routeWords([route], [], flag("--one-speaker"));
 
 function score(line: Line, m: { startTime: number; endTime: number } | null): string {
   if (!m) return "miss";
@@ -52,23 +50,17 @@ const group = (tag: string) =>
   : tag.includes("moved") ? "moved" : tag.split("+")[0];
 
 async function run(name: string, anchored: boolean) {
-  let priorEnd: number | undefined;
   const tally: Record<string, Record<string, number>> = {};
   const bad: string[] = [];
-  for (const line of lines) {
-    const query = {
-      text: splitHyphens(line.text), speakerId,
-      preferredTime: priorEnd === undefined ? undefined : asAudioTime(priorEnd),
-      anchor: anchored ? asAudioTime(line.start) : undefined,
-    };
-    const ctx = { alignment: words, alignmentBySpeaker, priorEnd: query.preferredTime } as MatchContext;
-    const r = await locateOne(query, ctx, cascade);
-    const m = r.kind === "matched" ? r.match : null;
+  const findPassages = flag("--llm") ? (await import("../../../lib/build/llm-match")).findPassagesByLlm : undefined;
+  const segs = lines.map((line): ScriptSegment => ({ type: "speech", speaker: "matt", text: line.text, ...(anchored ? { anchor: line.start } : {}) }));
+  const placed = await placeLines(segs, new Map([["matt", [route]]]), words, { say: () => {}, findPassages });
+  for (const [i, line] of lines.entries()) {
+    const m = matchOf(placed.get(segs[i]));
     const s = score(line, m);
     const g = (tally[group(line.tag)] ??= {});
     g[s] = (g[s] ?? 0) + 1;
     if (s !== "right") bad.push(`   ${s.padEnd(10)} ${line.tag.padEnd(18)} @${line.start.toFixed(0)}s → ${m ? m.startTime.toFixed(0) + "s" : "-"}  ${line.text.slice(0, 70)}`);
-    if (m) priorEnd = m.endTime;
   }
   console.log(`\n== ${name}`);
   for (const [g, t] of Object.entries(tally)) {

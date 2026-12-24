@@ -1,17 +1,15 @@
 /**
  * lib/episode/pin-repeats.ts — a `{@t}` on each line of a draft that is said again right after itself.
  *
- * The matcher takes the place closest to the lines around; whoever records a script means the last of a run of
- * retakes (lib/build/repeats.ts finds the runs). The choice is written into the draft, where it can be
- * read and changed. A `{@t}` that names no place any more, because the line was recorded again, is
+ * A build plays the last of a run of retakes (lib/build/choose-places.ts). The choice is written into the
+ * draft, where it can be read and changed. A `{@t}` that names no place any more, because the line was recorded again, is
  * chosen anew by the same rule.
  *
  * Pure: a tape and a draft in, a draft out. A second run changes nothing.
  */
 
-import { draftLines, setAnchor, type DraftLine, type Take } from "../build/draft-lines.js";
-import { guessOf } from "../build/near-lines.js";
-import { repeatedLines } from "../build/repeats.js";
+import { draftLines, setAnchor, type DraftLine } from "../build/draft-lines.js";
+import { guessOf, repeatedLines, takeTimes, type Span } from "../build/repeats.js";
 import { whyUnplaced } from "../build/unplaced.js";
 import { mustGet } from "../maps.js";
 import { placeOnTape } from "./takes.js";
@@ -22,9 +20,7 @@ export interface RepeatPin {
   line: number;
   text: string;
   /** the run, first to last: the pin names the last */
-  takes: Take[];
-  /** no line around it is near the run, so it plays the last already */
-  guess?: true;
+  takes: readonly Span[];
 }
 /** A line whose `{@t}` was near no place that says it. */
 export interface StalePin {
@@ -42,16 +38,16 @@ export interface RepeatPins {
 
 /** The lines with no `{@t}` that are said again and are no guess (`Meant.guessed`, said apart), by their line in the draft. */
 export async function unpinnedRepeats(tape: Tape, draft: string): Promise<RepeatPin[]> {
-  return (await read(tape, draft)).repeats.filter((r) => !r.guess);
+  return (await read(tape, draft)).repeats;
 }
 
 async function read(tape: Tape, draft: string) {
-  const { model, speech, outcomes, words } = await placeOnTape(tape, draft);
+  const { model, speech, outcomes } = await placeOnTape(tape, draft);
   const lines = draftLines(draft).map((l) => ({ ...l, outcome: outcomes.get(model.segments[l.segIdx[0]]) }));
   const of = new Map(lines.map((l) => [model.segments[l.segIdx[0]], l]));
-  const repeats = repeatedLines(speech, outcomes, words).map(({ seg, takes }): RepeatPin => {
+  const repeats = repeatedLines(speech, outcomes).map(({ seg, takes }): RepeatPin => {
     const { first, text } = mustGet(of, seg, "line");
-    return { line: first, text, takes, ...(guessOf(outcomes.get(seg)) ? { guess: true } : {}) };
+    return { line: first, text, takes };
   });
   return { lines, repeats };
 }
@@ -87,7 +83,7 @@ async function chooseAnew(tape: Tape, draft: string, line: DraftLine): Promise<S
   const outcome = lines.find((l) => l.first === line.first)?.outcome;
   // no line around it says which: its `{@t}` stays, and with it the warning, for a person to choose
   const guess = guessOf(outcome);
-  if (guess) return { why: whyUnplaced({ kind: "ambiguous", at: [guess.at, ...guess.others].sort((a, b) => a - b) }) };
+  if (guess) return { why: `fits more than one place (${takeTimes([guess.at, ...guess.others].sort((a, b) => a - b).slice(0, 4).map((start) => ({ start, end: start })))}${guess.others.length > 3 ? ", …" : ""}): pin one with {@t}, or quote more of it` };
   if (outcome?.kind === "placed") return { at: outcome.match.startTime };
   return { why: outcome?.kind === "unplaced" ? whyUnplaced(outcome.why) : "not placed" };
 }

@@ -5,7 +5,7 @@
  * file is everything the tier needs and nothing else knows: the API client and its key, the
  * prompt, the embedding pre-filter that narrows the transcript to ~400-600 words, the response
  * cache and the debug log. The matcher sees one function, `findPassagesByLlm`, through the
- * `FindPassages` type in match-cascade.ts.
+ * `FindPassages` type in by-meaning.ts.
  */
 
 import fs from "node:fs";
@@ -15,7 +15,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { loadStudioEnv } from "../env.js";
 import { embedTexts, cosineSim, hashText, getLLMCache } from "../embed-utils.js";
 import { findUniqueSubstringMatch } from "./match-quote.js";
-import type { FindPassages } from "./match-cascade.js";
+import type { FindPassages } from "./by-meaning.js";
 
 let _client: Anthropic | null = null;
 function getClient() {
@@ -522,8 +522,8 @@ export const findPassagesByLlm: FindPassages = async (draftText, { transcript, g
 
   // ── Substring fast path ──
   // Unique verbatim match anywhere: highest-confidence shortcut. Catches
-  // pull-quotes the human copied verbatim from the transcript. (In the cascade
-  // uniqueSubstring already ran on the same input; the pre-warm asks about every line.)
+  // pull-quotes the human copied verbatim from the transcript. (The build asks
+  // about lines it did not find so; the pre-warm asks about every line.)
   const uniqueMatch = findUniqueSubstringMatch(draftText, transcript);
   if (uniqueMatch !== null) {
     logCall(

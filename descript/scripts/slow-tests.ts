@@ -13,7 +13,6 @@ export const SLOW: Record<string, string> = {
   "test/media-into-project.test.ts": "one whole create-project run into a project. Cheap: a small built document in place of the fixture",
   // whole episodes: these belong in the exactness tier, or on the slice
   "test/build-composition/golden-build.test.ts": "one whole-episode build against a stored result, the shortest of three (the others are in the exactness tier). Cheap: a made draft of a few lines",
-  "test/build-composition/cascade-no-llm.test.ts": "places a whole episode\'s quotes, then tries each near-verbatim rule alone on a third of them. Cheap: the first 30 minutes of the draft, the episode in the exactness tier",
   "test/build-composition/verbatim.test.ts": "places a whole episode's draft. Cheap: a few lines of it here, the episode in the exactness tier",
   "test/clean-into-descript/real-episodes.test.ts": "real transcripts of several episodes. Cheap: one episode here, the rest in the exactness tier",
   "test/episode-walk.test.ts": "an episode's whole life in 14 steps, every reader asked after each. Cheap: one project resolved per step and handed to all the readers, which each resolve it again now",

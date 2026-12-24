@@ -16,7 +16,7 @@ import type { Unplaced } from "./unplaced.js";
 /** The line has audio. */
 export interface Placed {
   kind: "placed";
-  /** Where the match was found, by which step. */
+  /** Where the match was found, and how. */
   found: MatchResult;
   path: MatchPath;
   /** What plays: `found`, or a later start where the overlap reconcile trimmed it. */
@@ -24,8 +24,10 @@ export interface Placed {
   /** Its words, or one passage of them, also play in another line (reconcile: for a person to see). */
   nested?: true;
   /** Its words are in several places, and no line around it is within a minute of one: where each starts
-   *  (`match` is the nearest). Said by every command, for a `{@t}` to choose (near-lines.ts). */
+   *  (`match` is the nearest). Said by every command, for a `{@t}` to choose (repeats.ts). */
   guess?: readonly number[];
+  /** Its words are said again at once, and the lines around do not say which take: all of them (choose-places.ts). */
+  takes?: readonly { start: number; end: number }[];
   route: SpeakerRoute;
 }
 

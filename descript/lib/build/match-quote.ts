@@ -1,9 +1,9 @@
 /**
  * match-quote.ts — where a draft line's words are on the tape, by comparing words.
  *
- * The word searches the cascade's free steps are made of (exact, unique, fuzzy), the gap rules
- * they share, and the `MatchPath` labels. Nothing here calls out: looking for a line by what it
- * means is llm-match.ts, behind the `FindPassages` seam in match-cascade.ts.
+ * The word searches (exact, unique, fuzzy), the gap rules they share, and the `MatchPath` labels.
+ * Nothing here calls out: looking for a line by what it means is llm-match.ts, behind the
+ * `FindPassages` seam in by-meaning.ts.
  */
 
 import type { RefT } from "../clock-types.js";
@@ -241,8 +241,7 @@ export function findUniqueSubstringMatch(draftText: string, transcript: string):
 }
 
 /**
- * Match-tier tags describing what happened to a segment during matching.
- * Single source of truth: `MATCH_PATH_INFO` below holds the display label
+ * How each line got its place. Single source of truth: `MATCH_PATH_INFO` below holds the display label
  * and description for each tag. The `MatchPath` type and the keys of
  * `BuildCompositionStats.matchPaths` are both derived from this table.
  *
@@ -250,13 +249,11 @@ export function findUniqueSubstringMatch(draftText: string, transcript: string):
  */
 export const MATCH_PATHS = [
   "time-anchor",
-  "next-line",
-  "unique-substring",
-  "extra-words",
-  "whole-recording",
+  "exact",
   "glued-words",
+  "extra-words",
+  "fuzzy",
   "llm",
-  "anchor-rescue",
   "gap-bridge",
   "skip-narration",
   "no-mapping",
@@ -265,17 +262,15 @@ export const MATCH_PATHS = [
 export type MatchPath = (typeof MATCH_PATHS)[number];
 
 export const MATCH_PATH_INFO: Record<MatchPath, { label: string; description: string }> = {
-  "time-anchor":      { label: "Time anchor",      description: "Step 0 — draft {@t} anchor, nearest occurrence in its window, free" },
-  "next-line":        { label: "Next-line",        description: "Tier 0 — localized verbatim, free" },
-  "unique-substring": { label: "Unique substring", description: "Tier 2a — verbatim pull-quote, free" },
-  "extra-words":      { label: "Extra words",      description: "every draft word in order, a few extra on tape, one place, free" },
-  "whole-recording":  { label: "Whole recording",  description: "Tier 0's fuzzy match outside its window, one place, free" },
-  "glued-words":      { label: "Glued words",      description: "same letters, other word breaks, one place, free" },
-  "llm":              { label: "LLM",              description: "Tier 2c+d — embedding pre-filter + LLM extract" },
-  "anchor-rescue":    { label: "Anchor rescue",    description: "post-pass — fragment placed between matched neighbors" },
-  "gap-bridge":       { label: "Gap bridge",       description: "post-pass — dominated cross-talk fragment placed as the gap between its neighbours" },
-  "skip-narration":   { label: "Skip-narration",   description: "--skip-narration mode → script clip" },
-  "no-mapping":       { label: "No mapping",       description: "no speaker mapping → missed" },
+  "time-anchor":    { label: "Time anchor",    description: "the place nearest the draft's {@t}" },
+  "exact":          { label: "Word for word",  description: "every word as written" },
+  "glued-words":    { label: "Glued words",    description: "same letters, other word breaks" },
+  "extra-words":    { label: "Extra words",    description: "every draft word in order, a few extra on tape" },
+  "fuzzy":          { label: "Misheard",       description: "a word or so differs" },
+  "llm":            { label: "LLM",            description: "a paraphrase, found by a model (--llm-match)" },
+  "gap-bridge":     { label: "Gap bridge",     description: "said under the other speaker: the gap between the lines around it" },
+  "skip-narration": { label: "Skip-narration", description: "--skip-narration mode → script clip" },
+  "no-mapping":     { label: "No mapping",     description: "no speaker mapping → missed" },
 };
 
 export function newMatchPathCounters(): Record<MatchPath, number> {
@@ -284,11 +279,7 @@ export function newMatchPathCounters(): Record<MatchPath, number> {
   return counters;
 }
 
-// ─── Tier helpers: text → timestamps ────────────────────────────────────────
-//
-// Below this line: tier helpers that turn draft text + an alignment slice
-// into a MatchResult. Strategies in `match-cascade.ts` wrap these; the
-// cascade orchestrator (`locateOne`) drives the order.
+// ─── Text → times: draft text and a stretch of words in, a MatchResult out ──
 
 /**
  * A word's key: the one word-comparison rule (`lib/word-key.ts`). The exact tier compares
@@ -471,7 +462,7 @@ export function smithWatermanFuzzy(
   if (hasInternalGap(alignment, startWordIdx, endWordIdx, gapOccupied)) {
     const elsewhere = [alignment.slice(0, startWordIdx), alignment.slice(endWordIdx + 1)]
       .map((words) => smithWatermanFuzzy(passage, words, gapOccupied))
-      .filter((r) => r !== null && r.confidence >= NEXT_LINE_FUZZY_THRESHOLD);
+      .filter((r) => r !== null && r.confidence >= FUZZY_THRESHOLD);
     return elsewhere.reduce((best, r) => (best && r && best.confidence >= r.confidence ? best : r), null);
   }
 
@@ -487,7 +478,7 @@ export function smithWatermanFuzzy(
  * (confidence 1.0), then Smith-Waterman fuzzy (confidence ≥ 0.5). With
  * `preferredTime`, exact-match disambiguates multi-occurrences by audio-time
  * proximity. SW fuzzy doesn't use the hint — it operates on the alignment
- * passed in, which callers (e.g. Tier 0) typically pre-slice.
+ * passed in, which callers may slice.
  */
 export function passageToTimestamps(
   passage: string,
@@ -501,7 +492,5 @@ export function passageToTimestamps(
   );
 }
 
-/** s — how far past the speaker's last line the next-line step looks (`forwardFromPriorEnd`). */
-export const NEXT_LINE_WINDOW_SECONDS = 60;
-/** Least confidence that step takes: verbatim, or as near as speech-to-text noise and contractions leave it. */
-export const NEXT_LINE_FUZZY_THRESHOLD = 0.95;
+/** Least confidence of a line that is nearly what the draft says: verbatim, or as near as speech-to-text noise and contractions leave it. */
+export const FUZZY_THRESHOLD = 0.95;

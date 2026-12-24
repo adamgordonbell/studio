@@ -155,7 +155,7 @@ type LineFate = { match: MatchResult | null; mediaRefId: string; alignment: Alig
 
 function outcomeOf({ match, mediaRefId, alignment }: LineFate): LineOutcome {
   const route: SpeakerRoute = { sequenceName: "test", mediaRefId, alignment, chunks: [], confidence: 1 };
-  return match ? placedAt(match, "next-line", route) : { kind: "unplaced", why: { kind: "not-found" }, route };
+  return match ? placedAt(match, "exact", route) : { kind: "unplaced", why: { kind: "not-found" }, route };
 }
 
 function makeLocateResult(lines: [ScriptSegment, LineFate][]): LocateResult {

@@ -8,7 +8,7 @@
  */
 
 import { MATCH_PATHS, MATCH_PATH_INFO } from "./match-quote.js";
-import { cascadeWith, type FindPassages } from "./match-cascade.js";
+import { prewarmPassages, type FindPassages } from "./by-meaning.js";
 
 import { explainJoinedLines } from "./joined-line.js";
 import { reportEntry, tally } from "./line-outcome.js";
@@ -23,13 +23,10 @@ import { filterAlignmentByWindows, getActiveWindows, struckIn } from "./active-w
 import { explainFilteredOut, type Narrowed } from "./filtered-out.js";
 import { resolveOverlaps } from "./overlap.js";
 import type { BuildReportEntry } from "./line-outcome.js";
-import { printCascadeDebugSummary, type CascadeTrace } from "./cascade-debug.js";
-import { rawWordsBySpeaker, routeWords } from "./route-words.js";
+import { routeWords } from "./route-words.js";
 import { weakLines } from "./repeats.js";
 import { getOrMake } from "../maps.js";
-import { settleLines } from "./settle-lines.js";
 import { placeLines } from "./place-lines.js";
-import { prewarmPassages } from "./llm-prewarm.js";
 
 /** Every line of the draft, looked for in its speaker's recording. Changes nothing in the project. */
 export async function locateSegments(
@@ -41,7 +38,6 @@ export async function locateSegments(
   speakerOverrides?: Map<string, string>,
   opts?: {
     skipNarration?: boolean;
-    cascadeDebug?: boolean;
     oneSpeaker?: boolean;
     /** The sequences an episode's data.toml names (speaker-route.ts). */
     episode?: EpisodeSequences;
@@ -51,7 +47,6 @@ export async function locateSegments(
     stageDone?: (stage: string) => void;
   },
 ): Promise<LocateResult> {
-  const cascade = cascadeWith(opts?.findPassages);
   const quotes = segments.filter((s) => isQuote(s));
   const narrations = segments.filter((s) => isUnlabelled(s));
   const headingCount = segments.filter((s) => s.type === "heading").length;
@@ -61,7 +56,7 @@ export async function locateSegments(
   const shortEllipsisWarnings = findShortEllipsisPieces(segments);
   if (shortEllipsisWarnings.length > 0) {
     console.log(
-      `   [ELLIPSIS-WARN] ${shortEllipsisWarnings.length} ellipsis piece(s) under ${MIN_ELLIPSIS_PIECE_WORDS} words — Tier 0 may pick wrong audio occurrence:`,
+      `   [ELLIPSIS-WARN] ${shortEllipsisWarnings.length} ellipsis piece(s) under ${MIN_ELLIPSIS_PIECE_WORDS} words — too few to be found but beside the pieces around them:`,
     );
     for (const w of shortEllipsisWarnings) {
       const text = w.segment.text.length > 60 ? w.segment.text.slice(0, 60) + "…" : w.segment.text;
@@ -101,7 +96,7 @@ export async function locateSegments(
     speakerMapping.set(speaker, found.map((route) => getOrMake(inCompositions, route, () => routeInCompositions(speaker, route, compositions ?? [], narrowed))));
   }
 
-  const words = routeWords([...speakerMapping.values()].flat(), opts?.oneSpeaker);
+  const words = routeWords([...speakerMapping.values()].flat(), sequences, opts?.oneSpeaker);
 
   // All segments that need matching (quotes + narrations)
   const matchSegments = segments.filter((s) => s.type === "speech");
@@ -110,15 +105,12 @@ export async function locateSegments(
   if (opts?.findPassages) await prewarmPassages(opts.findPassages, matchSegments, speakerMapping, words, opts);
   // One value per line (line-outcome.ts): the report, the counts and the emitted clips are read off
   // what the last pass returns.
-  const traces: CascadeTrace[] | undefined = opts?.cascadeDebug ? [] : undefined;
-  const placed = await placeLines(segments, speakerMapping, words, cascade, { skipNarration: opts?.skipNarration, traces });
+  const placed = await placeLines(segments, speakerMapping, words, { skipNarration: opts?.skipNarration, findPassages: opts?.findPassages });
 
   opts?.stageDone?.("matching");
 
   // Each pass reads what the one before it returned; the order is this list's.
-  // with no sequence nothing was dropped from one, so there are no words to bridge
-  const closest = settleLines(matchSegments, placed, words, sequences.length > 0 ? rawWordsBySpeaker(tracks) : new Map());
-  const joined = explainJoinedLines(matchSegments, closest.outcomes, words);
+  const joined = explainJoinedLines(matchSegments, placed, words);
   const explained = explainFilteredOut(matchSegments, joined, narrowed, opts?.oneSpeaker);
   const { outcomes, stats: overlapReconcile } = resolveOverlaps(explained);
 
@@ -163,7 +155,6 @@ export async function locateSegments(
     matchPaths: counts.matchPaths,
     overlapReconcile,
     ellipsisShortPieces: shortEllipsisWarnings.length,
-    closestTakeWarnings: closest.warnings,
     textOnlyTaus: 0, // counted from the clips, once there are any (planBuild)
     report,
   };
@@ -181,9 +172,7 @@ export async function locateSegments(
     }
   }
 
-  if (traces?.length) printCascadeDebugSummary(traces, cascade);
-
-  return { outcomes, speakerMapping, ...weakLines(matchSegments, closest.outcomes, words), stats };
+  return { outcomes, speakerMapping, ...weakLines(matchSegments, placed), stats };
 }
 
 /** The route as the project's compositions leave it: only the words they play, once a retake was struck in

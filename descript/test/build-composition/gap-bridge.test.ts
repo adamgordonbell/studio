@@ -2,7 +2,7 @@
  * Gap bridge — dominated cross-talk fragments placed as the gap between their
  * placed draft neighbours. Fixtures are the real ep124 (project 124, draft1)
  * cases: each fragment's words were dropped from the combined sequence by the
- * cross-speaker dedup, so the cascade returned NONE, and two of them ("making",
+ * cross-speaker dedup, so none was found in it, and two of them ("making",
  * "it's one-to-one") were cut out of the audio because the gap between the
  * neighbours fell out of the composition.
  */

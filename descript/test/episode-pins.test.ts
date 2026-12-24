@@ -101,14 +101,14 @@ describe("an interview line whose words are said twice", () => {
     await expectInStep({ ...ep, draft: ep.draft.replace(`{@${FAR.at[1]}}`, "{@1:11:00}") });
   });
 
-  it("the place the line means by itself needs no pin: on from the speaker's last line, the first", async () => {
+  it("the place the line means by itself needs no pin: of two takes in a row, the last", async () => {
     const [first, second] = NEAR.at;
     const before = "> Gwyn: he said to me"; // plays up to 1200
-    const ep = await playing(NEAR.words, first, '> Gwyn: He said, "Because I');
+    const ep = await playing(NEAR.words, second, '> Gwyn: He said, "Because I');
     expect(ep.draft).toContain(before);
-    const bare = { ...ep, draft: ep.draft.replace(` {@${first}}`, "") };
+    const bare = { ...ep, draft: ep.draft.replace(` {@${second}}`, "") };
     await expectInStep(bare);
-    expect((await followed(dragged(bare, NEAR.words, second))).draft).toContain(`${NEAR.words} {@${second}}`);
+    expect((await followed(dragged(bare, NEAR.words, first))).draft).toContain(`${NEAR.words} {@1209.51}`);
   });
 
   it("a pin changed in the draft: apply moves that clip there and touches no other", async () => {

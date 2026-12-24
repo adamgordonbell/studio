@@ -200,7 +200,7 @@ export async function writePlayedWords(dataToml: string, name: string, doc: Desc
 }
 
 export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["name", "sequence", "speakers", "limit", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], reads: ["draft"], writes: ["report"], readLists: ["source-audio"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "cascade-debug", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["name", "sequence", "speakers", "limit", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale", "scene"], reads: ["draft"], writes: ["report"], readLists: ["source-audio"], booleans: ["dry-run", "force", "replace", "skip-narration", "one-speaker", "llm-match", "no-label", "segments", "no-refine-loud-cuts", "skip-draft-validation", "allow-retired", "discard-comp-edits", ...GATE_FLAGS] });
 
   const { speakerOverrides, refine, limit } = orFlagExit(() => ({
     speakerOverrides: speakerPairs(options), // e.g. "narrator:Host,host:Host,guest:Guest"
@@ -287,7 +287,7 @@ export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {
       jwt,
       segments,
       speakerOverrides,
-      locate: { skipNarration: "skip-narration" in options, cascadeDebug: "cascade-debug" in options, oneSpeaker: "one-speaker" in options, llmMatch: "llm-match" in options, episode: sequencesOfEpisode(project, projectId) },
+      locate: { skipNarration: "skip-narration" in options, oneSpeaker: "one-speaker" in options, llmMatch: "llm-match" in options, episode: sequencesOfEpisode(project, projectId) },
       // The files this project was made from: named here, else the episode's standing pointer.
       sourceAudio: sourceAudio ?? (episode?.projectId === projectId ? episode.sourceAudio : undefined),
       sourceAudioLenient: !sourceAudio,

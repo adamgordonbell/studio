@@ -11,7 +11,7 @@ import type { ScriptSegment } from "../script.js";
 import { asSpeakerAlignment, type AlignmentWord, type SpeakerRoute } from "../types.js";
 import { matchText } from "./draft-model.js";
 import type { Outcomes } from "./line-outcome.js";
-import { NEXT_LINE_FUZZY_THRESHOLD, makeGapOccupancy, passageToTimestamps } from "./match-quote.js";
+import { FUZZY_THRESHOLD, makeGapOccupancy, passageToTimestamps } from "./match-quote.js";
 import { routeAlignment } from "./route-words.js";
 
 export interface Narrowed {
@@ -33,9 +33,9 @@ export function explainFilteredOut(
     const occupied = makeGapOccupancy(whole);
     for (const seg of lines) {
       const o = outcomes.get(seg);
-      if (o?.kind !== "unplaced" || o.route !== route || o.why.kind === "covered" || o.why.kind === "ambiguous") continue;
+      if (o?.kind !== "unplaced" || o.route !== route || o.why.kind === "covered" || o.why.kind === "under") continue;
       const found = passageToTimestamps(matchText(seg), words, undefined, occupied);
-      if (!found || found.confidence < NEXT_LINE_FUZZY_THRESHOLD) continue;
+      if (!found || found.confidence < FUZZY_THRESHOLD) continue;
       out.set(seg, { ...o, why: { kind: "filtered-out", at: found.startTime, by } });
     }
   }

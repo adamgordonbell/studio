@@ -143,7 +143,7 @@ Output: `FormattedWord[]` in **sequence time**, with all speakers interleaved. *
 
 Output: `FormattedWord[]` in **sequence time** (since composition taus reference sequence-level words).
 
-> **What a draft is matched against** is the sequence's own word list, split by speaker (`buildAlignmentBySpeaker`, `lib/build/match-cascade.ts`): the word list of the layer the clips will cite. A word that is on a track but not in the sequence cannot be placed, and a draft line written from such words fails loudly. Matching the raw track words would place it, over an instant the sequence gives to the other speaker.
+> **What a draft is matched against** is the sequence's own word list, split by speaker (`routeWords`, `lib/build/route-words.ts`): the word list of the layer the clips will cite. A word that is on a track but not in the sequence cannot be placed, and a draft line written from such words fails loudly. Matching the raw track words would place it, over an instant the sequence gives to the other speaker.
 
 ### The remapping formula
 

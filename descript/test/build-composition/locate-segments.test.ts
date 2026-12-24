@@ -26,7 +26,7 @@ import type { EpisodeSequences } from "../../lib/build/speaker-route.js";
 import { routeWords } from "../../lib/build/route-words.js";
 import { type BuildReportEntry } from "../../lib/build/line-outcome.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
-import type { FindPassages } from "../../lib/build/match-cascade.js";
+import type { FindPassages } from "../../lib/build/by-meaning.js";
 import { buildComposition } from "../../lib/build/build-composition-edits.js";
 import { matchOf, routeOf } from "../../lib/build/line-outcome.js";
 import { unplacedLines, whyUnplaced } from "../../lib/build/unplaced.js";
@@ -47,8 +47,8 @@ const recording = (...runs: AlignmentWord<RefT>[][]) => runs.flat().sort((a, b) 
 
 const VOICES = { voices: ["sam", "pat", "nat"].map((n) => ({ id: `id-${n}`, name: n })), byId: new Map() } as unknown as ResolvedVoiceMap;
 
-const sequence = (alignment: AlignmentWord<RefT>[], id = "seq-1") =>
-  ({ mediaRef: { id }, transcript: { name: id }, alignment, tracks: [], formattedWords: [] }) as unknown as ResolvedSequence;
+const sequence = (alignment: AlignmentWord<RefT>[], id = "seq-1", tracks: ResolvedTrack[] = []) =>
+  ({ mediaRef: { id }, transcript: { name: id }, alignment, tracks, formattedWords: [] }) as unknown as ResolvedSequence;
 
 /** A track that plays its whole recording from 0. */
 const track = (alignment: AlignmentWord<RefT>[]) =>
@@ -57,12 +57,12 @@ const track = (alignment: AlignmentWord<RefT>[]) =>
 async function locate(
   draft: string,
   alignment: AlignmentWord<RefT>[],
-  opts: { tracks?: ResolvedTrack[]; cascadeDebug?: boolean } = {},
+  opts: { tracks?: ResolvedTrack[] } = {},
 ) {
   const segments = buildSegments(draft);
   const located = await locateSegments(
-    segments, [sequence(alignment)], opts.tracks ?? [], [], VOICES,
-    new Map([["sam", "sam"], ["pat", "pat"], ["narrator", "nat"]]), { cascadeDebug: opts.cascadeDebug, findPassages: llm.size ? findPassages : undefined },
+    segments, [sequence(alignment, "seq-1", opts.tracks)], [], [], VOICES,
+    new Map([["sam", "sam"], ["pat", "pat"], ["narrator", "nat"]]), { findPassages: llm.size ? findPassages : undefined },
   );
   const lines = segments
     .filter((s) => s.type === "speech")
@@ -97,9 +97,9 @@ describe("locateSegments", () => {
     );
     expect(lines).toEqual([[[10, 12.4]], null, [[14, 16.4]]]);
     expect(report.map((r) => [r.path, r.disposition])).toEqual([
-      ["unique-substring", "kept"],
-      ["unique-substring", "dropped-nested"],
-      ["next-line", "kept"],
+      ["exact", "kept"],
+      ["exact", "dropped-nested"],
+      ["exact", "kept"],
     ]);
   });
 });
@@ -154,14 +154,14 @@ describe("locateSegments: the LLM tier", () => {
 
   it("is off unless a build passes one: the line it would place is unplaced, and nothing is fetched", async () => {
     const fetched = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network"));
-    expect(await run()).toEqual(["not-found", "unique-substring"]);
+    expect(await run()).toEqual(["not-found", "exact"]);
     expect(fetched).not.toHaveBeenCalled();
     fetched.mockRestore();
   });
 
   it("is given the line and the speaker's words, and places what it names", async () => {
     const asked = vi.fn<FindPassages>(async (text) => (text === PARAPHRASE ? { passages: [TAPE] } : { passages: null, reason: "llm-none" }));
-    expect(await run(asked)).toEqual(["llm", "next-line"]);
+    expect(await run(asked)).toEqual(["llm", "exact"]);
     expect(asked).toHaveBeenCalledWith(PARAPHRASE, { transcript: `${TAPE} that is the whole point`, gapBreaks: new Set() });
   });
 });
@@ -208,11 +208,11 @@ describe("locateSegments: tape that is not word for word the draft, with no LLM"
     expect(await placed("> Sam: double layer thing", say("sam", 10, "double um layer thing"))).toEqual([["unplaced", null]]);
   });
 
-  it("takes the one place in the next-line window, though the words are said again later", async () => {
+  it("takes the one place near the line before, though the words are said again later", async () => {
     const before = "we started with one small server";
     const twice = [say("sam", 14, "so it's like this double layer thing"), say("sam", 300, "so it's um this double layer thing")];
     expect(await placed(`> Sam: ${before}\n\n${LAYER}`, say("sam", 10, before), ...twice)).toEqual([
-      ["unique-substring", [10, 12.4]],
+      ["exact", [10, 12.4]],
       ["extra-words", [14, 16.8]],
     ]);
   });
@@ -235,12 +235,12 @@ describe("locateSegments: tape that is not word for word the draft, with no LLM"
     ]);
   });
 
-  it("places a misheard word in a long line outside the next-line window: the one such place, or the nearer of two", async () => {
+  it("places a misheard word in a long line far from the line before: the one such place, or the nearer of two", async () => {
     const draft = "> Sam: we started\n\n> Sam: Computers and the internet played a big part in why John changed direction";
     const heard = "computers and the internet played a big part in why John changed directions";
     const start = say("sam", 10, "we started");
-    expect((await placed(draft, start, say("sam", 300, heard)))[1]).toEqual(["whole-recording", [300, 305.2]]);
-    expect((await placed(draft, start, say("sam", 300, heard), say("sam", 500, heard)))[1]).toEqual(["anchor-rescue", [300, 305.2]]);
+    expect((await placed(draft, start, say("sam", 300, heard)))[1]).toEqual(["fuzzy", [300, 305.2]]);
+    expect((await placed(draft, start, say("sam", 300, heard), say("sam", 500, heard)))[1]).toEqual(["fuzzy", [300, 305.2]]);
   });
 
   it("places words the transcriber joined or split", async () => {
@@ -562,23 +562,6 @@ it("locateSegments: two speakers on one recording: the first line of one, said b
   expect(lines.map((l) => l?.[0][0])).toEqual([500, 10]);
 });
 
-describe("locateSegments: --cascade-debug", () => {
-  it("compares what the steps found, not what the overlap trim made of it", async () => {
-    // two steps place Pat's line on the same words; the reconcile then trims its start. The
-    // heading resets the next-line window, so only those two can place it.
-    llm.set("and we paid for it with a loan", ["and we paid for it with a loan"]);
-    const { lines } = await locate(
-      "> Sam: we started with one small server\n\n## Next\n\n> Pat: and we paid for it with a loan",
-      recording(say("sam", 10, "we started with one small server"), say("pat", 12.2, "and we paid for it with a loan")),
-      { cascadeDebug: true },
-    );
-    expect(lines).toEqual([[[10, 12.4]], [[12.4, 15.4]]]);
-    const printed = log.mock.calls.map((c) => String(c[0]));
-    expect(printed.filter((l) => /unique-substring +vs +llm/.test(l))).toEqual([expect.stringContaining("1 both → 1 same, 0 diff")]);
-    expect(printed.join("\n")).not.toContain("Disagreement detail");
-  });
-});
-
 describe("locateSegments: a composition with a struck clip", () => {
   const clip = (offset: number, duration: number, isBlocked = false) => ({ isBlocked, text: { string: "" }, audioSegment: { mediaRefId: "seq-1", offset, duration } });
   // the last draft's composition plays 10-20 of the tape, with one clip of it struck
@@ -601,5 +584,28 @@ describe("locateSegments: a composition with a struck clip", () => {
     const { stats } = await locateSegments(segments, [sequence(tape)], [], [lastDraft], VOICES);
     expect(stats.report!.map((r) => r.unplaced?.kind)).toEqual([undefined, "filtered-out"]);
     expect(tape).toHaveLength(14);
+  });
+});
+
+describe("locateSegments: words the sequence gave to the other speaker", () => {
+  const SAM = say("sam", 10, "we started with one small server");
+  const pat = (gap: number, ...elsewhere: AlignmentWord<RefT>[][]) => locate(
+    "> Sam: we started with one small server\n\n> Pat: right\n\n> Sam: then we bought a second one",
+    recording(SAM, say("sam", 12.4 + gap, "then we bought a second one"), ...elsewhere),
+    { tracks: [track(recording(say("pat", 12.5, "right"), ...elsewhere))] },
+  );
+
+  it("a line said there is the gap it is in, though it is word for word somewhere else", async () => {
+    const { lines, report } = await pat(1, say("pat", 500, "right"));
+    expect(lines).toEqual([[[10, 12.4]], [[12.4, 13.4]], [[13.4, 15.8]]]);
+    expect(report[1].path).toBe("gap-bridge");
+  });
+
+  it("and is left out, with where it was said, when the gap is too long to be its own", async () => {
+    const { lines, report } = await pat(9, say("pat", 500, "right"));
+    expect([lines[1], unplacedLines(report)]).toEqual([null, [
+      "1 line(s) not placed: each is in the composition as text with no audio",
+      `  Pat: "right" — said at 0:12.50 under the other speaker, whose words the sequence has there`,
+    ]]);
   });
 });

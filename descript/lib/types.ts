@@ -39,8 +39,7 @@ export type SpeakerId = string & { readonly __brand: "SpeakerId" };
 export const asSpeakerId = (s: string): SpeakerId => s as SpeakerId;
 
 /**
- * `SpeakerAlignment` is alignment filtered to one speaker (used by all cascade
- * Steps after the 2026-05 deletion of wide-context). A recording's own words are
+ * `SpeakerAlignment` is alignment filtered to one speaker. A recording's own words are
  * `RawWord` (lib/text-layer.ts).
  */
 export type SpeakerAlignment = AlignmentWord<RefT>[] & { readonly __brand: "SpeakerAlignment" };
@@ -703,11 +702,6 @@ export interface BuildCompositionStats {
    */
   report?: import("./build/line-outcome.js").BuildReportEntry[];
   /**
-   * Ellipsis-split lines the closest-takes pass flagged: ambiguous (kept per-piece), ties, a piece
-   * far from its anchor, pieces that can't be ordered. See `build/closest-take.ts`.
-   */
-  closestTakeWarnings?: import("./build/closest-take.js").ClosestWarning[];
-  /**
    * Post-assembly verify: final tau word-coverage vs matched spans, every
    * deviation labeled by the pass that made it (bridge = intentional; echo /
    * trim = defect). See `build/assembly-verify.ts`.
@@ -873,8 +867,8 @@ export interface MatchResult {
   confidence: Confidence;
   /**
    * Every passage, in time order, of a match the LLM tier placed — one entry or several. The other
-   * tiers place a single passage and leave this undefined, so its presence also says the LLM placed
-   * the line (closest-take.ts reads it that way). The first entry always equals `startTime..endTime`.
+   * searches find a single passage and leave this undefined, so its presence also says the LLM placed
+   * the line. The first entry always equals `startTime..endTime`.
    */
   llmSegments?: Passage[];
 }
@@ -899,10 +893,10 @@ export interface LocateResult {
   /** What became of each speech segment, keyed by segment identity (same order as input). */
   outcomes: import("./build/line-outcome.js").Outcomes;
   /** The recordings each speaker's lines were looked for in. */
-  speakerMapping: import("./build/line-recording.js").SpeakerRoutes;
+  speakerMapping: import("./build/route-words.js").SpeakerRoutes;
   /** Lines with no `{@t}` that are said again, and which take is meant is not told (repeats.ts). */
   repeats: import("./build/repeats.js").Repeat[];
-  /** What to say of the lines whose place no line around them tells (near-lines.ts). */
+  /** What to say of the lines whose place no line around them tells (repeats.ts). */
   guesses: string[];
   /** Aggregate stats. */
   stats: BuildCompositionStats;

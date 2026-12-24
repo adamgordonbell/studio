@@ -141,7 +141,7 @@ export async function lineTakes(
     const windows = getActiveWindows(route.mediaRefId, project.compositions);
     return windows ? { ...route, alignment: filterAlignmentByWindows(route.alignment, windows) } : route;
   });
-  const words = routeWords(routes, oneSpeaker);
+  const words = routeWords(routes, [], oneSpeaker);
   return {
     speaker,
     takes: routes.flatMap((r) => findTakes(matchText(segs[0]), words.of(r), words.occupied(r))).sort((a, b) => a.start - b.start),

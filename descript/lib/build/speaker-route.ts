@@ -3,7 +3,7 @@
  *
  * In: the project's sequences, tracks and voices, the draft's segments, `--speakers`, and the sequences
  * the episode names. Out: the `SpeakerRoute`s of each draft speaker (`speakerKey`): one, or one for each
- * recording they talk in, and line-recording.ts says which a line is in. With `--speakers` nothing leaves the machine;
+ * recording they talk in, and place-lines.ts says which a line is in. With `--speakers` nothing leaves the machine;
  * without it the speakers' lines are compared with the tape by embedding (a network call).
  *
  * Knows nothing of where a line is on the tape, or of clips.

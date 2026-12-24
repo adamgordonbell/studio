@@ -95,8 +95,8 @@ the last step, is louder over the next 0.5 s and goes on within 1 s; or when it 
 long, because every word that starts before it ends is passed over without a look at its level. The app's
 own texts have both (3 of 8 overlapping copies on 116, 5 of 18 on 124). It matters when a word is added
 to a track by hand: a long quiet word can push several loud ones out, so
-`insert-words` merges with the word and without it, and holds a word that would cost the text a louder one
-(`lib/insert-words.ts`).
+`insert-words` merges with the word and without it, and says which words of the text each new one pushes out
+(`lib/insert-words.ts`). It puts the word in all the same.
 
 **A stored text is right when it is *a* merge of the tracks, not when it is ours.** The app and older
 rules of ours choose differently in crosstalk. So a stored text is judged by `mergeFaults`

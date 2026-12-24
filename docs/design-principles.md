@@ -27,7 +27,7 @@ recording → Descript (the cut) → studio pull (recording + keep ranges + word
 ```
 
 - **Edits happen in Descript, never on a video file.** Anything that changes what is kept (cuts, word swaps, re-timing) goes into the Descript composition, so it stays the one true edit. Studio reads the cut as keep ranges (`<Track>.edits.msm`, pulled again on each compile when it changed in Descript) and plays the recording through them. It never writes the cut.
-- **Fixes to the recording are repeatable and recorded.** Enhanced sound (`studio audio`) and whitened teeth (`prep whiten`) replace the recording's sound or picture, and the take record (`take:` in the cut's `project.yaml`) says what was done, so nothing is done twice and a new recording can be treated the same way. The colour grade is not a fix to the file: the renderer applies it ([architecture § Grade](architecture.md#grade)).
+- **Fixes to the recording are repeatable and recorded.** Enhanced sound (`studio audio`) and a completed head (`prep headroom`) replace the recording's sound or picture, and the take record (`take:` in the cut's `project.yaml`) says what was done, so nothing is done twice and a new recording can be treated the same way. The colour grade and teeth whitening are not fixes to the file: the renderer applies them ([architecture § Grade](architecture.md#grade)).
 - **The render reads the recording.** No intermediate copy is cut, shifted or graded ([architecture § Proxies](architecture.md#proxies)).
 
 Practical consequence: a re-cut in Descript costs one compile; the script and deck cues are carried across by reconciling words (`motion reconcile`), not by re-editing video.

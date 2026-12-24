@@ -247,9 +247,9 @@ function runPipeline(example: string, opts: { reads?: Reads; analysis?: Analysis
 }
 
 /**
- * A host file graded/whitened only over its cut (scripts/grade-whiten.py --keep, or scripts/prep-headroom.py --keep)
+ * A host file processed only over its cut (scripts/prep-headroom.py --keep, or the retired `prep whiten --keep`)
  * is black everywhere else, and carries <file>.keeps.json: the .msm, the ranges it processed, the argv that made it,
- * and the script that takes that argv (`script`; grade-whiten.py when it has none).
+ * and the script that takes that argv (`script`; none means `prep whiten`, which is only warned about now).
  * When the cut pulled from Descript now reaches outside those ranges, replay that argv (it reads the
  * new .msm) so the render never shows black. Returns the absolute paths of the files regraded.
  */
@@ -286,8 +286,16 @@ export function ensureKeepCoverage(projectDir: string): string[] {
     if (!missing.length) continue;
     const video = path.join(dir, name.replace(/\.keeps\.json$/, ""));
     const list = missing.map(([a, b]) => `${(a / 1000).toFixed(1)}-${(b / 1000).toFixed(1)}s`).join(", ");
+    if (!side.script || side.script.endsWith("grade-whiten.py")) {
+      // made by `prep whiten`, which is retired: teeth and the grade are drawn at render now (docs/effects.md)
+      console.warn(
+        `⚠ ${path.basename(video)}: the cut now also uses ${list}, which \`prep whiten\` left black, and \`prep whiten\` ` +
+          "is retired. Move the take to the raw recording and `teeth:` (docs/effects.md § What the old steps did).",
+      );
+      continue;
+    }
     console.log(`→ ${path.basename(video)}: the cut now also uses ${list}; regrading the cut's frames...`);
-    execFileSync(venvPythonOrExit(ROOT), [path.join(ROOT, side.script ?? "scripts/grade-whiten.py"), ...side.argv], {
+    execFileSync(venvPythonOrExit(ROOT), [path.join(ROOT, side.script), ...side.argv], {
       cwd: ROOT,
       stdio: "inherit",
     });

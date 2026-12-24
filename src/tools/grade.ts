@@ -14,8 +14,8 @@
 // A recording studio.yaml calls a `camera` (src/project.ts recordingKinds) is measured by compile itself when it has
 // no current sidecar; a `screen` is never graded; one with no kind gets only what a sidecar says (gradeAction).
 //
-// Teeth whitening is not a filter and stays in `prep whiten`. A recording graded there has no sidecar, and its take
-// record (picture.grade cut|full) keeps compile from grading it again.
+// Teeth whitening is drawn at render (src/effects.ts). A recording graded by the retired `prep whiten` has no sidecar,
+// and its take record (picture.grade cut|full) keeps compile from grading it again.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -49,7 +49,7 @@ export function gradeSidecarPath(video: string): string {
 
 /**
  * lightgrade's filter (`lutrgb=r=clip((val*G-B)*S+6\,0\,255):g=…:b=…`) back to its numbers. It prints them rounded
- * (gain and scale to 4 places, black to 2), and those are the numbers grade-whiten.py applies.
+ * (gain and scale to 4 places, black to 2), the numbers the retired grade-whiten.py applied.
  */
 export function parseLightgradeFilter(filter: string): Grade {
   const ch = [...filter.matchAll(/val\*([\d.]+)-(-?[\d.]+)\)\*([\d.]+)\+6/g)];
@@ -58,7 +58,7 @@ export function parseLightgradeFilter(filter: string): Grade {
   return { gain: [r.gain, g.gain, b.gain], black: r.black, scale: r.scale };
 }
 
-/** The ffmpeg filter for a grade: what grade-whiten.py applies, for comparing against the renderer. */
+/** The ffmpeg filter for a grade: what the retired grade-whiten.py applied, for comparing against the renderer. */
 export function lutrgbFilter(g: Grade): string {
   const ch = g.gain.map((gn) => `clip((val*${gn}-${g.black})*${g.scale}+6\\,0\\,255)`);
   return `lutrgb=r=${ch[0]}:g=${ch[1]}:b=${ch[2]}`;

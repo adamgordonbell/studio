@@ -24,7 +24,7 @@ import {
 } from "../src/tools/grade";
 import type { Composition } from "../src/types/composition";
 
-// The quality bench's grade (scripts/quality-bench.py GRADE), as lightgrade printed it
+// The quality bench's grade (the retired scripts/quality-bench.py GRADE), as lightgrade printed it
 const BENCH =
   "lutrgb=r=clip((val*1.0029-9.25)*1.0253+6\\,0\\,255):g=clip((val*1.0605-9.25)*1.0253+6\\,0\\,255):" +
   "b=clip((val*0.9435-9.25)*1.0253+6\\,0\\,255)";

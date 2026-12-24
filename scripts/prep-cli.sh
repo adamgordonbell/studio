@@ -23,12 +23,6 @@ Patching:
   prep patch <timeline> <raw> <patch> [-o output] [--cut file]
                                           Splice re-exported segment into cut video
 
-Signal fixes (raw footage, before Descript):
-  prep whiten <input> <output> [--keep X.edits.msm] [--range A-B] [--strength 0.9] [--no-grade|--no-whiten] [--debug]
-                                          Whiten teeth (preview a --range first)
-  prep lut <input> <output> <file.cube> [--intensity 0.5] [--still S]
-                                          Apply a colour LUT (Camera Hub's), before whiten
-
 Headroom (a head clipped by the frame top, for cut-out and scaled layouts; docs/headroom.md):
   prep headroom <input> <output> [--top 25%|px] [--keep X.edits.msm] [--range A-B] [--no-blur] [--debug]
                                           The recording on a taller canvas, the clipped cap drawn into the new
@@ -73,14 +67,6 @@ case "$command" in
     ;;
   patch)
     $PYTHON "$REPO_ROOT/scripts/patch.py" "$@"
-    ;;
-  whiten)
-    if [[ $# -lt 2 ]]; then echo "Usage: prep whiten <input> <output> [--keep X.edits.msm] [--range A-B] [--strength 0.9] [--no-grade|--no-whiten] [--debug]  (grade + teeth, one pass)"; exit 1; fi
-    $PYTHON "$REPO_ROOT/scripts/grade-whiten.py" "$@"
-    ;;
-  lut)
-    if [[ $# -lt 3 ]]; then echo "Usage: prep lut <input> <output> <file.cube> [--intensity 0.5] [--still S]"; exit 1; fi
-    $PYTHON "$REPO_ROOT/scripts/apply-lut.py" "$@"
     ;;
   headroom)
     if [[ $# -lt 2 ]]; then echo "Usage: prep headroom <input> <output> [--top 25%|px] [--keep X.edits.msm] [--range A-B] [--no-blur] [--debug]"; exit 1; fi

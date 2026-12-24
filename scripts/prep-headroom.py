@@ -11,14 +11,14 @@
   2. Pass 1, at the matte's size (1920 wide): the head's silhouette per frame (scripts/headroom.py profile); the bank
      of unclipped outlines; the hidden top of every clipped frame; smoothing over time; the head's motion.
   3. Pass 2, at full size: the band (the frame's top rows stretched up), the drawn cap over it (motion blurred along
-     the head's motion unless --no-blur), the feather into the real rows; encoded like `prep whiten`.
+     the head's motion unless --no-blur), the feather into the real rows; hardware-encoded (HEVC).
 
 The output keeps the input's frame count, frame rate, sound and timecode, so a cut's keep ranges and transcript line
 up with it; only the height changes (+ --top). Beside it: OUTPUT.headroom.json (source, settings, the frames
 redrawn, the fit per frame, timings and the argv to run it again) and, with --keep, OUTPUT.keeps.json, which
 studio's compile replays when the cut grows past what was processed (ensureKeepCoverage).
 
---keep works as `prep whiten --keep` does: only the keep ranges (+--pad) are processed; every other frame is black
+--keep: only the keep ranges (+--pad) are processed; every other frame is black
 (one encoded black frame, copied), never decoded. Each stretch is its own encode, kept in OUTPUT.parts/, so a re-run
 against a grown cut encodes only the new stretches.
 """
@@ -226,7 +226,7 @@ class Mattes:
 # ---------------------------------------------------------------- encoding
 
 def video_encoder(args, timescale: str) -> list[str]:
-    """As prep whiten: hardware HEVC at q 80 (Apple Silicon; an Intel Mac's VideoToolbox has no constant quality, so
+    """Hardware HEVC at q 80 (Apple Silicon; an Intel Mac's VideoToolbox has no constant quality, so
     a bitrate of 0.2 bit a pixel), or --x264 crf 16."""
     if args.x264:
         v = ["-c:v", "libx264", "-crf", str(args.crf), "-preset", "fast"]

@@ -62,7 +62,7 @@ just motion zoom-graph my-video                      # SVG graph of camera zoom
 
 `frame-use` reads only rendered frames, so it works on someone else's video too. It reports stretches where little of the frame is in use (and whether the picture is changing through them), holds where nothing changes for 6 s (12 s for a full-frame head; it knows where the head is from the composition), a worst-first list of moments with a sheet of those frames, and with `--place <name>=<W>,<H>[@x,y;…]` where a caption box or picture-in-picture covers the least, as one spot and as a moving plan. It measures emptiness and stillness, not importance: read its list, then look at the frames ([docs/architecture.md § Frame use](docs/architecture.md#frame-use)).
 
-`grade` (also takes a file) is the colour half of `prep whiten` without the re-encode: the same `lightgrade` curve, kept in `<video>.grade.json` and applied by the renderer as a filter, so it shows in preview and changes without a new file. A recording studio.yaml calls a camera (`recordings:` → `launch/head: camera`; `studio pull` writes these, a recording added by hand gets one typed) is measured and graded by compile itself; a `screen` never is; one with no kind only when it has a sidecar. On a project with more than one `VIDEO`, `--write` writes the one camera, or needs `--video <name>`. `grade=off` on a `VIDEO` line turns it off ([docs/architecture.md § Grade](docs/architecture.md#grade)).
+`grade` (also takes a file) measures a recording's colour with the `lightgrade` curve, kept in `<video>.grade.json` and applied by the renderer as a filter, so it shows in preview and changes without a new file. A recording studio.yaml calls a camera (`recordings:` → `launch/head: camera`; `studio pull` writes these, a recording added by hand gets one typed) is measured and graded by compile itself; a `screen` never is; one with no kind only when it has a sidecar. On a project with more than one `VIDEO`, `--write` writes the one camera, or needs `--video <name>`. `grade=off` on a `VIDEO` line turns it off ([docs/architecture.md § Grade](docs/architecture.md#grade)).
 
 The composition names the recordings themselves. A cut recording plays piece by piece in recording time, with its sound from one pre-cut file (`out/audio/`). One kind of proxy exists, the whole recording at 1080p with a keyframe every 6 frames and nothing baked in, made only for a recording over 1080p or with keyframes more than 10 s apart, and kept once per project (every script of a new-layout project shares it and the pre-cut sound); preview, still, filmstrip, compare, clip and `--fast` read it where it exists, the full-quality render always reads the recording, and `--range`/`--changed` read what the output they splice into was rendered from. `propsFor` in `src/commands/pipeline.ts` is the one place that decides ([docs/architecture.md § Proxies](docs/architecture.md#proxies)).
 
@@ -87,8 +87,6 @@ Filmstrip is adaptive — shorter ranges get bigger thumbnails and finer time st
 ```bash
 just prep auto-edit raw.mp4                      # cut silence from recording
 just prep patch timeline.json raw.mp4 patch.mp4  # splice re-exported segment
-just prep whiten camera.mp4 out.mp4 --range 60-70  # grade + whiten teeth in one pass (preview a range, then the full file; --keep X.edits.msm = the cut only); --no-grade when the grade comes from `motion grade`
-just prep lut camera.mp4 out.mp4 Coffee_Break.cube  # Camera Hub LUT after the fact, 50% (before whiten)
 just prep plate --out plate.png room.mp4:5-40 room.mp4:54-58  # person-free room plate; a panorama when the camera moved
 just prep headroom head.mp4 head-hr.mp4 --keep X.edits.msm      # a head the frame clips: a taller canvas, the cap drawn in (cut-out layouts; docs/headroom.md)
 just prep outpaint photo.jpg --top 30% --sides 20% -n 4         # a photo card's photo extended by Gemini: candidates, masks, a sheet
@@ -111,7 +109,7 @@ just descript list                                    # list recent projects
 ## Pipeline rule
 
 Edits happen in Descript, never on a video file. Studio reads the cut as keep ranges (`studio pull`, then followed on each compile) and plays the recording through them; it never writes the cut.
-Fixes to a recording (`studio audio`, `prep whiten`, `prep headroom`) are repeatable and recorded in the take record; the grade is applied at render, not baked in. Rationale: [docs/design-principles.md](docs/design-principles.md#upstream-of-the-script-the-layers).
+Fixes to a recording (`studio audio`, `prep headroom`) are repeatable and recorded in the take record; the grade, a look and teeth whitening are applied at render, not baked in. Rationale: [docs/design-principles.md](docs/design-principles.md#upstream-of-the-script-the-layers).
 
 ## Motion Script
 

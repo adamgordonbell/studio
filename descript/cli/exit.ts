@@ -10,7 +10,7 @@
  */
 import type { ExitCode } from "../lib/command-table.js";
 import { Refused } from "../lib/refused.js";
-import { receiptOnly } from "./flags.js";
+import { filledIn, receiptOnly } from "./flags.js";
 import { keepingStdout } from "./say-receipt.js";
 
 export const EXIT = { done: 0, refused: 1, error: 2, partial: 3, gate: 4 } as const satisfies Record<string, ExitCode>;
@@ -34,7 +34,7 @@ export const exitOf = (e: unknown): Exit => (e instanceof Refused ? EXIT.refused
 /** Run a command to its end: what it throws is printed, and says the code. */
 export function runMain(main: () => Promise<unknown>): void {
   keepingStdout(main, receiptOnly).catch((e: unknown) => {
-    console.error(e instanceof Error ? e.message : e);
+    console.error(e instanceof Error ? filledIn(e.message) : e);
     process.exit(exitOf(e));
   });
 }

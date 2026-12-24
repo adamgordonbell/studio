@@ -11,6 +11,7 @@
  * In: the draft's speech segments and their outcomes. Out: those lines, and text. Changes nothing.
  */
 
+import { advice, EPISODE } from "../command-line.js";
 import { UNLABELLED, type ScriptSegment } from "../script.js";
 import { formatTimeHundredths } from "../utils.js";
 import { RETAKE_SECONDS } from "./choose-places.js";
@@ -43,10 +44,10 @@ const clip = (text: string): string => (text.length > 90 ? `${text.slice(0, 90)}
 export const takeTimes = (takes: readonly Span[]): string => takes.map((t) => formatTimeHundredths(t.start)).join(", ");
 
 /** The list at the end of a build, one line each. Empty when nothing is said again. `episode`: what names it to `descript pins`. */
-export function repeatLines(repeats: readonly Repeat[], episode = "<episode>"): string[] {
+export function repeatLines(repeats: readonly Repeat[], episode = EPISODE): string[] {
   if (repeats.length === 0) return [];
   return [
-    `${repeats.length} line(s) said again within ${RETAKE_SECONDS} s, with no {@t}, and the lines around do not say which take: the last plays. \`descript pins ${episode}\` pins each to it, \`descript pin <draft> <line> <time>\` one to another`,
+    `${repeats.length} line(s) said again within ${RETAKE_SECONDS} s, with no {@t}, and the lines around do not say which take: the last plays. ${advice("pins", episode)} pins each to it, ${advice("pin", "<draft>", { more: ["<line>", "<time>"] })} one to another`,
     ...repeats.map(({ seg, takes }) => `  ${seg.speaker ?? UNLABELLED}: "${clip(seg.text)}" — said at ${takeTimes(takes)}`),
   ];
 }

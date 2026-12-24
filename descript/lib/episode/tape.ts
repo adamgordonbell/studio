@@ -10,6 +10,7 @@
  * tape; `plays.ts` reads them.
  */
 
+import { advice, EPISODE } from "../command-line.js";
 import type { ResolvedProject, ResolvedSequence } from "../types.js";
 import { wordKeys } from "../word-key.js";
 import { UNLABELLED } from "../script.js";
@@ -70,7 +71,7 @@ export function tapeOf(sources: readonly { source: Source; words: readonly SeqWo
     // one entry per word key: a hyphenated sequence word is two words here, as in the transcript
     const said = words.flatMap((w) => wordKeys(w.text).map((norm) => ({ ...w, norm })));
     if (said.length !== file.toks.length || said.some((w, i) => w.norm !== file.toks[i].norm)) {
-      throw new Error(`the transcript${sources.length > 1 && source.sequence ? ` of "${source.sequence}"` : ""} is not the sequence's text, word for word: run \`descript sync\` first`);
+      throw new Error(`the transcript${sources.length > 1 && source.sequence ? ` of "${source.sequence}"` : ""} is not the sequence's text, word for word: run ${advice("sync", EPISODE)} first`);
     }
     tape.sources.push({ ...append(tape, file, (i) => said[i]), ...(seq ? { seq } : {}) });
   }

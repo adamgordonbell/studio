@@ -46,7 +46,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { draftPathFor, pairedWith, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, filledIn, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId, transcriptSequence } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -230,7 +230,7 @@ export async function main(): Promise<void> {
   // the rules on tracks go by the labels, whatever words those were made from
   if (anyRuleReads("labels", rules) || anyRuleReads("tracks", rules)) {
     const notes = labelNotes(resolveProject(doc), labelsDirFor(projectId));
-    if (notes.length) console.log(`   [label] ⚠ ${notes.join(", ")}: findings that go by them can be wrong at the words that changed, or missing. ${RELABEL_HINT}`);
+    if (notes.length) console.log(filledIn(`   [label] ⚠ ${notes.join(", ")}: findings that go by them can be wrong at the words that changed, or missing. ${RELABEL_HINT}`));
   }
 
   console.log(`\n3. Running ${rules.length} rule(s)...`);

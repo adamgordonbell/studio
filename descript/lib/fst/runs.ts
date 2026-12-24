@@ -2,6 +2,7 @@
  * lib/fst/runs.ts — the action log as runs (what one command did for one fix type), which of them an
  * undo is asked for, and the lines that list them. `descript revert` is the command.
  */
+import { advice, PROJECT } from "../command-line.js";
 import { compsOf, type ActionEntry } from "./resolved.js";
 import { selfCheckRun, type SelfCheck } from "./run-check.js";
 import type { ResolvedProject } from "../types.js";
@@ -52,7 +53,7 @@ export const runName = (id: string): string => id.slice(0, 8);
 /** The one run an id, or the start of one, names. */
 function runNamed(runs: Run[], typed: string): Run | { error: string } {
   const hits = typed ? runs.filter((r) => runId(r).startsWith(typed)) : [];
-  return hits.length === 1 ? hits[0] : { error: hits.length ? `"${typed}" is the start of ${hits.length} runs' ids: give more of it` : `No run ${typed}: \`descript revert <project>\` lists them` };
+  return hits.length === 1 ? hits[0] : { error: hits.length ? `"${typed}" is the start of ${hits.length} runs' ids: give more of it` : `No run ${typed}: ${advice("revert", PROJECT, { preview: true })} lists them` };
 }
 
 /** The self-check of every run an undo touched (`done`, against `log` with the undo's rows in

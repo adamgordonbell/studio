@@ -23,6 +23,7 @@
  * away, struck or muted) are skipped and counted.
  */
 
+import { advice, PROJECT } from "./command-line.js";
 import { findComposition } from "./audio/audio-energy.js";
 import { isHeard, type HeardTau } from "./heard.js";
 import { trackMeta } from "./audio/resolve-energy.js";
@@ -192,7 +193,7 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
     throw new Error(`No use of the labels of ${unusable.join(", ")} — ${RELABEL_HINT} before removing fillers`);
   }
   if (labelings.length === 0) {
-    throw new Error(`No track labelings found — run \`just descript label <project>\` first`);
+    throw new Error(`No track labelings found — run ${advice("label", PROJECT)} first`);
   }
 
   const pool: FillerPool = options.pool ?? "auto";

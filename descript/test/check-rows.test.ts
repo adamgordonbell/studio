@@ -1,10 +1,19 @@
 /** What `descript check` says of each link, and its exit code (cli/check-rows.ts). */
-import { wordsOff } from "../lib/episode/live-walk.js";
+import { namesPull, wordsOff } from "../lib/episode/live-walk.js";
 import type { WordPlace } from "../lib/episode/step-words.js";
 import { describe, expect, it } from "vitest";
+import { CONTRACTS, isCommandName } from "../lib/command-table.js";
+import { advice, fillIn, PROJECT } from "../lib/command-line.js";
+import type { PairNamed } from "../lib/episode/pointers.js";
+import type { Moved } from "../lib/episode/three-way.js";
+import { COMMANDS } from "../cli/commands.js";
+import { decideReturnGate } from "../lib/episode/return-gate.js";
+import { ourText } from "./our-files.js";
 import type { Missing } from "../lib/lint/inputs.js";
 import type { HeadingDiff } from "../lib/comp-roundtrip/headings.js";
-import { checkExit, compositionRow, fixFor, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
+import { checkExit, compositionLink, compositionRow, fixFor, formatCheck, gateRow, guessRows, labelsRow, repeatsRows, row, sequenceRow, type CompositionFacts, type Verdict } from "../cli/check-rows.js";
+
+const AT: PairNamed = { episode: "ep", projectId: "0123456789", comp: "d1", draft: "/e/d1.md" };
 
 it.each([
   ["proceed", "", true, "ok", "the stored sequence text is our roll-up"],
@@ -19,7 +28,7 @@ it.each([
 
 it("labels and the sequence", () => {
   expect(labelsRow([], 2, "p")).toMatchObject({ verdict: "ok", detail: "2 track(s)" });
-  expect(labelsRow(['"Don": no labels'], 2, "0123456789")).toMatchObject({ verdict: "warn", detail: '"Don": no labels. A build makes them again; so does `descript label 01234567`' });
+  expect(labelsRow(['"Don": no labels'], 2, "0123456789")).toMatchObject({ verdict: "warn", detail: '"Don": no labels. A build makes them again; so does `descript label 0123456789`' });
   expect(sequenceRow("n", []).verdict).toBe("ok");
   expect(sequenceRow("n", ["a", "b"])).toMatchObject({ verdict: "fail", detail: "n: 2 difference(s)", lines: ["  a", "  b"] });
   expect(sequenceRow("n", [], [{ layer: "transcripts", all: true, of: [] }])).toMatchObject({ verdict: "skip", detail: "n: not compared, no recorded transcript" });
@@ -42,7 +51,7 @@ it("a line whose place is a guess: the place, the others, and how to choose; a w
 
 describe("compositionRow", () => {
   const NO_DRAFT = { layer: "drafts", all: false, of: [{ name: "d1" }] } satisfies Missing;
-  const facts: CompositionFacts = { comp: "d1", draft: "d1.md", inProject: ["d1"], missing: [], fix: "FIX" };
+  const facts: CompositionFacts = { at: AT, draft: "d1.md", inProject: ["d1"], missing: [], fix: "FIX" };
   const pulled = { changes: [], asText: [], bareIsText: false, unpinned: [], playsOnce: [], apart: [], headings: [] };
   const changes = [{ line: 4, before: "old", after: ["new", "er"] }];
   it.each<[string, Verdict, Partial<CompositionFacts>, string]>([
@@ -89,7 +98,7 @@ describe("compositionRow", () => {
   it("counts the words that differ, by what they are, as the live walk reads them", () => {
     const places: WordPlace[] = [{ line: 4, kind: "other speaker", draft: "", plays: "yeah no", words: 2 }, { line: 4, kind: "not played", draft: "i", plays: "", words: 1 }];
     const r = compositionRow({ ...facts, pull: { ...pulled, changes, places } });
-    expect(r.detail).toBe('"d1" ↔ d1.md: 1 line(s) where the draft and the composition differ, 3 word(s): 2 said by the other speaker inside a line, 1 in the draft and not played (`descript pull --dry-run` shows them). FIX');
+    expect(r.detail).toBe('"d1" ↔ d1.md: 1 line(s) where the draft and the composition differ, 3 word(s): 2 said by the other speaker inside a line, 1 in the draft and not played (`descript pull ep --composition "d1" --dry-run` shows them). FIX');
     expect(wordsOff(formatCheck([row("ok", "draft legal", "x"), r], []).join("\n"))).toBe(3);
     expect(wordsOff(formatCheck([compositionRow({ ...facts, pull: pulled })], []).join("\n"))).toBe(0);
   });
@@ -110,8 +119,52 @@ it.each<[Verdict[], boolean, number]>([
 });
 
 describe("fixFor: which command, and why", () => {
-  it("a composition that differs straight after its build is the build's doing, not an edit", () => {
-    expect(fixFor("composition", true)).toMatch(/^Neither was edited since the build.*`descript pull` makes the draft follow it$/);
-    expect(fixFor("composition", false)).toMatch(/^The composition was edited.*`descript pull` makes the draft follow it$/);
+  it("the live walk finds the pull in it", () => {
+    const said = (moved: Moved) => namesPull(formatCheck([row("fail", compositionLink("d1"), fixFor(moved, true, AT))], []).join("\n"));
+    expect([said("composition"), said("draft")]).toEqual([true, false]);
   });
+  it("a composition that differs straight after its build is the build's doing, not an edit", () => {
+    expect(fixFor("composition", true, AT)).toMatch(/^Neither was edited since the build.*`descript pull ep --composition "d1"` makes the draft follow it$/);
+    expect(fixFor("composition", false, AT)).toMatch(/^The composition was edited.*`descript pull ep --composition "d1"` makes the draft follow it$/);
+  });
+});
+
+describe("what the rows say to run can be run as it is printed", () => {
+  const pulled = { changes: [], asText: [9], bareIsText: false, unpinned: [], playsOnce: [], apart: [], headings: [] };
+  const facts: CompositionFacts = { at: AT, draft: "d1.md", inProject: ["d1"], missing: [], fix: "", pull: { ...pulled, changes: [{ line: 4, before: "a", after: ["b"] }] } };
+  const differs = { sequence: "s", equal: false, stretches: 1, separators: 0, places: [] };
+  const log = { rollupVersion: 99, appTouchedSinceOurLast: "no", appTouchedTracksOrSequenceSince: "yes" } as const;
+  const gate = (rollupVersion: number) => ({ ...decideReturnGate([differs], { ...log, rollupVersion }, 99) });
+  const moves: Record<Moved, true> = { neither: true, draft: true, composition: true, both: true, conflict: true, unknown: true };
+  const rows = [
+    labelsRow(['"Don": no labels'], 2, AT.projectId), compositionRow(facts),
+    ...repeatsRows("d1.md", AT.episode, [{ line: 7, text: "x", takes: [] }]),
+    ...(Object.keys(moves) as Moved[]).flatMap((m) => [true, false].map((rebuildable) => row("fail", "l", fixFor(m, rebuildable, AT)))),
+    ...[gate(1), gate(99)].map((v) => gateRow({ ...v, message: fillIn(v.message, { project: AT.projectId }) }, true)),
+  ];
+  const lines = [...new Set(rows.flatMap((r) => [r.detail, ...r.lines]).flatMap((t) => [...t.matchAll(/`(descript [^`]*)`/g)].map((m) => m[1])))];
+  const source = ourText("cli/*");
+
+  it("some line for every command but sync and pin, which check names only in what it throws", () => {
+    expect(new Set(lines.map((l) => l.split(" ")[1]))).toEqual(new Set(["label", "pull", "apply", "pins", "build", "edit"]));
+  });
+  it.each(lines)("%s", (line) => {
+    const [, name, first, ...rest] = line.match(/"[^"]*"|\S+/g) ?? [];
+    if (!isCommandName(name)) throw new Error(`${name} is no command`);
+    expect(CONTRACTS.check.next).toContain(name);
+    expect(line).not.toMatch(/[<>…]/); // nothing left to fill in
+    const { first: wants, saves } = CONTRACTS[name];
+    if (wants === "episode") expect(first).toBe(AT.episode);
+    else if (wants === "project") expect(first).toBe(AT.projectId);
+    else expect([wants, rest[0]]).toEqual(["operation", AT.projectId]);
+    expect(rest.includes("--apply")).toBe(saves === "needs-apply");
+    const text = source[COMMANDS.find((c) => c.name === name)?.file ?? ""];
+    for (const f of rest.filter((w) => w.startsWith("--"))) expect(text).toContain(`"${f.slice(2)}"`);
+  });
+});
+
+it("a line quotes what a shell would split or read, and a name always", () => {
+  expect(advice("pull", "/my episodes/122", { flags: { composition: "draft 2" } })).toBe('`descript pull "/my episodes/122" --composition "draft 2"`');
+  expect(advice("apply", "e", { flags: { composition: "the \"$5\" cut" } })).toBe("`descript apply e --composition 'the \"$5\" cut' --apply`");
+  expect(fillIn(advice("lint", PROJECT), { project: "p" })).toBe("`descript lint p`");
 });

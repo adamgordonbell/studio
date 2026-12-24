@@ -76,6 +76,7 @@
  * refuses when the project is at another. Listing needs no login where the project is named by its id.
  */
 
+import { commandLine } from "../lib/command-line.js";
 import fs from "node:fs";
 import path from "node:path";
 import { commandFlags, flagAs, GATE_FLAGS, orFlagExit } from "./flags.js";
@@ -123,8 +124,8 @@ async function revertOpen(projectRef: string, options: OpenFlags): Promise<void>
   if (!("apply" in options)) {
     for (const line of rowLines(rows, live)) console.log(line);
     console.log(`\n(nothing undone: pass --apply to undo ${rows.length === 1 ? "this row" : `these ${rows.length} rows`})`);
-    const which = (["row", "op", "since", "run"] as const).flatMap((k) => (options[k] ? [`--${k} ${options[k]}`] : []))[0];
-    return planned([{ run: `descript revert ${projectId} ${which} --open --apply`, why: `undoes ${rows.length} row(s)` }]);
+    const which = (["row", "op", "since", "run"] as const).flatMap((k) => (options[k] ? [{ [k]: options[k] }] : []))[0];
+    return planned([{ run: commandLine("revert", projectId, { flags: { ...which, open: true } }), why: `undoes ${rows.length} row(s)` }]);
   }
   await acting(await compToEdit(rows.find((e) => e.comp)?.comp), options, async () => {
     let done = 0;

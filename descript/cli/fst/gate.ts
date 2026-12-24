@@ -5,6 +5,7 @@
  * In: the opened session, the commit log, and a way to write. Out: the verdict on every view of the session,
  * and the reset written when the app re-rolled the text. Owns nothing. Must not know requests.
  */
+import { fillIn } from "../../lib/command-line.js";
 import type { FstBackend } from "../fst-backend.js";
 import type { GateState, Session, View } from "./session.js";
 import { returnGateOn, returnGateRows } from "../../lib/episode/return-gate.js";
@@ -16,8 +17,9 @@ import type { ResolvedProject } from "../../lib/types.js";
 const note = (message: string): GateState => ({ block: null, notice: { id: "return-gate", message } });
 
 /** The verdict, with a reset named and not made. `notDone` says why. */
-function verdictOn(project: ResolvedProject, log: ReturnLogState | "unreadable", full: boolean, notDone: string) {
-  const { verdict: v, reset } = returnGateOn(project, log, { full });
+function verdictOn(project: ResolvedProject, log: ReturnLogState | "unreadable", full: boolean, notDone: string, projectId: string) {
+  const { verdict, reset } = returnGateOn(project, log, { full });
+  const v = { ...verdict, message: fillIn(verdict.message, { project: projectId }) };
   const blocks = v.action === "stop" || v.action === "alarm";
   const state: GateState = blocks
     ? { block: { action: v.action as "stop" | "alarm", message: v.message }, notice: null }
@@ -50,10 +52,10 @@ export async function gateOnLoad(
   }
   if (raw === null) return; // offline: no log, no gate
   const log = raw ? returnLogState(raw) : "unreadable";
-  s.judge = (project) => verdictOn(project, log, o.full, "Not done on a change of composition: reload the project to apply it.").state;
+  s.judge = (project) => verdictOn(project, log, o.full, "Not done on a change of composition: reload the project to apply it.", s.projectId).state;
   const { view } = s.shown;
   const t1 = Date.now();
-  const v = verdictOn(view.project, log, o.full, "Not done: this server is read-only (--allow-write does it on load).");
+  const v = verdictOn(view.project, log, o.full, "Not done: this server is read-only (--allow-write does it on load).", s.projectId);
   console.log(`   ⏱ return gate: commit log ${t1 - t0}ms · compare ${Date.now() - t1}ms`);
   view.gate = v.state;
   if (v.quiet) return;

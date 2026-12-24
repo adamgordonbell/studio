@@ -49,6 +49,8 @@
  * stale once the comp changes — the push refuses and asks for a fresh pull.
  */
 
+import { adviceFrom } from "../lib/command-line.js";
+import { pairNamed } from "../lib/episode/pointers.js";
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -304,6 +306,7 @@ export async function applyDraft(rest: string[]): Promise<void> {
   const ptr = openEpisode(positional[0]);
   const pair = episodeComposition(ptr, options.composition);
   const rel = (p: string) => relative(ptr.episodeDir, p) || p;
+  const at = pairNamed(ptr, pair), say = adviceFrom("apply"), pullIt = say("pull", at.episode, { flags: { composition: at.comp } });
   console.log(`Episode: ${ptr.dataToml}\n         ${rel(pair.draft)} → composition "${pair.name}"`);
 
   const { jwt, projectId } = await resolveProjectId(ptr.projectId);
@@ -316,7 +319,7 @@ export async function applyDraft(rest: string[]): Promise<void> {
   // build places every edge with the whole draft in view, where a push cuts at gap midpoints.
   const log = await store.commitLog(projectId);
   const stage = compositionStage(log, pair.name);
-  if (stage.state === "rebuildable") console.log(`   note: "${pair.name}" is still draft-led; \`descript build --replace\` would rebuild it whole (and then rerun: ${stage.rerun.join(", ") || "nothing"}). Applying in place keeps it as it is and freezes it.`);
+  if (stage.state === "rebuildable") console.log(`   note: "${pair.name}" is still draft-led; ${say("build", projectId, { flags: { draft: pair.draft, name: pair.name, replace: true } })} would rebuild it whole (and then rerun: ${stage.rerun.join(", ") || "nothing"}). Applying in place keeps it as it is and freezes it.`);
 
   const sources = sourceTexts(ptr), draft = readFileSync(pair.draft, "utf8");
   let left: Pull | undefined; // what a pull would say of the result
@@ -329,7 +332,7 @@ export async function applyDraft(rest: string[]): Promise<void> {
     throw e;
   }
   const { map, asPush, plan } = planned;
-  if (planned.pull) for (const n of pullNotes(planned.pull)) console.log(n);
+  if (planned.pull) for (const n of pullNotes(planned.pull, at)) console.log(n);
   if (planned.inStep) {
     store.discard(projectId);
     writeRecord(ptr, pair.name, draft);
@@ -343,7 +346,7 @@ export async function applyDraft(rest: string[]): Promise<void> {
     const s = await sinceRecord(project.doc, sources, pair.name, recorded, draft);
     if (needsPull(s.moved)) {
       store.discard(projectId);
-      for (const line of editedByHand(s, { draft: rel(pair.draft), comp: pair.name })) console.error(line);
+      for (const line of editedByHand(s, { draft: rel(pair.draft), at })) console.error(line);
       process.exit(EXIT.refused);
     }
   }
@@ -354,7 +357,7 @@ export async function applyDraft(rest: string[]): Promise<void> {
 
   for (const a of asPush.added) console.log(`   + new, ${saidOn(a)} (take at ${fmt(a.at)})`);
   for (const a of asPush.retakes) console.log(`   another take for ${saidOn(a)} (at ${fmt(a.at)}, as its {@t} says)`);
-  for (const r of planned.saidAgain) console.log(`   ⚠ line ${r.line} is said again (at ${takeTimes(r.takes)}) with no {@t}: the closest take goes in. \`descript pins ${ptr.episodeDir}\` pins it to the last`);
+  for (const r of planned.saidAgain) console.log(`   ⚠ line ${r.line} is said again (at ${takeTimes(r.takes)}) with no {@t}: the closest take goes in. ${say("pins", at.episode)} pins it to the last`);
   for (const g of planned.guessed) console.log(guessLine(g));
   if (asPush.unplaced.length) {
     store.discard(projectId);
@@ -372,7 +375,7 @@ export async function applyDraft(rest: string[]): Promise<void> {
     console.error(`\nThe draft has ${asPush.restores.length} stretch(es) the composition does not play:`);
     for (const r of asPush.restores.slice(0, 12)) console.error(`   ${r.sp}: "${r.words.join(" ").slice(0, 110)}"`);
     if (asPush.restores.length > 12) console.error(`   … and ${asPush.restores.length - 12} more`);
-    console.error(`If they were cut from the composition (by ear, in FST): \`descript pull\` first, so the draft knows, then make your draft edit again.\nIf they are new, or you are bringing them back from the recording: pass --restore.\n${NO_RECORD}`);
+    console.error(`If they were cut from the composition (by ear, in FST): ${pullIt} first, so the draft knows, then make your draft edit again.\nIf they are new, or you are bringing them back from the recording: ${say("apply", at.episode, { flags: { composition: at.comp, restore: true } })}.\n${NO_RECORD}`);
     process.exit(EXIT.refused);
   }
 
@@ -384,9 +387,9 @@ export async function applyDraft(rest: string[]): Promise<void> {
       if (!planned.pull || !sources) return [];
       left = await pullComposition(structuredClone(res.project.doc), sources, pair.name, draft);
       if (inStep(left)) return [`   in step:      ✓ check will pass and a pull would change nothing`];
-      return [`   in step:      ✗ not yet. Run \`descript pull\` after this: it would write`, ...left.headings.map((h) => `                 ${describeHeading(h)}`), ...left.changes.flatMap((c) => c.after.map((a) => `                 line ${c.line}: ${a.slice(0, 60)}${a.length > 60 ? ` […] ${a.slice(-24)}` : ""}`))];
+      return [`   in step:      ✗ not yet. Run ${pullIt} after this: it would write`, ...left.headings.map((h) => `                 ${describeHeading(h)}`), ...left.changes.flatMap((c) => c.after.map((a) => `                 line ${c.line}: ${a.slice(0, 60)}${a.length > 60 ? ` […] ${a.slice(-24)}` : ""}`))];
     },
-    afterSave: () => console.log(left && !inStep(left) ? `\nRun \`descript pull\` now: a line above plays a take its words alone do not name, and the pull writes the {@t}.` : `\nThe composition now plays the draft. \`descript check\` confirms it; a pass like redact-bleeds or silence may be worth running again on the new seams.`),
+    afterSave: () => console.log(left && !inStep(left) ? `\nRun ${pullIt} now: a line above plays a take its words alone do not name, and the pull writes the {@t}.` : `\nThe composition now plays the draft. ${say("check", at.episode)} confirms it; a pass like redact-bleeds or silence may be worth running again on the new seams.`),
   });
   if (saved && left) writeRecord(ptr, pair.name, left.draft);
 }

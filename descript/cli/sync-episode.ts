@@ -30,6 +30,7 @@
  * 0 with differences to patch, 1 when the patch would be refused.
  */
 
+import { adviceFrom } from "../lib/command-line.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,7 +77,7 @@ async function main() {
 
   const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
-  const named = ptr.sources;
+  const named = ptr.sources, say = adviceFrom("sync");
   if (named.some((s) => !s.transcript)) {
     console.error(`${ptr.dataToml}: no [descript.sequence] transcript to sync`);
     process.exit(EXIT.error);
@@ -132,7 +133,7 @@ async function main() {
     if (v.ok) return;
     console.log(`\n${rel(d.draft)} is not a clean cut of ${files.join(" and ")} as it stands:\n  ${v.line}`);
     if (!force) {
-      console.error(`Fix the draft first (\`descript check --offline\` lists what is wrong), or pass --force to patch anyway.`);
+      console.error(`Fix the draft first (${say("check", ptr.episodeDir, { flags: { offline: true } })} lists what is wrong), or pass --force to patch anyway.`);
       process.exit(EXIT.error);
     }
   });

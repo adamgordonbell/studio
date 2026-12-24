@@ -57,6 +57,7 @@
  * Lines without one match exactly as before.
  */
 
+import { adviceFrom } from "../lib/command-line.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -195,12 +196,13 @@ export async function recordBuilt(dataToml: string, name: string, doc: DescriptD
   const pulled = await pullComposition(doc, sources, name, built);
   writeRecord(ep, name, part ? pulled.draft : built);
   if (part || !pulled.places.length) return [];
+  const say = adviceFrom("build");
   const { places } = pulled, lines = new Set(places.map((p) => p.line)).size;
   return [
     `\n⚠ ${lines} line(s) of the draft are not what "${name}" plays, ${countWords(places)}`,
     ...places.slice(0, PLACES).map((p) => `   ${describePlace(p)}`),
     ...(places.length > PLACES ? [`   … and ${places.length - PLACES} more`] : []),
-    `   \`descript check\` fails until the draft says so too: \`descript pull ${ep.episodeDir}\` brings it into line.`,
+    `   ${say("check", ep.episodeDir)} fails until the draft says so too: ${say("pull", ep.episodeDir, { flags: { composition: name } })} brings it into line.`,
   ];
 }
 

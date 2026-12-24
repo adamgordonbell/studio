@@ -14,6 +14,7 @@
  * but our own commits touched the tracks or sequence since our last one.
  */
 
+import { fillIn } from "../lib/command-line.js";
 import fs from "node:fs";
 
 import type { ProjectStore } from "../lib/store/project-store.js";
@@ -88,8 +89,8 @@ export async function returnGateBeforeEdit(
 
   const r = returnGateOn(loaded, log, opts);
   const step = gateStep(r, !!opts.dryRun);
-  for (const line of step.warn) console.error(line);
-  for (const line of step.say) console.log(line);
+  for (const line of step.warn) console.error(fillIn(line, { project: projectId }));
+  for (const line of step.say) console.log(fillIn(line, { project: projectId }));
   if (step.act !== "reset" || !r.reset) {
     if (step.act === "stop") {
       store.discard(projectId);

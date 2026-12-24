@@ -34,6 +34,7 @@
  * roll-up of its tracks, so the return gate finds it equal to ours.
  */
 
+import { adviceFrom } from "../lib/command-line.js";
 import crypto from "node:crypto";
 
 import { commandFlags, GATE_FLAGS } from "./flags.js";
@@ -86,7 +87,7 @@ async function main(): Promise<void> {
     console.log(`   Warning: "${t.name}": the recording's own transcript does not pair with its words; the raw words stand in for its text.`);
   }
   if (plan.tracks.some((t) => t.video)) {
-    console.log(`   Warning: the --from tracks carry a picture; the new tracks and composition are audio only (\`descript set-video\` afterwards).`);
+    console.log(`   Warning: the --from tracks carry a picture; the new tracks and composition are audio only (${adviceFrom("add-sequence")("set-video", projectId, { flags: { from: "<file.mp4>" } })} afterwards).`);
   }
 
   if (!(await finishLiveEdit({ store, projectId, project: added.project, apply, step: 4, note: { ops: ["add-sequence"] } }))) return;

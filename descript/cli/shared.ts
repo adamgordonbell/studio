@@ -17,6 +17,7 @@ import { sequenceLabel } from "../lib/doc-helpers.js";
 import { CompositionNameError, requireComposition, selectComposition, soleComposition } from "../lib/pick-comp.js";
 import type { ProjectInfo, ResolvedSequence } from "../lib/types.js";
 import { EXIT } from "./exit.js";
+import { nowAbout } from "./flags.js";
 import { episodeForProject } from "./first-arg.js";
 
 // ─── Interactive picker ──────────────────────────────────────────────────────
@@ -204,6 +205,8 @@ export async function resolveProjectId(input: string | null | undefined, say: (l
   } else {
     projectId = await pickProject(jwt, say);
   }
+
+  nowAbout({ project: projectId });
 
   // Server-merge alarm: a divergent app branch folded onto main can silently desync
   // the tracks (this morning's incident). Warn before any edit runs against it; the

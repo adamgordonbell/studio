@@ -26,6 +26,7 @@
  * `descript validate` the result.
  */
 
+import { adviceFrom } from "../lib/command-line.js";
 import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -162,7 +163,7 @@ async function main(): Promise<void> {
   if (route) {
     const words = routeWords([...located.speakerMapping.values()].flat(), [], oneSpeaker);
     const takes = findTakes(matchText(lineSegs[0]), words.of(route), words.occupied(route));
-    console.log(`   takes of the first piece (pin one with \`descript pin <draft> ${line.first} take<N>\`):`);
+    console.log(`   takes of the first piece (pin one with ${adviceFrom("swap")("pin", options.draft ?? "<draft>", { more: [String(line.first), "take<N>"], flags: { project: projectId } })}):`);
     takes.forEach((t, i) => {
       const here = chosen && chosen.startTime < t.end && chosen.endTime > t.start;
       console.log(`     take${i + 1}  ${formatTime(t.start)}–${formatTime(t.end)}  {@${formatAnchor(t.start)}}  (${t.confidence.toFixed(3)})${here ? "  ← plan" : ""}`);

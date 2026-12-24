@@ -12,6 +12,7 @@
  * own waiting, and is left alone.
  */
 
+import { advice } from "../command-line.js";
 import { spawnSync } from "node:child_process";
 
 /** What was carried, so that it is not owed any more. */
@@ -27,13 +28,13 @@ export function followEpisode(dataToml: string, inStepBefore: string[], quiet = 
   const carried: Carried = { synced: false, pulled: [] };
   const r = spawnSync("npx", ["tsx", "cli/sync-episode.ts", dataToml], { stdio });
   if (r.status !== 0) {
-    console.warn(`   sync did not finish clean (exit ${r.status}): run \`descript sync\` and \`descript check\` on the episode`);
+    console.warn(`   sync did not finish clean (exit ${r.status}): run ${advice("sync", dataToml)}, then ${advice("check", dataToml)}`);
     return carried;
   }
   carried.synced = true;
   for (const comp of inStepBefore) {
     const p = spawnSync("npx", ["tsx", "cli/pull-draft.ts", dataToml, "--composition", comp, "--after-edit", "--quiet-in-step"], { stdio });
-    if (p.status !== 0) console.warn(`   pull "${comp}" did not finish clean (exit ${p.status}): run \`descript check\``);
+    if (p.status !== 0) console.warn(`   pull "${comp}" did not finish clean (exit ${p.status}): run ${advice("check", dataToml)}`);
     else carried.pulled.push(comp);
   }
   return carried;

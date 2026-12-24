@@ -30,6 +30,7 @@
  * applies changes before it starts (cli/return-gate.ts), and `descript check`.
  */
 
+import { advice, PROJECT } from "../command-line.js";
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
@@ -124,7 +125,7 @@ export function describeDifferences(cmp: RollupComparison[]): string {
   }).join("\n");
 }
 
-const RESET_CMD = "`descript edit reset-sequence-words,reset-sequence-breaks`";
+const RESET_CMD = advice("edit", "reset-sequence-words,reset-sequence-breaks", { more: [PROJECT] });
 
 /** The gate's table (see the header). `cmp` is "skipped" on the cheap path. */
 export function decideReturnGate(cmp: RollupComparison[] | "skipped", log: ReturnLogState | "unreadable", current: number = ROLLUP_VERSION): GateVerdict {
@@ -141,7 +142,7 @@ export function decideReturnGate(cmp: RollupComparison[] | "skipped", log: Retur
     return { action: "reset", proceed: true, message: `Return gate: the Descript app (or the server) changed the tracks or the sequence since our last commit and re-rolled the text by its rule (${n} word stretch${n === 1 ? "" : "es"}, ${m} separator${m === 1 ? "" : "s"}); reset to ours, words then breaks, as History rows (exact undo).` };
   }
   if (log.rollupVersion < current) {
-    return { action: "notice", proceed: true, message: `Return gate: the sequence text was written under roll-up rule ${log.rollupVersion} (current: ${current}), and no app commit since explains the rest: not an alarm. \`descript edit adopt-rollup\` moves it to the current rule (an undo barrier; not done automatically).` };
+    return { action: "notice", proceed: true, message: `Return gate: the sequence text was written under roll-up rule ${log.rollupVersion} (current: ${current}), and no app commit since explains the rest: not an alarm. ${advice("edit", "adopt-rollup", { more: [PROJECT] })} moves it to the current rule (an undo barrier; not done automatically).` };
   }
   if (log.appTouchedTracksOrSequenceSince !== "no") {
     const why = log.appTouchedTracksOrSequenceSince === "yes"

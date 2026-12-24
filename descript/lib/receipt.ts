@@ -6,6 +6,7 @@
  *   owns    the undo command and when none is offered; what is owed after a change
  *   not     how it was saved or undone, nor the findings (their rows come in ready made)
  */
+import { commandLine, EPISODE } from "./command-line.js";
 import { saysOther, type ClipChange, type Did, type PlaceChange, type Span, type Stretch } from "./fst/did.js";
 import { Refused } from "./refused.js";
 import { formatTimeHundredths } from "./utils.js";
@@ -87,7 +88,7 @@ export interface Written extends Pick<Receipt, "project" | "head" | "saved" | "r
 
 /** The receipt of what was written. An undo is offered only when it takes back all of it. */
 export function receiptOf({ did, open = false, left = [], noUndo, wayBack, then = [], undo: given, notDone, ...of }: Written): Receipt {
-  const undo = given ?? `descript revert ${of.project.id} ${open ? "--open " : ""}--run ${of.runs.map((r) => r.slice(0, 8)).join(",")} --apply`;
+  const undo = given ?? commandLine("revert", of.project.id, { flags: { ...(open ? { open: true } : {}), run: of.runs.map((r) => r.slice(0, 8)).join(",") } });
   const why = of.head.before === of.head.after ? undefined
     : noUndo ?? (!of.runs.length ? "not in History: nothing was recorded of it" : left.length ? `\`${undo}\` takes back only part of it (not ${left.join(", ")})` : undefined);
   return { applied: true, ...of, ...did, then: [...then], ...(why !== undefined ? { noUndo: [why, ...(wayBack ? [wayBack] : [])].join("; ") } : of.runs.length || given ? { undo } : {}), ...(notDone?.length ? { notDone } : {}) };
@@ -104,15 +105,15 @@ export function refuseUnlessHead(typed: string | undefined, now: string): void {
  *  compositions with a draft; undefined when none is known to name the project. `carried`: what the
  *  command did of it itself. */
 export function carrySteps(heard: readonly PlaceChange[], episode?: { dataToml: string; compositions: readonly string[] }, carried: { synced: boolean; pulled: readonly string[] } = { synced: false, pulled: [] }): Step[] {
-  const file = episode?.dataToml ?? "<episode>";
+  const file = episode?.dataToml ?? EPISODE;
   const steps: Step[] = [];
-  if (!carried.synced && heard.some((h) => h.sequence !== undefined && (saysOther(h) || h.length[0] !== h.length[1]))) steps.push({ run: `descript sync ${file}`, why: "the sequence's words changed: the transcript and the drafts cut from it do not say so yet" });
+  if (!carried.synced && heard.some((h) => h.sequence !== undefined && (saysOther(h) || h.length[0] !== h.length[1]))) steps.push({ run: commandLine("sync", file), why: "the sequence's words changed: the transcript and the drafts cut from it do not say so yet" });
   for (const h of heard) {
     const { composition: c } = h;
     if (c === undefined || carried.pulled.includes(c) || (episode && !episode.compositions.includes(c))) continue;
-    if (saysOther(h)) steps.push({ run: `descript pull ${file} --composition "${c}"`, why: "its draft no longer says what it plays" });
+    if (saysOther(h)) steps.push({ run: commandLine("pull", file, { flags: { composition: c } }), why: "its draft no longer says what it plays" });
   }
-  return steps.length ? [...steps, { run: `descript check ${file}`, why: "after the above: do the files and the project agree" }] : [];
+  return steps.length ? [...steps, { run: commandLine("check", file), why: "after the above: do the files and the project agree" }] : [];
 }
 
 // ── as lines ──────────────────────────────────────────────────

@@ -51,7 +51,7 @@ const TABLE = {
   "add-narration": { first: "project", saves: "saves-unless-dry-run", exits: [0, 1, 2, 3, 4], next: ["pull", "check", "revert"] },
   beds: { first: "project", saves: "needs-apply", exits: [0, 1, 2, 4], next: ["check", "revert"] },
   "full-pipeline": { first: "draft", saves: "saves-unless-dry-run", exits: [0, 1, 2, 4], next: ["build"] },
-  apply: { first: "episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["check", "pull", "pins", "build", "sync", "revert", "dump"] },
+  apply: { first: "episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["check", "pull", "apply", "pins", "build", "sync", "revert", "dump"] },
   revert: { first: "project-or-episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["revert", "sync", "pull", "check"] },
   "fix-run": { first: "project-or-episode", saves: "needs-apply", exits: [0, 1, 2, 3, 4], next: ["fix-run", "lint", "revert", "sync", "pull", "check"] },
 
@@ -76,7 +76,7 @@ const TABLE = {
 
   // ── transcript round-trip ──
   sync: { first: "episode", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["check", "pull", "apply"] },
-  pull: { first: "episode", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["check", "sync", "apply", "pull", "pin", "pins"] },
+  pull: { first: "episode", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["check", "sync", "apply", "pull", "build", "pin", "pins"] },
   "replace-sequence-transcript": { first: "project", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["edit", "dump", "sync", "apply", "clone", "check", "pull", "revert"] },
   "insert-words": { first: "project", saves: "needs-apply", exits: [0, 1, 2, 3], next: ["edit", "sync", "check", "pull", "revert"] },
   "carry-transcript": { first: "project", saves: "saves-unless-dry-run", exits: [0, 1, 2], next: ["sync", "check", "pull", "revert"] },

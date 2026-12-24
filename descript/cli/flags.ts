@@ -15,7 +15,7 @@
  * `options` is typed by the declaration, so reading `options.x` of a flag not declared does not compile.
  */
 import { CONTRACTS, savesHow, type CommandName, type ContractOf } from "../lib/command-table.js";
-import { typedLine } from "../lib/command-line.js";
+import { fillIn, typedLine } from "../lib/command-line.js";
 import { parseProjectId } from "../lib/project-id.js";
 import { inputPath, inputPaths, outputPath } from "./typed-path.js";
 
@@ -178,6 +178,12 @@ export const receiptOnly = (): boolean => json === "receipt";
 let running: { name: CommandName; argv: readonly string[] } | undefined;
 export const runningCommand = (): typeof running => running;
 
+/** The project and the episode (its folder) the command turned out to be about, for advice written where
+ *  neither is known (lib/command-line.ts). */
+let about: { project?: string; episode?: string } = {};
+export const nowAbout = (of: typeof about): void => void Object.assign(about, of);
+export const filledIn = (text: string): string => fillIn(text, about);
+
 type SavingFlags = { "saves-unless-dry-run": "dry-run"; "needs-apply": "apply"; "read-only": never; "saves-at-once": never };
 type Declared<S extends FlagSpec> = NamesIn<S["booleans"]>;
 type Wanted<N extends CommandName> = SavingFlags[ContractOf<N>["saves"]] | (4 extends ContractOf<N>["exits"][number] ? (typeof GATE_FLAGS)[0] : never);
@@ -210,6 +216,7 @@ function projectForEditor(name: CommandName, positional: readonly string[]): Fla
 /** A command's own command line, read by its declaration, or exit 2. */
 export const commandFlags = <N extends CommandName, const S extends FlagSpec>(name: N, spec: S & Agrees<N, S>, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } => {
   running = { name, argv };
+  about = {};
   return orFlagExit(() => {
     const wrong = wrongSaving(name, argv, spec);
     if (wrong) throw wrong;

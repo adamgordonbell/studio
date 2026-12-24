@@ -19,6 +19,7 @@
  * Exit code 0, or 1 when a `{@t}` that names no take could not be chosen anew, 2 when it could not look.
  */
 
+import { adviceFrom } from "../lib/command-line.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,6 +69,7 @@ async function main() {
   const { doc, project: info } = await createBackup(jwt, projectId, {});
   console.log(`Project: "${info.name}"`);
 
+  const say = adviceFrom("pins");
   let unsettled = false;
   for (const { name, draft } of drafts) {
     const was = fs.readFileSync(draft, "utf8");
@@ -79,7 +81,7 @@ async function main() {
     if (doc.compositions.some((c) => c.name === name)) {
       const changed = new Set([...done.pins, ...done.stale].map((p) => p.line));
       const other = (await pullComposition(doc, sources, name, done.draft)).pins.filter((p) => changed.has(p.line));
-      for (const p of other) console.log(`  "${name}" plays line ${p.line} from ${formatTimeHundredths(p.at)}: \`descript apply\` moves it to the {@t}, \`descript pull\` writes the take it plays`);
+      for (const p of other) console.log(`  "${name}" plays line ${p.line} from ${formatTimeHundredths(p.at)}: ${say("apply", ptr.episodeDir, { flags: { composition: name } })} moves it to the {@t}, ${say("pull", ptr.episodeDir, { flags: { composition: name } })} writes the take it plays`);
     }
     if ("dry-run" in options) console.log(`--dry-run: nothing written`);
     else fs.writeFileSync(draft, done.draft);

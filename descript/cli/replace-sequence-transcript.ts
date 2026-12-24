@@ -15,11 +15,12 @@
  * would add a problem the project did not have is refused, exit 1, on a dry run too; --force saves past
  * the gate's findings and lists them (never past new drift).
  */
+import { adviceFrom, EPISODE } from "../lib/command-line.js";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { commandFlags, numFlag, orFlagExit } from "./flags.js";
+import { commandFlags, filledIn, numFlag, orFlagExit } from "./flags.js";
 import { inputPath } from "./typed-path.js";
 import { finishWordsEdit } from "./live-edit.js";
 import { resolveProjectId, sequenceOrExit } from "./shared.js";
@@ -130,6 +131,7 @@ export async function main() {
       `Report: ${options.report} — ${lift.unsupported.length} inserts, ${lift.deletions.length} deletions, ${lift.skipped.length} skipped`,
     );
   }
+  const say = adviceFrom("replace-sequence-transcript");
   if (lift.skipped.length > 0) {
     console.warn(`⚠ ${lift.skipped.length} change(s) SKIPPED (kept original — could not be safely placed):`);
     for (const sk of lift.skipped.slice(0, 12)) {
@@ -138,7 +140,7 @@ export async function main() {
     console.warn(`    → these spots keep their original text; hand-fix in Descript or handle at the compose stage.`);
   }
   if (!s.ok) {
-    for (const e of s.errors) console.error(`✗ ${e}`);
+    for (const e of s.errors) console.error(filledIn(`✗ ${e}`));
     store.discard(projectId);
     process.exit(EXIT.refused);
   }
@@ -148,10 +150,10 @@ export async function main() {
     for (const m of misses) console.warn(`    ${formatTimeTenths(m.at)} "${m.edit.sources.map((w) => w.formatted).join(" ")}" → "${m.edit.words.map((w) => w.formatted).join(" ")}": ${m.why}`);
   }
   if (misses.length > 0 && compareWithRollup(withinSequence(before, picked.mediaRef.id)).some((c) => !c.equal)) {
-    console.warn("  The stored text is not what the merge of the tracks gives today, so an edit can move words beside it: `descript edit reset-sequence-words` first, then dump and clean again.");
+    console.warn(`  The stored text is not what the merge of the tracks gives today, so an edit can move words beside it: ${say("edit", "reset-sequence-words", { more: [projectId] })} first, then dump and clean again.`);
   }
   const differs = misses.length + lift.skipped.length > 0;
-  if (differs) console.warn(`  ${cleanedPath} still has ${misses.length + lift.skipped.length} edit(s) the project does not: \`descript sync\` brings the file in line with the project.`);
+  if (differs) console.warn(`  ${cleanedPath} still has ${misses.length + lift.skipped.length} edit(s) the project does not: ${filledIn(say("sync", EPISODE))} brings the file in line with the project.`);
   if (made.length === 0) {
     console.log(differs ? "✗ no edit could be made; nothing written" : "The project already says what the file says; nothing to write.");
     store.discard(projectId);

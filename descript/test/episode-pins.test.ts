@@ -77,7 +77,7 @@ describe("an interview line whose words are said twice", () => {
     const p = await pull(moved);
     expect(p.pins).toEqual([{ line: p.changes[0].line, at: expect.closeTo(other, 1), after: p.changes[0].after }]);
     expect(p.changes).toHaveLength(1);
-    const row = compositionRow({ comp: "draft6", draft: "draft6.md", inProject: ["draft6"], missing: [], fix: "", pull: p });
+    const row = compositionRow({ at: { episode: "e", projectId: "p", comp: "draft6", draft: "draft6.md" }, draft: "draft6.md", inProject: ["draft6"], missing: [], fix: "", pull: p });
     expect([row.verdict, row.lines.join("\n")]).toEqual(["fail", expect.stringContaining(`{@${other}}`)]);
     expect(p.draft.replace(/ \{@[\d.]+\}/g, "")).toBe(ep.draft.replace(/ \{@[\d.]+\}/g, ""));
     const after = { ...moved, draft: p.draft };
@@ -230,7 +230,7 @@ describe("an interview line whose words are said twice", () => {
     const p = await pull(only);
     expect(p.draft).toBe(ep.draft.replace(`{@${one}}`, `{@${other}}`));
     expect(inStep(await pull({ ...only, draft: p.draft }))).toBe(true);
-    expect(pullNotes(p).join("\n")).not.toMatch(/no \{@t\}/);
+    expect(pullNotes(p, { episode: "e", projectId: "p", comp: "draft6", draft: "draft6.md" }).join("\n")).not.toMatch(/no \{@t\}/);
   });
 });
 

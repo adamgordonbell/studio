@@ -78,7 +78,7 @@ describe.each([
   });
 
   it("bare paragraphs that are nobody's: said once, by every command that would not notice a change to one", async () => {
-    const p = await pull(ep), said = pullNotes(p).filter((n) => /bare paragraphs of the draft are text only/.test(n));
+    const p = await pull(ep), said = pullNotes(p, { episode: "e", projectId: "p", comp: "draft6", draft: "draft6.md" }).filter((n) => /bare paragraphs of the draft are text only/.test(n));
     expect([p.bareIsText, said.length]).toEqual([text, text ? 1 : 0]);
   });
 });

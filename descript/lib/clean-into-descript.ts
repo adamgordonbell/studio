@@ -11,6 +11,7 @@
  * A sequence word is a track word the roll-up chose (`PickedWord`), and an edit is of those track
  * words. Nothing here works out where a word is from its time, and no other word is written.
  */
+import { advice, EPISODE, PROJECT } from "./command-line.js";
 import type { SeqT } from "./clock-types.js";
 import type { FormattedWord, ResolvedProject, ResolvedSequence } from "./types.js";
 import type { TrackWord } from "./text-layer.js";
@@ -481,7 +482,7 @@ export function preflightGate<W extends FormattedWord>(lift: LiftResult<W>, opts
     const gone = lift.deletions.map((d) => `"${d.sources.map((w) => w.formatted).join(" ")}" at ${formatTimeTenths(at(d.sources[0]))}`);
     errors.push(
       `${lift.deletions.length} place(s) where the file leaves out words the audio says: ${gone.join("; ")}. ` +
-        `A transcript is corrected here, never cut: put the words back in the file, and cut them from the composition (\`descript apply\`, or the editor).`,
+        `A transcript is corrected here, never cut: put the words back in the file, and cut them from the composition (${advice("apply", EPISODE)}, or the editor).`,
     );
   }
 
@@ -650,7 +651,7 @@ export function replaceTranscript(
   const gate = preflightGate(lift, { minAnchorRatio, at: (w) => w.at });
   if (strays.length > 0) {
     const eg = strays.slice(0, 3).map((w) => `"${w.formatted}" at ${formatTimeTenths(w.startTime)}`).join(", ");
-    gate.errors = [`${strays.length} word(s) of the stored text of "${sequenceLabel(seq)}" are on no track (${eg}): run \`descript edit reset-sequence-words\`, then dump and clean again`];
+    gate.errors = [`${strays.length} word(s) of the stored text of "${sequenceLabel(seq)}" are on no track (${eg}): run ${advice("edit", "reset-sequence-words", { more: [PROJECT] })}, then dump and clean again`];
     gate.ok = false;
   }
   const none = { before, lift, gate, made: [], edits: [], after: before, misses: [] };

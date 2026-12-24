@@ -87,6 +87,9 @@ export function checkHolds({ code, out }: { code: number | null; out: string }):
   return { holds: code === 0, labels, broken: code === 0 ? [] : broken };
 }
 
+/** Does `check` say that a composition's draft is to follow it, and the pull that makes it? (`fixFor`, cli/check-rows.ts) */
+export const namesPull = (out: string): boolean => /^FAIL {2}composition = draft .*`descript pull [^`]+` makes the draft follow it/m.test(out);
+
 /** How many words a composition plays otherwise than its draft, as `build` says when it is done and `check`
  *  on the row of that link; 0 when neither names any. */
 export const wordsOff = (out: string): number => Number(/^(?:⚠ \d+ line\(s\) of the draft are not what|FAIL {2}composition = draft ).*?, (\d+) word\(s\): /m.exec(out)?.[1] ?? 0);

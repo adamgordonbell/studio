@@ -5,6 +5,7 @@
  * (lib/episode/sources.ts).
  */
 
+import { advice, PROJECT } from "../command-line.js";
 import { twinGroups } from "../sequence-twins.js";
 import { resolveProject, sequenceLabel } from "../doc-helpers.js";
 import { sequenceToScript } from "../script-convert.js";
@@ -64,7 +65,7 @@ export function sequenceMarkdown(
     throw new Error(
       `sequence ${seq.mediaRef.id.slice(0, 8)}: combined transcript text does not pair with its stored alignment, ` +
         `so a dump would show words rolled up from the tracks rather than what the project holds. ` +
-        `This is damage — run \`descript lint\` (rule seq-text-unpairable) and repair before dumping.`,
+        `This is damage — run ${advice("lint", PROJECT)} (rule seq-text-unpairable) and repair before dumping.`,
     );
   }
   const raw = sequenceToScript(seq, resolved.voiceMap);

@@ -89,7 +89,7 @@ describe("apply", () => {
   it("a new line needs no flag once the two were in step; before that it is asked about, and told how a record comes to be", async () => {
     fs.writeFileSync(draftFile(), withLine(ep.draft));
     const first = await run("apply", "--apply");
-    expect(first).toMatchObject({ code: 1, out: expect.stringMatching(/pass --restore\.\nThere is no record of the two in step.*\.in-step\//) as string });
+    expect(first).toMatchObject({ code: 1, out: expect.stringMatching(/--restore --apply`\.\nThere is no record of the two in step.*\.in-step\//) as string });
 
     fs.writeFileSync(draftFile(), ep.draft);
     expect((await run("apply")).out).toContain("In step already");
@@ -189,7 +189,7 @@ describe("after a build", () => {
     expect(told).toContain('1 line(s) of the draft are not what "draft6" plays, 1 word(s): 1 said by the other speaker inside a line\n   line 3: + "engineer" (the other speaker)');
     expect(told).toContain("`descript pull ");
     expect([draft(), readRecord(at(), COMP)]).toEqual([b.draft, b.draft]);
-    const facts = { comp: COMP, draft: "draft6.md", inProject: [COMP], missing: [], fix: "" };
+    const facts = { at: { episode: dir, projectId: "p", comp: COMP, draft: draftFile() }, draft: "draft6.md", inProject: [COMP], missing: [], fix: "" };
     const row = compositionRow({ ...facts, pull: await pull(b) });
     expect([row.verdict, wordsOff(told.trimStart()), wordsOff(formatCheck([row], []).join("\n"))]).toEqual(["fail", 1, 1]);
 

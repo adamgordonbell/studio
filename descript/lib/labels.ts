@@ -10,6 +10,7 @@
  * `readTrackLabels` is the loader under it, for what shows them.
  */
 
+import { advice, PROJECT } from "./command-line.js";
 import type { SeqT, TrackT } from "./clock-types.js";
 import type { TrackName } from "./id-types.js";
 import type { ResolvedProject } from "./types.js";
@@ -548,7 +549,7 @@ export function labelCoverage(labels: Tiling<TrackT> | null, duration: number | 
 }
 
 /** The one-line remedy every consumer appends to a short-coverage complaint. */
-export const RELABEL_HINT = "run `just descript label <project>`";
+export const RELABEL_HINT = `run ${advice("label", PROJECT)}`;
 
 /** File signature (path + mtime + size) of a labeling file, or null when there is none.
  *  Consumers that cache something derived from the PARSED array key it on this so a re-tile is

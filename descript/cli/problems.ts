@@ -54,6 +54,8 @@
  * refuses when the project has moved since. An ignore is no edit: `--unignore` takes it back.
  * Exit codes: cli/exit.ts (3: some of the rows were done and some not).
  */
+import { episodeOf } from "./open-episode.js";
+import { advice, EPISODE } from "../lib/command-line.js";
 import { pieceIn } from "../lib/fst/layout.js";
 import { srcOf } from "../lib/coordinate-clock.js";
 import fs from "node:fs";
@@ -396,7 +398,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
       const nbEdge = nb && nb.sourceId === me.sourceId ? (edge === "start" ? (nb.sourceEnd <= face.t + 1e-3 ? nb.sourceEnd : null) : nb.sourceStart >= face.t - 1e-3 ? nb.sourceStart : null) : null;
       const pts = cleanPoints({ own: ownL, others: near.filter((t) => t.name !== own).map((t) => t.labels), edge, x: face.t, clipFar: edge === "start" ? me.sourceEnd : me.sourceStart, nbEdge, level, sentenceEnd });
       if (pts.length) {
-        console.log(`\n  Or move the edge to a clean point on ${own}'s track (the clip's words change: keep or drop the phrase if the composition still reads right; then \`descript pull <episode> --composition "${comp}"\`)`);
+        console.log(`\n  Or move the edge to a clean point on ${own}'s track (the clip's words change: keep or drop the phrase if the composition still reads right; then ${advice("pull", episodeOf(projectRead() ?? "")?.dataToml ?? EPISODE, { flags: { composition: comp } })})`);
         for (const p of pts) {
           const where = p.at === "pause" ? `the ${p.pause.toFixed(2)} s pause` : `the dip (${(p.levelDb ?? 0).toFixed(0)} dB, ${(p.dipDb ?? 0).toFixed(0)} dB under the words)`;
           opt(`${p.kind === "extend" ? "keep +" : "drop −"}${p.words.length} “${clip60(p.words.join(" "))}” → into ${where} at seq ${formatTimeHundredths(p.to)}`, `descript edge ${edgeAt} ${p.toWord ?? `--to ${formatTimeHundredths(p.to)}`}`);

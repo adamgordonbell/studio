@@ -14,7 +14,7 @@ vi.stubEnv("FST_CHAIN_DIR", dir); // no real episode's data.toml is read
 
 import { commandFlags, GATE_FLAGS } from "../cli/flags.js";
 import { finishLiveEdit, notWhollyUndone, type LiveEdit } from "../cli/live-edit.js";
-import { runsOf, unitsToUndo } from "../cli/revert.js";
+import { runsOf, unitsToUndo } from "../lib/fst/runs.js";
 import { applyCompEditPlan, audioTaus, findComp, parseCompEditSpecs, planCompEdits } from "../lib/comp-edits.js";
 import { clipName } from "../lib/clip-name.js";
 import { pullComp } from "../lib/comp-roundtrip/pull.js";

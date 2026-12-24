@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { tierStoredBreaks } from "./ui-edit-slice.js";
-import { backupWords, restoreWords } from "../cli/restore-alignment.js";
+import { backupWords, restoreWords } from "../lib/restore-words.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
 import { asTrack } from "../lib/clock-types.js";
 import { storeWords } from "../lib/doc-helpers.js";

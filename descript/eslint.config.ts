@@ -211,7 +211,7 @@ export default tseslint.config(
       "lib/sequence-words.ts",                // an undo: stored words put back exactly
       "lib/store/handlers/track-text.ts",     // the track edit
       "lib/arrived-recording.ts",             // a new recording's, when it arrives with its words
-      "cli/restore-alignment.ts",             // a recording's words from a backup
+      "lib/restore-words.ts",                 // a recording's words from a backup
     ],
     rules: { "studio/store-words": "error" },
   },

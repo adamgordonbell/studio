@@ -3,7 +3,7 @@
  *
  * `descript revert` undoes what it can and refuses the rest (exit 3, the undone rows saved). Its
  * self-check used to drop a run that was not wholly undone without a word, so nothing compared
- * the layers the undo did give back. Now (`selfCheckRun`'s `partial`, cli/revert.ts `selfChecks`)
+ * the layers the undo did give back. Now (`selfCheckRun`'s `partial`, lib/fst/runs.ts `selfChecks`)
  * such a run is compared where that is well defined: when every row still applied is on
  * compositions, the tracks, the sequence text and each composition no refused row is on. A
  * mismatch there fails the same way a full check's does. A row still applied on a track or the
@@ -21,7 +21,7 @@ import { keptPiecesAfterCuts } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { describeSelfCheck, selfCheckRun, stampRun } from "../lib/fst/run-check.js";
-import { selfChecks } from "../cli/revert.js";
+import { selfChecks } from "../lib/fst/runs.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";

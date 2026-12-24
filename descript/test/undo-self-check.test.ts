@@ -25,7 +25,7 @@ import { undoRows } from "../lib/fst/undo-rows.js";
 import { rewritesSince, selfCheckRun, stampRun } from "../lib/fst/run-check.js";
 import type { Edit } from "../lib/store/types.js";
 import { liveActions, type ActionEntry } from "../lib/fst/resolved.js";
-import { runsToUndo } from "../cli/revert.js";
+import { runsToUndo } from "../lib/fst/runs.js";
 import type { ResolvedProject } from "../lib/types.js";
 
 describe.each(EPISODES)("on %s", (_, on) => {

@@ -20,40 +20,13 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
 import { finishWordsEdit } from "./live-edit.js";
 import { resolveProjectId, sequenceOrExit } from "./shared.js";
-import { repairDegenerateTimings, type OccupiedInterval, type TimingRepair } from "../lib/clean-into-descript.js";
-import { remapToSequenceTime, seqTimeToSourceTime } from "../lib/resolve-formatted-words.js";
+import { repairTrackTimings } from "../lib/repair-timings.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { Edit } from "../lib/store/types.js";
-import { setTrackWordsEdit, unplayedWords } from "../lib/recording-words.js";
-import type { ResolvedSequence, ResolvedTrack } from "../lib/types.js";
 import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { formatTimeHundredths } from "../lib/utils.js";
 import { EXIT, runMain } from "./exit.js";
-
-/** Each track's packed runs repaired: source time, and a track is one speaker, so its neighbours
- *  bound the window. Tracks with nothing to repair are left out. */
-export function repairTrackTimings(seq: ResolvedSequence): { track: ResolvedTrack; repairs: TimingRepair[]; edit: Edit }[] {
-  const out: { track: ResolvedTrack; repairs: TimingRepair[]; edit: Edit }[] = [];
-  for (const track of seq.tracks) {
-    // The OTHER tracks' words, expressed in THIS track's source clock — the spread must never
-    // land on them (the rollup dedup keeps one speaker per time slice; see repairDegenerateTimings).
-    // Nor on this recording's own words that no clip plays: those stay where they are.
-    const thisTaus = track.scene.timeline.superTau.taus;
-    const occupied: OccupiedInterval[] = unplayedWords(track).map((w) => ({ start: w.startTime, end: w.endTime }));
-    for (const other of seq.tracks) {
-      if (other.mediaRef.id === track.mediaRef.id) continue;
-      for (const w of remapToSequenceTime(other.formattedWords, other.scene.timeline.superTau.taus)) {
-        const s = seqTimeToSourceTime(w.startTime, thisTaus);
-        const e = seqTimeToSourceTime(w.endTime, thisTaus);
-        if (s !== null && e !== null && e > s) occupied.push({ start: s, end: e });
-      }
-    }
-    const { words, repairs } = repairDegenerateTimings(track.formattedWords, occupied);
-    if (repairs.length > 0) out.push({ track, repairs, edit: setTrackWordsEdit(track, words) });
-  }
-  return out;
-}
 
 async function main() {
   const { positional, options } = commandFlags({ values: ["sequence"], booleans: ["dry-run", "force"] });

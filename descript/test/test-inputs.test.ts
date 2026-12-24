@@ -44,6 +44,10 @@ const FILES: Record<string, string> = {
   "lib/unrelated.ts": "export const u = 1;",
   "cli/page.ts": `import { build } from "esbuild"; export const page = () => build;`,
   "client/main.ts": "export {};",
+  "test/follows.test.ts": `import { f } from "../lib/follows.js"; f();`,
+  "lib/follows.ts": `export const f = () => spawnSync("npx", ["tsx", "cli/run.ts", "x"]);`,
+  "test/follows-any.test.ts": `import { f } from "../lib/follows-any.js"; f("run");`,
+  "lib/follows-any.ts": "export const f = (name) => spawnSync(\"npx\", [\"tsx\", `cli/${name}.ts`]);",
   "cli/run.ts": `import { u } from "../lib/unrelated.js"; u;`,
   "package-lock.json": "{}",
   "package.json": `{"type":"module","scripts":{"a":"b"}}`,
@@ -177,6 +181,13 @@ describe("the hash of a test file's inputs", () => {
 
   it("counts all source for a test of code that builds the page", () => {
     expect(withChange("client/main.ts", "test/page.test.ts")).not.toBe(hash("test/page.test.ts"));
+  });
+
+  it("counts a command our code starts by its name, with what that imports, and no other source", () => {
+    const test = "test/follows.test.ts";
+    for (const f of ["cli/run.ts", "lib/unrelated.ts"]) expect(withChange(f, test), f).not.toBe(hash(test));
+    expect(withChange("lib/one.ts", test)).toBe(hash(test));
+    expect(withChange("lib/one.ts", "test/follows-any.test.ts")).not.toBe(hash("test/follows-any.test.ts"));
   });
 
   describe("of files named through test/our-files.ts", () => {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
-import { runsOf } from "../cli/revert.js";
+import { runsOf } from "../lib/fst/runs.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 
 const FILLERS = new Set(["um", "uh", "like"]);

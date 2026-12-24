@@ -16,7 +16,7 @@ A rule only finds. Its header says whether what it finds is a defect or a suspic
 
 **A finding's time carries its clock** (`lib/lint/finding-time.ts`, `finding-span.ts`), and two findings are placed by where they are in the recordings, not on the timeline.
 
-**The save gate is a few of the rules** (`saveGateRules`, `saveGateNoNewRules` in `lib/lint/index.ts`), then the app's own document check. A project that already has a problem can still be saved, but not with a new one; only a doubled id or a broken structure refuses even when old, because an edit names its clip by id.
+**The save gate is a few of the rules** (`saveGateRules`, `saveGateNoNewRules` in `lib/lint/index.ts`), then the app's own document check. A project that already has a problem can still be saved, but not with a new one; only a doubled id or a broken structure refuses even when old, because an edit names its clip by id. A sequence's wrong `alignmentSource` is one of the no-new kind: the app does not check it, and crashes on it.
 
 **A finding says what it is about, by id** (`Subject`, `lib/lint/subject.ts`): the document, a sequence, a track, a composition, a clip of one of these, a recording, or an id that several things share. (A transcript and a pinned layer are subjects too.) From the subject follow:
 

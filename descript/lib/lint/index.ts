@@ -113,7 +113,7 @@ export const liveRules: Rule[] = allRules.filter((r) => !r.cliOnly);
  * copy-composition that duplicated 22 card-layer ids sailed through the save gate and locked
  * a real video project and every clone of it.
  */
-export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift">>[] = [
+export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift" | "seq-alignment-source-schema">>[] = [
   docDuplicateEffectIdRule,
   docDuplicateCardLayerIdRule,
   docDuplicateSceneIdRule,
@@ -129,16 +129,18 @@ export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift">>[] = [
  * INTRODUCES, keyed per scene + tau. That keeps a repair save possible on a drifted project while
  * making it impossible to add drift. Added 2026-09-27: an FST trim that extended a tau kept its
  * old text, a take swap left 8 taus wordless, and 12 drifted taus bricked a real video project.
+ * A sequence's `alignmentSource` is here because the app reads it unchecked: a wrong entry crashes the
+ * editor when it shortens word gaps, and the app's own document check does not look at it.
  */
-export const saveGateNoNewRules: Rule<"tau-text-drift">[] = [tauTextDriftRule];
+export const saveGateNoNewRules: Rule<"tau-text-drift" | "seq-alignment-source-schema">[] = [tauTextDriftRule, seqAlignmentSourceSchemaRule];
 
-type GateRule = "doc-duplicate-effect-id" | "doc-duplicate-card-layer-id" | "doc-duplicate-scene-id" | "tau-id-unique" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
+type GateRule = "seq-alignment-source-schema" | "doc-duplicate-effect-id" | "doc-duplicate-card-layer-id" | "doc-duplicate-scene-id" | "tau-id-unique" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
 
 /** What a finding of the gate is of, by id (lib/no-new.ts), and `app`: the key the app's own check has for
  *  the same problem (lib/app-validate.ts), so that it is said once. */
-function gateId({ rule, subject, data }: { rule: GateRule; subject: Subject; data?: object }): ProblemId & { app?: string } {
+function gateId({ rule, subject, which, data }: { rule: GateRule; subject: Subject; which?: string; data?: object }): ProblemId & { app?: string } {
   const app = subject.is === "id" ? `shared id:${subject.id}` : rule === "tau-text-drift" && subject.is === "clip" ? `text:${subject.id}` : undefined;
-  return { key: `${rule}:${subjectKey(subject)}`, ...(data && "occurrences" in data && typeof data.occurrences === "number" ? { count: data.occurrences } : {}), app };
+  return { key: `${rule}:${subjectKey(subject)}${which ? `:${which}` : ""}`, ...(data && "occurrences" in data && typeof data.occurrences === "number" ? { count: data.occurrences } : {}), app };
 }
 
 export interface SaveLintOptions {

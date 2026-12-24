@@ -35,8 +35,6 @@ class Answer extends Error {
 
 export class MemoryDescript {
   private readonly projects = new Map<string, Project>();
-  /** `POST /projects/…`, one line for each request that was answered */
-  readonly asked: string[] = [];
 
   /** `sound`: an asset's file, by guid. */
   constructor(private readonly sound: (guid: string) => string) {}
@@ -56,6 +54,12 @@ export class MemoryDescript {
     return JSON.parse(doc) as DescriptDocument;
   }
 
+  /** A project as it is now, to be put back so by what this returns. */
+  remember(id: string): () => void {
+    const was = structuredClone(this.project(id));
+    return () => void this.projects.set(id, structuredClone(was));
+  }
+
   /** Stands in for the global `fetch`. */
   fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = input instanceof Request ? input.url : String(input), method = init?.method ?? "GET";
@@ -65,7 +69,6 @@ export class MemoryDescript {
     try {
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
       const json = this.answer(method, new URL(at, "http://x"), body);
-      this.asked.push(`${method} ${at}`);
       return Promise.resolve(new Response(typeof json === "string" ? json : JSON.stringify(json ?? {}), { status: 200 }));
     } catch (e) {
       if (!(e instanceof Answer)) return Promise.reject(e instanceof Error ? e : new Error(String(e)));

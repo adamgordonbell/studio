@@ -1,15 +1,15 @@
-/** The parts of `descript live-walk` that need no project (lib/episode/live-walk.ts). The walk itself runs against Descript, on demand. */
+/** The parts of `descript live-walk` that need no project (lib/episode/live-walk.ts). The stages themselves: live-walk-offline.test.ts. */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { GuessedLine } from "../lib/episode/takes.js";
 import { guessLine, headingLines, planLine, pulledLine, unplacedLines } from "../cli/comp-roundtrip.js";
-import { checkExit, formatCheck, labelsRow, row, type CheckRow } from "../cli/check-rows.js";
+import { checkExit, fixFor, formatCheck, labelsRow, row, type CheckRow } from "../cli/check-rows.js";
 import { draftModel } from "../lib/build/draft-model.js";
 import { whyUnplaced } from "../lib/build/unplaced.js";
 import {
-  addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, createdProject, dataToml, editHeadings, firstToEnd, fixWords,
+  addInterviewLine, addParagraph, appliedPlan, changePin, checkHolds, clipsPulled, commandNamed, createdProject, dataToml, editHeadings, firstToEnd, fixWords,
   headingChanges, interviewEdits, lastLines, lineKinds, notOurs, offeredTakes, pinOn, pinTake, removeEnds, restoreEnds, saidAgain, stagesBetween, STAGES, timesSaid,
   withoutSecrets,
 } from "../lib/episode/live-walk.js";
@@ -19,11 +19,22 @@ const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.
 const ID = "0f0e0d0c-1111-4222-8333-444455556666";
 
 describe("the stages", () => {
-  it("all of them, or from one to another; the teardown is never asked for by name", () => {
-    expect([...stagesBetween(), "teardown"]).toEqual(STAGES.map((s) => s.name));
+  it("all of them, or from one to another; the fuzz steps and the teardown are never asked for by name", () => {
+    expect([...stagesBetween(), "fuzz", "teardown"]).toEqual(STAGES.map((s) => s.name));
     expect(stagesBetween("label", "in-step")).toEqual(["label", "build", "in-step"]);
     expect(stagesBetween("build", "build")).toEqual(["build"]);
-    for (const [from, until] of [["teardown"], ["biuld"], ["build", "dump"]]) expect(() => stagesBetween(from, until)).toThrow(/stage/);
+    for (const [from, until] of [["teardown"], ["fuzz"], ["biuld"], ["build", "dump"]]) expect(() => stagesBetween(from, until)).toThrow(/stage/);
+  });
+});
+
+describe("the command check names", () => {
+  const broken = (fix: string) => `ok    draft legal   x\nFAIL  composition = draft (d)    "d" \u2194 d.md: 1 line(s) where they differ. ${fix}\n        line 67\n        draft: a\n\n1 link(s) broken.`;
+  it("is the first of that row or of the lines under it; none when that link holds", () => {
+    expect(commandNamed(broken(fixFor("draft", false)))).toBe("apply");
+    expect(commandNamed(broken(fixFor("composition", false)))).toBe("pull");
+    expect(commandNamed(broken(fixFor("both", false)))).toBe("pull");
+    expect(commandNamed(broken("\n        `descript apply` puts it in"))).toBe("apply");
+    expect(commandNamed("FAIL  draft legal   `descript pull`\nok    composition = draft (d)  same")).toBeUndefined();
   });
 });
 

@@ -78,9 +78,9 @@ export interface Walk {
 
 // ─── running a command ───────────────────────────────────────────────────────
 
-interface Ran extends Outcome { command: string }
+export interface Ran extends Outcome { command: string }
 
-class StageFailed extends Error {
+export class StageFailed extends Error {
   constructor(message: string, readonly ran?: Ran) {
     super(message);
   }
@@ -90,17 +90,17 @@ class StageFailed extends Error {
 class StageSkipped extends Error {}
 
 /** Add a line to the stage's log, unless it may hold a credential. */
-function writeLog(w: Walk, line: string): void {
+export function writeLog(w: Walk, line: string): void {
   const index = STAGES.findIndex((s) => s.name === w.stage) + 1;
   fs.appendFileSync(path.join(w.logs, `${String(index).padStart(2, "0")}-${w.stage}.log`), line === "" ? "\n" : withoutSecrets(line) && `${line}\n`);
 }
 
 /** Say in the stage's log what the walk itself found or chose. */
-const note = (w: Walk, text: string): void => writeLog(w, `# ${text}`);
+export const note = (w: Walk, text: string): void => writeLog(w, `# ${text}`);
 
 /** Run one command of cli/. Its output goes to the stage's log, without the lines that may hold a
  *  credential, and comes back whole. */
-async function run(w: Walk, file: string, ...args: string[]): Promise<Ran> {
+export async function run(w: Walk, file: string, ...args: string[]): Promise<Ran> {
   const stopped = w.driver.stoppedBy?.();
   if (stopped && w.stage !== "teardown") throw new StageFailed(`stopped by ${stopped}`);
   const command = ["npx tsx", `cli/${file}`, ...args.map((a) => (/^[\w./:@-]+$/.test(a) ? a : JSON.stringify(a)))].join(" ");
@@ -114,7 +114,7 @@ async function run(w: Walk, file: string, ...args: string[]): Promise<Ran> {
 }
 
 /** Fail the stage with what the command said, unless `ok`. */
-function expect(w: Walk, ran: Ran, ok: boolean, what: string): void {
+export function expect(w: Walk, ran: Ran, ok: boolean, what: string): void {
   const stopped = w.driver.stoppedBy?.();
   if (stopped) throw new StageFailed(`stopped by ${stopped}`, ran);
   if (ran.timedOut) throw new StageFailed("over the stage's time limit", ran);
@@ -134,13 +134,13 @@ const memoryFile = (w: Walk): string => path.join(w.dir, "live-walk.json");
 const memory = (w: Walk): Memory => (fs.existsSync(memoryFile(w)) ? (JSON.parse(read(memoryFile(w))) as Memory) : {});
 const remember = (w: Walk, more: Memory): void => fs.writeFileSync(memoryFile(w), `${JSON.stringify({ ...memory(w), ...more }, null, 2)}\n`);
 
-function projectOf(w: Walk): string {
+export function projectOf(w: Walk): string {
   if (!w.project) throw new StageFailed("there is no project yet");
   return w.project;
 }
 
 /** `descript check`. */
-async function check(w: Walk): Promise<string> {
+export async function check(w: Walk): Promise<string> {
   const ran = await run(w, "check-episode.ts", w.dir);
   const c = checkHolds(ran);
   expect(w, ran, c.holds, `every link of check to hold${c.broken.length ? `, not: ${c.broken.join(", ")}` : ""}`);

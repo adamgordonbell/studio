@@ -8,6 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { exitOf } from "../cli/exit.js";
 import { resetCommitLogMemo } from "../lib/transport/history.js";
+import type { DescriptDocument } from "../lib/types.js";
+import type { KeptStep } from "../scripts/live-walk-fuzz.js";
 import { stage, type Outcome, type Walk, type WalkDriver } from "../scripts/live-walk-stages.js";
 import { backupDoc, FIXTURES } from "./fixture-docs.js";
 import { MemoryDescript } from "./memory-descript.js";
@@ -62,18 +64,32 @@ async function runHere(file: string, args: readonly string[], episodes: string, 
 
 export const OFFLINE: WalkDriver = { run: (file, args, { episodes, line }) => runHere(file, args, episodes, line) };
 
+const newFolder = (): string => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "walk-")), "900");
+const walkIn = (dir: string, draft: string, project?: string): Walk => {
+  fs.mkdirSync(path.join(dir, "logs"), { recursive: true });
+  return {
+    driver: OFFLINE, source: SOURCE, dir, logs: path.join(dir, "logs"), draft: path.join(dir, draft), stage: "create", deadline: 0, fixes: [{ from: "daily standup", to: "daily stand up" }],
+    recordings: ["adam_enhanced.auph.wav", "gwyn_enhanced.auph.wav"], speakers: ["Adam", "Gwyn"], narration: "narration_enhanced.auph.wav", narrator: "Adam narration", ...(project ? { project } : {}),
+  };
+};
+
 /** A walk of episode 125 that has not begun, and the Descript it is walked against. */
 export async function walkOf125(): Promise<{ w: Walk; descript: MemoryDescript }> {
   const doc = await backupDoc("125/125.debackup"), descript = new MemoryDescript(soundOf(doc));
   descript.put(SOURCE, "125", doc);
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "walk-")), "900"), draft = path.join(dir, "draft6.md");
-  fs.mkdirSync(path.join(dir, "logs"), { recursive: true });
-  fs.copyFileSync(path.join(FIXTURES, "125", "draft6.md"), draft);
-  const w: Walk = {
-    driver: OFFLINE, source: SOURCE, dir, logs: path.join(dir, "logs"), draft, stage: "create", deadline: 0, fixes: [{ from: "daily standup", to: "daily stand up" }],
-    recordings: ["adam_enhanced.auph.wav", "gwyn_enhanced.auph.wav"], speakers: ["Adam", "Gwyn"], narration: "narration_enhanced.auph.wav", narrator: "Adam narration",
-  };
+  const w = walkIn(newFolder(), "draft6.md");
+  fs.copyFileSync(path.join(FIXTURES, "125", "draft6.md"), w.draft);
   return { w, descript };
+}
+
+/** A step of a `--fuzz` walk as it was kept (scripts/live-walk-fuzz.ts): its episode, and its project in memory. */
+export function keptWalk(kept: string) {
+  const { seed, step, project, draft } = JSON.parse(fs.readFileSync(path.join(kept, "step.json"), "utf8")) as KeptStep;
+  const doc = JSON.parse(fs.readFileSync(path.join(kept, "document.json"), "utf8")) as DescriptDocument;
+  const descript = new MemoryDescript(soundOf(doc)), dir = newFolder();
+  descript.put(project, "sandbox", doc);
+  fs.cpSync(kept, dir, { recursive: true });
+  return { w: walkIn(dir, draft, project), descript, seed, step };
 }
 
 /** A stage holds, and is not skipped; or what it said. After one that failed there is nothing to go on from. */

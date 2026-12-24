@@ -6,15 +6,20 @@
  *   descript live-walk --source <project id> --draft <draft.md>
  *       [--recordings a.wav,b.wav] [--speakers Adam,Gwyn] [--narration n.wav] [--narrator "Adam narration"]
  *       [--fix "heard=said,…"] [--until <stage>] [--keep] [--log <dir>]
+ *   descript live-walk … --fuzz <seed> [--steps 10]    # after the build, edits drawn at random
  *   descript live-walk … --from-stage <stage> --project <id> --dir <episode folder>    # go on with a kept one
  *
  * The recordings are copied out of the source project by Descript, by name; that project is only
  * read. Everything else is written to the project the walk makes, and to an episode folder it makes
- * in the temp folder. The stages, what each runs and what it asserts: lib/episode/live-walk.ts.
+ * in the temp folder. The stages and what each asserts: lib/episode/live-walk.ts; what each does:
+ * live-walk-stages.ts, which test/live-walk-offline.test.ts runs with no Descript.
  *
  * --recordings, --speakers   the interview's recordings, and who speaks on each, in the same order
  * --narration, --narrator    the narration's recording, and the name its voice gets
  * --fix          words the transcription of the narration got wrong; one that is not there is left out
+ * --fuzz         in place of the stages after in-step, edits of the draft and of the composition drawn at random
+ *                from this seed, each followed by the command check names (live-walk-fuzz.ts)
+ * --steps        how many of them (default 10)
  * --until        stop after this stage. The project is kept, and the command to go on is printed
  * --from-stage   go on from this stage, with the --project and the --dir a kept walk printed
  * --keep         do not delete the project
@@ -33,11 +38,12 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-import { commandFlags, FlagError, orFlagExit } from "../cli/flags.js";
+import { commandFlags, FlagError, numFlag, orFlagExit } from "../cli/flags.js";
 import { EXIT, runMain } from "../cli/exit.js";
 import { parseProjectId } from "../lib/descript-api.js";
 import { loadEpisodePointers } from "../lib/episode/pointers.js";
 import { editHeadings, firstToEnd, NARRATION, notOurs, removeEnds, stagesBetween, TRANSCRIPT, type Fix, type WalkStage } from "../lib/episode/live-walk.js";
+import { fuzzStep, keptIn } from "./live-walk-fuzz.js";
 import { DO, say, stage, teardown, titleOf, type Walk, type WalkDriver } from "./live-walk-stages.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -116,7 +122,7 @@ function readFixes(text: string): Fix[] {
 /** The walk the command line asks for. Nothing is written yet. Throws FlagError. */
 function readCommandLine() {
   const { options } = commandFlags({
-    values: ["source", "recordings", "speakers", "narration", "narrator", "fix", "until", "from-stage", "project"],
+    values: ["source", "recordings", "speakers", "narration", "narrator", "fix", "until", "from-stage", "project", "fuzz", "steps"],
     reads: ["draft", "dir"], writes: ["log"], booleans: ["keep"],
   });
   return orFlagExit(() => {
@@ -130,6 +136,14 @@ function readCommandLine() {
       stages = stagesBetween(options["from-stage"], options.until);
     } catch (e) {
       throw bad((e as Error).message);
+    }
+    const seed = numFlag(options, "fuzz", { min: 0 }), steps = numFlag(options, "steps", { above: 0 }) ?? 10;
+    if (options.steps !== undefined && seed === undefined) throw bad("--steps goes with --fuzz <seed>");
+    if (![seed ?? 0, steps].every(Number.isInteger)) throw bad("--fuzz and --steps want whole numbers");
+    if (seed !== undefined) {
+      if (options.until) throw bad("--fuzz has its own steps in place of the last stages: leave out --until");
+      const upTo = stagesBetween(undefined, "in-step");
+      stages = stages.filter((s) => upTo.includes(s));
     }
     const resumed = [options["from-stage"], options.project, options.dir].filter(Boolean).length;
     if (resumed !== 0 && resumed !== 3) throw bad("--from-stage, --project and --dir go together: they go on with a walk that was kept");
@@ -156,7 +170,7 @@ function readCommandLine() {
       source, draft: options.draft, name, project: project || undefined, dir: options.dir, log: options.log, stages, recordings, speakers,
       narration: options.narration ?? "narration_enhanced.auph.wav", narrator: options.narrator ?? "Adam narration",
       fixes: readFixes(options.fix ?? "Halft Factory=half the factory"),
-      keep: "keep" in options || options.until !== undefined, until: options.until,
+      keep: "keep" in options || options.until !== undefined, until: options.until, seed, steps,
     };
   });
 }
@@ -196,6 +210,13 @@ async function main(): Promise<void> {
       held = await stage(w, name, DO[name]);
       if (!held) break;
     }
+    if (asked.seed !== undefined) {
+      if (held) say(`\nseed ${asked.seed}, ${asked.steps} step(s)`);
+      for (let n = 0; held && n < asked.steps; n++) {
+        held = await stage(w, "fuzz", fuzzStep(asked.seed, n));
+        if (!held) say(`      to walk this step again with no Descript:\n      FUZZ_KEPT=${keptIn(w, n)} RUN_EXACT=1 npx vitest run test/live-walk-fuzz.test.ts`);
+      }
+    }
   } finally {
     if (!w.project) say('no project id was seen, so nothing is deleted. If create was stopped part way, look in Descript for "sandbox - live walk"');
     else if (asked.keep) {
@@ -203,7 +224,7 @@ async function main(): Promise<void> {
       const all = stagesBetween();
       const next = held ? all[all.indexOf(last as WalkStage) + 1] : last;
       say(`\nkept     project ${w.project}\n         episode ${dir}`);
-      if (next && next !== "create") say(`go on    the same command with --from-stage ${next} --project ${w.project} --dir ${dir}`);
+      if (next && next !== "create" && w.stage !== "fuzz") say(`go on    the same command with --from-stage ${next} --project ${w.project} --dir ${dir}`);
       say(`delete   descript delete ${w.project}`);
     } else {
       gone = await stage(w, "teardown", teardown);

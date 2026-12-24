@@ -63,6 +63,7 @@ export const EXACT_TESTS = [
   // the whole walk of `descript live-walk`, about 40 commands, against a Descript in memory: run it after
   // touching a command the walk runs
   "test/live-walk-offline.test.ts",
+  "test/live-walk-fuzz.test.ts",
 ];
 
 // Default-tier files whose claims do not depend on an episode's length: by default they run on a

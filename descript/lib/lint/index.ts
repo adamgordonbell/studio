@@ -2,17 +2,13 @@
  * lint/index.ts — Rule registry and runner.
  */
 
-import { findingText } from "./finding-time.js";
-import { notBefore, type ProblemId } from "../no-new.js";
-import { subjectKey, type Subject } from "./subject.js";
 import type { Rule, Issue } from "./types.js";
 import { ruleAsked, type LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
-import { appProblems, newAppProblems } from "../app-validate.js";
 import { layersOf } from "./types.js";
 import { repairEdits, repairOf } from "./repairs.js";
-import { lintPlan, runRule, type LayerName, type Missing, type LintSources } from "./inputs.js";
+import { lintPlan, type LayerName, type Missing, type LintSources } from "./inputs.js";
 import type { LintReuse, ReuseStats } from "./reuse.js";
 import { alignmentWordOverlongRule } from "./rules/alignment-word-overlong.js";
 import { alignmentSuspectGapRule } from "./rules/alignment-suspect-gap.js";
@@ -88,8 +84,8 @@ export const liveRules: Rule[] = allRules.filter((r) => !r.cliOnly);
  * The save gate: the rules whose finding means the STORED document is one Descript
  * rejects outright (DocumentInvalidError: duplicate card-layer ids, unordered components) or
  * misroutes silently (duplicate tau / scene ids, a video card with no picture source). Of the shared
- * ids only the kinds in `REFUSED_EVEN_WHEN_OLD` (rules/doc-duplicate-id.ts). Pure structure, no audio, milliseconds on a full episode. `ProjectStore.save`
- * refuses to commit while any of them fires (`--force` downgrades to a warning) and `descript
+ * ids only the kinds in `REFUSED_EVEN_WHEN_OLD` (rules/doc-duplicate-id.ts). Pure structure, no audio, milliseconds on a full episode. A save
+ * (lib/save-gate.ts) is refused while any of them fires (on the command line `--force` downgrades to a warning) and `descript
  * validate` reports them — until 2026-09-26 these rules only ran under `descript lint`, and a
  * copy-composition that duplicated 22 card-layer ids sailed through the save gate and locked
  * a real video project and every clone of it.
@@ -112,42 +108,15 @@ export const saveGateRules: Rule<Exclude<GateRule, "tau-text-drift" | "seq-align
  */
 export const saveGateNoNewRules: Rule<"tau-text-drift" | "seq-alignment-source-schema">[] = [tauTextDriftRule, seqAlignmentSourceSchemaRule];
 
-type GateRule = "seq-alignment-source-schema" | "doc-duplicate-id" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
+export type GateRule = "seq-alignment-source-schema" | "doc-duplicate-id" | "comp-components-unordered" | "comp-video-card-no-source" | "tau-text-drift";
 
-/** What a finding of the gate is of, by id (lib/no-new.ts), and `app`: the key the app's own check has for
- *  the same problem (lib/app-validate.ts), so that it is said once. */
-function gateId({ rule, subject, which, data }: { rule: GateRule; subject: Subject; which?: string; data?: object }): ProblemId & { app?: string } {
-  const app = subject.is === "id" ? `shared id:${subject.id}` : rule === "tau-text-drift" && subject.is === "clip" ? `text:${subject.id}` : undefined;
-  return { key: `${rule}:${subjectKey(subject)}${which ? `:${which}` : ""}`, ...(data && "occurrences" in data && typeof data.occurrences === "number" ? { count: data.occurrences } : {}), app };
-}
+/** When a problem stops a save: also when the project had it before, only when the save makes it, or never. */
+export type SavePolicy = "always" | "new" | "report";
 
-/** Whether the gate refuses for this finding of one of its rules. */
-const gated = (i: Issue): boolean => i.rule !== "doc-duplicate-id" || REFUSED_EVEN_WHEN_OLD[i.data.category];
-
-export interface SaveLintOptions {
-  /** A finding of `saveGateRules` that the baseline has too is not reported. They
-   *  are refused even when old because most edits name their clip by id, and a doubled id sends the
-   *  edit to the wrong copy. For an edit that names no clip by id, or that repairs those ids. */
-  oldFindingsOk?: boolean;
-}
-
-/** Run the save gate against a raw document: the rules, then the app's own check. Returns one line per finding ("rule: message"),
- *  empty when the document is clean. With `baseline` (the document as loaded), the no-new rules
- *  report only findings absent from it; without one (`descript validate`) they report everything. */
-export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument, opts: SaveLintOptions = {}): string[] {
-  const out: string[] = [];
-  const said = new Set<string | undefined>();
-  const check = <R extends GateRule>(rules: readonly Rule<R>[], held: DescriptDocument | undefined): void => {
-    const found = (d: DescriptDocument): Issue<R>[] => rules.flatMap((rule) => runRule(rule, d)).filter(gated);
-    for (const issue of notBefore(found(doc), held ? found(held) : [], gateId)) {
-      out.push(`${issue.rule}: ${findingText(issue)}`);
-      said.add(gateId(issue).app);
-    }
-  };
-  check(saveGateRules, opts.oldFindingsOk ? baseline : undefined);
-  check(saveGateNoNewRules, baseline);
-  const app = newAppProblems(doc, baseline ? appProblems(baseline) : []).filter((p) => !said.has(p.key)); // a rule has said it
-  return [...out, ...app.map((p) => `app would reject: ${p.message}`)];
+/** When a finding of a gate rule stops a save. */
+export function policyOf(issue: Issue<GateRule>): SavePolicy {
+  if (saveGateNoNewRules.some((r) => r.name === issue.rule)) return "new";
+  return issue.rule === "doc-duplicate-id" && !REFUSED_EVEN_WHEN_OLD[issue.data.category] ? "report" : "always";
 }
 
 /** What a run may be given besides the document (lint/inputs.ts). */

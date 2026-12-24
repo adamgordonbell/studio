@@ -17,7 +17,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { lintForSave } from "../lib/lint/index.js";
+import { lintForSave } from "../lib/save-gate.js";
 import { validateDocumentDeep } from "../lib/validate-project-lib.js";
 import { compSegs as resolveClock, toOutput, type Seg } from "../lib/coordinate-clock.js";
 import { findComp } from "../lib/comp-edits.js";

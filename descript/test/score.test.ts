@@ -23,7 +23,7 @@ import { join } from "path";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { applyEdits, musicLayerSceneId } from "../lib/store/apply-edits.js";
 import { asComp, asRef, type RefT } from "../lib/clock-types.js";
-import { lintForSave } from "../lib/lint/index.js";
+import { lintForSave } from "../lib/save-gate.js";
 import { validateDocumentDeep } from "../lib/validate-project-lib.js";
 import { findComp } from "../lib/comp-edits.js";
 import { musicMediaRefEdit } from "../lib/media-ref.js";

@@ -16,9 +16,10 @@ vi.mock("../lib/transport/fetch.js", async (orig) => ({ ...(await orig<typeof im
 vi.mock("../lib/transport/projects.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/projects.js")>()), editProjectInPlace: transport.commit }));
 /** What the save gate finds beside what is really there. */
 const gate = vi.hoisted(() => ({ finds: [] as string[] }));
-vi.mock("../lib/lint/index.js", async (orig) => {
-  const real = await orig<typeof import("../lib/lint/index.js")>();
-  return { ...real, lintForSave: (...a: Parameters<typeof real.lintForSave>) => [...real.lintForSave(...a), ...gate.finds] };
+vi.mock("../lib/save-gate.js", async (orig) => {
+  const real = await orig<typeof import("../lib/save-gate.js")>();
+  const more = (message: string) => ({ by: "structure", key: message, message, policy: "new" }) as const;
+  return { ...real, saveGate: (...a: Parameters<typeof real.saveGate>) => [...real.saveGate(...a), ...gate.finds.map(more)] };
 });
 vi.mock("../lib/store/clip-text.js", async (orig) => {
   const real = await orig<typeof import("../lib/store/clip-text.js")>();

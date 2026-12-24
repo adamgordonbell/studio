@@ -446,7 +446,7 @@ Japanese characters is split a character at a time.
 | `validateDocumentDeep` | The same check. A track's clip refuses; any other clip is a warning, so that a project the app left so can still be loaded and repaired. |
 | `doc-duplicate-id` lint rule | The same table of ids (`lib/doc-references.ts`), plus shared effect ids as a warning. A clip, scene, recording or card layer id is refused at a save even when the project already had it twice (`REFUSED_EVEN_WHEN_OLD`); any other only when the save makes it. |
 
-The save gate (`lintForSave`) runs the port next to the lint rules, and blocks a save only on problems
+The save gate (`lib/save-gate.ts`) runs the port next to the lint rules, and blocks a save only on problems
 the loaded document did not have. Importing a
 project (`checkImport`) refuses any text problem and warns of the rest. The exact test tier runs the port
 on every document `applyEdits` returns (`test/setup/app-accepts-edits.ts`); a test that breaks one on

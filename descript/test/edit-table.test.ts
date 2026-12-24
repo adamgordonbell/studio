@@ -31,7 +31,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { serializeDoc } from "../lib/hash-doc.js";
 import { trackById, asSeqRefId } from "../lib/id-types.js";
-import { lintForSave } from "../lib/lint/index.js";
+import { lintForSave } from "../lib/save-gate.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { deterministicId } from "../lib/doc-ids.js";

@@ -17,6 +17,7 @@ import type { FindingRow } from "./fst/routes.js";
 import type { CutFix, RowPolicy } from "./fst/row-policy.js";
 import { onSpedClip } from "./fst/row-command.js";
 import { SPED_WHY, type ClipLike } from "./fst/sped-clips.js";
+import { movesCompete, movesOf, reasons } from "./fst/cut-rows.js";
 import { probKey } from "./fst/row-list.js";
 import { rowKey } from "./lint/finding-time.js";
 import { currentRule } from "./lint/rule-names.js";
@@ -112,13 +113,15 @@ export interface FixPlan {
   picks: number;
 }
 /** `problems fix`: every open row whose own suggestion is one mechanical step (an edge move, a mute,
- *  a seam close, a spread out of a cut). The rest need reading and listening. */
-export function planFix(rows: readonly IdRow[], policy: RowPolicy, clips: readonly ClipLike[]): FixPlan {
+ *  a seam close, a spread out of a cut). The rest need reading and listening, and so does a cut whose
+ *  findings point at different moves (cut-rows.ts). `meant`: the findings asked for. */
+export function planFix(rows: readonly IdRow[], policy: RowPolicy, clips: readonly ClipLike[], meant: (r: IdRow) => boolean = () => true): FixPlan {
   const plan: FixPlan = { apply: [], skip: [], picks: 0 };
-  for (const r of rows) {
+  for (const row of rows) for (const r of reasons(row).filter(meant)) {
     if (r.resolved || r.ignored) continue;
     const s = suggest(r, policy);
-    if (s && policy.spedClip === "refuse" && onSpedClip(r, clips)) plan.skip.push({ id: r.id, why: SPED_WHY });
+    if (s?.option["move-edge"] !== undefined && movesCompete(row)) plan.skip.push({ id: r.id, why: `no automatic fix: this cut has two different moves, and which sounds right is yours to hear: ${movesOf(row).map((m) => `${m.of.id} ${m.move.edge} ${m.move.why}`).join("; or ")}` });
+    else if (s && policy.spedClip === "refuse" && onSpedClip(r, clips)) plan.skip.push({ id: r.id, why: SPED_WHY });
     else if (s) plan.apply.push({ id: r.id, ...s });
     else {
       plan.skip.push({ id: r.id, why: whyNone(r, policy) });

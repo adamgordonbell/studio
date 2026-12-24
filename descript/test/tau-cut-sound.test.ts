@@ -20,6 +20,8 @@ import { asTrackName } from "../lib/id-types";
 import { runRule } from "../lib/lint/inputs.js";
 import { trackWords } from "../lib/audio/resolve-energy.js";
 import { asTrack } from "../lib/clock-types.js";
+import { joinCuts, reasons } from "../lib/fst/cut-rows.js";
+import type { LintRow } from "../lib/fst/routes.js";
 
 const HZ = 100;
 const LEN = 30; // s
@@ -58,6 +60,7 @@ vi.mock("../lib/spread-edits.js", async (orig) => {
   return { ...real, spreadPlanner: () => ({ plan: () => { throw new real.SpreadRefusal("no spread in this fixture"); }, ctx: () => { throw new Error("unused"); } }) };
 });
 const { tauCutSoundRule, grazesKeptWord } = await import("../lib/lint/rules/tau-cut-sound.js");
+const { tauSuspectSeamRule } = await import("../lib/lint/rules/tau-suspect-seam.js");
 
 type W = [string, number, number];
 const SOFT = 0.008; // about -42 dB: under the track's floor (0.01), not yet quiet (-45 dB)
@@ -227,6 +230,20 @@ describe("tau-cut-sound", () => {
     expect(r).toMatchObject({ speaker: "adam", what: "own-off-tile" });
     expect(r.move).toMatchObject({ tauId: "dip", edge: "end", why: "out to the dip 0.10 s past the cut" });
     expect(r.move!.toSrcTime).toBeCloseTo(1.5, 6);
+  });
+});
+
+describe("a join with no breath whose edges are clean", () => {
+  /** "like" up against "graze", the 1.4 s between them removed: each edge 20 ms clear of its word (quiet), or 200 ms inside "graze" */
+  const doc = (start: number): DescriptDocument => ({ compositions: [{ name: "cut", timeline: { superTau: { taus: [clip("a", 5.08, 5.62, "like"), clip("b", start, 7.55, "graze"), clip("c", 20, 21, "x"), clip("d", 27.9, 28.5, "x")] } } }] }) as unknown as DescriptDocument;
+  const heard = (start: number) => {
+    const inputs = { tracks: [energy("adam", ADAM), energy("don", DON)], labelsDir: dir };
+    return joinCuts([...runRule(tauSuspectSeamRule, doc(start), inputs), ...runRule(tauCutSoundRule, doc(start), inputs)].map((i) => ({ rule: i.rule, compTime: i.data.compTime }) as unknown as LintRow))
+      .map((r) => reasons(r).map((x) => x.rule));
+  };
+  it("is the no-breath rule's alone, on a row of its own; with an edge inside a word it is one row for both", () => {
+    expect(heard(6.98)).toEqual([["tau-suspect-seam"]]);
+    expect(heard(7.2)).toEqual([["tau-cut-sound", "tau-suspect-seam"]]);
   });
 });
 

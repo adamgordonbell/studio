@@ -11,6 +11,7 @@
  * must not know who asked beyond the policy, nor the store, the DOM or the server.
  */
 
+import { reasons } from "./cut-rows.js";
 import { spedClipOf, SPED_WHY, type ClipLike } from "./sped-clips.js";
 import { fillerCutTarget } from "./cut-seam.js";
 import { rowClipSpan, rowTrackSpan } from "./row-span.js";
@@ -152,7 +153,7 @@ function closeSeam(r: LintRow, clips: readonly ClipLike[], comp: string, policy:
 
 /** The row is on a clip that plays at another speed: the clip it names, else the one under its time. */
 export const onSpedClip = (r: LintRow, clips: readonly ClipLike[]): boolean =>
-  spedClipOf(clips, { tauIds: [r.tauId, r.headTauId, r.moveEdge?.tauId], t0: r.compTime, t1: r.compTimeEnd }) !== null;
+  reasons(r).some((x) => spedClipOf(clips, { tauIds: [x.tauId, x.headTauId, x.moveEdge?.tauId], t0: x.compTime, t1: x.compTimeEnd }) !== null);
 
 /** What this action on this row writes, or why it can't be done. */
 export function rowCommand(r: LintRow, action: RowActionSpec, clips: readonly ClipLike[], comp: string, policy: RowPolicy): RowCommand | Refusal {

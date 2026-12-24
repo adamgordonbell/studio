@@ -48,6 +48,10 @@
  * who gives way is a choice (`--spread <speaker>-first`). `--list` prints what it would do and writes
  * nothing.
  *
+ * A cut listed for more than one reason (a sound at the edge, no breath, a tight turn: lib/fst/cut-rows.ts)
+ * is one row with an id for each. Either id shows it; `--move-edge` makes that finding's own move when it
+ * has one, `--ignore` dismisses the row, and `fix` leaves it alone when its findings point at different moves.
+ *
  * An id is five hex characters from the rule and where the row sits on its own track, so it
  * outlives a spread made earlier in the episode. `next` is the first open row.
  *
@@ -74,6 +78,7 @@ import type { WriteName } from "../lib/fst/write-request.js";
 import { ignoreBody, onSpedClip, rowCommand } from "../lib/fst/row-command.js";
 import type { RowActionSpec } from "../lib/fst/row-offer.js";
 import { CLI } from "../lib/fst/row-policy.js";
+import { headed, joinCuts, movesCompete, movesOf, reasons } from "../lib/fst/cut-rows.js";
 import { edgesAfterSpread, ownEdgeAfterSpread, plainWord, type EdgeTrim, type TrackWords } from "../lib/fst/spread-follow.js";
 import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
@@ -108,12 +113,24 @@ function ruleOf(name: string): { rule: string; also?: string; category?: string 
 const TIERS: readonly string[] = ["fix", "check", "info"];
 const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rule === "tau-crosstalk" ? (storedCategory(r) ?? r.rule) : (Object.entries(RULES).find(([, v]) => v === r.rule)?.[0] ?? r.rule));
 
+/** Is the finding one `--rule` asks for? */
+function ofRule(name: string | undefined): (r: FindingRow) => boolean {
+  const asked = name ? ruleOf(name) : undefined;
+  return (r) => !asked || ((r.rule === asked.rule || r.rule === asked.also) && (!asked.category || r.category === asked.category));
+}
+/** `every`: each finding. `rows`: the list, where the findings at one cut are one row (lib/fst/cut-rows.ts);
+ *  a row is listed when any of its findings is asked for. */
 async function rows(comp: string, opts: { rule?: string; tier?: string; all?: boolean }): Promise<{ comp: string; rows: IdRow[]; every: IdRow[]; notRun: string[] }> {
   const listed = await listRows(comp);
-  const asked = opts.rule ? ruleOf(opts.rule) : undefined;
-  const list = listed.every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!asked || ((r.rule === asked.rule || r.rule === asked.also) && (!asked.category || r.category === asked.category))) && (!opts.tier || (r.tier ?? "check") === opts.tier));
+  const asked = opts.rule ? ruleOf(opts.rule) : undefined, meant = ofRule(opts.rule);
+  const list = joinCuts(listed.every).filter((r) => (opts.all || (!r.resolved && !r.ignored)) && reasons(r).some(meant) && (!opts.tier || (r.tier ?? "check") === opts.tier));
   return { ...listed, rows: list, notRun: listed.notRun.filter((l) => !asked || [asked.rule, asked.also].some((n) => l.includes(` ${n}: `))) };
 }
+/** The row that has this finding, with it at the head: a cut listed for two reasons answers to either id. */
+const byIdIn = (list: readonly IdRow[], id: string): IdRow | undefined => {
+  const row = list.find((r) => reasons(r).some((x) => x.id === id));
+  return row && headed(row, (x) => x.id === id);
+};
 
 
 function printList(comp: string, list: IdRow[], notRun: readonly string[]): void {
@@ -121,6 +138,7 @@ function printList(comp: string, list: IdRow[], notRun: readonly string[]): void
   for (const r of list) {
     const state = r.resolved ? " (resolved)" : r.ignored ? " (ignored)" : "";
     console.log(`  ${r.id}  ${rowAt(r).padStart(9)}  ${short(r).padEnd(10)} ${(r.tier ?? "check").padEnd(5)} ${saidOf(r)}${state}`);
+    for (const a of reasons(r).slice(1)) console.log(`    and ${a.id}  ${short(a)}: ${saidOf(a)}`);
   }
   for (const l of notRun) console.log(`  ${l}`); // no row of theirs is not "clean"
 }
@@ -439,6 +457,15 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   opt(`leave it as recorded and drop it from the list`, resolveCmd("--ignore"));
 }
 
+/** The other findings at the row's cut, and the edge move each offers. */
+function alsoHere(r: IdRow, comp: string): void {
+  for (const a of reasons(r).slice(1)) {
+    console.log(`\nAlso at this cut: ${a.id} ${short(a)}: ${saidOf(a)}`);
+    if (movesOf(r).some((m) => m.of.id === a.id) && a.moveEdge) opt(`move the clip's ${a.moveEdge.edge} ${a.moveEdge.why} (${movesIn(a.moveEdge) ? "−" : "+"}${a.moveEdge.by.toFixed(2)} s)`, editorLine("problems", { more: ["resolve", a.id], typed: "--move-edge", flags: { comp } }));
+    else console.log(`  \`${editorLine("problems", { more: ["show", a.id], flags: { comp } })}\` lists its options`);
+  }
+}
+
 // ── review ────────────────────────────────────────────────────
 
 /** Every open row of the filter as one markdown sheet: its view, the suggested option, a line for the verdict. */
@@ -451,12 +478,13 @@ async function review(comp: string, list: IdRow[], every: readonly IdRow[], filt
     console.log = (...a: unknown[]) => { buf.push(a.map(String).join(" ")); };
     try {
       await show(r, comp, pad);
+      alsoHere(r, comp);
     } catch (e) {
       buf.push(`(view failed: ${(e as Error).message})`);
     } finally {
       console.log = log;
     }
-    const sg = suggest(r, CLI);
+    const sg = movesCompete(r) ? undefined : suggest(r, CLI);
     out.push(`## ${++n}. ${r.id} · ${rowAt(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : whyNone(r, CLI)}`, "", "Verdict:", "");
   }
   return out.join("\n");
@@ -464,7 +492,30 @@ async function review(comp: string, list: IdRow[], every: readonly IdRow[], filt
 
 // ── resolve ───────────────────────────────────────────────────
 
-async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): Promise<void> {
+/** The finding of the row whose offer the flags name: the one asked about if it has it, else the other at
+ *  the same cut that does. */
+function offering(r: IdRow, options: Options<typeof FLAGS>): IdRow {
+  const all = reasons(r);
+  const has = "move-edge" in options ? (x: IdRow) => !!x.moveEdge
+    : "close-seam" in options ? (x: IdRow) => x.seamGap != null
+    : options.mute ? (x: IdRow) => !!x.mutes?.some((m) => m.speaker === options.mute)
+    : options.spread ? (x: IdRow) => !!x.spreadOut || !!x.spreads?.length
+    : () => true;
+  return all.find(has) ?? r;
+}
+
+/** Does it, and says which of the row's findings it was done for. */
+async function resolve(row: IdRow, comp: string, options: Options<typeof FLAGS>): Promise<IdRow[]> {
+  if ("ignore" in options || "unignore" in options) {
+    for (const r of reasons(row)) await resolveOne(r, comp, options);
+    return reasons(row);
+  }
+  const r = offering(row, options);
+  if (r.id !== row.id) console.log(`${row.id}: done as ${r.id}, the finding at this cut that offers it`);
+  await resolveOne(r, comp, options);
+  return [r];
+}
+async function resolveOne(r: IdRow, comp: string, options: Options<typeof FLAGS>): Promise<void> {
   if (options["edge-to"] || options["edge-to-word"]) {
     if (CLI.spedClip === "refuse" && onSpedClip(r, await timeline(comp))) throw new Refused(SPED_WHY);
     // the row's clip edge, anywhere: the generic edge move with the row's clip
@@ -611,11 +662,11 @@ export async function main(): Promise<void> {
   if (verb === "resolve" && positional.length > 1) return acting(open.comp, options, async () => { const did = await resolveSeveral(positional, open, filter, options); return { ...did, ...back(did.rows ?? []) }; });
   const pick = (id: string | undefined) => {
     if (!id || id === "next") return open.rows[0];
-    return open.rows.find((r) => r.id === id);
+    return byIdIn(open.rows, id);
   };
   const want = verb === "next" ? "next" : positional[0];
   let r = pick(want);
-  if (!r && want && want !== "next") r = open.every.find((x) => x.id === want);
+  if (!r && want && want !== "next") r = byIdIn(joinCuts(open.every), want);
   if (verb === "show" && want && want !== "next" && (!r || r.resolved || r.ignored)) {
     // a row a change has fixed (or moved): say so, and what is near its spot now
     const was = knownRows(open.comp)[want];
@@ -633,11 +684,12 @@ export async function main(): Promise<void> {
   if (verb === "resolve") {
     const row = r;
     return acting(open.comp, options, async () => {
-      await resolve(row, open.comp, options);
-      return { rows: [row], ...back([row]) };
+      const did = await resolve(row, open.comp, options);
+      return { rows: did, ...back(did) };
     });
   }
   await show(r, open.comp, options.pad != null ? secondsOf("pad", options.pad) : 1.5);
+  alsoHere(r, open.comp);
   // the other open rows around it: a NEW one is what an earlier change here made
   if (r.compTime != null) {
     const near = recheck(r.id, r.compTime, open.every, knownOf(Object.entries(knownRows(open.comp))));
@@ -659,7 +711,8 @@ async function resolveSeveral(ids: string[], open: Listed, filter: Filter, optio
   // few seconds of the spread just applied is held back (its span may have moved).
   const notDone: string[] = [];
   const not = (id: string, why: string) => { notDone.push(`${id}: ${why}`); console.log(`${id}: NOT done: ${why}`); };
-  const picked = ids.map((id) => open.rows.find((x) => x.id === id));
+  // a move or a spread is the finding's own, so here each id stands for itself alone
+  const picked = ids.map((id) => { const r = byIdIn(open.rows, id); return r && offering(r, options); });
   const has = (r: FindingRow) => ("move-edge" in options ? !!r.moveEdge : !!r.spreadOut);
   if ("move-edge" in options || (!!options.spread && picked.some((r) => r?.spreadOut))) {
     const todo = picked.filter((r): r is IdRow => !!r && has(r));
@@ -685,12 +738,12 @@ async function resolveSeveral(ids: string[], open: Listed, filter: Filter, optio
   // each is found again by id after the one before it (ids outlive an edit)
   const done: IdRow[] = [];
   for (const id of ids) {
+    if (done.some((d) => d.id === id)) continue; // dismissed with the row it shares
     const now = await rows(open.comp, filter);
-    const r = ("unignore" in options ? now.every : now.rows).find((x) => x.id === id);
+    const r = byIdIn("unignore" in options ? joinCuts(now.every) : now.rows, id);
     if (!r) { not(id, `${noRow(id, now.rows)}: not an open one any more`); continue; }
     try {
-      await resolve(r, now.comp, options);
-      done.push(r);
+      done.push(...await resolve(r, now.comp, options));
     } catch (e) {
       not(id, (e as Error).message);
     }
@@ -704,9 +757,9 @@ async function resolveSeveral(ids: string[], open: Listed, filter: Filter, optio
 async function fix(comp: string, filter: Filter, options: Options<typeof FLAGS>): Promise<void> {
   const list = "list" in options;
   const open = await rows(comp, filter);
-  const plan = planFix(open.rows, CLI, await timeline(open.comp));
+  const plan = planFix(open.rows, CLI, await timeline(open.comp), ofRule(filter.rule));
   console.log(`${open.rows.length} open row(s) in "${open.comp}"${filter.rule ? ` (${filter.rule})` : ""}: ${plan.apply.length} with a one-step fix, ${plan.skip.length} to read`);
-  const byId = new Map(open.rows.map((r) => [r.id, r]));
+  const byId = new Map(open.rows.flatMap((r) => reasons(r)).map((r) => [r.id, r]));
   const row = (id: string) => mustGet(byId, id, "open row");
   for (const a of plan.apply) console.log(`  ${list ? "would" : "will "}  ${a.id}  ${rowAt(row(a.id)).padStart(9)}  ${a.flag.padEnd(20)} ${a.why}`);
   if (plan.skip.length > 20) console.log(`  ${plan.skip.length} rows to read: \`${editorLine("problems", { more: ["list"], flags: { comp } })}\` (narrow with --rule / --tier)`);
@@ -719,7 +772,7 @@ async function fix(comp: string, filter: Filter, options: Options<typeof FLAGS>)
     const not = (id: string, why: string) => { notDone.push(`${id}: ${why}`); console.log(`${id}: NOT done: ${why}`); };
     for (const a of plan.apply) {
       const now = await rows(comp, filter);
-      const r = now.rows.find((x) => x.id === a.id);
+      const r = now.rows.flatMap((x) => reasons(x)).find((x) => x.id === a.id);
       const s = r && suggest(r, CLI);
       if (!r) { console.log(`${a.id}: no longer open (an earlier fix took it), skipped`); continue; }
       if (!s || s.flag !== a.flag) { not(a.id, `its option changed after an earlier fix (${s?.flag ?? "none now"}): show it`); continue; }

@@ -31,6 +31,7 @@ import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { trackById } from "../lib/id-types.js";
 import { uiEdit } from "./exact-fixtures.js";
+import { sliceEdit } from "./ui-edit-slice.js";
 import { energy, envelopes } from "./lint-energy.js";
 import { mulberry32, randomFstEdit, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
 
@@ -50,9 +51,14 @@ const aimAt = (p: ResolvedProject, name: string): ResolvedProject =>
   name === COMP ? p : { ...p, compositions: p.compositions.filter((c) => c.composition.name === name).map((c) => ({ ...c, composition: { ...c.composition, name: COMP } })) };
 
 describe("lint reuse", () => {
-  it(`a ${STEPS}-step edit run: the reusing relint's rows are the full relint's, every step`, () => {
+  // The whole episode is not taken past its first 5 steps (a trim, a cut, a redact, a trim of the other composition,
+  // a silence): every other kind of step runs on the slice.
+  it.each([
+    ["the slice", sliceEdit, STEPS, ["trim", "cut", "redact", "spread", "undo", "redact-batch", "remove-taus", "silence"]],
+    ["the whole episode", uiEdit, 5, ["trim", "cut", "redact", "trim-other", "silence"]],
+  ] as const)("an edit run on %s: the reusing relint's rows are the full relint's, every step", (_, load, steps, expected) => {
     const rng = mulberry32(SEED);
-    let project = uiEdit();
+    let project = load();
     const env = envelopes(project, mulberry32(7));
     const reuse = new LintReuse();
     const undo: DescriptDocument[] = [];
@@ -78,7 +84,7 @@ describe("lint reuse", () => {
 
     step("load");
     const kinds = ["trim", "cut", "redact", "trim-other", "silence", "spread", "undo", "remove-taus", "redact-batch", "cut-other", "undo", "undo"] as const;
-    for (let k = 0; k < STEPS; k++) {
+    for (let k = 0; k < steps; k++) {
       const kind = kinds[k % kinds.length];
       if (kind === "undo") {
         if (!undo.length) continue;
@@ -127,9 +133,9 @@ describe("lint reuse", () => {
       }
       step(`${kind} (step ${k + 1})`);
     }
-    // the run did exercise reuse, and every kind of edit
+    // the run did exercise reuse, and every kind of edit it is for
     expect(kept).toBeGreaterThan(0);
-    expect([...seen].sort()).toEqual(expect.arrayContaining(["trim", "cut", "redact", "spread", "undo", "redact-batch", "remove-taus", "silence"]));
+    expect([...seen].sort()).toEqual(expect.arrayContaining([...expected]));
   }, 600_000);
 
   it("a per-composition rule's findings are its findings on each composition alone, in order", () => {

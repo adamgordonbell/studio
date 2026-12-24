@@ -74,8 +74,8 @@ export const FUZZ_TESTS = ["test/live-walk-fuzz.test.ts"];
 // slice of ui-edit (test/ui-edit-slice.ts), and here, in the exact tier, on the whole of it.
 export const SLICED_TESTS = [
   "test/clean-keeps-silenced-words.test.ts", // whole: ui-edit and episode 112
-  "test/return-gate.test.ts", // whole: episode 116
-  "test/replace-transcript-laws.test.ts", // whole: five episodes, and many more corrections
+  "test/return-gate.test.ts", // whole: the reset on episode 116
+  "test/replace-transcript-laws.test.ts", // whole: five episodes, three of them corrected, and many more corrections
   "test/clean-keeps-track-breaks.test.ts",
   "test/restore-alignment-words.test.ts",
   "test/track-speaker-change-break.test.ts", // whole: ui-edit, and episodes 116 and 120
@@ -99,7 +99,7 @@ export const SLICED_TESTS = [
   "test/label-edits.test.ts",
   "test/label-files.test.ts",
   "test/live-edit-commands.test.ts",
-  "test/local-edit-laws.test.ts", // whole: ui-edit and episodes 112 and 116, and more edits
+  "test/local-edit-laws.test.ts", // whole: episode 112
   "test/sequence-scope.test.ts",
   "test/sequence-twins-check.test.ts",
   "test/struck-clip-text.test.ts",

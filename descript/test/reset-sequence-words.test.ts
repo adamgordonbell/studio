@@ -5,7 +5,7 @@
  * for byte (the alignment entry for entry, times to the microsecond, the roll-up's clock), and
  * undoing both rows gives the document back.
  *
- * On app-written fixtures (ui-edit, 112, 116), without a full rebuild first.
+ * On app-written fixtures (ui-edit, 112), without a full rebuild first.
  *
  * One field is left out of the document comparisons: `validity`. The word reset changes the
  * sequence's alignment, so it sets `isAlignmentValid` to false for the app to recompute, as
@@ -53,11 +53,11 @@ function undoBoth(p: ResolvedProject, rows: ReturnType<typeof manualEntriesForEd
 const PINNED: Record<string, { stretches: number; onlyStored: number; onlyOurs: number; comps: number; emptyFrom: number; edgeInside: number }> = {
   "ui-edit": { stretches: 87, onlyStored: 0, onlyOurs: 100, comps: 4, emptyFrom: 87, edgeInside: 0 },
   "112": { stretches: 33, onlyStored: 47, onlyOurs: 66, comps: 30, emptyFrom: 7, edgeInside: 5 },
-  "116": { stretches: 22, onlyStored: 38, onlyOurs: 46, comps: 21, emptyFrom: 4, edgeInside: 0 },
 };
 
+// Not run on 116, so its stretch counts are not pinned: return-gate.test.ts resets its words and breaks and undoes both.
 // whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
-describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout: 90_000 }, (name) => {
+describe.each(["ui-edit", "112"])("reset-sequence-words on %s", { timeout: 90_000 }, (name) => {
   let run: Awaited<ReturnType<typeof setup>> | undefined;
   async function setup() {
     const p0 = applyEdits(await episode(name), []); // any apply settles the composition's card boundary
@@ -71,8 +71,6 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     return { p0, before, edits, stats, rows, p1 };
   }
   const get = async () => (run ??= await setup());
-  /** Of one stretch or one row: 116 adds nothing to the other two (its last case undoes the row as well). */
-  const onTwo = it.skipIf(name === "116");
 
   it("finds the stretches measured under rule 3; a clip with an edge inside a stretch still pairs with its words after", async () => {
     const { p0, p1, stats, edits } = await get();
@@ -112,7 +110,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     expect(changed.sort()).toEqual((edits[0].comps ?? []).map((c) => c.tauId).sort());
   });
 
-  onTwo("one History row whose inverse gives the document back exactly (command line and editor)", async () => {
+  it("one History row whose inverse gives the document back exactly (command line and editor)", async () => {
     const { p1, rows, before } = await get();
     expect(rows).toHaveLength(1);
     expect(rows[0].inverse?.[0].type).toBe("setSequenceWords");
@@ -133,7 +131,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     undoBoth(p2, [...rows, ...rowsB], before);
   });
 
-  onTwo("a time range resets only the stretches starting inside it", async () => {
+  it("a time range resets only the stretches starting inside it", async () => {
     const { p0, edits } = await get();
     const all = edits[0].stretches;
     const t = (st: (typeof all)[number]) => Math.min(...[...st.from, ...st.to].map((e) => e.align.startTime));
@@ -143,7 +141,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     expect(part.length).toBe(all.filter((st) => t(st) < mid).length);
   });
 
-  onTwo("refuses a stretch whose stored words changed since, naming them, and writes nothing", async () => {
+  it("refuses a stretch whose stored words changed since, naming them, and writes nothing", async () => {
     const { p0, edits } = await get();
     const st = edits[0].stretches[0];
     const stale = { ...edits[0], stretches: [{ ...st, from: st.to.length ? st.to : [{ ...st.from[0], formatted: "zzz" }] }] };

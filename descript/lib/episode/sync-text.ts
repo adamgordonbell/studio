@@ -371,6 +371,16 @@ function matchedRuns(hunks: Span[], oldLen: number): { a: number; b: number; len
   return runs;
 }
 
+/** A piece no one turn has, whose speaker says it in a row all the same, others talking in between (the rule of
+ *  legal-cut.ts): the words of that row in the new text. Undefined when there is no one such row. */
+function rowNow(old: Parsed, neu: Parsed, map: ReturnType<typeof mapper>, p: Piece): { norms: string[]; text: string } | undefined {
+  const own = old.toks.flatMap((t, i) => (t.spk === p.spk ? [i] : []));
+  const rows = own.flatMap((_, k) => (p.norms.every((n, j) => old.toks[own[k + j]]?.norm === n) ? [k] : []));
+  if (rows.length !== 1 || !p.norms.length) return undefined;
+  const toks = neu.toks.slice(map.start(own[rows[0]]), map.end(own[rows[0] + p.norms.length - 1] + 1)).filter((t) => t.spk === p.spk);
+  return { norms: toks.map((t) => t.norm), text: toks.length ? textOf({ lines: neu.lines, toks }, 0, toks.length - 1) : "" };
+}
+
 /** `reading`: how the two texts are read. `elsewhere`: the episode's other transcripts, whose words a
  *  draft line of a speaker who is in this one too may be. Lines of other sequences are not touched. */
 export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: undefined, reading?: Reading, elsewhere?: readonly Parsed[]): SyncResult;
@@ -460,6 +470,14 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
 
   for (const [i, p] of pieces.entries()) {
     if (p.at !== undefined && p.at >= old.toks.length) continue; // another sequence's
+    const row = p.at === undefined && !occ[i].length ? rowNow(old, neu, map, p) : undefined;
+    if (row) {
+      if (!row.norms.length) {
+        newPieces.set(p, "gone");
+        result.gone.push({ line: p.line + 1, piece: p.text, note: "its words are no longer in the sequence (muted or removed); taken out of the draft" });
+      } else if (row.norms.join(" ") !== p.norms.join(" ")) newPieces.set(p, [{ spk: p.spk, label: "", text: row.text }]);
+      continue;
+    }
     if (p.at === undefined) {
       if (occ[i].length && hunks.some((h) => occ[i].some(piecesNear(h)))) result.unplaced.push({ line: p.line + 1, piece: p.text, note: "could be at more than one place in the transcript; a change is near one of them" });
       continue;

@@ -1,5 +1,5 @@
 /**
- * The walk (episode-walk.test.ts) with its edits drawn at random (episode-walk-edits.ts). A step is one or
+ * The walk (episode-walk.test.ts) with its edits drawn at random (lib/episode/walk-edits.ts, episode-walk-edits.ts). A step is one or
  * two edits, of any side, and then the command that makes the other side follow: `apply` for the draft,
  * `pull` for the composition. The laws (episode-walk-laws.ts) are asked after each.
  *
@@ -14,7 +14,8 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { diffWords } from "../lib/text/word-diff.js";
 import { unlabelledSource } from "../lib/episode/sources.js";
 import { build, COMP, episode125, labelledSources, pull, takeNarrationOut, tausOf, withNarration, type Episode } from "./episode-walk-harness.js";
-import { COMPOSITION, DRAFT, pick, SEQUENCE, type Rand, type Step } from "./episode-walk-edits.js";
+import { COMPOSITION, DRAFT, pick, type Rand, type Step } from "../lib/episode/walk-edits.js";
+import { SEQUENCE } from "./episode-walk-edits.js";
 import { twoConversations } from "./episode-shapes.js";
 import { applyHeld, buildPlaysTheSame, everyReader, pullHeld, pullIsMinimal, recordTells } from "./episode-walk-laws.js";
 import { mulberry32 } from "./seeded-rng.js";

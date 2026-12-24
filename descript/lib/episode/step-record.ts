@@ -17,9 +17,10 @@ import path from "node:path";
 
 import type { DescriptDocument } from "../types.js";
 import { pullComposition } from "./comp-plays.js";
+import { applyDoesNothing } from "../comp-roundtrip/apply-draft.js";
 import type { EpisodePointers } from "./pointers.js";
 import type { Sources } from "./sources.js";
-import { movedOf, threeWay, type Moved, type ThreeWay } from "./three-way.js";
+import { movedOf, onlyPins, threeWay, type Moved, type ThreeWay } from "./three-way.js";
 
 /** The folder the records are in, beside data.toml. */
 export const RECORDS = ".in-step";
@@ -54,9 +55,14 @@ export interface Since extends ThreeWay {
   played: string;
 }
 
-/** What was changed since the record, in the draft and in composition `comp` as `doc` has it. */
+/** What was changed since the record, in the draft and in composition `comp` as `doc` has it. A `{@t}` of the
+ *  draft that no apply would follow is no change of the draft's: the pull writes it as the composition plays it. */
 export async function sinceRecord(doc: DescriptDocument, sources: Sources<string>, comp: string, recorded: string, draft: string): Promise<Since> {
   const { draft: played } = await pullComposition(structuredClone(doc), sources, comp, recorded);
-  const s = threeWay(recorded, draft, played);
-  return { ...s, moved: movedOf(s), played };
+  const s = threeWay(recorded, draft, played), moved = movedOf(s);
+  if (moved === "draft" && s.mine.every(onlyPins) && await applyDoesNothing(doc, sources, comp, draft)) {
+    const now = (await pullComposition(structuredClone(doc), sources, comp, draft)).draft;
+    return { draft: now, mine: [], theirs: s.theirs, both: [], moved: "neither", played: now };
+  }
+  return { ...s, moved, played };
 }

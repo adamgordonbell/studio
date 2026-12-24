@@ -127,8 +127,8 @@ it.each<[Verdict[], boolean, number]>([
 
 describe("fixFor: which command, and why", () => {
   it("the live walk finds the pull in it", () => {
-    const said = (moved: Moved) => namesPull(formatCheck([row("fail", compositionLink("d1"), fixFor(moved, true, AT))], []).join("\n"));
-    expect([said("composition"), said("draft")]).toEqual([true, false]);
+    const said = (moved: Moved, rebuildable: boolean) => namesPull(formatCheck([row("fail", compositionLink("d1"), fixFor(moved, rebuildable, AT))], []).join("\n"));
+    expect([said("composition", true), said("composition", false), said("draft", true), said("draft", false)]).toEqual([true, true, false, false]);
   });
   it("a composition that differs straight after its build is the build's doing, not an edit", () => {
     expect(fixFor("composition", true, AT)).toMatch(/^Neither was edited since the build.*`descript pull ep --composition "d1"` makes the draft follow it$/);

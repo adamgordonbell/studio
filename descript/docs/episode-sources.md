@@ -166,7 +166,7 @@ descript check <episode>
 
 ## Walking it for real
 
-`test/episode-walk.test.ts` takes an episode through its life in memory, `test/episode-walk-random.test.ts` through edits drawn at random, and `test/episode-heard-laws.test.ts` builds legal drafts drawn at random. The last two are judged by what the clips are heard to say (`test/heard-oracle.ts`), which shares no code with `check`; each file says how to run it over more seeds. `descript live-walk` does the same against Descript, with the commands themselves:
+`test/episode-walk.test.ts` takes an episode through its life in memory, `test/episode-walk-random.test.ts` through edits drawn at random, and `test/episode-heard-laws.test.ts` builds legal drafts drawn at random. The last two are judged by what the clips are heard to say (`lib/episode/heard-oracle.ts`), which shares no code with `check`; each file says how to run it over more seeds. `descript live-walk` does the same against Descript, with the commands themselves:
 
 ```bash
 descript live-walk --source <project id> --draft <draft.md> \
@@ -185,7 +185,19 @@ It makes a project from the source project's recordings, spreads it, dumps and c
 | `hand-cut` | the clip of one interview line removed with `edit-comp`, as by ear: `apply` refuses and names it, and `pull` takes it out of the draft |
 | `reorder` | the first interview line moved to the end |
 
-All but the last must move no clip. `reorder` only tells how many moves it took. `pick-take` and `pin-interview` are skipped, with the reason, when the recordings have nothing said twice that would do, and `hand-cut` when no clip is one whole interview line. All the stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`.
+All but the last must move no clip. `reorder` only tells how many moves it took. `pick-take` and `pin-interview` are skipped, with the reason, when the recordings have nothing said twice that would do, and `hand-cut` when no clip is one whole interview line. All the stages, and what each one asserts, are the table in `lib/episode/live-walk.ts`; what each does is in `scripts/live-walk-stages.ts`.
+
+`--fuzz <seed> [--steps N]` goes from `in-step` to N edits drawn at random (10 when not said), of the draft or of the composition, in place of the stages above. After each it runs `apply` or `pull`, and then the command `check` names, until `check` holds; and what is heard has to be what the draft says by `lib/episode/heard-oracle.ts` too. An edit may be refused, with a reason, if nothing was changed. Each step prints its seed, its number and the edit, and keeps what it started from in `fuzz/<step>/` of the episode folder.
+
+The same stages and the same steps run with no Descript, on episode 125, against a Descript in memory:
+
+```bash
+RUN_EXACT=1 npx vitest run test/live-walk-offline.test.ts                             # every stage
+FUZZ_SEEDS=0-40 FUZZ_STEPS=4 RUN_EXACT=1 npx vitest run test/live-walk-fuzz.test.ts    # more seeds
+FUZZ_KEPT=<episode>/fuzz/<step> RUN_EXACT=1 npx vitest run test/live-walk-fuzz.test.ts # a step of a live walk again
+```
+
+There the sound and the label tiles are made from the transcripts' own words (`test/walk-stand-ins.ts`), so what Descript's server, its sound and the labeller do is seen only live.
 
 On Descript it writes only to the project it makes. The source project is read. The project is deleted at the end, after a failure or a Ctrl-C too, if its title still says "sandbox". The episode's files and each stage's output stay in a folder in the temp folder, whose path is printed first. Labels, backups and downloaded audio stay in this package's own caches, as after any command.
 

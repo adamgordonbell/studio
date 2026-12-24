@@ -70,7 +70,7 @@ export function syncVerdict(
   return { write: !dryRun && !refused, exit: bad ? 1 : 0, refusals, ...(note ? { note } : {}) };
 }
 
-async function main() {
+export async function main() {
   const { positional, options } = commandFlags("sync", { booleans: ["dry-run", "force"] });
   const dryRun = "dry-run" in options;
   const force = "force" in options;

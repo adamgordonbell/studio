@@ -13,6 +13,7 @@ import { legalCut } from "../lib/episode/legal-cut.js";
 import { inStep } from "../lib/episode/comp-plays.js";
 import { wordKeys } from "../lib/word-key.js";
 import {
+  COMP,
   apply, build, clipSaying, cutClip, episode125, labelledSources, expectInStep, expectOthersSame, headings, openSeam, pull, pushTranscript, saidAt, sync,
   takeNarrationOut, tausOf, trimClip, withNarration, type Episode,
 } from "./episode-walk-harness.js";
@@ -39,7 +40,7 @@ describe("an episode, from its first build to its last", () => {
   beforeAll(async () => {
     const { doc, sources, draft } = await episode125();
     put = takeNarrationOut(doc);
-    ep = { doc, sources: labelledSources(sources), draft };
+    ep = { doc, sources: labelledSources(sources), draft, comp: COMP };
   });
 
   it("1. interview only: the narration goes in as text", async () => {

@@ -40,6 +40,8 @@ import { listCompTaus, findComp } from "../lib/comp-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { appliedPlan, clipsListed, handCuts, lastLines, lineOfOneClip, namesCut, withoutLine, wordsOff } from "../lib/episode/live-walk.js";
 import { readRecord, RECORDS, writeRecord } from "../lib/episode/step-record.js";
+import { COMPOSITION } from "../lib/episode/walk-edits.js";
+import { mulberry32 } from "../lib/seeded-rng.js";
 import { countWords } from "../lib/episode/step-words.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { interrupted } from "./episode-shapes.js";
@@ -113,6 +115,18 @@ describe("apply", () => {
     expect((await run("apply")).out).toContain("In step already");
   });
 
+  it("a line for a composition with only a typed clip left is refused, and says what to do", async () => {
+    h.doc = COMPOSITION["type a text clip"](ep, mulberry32(1)).doc;
+    expect((await run("pull")).code).toBe(0);
+    const headings = draft().split("\n").filter((l) => l.startsWith("#")).join("\n\n");
+    fs.writeFileSync(draftFile(), `${headings}\n`);
+    expect((await run("apply", "--apply")).code).toBe(0);
+    fs.writeFileSync(draftFile(), withLine(`${headings}\n`));
+    const was = JSON.stringify(h.doc);
+    await expect(run("apply", "--apply")).rejects.toThrow(/no clip of a recording.*build it again/);
+    expect(JSON.stringify(h.doc) === was).toBe(true);
+  });
+
   it("both: each is named as whose it is; the pull takes the cut and keeps the line, and then it goes in", async () => {
     writeRecord(at(), COMP, ep.draft);
     cutByEar();
@@ -144,6 +158,21 @@ describe("pull", () => {
     expect(r.out).toMatch(/has no edit that draft6\.md has not\.[^]*cut "/);
     expect(lastLines(r.out, 2)).toBe(`Nothing to write: draft6.md has every edit of "draft6".\n1 edit(s) of the draft are not in "draft6" yet: \`descript apply ${dir} --composition "draft6" --apply\` puts them in.`);
     expect(h.commits).not.toHaveBeenCalled();
+  });
+
+  it("a {@t} the draft needs is taken out: an apply has nothing to do, and the pull writes it again", async () => {
+    expect((await run("pull")).code).toBe(0);
+    const pinned = draft(), pin = / \{@2387[\d.]*\}/;
+    expect(pinned).toMatch(pin);
+    fs.writeFileSync(draftFile(), pinned.replace(pin, ""));
+    const was = JSON.stringify(h.doc);
+    expect((await run("apply", "--apply")).code).toBe(0);
+    expect(JSON.stringify(h.doc) === was).toBe(true);
+    expect((await run("pull")).code).toBe(0);
+    expect(draft()).toMatch(pin);
+    expect(draft().replace(pin, "")).toBe(pinned.replace(pin, ""));
+    expect(readRecord(at(), COMP)).toBe(draft());
+    expect((await run("pull")).out).toContain("In step already");
   });
 
   it("a line that is cut on one side and reworded on the other: refused, with both; --force takes the composition's", async () => {

@@ -10,8 +10,8 @@
  * The two are put side by side word by word, alike but for case and punctuation, and each place they
  * differ is given one of the names below.
  */
-import { resolveProject } from "../lib/doc-helpers.js";
-import type { DescriptDocument } from "../lib/types.js";
+import { resolveProject } from "../doc-helpers.js";
+import type { DescriptDocument } from "../types.js";
 
 /** One word of either side. `who` is a speaker's name in lower case, "" for a bare paragraph's. */
 interface Word { key: string; text: string; who: string }

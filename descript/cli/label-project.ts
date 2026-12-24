@@ -12,6 +12,7 @@
  * `edit remove-fillers`'s auto-run behavior; pass --no-imprint to skip it.
  */
 
+import { fileURLToPath } from "node:url";
 import { commandFlags } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
@@ -24,7 +25,7 @@ import { loadEpisodePointers, mainSource } from "../lib/episode/pointers.js";
 import { dataTomlOfProject } from "./open-episode.js";
 import { runMain } from "./exit.js";
 
-async function main() {
+export async function main() {
   const { positional, options } = commandFlags("label", { values: ["sequence", "composition"], readLists: ["source"], booleans: ["force", "segments", "no-imprint"], aliases: { "source-audio": "source" } });
   const input = positional[0] || null;
   const force = options.force === "true";
@@ -61,4 +62,6 @@ async function main() {
   );
 }
 
-runMain(main);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  runMain(main);
+}

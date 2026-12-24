@@ -230,7 +230,9 @@ describe("this repository's tests", () => {
     const editor = (inputs as unknown as { editor(): string[] }).editor().map((f) => path.relative(root, f));
     expect(was).toMatch(/^[0-9a-f]{40}$/);
     for (const f of ["cli/fst-serve.ts", "client/widgets/problems.ts", "cli/fst-save-check-worker.ts", "lib/store/apply-edits.ts", "lib/lint/index.ts"]) expect(editor).toContain(f);
-    for (const f of ["cli/edit-project.ts", "cli/help.ts", "lib/build/build-composition.ts", "lib/comp-roundtrip/push.ts"]) expect(editor).not.toContain(f);
+    // a save starts the pull (lib/episode/follow.ts), and the pull asks what an apply would do
+    for (const f of ["cli/pull-draft.ts", "lib/comp-roundtrip/push.ts"]) expect(editor).toContain(f);
+    for (const f of ["cli/edit-project.ts", "cli/help.ts", "cli/comp-roundtrip.ts", "lib/build/build-composition.ts"]) expect(editor).not.toContain(f);
   });
 
   it("an undo test reaches the edit engine, through its helpers", () => {

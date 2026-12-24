@@ -7,7 +7,7 @@ import { sourceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { legalCut } from "../lib/episode/legal-cut.js";
 import type { Source, Sources } from "../lib/episode/sources.js";
 import type { DescriptDocument } from "../lib/types.js";
-import { episode125, labelledSources, takeNarrationOut, type Episode } from "./episode-walk-harness.js";
+import { COMP, episode125, labelledSources, takeNarrationOut, type Episode } from "./episode-walk-harness.js";
 
 const ADAM = "75ffd863-72e6-43b0-9877-1589d2764464", NARRATION = "d03810e3-a885-4d83-ab4b-3938e0b87d61", PAT = "0a7d03c1-0000-4000-8000-0000000000aa";
 /** s: before it Sam talks in the second sequence, from it on Pat does */
@@ -37,7 +37,7 @@ export async function twoConversations(): Promise<Episode> {
   doc.voices?.push({ ...voice, id: PAT, name: "Pat" });
   voice.name = "Sam";
   const sources = [at(doc, { sequence: "Adam and Gwyn" }), at(doc, { sequence: "Narration" })];
-  return { doc, sources, draft: labelled(e.draft, sources, ["Sam", "Pat"]), voices: new Map(["Adam", "Gwyn", "Sam", "Pat"].map((n) => [n.toLowerCase(), n])) };
+  return { comp: COMP, doc, sources, draft: labelled(e.draft, sources, ["Sam", "Pat"]), voices: new Map(["Adam", "Gwyn", "Sam", "Pat"].map((n) => [n.toLowerCase(), n])) };
 }
 
 /** Adam in the interview and in a sequence he reads alone, labelled the same in both. His read lines are
@@ -71,7 +71,7 @@ export async function oneInTwo(third: boolean): Promise<Episode> {
   const sources = [at(doc, { sequence: "Adam and Gwyn" }), own, ...(third ? [at(doc, { sequence: "Narration", unlabelled: true })] : [])];
   const blocks = e.draft.split("\n\n"), bare = blocks.flatMap((b, i) => (/^(#|>|<!--)/.test(b) ? [] : [i])).slice(0, 2);
   const rest = labelled(e.draft, labelledSources(sources), ["Adam"]).split("\n\n").map((b, i) => (bare.includes(i) ? blocks[i] : b));
-  return { doc, sources, draft: rest.join("\n\n"), voices: new Map([["adam", "Adam"], ["gwyn", "Gwyn"], ...(third ? [["narrator", "Adam narration"] as const] : [])]) };
+  return { comp: COMP, doc, sources, draft: rest.join("\n\n"), voices: new Map([["adam", "Adam"], ["gwyn", "Gwyn"], ...(third ? [["narrator", "Adam narration"] as const] : [])]) };
 }
 
 /** The interview with Adam saying a word or two inside Gwyn's sentences, every half a minute or so: what the

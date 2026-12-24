@@ -1,5 +1,5 @@
 /**
- * lib/episode/live-walk.ts — the parts of `descript live-walk` (scripts/live-walk.ts) that need no
+ * lib/episode/live-walk.ts — the parts of `descript live-walk` (scripts/live-walk-stages.ts) that need no
  * project: which stages there are, what each command's output says, and what is taken out of the draft
  * and put back. Texts in, answers out; nothing here reads a file or starts a command.
  */
@@ -19,7 +19,7 @@ interface StageRow {
   minutes: number;
 }
 
-/** In order. Each has its commands in scripts/live-walk.ts, by name. */
+/** In order. Each has its commands in scripts/live-walk-stages.ts, by name. */
 export const STAGES = [
   { name: "create", runs: "create --from the source: the interview recordings", asserts: "a new project, not the source; its id and its sequence's name", minutes: 10 },
   { name: "add-media", runs: "add-media --from the source: the narration recording", asserts: "the narration is a sequence of the same project", minutes: 10 },
@@ -37,16 +37,17 @@ export const STAGES = [
   { name: "pin-interview", runs: "apply (dry) with a new interview line that is said more than once; apply --apply with the {@t} of the first place named; check; pull; the same with its {@t} changed to the last", asserts: "the dry run names the place it chose and the others; no clip is moved, check holds, pull has nothing to do. Skipped when nothing is said twice", minutes: 30 },
   { name: "hand-cut", runs: "edit-comp --apply, removing the clip of one interview line; apply --apply on the draft as it was; pull; check; pull", asserts: "apply refuses and names the words cut, though it was given no flag; the pull takes them out of the draft and changes no other line but for a {@t}, check holds, the second pull has nothing to do. Skipped when no clip is one whole interview line", minutes: 20 },
   { name: "reorder", runs: "apply --apply on a draft whose first interview line is its last; check; pull; comp-pull", asserts: "check holds, pull has nothing to do. How many moves and clips there are is only told", minutes: 20 },
+  { name: "fuzz", runs: "--fuzz: an edit drawn at random, of the draft or of the composition, then the command check names", asserts: "check holds, and the draft says what is heard; or the edit is refused with a reason, and nothing was changed", minutes: 15 },
   { name: "teardown", runs: "delete, after reading the project's title", asserts: "the title says sandbox; the project is deleted", minutes: 5 },
 ] as const satisfies readonly StageRow[];
 
 export type StageName = (typeof STAGES)[number]["name"];
-/** The stages of the walk itself: the teardown comes after any of them. */
-export type WalkStage = Exclude<StageName, "teardown">;
+/** The stages of the walk itself: the teardown comes after any of them, and `--fuzz` has its own steps in place of the last ones. */
+export type WalkStage = Exclude<StageName, "fuzz" | "teardown">;
 
 /** The stages from one to another, both included. Throws on a name that is none, or an empty range. */
 export function stagesBetween(from?: string, until?: string): WalkStage[] {
-  const names = STAGES.map((s) => s.name).filter((n): n is WalkStage => n !== "teardown");
+  const names = STAGES.map((s) => s.name).filter((n): n is WalkStage => n !== "fuzz" && n !== "teardown");
   const at = (name: string | undefined, none: number): number => {
     if (name === undefined) return none;
     const i = names.findIndex((n) => n === name);
@@ -87,8 +88,17 @@ export function checkHolds({ code, out }: { code: number | null; out: string }):
   return { holds: code === 0, labels, broken: code === 0 ? [] : broken };
 }
 
-/** Does `check` say that a composition's draft is to follow it, and the pull that makes it? (`fixFor`, cli/check-rows.ts) */
-export const namesPull = (out: string): boolean => /^FAIL {2}composition = draft .*`descript pull [^`]+` makes the draft follow it/m.test(out);
+/** What `check` prints of a composition that is not in step with its draft, with the row's lines; "" when it is. */
+const brokenRow = (out: string): string => /^FAIL {2}composition = draft .*(?:\n(?:\s{8,}).*)*/m.exec(out)?.[0] ?? "";
+
+/** Does `check` say that a composition's draft is to follow it, and the pull that makes it? So it does
+ *  straight after a build, and after an edit of the composition (`fixFor`, cli/check-rows.ts). */
+export const namesPull = (out: string): boolean => /`descript pull [^`]+` makes the draft follow it/.test(brokenRow(out));
+
+/** The command `check` names to put a draft and its composition in step: the first in that link's row that
+ *  is not only to look (`--dry-run`). */
+export const commandNamed = (out: string): "pull" | "apply" | undefined =>
+  /`descript (pull|apply) (?![^`]*--dry-run)[^`]+`/.exec(brokenRow(out))?.[1] as "pull" | "apply" | undefined;
 
 /** How many words a composition plays otherwise than its draft, as `build` says when it is done and `check`
  *  on the row of that link; 0 when neither names any. */

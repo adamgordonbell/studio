@@ -26,6 +26,7 @@
  * and auto-ops cuts outside the edit survive. Pure: no I/O; the CLI owns load/gate/save.
  */
 
+import { Refused } from "../refused.js";
 import { plus, asRef, between, earlier, later } from "../clock-types.js";
 import type { RefT } from "../clock-types.js";
 import type { AudioSegment, ResolvedProject, Tau, AudioTau } from "../types.js";
@@ -849,7 +850,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
       for (let i = curTaus.findIndex((t) => t.id === last) + 1; last !== undefined && inNoRun.has(curTaus[i]?.id); i++) last = curTaus[i].id;
       const first = runTaus.slice(ri + 1).find((ids) => ids.length)?.[0];
       const place = last !== undefined ? { afterTauId: last } : first !== undefined ? { beforeTauId: first } : undefined;
-      if (!place) throw new Error("no clip to insert restored audio next to");
+      if (!place) throw new Refused(`"${map.comp}" has no clip of a recording to put the draft's new line beside: build it again`);
       p1 = step(p1, [{ type: "insertTaus", ...place, newTaus: [{ ...pieceOf(like?.audioSegment ?? { mediaRefId: r.ref }, r.s, r.e - r.s), mediaRefId: r.ref }] }]);
       const { id } = must(findComp(p1, map.comp).taus.find((t) => !byId.has(t.id)), "the clip put in");
       runTaus[ri].push(id);

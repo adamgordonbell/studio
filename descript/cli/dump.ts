@@ -72,7 +72,7 @@ function isWrittenBare(project: ResolvedProject, sources: Sources<string | undef
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags("dump", {
     values: ["comp", "track", "speakers"], writes: ["output", "alignment"],
     optional: ["sequence"], // its name may be left out

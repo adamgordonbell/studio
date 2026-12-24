@@ -10,7 +10,7 @@
 import { advice, PROJECT } from "../command-line.js";
 import { resolveProject } from "../doc-helpers.js";
 import { HESITATIONS } from "../filler-detect.js";
-import type { ResolvedProject } from "../types.js";
+import type { DescriptDocument, ResolvedProject } from "../types.js";
 import { headingSides, inStep, pullComposition, saidApart, type Pull } from "../episode/comp-plays.js";
 import { tapePlayed } from "../episode/plays.js";
 import { pickSequence } from "../episode/sequence-markdown.js";
@@ -21,7 +21,7 @@ import { guessedIn, pieceKey, takeDiffs, type GuessedLine } from "../episode/tak
 import { unpinnedRepeats, type RepeatPin } from "../episode/pin-repeats.js";
 import { readTape } from "../episode/tape.js";
 import { draftAsPush, type DraftAsPush, type MeantPlaces } from "./from-draft.js";
-import { planPush, type PushPlan } from "./push.js";
+import { applyPush, planPush, type PushPlan } from "./push.js";
 import { pullComp, unlabelledVoice, type PullMap } from "./pull.js";
 
 export interface DraftPlan {
@@ -89,6 +89,15 @@ export async function planDraft(project: ResolvedProject, sources: Sources<strin
   if (texts && pull) plan.headings = (after) => headingSides(after, texts, comp, draft);
   const saidAgain = texts && asPush.placed.length ? (await unpinnedRepeats(readTape(resolveProject(structuredClone(project.doc)), texts), draft)).filter((r) => asPush.placed.includes(r.line)) : [];
   return { inStep: done, map, asPush, plan, saidAgain, guessed: guesses.filter((g) => asPush.placed.includes(g.line)), ...(pull ? { pull } : {}) };
+}
+
+/** Would an apply of the draft leave the composition as it is? Then what still differs is a pull's to write: a
+ *  `{@t}` that was taken out, or one that names no take. */
+export async function applyDoesNothing(doc: DescriptDocument, sources: Sources<string>, comp: string, draft: string): Promise<boolean> {
+  const project = resolveProject(structuredClone(doc)), { asPush, map, plan } = await planDraft(project, sources, comp, draft);
+  if (asPush.unplaced.length || plan.refusals.length) return false;
+  const { touched, moves, headings } = applyPush(project, map, plan);
+  return touched.size === 0 && moves === 0 && headings.length === 0;
 }
 
 const findTaus = (project: ResolvedProject, comp: string) => project.compositions.find((c) => (c.composition.name ?? "") === comp)?.taus ?? [];

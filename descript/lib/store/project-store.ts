@@ -199,14 +199,14 @@ export function saveFindings(original: DescriptDocument, edited: DescriptDocumen
   return [...fresh.map((p) => p.message), ...lintForSave(edited, original, opts)];
 }
 
-/** backups/<ts>_<name>_pre-save.debackup — the loaded (pre-edit) document as a restorable backup. */
+/** backups/<ts>_<name>_pre-save.debackup (STUDIO_BACKUPS_DIR puts the folder elsewhere) — the loaded (pre-edit) document as a restorable backup. */
 export async function writePreSaveBackup(doc: DescriptDocument, projectInfo: ProjectInfo): Promise<string> {
   const buf = await packageBackup({ doc, project: projectInfo });
   const safeName = (projectInfo.name || "project").replace(/[^a-zA-Z0-9_.-]/g, "_").replace(/_+/g, "_");
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
   const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
-  const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "backups");
+  const dir = process.env.STUDIO_BACKUPS_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "backups");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${ts}_${safeName}_pre-save.debackup`);
   fs.writeFileSync(file, buf);

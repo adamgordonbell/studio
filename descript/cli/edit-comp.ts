@@ -46,6 +46,7 @@
  * removals are recorded to FST History (revertible there) like every other CLI edit.
  */
 
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { inputPath } from "./typed-path.js";
@@ -78,7 +79,7 @@ function parseRange(s: string | undefined): [number, number] | undefined {
   return [Number(m[1]), Number(m[2])];
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags("edit-comp", { values: ["comp", "range"], reads: ["expect"], booleans: ["apply", "force", "list", "by-index", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
@@ -147,4 +148,6 @@ async function main(): Promise<void> {
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 
-runMain(main);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  runMain(main);
+}

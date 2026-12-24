@@ -117,7 +117,7 @@ export function fixFor(moved: Moved, rebuildable: boolean, at: PairNamed): strin
         : `The composition was edited, and the draft was not: ${pull} makes the draft follow it`;
     case "both": return `Both were edited, in different places: ${pull} takes the composition's edits into the draft, and then ${apply} puts the draft's in`;
     case "conflict": return `The same place was edited in both: ${pull} lists each, for you to say which stands`;
-    case "neither": return `Neither was edited since the two were last in step, so what differs is which take a line means: ${pull} writes it`;
+    case "neither": return `What differs is only which take a line means, and an apply would change nothing: ${pull} writes it`;
     case "unknown":
       return rebuildable
         ? `The composition has not been edited since it was built, so the draft was: ${say("build", at.projectId, { flags: { draft: at.draft, name: at.comp, replace: true } })} applies it, or ${apply} in place`

@@ -18,6 +18,7 @@ export const RULE_NAMES = [
   "comp-video-card-no-source",
   "doc-duplicate-card-layer-id",
   "doc-duplicate-effect-id",
+  "doc-duplicate-marker-id",
   "doc-duplicate-scene-id",
   "seq-alignment-source-schema",
   "seq-breaks-not-ours",

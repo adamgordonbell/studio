@@ -45,6 +45,7 @@ import { tauContiguousSplitRule } from "./rules/tau-contiguous-split.js";
 import { tauSuspectSliverRule } from "./rules/tau-suspect-sliver.js";
 import { tauSilenceRule } from "./rules/tau-silence.js";
 import { compVideoCardNoSourceRule } from "./rules/comp-video-card-no-source.js";
+import { docDuplicateMarkerIdRule } from "./rules/doc-duplicate-marker-id.js";
 import { docDuplicateSceneIdRule } from "./rules/doc-duplicate-scene-id.js";
 import { compDraftMissingRule } from "./rules/comp-draft-missing.js";
 import { seqTranscriptDriftRule } from "./rules/seq-transcript-drift.js";
@@ -91,6 +92,7 @@ export const allRules: Rule[] = [
   tauSuspectSliverRule,
   tauSilenceRule,
   compVideoCardNoSourceRule,
+  docDuplicateMarkerIdRule,
   docDuplicateSceneIdRule,
   compDraftMissingRule,
   seqTranscriptDriftRule,

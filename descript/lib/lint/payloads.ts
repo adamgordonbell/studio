@@ -18,6 +18,7 @@ import type { CompShortenGapsFlagPayload } from "./rules/comp-shorten-gaps-flag.
 import type { CompVideoCardNoSourcePayload } from "./rules/comp-video-card-no-source.js";
 import type { DocDuplicateCardLayerIdPayload } from "./rules/doc-duplicate-card-layer-id.js";
 import type { DocDuplicateEffectIdPayload } from "./rules/doc-duplicate-effect-id.js";
+import type { DocDuplicateMarkerIdPayload } from "./rules/doc-duplicate-marker-id.js";
 import type { DocDuplicateSceneIdPayload } from "./rules/doc-duplicate-scene-id.js";
 import type { SeqAlignmentSourceSchemaPayload } from "./rules/seq-alignment-source-schema.js";
 import type { SeqBreaksNotOursPayload } from "./rules/seq-breaks-not-ours.js";
@@ -54,6 +55,7 @@ export interface RulePayloads {
   "comp-video-card-no-source": CompVideoCardNoSourcePayload;
   "doc-duplicate-card-layer-id": DocDuplicateCardLayerIdPayload;
   "doc-duplicate-effect-id": DocDuplicateEffectIdPayload;
+  "doc-duplicate-marker-id": DocDuplicateMarkerIdPayload;
   "doc-duplicate-scene-id": DocDuplicateSceneIdPayload;
   "seq-alignment-source-schema": SeqAlignmentSourceSchemaPayload;
   "seq-breaks-not-ours": SeqBreaksNotOursPayload;

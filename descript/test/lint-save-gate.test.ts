@@ -11,6 +11,8 @@
 import { asTrack } from "../lib/clock-types.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { lintForSave, saveGateRules, saveGateNoNewRules, isDocOnly } from "../lib/lint/index.js";
+import { appProblems } from "../lib/app-validate.js";
+import { docDuplicateMarkerIdRule } from "../lib/lint/rules/doc-duplicate-marker-id.js";
 import { docDuplicateSceneIdRule } from "../lib/lint/rules/doc-duplicate-scene-id.js";
 import { makeTau } from "../lib/doc-helpers.js";
 import type { CardBoundaryComponent, Composition, DescriptDocument } from "../lib/types.js";
@@ -236,6 +238,23 @@ describe("lintForSave", () => {
     (b.timeline.cards!.components[0] as CardBoundaryComponent).tauAnchor.tauId = a.timeline.superTau.taus[0].id;
     const rules = lintForSave(doc([a, b])).map((l) => l.split(":")[0]);
     expect(rules).toEqual(["doc-duplicate-effect-id", "tau-id-unique"]);
+  });
+});
+
+describe("doc-duplicate-marker-id", () => {
+  const marked = (compId: string, ...ids: string[]) => {
+    const c = comp(compId, [`layer-${compId}`]);
+    c.timeline.noAudioTrack!.components = ids.map((id, i) => ({ type: "markerComponent", id, tauAnchor: { tauId: c.timeline.superTau.taus[0].id, location: i }, sortTiebreaker: 0.001 * (i + 1) }) as never);
+    return c;
+  };
+  it("finds two markers of one id, in one composition or two, as the app does", () => {
+    for (const d of [doc([marked("a", "m1", "m1")]), doc([marked("a", "m1", "m2"), marked("b", "m1")])]) {
+      expect(runRule(docDuplicateMarkerIdRule, d).map((i) => i.data)).toEqual([{ markerId: "m1", occurrences: 2 }]);
+      expect(appProblems(d).map((p) => p.key)).toContain("shared id:m1");
+    }
+  });
+  it("is quiet when each marker has its own", () => {
+    expect(runRule(docDuplicateMarkerIdRule, doc([marked("a", "m1", "m2"), marked("b", "m3")]))).toEqual([]);
   });
 });
 

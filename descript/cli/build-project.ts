@@ -57,7 +57,7 @@
  * Lines without one match exactly as before.
  */
 
-import { adviceFrom } from "../lib/command-line.js";
+import { adviceFrom, EPISODE } from "../lib/command-line.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -74,7 +74,9 @@ import { countWords, describePlace } from "../lib/episode/step-words.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { buildVerdict, type NameTaken } from "../lib/build/build-verdict.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
-import { printRepeats } from "../lib/build/repeats.js";
+import { takeTimes, type Repeat } from "../lib/build/repeats.js";
+import { RETAKE_SECONDS } from "../lib/build/choose-places.js";
+import { UNLABELLED } from "../lib/script.js";
 import { printUnplaced } from "../lib/build/unplaced.js";
 import { printAssemblySummary } from "../lib/build/assembly-verify.js";
 import { expandSourceFiles } from "../lib/audio/resolve-energy.js";
@@ -204,6 +206,14 @@ export async function recordBuilt(dataToml: string, name: string, doc: DescriptD
     ...(places.length > PLACES ? [`   … and ${places.length - PLACES} more`] : []),
     `   ${say("check", ep.episodeDir)} fails until the draft says so too: ${say("pull", ep.episodeDir, { flags: { composition: name } })} brings it into line.`,
   ];
+}
+
+/** The list at the end of a build of the lines said again, one line each. `episode`: its folder, where one is known. */
+function printRepeats(repeats: readonly Repeat[], episode = EPISODE): void {
+  if (repeats.length === 0) return;
+  const say = adviceFrom("build"), clip = (text: string): string => (text.length > 90 ? `${text.slice(0, 90)}…` : text);
+  console.log(`\n${repeats.length} line(s) said again within ${RETAKE_SECONDS} s, with no {@t}, and the lines around do not say which take: the last plays. ${say("pins", episode)} pins each to it, ${say("pin", "<draft>", { more: ["<line>", "<time>"] })} one to another`);
+  for (const { seg, takes } of repeats) console.log(`  ${seg.speaker ?? UNLABELLED}: "${clip(seg.text)}" — said at ${takeTimes(takes)}`);
 }
 
 export async function main(time: TimeLimit = NO_LIMIT): Promise<void> {

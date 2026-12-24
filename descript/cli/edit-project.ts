@@ -81,9 +81,10 @@ import { formatOpStats, spreadBatchStats, type OpStats, type SpreadCrosstalkStat
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { ensureLabels } from "./ensure-labels.js";
+import { RELABEL_HINT } from "../lib/relabel-hint.js";
 import { localProjectId } from "../lib/project-local-id.js";
 import { Refused } from "../lib/refused.js";
-import { asCurrent, labelsDirFor, notCurrent, readTrackLabels, RELABEL_HINT } from "../lib/labels.js";
+import { asCurrent, labelsDirFor, notCurrent, readTrackLabels } from "../lib/labels.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { computeResolveSliverEdits, type SliverKeep } from "../lib/resolve-slivers-edits.js";

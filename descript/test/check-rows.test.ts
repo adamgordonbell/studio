@@ -6,6 +6,7 @@ import { CONTRACTS, isCommandName } from "../lib/command-table.js";
 import { advice, fillIn, PROJECT } from "../lib/command-line.js";
 import type { PairNamed } from "../lib/episode/pointers.js";
 import type { Moved } from "../lib/episode/three-way.js";
+import { RELABEL_HINT } from "../lib/relabel-hint.js";
 import { COMMANDS } from "../cli/commands.js";
 import { decideReturnGate } from "../lib/episode/return-gate.js";
 import { ourText } from "./our-files.js";
@@ -173,4 +174,5 @@ it("a line quotes what a shell would split or read, and a name always", () => {
   expect(advice("pull", "/my episodes/122", { flags: { composition: "draft 2" } })).toBe('`descript pull "/my episodes/122" --composition "draft 2"`');
   expect(advice("apply", "e", { flags: { composition: "the \"$5\" cut" } })).toBe("`descript apply e --composition 'the \"$5\" cut' --apply`");
   expect(fillIn(advice("lint", PROJECT), { project: "p" })).toBe("`descript lint p`");
+  expect(RELABEL_HINT).toBe(`run ${advice("label", PROJECT)}`);
 });

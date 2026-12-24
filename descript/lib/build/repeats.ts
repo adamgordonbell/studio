@@ -11,10 +11,8 @@
  * In: the draft's speech segments and their outcomes. Out: those lines, and text. Changes nothing.
  */
 
-import { advice, EPISODE } from "../command-line.js";
 import { UNLABELLED, type ScriptSegment } from "../script.js";
 import { formatTimeHundredths } from "../utils.js";
-import { RETAKE_SECONDS } from "./choose-places.js";
 import type { LineOutcome, Outcomes } from "./line-outcome.js";
 
 /** Where a take is: s. */
@@ -42,20 +40,6 @@ const clip = (text: string): string => (text.length > 90 ? `${text.slice(0, 90)}
 
 /** Where the takes are, for a person: `23:23.90, 23:30.17`. */
 export const takeTimes = (takes: readonly Span[]): string => takes.map((t) => formatTimeHundredths(t.start)).join(", ");
-
-/** The list at the end of a build, one line each. Empty when nothing is said again. `episode`: what names it to `descript pins`. */
-export function repeatLines(repeats: readonly Repeat[], episode = EPISODE): string[] {
-  if (repeats.length === 0) return [];
-  return [
-    `${repeats.length} line(s) said again within ${RETAKE_SECONDS} s, with no {@t}, and the lines around do not say which take: the last plays. ${advice("pins", episode)} pins each to it, ${advice("pin", "<draft>", { more: ["<line>", "<time>"] })} one to another`,
-    ...repeats.map(({ seg, takes }) => `  ${seg.speaker ?? UNLABELLED}: "${clip(seg.text)}" — said at ${takeTimes(takes)}`),
-  ];
-}
-
-export function printRepeats(repeats: readonly Repeat[], episode?: string): void {
-  const lines = repeatLines(repeats, episode);
-  if (lines.length) console.log("\n" + lines.join("\n"));
-}
 
 /** A line in one of its places, with no line around it that says which. */
 export interface Guess {

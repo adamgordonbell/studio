@@ -54,7 +54,8 @@ import { leftOutLines, resolveProject, sequenceLabel } from "../lib/doc-helpers.
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
-import { labelNotes, labelsDirFor, RELABEL_HINT } from "../lib/labels.js";
+import { labelNotes, labelsDirFor } from "../lib/labels.js";
+import { RELABEL_HINT } from "../lib/relabel-hint.js";
 import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly, type LintResult, type LintSupplied, type Rule } from "../lib/lint/index.js";
 import { notRunText } from "../lib/lint/inputs.js";
 import { currentRule } from "../lib/lint/rule-names.js";

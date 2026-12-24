@@ -177,7 +177,13 @@ const trackNames = (project: ResolvedProject): TrackName[] => project.tracks.fla
 
 /** Per source layer, what of it a run has not got. A layer not here is always there. */
 const LACKS: { readonly [L in LayerName]?: (src: LintSources, inp: AllInputs) => Missing[] } = {
-  mix: (src) => (SUPPLIED.mix(src) ? [] : [{ layer: "mix", all: true, of: [] }]),
+  mix: (src, inp) => {
+    const { mix } = src;
+    if (!mix?.size) return [{ layer: "mix", all: true, of: [] }];
+    const cut = inp.comps.filter((c) => c.isCut);
+    return lacks("mix", cut.map((c) => c.name), (name) =>
+      cut.some((c) => c.name === name && c.taus.some((t) => t.audioSegment?.mediaRefId && !mix.has(t.audioSegment.mediaRefId))) ? { name } : null);
+  },
   tracks: (src, inp) => {
     if (!SUPPLIED.tracks(src)) return [{ layer: "tracks", all: true, of: [] }];
     const have = new Set<string>(src.tracks?.map((t) => t.name));

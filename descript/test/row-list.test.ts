@@ -98,6 +98,12 @@ describe("chipModel", () => {
   });
 });
 
+it("sound with no words is filed with the silences, under its own tag", () => {
+  const rows = [row("tau-silence"), row("tau-suspect-gap")];
+  expect(chipModel(rows, F, HESITATIONS).types).toEqual([{ key: "tau-silence", label: "silence", count: 2 }]);
+  expect(rows.map((r) => typeLabel(r, HESITATIONS))).toEqual(["silence", "gap"]);
+});
+
 describe("batchOffer", () => {
   const silence = (more: object = {}) => row("tau-silence", { savedS: 0.5, ...more });
   const sliver = (sliverAction: string, more: object = {}) => row("tau-suspect-sliver", { sliverAction, tauId: `t${n}`, durationS: 0.05, ...more });
@@ -107,6 +113,10 @@ describe("batchOffer", () => {
     expect(batch(rows, { typeSel: "auto-filler" })).toMatchObject({ label: "Remove all 2 (1.0s) · 1 low-conf stay", confirm: "really remove 2?", write: { kind: "remove-pool", pool: "auto", n: 2, conf: "pool" } });
     expect(batch(rows), "no kind chosen").toBeNull();
     expect(batch(rows, { typeSel: "tau-suspect-seam" }), "a kind with no batch").toBeNull();
+  });
+  it("a gap among the silences is not trimmed, and does not take the batch away", () => {
+    expect(batch([silence(), silence(), row("tau-suspect-gap")], { typeSel: "tau-silence" })).toMatchObject({ key: "trim-silence:2", write: { kind: "trim-silence" } });
+    expect(batch([row("tau-suspect-gap")], { typeSel: "tau-silence" })).toBeNull();
   });
   it("a list of low-confidence rows alone is the low batch", () => {
     const rows = [um(), um({ conf: "low", tier: "info" })];

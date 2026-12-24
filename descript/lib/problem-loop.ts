@@ -63,12 +63,6 @@ export function noRow(id: string, rows: readonly IdRow[]): string {
   return its.length ? `${id} is ${its.length === 1 ? "a row" : `${its.length} rows`} by now, one for each clip that plays it: ${its.join(", ")}` : `no row ${id}`;
 }
 
-/** The pauses inside a stretch the transcript has no words for: each has a row of its own, and trimming
- *  that is the fix. */
-export const pausesIn = (r: FindingRow, all: readonly IdRow[]): IdRow[] =>
-  r.rule !== "tau-suspect-gap" || r.compTime == null ? []
-    : all.filter((x) => x.rule === "tau-silence" && !x.resolved && !x.ignored && x.compTime != null && x.compTime < (r.compTimeEnd ?? r.compTime ?? 0) && (x.compTimeEnd ?? x.compTime) > (r.compTime ?? 0));
-
 /** An option of `problems resolve`: as it reads it, and as it is typed. */
 type Choice = { option: Record<string, string>; flag: string };
 type Suggestion = Choice & { why: string };

@@ -79,7 +79,7 @@ const CASES: Case[] = [
   // both talk from 1 to 2 s
   { rule: tauCrosstalkRule as Rule, sources: (doc) => ({ tracks: tracks(doc, [[0, 5]], [[1, 2]]) }) },
   // the words at 1, 2 and 3 s are gone, and the audio plays on
-  { rule: tauSuspectGapRule as Rule, defect: (doc) => void words(doc).splice(1, 3) },
+  { rule: tauSuspectGapRule as Rule, defect: (doc) => void words(doc).splice(1, 3), sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, LENGTH]]), hz: HZ }]]) }) },
   // quiet from 1.5 to 4 s
   { rule: tauSilenceRule as Rule, defect: (doc) => void words(doc).splice(1, 3), sources: () => ({ mix: new Map([[SEQ, { rms: level([[0, 1.5], [4, LENGTH]]), hz: HZ }]]) }) },
   // the third clip ends, and the fourth starts, on the host's voice

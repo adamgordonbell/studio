@@ -81,7 +81,7 @@ describe("a gap in a sped clip", () => {
     return { documentVersion: "1", projectId: "p", mediaLibrary: { mediaRefs: [{ id: "r", audio: { duration: 99 }, voiceover: { metadata: { alignment } } }] }, sequenceScenes: [], transcripts: [], compositions: [{ id: "c", name: "c", timeline: { id: "t", superTau: { id: "s", taus } } }] } as unknown as DescriptDocument;
   };
   it("is as long as it is heard, and one heard for under two seconds is none", () => {
-    expect([1, 2, 4].map((s) => runRule(tauSuspectGapRule, gap(s)).map((i) => [i.data.maxGap, i.message.split(" ")[0]]))).toEqual([[[6, "6.00s"]], [[3, "3.00s"]], []]);
+    expect([1, 2, 4].map((s) => runRule(tauSuspectGapRule, gap(s), { mix: new Map([["r", { rms: new Float64Array(9900).fill(0.3), hz: 100 }]]) }).map((i) => [i.data.maxGap, i.message.split(" ")[0]]))).toEqual([[[6, "6.00s"]], [[3, "3.00s"]], []]);
   });
 });
 

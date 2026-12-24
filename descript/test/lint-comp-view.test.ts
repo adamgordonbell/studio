@@ -43,8 +43,9 @@ const DOC = {
 
 describe("a composition as the rules read it", () => {
   it("every rule files a finding in a composition under its id", () => {
+    const mix = new Map(["seq", "track"].map((ref) => [ref, { rms: new Float64Array(6000).fill(0.3), hz: 100 }]));
     for (const rule of [tauStrikeRule, tauSuspectGapRule, tauPertrackSourceRule] as Rule[]) {
-      const rows = runRule(rule, DOC);
+      const rows = runRule(rule, DOC, { mix });
       expect(rows.length, rule.name).toBeGreaterThan(0);
       for (const r of rows) expect(compositionOf(r.subject), rule.name).toBe("c");
     }

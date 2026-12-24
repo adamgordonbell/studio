@@ -88,7 +88,7 @@ import { knownRows, listRows, rowAt, spotNow } from "./problem-rows.js";
 import { Refused } from "../lib/refused.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, wordsOf, type Lbl } from "../lib/edit-points.js";
 import { movesIn } from "../lib/offer.js";
-import { suggest, planFix, whyNone, noRow, pausesIn, muteFlag, spreadFlag, rowEdge, recheck, saidOf, knownBefore, knownOf, type IdRow } from "../lib/problem-loop.js";
+import { suggest, planFix, whyNone, noRow, muteFlag, spreadFlag, rowEdge, recheck, saidOf, knownBefore, knownOf, type IdRow } from "../lib/problem-loop.js";
 import { mustGet } from "../lib/maps.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
@@ -96,8 +96,10 @@ interface Face { t: number; edge: "start" | "end"; me: Clip; prev?: Clip; next?:
 type Label = Lbl;
 
 const RULES: Record<string, string> = { filler: "tau-filler", silence: "tau-silence", "cut-sound": "tau-cut-sound", seam: "tau-suspect-seam", "tight-seam": "tau-tight-seam", gap: "tau-suspect-gap" };
-/** `--rule`: a short name above, a rule's own name, or one kind of overlap (`tau-crosstalk` is both). */
-function ruleOf(name: string): { rule: string; category?: string } {
+/** `--rule`: a short name above, a rule's own name, or one kind of overlap (`tau-crosstalk` is both).
+ *  `silence` is every stretch with no words, and `gap` those of them with sound. */
+function ruleOf(name: string): { rule: string; also?: string; category?: string } {
+  if (name === "silence") return { rule: "tau-silence", also: "tau-suspect-gap" }; // a stretch with no words, silent or not
   if (name === "crosstalk" || name === "continuer") return { rule: "tau-crosstalk", category: name };
   const rule = Object.hasOwn(RULES, name) ? RULES[name] : name;
   if (!isRuleName(rule) || isGoneRule(rule)) throw new Error(`--rule: no rule "${name}". Short names: ${[...Object.keys(RULES), "crosstalk", "continuer"].join(", ")}; or a rule's own: ${RULE_NAMES.join(", ")}`);
@@ -109,8 +111,8 @@ const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rul
 async function rows(comp: string, opts: { rule?: string; tier?: string; all?: boolean }): Promise<{ comp: string; rows: IdRow[]; every: IdRow[]; notRun: string[] }> {
   const listed = await listRows(comp);
   const asked = opts.rule ? ruleOf(opts.rule) : undefined;
-  const list = listed.every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!asked || (r.rule === asked.rule && (!asked.category || r.category === asked.category))) && (!opts.tier || (r.tier ?? "check") === opts.tier));
-  return { ...listed, rows: list, notRun: listed.notRun.filter((l) => !asked || l.includes(` ${asked.rule}: `)) };
+  const list = listed.every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!asked || ((r.rule === asked.rule || r.rule === asked.also) && (!asked.category || r.category === asked.category))) && (!opts.tier || (r.tier ?? "check") === opts.tier));
+  return { ...listed, rows: list, notRun: listed.notRun.filter((l) => !asked || [asked.rule, asked.also].some((n) => l.includes(` ${n}: `))) };
 }
 
 
@@ -425,10 +427,6 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
   if (r.rule === "tau-silence") opt(`trim (−${(r.savedS ?? 0).toFixed(2)} s): shortens this ${(r.durationS ?? 0).toFixed(2)} s pause (the marked span is what goes)`, resolveCmd("--trim"));
   if (r.rule === "tau-filler" && r.otherTalking && CLI.fillerUnderSpeech === "silence-only") console.log(`  (no cut: someone else is talking over it; ${silenceHint(r, comp)})`);
   else if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
-  if (r.rule === "tau-suspect-gap") {
-    // a long pause inside a kept clip usually has a silence row of its own: that row is the fix
-    for (const x of pausesIn(r, (await rows(comp, {})).every)) opt(`the pause in it is silence row ${x.id}: trimming it takes ${(x.savedS ?? 0).toFixed(2)} s out`, resolveCmd("--trim --rule silence", x.id));
-  }
   if (seam) {
     const [e, s] = seam;
     const edgeOf = (c: Clip, edge: "start" | "end", to: string) => editorLine("edge", { flags: { comp, clip: clipName(c.tauId), edge, to } });
@@ -436,7 +434,7 @@ async function show(r: IdRow | Spot, comp: string, pad: number, face?: Face): Pr
     opt(`move the start of the clip after it`, edgeOf(s, "start", "<seq time|+s|-s>"));
     if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, edgeOf(e, "end", "seam"));
   }
-  if (r.rule === "tau-suspect-gap") console.log(`  (no one-step fix: audio with no words is either speech the transcript missed or a pause; \`${editorLine("problems", { more: ["show"], flags: { at: formatTime(r.srcStart), span: (r.srcEnd - r.srcStart).toFixed(1), comp } })}\` is the same view; \`${editorLine("cut", { flags: { comp, from: "<comp time>", to: "<comp time>" } })}\` removes a stretch)`);
+  if (r.rule === "tau-suspect-gap") console.log(`  (no one-step fix: sound with no words: speech the transcript missed, a laugh, music, or a clip that runs on; \`${editorLine("problems", { more: ["show"], flags: { at: formatTime(r.srcStart), span: (r.srcEnd - r.srcStart).toFixed(1), comp } })}\` is the same view; \`${editorLine("cut", { flags: { comp, from: "<comp time>", to: "<comp time>" } })}\` removes a stretch)`);
   for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${m.speaker} for ${(m.s1 - m.s0).toFixed(2)} s on their own track`, resolveCmd(muteFlag(m.speaker)));
   opt(`leave it as recorded and drop it from the list`, resolveCmd("--ignore"));
 }
@@ -458,10 +456,7 @@ async function review(comp: string, list: IdRow[], every: readonly IdRow[], filt
     } finally {
       console.log = log;
     }
-    let sg: { flag: string; why: string } | undefined = suggest(r, CLI);
-    // a gap whose pause has its own silence row: that row's trim is the suggestion
-    const sil = pausesIn(r, every);
-    if (!sg && sil.length) sg = { flag: editorLine("problems", { more: ["resolve", ...sil.map((x) => x.id)], flags: { trim: true, rule: "silence", comp } }), why: `tighten the pause inside it (−${sil.reduce((n, x) => n + (x.savedS ?? 0), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
+    const sg = suggest(r, CLI);
     out.push(`## ${++n}. ${r.id} · ${rowAt(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : whyNone(r, CLI)}`, "", "Verdict:", "");
   }
   return out.join("\n");

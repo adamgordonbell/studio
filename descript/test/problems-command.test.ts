@@ -32,6 +32,14 @@ describe("descript problems", () => {
     expect(await problems(["list", "--tier", "urgent"])).toMatchObject({ code: 2, out: expect.stringMatching(/--tier is one of fix, check, info/) as string });
     expect(await problems(["list", "--rule", "fillers"])).toMatchObject({ code: 2, out: expect.stringMatching(/no rule "fillers".*filler, silence/) as string });
   });
+  it("--rule silence lists the gaps with it, --rule gap those alone, and either says what was not looked at", async () => {
+    const gap = { ...silence(9), rule: "tau-suspect-gap", message: "2.00s gap" };
+    const listed = async (rule: string) => {
+      const { out } = await fst.run("problems", ["list", "--rule", rule, "--comp", "c"], { ...replies(), "/lint": { comp: "c", issues: [silence(1), gap], notRun: ["not run: tau-suspect-gap: no mix audio", "not run: tau-filler: x"] } });
+      return [ids(out).length, /tau-suspect-gap: no mix/.test(out), /tau-filler/.test(out)];
+    };
+    expect([await listed("silence"), await listed("gap"), await listed("filler")]).toEqual([[2, true, false], [1, true, false], [0, false, true]]);
+  });
   it("the same as a program: exit 2, and the reason on stderr", async () => {
     fst.answer(replies());
     expect(await COMMANDS.start("problems", ["list", "--tier", "urgent"], fst.env())).toMatchObject({ code: 2, stderr: expect.stringMatching(/--tier is one of/) as string });

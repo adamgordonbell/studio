@@ -89,6 +89,7 @@ export function typeKey(i: LintRow, words: Lexicon): string {
   if (pool) return POOL_CHIP[pool];
   if (i.rule === "tau-suspect-sliver") return "sliver";
   if (isContinuer(i)) return "continuer";
+  if (i.rule === "tau-suspect-gap") return "tau-silence"; // no words, silent or not: one kind, and the row's tag says which
   if (i.rule === "tau-cut-sound" && i.seamGap != null) return "closable"; // narrow enough to close: it carries its own fix
   return i.rule;
 }
@@ -234,13 +235,14 @@ export function batchOffer(shown: readonly LintRow[], rows: readonly LintRow[], 
     };
   }
 
-  if (only("tau-silence")) {
+  const pauses = shown.filter((i) => i.rule === "tau-silence");
+  if (pauses.length > 0 && shown.every((i) => typeKey(i, words) === "tau-silence")) {
     const all = open.filter((i) => i.rule === "tau-silence");
     return {
       key: `trim-silence:${all.length}`,
-      label: `Trim silences: ${all.length} · −${all.reduce((s, i) => s + (i.savedS ?? 0), 0).toFixed(1)}s${unseen(all.length, shown.length)}`,
+      label: `Trim silences: ${all.length} · −${all.reduce((s, i) => s + (i.savedS ?? 0), 0).toFixed(1)}s${unseen(all.length, pauses.length)}`,
       confirm: `really trim ${all.length}?`,
-      title: "every open silence in this composition, as one commit and one undo, shortened as the silence op would. Ignore the beats you want to keep first — ignored rows are never touched, here or by `descript edit silence`.",
+      title: "every open silence in this composition, as one commit and one undo, shortened as the silence op would. Ignore the beats you want to keep first — ignored rows are never touched, here or by `descript edit silence`. A gap (sound with no words) is never trimmed.",
       write: { kind: "trim-silence" },
     };
   }

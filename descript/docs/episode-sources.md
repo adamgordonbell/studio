@@ -41,7 +41,7 @@ unlabelled = true
 
 **With no sequence unlabelled**, bare paragraphs are text only, and are never compared with the composition. `check`, `pull` and `apply` say so when the draft has any.
 
-**A legal line** is words in a row from its speaker's transcript, in one of their sequences, with ` ... ` where something is left out. It is one rule for every line. Words other people say in between do not count. A comma or a capital that is not the transcript's is a warning (`draft as transcribed`) and fails nothing, for a build does not read them.
+**A legal line** is words in a row from its speaker's transcript, in one of their sequences, with ` ... ` where something is left out. It is one rule for every line. Words other people say in between do not count: a short interjection plays with the line ("What a build adds", below), and a longer turn, or a long silence, is left out, a clip each side. A comma or a capital that is not the transcript's is a warning (`draft as transcribed`) and fails nothing, for a build does not read them.
 
 **A speaker in two sequences** needs nothing written. A line said in one of them is of that one. A line said in both goes to the place closest to the lines around it, in either. A `{@t}` is a time in seconds, and names the place nearest it in any of the speaker's sequences. The two have their own clocks, so a `{@t}` can fit both to a fiftieth of a second. The build then takes the first and prints `[TIE]`; more words tell them apart.
 
@@ -111,7 +111,7 @@ Two answers are weak. The line is placed all the same, and is named:
 
 `descript pins` reads the draft and the tape and changes only the draft. It lists each line it pins, with the takes. A `{@t}` with no take near it, because the line was recorded again, is chosen anew by the same rule, and said. A second run writes nothing. For the other take, `descript pin <draft> <line> <time>`.
 
-**Out of a composition** (`pull`, and `comp-pull` when the episode has several sequences), a line that would mean another place than the clip plays gets a `{@t}`. No other line does, and a `{@t}` that is right stays as it is written. If one piece of a line plays from two places, it is cut there with ` ... `, or made two lines when the second is from earlier on the tape. A line the build would find nowhere, because the tape breaks off inside it (words cut out of it, or a long silence), is cut there with ` ... ` too.
+**Out of a composition** (`pull`, and `comp-pull` when the episode has several sequences), a line that would mean another place than the clip plays gets a `{@t}`. No other line does, and a `{@t}` that is right stays as it is written. If one piece of a line plays from two places, it is cut there with ` ... `, or made two lines when the second is from earlier on the tape. A line the build would find nowhere, because words were cut out of it, is cut there with ` ... ` too.
 
 **A pull writes only what changed.** A line whose clips are as they were stays as it is written, comma for comma: a line that is played whole is paired whole (`diffLines` in `lib/text/word-diff.ts`), so a cut beside it takes no word of it.
 

@@ -10,7 +10,7 @@ import type { RefT } from "../clock-types.js";
 import { getOrMake, pushTo } from "../maps.js";
 import type { AlignmentWord, MatchResult, SpeakerAlignment } from "../types.js";
 import { asConfidence } from "../types.js";
-import { hasInternalGap, keysOf, FUZZY_THRESHOLD, normalizeWord, passageToTimestamps, type GapOccupancy } from "./match-quote.js";
+import { hasInternalGap, keysOf, FUZZY_THRESHOLD, normalizeWord, passageToTimestamps, wordRuns, type GapOccupancy } from "./match-quote.js";
 
 /** A shorter line has too few words to say where it is, once it need not be word for word. */
 export const PLACE_MIN_WORDS = 4;
@@ -176,6 +176,22 @@ export function exactPlaces(text: string, words: readonly AlignmentWord<RefT>[],
   return (where.get(bare(want[0])) ?? [])
     .filter((i) => want.every((w, k) => keys[i + k] === w) && !hasInternalGap(words, at[i], at[i + want.length - 1], gapOccupied))
     .map((i) => placeOf(words, at[i], at[i + want.length - 1], 1));
+}
+
+/**
+ * Every place where the line's words are its speaker's own words in a row, and the tape breaks off among
+ * them: the other speaker has a turn there, or a long silence (`hasInternalGap`). One match of several
+ * passages, a passage each side of a break, so that nothing between them plays.
+ */
+export function brokenPlaces(text: string, words: readonly AlignmentWord<RefT>[], gapOccupied?: GapOccupancy): MatchResult[] {
+  const want = wantOf(text), { at } = said(words);
+  return wordRuns(want, keysOf(words)).flatMap(([first, last]) => {
+    const run = at.filter((i) => i >= first && i <= last);
+    const starts = run.filter((i, k) => k === 0 || hasInternalGap(words, run[k - 1], i, gapOccupied));
+    if (starts.length < 2) return [];
+    const passages = starts.map((s, k) => placeOf(words, s, k + 1 < starts.length ? run[run.indexOf(starts[k + 1]) - 1] : last, 1));
+    return [{ ...passages[0], llmSegments: passages.map(({ startTime, endTime }) => ({ startTime, endTime })) }];
+  });
 }
 
 /** How a place says a line. */

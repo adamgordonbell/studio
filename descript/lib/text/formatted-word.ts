@@ -7,20 +7,27 @@
 // importing from ../types.js (architecture: text layer cannot import
 // document model). The source of truth is lib/types.ts.
 
+/** What a stretch of a recording is, in place of its words (lib/types.ts WordTag). */
+export interface WordTag {
+  category: "sound" | "silence" | "bleed";
+  label: string;
+  wordlessRepresentation?: string;
+}
+
 interface AlignmentWord<C extends number = number> {
   word: string;
   startTime: C;
   endTime: C;
   speaker?: { speakerId: string };
   attrs?: number;
-  tag?: string;
+  tag?: WordTag;
   extra?: unknown;
 }
 
 /** An alignment word's own flags (lib/types.ts WordFlags). */
 export interface WordFlags {
   attrs?: number;
-  tag?: string;
+  tag?: WordTag;
   extra?: unknown;
 }
 

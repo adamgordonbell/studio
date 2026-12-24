@@ -34,7 +34,8 @@ export interface RollWord {
   filler?: boolean;
   /** The app's UserCorrection attr. */
   userCorrection?: boolean;
-  /** Tagged bleed: never picked. */
+  /** Tagged bleed by the app's "Detect mic bleed" (types.ts WordTag): passed over once a word or a
+   *  pause has been picked. The app's: only before the first pick does it stand as any word. */
   bleed?: boolean;
   /** The clip the word (or placeholder) belongs to — any key unique per track clip. For appJoinRule. */
   clip?: string;

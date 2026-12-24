@@ -519,7 +519,7 @@ export function rollupInputs(
         paired.forEach((fw, pos) => {
           for (let e: number = at; e + PLACEHOLDER_STEP < fw.startTime; e += PLACEHOLDER_STEP) words.push(ph(e));
           const isFiller = ours && filler.has(`${fw.startTime}|${fw.endTime}`);
-          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw, origin: { track: ti, index: index++ }, clip, pos, sep: fw.trailing, ...(isFiller ? { filler: true } : {}) }));
+          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw, origin: { track: ti, index: index++ }, clip, pos, sep: fw.trailing, ...(isFiller ? { filler: true } : {}), ...(fw.flags?.tag?.category === "bleed" ? { bleed: true } : {}) }));
           at = fw.endTime;
         });
         for (; at + PLACEHOLDER_STEP < seg.offset + dur; at += PLACEHOLDER_STEP) words.push(ph(at));

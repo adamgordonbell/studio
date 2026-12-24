@@ -40,7 +40,7 @@ function mutate(doc: DescriptDocument, rng: () => number): string {
     wordTag: () => {
       const al = doc.mediaLibrary.mediaRefs.find((r) => r.id === a?.mediaRefId)?.voiceover?.metadata?.alignment;
       const w = a && al?.find((x) => x.endTime > a.offset);
-      if (w) w.tag = "noise";
+      if (w) w.tag = { category: "sound", label: "noise" };
     },
   };
   const name = pick(Object.keys(changes));

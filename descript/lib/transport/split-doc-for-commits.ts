@@ -31,7 +31,7 @@ import { diff as fstDiff } from "./fst-differ.js";
 import JSZip from "jszip";
 import { fileURLToPath } from "node:url";
 import { replayCommits, validateDocumentDeep } from "./validate-project-lib.js";
-import type { DescriptDocument, Commit, MediaRef, SequenceScene, AlignmentWord } from "../types.js";
+import type { DescriptDocument, Commit, MediaRef, SequenceScene, AlignmentWord, WordTag } from "../types.js";
 import { jsonIn } from "../zip-json.js";
 
 // --- Delta encoding (matches deobfuscated/chunk-5007/48908.js:102-122) ---
@@ -95,7 +95,7 @@ function decodeAlignmentWords(encoded: unknown): AlignmentWord[] | undefined {
       endTime: (endTime ?? end) as number,
       speaker: (speaker ?? (typeof speakerId === "string" ? { speakerId } : undefined)) as AlignmentWord["speaker"],
       attrs: (attrs ?? 0) as number,
-      ...(tag ? { tag: tag as string } : {}),
+      ...(tag ? { tag: tag as WordTag } : {}),
       ...(extra ? { extra } : {}),
     };
   });

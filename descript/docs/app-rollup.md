@@ -66,6 +66,21 @@ them on purpose and fixed the other (rule 3):
   (`REGRESSION_RULES`): an edit that adds track clips, a spread above all, gives the merge more
   placeholders. A rising count means an edit took words out of the text that were in it before.
 
+## Mic bleed
+
+The merge itself knows nothing of bleed: a word heard on the wrong mic is a word. The app deals with it
+in a step of its own, "Detect mic bleed", before the merge. The step takes the affected words out of the
+recording and writes one word over the stretch, spelt `<TAG>`, with
+`tag: { category: "bleed", label: "Mic bleed" }` (`WordTag`, `lib/types.ts`). It keeps the words it took
+in `audio.analyses.bleedV2`, for its undo. The merge then passes over every word with that tag once
+something has been picked, and so does ours (`rollupInputs` hands the tag on). A tag of another kind
+(`sound`, `silence`) is a word like any other.
+
+This is read from the app's code (build of 2026-12-18, modules 90730 and 790919, and `Fe` in the merge).
+No document we hold carries the tag: none of the fixtures, and none of about 370 backups looked at on
+2026-12-23. So `test/bleed-tag.test.ts` runs on a constructed one. `seq-solo-word-dropped` lists a
+tagged stretch that nobody talks over like any other word left out.
+
 ## Other quirks the port keeps on purpose
 
 - **Blocked clips.** A blocked clip takes no time on the roll-up's word clock (see "Still open").

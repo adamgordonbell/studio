@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { DPR } from "../client/paint.js";
-import { OVERVIEW, RULER, sourceFrame, sourceHitAt, sourceHoverAt, timeAt, xAt, type SourceInputs, type SourcePanel, type SourceTarget } from "../client/source-frame.js";
+import { OVERVIEW, RULER, sourceFrame, sourceHitAt, sourceHoverAt, sourceWordsAt, timeAt, xAt, type SourceInputs, type SourcePanel, type SourceTarget } from "../client/source-frame.js";
 import type { ViewSegment } from "../lib/fst/types.js";
 import { keptSeg as clip } from "./view-segments.js";
 import { asComp, asRef, asSeq } from "../lib/clock-types.js";
@@ -82,11 +82,21 @@ describe("what is on screen", () => {
     expect(f.overview!.clips[0]).toEqual([{ x: 500, w: 100 }, { x: 700, w: 100 }, { x: 900, w: 1100 }]);
     expect(panel({ view: { refClips: { seq: [[[0, 20000]]] } } }).overview!.w).toBe(3);
   });
-  it("words go on the lane that says them, and leave out what would overlap", () => {
-    const srcWords = [{ t: 11, w: "aaaa", k: 0 }, { t: 11.1, w: "b", k: 0 }, { t: 11.1, w: "c", k: 1 }];
-    const f = panel({ view: { srcWords }, layers: { s_words: true } });
-    expect(f.words?.items.map((w) => [w.lane, w.text])).toEqual([[0, "aaaa"], [0, null], [1, "c"]]);
-    expect(panel({ view: { srcWords }, layers: { s_words: true }, play: { srcPxps: 5 } })).toMatchObject({ words: null, hidden: { words: true } });
+  it("words go on the lane that says them: a text, a tick for one that would overlap, a count further out", () => {
+    const word = (w: string, t: number, k: number) => ({ w, t, e: t + 0.05, k, state: "played" as const });
+    const srcWords = [word("aaaa", 11, 0), word("b", 11.1, 0), word("c", 11.1, 1)];
+    const lanes = (o: Over) => panel({ view: { srcWords }, layers: { s_words: true }, ...o }).words?.lanes.map((l) => l.marks.map((m) => [m.kind, m.kind === "many" ? m.words.length : m.word.w]));
+    expect(lanes({})).toEqual([[["text", "aaaa"], ["tick", "b"]], [["text", "c"]]]);
+    expect(lanes({ play: { srcPxps: 5 } })).toEqual([[["many", 2]], [["tick", "c"]]]);
+    expect(lanes({ layers: { s_wordlines: true } })).toEqual([]);
+  });
+  it("a hover on a word's mark says the word and its state, in the row it is drawn in", () => {
+    const srcWords = [{ w: "aaaa", t: 11, e: 11.2, k: 0, state: "played" as const }, { w: "b", t: 11.1, e: 11.2, k: 0, state: "silenced" as const }];
+    const f = panel({ view: { srcWords }, layers: { s_words: true } }), foot = RULER + f.bandH;
+    expect(sourceWordsAt(f, xAt(f, 11.1), foot - 30)).toContain("“b” 0:11.10\n✕ under a silence");
+    expect(sourceWordsAt(f, xAt(f, 11.1), foot - 10)).toContain("“aaaa”");
+    expect(sourceWordsAt(f, xAt(f, 13), foot - 10)).toBeNull();
+    expect(sourceWordsAt(f, xAt(f, 11), foot - 60)).toBeNull();
   });
 });
 

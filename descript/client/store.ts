@@ -12,6 +12,7 @@
 import type { RefT } from "../lib/clock-types.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
+import type { LaneWord } from "../lib/fst/lane-words.js";
 import type { Play } from "./transport-tick.js";
 import type { RefScenes } from "./reality-schedule.js";
 import type { RemovedSpan } from "../lib/fst/removed-spans.js";
@@ -101,9 +102,9 @@ export interface ViewSlice {
    *  the current clip, which playback follow moves; following the playhead must never arm a removal. */
   pick: string | null;
   words: { t: RefT; e: RefT; w?: string; ref: string }[];
-  srcWords: { t: number; e: number; w?: string; k?: number }[];
+  srcWords: LaneWord[];
   /** srcWords per sequence ref, k = lane index within that sequence (derive.ts) */
-  srcWordsByRef: Record<string, { t: number; e: number; w?: string; k?: number }[]>;
+  srcWordsByRef: Record<string, LaneWord[]>;
   refTracks: Record<string, string[]>;
   /** per-ref, per-lane track mediaRef ids — stable identity behind refTracks' display
    *  names; lane gestures freeze `refTrackIds[ref][lane]` and send it as trackMediaRefId */

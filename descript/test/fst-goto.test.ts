@@ -105,6 +105,21 @@ describe("/goto", () => {
     expect(text).toContain("0 pages open");
     expect(text).toContain(`href="/fst/#project=${PROJECT}&amp;comp=cut&amp;t=3"`);
   });
+  it("while no page is back the link's page asks again, and one that connects meanwhile goes there", async () => {
+    const again = (text: string) => /content="2;url=\/goto\?([^"]*)"/.exec(text)?.[1].replaceAll("&amp;", "&");
+    const first = await link("comp=cut&t=3");
+    expect(first.text).toContain("0 pages open: trying again");
+    expect(again(first.text)).toBe("comp=cut&t=3&try=1");
+    const told = page();
+    const second = await link(again(first.text)!);
+    expect([told.length, second.text.includes("1 page followed"), again(second.text)]).toEqual([1, true, undefined]);
+    app.app.pages.drop(open.pop()!);
+    const last = await link("comp=cut&t=3&try=5");
+    expect(again(last.text)).toBeUndefined();
+    expect(last.text).toContain("no editor page has connected yet. This link works once one is open");
+    page(false); // it shows another project: it has answered, and will not go
+    expect(again((await link("comp=cut&t=3")).text)).toBeUndefined();
+  });
   it("cut out of the composition: refused, with the one that plays it, and no page moves", async () => {
     const told = page();
     const { status, text } = await link("comp=cut&seq=14.5");
@@ -134,7 +149,7 @@ describe("/goto", () => {
     const route = gotoRoutes({ session: () => app.app.pipeline.session, pages, answerMs: 20 })["/goto"];
     const sent: unknown[] = [];
     await route({ req: { method: "POST", headers: {} }, body: async () => ({ comp: CUT, t: 1 }), sendJson: (_: string, r: unknown) => void sent.push(r) } as unknown as Exchange);
-    expect(sent).toMatchObject([{ open: 1, followed: 0 }]);
+    expect(sent).toMatchObject([{ open: 1, followed: 0, waiting: true }]);
   });
 });
 

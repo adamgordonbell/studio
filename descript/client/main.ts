@@ -842,10 +842,12 @@ window.addEventListener("hashchange",()=>{ applyHash().catch(e=>{ A("#hdr").text
 function heard(d: HeadRef, origin: Origin, audio: boolean, changed?: string){
   dispatch({ev:"head",head:{projectId:d.projectId||SY.page.project,seq:d.seq,hash:d.hash},origin,audio,changed}); }
 const RELOAD_QUIET_MS=120_000;
+/** This page is on its way out: the one loaded in its place is who goes anywhere. */
+let leaving=false;
 const onEvent: SseHandlers = {
   hello(d){
     // Another process: the page and it may not speak alike any more.
-    if(SY.serverSession!==null&&d.serverSession!==SY.serverSession){ location.reload(); return; }
+    if(SY.serverSession!==null&&d.serverSession!==SY.serverSession){ leaving=true; location.reload(); return; }
     SY.serverSession=d.serverSession;
     setEditDepths({...d.stackDepths,avail:d.avail}); setHealth(d.health);
     renderStale(d.stale);   // a page that connected AFTER the change missed the one-shot poke
@@ -877,6 +879,7 @@ const onEvent: SseHandlers = {
   health(d){ setHealth(d); },
   // The deep link, from outside: the same address, applied the same way, so a reload comes back here too.
   goto(d){
+    if(leaving) return;
     const said=(ok?: "1")=>{ apiPostQuery("/goto/followed",{id:d.id,ok}).catch(()=>{}); };
     if(d.projectId!==SY.page.project){ said(); return; }
     history.replaceState(null,"",gotoHash(d));

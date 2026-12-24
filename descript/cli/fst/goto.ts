@@ -21,6 +21,9 @@ import { formatTimeHundredths as at } from "../../lib/utils.js";
 /** A page answers when it is there, which for a composition with audio of its own is after a load. One on a
  *  machine asleep never does. */
 const ANSWER_MS = 3000;
+/** A page is gone for some seconds when the server restarts: the link's own page asks again this often, and
+ *  this many times, before it says that none is open. */
+const AGAIN_S = 2, TRIES = 5;
 
 /** A refusal. `instead`: compositions where the same time does play. */
 interface No { status: number; error: string; instead?: { comp: string; seq: number }[] }
@@ -29,15 +32,15 @@ export function gotoRoutes(o: { session: () => Session; pages: Tabs; answerMs?: 
   const waiting = new Map<string, (ok: boolean) => void>();
 
   /** Tell the pages, and count those that went: until each has answered, or for `answerMs`. */
-  const tell = (to: { projectId: string; comp: string; t: GotoResponse["t"] }): Promise<{ open: number; followed: number }> => {
+  const tell = (to: { projectId: string; comp: string; t: GotoResponse["t"] }): Promise<Pick<GotoResponse, "open" | "followed" | "waiting">> => {
     const open = o.pages.count(), id = randomUUID();
-    if (open === 0) return Promise.resolve({ open, followed: 0 });
+    if (open === 0) return Promise.resolve({ open, followed: 0, waiting: true });
     return new Promise((done) => {
       let answers = 0, followed = 0;
       const end = (): void => {
         clearTimeout(timer);
         waiting.delete(id);
-        done({ open, followed });
+        done({ open, followed, waiting: followed === 0 && answers < open });
       };
       const timer = setTimeout(end, o.answerMs ?? ANSWER_MS);
       waiting.set(id, (ok) => {
@@ -72,9 +75,9 @@ export function gotoRoutes(o: { session: () => Session; pages: Tabs; answerMs?: 
     return { comp: name, t: spot.t, others: spot.others, ...(await tell(to)), link: `/${gotoHash(to)}` };
   };
 
-  const page = (x: Exchange, status: number, body: string): void => {
+  const page = (x: Exchange, status: number, body: string, again?: string): void => {
     x.res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    x.res.end(`<!doctype html><meta name="viewport" content="width=device-width"><title>goto</title><body style="font:16px/1.5 system-ui,sans-serif;margin:2em">${body}`);
+    x.res.end(`<!doctype html><meta name="viewport" content="width=device-width"><title>goto</title>${again ? `<meta http-equiv="refresh" content="${AGAIN_S};url=${esc(again)}">` : ""}<body style="font:16px/1.5 system-ui,sans-serif;margin:2em">${body}`);
   };
   const link = (href: string, text: string): string => `<a href="${esc(href)}">${esc(text)}</a>`;
 
@@ -99,9 +102,14 @@ export function gotoRoutes(o: { session: () => Session; pages: Tabs; answerMs?: 
         const links = (got.instead ?? []).map(({ comp, seq }) => link(`${mount}/goto?comp=${encodeURIComponent(comp)}&seq=${seq}`, comp));
         return page(x, got.status, `<p>${esc(got.error)}</p>${links.length ? `<p>It plays in: ${links.join(" · ")}</p>` : ""}`);
       }
-      const { comp, t, others, open, followed } = got;
+      const { comp, t, others, open, followed, waiting } = got;
+      const tried = x.number("/goto", "try", 0, "index");
+      const query = new URLSearchParams(x.url.searchParams);
+      query.set("try", String(tried + 1));
+      const again = waiting && tried < TRIES ? `${mount}/goto?${query.toString()}` : undefined;
+      const said = pagesSaid({ open, followed }) + (again ? ": trying again…" : open === 0 ? ": no editor page has connected yet. This link works once one is open" : "");
       const more = others.map((c) => link(`${mount}/goto?comp=${encodeURIComponent(comp)}&t=${Number(c.toFixed(3))}`, at(c)));
-      page(x, 200, `<p><b>${esc(comp)}</b> ${at(t)}</p><p>${pagesSaid({ open, followed })}${followed ? "" : ` · ${link(mount + got.link, "open it here")}`}</p>${more.length ? `<p>It also plays at ${more.join(" · ")}</p>` : ""}`);
+      page(x, 200, `<p><b>${esc(comp)}</b> ${at(t)}</p><p>${said}${followed ? "" : ` · ${link(mount + got.link, "open it here")}`}</p>${more.length ? `<p>It also plays at ${more.join(" · ")}</p>` : ""}`, again);
     },
     "/goto/followed": (x) => {
       waiting.get(x.query("/goto/followed", "id") ?? "")?.(x.query("/goto/followed", "ok") === "1");

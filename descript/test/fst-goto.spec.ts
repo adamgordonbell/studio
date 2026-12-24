@@ -32,3 +32,12 @@ test("a link moves the open page to its time, also while it plays, and to its co
   await expect(page.locator("#pickComp")).toHaveValue(other);
   expect(context.pages()).toHaveLength(1);
 });
+
+test("a link clicked before the editor page is connected takes it there when it is", async ({ page, context }) => {
+  const link = await context.newPage();
+  await link.goto(`/goto?comp=${COMP}&t=7`);
+  await expect(link.locator("body")).toContainText("0 pages open: trying again");
+  await page.goto("/");
+  await expect(link.locator("body")).toContainText("1 page followed");
+  await page.waitForFunction(() => { const f = (window as Partial<FstWin>).__fst?.(); return !!f && f.segs.length > 0 && f.headC === 7; });
+});

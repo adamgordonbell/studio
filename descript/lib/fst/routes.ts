@@ -578,6 +578,9 @@ export interface GotoResponse {
   open: number;
   /** those that said they are there now */
   followed: number;
+  /** nobody went, and one still may: no page is connected, or one has not answered (after a restart of the
+   *  server a page takes some seconds to be back) */
+  waiting: boolean;
   /** the page's address at that place, from the editor's own */
   link: string;
 }
@@ -638,7 +641,7 @@ export interface Routes {
   "/peaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak"; track?: number; raw?: "1" }; response: PeakBin[] };
   /** Move the open pages to a place, as the deep link does. A GET is the same as a link to click, and is
    *  answered with a page: it changes nothing but what is on the screen. */
-  "/goto": { method: "GET" | "POST"; query: { comp?: string; t?: number; seq?: number }; body: GotoBody; response: GotoResponse };
+  "/goto": { method: "GET" | "POST"; query: { comp?: string; t?: number; seq?: number; /** how often the link's page has asked again */ try?: number }; body: GotoBody; response: GotoResponse };
   /** a page's answer to the `goto` event: `ok` when it went there */
   "/goto/followed": { method: "POST"; query: { id: string; ok?: "1" }; response: { ok: true } };
   "/blendpeaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak" }; response: BlendBin[] };

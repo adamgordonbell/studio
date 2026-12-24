@@ -38,7 +38,7 @@ export async function main(): Promise<void> {
   const url = baseUrl() + got.link;
   if (asJson()) console.log(JSON.stringify({ ...got, link: url }, null, 2));
   else {
-    console.log(`"${got.comp}" ${formatTimeHundredths(got.t)}: ${pagesSaid(got)}`);
+    console.log(`"${got.comp}" ${formatTimeHundredths(got.t)}: ${pagesSaid(got)}${got.open ? "" : ": no editor page has connected yet (after a restart of the server one takes some seconds)"}`);
     if (got.others.length) console.log(`it also plays at ${got.others.map(formatTimeHundredths).join(", ")}`);
     if (!got.followed) console.log(`to open one there: ${url}`);
   }
